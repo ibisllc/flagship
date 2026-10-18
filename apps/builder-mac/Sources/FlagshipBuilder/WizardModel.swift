@@ -419,7 +419,7 @@ final class WizardModel: ObservableObject {
         beginPairing()
     }
     /// Simple = fetch a server-named Debian base ISO + remaster it with the
-    /// recipe (default). Advanced = remaster a stock Debian ISO the user
+    /// recipe (default). Advanced = remaster a stock Ubuntu/Debian ISO the user
     /// supplies. Both end in the same remaster+flash path.
     @Published var mode: BuilderMode = .simple
 
@@ -584,11 +584,13 @@ final class WizardModel: ObservableObject {
         }
     }
 
-    /// Read + verify the recipe and build the Debian d-i preseed for it (pure
-    /// string work; keeps the privilege-split flow simple).
+    /// Read + verify the recipe and build BOTH unattended configs for it — the
+    /// Ubuntu cloud-init user-data and the Debian d-i preseed. The remaster
+    /// picks the right one for the detected ISO family; building both is cheap
+    /// (pure string work) and keeps the privilege-split flow simple.
     /// `hostedVM`: a hosted server has a NAT'd virtual NIC and no radio, so the
     /// remembered Wi-Fi never goes into its installer (Linux Studio does the same).
-    private func installerPreseed(forRecipe recipe: URL, hostedVM: Bool = false) throws -> String {
+    private func installerConfigs(forRecipe recipe: URL, hostedVM: Bool = false) throws -> (yaml: String, preseed: String) {
         // The phone delivers the FULL recipe with its Advanced choices already
         // baked in — including the unsigned `debugGrant` sibling (consent-as-
         // crypto, verified box-side against the owner IRK). The builder passes the
@@ -601,6 +603,12 @@ final class WizardModel: ObservableObject {
         // box LUKS-encrypts. The choice is in the signed canonical bytes, so a
         // tampered recipe can't downgrade it without failing verification.
         let encryptRoot = parsed.encryptsDisk
+        let yaml = try UserData.autoinstallYAML(recipeJSON: data,
+                                                installerGitRef: parsed.installerGitRef,
+                                                encryptRoot: encryptRoot,
+                                                bootUnlockMode: parsed.effectiveBootUnlockMode,
+                                                wifiSSID: hostedVM || wifiSSID.isEmpty ? nil : wifiSSID,
+                                                wifiPassword: hostedVM || wifiPassword.isEmpty ? nil : wifiPassword)
         let preseed = try UserData.debianPreseed(recipeJSON: data,
                                                  installerGitRef: parsed.installerGitRef,
                                                  encryptRoot: encryptRoot,
@@ -608,7 +616,7 @@ final class WizardModel: ObservableObject {
                                                  wifiSSID: hostedVM || wifiSSID.isEmpty ? nil : wifiSSID,
                                                  wifiPassword: hostedVM || wifiPassword.isEmpty ? nil : wifiPassword,
                                                  targetDisk: try burnTargetDisk(hostedVM: hostedVM))
-        return preseed
+        return (yaml, preseed)
     }
 
     private func burnTargetDisk(hostedVM: Bool) throws -> String? {
@@ -714,11 +722,11 @@ final class WizardModel: ObservableObject {
         outIsoPath = outURL
         guard await boxReleaseIsPublished(recipe: recipe, arch: .amd64) else { return }
         do {
-            let preseed = try installerPreseed(forRecipe: recipe)
+            let cfgs = try installerConfigs(forRecipe: recipe)
             appendLog(stream: .stdout, text: String(localized: "+ remaster \(iso.lastPathComponent) → \(outURL.lastPathComponent)"))
             let used = try await Task.detached(priority: .userInitiated) { () -> String in
                 try Remaster.remasterInstaller(srcISO: iso, outISO: outURL,
-                                               preseedCfg: preseed)
+                                               userDataYAML: cfgs.yaml, preseedCfg: cfgs.preseed)
             }.value
             appendLog(stream: .stdout, text: String(localized: "+ installer family: \(used)"))
             isFinished = true
@@ -787,11 +795,11 @@ final class WizardModel: ObservableObject {
         let preparedURL = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("flagship-prepared-\(UUID().uuidString).iso")
         do {
-            let preseed = try installerPreseed(forRecipe: recipe)
+            let cfgs = try installerConfigs(forRecipe: recipe)
             appendLog(stream: .stdout, text: String(localized: "+ remaster \(srcISO.lastPathComponent) → prepared image"))
             let used = try await Task.detached(priority: .userInitiated) { () -> String in
                 try Remaster.remasterInstaller(srcISO: srcISO, outISO: preparedURL,
-                                               preseedCfg: preseed)
+                                               userDataYAML: cfgs.yaml, preseedCfg: cfgs.preseed)
             }.value
             didRemasterForTest = true
             appendLog(stream: .stdout, text: String(localized: "+ installer family: \(used)"))
@@ -1003,12 +1011,12 @@ final class WizardModel: ObservableObject {
             return
         }
         do {
-            let preseed = try installerPreseed(forRecipe: recipe, hostedVM: true)
+            let cfgs = try installerConfigs(forRecipe: recipe, hostedVM: true)
             let outISO = vmManager.installerISOPath(for: config.name)
             appendLog(stream: .stdout, text: String(localized: "+ remaster \(srcISO.lastPathComponent) → VM installer"))
             let used = try await Task.detached(priority: .userInitiated) { () -> String in
                 try Remaster.remasterInstaller(srcISO: srcISO, outISO: outISO,
-                                               preseedCfg: preseed)
+                                               userDataYAML: cfgs.yaml, preseedCfg: cfgs.preseed)
             }.value
             try FileManager.default.setAttributes([.posixPermissions: 0o600],
                                                   ofItemAtPath: outISO.path)
