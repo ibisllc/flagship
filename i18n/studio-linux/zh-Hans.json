@@ -185,5 +185,9 @@
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "此版本的 Flagship Studio 已过时。请从 flagshipserver.com/studio 下载新版本，然后重新配对。",
   "Download the new Studio": "下载新版 Studio",
   "Flagship couldn't start pairing. The details are in the log.": "Flagship 无法开始配对。详细信息见日志。",
-  "Try again": "重试"
+  "Try again": "重试",
+  "Personalizing…": "正在个性化…",
+  "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC.": "快速(Alpine)只能制作 USB 安装器。要在这台电脑上托管服务器,请切换到简单模式。",
+  "Quick: flash the cached Alpine base with the recipe appended": "快速:写入缓存的 Alpine 基础镜像并附加配方",
+  "Alpine Quick": "Alpine 快速"
 }

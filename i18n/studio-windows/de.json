@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "Neues Studio herunterladen",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship konnte die Kopplung nicht starten. Details stehen im Protokoll.",
   "tryAgain": "Erneut versuchen",
-  "thisIsntAFlagshipRecipe": "Das ist kein Flagship-Rezept."
+  "thisIsntAFlagshipRecipe": "Das ist kein Flagship-Rezept.",
+  "quickAlpine": "Schnell (Alpine)",
+  "personalizing": "Wird personalisiert…",
+  "quickAlpineBuildsUsbInstallersOnly": "Schnell (Alpine) erstellt nur USB-Installer. Wechsle zu Einfach, um einen Server auf diesem PC zu hosten."
 }

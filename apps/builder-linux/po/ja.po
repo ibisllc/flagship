@@ -797,3 +797,19 @@ msgstr "Flagship はペアリングを開始できませんでした。詳細は
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "もう一度試す"
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr "カスタマイズしています…"
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr "クイック(Alpine)は USB インストーラーの作成専用です。この PC でサーバーをホストするにはシンプルに切り替えてください。"
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr "クイック: キャッシュ済みの Alpine ベースにレシピを付けて書き込みます"
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr "Alpine クイック"

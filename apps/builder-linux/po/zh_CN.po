@@ -797,3 +797,19 @@ msgstr "Flagship 无法开始配对。详细信息见日志。"
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "重试"
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr "正在个性化…"
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr "快速(Alpine)只能制作 USB 安装器。要在这台电脑上托管服务器,请切换到简单模式。"
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr "快速:写入缓存的 Alpine 基础镜像并附加配方"
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr "Alpine 快速"

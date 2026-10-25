@@ -748,4 +748,13 @@ A VM e a imagem de disco criptografada dela são removidas deste PC. </value>
   <data name="thisIsntAFlagshipRecipe" xml:space="preserve">
     <value>Isto não é uma receita do Flagship.</value>
   </data>
+  <data name="quickAlpine" xml:space="preserve">
+    <value>Rápido (Alpine)</value>
+  </data>
+  <data name="personalizing" xml:space="preserve">
+    <value>Personalizando…</value>
+  </data>
+  <data name="quickAlpineBuildsUsbInstallersOnly" xml:space="preserve">
+    <value>Rápido (Alpine) só cria instaladores USB. Mude para Simples para hospedar um servidor neste PC.</value>
+  </data>
 </root>

@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "Baixar o novo Studio",
   "flagshipCouldntStartPairingDetailsInLog": "O Flagship não conseguiu iniciar o pareamento. Os detalhes estão no registro.",
   "tryAgain": "Tentar de novo",
-  "thisIsntAFlagshipRecipe": "Isto não é uma receita do Flagship."
+  "thisIsntAFlagshipRecipe": "Isto não é uma receita do Flagship.",
+  "quickAlpine": "Rápido (Alpine)",
+  "personalizing": "Personalizando…",
+  "quickAlpineBuildsUsbInstallersOnly": "Rápido (Alpine) só cria instaladores USB. Mude para Simples para hospedar um servidor neste PC."
 }

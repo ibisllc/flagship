@@ -797,3 +797,19 @@ msgstr "O Flagship não conseguiu iniciar o pareamento. Os detalhes estão no re
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "Tentar de novo"
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr "Personalizando…"
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr "Rápido (Alpine) só cria instaladores USB. Mude para Simples para hospedar um servidor neste PC."
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr "Rápido: grava a base Alpine em cache com a receita anexada"
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr "Alpine rápido"

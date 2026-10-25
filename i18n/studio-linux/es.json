@@ -185,5 +185,9 @@
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "Esta versión de Flagship Studio está desactualizada. Descarga la nueva desde flagshipserver.com/studio y vuelve a vincular.",
   "Download the new Studio": "Descargar el nuevo Studio",
   "Flagship couldn't start pairing. The details are in the log.": "Flagship no pudo iniciar la vinculación. Los detalles están en el registro.",
-  "Try again": "Reintentar"
+  "Try again": "Reintentar",
+  "Personalizing…": "Personalizando…",
+  "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC.": "Rápido (Alpine) solo crea instaladores USB. Cambia a Simple para alojar un servidor en este PC.",
+  "Quick: flash the cached Alpine base with the recipe appended": "Rápido: graba la base de Alpine en caché con la receta añadida",
+  "Alpine Quick": "Alpine rápido"
 }

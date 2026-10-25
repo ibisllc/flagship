@@ -797,3 +797,19 @@ msgstr "Flagship konnte die Kopplung nicht starten. Details stehen im Protokoll.
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "Erneut versuchen"
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr "Wird personalisiert…"
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr "Schnell (Alpine) erstellt nur USB-Installer. Wechsle zu Einfach, um einen Server auf diesem PC zu hosten."
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr "Schnell: schreibt die zwischengespeicherte Alpine-Basis mit angehängtem Rezept"
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr "Alpine Schnell"

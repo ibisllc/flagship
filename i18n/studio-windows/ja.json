@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "新しい Studio をダウンロード",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship はペアリングを開始できませんでした。詳細はログにあります。",
   "tryAgain": "もう一度試す",
-  "thisIsntAFlagshipRecipe": "これは Flagship のレシピではありません。"
+  "thisIsntAFlagshipRecipe": "これは Flagship のレシピではありません。",
+  "quickAlpine": "クイック(Alpine)",
+  "personalizing": "カスタマイズしています…",
+  "quickAlpineBuildsUsbInstallersOnly": "クイック(Alpine)は USB インストーラーの作成専用です。この PC でサーバーをホストするにはシンプルに切り替えてください。"
 }

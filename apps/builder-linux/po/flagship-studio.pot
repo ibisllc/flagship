@@ -796,3 +796,19 @@ msgstr ""
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr ""
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr ""
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr ""
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr ""
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr ""

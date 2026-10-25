@@ -851,5 +851,21 @@
   "Try again": {
     "en": "Try again",
     "ctx": "wizard.py (pairing cover)"
+  },
+  "Personalizing…": {
+    "en": "Personalizing…",
+    "ctx": "wizard.py (phase)"
+  },
+  "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC.": {
+    "en": "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC.",
+    "ctx": "wizard.py (hosting refusal)"
+  },
+  "Quick: flash the cached Alpine base with the recipe appended": {
+    "en": "Quick: flash the cached Alpine base with the recipe appended",
+    "ctx": "wizard.py (tooltip)"
+  },
+  "Alpine Quick": {
+    "en": "Alpine Quick",
+    "ctx": "wizard.py (label)"
   }
 }

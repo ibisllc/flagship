@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "下载新版 Studio",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship 无法开始配对。详细信息见日志。",
   "tryAgain": "重试",
-  "thisIsntAFlagshipRecipe": "这不是 Flagship 配方。"
+  "thisIsntAFlagshipRecipe": "这不是 Flagship 配方。",
+  "quickAlpine": "快速(Alpine)",
+  "personalizing": "正在个性化…",
+  "quickAlpineBuildsUsbInstallersOnly": "快速(Alpine)只能制作 USB 安装器。要在这台电脑上托管服务器,请切换到简单模式。"
 }

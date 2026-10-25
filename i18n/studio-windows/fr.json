@@ -244,5 +244,8 @@
   "downloadTheNewStudio": "Télécharger le nouveau Studio",
   "flagshipCouldntStartPairingDetailsInLog": "Flagship n’a pas pu démarrer l’association. Les détails sont dans le journal.",
   "tryAgain": "Réessayer",
-  "thisIsntAFlagshipRecipe": "Ce n’est pas une recette Flagship."
+  "thisIsntAFlagshipRecipe": "Ce n’est pas une recette Flagship.",
+  "quickAlpine": "Rapide (Alpine)",
+  "personalizing": "Personnalisation…",
+  "quickAlpineBuildsUsbInstallersOnly": "Rapide (Alpine) ne crée que des installateurs USB. Passez en mode Simple pour héberger un serveur sur ce PC."
 }

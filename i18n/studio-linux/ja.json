@@ -185,5 +185,9 @@
   "This version of Flagship Studio is out of date. Download the new one from flagshipserver.com/studio, then pair again.": "このバージョンの Flagship Studio は古くなっています。flagshipserver.com/studio から新しいバージョンをダウンロードして、もう一度ペアリングしてください。",
   "Download the new Studio": "新しい Studio をダウンロード",
   "Flagship couldn't start pairing. The details are in the log.": "Flagship はペアリングを開始できませんでした。詳細はログにあります。",
-  "Try again": "もう一度試す"
+  "Try again": "もう一度試す",
+  "Personalizing…": "カスタマイズしています…",
+  "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC.": "クイック(Alpine)は USB インストーラーの作成専用です。この PC でサーバーをホストするにはシンプルに切り替えてください。",
+  "Quick: flash the cached Alpine base with the recipe appended": "クイック: キャッシュ済みの Alpine ベースにレシピを付けて書き込みます",
+  "Alpine Quick": "Alpine クイック"
 }

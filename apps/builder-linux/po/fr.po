@@ -797,3 +797,19 @@ msgstr "Flagship n’a pas pu démarrer l’association. Les détails sont dans 
 #: wizard.py (pairing cover)
 msgid "Try again"
 msgstr "Réessayer"
+
+#: wizard.py (phase)
+msgid "Personalizing…"
+msgstr "Personnalisation…"
+
+#: wizard.py (hosting refusal)
+msgid "Quick (Alpine) builds USB installers only. Switch to Simple to host a server on this PC."
+msgstr "Rapide (Alpine) ne crée que des installateurs USB. Passez en mode Simple pour héberger un serveur sur ce PC."
+
+#: wizard.py (tooltip)
+msgid "Quick: flash the cached Alpine base with the recipe appended"
+msgstr "Rapide : écrit la base Alpine en cache avec la recette ajoutée"
+
+#: wizard.py (label)
+msgid "Alpine Quick"
+msgstr "Alpine rapide"
