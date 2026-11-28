@@ -34,6 +34,9 @@ public final class AccountKeyRotationCenter {
         defer { running = false }
         let name = app.activeProfile?.deviceDisplayName
         await AccountKeyRotationService.resumePending(server: server, username: user, deviceId: deviceId, selfName: name)
+        // Re-keys `.com` has not taken yet, and a disk-key reseal that did not finish (docs/account-key-rotation.md "Servers").
+        await ServerRekeys.flush(server: server)
+        await ServerRekeys.retryDiskReseal(server: server, username: user, reason: RotateAccountKeyViewModel.reason)
         if interactive { receive = .installing }
         switch await AccountKeyRotationService.receive(server: server, username: user, deviceId: deviceId, interactive: interactive, selfName: name) {
         case .upToDate: if receive != .done { receive = .idle }
@@ -56,7 +59,11 @@ public final class AccountKeyRotationCenter {
               let dir = try? await AccountKeyRotationService.directory(server: server, username: user, deviceId: deviceId, key: key)
         else { progress = nil; return }
         var servers: [(name: String, trustedEpoch: Int64?)] = []
-        for pod in app.placementPods { servers.append((pod.name, await status(pod)?.trustedEpoch)) }
+        // A server counts on the new key once it also replaced every key it held from the old one.
+        for pod in app.placementPods {
+            let st = await status(pod)
+            servers.append((pod.name, (st?.rekeyDue.isEmpty ?? false) ? st?.trustedEpoch : nil))
+        }
         let p = AccountKeyRotationFlow.progress(kept: record.keptDeviceIds, selfProfileDeviceIds: Set(dir.selfProfiles.map(\.deviceId)),
                                                 servers: servers, keyEpoch: record.toEpoch)
         if p.isComplete {
@@ -81,6 +88,8 @@ public struct AccountKeyRotationBar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.flagshipServerClient) private var server
+    @Environment(\.secretMailboxClient) private var mailbox
+    @Environment(\.sessionStore) private var sessionStore
     @Environment(\.podScreensClients) private var podClients
     @Environment(AppState.self) private var app
     @Environment(DeepLinker.self) private var linker
@@ -118,6 +127,7 @@ public struct AccountKeyRotationBar: View {
         }
         .task(id: "\(app.isUnlocked)|\(app.currentUser ?? "")|\(scenePhase == .active)") {
             guard app.isUnlocked, scenePhase == .active else { return }
+            ServerRekeys.deps = .init(mailbox: mailbox, sessions: sessionStore)
             await center.check(server: server, app: app, interactive: false)
             await refresh()
         }

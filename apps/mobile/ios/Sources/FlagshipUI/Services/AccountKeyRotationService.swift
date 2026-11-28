@@ -303,6 +303,8 @@ public enum AccountKeyRotationService {
             // `.com` dropped every self profile at the hop; this device writes its own again under the new key.
             await putSelfProfile(server: server, username: u, deviceId: deviceId, key: key, umk: Data(last.plaintext.umk),
                                  name: selfName ?? String(localized: "iPhone"), expected: 0)
+            // Every server ended its sessions at the change: this device pairs itself again under the new key.
+            await ServerRekeys.repairSessions(username: u, reason: reason)
             let ackPath = path + "/ack"
             _ = try? await server.accountKeyJson(method: "POST", path: ackPath,
                                                  authorization: try authorization(key, username: u, deviceId: deviceId, method: "POST", path: ackPath),

@@ -453,6 +453,59 @@ public enum AccountKeyRotation {
         return verifyEd(signatureHex, msg, signerPubHex)
     }
 
+    // MARK: - Server re-key carriers (packages/protocol/src/serverRekey.ts)
+
+    public static let tagSwkCommit = "flagship/swk-commit/v1"
+
+    /// SHA-256(UTF-8("flagship/swk-commit/v1|") || SWK), lowercase hex.
+    public static func swkCommitHex(_ swk: [UInt8]) throws -> String {
+        guard swk.count == 32 else { throw Failure("invalid swk") }
+        return sha256Hex(Array("\(tagSwkCommit)|".utf8) + swk)
+    }
+
+    /// A hybrid half as `(purpose, payload) -> signature`; the lane carries it as `{ suite, signature }`.
+    public typealias HybridSigner = (String, [UInt8]) throws -> [UInt8]
+
+    private static func pqSignatureOf(_ hybrid: HybridSigner?, _ canonical: [UInt8], _ purpose: String) throws -> [String: Any]? {
+        guard let hybrid else { return nil }
+        return ["suite": "hybrid-ed25519-mldsa65/v1", "signature": PqBin.hex(try hybrid(purpose, canonical))]
+    }
+
+    /// A box's CGK re-key carrier, sealed to its identity and signed by the admin root (randomness for vectors only).
+    public static func cgkRekeyCarrier(serverDomain: String, toEpoch: Int64, cgk: [UInt8], boxIdentityPub: [UInt8], issuedAt: Int64,
+                                       adminRoot: Signer, hybrid: HybridSigner? = nil,
+                                       ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+        guard cgk.count == 32 else { throw Failure("invalid cgk") }
+        let d = serverDomain.lowercased()
+        let sealed = PqBin.hex(try sealEd25519(plaintext: cgk, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let canonical = try canonicalCgkRekey(serverDomain: d, toEpoch: toEpoch, sealedHex: sealed, issuedAt: issuedAt)
+        var out: [String: Any] = [
+            "kind": "cgk-rekey",
+            "rekey": ["serverDomain": d, "toEpoch": toEpoch, "sealedHex": sealed, "issuedAt": issuedAt] as [String: Any],
+            "signatureHex": PqBin.hex(try adminRoot(canonical)),
+        ]
+        if let pq = try pqSignatureOf(hybrid, canonical, tagCgkRekey) { out["pqSignature"] = pq }
+        return out
+    }
+
+    /// A box's SWK re-key carrier: the replaced key's commitment, the new key sealed to the box, signed by the admin root.
+    public static func swkRekeyCarrier(serverDomain: String, toEpoch: Int64, oldSwk: [UInt8], newSwk: [UInt8], boxIdentityPub: [UInt8],
+                                       issuedAt: Int64, adminRoot: Signer, hybrid: HybridSigner? = nil,
+                                       ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+        guard newSwk.count == 32 else { throw Failure("invalid swk") }
+        let d = serverDomain.lowercased()
+        let commit = try swkCommitHex(oldSwk)
+        let sealed = PqBin.hex(try sealEd25519(plaintext: newSwk, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let canonical = try canonicalSwkRekey(serverDomain: d, toEpoch: toEpoch, oldSwkCommitHex: commit, sealedHex: sealed, issuedAt: issuedAt)
+        var out: [String: Any] = [
+            "kind": "swk-rekey",
+            "rekey": ["serverDomain": d, "toEpoch": toEpoch, "oldSwkCommitHex": commit, "sealedHex": sealed, "issuedAt": issuedAt] as [String: Any],
+            "signatureHex": PqBin.hex(try adminRoot(canonical)),
+        ]
+        if let pq = try pqSignatureOf(hybrid, canonical, tagSwkRekey) { out["pqSignature"] = pq }
+        return out
+    }
+
     // MARK: - The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later")
 
     public static let tagAdminRootAttestation = "flagship/admin-root-attestation/v1"

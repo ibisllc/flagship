@@ -62,6 +62,9 @@ public final class RotateAccountKeyViewModel {
         public var clearPending: () -> Void
         public var promote: (AccountKeyPromotion) async throws -> Void
         public var now: () -> Int64
+        /// After `.com` applied the change: the servers' re-keys, the disk keys sealed again, this device paired again
+        /// (docs/account-key-rotation.md "Servers").
+        public var afterRotation: (AfterRotation) async -> Void
 
         public init(hasAdminRoot: @escaping () -> Bool, umk: @escaping (String) async throws -> Data,
                     adminRoot: @escaping (String) async throws -> Curve25519.Signing.PrivateKey,
@@ -71,11 +74,12 @@ public final class RotateAccountKeyViewModel {
                     pqCompanion: @escaping (AccountKeyRotation.Rotation, Curve25519.Signing.PrivateKey, Curve25519.Signing.PrivateKey) async -> [String: Any]?,
                     rootRotationCompanion: @escaping (AdminRootRotation, Curve25519.Signing.PrivateKey, Curve25519.Signing.PrivateKey) async -> AdminRootRotationPqWire?,
                     savePending: @escaping (Keystore.PendingAccountKey.Draft) throws -> Void, clearPending: @escaping () -> Void,
-                    promote: @escaping (AccountKeyPromotion) async throws -> Void, now: @escaping () -> Int64) {
+                    promote: @escaping (AccountKeyPromotion) async throws -> Void, now: @escaping () -> Int64,
+                    afterRotation: @escaping (AfterRotation) async -> Void = { _ in }) {
             self.hasAdminRoot = hasAdminRoot; self.umk = umk; self.adminRoot = adminRoot; self.deviceKey = deviceKey
             self.boxStatus = boxStatus; self.strict = strict; self.hasRecovery = hasRecovery; self.pqCompanion = pqCompanion
             self.rootRotationCompanion = rootRotationCompanion; self.savePending = savePending; self.clearPending = clearPending
-            self.promote = promote; self.now = now
+            self.promote = promote; self.now = now; self.afterRotation = afterRotation
         }
 
         public static func live(server: any FlagshipServerClient, statusOf: @escaping (Server) async -> AccountKeyBoxStatus?,
@@ -96,7 +100,21 @@ public final class RotateAccountKeyViewModel {
                 savePending: { try Keystore.savePendingAccountKey($0) },
                 clearPending: { Keystore.clearPendingAccountKey() },
                 promote: { p in try await AccountKeyRotationService.promote(p, server: server, selfName: selfName()) },
-                now: { Int64(Date().timeIntervalSince1970 * 1000) })
+                now: { Int64(Date().timeIntervalSince1970 * 1000) },
+                afterRotation: { a in
+                    let hybrid: AccountKeyRotation.HybridSigner? = QuantumSafetyService.anyStrict(username: a.username)
+                        ? await QuantumSafetyService.boundSigner(role: .adminRoot, username: a.username.lowercased(), edKey: a.signingRoot,
+                                                                 requireBound: !a.rootRotated)
+                        : nil
+                    let targets = await ServerRekeys.targets(username: a.username)
+                    let items = (try? ServerRekeys.build(targets: targets, toEpoch: a.rotation.toEpoch, oldUmk: a.oldUmk, newUmk: a.newUmk,
+                                                         issuedAt: Int64(Date().timeIntervalSince1970 * 1000), adminRoot: a.signingRoot,
+                                                         hybrid: hybrid)) ?? []
+                    await ServerRekeys.afterRotation(server: server, username: a.username, oldUmk: a.oldUmk, newUmk: a.newUmk,
+                                                     change: .init(oldIrkPubHex: a.rotation.oldIrkPubHex, newIrkPubHex: a.rotation.newIrkPubHex,
+                                                                   newIrkScheme: a.rotation.newIrkScheme, toEpoch: a.rotation.toEpoch),
+                                                     items: items)
+                })
         }
     }
 
@@ -266,12 +284,25 @@ public final class RotateAccountKeyViewModel {
             try await deps.promote(.init(username: username, deviceId: deviceId, newUmk: newUmk, scheme: .ios,
                                          toEpoch: built.rotation.toEpoch, newAdminRootSeed: rotatedSeed,
                                          keptDeviceIds: plan.kept.map(\.deviceId), hadRecovery: summary.hasRecovery))
+            await deps.afterRotation(.init(username: username, oldUmk: [UInt8](oldUmk), newUmk: newUmk, signingRoot: signingRoot,
+                                           rootRotated: rotatedSeed != nil, rotation: built.rotation))
             phase = .done(setUpRecovery: summary.hasRecovery)
         } catch {
             if BiometricGate.GateError.from(error).isSilent { phase = .ready; return }
             phase = .failed(Self.failedLine)
         }
     }
+}
+
+/// What the servers' re-keys need once `.com` applied the change.
+public struct AfterRotation {
+    public let username: String
+    public let oldUmk: [UInt8]
+    public let newUmk: [UInt8]
+    /// The admin root the servers pin after the change (the new one when it rotated).
+    public let signingRoot: Curve25519.Signing.PrivateKey
+    public let rootRotated: Bool
+    public let rotation: AccountKeyRotation.Rotation
 }
 
 /// What a rotator installs once `.com` applied its hop (also from the pending slot on resume).
