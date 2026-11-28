@@ -15,7 +15,7 @@ import { boxClient } from "../lib/api.js";
 import { serverFqdn } from "../lib/apex.js";
 import { loadAccountPods, podFqdn, accountPods, isPodOnline } from "../lib/appPlacement.js";
 import { podShortName } from "../lib/podSwitcher.js";
-import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
+import { deriveServerArchiveKeyFromSeed, retiredUmksFor } from "../keystore.js";
 import { depositSwkIfNeeded } from "../lib/swkDeposit.js";
 import { depositCgkIfNeeded } from "../lib/cgkDeposit.js";
 import { depositPairingIfNeeded } from "../lib/pairingDeposit.js";
@@ -33,7 +33,7 @@ import {
   BACKUP_BUNDLE_EXTENSION,
   checkDataFile,
   splitBundle,
-  openWithAccountKey,
+  openWithAccountKeys,
   openWithPasscode,
   parseBackupFile,
 } from "../lib/serverBackupFormat.js";
@@ -308,8 +308,7 @@ export async function openImportBackup({ targetFqdn = null } = {}) {
 
   async function openBackup() {
     if (!state.parsed || state.opened) return;
-    const kek = await deriveServerArchiveKeyFromSeed(session.umk, state.parsed.archiveId);
-    state.opened = await openWithAccountKey(state.parsed, kek);
+    state.opened = await openWithAccountKeys(state.parsed, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
     if (!state.opened) {
       show(ui.passEl);
       ui.passInput.focus();
@@ -629,8 +628,7 @@ export async function openRestoreFromPeers() {
       state.lost = lost;
       state.root = await describePeerRoot({ client: helper ? boxClient(helper) : null, umkSeed: session.umk, serverId: lost });
       const file = parseBackupFile(state.root.archive.backupFile);
-      const kek = await deriveServerArchiveKeyFromSeed(session.umk, file.archiveId);
-      state.opened = await openWithAccountKey(file, kek);
+      state.opened = await openWithAccountKeys(file, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
       if (!state.opened) throw userError(tr("This backup can't be opened with this account's key."));
       const a = state.root.archive;
       const d = state.opened.body.data;

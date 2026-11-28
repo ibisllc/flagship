@@ -12,8 +12,8 @@ import { sensitiveSigner } from "../lib/adminRoot.js";
 import { signAdminOrder } from "../lib/adminSigning.js";
 import { isAdminRootKey } from "../lib/keyCustody.js";
 import { canSignAdminOrders } from "../lib/addServerGate.js";
-import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
-import { parseBackupFile, openWithAccountKey, splitBundle, BACKUP_BUNDLE_EXTENSION } from "../lib/serverBackupFormat.js";
+import { deriveServerArchiveKeyFromSeed, retiredUmksFor } from "../keystore.js";
+import { parseBackupFile, openWithAccountKeys, splitBundle, BACKUP_BUNDLE_EXTENSION } from "../lib/serverBackupFormat.js";
 import {
   ACTION_ORDER,
   RESTORE_ADMIN_ONLY,
@@ -369,8 +369,7 @@ export async function openRestoreMerge({ client, serverDomain, source, onClose }
         file = parseBackupFile(split.backupText);
         data = split.data;
       }
-      const kek = await deriveServerArchiveKeyFromSeed(session.umk, file.archiveId);
-      const opened = await openWithAccountKey(file, kek);
+      const opened = await openWithAccountKeys(file, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
       if (!opened) throw Object.assign(new Error("not-this-account"), { userMessage: tr("This backup wasn't made by this account, so it can't be opened here.") });
       if (data && data.size !== opened.body.data.bytes) throw Object.assign(new Error("short"), { userMessage: tr("This backup is cut short: it ends before its data.") });
       archiveId = file.archiveId;

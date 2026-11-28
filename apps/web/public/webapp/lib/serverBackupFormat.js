@@ -235,6 +235,20 @@ export async function openWithAccountKey(file, accountKek) {
   return { file, body: await openBackupBody(file, key), contentKey: key, via: "account" };
 }
 
+/**
+ * Open with this account's key, then with each key the account had before a change of account key (newest first):
+ * a backup made before the change has its account slot under the older key (docs/account-key-rotation.md).
+ * `umks` is `[current, ...retired]`, `deriveKek(umk, archiveId)` the account-slot key. Null if none opens it.
+ */
+export async function openWithAccountKeys(file, umks, deriveKek) {
+  for (const umk of umks) {
+    if (!(umk instanceof Uint8Array)) continue;
+    const opened = await openWithAccountKey(file, await deriveKek(umk, file.archiveId));
+    if (opened) return opened;
+  }
+  return null;
+}
+
 /** Open with the passcode. Throws `locked` for a wrong one. */
 export async function openWithPasscode(file, passcode) {
   const slot = file.slots.find((s) => s.kind === "passcode");

@@ -4,10 +4,10 @@
 // server (an approved download link), and this device hands it the content
 // key. Every step uses the backup primitives; nothing goes through peers.
 
-import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
+import { deriveServerArchiveKeyFromSeed, retiredUmksFor } from "../keystore.js";
 import { userError } from "./humanError.js";
 import { approveArchiveDownload, commitRestore, newArchiveId, waitForRestore } from "./serverArchive.js";
-import { openWithAccountKey, parseBackupFile, serverRestoreCanonicalBytes } from "./serverBackupFormat.js";
+import { openWithAccountKeys, parseBackupFile, serverRestoreCanonicalBytes } from "./serverBackupFormat.js";
 import { SAVED_PATH, depositKeys, savedView } from "./savedBackups.js";
 
 import { tr } from "./i18n.js";
@@ -75,7 +75,7 @@ export async function moveData({ oldClient, newClient, oldFqdn, newFqdn, umk, si
   // 3. Open the backup file with this account's key.
   const text = await oldClient.fetch(`${SAVED_PATH}/${archiveId}/backup-file`).then((r) => (typeof r === "string" ? r : JSON.stringify(r)));
   const file = parseBackupFile(text);
-  const opened = await openWithAccountKey(file, await deriveServerArchiveKeyFromSeed(umk, archiveId));
+  const opened = await openWithAccountKeys(file, [umk, ...retiredUmksFor(umk)], deriveServerArchiveKeyFromSeed);
   if (!opened) throw userError(tr("This device couldn't open the move's backup."));
   const data = opened.body.data;
   // 4. The new server waits for exactly that backup.
