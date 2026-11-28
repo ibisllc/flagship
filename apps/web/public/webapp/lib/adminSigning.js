@@ -17,6 +17,32 @@ import { isAdminRootKey, setCustodyBindHook, withAdminRoot } from "./keyCustody.
 import { nameChoicePendingFor } from "./chooseName.js";
 import { SENSITIVE_TAGS, canonicalTag, sensitiveSigner } from "./adminRoot.js";
 import { hybridEnvelope, signPqKeyBinding } from "./pqSign.js";
+import { isAdminByGrant } from "./adminByGrant.js";
+import { strictInForce } from "./assurancePolicy.js";
+import { accountReadFetch } from "./accountRead.js";
+import { userError } from "./humanError.js";
+import { tr } from "./i18n.js";
+
+/**
+ * What an admin by grant reads when a strict server would refuse its order. A browser keeps no quantum-safe key
+ * for its own device key (it holds an ML-DSA half only for the admin root, under its passkey), so an order it
+ * signs as an admin by grant has no hybrid half, and a server under quantum-safe protection refuses it.
+ */
+export const STRICT_NEEDS_PQ_SENTENCE = () =>
+  tr("This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.");
+
+/** Whether `.com` serves a strict, enforced installation policy for `serverDomain` (false when it can't tell). */
+export async function serverIsStrict(username, serverDomain, deps = {}) {
+  const f = deps.accountReadFetch ?? accountReadFetch;
+  try {
+    const r = await f(`${deps.apex ?? controlApex()}/api/accounts/${encodeURIComponent(String(username).toLowerCase())}/assurance-policy/installation/${encodeURIComponent(String(serverDomain).toLowerCase())}`, { cache: "no-store" });
+    if (!r.ok) return false;
+    const served = await r.json();
+    return !!served?.state && strictInForce(served.state);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Signs `canonical` with the admin root. Returns `{ signature, signatureHex, pqSignature }`, where
@@ -90,4 +116,22 @@ export async function bindAdminRootPq({ edSeed, mldsaSeed }, deps = {}) {
 /** Wires the binding into lib/keyCustody.js (once, at start-up). */
 export function installAdminRootBinding() {
   setCustodyBindHook((seeds) => bindAdminRootPq(seeds));
+}
+
+/**
+ * An order this browser deposits on `.com` for a server to read (decommission, migration): with the admin root it
+ * carries the hybrid half when the browser holds a bound ML-DSA half; signed by an admin by grant it has none, so
+ * for a strict server it is refused here with a sentence instead of silently by the server. `{ signature, pqSignature }`.
+ */
+export async function signDepositedOrder({ umk, bytes, signWithIrk, username, serverDomain }, deps = {}) {
+  const session = deps.session ?? getSession();
+  const key = session?.adminRootSeed;
+  if (isAdminRootKey(key) && SENSITIVE_TAGS.has(canonicalTag(bytes))) {
+    const s = await (deps.signAdminOrder ?? signAdminOrder)(key, bytes);
+    return { signature: s.signature, pqSignature: s.pqSignature };
+  }
+  if ((deps.isAdminByGrant ?? isAdminByGrant)() && (await (deps.serverIsStrict ?? serverIsStrict)(username, serverDomain))) {
+    throw userError(STRICT_NEEDS_PQ_SENTENCE(), { code: "strict-needs-pq" });
+  }
+  return signedParts(await signWithIrk(umk, bytes));
 }

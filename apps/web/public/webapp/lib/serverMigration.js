@@ -39,6 +39,7 @@
 // SWK-derived status STK, which the migrated box re-derives identically).
 
 import { controlApex } from "./apex.js";
+import { signDepositedOrder } from "./adminSigning.js";
 import {
   buildMailboxAuth,
   buildDecommissionOrder,
@@ -187,11 +188,11 @@ export async function startMigration(args, deps = {}) {
     now: deps.now,
     getRandomValues: deps.getRandomValues,
   });
-  const sig = await signWithIrk(umk, canonicalMigrationOrderBytes(order));
+  const { signature: sig, pqSignature } = await (deps.signDepositedOrder ?? signDepositedOrder)({ umk, bytes: canonicalMigrationOrderBytes(order), signWithIrk, username, serverDomain });
   const mailboxAuth = await buildMailboxAuth({ username, umk, signWithIrk, irkPubHex }, deps);
   const body = await postDeposit(
     `${origin}/api/server/${encodeURIComponent(serverDomain)}/migration`,
-    { ...mailboxAuth, order, signature: toHex(sig) },
+    { ...mailboxAuth, order, signature: toHex(sig), ...(pqSignature ? { pqSignature } : {}) },
     f,
   );
   return { ok: true, order, body };

@@ -30,6 +30,7 @@
 
 import { pinnedStk, trustedStk } from "./serverPins.js";
 import { controlApex } from "./apex.js";
+import { signDepositedOrder } from "./adminSigning.js";
 import {
   get as profileGet,
   set as profileSet,
@@ -316,14 +317,14 @@ export async function depositDecommission(args, deps = {}) {
     now: deps.now,
     getRandomValues: deps.getRandomValues,
   });
-  const sig = await signWithIrk(umk, canonicalDecommissionBytes(order));
+  const { signature: sig, pqSignature } = await (deps.signDepositedOrder ?? signDepositedOrder)({ umk, bytes: canonicalDecommissionBytes(order), signWithIrk, username, serverDomain });
   const signatureHex = toHex(sig);
 
   const mailboxAuth = await buildMailboxAuth(
     { username, umk, signWithIrk, irkPubHex },
     deps,
   );
-  const reqBody = { ...mailboxAuth, order, signature: signatureHex };
+  const reqBody = { ...mailboxAuth, order, signature: signatureHex, ...(pqSignature ? { pqSignature } : {}) };
 
   let resp;
   try {

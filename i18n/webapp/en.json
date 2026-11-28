@@ -16729,5 +16729,9 @@
   "AI providers are reached with classical protection: quantum-safe servers allow them as a labelled exception.": {
     "en": "AI providers are reached with classical protection: quantum-safe servers allow them as a labelled exception.",
     "ctx": "webapp/index.html"
+  },
+  "This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.": {
+    "en": "This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.",
+    "ctx": "webapp/lib/adminSigning.js"
   }
 }

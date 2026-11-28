@@ -129,6 +129,8 @@ export async function deleteServer(args, deps = {}) {
       );
       depositOk = true;
     } catch (e) {
+      // A strict server would never wipe on this browser's order: say so before the name is released.
+      if (e?.code === "strict-needs-pq") throw e;
       console.warn("delete server: decommission deposit failed", e);
       depositOk = false;
     }
