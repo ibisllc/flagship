@@ -53,6 +53,28 @@ describe("finding a lost server's backup", () => {
     const fetchImpl = async () => new Response("{}", { status });
     await expect(pb.describePeerRoot({ client: null, umkSeed: seed, serverId: V.serverId, fetchImpl, comBase: "https://c.test" })).rejects.toThrow(re);
   });
+  it("opens a record sealed before an account-key change with the retired account key", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(V.root.sealed), { status: 200 }));
+    const current = new Uint8Array(32).fill(0x5a);
+    const r = await pb.describePeerRoot({ client: null, umkSeed: current, retiredUmks: [new Uint8Array(32).fill(0x5b), seed], serverId: V.serverId, fetchImpl, comBase: "https://c.test" });
+    expect(r.holders).toBe(1);
+    expect(r.pbkHex).toBe(V.pbkHex);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await expect(pb.describePeerRoot({ client: null, umkSeed: current, retiredUmks: [], serverId: V.serverId, fetchImpl, comBase: "https://c.test" })).rejects.toThrow(/doesn't open/);
+    // A running server is asked with each key in turn; the one it opened with starts the restore.
+    const pbks: string[] = [];
+    const fetch = vi.fn(async (_p: string, init: { body: string }) => {
+      const k = JSON.parse(init.body).pbkHex;
+      pbks.push(k);
+      if (k !== V.pbkHex) throw new Error("The peer backup record doesn't open with this key.");
+      return { serverId: V.serverId, archive: { archiveId: "x" } };
+    });
+    const viaBox = await pb.describePeerRoot({ client: { fetch }, umkSeed: current, retiredUmks: [seed], serverId: V.serverId });
+    expect(pbks).toEqual([await pb.derivePbkHex(current, V.serverId), V.pbkHex]);
+    const start = vi.fn(async () => ({}));
+    await pb.startPeerRestore({ client: { fetch: start }, umkSeed: current, serverId: V.serverId, pbkHex: viaBox.pbkHex });
+    expect(start).toHaveBeenCalledWith("/api/screens/server-restore/from-peers", { method: "POST", body: JSON.stringify({ serverId: V.serverId, pbkHex: V.pbkHex }) });
+  });
   it("starts the new server's fetch with the PBK", async () => {
     const fetch = vi.fn(async () => ({}));
     await pb.startPeerRestore({ client: { fetch }, umkSeed: seed, serverId: V.serverId });

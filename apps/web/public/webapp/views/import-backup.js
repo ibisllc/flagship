@@ -626,7 +626,7 @@ export async function openRestoreFromPeers() {
     try {
       const helper = helperServer(pods, lost);
       state.lost = lost;
-      state.root = await describePeerRoot({ client: helper ? boxClient(helper) : null, umkSeed: session.umk, serverId: lost });
+      state.root = await describePeerRoot({ client: helper ? boxClient(helper) : null, umkSeed: session.umk, retiredUmks: retiredUmksFor(session.umk), serverId: lost });
       const file = parseBackupFile(state.root.archive.backupFile);
       state.opened = await openWithAccountKeys(file, [session.umk, ...retiredUmksFor(session.umk)], deriveServerArchiveKeyFromSeed);
       if (!state.opened) throw userError(tr("This backup can't be opened with this account's key."));
@@ -728,7 +728,7 @@ export async function openRestoreFromPeers() {
             if (st.restore && ["checking", "restoring"].includes(st.restore.state)) break;
             status(tr("{0} is getting the backup from other servers…", name));
             bar(0, null);
-            await startPeerRestore({ client, umkSeed: session.umk, serverId: state.lost });
+            await startPeerRestore({ client, umkSeed: session.umk, serverId: state.lost, pbkHex: state.root.pbkHex });
             await waitForPeerData({
               client,
               isCancelled,

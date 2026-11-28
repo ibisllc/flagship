@@ -73,27 +73,42 @@ export function summaryOfRoot(root) {
  * `.com` itself and opens it (it is public and sealed under a key only the
  * account has).
  */
-export async function describePeerRoot({ client = null, umkSeed, serverId, fetchImpl = null, comBase = null }) {
+export async function describePeerRoot({ client = null, umkSeed, retiredUmks = [], serverId, fetchImpl = null, comBase = null }) {
   const id = String(serverId).trim().toLowerCase();
-  const pbkHex = await derivePbkHex(umkSeed, id);
-  if (client) {
-    const r = await client.fetch(PEER_ROOT_PATH, { method: "POST", body: JSON.stringify({ serverId: id, pbkHex }) });
-    if (!r?.archive) throw userError(tr("No peer backup of that server was found."));
-    return r;
+  // A server backed up before an account-key change sealed its record under the workload key of the account key
+  // that change retired (docs/account-key-rotation.md "Servers"): the current key first, then each retired one.
+  const keys = [umkSeed, ...(retiredUmks ?? [])].filter((k) => k instanceof Uint8Array);
+  let sealed = null;
+  if (!client) {
+    const f = fetchImpl ?? (await import("./comFetch.js")).comFetch;
+    const url = fetchImpl ? `${comBase}/api/peer-backup/root/${encodeURIComponent(id)}` : `/api/peer-backup/root/${encodeURIComponent(id)}`;
+    const res = await f(url);
+    if (res.status === 404) throw userError(tr("No peer backup of that server was found."));
+    if (res.status === 503) throw userError(tr("Peer backup between accounts isn't set up on this server yet."));
+    if (!res.ok) throw userError(tr("Couldn't reach the peer backup record. Try again in a moment."));
+    sealed = await res.json();
   }
-  const f = fetchImpl ?? (await import("./comFetch.js")).comFetch;
-  const url = fetchImpl ? `${comBase}/api/peer-backup/root/${encodeURIComponent(id)}` : `/api/peer-backup/root/${encodeURIComponent(id)}`;
-  const res = await f(url);
-  if (res.status === 404) throw userError(tr("No peer backup of that server was found."));
-  if (res.status === 503) throw userError(tr("Peer backup between accounts isn't set up on this server yet."));
-  if (!res.ok) throw userError(tr("Couldn't reach the peer backup record. Try again in a moment."));
-  return summaryOfRoot(await openSealedRoot(await res.json(), pbkHex, id));
+  let first = null;
+  for (const umk of keys) {
+    const pbkHex = await derivePbkHex(umk, id);
+    try {
+      if (client) {
+        const r = await client.fetch(PEER_ROOT_PATH, { method: "POST", body: JSON.stringify({ serverId: id, pbkHex }) });
+        if (!r?.archive) throw userError(tr("No peer backup of that server was found."));
+        return { ...r, pbkHex };
+      }
+      return { ...summaryOfRoot(await openSealedRoot(sealed, pbkHex, id)), pbkHex };
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  throw first ?? userError(tr("No peer backup of that server was found."));
 }
 
-/** Start the waiting server's fetch of the backup from peers. */
-export async function startPeerRestore({ client, umkSeed, serverId }) {
-  const pbkHex = await derivePbkHex(umkSeed, serverId);
-  return client.fetch(FROM_PEERS_PATH, { method: "POST", body: JSON.stringify({ serverId: String(serverId).trim().toLowerCase(), pbkHex }) });
+/** Start the waiting server's fetch of the backup from peers, with the key `describePeerRoot` found (`pbkHex`). */
+export async function startPeerRestore({ client, umkSeed, serverId, pbkHex = null }) {
+  const key = pbkHex ?? (await derivePbkHex(umkSeed, serverId));
+  return client.fetch(FROM_PEERS_PATH, { method: "POST", body: JSON.stringify({ serverId: String(serverId).trim().toLowerCase(), pbkHex: key }) });
 }
 
 /**
