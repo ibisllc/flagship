@@ -221,6 +221,7 @@ import {
   handleListAccountKeyRotations,
   handleGetUmkRotationDeliveries,
   handleAckUmkRotationDeliveries,
+  handleRolloverKeyAttestation,
   handleRotateDeviceKey,
   handlePutDeviceReceiveKey,
   wrapForwarderAsV12Fanout,
@@ -1119,6 +1120,7 @@ const ROUTE_RE = {
   ACCOUNT_KEY_ROTATIONS_LIST: /^\/api\/users\/([^/]+)\/account-key-rotations$/,
   UMK_ROTATION: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation$/,
   UMK_ROTATION_ACK: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation\/ack$/,
+  ROLLOVER_KEY_ATTESTATION: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/rollover-key-attestation$/,
   DEVICE_KEY_ROTATE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/key$/,
   DEVICE_RECEIVE_KEY: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/receive-key$/,
   ADMIN_ROOT_ATTESTATION: /^\/api\/users\/([^/]+)\/admin-root-attestation$/,
@@ -1188,6 +1190,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ACCOUNT_KEY_ROTATIONS_LIST },
   { re: ROUTE_RE.UMK_ROTATION },
   { re: ROUTE_RE.UMK_ROTATION_ACK },
+  { re: ROUTE_RE.ROLLOVER_KEY_ATTESTATION },
   { re: ROUTE_RE.DEVICE_KEY_ROTATE },
   { re: ROUTE_RE.DEVICE_RECEIVE_KEY },
   { re: ROUTE_RE.ADMIN_ROOT_ATTESTATION },
@@ -3326,6 +3329,13 @@ export async function tryControlPlane(
     const accountId = decodeURIComponent(m[1]!);
     return finish(await handleAckUmkRotationDeliveries(
       accountKeyRotationDeps(storage, env.DB), accountId, decodeURIComponent(m[2]!), directoryAuthorization(request, accountId, path), await readJson(request),
+    ));
+  }
+  if (method === "POST" && (m = path.match(ROUTE_RE.ROLLOVER_KEY_ATTESTATION))) {
+    const accountId = decodeURIComponent(m[1]!);
+    return finish(await handleRolloverKeyAttestation(
+      { ...accountKeyRotationDeps(storage, env.DB), ca, caGate },
+      accountId, decodeURIComponent(m[2]!), directoryAuthorization(request, accountId, path), await readJson(request),
     ));
   }
   if (method === "POST" && (m = path.match(ROUTE_RE.DEVICE_KEY_ROTATE))) {

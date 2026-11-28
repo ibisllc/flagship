@@ -501,6 +501,8 @@ describe("rateLimit — wired into route()", () => {
     expect(endpointFor("POST", "/api/users/alice/share-key-attestation")).toBe("share-key-attestation");
     expect(endpointFor("GET", "/api/users/alice/share-key-attestation")).toBeNull();
     expect(extractUsernameHash("/api/users/Alice/share-key-attestation")).toBe("alice");
+    expect(endpointFor("POST", "/api/accounts/bob/devices/0123/rollover-key-attestation")).toBe("rollover-key-attestation");
+    expect(extractUsernameHash("/api/accounts/Bob/devices/0123/rollover-key-attestation")).toBe("bob");
     // The "Shared with me" inbox is metered per address (security report F1: anonymous writes must not fill D1).
     expect(endpointFor("POST", "/api/share-inbox")).toBe("share-inbox");
     expect(LIMITS["share-inbox"].every((r) => r.axis === "ip")).toBe(true);

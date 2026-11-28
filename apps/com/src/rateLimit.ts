@@ -212,6 +212,10 @@ export type RateLimitEndpoint =
   // CA-signed in return. An honest device asks once per share it accepts; per source and per account
   // (the path names it), so a flood is bounded in signature work and can't be aimed at one account.
   | "share-key-attestation"
+  // A device's rollover-key attestation after an account-key change (POST /api/accounts/<u>/devices/<id>/
+  // rollover-key-attestation, docs/account-key-rotation.md "Other owners' servers"): one per share and per app the
+  // account is in elsewhere, so a device sends a burst once per change; per source and per account.
+  | "rollover-key-attestation"
   // "Shared with me" inbox: list, add, delete under a key .com can't tie to an account (by design), so the address is
   // the only axis; each add stores up to 8 KiB, so a flood must not fill D1 (security report F1, 2026-11-23).
   | "share-inbox"
@@ -567,6 +571,11 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
     { axis: "ip", limit: 10, windowSec: 60 },
     { axis: "ip", limit: 60, windowSec: 3600 },
     { axis: "usernameHash", limit: 30, windowSec: 3600 },
+  ],
+  "rollover-key-attestation": [
+    { axis: "ip", limit: 60, windowSec: 60 },
+    { axis: "ip", limit: 600, windowSec: 3600 },
+    { axis: "usernameHash", limit: 600, windowSec: 3600 },
   ],
   "share-inbox": [
     { axis: "ip", limit: 30, windowSec: 60 },
@@ -1069,6 +1078,9 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/users\/[^/]+\/share-key-attestation$/.test(pathname)) {
     return "share-key-attestation";
   }
+  if (m === "POST" && /^\/api\/accounts\/[^/]+\/devices\/[^/]+\/rollover-key-attestation$/.test(pathname)) {
+    return "rollover-key-attestation";
+  }
   if (m === "POST" && pathname === "/api/share-inbox") {
     return "share-inbox";
   }
@@ -1242,6 +1254,7 @@ export function extractUsernameHash(pathname: string): string | undefined {
     pathname.match(/^\/api\/users\/([^/]+)\/totp\/verify$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/share-key-attestation$/) ??
+    pathname.match(/^\/api\/accounts\/([^/]+)\/devices\/[^/]+\/rollover-key-attestation$/) ??
     pathname.match(/^\/api\/dev\/sample-user\/([^/]+)\/voici-example-page$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/apps\/[^/]+\/voici-name$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/messages-attestation$/);

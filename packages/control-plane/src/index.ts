@@ -15,6 +15,7 @@ export * from "./authCode.js";
 export * from "./serverRegister.js";
 export * from "./boxClaim.js";
 export * from "./pubkeyCert.js";
+export * from "./rolloverKeyAttestation.js";
 export * from "./routing.js";
 export * from "./installEvents.js";
 export * from "./provisionStatus.js";
