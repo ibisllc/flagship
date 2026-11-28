@@ -359,6 +359,7 @@ internal fun ImportBackupRoute(
                     pods = { app.pods.value },
                     clientFor = clientFor,
                     umkSeed = { Keystore.currentUmkSeed() },
+                    retiredUmkSeeds = { Keystore.retiredUmkEpochs().mapNotNull { runCatching { Keystore.retiredUmkSeed(it) }.getOrNull() } },
                 )
             } else null,
             username = app.currentUser.value ?: "you",

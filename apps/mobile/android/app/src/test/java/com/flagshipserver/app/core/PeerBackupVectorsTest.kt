@@ -75,6 +75,19 @@ class PeerBackupVectorsTest {
         }
     }
 
+    @Test fun aRecordFromBeforeAnAccountKeyChangeOpensWithTheRetiredKey() = kotlinx.coroutines.runBlocking {
+        val src = com.flagshipserver.app.viewmodels.LivePeerRestoreSource(
+            pods = { emptyList() }, clientFor = { null }, umkSeed = { ByteArray(32) { 0x5a } },
+            retiredUmkSeeds = { listOf(seed.copyOf()) }, fetchSealed = { sealed },
+        )
+        assertEquals(3L, src.describe(s("serverId")).generation)
+        // The restore that follows asks with the key that opened the record.
+        assertEquals(s("pbkHex"), src.pbkHex(s("serverId")))
+        val none = com.flagshipserver.app.viewmodels.LivePeerRestoreSource(pods = { emptyList() }, clientFor = { null }, umkSeed = { ByteArray(32) { 0x5a } }, fetchSealed = { sealed })
+        assertThrows(PeerBackup.PeerBackupException::class.java) { kotlinx.coroutines.runBlocking { none.describe(s("serverId")) } }
+        Unit
+    }
+
     @Test fun summarisesARecordLikeTheBoxDoes() {
         val sum = PeerBackup.summaryOfRoot(PeerBackup.openSealedRoot(sealed, s("pbkHex"), s("serverId")))
         assertEquals(s("serverId"), sum.serverId)
