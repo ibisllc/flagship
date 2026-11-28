@@ -101,7 +101,6 @@ export async function verifiedDebugGrant(o: {
     ownerIrkPub: o.ownerIrkPub,
     ...(adminRootPub ? { adminRootPub } : {}),
     username: o.username,
-    activeGrants: [],
     now: o.now,
   });
   return ok ? { ok: true, grant } : { ok: false, reason: "the grant isn't signed by the owner" };

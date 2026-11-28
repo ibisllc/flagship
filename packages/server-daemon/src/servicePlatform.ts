@@ -1430,7 +1430,6 @@ export class ServicePlatform {
       ownerIrkPub: this.deps.host.irkPub,
       ...(this.deps.host.adminRootPub ? { adminRootPub: this.deps.host.adminRootPub } : {}),
       username: this.deps.host.username,
-      activeGrants: [],
       now: this.now(),
     });
     if (!adminSigned && !(this.deps.hostIdentityPub && verify(r, signature, this.deps.hostIdentityPub))) {

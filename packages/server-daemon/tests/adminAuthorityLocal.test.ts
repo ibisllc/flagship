@@ -25,6 +25,9 @@ import {
   signPhoneOrder,
   signServerDecommission,
   signServersSelfDelete,
+  signDeviceCapabilityGrant,
+  type AdminGrantView,
+  type DeviceCapabilityGrant,
   type InviteAcceptance,
   type InviteToken,
   type Keypair,
@@ -33,7 +36,7 @@ import {
   type ServerDecommission,
   type ServersSelfDelete,
 } from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "../src/adminAuthorityLocal.js";
+import { authorizeSensitiveOrder, setAdminGrantSource } from "../src/adminAuthorityLocal.js";
 import { decodeAndVerifySelfDeleteCarrier } from "../src/selfDeleteConsumer.js";
 import { decodeAndVerifyDecommissionOrder } from "../src/decommissionConsumer.js";
 import { decodeAndVerifyEntitlementCarrier } from "../src/entitlementRelay.js";
@@ -119,6 +122,55 @@ describe("authorizeSensitiveOrder — the shared gate", () => {
         activeGrants: [],
       }),
     ).toBe(false);
+  });
+});
+
+// ── an admin promoted by grant (docs/account-key-rotation.md "Admins by grant") ──
+describe("an admin by grant signs with its own key", () => {
+  const ADMIN_DEVICE = key(0x44);
+  function grantView(signer: Keypair, scopes: DeviceCapabilityGrant["scopes"] = ["admin"]): AdminGrantView {
+    const grant: DeviceCapabilityGrant = {
+      grantId: "g-1", username: USERNAME, deviceId: "ab".repeat(16), devicePubKey: ADMIN_DEVICE.publicKey,
+      scopes, issuedAt: 1, expiresAt: Date.now() + 86_400_000,
+    };
+    return { grant, signatureHex: hex(signDeviceCapabilityGrant(grant, signer)), signerRoot: "admin-root", revokedAt: null };
+  }
+  const base = {
+    order: { hello: "world" },
+    signature: new Uint8Array(64),
+    verify: (_o: unknown, _s: Uint8Array, pub: Uint8Array) => hex(pub) === hex(ADMIN_DEVICE.publicKey),
+    ownerIrkPub: OWNER_IRK.publicKey,
+    adminRootPub: ADMIN_ROOT.publicKey,
+    username: USERNAME,
+    pq: null,
+  };
+
+  it("takes the device book's admin grants by default, and not for bare-root-only acts", () => {
+    setAdminGrantSource(() => [grantView(ADMIN_ROOT)]);
+    try {
+      expect(authorizeSensitiveOrder(base)).toBe(true);
+      expect(authorizeSensitiveOrder({ ...base, bareRootOnly: true })).toBe(false);
+      expect(authorizeSensitiveOrder({ ...base, activeGrants: [] })).toBe(false);
+      // A self-delete order signed by the admin device's key is admitted the same way.
+      const order: ServersSelfDelete = { username: USERNAME, issuedAt: 1_000 };
+      const sealedHex = utf8ToHex(JSON.stringify({ request: order, signature: hex(signServersSelfDelete(order, ADMIN_DEVICE)) }));
+      expect(decodeAndVerifySelfDeleteCarrier({ sealedHex, ownerIrkPub: OWNER_IRK.publicKey, adminRootPub: ADMIN_ROOT.publicKey, username: USERNAME }).username).toBe(USERNAME);
+    } finally {
+      setAdminGrantSource(null);
+    }
+  });
+
+  it("refuses a grant the admin root did not sign, one without the admin scope, and no grant at all", () => {
+    try {
+      setAdminGrantSource(() => [grantView(NOT_ADMIN)]);
+      expect(authorizeSensitiveOrder(base)).toBe(false);
+      setAdminGrantSource(() => [grantView(ADMIN_ROOT, ["browse"])]);
+      expect(authorizeSensitiveOrder(base)).toBe(false);
+      setAdminGrantSource(null);
+      expect(authorizeSensitiveOrder(base)).toBe(false);
+    } finally {
+      setAdminGrantSource(null);
+    }
   });
 });
 

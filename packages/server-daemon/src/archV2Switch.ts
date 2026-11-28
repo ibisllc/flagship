@@ -206,7 +206,6 @@ export function ownerSwitchAuthorizer(o: {
       ownerIrkPub: o.ownerIrkPub,
       ...(adminRootPub ? { adminRootPub } : {}),
       username: o.username,
-      activeGrants: [],
     });
   };
 }

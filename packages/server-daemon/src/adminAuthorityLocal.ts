@@ -25,12 +25,9 @@ import type { OrgAction, OrgApproval } from "@flagship/protocol";
  *     grant that `requireMasterAdmin` accepts. An owner-IRK-signed order is
  *     REJECTED (the membership IRK is never a master admin).
  *
- * Box-side today the owner's admin device signs sensitive box orders with the
- * BARE admin root, so callers pass `activeGrants: []` (the `signer === adminRoot`
- * path). The delegated-admin-box-side path (a box-local device-grants snapshot,
- * refreshed from `.com` `/api/users/:u/device-grants`) is structurally supported
- * here — pass `activeGrants` when such a snapshot is wired — but is a Phase
- * follow-up; no box-local grant refresh feeds it yet.
+ * A caller that passes no `activeGrants` gets the device book's admin grants
+ * ({@link setAdminGrantSource}), so an admin promoted by grant signs with its own
+ * device key wherever the root is accepted.
  */
 export interface AuthorizeSensitiveOrderArgs<TOrder> {
   /** The parsed order/envelope whose signature is being authorized. */
@@ -52,12 +49,10 @@ export interface AuthorizeSensitiveOrderArgs<TOrder> {
   adminRootPub?: Uint8Array;
   /** The account name (for the delegated-grant username check). */
   username: string;
-  /**
-   * The account's ACTIVE admin device grants (box-local snapshot). Box-side today
-   * this is `[]` (bare-admin-root only); a future box-local grant refresh feeds
-   * the delegated path.
-   */
+  /** The account's ACTIVE admin device grants; defaults to the device book's ({@link setAdminGrantSource}). */
   activeGrants?: readonly AdminGrantView[];
+  /** Take the bare admin root alone, never an admin grant (docs/account-key-rotation.md "Bare admin root only"). */
+  bareRootOnly?: boolean;
   /** ms clock (defaults to the box's authenticated clock, trustedClock.ts); used for grant expiry. */
   now?: number;
   /**
@@ -73,6 +68,26 @@ export interface AuthorizeSensitiveOrderArgs<TOrder> {
    * consulted. `pinned` defaults to the box's current org pin.
    */
   org?: { action: OrgAction; order: Uint8Array; approvals: readonly OrgApproval[]; pinned?: OrgPinned | null };
+}
+
+let adminGrantSource: (() => readonly AdminGrantView[]) | null = null;
+
+/**
+ * Where {@link authorizeSensitiveOrder} reads the account's admin grants when a caller passes none:
+ * the box's device book (accessPrincipals.ts), whose grants it verified under the pinned admin root.
+ * An admin promoted by grant then signs every admin order with its own key, like the root
+ * (docs/account-key-rotation.md "Admins by grant").
+ */
+export function setAdminGrantSource(source: (() => readonly AdminGrantView[]) | null): void {
+  adminGrantSource = source;
+}
+
+function defaultAdminGrants(): readonly AdminGrantView[] {
+  try {
+    return adminGrantSource?.() ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -101,16 +116,16 @@ function classicalSigner<TOrder>(args: AuthorizeSensitiveOrderArgs<TOrder>): str
   }
 
   const adminRootHex = bytesToHex(args.adminRootPub);
-  const grants = args.activeGrants ?? [];
+  // `bareRootOnly` callers (the acts that change who the admins are) take the root alone.
+  const grants = args.bareRootOnly ? [] : (args.activeGrants ?? defaultAdminGrants());
 
   // 1. The bare admin master root signs directly (the box-side owner-admin path).
   if (args.verify(args.order, args.signature, args.adminRootPub)) {
     return requireMasterAdmin(adminRootHex, args.username, adminRootHex, grants, args.now ?? trustedNow()).ok ? adminRootHex : null;
   }
 
-  // 2. A delegated admin device: the order is signed by a device key that holds a
-  //    valid admin-root-signed `admin` grant. (No-op today box-side: `grants` is
-  //    empty until a box-local grants refresh is wired — Phase follow-up.)
+  // 2. An admin by grant: the order is signed by a device key that holds a
+  //    valid admin-root-signed `admin` grant.
   for (const g of grants) {
     const devicePub = g.grant.devicePubKey;
     if (devicePub.length !== 32) continue;

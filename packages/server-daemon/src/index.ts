@@ -269,7 +269,7 @@ import {
   loadEntitlementBundle,
 } from "./entitlementBundleStore.js";
 import { claimEntitlementDeposit, fetchEntitlementViaRelay } from "./entitlementRelay.js";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
+import { authorizeSensitiveOrder, setAdminGrantSource } from "./adminAuthorityLocal.js";
 import { appSqlRunner } from "./dataLayer/appSql.js";
 import { DbWriteLedger, buildOwnerDbHttp } from "./dataLayer/ownerDb.js";
 import { ActivityLog, defaultActivityLogPath } from "./shares/activityLog.js";
@@ -2139,7 +2139,6 @@ async function main(): Promise<void> {
         ownerIrkPub: cfg.irkPublicKey,
         ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
         username: cfg.userId,
-        activeGrants: [],
         now: Date.now(),
       }),
     (id) => servicePlatformRefForServer.current?.byServiceId(id) !== undefined,
@@ -5908,6 +5907,7 @@ async function wireOwnerHandlers(deps: {
   });
   await deviceBook.load();
   deps.accessPrincipals.book = deviceBook;
+  setAdminGrantSource(() => deviceBook.adminGrants());
   if (deps.custodian instanceof KeydCustodian) {
     // Root rewrites keyd's CA keys, then a live read (never the doorbell's replay) brings a fresh list.
     const freshenRevocations = async () => {
