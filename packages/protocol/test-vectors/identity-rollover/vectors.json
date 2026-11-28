@@ -1,0 +1,179 @@
+{
+  "about": "Identity rollovers after an account-key change (packages/protocol/src/identityRollover.ts). Rollover keys: Ed25519 seed HKDF-SHA256(newUMK, salt empty, info `flagship/identity-rollover-key/v1|share|<serverDomain>|<shareId>` or `flagship/identity-rollover-key/v1|app|<accountZone>|<appRef>`). Member keys and app ids are the existing derivations (`flagship/server-share-member/v1|<shareId>`, `flagship/app-aid/v2|<accountZone>|<appRef>`) under the old and the new UMK. Every port reproduces the keys, each statement's `canonical` from its fields and the three signatures (deterministic Ed25519), and the request's canonical bytes and its device-key signature. `refuse` are statements every builder must refuse.",
+  "umk": {
+    "oldSeedHex": "5151515151515151515151515151515151515151515151515151515151515151",
+    "newSeedHex": "5252525252525252525252525252525252525252525252525252525252525252"
+  },
+  "share": {
+    "fields": {
+      "serverDomain": "home.alice.flagship.services",
+      "shareId": "0123456789abcdef0123456789abcdef",
+      "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+      "newMemberPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+      "rolloverKeyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+      "issuedAt": 1795000000100
+    },
+    "canonical": "flagship/server-share-member-rollover/v1|home.alice.flagship.services|0123456789abcdef0123456789abcdef|737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82|6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922|e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5|1795000000100",
+    "keys": {
+      "oldMemberSeedHex": "97c9b240fab87995aaa99ebb9c26fa5fef07a116c1bf62954d56dd3a09b2b556",
+      "newMemberSeedHex": "21a06b75e148e9b1473bae646d1d3d736b7048b623a938ffa3609af75d5fec67",
+      "rolloverSeedHex": "b28d4116e37aff745b491226ede0de7b80bfd77a3a19a8116b59380f354fbc66"
+    },
+    "oldSignature": "10dedb21830996188b923ec8abc9f6a5b5233ee4e5f5d802a05604adfaef6a30c56999393c41f326dc91448a96915c86a398af013336d62568f5f0706e8d250d",
+    "newSignature": "7e2a6f7e2a560c71d0a427c4aa87117cc0ec3550e9efee14ad9832d04fb6bed987179a419bf092c71b59479333a18d457ec7ccd8139853218b4828cb6584170d",
+    "rolloverSignature": "fdab3590307d944733d4fce4220513dd8e14b04fe0a335a64e39add80cd2c1def2123e76f19ed21ec0b2b0d915276cce85ca428217c1faf7c9341625cfb11d0a"
+  },
+  "app": {
+    "fields": {
+      "accountZone": "alice.flagship.services",
+      "appRef": "alice--chess",
+      "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+      "newAidPubHex": "b89f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5",
+      "rolloverKeyPubHex": "514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83",
+      "issuedAt": 1795000000200
+    },
+    "canonical": "flagship/app-aid-rollover/v1|alice.flagship.services|alice--chess|458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a|b89f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5|514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83|1795000000200",
+    "keys": {
+      "oldAidSeedHex": "a8118638d97d361500f1e54ce0d8cbb3b6d449f8db811ef5959b9ce1760e7ccb",
+      "newAidSeedHex": "d8d83150ba8fc000d7036a552c364b9544b2eaf7e3670e6223f129de840c3285",
+      "rolloverSeedHex": "b68aff9bc0cf303dfea15ff0cf1d6da63cdd3e170fa0754e24d72d44cf8a7a1e"
+    },
+    "oldSignature": "6691725f3fbbd6c51e912f28a987ab31416a177ff3bbbb9f9c11ea28c3479937c8fd39bcff189520ca04a3cf5b84290c8236ace6f7a294f0942e18f7529e790e",
+    "newSignature": "0410a8f83ecd083e8bb86feea8efa4b52e6c34a93cd7fb2f392280f0f92ac919ad11858b6e09034d76c4960a8c97ed54b210f6547c010b4120b23240fd615104",
+    "rolloverSignature": "21a1e48ceb7534a708b9a80270108c5bb093f493f37a606284304018531e7df8a7997d988c88e016c12df4e3648c0b8d61afd5304c22b395f966539be8b84a0c"
+  },
+  "request": {
+    "fields": {
+      "username": "bob",
+      "deviceId": "fedcba9876543210fedcba9876543210",
+      "keyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+      "issuedAt": 1795000000000
+    },
+    "canonical": "flagship/rollover-key-attestation-request/v1|bob|fedcba9876543210fedcba9876543210|e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5|1795000000000",
+    "deviceSeedHex": "6161616161616161616161616161616161616161616161616161616161616161",
+    "devicePubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+    "signature": "fd1eabad4c457c585ec427b8f628a63d46e6fdc9ac3201492cbbadb8ffaa59f1d17a51416dfce42630cb9d9deacec775b65fc54d1f132bd70398325759aeab0d"
+  },
+  "refuse": [
+    {
+      "kind": "share",
+      "name": "new key is the old key",
+      "fields": {
+        "serverDomain": "home.alice.flagship.services",
+        "shareId": "0123456789abcdef0123456789abcdef",
+        "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "newMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "rolloverKeyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+        "issuedAt": 1795000000100
+      }
+    },
+    {
+      "kind": "share",
+      "name": "rollover key is the new key",
+      "fields": {
+        "serverDomain": "home.alice.flagship.services",
+        "shareId": "0123456789abcdef0123456789abcdef",
+        "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "newMemberPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+        "rolloverKeyPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+        "issuedAt": 1795000000100
+      }
+    },
+    {
+      "kind": "share",
+      "name": "upper-case share id",
+      "fields": {
+        "serverDomain": "home.alice.flagship.services",
+        "shareId": "0123456789ABCDEF0123456789ABCDEF",
+        "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "newMemberPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+        "rolloverKeyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+        "issuedAt": 1795000000100
+      }
+    },
+    {
+      "kind": "share",
+      "name": "separator in the server name",
+      "fields": {
+        "serverDomain": "home|alice.flagship.services",
+        "shareId": "0123456789abcdef0123456789abcdef",
+        "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "newMemberPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+        "rolloverKeyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+        "issuedAt": 1795000000100
+      }
+    },
+    {
+      "kind": "share",
+      "name": "negative time",
+      "fields": {
+        "serverDomain": "home.alice.flagship.services",
+        "shareId": "0123456789abcdef0123456789abcdef",
+        "oldMemberPubHex": "737a6f258967cc402fca37559ea4cccb1b186d67722d09251dc3bff60dab1e82",
+        "newMemberPubHex": "6734e2ce7014935d1a2675671ddf3be3656f0b54465fea3d91466bd3cb2a0922",
+        "rolloverKeyPubHex": "e0212b78859b95af600d6176f0dac9c1aa9a828b97228075feb02d980be194c5",
+        "issuedAt": -1
+      }
+    },
+    {
+      "kind": "app",
+      "name": "new id is the old id",
+      "fields": {
+        "accountZone": "alice.flagship.services",
+        "appRef": "alice--chess",
+        "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "newAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "rolloverKeyPubHex": "514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83",
+        "issuedAt": 1795000000200
+      }
+    },
+    {
+      "kind": "app",
+      "name": "rollover key is the old id",
+      "fields": {
+        "accountZone": "alice.flagship.services",
+        "appRef": "alice--chess",
+        "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "newAidPubHex": "b89f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5",
+        "rolloverKeyPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "issuedAt": 1795000000200
+      }
+    },
+    {
+      "kind": "app",
+      "name": "app ref with a separator",
+      "fields": {
+        "accountZone": "alice.flagship.services",
+        "appRef": "alice|chess",
+        "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "newAidPubHex": "b89f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5",
+        "rolloverKeyPubHex": "514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83",
+        "issuedAt": 1795000000200
+      }
+    },
+    {
+      "kind": "app",
+      "name": "upper-case zone",
+      "fields": {
+        "accountZone": "Alice.flagship.services",
+        "appRef": "alice--chess",
+        "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "newAidPubHex": "b89f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5",
+        "rolloverKeyPubHex": "514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83",
+        "issuedAt": 1795000000200
+      }
+    },
+    {
+      "kind": "app",
+      "name": "short key",
+      "fields": {
+        "accountZone": "alice.flagship.services",
+        "appRef": "alice--chess",
+        "oldAidPubHex": "458ca395f532c172ab1b50cc1f1b313b4d696b10f2e514a670826eb697c5b42a",
+        "newAidPubHex": "9f9fe612da1c5810b03dcfccb331a11e8c844e22ac46dc3e51363f2a8906e5",
+        "rolloverKeyPubHex": "514fc2ee7a69d729fbe1521900200987f6ffc0ed8a1e4532ac57ff0ceef64e83",
+        "issuedAt": 1795000000200
+      }
+    }
+  ]
+}

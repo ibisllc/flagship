@@ -39,9 +39,13 @@ export const TAG_ACCOUNT_KEY_ATTESTATION = "flagship/account-key-attestation/v1"
 /** Long enough for the owner to confirm a share a week after it was accepted. */
 export const ACCOUNT_KEY_ATTESTATION_TTL_MS = 14 * 24 * 3600_000;
 
-/** Only a per-share key is ever attested: a stable account key would let sharers link the account. */
-export type AccountKeyKind = "share";
-export const ACCOUNT_KEY_KINDS: readonly AccountKeyKind[] = ["share"];
+/**
+ * Only a fresh key is ever attested, never a stable account key (it would let sharers link the account): a per-share
+ * admin key (`share`, an admin vouched for it) or a rollover key (`rollover`, a device current after an account-key
+ * change vouched for it; identityRollover.ts).
+ */
+export type AccountKeyKind = "share" | "rollover";
+export const ACCOUNT_KEY_KINDS: readonly AccountKeyKind[] = ["share", "rollover"];
 
 export interface AccountKeyAttestationBody {
   keyKind: AccountKeyKind;
@@ -97,7 +101,7 @@ export function parseAccountKeyAttestation(v: unknown): AccountKeyAttestation | 
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const r = v as Record<string, unknown>;
   if (r.kind !== "AccountKeyAttestation" || r.version !== 1) return null;
-  if (r.keyKind !== "share") return null;
+  if (r.keyKind !== "share" && r.keyKind !== "rollover") return null;
   if (typeof r.keyPubHex !== "string" || typeof r.signedBy !== "string" || typeof r.signature !== "string") return null;
   if (!HEX64.test(r.signedBy) || !HEX128.test(r.signature)) return null;
   if (!isTime(r.issuedAt) || !isTime(r.expiresAt)) return null;

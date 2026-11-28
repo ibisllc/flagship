@@ -25,6 +25,10 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/disk-rekey/v1": "vectors: test-vectors/server-rekey diskCarriers (admin root and new-IRK confirmation; serverRekeyConsumer refuses a missing or wrong confirmation, rekeyDeposit.test.ts at .com)",
   "flagship/disk-rekey-key/v1": "aad: the plaintext shape of a disk re-key's seal (keyd's disk-rekey-key unseal purpose; bound to the box name and epoch, diskRekey.test.ts and keyd.test.ts)",
   "flagship/luks-rekey-confirm/v1": "vectors: test-vectors/account-key-rotation luksRekeyConfirm (verifyRekey: field change, wrong signer)",
+  "flagship/server-share-member-rollover/v1": "vectors: test-vectors/identity-rollover share + refuse (identityRollover.test.ts: each of the three signatures, a forged new key, the attestation's kind, CA and time; memberRollover.test.ts on the box: replay, fork, ended share)",
+  "flagship/app-aid-rollover/v1": "vectors: test-vectors/identity-rollover app + refuse (identityRollover.test.ts; appAidRollover.test.ts on the box: replay, forged, one side only, a rolled id signing in)",
+  "flagship/rollover-key-attestation-request/v1": "vectors: test-vectors/identity-rollover request (wrong key named; .com rolloverKeyAttestation.test.ts: removed device, other device id, never-rotated account, stale)",
+  "flagship/identity-rollover-key/v1": "kdf: the per-relationship rollover key under the new account key (test-vectors/identity-rollover)",
   "flagship/admin-root-attestation/v1": "vectors: test-vectors/account-key-rotation adminRootAttestation cases (another epoch, account key or account, either signature by another key, another root named)",
   // ---- bespoke (envelopeForgery.hybrid.test.ts)
   "flagship/hybrid-sig/ed25519-mldsa65/v1": "bespoke AT-ENV-20 (splice, strip, purpose swap, key-half substitution)",
