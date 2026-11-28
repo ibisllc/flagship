@@ -170,8 +170,9 @@ class UpdateServerViewModel(
             val pq = if (!com.flagshipserver.app.keystore.QuantumSafetyService.anyStrict(username)) {
                 null
             } else if (orderKey != null) {
-                com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(username, "admin-root", canonical, orderKey,
-                    com.flagshipserver.app.keystore.Keystore.adminRootPubHex().orEmpty())
+                // The admin root, or an admin by grant's own device key (its `device` ML-DSA half).
+                com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(username, canonical, orderKey,
+                    com.flagshipserver.app.keystore.Keystore.adminSigningPubHex())
             } else {
                 com.flagshipserver.app.keystore.QuantumSafetyService.pqSignature(username, "account-irk", canonical, irk, pub)
             }

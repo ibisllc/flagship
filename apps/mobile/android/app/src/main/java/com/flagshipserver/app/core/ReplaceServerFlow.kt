@@ -79,7 +79,8 @@ object ReplaceServerFlow {
                 issuedAt = issuedAt,
             ),
             signature = HexUtil.encode(sig),
-            pqSignature = com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(username, canonical, orderKey ?: irk),
+            pqSignature = com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(username, canonical, orderKey ?: irk,
+                if (orderKey != null) com.flagshipserver.app.keystore.Keystore.adminSigningPubHex() else com.flagshipserver.app.keystore.Keystore.irkPubHexIfKnown()),
         )
     }
 }

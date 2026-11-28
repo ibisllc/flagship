@@ -110,17 +110,21 @@ object QuantumSafetyService {
      * when it is an admin by grant (its `device` ML-DSA key), else the account key. A `.com` deposit
      * reaches a strict box no quantum-safe way, so it needs this (pq-suites.md §21.1).
      */
-    fun orderPqSignature(username: String, canonical: ByteArray, key: Ed25519Sign): PqSignatureWire? {
+    fun orderPqSignature(username: String, canonical: ByteArray, key: Ed25519Sign, keyPubHex: String? = null): PqSignatureWire? {
         if (!anyStrict(username)) return null
         val root = runCatching { Keystore.adminRootPubHex() }.getOrNull()
-        if (runCatching { Keystore.hasAdminRoot() }.getOrDefault(false) && root != null) return pqSignature(username, "admin-root", canonical, key, root)
+        val signer = keyPubHex?.lowercase()
+        // [keyPubHex] names the key [key] is; without it, the admin root when this phone holds it, else the account key.
+        if (root != null && (signer == root.lowercase() || (signer == null && runCatching { Keystore.hasAdminRoot() }.getOrDefault(false)))) {
+            return pqSignature(username, "admin-root", canonical, key, root)
+        }
         val grant = runCatching { Keystore.adminGrantDeviceKey() }.getOrNull()
         val grantDevice = runCatching { Keystore.adminGrantDeviceId() }.getOrNull()
-        if (grant != null && grantDevice != null) {
-            // The device key signs only when it is the key the order was signed with (a non-admin order uses the IRK).
-            pqSignature(username, "device", canonical, key, grant.pubHex, subjectId = grantDevice)?.let { return it }
+        if (grant != null && grantDevice != null && signer == grant.pubHex.lowercase()) {
+            return pqSignature(username, "device", canonical, key, grant.pubHex, subjectId = grantDevice)
         }
         val irk = runCatching { Keystore.irkPubHexIfKnown() }.getOrNull() ?: return null
+        if (signer != null && signer != irk.lowercase()) return null
         return pqSignature(username, "account-irk", canonical, key, irk)
     }
 

@@ -358,7 +358,7 @@ object AccountKeyService {
         val irk = Keystore.deriveIRK(com.flagshipserver.app.core.FSStrings.get(com.flagshipserver.app.R.string.authorize_flagship))
         val irkPubHex = Keystore.irkPubHexIfKnown() ?: return
         for (t in rekeyTargets(u)) {
-            val token = deps.sessions.sessionToken(t.serverDomain) ?: continue
+            val token = deps.sessions.sessionToken(com.flagshipserver.app.core.PodInfo.podId(t.serverDomain)) ?: continue
             runCatching {
                 val order = com.flagshipserver.app.core.CreateTimePairing.build(t.serverDomain, irk, token = token)
                 deps.mailbox.depositPairing(t.serverDomain, com.flagshipserver.app.core.PairingOrderDeposit.buildDeposit(u, t.serverDomain, order.pairingOrderJson, t.boxPub, irk, irkPubHex))

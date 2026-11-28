@@ -151,6 +151,7 @@ fun AccountDeletionScreen(nav: NavController) {
                                     ),
                                     pqSignature = com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(
                                         username, ServersSelfDeleteOrder.canonicalBytes(username, issuedAt), irk,
+                                        com.flagshipserver.app.keystore.Keystore.irkPubHexIfKnown(),
                                     ),
                                 )
                             } else {
