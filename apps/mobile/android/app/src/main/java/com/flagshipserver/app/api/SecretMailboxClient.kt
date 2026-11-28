@@ -31,6 +31,13 @@ interface SecretMailboxClient {
      *  the phone. 404 → no sealed key on file. Stays on the identity plane. */
     suspend fun fetchSealedLuksKey(serverDomain: String, username: String): SealedLuksKeyResponse
 
+    /** POST /api/server/:host/rekey-deposit — an admin-root-signed re-key after an account-key change
+     *  (docs/account-key-rotation.md "Servers"). Returns the HTTP status (0 when it never got one). */
+    suspend fun postRekeyDeposit(serverDomain: String, carrier: kotlinx.serialization.json.JsonObject): Int = 0
+
+    /** POST /api/server/:host/sealed-luks-key/rekey — the disk key sealed again to the new account key. */
+    suspend fun postSealedLuksKeyRekey(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int = 0
+
     /** GET /api/server/:host/boot-key: the STK-signed binding of the box's boot key, or null when
      *  the box has none (404). Public; the caller verifies it under the pinned STK. */
     suspend fun fetchBootKeyBinding(serverDomain: String): com.flagshipserver.app.core.BootKeyBindingWire? = null
@@ -916,6 +923,20 @@ class LiveSecretMailboxClient(
             )
         }
     }
+
+    override suspend fun postRekeyDeposit(serverDomain: String, carrier: kotlinx.serialization.json.JsonObject): Int =
+        postStatus("$base/api/server/${java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")}/rekey-deposit",
+            kotlinx.serialization.json.buildJsonObject { put("deposit", carrier) }.toString())
+
+    override suspend fun postSealedLuksKeyRekey(serverDomain: String, body: kotlinx.serialization.json.JsonObject): Int =
+        postStatus("$base/api/server/${java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")}/sealed-luks-key/rekey", body.toString())
+
+    private suspend fun postStatus(url: String, json: String): Int = runCatching {
+        transport.execute(
+            method = "POST", url = url, body = json.toByteArray(Charsets.UTF_8), contentType = "application/json",
+            accept = (200..599).toSet(),
+        ).status
+    }.getOrDefault(0)
 
     override suspend fun fetchBootKeyBinding(serverDomain: String): com.flagshipserver.app.core.BootKeyBindingWire? {
         val encoded = java.net.URLEncoder.encode(serverDomain.lowercase(), "UTF-8")

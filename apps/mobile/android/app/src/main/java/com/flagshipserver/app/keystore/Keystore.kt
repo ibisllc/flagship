@@ -1005,6 +1005,9 @@ object Keystore {
         return sessionAccountDeviceKey(r[0], r[1])
     }
 
+    /** The device id of this device's admin grant, while it holds one. */
+    fun adminGrantDeviceId(): String? = if (hasAdminGrant()) adminGrantRecord()?.get(1) else null
+
     /** The public key admin orders from this device are signed with: the admin root's, or the admin-grant device key's. */
     fun adminSigningPubHex(): String? = if (hasAdminRoot()) adminRootPubHex() else adminGrantDeviceKey()?.pubHex
 
@@ -1020,6 +1023,8 @@ object Keystore {
     private const val KEY_RECEIVE_PUB = "account.receive.pub"
     private const val KEY_RECEIVE_PUBLISHED = "account.receive.published"
     private const val KEY_PENDING_ROTATION = "account.key.pending"
+    private const val KEY_SERVER_REKEYS = "serverRekeys.v1"
+    private const val KEY_DISK_RESEAL = "diskKeyReseal.v1"
     private const val KEY_DEVICE_KEY_MIGRATED = "account.device.key.random"
 
     fun accountKeyEpoch(): Long = requirePrefs().getString(pkey(KEY_ACCOUNT_KEY_EPOCH), null)?.toLongOrNull()?.takeIf { it >= 0 } ?: 0L
@@ -1113,6 +1118,24 @@ object Keystore {
     fun pendingRotationUmk(): ByteArray? = readSeed(pkey(SeedVault.UMK_PENDING))?.takeIf { it.size == 32 }
 
     fun pendingRotationAdminRoot(): ByteArray? = readSeed(pkey(SeedVault.ADMIN_ROOT_PENDING))?.takeIf { it.size == 32 }
+
+    /** Server re-keys `.com` has not taken yet (docs/account-key-rotation.md "Servers"): sealed to the servers, not secret. */
+    fun serverRekeyOutbox(): String? = requirePrefs().getString(pkey(KEY_SERVER_REKEYS), null)
+
+    fun setServerRekeyOutbox(json: String?) {
+        val e = requirePrefs().edit()
+        if (json == null) e.remove(pkey(KEY_SERVER_REKEYS)) else e.putString(pkey(KEY_SERVER_REKEYS), json)
+        e.commit()
+    }
+
+    /** A disk-key reseal still to finish after a change this device made (the change's public fields), or null. */
+    fun diskResealPending(): String? = requirePrefs().getString(pkey(KEY_DISK_RESEAL), null)
+
+    fun setDiskResealPending(json: String?) {
+        val e = requirePrefs().edit()
+        if (json == null) e.remove(pkey(KEY_DISK_RESEAL)) else e.putString(pkey(KEY_DISK_RESEAL), json)
+        e.commit()
+    }
 
     fun clearPendingRotation() {
         val e = requirePrefs().edit()

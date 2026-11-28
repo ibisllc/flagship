@@ -61,6 +61,10 @@ class RotateAccountKeyViewModel(
         fun adminHybrid(user: String, rootSeed: ByteArray, rootPub: String): ((String, ByteArray) -> ByteArray)?
         suspend fun migrateOwnKey(server: FlagshipServerClient, user: String, deviceId: String, name: String?)
         suspend fun promote(server: FlagshipServerClient, user: String, deviceId: String, name: String?, r: AccountKeyRotation.Rotation)
+        /** The servers whose keys come from the account key (docs/account-key-rotation.md "Servers"). */
+        suspend fun rekeyTargets(user: String): List<com.flagshipserver.app.core.ServerRekeys.Target> = emptyList()
+        /** After `.com` applied the change: the servers' re-keys, the disk keys sealed again, this device paired again. */
+        suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) {}
 
         object Device : Keys {
             override fun hasAdminRoot() = Keystore.hasAdminRoot()
@@ -77,6 +81,9 @@ class RotateAccountKeyViewModel(
                 QuantumSafetyService.rootSigner(user, "admin-root", Ed25519Sign(rootSeed), rootPub)
             override suspend fun migrateOwnKey(server: FlagshipServerClient, user: String, deviceId: String, name: String?) =
                 AccountKeyService.migrateDeviceKey(server, user, deviceId, name)
+            override suspend fun rekeyTargets(user: String) = AccountKeyService.rekeyTargets(user)
+            override suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) =
+                AccountKeyService.afterRotation(user, oldUmk, newUmk, r, items)
             override suspend fun promote(server: FlagshipServerClient, user: String, deviceId: String, name: String?, r: AccountKeyRotation.Rotation) =
                 AccountKeyService.promote(server, user, deviceId, name, r)
         }
@@ -219,6 +226,10 @@ class RotateAccountKeyViewModel(
                 oldUmk = oldUmk, newUmk = newUmk, scheme = AccountKeyRotation.IrkScheme.ANDROID, plan = p, authority = authority,
                 strict = strict, directory = dir, issuedAt = issuedAt, newIrkMldsaSeed = irkMl,
             ))
+            // Each server's re-keys, signed by the root the servers pin after the change (hybrid when this device can).
+            val rekeys = runCatching {
+                com.flagshipserver.app.core.ServerRekeys.build(keys.rekeyTargets(username), built.rotation.toEpoch, oldUmk, newUmk, issuedAt, authority.signer, authority.hybrid)
+            }.getOrDefault(emptyList())
             keys.stage(newUmk, newRoot, built.body.toString())
             try {
                 server.applyAccountKeyRotation(username, built.body)
@@ -237,6 +248,7 @@ class RotateAccountKeyViewModel(
                 }
             }
             keys.promote(server, username, deviceId, deviceName(), built.rotation)
+            runCatching { keys.afterRotation(username, oldUmk, newUmk, built.rotation, rekeys) }
             rotationDraft?.let { QuantumSafetyService.keepRotatedRootSeed(username, authority.pubHex, it) }
             irkMl?.let { ml ->
                 runCatching { QuantumSafetyService.pqKeys?.importSeed("account-irk", username.lowercase(), built.rotation.newIrkPubHex, ml, now()) }
@@ -297,7 +309,7 @@ class RotateAccountKeyViewModel(
             servers: List<Pair<String, com.flagshipserver.app.api.AccountKeyBoxStatus?>>,
         ): Progress {
             val withName = dir.selfProfiles.map { it.deviceId.lowercase() }.toSet()
-            val onNew = servers.filter { (it.second?.trustedEpoch ?: -1) >= epoch }
+            val onNew = servers.filter { (it.second?.trustedEpoch ?: -1) >= epoch && it.second?.rekeyDue.isNullOrEmpty() }
             return Progress(
                 devicesUpdated = kept.count { it.lowercase() in withName },
                 devicesTotal = kept.size,

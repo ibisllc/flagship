@@ -246,11 +246,13 @@ class AccountKeyRotationFlowTest {
             "home" to AccountKeyBoxStatus(trustedEpoch = 1, capability = AccountKeyRotationFlow.CAPABILITY),
             "cabin" to AccountKeyBoxStatus(trustedEpoch = 0, capability = AccountKeyRotationFlow.CAPABILITY, rekeyDue = listOf("luks")),
             "attic" to null,
+            // On the new epoch but still waiting for its keys to be replaced: not counted yet.
+            "barn" to AccountKeyBoxStatus(trustedEpoch = 1, capability = AccountKeyRotationFlow.CAPABILITY, rekeyDue = listOf("swk")),
         ))
         assertEquals(1, p.devicesUpdated); assertEquals(2, p.devicesTotal)
-        assertEquals(1, p.serversOnNewKey); assertEquals(3, p.serversTotal)
-        assertEquals(listOf("cabin", "attic"), p.waitingFor)
-        assertEquals(listOf("cabin" to listOf("luks")), p.rekeyDue)
+        assertEquals(1, p.serversOnNewKey); assertEquals(4, p.serversTotal)
+        assertEquals(listOf("cabin", "attic", "barn"), p.waitingFor)
+        assertEquals(listOf("cabin" to listOf("luks"), "barn" to listOf("swk")), p.rekeyDue)
         assertFalse(p.complete)
     }
 }

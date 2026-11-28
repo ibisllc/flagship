@@ -552,6 +552,8 @@ class MainActivity : FragmentActivity() {
         }
         // docs/account-key-rotation.md: a new account key from an admin device, a staged hop of this device's own,
         // the receive key and the random device key; none of it prompts.
+        if (useLive) com.flagshipserver.app.keystore.AccountKeyService.rekeyDeps =
+            com.flagshipserver.app.keystore.AccountKeyService.RekeyDeps(liveMailbox, sessionStore)
         if (useLive) com.flagshipserver.app.keystore.AccountKeyService.wake = {
             if (!appState.isDemoAccountNow()) com.flagshipserver.app.keystore.AccountKeyService.onUnlockOrWake(
                 liveFlagshipServer, appState.currentUser.value, appState.activeProfile?.deviceId?.lowercase(), appState.activeProfile?.deviceDisplayName,

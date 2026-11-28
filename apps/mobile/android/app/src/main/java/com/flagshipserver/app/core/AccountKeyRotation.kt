@@ -387,6 +387,57 @@ object AccountKeyRotation {
         return verifyEd(signatureHex, msg, signerPubHex)
     }
 
+    // ── Server re-key carriers (packages/protocol/src/serverRekey.ts) ──
+
+    const val TAG_SWK_COMMIT = "flagship/swk-commit/v1"
+
+    /** SHA-256(UTF-8("flagship/swk-commit/v1|") || SWK), lowercase hex. */
+    fun swkCommitHex(swk: ByteArray): String {
+        need(swk.size == 32, "swk")
+        return sha256Hex("$TAG_SWK_COMMIT|".toByteArray(Charsets.UTF_8) + swk)
+    }
+
+    /** The hybrid half as the lane carries it (`{ suite, signature }`), from a (purpose, payload) signer. */
+    private fun pqSignatureOf(hybrid: ((String, ByteArray) -> ByteArray)?, canonical: ByteArray, purpose: String): JsonObject? =
+        hybrid?.let { h -> buildJsonObject { put("suite", PqTrust.SUITE_HYBRID); put("signature", PqHex.encode(h(purpose, canonical))) } }
+
+    /** A box's CGK re-key carrier, sealed to its identity and signed by the admin root (randomness for vectors only). */
+    fun cgkRekeyCarrier(
+        serverDomain: String, toEpoch: Long, cgk: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        adminRoot: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
+        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+    ): JsonObject {
+        need(cgk.size == 32, "cgk")
+        val domain = serverDomain.lowercase()
+        val sealed = PqHex.encode(sealEd25519(cgk, boxIdentityPub, ephPriv, nonce))
+        val canonical = canonicalCgkRekey(domain, toEpoch, sealed, issuedAt)
+        return buildJsonObject {
+            put("kind", "cgk-rekey")
+            put("rekey", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("sealedHex", sealed); put("issuedAt", issuedAt) })
+            put("signatureHex", PqHex.encode(adminRoot(canonical)))
+            pqSignatureOf(hybrid, canonical, TAG_CGK_REKEY)?.let { put("pqSignature", it) }
+        }
+    }
+
+    /** A box's SWK re-key carrier: the replaced key's commitment, the new key sealed to the box, signed by the admin root. */
+    fun swkRekeyCarrier(
+        serverDomain: String, toEpoch: Long, oldSwk: ByteArray, newSwk: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        adminRoot: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
+        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+    ): JsonObject {
+        need(newSwk.size == 32, "swk")
+        val domain = serverDomain.lowercase()
+        val commit = swkCommitHex(oldSwk)
+        val sealed = PqHex.encode(sealEd25519(newSwk, boxIdentityPub, ephPriv, nonce))
+        val canonical = canonicalSwkRekey(domain, toEpoch, commit, sealed, issuedAt)
+        return buildJsonObject {
+            put("kind", "swk-rekey")
+            put("rekey", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("oldSwkCommitHex", commit); put("sealedHex", sealed); put("issuedAt", issuedAt) })
+            put("signatureHex", PqHex.encode(adminRoot(canonical)))
+            pqSignatureOf(hybrid, canonical, TAG_SWK_REKEY)?.let { put("pqSignature", it) }
+        }
+    }
+
     // ── The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later") ──
 
     const val TAG_ADMIN_ROOT_ATTESTATION = "flagship/admin-root-attestation/v1"
