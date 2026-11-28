@@ -46,6 +46,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/org-box-kem/v1",
   // An org box's signed Activity log head (docs/enterprise-accounts.md §11), for the audit export.
   "flagship/org-box-log-head/v1",
+  // An org box minting its org read token (docs/account-read-token.md "Org routes").
+  "flagship/org-read-token-request/v1",
   "flagship/put-sealed-luks-key/v1",
   "flagship/boot-suspension/v1",
   "flagship/boot-auth/v1",
