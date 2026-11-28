@@ -231,15 +231,17 @@ export const WEB_ACCOUNT: readonly Scenario[] = [
   ),
   row(
     "web-total-settings-trusted-devices-danger",
-    "Trusted devices: Replace device starts its 3-second countdown and Cancel stops it with nothing sent; Wipe & restart opens the same sheet; Add device opens pairing.",
-    "gym account Trusted devices: Replace device counts down and Cancel stops it, Add device opens pairing",
+    "Trusted devices: the list has no Replace or Wipe buttons; Add device opens pairing; Account security's Reset account keys starts its countdown and Cancel stops it with nothing sent.",
+    "gym account Trusted devices: no Replace or Wipe on the list, Reset account keys counts down in Account security and Cancel stops it, Add device opens pairing",
     [
-      ["Replace device → Replace → Cancel.", "#replace-device-btn"],
-      ["Wipe & restart → Cancel.", "#wipe-restart-btn"],
       ["Add device.", "#trusted-devices-add"],
+      ["Account security → Reset account keys → Reset → Cancel.", "#account-security-reset-keys"],
     ],
-    [{ describe: "Add device", handle: "#view-add-device", expect: "present" }],
-    [["replace-countdown", "The countdown."]],
+    [
+      { describe: "Add device", handle: "#view-add-device", expect: "present" },
+      { describe: "No Replace or Wipe on the list", handle: "#replace-device-btn, #wipe-restart-btn", expect: "absent" },
+    ],
+    [["reset-keys-countdown", "The countdown."]],
     "D4",
   ),
   row(
