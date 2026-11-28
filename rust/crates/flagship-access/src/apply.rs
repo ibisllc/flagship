@@ -544,6 +544,7 @@ pub fn apply_entry(
             Verified::Share {
                 share_id,
                 member_pub,
+                former,
                 level,
                 label,
                 server_domain,
@@ -552,6 +553,7 @@ pub fn apply_entry(
             } => {
                 let rec = CoManagerRecord {
                     pub_hex: member_pub,
+                    former,
                     level,
                     label,
                     server_domain,

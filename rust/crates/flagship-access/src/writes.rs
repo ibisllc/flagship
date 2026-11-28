@@ -327,6 +327,15 @@ pub fn handle_store_mutate(p: &WritePaths, a: &Value) -> Result<Value, String> {
                         server_domain: text(rec, "serverDomain")?.to_owned(),
                         issued_at: issued,
                         ended: rec.get("ended").and_then(Value::as_bool) == Some(true),
+                        former: rec
+                            .get("former")
+                            .and_then(Value::as_array)
+                            .map(|a| a
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_lowercase)
+                                .collect())
+                            .unwrap_or_default(),
                     }
                 )
             )

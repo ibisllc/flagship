@@ -25,9 +25,12 @@ import {
   signRevokeServiceInvite,
   signServerShareAccept,
   signServerShareGrant,
+  signServerShareLeave,
   signServerShareRevoke,
   signServiceAccessModeV2,
   signServiceAllowRemoveV2,
+  signAccountKeyAttestation,
+  signShareMemberRollover,
   verifyServerShareGrant,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -37,7 +40,7 @@ import { AccessJournal, type AccessEntry } from "../src/accessJournal.js";
 import { authorizeSensitiveOrder } from "../src/adminAuthorityLocal.js";
 import { buildRankEntryApplier } from "../src/memberRoles.js";
 import { buildServiceAccessHttp, ServiceAccessStore } from "../src/serviceAccess.js";
-import { ShareStore } from "../src/shares/shareStore.js";
+import { ShareStore, memberKey } from "../src/shares/shareStore.js";
 
 const FILE = new URL("../test-vectors/access-writes.json", import.meta.url);
 const NOW = 1_800_000_000_000;
@@ -63,6 +66,20 @@ const member = key(0x81);
 const otherMember = key(0x82);
 const endedMember = key(0x83);
 const remoteMember = key(0x84);
+const movedMember = key(0x85);
+const movedTo = key(0x86);
+const remoteMovedTo = key(0x87);
+const rolloverKey = key(0x88);
+const evilTo = key(0x89);
+/** A member key's move after the member changed their account key (identityRollover.ts); the CA attestation is the daemon's to check. */
+function moveOf(domain: string, shareId: string, from: Keypair, to: Keypair, signers: { old?: Keypair; new?: Keypair } = {}) {
+  const r = { serverDomain: domain, shareId, oldMemberPubHex: hex(from.publicKey), newMemberPubHex: hex(to.publicKey), rolloverKeyPubHex: hex(rolloverKey.publicKey), issuedAt: NOW - 700 };
+  const att = signAccountKeyAttestation({ keyKind: "rollover", keyPubHex: r.rolloverKeyPubHex, issuedAt: NOW - 800, expiresAt: NOW + 1e9 }, key(0xca));
+  const s = signShareMemberRollover(r, { old: from, new: to, rollover: rolloverKey }, att);
+  if (signers.old) s.oldSignature = hex(ed.sign(new TextEncoder().encode("x"), signers.old.privateKey));
+  if (signers.new) s.newSignature = s.oldSignature;
+  return s as unknown as Record<string, unknown>;
+}
 const person = (n: number) => deriveAccountId({ seed: new Uint8Array(32).fill(n) });
 const [friend, friend2, friend3, friend4, contact] = [person(21), person(22), person(23), person(24), person(25)];
 
@@ -117,6 +134,8 @@ function sharesFor(owner: Keypair) {
       held(endedMember, "2".repeat(32), owner),
       held(stranger, "3".repeat(32), owner, { acceptBy: forged }),
       held(stranger, "4".repeat(32), stranger),
+      { ...held(movedMember, "6".repeat(32), owner), rollovers: [moveOf(DOMAIN, "6".repeat(32), movedMember, movedTo)] },
+      { ...held(evilTo, "7".repeat(32), owner), rollovers: [moveOf(DOMAIN, "7".repeat(32), evilTo, movedMember, { new: evilTo })] },
     ],
     ended: [{ shareId: "2".repeat(32), label: "gone", endedAt: NOW - 10, reason: "left" }],
     endsCursor: 0,
@@ -161,11 +180,11 @@ async function boxFor(pinned: boolean) {
   await shares.load();
   const principals = new AccessPrincipals(hex(ownerAid.publicKey));
   principals.book = book;
-  principals.shares = () => shares.list().map((h) => ({ shareId: h.grant.shareId, memberPubHex: h.grant.memberPubHex, label: h.grant.label, level: h.grant.level }));
+  principals.shares = () => shares.list().map((h) => ({ shareId: h.grant.shareId, memberPubHex: memberKey(h), label: h.grant.label, level: h.grant.level }));
   return { dir, files, book, principals };
 }
 
-const KEYS: Record<string, Keypair | string> = { irk, ownerAid, root, adminDev, laptop, tablet, revokedDev, forged, twice, stranger, member, otherMember, endedMember, upper: hex(adminDev.publicKey).toUpperCase() };
+const KEYS: Record<string, Keypair | string> = { irk, ownerAid, root, adminDev, laptop, tablet, revokedDev, forged, twice, stranger, member, otherMember, endedMember, movedMember, movedTo, evilTo, upper: hex(adminDev.publicKey).toUpperCase() };
 
 async function peopleCase(pinned: boolean) {
   const box = await boxFor(pinned);
@@ -219,9 +238,14 @@ const rankE = (target: string, rank: string, signer: Keypair, at: number): Acces
 };
 const withdrawE = (invite: string, signer: Keypair, at: number): AccessEntry => ({ kind: "withdraw", revoke: { inviteId: invite, issuedAt: at }, signature: S(signRevokeServiceInvite({ inviteId: invite, issuedAt: at }, signer)) });
 const REMOTE_SHARE = "5".repeat(32);
-function shareE(m: Keypair, owner: Keypair, end?: Keypair): AccessEntry {
+function shareE(m: Keypair, owner: Keypair, end?: Keypair, rollovers?: Record<string, unknown>[], leaveBy?: Keypair): AccessEntry {
   const g = { serverDomain: OTHER, shareId: REMOTE_SHARE, memberPubHex: hex(m.publicKey), level: "manage" as const, unlockAtBoot: false, seeAppData: false, label: "Remote", issuedAt: NOW - 950 };
   const e: Record<string, unknown> = { kind: "share", grant: g, signature: S(signServerShareGrant(g, owner)) };
+  if (rollovers) e.rollovers = rollovers;
+  if (leaveBy) {
+    const l = { serverDomain: OTHER, shareId: REMOTE_SHARE, memberPubHex: hex(leaveBy.publicKey), issuedAt: NOW - 90 };
+    e.end = { kind: "leave", leave: l, signature: S(signServerShareLeave(l, leaveBy)) };
+  }
   if (end) {
     const r = { serverDomain: OTHER, shareId: REMOTE_SHARE, issuedAt: NOW - 100 };
     e.end = { kind: "revoke", revoke: r, signature: S(signServerShareRevoke(r, end)) };
@@ -318,6 +342,15 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
     steps: [
       A(modeE("restricted", irk, NOW - 900), "the owner key is the admin here"),
       A(modeE("open", root, NOW - 800), "a root this box does not pin"),
+      A(shareE(remoteMember, irk), "a co-manager of another server"),
+      A(joinE(remoteMember, inv(4), friend3, NOW - 750), "a join through that co-manager's invite"),
+      A(shareE(remoteMember, irk, undefined, [moveOf(OTHER, REMOTE_SHARE, remoteMember, evilTo, { new: evilTo })]), "a move signed by the old key only"),
+      A(shareE(remoteMember, irk, undefined, [moveOf(OTHER, REMOTE_SHARE, remoteMember, remoteMovedTo)]), "the co-manager changed their account key: the share follows the new key"),
+      A(shareE(remoteMember, irk), "the grant without the move is no newer"),
+      A(joinE(remoteMember, inv(5), friend4, NOW - 740), "a link the old key made after the move lets nobody new in"),
+      A(joinE(remoteMovedTo, inv(6), friend4, NOW - 730), "the new key's link lets people in"),
+      A(shareE(remoteMember, irk, undefined, [moveOf(OTHER, REMOTE_SHARE, remoteMember, remoteMovedTo)], remoteMember), "a leave by the old key is refused"),
+      A(shareE(remoteMember, irk, undefined, [moveOf(OTHER, REMOTE_SHARE, remoteMember, remoteMovedTo)], remoteMovedTo), "the new key leaves"),
       A(joinE(irk, inv(1), friend, NOW - 700), "a join through the owner key's invite"),
       A(joinE(laptop, inv(2), friend2, NOW - 690), "a device the owner key granted is an admin device here"),
       A(joinE(ownerAid, inv(3), friend3, NOW - 680), "the owner AID signs invites too"),

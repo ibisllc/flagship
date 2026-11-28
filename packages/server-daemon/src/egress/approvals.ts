@@ -36,6 +36,7 @@ import {
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import { shareCallerOf } from "../shares/sharesHttp.js";
+import { currentShareKey, rolloversAfter } from "../shares/shareStore.js";
 import {
   coveringRule,
   hexToBytes,
@@ -136,7 +137,8 @@ export function accessAuthorizer(a: SensitiveAuthority): AccessAuthorizer {
       if (!share || !shareSig || shareSig.length !== 64) return false;
       if (share.level !== "manage" || share.serverDomain !== grant.serverDomain) return false;
       if (!authorizeSensitiveOrder({ ...base, order: share, signature: shareSig, verify: verifyServerShareGrant })) return false;
-      return verifyAppAccessGrant(grant, signature, hexToBytes(share.memberPubHex)!);
+      const key = currentShareKey(share, by.rollovers);
+      return key !== null && verifyAppAccessGrant(grant, signature, hexToBytes(key)!);
     },
     v1: (grant: AppEgressGrant, signature: Uint8Array) =>
       authorizeSensitiveOrder({ ...base, order: grant, signature, verify: verifyAppEgressGrant }),
@@ -240,7 +242,13 @@ export function buildAppAccessHttp(opts: AppAccessHttpOptions) {
     if (grant.serverDomain !== opts.serverDomain) return err(403, "grant is for a different server");
     if (Math.abs(now() - grant.issuedAt) > maxSkew) return err(403, "stale grant");
     const share = shareCallerOf(req);
-    const by: ShareSignerChain | undefined = share ? { grant: share.grant, signature: share.grantSignature } : undefined;
+    const by: ShareSignerChain | undefined = share
+      ? {
+          grant: share.grant,
+          signature: share.grantSignature,
+          ...(share.rollovers?.length ? { rollovers: rolloversAfter(share.rollovers, share.grant.memberPubHex) } : {}),
+        }
+      : undefined;
     if (share) {
       if (share.level !== "manage") return err(403, "manage-only");
       if (!auth.v2ByShare(grant, sig, by!)) return err(403, "invalid signature");

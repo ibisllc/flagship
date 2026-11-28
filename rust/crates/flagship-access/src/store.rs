@@ -58,6 +58,8 @@ fn account_rank_ok(v: &str) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CoManagerRecord {
     pub pub_hex: String,
+    /// Keys the member held before `pub_hex`, oldest first (they changed their account key).
+    pub former: Vec<String>,
     pub level: String,
     pub label: String,
     pub server_domain: String,
@@ -221,6 +223,7 @@ fn read_roles(v: Option<&Value>) -> Roles {
                     server_domain: sd.to_owned(),
                     issued_at: at.clone(),
                     ended: o.get("ended").and_then(Value::as_bool) == Some(true),
+                    former: former_of(o.get("former")),
                 },
             );
         }
@@ -301,10 +304,34 @@ fn roles_json(r: &Roles) -> Value {
         "evidence": m(&r.evidence),
         "withdrawn": m(&r.withdrawn),
         "redeemed": m(&r.redeemed),
-        "coManagers": Value::Object(r.co_managers.iter().map(|(k, c)| (k.clone(), json!({
-            "pub": c.pub_hex, "level": c.level, "label": c.label, "serverDomain": c.server_domain,
-            "issuedAt": Value::Number(c.issued_at.clone()), "ended": c.ended,
-        }))).collect()),
+        "coManagers": Value::Object(r.co_managers.iter().map(|(k, c)| {
+            let mut o = json!({
+                "pub": c.pub_hex, "level": c.level, "label": c.label, "serverDomain": c.server_domain,
+                "issuedAt": Value::Number(c.issued_at.clone()), "ended": c.ended,
+            });
+            if let (false, Some(m)) = (c.former.is_empty(), o.as_object_mut()) {
+                m.insert("former".to_owned(), json!(c.former));
+            }
+            (k.clone(), o)
+        }).collect()),
+    })
+}
+
+fn former_of(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_lowercase)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A moved key whose grant is older than the one held: the move is newer, the grant is not.
+fn moved_older(prev: Option<&CoManagerRecord>, rec: &CoManagerRecord) -> bool {
+    prev.is_some_and(|p| {
+        p.pub_hex != rec.pub_hex && num_f64(&rec.issued_at) < num_f64(&p.issued_at)
     })
 }
 
@@ -805,17 +832,22 @@ impl Store {
             if prev.ended {
                 return if rec.ended { "unchanged" } else { "stale" };
             }
-            if prev.pub_hex != rec.pub_hex {
+            // A key the member moved to (they changed their account key) follows the one before it.
+            let moved = prev.pub_hex != rec.pub_hex;
+            if moved && !rec.former.contains(&prev.pub_hex) {
                 return "stale";
             }
             let (a, b) = (num_f64(&rec.issued_at), num_f64(&prev.issued_at));
-            if !rec.ended && a <= b {
+            if !moved && !rec.ended && a <= b {
                 return if (a - b).abs() < f64::EPSILON {
                     "unchanged"
                 } else {
                     "stale"
                 };
             }
+        }
+        if moved_older(e.roles.co_managers.get(share_id), &rec) {
+            return "stale";
         }
         let rec = CoManagerRecord {
             pub_hex: rec.pub_hex.to_lowercase(),

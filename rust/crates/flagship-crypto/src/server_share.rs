@@ -224,6 +224,62 @@ pub fn verify_leave(l: &ServerShareLeave, signature_hex: &str, signer_pub_hex: &
     leave_canonical(l).is_ok_and(|c| verify(&c, signature_hex, signer_pub_hex))
 }
 
+pub const TAG_SHARE_MEMBER_ROLLOVER: &str = "flagship/server-share-member-rollover/v1";
+
+/// The member key's move after the member's account changed its key (`identityRollover.ts`):
+/// `flagship/server-share-member-rollover/v1|<domain>|<shareId>|<oldPub>|<newPub>|<rolloverKeyPub>|<issuedAt>`,
+/// signed over the same bytes by the old key, the new key and the CA-attested rollover key. Shared vectors:
+/// `packages/protocol/test-vectors/identity-rollover`. The attestation is the daemon's to check (it holds the CA
+/// chain); this checks the three signatures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareMemberRollover {
+    pub server_domain: String,
+    pub share_id: String,
+    pub old_member_pub_hex: String,
+    pub new_member_pub_hex: String,
+    pub rollover_key_pub_hex: String,
+    pub issued_at: u64,
+}
+
+/// # Errors
+/// A field that is not what the envelope allows, or a key the move reuses.
+pub fn member_rollover_canonical(r: &ShareMemberRollover) -> Result<String, ShareError> {
+    domain(&r.server_domain)?;
+    share_id(&r.share_id)?;
+    pubkey(&r.old_member_pub_hex)?;
+    pubkey(&r.new_member_pub_hex)?;
+    pubkey(&r.rollover_key_pub_hex)?;
+    if r.old_member_pub_hex == r.new_member_pub_hex
+        || r.rollover_key_pub_hex == r.old_member_pub_hex
+        || r.rollover_key_pub_hex == r.new_member_pub_hex
+    {
+        return Err(ShareError::BadPublicKey);
+    }
+    Ok(CanonicalV1::new(TAG_SHARE_MEMBER_ROLLOVER)?
+        .text(&r.server_domain)?
+        .text(&r.share_id)?
+        .text(&r.old_member_pub_hex)?
+        .text(&r.new_member_pub_hex)?
+        .text(&r.rollover_key_pub_hex)?
+        .uint(r.issued_at)?
+        .finish_string())
+}
+
+/// All three signatures over the move: the old key's, the new key's and the rollover key's.
+#[must_use]
+pub fn verify_member_rollover(
+    r: &ShareMemberRollover,
+    old_sig: &str,
+    new_sig: &str,
+    rollover_sig: &str,
+) -> bool {
+    member_rollover_canonical(r).is_ok_and(|c| {
+        verify(&c, old_sig, &r.old_member_pub_hex)
+            && verify(&c, new_sig, &r.new_member_pub_hex)
+            && verify(&c, rollover_sig, &r.rollover_key_pub_hex)
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerShareAcceptAdmin {
     pub server_domain: String,

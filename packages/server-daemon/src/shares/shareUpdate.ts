@@ -21,6 +21,8 @@ import {
   verifyServerShareUpdate,
   type ServerShareGrant,
   type ServerShareUpdate,
+  type ShareMemberRollover,
+  type SignedRollover,
 } from "@flagship/protocol";
 import {
   admitUpdateOrder,
@@ -32,7 +34,7 @@ import {
 } from "../updateConsumer.js";
 import { refusalRecord, type UpdateOutcomeStore } from "../updateOutcome.js";
 import type { ActivityLog } from "./activityLog.js";
-import { hexBytes } from "./shareStore.js";
+import { currentShareKey, hexBytes, rolloversAfter } from "./shareStore.js";
 
 export interface ShareUpdateCaller {
   shareId: string;
@@ -41,6 +43,7 @@ export interface ShareUpdateCaller {
   memberPubHex: string;
   grant: ServerShareGrant;
   grantSignature: string;
+  rollovers?: SignedRollover<ShareMemberRollover>[];
 }
 
 export interface ShareUpdateDeps {
@@ -81,7 +84,9 @@ export function buildShareUpdate(deps: ShareUpdateDeps) {
     const g = parseServerShareGrant(caller.grant);
     const gs = hexBytes(caller.grantSignature);
     if (!g || !gs || gs.length !== 64 || !deps.verifyOwnerGrant(g, gs)) return false;
-    return g.level === "manage" && g.shareId === u.shareId && g.memberPubHex === u.memberPubHex;
+    // The member key may have moved since the key the grant names (the member changed their account key).
+    const key = currentShareKey(g, rolloversAfter(caller.rollovers, g.memberPubHex));
+    return g.level === "manage" && g.shareId === u.shareId && key === u.memberPubHex;
   }
 
   return async function order(caller: ShareUpdateCaller, body: Record<string, unknown> | null): Promise<ShareUpdateAnswer> {

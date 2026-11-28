@@ -244,6 +244,100 @@
               "acceptSignature": "28b37457857d43855274a374e7911c394a10f962a1ca6a1bcef4e874300bf16e59e8dc32debc1cf65878122fbc48dbddc2decd17d7310e76d8f12ebd7ba4750e",
               "sharedAt": 1799999999100,
               "lastSeenAt": null
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 6666",
+                "issuedAt": 1799999999100
+              },
+              "signature": "89cef87271acbb9f025c56121778360072570fa534e080194824c66c1c5090c0a8743f05ede4c55a65fa92a7cf1bb25a6b7e6aefd02cacc2dca5f060cb29190a",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "753958c97ed5ab39679d5d4c4f702221096741dee66c96bc7aba60ac39cc168950d9e4a4391da8ff7240b0eeaeeb4aaecb1a9666d990b21cf78fa15d282faa07",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "66666666666666666666666666666666",
+                    "oldMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "newMemberPubHex": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "bd44c89b138b8a632b9e70e7e393a939c44ef0cbc4c1865c94d0c6713772916d898c5fca28b673dbffe0eda019baced95d67162a4a2a3c93f2b461b37f46290b",
+                  "newSignature": "7fc1414f6052b4b14ed999accc4b05cedf7eb641373868e45bd88dedd8e6c1dcf72b57713959b9a1e8e6097059e386b6c08f87ea8c5b1f168c623d4fbae0f10a",
+                  "rolloverSignature": "07c4c3b7fc32b0b1aa0629fd7e5b8159407235109fb70c5759296aba4b73449ffa80089a00413181bdc6a9ef3317030f1997f58fa1446d546bab5f6d0157b902",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 7777",
+                "issuedAt": 1799999999100
+              },
+              "signature": "502b2edae9fbf21a35b0cda2c1a1d5c878619677c91e2ab85d7e98004ae2753c545b5e1da128441eea735d87b302bd95312d4052de98d61966b79fa78423bd0a",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "32e7b34914743e97577e30393f51228c4fd209a08c7e73494a1aa437496eb13573bef51d944303b327fa4e111939f0a3e2652233b58348e52b938314cce4e40b",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "77777777777777777777777777777777",
+                    "oldMemberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                    "newMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "newSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "rolloverSignature": "300f791d71973283846eced6b105cbfe8b0618acc73f8219778d4a5c01c4c503213105c34380f76ca637da85e79cf1766454943337870740482c197cb579b20c",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
             }
           ],
           "ended": [
@@ -271,6 +365,9 @@
         "member": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
         "otherMember": "fa01347a991e04ae0f1a6d81db29a5ea4eeb5965f577ac9efb44e7b1f2fbb028",
         "endedMember": "d76dfc6e3d5e78f46c54e9421c979dcdc0d9d03981b61a865ab202b1808dce90",
+        "movedMember": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+        "movedTo": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+        "evilTo": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
         "upper": "AF06A3E3291714E4F356C19C9B15CD1951EC6E6662AA77BE07547F289383341D"
       },
       "expect": {
@@ -301,6 +398,12 @@
             "pub": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
             "shareId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
             "label": "S 0f1e",
+            "level": "manage"
+          },
+          {
+            "pub": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+            "shareId": "66666666666666666666666666666666",
+            "label": "S 6666",
             "level": "manage"
           }
         ],
@@ -342,6 +445,13 @@
           },
           "otherMember": null,
           "endedMember": null,
+          "movedMember": null,
+          "movedTo": {
+            "kind": "co-manager",
+            "shareId": "66666666666666666666666666666666",
+            "level": "manage"
+          },
+          "evilTo": null,
           "upper": {
             "kind": "device",
             "tier": "admin",
@@ -506,6 +616,100 @@
               "acceptSignature": "28b37457857d43855274a374e7911c394a10f962a1ca6a1bcef4e874300bf16e59e8dc32debc1cf65878122fbc48dbddc2decd17d7310e76d8f12ebd7ba4750e",
               "sharedAt": 1799999999100,
               "lastSeenAt": null
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 6666",
+                "issuedAt": 1799999999100
+              },
+              "signature": "979b52da58c616d50857eff4a1f7c6bf98992de14445bbeea9f5d9f98679af03e839af94cc65da7bbd74f4e4b296a516af69b6328102d451738afd2e26896a01",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "753958c97ed5ab39679d5d4c4f702221096741dee66c96bc7aba60ac39cc168950d9e4a4391da8ff7240b0eeaeeb4aaecb1a9666d990b21cf78fa15d282faa07",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "66666666666666666666666666666666",
+                    "oldMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "newMemberPubHex": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "bd44c89b138b8a632b9e70e7e393a939c44ef0cbc4c1865c94d0c6713772916d898c5fca28b673dbffe0eda019baced95d67162a4a2a3c93f2b461b37f46290b",
+                  "newSignature": "7fc1414f6052b4b14ed999accc4b05cedf7eb641373868e45bd88dedd8e6c1dcf72b57713959b9a1e8e6097059e386b6c08f87ea8c5b1f168c623d4fbae0f10a",
+                  "rolloverSignature": "07c4c3b7fc32b0b1aa0629fd7e5b8159407235109fb70c5759296aba4b73449ffa80089a00413181bdc6a9ef3317030f1997f58fa1446d546bab5f6d0157b902",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 7777",
+                "issuedAt": 1799999999100
+              },
+              "signature": "ce18c428a2cbf31c55491813a9fd7f8510a3efff8429cf34366636de7ebedac57314b92dc8d2c14b1d8a1999f4d2e12d2ac155d49c00f6a25fb3a680b8341e06",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "32e7b34914743e97577e30393f51228c4fd209a08c7e73494a1aa437496eb13573bef51d944303b327fa4e111939f0a3e2652233b58348e52b938314cce4e40b",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "77777777777777777777777777777777",
+                    "oldMemberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                    "newMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "newSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "rolloverSignature": "300f791d71973283846eced6b105cbfe8b0618acc73f8219778d4a5c01c4c503213105c34380f76ca637da85e79cf1766454943337870740482c197cb579b20c",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
             }
           ],
           "ended": [
@@ -533,6 +737,9 @@
         "member": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
         "otherMember": "fa01347a991e04ae0f1a6d81db29a5ea4eeb5965f577ac9efb44e7b1f2fbb028",
         "endedMember": "d76dfc6e3d5e78f46c54e9421c979dcdc0d9d03981b61a865ab202b1808dce90",
+        "movedMember": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+        "movedTo": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+        "evilTo": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
         "upper": "AF06A3E3291714E4F356C19C9B15CD1951EC6E6662AA77BE07547F289383341D"
       },
       "expect": {
@@ -548,6 +755,12 @@
             "pub": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
             "shareId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
             "label": "S 0f1e",
+            "level": "manage"
+          },
+          {
+            "pub": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+            "shareId": "66666666666666666666666666666666",
+            "label": "S 6666",
             "level": "manage"
           }
         ],
@@ -577,6 +790,13 @@
           },
           "otherMember": null,
           "endedMember": null,
+          "movedMember": null,
+          "movedTo": {
+            "kind": "co-manager",
+            "shareId": "66666666666666666666666666666666",
+            "level": "manage"
+          },
+          "evilTo": null,
           "upper": null
         }
       }
@@ -826,6 +1046,100 @@
               "acceptSignature": "28b37457857d43855274a374e7911c394a10f962a1ca6a1bcef4e874300bf16e59e8dc32debc1cf65878122fbc48dbddc2decd17d7310e76d8f12ebd7ba4750e",
               "sharedAt": 1799999999100,
               "lastSeenAt": null
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 6666",
+                "issuedAt": 1799999999100
+              },
+              "signature": "89cef87271acbb9f025c56121778360072570fa534e080194824c66c1c5090c0a8743f05ede4c55a65fa92a7cf1bb25a6b7e6aefd02cacc2dca5f060cb29190a",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "753958c97ed5ab39679d5d4c4f702221096741dee66c96bc7aba60ac39cc168950d9e4a4391da8ff7240b0eeaeeb4aaecb1a9666d990b21cf78fa15d282faa07",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "66666666666666666666666666666666",
+                    "oldMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "newMemberPubHex": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "bd44c89b138b8a632b9e70e7e393a939c44ef0cbc4c1865c94d0c6713772916d898c5fca28b673dbffe0eda019baced95d67162a4a2a3c93f2b461b37f46290b",
+                  "newSignature": "7fc1414f6052b4b14ed999accc4b05cedf7eb641373868e45bd88dedd8e6c1dcf72b57713959b9a1e8e6097059e386b6c08f87ea8c5b1f168c623d4fbae0f10a",
+                  "rolloverSignature": "07c4c3b7fc32b0b1aa0629fd7e5b8159407235109fb70c5759296aba4b73449ffa80089a00413181bdc6a9ef3317030f1997f58fa1446d546bab5f6d0157b902",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 7777",
+                "issuedAt": 1799999999100
+              },
+              "signature": "502b2edae9fbf21a35b0cda2c1a1d5c878619677c91e2ab85d7e98004ae2753c545b5e1da128441eea735d87b302bd95312d4052de98d61966b79fa78423bd0a",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "32e7b34914743e97577e30393f51228c4fd209a08c7e73494a1aa437496eb13573bef51d944303b327fa4e111939f0a3e2652233b58348e52b938314cce4e40b",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "77777777777777777777777777777777",
+                    "oldMemberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                    "newMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "newSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "rolloverSignature": "300f791d71973283846eced6b105cbfe8b0618acc73f8219778d4a5c01c4c503213105c34380f76ca637da85e79cf1766454943337870740482c197cb579b20c",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
             }
           ],
           "ended": [
@@ -7523,6 +7837,100 @@
               "acceptSignature": "28b37457857d43855274a374e7911c394a10f962a1ca6a1bcef4e874300bf16e59e8dc32debc1cf65878122fbc48dbddc2decd17d7310e76d8f12ebd7ba4750e",
               "sharedAt": 1799999999100,
               "lastSeenAt": null
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 6666",
+                "issuedAt": 1799999999100
+              },
+              "signature": "979b52da58c616d50857eff4a1f7c6bf98992de14445bbeea9f5d9f98679af03e839af94cc65da7bbd74f4e4b296a516af69b6328102d451738afd2e26896a01",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "66666666666666666666666666666666",
+                "memberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "753958c97ed5ab39679d5d4c4f702221096741dee66c96bc7aba60ac39cc168950d9e4a4391da8ff7240b0eeaeeb4aaecb1a9666d990b21cf78fa15d282faa07",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "66666666666666666666666666666666",
+                    "oldMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "newMemberPubHex": "673d6ba2fa48ce76ecf181090cda607940c5052044a0377f159c59ccfa54ad24",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "bd44c89b138b8a632b9e70e7e393a939c44ef0cbc4c1865c94d0c6713772916d898c5fca28b673dbffe0eda019baced95d67162a4a2a3c93f2b461b37f46290b",
+                  "newSignature": "7fc1414f6052b4b14ed999accc4b05cedf7eb641373868e45bd88dedd8e6c1dcf72b57713959b9a1e8e6097059e386b6c08f87ea8c5b1f168c623d4fbae0f10a",
+                  "rolloverSignature": "07c4c3b7fc32b0b1aa0629fd7e5b8159407235109fb70c5759296aba4b73449ffa80089a00413181bdc6a9ef3317030f1997f58fa1446d546bab5f6d0157b902",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
+            },
+            {
+              "grant": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "level": "manage",
+                "unlockAtBoot": false,
+                "seeAppData": false,
+                "label": "S 7777",
+                "issuedAt": 1799999999100
+              },
+              "signature": "ce18c428a2cbf31c55491813a9fd7f8510a3efff8429cf34366636de7ebedac57314b92dc8d2c14b1d8a1999f4d2e12d2ac155d49c00f6a25fb3a680b8341e06",
+              "accept": {
+                "serverDomain": "home.alice.flagship.services",
+                "shareId": "77777777777777777777777777777777",
+                "memberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                "acceptedAt": 1799999999200
+              },
+              "acceptSignature": "32e7b34914743e97577e30393f51228c4fd209a08c7e73494a1aa437496eb13573bef51d944303b327fa4e111939f0a3e2652233b58348e52b938314cce4e40b",
+              "sharedAt": 1799999999100,
+              "lastSeenAt": null,
+              "rollovers": [
+                {
+                  "rollover": {
+                    "serverDomain": "home.alice.flagship.services",
+                    "shareId": "77777777777777777777777777777777",
+                    "oldMemberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                    "newMemberPubHex": "100ba90b553ccb23ff13d508c1fa2b33c82b2bd68589a04039fa052f1a702e6b",
+                    "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999300
+                  },
+                  "oldSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "newSignature": "792893ccc6e48c0da7d9549fa593448849ee31c5ab77bbd9ad712fcdf5964a50ee8ab5a427e7f091f6147ead02de9cd6c1e4d87e838dd31e69ab3caca2d76103",
+                  "rolloverSignature": "300f791d71973283846eced6b105cbfe8b0618acc73f8219778d4a5c01c4c503213105c34380f76ca637da85e79cf1766454943337870740482c197cb579b20c",
+                  "attestation": {
+                    "kind": "AccountKeyAttestation",
+                    "version": 1,
+                    "keyKind": "rollover",
+                    "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                    "issuedAt": 1799999999200,
+                    "expiresAt": 1801000000000,
+                    "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                    "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                  }
+                }
+              ]
             }
           ],
           "ended": [
@@ -7622,6 +8030,759 @@
         {
           "op": "apply",
           "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d"
+          },
+          "note": "a co-manager of another server",
+          "expect": {
+            "result": "applied",
+            "kept": true,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [],
+                "groups": {},
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {},
+                  "creators": {},
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false
+                    }
+                  },
+                  "redeemed": {}
+                }
+              }
+            },
+            "digest": "dd4ae06b1d04a2810e588bcec8a582d4f0832f822dad16d5819ed546b6b22dea"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "join",
+            "create": {
+              "inviteId": "0404040404040404040404040404040404040404040404040404040404040404",
+              "authorAID": "3d87eede8ed65dd9e9eea8e1325d594a8f635fdec9369fa8e4cfb8a8a28180ba",
+              "serviceRef": "alice--club",
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "encryptedBundle": "abababababababababababababababababababab",
+              "issuedAt": 1799999997000
+            },
+            "createSig": "5f68d12f3acc26e03a199e5308144eb60629a847395e41e3f4c7bacf6038b14e83ea593df1f9f02b944956a25a2c926ec25eb0bd051066b0f695db105447da09",
+            "redeem": {
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "visitorAID": "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+              "redeemedAt": 1799999999250,
+              "aidSig": "8390e830594a4eebd32e70314aeb6d8395acb63befd7fc7f764400a3f49774fd2e350d3ea6df860be174b1a22875980072ef1be80be9127ef22d3c71d2001c03"
+            }
+          },
+          "note": "a join through that co-manager's invite",
+          "expect": {
+            "result": "applied",
+            "kept": true,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296"
+                  }
+                }
+              }
+            },
+            "digest": "7642c3467f84fe5624647ccc0517f60ca3de55ca625d0595e558de7c552c25a5"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d",
+            "rollovers": [
+              {
+                "rollover": {
+                  "serverDomain": "home2.alice.flagship.services",
+                  "shareId": "55555555555555555555555555555555",
+                  "oldMemberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                  "newMemberPubHex": "a11dbe28d6b2c2d80c4f6cb2b0bca67baa2f8c9ceb81c0c94ac47e3cf0697035",
+                  "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999300
+                },
+                "oldSignature": "d12a994d6bd672554cb372007aa264ffc771e6de845677805c8163ee0379966a2f1d47e8b751d4c5662be5f1226214e3f8f01d0aebf0df069ed6f920904d1309",
+                "newSignature": "d12a994d6bd672554cb372007aa264ffc771e6de845677805c8163ee0379966a2f1d47e8b751d4c5662be5f1226214e3f8f01d0aebf0df069ed6f920904d1309",
+                "rolloverSignature": "0d68708294ddd98ae7cdfc48380b288dd296f2750bee4fdf9c6927bbff5d07059350839fd7a819b09473118e8b6f10e6014f367b388e62d213af93dfd1d63f05",
+                "attestation": {
+                  "kind": "AccountKeyAttestation",
+                  "version": 1,
+                  "keyKind": "rollover",
+                  "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999200,
+                  "expiresAt": 1801000000000,
+                  "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                  "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                }
+              }
+            ]
+          },
+          "note": "a move signed by the old key only",
+          "expect": {
+            "result": "refused",
+            "kept": false,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296"
+                  }
+                }
+              }
+            },
+            "digest": "7642c3467f84fe5624647ccc0517f60ca3de55ca625d0595e558de7c552c25a5"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d",
+            "rollovers": [
+              {
+                "rollover": {
+                  "serverDomain": "home2.alice.flagship.services",
+                  "shareId": "55555555555555555555555555555555",
+                  "oldMemberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                  "newMemberPubHex": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                  "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999300
+                },
+                "oldSignature": "eb3b85ef645bfe345634fa6252d333504bd53e382f3aaa9221e19a4153ac715a1f059c4ae9c38aac1e91037a0034b63fe15d141e5302ddb9f97b6e64bc9d060f",
+                "newSignature": "ccac262a799e87731605f7becaa6b61cad144ffa87a1d96dd63640c9b5f5c9e837381a00d14399d43af65372e8b733b6d89087c3ccfdada6fa1fc707298d9f0b",
+                "rolloverSignature": "9dc7e98771a090f7aa369bfcbfbce0de97174e289aa474cdd4b15df8d76b84c90f4ca4dc55b4855281f132417aa481eae8424396b64b8265db78c57a3a3d2502",
+                "attestation": {
+                  "kind": "AccountKeyAttestation",
+                  "version": 1,
+                  "keyKind": "rollover",
+                  "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999200,
+                  "expiresAt": 1801000000000,
+                  "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                  "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                }
+              }
+            ]
+          },
+          "note": "the co-manager changed their account key: the share follows the new key",
+          "expect": {
+            "result": "applied",
+            "kept": true,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296"
+                  }
+                }
+              }
+            },
+            "digest": "645f00698740a4c995a5729a2d5fce2caf72c9b96d51d2377b8c896e66a60567"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d"
+          },
+          "note": "the grant without the move is no newer",
+          "expect": {
+            "result": "stale",
+            "kept": false,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296"
+                  }
+                }
+              }
+            },
+            "digest": "645f00698740a4c995a5729a2d5fce2caf72c9b96d51d2377b8c896e66a60567"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "join",
+            "create": {
+              "inviteId": "0505050505050505050505050505050505050505050505050505050505050505",
+              "authorAID": "3d87eede8ed65dd9e9eea8e1325d594a8f635fdec9369fa8e4cfb8a8a28180ba",
+              "serviceRef": "alice--club",
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "encryptedBundle": "abababababababababababababababababababab",
+              "issuedAt": 1799999997000
+            },
+            "createSig": "daadda883f06fc8680467fa33a95f3ff5368c46562b01b95dafd6e6f90d97cd7cb3ec99ea05d6d2da1815a61cec6564f9121c05272c9d94b833162617f51bf0b",
+            "redeem": {
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "visitorAID": "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
+              "redeemedAt": 1799999999260,
+              "aidSig": "482cd6e51f351874135f33dd8db297563c5ca369dd6640074cc8f389e4b501abe68684a6100091aa5840c046dde350508b6674b71170ac9f771a8257ae589f09"
+            }
+          },
+          "note": "a link the old key made after the move lets nobody new in",
+          "expect": {
+            "result": "refused",
+            "kept": false,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296"
+                  }
+                }
+              }
+            },
+            "digest": "645f00698740a4c995a5729a2d5fce2caf72c9b96d51d2377b8c896e66a60567"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "join",
+            "create": {
+              "inviteId": "0606060606060606060606060606060606060606060606060606060606060606",
+              "authorAID": "3d87eede8ed65dd9e9eea8e1325d594a8f635fdec9369fa8e4cfb8a8a28180ba",
+              "serviceRef": "alice--club",
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "encryptedBundle": "abababababababababababababababababababab",
+              "issuedAt": 1799999997000
+            },
+            "createSig": "372b68955d784c6b8800eb0073b12ec9290f9b3ce5d0ed33a05e57c4f3f75212907978640c522dc84f4175e957c01afd1f2086d0788cd01383fa97c85d39dd02",
+            "redeem": {
+              "secretHash": "6666666666666666666666666666666666666666666666666666666666666666",
+              "visitorAID": "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
+              "redeemedAt": 1799999999270,
+              "aidSig": "bcf23fa222f3b0882a09c4cfc8c54fd7a7580677acde0b35b4b8b5ccc4f8c865ffecd54bcdb8074f4bd0ea17c2d77619f99ddddbc7c8af4201b9ac83c3f31809"
+            }
+          },
+          "note": "the new key's link lets people in",
+          "expect": {
+            "result": "applied",
+            "kept": true,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc"
+                  }
+                }
+              }
+            },
+            "digest": "e6143380b5f7cd89653b43d2e73d8bfcc46f476d1c3615973ab445c64cb84f36"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d",
+            "rollovers": [
+              {
+                "rollover": {
+                  "serverDomain": "home2.alice.flagship.services",
+                  "shareId": "55555555555555555555555555555555",
+                  "oldMemberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                  "newMemberPubHex": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                  "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999300
+                },
+                "oldSignature": "eb3b85ef645bfe345634fa6252d333504bd53e382f3aaa9221e19a4153ac715a1f059c4ae9c38aac1e91037a0034b63fe15d141e5302ddb9f97b6e64bc9d060f",
+                "newSignature": "ccac262a799e87731605f7becaa6b61cad144ffa87a1d96dd63640c9b5f5c9e837381a00d14399d43af65372e8b733b6d89087c3ccfdada6fa1fc707298d9f0b",
+                "rolloverSignature": "9dc7e98771a090f7aa369bfcbfbce0de97174e289aa474cdd4b15df8d76b84c90f4ca4dc55b4855281f132417aa481eae8424396b64b8265db78c57a3a3d2502",
+                "attestation": {
+                  "kind": "AccountKeyAttestation",
+                  "version": 1,
+                  "keyKind": "rollover",
+                  "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999200,
+                  "expiresAt": 1801000000000,
+                  "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                  "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                }
+              }
+            ],
+            "end": {
+              "kind": "leave",
+              "leave": {
+                "serverDomain": "home2.alice.flagship.services",
+                "shareId": "55555555555555555555555555555555",
+                "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                "issuedAt": 1799999999910
+              },
+              "signature": "697a6553b5276b0ee1f37963f4cd3077b46af1b8207b8efad62be3ccfa175fa32cedf664c04f01d06ce0dd7cdbb323e2843ca9c6feb04e203f35a4d06662200b"
+            }
+          },
+          "note": "a leave by the old key is refused",
+          "expect": {
+            "result": "refused",
+            "kept": false,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": false,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc"
+                  }
+                }
+              }
+            },
+            "digest": "e6143380b5f7cd89653b43d2e73d8bfcc46f476d1c3615973ab445c64cb84f36"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
+            "kind": "share",
+            "grant": {
+              "serverDomain": "home2.alice.flagship.services",
+              "shareId": "55555555555555555555555555555555",
+              "memberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+              "level": "manage",
+              "unlockAtBoot": false,
+              "seeAppData": false,
+              "label": "Remote",
+              "issuedAt": 1799999999050
+            },
+            "signature": "ec14e56ae4377c7f0be14ff6c38529b0da5d0ebbbd4685efccbef039164568c7962151ff2de425763572dd8fd884db3090477dcdcb88161550b2eb99e5db010d",
+            "rollovers": [
+              {
+                "rollover": {
+                  "serverDomain": "home2.alice.flagship.services",
+                  "shareId": "55555555555555555555555555555555",
+                  "oldMemberPubHex": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                  "newMemberPubHex": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                  "rolloverKeyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999300
+                },
+                "oldSignature": "eb3b85ef645bfe345634fa6252d333504bd53e382f3aaa9221e19a4153ac715a1f059c4ae9c38aac1e91037a0034b63fe15d141e5302ddb9f97b6e64bc9d060f",
+                "newSignature": "ccac262a799e87731605f7becaa6b61cad144ffa87a1d96dd63640c9b5f5c9e837381a00d14399d43af65372e8b733b6d89087c3ccfdada6fa1fc707298d9f0b",
+                "rolloverSignature": "9dc7e98771a090f7aa369bfcbfbce0de97174e289aa474cdd4b15df8d76b84c90f4ca4dc55b4855281f132417aa481eae8424396b64b8265db78c57a3a3d2502",
+                "attestation": {
+                  "kind": "AccountKeyAttestation",
+                  "version": 1,
+                  "keyKind": "rollover",
+                  "keyPubHex": "b2491d9502ae28630a2bacb2e0c74510ffcdd328c334ff3e1393e75b2d31e7dc",
+                  "issuedAt": 1799999999200,
+                  "expiresAt": 1801000000000,
+                  "signedBy": "466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07",
+                  "signature": "563a83966f5d706a60d02201a068e11ecdb6dd4edbea19b0bcc64215bfc8752b723ea59c054422ec97ac791b33dabc068db7ade12f9400d518628f4b51cc7305"
+                }
+              }
+            ],
+            "end": {
+              "kind": "leave",
+              "leave": {
+                "serverDomain": "home2.alice.flagship.services",
+                "shareId": "55555555555555555555555555555555",
+                "memberPubHex": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                "issuedAt": 1799999999910
+              },
+              "signature": "bc5490bd4fe3b629f4e34f98d272d4fb4383073d0147918111910026a29a73dcc71f8a0dbc0ebd0e4bf8f6ae65ea4fcde9340bbeb30a426f55bc682c1db4350f"
+            }
+          },
+          "note": "the new key leaves",
+          "expect": {
+            "result": "applied",
+            "kept": true,
+            "state": {
+              "alice--club": {
+                "mode": "restricted",
+                "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                ],
+                "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ]
+                },
+                "roles": {
+                  "aids": {},
+                  "invites": {},
+                  "grants": {},
+                  "seq": {
+                    "mode": 1799999999100
+                  },
+                  "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager"
+                  },
+                  "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8"
+                  },
+                  "ranks": {},
+                  "evidence": {},
+                  "withdrawn": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
+                  "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc"
+                  }
+                }
+              }
+            },
+            "digest": "63994a5bf16882d49d2ceed36810f2e2e05f0d721e153588c5c84638c87b9738"
+          }
+        },
+        {
+          "op": "apply",
+          "entry": {
             "kind": "join",
             "create": {
               "inviteId": "0101010101010101010101010101010101010101010101010101010101010101",
@@ -7647,9 +8808,17 @@
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ]
@@ -7662,22 +8831,40 @@
                     "mode": 1799999999100
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
                   },
                   "ranks": {},
                   "evidence": {},
                   "withdrawn": {},
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88"
                   }
                 }
               }
             },
-            "digest": "8412b472cf53f69beff3ebcdeda05b47d39c7fd8ad26a9f33078c34eecc9a8f9"
+            "digest": "5782c859f18cbb298b09f361de2007ae44d872152499eb14d496314e7b08b723"
           }
         },
         {
@@ -7708,10 +8895,18 @@
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85",
                   "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ],
@@ -7727,25 +8922,43 @@
                     "mode": 1799999999100
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin",
                     "0202020202020202020202020202020202020202020202020202020202020202": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
                     "0202020202020202020202020202020202020202020202020202020202020202": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6"
                   },
                   "ranks": {},
                   "evidence": {},
                   "withdrawn": {},
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88",
                     "0202020202020202020202020202020202020202020202020202020202020202/a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c": "1799999999310:eaaad23b47aa06e44a365c9211387b696f2a8cb05b68db736d6d46aaba632246"
                   }
                 }
               }
             },
-            "digest": "805be470459094eb40b7ffd602ce6937b02ca9dd99750290af26a4992b734f56"
+            "digest": "f3242e5869edb4ad54a9a940407a17acbb5a67696e0695fbfcc6354356c031e8"
           }
         },
         {
@@ -7776,11 +8989,18 @@
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85",
-                  "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c",
-                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ],
@@ -7799,11 +9019,15 @@
                     "mode": 1799999999100
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin",
                     "0202020202020202020202020202020202020202020202020202020202020202": "admin",
                     "0303030303030303030303030303030303030303030303030303030303030303": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
                     "0202020202020202020202020202020202020202020202020202020202020202": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
                     "0303030303030303030303030303030303030303030303030303030303030303": "3d87eede8ed65dd9e9eea8e1325d594a8f635fdec9369fa8e4cfb8a8a28180ba"
@@ -7811,8 +9035,22 @@
                   "ranks": {},
                   "evidence": {},
                   "withdrawn": {},
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88",
                     "0202020202020202020202020202020202020202020202020202020202020202/a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c": "1799999999310:eaaad23b47aa06e44a365c9211387b696f2a8cb05b68db736d6d46aaba632246",
                     "0303030303030303030303030303030303030303030303030303030303030303/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999320:d2973b0c10393396ba8f962e753207c5004fa26de919777a7d95d90e8eaca4d4"
@@ -7820,7 +9058,7 @@
                 }
               }
             },
-            "digest": "1aeb09e3102135180a4befe629f5c6778b36b875e4c8fa1d5eca4c0497355e89"
+            "digest": "fe35e1392505bad30e95b36698684501f1e3b717f1b112622a30945ddca44101"
           }
         },
         {
@@ -7835,16 +9073,24 @@
           },
           "note": "the owner AID withdraws",
           "expect": {
-            "result": "applied",
+            "result": "unchanged",
             "kept": true,
             "state": {
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85",
                   "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ],
@@ -7860,10 +9106,14 @@
                     "mode": 1799999999100
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin",
                     "0202020202020202020202020202020202020202020202020202020202020202": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
                     "0202020202020202020202020202020202020202020202020202020202020202": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6"
                   },
@@ -7872,8 +9122,22 @@
                   "withdrawn": {
                     "0303030303030303030303030303030303030303030303030303030303030303": "1799999999400:b509aac4ddc1c664f8b6a83f969db59177c9f9416ef86c17e72981ddb058ef26a4f1aa98ab707fa3bb0bc5b5b77a3221464dc42edca77ce4967e824326b0b502"
                   },
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88",
                     "0202020202020202020202020202020202020202020202020202020202020202/a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c": "1799999999310:eaaad23b47aa06e44a365c9211387b696f2a8cb05b68db736d6d46aaba632246",
                     "0303030303030303030303030303030303030303030303030303030303030303/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999320:d2973b0c10393396ba8f962e753207c5004fa26de919777a7d95d90e8eaca4d4"
@@ -7881,7 +9145,7 @@
                 }
               }
             },
-            "digest": "e45f4e0853ccf38bf29b9807fcd2c7b41d05d58a0f57b036e71f054e44271805"
+            "digest": "74ea4849e46cbc98aab3c494f6b1fe66030fa9de09e34da95904e7fc2f84844e"
           }
         },
         {
@@ -7904,10 +9168,18 @@
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85",
                   "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ],
@@ -7926,10 +9198,14 @@
                     "aid:aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": 1799999999500
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin",
                     "0202020202020202020202020202020202020202020202020202020202020202": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
                     "0202020202020202020202020202020202020202020202020202020202020202": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6"
                   },
@@ -7940,8 +9216,22 @@
                   "withdrawn": {
                     "0303030303030303030303030303030303030303030303030303030303030303": "1799999999400:b509aac4ddc1c664f8b6a83f969db59177c9f9416ef86c17e72981ddb058ef26a4f1aa98ab707fa3bb0bc5b5b77a3221464dc42edca77ce4967e824326b0b502"
                   },
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88",
                     "0202020202020202020202020202020202020202020202020202020202020202/a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c": "1799999999310:eaaad23b47aa06e44a365c9211387b696f2a8cb05b68db736d6d46aaba632246",
                     "0303030303030303030303030303030303030303030303030303030303030303/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999320:d2973b0c10393396ba8f962e753207c5004fa26de919777a7d95d90e8eaca4d4"
@@ -7949,7 +9239,7 @@
                 }
               }
             },
-            "digest": "a2315febeeabda360f925c28dc4da17c7943820c1a0167e47cafe8f22eddccb8"
+            "digest": "b4b26ff973f8a54620f240fecd8aab5570eca635bcf33f07453350095827e7df"
           }
         },
         {
@@ -7972,10 +9262,18 @@
               "alice--club": {
                 "mode": "restricted",
                 "allow": [
+                  "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3",
+                  "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e",
                   "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85",
                   "a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c"
                 ],
                 "groups": {
+                  "0404040404040404040404040404040404040404040404040404040404040404": [
+                    "cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3"
+                  ],
+                  "0606060606060606060606060606060606060606060606060606060606060606": [
+                    "a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e"
+                  ],
                   "0101010101010101010101010101010101010101010101010101010101010101": [
                     "aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85"
                   ],
@@ -7995,10 +9293,14 @@
                     "device:3d87eede8ed65dd9e9eea8e1325d594a8f635fdec9369fa8e4cfb8a8a28180ba": 1799999999510
                   },
                   "tiers": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "co-manager",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "co-manager",
                     "0101010101010101010101010101010101010101010101010101010101010101": "admin",
                     "0202020202020202020202020202020202020202020202020202020202020202": "admin"
                   },
                   "creators": {
+                    "0404040404040404040404040404040404040404040404040404040404040404": "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599",
+                    "0606060606060606060606060606060606060606060606060606060606060606": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
                     "0101010101010101010101010101010101010101010101010101010101010101": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
                     "0202020202020202020202020202020202020202020202020202020202020202": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6"
                   },
@@ -8011,8 +9313,22 @@
                   "withdrawn": {
                     "0303030303030303030303030303030303030303030303030303030303030303": "1799999999400:b509aac4ddc1c664f8b6a83f969db59177c9f9416ef86c17e72981ddb058ef26a4f1aa98ab707fa3bb0bc5b5b77a3221464dc42edca77ce4967e824326b0b502"
                   },
-                  "coManagers": {},
+                  "coManagers": {
+                    "55555555555555555555555555555555": {
+                      "pub": "f5eacab77517c5b4b3b4373811c6f874fffb3dd4657da908b42fa2c7fe0ac0d8",
+                      "level": "manage",
+                      "label": "Remote",
+                      "serverDomain": "home2.alice.flagship.services",
+                      "issuedAt": 1799999999050,
+                      "ended": true,
+                      "former": [
+                        "3e6ea7acba59568c5f36acb41816fb16ab2b27ab13abd38b0924ca2691ad6599"
+                      ]
+                    }
+                  },
                   "redeemed": {
+                    "0404040404040404040404040404040404040404040404040404040404040404/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999250:d45245f9d39c956aa5a4cad4b50a8cb794494e2a84a369635108eb09d061f296",
+                    "0606060606060606060606060606060606060606060606060606060606060606/a3a3a0ddcbf14ef7996744c0f41eff577be041701e5e6dcd5a815a7d0d2e691e": "1799999999270:f46b6ca0366e32a5dc27a0bc8dec9aeb4b555e2163cf9bfa0151f4dcc15f9cdc",
                     "0101010101010101010101010101010101010101010101010101010101010101/aaa09ae670708a90208e56ae0dc049cced0d8be679a3f7c706f365efe5a2cd85": "1799999999300:7e88a5f19fc665b9effadc77a4e9aacc63460e5197905b7ee43d660d0fdb3a88",
                     "0202020202020202020202020202020202020202020202020202020202020202/a1f3c968acbff6ca2b8267282715e72559cc09bf1e25aecbfd316650a4012b6c": "1799999999310:eaaad23b47aa06e44a365c9211387b696f2a8cb05b68db736d6d46aaba632246",
                     "0303030303030303030303030303030303030303030303030303030303030303/cca294e3b40b4ce223fd1d875f0e077d392948eb4bddb4c15cfedb701e96c4f3": "1799999999320:d2973b0c10393396ba8f962e753207c5004fa26de919777a7d95d90e8eaca4d4"
@@ -8020,7 +9336,7 @@
                 }
               }
             },
-            "digest": "56373586f8c84590a4bc2d8cddef3ae0cd7ad9e559560afcfcdd7f9d7cf230eb"
+            "digest": "6c736e15eae81d1d42b65ab451345b775411947198d0c33010dadba5d4493344"
           }
         }
       ]

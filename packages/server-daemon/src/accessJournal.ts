@@ -51,6 +51,11 @@ export type AccessEntry =
       grant: Record<string, unknown>;
       signature: string;
       end?: ShareEnd;
+      /**
+       * How the member key moved since the key the grant names (identityRollover.ts): the app's other servers follow
+       * it, and a leave is signed by the last key.
+       */
+      rollovers?: Record<string, unknown>[];
     };
 
 /** How a share ended, with its proof. */
@@ -105,6 +110,8 @@ function supersedes(e: AccessEntry, prev: AccessEntry): boolean {
   if (e.kind === "share" && prev.kind === "share") {
     if (prev.end) return false;
     if (e.end) return true;
+    // The same grant with more of the member key's moves (a rollover since) replaces it.
+    if (entryTime(e) === entryTime(prev)) return (e.rollovers?.length ?? 0) > (prev.rollovers?.length ?? 0);
     return entryTime(e) > entryTime(prev);
   }
   return latestWins(e) && entryTime(e) > entryTime(prev);
@@ -157,6 +164,7 @@ export function parseEntry(v: unknown): AccessEntry | null {
         if (!obj(end) || !sig(end.signature)) return null;
         if (!(end.kind === "revoke" && obj(end.revoke)) && !(end.kind === "leave" && obj(end.leave))) return null;
       }
+      if (r.rollovers !== undefined && (!Array.isArray(r.rollovers) || r.rollovers.length > 16 || !r.rollovers.every(obj))) return null;
       return r as unknown as AccessEntry;
     }
     default:

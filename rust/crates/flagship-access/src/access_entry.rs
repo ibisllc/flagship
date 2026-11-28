@@ -11,8 +11,8 @@ use flagship_crypto::access_orders::{
     verify_service_allow_remove,
 };
 use flagship_crypto::server_share::{
-    ServerShareGrant, ServerShareLeave, ServerShareRevoke, verify_grant, verify_leave,
-    verify_revoke,
+    ServerShareGrant, ServerShareLeave, ServerShareRevoke, ShareMemberRollover, verify_grant,
+    verify_leave, verify_member_rollover, verify_revoke,
 };
 use flagship_crypto::service_invite::{
     CreateServiceInvite, RedeemServiceInvite, RevokeServiceInvite, verify_create, verify_redeem,
@@ -90,6 +90,8 @@ pub enum Verified {
     Share {
         share_id: String,
         member_pub: String,
+        /// The keys the member held before `member_pub` (oldest first): the member changed their account key.
+        former: Vec<String>,
         level: String,
         label: String,
         server_domain: String,
@@ -218,6 +220,54 @@ pub fn share_grant(v: &Value) -> Option<ServerShareGrant> {
     })
 }
 
+/// The member key's moves from `first` (`ShareStore` rollovers, oldest first): each from the key before it, every
+/// signature holding, no key twice. The current key and the keys before it, or None.
+pub fn rollover_chain(
+    v: Option<&Value>,
+    server_domain: &str,
+    share_id: &str,
+    first: &str,
+) -> Option<(String, Vec<String>)> {
+    let mut key = first.to_owned();
+    let mut former: Vec<String> = Vec::new();
+    let Some(v) = v else {
+        return Some((key, former));
+    };
+    let list = v.as_array()?;
+    if list.len() > 16 {
+        return None;
+    }
+    for item in list {
+        let o = obj(item)?;
+        let r = obj(o.get("rollover")?)?;
+        let m = ShareMemberRollover {
+            server_domain: text(r, "serverDomain")?.to_string(),
+            share_id: text(r, "shareId")?.to_string(),
+            old_member_pub_hex: text(r, "oldMemberPubHex")?.to_string(),
+            new_member_pub_hex: text(r, "newMemberPubHex")?.to_string(),
+            rollover_key_pub_hex: text(r, "rolloverKeyPubHex")?.to_string(),
+            issued_at: int(r, "issuedAt")?,
+        };
+        if m.server_domain != server_domain
+            || m.share_id != share_id
+            || m.old_member_pub_hex != key
+            || m.new_member_pub_hex == first
+            || former.contains(&m.new_member_pub_hex)
+            || !verify_member_rollover(
+                &m,
+                text(o, "oldSignature")?,
+                text(o, "newSignature")?,
+                text(o, "rolloverSignature")?,
+            )
+        {
+            return None;
+        }
+        former.push(key);
+        key = m.new_member_pub_hex;
+    }
+    Some((key, former))
+}
+
 /// A share entry: the grant under an admin-only key, and its end (the admin's revoke, or the member's own leave
 /// under the grant's member key) when there is one.
 fn verify_share(e: &Value, t: &EntryTrust) -> Option<Verified> {
@@ -226,6 +276,12 @@ fn verify_share(e: &Value, t: &EntryTrust) -> Option<Verified> {
     if !admin_signed(t, |k| verify_grant(&g, sig, k)) {
         return None;
     }
+    let (key, former) = rollover_chain(
+        e.get("rollovers"),
+        &g.server_domain,
+        &g.share_id,
+        &g.member_pub_hex,
+    )?;
     let mut ended = false;
     if let Some(end) = e.get("end") {
         let end = obj(end)?;
@@ -255,8 +311,8 @@ fn verify_share(e: &Value, t: &EntryTrust) -> Option<Verified> {
                 };
                 if leave.share_id != g.share_id
                     || leave.server_domain != g.server_domain
-                    || leave.member_pub_hex != g.member_pub_hex
-                    || !verify_leave(&leave, end_sig, &g.member_pub_hex)
+                    || leave.member_pub_hex != key
+                    || !verify_leave(&leave, end_sig, &key)
                 {
                     return None;
                 }
@@ -266,7 +322,8 @@ fn verify_share(e: &Value, t: &EntryTrust) -> Option<Verified> {
     }
     Some(Verified::Share {
         share_id: g.share_id,
-        member_pub: g.member_pub_hex,
+        member_pub: key,
+        former,
         level: g.level,
         label: g.label,
         server_domain: g.server_domain,

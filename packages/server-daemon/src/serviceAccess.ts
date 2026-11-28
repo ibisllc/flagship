@@ -55,6 +55,7 @@ import {
   verifyServiceAccessModeV2,
   verifyServiceAllowRemoveV2,
   parseServerShareGrant,
+  parseSignedShareMemberRollover,
   parseServerShareLeave,
   parseServerShareRevoke,
   verifyServerShareGrant,
@@ -63,8 +64,11 @@ import {
   type AdminGrantView,
   type AppMemberRoleTarget,
   type RevokeServiceInvite,
+  type ShareMemberRollover,
+  type SignedRollover,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
+import { rolloverChainOk } from "./shares/shareStore.js";
 import type { HttpRequest, HttpResponse } from "./runtime.js";
 import type { Principal, PrincipalResolver } from "./accessPrincipals.js";
 import { entryHash, type AccessEntry } from "./accessJournal.js";
@@ -173,6 +177,8 @@ export interface CoManagerRecord {
   /** The grant's issuedAt. */
   issuedAt: number;
   ended: boolean;
+  /** Keys the member held before `pub`, oldest first (they changed their account key; identityRollover.ts). */
+  former?: string[];
 }
 
 /**
@@ -245,6 +251,9 @@ function readCoManagers(v: unknown, into: Record<string, CoManagerRecord>): void
       serverDomain: o.serverDomain,
       issuedAt: o.issuedAt,
       ended: o.ended === true,
+      ...(Array.isArray(o.former) && o.former.length > 0
+        ? { former: o.former.filter((k): k is string => typeof k === "string").map((k) => k.toLowerCase()) }
+        : {}),
     };
   }
 }
@@ -1036,10 +1045,19 @@ export class ServiceAccessStore {
     const prev = e.roles.coManagers[shareId];
     if (prev) {
       if (prev.ended) return rec.ended ? "unchanged" : "stale";
-      if (prev.pub !== rec.pub) return "stale";
-      if (!rec.ended && rec.issuedAt <= prev.issuedAt) return rec.issuedAt === prev.issuedAt ? "unchanged" : "stale";
+      // A key the member moved to (they changed their account key) follows the one before it.
+      const moved = prev.pub !== rec.pub;
+      if (moved && !(rec.former ?? []).includes(prev.pub)) return "stale";
+      if (!moved && !rec.ended && rec.issuedAt <= prev.issuedAt) return rec.issuedAt === prev.issuedAt ? "unchanged" : "stale";
+      if (moved && rec.issuedAt < prev.issuedAt) return "stale";
     }
-    e.roles.coManagers[shareId] = { ...rec, pub: rec.pub.toLowerCase(), serverDomain: rec.serverDomain.toLowerCase() };
+    const { former, ...rest } = rec;
+    e.roles.coManagers[shareId] = {
+      ...rest,
+      pub: rec.pub.toLowerCase(),
+      serverDomain: rec.serverDomain.toLowerCase(),
+      ...(former && former.length > 0 ? { former: former.map((k) => k.toLowerCase()) } : {}),
+    };
     await this.persist();
     return "applied";
   }
@@ -2308,6 +2326,12 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
       return null;
     }
     if (!adminSigned(g, sig, verifyServerShareGrant)) return null;
+    // The member key may have moved since the key the grant names (the member changed their account key).
+    const rolls = (e.rollovers ?? []).map((x) => parseSignedShareMemberRollover(x));
+    if (rolls.some((x) => x === null)) return null;
+    const chain = rolls as SignedRollover<ShareMemberRollover>[];
+    if (!rolloverChainOk(chain, g.serverDomain, g.shareId, g.memberPubHex)) return null;
+    const key = chain.length ? chain[chain.length - 1]!.rollover.newMemberPubHex : g.memberPubHex;
     let ended = false;
     if (e.end) {
       let endSig: Uint8Array;
@@ -2322,14 +2346,22 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
         if (!adminSigned(r, endSig, verifyServerShareRevoke)) return null;
       } else {
         const l = parseServerShareLeave(e.end.leave);
-        if (!l || l.shareId !== g.shareId || l.serverDomain !== g.serverDomain || l.memberPubHex !== g.memberPubHex) return null;
-        if (!verifyServerShareLeave(l, endSig, hexToBytes(g.memberPubHex))) return null;
+        if (!l || l.shareId !== g.shareId || l.serverDomain !== g.serverDomain || l.memberPubHex !== key) return null;
+        if (!verifyServerShareLeave(l, endSig, hexToBytes(key))) return null;
       }
       ended = true;
     }
     return {
       shareId: g.shareId,
-      rec: { pub: g.memberPubHex, level: g.level, label: g.label, serverDomain: g.serverDomain, issuedAt: g.issuedAt, ended },
+      rec: {
+        pub: key,
+        level: g.level,
+        label: g.label,
+        serverDomain: g.serverDomain,
+        issuedAt: g.issuedAt,
+        ended,
+        ...(chain.length ? { former: [g.memberPubHex, ...chain.slice(0, -1).map((x) => x.rollover.newMemberPubHex)] } : {}),
+      },
     };
   }
 

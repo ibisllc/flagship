@@ -24,6 +24,7 @@ import {
   verifyBackupPolicy,
   verifyOfflineSecrets,
   verifyServerShareGrant,
+  verifyRolloverAttestation,
   verifyServerShareRevoke,
   verifyAppListScope,
   type Keypair,
@@ -309,7 +310,8 @@ import { retailNotices } from "./retailClaim/notices.js";
 import { retailBootMode } from "./retailClaim/firstBoot.js";
 import { BoxReleaseConsumer } from "./retailClaim/releaseOrder.js";
 import { withQuotaUsage } from "./appQuota/usage.js";
-import { ShareStore, defaultShareStorePath } from "./shares/shareStore.js";
+import { ShareStore, defaultShareStorePath, memberKey } from "./shares/shareStore.js";
+import { journalRolloversAttested, readCaChain } from "./shares/memberRollover.js";
 import { checkShareAcceptAdmin } from "./shares/acceptAdmin.js";
 import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js";
 import { caTrustChainFromFolder } from "./releaseVerifier.js";
@@ -5003,7 +5005,7 @@ async function wireRuntimeSurfaces(deps: {
     if (dropped > 0) console.warn(`[shares] dropped ${dropped} share(s) that no longer verify`);
     // A co-manager's devices are Manager in every app by default.
     deps.accessPrincipals.shares = () =>
-      store.list().map((h) => ({ shareId: h.grant.shareId, memberPubHex: h.grant.memberPubHex, label: h.grant.label, level: h.grant.level }));
+      store.list().map((h) => ({ shareId: h.grant.shareId, memberPubHex: memberKey(h), label: h.grant.label, level: h.grant.level }));
     const sessions = new ShareSessionStore(defaultShareSessionPath(dataDir));
     await sessions.load();
     const activity = deps.activityLog;
@@ -5072,6 +5074,7 @@ async function wireRuntimeSurfaces(deps: {
       sessions,
       activity,
       verifyOwnerRevoke,
+      verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
       isCompanion: (req) => pairedSessions.isCompanionRequest(req),
       serverUpdate,
       invites,
@@ -6375,6 +6378,8 @@ async function wireOwnerHandlers(deps: {
       // Entries the account's other servers relayed (over the PQ channel while strict), each admitted
       // once by the box that took it from the owner: carried as a sibling's (pqAuthority.ts).
       apply: async (ref, e) => withTransportAuthority({ kind: "sibling" }, async () => {
+        // `.com`'s word on each rollover key, at the rollover's own time (the access authority checks the signatures).
+        if (!journalRolloversAttested(e, readCaChain())) return "refused";
         const ts = () => (e.kind === "rank" ? applyRank(ref, e) : access.applyEntry(ref, e));
         if (!accessWrites) return ts();
         return accessWrites.apply(ref, e, appFacts(ref), accessStore, ts, () => accessStore.refreshAccountPeople());

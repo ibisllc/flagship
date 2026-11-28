@@ -34,13 +34,15 @@ import {
   type Keypair,
   type RevokeServiceInvite,
   type ServerShareGrant,
+  type ShareMemberRollover,
+  type SignedRollover,
 } from "@flagship/protocol";
 import { keepCorruptAside, writeFileDurable } from "../durableFile.js";
 import type { AccessEntry, ShareEnd } from "../accessJournal.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
 import type { CoManagerInviteRefusal, ServiceAccessStore } from "../serviceAccess.js";
 import type { ActivityLog } from "./activityLog.js";
-import { hexBytes } from "./shareStore.js";
+import { hexBytes, rolloversAfter } from "./shareStore.js";
 
 /** An invite a co-manager made on this server. */
 export interface ShareInviteRecord {
@@ -164,6 +166,8 @@ export interface InviteCaller {
   memberPubHex: string;
   grant: ServerShareGrant;
   grantSignature: string;
+  /** How the member key moved since the grant's key. */
+  rollovers?: SignedRollover<ShareMemberRollover>[];
 }
 
 export interface ShareInvitesDeps {
@@ -228,13 +232,28 @@ export function buildShareInvites(deps: ShareInvitesDeps) {
   }
 
   /** The share's grant, for the app's journal: its other servers check the co-manager against it. */
-  function shareEntry(grant: ServerShareGrant, signature: string, end?: ShareEnd): AccessEntry {
-    return { kind: "share", grant: { ...grant }, signature: signature.toLowerCase(), ...(end ? { end } : {}) };
+  function shareEntry(grant: ServerShareGrant, signature: string, end?: ShareEnd, rollovers?: SignedRollover<ShareMemberRollover>[]): AccessEntry {
+    const after = rolloversAfter(rollovers, grant.memberPubHex);
+    return {
+      kind: "share",
+      grant: { ...grant },
+      signature: signature.toLowerCase(),
+      ...(end ? { end } : {}),
+      ...(after.length ? { rollovers: after as unknown as Record<string, unknown>[] } : {}),
+    };
   }
 
-  async function noteLocally(access: ServiceAccessStore, ref: string, grant: ServerShareGrant, ended: boolean): Promise<void> {
+  async function noteLocally(
+    access: ServiceAccessStore,
+    ref: string,
+    grant: ServerShareGrant,
+    ended: boolean,
+    rollovers?: SignedRollover<ShareMemberRollover>[],
+  ): Promise<void> {
+    const after = rolloversAfter(rollovers, grant.memberPubHex);
     await access.noteCoManager(ref, grant.shareId, {
-      pub: grant.memberPubHex,
+      pub: after.length ? after[after.length - 1]!.rollover.newMemberPubHex : grant.memberPubHex,
+      ...(after.length ? { former: [grant.memberPubHex, ...after.slice(0, -1).map((x) => x.rollover.newMemberPubHex)] } : {}),
       level: grant.level,
       label: grant.label,
       serverDomain: grant.serverDomain,
@@ -386,7 +405,7 @@ export function buildShareInvites(deps: ShareInvitesDeps) {
       expiresAt: typeof expiresAt === "number" ? expiresAt : null,
     });
     await noteLocally(access, ref, c.grant, false);
-    deps.record(ref, shareEntry(c.grant, c.grantSignature));
+    deps.record(ref, shareEntry(c.grant, c.grantSignature, undefined, c.rollovers));
     deps.activity?.record({ actor: { kind: "share", shareId: c.shareId, label: c.label }, action: "app.invite.create", target: ref, ok: true });
     return json(200, { created: true, inviteId: r.inviteId, tier: "co-manager" });
   }
@@ -406,7 +425,11 @@ export function buildShareInvites(deps: ShareInvitesDeps) {
       return err(403, "Your device's clock looks off. Check it and try again.", "stale");
     }
     const revoke: RevokeServiceInvite = { inviteId: rv.inviteId, issuedAt: rv.issuedAt };
-    if (!verifyRevokeServiceInvite(revoke, hexBytes(sigHex)!, hexBytes(c.memberPubHex)!)) {
+    // Signed with the key the invite was made with (what `.com` checks), which may be one the share has since moved
+    // from; withdrawing only ever takes access away.
+    const chain = [...(c.rollovers ?? []).map((r) => r.rollover.oldMemberPubHex), c.memberPubHex];
+    const signer = chain.includes(rec.memberPubHex) ? rec.memberPubHex : c.memberPubHex;
+    if (!verifyRevokeServiceInvite(revoke, hexBytes(sigHex)!, hexBytes(signer)!)) {
       return err(403, "invalid signature", "invalid-signature");
     }
     // Mirrors a non-admin device: only while they may still invite there.
@@ -447,12 +470,17 @@ export function buildShareInvites(deps: ShareInvitesDeps) {
    * invited people to here records the owner's signed word on it, so the
    * app's other servers stop (or keep) letting people in through its invites.
    */
-  async function onShareChange(ch: { grant: ServerShareGrant; signature: string; end?: ShareEnd }): Promise<void> {
+  async function onShareChange(ch: {
+    grant: ServerShareGrant;
+    signature: string;
+    end?: ShareEnd;
+    rollovers?: SignedRollover<ShareMemberRollover>[];
+  }): Promise<void> {
     const access = deps.access();
     const refs = deps.store.servicesFor(ch.grant.shareId);
     for (const ref of refs) {
-      if (access) await noteLocally(access, ref, ch.grant, !!ch.end).catch(() => {});
-      deps.record(ref, shareEntry(ch.grant, ch.signature, ch.end));
+      if (access) await noteLocally(access, ref, ch.grant, !!ch.end, ch.rollovers).catch(() => {});
+      deps.record(ref, shareEntry(ch.grant, ch.signature, ch.end, ch.rollovers));
     }
     if (ch.end) await deps.store.dropShare(ch.grant.shareId);
   }

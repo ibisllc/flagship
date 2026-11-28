@@ -28,12 +28,15 @@ import {
   parseServerShareRevoke,
   parseServerShareSession,
   parseShareAcceptAdminProof,
+  parseSignedShareMemberRollover,
   verifyServerShareLeave,
   verifyServerShareSession,
   type ServerShareGrant,
   type ServerShareRevoke,
   type ShareLevel,
   type CoManagerCount,
+  type ShareMemberRollover,
+  type SignedRollover,
 } from "@flagship/protocol";
 import type { PairedSessionGate } from "../alertInboxHttp.js";
 import { extractPairedSessionToken } from "../pairedSessionStore.js";
@@ -42,7 +45,7 @@ import { ActivityLog, type ActivityActor } from "./activityLog.js";
 import { isServerArchivePath } from "../serverArchive/service.js";
 import { isRestoreMergePath } from "../serverArchive/merge/service.js";
 import { shareRefusal, shareRouteNeed } from "./shareRoutes.js";
-import { hexBytes, type HeldShare, type ShareStore } from "./shareStore.js";
+import { hexBytes, memberKey, type HeldShare, type ShareStore } from "./shareStore.js";
 import type { ShareUpdateOrder } from "./shareUpdate.js";
 import type { ShareInvites } from "./shareInvites.js";
 import type { ShareEnd } from "../accessJournal.js";
@@ -57,6 +60,8 @@ export interface ShareCaller {
   /** The owner-signed grant, kept with anything this share signs. */
   grant: ServerShareGrant;
   grantSignature: string;
+  /** How the member key moved since the grant's key (the app journals carry it with the grant). */
+  rollovers?: SignedRollover<ShareMemberRollover>[];
 }
 
 const callers = new WeakMap<HttpRequest, ShareCaller>();
@@ -73,9 +78,10 @@ function callerFrom(h: HeldShare): ShareCaller {
     level: h.grant.level,
     seeAppData: h.grant.seeAppData,
     unlockAtBoot: h.grant.unlockAtBoot,
-    memberPubHex: h.grant.memberPubHex,
+    memberPubHex: memberKey(h),
     grant: h.grant,
     grantSignature: h.signature,
+    ...(h.rollovers?.length ? { rollovers: h.rollovers } : {}),
   };
 }
 
@@ -161,6 +167,8 @@ export interface SharesDeps {
   activity: ActivityLog;
   /** The owner's sensitive key signed this revoke. */
   verifyOwnerRevoke: (r: ServerShareRevoke, sig: Uint8Array) => boolean;
+  /** `.com`'s word on a rollover key (the box's CA chain and trusted clock). */
+  verifyRolloverAttestation?: (s: SignedRollover<ShareMemberRollover>) => { ok: true } | { ok: false; reason: string };
   /** Is this owner session a companion (read-only browser)? */
   isCompanion?: (req: HttpRequest) => boolean;
   /** A co-manager's update order; absent where the box can't update itself. */
@@ -218,7 +226,7 @@ export function buildShares(deps: SharesDeps) {
     if (ended) {
       deps.activity.record({ actor, action: reason === "left" ? "share.left" : "share.revoked", target: ended.label, ok: true });
       log(`[shares] ${shareId.slice(0, 8)} ${reason}`);
-      if (held && end) await deps.invites?.onShareChange({ grant: held.grant, signature: held.signature, end }).catch(() => {});
+      if (held && end) await deps.invites?.onShareChange({ grant: held.grant, signature: held.signature, end, rollovers: held.rollovers }).catch(() => {});
     }
     return ended !== null;
   }
@@ -249,7 +257,8 @@ export function buildShares(deps: SharesDeps) {
       nonces.delete(s.nonceHex);
       if (deps.store.isEnded(s.shareId)) return err(403, "share-ended", { code: "share-ended" });
       const held = deps.store.get(s.shareId);
-      if (!held || held.grant.memberPubHex !== s.memberPubHex) return err(403, "not-shared", { code: "not-shared" });
+      // Only the key the share has now: a key that moved away (a removed device of theirs holds it) no longer works.
+      if (!held || memberKey(held) !== s.memberPubHex) return err(403, "not-shared", { code: "not-shared" });
       const { token, expiresAt } = await deps.sessions.mint(s.shareId);
       await deps.store.touch(s.shareId);
       deps.activity.record({ actor: actorOf(callerFrom(held)), action: "share.signed-in", ok: true });
@@ -271,9 +280,25 @@ export function buildShares(deps: SharesDeps) {
       if (!verifyServerShareLeave(l, sig, hexBytes(l.memberPubHex)!)) return err(403, "invalid signature");
       const held = deps.store.get(l.shareId);
       if (!held) return json(200, { ok: true, alreadyEnded: true });
-      if (held.grant.memberPubHex !== l.memberPubHex) return err(403, "not this share's key");
+      if (memberKey(held) !== l.memberPubHex) return err(403, "not this share's key");
       await endShare(l.shareId, "left", actorOf(callerFrom(held)), { kind: "leave", leave: { ...l }, signature: String(b!.signature).toLowerCase() });
       return json(200, { ok: true });
+    }
+
+    if (path === "/api/shares/rollover" && method === "POST") {
+      // The member changed their account key: the share moves to the key the new one gives (identityRollover.ts).
+      const signed = parseSignedShareMemberRollover(body(req)?.rollover);
+      if (!signed) return err(400, "malformed rollover", { code: "malformed" });
+      const r = await deps.store.rollover(signed, (x) => deps.verifyRolloverAttestation?.(x) ?? { ok: false, reason: "no-authorized-ca-keys" });
+      if (!r.ok) return err(r.status, r.error, { code: r.code });
+      if (r.applied) {
+        // Sessions were opened with the old key: the member signs in again with the new one.
+        await deps.sessions.dropShare(signed.rollover.shareId);
+        deps.activity.record({ actor: actorOf(callerFrom(r.share)), action: "share.key-moved", kind: "share.key-moved", ok: true });
+        log(`[shares] ${signed.rollover.shareId.slice(0, 8)} key moved`);
+        await deps.invites?.onShareChange({ grant: r.share.grant, signature: r.share.signature, rollovers: r.share.rollovers }).catch(() => {});
+      }
+      return json(200, { ok: true, applied: r.applied, memberPubHex: memberKey(r.share) });
     }
 
     if (path === "/api/shares/invites" || path === "/api/shares/invites/withdraw") {
@@ -331,7 +356,7 @@ export function buildShares(deps: SharesDeps) {
           level: h.grant.level,
           unlockAtBoot: h.grant.unlockAtBoot,
           seeAppData: h.grant.seeAppData,
-          memberPubHex: h.grant.memberPubHex,
+          memberPubHex: memberKey(h),
           issuedAt: h.grant.issuedAt,
           sharedAt: h.sharedAt,
           lastSeenAt: h.lastSeenAt,
@@ -359,7 +384,7 @@ export function buildShares(deps: SharesDeps) {
         ok: true,
       });
       // A level change reaches the other servers of every app this share invited people to.
-      if (!r.created) await deps.invites?.onShareChange({ grant: r.share.grant, signature: r.share.signature }).catch(() => {});
+      if (!r.created) await deps.invites?.onShareChange({ grant: r.share.grant, signature: r.share.signature, rollovers: r.share.rollovers }).catch(() => {});
       return json(200, { ok: true, created: r.created, share: { shareId: grant.shareId, level: grant.level } });
     }
     if (path === "/api/screens/shares/revoke" && method === "POST") {
@@ -472,7 +497,7 @@ export async function pollShareEndsOnce(d: ShareEndsPollerDeps): Promise<number>
       const l = parseServerShareLeave(e.leave);
       if (!l || l.serverDomain !== d.serverDomain) continue;
       const held = d.store.get(l.shareId);
-      if (!held || held.grant.memberPubHex !== l.memberPubHex) continue;
+      if (!held || memberKey(held) !== l.memberPubHex) continue;
       if (!verifyServerShareLeave(l, sig, hexBytes(l.memberPubHex)!)) continue;
       const proof: ShareEnd = { kind: "leave", leave: { ...l }, signature: String(e.signature).toLowerCase() };
       if (await d.shares.endShare(l.shareId, "left", { kind: "share", shareId: l.shareId, label: held.grant.label }, proof)) ended++;

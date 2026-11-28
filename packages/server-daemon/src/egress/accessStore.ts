@@ -61,6 +61,8 @@ export interface AccessDraft {
 export interface ShareSignerChain {
   grant: ServerShareGrant;
   signature: string;
+  /** How the member key moved since the grant's key (the member changed their account key); the last key signs. */
+  rollovers?: unknown[];
 }
 
 export type StoredAccessAuthority =
@@ -271,10 +273,11 @@ export class AppAccessStore {
       const parsed = parseAccessList(list);
       if (parsed.errors.length > 0) return null;
       if (a.by !== undefined) {
-        const b = a.by as { grant?: unknown; signature?: unknown };
+        const b = a.by as { grant?: unknown; signature?: unknown; rollovers?: unknown };
         const share = parseServerShareGrant(b?.grant);
         if (!share || typeof b.signature !== "string") return null;
-        const by = { grant: share, signature: b.signature };
+        if (b.rollovers !== undefined && !Array.isArray(b.rollovers)) return null;
+        const by: ShareSignerChain = { grant: share, signature: b.signature, ...(Array.isArray(b.rollovers) && b.rollovers.length ? { rollovers: b.rollovers } : {}) };
         if (!auth.v2ByShare(g, sig, by)) return null;
         return { list, rules: parsed.rules, auth: { v: 2, grant: g, signature: a.signature, by } };
       }

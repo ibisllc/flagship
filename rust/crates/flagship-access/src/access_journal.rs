@@ -131,18 +131,24 @@ pub fn parse_entry(v: &Value) -> Option<AccessEntry> {
             {
                 return None;
             }
-            match r.get("end") {
+            let rollovers_ok = match r.get("rollovers") {
                 None => true,
-                Some(end) => {
-                    let e = obj(Some(end))?;
-                    is_sig(e.get("signature"))
-                        && match e.get("kind").and_then(Value::as_str) {
-                            Some("revoke") => obj(e.get("revoke")).is_some(),
-                            Some("leave") => obj(e.get("leave")).is_some(),
-                            _ => false,
-                        }
+                Some(Value::Array(a)) => a.len() <= 16 && a.iter().all(Value::is_object),
+                Some(_) => false,
+            };
+            rollovers_ok
+                && match r.get("end") {
+                    None => true,
+                    Some(end) => {
+                        let e = obj(Some(end))?;
+                        is_sig(e.get("signature"))
+                            && match e.get("kind").and_then(Value::as_str) {
+                                Some("revoke") => obj(e.get("revoke")).is_some(),
+                                Some("leave") => obj(e.get("leave")).is_some(),
+                                _ => false,
+                            }
+                    }
                 }
-            }
         }
         _ => false,
     };
@@ -208,9 +214,19 @@ pub fn supersedes(e: &AccessEntry, prev: &AccessEntry) -> bool {
         if has_end(e) {
             return true;
         }
+        // The same grant with more of the member key's moves (a rollover since) replaces it.
+        if entry_time(e) == entry_time(prev) {
+            return rollover_count(e) > rollover_count(prev);
+        }
         return entry_time(e) > entry_time(prev);
     }
     latest_wins(e) && entry_time(e) > entry_time(prev)
+}
+
+fn rollover_count(e: &AccessEntry) -> usize {
+    e.0.get("rollovers")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
 }
 
 /// JSON with sorted keys, as `stableJson` in the TypeScript twin writes it.

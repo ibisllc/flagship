@@ -303,10 +303,20 @@ impl People {
             accepted_at: a.get("acceptedAt")?.as_u64()?,
         };
         let (sig, accept_sig) = (str_field(h, "signature")?, str_field(h, "acceptSignature")?);
+        // The member key may have moved since the acceptance (the member changed their account key); the owner's
+        // grant names a key the member held.
+        let (current, former) = crate::access_entry::rollover_chain(
+            h.get("rollovers"),
+            &g.server_domain,
+            &g.share_id,
+            &accept.member_pub_hex,
+        )?;
         if g.server_domain != self.anchors.server_domain
             || accept.server_domain != g.server_domain
             || accept.share_id != g.share_id
-            || accept.member_pub_hex != g.member_pub_hex
+            || (accept.member_pub_hex != g.member_pub_hex
+                && current != g.member_pub_hex
+                && !former.contains(&g.member_pub_hex))
         {
             return None;
         }
@@ -316,7 +326,7 @@ impl People {
             return None;
         }
         Some(CoManager {
-            pub_hex: g.member_pub_hex.to_lowercase(),
+            pub_hex: current.to_lowercase(),
             share_id: g.share_id,
             label: g.label,
             level: g.level,
