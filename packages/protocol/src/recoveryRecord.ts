@@ -107,6 +107,18 @@ export function verifyRecoveryRecord(r: RecoveryRecordV2, sig: Bytes, irkPub: By
   }
 }
 
+/**
+ * The admin's signature over the same record, which an account that pins an admin root also needs: the admin
+ * root, or a device holding an admin grant, signs the same canonical bytes (docs/account-key-rotation.md).
+ */
+export function verifyRecoveryRecordAdmin(r: RecoveryRecordV2, sig: Bytes, adminPub: Bytes): boolean {
+  try {
+    return ed.verify(sig, canonicalRecoveryRecord(r), adminPub);
+  } catch {
+    return false;
+  }
+}
+
 export function ciphertextDigestHex(bytes: Bytes): string {
   return hex(sha256(bytes));
 }

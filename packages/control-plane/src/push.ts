@@ -48,6 +48,7 @@ import type { PushTargetPlatform } from "./pushBridge.js";
 import { checkWebPushSubscription, type PushEndpointPolicy } from "./pushEndpointGuard.js";
 import { ADMIN_KEY_REQUIRED_CODE, accountKeyScopesRefused, grantPqSignatureJson } from "./deviceCapabilityGrants.js";
 import { hexToBytes, bytesToHex } from "./hex.js";
+import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
 
 /**
@@ -400,9 +401,20 @@ export async function handleVouchedDeviceAdmit(
     newDevicePubHex,
     issuedAt: a.issuedAt,
   };
-  // (a) The admit MUST verify under the account's CURRENT registered
-  // IRK — that's the vouch. A bad / wrong-key admit is 401.
-  if (!verifyDeviceAdmit(admit, admitSig, irkPub)) {
+  // (a) The vouch. On an account that pins an admin root an admin signs it (the admin root, or a device holding
+  // an admin grant): every device can derive the account key, and only an admin adds devices. Elsewhere the
+  // account's CURRENT registered IRK signs it. A bad / wrong-key admit is 401.
+  if (userRec.adminRootPubHex && !userRec.isDemo) {
+    const authz = await authorizeSensitiveComOp(
+      { grants: deps.deviceCapabilityGrants, ...(deps.now ? { now: deps.now } : {}) },
+      { username: a.username.toLowerCase(), userRec, verifyWith: (pub) => verifyDeviceAdmit(admit, admitSig, hexToBytes(pub)) },
+    );
+    if (!authz.ok) {
+      return verifyDeviceAdmit(admit, admitSig, irkPub)
+        ? { status: 403, body: { error: "only an admin device of this account can add devices", code: "add-device-admin-only" } }
+        : { status: 401, body: { error: "invalid admit proof" } };
+    }
+  } else if (!verifyDeviceAdmit(admit, admitSig, irkPub)) {
     return { status: 401, body: { error: "invalid admit proof" } };
   }
 

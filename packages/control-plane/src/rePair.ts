@@ -25,6 +25,7 @@ import type {
 } from "@flagship/storage";
 import { recordAuditEvent } from "./auditEvents.js";
 import { grantPqSignatureJson } from "./deviceCapabilityGrants.js";
+import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { dropVoiciCallKeysOfRevokedDevices } from "./voiciCallKeyCleanup.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, hexToBytes } from "./hex.js";
@@ -351,6 +352,12 @@ export async function handleInitiateRePair(
      * against `userRec.irkPubHex`.
      */
     oldIrkSignature?: unknown;
+    /**
+     * Hex Ed25519 signature over the same canonical RePairInitiate bytes by an admin of the account: the admin
+     * root, or a device holding an admin-root-signed admin grant. On an account that pins an admin root it is the
+     * registered-key credential (the account key alone proves membership there, not ownership).
+     */
+    adminSignature?: unknown;
   };
   const r = b?.request ?? {};
   if (
@@ -596,7 +603,20 @@ export async function handleInitiateRePair(
   // the registered IRK already authorizes every IRK-signed operation,
   // so accepting it here grants nothing new.
   let registeredKeyProven = false;
-  if (typeof b?.oldIrkSignature === "string" && b.oldIrkSignature.length > 0) {
+  const adminPinned = !!userRec.adminRootPubHex && !userRec.isDemo;
+  if (adminPinned && typeof b?.adminSignature === "string" && b.adminSignature.length > 0) {
+    const adminSig = b.adminSignature;
+    if (!/^[0-9a-f]{128}$/i.test(adminSig)) return malformed("invalid hex");
+    const authz = await authorizeSensitiveComOp(
+      { ...(deps.deviceCapabilityGrants ? { grants: deps.deviceCapabilityGrants } : {}), now },
+      { username: r.username.toLowerCase(), userRec, verifyWith: (pub) => verifyRePairInitiate(claim, hexToBytes(adminSig), hexToBytes(pub)) },
+    );
+    if (!authz.ok) {
+      return { status: 401, body: { error: "adminSignature does not verify under an admin of the account", reason: "bad-admin-proof", accountType } };
+    }
+    // An admin started it: the strongest credential there is, and the admin's own veto does not hold it back.
+    registeredKeyProven = true;
+  } else if (typeof b?.oldIrkSignature === "string" && b.oldIrkSignature.length > 0) {
     let oldSig: Uint8Array;
     try {
       oldSig = hexToBytes(b.oldIrkSignature);
@@ -616,23 +636,10 @@ export async function handleInitiateRePair(
         },
       };
     }
-    registeredKeyProven = true;
     // Every device of the account can derive the registered key, so on an account that pins an admin root it
-    // proves membership, not ownership. It never buys the shorter multi-device window there, and after an admin
-    // rejected a recovery it starts none for a day, whatever new key it names: the admin's veto stays the brake.
-    if (userRec.adminRootPubHex && !userRec.isDemo) {
-      graceMs = Math.max(graceMs, singleGraceMs);
-      const vetoedUntil =
-        existing?.vetoedByHex && typeof existing.objectedAt === "number" ? existing.objectedAt + RE_PAIR_VETO_BLOCK_MS : 0;
-      if (vetoedUntil > now()) {
-        return rePairRefusal(
-          409,
-          "re-pair-vetoed-recently",
-          "an admin of this account rejected a recovery less than a day ago",
-          { until: vetoedUntil, retryAfterSec: Math.ceil((vetoedUntil - now()) / 1000) },
-        );
-      }
-    }
+    // proves membership, not ownership, and is no credential there: an admin signs `adminSignature` instead, or
+    // the recovery shows TOTP, a recovery code or the cloud-recovery passkey.
+    if (!adminPinned) registeredKeyProven = true;
   }
 
   const enrolledMethods: Array<
@@ -1076,7 +1083,15 @@ export async function handleVetoRePair(
   const userRec = await deps.usernames.get(username);
   const adminPin = userRec?.adminRootPubHex?.toLowerCase();
   if (!adminPin) return forbidden("this account has no pinned admin key to veto with");
-  if (r.vetoerPub.toLowerCase() !== adminPin) return forbidden("only an active admin can veto a recovery");
+  // The admin root, or a device holding an admin grant, vetoes (docs/account-key-rotation.md "Admins by grant").
+  const vetoer = r.vetoerPub.toLowerCase();
+  if (
+    vetoer !== adminPin &&
+    !(await authorizeSensitiveComOp(
+      { ...(deps.deviceCapabilityGrants ? { grants: deps.deviceCapabilityGrants } : {}), now },
+      { username: username.toLowerCase(), userRec: userRec!, verifyWith: (pub) => pub === vetoer },
+    )).ok
+  ) return forbidden("only an active admin can veto a recovery");
 
   let claim: RePairVeto;
   let sig: Uint8Array;

@@ -293,23 +293,43 @@ describe("device admit on an account that pins an admin root", () => {
     };
   }
 
-  it("takes the member grant every app's Add a device signs with the account key", async () => {
+  it("refuses an admit the account key vouched for: only an admin adds devices", async () => {
     const { storage, irk } = await pinned();
     const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(irk, irk, "membership", MEMBER));
+    expect(r.status).toBe(403);
+    expect((r.body as { code?: string }).code).toBe("add-device-admin-only");
+    expect(await storage.deviceIdentities.listForAccount("alice")).toHaveLength(0);
+  });
+
+  it("takes an admit vouched for by an admin by grant, with its own device key", async () => {
+    const { storage, irk, adminRoot } = await pinned();
+    const adminDevice = keypair(21);
+    const g = { grantId: "admin-grant", username: "alice", deviceId: "15".repeat(16), devicePubKey: adminDevice.publicKey, scopes: ["admin"] as never[], issuedAt: 1, expiresAt: 10_000_000 };
+    await storage.deviceCapabilityGrants.put({
+      grantId: g.grantId, username: "alice", deviceId: g.deviceId, devicePubHex: hex(adminDevice.publicKey), scopesJson: JSON.stringify(g.scopes),
+      issuedAt: g.issuedAt, expiresAt: g.expiresAt, signatureHex: hex(signDeviceCapabilityGrant(g, adminRoot)), revokedAt: null, signerRoot: "admin-root",
+    });
+    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(adminDevice, irk, "membership", MEMBER));
+    expect(r.status).toBe(200);
+  });
+
+  it("takes the member grant every app's Add a device signs with the account key", async () => {
+    const { storage, irk, adminRoot } = await pinned();
+    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(adminRoot, irk, "membership", MEMBER));
     expect(r.status).toBe(200);
   });
 
   it("takes a promoted device's grant signed by the admin root", async () => {
     const { storage, irk, adminRoot } = await pinned();
     const all = ["browse", "install-service", "vibe-code", "add-device", "manage-services", "revoke-others", "admin", "view-directory"];
-    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(irk, adminRoot, "admin-root", all));
+    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(adminRoot, adminRoot, "admin-root", all));
     expect(r.status).toBe(200);
   });
 
   for (const extra of ["revoke-others", "add-device", "manage-services", "admin"]) {
     it(`refuses an account-key grant that also carries ${extra}, and stores nothing`, async () => {
-      const { storage, irk } = await pinned();
-      const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(irk, irk, "membership", [...MEMBER, extra]));
+      const { storage, irk, adminRoot } = await pinned();
+      const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(adminRoot, irk, "membership", [...MEMBER, extra]));
       expect(r.status).toBe(403);
       expect((r.body as { code?: string }).code).toBe("admin-key-required");
       expect(await storage.deviceIdentities.listForAccount("alice")).toHaveLength(0);
@@ -318,8 +338,8 @@ describe("device admit on an account that pins an admin root", () => {
   }
 
   it("refuses a grant naming an unknown signer", async () => {
-    const { storage, irk } = await pinned();
-    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(irk, irk, "irk", MEMBER));
+    const { storage, irk, adminRoot } = await pinned();
+    const r = await handleVouchedDeviceAdmit(admitDeps(storage), "alice", admitBody(adminRoot, irk, "irk", MEMBER));
     expect(r.status).toBe(403);
   });
 

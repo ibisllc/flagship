@@ -10,7 +10,7 @@ import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { recoveryPasskeyPolicy } from "@flagship/control-plane";
-import { ed, signRecoveryRecord, type RecoveryRecordV2 } from "@flagship/protocol";
+import { canonicalRecoveryRecord, ed, signDeviceCapabilityGrant, signRecoveryRecord, type DeviceScope, type RecoveryRecordV2 } from "@flagship/protocol";
 
 const v = JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/recovery-passkey/vectors.json", import.meta.url), "utf8"));
 const ED = v.entries[1];
@@ -68,6 +68,44 @@ describe("recovery passkey through the routes and D1", () => {
       expect((await call(w.env, "POST", "/api/recovery/by-username/alice/fetch", fetchBody)).body).toMatchObject({ code: "passkey-required" });
       const ok = await call(w.env, "POST", "/api/recovery/by-username/alice/fetch", { ...fetchBody, passkey: { challenge, assertion: assertion(challenge) } });
       expect(ok).toMatchObject({ status: 200, body: { passkeyChecked: true, wrappedUmk: Buffer.from(wrapped).toString("base64") } });
+    } finally {
+      w.close();
+    }
+  });
+});
+
+describe("an account that pins an admin root: an admin signs the recovery record (routes, D1)", () => {
+  it("refuses the account key alone and takes an admin by grant's own key", async () => {
+    const w = await setup();
+    try {
+      const rootSeed = new Uint8Array(32).fill(0x31);
+      const deviceSeed = new Uint8Array(32).fill(0x32);
+      const rootPub = ed.getPublicKey(rootSeed);
+      const devicePub = ed.getPublicKey(deviceSeed);
+      await w.storage.usernames.put({ username: "bob", irkPubHex: hex(ed.getPublicKey(w.irkSeed)), adminRootPubHex: hex(rootPub), claimedAt: 1 });
+      const deviceId = "ab".repeat(16);
+      const grant = { grantId: "admin-grant", username: "bob", deviceId, devicePubKey: devicePub, scopes: ["admin"] as DeviceScope[], issuedAt: 1, expiresAt: Date.now() + 86_400_000 };
+      await w.storage.deviceIdentities.put({ accountId: "bob", deviceId, devicePubHex: hex(devicePub), platformClass: "ios", createdAt: 1, lastSeenAt: 1, revokedAt: null });
+      await w.storage.deviceCapabilityGrants.put({
+        grantId: grant.grantId, username: "bob", deviceId, devicePubHex: hex(devicePub), scopesJson: JSON.stringify(grant.scopes),
+        issuedAt: grant.issuedAt, expiresAt: grant.expiresAt, signatureHex: hex(signDeviceCapabilityGrant(grant, { privateKey: rootSeed, publicKey: rootPub })),
+        revokedAt: null, signerRoot: "admin-root",
+      });
+      const fetchToken = new Uint8Array(32).fill(3);
+      const wrapped = new Uint8Array([1, 2, 3]);
+      const claim: RecoveryRecordV2 = {
+        op: "put", username: "bob", irkPubHex: hex(ed.getPublicKey(w.irkSeed)), adminRootPubHex: hex(rootPub), credentialIdHex: ED.credentialIdHex,
+        wrappedUmkDigestHex: hex(sha(wrapped)), adminRoot: { change: "none" }, acmeKey: { change: "none" }, fetchTokenHashHex: hex(sha(fetchToken)),
+        prfSaltHashHex: "cd".repeat(32), kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1,
+        nonceHex: "ab".repeat(16), priorDigestHex: "genesis", issuedAt: Date.now(),
+      };
+      const body = {
+        claim, signature: hex(signRecoveryRecord(claim, { privateKey: w.irkSeed, publicKey: ed.getPublicKey(w.irkSeed) })),
+        wrappedUmk: Buffer.from(wrapped).toString("base64"), passkeyAttestationObject: ED.attestationObject,
+      };
+      expect(await call(w.env, "POST", "/api/recovery", body)).toMatchObject({ status: 403, body: { code: "admin-key-required" } });
+      const adminSignature = hex(ed.sign(canonicalRecoveryRecord(claim), deviceSeed));
+      expect(await call(w.env, "POST", "/api/recovery", { ...body, adminSignature })).toMatchObject({ status: 200 });
     } finally {
       w.close();
     }

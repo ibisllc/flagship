@@ -4,12 +4,14 @@ import {
   strictInForce,
   recoveryRecordDigest,
   verifyRecoveryRecord,
+  verifyRecoveryRecordAdmin,
   type RecoveryEscrowChange,
   type RecoveryRecordV2,
   type StoredRecoveryState,
 } from "@flagship/protocol";
 import type {
   AuditEventStorage,
+  DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
   PqTrustStorage,
   ServerStorage,
@@ -20,6 +22,7 @@ import type {
 import { policyStateOf } from "./accountPqTrust.js";
 import { recordAuditEvent } from "./auditEvents.js";
 import { hexToBytes } from "./hex.js";
+import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { mintRecoveryProof } from "./recoveryProof.js";
 import {
   challengeNonce,
@@ -61,6 +64,8 @@ import { conflict, forbidden, malformed, notFound, type HandlerResponse } from "
 export interface WebauthnRecoveryDeps {
   usernames: UsernameStorage;
   webauthnRecovery: WebauthnRecoveryStorage;
+  /** The account's device grants: an admin promoted by grant signs the record's `adminSignature`. */
+  grants?: DeviceCapabilityGrantStorage;
   maxAgeMs?: number;
   now?: () => number;
   /**
@@ -319,8 +324,25 @@ async function checkEnvelope(
     return { response: malformed("the recovery record is not canonical") };
   }
   if (!ok) return { response: forbidden("invalid signature") };
+  // Every device can derive the account key, so on an account that pins an admin root the record also needs an
+  // admin's signature over the same bytes: the admin root, or a device holding an admin grant.
+  if (userRec.adminRootPubHex && !userRec.isDemo) {
+    const adminSig = b.adminSignature;
+    if (typeof adminSig !== "string" || !/^[0-9a-f]{128}$/.test(adminSig)) return { response: recoveryAdminRequired() };
+    const authz = await authorizeSensitiveComOp(
+      { ...(deps.grants ? { grants: deps.grants } : {}), now },
+      { username: claim.username.toLowerCase(), userRec, verifyWith: (pub) => verifyRecoveryRecordAdmin(claim, hexToBytes(adminSig), hexToBytes(pub)) },
+    );
+    if (!authz.ok) return { response: recoveryAdminRequired() };
+  }
   const existing = await deps.webauthnRecovery.get(claim.username);
   return { claim, signatureHex: b.signature, existing, b };
+}
+
+export const RECOVERY_ADMIN_ONLY = "Only an admin device of this account can change its cloud recovery.";
+
+function recoveryAdminRequired(): HandlerResponse {
+  return { status: 403, body: { error: RECOVERY_ADMIN_ONLY, code: "admin-key-required" } };
 }
 
 /**

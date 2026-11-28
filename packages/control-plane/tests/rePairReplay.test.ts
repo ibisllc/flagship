@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import * as OTPAuth from "otpauth";
-import { ed, signRePairInitiate, signRePairObject, signRePairVeto, type Keypair } from "@flagship/protocol";
+import { ed, signDeviceCapabilityGrant, signRePairInitiate, signRePairObject, signRePairVeto, type DeviceScope, type Keypair } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import {
   handleInitiateRePair,
@@ -60,7 +60,8 @@ function initiate(newIrk: Keypair, issuedAt: number, credential: Record<string, 
   return {
     request: { username: U, newIrkPub: hex(newIrk.publicKey), oldIrkPub: hex(OLD.publicKey), issuedAt },
     signature: hex(signRePairInitiate(req, newIrk)),
-    ...(credential === "registered-key" ? { oldIrkSignature: hex(signRePairInitiate(req, OLD)) } : credential),
+    // On an account that pins an admin root the admin signs it (the account key alone is no credential there).
+    ...(credential === "registered-key" ? { oldIrkSignature: hex(signRePairInitiate(req, OLD)), adminSignature: hex(signRePairInitiate(req, ADMIN)) } : credential),
   };
 }
 
@@ -210,15 +211,14 @@ describe("an admin veto holds for a day against the rejected key", () => {
     expect(code(blocked)).toBe("re-pair-vetoed-recently");
   });
 
-  it("on an admin-pinned account the account key starts no recovery for a day after a veto, whatever key it names", async () => {
+  it("after a veto the account key alone starts nothing, and an admin's signature for another key does", async () => {
     const s = await setup();
     expect((await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0))).status).toBe(200);
     await adminVeto(s, T0 + 2_000);
-    const blocked = await handleInitiateRePair(deps(s, T0 + 3_000), U, initiate(OTHER, T0 + 3_000));
-    expect(blocked.status).toBe(409);
-    expect(code(blocked)).toBe("re-pair-vetoed-recently");
-    const later = T0 + 2_000 + RE_PAIR_VETO_BLOCK_MS + 1;
-    expect((await handleInitiateRePair(deps(s, later), U, initiate(OTHER, later))).status).toBe(200);
+    const req = { username: U, newIrkPub: OTHER.publicKey, oldIrkPub: OLD.publicKey, issuedAt: T0 + 3_000 };
+    const keyOnly = await handleInitiateRePair(deps(s, T0 + 3_000), U, initiate(OTHER, T0 + 3_000, { oldIrkSignature: hex(signRePairInitiate(req, OLD)) }));
+    expect(keyOnly.status).not.toBe(200);
+    expect((await handleInitiateRePair(deps(s, T0 + 4_000), U, initiate(OTHER, T0 + 4_000))).status).toBe(200);
   });
 
   it("a self-cancel starts no block", async () => {
@@ -226,6 +226,28 @@ describe("an admin veto holds for a day against the rejected key", () => {
     expect((await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0))).status).toBe(200);
     expect((await handleObjectRePair(deps(s, T0 + 1_000), U, selfCancel(NEW, T0 + 1_000))).status).toBe(200);
     expect(await s.pendingRePairs.vetoedKeyBlockedUntil(U, hex(NEW.publicKey), T0 + 2_000)).toBeUndefined();
+  });
+});
+
+describe("an admin by grant vetoes a recovery", () => {
+  it("with its own device key; a device with no admin grant cannot", async () => {
+    const s = await setup();
+    const adminDevice = key(7);
+    const g = { grantId: "admin-grant", username: U, deviceId: "ab".repeat(16), devicePubKey: adminDevice.publicKey, scopes: ["admin"] as DeviceScope[], issuedAt: 1, expiresAt: T0 + 86_400_000 * 10 };
+    await s.deviceCapabilityGrants.put({
+      grantId: g.grantId, username: U, deviceId: g.deviceId, devicePubHex: hex(adminDevice.publicKey), scopesJson: JSON.stringify(g.scopes),
+      issuedAt: g.issuedAt, expiresAt: g.expiresAt, signatureHex: hex(signDeviceCapabilityGrant(g, ADMIN)), revokedAt: null, signerRoot: "admin-root",
+    });
+    const d = { ...deps(s, T0 + 2_000), deviceCapabilityGrants: s.deviceCapabilityGrants };
+    const { token } = await mintRecoveryProof({ username: U, fetchTokenHashHex: FETCH_HASH }, SECRET, { now: T0 });
+    expect((await handleInitiateRePair(d, U, initiate(NEW, T0, { recoveryProof: { token } }))).status).toBe(200);
+    const row = (await s.pendingRePairs.get(U))!;
+    const veto = (k: Keypair) => {
+      const req = { username: U, newIrkPub: Buffer.from(row.newIrkPubHex, "hex"), initiatedAt: row.initiatedAt, completesAt: row.completesAt, vetoerPub: k.publicKey, issuedAt: T0 + 2_000 };
+      return handleVetoRePair(d, U, { request: { ...req, newIrkPub: row.newIrkPubHex, vetoerPub: hex(k.publicKey) }, signature: hex(signRePairVeto(req, k)) });
+    };
+    expect((await veto(OTHER)).status).toBe(403);
+    expect((await veto(adminDevice)).status).toBe(200);
   });
 });
 
@@ -239,12 +261,18 @@ describe("the account key as a recovery credential", () => {
     return s;
   }
 
-  it("never buys the 24 h multi-device window on an admin-pinned account", async () => {
+  it("is no credential on an admin-pinned account; an admin's signature is, and keeps the multi-device window", async () => {
     const s = await multi(true);
+    const req = { username: U, newIrkPub: NEW.publicKey, oldIrkPub: OLD.publicKey, issuedAt: T0 };
+    const keyOnly = initiate(NEW, T0, { oldIrkSignature: hex(signRePairInitiate(req, OLD)) });
+    const refused = await handleInitiateRePair(deps(s, T0), U, keyOnly);
+    expect(refused.status).not.toBe(200);
+    expect(await s.pendingRePairs.get(U)).toBeUndefined();
+    const forged = await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0, { adminSignature: hex(signRePairInitiate(req, OTHER)) }));
+    expect(forged.status).toBe(401);
     const r = await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0));
     expect(r.status).toBe(200);
-    expect((r.body as { completesAt: number }).completesAt).toBe(T0 + RE_PAIR_SINGLE_GRACE_MS);
-    expect((await s.pendingRePairs.get(U))!.completesAt).toBe(T0 + RE_PAIR_SINGLE_GRACE_MS);
+    expect((r.body as { completesAt: number }).completesAt).toBe(T0 + RE_PAIR_GRACE_MS);
   });
 
   it("an account with no admin root keeps its window", async () => {

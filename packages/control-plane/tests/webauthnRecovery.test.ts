@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   ed,
   signAdminRootRotation,
+  signDeviceCapabilityGrant,
+  type DeviceScope,
   signRecoveryRecord,
   type Keypair,
   type RecoveryEscrowChange,
@@ -72,6 +74,8 @@ async function buildEnvelope(opts: {
   generation?: number;
   adminRoot?: RecoveryEscrowChange;
   acmeKey?: RecoveryEscrowChange;
+  /** An admin's signature over the same claim (required on an account that pins an admin root). */
+  adminSigner?: Keypair;
 }) {
   const username = opts.username ?? USERNAME;
   const existing = await opts.storage.webauthnRecovery.get(username);
@@ -107,6 +111,7 @@ async function buildEnvelope(opts: {
   return {
     claim,
     signature,
+    ...(opts.adminSigner ? { adminSignature: bytesToHex(signRecoveryRecord(claim, opts.adminSigner)) } : {}),
     wrappedUmk: bytesToB64(wrappedUmk),
     ...(opts.wrappedAdminRootB64 ? { wrappedAdminRoot: opts.wrappedAdminRootB64 } : {}),
     ...(opts.wrappedAcmeAccountKeyB64 ? { wrappedAcmeAccountKey: opts.wrappedAcmeAccountKeyB64 } : {}),
@@ -119,6 +124,46 @@ async function upload(opts: Parameters<typeof buildEnvelope>[0]) {
     await buildEnvelope(opts),
   );
 }
+
+describe("webauthn recovery — an admin signs it on an account that pins an admin root", () => {
+  async function pinnedSetup(irk: Keypair, adminRoot: Keypair, adminDevice?: Keypair) {
+    const s = new InMemoryStorage();
+    await s.usernames.put({ username: USERNAME, irkPubHex: bytesToHex(irk.publicKey), claimedAt: 1, adminRootPubHex: bytesToHex(adminRoot.publicKey) });
+    if (adminDevice) {
+      const grant = { grantId: "admin-grant", username: USERNAME, deviceId: "ab".repeat(16), devicePubKey: adminDevice.publicKey, scopes: ["admin"] as DeviceScope[], issuedAt: 1, expiresAt: Date.now() + 86_400_000 };
+      await s.deviceCapabilityGrants.put({
+        grantId: grant.grantId, username: USERNAME, deviceId: grant.deviceId, devicePubHex: bytesToHex(adminDevice.publicKey),
+        scopesJson: JSON.stringify(grant.scopes), issuedAt: grant.issuedAt, expiresAt: grant.expiresAt,
+        signatureHex: bytesToHex(signDeviceCapabilityGrant(grant, adminRoot)), revokedAt: null, signerRoot: "admin-root",
+      });
+    }
+    return s;
+  }
+  const put = async (storage: InMemoryStorage, irk: Keypair, adminSigner?: Keypair) =>
+    handleUploadWebauthnRecovery(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, grants: storage.deviceCapabilityGrants },
+      await buildEnvelope({ storage, irk, ...(adminSigner ? { adminSigner } : {}) }),
+    );
+
+  it("refuses the account key alone, and another device's key", async () => {
+    const irk = makeKey();
+    const storage = await pinnedSetup(irk, makeKey());
+    const alone = await put(storage, irk);
+    expect(alone.status).toBe(403);
+    expect((alone.body as { code?: string }).code).toBe("admin-key-required");
+    expect((await put(storage, irk, makeKey())).status).toBe(403);
+    expect(await storage.webauthnRecovery.get(USERNAME)).toBeUndefined();
+  });
+
+  it("takes the admin root's signature, and an admin by grant's own key", async () => {
+    const irk = makeKey();
+    const adminRoot = makeKey();
+    const adminDevice = makeKey();
+    const storage = await pinnedSetup(irk, adminRoot, adminDevice);
+    expect((await put(storage, irk, adminRoot)).status).toBe(200);
+    expect((await put(storage, irk, adminDevice)).status).toBe(200);
+  });
+});
 
 describe("webauthn recovery — upload", () => {
   it("accepts a valid IRK-signed upload and stores ciphertext", async () => {
@@ -649,6 +694,7 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
       irk,
       fetchTokenHashHex,
       wrappedAdminRootB64: await wrapAdminSeed(adminRootSeed, prf),
+      adminSigner: { privateKey: adminRootSeed, publicKey: ed.getPublicKey(adminRootSeed) },
     });
   }
 

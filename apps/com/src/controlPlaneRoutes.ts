@@ -2854,6 +2854,7 @@ export async function tryControlPlane(
         {
           usernames: storage.usernames,
           webauthnRecovery: storage.webauthnRecovery,
+          grants: storage.deviceCapabilityGrants,
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
           accountUnderStrict: recoveryStrict(storage),
           auditEvents: storage.auditEvents,
@@ -2913,6 +2914,7 @@ export async function tryControlPlane(
         {
           usernames: storage.usernames,
           webauthnRecovery: storage.webauthnRecovery,
+          grants: storage.deviceCapabilityGrants,
           auditEvents: storage.auditEvents,
         },
         decodeURIComponent(m[1]!),
@@ -2940,6 +2942,7 @@ export async function tryControlPlane(
         {
           usernames: storage.usernames,
           pendingRePairs: storage.pendingRePairs,
+          deviceCapabilityGrants: storage.deviceCapabilityGrants,
           pushTokens: storage.pushTokens,
           auditEvents: storage.auditEvents,
           ...(vetoFanout ? { pushFanout: vetoFanout } : {}),
@@ -3497,6 +3500,7 @@ export async function tryControlPlane(
         {
           usernames: storage.usernames,
           pendingRePairs: storage.pendingRePairs,
+          deviceCapabilityGrants: storage.deviceCapabilityGrants,
           pushTokens: storage.pushTokens,
           // v1.2 Phase 5 — audit emission + push fan-out on initiate.
           // Audit captures recovery-code-consumed (when applicable);
