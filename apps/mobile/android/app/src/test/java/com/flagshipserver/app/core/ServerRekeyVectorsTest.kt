@@ -51,6 +51,39 @@ class ServerRekeyVectorsTest {
     }
 
     @Test
+    fun diskCarrierByteForByte() {
+        val root = keys.b("adminRootSeedHex")
+        val irk = keys.b("newIrkSeedHex")
+        for (case in v["diskCarriers"]!!.jsonArray.map { it.jsonObject }) {
+            val want = case.o("carrier")
+            val r = want.o("rekey")
+            val seal = case.o("seal")
+            val epoch = r["toEpoch"]!!.jsonPrimitive.long
+            assertEquals(seal.s("plainHex"), PqHex.encode(AccountKeyRotation.diskRekeyKeyPlain(r.s("serverDomain"), epoch, case.b("diskKeyHex"))))
+            val built = AccountKeyRotation.diskRekeyCarrier(r.s("serverDomain"), epoch, case.b("diskKeyHex"), keys.b("boxPubHex"), r["issuedAt"]!!.jsonPrimitive.long,
+                { m -> PqHybrid.ed25519Sign(root, m) }, { m -> PqHybrid.ed25519Sign(irk, m) }, null, seal.b("ephSeedHex"), seal.b("nonceHex"))
+            assertEquals(want, Json.parseToJsonElement(built.toString()))
+            assertEquals(case.s("canonical"), String(AccountKeyRotation.canonicalDiskRekey(r.s("serverDomain"), epoch, r.s("sealedHex"), r["issuedAt"]!!.jsonPrimitive.long), Charsets.UTF_8))
+        }
+    }
+
+    @Test
+    fun resendsOnlyWhatAServerStillListsForThisChange() {
+        fun st(epoch: Long?, due: List<String>) = com.flagshipserver.app.api.AccountKeyBoxStatus(trustedEpoch = epoch, rekeyDue = due)
+        val due = ServerRekeys.dueFamilies(mapOf("A.x" to st(3, listOf("cgk", "disk")), "b.x" to st(2, listOf("cgk")), "c.x" to st(3, emptyList())), 3, emptySet())
+        assertEquals(mapOf("a.x" to setOf("cgk", "disk")), due)
+        assertTrue(ServerRekeys.dueFamilies(mapOf("a.x" to st(3, listOf("cgk"))), 3, setOf("a.x")).isEmpty())
+        val box = ByteArray(32) { 0x71 }
+        val disk = ByteArray(64) { 0x72 }
+        val items = ServerRekeys.build(listOf(ServerRekeys.Target("a.x", PqHybrid.ed25519PublicKey(box))), 3, null, ByteArray(32) { 2 }, 9,
+            { m -> PqHybrid.ed25519Sign(ByteArray(32) { 3 }, m) }, null, families = due, diskKeys = mapOf("a.x" to disk),
+            newIrk = { m -> PqHybrid.ed25519Sign(ByteArray(32) { 4 }, m) })
+        assertEquals(listOf("cgk-rekey", "disk-rekey"), items.map { it.carrier["kind"]!!.jsonPrimitive.content })
+        val sealed = PqHex.decode(items[1].carrier.o("rekey").s("sealedHex"))!!
+        assertEquals("flagship/disk-rekey-key/v1|a.x|3|${PqHex.encode(disk)}", String(SecretSeal.openWithEd25519Seed(sealed, box), Charsets.UTF_8))
+    }
+
+    @Test
     fun resealConfirmsUnderTheNewKey() {
         val oldIrk = ByteArray(32) { 0x61 }
         val newIrk = ByteArray(32) { 0x62 }

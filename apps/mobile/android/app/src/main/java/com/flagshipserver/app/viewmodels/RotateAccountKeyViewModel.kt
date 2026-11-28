@@ -65,6 +65,10 @@ class RotateAccountKeyViewModel(
         suspend fun rekeyTargets(user: String): List<com.flagshipserver.app.core.ServerRekeys.Target> = emptyList()
         /** After `.com` applied the change: the servers' re-keys, the disk keys sealed again, this device paired again. */
         suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) {}
+        /** Each server's disk passphrase from `.com`'s copy, opened with [irkSeeds]. */
+        suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>): Map<String, ByteArray> = emptyMap()
+        /** Rebuilds and sends what a server still reports due (a re-key lost on the way); [statuses] by server name. */
+        suspend fun resendDue(user: String, statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>): List<String> = emptyList()
 
         object Device : Keys {
             override fun hasAdminRoot() = Keystore.hasAdminRoot()
@@ -82,6 +86,10 @@ class RotateAccountKeyViewModel(
             override suspend fun migrateOwnKey(server: FlagshipServerClient, user: String, deviceId: String, name: String?) =
                 AccountKeyService.migrateDeviceKey(server, user, deviceId, name)
             override suspend fun rekeyTargets(user: String) = AccountKeyService.rekeyTargets(user)
+            override suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>) =
+                AccountKeyService.diskKeys(user, targets, irkSeeds)
+            override suspend fun resendDue(user: String, statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>) =
+                AccountKeyService.resendDue(user, statuses)
             override suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) =
                 AccountKeyService.afterRotation(user, oldUmk, newUmk, r, items)
             override suspend fun promote(server: FlagshipServerClient, user: String, deviceId: String, name: String?, r: AccountKeyRotation.Rotation) =
@@ -228,7 +236,13 @@ class RotateAccountKeyViewModel(
             ))
             // Each server's re-keys, signed by the root the servers pin after the change (hybrid when this device can).
             val rekeys = runCatching {
-                com.flagshipserver.app.core.ServerRekeys.build(keys.rekeyTargets(username), built.rotation.toEpoch, oldUmk, newUmk, issuedAt, authority.signer, authority.hybrid)
+                val targets = keys.rekeyTargets(username)
+                // The disk's keyslot: the passphrase `.com`'s copy holds, still sealed to the old account key here.
+                val oldIrk = keys.irkPubHex()?.let { com.flagshipserver.app.keystore.IrkLineage.findRegistered(oldUmk, it) }?.seed
+                val newIrk = com.flagshipserver.app.keystore.IrkLineage.findRegistered(newUmk, built.rotation.newIrkPubHex)?.seed
+                val disk = if (newIrk != null) keys.diskKeys(username, targets, listOfNotNull(oldIrk, newIrk)) else emptyMap()
+                com.flagshipserver.app.core.ServerRekeys.build(targets, built.rotation.toEpoch, oldUmk, newUmk, issuedAt, authority.signer, authority.hybrid,
+                    diskKeys = disk, newIrk = newIrk?.let { AccountKeyRotation.seedSigner(it) }).also { disk.values.forEach { k -> k.fill(0) } }
             }.getOrDefault(emptyList())
             keys.stage(newUmk, newRoot, built.body.toString())
             try {
@@ -295,9 +309,12 @@ class RotateAccountKeyViewModel(
                 .lastOrNull { (it["kind"] as? JsonPrimitive)?.content == "account-key-rotation" } ?: return@runCatching null
             val kept = (lastHop["kept"] as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("deviceId") as? JsonPrimitive)?.content }
             val dir = loadDirectory()
-            progressOf(kept, dir, epoch, pods().filter { it.pendingAuthCodeSerial == null }.map { pod ->
-                pod.name to runCatching { clientFor(pod)?.accountKeyStatus()?.status }.getOrNull()
-            })
+            val read = pods().filter { it.pendingAuthCodeSerial == null }.map { pod ->
+                pod to runCatching { clientFor(pod)?.accountKeyStatus()?.status }.getOrNull()
+            }
+            // A re-key lost between the change and the outbox: the server still lists it, so it is built and sent again.
+            runCatching { keys.resendDue(username, read.mapNotNull { (pod, st) -> st?.let { pod.fqdn.lowercase() to it } }.toMap()) }
+            progressOf(kept, dir, epoch, read.map { (pod, st) -> pod.name to st })
         }.getOrNull()
     }
 

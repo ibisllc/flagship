@@ -17,8 +17,13 @@ import java.security.MessageDigest
  *    `.com`'s re-key lane, which keeps them for a server that is off.
  *  - The disk key's copy on `.com` was sealed to the old account key: it is opened with that key and
  *    sealed again to the new one, under `flagship/luks-rekey-confirm/v1` signed by the new key.
+ *  - The disk's keyslot: a removed device may have kept the disk passphrase, so each server with a copy on
+ *    `.com` is sent the passphrase it opens with now (`flagship/disk-rekey/v1`, sealed to it, signed by the
+ *    admin root, confirmed by the new account key); the server adds a fresh one and kills the old.
  *  - The change ends every session a server held: each kept device pairs itself again under the new
  *    account key, with the session token it already has.
+ *  - A re-key lost on the way (the app closed after `.com` took the change, before the outbox held them)
+ *    is rebuilt from what each server still reports due ([dueFamilies], AccountKeyService.resendDue).
  */
 object ServerRekeys {
     data class Target(val serverDomain: String, val boxPub: ByteArray)
@@ -31,21 +36,48 @@ object ServerRekeys {
             pinned(d)?.takeIf { it.size == 32 }?.let { Target(d, it) }
         }
 
-    /** Both re-keys per server for the hop to [toEpoch]; [adminRoot] is the root the servers pin after it. */
+    /**
+     * The re-keys per server for the hop to [toEpoch]; [adminRoot] is the root the servers pin after it. [families]
+     * limits them (a resend builds only what a server reports due); a disk re-key needs the server's passphrase in
+     * [diskKeys] and the new account key [newIrk]; an SWK one needs [oldUmk].
+     */
     fun build(
-        targets: List<Target>, toEpoch: Long, oldUmk: ByteArray, newUmk: ByteArray, issuedAt: Long,
+        targets: List<Target>, toEpoch: Long, oldUmk: ByteArray?, newUmk: ByteArray, issuedAt: Long,
         adminRoot: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)?,
+        families: Map<String, Set<String>>? = null, diskKeys: Map<String, ByteArray> = emptyMap(),
+        newIrk: ((ByteArray) -> ByteArray)? = null,
     ): List<Item> {
         val cgk = CloudGossip.deriveCGK(newUmk)
         return targets.flatMap { t ->
-            val oldSwk = ServerKeys.deriveSwk(oldUmk, t.serverDomain)
-            val newSwk = ServerKeys.deriveSwk(newUmk, t.serverDomain)
-            listOf(
-                Item(t.serverDomain, AccountKeyRotation.cgkRekeyCarrier(t.serverDomain, toEpoch, cgk, t.boxPub, issuedAt, adminRoot, hybrid)),
-                Item(t.serverDomain, AccountKeyRotation.swkRekeyCarrier(t.serverDomain, toEpoch, oldSwk, newSwk, t.boxPub, issuedAt, adminRoot, hybrid)),
-            ).also { oldSwk.fill(0); newSwk.fill(0) }
+            val want = families?.get(t.serverDomain) ?: setOf("cgk", "swk", "disk")
+            val out = mutableListOf<Item>()
+            if ("cgk" in want) out += Item(t.serverDomain, AccountKeyRotation.cgkRekeyCarrier(t.serverDomain, toEpoch, cgk, t.boxPub, issuedAt, adminRoot, hybrid))
+            if ("swk" in want && oldUmk != null) {
+                val oldSwk = ServerKeys.deriveSwk(oldUmk, t.serverDomain)
+                val newSwk = ServerKeys.deriveSwk(newUmk, t.serverDomain)
+                out += Item(t.serverDomain, AccountKeyRotation.swkRekeyCarrier(t.serverDomain, toEpoch, oldSwk, newSwk, t.boxPub, issuedAt, adminRoot, hybrid))
+                oldSwk.fill(0); newSwk.fill(0)
+            }
+            val disk = diskKeys[t.serverDomain]
+            if ("disk" in want && disk != null && newIrk != null) {
+                out += Item(t.serverDomain, AccountKeyRotation.diskRekeyCarrier(t.serverDomain, toEpoch, disk, t.boxPub, issuedAt, adminRoot, newIrk, hybrid))
+            }
+            out
         }.also { cgk.fill(0) }
     }
+
+    /**
+     * The servers with nothing waiting in the outbox ([waiting]) that verified the change to [keyEpoch] and still list
+     * re-keys as due, with those families.
+     */
+    fun dueFamilies(statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>, keyEpoch: Long, waiting: Set<String>): Map<String, Set<String>> =
+        statuses.mapKeys { it.key.lowercase() }
+            .filter { (d, st) -> st.trustedEpoch == keyEpoch && st.rekeyDue.isNotEmpty() && d !in waiting }
+            .mapValues { it.value.rekeyDue.toSet() }
+
+    /** The disk passphrase in `.com`'s copy, opened with the first of [irkSeeds] that opens it, or null. */
+    fun openDiskKey(sealedOnFile: ByteArray, irkSeeds: List<ByteArray>): ByteArray? =
+        irkSeeds.firstNotNullOfOrNull { seed -> runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, seed) }.getOrNull() }
 
     /**
      * The body of `POST /api/server/:host/sealed-luks-key/rekey`: the disk key opened with [oldIrkSeed], sealed to
@@ -63,6 +95,8 @@ object ServerRekeys {
             put("confirm", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("sealedKeyDigestHex", digest); put("issuedAt", issuedAt) })
             put("sealedKey", PqHex.encode(again))
             put("signatureHex", PqHex.encode(sig))
+            // The copy it opened: a server that replaced it since (a new keyslot) keeps its own.
+            put("replacesDigestHex", PqHex.encode(MessageDigest.getInstance("SHA-256").digest(sealedOnFile)))
         }
     }
 }

@@ -92,6 +92,9 @@ object AccountKeyService {
             runCatching { resumePending(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "resume: ${it.javaClass.simpleName}") }
             runCatching { flushServerRekeys() }.onFailure { ErrorLog.step("account-key", "re-keys: ${it.javaClass.simpleName}") }
             runCatching { retryDiskReseal(user) }.onFailure { ErrorLog.step("account-key", "disk key: ${it.javaClass.simpleName}") }
+            if (Keystore.serverRekeyWatchUntil() > System.currentTimeMillis()) {
+                runCatching { resendDue(user) }.onFailure { ErrorLog.step("account-key", "resend re-keys: ${it.javaClass.simpleName}") }
+            }
             runCatching { receive(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "receive: ${it.javaClass.simpleName}") }
             runCatching { migrateDeviceKey(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "device key: ${it.javaClass.simpleName}") }
             runCatching { publishReceiveKey(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "receive key: ${it.javaClass.simpleName}") }
@@ -261,7 +264,12 @@ object AccountKeyService {
     // ── The servers' keys after a change (docs/account-key-rotation.md "Servers") ──────────────────
 
     /** What the re-key steps need beyond `.com`'s account API; set by MainActivity, null on a mock run. */
-    class RekeyDeps(val mailbox: com.flagshipserver.app.api.SecretMailboxClient, val sessions: com.flagshipserver.app.api.SessionStoring)
+    class RekeyDeps(
+        val mailbox: com.flagshipserver.app.api.SecretMailboxClient,
+        val sessions: com.flagshipserver.app.api.SessionStoring,
+        /** A server's `GET /api/screens/account-key/status`, over this device's session there; null without one. */
+        val boxStatus: (suspend (String) -> com.flagshipserver.app.api.AccountKeyBoxStatus?)? = null,
+    )
     @Volatile var rekeyDeps: RekeyDeps? = null
 
     /** The live servers with a key this device pinned. */
@@ -272,8 +280,73 @@ object AccountKeyService {
         }
     }
 
+    /** Each target's disk passphrase from `.com`'s copy, opened with [irkSeeds] (the old key before the copy is sealed again). */
+    suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>): Map<String, ByteArray> {
+        val mailbox = rekeyDeps?.mailbox ?: return emptyMap()
+        val out = mutableMapOf<String, ByteArray>()
+        for (t in targets) {
+            val onFile = runCatching { mailbox.fetchSealedLuksKey(t.serverDomain, user.lowercase()) }.getOrNull() ?: continue
+            val sealed = HexUtil.decode(onFile.sealedKey) ?: continue
+            com.flagshipserver.app.core.ServerRekeys.openDiskKey(sealed, irkSeeds)?.let { out[t.serverDomain] = it }
+        }
+        return out
+    }
+
+    /** Every account-key seed [umk] makes, in each scheme (a retired key's public half is not kept here). */
+    private fun allIrkSeeds(umk: ByteArray): List<ByteArray> =
+        IrkLineage.Scheme.values().flatMap { scheme -> (1..4).map { IrkLineage.seed(umk, scheme, it) } }
+
+    private const val REKEY_WATCH_MS = 90L * 24 * 3_600_000
+
+    /**
+     * Rebuilds and sends again what each server still reports due (docs/account-key-rotation.md "Servers"): a re-key
+     * lost between the change and the outbox. Only an admin device (each re-key needs the bare admin root), while the
+     * session is open; never prompts. [statuses] by server name; read from the servers when null. Returns the servers
+     * it sent to; once every server answered with nothing due, the unlock check stops.
+     */
+    suspend fun resendDue(user: String, statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>? = null): List<String> {
+        val deps = rekeyDeps ?: return emptyList()
+        if (!Keystore.hasAdminRoot()) return emptyList()
+        val keyEpoch = Keystore.accountKeyEpoch()
+        val targets = rekeyTargets(user)
+        val got = statuses ?: targets.mapNotNull { t -> deps.boxStatus?.let { f -> runCatching { f(t.serverDomain) }.getOrNull() }?.let { t.serverDomain to it } }.toMap()
+        val waiting = outbox().mapNotNull { (it["serverDomain"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.lowercase() }.toSet()
+        val due = com.flagshipserver.app.core.ServerRekeys.dueFamilies(got, keyEpoch, waiting)
+        if (statuses == null && due.isEmpty() && waiting.isEmpty() && got.size == targets.size && got.values.all { it.trustedEpoch == keyEpoch }) {
+            Keystore.setServerRekeyWatchUntil(null)
+        }
+        if (due.isEmpty()) return emptyList()
+        val umk = Keystore.umkSeedIfOpen() ?: return emptyList()
+        val rootSeed = runCatching { Keystore.adminRootSeed() }.getOrNull()
+        if (rootSeed == null) {
+            umk.fill(0)
+            return emptyList()
+        }
+        val retired = Keystore.retiredUmkEpochs().mapNotNull { runCatching { Keystore.retiredUmkSeed(it) }.getOrNull() }
+        try {
+            val newIrk = Keystore.irkPubHexIfKnown()?.let { IrkLineage.findRegistered(umk, it) }?.seed
+            val seeds = listOfNotNull(newIrk) + retired.flatMap { allIrkSeeds(it) }
+            val dueTargets = targets.filter { it.serverDomain in due }
+            val disk = diskKeys(user, dueTargets.filter { "disk" in due[it.serverDomain].orEmpty() }, seeds)
+            val rootPub = PqHex.encode(PqHybrid.ed25519PublicKey(rootSeed))
+            val hybrid = QuantumSafetyService.rootSigner(user, "admin-root", Ed25519Sign(rootSeed), rootPub)
+            val items = com.flagshipserver.app.core.ServerRekeys.build(
+                dueTargets, keyEpoch, retired.firstOrNull(), umk, System.currentTimeMillis(), AccountKeyRotation.seedSigner(rootSeed), hybrid,
+                families = due, diskKeys = disk, newIrk = newIrk?.let { AccountKeyRotation.seedSigner(it) },
+            )
+            disk.values.forEach { it.fill(0) }
+            if (items.isEmpty()) return emptyList()
+            Keystore.setServerRekeyOutbox(JsonArray(outbox() + items.map { buildJsonObject { put("serverDomain", it.serverDomain); put("carrier", it.carrier) } }).toString())
+            runCatching { flushServerRekeys() }
+            return items.map { it.serverDomain }.distinct()
+        } finally {
+            umk.fill(0); rootSeed.fill(0); retired.forEach { it.fill(0) }
+        }
+    }
+
     /** After a change this device made: the servers' re-keys to `.com`, the disk keys sealed again, this device paired again. */
     suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) {
+        Keystore.setServerRekeyWatchUntil(System.currentTimeMillis() + REKEY_WATCH_MS)
         val queued = (outbox() + items.map { buildJsonObject { put("serverDomain", it.serverDomain); put("carrier", it.carrier) } })
         Keystore.setServerRekeyOutbox(JsonArray(queued).toString())
         runCatching { flushServerRekeys() }

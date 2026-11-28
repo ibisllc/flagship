@@ -39,6 +39,8 @@ object AccountKeyRotation {
     const val TAG_CGK_REKEY = "flagship/cgk-rekey/v1"
     const val TAG_SWK_REKEY = "flagship/swk-rekey/v1"
     const val TAG_LUKS_REKEY_CONFIRM = "flagship/luks-rekey-confirm/v1"
+    const val TAG_DISK_REKEY = "flagship/disk-rekey/v1"
+    const val TAG_DISK_REKEY_KEY = "flagship/disk-rekey-key/v1"
     private const val SEAL_TAG = "flagship.seal.v1"
     private const val MAX_SAFE = 9_007_199_254_740_991L
 
@@ -378,6 +380,9 @@ object AccountKeyRotation {
     fun canonicalSwkRekey(serverDomain: String, toEpoch: Long, oldSwkCommitHex: String, sealedHex: String, issuedAt: Long): ByteArray =
         join(listOf(TAG_SWK_REKEY, domain(serverDomain), uint(toEpoch, "toEpoch"), hex32(oldSwkCommitHex, "oldSwkCommitHex"), sealedHex(sealedHex), uint(issuedAt, "issuedAt")))
 
+    fun canonicalDiskRekey(serverDomain: String, toEpoch: Long, sealedHex: String, issuedAt: Long): ByteArray =
+        join(listOf(TAG_DISK_REKEY, domain(serverDomain), uint(toEpoch, "toEpoch"), sealedHex(sealedHex), uint(issuedAt, "issuedAt")))
+
     fun canonicalLuksRekeyConfirm(serverDomain: String, toEpoch: Long, sealedKeyDigestHex: String, issuedAt: Long): ByteArray =
         join(listOf(TAG_LUKS_REKEY_CONFIRM, domain(serverDomain), uint(toEpoch, "toEpoch"), hex32(sealedKeyDigestHex, "sealedKeyDigestHex"), uint(issuedAt, "issuedAt")))
 
@@ -435,6 +440,31 @@ object AccountKeyRotation {
             put("rekey", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("oldSwkCommitHex", commit); put("sealedHex", sealed); put("issuedAt", issuedAt) })
             put("signatureHex", PqHex.encode(adminRoot(canonical)))
             pqSignatureOf(hybrid, canonical, TAG_SWK_REKEY)?.let { put("pqSignature", it) }
+        }
+    }
+
+    /** UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`: what a disk re-key seals. */
+    fun diskRekeyKeyPlain(serverDomain: String, toEpoch: Long, diskKey: ByteArray): ByteArray {
+        need(diskKey.size in 16..256, "diskKey")
+        return "$TAG_DISK_REKEY_KEY|${serverDomain.lowercase()}|${uint(toEpoch, "toEpoch")}|${PqHex.encode(diskKey)}".toByteArray(Charsets.UTF_8)
+    }
+
+    /** The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin root and
+     *  confirmed by the new account key ([newIrk]) over the same bytes (`confirmHex`). */
+    fun diskRekeyCarrier(
+        serverDomain: String, toEpoch: Long, diskKey: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        adminRoot: (ByteArray) -> ByteArray, newIrk: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
+        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+    ): JsonObject {
+        val domain = serverDomain.lowercase()
+        val sealed = PqHex.encode(sealEd25519(diskRekeyKeyPlain(domain, toEpoch, diskKey), boxIdentityPub, ephPriv, nonce))
+        val canonical = canonicalDiskRekey(domain, toEpoch, sealed, issuedAt)
+        return buildJsonObject {
+            put("kind", "disk-rekey")
+            put("rekey", buildJsonObject { put("serverDomain", domain); put("toEpoch", toEpoch); put("sealedHex", sealed); put("issuedAt", issuedAt) })
+            put("signatureHex", PqHex.encode(adminRoot(canonical)))
+            put("confirmHex", PqHex.encode(newIrk(canonical)))
+            pqSignatureOf(hybrid, canonical, TAG_DISK_REKEY)?.let { put("pqSignature", it) }
         }
     }
 

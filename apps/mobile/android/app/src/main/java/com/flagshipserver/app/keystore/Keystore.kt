@@ -1025,6 +1025,7 @@ object Keystore {
     private const val KEY_PENDING_ROTATION = "account.key.pending"
     private const val KEY_SERVER_REKEYS = "serverRekeys.v1"
     private const val KEY_DISK_RESEAL = "diskKeyReseal.v1"
+    private const val KEY_REKEY_WATCH = "serverRekeyWatch.v1"
     private const val KEY_DEVICE_KEY_MIGRATED = "account.device.key.random"
 
     fun accountKeyEpoch(): Long = requirePrefs().getString(pkey(KEY_ACCOUNT_KEY_EPOCH), null)?.toLongOrNull()?.takeIf { it >= 0 } ?: 0L
@@ -1129,6 +1130,15 @@ object Keystore {
     }
 
     /** A disk-key reseal still to finish after a change this device made (the change's public fields), or null. */
+    /** Until when (ms) this device checks at each unlock that its servers took the re-keys of a change it made. */
+    fun serverRekeyWatchUntil(): Long = requirePrefs().getLong(pkey(KEY_REKEY_WATCH), 0L)
+
+    fun setServerRekeyWatchUntil(until: Long?) {
+        val e = requirePrefs().edit()
+        if (until == null) e.remove(pkey(KEY_REKEY_WATCH)) else e.putLong(pkey(KEY_REKEY_WATCH), until)
+        e.commit()
+    }
+
     fun diskResealPending(): String? = requirePrefs().getString(pkey(KEY_DISK_RESEAL), null)
 
     fun setDiskResealPending(json: String?) {
