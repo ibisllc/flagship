@@ -326,7 +326,7 @@ describe("the summary and the progress card", () => {
     expect(html.indexOf("Lost held the admin key")).toBeLessThan(html.indexOf("Your other devices"));
     expect(html).toContain("Old browser: its key came from the old account key");
     expect(html).toContain("Set up cloud recovery again afterwards.");
-    const card = v.progressHtml({ devices: { updated: 1, total: 2 }, servers: { updated: 0, total: 1, waiting: ["home"], rekeyDue: [] } }, { recoveryOff: true });
+    const card = v.progressHtml({ devices: { updated: 1, total: 2 }, servers: { updated: 0, total: 1, waiting: ["home"] } }, { recoveryOff: true });
     expect(card).toContain("Devices updated: 1 of 2");
     expect(card).toContain("Waiting for home");
     expect(card).toContain("data-key-change-retry");

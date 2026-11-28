@@ -184,7 +184,7 @@ export async function startAccountKeyChange(device, { nameOf, modal }) {
   const aidPubHex = bytesToHex(ed25519.getPublicKey(deriveAidSeed(session.umk)));
   try {
     await runRotation(
-      { session, profile, plan, directory, account: { username: u, keyEpoch: account.keyEpoch, irkPubHex: localIrk, aidPubHex }, recoveryWasOn: recoveryOn },
+      { session, profile, plan, directory, pods, account: { username: u, keyEpoch: account.keyEpoch, irkPubHex: localIrk, aidPubHex }, recoveryWasOn: recoveryOn },
       accountKeyDeps(),
     );
   } catch (e) {
@@ -204,7 +204,6 @@ export function progressHtml(progress, { recoveryOff }) {
     parts.push(`<p class="note small" data-devices>${escapeHtml(ACCOUNT_KEY_COPY.devicesUpdated(progress.devices.updated, progress.devices.total))}</p>`);
     parts.push(`<p class="note small" data-servers>${escapeHtml(ACCOUNT_KEY_COPY.serversUpdated(progress.servers.updated, progress.servers.total))}</p>`);
     for (const name of progress.servers.waiting) parts.push(`<p class="note small" data-waiting>${escapeHtml(ACCOUNT_KEY_COPY.waitingFor(name))}</p>`);
-    for (const r of progress.servers.rekeyDue) parts.push(`<p class="note small" data-rekey>${escapeHtml(ACCOUNT_KEY_COPY.stillToDo(r.name, r.what))}</p>`);
     if (!rotationComplete(progress)) parts.push(`<button class="secondary mt-2" data-key-change-retry>${escapeHtml(ACCOUNT_KEY_COPY.retry)}</button>`);
   }
   if (recoveryOff) {

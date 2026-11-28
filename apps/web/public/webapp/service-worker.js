@@ -615,7 +615,10 @@
 //       its own device key (precaches lib/adminByGrant.js); a browser without an admin-root pin pins the one the
 //       account key vouches for (flagship/admin-root-attestation/v1, lib/accountKeyChange.js and
 //       lib/accountKeyRotation.js precached); a backup's account slot also opens with a retired account key.
-const SHELL_VERSION = "v265";
+//  v266: after an account-key change the admin browser sends each server its gossip and workload key re-keys
+//       through .com, seals each server's disk key again to the new account key, and every kept browser pairs
+//       itself again with its servers (precaches lib/serverRekeys.js; docs/account-key-rotation.md "Servers").
+const SHELL_VERSION = "v266";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -778,6 +781,7 @@ const OPTIONAL_SHELL = [
   "/lib/activeOperations.js",
   "/lib/adminRoot.js",
   "/lib/adminByGrant.js",
+  "/lib/serverRekeys.js",
   "/lib/accountKeyChange.js",
   "/lib/accountKeyRotation.js",
   "/lib/addServerGate.js",

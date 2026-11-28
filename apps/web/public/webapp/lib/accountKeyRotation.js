@@ -446,6 +446,66 @@ export function verifyRekey(build, signatureHex, signerPubHex) {
   return verifyEd(signatureHex, msg, signerPubHex);
 }
 
+// ── Server re-key carriers (packages/protocol/src/serverRekey.ts) ─────────
+
+export const TAG_SWK_COMMIT = "flagship/swk-commit/v1";
+
+/** SHA-256(UTF-8("flagship/swk-commit/v1|") || SWK), lowercase hex. */
+export function swkCommitHex(swk) {
+  need(swk instanceof Uint8Array && swk.length === 32, "swk");
+  const tag = te.encode(`${TAG_SWK_COMMIT}|`);
+  const buf = new Uint8Array(tag.length + 32);
+  buf.set(tag, 0);
+  buf.set(swk, tag.length);
+  return sha256Hex(buf);
+}
+
+export function rekeyCanonical(c) {
+  return c.kind === "cgk-rekey" ? canonicalCgkRekey(c.rekey) : canonicalSwkRekey(c.rekey);
+}
+
+/** The Ed25519-recipient seal (randomness for vectors only). */
+export function sealToBox(plaintext, boxPub, randomness = {}) {
+  return sealToEd25519(plaintext, boxPub, randomness.ephPriv, randomness.nonce);
+}
+
+export function openSealedToEd25519(blob, edSeed) {
+  return openFromEd25519(blob, edSeed);
+}
+
+/** A box's CGK re-key, sealed to its identity and signed by the admin root (seed). */
+export function buildCgkRekey({ serverDomain, toEpoch, cgk, boxIdentityPub, issuedAt, adminRootSeed, randomness }) {
+  need(cgk instanceof Uint8Array && cgk.length === 32, "cgk");
+  const rekey = { serverDomain: String(serverDomain).toLowerCase(), toEpoch, sealedHex: hex(sealToBox(cgk, boxIdentityPub, randomness)), issuedAt };
+  return { kind: "cgk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonicalCgkRekey(rekey)) };
+}
+
+/** A box's SWK re-key: the replaced key's commitment, the new one sealed to the box, signed by the admin root. */
+export function buildSwkRekey({ serverDomain, toEpoch, oldSwk, newSwk, boxIdentityPub, issuedAt, adminRootSeed, randomness }) {
+  need(newSwk instanceof Uint8Array && newSwk.length === 32, "swk");
+  const rekey = { serverDomain: String(serverDomain).toLowerCase(), toEpoch, oldSwkCommitHex: swkCommitHex(oldSwk), sealedHex: hex(sealToBox(newSwk, boxIdentityPub, randomness)), issuedAt };
+  return { kind: "swk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonicalSwkRekey(rekey)) };
+}
+
+/** Shape-checks an untrusted carrier; null when anything is off. */
+export function parseRekeyCarrier(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw.rekey;
+  if (!r || typeof r !== "object" || typeof raw.signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(raw.signatureHex)) return null;
+  if (!isUint(r.toEpoch) || r.toEpoch < 1 || !isUint(r.issuedAt) || typeof r.sealedHex !== "string" || !HEX.test(r.sealedHex) || r.sealedHex.length > 2048) return null;
+  let out;
+  if (raw.kind === "cgk-rekey") out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex };
+  else if (raw.kind === "swk-rekey" && typeof r.oldSwkCommitHex === "string" && HEX32.test(r.oldSwkCommitHex)) {
+    out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, oldSwkCommitHex: r.oldSwkCommitHex, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex };
+  } else return null;
+  try {
+    rekeyCanonical(out);
+  } catch {
+    return null;
+  }
+  return out;
+}
+
 // ── The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later") ──
 
 export const TAG_ADMIN_ROOT_ATTESTATION = "flagship/admin-root-attestation/v1";

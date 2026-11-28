@@ -397,15 +397,20 @@ describe("the receive key and the device-key move", () => {
 });
 
 describe("progress", () => {
-  it("counts kept devices back in the directory and servers on the new epoch", () => {
+  it("counts kept devices back in the directory and servers on the new epoch with their keys replaced", () => {
     const p = C.rotationProgress({
       keyEpoch: 1,
       kept: [{ deviceId: SELF_ID }, { deviceId: PHONE_ID }],
       selfProfiles: [{ deviceId: SELF_ID }],
-      serverStatuses: [{ name: "home", status: { trustedEpoch: 1, rekeyDue: ["luks"] } }, { name: "cabin", status: { trustedEpoch: 0 } }, { name: "attic", status: null }],
+      serverStatuses: [
+        { name: "home", status: { trustedEpoch: 1, rekeyDue: [] } },
+        { name: "barn", status: { trustedEpoch: 1, rekeyDue: ["swk"] } },
+        { name: "cabin", status: { trustedEpoch: 0 } },
+        { name: "attic", status: null },
+      ],
     });
     expect(p.devices).toEqual({ updated: 1, total: 2 });
-    expect(p.servers).toEqual({ updated: 1, total: 3, waiting: ["cabin", "attic"], rekeyDue: [{ name: "home", what: "luks" }] });
+    expect(p.servers).toEqual({ updated: 1, total: 4, waiting: ["barn", "cabin", "attic"] });
     expect(C.rotationComplete(p)).toBe(false);
   });
 

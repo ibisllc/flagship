@@ -71,7 +71,6 @@ export const ACCOUNT_KEY_COPY = Object.freeze({
   devicesUpdated: (n, total) => tr("Devices updated: {0} of {1}", n, total),
   serversUpdated: (n, total) => tr("Servers on the new key: {0} of {1}", n, total),
   waitingFor: (name) => tr("Waiting for {0}", name),
-  stillToDo: (name, what) => tr("Still to do on {0}: {1}", name, what),
   retry: tr("Retry"),
   recoveryOff: tr("Cloud recovery is off since the account key changed. Set it up again."),
   setUpRecovery: tr("Set up cloud recovery"),
@@ -311,22 +310,24 @@ export function openDeliveryForHop({ rotation, deliveries, self, secrets }) {
 // ── Progress ──────────────────────────────────────────────────────────────
 
 /**
- * `{ devices: {updated, total}, servers: {updated, total, waiting: [names], rekeyDue: [{name, what}]} }`.
+ * `{ devices: {updated, total}, servers: {updated, total, waiting: [names]} }`.
  * A kept device counts as updated once its own profile is back in the directory (`.com` dropped every self
- * profile at the hop, and each device publishes its own again under the new key).
+ * profile at the hop, and each device publishes its own again under the new key). A server counts once it
+ * verified the change and replaced every key it held from the old account key (`rekeyDue` empty).
  */
 export function rotationProgress({ keyEpoch, kept, selfProfiles, serverStatuses }) {
   const ids = new Set((selfProfiles ?? []).map((p) => p.deviceId));
   const keptIds = (kept ?? []).map((k) => k.deviceId);
   const servers = serverStatuses ?? [];
-  const on = servers.filter((s) => typeof s.status?.trustedEpoch === "number" && s.status.trustedEpoch >= keyEpoch);
+  const on = servers.filter(
+    (s) => typeof s.status?.trustedEpoch === "number" && s.status.trustedEpoch >= keyEpoch && !(Array.isArray(s.status?.rekeyDue) && s.status.rekeyDue.length),
+  );
   return {
     devices: { updated: keptIds.filter((id) => ids.has(id)).length, total: keptIds.length },
     servers: {
       updated: on.length,
       total: servers.length,
       waiting: servers.filter((s) => !on.includes(s)).map((s) => s.name),
-      rekeyDue: on.filter((s) => Array.isArray(s.status?.rekeyDue) && s.status.rekeyDue.length).map((s) => ({ name: s.name, what: s.status.rekeyDue.join(", ") })),
     },
   };
 }
@@ -579,10 +580,17 @@ export async function runRotation(ctx, deps) {
   const oldUmk = session.umk;
   const built = await (deps.withAdminRoot ?? withAdminRoot)(
     session.adminRootSeed,
-    ({ edSeed }) => buildRotationRequest({ plan, account, adminRootSeed: edSeed, directory }),
+    async ({ edSeed }) => {
+      const b = await buildRotationRequest({ plan, account, adminRootSeed: edSeed, directory });
+      // Each server's re-keys, signed by the root the servers pin after the change (docs/account-key-rotation.md "Servers").
+      const rekeys = deps.buildServerRekeys && ctx.pods
+        ? await deps.buildServerRekeys({ pods: ctx.pods, toEpoch: b.toEpoch, oldUmk, newUmk: b.newUmk, adminRootSeed: b.newAdminRootSeed ?? edSeed })
+        : [];
+      return { ...b, rekeys };
+    },
     { reason: ACCOUNT_KEY_COPY.title },
   );
-  await deps.putPendingRotation(oldUmk, { newUmk: built.newUmk, toEpoch: built.toEpoch, body: built.body, issuedAt: built.body.rotation.issuedAt });
+  await deps.putPendingRotation(oldUmk, { newUmk: built.newUmk, toEpoch: built.toEpoch, body: built.body, issuedAt: built.body.rotation.issuedAt, rekeys: built.rekeys });
   let answer;
   try {
     answer = await deps.postRotation(account.username, built.body);
@@ -599,6 +607,7 @@ export async function runRotation(ctx, deps) {
   }
   await promoteNewUmk({ session, profile, oldUmk, newUmk: built.newUmk, toEpoch: built.toEpoch, newAdminRootSeed: built.newAdminRootSeed }, deps);
   deps.markRotationDone?.({ keyEpoch: built.toEpoch, kept: built.body.kept, recoveryWasOn: ctx.recoveryWasOn === true });
+  await deps.afterRotation?.({ username: account.username, oldUmk, newUmk: built.newUmk, rotation: built.body.rotation, rekeys: built.rekeys, pods: ctx.pods ?? null }).catch?.(() => {});
   return { toEpoch: built.toEpoch, revokedDeviceIds: answer.revokedDeviceIds ?? [] };
 }
 
@@ -616,6 +625,7 @@ export async function resumePendingRotation({ session, profile }, deps) {
   const promote = async () => {
     await promoteNewUmk({ session, profile, oldUmk: umk, newUmk: pending.newUmk, toEpoch: pending.toEpoch }, deps);
     deps.markRotationDone?.({ keyEpoch: pending.toEpoch, kept: pending.body?.kept ?? [], recoveryWasOn: false });
+    await deps.afterRotation?.({ username: lower(profile.accountId), oldUmk: umk, newUmk: pending.newUmk, rotation: pending.body.rotation, rekeys: pending.rekeys ?? [], pods: null }).catch?.(() => {});
   };
   if (account.irkPub === next.irkPubHex) {
     await promote();

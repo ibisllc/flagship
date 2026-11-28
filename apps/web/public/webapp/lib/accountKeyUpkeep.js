@@ -15,12 +15,15 @@ import {
   persistAdminRootSeed,
   persistReceiveKeySeed,
   putPendingRotation,
+  retiredUmksFor,
   signWithAdminRoot,
   signWithIrk,
 } from "../keystore.js";
 import { getSession, unlockSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
-import { clearAccountReadTokens } from "./accountRead.js";
+import { accountReadFetch, clearAccountReadTokens } from "./accountRead.js";
+import { controlApex } from "./apex.js";
+import { buildServerRekeys, flushServerRekeys, queueServerRekeys, repairSessionsAfterKeyChange, resealDiskKeys } from "./serverRekeys.js";
 import { fetchDecryptedDirectory, signedDirectoryFetch, updateSelfDisplayName } from "./accountDirectory.js";
 import {
   ACCOUNT_KEY_COPY,
@@ -63,8 +66,56 @@ export function accountKeyDeps(overrides = {}) {
     adminRootPubHex: (seed) => adminRootPubHex(seed),
     signWithIrk: (umk, bytes) => signWithIrk(umk, bytes),
     signWithAdminRoot: (seed, bytes) => signWithAdminRoot(seed, bytes),
+    buildServerRekeys,
+    afterRotation,
     ...overrides,
   };
+}
+
+async function accountPods(username) {
+  const r = await accountReadFetch(`${controlApex()}/api/users/${encodeURIComponent(username)}/pods`, { cache: "no-store" });
+  return r.ok ? ((await r.json())?.pods ?? []) : [];
+}
+
+/** This device pairs itself again with every server it had a session on (the change ended them all). */
+async function repairOwnSessions(username, pods = null) {
+  const { buildPairingOrder, depositPairingOrder } = await import("./bootApproval.js");
+  const { getSessionTokenForPod } = await import("./api.js");
+  return repairSessionsAfterKeyChange(
+    { pods: pods ?? (await accountPods(username)) },
+    { sessionTokenFor: getSessionTokenForPod, buildPairingOrder, depositPairingOrder },
+  );
+}
+
+/**
+ * After a change this browser made (docs/account-key-rotation.md "Servers"): hand `.com` each server's
+ * re-keys, seal the disk keys again to the new account key, and pair this browser again. Best-effort:
+ * the re-keys stay in the outbox and go on the next pass.
+ */
+export async function afterRotation({ username, oldUmk, newUmk, rotation, rekeys, pods }) {
+  const list = pods ?? (await accountPods(username).catch(() => []));
+  queueServerRekeys(username, rekeys ?? []);
+  await flushServerRekeys(username).catch(() => null);
+  const reseal = { oldIrkPubHex: rotation.oldIrkPubHex, newIrkPubHex: rotation.newIrkPubHex, newIrkScheme: rotation.newIrkScheme, toEpoch: rotation.toEpoch };
+  const failed = await resealDiskKeys({ username, pods: list, oldUmk, newUmk, ...reseal }).catch(() => null);
+  // Tried again on the next pass with the retired key this browser keeps.
+  write(RESEAL_PREFIX, username, failed === null || failed.length ? reseal : null);
+  await repairOwnSessions(username, list).catch(() => null);
+}
+
+const RESEAL_PREFIX = "flagship.diskKeyReseal.";
+
+/** A disk-key reseal that did not finish, done with the retired account key for that change. */
+async function retryDiskReseal(username, umk) {
+  const r = read(RESEAL_PREFIX, username);
+  if (!r) return;
+  for (const oldUmk of retiredUmksFor(umk)) {
+    const failed = await resealDiskKeys({ username, pods: await accountPods(username), oldUmk, newUmk: umk, ...r }).catch(() => null);
+    if (failed && failed.length === 0) {
+      write(RESEAL_PREFIX, username, null);
+      return;
+    }
+  }
 }
 
 function key(prefix, accountId) {
@@ -169,6 +220,9 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
     let state = "current";
     try {
       await resumePendingRotation({ session, profile }, deps);
+      // Re-keys `.com` has not taken yet (a network failure after a change this browser made).
+      await flushServerRekeys(String(profile.accountId).toLowerCase()).catch(() => null);
+      await retryDiskReseal(String(profile.accountId).toLowerCase(), getSession().umk).catch(() => null);
       const own = isAdminRootKey(session.adminRootSeed) ? await adminRootPubHex(session.adminRootSeed) : null;
       const before = keyChangeWaiting(profile.accountId);
       const res = await receiveAccountKey({ session: getSession(), profile }, { ...deps, ownAdminRootPubHex: own });
@@ -176,6 +230,8 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
       if (res.state === "updated") {
         // `.com` dropped every device's own profile at the change: this device publishes its own again.
         await updateSelfDisplayName(tr("This browser"), null).catch(() => {});
+        // Every server ended its sessions at the change: pair this browser again under the new key.
+        await repairOwnSessions(String(profile.accountId).toLowerCase()).catch(() => null);
         write(WAITING_PREFIX, profile.accountId, null);
         emit("updated", ACCOUNT_KEY_COPY.bannerDone);
       } else if (res.state === "current" && before) {
