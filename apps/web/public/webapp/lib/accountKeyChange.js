@@ -584,7 +584,10 @@ export async function runRotation(ctx, deps) {
       const b = await buildRotationRequest({ plan, account, adminRootSeed: edSeed, directory });
       // Each server's re-keys, signed by the root the servers pin after the change (docs/account-key-rotation.md "Servers").
       const rekeys = deps.buildServerRekeys && ctx.pods
-        ? await deps.buildServerRekeys({ pods: ctx.pods, toEpoch: b.toEpoch, oldUmk, newUmk: b.newUmk, adminRootSeed: b.newAdminRootSeed ?? edSeed })
+        ? await deps.buildServerRekeys({
+            pods: ctx.pods, toEpoch: b.toEpoch, oldUmk, newUmk: b.newUmk, adminRootSeed: b.newAdminRootSeed ?? edSeed,
+            username: account.username, oldIrkPubHex: account.irkPubHex, newIrkPubHex: b.body.rotation.newIrkPubHex,
+          })
         : [];
       return { ...b, rekeys };
     },

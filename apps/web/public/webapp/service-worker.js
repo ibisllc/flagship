@@ -618,7 +618,10 @@
 //  v266: after an account-key change the admin browser sends each server its gossip and workload key re-keys
 //       through .com, seals each server's disk key again to the new account key, and every kept browser pairs
 //       itself again with its servers (precaches lib/serverRekeys.js; docs/account-key-rotation.md "Servers").
-const SHELL_VERSION = "v266";
+//  v267: after an account-key change the admin browser also sends each encrypted server its disk keyslot change
+//       (flagship/disk-rekey/v1), rebuilds re-keys a server still reports due (Retry, and at the next unlock),
+//       and a restore from other servers also tries the retired account keys.
+const SHELL_VERSION = "v267";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -23,12 +23,13 @@ import { getSession, unlockSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { accountReadFetch, clearAccountReadTokens } from "./accountRead.js";
 import { controlApex } from "./apex.js";
-import { buildServerRekeys, flushServerRekeys, queueServerRekeys, repairSessionsAfterKeyChange, resealDiskKeys } from "./serverRekeys.js";
+import { buildServerRekeys, flushServerRekeys, queueServerRekeys, repairSessionsAfterKeyChange, resealDiskKeys, resendDueRekeys } from "./serverRekeys.js";
 import { fetchDecryptedDirectory, signedDirectoryFetch, updateSelfDisplayName } from "./accountDirectory.js";
 import {
   ACCOUNT_KEY_COPY,
   ensureReceiveKey,
   fetchAccountKeys,
+  fetchServerKeyStatuses,
   migrateDerivedDeviceKey,
   postRotation,
   receiveAccountKey,
@@ -116,6 +117,26 @@ async function retryDiskReseal(username, umk) {
       return;
     }
   }
+}
+
+/**
+ * The re-keys a server still reports due, rebuilt and sent again (docs/account-key-rotation.md "Servers"): a
+ * browser that closed after `.com` took the change, before its outbox held them, lost them. While a change this
+ * browser made is finishing, on an admin browser only (each re-key needs the bare admin root). Resolves the
+ * servers it sent to.
+ */
+export async function resendLostRekeys(username, deps = {}) {
+  const u = String(username ?? "").toLowerCase();
+  const session = getSession();
+  if (!u || !rotationInProgress(u) || !(session?.umk instanceof Uint8Array) || !isAdminRootKey(session.adminRootSeed)) return [];
+  const account = await (deps.fetchAccountKeys ?? fetchAccountKeys)(u);
+  const pods = await (deps.accountPods ?? accountPods)(u);
+  const screensFetchForPod = deps.screensFetchForPod ?? (await import("./api.js")).screensFetchForPod;
+  const statuses = await fetchServerKeyStatuses(pods, { screensFetchForPod });
+  return resendDueRekeys({
+    username: u, statuses, pods, keyEpoch: account.keyEpoch, umk: session.umk, retiredUmks: retiredUmksFor(session.umk),
+    adminRootSeed: session.adminRootSeed, irkPubHex: account.irkPub,
+  }, deps.rekeyDeps ?? {});
 }
 
 function key(prefix, accountId) {
@@ -223,6 +244,7 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
       // Re-keys `.com` has not taken yet (a network failure after a change this browser made).
       await flushServerRekeys(String(profile.accountId).toLowerCase()).catch(() => null);
       await retryDiskReseal(String(profile.accountId).toLowerCase(), getSession().umk).catch(() => null);
+      await resendLostRekeys(profile.accountId).catch(() => []);
       const own = isAdminRootKey(session.adminRootSeed) ? await adminRootPubHex(session.adminRootSeed) : null;
       const before = keyChangeWaiting(profile.accountId);
       const res = await receiveAccountKey({ session: getSession(), profile }, { ...deps, ownAdminRootPubHex: own });

@@ -27,6 +27,8 @@ export const TAG_DEVICE_RECEIVE_KEY = "flagship/device-receive-key/v1";
 export const TAG_CGK_REKEY = "flagship/cgk-rekey/v1";
 export const TAG_SWK_REKEY = "flagship/swk-rekey/v1";
 export const TAG_LUKS_REKEY_CONFIRM = "flagship/luks-rekey-confirm/v1";
+export const TAG_DISK_REKEY = "flagship/disk-rekey/v1";
+export const TAG_DISK_REKEY_KEY = "flagship/disk-rekey-key/v1";
 export const IRK_SCHEMES = ["web", "ios", "android"];
 
 const SCHEME_BYTE = { web: 1, ios: 2, android: 3 };
@@ -428,6 +430,10 @@ export function canonicalSwkRekey(c) {
   return te.encode([TAG_SWK_REKEY, domain(c.serverDomain), String(uint(c.toEpoch, "toEpoch")), hex32(c.oldSwkCommitHex, "oldSwkCommitHex"), sealedHex(c.sealedHex), String(uint(c.issuedAt, "issuedAt"))].join("|"));
 }
 
+export function canonicalDiskRekey(c) {
+  return te.encode([TAG_DISK_REKEY, domain(c.serverDomain), String(uint(c.toEpoch, "toEpoch")), sealedHex(c.sealedHex), String(uint(c.issuedAt, "issuedAt"))].join("|"));
+}
+
 export function canonicalLuksRekeyConfirm(c) {
   return te.encode([TAG_LUKS_REKEY_CONFIRM, domain(c.serverDomain), String(uint(c.toEpoch, "toEpoch")), hex32(c.sealedKeyDigestHex, "sealedKeyDigestHex"), String(uint(c.issuedAt, "issuedAt"))].join("|"));
 }
@@ -461,7 +467,14 @@ export function swkCommitHex(swk) {
 }
 
 export function rekeyCanonical(c) {
+  if (c.kind === "disk-rekey") return canonicalDiskRekey(c.rekey);
   return c.kind === "cgk-rekey" ? canonicalCgkRekey(c.rekey) : canonicalSwkRekey(c.rekey);
+}
+
+/** UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`: what a disk re-key seals. */
+export function diskRekeyKeyPlain(serverDomain, toEpoch, diskKey) {
+  need(diskKey instanceof Uint8Array && diskKey.length >= 16 && diskKey.length <= 256, "diskKey");
+  return te.encode(`${TAG_DISK_REKEY_KEY}|${String(serverDomain).toLowerCase()}|${uint(toEpoch, "toEpoch")}|${hex(diskKey)}`);
 }
 
 /** The Ed25519-recipient seal (randomness for vectors only). */
@@ -487,6 +500,17 @@ export function buildSwkRekey({ serverDomain, toEpoch, oldSwk, newSwk, boxIdenti
   return { kind: "swk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonicalSwkRekey(rekey)) };
 }
 
+/**
+ * The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin
+ * root and confirmed by the new account key (`newIrkSeed`) over the same bytes.
+ */
+export function buildDiskRekey({ serverDomain, toEpoch, diskKey, boxIdentityPub, issuedAt, adminRootSeed, newIrkSeed, randomness }) {
+  const d = String(serverDomain).toLowerCase();
+  const rekey = { serverDomain: d, toEpoch, sealedHex: hex(sealToBox(diskRekeyKeyPlain(d, toEpoch, diskKey), boxIdentityPub, randomness)), issuedAt };
+  const canonical = canonicalDiskRekey(rekey);
+  return { kind: "disk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonical), confirmHex: signEd(newIrkSeed, canonical) };
+}
+
 /** Shape-checks an untrusted carrier; null when anything is off. */
 export function parseRekeyCarrier(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -495,7 +519,9 @@ export function parseRekeyCarrier(raw) {
   if (!isUint(r.toEpoch) || r.toEpoch < 1 || !isUint(r.issuedAt) || typeof r.sealedHex !== "string" || !HEX.test(r.sealedHex) || r.sealedHex.length > 2048) return null;
   let out;
   if (raw.kind === "cgk-rekey") out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex };
-  else if (raw.kind === "swk-rekey" && typeof r.oldSwkCommitHex === "string" && HEX32.test(r.oldSwkCommitHex)) {
+  else if (raw.kind === "disk-rekey" && typeof raw.confirmHex === "string" && /^[0-9a-f]{128}$/.test(raw.confirmHex)) {
+    out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex, confirmHex: raw.confirmHex };
+  } else if (raw.kind === "swk-rekey" && typeof r.oldSwkCommitHex === "string" && HEX32.test(r.oldSwkCommitHex)) {
     out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, oldSwkCommitHex: r.oldSwkCommitHex, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex };
   } else return null;
   try {

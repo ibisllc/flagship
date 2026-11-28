@@ -31,6 +31,20 @@ describe("webapp server re-key vectors", () => {
     }
   });
 
+  it("builds the disk re-key byte for byte, confirmed by the new account key", () => {
+    for (const v of V.diskCarriers) {
+      const r = v.carrier.rekey;
+      const built = A.buildDiskRekey({
+        serverDomain: r.serverDomain, toEpoch: r.toEpoch, diskKey: bytes(v.diskKeyHex), boxIdentityPub: bytes(V.keys.boxPubHex), issuedAt: r.issuedAt,
+        adminRootSeed: bytes(V.keys.adminRootSeedHex), newIrkSeed: bytes(V.keys.newIrkSeedHex), randomness: { ephPriv: bytes(v.seal.ephSeedHex), nonce: bytes(v.seal.nonceHex) },
+      });
+      expect(built).toEqual(v.carrier);
+      expect(new TextDecoder().decode(A.rekeyCanonical(built))).toBe(v.canonical);
+      expect(A.parseRekeyCarrier(JSON.parse(JSON.stringify(built)))).toEqual(v.carrier);
+      expect(new TextDecoder().decode(A.openSealedToEd25519(bytes(built.rekey.sealedHex), bytes(V.keys.boxSeedHex)))).toBe(v.seal.plain);
+    }
+  });
+
   it("refuses every malformed carrier", () => {
     for (const p of V.parseCases) expect(A.parseRekeyCarrier(p.carrier), p.name).toBeNull();
   });

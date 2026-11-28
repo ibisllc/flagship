@@ -8,10 +8,15 @@
 //     `.com` took them.
 //   * The disk key's copy on `.com` was sealed to the old account key: it is opened with that key and
 //     sealed again to the new one, under `flagship/luks-rekey-confirm/v1` signed by the new key.
+//   * The disk's keyslot: a removed device may have kept the disk passphrase, so each server with a copy on
+//     `.com` is sent the passphrase it opens with now (`flagship/disk-rekey/v1`, sealed to it, signed by the
+//     admin root and confirmed by the new account key); the server adds a fresh one and kills the old.
 //   * The change ends every session a server held, so every kept device pairs itself again with an
 //     order signed by the new account key, under the session token it already has.
+//   * A re-key lost on the way (this browser closed after `.com` took the change, before the outbox held
+//     them) is rebuilt from what each server still reports due (`resendDueRekeys`).
 
-import { buildCgkRekey, buildSwkRekey, canonicalLuksRekeyConfirm, deriveIrkSeedInScheme, IRK_SCHEMES, openSealedToEd25519, sealToBox, signRekey } from "./accountKeyRotation.js";
+import { buildCgkRekey, buildDiskRekey, buildSwkRekey, canonicalLuksRekeyConfirm, deriveIrkSeedInScheme, IRK_SCHEMES, openSealedToEd25519, sealToBox, signRekey } from "./accountKeyRotation.js";
 import { ed25519, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
 import { bytesToHex, deriveCgkFromSeed, deriveSwkFromSeed, hexToBytes } from "../keystore.js";
 import { sealingStk } from "./serverPins.js";
@@ -54,18 +59,92 @@ function rekeyTargets(pods) {
   return out;
 }
 
-/** Both re-keys for every server, for the hop to `toEpoch`. `adminRootSeed` is the root the servers pin after it. */
-export async function buildServerRekeys({ pods, toEpoch, oldUmk, newUmk, adminRootSeed, now = Date.now() }) {
-  const cgk = hexToBytes(await deriveCgkFromSeed(newUmk));
-  const items = [];
-  for (const t of rekeyTargets(pods)) {
-    const common = { serverDomain: t.serverDomain, toEpoch, boxIdentityPub: t.boxPub, issuedAt: now, adminRootSeed };
-    items.push({ serverDomain: t.serverDomain, carrier: buildCgkRekey({ ...common, cgk }) });
+/** The re-keys of `families` for one server. Null for a family it cannot build (the disk without a copy on `.com`). */
+async function rekeysFor(t, families, { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now }) {
+  const common = { serverDomain: t.serverDomain, toEpoch, boxIdentityPub: t.boxPub, issuedAt: now, adminRootSeed };
+  const out = [];
+  if (families.includes("cgk")) out.push({ serverDomain: t.serverDomain, carrier: buildCgkRekey({ ...common, cgk: hexToBytes(await deriveCgkFromSeed(newUmk)) }) });
+  if (families.includes("swk") && oldUmk) {
     const oldSwk = hexToBytes(await deriveSwkFromSeed(oldUmk, t.serverDomain));
     const newSwk = hexToBytes(await deriveSwkFromSeed(newUmk, t.serverDomain));
-    items.push({ serverDomain: t.serverDomain, carrier: buildSwkRekey({ ...common, oldSwk, newSwk }) });
+    out.push({ serverDomain: t.serverDomain, carrier: buildSwkRekey({ ...common, oldSwk, newSwk }) });
+  }
+  if (families.includes("disk") && diskKey && newIrkSeed) out.push({ serverDomain: t.serverDomain, carrier: buildDiskRekey({ ...common, diskKey, newIrkSeed }) });
+  return out;
+}
+
+/**
+ * The disk passphrase `.com` keeps for a server, opened with the first of `irkSeeds` that opens it; null when
+ * there is no copy (an unencrypted server) or none of them does.
+ */
+export async function diskKeyOnFile({ username, serverDomain, irkSeeds }, deps = {}) {
+  const f = deps.fetch ?? fetch;
+  const comBase = deps.comBase ?? controlApex();
+  const readFetch = deps.accountReadFetch ?? ((url, init) => accountReadFetch(url, init, { fetch: f, baseUrl: comBase, username }));
+  const r = await readFetch(`${comBase}/api/server/${encodeURIComponent(serverDomain)}/sealed-luks-key`, { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const sealed = hexToBytes((await r.json()).sealedKey);
+  for (const seed of irkSeeds) {
+    if (!seed) continue;
+    try {
+      return openSealedToEd25519(sealed, seed);
+    } catch { /* the next key */ }
+  }
+  return null;
+}
+
+/**
+ * Every re-key for every server, for the hop to `toEpoch`. `adminRootSeed` is the root the servers pin after it;
+ * with `oldIrkPubHex`/`newIrkPubHex` and `username` the disk re-key is built too, from `.com`'s copy.
+ */
+export async function buildServerRekeys({ pods, toEpoch, oldUmk, newUmk, adminRootSeed, username, oldIrkPubHex, newIrkPubHex, now = Date.now() }, deps = {}) {
+  const items = [];
+  const oldIrkSeed = oldIrkPubHex ? irkSeedFor(oldUmk, oldIrkPubHex) : null;
+  const newIrkSeed = newIrkPubHex ? irkSeedFor(newUmk, newIrkPubHex) : null;
+  for (const t of rekeyTargets(pods)) {
+    let diskKey = null;
+    if (username && oldIrkSeed && newIrkSeed) diskKey = await diskKeyOnFile({ username, serverDomain: t.serverDomain, irkSeeds: [oldIrkSeed, newIrkSeed] }, deps).catch(() => null);
+    items.push(...(await rekeysFor(t, ["cgk", "swk", "disk"], { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now })));
+    diskKey?.fill(0);
   }
   return items;
+}
+
+/**
+ * Rebuilds the re-keys each server still reports due (`GET /api/screens/account-key/status`: it verified the
+ * change to `keyEpoch` and `rekeyDue` is not empty) and nothing for it waits in the outbox. Only an admin
+ * device: each re-key needs the bare admin root. The SWK one names the key the server holds, derived from the
+ * account key this change retired (`retiredUmks`, newest first). Resolves the servers it queued for.
+ */
+export async function resendDueRekeys({ username, statuses, pods, keyEpoch, umk, retiredUmks, adminRootSeed, irkPubHex, now = Date.now() }, deps = {}) {
+  const waiting = new Set(readOutbox(username).map((i) => lower(i.serverDomain)));
+  const targets = new Map(rekeyTargets(pods).map((t) => [t.serverDomain, t]));
+  const newIrkSeed = irkSeedFor(umk, irkPubHex);
+  // The copy is sealed to the new account key once a device sealed it again, else still to the retired one.
+  const irkSeeds = [newIrkSeed, ...(retiredUmks ?? []).flatMap(allIrkSeeds)];
+  const queued = [];
+  for (const s of statuses ?? []) {
+    const domain = lower(s.domain);
+    const due = Array.isArray(s.status?.rekeyDue) ? s.status.rekeyDue : [];
+    const t = targets.get(domain);
+    if (!t || waiting.has(domain) || s.status?.trustedEpoch !== keyEpoch || due.length === 0) continue;
+    let diskKey = null;
+    if (due.includes("disk")) diskKey = await diskKeyOnFile({ username, serverDomain: domain, irkSeeds }, deps).catch(() => null);
+    const items = await rekeysFor(t, due, { toEpoch: keyEpoch, oldUmk: retiredUmks?.[0] ?? null, newUmk: umk, adminRootSeed, newIrkSeed, diskKey, now });
+    diskKey?.fill(0);
+    if (!items.length) continue;
+    queueServerRekeys(username, items);
+    queued.push(domain);
+  }
+  if (queued.length) await flushServerRekeys(username, deps).catch(() => null);
+  return queued;
+}
+
+/** Every account-key seed this UMK makes, in each scheme a device uses (a retired key's public half is not kept here). */
+function allIrkSeeds(umk) {
+  if (!(umk instanceof Uint8Array)) return [];
+  return IRK_SCHEMES.flatMap((scheme) => [1, 2, 3, 4, 5, 6, 7, 8].map((v) => deriveIrkSeedInScheme(umk, scheme, v)));
 }
 
 export function queueServerRekeys(username, items) {
@@ -146,7 +225,8 @@ export async function resealDiskKeys({ username, pods, oldUmk, oldIrkPubHex, new
       const res = await f(`${comBase}/api/server/${encodeURIComponent(serverDomain)}/sealed-luks-key/rekey`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ confirm, sealedKey: bytesToHex(again), signatureHex: signRekey(canonicalLuksRekeyConfirm(confirm), newSeed) }),
+        // The copy it opened: a server that replaced it since (a new keyslot) keeps its own.
+        body: JSON.stringify({ confirm, sealedKey: bytesToHex(again), signatureHex: signRekey(canonicalLuksRekeyConfirm(confirm), newSeed), replacesDigestHex: bytesToHex(sha256(sealed)) }),
       });
       if (!res.ok && res.status !== 409) throw new Error(`HTTP ${res.status}`);
     } catch {

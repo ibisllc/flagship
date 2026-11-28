@@ -115,4 +115,49 @@ describe("server re-keys from the webapp", () => {
     expect(built).toEqual([`${HOST}:tok`]);
     expect(deposited).toEqual([`${HOST}:${BOX_PUB}`]);
   });
+
+  it("sends the disk re-key with the passphrase `.com` keeps, confirmed by the new account key", async () => {
+    const oldIrk = A.deriveIrkSeedInScheme(OLD_UMK, "ios", 1);
+    const newIrk = A.deriveIrkSeedInScheme(NEW_UMK, "web", 1);
+    const diskKey = new Uint8Array(64).fill(0x66);
+    const onFile = hex(sealForEd25519Recipient(diskKey, ed.getPublicKey(oldIrk)));
+    const f = (async () => new Response(JSON.stringify({ sealedKey: onFile }), { status: 200 })) as unknown as typeof fetch;
+    const items = await R.buildServerRekeys(
+      { pods, toEpoch: 3, oldUmk: OLD_UMK, newUmk: NEW_UMK, adminRootSeed: ROOT, username: "alice", oldIrkPubHex: hex(ed.getPublicKey(oldIrk)), newIrkPubHex: hex(ed.getPublicKey(newIrk)), now: 7 },
+      { fetch: f, comBase: "https://com", accountReadFetch: (u: string, i: RequestInit) => f(u, i) },
+    );
+    expect(items.map((i) => i.carrier.kind)).toEqual(["cgk-rekey", "swk-rekey", "disk-rekey"]);
+    const c = parseRekeyCarrier(items[2]!.carrier)!;
+    expect(c.kind).toBe("disk-rekey");
+    expect(verifyRekey(() => rekeyCanonical(c), c.signatureHex, hex(ed.getPublicKey(ROOT)))).toBe(true);
+    expect(verifyRekey(() => rekeyCanonical(c), (c as { confirmHex: string }).confirmHex, hex(ed.getPublicKey(newIrk)))).toBe(true);
+    const plain = new TextDecoder().decode(openSealedFromEd25519Recipient(Uint8Array.from(Buffer.from(c.rekey.sealedHex, "hex")), BOX));
+    expect(plain).toBe(`flagship/disk-rekey-key/v1|${HOST}|3|${hex(diskKey)}`);
+  });
+
+  it("rebuilds only what a server still reports due, and nothing while the outbox holds its re-keys", async () => {
+    const newIrk = A.deriveIrkSeedInScheme(NEW_UMK, "web", 1);
+    const oldIrk = A.deriveIrkSeedInScheme(OLD_UMK, "android", 1);
+    const diskKey = new Uint8Array(64).fill(0x67);
+    const onFile = hex(sealForEd25519Recipient(diskKey, ed.getPublicKey(oldIrk)));
+    const posted: { deposit: { kind: string; rekey: { oldSwkCommitHex?: string } } }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/rekey-deposit")) {
+        posted.push(JSON.parse(String(init!.body)));
+        return new Response("{}", { status: 200 });
+      }
+      return new Response(JSON.stringify({ sealedKey: onFile }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const deps = { fetch: f, comBase: "https://com", accountReadFetch: (u: string, i: RequestInit) => f(u, i) };
+    const base = { username: "alice", pods, keyEpoch: 3, umk: NEW_UMK, retiredUmks: [OLD_UMK], adminRootSeed: ROOT, irkPubHex: hex(ed.getPublicKey(newIrk)) };
+    // Not verified yet, or nothing due: nothing is sent.
+    expect(await R.resendDueRekeys({ ...base, statuses: [{ domain: HOST, status: { trustedEpoch: 2, rekeyDue: ["cgk"] } }] }, deps)).toEqual([]);
+    expect(await R.resendDueRekeys({ ...base, statuses: [{ domain: HOST, status: { trustedEpoch: 3, rekeyDue: [] } }] }, deps)).toEqual([]);
+    expect(await R.resendDueRekeys({ ...base, statuses: [{ domain: HOST, status: { trustedEpoch: 3, rekeyDue: ["swk", "disk"] } }] }, deps)).toEqual([HOST]);
+    expect(posted.map((p) => p.deposit.kind)).toEqual(["swk-rekey", "disk-rekey"]);
+    expect(posted[0]!.deposit.rekey.oldSwkCommitHex).toBe(swkCommitHex(deriveSWK({ seed: OLD_UMK }, HOST)));
+    // A re-key still waiting in the outbox goes on its own; nothing is rebuilt beside it.
+    R.queueServerRekeys("alice", [{ serverDomain: HOST, carrier: { kind: "cgk-rekey" } }]);
+    expect(await R.resendDueRekeys({ ...base, statuses: [{ domain: HOST, status: { trustedEpoch: 3, rekeyDue: ["cgk"] } }] }, deps)).toEqual([]);
+  });
 });

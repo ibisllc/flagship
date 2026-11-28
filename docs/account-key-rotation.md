@@ -74,18 +74,23 @@ A removed device that held the old UMK can still compute every key derived from 
 | CGK (gossip and access-sync MACs, app-copy env key) | `deriveCGK(UMK)` | replaced (`cgk`) |
 | SWK (sealed state, backup chunks, peer-backup key and manifests, LLM wire, app secrets, TLS at rest) | `deriveSWK(UMK, server)` | replaced (`swk`) |
 | Disk key's copy on `.com` | sealed to the IRK | sealed again to the new IRK |
+| Disk keyslot (the passphrase itself) | a removed device may have kept it | replaced (`disk`): a fresh passphrase in a new keyslot, every other keyslot killed |
 | Paired sessions | IRK-signed orders | ended at the hop; each kept device pairs again |
 | Backup KEK pool | `deriveServerArchiveKey(UMK, id)` | unused keys discarded at the hop; an admin device refills it (Backups) |
 | Root entitlement | admin-root-signed | unchanged unless the admin root rotated; then the box asks for a new one at start-up |
 | BAK, pod binding, RCK | | nothing to do: the daemon reads no BAK, the sibling pod binding is not used in production, the RCK is random |
 
-`rekeyDue` lists `cgk` and `swk` (only those that apply: an org box's CGK comes from the org ring, a box with no SWK gets
-one by deposit). The admin device that changed the key sends, per server, both re-keys derived from the new UMK:
+`rekeyDue` lists `cgk`, `swk` and `disk` (only those that apply: an org box's CGK comes from the org ring, a box with
+no SWK gets one by deposit, `disk` only when `/` is on a LUKS mapping). The admin device that changed the key sends, per
+server, the re-keys derived from the new UMK, and for a server with a disk-key copy on `.com` the passphrase the disk
+opens with now:
 
 ```
 flagship/cgk-rekey/v1|<serverDomain>|<toEpoch>|<sealedHex>|<issuedAt>                       (admin root)
 flagship/swk-rekey/v1|<serverDomain>|<toEpoch>|<oldSwkCommitHex>|<sealedHex>|<issuedAt>     (admin root)
+flagship/disk-rekey/v1|<serverDomain>|<toEpoch>|<sealedHex>|<issuedAt>                      (admin root, and the new IRK in confirmHex)
 swkCommit = SHA-256( UTF-8("flagship/swk-commit/v1|") || SWK )
+disk-rekey sealed plaintext = UTF-8 "flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>"
 ```
 
 sealed to the box identity and signed by the admin root the boxes pin after the change (the new one when it rotated),
@@ -105,11 +110,37 @@ under the root it pins, and moves its account key and root, `owner-key.json`) an
 (`swk-retired.key`, or `/var/flagship/swk-retired.hex` in-process) to open what it sealed; nothing new is sealed with
 it, and app member ids and TLS-at-rest keep deriving from the box's first SWK.
 
-The disk key: the device opens `.com`'s copy with the old account key and seals it again to the new one, posting
-`{ confirm, sealedKey, signatureHex }` to `POST /api/server/:host/sealed-luks-key/rekey`, where `confirm` is
-`flagship/luks-rekey-confirm/v1|<serverDomain>|<toEpoch>|<sha256(sealedKey)>|<issuedAt>` signed by the new account key;
-`.com` takes it only for its current epoch. No box is involved, so a server that is off is covered. The keyslot itself
-does not change yet.
+The disk key's copy: the device opens `.com`'s copy with the old account key and seals it again to the new one, posting
+`{ confirm, sealedKey, signatureHex, replacesDigestHex }` to `POST /api/server/:host/sealed-luks-key/rekey`, where
+`confirm` is `flagship/luks-rekey-confirm/v1|<serverDomain>|<toEpoch>|<sha256(sealedKey)>|<issuedAt>` signed by the new
+account key; `.com` takes it only for its current epoch, and only over the copy the device opened (`replacesDigestHex`
+= SHA-256 of that blob, else 409), so it never seals an older passphrase over one the box replaced. No box is involved,
+so a server that is off is covered.
+
+The disk's keyslot (`diskRekey.ts`): a removed device that once opened the copy may have kept the passphrase, so the
+box moves to a fresh one. The `disk-rekey` carrier is checked like the others and also needs `confirmHex`, the new
+IRK's signature over the same bytes (`.com` checks both at intake too). keyd opens its seal only under the purpose
+`disk-rekey-key` and only in that plaintext shape, and the box takes the passphrase only for its own name and the
+epoch the carrier names. The box then makes a fresh 64-byte passphrase and runs, journaled in
+`<dataDir>/disk-rekey.key` (0600, on the volume it protects; the broker never reads `*.key`) so a crash resumes:
+
+1. `started`: the new passphrase is chosen and journaled.
+2. `added`: `privd host diskkey add` (`DISK_REKEY_SCRIPT`, TS and Rust broker byte for byte; the keys are read from
+   `/run/flagship-daemon/disk-rekey/`, never argv): the current passphrase authorizes `cryptsetup luksAddKey`, and the
+   new one must then open the volume. Both open it now.
+3. `deposited`: the box replaces `.com`'s copy with the new passphrase sealed to the new IRK
+   (`POST /api/server/:host/sealed-luks-key`, box-signed as at install).
+4. done: `diskkey kill` runs `cryptsetup luksKillSlot` on every keyslot but the new one, authorized by the new
+   passphrase and only once it opens the volume, then proves the burn-time rule (`docs/luks-burn-passphrase-removal.md`):
+   the old passphrase no longer opens it, the new one does, exactly one keyslot is left.
+
+Rollback (`diskkey drop-new`) only before `.com`'s copy could have changed: a failed add or a deposit `.com` refused.
+A deposit with no answer stays `added` and is sent again (either copy opens the disk meanwhile); a failed kill stays
+`deposited` and runs again. A journal left from an earlier change is finished first when `.com` holds its key, else
+rolled back. The family clears only when the kill proved one keyslot; the box does not restart for it. An auto-unlock
+lease holds the old passphrase, so an auto-unlock server asks the phone at its next start until a new lease is made.
+Tested with a stub `cryptsetup` (the real script under dash) and a fake volume; the test suite has no real loop-device
+LUKS test, so a real volume and real hardware remain a drill (not run yet).
 
 Sessions: the hop ends every paired session on a box and opens its pairing lane for a week; each kept device deposits
 an `add-paired-session` order under the new account key, with the session token it already holds, for each server it
@@ -118,9 +149,13 @@ had a session on.
 The clients keep re-keys in an outbox until `.com` took them and retry a disk-key reseal with the retired account key
 at the next unlock. The progress card counts a server once it verified the new epoch and its `rekeyDue` is empty.
 
-Not yet: changing the disk's keyslot (a privd step, confirmed by the new account key before the old slot goes);
-resending re-keys lost between the hop and a crash of the sending device; peer-backup shards made under the old SWK
-are opened only with the retired account key, and no client tries it yet.
+Lost re-keys: a device that crashes after `.com` applied the change but before its outbox held the re-keys loses them,
+and `.com` consumes a deposit once, so a box that crashed between reading and journaling one loses it too. The box keeps
+reporting the family in `rekeyDue`, so an admin device (the bare admin root signs) rebuilds what each server reports due
+for the current epoch (CGK from the new UMK; SWK commitment from the newest retired UMK; disk passphrase from `.com`'s
+copy, opened with the new account key or a retired one) when nothing for that server waits in its outbox: on Retry on
+the progress card and at the next unlock while the change's progress card is up (webapp `resendDueRekeys`, iOS and
+Android `ServerRekeys.resendDue`). A duplicate is harmless: the box drops a re-key whose family is no longer due.
 
 ## Clients
 

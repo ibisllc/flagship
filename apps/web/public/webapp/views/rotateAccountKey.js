@@ -33,6 +33,7 @@ import {
   keyChangeWaiting,
   onAccountKeyState,
   recoveryOffAfterKeyChange,
+  resendLostRekeys,
   rotationInProgress,
   runAccountKeyUpkeep,
 } from "../lib/accountKeyUpkeep.js";
@@ -237,7 +238,11 @@ export async function renderAccountKeyProgress() {
 
 /** Buttons of the progress card; `rerender` draws the view again. */
 export function bindAccountKeyProgress(root, rerender) {
-  root.querySelector("[data-key-change-retry]")?.addEventListener("click", () => rerender());
+  // Retry sends again what a server still reports due (a re-key lost between the change and the outbox).
+  root.querySelector("[data-key-change-retry]")?.addEventListener("click", () => {
+    const u = String(getActiveProfile()?.accountId ?? "").toLowerCase();
+    void resendLostRekeys(u).catch(() => []).finally(() => rerender());
+  });
   root.querySelector("[data-key-change-recovery]")?.addEventListener("click", () => show("view-recovery"));
 }
 
