@@ -22,6 +22,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/cgk-rekey/v1": "vectors: test-vectors/account-key-rotation cgkRekey (verifyRekey: field change, wrong signer, malformed domain)",
   "flagship/swk-rekey/v1": "vectors: test-vectors/account-key-rotation swkRekey (verifyRekey: field change, wrong signer)",
   "flagship/luks-rekey-confirm/v1": "vectors: test-vectors/account-key-rotation luksRekeyConfirm (verifyRekey: field change, wrong signer)",
+  "flagship/admin-root-attestation/v1": "vectors: test-vectors/account-key-rotation adminRootAttestation cases (another epoch, account key or account, either signature by another key, another root named)",
   // ---- bespoke (envelopeForgery.hybrid.test.ts)
   "flagship/hybrid-sig/ed25519-mldsa65/v1": "bespoke AT-ENV-20 (splice, strip, purpose swap, key-half substitution)",
   "flagship/pq-key-binding/v1": "bespoke AT-ENV-21",
