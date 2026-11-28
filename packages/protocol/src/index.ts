@@ -105,6 +105,7 @@ export * from "./pqHybrid.js";
 export * from "./pqTrust.js";
 export * from "./pqAuthorityRecords.js";
 export * from "./accountKeyRotation.js";
+export * from "./serverRekey.js";
 export * from "./adminRootAttestation.js";
 export * from "./pqSession.js";
 export * from "./releaseEndorsementPq.js";

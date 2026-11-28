@@ -1,0 +1,131 @@
+{
+  "about": "Per-server re-keys after an account-key change (packages/protocol/src/serverRekey.ts). swkCommit = SHA-256(UTF-8(`flagship/swk-commit/v1|`) || SWK). Every port reproduces `swkCommit`, each carrier's `canonical` from its `rekey` fields and its admin-root `signatureHex` (deterministic Ed25519), and the seal `sealedHex` from `seal` (fixed randomness, recipient = the box identity's X25519 form); the box opens it with `boxSeedHex`. `parseCases` are carriers every port's parser must refuse.",
+  "tag": "flagship/swk-commit/v1",
+  "keys": {
+    "adminRootSeedHex": "8181818181818181818181818181818181818181818181818181818181818181",
+    "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+    "boxSeedHex": "9191919191919191919191919191919191919191919191919191919191919191",
+    "boxPubHex": "8ca63145907a2e6c5fb3dc0791c0189b8252da3e4143704b3b2ca4e526f25dd1"
+  },
+  "swkCommit": [
+    {
+      "swkHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "commitHex": "54c8971dbf8f279bb3618334c0456fea4ec26e762f4b0454d0ad5b83bad4c9ee"
+    },
+    {
+      "swkHex": "2222222222222222222222222222222222222222222222222222222222222222",
+      "commitHex": "ae129d982a6f9d58e7ebdc9e32af352b1e55a44af7bea0755dd31c5362f46d80"
+    },
+    {
+      "swkHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "commitHex": "36c238009ff3b66856f8cd91f00b79886d7755cc935159e5f434fae3db6b1b6d"
+    }
+  ],
+  "carriers": [
+    {
+      "carrier": {
+        "kind": "cgk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "c306fb0ef2bf8b7f93bad98155fa37daec74db0c4cbeda6c6f1dba9d36558252a2a2a2a2a2a2a2a2a2a2a2a2bfd316e31841774851676dc0dcc4faa2c28572664231edcbe7713988165c3c880ca9c438b359882749523a40e89253ac",
+          "issuedAt": 1795000000100
+        },
+        "signatureHex": "67e16e2922886a48182bfd2d1fcf432fbcf4ace0d45666433904e215a1380bd0eabc198718316369eabefe0a519f17fe3d6e760d14af257ba2dd3e30e808ab01"
+      },
+      "canonical": "flagship/cgk-rekey/v1|home.alice.flagship.services|1|c306fb0ef2bf8b7f93bad98155fa37daec74db0c4cbeda6c6f1dba9d36558252a2a2a2a2a2a2a2a2a2a2a2a2bfd316e31841774851676dc0dcc4faa2c28572664231edcbe7713988165c3c880ca9c438b359882749523a40e89253ac|1795000000100",
+      "seal": {
+        "plainHex": "3333333333333333333333333333333333333333333333333333333333333333",
+        "ephSeedHex": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "nonceHex": "a2a2a2a2a2a2a2a2a2a2a2a2"
+      }
+    },
+    {
+      "carrier": {
+        "kind": "swk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "oldSwkCommitHex": "54c8971dbf8f279bb3618334c0456fea4ec26e762f4b0454d0ad5b83bad4c9ee",
+          "sealedHex": "d3337e4d4ee503a66976feb1fadf5bd21ba96fc2b1571b3e980d87cf49797510b2b2b2b2b2b2b2b2b2b2b2b2ccfdde52220b34d08f5dd4f3cb0a38bff82366782902982d2dd17f3eda5ac1f8710ec486f116c0bb1a7658ffbfe0f8a5",
+          "issuedAt": 1795000000200
+        },
+        "signatureHex": "68510789f77430aef1c87c29a194d2aa63db79d866b01e2ea57bff1aea8183cf49f06cdcb840056dce9aef1c66a159c4f3154acdc213c3202d3b1d7c14d11603"
+      },
+      "canonical": "flagship/swk-rekey/v1|home.alice.flagship.services|1|54c8971dbf8f279bb3618334c0456fea4ec26e762f4b0454d0ad5b83bad4c9ee|d3337e4d4ee503a66976feb1fadf5bd21ba96fc2b1571b3e980d87cf49797510b2b2b2b2b2b2b2b2b2b2b2b2ccfdde52220b34d08f5dd4f3cb0a38bff82366782902982d2dd17f3eda5ac1f8710ec486f116c0bb1a7658ffbfe0f8a5|1795000000200",
+      "oldSwkHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "seal": {
+        "plainHex": "2222222222222222222222222222222222222222222222222222222222222222",
+        "ephSeedHex": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+        "nonceHex": "b2b2b2b2b2b2b2b2b2b2b2b2"
+      }
+    }
+  ],
+  "parseCases": [
+    {
+      "name": "unknown kind",
+      "carrier": {
+        "kind": "luks-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "c306fb0ef2bf8b7f93bad98155fa37daec74db0c4cbeda6c6f1dba9d36558252a2a2a2a2a2a2a2a2a2a2a2a2bfd316e31841774851676dc0dcc4faa2c28572664231edcbe7713988165c3c880ca9c438b359882749523a40e89253ac",
+          "issuedAt": 1795000000100
+        },
+        "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "epoch zero",
+      "carrier": {
+        "kind": "cgk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 0,
+          "sealedHex": "c306fb0ef2bf8b7f93bad98155fa37daec74db0c4cbeda6c6f1dba9d36558252a2a2a2a2a2a2a2a2a2a2a2a2bfd316e31841774851676dc0dcc4faa2c28572664231edcbe7713988165c3c880ca9c438b359882749523a40e89253ac",
+          "issuedAt": 1795000000100
+        },
+        "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "short signature",
+      "carrier": {
+        "kind": "cgk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "c306fb0ef2bf8b7f93bad98155fa37daec74db0c4cbeda6c6f1dba9d36558252a2a2a2a2a2a2a2a2a2a2a2a2bfd316e31841774851676dc0dcc4faa2c28572664231edcbe7713988165c3c880ca9c438b359882749523a40e89253ac",
+          "issuedAt": 1795000000100
+        },
+        "signatureHex": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "swk without commit",
+      "carrier": {
+        "kind": "swk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "d3337e4d4ee503a66976feb1fadf5bd21ba96fc2b1571b3e980d87cf49797510b2b2b2b2b2b2b2b2b2b2b2b2ccfdde52220b34d08f5dd4f3cb0a38bff82366782902982d2dd17f3eda5ac1f8710ec486f116c0bb1a7658ffbfe0f8a5",
+          "issuedAt": 1795000000200
+        },
+        "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "odd sealed hex",
+      "carrier": {
+        "kind": "cgk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "abc",
+          "issuedAt": 1795000000100
+        },
+        "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}
