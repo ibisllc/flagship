@@ -3,7 +3,8 @@
 Status: protocol, `.com`, box and client sides (iOS, Android, webapp) built on `release/0.5` (2026-11-27); admins by
 grant, the admin-signed recovery/re-pair/admit forms, the later admin-root pin and old backups under retired keys
 added 2026-11-28 (D1 **0165**, webapp shell v265); the per-server re-keys ("Servers" below) added the same day (no
-migration, webapp shell v266). Not deployed; not run on real devices or boxes yet.
+migration, webapp shell v266); the disk keyslot change, resending lost re-keys and peer backups under retired keys
+added the same day (no migration, webapp shell v267). Not deployed; not run on real devices or boxes yet.
 
 An admin device can replace the account's master key (UMK) with a new one, for example after a device was lost or
 given away. The IRK and the AID, both derived from the UMK, change with it. Kept devices receive the new key; servers
@@ -154,8 +155,10 @@ and `.com` consumes a deposit once, so a box that crashed between reading and jo
 reporting the family in `rekeyDue`, so an admin device (the bare admin root signs) rebuilds what each server reports due
 for the current epoch (CGK from the new UMK; SWK commitment from the newest retired UMK; disk passphrase from `.com`'s
 copy, opened with the new account key or a retired one) when nothing for that server waits in its outbox: on Retry on
-the progress card and at the next unlock while the change's progress card is up (webapp `resendDueRekeys`, iOS and
-Android `ServerRekeys.resendDue`). A duplicate is harmless: the box drops a re-key whose family is no longer due.
+the progress card and at the next unlock while the change is finishing (webapp `resendDueRekeys` while the progress
+card is up; iOS `ServerRekeys.resendDue` while it is up and the session holds the admin root, Retry asks for it;
+Android `AccountKeyService.resendDue` at each unlock for the 90 days `.com` keeps re-keys, until every server answered
+with nothing due). A duplicate is harmless: the box drops a re-key whose family is no longer due.
 
 ## Clients
 
@@ -179,7 +182,14 @@ A device holding an admin grant is an admin everywhere the admin root is accepte
 a signature by the device key of a valid, unrevoked, unexpired admin-root-signed grant with the `admin` scope, and so
 do account and managed profiles, recovery vetoes and grant revokes. Under strict, an order that reaches the box over
 the PQ channel is carried by that device (`TransportAuthority`); a `.com`-deposited one from a grant admin carries the
-hybrid half of that device's own ML-DSA key (`device` binding; Android and iOS). Each client keeps its admin grant only after the grant verified under the admin root it pins
+hybrid half of that device's own ML-DSA key (`device` binding; Android and iOS). A browser holds an ML-DSA half only
+for the admin root (under its passkey, `lib/keyCustody.js`), none for its own device key, so a `.com`-deposited order
+from a browser that is an admin by grant (decommission, migration) has no hybrid half and a strict server refuses it.
+The webapp reads the server's installation policy from `.com` first and, when it is strict and enforced, stops with
+"This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with
+its own key. Use an admin phone, or a browser that holds the admin key." (`signDepositedOrder`, `lib/adminSigning.js`;
+a delete stops before the name is released). A browser that holds the admin root sends the hybrid half with those
+orders. Each client keeps its admin grant only after the grant verified under the admin root it pins
 (webapp `lib/adminByGrant.js`, Android `Keystore.hasAdminGrant`, iOS `Keystore.hasAdminGrant`), refreshed from the
 account directory at unlock and foreground, and signs admin orders with that key (`adminSigningKey`, the webapp's
 sensitive signer). An admin by grant adds member devices: the admit is signed by its device key (named in the bundle as
@@ -252,5 +262,8 @@ Past backups stay openable: when a backup's account slot does not open with the 
 tries the retired account keys it keeps, newest first (webapp `openWithAccountKeys`, Android
 `ServerBackupFormat.retiredAccountKeks`, iOS `ServerBackupFormat.openWithAccountKeys`). The box never derives the
 slot key itself: the client opens the backup and hands the box the content key, so its restore path needs nothing
-new. Copies of the old key that were exported stay valid for what they already protect; other accounts' servers
+new. Peer backups between accounts are the same: a server backed up before the change sealed its record under the
+PBK of its old SWK, so Restore from other servers derives the PBK from the current account key, then from each
+retired one, and starts the restore with the one that opened the record (webapp `describePeerRoot`, iOS
+`findPeerBackup`, Android `LivePeerRestoreSource`). Copies of the old key that were exported stay valid for what they already protect; other accounts' servers
 learn the new per-app identities only when they process a rollover (later phase).

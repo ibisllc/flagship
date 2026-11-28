@@ -274,12 +274,16 @@ over once "let's start 0.5" is said.
   key moved (resume after a crash, off-then-back); keyd follows the lane under its own admin-root pin and replaces the
   keys itself (`owner.rotate`, `rekey.cgk`, `rekey.swk`, TS and Rust); a replaced SWK still opens what it sealed and
   app member ids keep the first SWK. Vectors `test-vectors/server-rekey` (TS, webapp, Swift, Kotlin). Webapp shell
-  **v266** (unsigned). Left: the disk's keyslot itself is not changed (a removed device that saved the passphrase keeps
-  it: a privd `luksAddKey`/`luksKillSlot` step plus the new IRK's confirmation, then a metal drill); a re-key sent
-  between the hop and a crash of the sending device is lost (the box shows it still due; Retry on the progress card
-  does not resend yet); peer-backup shards made before the SWK change open only with the retired account key and no
-  client tries it yet; the TS keyd suite's box-purposes test was already failing on `org-read-token-request/v1`; no
-  gym, device or real-box run; ships with an endorsed box release, a `.com` deploy and store builds.
+  **v266** (unsigned). B9 (2026-11-28) closed the loose ends: the disk's keyslot moves to a fresh passphrase (re-key
+  family `disk`, `flagship/disk-rekey/v1` signed by the admin root and confirmed by the new IRK; privd/broker
+  `host diskkey` add, then `.com`'s copy, then kill every other keyslot and prove one is left; journaled, rollback
+  only before the copy changed; TS and Rust broker and keyd in step), the clients rebuild and resend what a server
+  still reports due (Retry and at unlock, all three), Restore from other servers tries the retired account keys (all
+  three), and the webapp stops with a sentence where a strict server would refuse a browser admin-by-grant's
+  deposited order (browsers hold no device PQ key); webapp shell **v267** (unsigned). Left: the keyslot change ran
+  only against a stub `cryptsetup` and a fake volume (no loop-device or metal drill yet; an auto-unlock server asks
+  the phone once at its next start until a new lease is made); no gym, device or real-box run; ships with an endorsed
+  box release, a `.com` deploy and store builds.
 
 
 ## Carried over from 0.4
