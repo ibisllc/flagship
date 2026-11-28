@@ -2115,5 +2115,161 @@
     "canonical": "flagship/luks-rekey-confirm/v1|home.alice.flagship.services|1|fef301323152dee2738317272704fb40056c5d3ec5d10d572853272a3c05b17d|1794999999800",
     "signatureHex": "e5dae8cf886a39f2cd5928bda02d3d0a58c78c801ddbc4a565e908ffc0c61313b3c26c97929f6b8147c3ce6f68a7b6f801863da271e9281ae9859c2def96dc0f",
     "signer": "newIrk"
+  },
+  "adminRootAttestation": {
+    "fields": {
+      "username": "alice",
+      "keyEpoch": 0,
+      "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+      "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+      "issuedAt": 1794999940000
+    },
+    "canonical": "flagship/admin-root-attestation/v1|alice|0|281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963|93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37|1794999940000",
+    "irkSeedHex": "4118504920c57cbbd41bf747c90a793f882bd1d3f9f11941037607529d59010d",
+    "adminRootSeedHex": "8181818181818181818181818181818181818181818181818181818181818181",
+    "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+    "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300",
+    "cases": [
+      {
+        "name": "valid",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 0,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37"
+      },
+      {
+        "name": "another epoch",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 1,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": null
+      },
+      {
+        "name": "another account key",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 0,
+          "irkPubHex": "4b074ad7147a301d7067d5cdb485d30001fdc037a05792c87ec8f2812490fb57"
+        },
+        "pinned": null
+      },
+      {
+        "name": "another account",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "bob",
+          "keyEpoch": 0,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": null
+      },
+      {
+        "name": "root signature by another key",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "8bf523cc4cd6f355ae50c8f2b0d2488aefff1f63bf1e219f266363886b35f7a32ded805373a2f7ff14c66b27a9ddef062a35d7ef067c56e7b971000ea2c3190c"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 0,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": null
+      },
+      {
+        "name": "account key signature by another key",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "1a00136326fdadfec80472b058152a982f2866db82975540f97d0fe0cf7c9488dc57056dfc33850b208342a336d8dc14daa5c19c50b8878d20128d9c43a30b09",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 0,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": null
+      },
+      {
+        "name": "names another root",
+        "signed": {
+          "attestation": {
+            "username": "alice",
+            "keyEpoch": 0,
+            "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963",
+            "adminRootPubHex": "d76dfc6e3d5e78f46c54e9421c979dcdc0d9d03981b61a865ab202b1808dce90",
+            "issuedAt": 1794999940000
+          },
+          "irkSignatureHex": "3a87603a8530dba50e1035b8350ee669e881388a3724efd117371e6eba205e046f51f38a3afe556616e2acb2f12c4e55a95bf9ba16da54eb090d00f59347650e",
+          "adminRootSignatureHex": "4ec56cd524c3fe3a6c9bd7e4b292ee1c4d97b9982beddfea76cf7205909fe858bd72e18ea17a2ffc7a9759f8cdf3b1139aee888ef0118f1ed2fdd43532d92300"
+        },
+        "expect": {
+          "username": "alice",
+          "keyEpoch": 0,
+          "irkPubHex": "281a511c32fc088d09a14f75fb3955268569a097f079f2341545a84f207ba963"
+        },
+        "pinned": null
+      }
+    ]
   }
 }

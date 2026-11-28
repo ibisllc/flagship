@@ -212,6 +212,8 @@ interface UsernameRow {
   claimed_at: number;
   /** Account master-key rotation (migration 0164); nullable for a pre-migration read. */
   key_epoch?: number | null;
+  /** Migration 0165; nullable for a pre-migration read. */
+  admin_root_attestation_json?: string | null;
   /** 0/1; nullable so a pre-migration row (no column) decodes safely. */
   is_demo?: number | null;
   // v1.2 — security-cascade columns (migration 0028). All four are
@@ -301,6 +303,7 @@ function rowToUsername(r: UsernameRow): UsernameRecord {
       ? { adminRootPubHex: r.admin_root_pub_hex }
       : {}),
     ...(r.key_epoch != null && r.key_epoch > 0 ? { keyEpoch: r.key_epoch } : {}),
+    ...(r.admin_root_attestation_json != null ? { adminRootAttestationJson: r.admin_root_attestation_json } : {}),
   };
 }
 function rowToAuthCode(r: AuthCodeRow): AuthCodeRecord {
@@ -417,6 +420,21 @@ export class D1UsernameStorage implements UsernameStorage {
         "AND lower(admin_root_pub_hex) = lower(?)",
       )
       .bind(newAdminRootPubHex.toLowerCase(), username.toLowerCase(), expectedOldAdminRootPubHex)
+      .run();
+    const meta = (r as { meta?: { changes?: number } }).meta;
+    return meta?.changes === undefined ? true : meta.changes > 0;
+  }
+  async setAdminRootAttestation(
+    username: string,
+    json: string,
+    expect: { irkPubHex: string; adminRootPubHex: string; keyEpoch: number },
+  ) {
+    const r = await this.db
+      .prepare(
+        "UPDATE usernames SET admin_root_attestation_json = ? WHERE username = ? AND lower(irk_pub_hex) = ? " +
+          "AND lower(admin_root_pub_hex) = ? AND COALESCE(key_epoch, 0) = ?",
+      )
+      .bind(json, username.toLowerCase(), expect.irkPubHex.toLowerCase(), expect.adminRootPubHex.toLowerCase(), expect.keyEpoch)
       .run();
     const meta = (r as { meta?: { changes?: number } }).meta;
     return meta?.changes === undefined ? true : meta.changes > 0;

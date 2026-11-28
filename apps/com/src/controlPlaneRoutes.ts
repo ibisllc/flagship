@@ -314,6 +314,7 @@ import {
   handleRevokeDeviceGrant,
   handleApplyAdminRootRotation,
   handleListAdminRootRotations,
+  handlePutAdminRootAttestation,
   handleMintWatchDelegate,
   handleListWatchDelegates,
   handleRevokeWatchDelegate,
@@ -1114,6 +1115,7 @@ const ROUTE_RE = {
   UMK_ROTATION_ACK: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/umk-rotation\/ack$/,
   DEVICE_KEY_ROTATE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/key$/,
   DEVICE_RECEIVE_KEY: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/receive-key$/,
+  ADMIN_ROOT_ATTESTATION: /^\/api\/users\/([^/]+)\/admin-root-attestation$/,
   // Watch delegate keys (Phase 2c) — opt-in quick-approve from the Watch.
   WATCH_DELEGATES_LIST: /^\/api\/users\/([^/]+)\/watch-delegates$/,
   WATCH_DELEGATES_REVOKE: /^\/api\/users\/([^/]+)\/watch-delegates\/revoke$/,
@@ -1182,6 +1184,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.UMK_ROTATION_ACK },
   { re: ROUTE_RE.DEVICE_KEY_ROTATE },
   { re: ROUTE_RE.DEVICE_RECEIVE_KEY },
+  { re: ROUTE_RE.ADMIN_ROOT_ATTESTATION },
   { re: ROUTE_RE.RE_PAIR_GET, methods: ["GET"] },
   { re: /^\/api\/users\/([^/]+)$/, methods: ["GET"] },
   ...SERVING_ACCOUNT_ROUTES.map((re) => ({ re })),
@@ -3311,6 +3314,11 @@ export async function tryControlPlane(
     return finish(await handlePutDeviceReceiveKey(
       accountKeyRotationDeps(storage, env.DB), accountId, decodeURIComponent(m[2]!), directoryAuthorization(request, accountId, path), await readJson(request),
     ));
+  }
+  if (method === "PUT" && (m = path.match(ROUTE_RE.ADMIN_ROOT_ATTESTATION))) {
+    return finish(
+      await handlePutAdminRootAttestation({ usernames: storage.usernames }, decodeURIComponent(m[1]!), await readJson(request)),
+    );
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.ADMIN_ROOT_ROTATIONS_LIST))) {
     return finish(

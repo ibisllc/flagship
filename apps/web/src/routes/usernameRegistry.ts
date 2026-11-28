@@ -128,6 +128,10 @@ export function adaptRegistryToStorage(
       // interface (same story as swapIrkPub above).
       return false;
     },
+    async setAdminRootAttestation() {
+      // `.com` (Worker)-side only, like swapAdminRootPub.
+      return false;
+    },
     async setDemo() {
       // Same story as swapIrkPub: the demo-account flag (#84) is set
       // only by the operator-gated provisioning path, which is .com

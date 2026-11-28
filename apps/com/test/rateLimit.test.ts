@@ -554,6 +554,7 @@ describe("rateLimit — wired into route()", () => {
     expect(LIMITS["account-key-rotation"]?.map((a) => a.axis).sort()).toEqual(["ip", "ip", "ipSubject"]);
     expect(endpointFor("PUT", "/api/accounts/alice/devices/" + "a".repeat(32) + "/receive-key")).toBe("account-key-device");
     expect(endpointFor("GET", "/api/accounts/alice/devices/" + "a".repeat(32) + "/umk-rotation")).toBe("account-key-device");
+    expect(endpointFor("PUT", "/api/users/alice/admin-root-attestation")).toBe("account-key-device");
     expect(endpointFor("POST", "/api/users/alice/re-pair")).toBe("re-pair-initiate");
     expect(bindingSubject("re-pair-veto", "/api/users/Alice/re-pair/veto")).toBe("users:alice");
     // A budget counted per account alone would let anyone spend it and keep the owner from vetoing a hostile recovery.

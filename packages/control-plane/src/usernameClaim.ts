@@ -1,4 +1,5 @@
 import { verifyClaimUsername, voiciNameProblem, type ClaimUsername } from "@flagship/protocol";
+import { servedAdminRootAttestation } from "./adminRootAttestation.js";
 import type { OrgStorage, UsernameStorage, UsernameOfferStorage } from "@flagship/storage";
 import { HEX128, HEX64, hexToBytes, bytesToHex } from "./hex.js";
 import { isReservedName } from "./labels.js";
@@ -185,5 +186,7 @@ export async function handleUsernameLookup(
     adminRootPub: rec.adminRootPubHex ?? null,
     // Account master-key rotation: the epoch `.com` holds (a device or box behind it fetches the lane).
     keyEpoch: rec.keyEpoch ?? 0,
+    // The account key's statement of the admin root, for a device that has no admin-root pin yet.
+    adminRootAttestation: servedAdminRootAttestation(rec),
   });
 }

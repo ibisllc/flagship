@@ -141,6 +141,11 @@ export interface UsernameRecord {
    * `toEpoch` of the last hop applied (docs/account-key-rotation.md). Absent on pre-0164 reads means 0.
    */
   keyEpoch?: number;
+  /**
+   * The signed `flagship/admin-root-attestation/v1` (migration 0165): the account key vouching for the admin
+   * root, so a device without an admin-root pin can pin it (docs/account-key-rotation.md). JSON, as received.
+   */
+  adminRootAttestationJson?: string;
 }
 
 export type AuthCodeStatus = "active" | "used" | "revoked";
@@ -266,6 +271,15 @@ export interface UsernameStorage {
    * must not silently un-demo an account).
    */
   setDemo(username: string, isDemo: boolean): Promise<boolean>;
+  /**
+   * Keep the account's admin-root attestation, only while the row still has the account key, admin root and key
+   * epoch it was checked against. False when the row moved on (or the username is unknown).
+   */
+  setAdminRootAttestation(
+    username: string,
+    json: string,
+    expect: { irkPubHex: string; adminRootPubHex: string; keyEpoch: number },
+  ): Promise<boolean>;
   /**
    * Code protection enroll-begin: stage a new secret in the PENDING columns
    * (migration 0160), replacing any earlier pending one. The live secret is

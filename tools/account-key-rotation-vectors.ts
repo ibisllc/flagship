@@ -18,6 +18,7 @@ import { hybridSealKeygen, hybridSigKeygen, hybridSign } from "../packages/proto
 import { canonicalPqKeyBinding, type PqKeyBindingStatement, type PqKeyBindingWire } from "../packages/protocol/src/pqTrust.js";
 import { deriveAccountDeviceKeySeed } from "../packages/protocol/src/accountMetadata.js";
 import { signAdminRootRotation } from "../packages/protocol/src/adminRootRotation.js";
+import { canonicalAdminRootAttestation, signAdminRootAttestation, verifyAdminRootAttestation, type AdminRootAttestation } from "../packages/protocol/src/adminRootAttestation.js";
 import { signAdminRootRotationPq } from "../packages/protocol/src/pqAuthorityRecords.js";
 import {
   TAG_ACCOUNT_KEY_ROTATION,
@@ -439,6 +440,30 @@ const doc = {
   cgkRekey: { fields: cgk, canonical: utf8(canonicalCgkRekey(cgk)), signatureHex: signRekey(canonicalCgkRekey(cgk), kp(ADMIN)), signer: "adminRoot" },
   swkRekey: { fields: swk, canonical: utf8(canonicalSwkRekey(swk)), signatureHex: signRekey(canonicalSwkRekey(swk), kp(ADMIN)), signer: "adminRoot" },
   luksRekeyConfirm: { fields: luks, canonical: utf8(canonicalLuksRekeyConfirm(luks)), signatureHex: signRekey(canonicalLuksRekeyConfirm(luks), kp(NEW_IRK)), signer: "newIrk" },
+};
+
+// An admin device vouches for the admin root under the account key, so a device that joined before
+// devices pinned the root pins it at its next unlock (docs/account-key-rotation.md).
+const ara: AdminRootAttestation = { username: USER, keyEpoch: 0, irkPubHex: pub(OLD_IRK), adminRootPubHex: pub(ADMIN), issuedAt: ISSUED };
+const araSigned = signAdminRootAttestation(ara, OLD_IRK.seed, ADMIN.seed);
+const araExpect = { username: USER, keyEpoch: 0, irkPubHex: pub(OLD_IRK) };
+const araCases = [
+  { name: "valid", signed: araSigned, expect: araExpect },
+  { name: "another epoch", signed: araSigned, expect: { ...araExpect, keyEpoch: 1 } },
+  { name: "another account key", signed: araSigned, expect: { ...araExpect, irkPubHex: pub(NEW_IRK) } },
+  { name: "another account", signed: araSigned, expect: { ...araExpect, username: "bob" } },
+  { name: "root signature by another key", signed: { ...araSigned, adminRootSignatureHex: signAdminRootAttestation(ara, OLD_IRK.seed, OTHER.seed).adminRootSignatureHex }, expect: araExpect },
+  { name: "account key signature by another key", signed: { ...araSigned, irkSignatureHex: signAdminRootAttestation(ara, NEW_IRK.seed, ADMIN.seed).irkSignatureHex }, expect: araExpect },
+  { name: "names another root", signed: { ...araSigned, attestation: { ...ara, adminRootPubHex: pub(OTHER) } }, expect: araExpect },
+].map((c) => ({ ...c, pinned: verifyAdminRootAttestation(c.signed, c.expect) }));
+(doc as Record<string, unknown>).adminRootAttestation = {
+  fields: ara,
+  canonical: utf8(canonicalAdminRootAttestation(ara)),
+  irkSeedHex: OLD_IRK.seedHex,
+  adminRootSeedHex: hex(ADMIN.seed),
+  irkSignatureHex: araSigned.irkSignatureHex,
+  adminRootSignatureHex: araSigned.adminRootSignatureHex,
+  cases: araCases,
 };
 
 const text = JSON.stringify(doc, null, 2) + "\n";

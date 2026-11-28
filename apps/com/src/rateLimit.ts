@@ -105,7 +105,8 @@ export type RateLimitEndpoint =
   // like the veto: a budget anyone could spend for an account would let them keep its admin from rotating.
   | "account-key-rotation"
   // A device's key rotate, receive key and rotation delivery (/api/accounts/<u>/devices/<id>/{key,receive-key,
-  // umk-rotation[/ack]}): signed, per source.
+  // umk-rotation[/ack]}) and the admin-root attestation (PUT /api/users/<u>/admin-root-attestation): signed, per
+  // source.
   | "account-key-device"
   | "qr-pipe-upgrade"
   | "builder-pipe-upgrade"
@@ -977,6 +978,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/users\/[^/]+\/re-pair\/veto$/.test(pathname)) return "re-pair-veto";
   if (m === "POST" && /^\/api\/users\/[^/]+\/account-key-rotation$/.test(pathname)) return "account-key-rotation";
   if (/^\/api\/accounts\/[^/]+\/devices\/[^/]+\/(?:key|receive-key|umk-rotation(?:\/ack)?)$/.test(pathname) && m !== "OPTIONS") return "account-key-device";
+  if (m === "PUT" && /^\/api\/users\/[^/]+\/admin-root-attestation$/.test(pathname)) return "account-key-device";
   if (m === "POST" && pathname === "/api/boot/suspension/box") return "boot-suspension-box";
   if (m === "POST" && /^\/api\/users\/[^/]+\/totp\/verify$/.test(pathname)) {
     return "totp-verify";

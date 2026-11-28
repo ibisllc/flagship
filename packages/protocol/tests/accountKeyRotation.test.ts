@@ -2,6 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  canonicalAdminRootAttestation,
+  parseSignedAdminRootAttestation,
+  signAdminRootAttestation,
+  verifyAdminRootAttestation,
   AccountKeyRotationError,
   PqTrustError,
   accountKeyRotationDigestHex,
@@ -209,5 +213,25 @@ describe("account-key-rotation vectors", () => {
     expect(() => keptDevicesLines([...V.keptDevices.list, V.keptDevices.list[0]])).toThrow();
     expect(() => canonicalCgkRekey({ ...V.cgkRekey.fields, serverDomain: "Home.example" })).toThrow();
     expect(utf8(canonicalAccountKeyRotation({ ...f, removedDeviceIds: [], recoveryRecordDigestHex: null }))).toContain("|none|" + f.keptDevicesDigestHex + "|none|");
+  });
+});
+
+describe("admin-root-attestation vectors", () => {
+  const A = V.adminRootAttestation;
+  it("signs the vector's bytes byte for byte and pins only the valid case", () => {
+    expect(utf8(canonicalAdminRootAttestation(A.fields))).toBe(A.canonical);
+    const s = signAdminRootAttestation(A.fields, unhex(A.irkSeedHex), unhex(A.adminRootSeedHex));
+    expect(s.irkSignatureHex).toBe(A.irkSignatureHex);
+    expect(s.adminRootSignatureHex).toBe(A.adminRootSignatureHex);
+    for (const c of A.cases) {
+      const parsed = parseSignedAdminRootAttestation(c.signed);
+      expect(parsed, c.name).not.toBeNull();
+      expect(verifyAdminRootAttestation(parsed!, c.expect), c.name).toBe(c.pinned);
+    }
+  });
+  it("refuses a malformed attestation", () => {
+    expect(parseSignedAdminRootAttestation({ ...A.cases[0].signed, irkSignatureHex: "zz" })).toBeNull();
+    expect(parseSignedAdminRootAttestation({ ...A.cases[0].signed, attestation: { ...A.fields, adminRootPubHex: A.fields.irkPubHex } })).toBeNull();
+    expect(parseSignedAdminRootAttestation({ ...A.cases[0].signed, attestation: { ...A.fields, username: "a|b" } })).toBeNull();
   });
 });

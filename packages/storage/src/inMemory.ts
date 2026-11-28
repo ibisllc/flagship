@@ -242,6 +242,20 @@ export class InMemoryUsernameStorage implements UsernameStorage {
     this.byName.set(norm, { ...r, adminRootPubHex: newAdminRootPubHex.toLowerCase() });
     return true;
   }
+  async setAdminRootAttestation(
+    username: string,
+    json: string,
+    expect: { irkPubHex: string; adminRootPubHex: string; keyEpoch: number },
+  ) {
+    const norm = username.toLowerCase();
+    const r = this.byName.get(norm);
+    if (
+      !r || r.irkPubHex.toLowerCase() !== expect.irkPubHex.toLowerCase() ||
+      r.adminRootPubHex?.toLowerCase() !== expect.adminRootPubHex.toLowerCase() || (r.keyEpoch ?? 0) !== expect.keyEpoch
+    ) return false;
+    this.byName.set(norm, { ...r, adminRootAttestationJson: json });
+    return true;
+  }
   async setDemo(username: string, isDemo: boolean) {
     const norm = username.toLowerCase();
     const r = this.byName.get(norm);
