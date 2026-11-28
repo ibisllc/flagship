@@ -344,10 +344,23 @@ object ServerBackupFormat {
         return parseBody(plain) ?: throw FormatException(FormatException.Kind.DAMAGED)
     }
 
-    /** Open with this account's key ([ServerArchive.deriveKey]); null when it isn't this account's backup. */
+    /**
+     * The account-slot keys of the account keys this device had before a change of account key, newest first
+     * (docs/account-key-rotation.md): a backup made before the change has its account slot under the older key.
+     * Set by the app at start-up ([com.flagshipserver.app.keystore.Keystore.retiredServerArchiveKeys]).
+     */
+    @Volatile
+    var retiredAccountKeks: (archiveId: String) -> List<ByteArray> = { emptyList() }
+
+    /**
+     * Open with this account's key ([ServerArchive.deriveKey]), then with each retired account key's; null when
+     * none opens it (it isn't this account's backup).
+     */
     fun openWithAccountKey(file: File, kek: ByteArray): Opened? {
         val slot = file.accountSlot ?: return null
-        val key = unwrap(file.archiveId, slot, kek) ?: return null
+        val key = unwrap(file.archiveId, slot, kek)
+            ?: runCatching { retiredAccountKeks(file.archiveId) }.getOrDefault(emptyList()).firstNotNullOfOrNull { unwrap(file.archiveId, slot, it) }
+            ?: return null
         return Opened(file, openBody(file, key), key, "account")
     }
 

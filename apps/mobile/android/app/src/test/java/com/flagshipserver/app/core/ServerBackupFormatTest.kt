@@ -117,6 +117,19 @@ class ServerBackupFormatTest {
 
     /** F9: the account slot is retried once when the key can't be read, and only an absent account slot reads as
      *  "made on another account". */
+    @Test fun opensWithARetiredAccountKeyAfterAChangeOfAccountKey() {
+        val f = file(b.s("file"))
+        val other = ByteArray(32) { 7 }
+        try {
+            ServerBackupFormat.retiredAccountKeks = { emptyList() }
+            assertNull(ServerBackupFormat.openWithAccountKey(f, other))
+            ServerBackupFormat.retiredAccountKeks = { listOf(ByteArray(32) { 9 }, b.hex("accountKekHex")) }
+            assertEquals("account", ServerBackupFormat.openWithAccountKey(f, other)!!.via)
+        } finally {
+            ServerBackupFormat.retiredAccountKeks = { emptyList() }
+        }
+    }
+
     @Test fun opensWithTheAccountSlotAndSaysWhyNot() = runBlocking {
         val f = file(b.s("file"))
         val kek = b.hex("accountKekHex")
