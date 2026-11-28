@@ -93,7 +93,69 @@ object AccountKeyService {
             runCatching { receive(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "receive: ${it.javaClass.simpleName}") }
             runCatching { migrateDeviceKey(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "device key: ${it.javaClass.simpleName}") }
             runCatching { publishReceiveKey(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "receive key: ${it.javaClass.simpleName}") }
+            runCatching { pinAdminRootLater(server, user) }.onFailure { ErrorLog.step("account-key", "admin-root pin: ${it.javaClass.simpleName}") }
+            runCatching { refreshAdminGrant(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "admin grant: ${it.javaClass.simpleName}") }
         }
+    }
+
+    // ── Pinning the admin root later; admins by grant (docs/account-key-rotation.md) ──────────────
+
+    private const val ATTEST_RETRY_MS = 24 * 3_600_000L
+    @Volatile private var attestTriedAt = 0L
+
+    /**
+     * A device that joined before devices pinned the admin root pins the one the account key vouches for (checked
+     * under the account key this device derives itself, never `.com`'s word alone); a device holding the admin root
+     * publishes that statement when `.com` lacks a current one (at most once a day). Never prompts.
+     */
+    suspend fun pinAdminRootLater(server: FlagshipServerClient, user: String): String {
+        val u = user.lowercase()
+        val state = server.accountKeyState(u)
+        val localIrk = Keystore.irkPubHexIfKnown()?.lowercase() ?: return "skipped"
+        val root = state.adminRootPubHex ?: return "skipped"
+        if (state.irkPubHex != localIrk) return "skipped"
+        val served = AccountKeyRotation.verifyAdminRootAttestation(state.adminRootAttestation, u, state.keyEpoch, localIrk)
+        if (Keystore.hasAdminRoot()) {
+            val own = Keystore.adminRootPubHex()?.lowercase() ?: return "skipped"
+            if (own != root) return "skipped"
+            if (served == own) return "current"
+            val now = System.currentTimeMillis()
+            if (now - attestTriedAt < ATTEST_RETRY_MS || Keystore.sensitiveSigningNeedsPrompt()) return "skipped"
+            attestTriedAt = now
+            val rootSeed = Keystore.adminRootSeed() ?: return "skipped"
+            val umk = Keystore.umkSeedIfOpen() ?: run { rootSeed.fill(0); return "skipped" }
+            try {
+                val irk = Keystore.deriveIRK(com.flagshipserver.app.core.FSStrings.get(com.flagshipserver.app.R.string.authorize_flagship))
+                val body = AccountKeyRotation.signAdminRootAttestation(u, state.keyEpoch, localIrk, own, now, { m -> irk.sign(m) }, AccountKeyRotation.seedSigner(rootSeed))
+                server.putAdminRootAttestation(u, body)
+            } finally {
+                rootSeed.fill(0)
+                umk.fill(0)
+            }
+            return "published"
+        }
+        val pin = Keystore.adminRootPin()
+        if (pin != null) return "pinned"
+        if (served != null && served == root) {
+            Keystore.setAdminRootPin(served)
+            return "pinned-now"
+        }
+        return "unpinned"
+    }
+
+    /** Keep (or drop) this device's admin grant from the directory, after it verifies under the pinned admin root. */
+    suspend fun refreshAdminGrant(server: FlagshipServerClient, user: String, deviceId: String) {
+        if (Keystore.hasAdminRoot()) return
+        val u = user.lowercase()
+        val pin = Keystore.adminRootPin() ?: run { Keystore.setAdminGrant(null, null, null, 0); return }
+        val self = Keystore.sessionAccountDeviceKey(u, deviceId) ?: return
+        val directory = server.accountDirectory(u, deviceAuth(u, deviceId, "GET", "/api/accounts/$u/directory") ?: return)
+        val g = directory.grants.firstOrNull { it.deviceId == deviceId && it.revokedAt == null && it.signerRoot == "admin-root" }
+        val scopes = g?.scopes(kotlinx.serialization.json.Json)?.toList().orEmpty()
+        val ok = g != null && "admin" in scopes && g.devicePubHex.lowercase() == self.pubHex.lowercase() &&
+            g.username.lowercase() == u && g.expiresAt > System.currentTimeMillis() &&
+            AccountKeyRotation.verifyEd(g.signatureHex.lowercase(), com.flagshipserver.app.core.DeviceCapabilityGrant.canonicalBytes(g.grantId, u, deviceId, self.pubHex.lowercase(), scopes, g.issuedAt, g.expiresAt), pin)
+        if (ok) Keystore.setAdminGrant(u, deviceId, pin, g!!.expiresAt) else Keystore.setAdminGrant(null, null, null, 0)
     }
 
     // ── The kept device ─────────────────────────────────────────────────

@@ -695,7 +695,7 @@ fun SettingsScreen(nav: NavController) {
             // toast otherwise.
             val keyFileWritten = com.flagshipserver.app.core.KeyBackupStore.isWritten(ctx, username)
             val adminWarning = com.flagshipserver.app.core.AdminKeyWarning.signOut(
-                isAdminDevice = com.flagshipserver.app.core.Variant.forceAdminRoot || Keystore.hasAdminRoot(),
+                isAdminDevice = com.flagshipserver.app.core.Variant.forceAdminRoot || Keystore.isAdminDevice(),
                 keyFileWritten = keyFileWritten,
             )
             val doSignOut = {

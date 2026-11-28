@@ -1454,7 +1454,7 @@ internal suspend fun mintRecipeBundle(
     // account mints an admin root: refuse here, before any prompt or `.com`
     // call, rather than mint a recipe the account's admins don't anchor.
     val adminRootPinHex = com.flagshipserver.app.core.AddServerGate.recipeAdminRootPin(
-        adminRootPubHex = if (Keystore.hasAdminRoot()) Keystore.adminRootPubHex() else null,
+        adminRootPubHex = if (Keystore.hasAdminRoot()) Keystore.adminRootPubHex() else if (Keystore.hasAdminGrant()) Keystore.adminRootPin() else null,
         isDemoAccount = isDemoAccount,
     )
     // A debug-friendly server needs a usable key; say why before any prompt.

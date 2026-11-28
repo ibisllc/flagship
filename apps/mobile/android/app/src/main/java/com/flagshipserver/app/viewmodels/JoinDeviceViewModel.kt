@@ -165,7 +165,14 @@ class JoinDeviceViewModel(
                 newDevicePubHex = bundle.admit.newDevicePubHex.lowercase(),
                 issuedAt = bundle.admit.issuedAt,
             )
-            if (!DeviceAdmitClaim.verify(admitForVerify, admitSig, irkPub)) {
+            // An admin vouches (the admin root or an admin's own device key, both named by the SAS-checked bundle),
+            // or the account key from an app that predates that.
+            val admitSigners = listOfNotNull(
+                irkPub,
+                bundle.adminRootPubHex?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }?.let(HexUtil::decode),
+                bundle.admitSignerPubHex?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }?.let(HexUtil::decode),
+            )
+            if (admitSigners.none { DeviceAdmitClaim.verify(admitForVerify, admitSig, it) }) {
                 _phase.value = JoinDevicePhase.Failed(
                     FSStrings.get(R.string.couldnt_verify_the_invite_this_device),
                 )

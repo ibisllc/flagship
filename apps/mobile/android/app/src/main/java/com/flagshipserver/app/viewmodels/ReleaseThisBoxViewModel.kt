@@ -31,7 +31,7 @@ class ReleaseThisBoxViewModel(
     private val username: String,
     private val stkPubHex: String,
     private val client: ScreensClient,
-    private val isAdminDevice: () -> Boolean = { Variant.forceAdminRoot || Keystore.hasAdminRoot() },
+    private val isAdminDevice: () -> Boolean = { Variant.forceAdminRoot || Keystore.isAdminDevice() },
     /** A biometric for every release, even in an unlocked session. */
     private val confirm: suspend (reason: String) -> Unit = { r -> BiometricAuthority.confirmNow(r) },
     /** The admin root, read after [confirm]; never the IRK. */

@@ -149,6 +149,9 @@ interface FlagshipServerClient {
         error("account key rotation unavailable")
     /** POST /api/accounts/:u/devices/:id/key (`flagship/device-key-rotate/v1`; signed inside the body). */
     suspend fun rotateDeviceKey(accountId: String, deviceId: String, body: JsonObject): Unit = error("account key rotation unavailable")
+
+    /** `PUT /api/users/:u/admin-root-attestation`: the account key's statement of the admin root (docs/account-key-rotation.md). */
+    suspend fun putAdminRootAttestation(username: String, body: JsonObject): Unit = error("account key rotation unavailable")
     /** GET /api/username/:u: the IRK, admin root and key epoch `.com` holds. */
     suspend fun accountKeyState(username: String): AccountKeyStateRecord = error("account key state unavailable")
 
@@ -632,6 +635,9 @@ data class RePairInitiateRequest(
      *  strongest: holding the registered key IS account ownership, and
      *  it is the key-file / already-signed-in-device route. */
     val oldIrkSignature: String? = null,
+    /** On an account that pins an admin root the account key alone is no credential there: an admin (the admin root,
+     *  or an admin by grant's device key) signs the same bytes (docs/account-key-rotation.md). */
+    val adminSignature: String? = null,
 ) {
     @Serializable
     data class Inner(
@@ -902,7 +908,13 @@ data class AccountDirectoryReceiveKey(
 )
 
 /** What `.com` holds for the account's keys (GET /api/username/:u). */
-data class AccountKeyStateRecord(val irkPubHex: String, val adminRootPubHex: String?, val keyEpoch: Long)
+data class AccountKeyStateRecord(
+    val irkPubHex: String,
+    val adminRootPubHex: String?,
+    val keyEpoch: Long,
+    /** The account key's statement of the admin root, for a device without an admin-root pin (docs/account-key-rotation.md). */
+    val adminRootAttestation: JsonObject? = null,
+)
 
 /**
  * v1.2 Phase 4 — GET /api/users/:u response shape. Mirrors the iOS
@@ -1387,6 +1399,9 @@ data class RecoveryEnvelopeRequest(
     val claim: com.flagshipserver.app.core.RecoveryRecordV2,
     val signature: String,           // hex, IRK
     val wrappedUmk: String,
+    /** An admin's signature over the same claim (the admin root, or an admin by grant's device key): an account that
+     *  pins an admin root needs it (docs/account-key-rotation.md). */
+    val adminSignature: String? = null,
     val wrappedAdminRoot: String? = null,
     val wrappedAcmeAccountKey: String? = null,
     /** SEC-REPAIR-001: the platform's attestation object for the passkey the claim names
@@ -1850,6 +1865,13 @@ class LiveFlagshipServerClient(
         )
     }
 
+    override suspend fun putAdminRootAttestation(username: String, body: JsonObject) {
+        transport.execute(
+            "PUT", "$base/api/users/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/admin-root-attestation",
+            body.toString().toByteArray(), "application/json; charset=utf-8", accept = setOf(200),
+        )
+    }
+
     override suspend fun accountKeyState(username: String): AccountKeyStateRecord {
         val encoded = java.net.URLEncoder.encode(username.lowercase(), "UTF-8")
         val resp = transport.execute(method = "GET", url = "$base/api/username/$encoded", extraHeaders = mapOf("cache-control" to "no-store"), accept = setOf(200))
@@ -1859,6 +1881,7 @@ class LiveFlagshipServerClient(
             irkPubHex = requireNotNull(str("irkPub")).lowercase(),
             adminRootPubHex = str("adminRootPub")?.lowercase(),
             keyEpoch = (o["keyEpoch"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+            adminRootAttestation = o["adminRootAttestation"] as? JsonObject,
         )
     }
 

@@ -957,8 +957,56 @@ object Keystore {
      * legacy account's still verifies against the IRK. Biometric-gated either
      * way (one prompt, within the freshness window).
      */
-    suspend fun adminSigningKey(reason: String = FSStrings.get(R.string.authorize_a_sensitive_change)): Ed25519Sign =
-        if (hasAdminRoot()) adminRootKey(reason) else deriveIRK(reason)
+    suspend fun adminSigningKey(reason: String = FSStrings.get(R.string.authorize_a_sensitive_change)): Ed25519Sign = when {
+        hasAdminRoot() -> adminRootKey(reason)
+        hasAdminGrant() -> adminGrantKey(reason)
+        else -> deriveIRK(reason)
+    }
+
+    // ---- Admins by grant (docs/account-key-rotation.md "Admins by grant") ---------------------------
+    //
+    // A device promoted with an admin-root-signed grant (scope `admin`) for its own account device key, without the
+    // bare admin root. Kept here only after the grant verified under the admin root this device pinned
+    // ([adminRootPin]); `.com` and the boxes check it again on every order. It signs admin orders with that key.
+
+    private const val KEY_ADMIN_GRANT = "account.admin.grant"
+
+    /** Keep (or, with nulls, drop) this device's verified admin grant: account, device, the root it verified under, its end. */
+    fun setAdminGrant(accountId: String?, deviceId: String?, rootHex: String?, expiresAt: Long) {
+        val e = requirePrefs().edit()
+        if (accountId == null || deviceId == null || rootHex == null) e.remove(pkey(KEY_ADMIN_GRANT))
+        else e.putString(pkey(KEY_ADMIN_GRANT), listOf(accountId.lowercase(), deviceId, rootHex.lowercase(), expiresAt.toString()).joinToString("|"))
+        e.apply()
+    }
+
+    private fun adminGrantRecord(): List<String>? =
+        runCatching { requirePrefs().getString(pkey(KEY_ADMIN_GRANT), null) }.getOrNull()?.split('|')?.takeIf { it.size == 4 }
+
+    /** Whether this device is an admin by grant: a kept grant, not expired, verified under the root it pins now. */
+    fun hasAdminGrant(now: Long = System.currentTimeMillis()): Boolean {
+        val r = adminGrantRecord() ?: return false
+        val ends = r[3].toLongOrNull() ?: return false
+        return ends > now && r[2] == adminRootPin()?.lowercase()
+    }
+
+    /** An admin: this device holds the admin root, or an admin grant for its own key. */
+    fun isAdminDevice(): Boolean = hasAdminRoot() || hasAdminGrant()
+
+    /** The admin-by-grant signer (this device's account device key), behind the same biometric session. */
+    suspend fun adminGrantKey(reason: String = FSStrings.get(R.string.authorize_a_sensitive_change)): Ed25519Sign {
+        openSession(FSStrings.get(R.string.authorize_flagship), reason)
+        return adminGrantDeviceKey()?.signer ?: error("no admin grant on this device")
+    }
+
+    /** This device's account device key when it is an admin by grant (no prompt), else null. */
+    fun adminGrantDeviceKey(): AccountDeviceKey? {
+        if (!hasAdminGrant()) return null
+        val r = adminGrantRecord() ?: return null
+        return sessionAccountDeviceKey(r[0], r[1])
+    }
+
+    /** The public key admin orders from this device are signed with: the admin root's, or the admin-grant device key's. */
+    fun adminSigningPubHex(): String? = if (hasAdminRoot()) adminRootPubHex() else adminGrantDeviceKey()?.pubHex
 
     // ---- Account key rotation (docs/account-key-rotation.md) -------------
     //
@@ -1109,6 +1157,15 @@ object Keystore {
 
     /** The UMK this account used in [epoch] (for backups made then); throws while the session is locked. */
     fun retiredUmkSeed(epoch: Long): ByteArray? = readSeed(retiredSlot(epoch))
+
+    /**
+     * The account-slot keys ([com.flagshipserver.app.core.ServerArchive.deriveKey]) of every retired UMK, newest
+     * first, for a backup made before a change of account key. Empty while the session is locked (the caller just
+     * opened it to derive the current key).
+     */
+    fun retiredServerArchiveKeys(archiveId: String): List<ByteArray> = runCatching {
+        retiredUmkEpochs().mapNotNull { e -> retiredUmkSeed(e)?.let { com.flagshipserver.app.core.ServerArchive.deriveKey(it, archiveId) } }
+    }.getOrDefault(emptyList())
 
     // ---- ACME account key (#28, per-user-cert) -------------------------
     //

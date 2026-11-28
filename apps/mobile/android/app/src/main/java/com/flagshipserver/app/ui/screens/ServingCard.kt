@@ -101,7 +101,7 @@ internal fun ServingCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val readOnly = LocalServerReadOnly.current
-    val isAdmin = !readOnly && !app.isDemoAccountNow() && Keystore.hasAdminRoot()
+    val isAdmin = !readOnly && !app.isDemoAccountNow() && Keystore.isAdminDevice()
     var comEntry by remember(serverDomain) { mutableStateOf<AccountServingEntry?>(null) }
     var editor by remember { mutableStateOf<ServingPolicyEditor?>(null) }
     var opening by remember { mutableStateOf(false) }

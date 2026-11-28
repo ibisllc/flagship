@@ -350,6 +350,7 @@ object CloudRecoveryEnrollment {
             RecoveryEnvelopeRequest(
                 claim = claim,
                 signature = HexUtil.encode(irk.sign(claim.canonicalBytes())),
+                adminSignature = if (Keystore.isAdminDevice()) HexUtil.encode(Keystore.adminSigningKey().sign(claim.canonicalBytes())) else null,
                 wrappedUmk = wrappedUmk,
                 wrappedAdminRoot = wrappedAdminRoot,
                 wrappedAcmeAccountKey = wrappedAcme,

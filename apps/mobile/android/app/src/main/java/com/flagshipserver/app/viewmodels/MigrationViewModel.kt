@@ -57,7 +57,7 @@ class MigrationViewModel(
      *  migration ORDER/CONTROL, or null (legacy ⇒ IRK). The mailbox AUTH
      *  stays IRK. */
     private val orderSigner: suspend (reason: String) -> Ed25519Sign? =
-        { r -> if (Keystore.hasAdminRoot()) Keystore.adminRootKey(r) else null },
+        { r -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null },
     private val now: () -> Long = { System.currentTimeMillis() },
     private val randomNonce: () -> ByteArray = { ServerTransferFlow.random32() },
     private val pollIntervalMs: Long = 5_000,

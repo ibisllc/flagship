@@ -51,7 +51,7 @@ object ServingRenewal {
         val mailbox = mailbox ?: return null
         val prefs = prefs ?: return null
         val user = app.currentUser.value?.takeIf { it.isNotEmpty() } ?: return null
-        if (app.isDemoAccountNow() || !Keystore.hasAdminRoot()) return null
+        if (app.isDemoAccountNow() || !Keystore.isAdminDevice()) return null
         val deviceId = app.activeProfile?.deviceId.orEmpty()
         val clients = podClients
         val settings = settings

@@ -206,4 +206,23 @@ class AccountKeyRotationVectorsTest {
             assertEquals(c.s("name"), c["derived"]!!.jsonPrimitive.boolean, AccountKeyRotation.deviceKeyIsUmkDerived(c.b("umkHex"), c.s("username"), c.s("deviceId"), c.s("devicePubHex")))
         }
     }
+
+    @Test fun adminRootAttestation() {
+        val a = v.o("adminRootAttestation")
+        val f = a.o("fields")
+        val msg = AccountKeyRotation.canonicalAdminRootAttestation(f.s("username"), f["keyEpoch"]!!.jsonPrimitive.long, f.s("irkPubHex"), f.s("adminRootPubHex"), f["issuedAt"]!!.jsonPrimitive.long)
+        assertEquals(a.s("canonical"), msg.decodeToString())
+        val signed = AccountKeyRotation.signAdminRootAttestation(
+            f.s("username"), f["keyEpoch"]!!.jsonPrimitive.long, f.s("irkPubHex"), f.s("adminRootPubHex"), f["issuedAt"]!!.jsonPrimitive.long,
+            AccountKeyRotation.seedSigner(a.b("irkSeedHex")), AccountKeyRotation.seedSigner(a.b("adminRootSeedHex")),
+        )
+        assertEquals(a.s("irkSignatureHex"), signed["irkSignatureHex"]!!.jsonPrimitive.content)
+        assertEquals(a.s("adminRootSignatureHex"), signed["adminRootSignatureHex"]!!.jsonPrimitive.content)
+        for (c in a["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val e = c.o("expect")
+            val want = (c["pinned"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            assertEquals(c.s("name"), want, AccountKeyRotation.verifyAdminRootAttestation(c.o("signed"), e.s("username"), e["keyEpoch"]!!.jsonPrimitive.long, e.s("irkPubHex")))
+        }
+    }
 }
+

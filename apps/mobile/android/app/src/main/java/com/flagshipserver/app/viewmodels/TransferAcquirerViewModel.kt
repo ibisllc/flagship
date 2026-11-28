@@ -40,7 +40,7 @@ class TransferAcquirerViewModel(
      *  field stays the registered IRK; `.com` gates the signature on the admin
      *  root. */
     private val orderSigner: suspend (reason: String) -> Ed25519Sign? =
-        { r -> if (Keystore.hasAdminRoot()) Keystore.adminRootKey(r) else null },
+        { r -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null },
     /** §9.8 — this account's admin root pub, carried INSIDE the v2 claim
      *  canonical so the box re-pins it at re-home. Null ⇒ "" (unpin). */
     private val adminRootPubHex: suspend () -> String? = { Keystore.adminRootPubHex() },

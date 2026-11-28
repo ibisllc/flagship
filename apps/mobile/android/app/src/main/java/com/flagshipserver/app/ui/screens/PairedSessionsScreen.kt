@@ -119,7 +119,7 @@ fun PairedSessionsScreen(nav: NavController) {
                                 }
                             },
                         )
-                        if (!session.current) CompanionDelegationRowSection(sessionId = session.tokenPrefix, canSign = com.flagshipserver.app.keystore.Keystore.hasAdminRoot())
+                        if (!session.current) CompanionDelegationRowSection(sessionId = session.tokenPrefix, canSign = com.flagshipserver.app.keystore.Keystore.isAdminDevice())
                         if (idx < sessions.size - 1) FSDivider()
                     }
                 }

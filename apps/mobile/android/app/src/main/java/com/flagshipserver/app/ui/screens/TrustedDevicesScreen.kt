@@ -138,7 +138,7 @@ fun TrustedDevicesScreen(nav: NavController) {
     var nameEditTarget by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
     var nameDraft by remember { mutableStateOf("") }
     var nameLocked by remember { mutableStateOf(false) }
-    val canManageNames = Keystore.hasAdminRoot()
+    val canManageNames = Keystore.isAdminDevice()
     val podClients = com.flagshipserver.app.core.LocalPodClients.current
     LaunchedEffect(Unit) {
         vm.load()

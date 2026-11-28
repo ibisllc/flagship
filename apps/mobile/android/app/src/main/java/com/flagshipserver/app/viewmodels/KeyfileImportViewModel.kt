@@ -164,6 +164,7 @@ class KeyfileImportViewModel(
                     signature = signature,
                     totpProof = null,
                     oldIrkSignature = oldSignature,
+                    adminSignature = runCatching { if (Keystore.isAdminDevice()) HexUtil.encode(Keystore.adminSigningKey().sign(canonical)) else null }.getOrNull(),
                 ),
                 ifMatch = null,
             )

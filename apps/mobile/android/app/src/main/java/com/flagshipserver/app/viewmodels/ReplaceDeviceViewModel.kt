@@ -137,6 +137,7 @@ class ReplaceDeviceViewModel(
                     ),
                     signature = HexUtil.encode(signature),
                     oldIrkSignature = HexUtil.encode(oldSignature),
+                    adminSignature = if (Keystore.isAdminDevice()) HexUtil.encode(Keystore.adminSigningKey().sign(canonical)) else null,
                 ),
                 ifMatch = currentEtag,
             )

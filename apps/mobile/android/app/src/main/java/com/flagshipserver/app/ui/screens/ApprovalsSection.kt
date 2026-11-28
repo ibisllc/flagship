@@ -80,7 +80,7 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
                 mailbox = mailbox,
                 username = it,
                 irk = KeystoreIrkAccess(),
-                adminSigner = { r -> if (Keystore.hasAdminRoot()) Keystore.adminRootKey(r) else null },
+                adminSigner = { r -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null },
                 pendingLeases = PendingLeaseStore.from(context),
                 servingLockBound = store::servingLockBound,
                 lockedServer = BootLockStateStore.from(context)::lastKnownSuspended,

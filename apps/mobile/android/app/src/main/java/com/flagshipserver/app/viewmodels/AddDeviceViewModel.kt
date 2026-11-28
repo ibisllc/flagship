@@ -89,9 +89,12 @@ class AddDeviceViewModel(
     /** Derives + returns the account IRK keypair public + a signer.
      *  Defaults to the active profile's current IRK. */
     private val signAdmit: suspend (DeviceAdmit) -> ByteArray = { admit ->
-        val irk = Keystore.deriveIRK(FSStrings.get(R.string.vouch_for_a_new_device))
-        DeviceAdmitClaim.sign(admit, irk)
+        // An admin vouches: the admin root, or an admin by grant's own device key; the account key only where the
+        // account pins no admin root (docs/account-key-rotation.md).
+        DeviceAdmitClaim.sign(admit, Keystore.adminSigningKey(FSStrings.get(R.string.vouch_for_a_new_device)))
     },
+    /** The public key [signAdmit] signs with, named in the bundle (`admitSignerPubHex`). */
+    private val admitSignerPubHex: () -> String? = { runCatching { Keystore.adminSigningPubHex() }.getOrNull() },
     /** Mints the relay session id. Random by default; injectable for
      *  deterministic tests. */
     private val sessionIdGen: () -> String = { com.flagshipserver.app.core.SerialGen.random() },
@@ -249,7 +252,9 @@ class AddDeviceViewModel(
             } else {
                 Keystore.deriveIRK(FSStrings.get(R.string.authorize_the_new_device))
             }
+            // An admin by grant names the root it pinned, which the joining device pins in turn.
             val rootPubHex = rootSeed?.let { HexUtil.encode(com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPairFromSeed(it).publicKey) }
+                ?: if (Keystore.hasAdminGrant()) Keystore.adminRootPin() else null
             val bundle = PairingBundle(
                 umkSeedHex = HexUtil.encode(seed),
                 admit = admit,
@@ -268,7 +273,8 @@ class AddDeviceViewModel(
                 irkPubHex = irkPubHex(),
                 wrappedAdminRoot = wrappedAdminRoot,
                 adminRootPubHex = rootPubHex,
-                grantPqSignature = (rootPubHex ?: irkPubHex())?.let { pub ->
+                admitSignerPubHex = admitSignerPubHex()?.lowercase(),
+                grantPqSignature = (if (byRoot) rootPubHex else irkPubHex())?.let { pub ->
                     grantCompanion(if (byRoot) "admin-root" else "account-irk", grantBytes, grantSigner, pub)
                 },
             )

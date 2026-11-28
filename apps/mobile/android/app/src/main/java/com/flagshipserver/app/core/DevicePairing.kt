@@ -144,6 +144,11 @@ data class PairingBundle(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val adminRootPubHex: String? = null,
+    /** The key that signed the admit (the admin root, or an admin by grant's own device key), lowercase hex:
+     *  `.com` takes an admit only from an admin on an account that pins an admin root (docs/account-key-rotation.md). */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val admitSignerPubHex: String? = null,
     /** The signing root's hybrid companion over the grant (pq-suites.md §20); null when the admin
      *  device holds no bound PQ half for that root. The joining device passes it to `.com`. */
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)

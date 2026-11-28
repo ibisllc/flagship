@@ -668,7 +668,7 @@ private fun BootUnlockApprovalCard(
                             // worker verifies it against the owner IRK, so it signs
                             // with the IRK (SecretRequestCoordinator.depositAutoUnlockLease).
                             adminSigner = { r ->
-                                if (Keystore.hasAdminRoot()) Keystore.adminRootKey(r) else null
+                                if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null
                             },
                             pendingLeases = PendingLeaseStore.from(context),
                             servingLockBound = store::servingLockBound,

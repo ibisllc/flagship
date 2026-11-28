@@ -28,7 +28,7 @@ class DebugAccessViewModel(
     private val client: ScreensClient,
     initial: DebugAccessView?,
     /** Only a device holding the admin root may sign (owner rule: admin-only). */
-    private val isAdminDevice: () -> Boolean = { Variant.forceAdminRoot || Keystore.hasAdminRoot() },
+    private val isAdminDevice: () -> Boolean = { Variant.forceAdminRoot || Keystore.isAdminDevice() },
     /** A biometric that runs for EVERY grant, even in an unlocked session (one per grant, like an admin invite). */
     private val confirmGrant: suspend (reason: String) -> Unit = { r -> BiometricAuthority.confirmNow(r) },
     /** The admin root (the IRK on an account that pins none), read after [confirmGrant]: the session is fresh, so no second prompt. */

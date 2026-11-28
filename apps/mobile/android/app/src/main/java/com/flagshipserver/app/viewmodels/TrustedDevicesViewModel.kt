@@ -197,8 +197,8 @@ class TrustedDevicesViewModel(
     /** N04: an active admin rejects the pending recovery. Asks for the admin key (the device's
      *  biometric), signs the exact attempt and posts it. The screen confirms first. */
     suspend fun vetoPendingRecovery(
-        adminKey: suspend (String) -> com.google.crypto.tink.subtle.Ed25519Sign = { r -> Keystore.adminRootKey(r) },
-        adminPubHex: () -> String? = { Keystore.adminRootPubHex() },
+        adminKey: suspend (String) -> com.google.crypto.tink.subtle.Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
+        adminPubHex: () -> String? = { Keystore.adminSigningPubHex() },
     ): RecoveryVetoOutcome {
         val user = username()
         val pending = _pendingRePair.value?.pending
@@ -274,8 +274,8 @@ class TrustedDevicesViewModel(
         val path = "/api/accounts/${user.lowercase()}/profile"
         return runCatching {
             val context = directoryContext("PUT", path)
-            val admin = Keystore.adminRootKey(FSStrings.get(R.string.rename_this_account))
-            val signerPub = requireNotNull(Keystore.adminRootPubHex())
+            val admin = Keystore.adminSigningKey(FSStrings.get(R.string.rename_this_account))
+            val signerPub = requireNotNull(Keystore.adminSigningPubHex())
             val ciphertext = AccountMetadata.encrypt(
                 displayName,
                 AccountMetadata.deriveAccountProfileKey(context.umk),
@@ -346,8 +346,8 @@ class TrustedDevicesViewModel(
         val path = "/api/accounts/${user.lowercase()}/devices/$deviceId/managed-profile"
         return runCatching {
             val context = directoryContext("PUT", path)
-            val admin = Keystore.adminRootKey(FSStrings.get(R.string.manage_this_device_name))
-            val signerPub = requireNotNull(Keystore.adminRootPubHex())
+            val admin = Keystore.adminSigningKey(FSStrings.get(R.string.manage_this_device_name))
+            val signerPub = requireNotNull(Keystore.adminSigningPubHex())
             val ciphertext = AccountMetadata.encrypt(
                 displayName,
                 AccountMetadata.deriveDeviceDirectoryKey(context.umk),

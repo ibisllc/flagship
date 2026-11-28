@@ -54,7 +54,7 @@ class TransferGiverViewModel(
      *  hand-off). The mailbox AUTH + the disk-key re-seal (which needs the
      *  giver IRK) stay IRK. */
     private val orderSigner: suspend (reason: String) -> Ed25519Sign? =
-        { r -> if (Keystore.hasAdminRoot()) Keystore.adminRootKey(r) else null },
+        { r -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(r) else null },
     /** Admin-root pub hex — the QR `giverIrkPub` must TRACK the offer's signing
      *  key so the acquirer's local verify passes. Null ⇒ no admin root. */
     private val orderKeyPubHex: suspend () -> String? = { Keystore.adminRootPubHex() },

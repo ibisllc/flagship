@@ -417,7 +417,7 @@ class MainActivity : FragmentActivity() {
                         Keystore.accountDeviceSigner(umk, s.username, s.deviceId),
                     )
                 } ?: paymentsKeys.device()
-                override fun isAdmin() = com.flagshipserver.app.core.Variant.forceAdminRoot || com.flagshipserver.app.keystore.Keystore.hasAdminRoot()
+                override fun isAdmin() = com.flagshipserver.app.core.Variant.forceAdminRoot || com.flagshipserver.app.keystore.Keystore.isAdminDevice()
                 override suspend fun confirm(reason: String) = paymentsKeys.confirm(reason)
             },
             local = com.flagshipserver.app.core.payments.PrefsPaymentsLocalStore(applicationContext),
@@ -503,7 +503,7 @@ class MainActivity : FragmentActivity() {
                     },
                 )
                 val moved = vm.applyDefaults()
-                if (moved > 0 && Keystore.hasAdminRoot() && appState.pods.value.count(com.flagshipserver.app.core.ServerOrderProtocol::orderable) >= 2) {
+                if (moved > 0 && Keystore.isAdminDevice() && appState.pods.value.count(com.flagshipserver.app.core.ServerOrderProtocol::orderable) >= 2) {
                     com.flagshipserver.app.core.ServerOrderSaver(
                         app = appState,
                         post = { u, wire -> liveMailbox.postServerOrder(u, wire) },
@@ -946,7 +946,7 @@ class MainActivity : FragmentActivity() {
                 val upkeep = com.flagshipserver.app.core.WildcardGrantUpkeep(
                     username = user,
                     isAdminDevice = {
-                        Keystore.hasAdminRoot() ||
+                        Keystore.isAdminDevice() ||
                             com.flagshipserver.app.core.AppState.isDemoAccount(appState.activeProfile, appState.pods.value)
                     },
                     silentSigner = {

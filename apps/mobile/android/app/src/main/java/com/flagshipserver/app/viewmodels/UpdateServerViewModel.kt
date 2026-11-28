@@ -52,7 +52,7 @@ class UpdateServerViewModel(
      *  stays IRK-signed). NEVER a bare-IRK default when a root exists — the
      *  `.com` gate rejects an IRK-signed order once a root is pinned. */
     private val orderSigner: suspend (String) -> Ed25519Sign? =
-        { reason -> if (Keystore.hasAdminRoot()) Keystore.adminRootKey(reason) else null },
+        { reason -> if (Keystore.isAdminDevice()) Keystore.adminSigningKey(reason) else null },
     private val now: () -> Long = { System.currentTimeMillis() },
     private val pendingStore: PendingUpdateStore = InMemoryPendingUpdateStore(),
 ) {

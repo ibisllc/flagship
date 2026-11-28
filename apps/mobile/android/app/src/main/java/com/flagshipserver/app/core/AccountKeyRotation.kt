@@ -386,4 +386,47 @@ object AccountKeyRotation {
         val msg = runCatching(build).getOrNull() ?: return false
         return verifyEd(signatureHex, msg, signerPubHex)
     }
+
+    // ── The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later") ──
+
+    const val TAG_ADMIN_ROOT_ATTESTATION = "flagship/admin-root-attestation/v1"
+
+    /** `flagship/admin-root-attestation/v1|username|keyEpoch|irkPubHex|adminRootPubHex|issuedAt`. */
+    fun canonicalAdminRootAttestation(username: String, keyEpoch: Long, irkPubHex: String, adminRootPubHex: String, issuedAt: Long): ByteArray {
+        need(hex32(irkPubHex, "irkPubHex") != hex32(adminRootPubHex, "adminRootPubHex"), "adminRootPubHex (is the account key)")
+        return join(listOf(TAG_ADMIN_ROOT_ATTESTATION, username(username.lowercase()), uint(keyEpoch, "keyEpoch"), irkPubHex, adminRootPubHex, uint(issuedAt, "issuedAt")))
+    }
+
+    /** The wire form `.com` keeps: `{ attestation: {…}, irkSignatureHex, adminRootSignatureHex }`. */
+    fun signAdminRootAttestation(username: String, keyEpoch: Long, irkPubHex: String, adminRootPubHex: String, issuedAt: Long, irkSign: (ByteArray) -> ByteArray, rootSign: (ByteArray) -> ByteArray): JsonObject {
+        val msg = canonicalAdminRootAttestation(username, keyEpoch, irkPubHex, adminRootPubHex, issuedAt)
+        return buildJsonObject {
+            put("attestation", buildJsonObject {
+                put("username", username.lowercase()); put("keyEpoch", keyEpoch); put("irkPubHex", irkPubHex)
+                put("adminRootPubHex", adminRootPubHex); put("issuedAt", issuedAt)
+            })
+            put("irkSignatureHex", PqHex.encode(irkSign(msg)))
+            put("adminRootSignatureHex", PqHex.encode(rootSign(msg)))
+        }
+    }
+
+    /**
+     * The admin root a signed attestation vouches for, checked under the account key this device derives itself
+     * ([irkPubHex]) at the account's [keyEpoch]; null when it doesn't verify.
+     */
+    fun verifyAdminRootAttestation(signed: JsonObject?, username: String, keyEpoch: Long, irkPubHex: String): String? {
+        val a = signed?.get("attestation") as? JsonObject ?: return null
+        fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        fun num(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()
+        val u = str(a, "username") ?: return null
+        val epoch = num(a, "keyEpoch") ?: return null
+        val irk = str(a, "irkPubHex") ?: return null
+        val root = str(a, "adminRootPubHex") ?: return null
+        val at = num(a, "issuedAt") ?: return null
+        if (u.lowercase() != username.lowercase() || epoch != keyEpoch || irk != irkPubHex.lowercase()) return null
+        val msg = runCatching { canonicalAdminRootAttestation(u, epoch, irk, root, at) }.getOrNull() ?: return null
+        val irkSig = str(signed, "irkSignatureHex") ?: return null
+        val rootSig = str(signed, "adminRootSignatureHex") ?: return null
+        return if (verifyEd(irkSig, msg, irk) && verifyEd(rootSig, msg, root)) root else null
+    }
 }
