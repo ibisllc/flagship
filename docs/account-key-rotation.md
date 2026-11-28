@@ -2,8 +2,8 @@
 
 Status: protocol, `.com`, box and client sides (iOS, Android, webapp) built on `release/0.5` (2026-11-27); admins by
 grant, the admin-signed recovery/re-pair/admit forms, the later admin-root pin and old backups under retired keys
-added 2026-11-28 (D1 **0165**, webapp shell v265). The per-server re-keys are next. Not deployed; not run on real
-devices yet.
+added 2026-11-28 (D1 **0165**, webapp shell v265); the per-server re-keys ("Servers" below) added the same day (no
+migration, webapp shell v266). Not deployed; not run on real devices or boxes yet.
 
 An admin device can replace the account's master key (UMK) with a new one, for example after a device was lost or
 given away. The IRK and the AID, both derived from the UMK, change with it. Kept devices receive the new key; servers
@@ -65,6 +65,63 @@ higher epoch than the box verified, the box refuses requests signed with the acc
 deliveries). `GET /api/screens/account-key/status` reports the epoch the box verified and its capability
 (`account-key-rotation/v1`); clients offer the rotation only when every server reports it.
 
+### Servers: the keys they hold from the old account key
+
+A removed device that held the old UMK can still compute every key derived from it. What a server holds or relies on:
+
+| Key | From the UMK | After a change |
+|---|---|---|
+| CGK (gossip and access-sync MACs, app-copy env key) | `deriveCGK(UMK)` | replaced (`cgk`) |
+| SWK (sealed state, backup chunks, peer-backup key and manifests, LLM wire, app secrets, TLS at rest) | `deriveSWK(UMK, server)` | replaced (`swk`) |
+| Disk key's copy on `.com` | sealed to the IRK | sealed again to the new IRK |
+| Paired sessions | IRK-signed orders | ended at the hop; each kept device pairs again |
+| Backup KEK pool | `deriveServerArchiveKey(UMK, id)` | unused keys discarded at the hop; an admin device refills it (Backups) |
+| Root entitlement | admin-root-signed | unchanged unless the admin root rotated; then the box asks for a new one at start-up |
+| BAK, pod binding, RCK | | nothing to do: the daemon reads no BAK, the sibling pod binding is not used in production, the RCK is random |
+
+`rekeyDue` lists `cgk` and `swk` (only those that apply: an org box's CGK comes from the org ring, a box with no SWK gets
+one by deposit). The admin device that changed the key sends, per server, both re-keys derived from the new UMK:
+
+```
+flagship/cgk-rekey/v1|<serverDomain>|<toEpoch>|<sealedHex>|<issuedAt>                       (admin root)
+flagship/swk-rekey/v1|<serverDomain>|<toEpoch>|<oldSwkCommitHex>|<sealedHex>|<issuedAt>     (admin root)
+swkCommit = SHA-256( UTF-8("flagship/swk-commit/v1|") || SWK )
+```
+
+sealed to the box identity and signed by the admin root the boxes pin after the change (the new one when it rotated),
+with its hybrid half (`pqSignature`) when the device holds one; a strict box takes a re-key only with it. The carrier
+`{ kind, rekey, signatureHex, pqSignature? }` goes to `POST /api/server/:host/rekey-deposit` (`.com` keeps what the
+account's admin root signed for its current epoch, 90 days); the box reads every waiting one with its own read token
+(`GET`, doorbell lane `rekey`). Vectors: `test-vectors/server-rekey` (`tools/server-rekey-vectors.ts`).
+
+On the box (`serverRekeyConsumer.ts`) a re-key applies when it names the box, its epoch is the one the box verified,
+the family is still due, and the bare admin root signed it. Verified re-keys are written to
+`server-rekey-pending.json` before any key moves; a family leaves `rekeyDue` only after its key moved; one for an epoch
+the box has not verified yet waits; a stale one is dropped. A box that was off finds them on `.com`; a re-key that
+failed halfway is applied from the box's own copy, and one that already happened answers "already". The box restarts
+under the new keys. Under keyd the box hands keyd the lane (`owner.rotate`: keyd replays admin-root rotations and hops
+under the root it pins, and moves its account key and root, `owner-key.json`) and each re-key (`rekey.cgk`,
+`rekey.swk`): keyd checks the admin-root signature, the epoch and the SWK commitment itself. A replaced SWK is kept
+(`swk-retired.key`, or `/var/flagship/swk-retired.hex` in-process) to open what it sealed; nothing new is sealed with
+it, and app member ids and TLS-at-rest keep deriving from the box's first SWK.
+
+The disk key: the device opens `.com`'s copy with the old account key and seals it again to the new one, posting
+`{ confirm, sealedKey, signatureHex }` to `POST /api/server/:host/sealed-luks-key/rekey`, where `confirm` is
+`flagship/luks-rekey-confirm/v1|<serverDomain>|<toEpoch>|<sha256(sealedKey)>|<issuedAt>` signed by the new account key;
+`.com` takes it only for its current epoch. No box is involved, so a server that is off is covered. The keyslot itself
+does not change yet.
+
+Sessions: the hop ends every paired session on a box and opens its pairing lane for a week; each kept device deposits
+an `add-paired-session` order under the new account key, with the session token it already holds, for each server it
+had a session on.
+
+The clients keep re-keys in an outbox until `.com` took them and retry a disk-key reseal with the retired account key
+at the next unlock. The progress card counts a server once it verified the new epoch and its `rekeyDue` is empty.
+
+Not yet: changing the disk's keyslot (a privd step, confirmed by the new account key before the old slot goes);
+resending re-keys lost between the hop and a crash of the sending device; peer-backup shards made under the old SWK
+are opened only with the retired account key, and no client tries it yet.
+
 ## Clients
 
 **Device keys.** A device's account key is random and never derived from the UMK: the UMK yields only the IRK and the
@@ -86,8 +143,8 @@ A device holding an admin grant is an admin everywhere the admin root is accepte
 (`authorizeSensitiveComOp`) and the box's (`authorizeSensitiveOrder`, which reads the device book's admin grants) take
 a signature by the device key of a valid, unrevoked, unexpired admin-root-signed grant with the `admin` scope, and so
 do account and managed profiles, recovery vetoes and grant revokes. Under strict, an order that reaches the box over
-the PQ channel is carried by that device (`TransportAuthority`); a `.com`-deposited one from a grant admin carries no
-hybrid half yet. Each client keeps its admin grant only after the grant verified under the admin root it pins
+the PQ channel is carried by that device (`TransportAuthority`); a `.com`-deposited one from a grant admin carries the
+hybrid half of that device's own ML-DSA key (`device` binding; Android and iOS). Each client keeps its admin grant only after the grant verified under the admin root it pins
 (webapp `lib/adminByGrant.js`, Android `Keystore.hasAdminGrant`, iOS `Keystore.hasAdminGrant`), refreshed from the
 account directory at unlock and foreground, and signs admin orders with that key (`adminSigningKey`, the webapp's
 sensitive signer). An admin by grant adds member devices: the admit is signed by its device key (named in the bundle as

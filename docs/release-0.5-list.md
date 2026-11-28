@@ -261,9 +261,25 @@ over once "let's start 0.5" is said.
   (`admitSignerPubHex` in the pairing bundle; device-pairing vectors). Devices joined before bundles named the root
   pin it from `flagship/admin-root-attestation/v1` (account key + root, D1 **0165**, published by a root-holding
   device). Old backups open with retired account keys on every client (the box needs nothing). Webapp shell **v265**
-  (unsigned). Left: a `.com`-deposited order from a grant admin carries no hybrid half under strict; the iOS/Android
-  mock gyms and a device run were not run; the box changes need an endorsed release; store builds; D1 0165 before the
-  `.com` deploy.
+  (unsigned). The `.com`-deposited orders of a grant admin now carry its device key's hybrid half (Android, iOS; the
+  webapp signs no hybrid half for a grant). Left: the iOS/Android mock gyms and a device run were not run; the box
+  changes need an endorsed release; store builds; D1 0165 before the `.com` deploy.
+- **Account key rotation, Phase 5: the servers' keys** (owner, 2026-11-27). **Built on `release/0.5` (2026-11-28)**,
+  `docs/account-key-rotation.md` "Servers". After a change the admin device sends each server its gossip key (CGK) and
+  workload key (SWK) re-keys (`flagship/cgk-rekey/v1`, `flagship/swk-rekey/v1`, admin-root-signed, hybrid half while
+  strict; the SWK one names the key it replaces by `flagship/swk-commit/v1`) through the new `.com` lane
+  `/api/server/:host/rekey-deposit` (no migration; kept 90 days), seals each disk key's copy on `.com` again to the new
+  account key (`POST /api/server/:host/sealed-luks-key/rekey`, `luks-rekey-confirm/v1` by the new key), and every kept
+  device pairs itself again. The box keeps verified re-keys on disk before applying and clears a family only once its
+  key moved (resume after a crash, off-then-back); keyd follows the lane under its own admin-root pin and replaces the
+  keys itself (`owner.rotate`, `rekey.cgk`, `rekey.swk`, TS and Rust); a replaced SWK still opens what it sealed and
+  app member ids keep the first SWK. Vectors `test-vectors/server-rekey` (TS, webapp, Swift, Kotlin). Webapp shell
+  **v266** (unsigned). Left: the disk's keyslot itself is not changed (a removed device that saved the passphrase keeps
+  it: a privd `luksAddKey`/`luksKillSlot` step plus the new IRK's confirmation, then a metal drill); a re-key sent
+  between the hop and a crash of the sending device is lost (the box shows it still due; Retry on the progress card
+  does not resend yet); peer-backup shards made before the SWK change open only with the retired account key and no
+  client tries it yet; the TS keyd suite's box-purposes test was already failing on `org-read-token-request/v1`; no
+  gym, device or real-box run; ships with an endorsed box release, a `.com` deploy and store builds.
 
 
 ## Carried over from 0.4
