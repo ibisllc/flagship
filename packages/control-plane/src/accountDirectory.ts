@@ -150,6 +150,16 @@ export async function authorizeActiveDevice(
   return { accountId, deviceId: identity.deviceId, signerPubHex: identity.devicePubHex };
 }
 
+/**
+ * Who may sign an account or managed profile: the admin root, or the calling device's own key once
+ * {@link isAdministrator} found an admin grant for it (an admin promoted by grant never holds the root).
+ */
+function adminProfileSigner(signerPubHex: unknown, adminRootPubHex: string, caller: AuthorizedDevice): string | null {
+  if (typeof signerPubHex !== "string") return null;
+  const s = signerPubHex.toLowerCase();
+  return s === adminRootPubHex.toLowerCase() || s === caller.signerPubHex.toLowerCase() ? s : null;
+}
+
 async function isAdministrator(
   deps: AccountDirectoryDeps,
   device: AuthorizedDevice,
@@ -162,7 +172,6 @@ async function isAdministrator(
       username: device.accountId,
       userRec: user,
       verifyWith: (candidate) => candidate.toLowerCase() === device.signerPubHex,
-      acceptAdminDeviceKey: true,
     },
   );
   return decision.ok;
@@ -288,10 +297,9 @@ export async function handlePutAccountProfile(
   const user = await deps.usernames.get(account);
   const profile = body?.profile;
   if (!user?.adminRootPubHex || !profile || typeof body?.expectedRevision !== "number") return malformed("malformed body");
-  if (profile.accountId.toLowerCase() !== account || profile.signerPubHex !== user.adminRootPubHex.toLowerCase()) {
-    return forbidden("not authorized");
-  }
-  if (!verifyAccountProfile(profile, hexToBytes(user.adminRootPubHex))) return forbidden("not authorized");
+  const signer = adminProfileSigner(profile.signerPubHex, user.adminRootPubHex, caller);
+  if (profile.accountId.toLowerCase() !== account || !signer) return forbidden("not authorized");
+  if (!verifyAccountProfile(profile, hexToBytes(signer))) return forbidden("not authorized");
   const stored = await deps.accountProfiles.put(
     { ...profile, accountId: account, updatedAt: (deps.now ?? (() => Date.now()))() },
     body.expectedRevision,
@@ -344,10 +352,11 @@ export async function handlePutDeviceManagedProfile(
   const target = await deps.identities.get(account, id);
   const profile = body?.profile;
   if (!user?.adminRootPubHex || !target || !profile || typeof body?.expectedRevision !== "number") return malformed("malformed body");
-  if (profile.accountId.toLowerCase() !== account || profile.deviceId !== id || profile.signerPubHex !== user.adminRootPubHex.toLowerCase()) {
+  const signer = adminProfileSigner(profile.signerPubHex, user.adminRootPubHex, caller);
+  if (profile.accountId.toLowerCase() !== account || profile.deviceId !== id || !signer) {
     return forbidden("not authorized");
   }
-  if (!verifyDeviceManagedProfile(profile, hexToBytes(user.adminRootPubHex))) return forbidden("not authorized");
+  if (!verifyDeviceManagedProfile(profile, hexToBytes(signer))) return forbidden("not authorized");
   const stored = await deps.managedProfiles.put(
     { ...profile, accountId: account, deviceId: id, updatedAt: (deps.now ?? (() => Date.now()))() },
     body.expectedRevision,

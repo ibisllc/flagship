@@ -445,6 +445,24 @@ describe("private account directory — authorization matrix", () => {
     expect(await deps.managedProfiles.get(accountId, deviceId)).toBeUndefined();
   });
 
+  it("takes a profile signed by the calling admin device's own key (admin by grant), not another device's", async () => {
+    const { deps, device, other } = await harness();
+    const path = `/api/accounts/${accountId}/profile`;
+    const sign = (k: Keypair) => {
+      const encrypted = encryptAccountProfile("Johnson Family", deriveAccountProfileKey(umk), { accountId, revision: 1, keyVersion: 1, nonce });
+      const unsigned = { ...encrypted, issuedAt: now, signerPubHex: hex(k.publicKey) };
+      return { ...unsigned, signatureHex: signAccountProfile(unsigned, k) };
+    };
+    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", deviceId, device), { profile: sign(other), expectedRevision: 0 })).status).toBe(403);
+    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", otherDeviceId, other), { profile: sign(other), expectedRevision: 0 })).status).toBe(403);
+    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", deviceId, device), { profile: sign(device), expectedRevision: 0 })).status).toBe(200);
+    const mPath = `/api/accounts/${accountId}/devices/${otherDeviceId}/managed-profile`;
+    const encrypted = encryptDeviceProfile("Kitchen tablet", deriveDeviceDirectoryKey(umk), { accountId, deviceId: otherDeviceId, revision: 1, keyVersion: 1, managed: true, nonce });
+    const unsigned = { ...encrypted, deviceId: otherDeviceId, locked: true, issuedAt: now, signerPubHex: hex(device.publicKey) };
+    const managed = { ...unsigned, signatureHex: signDeviceManagedProfile(unsigned, device) };
+    expect((await handlePutDeviceManagedProfile(deps, accountId, otherDeviceId, auth(mPath, "PUT", deviceId, device), { profile: managed, expectedRevision: 0 })).status).toBe(200);
+  });
+
   it("refuses a managed profile signed by anything but the account's admin root", async () => {
     const { deps, device, other } = await harness();
     // A real administrator CALLER, but the record is signed by a non-root key.

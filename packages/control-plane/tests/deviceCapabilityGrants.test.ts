@@ -612,6 +612,21 @@ describe("account-key grants on an account that pins an admin root", () => {
     expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: h.userIrk, grantId: "0d-1" }))).status).toBe(200);
   });
 
+  it("an admin by grant revokes a member grant with its own key, never an admin grant", async () => {
+    const h = await pinned();
+    const adminDevice = makeKey();
+    const promoted = mintGrant({ userIrk: h.adminRoot, devicePub: adminDevice.publicKey, scopes: ["admin", "revoke-others"], grantId: "0f-1", deviceId: "cd".repeat(16) });
+    expect((await handleMintDeviceGrant(h.deps, promoted.body)).status).toBe(200);
+    const member = mintGrant({ userIrk: h.userIrk, grantId: "0f-2", scopes: ["browse"] });
+    expect((await handleMintDeviceGrant(h.deps, member.body)).status).toBe(200);
+    const otherAdmin = mintGrant({ userIrk: h.adminRoot, grantId: "0f-3", scopes: ["admin"], deviceId: "ef".repeat(16) });
+    expect((await handleMintDeviceGrant(h.deps, otherAdmin.body)).status).toBe(200);
+    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: adminDevice, grantId: "0f-3" }))).status).toBe(403);
+    expect((await h.deps.storage.get("0f-3"))?.revokedAt).toBeNull();
+    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: adminDevice, grantId: "0f-2" }))).status).toBe(200);
+    expect((await h.deps.storage.get("0f-2"))?.revokedAt).not.toBeNull();
+  });
+
   it("a demo account keeps the old rules", async () => {
     const h = await pinned({ isDemo: true });
     const m = mintGrant({ userIrk: h.userIrk, scopes: ["browse", "revoke-others"] });

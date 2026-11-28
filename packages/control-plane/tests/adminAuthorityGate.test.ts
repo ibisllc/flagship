@@ -115,7 +115,7 @@ describe("Slice D gate — set-custom-domain (§2 row 20)", () => {
     expect(accepted.status).toBe(200);
   });
 
-  it("GATE OPEN: a device key with an admin-root-signed `admin` grant is not the admin root (refused)", async () => {
+  it("GATE OPEN: a device key with an admin-root-signed `admin` grant is an admin (accepted)", async () => {
     const s = new InMemoryStorage();
     const irk = makeKey();
     const adminRoot = makeKey();
@@ -158,7 +158,7 @@ describe("Slice D gate — set-custom-domain (§2 row 20)", () => {
       APP,
       customDomainBody(device, "shop.example.com", NOW),
     );
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(200);
   });
 
   it("GATE OPEN: a MEMBERSHIP-signed `admin` grant does NOT satisfy the gate", async () => {
@@ -287,18 +287,29 @@ describe("authorizeSensitiveComOp — device keys only where a caller asks", () 
     return { s, irk, adminRoot, device, userRec };
   }
 
-  it("by default only the admin root signs on a pinned account", async () => {
+  it("an admin by grant signs like the admin root, except where only the bare root may", async () => {
     const { s, irk, adminRoot, device, userRec } = await withAdminGrant();
-    const as = (k: Keypair, accept?: boolean) =>
+    const as = (k: Keypair, bareRootOnly?: boolean) =>
       authorizeSensitiveComOp(
         { grants: s.deviceCapabilityGrants },
-        { username: USER, userRec, verifyWith: (p) => p === hex(k.publicKey), ...(accept ? { acceptAdminDeviceKey: true } : {}) },
+        { username: USER, userRec, verifyWith: (p) => p === hex(k.publicKey), ...(bareRootOnly ? { bareRootOnly: true } : {}) },
       );
     expect((await as(adminRoot)).ok).toBe(true);
-    expect((await as(device)).ok).toBe(false);
+    expect(await as(device)).toMatchObject({ ok: true, gated: true, signerPubHex: hex(device.publicKey) });
     expect((await as(irk)).ok).toBe(false);
-    expect((await as(device, true)).ok).toBe(true);
+    expect((await as(adminRoot, true)).ok).toBe(true);
+    expect((await as(device, true)).ok).toBe(false);
     expect((await as(irk, true)).ok).toBe(false);
+  });
+
+  it("a revoked or expired admin grant is no admin", async () => {
+    const { s, device, userRec } = await withAdminGrant();
+    const rows = await s.deviceCapabilityGrants.listForUser(USER);
+    const as = (now?: number) =>
+      authorizeSensitiveComOp({ grants: s.deviceCapabilityGrants }, { username: USER, userRec, verifyWith: (p) => p === hex(device.publicKey), ...(now ? { now } : {}) });
+    expect((await as(Date.now() + 20_000_000)).ok).toBe(false);
+    await s.deviceCapabilityGrants.revoke(rows[0]!.grantId, Date.now());
+    expect((await as()).ok).toBe(false);
   });
 
   it("an account with no admin root keeps the account key", async () => {

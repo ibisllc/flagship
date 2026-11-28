@@ -59,6 +59,7 @@ import {
   type HandlerResponseWithHeaders,
 } from "./types.js";
 import { badEd25519Key } from "./edKey.js";
+import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 
 export interface DeviceCapabilityGrantsDeps {
   storage: DeviceCapabilityGrantStorage;
@@ -323,6 +324,15 @@ export async function handleMintDeviceGrant(
 // grant-accepting handler still fails the pin and forces the author to
 // either prove the revocation path is covered or consciously update the
 // list.
+function existingGrantIsAdmin(rec: DeviceCapabilityGrantRecord): boolean {
+  try {
+    const scopes: unknown = JSON.parse(rec.scopesJson);
+    return !Array.isArray(scopes) || scopes.includes("admin");
+  } catch {
+    return true;
+  }
+}
+
 export async function handleRevokeDeviceGrant(
   deps: DeviceCapabilityGrantsDeps,
   body: RevokeBody | undefined,
@@ -378,7 +388,18 @@ export async function handleRevokeDeviceGrant(
     } catch {
       byAdminRoot = false;
     }
-    if (!byAdminRoot) return forbidden("invalid signature");
+    if (!byAdminRoot) {
+      // An admin promoted by grant revokes with its own key, but never a grant that carries `admin`: who the
+      // admins are changes only under the bare root (docs/account-key-rotation.md "Bare admin root only").
+      const byAdminGrant = !!userRec.adminRootPubHex && !existingGrantIsAdmin(existing) &&
+        (await authorizeSensitiveComOp(
+          { grants: deps.storage, now: () => now },
+          { username: usernameNorm, userRec, verifyWith: (pub) => pub !== userRec.adminRootPubHex!.toLowerCase() &&
+            verifyRevokeDeviceCapabilityGrant(envelope, sig, hexToBytes(pub)) },
+        )).ok;
+      if (!byAdminGrant) return forbidden("invalid signature");
+      byAdminRoot = true;
+    }
   }
 
   if (existing.revokedAt !== null) {
