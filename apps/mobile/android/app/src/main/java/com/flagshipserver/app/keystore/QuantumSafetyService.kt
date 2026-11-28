@@ -94,10 +94,10 @@ object QuantumSafetyService {
      * The hybrid signature over an order's canonical bytes by [key] (the admin root) and its
      * ML-DSA key on this phone, while any server is strict; null otherwise.
      */
-    fun pqSignature(username: String, role: String, canonical: ByteArray, key: Ed25519Sign, keyPubHex: String): PqSignatureWire? {
+    fun pqSignature(username: String, role: String, canonical: ByteArray, key: Ed25519Sign, keyPubHex: String, subjectId: String = username.lowercase()): PqSignatureWire? {
         if (!anyStrict(username)) return null
         val keys = pqKeys ?: return null
-        val entry = keys.entry(role, username.lowercase()) ?: return null
+        val entry = keys.entry(role, subjectId) ?: return null
         if (entry.ed25519PubHex != keyPubHex.lowercase()) return null
         val purpose = PqTrust.messagePurpose(canonical)
         val sig = runCatching { keys.sign(entry, purpose, canonical) { m -> key.sign(m) } }.getOrNull() ?: return null
@@ -106,13 +106,20 @@ object QuantumSafetyService {
 
     /**
      * The hybrid half of a sensitive order deposited through `.com` (decommission, migration, an
-     * account's self-delete), by [key]: the admin root when this phone holds it, else the account
-     * key. A `.com` deposit reaches a strict box no quantum-safe way, so it needs this (pq-suites.md §21.1).
+     * account's self-delete), by [key]: the admin root when this phone holds it, this phone's device key
+     * when it is an admin by grant (its `device` ML-DSA key), else the account key. A `.com` deposit
+     * reaches a strict box no quantum-safe way, so it needs this (pq-suites.md §21.1).
      */
     fun orderPqSignature(username: String, canonical: ByteArray, key: Ed25519Sign): PqSignatureWire? {
         if (!anyStrict(username)) return null
         val root = runCatching { Keystore.adminRootPubHex() }.getOrNull()
         if (runCatching { Keystore.hasAdminRoot() }.getOrDefault(false) && root != null) return pqSignature(username, "admin-root", canonical, key, root)
+        val grant = runCatching { Keystore.adminGrantDeviceKey() }.getOrNull()
+        val grantDevice = runCatching { Keystore.adminGrantDeviceId() }.getOrNull()
+        if (grant != null && grantDevice != null) {
+            // The device key signs only when it is the key the order was signed with (a non-admin order uses the IRK).
+            pqSignature(username, "device", canonical, key, grant.pubHex, subjectId = grantDevice)?.let { return it }
+        }
         val irk = runCatching { Keystore.irkPubHexIfKnown() }.getOrNull() ?: return null
         return pqSignature(username, "account-irk", canonical, key, irk)
     }
