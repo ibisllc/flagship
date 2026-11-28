@@ -60,6 +60,28 @@ final class ServerRekeyVectorTests: XCTestCase {
         }
     }
 
+    func testDiskCarrierByteForByte() throws {
+        let v = try vectors()
+        let keys = o(v["keys"])
+        let root = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(b(keys["adminRootSeedHex"])))
+        let irk = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(b(keys["newIrkSeedHex"])))
+        for c in (v["diskCarriers"] as! [[String: Any]]) {
+            let want = o(c["carrier"]), r = o(want["rekey"]), seal = o(c["seal"])
+            XCTAssertEqual(try A.diskRekeyKeyPlain(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), diskKey: b(c["diskKeyHex"])), b(seal["plainHex"]))
+            let built = try A.diskRekeyCarrier(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), diskKey: b(c["diskKeyHex"]),
+                                               boxIdentityPub: b(keys["boxPubHex"]), issuedAt: i64(r["issuedAt"]),
+                                               adminRoot: { Array(try root.signature(for: Data($0))) }, newIrk: { Array(try irk.signature(for: Data($0))) },
+                                               ephPriv: b(seal["ephSeedHex"]), nonce: b(seal["nonceHex"]))
+            XCTAssertEqual(s(built["kind"]), "disk-rekey")
+            XCTAssertEqual(NSDictionary(dictionary: o(built["rekey"])), NSDictionary(dictionary: r))
+            let canonical = { try A.canonicalDiskRekey(serverDomain: self.s(r["serverDomain"]), toEpoch: self.i64(r["toEpoch"]), sealedHex: self.s(r["sealedHex"]), issuedAt: self.i64(r["issuedAt"])) }
+            XCTAssertEqual(String(decoding: try canonical(), as: UTF8.self), s(c["canonical"]))
+            XCTAssertTrue(A.verifyRekey(canonical, signatureHex: s(want["signatureHex"]), signerPubHex: s(keys["adminRootPubHex"])))
+            XCTAssertTrue(A.verifyRekey(canonical, signatureHex: s(want["confirmHex"]), signerPubHex: s(keys["newIrkPubHex"])))
+            XCTAssertTrue(A.verifyRekey(canonical, signatureHex: s(built["confirmHex"]), signerPubHex: s(keys["newIrkPubHex"])))
+        }
+    }
+
     func testHybridHalfRidesAlong() throws {
         let root = Curve25519.Signing.PrivateKey()
         let c = try A.cgkRekeyCarrier(serverDomain: "home.alice.flagship.services", toEpoch: 2, cgk: [UInt8](repeating: 7, count: 32),

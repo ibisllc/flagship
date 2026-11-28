@@ -13,8 +13,13 @@ import FlagshipCore
 ///   them for a server that is off. They wait in an outbox until `.com` took them.
 /// - The disk key's copy on `.com` was sealed to the old account key: it is opened with that key and sealed
 ///   again to the new one, under `flagship/luks-rekey-confirm/v1` signed by the new key.
+/// - The disk's keyslot: a removed device may have kept the disk passphrase, so each server with a copy on `.com`
+///   is sent the passphrase it opens with now (`flagship/disk-rekey/v1`, sealed to it, signed by the admin root,
+///   confirmed by the new account key); the server adds a fresh one and kills the old.
 /// - The change ends every session a server held: each kept device pairs itself again under the new account
 ///   key, with the session token it already has.
+/// - A re-key lost on the way (the app closed after `.com` took the change, before the outbox held them) is
+///   rebuilt from what each server still reports due (`resendDue`).
 public enum ServerRekeys {
     public struct Deps: @unchecked Sendable {
         public let mailbox: any SecretMailboxClient
@@ -41,23 +46,103 @@ public enum ServerRekeys {
         }
     }
 
-    /// Both re-keys per server for the hop to `toEpoch`; `adminRoot` is the root the servers pin after it.
-    static func build(targets: [Target], toEpoch: Int64, oldUmk: [UInt8], newUmk: [UInt8], issuedAt: Int64,
-                      adminRoot: Curve25519.Signing.PrivateKey, hybrid: AccountKeyRotation.HybridSigner?) throws -> [[String: Any]] {
+    /// The re-keys per server for the hop to `toEpoch`; `adminRoot` is the root the servers pin after it. `families`
+    /// limits them (a resend builds only what a server reports due); a disk re-key needs the server's passphrase in
+    /// `diskKeys` and the new account key `newIrk`; an SWK one needs `oldUmk`.
+    static func build(targets: [Target], toEpoch: Int64, oldUmk: [UInt8]?, newUmk: [UInt8], issuedAt: Int64,
+                      adminRoot: Curve25519.Signing.PrivateKey, hybrid: AccountKeyRotation.HybridSigner?,
+                      families: [String: Set<String>]? = nil, diskKeys: [String: [UInt8]] = [:],
+                      newIrk: Curve25519.Signing.PrivateKey? = nil) throws -> [[String: Any]] {
         guard let cgk = CloudGossip.deriveCGK(umkSeed: Data(newUmk)) else { return [] }
         let sign: AccountKeyRotation.Signer = { Array(try adminRoot.signature(for: Data($0))) }
         var out: [[String: Any]] = []
         for t in targets {
-            guard let oldSwk = ServerKeys.deriveSwk(umkSeed: Data(oldUmk), serverId: t.serverDomain),
-                  let newSwk = ServerKeys.deriveSwk(umkSeed: Data(newUmk), serverId: t.serverDomain) else { continue }
-            out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.cgkRekeyCarrier(
-                serverDomain: t.serverDomain, toEpoch: toEpoch, cgk: Array(cgk), boxIdentityPub: t.boxPub, issuedAt: issuedAt,
-                adminRoot: sign, hybrid: hybrid)])
-            out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.swkRekeyCarrier(
-                serverDomain: t.serverDomain, toEpoch: toEpoch, oldSwk: Array(oldSwk), newSwk: Array(newSwk), boxIdentityPub: t.boxPub,
-                issuedAt: issuedAt, adminRoot: sign, hybrid: hybrid)])
+            let want = families?[t.serverDomain] ?? ["cgk", "swk", "disk"]
+            if want.contains("cgk") {
+                out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.cgkRekeyCarrier(
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, cgk: Array(cgk), boxIdentityPub: t.boxPub, issuedAt: issuedAt,
+                    adminRoot: sign, hybrid: hybrid)])
+            }
+            if want.contains("swk"), let oldUmk,
+               let oldSwk = ServerKeys.deriveSwk(umkSeed: Data(oldUmk), serverId: t.serverDomain),
+               let newSwk = ServerKeys.deriveSwk(umkSeed: Data(newUmk), serverId: t.serverDomain) {
+                out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.swkRekeyCarrier(
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, oldSwk: Array(oldSwk), newSwk: Array(newSwk), boxIdentityPub: t.boxPub,
+                    issuedAt: issuedAt, adminRoot: sign, hybrid: hybrid)])
+            }
+            if want.contains("disk"), let diskKey = diskKeys[t.serverDomain], let newIrk {
+                out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.diskRekeyCarrier(
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, diskKey: diskKey, boxIdentityPub: t.boxPub, issuedAt: issuedAt,
+                    adminRoot: sign, newIrk: { Array(try newIrk.signature(for: Data($0))) }, hybrid: hybrid)])
+            }
         }
         return out
+    }
+
+    /// The disk passphrase `.com` keeps for `serverDomain`, opened with the first of `irks` that opens it; nil when
+    /// there is no copy (an unencrypted server) or none does.
+    static func diskKeyOnFile(serverDomain: String, username: String, irks: [Curve25519.Signing.PrivateKey]) async -> [UInt8]? {
+        guard let mailbox = deps?.mailbox,
+              let onFile = try? await mailbox.fetchSealedLuksKey(serverDomain: serverDomain, username: username.lowercased()),
+              let sealed = HexUtil.decode(onFile.sealedKey) else { return nil }
+        for irk in irks {
+            if let key = try? SecretSeal.openWithEd25519Seed(blob: sealed, recipientEd25519Seed: irk.rawRepresentation) { return [UInt8](key) }
+        }
+        return nil
+    }
+
+    /// Every account key `umk` makes, in each scheme (a retired key's public half is not kept here).
+    static func allIrks(umk: [UInt8]) -> [Curve25519.Signing.PrivateKey] {
+        IrkLineage.Scheme.allCases.flatMap { scheme in (1...4).compactMap { try? IrkLineage.key(umk: SymmetricKey(data: Data(umk)), scheme: scheme, version: $0).privateKey } }
+    }
+
+    /// Each target's passphrase from `.com`'s copy, opened with `irks` (the old key before the copy is sealed again).
+    static func diskKeys(targets: [Target], username: String, irks: [Curve25519.Signing.PrivateKey]) async -> [String: [UInt8]] {
+        var out: [String: [UInt8]] = [:]
+        for t in targets {
+            if let k = await diskKeyOnFile(serverDomain: t.serverDomain, username: username, irks: irks) { out[t.serverDomain] = k }
+        }
+        return out
+    }
+
+    /// The servers with nothing waiting in the outbox that verified the change to `keyEpoch` and still list re-keys
+    /// as due, with those families.
+    static func dueFamilies(statuses: [String: AccountKeyBoxStatus], keyEpoch: Int64) -> [String: Set<String>] {
+        let waiting = Set(outbox().compactMap { ($0["serverDomain"] as? String)?.lowercased() })
+        var out: [String: Set<String>] = [:]
+        for (domain, st) in statuses where st.trustedEpoch == keyEpoch && !st.rekeyDue.isEmpty && !waiting.contains(domain.lowercased()) {
+            out[domain.lowercased()] = Set(st.rekeyDue)
+        }
+        return out
+    }
+
+    /// Rebuilds and sends again what each server still reports due (docs/account-key-rotation.md "Servers"). Only an
+    /// admin device: each re-key needs the bare admin root (`adminRoot`). The SWK one names the key the server holds,
+    /// from the account key this change retired; the disk one reads `.com`'s copy with the new key or a retired one.
+    /// Returns the servers it sent to.
+    @discardableResult
+    public static func resendDue(server: any FlagshipServerClient, username: String, statuses: [String: AccountKeyBoxStatus], keyEpoch: Int64,
+                                 adminRoot: Curve25519.Signing.PrivateKey, reason: String) async -> [String] {
+        let due = dueFamilies(statuses: statuses, keyEpoch: keyEpoch)
+        guard !due.isEmpty, let umk = Keystore.sessionUMKIfCached() else { return [] }
+        let targets = await targets(username: username).filter { due[$0.serverDomain] != nil }
+        guard !targets.isEmpty else { return [] }
+        let newIrk = try? await Keystore.deriveIRK(reason: reason)
+        var retired: [[UInt8]] = []
+        for r in Keystore.retiredUmks().sorted(by: { $0.epoch > $1.epoch }) {
+            if let k = try? await Keystore.retiredUmk(epoch: r.epoch, reason: reason) { retired.append(k) }
+        }
+        let irks = [newIrk].compactMap { $0 } + retired.flatMap { allIrks(umk: $0) }
+        let disk = await diskKeys(targets: targets.filter { due[$0.serverDomain]?.contains("disk") == true }, username: username, irks: irks)
+        let hybrid: AccountKeyRotation.HybridSigner? = QuantumSafetyService.anyStrict(username: username)
+            ? await QuantumSafetyService.boundSigner(role: .adminRoot, username: username.lowercased(), edKey: adminRoot)
+            : nil
+        guard let items = try? build(targets: targets, toEpoch: keyEpoch, oldUmk: retired.first, newUmk: [UInt8](umk),
+                                     issuedAt: Int64(Date().timeIntervalSince1970 * 1000), adminRoot: adminRoot, hybrid: hybrid,
+                                     families: due, diskKeys: disk, newIrk: newIrk), !items.isEmpty else { return [] }
+        setOutbox(outbox() + items)
+        await flush(server: server)
+        return Array(Set(items.compactMap { $0["serverDomain"] as? String })).sorted()
     }
 
     static func outbox() -> [[String: Any]] {
@@ -99,6 +184,8 @@ public enum ServerRekeys {
             "confirm": ["serverDomain": d, "toEpoch": toEpoch, "sealedKeyDigestHex": digest, "issuedAt": issuedAt] as [String: Any],
             "sealedKey": HexUtil.encode(again),
             "signatureHex": HexUtil.encode(try newIrk.signature(for: Data(canonical))),
+            // The copy it opened: a server that replaced it since (a new keyslot) keeps its own.
+            "replacesDigestHex": HexUtil.encode(Data(SHA256.hash(data: sealedOnFile))),
         ]
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import CryptoKit
 import Flagship
 import FlagshipAPI
 import FlagshipCore
@@ -53,16 +54,30 @@ public final class AccountKeyRotationCenter {
     }
 
     /// The rotator's progress card: kept devices back in the directory, servers that verified the new epoch.
-    public func refreshProgress(server: any FlagshipServerClient, app: AppState, status: (PodInfo) async -> AccountKeyBoxStatus?) async {
+    /// `interactive` (Retry) may ask for the admin key to send again what a server still reports due; otherwise
+    /// that happens only when this session already holds it.
+    public func refreshProgress(server: any FlagshipServerClient, app: AppState, interactive: Bool = false,
+                                status: (PodInfo) async -> AccountKeyBoxStatus?) async {
         guard let record = Keystore.accountKeyProgress, let user = app.currentUser?.lowercased(),
               let deviceId = app.activeProfile?.deviceId, let key = AccountKeyRotationService.deviceKey(username: user, deviceId: deviceId),
               let dir = try? await AccountKeyRotationService.directory(server: server, username: user, deviceId: deviceId, key: key)
         else { progress = nil; return }
         var servers: [(name: String, trustedEpoch: Int64?)] = []
+        var statuses: [String: AccountKeyBoxStatus] = [:]
         // A server counts on the new key once it also replaced every key it held from the old one.
         for pod in app.placementPods {
             let st = await status(pod)
+            if let st { statuses[pod.fqdn.lowercased()] = st }
             servers.append((pod.name, (st?.rekeyDue.isEmpty ?? false) ? st?.trustedEpoch : nil))
+        }
+        // A re-key lost between the change and the outbox: the server still lists it, so it is built and sent again.
+        if !ServerRekeys.dueFamilies(statuses: statuses, keyEpoch: record.toEpoch).isEmpty, Keystore.hasAdminRoot {
+            let reason = RotateAccountKeyViewModel.reason
+            let root: Curve25519.Signing.PrivateKey?
+            if let held = Keystore.sessionAdminRoot() { root = held } else if interactive { root = try? await Keystore.adminRootKey(reason: reason) } else { root = nil }
+            if let root {
+                await ServerRekeys.resendDue(server: server, username: user, statuses: statuses, keyEpoch: record.toEpoch, adminRoot: root, reason: reason)
+            }
         }
         let p = AccountKeyRotationFlow.progress(kept: record.keptDeviceIds, selfProfileDeviceIds: Set(dir.selfProfiles.map(\.deviceId)),
                                                 servers: servers, keyEpoch: record.toEpoch)
@@ -133,8 +148,8 @@ public struct AccountKeyRotationBar: View {
         }
     }
 
-    private func refresh() async {
-        await center.refreshProgress(server: server, app: app) { pod in
+    private func refresh(interactive: Bool = false) async {
+        await center.refreshProgress(server: server, app: app, interactive: interactive) { pod in
             let client = await podClients.client(forFqdn: pod.fqdn)
             return try? await client.accountKeyStatus().status
         }
@@ -150,7 +165,7 @@ public struct AccountKeyRotationBar: View {
                 ForEach(p.waitingFor, id: \.self) { name in
                     Text(AccountKeyRotationCenter.waitingForLine(name)).font(FS.font.bodySm()).foregroundColor(c.textMuted)
                 }
-                FSSecondaryButton(String(localized: "Retry")) { Task { await refresh() } }
+                FSSecondaryButton(String(localized: "Retry")) { Task { await refresh(interactive: true) } }
                     .accessibilityIdentifier("account-key-progress-retry")
             }
             .padding(FS.space.s3)

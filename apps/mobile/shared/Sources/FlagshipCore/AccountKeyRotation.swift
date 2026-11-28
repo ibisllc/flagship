@@ -23,6 +23,8 @@ public enum AccountKeyRotation {
     public static let tagCgkRekey = "flagship/cgk-rekey/v1"
     public static let tagSwkRekey = "flagship/swk-rekey/v1"
     public static let tagLuksRekeyConfirm = "flagship/luks-rekey-confirm/v1"
+    public static let tagDiskRekey = "flagship/disk-rekey/v1"
+    public static let tagDiskRekeyKey = "flagship/disk-rekey-key/v1"
     static let hybridSuite = SignatureSuite.hybrid.rawValue
     static let sealTag = "flagship.seal.v1"
 
@@ -441,6 +443,10 @@ public enum AccountKeyRotation {
               try sealedHex(s), try uint(issuedAt, "issuedAt")])
     }
 
+    public static func canonicalDiskRekey(serverDomain: String, toEpoch: Int64, sealedHex s: String, issuedAt: Int64) throws -> [UInt8] {
+        join([tagDiskRekey, try domain(serverDomain), try uint(toEpoch, "toEpoch"), try sealedHex(s), try uint(issuedAt, "issuedAt")])
+    }
+
     public static func canonicalLuksRekeyConfirm(serverDomain: String, toEpoch: Int64, sealedKeyDigestHex: String,
                                                  issuedAt: Int64) throws -> [UInt8] {
         join([tagLuksRekeyConfirm, try domain(serverDomain), try uint(toEpoch, "toEpoch"),
@@ -503,6 +509,31 @@ public enum AccountKeyRotation {
             "signatureHex": PqBin.hex(try adminRoot(canonical)),
         ]
         if let pq = try pqSignatureOf(hybrid, canonical, tagSwkRekey) { out["pqSignature"] = pq }
+        return out
+    }
+
+    /// UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`: what a disk re-key seals.
+    public static func diskRekeyKeyPlain(serverDomain: String, toEpoch: Int64, diskKey: [UInt8]) throws -> [UInt8] {
+        guard (16...256).contains(diskKey.count) else { throw Failure("invalid diskKey") }
+        return Array("\(tagDiskRekeyKey)|\(serverDomain.lowercased())|\(try uint(toEpoch, "toEpoch"))|\(PqBin.hex(diskKey))".utf8)
+    }
+
+    /// The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin root
+    /// and confirmed by the new account key (`newIrk`) over the same bytes (`confirmHex`).
+    public static func diskRekeyCarrier(serverDomain: String, toEpoch: Int64, diskKey: [UInt8], boxIdentityPub: [UInt8], issuedAt: Int64,
+                                        adminRoot: Signer, newIrk: Signer, hybrid: HybridSigner? = nil,
+                                        ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+        let d = serverDomain.lowercased()
+        let plain = try diskRekeyKeyPlain(serverDomain: d, toEpoch: toEpoch, diskKey: diskKey)
+        let sealed = PqBin.hex(try sealEd25519(plaintext: plain, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let canonical = try canonicalDiskRekey(serverDomain: d, toEpoch: toEpoch, sealedHex: sealed, issuedAt: issuedAt)
+        var out: [String: Any] = [
+            "kind": "disk-rekey",
+            "rekey": ["serverDomain": d, "toEpoch": toEpoch, "sealedHex": sealed, "issuedAt": issuedAt] as [String: Any],
+            "signatureHex": PqBin.hex(try adminRoot(canonical)),
+            "confirmHex": PqBin.hex(try newIrk(canonical)),
+        ]
+        if let pq = try pqSignatureOf(hybrid, canonical, tagDiskRekey) { out["pqSignature"] = pq }
         return out
     }
 
