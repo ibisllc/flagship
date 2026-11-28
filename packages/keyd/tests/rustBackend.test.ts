@@ -1015,3 +1015,53 @@ describe.skipIf(!HAVE_BIN)("server-archive keys in the Rust keyd (plan G6)", () 
     }
   });
 });
+
+describe.skipIf(!HAVE_BIN)("an account-key change in the Rust keyd", () => {
+  it("follows the lane under the admin root and replaces the CGK and SWK as the TS backend does", async () => {
+    const { buildCgkRekey, buildSwkRekey, canonicalAccountKeyRotation, deriveServiceSecret: dss } = await import("@flagship/protocol");
+    const root = new Uint8Array(32).fill(0x61);
+    const rootHex = hex(ed.getPublicKey(root));
+    const newIrk = hex(ed.getPublicKey(new Uint8Array(32).fill(0x64)));
+    const z = "00".repeat(32);
+    const bytes = canonicalAccountKeyRotation({
+      username: "alice", fromEpoch: 0, toEpoch: 1, oldIrkPubHex: OWNER_PUB_HEX, newIrkPubHex: newIrk, newIrkScheme: "web",
+      oldAidPubHex: z.replace(/^00/, "11"), newAidPubHex: z.replace(/^00/, "22"), adminRootPubHex: rootHex, removedDeviceIds: [],
+      keptDevicesDigestHex: z, recoveryRecordDigestHex: null, nonceHex: "ab".repeat(16), issuedAt: 1000,
+    });
+    const event = { kind: "account-key-rotation", canonical: new TextDecoder().decode(bytes), signatureHex: hex(ed.sign(bytes, root)) };
+    const k = await startRust({ owner: false });
+    writeFileSync(join(k.dir, "owner.json"), JSON.stringify({ irkPubHex: OWNER_PUB_HEX, adminRootPubHex: rootHex }), { mode: 0o400 });
+    await k.stop();
+    const r = await spawnRust(k.dir);
+    try {
+      const c = await client(r.sock);
+      expect(await c.call("owner.rotate", { events: [event] })).toEqual({ irkPubHex: newIrk, adminRootPubHex: rootHex, epoch: 1, moved: true });
+      const signer = (m: Uint8Array) => ed.sign(m, root);
+      const cgk = buildCgkRekey({ serverDomain: FQDN, toEpoch: 1, cgk: new Uint8Array(32).fill(0x71), boxIdentityPub: PUB, issuedAt: 5, adminRoot: signer });
+      expect(await c.call("rekey.cgk", { serverDomain: FQDN, toEpoch: 1, sealed: cgk.rekey.sealedHex, issuedAt: 5, signature: cgk.signatureHex })).toEqual({ stored: true });
+      const before = sealLlmPayload(enc("old"), SWK);
+      const swk = buildSwkRekey({ serverDomain: FQDN, toEpoch: 1, oldSwk: SWK, newSwk: new Uint8Array(32).fill(0x72), boxIdentityPub: PUB, issuedAt: 6, adminRoot: signer });
+      const swkArgs = swk.kind === "swk-rekey" ? { serverDomain: FQDN, toEpoch: 1, oldSwkCommit: swk.rekey.oldSwkCommitHex, sealed: swk.rekey.sealedHex, issuedAt: 6, signature: swk.signatureHex } : {};
+      expect(await c.call("rekey.swk", swkArgs)).toEqual({ stored: true });
+      expect(await c.call("rekey.swk", swkArgs)).toEqual({ stored: false, already: true });
+      const opened = (await c.call("swk.open", { ciphertext: hex(before.ciphertext), nonce: hex(before.nonce) })) as { pt: string };
+      expect(new TextDecoder().decode(unhex(opened.pt))).toBe("old");
+      expect(await c.call("swk.deriveServiceSecret", { serviceId: "notes" })).toEqual({ secret: hex(dss(SWK, "notes")) });
+      c.close();
+      expect(JSON.parse(readFileSync(join(k.dir, "owner-key.json"), "utf8"))).toEqual({ irkPubHex: newIrk, adminRootPubHex: rootHex, epoch: 1, slots: { cgk: 1, swk: 1 } });
+      expect(readFileSync(join(k.dir, "swk-retired.key"), "utf8").trim()).toBe(hex(SWK));
+    } finally {
+      await r.stop();
+    }
+    // After a restart the followed key stands: a delivery signed by the old account key is refused.
+    const again = await spawnRust(k.dir);
+    try {
+      const c = await client(again.sock);
+      expect(await c.call("owner.rotate", { events: [event] })).toMatchObject({ moved: false, epoch: 1 });
+      c.close();
+    } finally {
+      await again.stop();
+      rmSync(k.dir, { recursive: true, force: true });
+    }
+  });
+});

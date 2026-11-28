@@ -149,6 +149,11 @@ fn run() -> Result<(), String> {
     );
     service =
         service.with_admin_root(flagship_keyd::files::load_admin_root_anchor(&state).as_deref());
+    service = service.with_swk_retired(
+        flagship_keyd::files::read_key_list_file(&state.join("swk-retired.key"))
+            .map_err(|e| e.to_string())?,
+    );
+    service = service.with_owner_key(state.join("owner-key.json"));
     if let Some((token, not_after)) = ceremony {
         service = service.with_ceremony(token, not_after, system_clock());
     }

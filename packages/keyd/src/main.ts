@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { join } from "node:path";
-import { KeydServer, fileKeyStore, readKeyFile } from "./server.js";
+import { KeydServer, fileKeyStore, readKeyFile, readKeyListFile } from "./server.js";
 import { KeydService } from "./service.js";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -85,6 +85,7 @@ async function main(): Promise<void> {
   }
   const swk = readKeyFile(join(STATE, "swk.key"));
   const cgk = readKeyFile(join(STATE, "cgk.key"));
+  const swkRetired = readKeyListFile(join(STATE, "swk-retired.key"));
   const policy = loadPolicy(STATE);
   const tls = policy ? new TlsKeys(new Set(namesFor(policy.serverFqdn)), join(STATE, "tls")) : undefined;
   const acme = tls ? new AcmeAccount(tls, undefined, join(STATE, "acme-account.key")) : undefined;
@@ -99,7 +100,8 @@ async function main(): Promise<void> {
     writeFileSync(tokenPath, Buffer.from(ceremony.token).toString("hex"), { mode: 0o400 });
   }
   const service = new KeydService({
-    identitySeed: identity, pqSeed, swk, cgk, store: fileKeyStore(STATE), ...(tls ? { tls } : {}), ...(acme ? { acme } : {}),
+    identitySeed: identity, pqSeed, swk, cgk, ...(swkRetired ? { swkRetired } : {}), store: fileKeyStore(STATE),
+    ownerKeyPath: join(STATE, "owner-key.json"), ...(tls ? { tls } : {}), ...(acme ? { acme } : {}),
     policyPath: join(STATE, "policy.json"),
     archivePoolPath: join(STATE, "archive-keks.json"),
     revocationsPath: join(STATE, "revocations.json"),

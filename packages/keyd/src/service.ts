@@ -14,6 +14,7 @@ import {
   openLlmPayload,
   openGossip,
   openSealedFromEd25519Recipient,
+  swkCommitHex,
   parseKeydCaKeys,
   REVOCATION_LIST_MAX_AGE_MS,
   REVOCATION_LIST_MAX_IDS,
@@ -34,6 +35,7 @@ import { TLS_SLOTS, TlsKeys, isEcdheParams, tls12ServerSignedMessage, tls13Serve
 import { KEYD_PROTOCOL_VERSION, KeydError, hexArg, noExtraArgs, pemArg, strArg, toHex, type KeydRequest } from "./wire.js";
 import type { HeldRevocationsState } from "@flagship/protocol";
 import { OrgCgkError, checkOrgCgkPin, verifyOrgCgkAdoption, verifyOrgHeadForKeyd, type OrgCgkPin } from "./orgCgk.js";
+import { OwnerRotateError, applyLaneEvents, canonicalCgkRekeyText, canonicalSwkRekeyText, loadOwnerKeyState, parseLaneEvents, saveOwnerKeyState, verifyRekeyText, type OwnerKeyState } from "./rekey.js";
 
 /** `org.json`, or null when there is none; a damaged one pins nothing (no adoption, fail closed). */
 function loadOrgPin(path: string | null): OrgCgkPin | null {
@@ -52,7 +54,7 @@ const MAX_MAC_BYTES = 64 * 1024;
 
 export interface KeyStore {
   /** Persist a provisioned secret (0400, owned by the keyd user). */
-  save(name: "swk" | "cgk" | "identity-mldsa", bytes: Uint8Array): void;
+  save(name: "swk" | "cgk" | "identity-mldsa" | "swk-retired", bytes: Uint8Array): void;
 }
 
 export interface KeydServiceInit {
@@ -61,6 +63,10 @@ export interface KeydServiceInit {
   pqSeed?: Uint8Array | undefined;
   swk?: Uint8Array | undefined;
   cgk?: Uint8Array | undefined;
+  /** SWKs an account-key change replaced (`swk-retired.key`, 32 bytes each, oldest first): opened, never sealed with. */
+  swkRetired?: Uint8Array | undefined;
+  /** Where keyd keeps the account key and admin root it followed past the boot ceremony's (`owner-key.json`); rekey.ts. */
+  ownerKeyPath?: string;
   store?: KeyStore;
   signPurposes?: ReadonlySet<string>;
   /** TLS leaf keys; absent means this keyd serves no TLS operations. */
@@ -112,6 +118,10 @@ export class KeydService {
   readonly #mldsaPubHex: string | null;
   #swk: Uint8Array | null;
   #cgk: Uint8Array | null;
+  /** Replaced SWKs, oldest first. */
+  #swkRetired: Uint8Array[];
+  readonly #ownerKeyPath: string | null;
+  #ownerKey: OwnerKeyState | null;
   readonly #store: KeyStore | undefined;
   readonly #purposes: ReadonlySet<string>;
   readonly #tls: TlsKeys | null;
@@ -141,6 +151,10 @@ export class KeydService {
     this.#mldsaPubHex = this.#pqSeed ? toHex(hybridSigKeygen(this.#seed, this.#pqSeed).publicKey.subarray(32)) : null;
     this.#swk = init.swk ? init.swk.slice() : null;
     this.#cgk = init.cgk ? init.cgk.slice() : null;
+    this.#swkRetired = [];
+    if (init.swkRetired && init.swkRetired.length % 32 === 0) {
+      for (let i = 0; i < init.swkRetired.length; i += 32) this.#swkRetired.push(init.swkRetired.slice(i, i + 32));
+    }
     this.#store = init.store;
     this.#purposes = init.signPurposes ?? BOX_SIGN_PURPOSES;
     this.#tls = init.tls ?? null;
@@ -153,6 +167,12 @@ export class KeydService {
             adminRootPubHex: init.owner.adminRootPubHex && /^[0-9a-f]{64}$/.test(init.owner.adminRootPubHex) ? init.owner.adminRootPubHex : null,
           }
         : null;
+    this.#ownerKeyPath = init.ownerKeyPath ?? null;
+    this.#ownerKey = loadOwnerKeyState(this.#ownerKeyPath);
+    // An account-key change keyd verified after the boot ceremony overrides the ceremony's anchor.
+    if (this.#owner && this.#ownerKey) {
+      this.#owner = { ...this.#owner, irkPub: Uint8Array.from(Buffer.from(this.#ownerKey.irkPubHex, "hex")), adminRootPubHex: this.#ownerKey.adminRootPubHex };
+    }
     this.#ceremony = init.ceremony && init.ceremony.token.length === 32 ? { token: init.ceremony.token.slice(), notAfter: init.ceremony.notAfter } : null;
     this.#policyPath = init.policyPath ?? null;
     this.#now = init.now ?? Date.now;
@@ -178,6 +198,8 @@ export class KeydService {
     this.#cgk?.fill(0);
     this.#swk = null;
     this.#cgk = null;
+    for (const k of this.#swkRetired) k.fill(0);
+    this.#swkRetired = [];
     this.#tls?.destroy();
     this.#acme?.destroy();
     this.#archive.destroy();
@@ -229,7 +251,7 @@ export class KeydService {
           ev,
           { irkPubHex: toHex(this.#owner.irkPub), adminRootPubHex: this.#owner.adminRootPubHex },
           this.#now(),
-          (app, pub) => deriveServiceMemberStableId(deriveServiceSecret(swk, app), pub),
+          (app, pub) => deriveServiceMemberStableId(deriveServiceSecret(this.#identitySwk(swk), app), pub),
           verifyHex,
           this.#heldOrThrow(),
         );
@@ -345,7 +367,7 @@ export class KeydService {
       case "swk.open": {
         noExtraArgs(a, ["ciphertext", "nonce"]);
         const blob = { ciphertext: hexArg(a, "ciphertext", { min: 16, max: 3 * 1024 * 1024 }), nonce: hexArg(a, "nonce", { exact: 12 }) };
-        return { result: { pt: toHex(this.#guard(() => openLlmPayload(blob, this.#swkOrThrow()))) } };
+        return { result: { pt: toHex(this.#guard(() => this.#withAnySwk((k) => openLlmPayload(blob, k)))) } };
       }
       case "swk.encryptChunk": {
         const c = encryptChunk(this.#req(a, "pt"), this.#swkOrThrow());
@@ -358,18 +380,18 @@ export class KeydService {
           nonce: hexArg(a, "nonce", { exact: 12 }),
           contentHash: hexArg(a, "contentHash", { exact: 32 }),
         };
-        return { result: { pt: toHex(this.#guard(() => decryptChunk(chunk, this.#swkOrThrow()))) } };
+        return { result: { pt: toHex(this.#guard(() => this.#withAnySwk((k) => decryptChunk(chunk, k)))) } };
       }
       case "swk.deriveServiceSecret": {
         noExtraArgs(a, ["serviceId"]);
         const serviceId = strArg(a, "serviceId", 200);
         if (!isServiceId(serviceId)) throw new KeydError("bad-request", "serviceId must be <creator>--<slug> or <slug>");
-        return { result: { secret: toHex(deriveServiceSecret(this.#swkOrThrow(), serviceId)) } };
+        return { result: { secret: toHex(deriveServiceSecret(this.#identitySwk(this.#swkOrThrow()), serviceId)) } };
       }
       case "swk.deriveTlsKey": {
         noExtraArgs(a, ["serverId"]);
         const id = strArg(a, "serverId", 253);
-        return { result: { key: toHex(hkdf(sha256, this.#swkOrThrow(), new TextEncoder().encode(id), new TextEncoder().encode("flagship.tls.v1"), 32)) } };
+        return { result: { key: toHex(hkdf(sha256, this.#identitySwk(this.#swkOrThrow()), new TextEncoder().encode(id), new TextEncoder().encode("flagship.tls.v1"), 32)) } };
       }
       case "swk.deriveBackupManifestKey":
         noExtraArgs(a, []);
@@ -613,6 +635,98 @@ export class KeydService {
         }
         return { result: { stored: true } };
       }
+      case "owner.rotate": {
+        // The account's key lane, checked here under the admin root keyd holds (rekey.ts).
+        noExtraArgs(a, ["events"]);
+        const owner = this.#owner;
+        if (!owner?.adminRootPubHex) throw new KeydError("forbidden", "no admin root is pinned for this box");
+        const zone = accountZoneOf(owner.serverFqdn);
+        if (!zone) throw new KeydError("forbidden", "this box's name names no account");
+        const from: OwnerKeyState = this.#ownerKey ?? { irkPubHex: toHex(owner.irkPub), adminRootPubHex: owner.adminRootPubHex, epoch: null, slots: {} };
+        let next: OwnerKeyState;
+        try {
+          next = applyLaneEvents(from, zone.split(".")[0]!, parseLaneEvents(a.events));
+        } catch (e) {
+          if (e instanceof OwnerRotateError) throw new KeydError("forbidden", e.message);
+          throw new KeydError("failed", "internal error");
+        }
+        const moved = next.irkPubHex !== from.irkPubHex || next.adminRootPubHex !== from.adminRootPubHex || next.epoch !== from.epoch;
+        if (moved || !this.#ownerKey) {
+          saveOwnerKeyState(this.#ownerKeyPath, next);
+          this.#ownerKey = next;
+          this.#owner = { ...owner, irkPub: Uint8Array.from(Buffer.from(next.irkPubHex, "hex")), adminRootPubHex: next.adminRootPubHex };
+        }
+        return { result: { irkPubHex: next.irkPubHex, adminRootPubHex: next.adminRootPubHex, epoch: next.epoch, moved } };
+      }
+      case "rekey.cgk":
+      case "rekey.swk": {
+        // A key replaced after an account-key change: signed by the admin root keyd holds, for this box
+        // and the epoch keyd reached, once per epoch (rekey.ts).
+        const which = req.op === "rekey.swk" ? "swk" : "cgk";
+        noExtraArgs(a, which === "swk" ? ["serverDomain", "toEpoch", "oldSwkCommit", "sealed", "issuedAt", "signature"] : ["serverDomain", "toEpoch", "sealed", "issuedAt", "signature"]);
+        const owner = this.#owner;
+        const state = this.#ownerKey;
+        if (!owner?.adminRootPubHex || !state || state.epoch === null) throw new KeydError("forbidden", "keyd has not followed an account-key change");
+        const domain = strArg(a, "serverDomain", 253);
+        const sealed = hexArg(a, "sealed", { min: 44, max: 1024 });
+        const signature = hexArg(a, "signature", { exact: 64 });
+        const num = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null);
+        const toEpoch = num(a.toEpoch);
+        const issuedAt = num(a.issuedAt);
+        if (toEpoch === null || issuedAt === null) throw new KeydError("bad-request", "toEpoch and issuedAt must be non-negative integers");
+        const commit = which === "swk" ? strArg(a, "oldSwkCommit", 64) : "";
+        if (which === "swk" && !/^[0-9a-f]{64}$/.test(commit)) throw new KeydError("bad-request", "oldSwkCommit must be 32 bytes hex");
+        const text = which === "swk" ? canonicalSwkRekeyText(domain, toEpoch, commit, toHex(sealed), issuedAt) : canonicalCgkRekeyText(domain, toEpoch, toHex(sealed), issuedAt);
+        if (domain.toLowerCase() !== owner.serverFqdn || !verifyRekeyText(text, toHex(signature), owner.adminRootPubHex)) {
+          throw new KeydError("forbidden", "the admin root did not sign this re-key for this box");
+        }
+        if (toEpoch !== state.epoch) throw new KeydError("forbidden", "the re-key is not for the account key keyd holds");
+        let key: Uint8Array;
+        try {
+          key = openSealedFromEd25519Recipient(sealed, this.#seed);
+        } catch {
+          throw new KeydError("failed", "could not open the sealed key");
+        }
+        if (key.length !== 32) {
+          key.fill(0);
+          throw new KeydError("failed", "the sealed key is not 32 bytes");
+        }
+        const current = which === "swk" ? this.#swk : this.#cgk;
+        if (current && Buffer.from(current).equals(Buffer.from(key))) {
+          key.fill(0);
+          return { result: { stored: false, already: true } };
+        }
+        if ((state.slots[which] ?? -1) >= toEpoch) {
+          key.fill(0);
+          throw new KeydError("forbidden", `${which} was already replaced for this account key`);
+        }
+        if (which === "swk") {
+          if (!current) {
+            key.fill(0);
+            throw new KeydError("forbidden", "no SWK to replace");
+          }
+          if (swkCommitHex(current) !== commit) {
+            key.fill(0);
+            throw new KeydError("forbidden", "the re-key does not replace the SWK this box holds");
+          }
+          const retired = [...this.#swkRetired, current];
+          const all = new Uint8Array(retired.length * 32);
+          retired.forEach((k, i) => all.set(k, i * 32));
+          this.#store?.save("swk-retired", all);
+          this.#store?.save("swk", key);
+          this.#swkRetired = retired;
+          this.#swk = key.slice();
+        } else {
+          this.#store?.save("cgk", key);
+          this.#cgk?.fill(0);
+          this.#cgk = key.slice();
+        }
+        key.fill(0);
+        const next: OwnerKeyState = { ...state, slots: { ...state.slots, [which]: toEpoch } };
+        saveOwnerKeyState(this.#ownerKeyPath, next);
+        this.#ownerKey = next;
+        return { result: { stored: true } };
+      }
       case "org.pin": {
         // The org this box belongs to, set once with the boot ceremony's token (as a raw key is).
         noExtraArgs(a, ["orgId", "genesisHash", "serverDomain", "cgkVersion", "oarVersion", "oarHash", "ceremony"]);
@@ -737,6 +851,25 @@ export class KeydService {
   #heldOrThrow(): HeldRevocationsState {
     if (!this.#held) throw new KeydError("failed", "keyd's revocations file is damaged, so it signs no master assertion");
     return this.#held;
+  }
+
+  /** The box's first SWK: derivations that must survive an SWK re-key (app member ids, TLS-at-rest). */
+  #identitySwk(current: Uint8Array): Uint8Array {
+    return this.#swkRetired[0] ?? current;
+  }
+
+  /** Opens with the current SWK, then the replaced ones, newest first. */
+  #withAnySwk<T>(f: (k: Uint8Array) => T): T {
+    const keys = [this.#swkOrThrow(), ...[...this.#swkRetired].reverse()];
+    let last: unknown;
+    for (const k of keys) {
+      try {
+        return f(k);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
   }
 
   #swkOrThrow(): Uint8Array {

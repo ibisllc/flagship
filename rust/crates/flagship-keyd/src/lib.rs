@@ -13,6 +13,7 @@ pub mod files;
 pub mod hardening;
 pub mod org_cgk;
 pub mod policy;
+pub mod rekey;
 pub mod revocation_list;
 pub mod revocations;
 pub mod server;

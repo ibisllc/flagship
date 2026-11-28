@@ -45,6 +45,11 @@ pub struct KeydService {
     mldsa_pub_hex: Option<String>,
     swk: Option<Key32>,
     cgk: Option<Key32>,
+    /// SWKs an account-key change replaced (`swk-retired.key`), oldest first: opened, never sealed with.
+    swk_retired: Vec<Key32>,
+    /// TS `ownerKeyPath`: the account key and admin root keyd followed past the ceremony's (rekey.rs).
+    owner_key_path: Option<PathBuf>,
+    owner_key: Option<crate::rekey::OwnerKeyState>,
     store: KeyStoreDir,
     tls: Option<TlsKeys>,
     acme: Option<AcmeAccount>,
@@ -133,6 +138,9 @@ impl KeydService {
             mldsa_pub_hex: None,
             swk,
             cgk,
+            swk_retired: Vec::new(),
+            owner_key_path: None,
+            owner_key: None,
             store,
             tls,
             acme,
@@ -150,6 +158,55 @@ impl KeydService {
             org_pin_path: None,
             org_pin: None,
         }
+    }
+
+    /// The SWKs an account-key change replaced (`swk-retired.key`), oldest first.
+    #[must_use]
+    pub fn with_swk_retired(mut self, keys: Vec<Key32>) -> Self {
+        self.swk_retired = keys;
+        self
+    }
+
+    /// TS `ownerKeyPath` (`owner-key.json`): an account-key change keyd verified after the boot
+    /// ceremony overrides the ceremony's anchor. Call after `with_owner` and `with_admin_root`.
+    #[must_use]
+    pub fn with_owner_key(mut self, path: PathBuf) -> Self {
+        self.owner_key = crate::rekey::OwnerKeyState::load(&path);
+        if let (Some(state), Some((_, fqdn))) = (&self.owner_key, &self.owner) {
+            let key = crate::crypto::from_hex(&state.irk_pub_hex)
+                .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+                .and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok());
+            if let Some(k) = key {
+                self.owner = Some((k, fqdn.clone()));
+                self.admin_root_hex = Some(state.admin_root_pub_hex.clone());
+            }
+        }
+        self.owner_key_path = Some(path);
+        self
+    }
+
+    fn save_owner_key(&mut self, next: crate::rekey::OwnerKeyState) -> KeydResult<()> {
+        if let Some(path) = &self.owner_key_path {
+            crate::files::write_atomic(path, next.to_json().as_bytes(), 0o600)
+                .map_err(|_| KeydError::failed("internal error"))?;
+        }
+        self.owner_key = Some(next);
+        Ok(())
+    }
+
+    /// The box's first SWK: derivations that must survive an SWK re-key (app member ids, TLS-at-rest).
+    fn identity_swk(&self) -> KeydResult<&[u8; 32]> {
+        match self.swk_retired.first() {
+            Some(k) => Ok(k),
+            None => self.swk(),
+        }
+    }
+
+    /// The current SWK, then the replaced ones, newest first (TS `#withAnySwk`).
+    fn swks_to_open(&self) -> KeydResult<Vec<&[u8; 32]>> {
+        let mut keys: Vec<&[u8; 32]> = vec![self.swk()?];
+        keys.extend(self.swk_retired.iter().rev().map(|k| &**k));
+        Ok(keys)
     }
 
     /// Where `org.json` lives (TS `orgPinPath`); a missing or damaged one pins nothing.
@@ -385,7 +442,7 @@ impl KeydService {
                     return Err(KeydError::forbidden("no owner key is pinned for this box"));
                 };
                 let irk_hex = to_hex(irk.as_bytes());
-                let swk = self.swk()?;
+                let swk = self.identity_swk()?;
                 let app_id = str_arg(a, "appId", 128)?;
                 let identity = str_arg(a, "identityPubHex", 64)?;
                 let statement = str_arg(a, "statement", 4096)?;
@@ -634,8 +691,11 @@ impl KeydService {
                 no_extra_args(a, &["ciphertext", "nonce"])?;
                 let ct = hex_arg(a, "ciphertext", HexBounds::range(16, BULK))?;
                 let nonce = hex_arg(a, "nonce", HexBounds::exact(12))?;
-                let key = hkdf32(self.swk()?, &[], b"flagship.llm.v1");
-                let pt = gcm_open(&key, &nonce, &ct).map_err(|_| auth_failed())?;
+                let pt = self
+                    .swks_to_open()?
+                    .into_iter()
+                    .find_map(|k| gcm_open(&hkdf32(k, &[], b"flagship.llm.v1"), &nonce, &ct).ok())
+                    .ok_or_else(auth_failed)?;
                 done(obj! { "pt" => to_hex(&pt) })
             }
             "swk.encryptChunk" => {
@@ -653,13 +713,18 @@ impl KeydService {
                 let ct = hex_arg(a, "ciphertext", HexBounds::range(16, BULK))?;
                 let nonce = hex_arg(a, "nonce", HexBounds::exact(12))?;
                 let content_hash = hex_arg(a, "contentHash", HexBounds::exact(32))?;
-                let key = hkdf32(self.swk()?, &content_hash, b"flagship.chunk.v1");
-                let pt = gcm_open(&key, &nonce, &ct).map_err(|_| auth_failed())?;
+                let pt = self
+                    .swks_to_open()?
+                    .into_iter()
+                    .find_map(|k| {
+                        gcm_open(&hkdf32(k, &content_hash, b"flagship.chunk.v1"), &nonce, &ct).ok()
+                    })
+                    .ok_or_else(auth_failed)?;
                 done(obj! { "pt" => to_hex(&pt) })
             }
             "swk.deriveServiceSecret" => {
                 no_extra_args(a, &["serviceId"])?;
-                let swk = self.swk()?;
+                let swk = self.identity_swk()?;
                 let id = str_arg(a, "serviceId", 200)?;
                 if !is_service_id(id) {
                     return Err(KeydError::bad_request(
@@ -674,7 +739,7 @@ impl KeydService {
                 no_extra_args(a, &["serverId"])?;
                 let id = str_arg(a, "serverId", 253)?;
                 done(
-                    obj! { "key" => to_hex(hkdf32(self.swk()?, id.as_bytes(), b"flagship.tls.v1").as_ref()) },
+                    obj! { "key" => to_hex(hkdf32(self.identity_swk()?, id.as_bytes(), b"flagship.tls.v1").as_ref()) },
                 )
             }
             "swk.deriveBackupManifestKey" => {
@@ -1045,6 +1110,199 @@ impl KeydService {
                 if self.swk.is_some() && self.cgk.is_some() {
                     self.ceremony = None;
                 }
+                done(obj! { "stored" => true })
+            }
+            "owner.rotate" => {
+                // TS `owner.rotate`: the account's key lane, checked under the admin root keyd holds.
+                no_extra_args(a, &["events"])?;
+                let Some((irk, fqdn)) = &self.owner else {
+                    return Err(KeydError::forbidden("no admin root is pinned for this box"));
+                };
+                let Some(root) = self.admin_root_hex.clone() else {
+                    return Err(KeydError::forbidden("no admin root is pinned for this box"));
+                };
+                let zone = crate::files::account_zone_of(fqdn, crate::files::SERVICES_APEXES)
+                    .ok_or_else(|| KeydError::forbidden("this box's name names no account"))?;
+                let user = zone.split('.').next().unwrap_or_default().to_owned();
+                let from = self
+                    .owner_key
+                    .clone()
+                    .unwrap_or(crate::rekey::OwnerKeyState {
+                        irk_pub_hex: to_hex(irk.as_bytes()),
+                        admin_root_pub_hex: root,
+                        epoch: None,
+                        slot_cgk: None,
+                        slot_swk: None,
+                    });
+                let events = crate::rekey::parse_lane_events(a.get("events"))
+                    .map_err(KeydError::forbidden)?;
+                let next = crate::rekey::apply_lane_events(&from, &user, &events)
+                    .map_err(KeydError::forbidden)?;
+                let moved = next != from;
+                if moved || self.owner_key.is_none() {
+                    let key = crate::crypto::from_hex(&next.irk_pub_hex)
+                        .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
+                        .and_then(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).ok())
+                        .ok_or_else(|| KeydError::forbidden("the new account key is not a key"))?;
+                    let fqdn = fqdn.clone();
+                    self.owner = Some((key, fqdn));
+                    self.admin_root_hex = Some(next.admin_root_pub_hex.clone());
+                    self.save_owner_key(next.clone())?;
+                }
+                let mut r = obj! { "irkPubHex" => next.irk_pub_hex.clone(), "adminRootPubHex" => next.admin_root_pub_hex.clone(), "moved" => moved };
+                r.insert("epoch".into(), next.epoch.map_or(Value::Null, Value::from));
+                done(r)
+            }
+            "rekey.cgk" | "rekey.swk" => {
+                // TS `rekey.cgk` / `rekey.swk`: once per epoch, under the admin root keyd holds.
+                let swk_op = op == "rekey.swk";
+                if swk_op {
+                    no_extra_args(
+                        a,
+                        &[
+                            "serverDomain",
+                            "toEpoch",
+                            "oldSwkCommit",
+                            "sealed",
+                            "issuedAt",
+                            "signature",
+                        ],
+                    )?;
+                } else {
+                    no_extra_args(
+                        a,
+                        &["serverDomain", "toEpoch", "sealed", "issuedAt", "signature"],
+                    )?;
+                }
+                let (Some((_, fqdn)), Some(root), Some(state)) = (
+                    &self.owner,
+                    self.admin_root_hex.clone(),
+                    self.owner_key.clone(),
+                ) else {
+                    return Err(KeydError::forbidden(
+                        "keyd has not followed an account-key change",
+                    ));
+                };
+                let Some(epoch) = state.epoch else {
+                    return Err(KeydError::forbidden(
+                        "keyd has not followed an account-key change",
+                    ));
+                };
+                let fqdn = fqdn.clone();
+                let domain = str_arg(a, "serverDomain", 253)?.to_owned();
+                let sealed = hex_arg(a, "sealed", HexBounds::range(44, 1024))?;
+                let signature = hex_arg(a, "signature", HexBounds::exact(64))?;
+                let (Some(to_epoch), Some(issued_at)) = (
+                    safe_integer(a.get("toEpoch")),
+                    safe_integer(a.get("issuedAt")),
+                ) else {
+                    return Err(KeydError::bad_request(
+                        "toEpoch and issuedAt must be non-negative integers",
+                    ));
+                };
+                let commit = if swk_op {
+                    str_arg(a, "oldSwkCommit", 64)?.to_owned()
+                } else {
+                    String::new()
+                };
+                if swk_op
+                    && !(commit.len() == 64
+                        && commit
+                            .bytes()
+                            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+                {
+                    return Err(KeydError::bad_request("oldSwkCommit must be 32 bytes hex"));
+                }
+                let text = if swk_op {
+                    format!(
+                        "flagship/swk-rekey/v1|{domain}|{to_epoch}|{commit}|{}|{issued_at}",
+                        to_hex(&sealed)
+                    )
+                } else {
+                    format!(
+                        "flagship/cgk-rekey/v1|{domain}|{to_epoch}|{}|{issued_at}",
+                        to_hex(&sealed)
+                    )
+                };
+                if domain.to_lowercase() != fqdn
+                    || !crate::rekey::verify_text(&to_hex(&signature), &text, &root)
+                {
+                    return Err(KeydError::forbidden(
+                        "the admin root did not sign this re-key for this box",
+                    ));
+                }
+                if to_epoch != epoch {
+                    return Err(KeydError::forbidden(
+                        "the re-key is not for the account key keyd holds",
+                    ));
+                }
+                let plain = open_sealed(&sealed, self.stk()?)
+                    .map_err(|_| KeydError::failed("could not open the sealed key"))?;
+                if plain.len() != 32 {
+                    return Err(KeydError::failed("the sealed key is not 32 bytes"));
+                }
+                let key = key32(&plain);
+                let current = if swk_op {
+                    self.swk.as_ref()
+                } else {
+                    self.cgk.as_ref()
+                };
+                if current.is_some_and(|c| c.as_ref() == key.as_ref()) {
+                    return done(obj! { "stored" => false, "already" => true });
+                }
+                let slot = if swk_op {
+                    state.slot_swk
+                } else {
+                    state.slot_cgk
+                };
+                if slot.is_some_and(|s| s >= to_epoch) {
+                    let which = if swk_op { "swk" } else { "cgk" };
+                    return Err(KeydError::forbidden(format!(
+                        "{which} was already replaced for this account key"
+                    )));
+                }
+                if swk_op {
+                    let Some(cur) = self.swk.clone() else {
+                        return Err(KeydError::forbidden("no SWK to replace"));
+                    };
+                    if crate::rekey::swk_commit_hex(&cur) != commit {
+                        return Err(KeydError::forbidden(
+                            "the re-key does not replace the SWK this box holds",
+                        ));
+                    }
+                    let mut retired = self.swk_retired.clone();
+                    retired.push(cur);
+                    if let Some(dir) = &self.store {
+                        let mut text = Zeroizing::new(String::new());
+                        for k in &retired {
+                            text.push_str(&to_hex(k.as_ref()));
+                        }
+                        text.push('\n');
+                        crate::files::write_atomic(
+                            &dir.join("swk-retired.key"),
+                            text.as_bytes(),
+                            0o400,
+                        )
+                        .map_err(|_| KeydError::failed("internal error"))?;
+                        save_key_file(dir, "swk", &key)
+                            .map_err(|_| KeydError::failed("internal error"))?;
+                    }
+                    self.swk_retired = retired;
+                    self.swk = Some(key);
+                } else {
+                    if let Some(dir) = &self.store {
+                        save_key_file(dir, "cgk", &key)
+                            .map_err(|_| KeydError::failed("internal error"))?;
+                    }
+                    self.cgk = Some(key);
+                }
+                let mut next = state;
+                if swk_op {
+                    next.slot_swk = Some(to_epoch);
+                } else {
+                    next.slot_cgk = Some(to_epoch);
+                }
+                self.save_owner_key(next)?;
                 done(obj! { "stored" => true })
             }
             "org.pin" => {

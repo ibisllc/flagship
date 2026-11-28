@@ -112,6 +112,33 @@ pub fn read_key_file(path: &Path) -> Result<Option<Zeroizing<[u8; 32]>>, KeyFile
     read_hex_key(path).map(Some)
 }
 
+/// TS `readKeyListFile`: 32-byte keys back to back (`swk-retired.key`), oldest first; absent is empty.
+pub fn read_key_list_file(path: &Path) -> Result<Vec<Zeroizing<[u8; 32]>>, KeyFileError> {
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(KeyFileError::Io(e)),
+    };
+    if meta.permissions().mode() & 0o077 != 0 {
+        return Err(KeyFileError::Readable(path.to_owned()));
+    }
+    let text = Zeroizing::new(fs::read_to_string(path).map_err(KeyFileError::Io)?);
+    let hex = text.trim();
+    if hex.is_empty() || hex.len() % 64 != 0 {
+        return Err(KeyFileError::NotAKey(path.to_owned()));
+    }
+    let bytes =
+        Zeroizing::new(decode_hex(hex).ok_or_else(|| KeyFileError::NotAKey(path.to_owned()))?);
+    Ok(bytes
+        .chunks(32)
+        .map(|c| {
+            let mut k = Zeroizing::new([0u8; 32]);
+            k.copy_from_slice(c);
+            k
+        })
+        .collect())
+}
+
 /// A hex key file without the mode check (the ACME account key, as `acme.ts` reads it).
 pub fn read_hex_key(path: &Path) -> Result<Zeroizing<[u8; 32]>, KeyFileError> {
     let text = Zeroizing::new(fs::read_to_string(path).map_err(KeyFileError::Io)?);

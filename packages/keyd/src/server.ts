@@ -165,3 +165,13 @@ export function readKeyFile(path: string): Uint8Array | undefined {
   if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(`${path} is not a 32-byte hex key`);
   return Uint8Array.from(Buffer.from(hex, "hex"));
 }
+
+/** A file of 32-byte keys back to back (`swk-retired.key`), oldest first. */
+export function readKeyListFile(path: string): Uint8Array | undefined {
+  if (!existsSync(path)) return undefined;
+  const mode = statSync(path).mode & 0o077;
+  if (mode !== 0) throw new Error(`${path} must not be readable by group or others`);
+  const hex = readFileSync(path, "utf8").trim();
+  if (!/^(?:[0-9a-f]{64})+$/.test(hex)) throw new Error(`${path} is not a list of 32-byte hex keys`);
+  return Uint8Array.from(Buffer.from(hex, "hex"));
+}

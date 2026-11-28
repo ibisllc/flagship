@@ -771,6 +771,27 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "owner.rotate",
+        Limit {
+            per_second: 0.1,
+            burst: 10.0,
+        },
+    ),
+    (
+        "rekey.cgk",
+        Limit {
+            per_second: 0.1,
+            burst: 5.0,
+        },
+    ),
+    (
+        "rekey.swk",
+        Limit {
+            per_second: 0.1,
+            burst: 5.0,
+        },
+    ),
+    (
         "archive.pool.add",
         Limit {
             per_second: 0.1,
