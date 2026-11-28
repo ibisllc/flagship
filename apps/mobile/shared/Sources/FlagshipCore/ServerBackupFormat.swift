@@ -274,6 +274,15 @@ public enum ServerBackupFormat {
         return Opened(file: file, body: try openBody(file, contentKey: key), contentKey: key, via: "account")
     }
 
+    /// Open with the first of `keks` that opens the account slot: this account's key, then the keys of the account
+    /// keys it had before a change of account key, newest first (docs/account-key-rotation.md). Nil when none does.
+    public static func openWithAccountKeys(_ file: File, keks: [Data]) throws -> Opened? {
+        for kek in keks {
+            if let o = try openWithAccountKey(file, kek: kek) { return o }
+        }
+        return nil
+    }
+
     /// Open with the passcode slot's key (Argon2id of the passcode under `file.passcodeSlot.kdf`).
     public static func openWithPasscodeKey(_ file: File, kek: Data) throws -> Opened {
         guard let slot = file.passcodeSlot else { throw FormatError.noPasscode }

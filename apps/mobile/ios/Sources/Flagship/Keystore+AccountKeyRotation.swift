@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import FlagshipCore
+import LocalAuthentication
 
 /// The per-profile slots an account key rotation keeps (docs/account-key-rotation.md). Every secret here is
 /// sealed to the profile's Secure Enclave wrapping key like the PQ seeds: writing needs no prompt, opening
@@ -14,7 +15,8 @@ enum AccountKeyRotationSlots {
     static let recoveryOff = "com.flagship.akr.recovery-off"
     static let progress = "com.flagship.akr.progress"
     static let previousDeviceKey = "com.flagship.akr.device-key-prev"
-    static let all = [pending, retired, epoch, rootPin, receiveKey, recoveryOff, progress, previousDeviceKey]
+    static let adminGrant = "com.flagship.akr.admin-grant"
+    static let all = [pending, retired, epoch, rootPin, receiveKey, recoveryOff, progress, previousDeviceKey, adminGrant]
 }
 
 public extension Keystore {
@@ -42,6 +44,65 @@ public extension Keystore {
 
     static func setAccountKeyAdminRootPin(_ hex: String) {
         try? pqRecordWrite(AccountKeyRotationSlots.rootPin, Data(hex.lowercased().utf8))
+    }
+
+    // MARK: - Admins by grant (docs/account-key-rotation.md "Admins by grant")
+
+    /// This device's admin grant (an admin-root-signed grant with `admin` for its own account device key), kept only
+    /// after it verified under the admin root this device pins. `.com` and the boxes check it again on every order.
+    struct AdminGrantRecord: Codable, Equatable, Sendable {
+        public let accountId: String
+        public let deviceId: String
+        public let rootHex: String
+        public let expiresAt: Int64
+        public init(accountId: String, deviceId: String, rootHex: String, expiresAt: Int64) {
+            self.accountId = accountId; self.deviceId = deviceId; self.rootHex = rootHex; self.expiresAt = expiresAt
+        }
+    }
+
+    static func setAdminGrant(_ record: AdminGrantRecord?) {
+        if let record, let d = try? JSONEncoder().encode(record) { try? pqRecordWrite(AccountKeyRotationSlots.adminGrant, d) }
+        else { pqRecordDelete(AccountKeyRotationSlots.adminGrant) }
+    }
+
+    private static func adminGrantRecord() -> AdminGrantRecord? {
+        pqRecordRead(AccountKeyRotationSlots.adminGrant).flatMap { try? JSONDecoder().decode(AdminGrantRecord.self, from: $0) }
+    }
+
+    /// An admin by grant: a kept grant, not expired, verified under the root this device pins now.
+    static var hasAdminGrant: Bool {
+        guard let r = adminGrantRecord(), r.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else { return false }
+        return r.rootHex == accountKeyAdminRootPin()?.lowercased()
+    }
+
+    /// An admin: this device holds the admin root, or an admin grant for its own key.
+    static var isAdminDevice: Bool { hasAdminRoot || hasAdminGrant }
+
+    /// This device's account device key when it is an admin by grant (no prompt), else nil.
+    static func adminGrantDeviceKey() -> Curve25519.Signing.PrivateKey? {
+        guard hasAdminGrant, let r = adminGrantRecord() else { return nil }
+        return sessionAccountDeviceKey(accountId: r.accountId, deviceId: r.deviceId)
+    }
+
+    /// The key admin orders from this device sign with: the admin root, else the admin-grant device key (the
+    /// stored one, or from the account key behind one unlock). Throws `.keyNotFound` on a device that is neither.
+    static func adminSigningKey(reason: String = String(localized: "Authorize an admin action")) async throws -> Curve25519.Signing.PrivateKey {
+        if hasAdminRoot { return try await adminRootKey(reason: reason) }
+        guard hasAdminGrant, let r = adminGrantRecord() else { throw KeystoreError.keyNotFound }
+        return try await deriveAccountDeviceKey(accountId: r.accountId, deviceId: r.deviceId, reason: reason)
+    }
+
+    /// The same with a context the owner has just authenticated (no second prompt).
+    static func adminSigningKey(authenticatedBy context: LAContext) throws -> Curve25519.Signing.PrivateKey {
+        if hasAdminRoot { return try adminRootKey(authenticatedBy: context) }
+        guard let key = adminGrantDeviceKey() else { throw KeystoreError.keyNotFound }
+        return key
+    }
+
+    /// The public key admin orders from this device are signed with, or nil.
+    static func adminSigningPubHex() -> String? {
+        if hasAdminRoot { return adminRootPubHex() }
+        return adminGrantDeviceKey().map { HexUtil.encode($0.publicKey.rawRepresentation) }
     }
 
     // MARK: - The receive key (X-Wing)
@@ -152,6 +213,18 @@ public extension Keystore {
     static func retiredUmk(epoch: Int64, reason: String) async throws -> [UInt8]? {
         guard let r = retiredUmks().first(where: { $0.epoch == epoch }) else { return nil }
         return Array(try await pqOpenSeed(r.sealed, ephemeralPub: r.ephemeralPub, aad: retiredAad(epoch), reason: reason))
+    }
+
+    /// The account-slot keys (`ServerArchive.deriveKey`) of every retired account key, newest first: a backup made
+    /// before a change of account key opens with the key the account had then. Opens within this session's unlock.
+    static func retiredServerArchiveKeys(archiveId: String, reason: String) async -> [Data] {
+        var out: [Data] = []
+        for r in retiredUmks().sorted(by: { $0.epoch > $1.epoch }) {
+            guard let umk = try? await retiredUmk(epoch: r.epoch, reason: reason),
+                  let key = ServerArchive.deriveKey(umkSeed: Data(umk), archiveId: archiveId) else { continue }
+            out.append(key)
+        }
+        return out
     }
 
     /// Installs the next epoch's UMK: the current one goes to the retired slot (same custody), the new one is

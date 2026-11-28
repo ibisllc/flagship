@@ -386,8 +386,15 @@ public final class ImportBackupViewModel {
         guard let file else { phase = .pick; return }
         if opened == nil {
             phase = .opening
-            if let key = try? await accountKek(file.archiveId),
-               let o = try? ServerBackupFormat.openWithAccountKey(file, kek: key) {
+            var found: ServerBackupFormat.Opened?
+            if let key = try? await accountKek(file.archiveId) {
+                found = try? ServerBackupFormat.openWithAccountKey(file, kek: key)
+                if found == nil {
+                    let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
+                    found = try? ServerBackupFormat.openWithAccountKeys(file, keks: retired)
+                }
+            }
+            if let o = found {
                 opened = o
             } else {
                 phase = .passcode
@@ -421,9 +428,13 @@ public final class ImportBackupViewModel {
             }
             guard let root, !root.archive.backupFile.isEmpty else { throw PeerError.notFound }
             let file = try ServerBackupFormat.parse(Data(root.archive.backupFile.utf8))
-            guard let key = try? await accountKek(file.archiveId),
-                  let o = try ServerBackupFormat.openWithAccountKey(file, kek: key)
-            else { throw PeerError.cannotOpen }
+            guard let key = try? await accountKek(file.archiveId) else { throw PeerError.cannotOpen }
+            var found = try ServerBackupFormat.openWithAccountKey(file, kek: key)
+            if found == nil {
+                let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
+                found = try ServerBackupFormat.openWithAccountKeys(file, keks: retired)
+            }
+            guard let o = found else { throw PeerError.cannotOpen }
             guard file.archiveId == root.archive.archiveId, o.body.data.bytes == root.archive.bytes,
                   o.body.data.sha256 == root.archive.sha256
             else { throw PeerError.mismatch }

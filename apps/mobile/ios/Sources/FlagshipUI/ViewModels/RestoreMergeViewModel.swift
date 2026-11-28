@@ -140,7 +140,12 @@ public final class RestoreMergeViewModel {
                 bundleLayout = read.layout
             }
             let kek = try await accountKek(file.archiveId)
-            guard let opened = try ServerBackupFormat.openWithAccountKey(file, kek: kek) else {
+            var opened = try ServerBackupFormat.openWithAccountKey(file, kek: kek)
+            if opened == nil {
+                let retired = await Keystore.retiredServerArchiveKeys(archiveId: file.archiveId, reason: String(localized: "Open the backup"))
+                opened = try ServerBackupFormat.openWithAccountKeys(file, keks: retired)
+            }
+            guard let opened else {
                 throw RestoreMergeError.notThisAccount
             }
             archiveId = file.archiveId
