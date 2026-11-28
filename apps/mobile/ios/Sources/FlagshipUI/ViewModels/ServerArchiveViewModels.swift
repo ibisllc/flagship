@@ -416,15 +416,33 @@ public final class ImportBackupViewModel {
         do {
             let lost = try PeerBackupKeys.normalized(lostServer)
             let seed = try await umkSeed()
-            let pbk = try PeerBackupKeys.pbk(umkSeed: seed, serverId: lost)
-            let pbkHex = HexUtil.encode(pbk)
+            // A server backed up before an account-key change sealed its record under the workload key of the account
+            // key that change retired: the current key first, then each retired one, newest first.
+            var pbks = [try PeerBackupKeys.pbk(umkSeed: seed, serverId: lost)]
+            for r in Keystore.retiredUmks().sorted(by: { $0.epoch > $1.epoch }) {
+                if let old = try? await Keystore.retiredUmk(epoch: r.epoch, reason: String(localized: "Open the backup")),
+                   let pbk = try? PeerBackupKeys.pbk(umkSeed: Data(old), serverId: lost) { pbks.append(pbk) }
+            }
             var root: PeerRootSummary?
-            for helper in helperServers where helper != lost {
-                let c = await clients.client(forFqdn: helper)
-                if let r = try? await c.peerBackupRoot(PeerRestoreRequest(serverId: lost, pbkHex: pbkHex)) { root = r; break }
+            var pbkHex = HexUtil.encode(pbks[0])
+            for pbk in pbks where root == nil {
+                for helper in helperServers where helper != lost {
+                    let c = await clients.client(forFqdn: helper)
+                    if let r = try? await c.peerBackupRoot(PeerRestoreRequest(serverId: lost, pbkHex: HexUtil.encode(pbk))) {
+                        root = r; pbkHex = HexUtil.encode(pbk); break
+                    }
+                }
             }
             if root == nil {
-                root = try PeerBackupKeys.openSealedRoot(try await sealedRootFromCom(lost), pbk: pbk, serverId: lost)
+                let sealed = try await sealedRootFromCom(lost)
+                var firstError: Error?
+                for pbk in pbks where root == nil {
+                    do {
+                        root = try PeerBackupKeys.openSealedRoot(sealed, pbk: pbk, serverId: lost)
+                        pbkHex = HexUtil.encode(pbk)
+                    } catch { firstError = firstError ?? error }
+                }
+                if root == nil, let firstError { throw firstError }
             }
             guard let root, !root.archive.backupFile.isEmpty else { throw PeerError.notFound }
             let file = try ServerBackupFormat.parse(Data(root.archive.backupFile.utf8))
