@@ -88,6 +88,12 @@ export interface ClaimPairingDepositOptions {
   /** Called with the order's JSON once it verifies: a restore order may ride
    *  beside it (serverArchive/restoreWait.ts checks that one itself). */
   onVerified?: (json: string) => Promise<void>;
+  /**
+   * True while the lane stays open after a claim: after an account-key change every session ended,
+   * and each kept device pairs itself again with an order signed by the new account key
+   * (docs/account-key-rotation.md "Servers"), so more than one order is taken.
+   */
+  reopened?: () => boolean;
   fetchImpl?: typeof fetch;
   onLog?: (m: string) => void;
 }
@@ -108,7 +114,7 @@ export async function claimPairingDeposit(
 
   // Belt-and-suspenders: if a prior poll already claimed, never do it again.
   try {
-    if (await opts.markerStore.has()) return { claimed: false, reason: "already-claimed" };
+    if (!opts.reopened?.() && (await opts.markerStore.has())) return { claimed: false, reason: "already-claimed" };
   } catch {
     /* a missing/unreadable marker is treated as "not yet claimed" */
   }
@@ -207,7 +213,7 @@ export function buildPairingDepositPoller(
 
   async function pollOnce(): Promise<PairingClaimOutcome> {
     const out = await (opts.guard ?? ((claim) => claim()))(() => claimPairingDeposit(opts));
-    if (out.claimed || (!out.claimed && out.reason === "already-claimed")) stop();
+    if ((!out.claimed && out.reason === "already-claimed") || (out.claimed && !opts.reopened?.())) stop();
     return out;
   }
   function stop() {

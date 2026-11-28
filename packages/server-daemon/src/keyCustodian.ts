@@ -173,6 +173,12 @@ export interface KeyCustodianInit {
   swk?: Bytes | undefined;
   /** The Cloud Gossip Key, when gossip is provisioned. Optional. */
   cgk?: Bytes | undefined;
+  /**
+   * SWKs an account-key change replaced, oldest first (docs/account-key-rotation.md "Servers"):
+   * what they sealed still opens, nothing new is sealed with them, and derivations that must not
+   * change (app member ids, TLS-at-rest) keep the first one.
+   */
+  swkRetired?: readonly Bytes[] | undefined;
 }
 
 /**
@@ -185,6 +191,7 @@ export class KeyCustodian implements BoxSigner, SwkOps, GossipOps {
   readonly #identity: Keypair;
   readonly #swk: Bytes | null;
   readonly #cgk: Bytes | null;
+  readonly #swkRetired: Bytes[];
 
   constructor(init: KeyCustodianInit) {
     if (init.identityPriv.length !== 32) {
@@ -196,6 +203,7 @@ export class KeyCustodian implements BoxSigner, SwkOps, GossipOps {
     this.#identity = { privateKey: seed, publicKey: ed.getPublicKey(seed) };
     this.#swk = init.swk ? init.swk.slice() : null;
     this.#cgk = init.cgk ? init.cgk.slice() : null;
+    this.#swkRetired = (init.swkRetired ?? []).filter((k) => k.length === 32).map((k) => k.slice());
   }
 
   // ── BoxSigner ─────────────────────────────────────────────────────────
@@ -239,23 +247,40 @@ export class KeyCustodian implements BoxSigner, SwkOps, GossipOps {
     if (!this.#swk) throw new Error("KeyCustodian: no SWK provisioned (SwkOps unavailable)");
     return this.#swk;
   }
+  /** The box's first SWK (derivations that survive an SWK re-key). */
+  #identitySwk(): Bytes {
+    return this.#swkRetired[0] ?? this.#swkOrThrow();
+  }
+  /** The current SWK, then the replaced ones, newest first. */
+  #withAnySwk<T>(f: (k: Bytes) => T): T {
+    const keys = [this.#swkOrThrow(), ...[...this.#swkRetired].reverse()];
+    let last: unknown;
+    for (const k of keys) {
+      try {
+        return f(k);
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
+  }
   sealWithSwk(pt: Bytes): SealedBlob {
     return sealLlmPayload(pt, this.#swkOrThrow());
   }
   openWithSwk(blob: SealedBlob): Bytes {
-    return openLlmPayload(blob, this.#swkOrThrow());
+    return this.#withAnySwk((k) => openLlmPayload(blob, k));
   }
   encryptChunkWithSwk(pt: Bytes): EncryptedChunk {
     return encryptChunk(pt, this.#swkOrThrow());
   }
   decryptChunkWithSwk(chunk: EncryptedChunk): Bytes {
-    return decryptChunk(chunk, this.#swkOrThrow());
+    return this.#withAnySwk((k) => decryptChunk(chunk, k));
   }
   deriveServiceSecret(serviceId: string): Bytes {
-    return protocolDeriveServiceSecret(this.#swkOrThrow(), serviceId);
+    return protocolDeriveServiceSecret(this.#identitySwk(), serviceId);
   }
   deriveTlsKey(serverId: ServerId): Bytes {
-    return protocolDeriveTlsKey(this.#swkOrThrow(), serverId);
+    return protocolDeriveTlsKey(this.#identitySwk(), serverId);
   }
   deriveBackupManifestKey(): Bytes {
     return protocolDeriveBackupManifestKey(this.#swkOrThrow());

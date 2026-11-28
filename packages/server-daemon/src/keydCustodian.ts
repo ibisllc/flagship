@@ -243,6 +243,20 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
     this.#client.call("provision.cgk", { sealed: hex(sealed), ...proofArgs(proof) });
     this.#hasCgk = true;
   }
+  /**
+   * The account's key lane (docs/account-key-rotation.md "Servers"): keyd replays it under the admin
+   * root it holds and moves its account key and root itself. Events before its position are skipped.
+   */
+  followOwnerKey(events: readonly { kind: "admin-root-rotation" | "account-key-rotation"; canonical: string; signatureHex: string }[]): { epoch: number | null; moved: boolean } {
+    const r = this.#client.call("owner.rotate", { events }) as { epoch?: unknown; moved?: unknown };
+    return { epoch: typeof r.epoch === "number" ? r.epoch : null, moved: r.moved === true };
+  }
+  /** An admin-root-signed CGK or SWK re-key for this box; keyd checks it and switches. "already" when keyd holds that key. */
+  rekey(kind: "cgk" | "swk", args: Record<string, unknown>): "stored" | "already" {
+    const r = this.#client.call(kind === "swk" ? "rekey.swk" : "rekey.cgk", args) as { stored?: unknown };
+    if (kind === "cgk") this.#hasCgk = true;
+    return r.stored === true ? "stored" : "already";
+  }
   /** Pin this box's org in keyd (`org.json`), with the boot ceremony's token; keyd refuses another org later. */
   pinOrg(pin: { orgId: string; genesisHash: string; serverDomain: string; cgkVersion: number; oarVersion?: number; oarHash?: string }, ceremonyToken: string): void {
     this.#client.call("org.pin", { ...pin, ceremony: ceremonyToken });

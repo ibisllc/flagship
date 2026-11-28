@@ -38,7 +38,8 @@ export type DoorbellLane =
   | "self-delete"
   | "rehome"
   | "migration"
-  | "decommission";
+  | "decommission"
+  | "rekey";
 
 type StampKey = "aliases" | "rotations" | "grants" | "keyRotations";
 
@@ -76,6 +77,7 @@ const LANE_PATHS: [string, DoorbellLane][] = [
   ["transfer/rehome", "rehome"],
   ["migration-assignment", "migration"],
   ["decommission", "decommission"],
+  ["rekey-deposit", "rekey"],
 ];
 
 const STAMP_PATHS: [string, StampKey][] = [

@@ -125,8 +125,25 @@ describe("account-key rotation on the box", () => {
     ]);
     const pinned = await resolvePinnedAccountKeys(t.opts.pinStore);
     expect(pinned).toMatchObject({ epoch: 1, irkPubHex: hex(a1.irk.publicKey), aidPubHex: hex(a1.aid.publicKey) });
-    expect(pinned !== "lost" && pinned?.rekeyDue).toContain("luks");
+    expect(pinned !== "lost" && pinned?.rekeyDue).toEqual(["cgk", "swk"]);
     expect(t.gate.status()).toMatchObject({ trustedEpoch: 1, holdingOwnerKey: false, capability: "account-key-rotation/v1" });
+  });
+
+  it("lists only the re-keys that apply to this box, and hands keyd the verified lane", async () => {
+    const a0 = account(), a1 = account(), root = kp();
+    const t = setup(a0, root);
+    const handed: unknown[][] = [];
+    t.opts.hooks = { ...t.opts.hooks, rekeyFamilies: () => ["cgk", "luks"], followOwnerKey: (e) => void handed.push(e) };
+    t.state.lane = [hop(a0, a1, root, 0)];
+    t.state.keyEpoch = 1;
+    expect(await pollAccountKeyRotations(t.opts)).toMatchObject({ kind: "rotated" });
+    const pinned = await resolvePinnedAccountKeys(t.opts.pinStore);
+    expect(pinned !== "lost" && pinned?.rekeyDue).toEqual(["cgk"]);
+    expect(handed).toHaveLength(1);
+    const ev = handed[0]![0] as { kind: string; canonical: string; signatureHex: string };
+    expect(ev.kind).toBe("account-key-rotation");
+    expect(ev.canonical.startsWith("flagship/account-key-rotation/v1|")).toBe(true);
+    expect(ed.verify(Buffer.from(ev.signatureHex, "hex"), new TextEncoder().encode(ev.canonical), root.publicKey)).toBe(true);
   });
 
   it("refuses a hop signed by the old IRK, or by a root it does not pin, and holds the old key while .com says the epoch moved", async () => {

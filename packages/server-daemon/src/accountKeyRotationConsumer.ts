@@ -8,7 +8,8 @@
  * adopts the new IRK and AID, without a re-pair: membership is re-anchored, the owner key file on /boot
  * and the rotated-key record are rewritten, every owner and companion session ends (their parent is the
  * account, not a device, so a removed device's sessions cannot be told apart), unused pre-deposited
- * backup keys are discarded, and the per-server re-keys are flagged as due.
+ * backup keys are discarded, and the per-server re-keys (serverRekeyConsumer.ts) are flagged as due.
+ * keyd, when the box runs it, is handed the lane too and follows it under its own admin-root pin.
  *
  * Pin: `<dataDir>/account-key-pin.json` (durable write, 0600): the epoch, IRK, AID and admin root the
  * box trusts and how much of the lane it consumed. A pin that is lost (unreadable) is set aside and
@@ -22,6 +23,7 @@ import {
   verifyAccountKeyRotationChain,
   verifyAdminRootRotation,
   accountKeyRotationDigestHex,
+  canonicalAccountKeyRotation,
   type AccountKeyChainEvent,
   type AccountKeyRotation,
   type AccountKeyState,
@@ -36,8 +38,27 @@ const HEX128 = /^[0-9a-f]{128}$/;
 /** What this box advertises so clients offer the rotation only on servers that can follow it. */
 export const ACCOUNT_KEY_ROTATION_CAPABILITY = "account-key-rotation/v1";
 
-/** The per-server follow-ups a hop leaves to an admin device (and the box's own LUKS step). */
-export const REKEY_AFTER_ROTATION = ["cgk", "archive-keys", "bak", "pod-binding", "rck", "luks", "swk"] as const;
+/**
+ * The keys this box holds that came from the old UMK, replaced by an admin device after a hop
+ * (serverRekeyConsumer.ts): the account's gossip key and this server's workload key. Everything else
+ * a hop leaves is handled elsewhere: unused backup keys are discarded here and refilled by an admin
+ * device from the new UMK; the disk key's copy on `.com` is sealed again to the new account key by the
+ * device that changed it; sessions are paired again by each kept device.
+ */
+export const REKEY_AFTER_ROTATION = ["cgk", "swk"] as const;
+
+/** keyd's form of the lane (owner.rotate): each event's canonical text and its admin-root signature. */
+export function laneForKeyd(lane: readonly AccountKeyChainEvent[]): { kind: "admin-root-rotation" | "account-key-rotation"; canonical: string; signatureHex: string }[] {
+  return lane.map((e) =>
+    e.kind === "admin-root-rotation"
+      ? {
+          kind: e.kind,
+          canonical: ["flagship/admin-root-rotation/v1", e.rotation.username, e.rotation.oldAdminRootPubHex, e.rotation.newAdminRootPubHex, e.rotation.issuedAt].join("|"),
+          signatureHex: e.signatureHex,
+        }
+      : { kind: e.kind, canonical: new TextDecoder().decode(canonicalAccountKeyRotation(e.rotation)), signatureHex: e.signatures.adminRootSignatureHex },
+  );
+}
 
 function bytes(h: string): Uint8Array {
   const out = new Uint8Array(h.length / 2);
@@ -119,7 +140,7 @@ export function fileAccountKeyPinStore(path: string, now: () => number = Date.no
         laneConsumed: p.laneConsumed,
         lastDigestHex: typeof p.lastDigestHex === "string" ? p.lastDigestHex : null,
         updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
-        ...(Array.isArray(p.rekeyDue) ? { rekeyDue: p.rekeyDue.filter((x): x is string => typeof x === "string") } : {}),
+        ...(Array.isArray(p.rekeyDue) ? { rekeyDue: p.rekeyDue.filter((x): x is string => (REKEY_AFTER_ROTATION as readonly unknown[]).includes(x)) } : {}),
         ...(p.pendingApply ? { pendingApply: p.pendingApply } : {}),
       };
     },
@@ -365,6 +386,10 @@ export interface AccountKeyRotationHooks {
   /** Activity (`account.key.rotated`). */
   note(kind: string, detail: string, ok: boolean): void;
   restart(reason: string): void;
+  /** Which re-keys apply to this box (it may hold no SWK, or an org's CGK); all of them by default. */
+  rekeyFamilies?(): readonly string[];
+  /** keyd: replay the verified lane there too (keydCustodian.followOwnerKey). */
+  followOwnerKey?(events: ReturnType<typeof laneForKeyd>): void;
 }
 
 export interface AccountKeyRotationConsumerOptions {
@@ -419,7 +444,7 @@ async function applyHops(o: AccountKeyRotationConsumerOptions, hops: AccountKeyH
     "account.key.rotated",
     `Your account key changed (epoch ${first.fromEpoch} to ${last.toEpoch}). ${removed} device${removed === 1 ? "" : "s"} removed; ` +
       `${sessions} browser session${sessions === 1 ? "" : "s"} ended; ${rewritten} membership row${rewritten === 1 ? "" : "s"} re-anchored; ` +
-      `${keys} unused backup key${keys === 1 ? "" : "s"} discarded. Re-keys due: ${REKEY_AFTER_ROTATION.join(", ")}.`,
+      `${keys} unused backup key${keys === 1 ? "" : "s"} discarded. This server now waits for its keys to be replaced.`,
     true,
   );
   return { rewritten, sessions, keys };
@@ -490,6 +515,13 @@ export async function pollAccountKeyRotations(o: AccountKeyRotationConsumerOptio
     return { kind: "error", reason: out.reason };
   }
   o.gate.setError(null);
+  if (o.hooks.followOwnerKey && fetched.lane.length > 0) {
+    try {
+      o.hooks.followOwnerKey(laneForKeyd(fetched.lane));
+    } catch (e) {
+      log(`[account-key] keyd did not follow the lane: ${(e as Error).message}`);
+    }
+  }
   if (out.kind === "unchanged") {
     const changed = out.pin.laneConsumed !== pin.laneConsumed || out.pin.adminRootPubHex !== pin.adminRootPubHex;
     if (changed || !onDisk) await o.pinStore.write(out.pin);
@@ -503,7 +535,8 @@ export async function pollAccountKeyRotations(o: AccountKeyRotationConsumerOptio
     fromEpoch: first.fromEpoch, toEpoch: last.toEpoch, oldIrkPubHex: first.oldIrkPubHex, newIrkPubHex: last.newIrkPubHex,
     oldAidPubHex: first.oldAidPubHex, newAidPubHex: last.newAidPubHex, removedDeviceIds: [...new Set(out.hops.flatMap((h) => h.removedDeviceIds))],
   };
-  const rekeyDue = [...new Set([...(pin.rekeyDue ?? []), ...REKEY_AFTER_ROTATION])];
+  const families = (o.hooks.rekeyFamilies?.() ?? REKEY_AFTER_ROTATION).filter((f) => (REKEY_AFTER_ROTATION as readonly string[]).includes(f));
+  const rekeyDue = [...new Set([...(pin.rekeyDue ?? []), ...families])];
   await o.pinStore.write({ ...out.pin, rekeyDue, pendingApply: combined });
   await applyHops(o, out.hops);
   await o.pinStore.write({ ...out.pin, rekeyDue, pendingApply: null });

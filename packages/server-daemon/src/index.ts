@@ -9,6 +9,7 @@ import { hostname as osHostname } from "node:os";
 import { fileURLToPath } from "node:url";
 import { X509Certificate } from "node:crypto";
 import {
+  swkCommitHex,
   appRankCanonicalBytes,
   derivePeerBackupKey,
   BOX_RELEASE,
@@ -171,6 +172,32 @@ import { RestoredAccessDrafts } from "./restoredAccessDrafts.js";
 import { buildTrackWork } from "./authority/sessionWork.js";
 import { AuthClock, AuthTimeSource, AuthorityHub, FreshnessLeases, GrantIndex, LocalCheckpoints, OperationLedger, TokenFamily } from "./authority/index.js";
 type KeyCustodianLike = KeyCustodian | KeydCustodian;
+
+const SWK_RETIRED_PATH = "/var/flagship/swk-retired.hex";
+const CGK_HEX_PATH = "/var/flagship/cgk.hex";
+
+/** How long the pairing lane stays open after an account-key change ended every session. */
+const PAIRING_REOPEN_MS = 7 * 24 * 60 * 60_000;
+function pairingReopenPath(dataDir: string): string {
+  return join(dataDir, "pairing-reopen.json");
+}
+function pairingReopened(dataDir: string): boolean {
+  try {
+    const v = JSON.parse(readFileSync(pairingReopenPath(dataDir), "utf8")) as { until?: unknown };
+    return typeof v.until === "number" && Date.now() < v.until;
+  } catch {
+    return false;
+  }
+}
+
+/** The SWKs an account-key change replaced (in-process boxes), oldest first; empty when none or unreadable. */
+async function readRetiredSwks(path: string): Promise<Uint8Array[]> {
+  const t = (await tryReadFile(path))?.trim() ?? "";
+  if (!/^(?:[0-9a-f]{64})+$/.test(t)) return [];
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < t.length; i += 64) out.push(hexToBytes(t.slice(i, i + 64)));
+  return out;
+}
 import { IdentityInjector } from "./identityInjector.js";
 import {
   defaultPairedSessionPath,
@@ -415,6 +442,7 @@ import {
   fileAccountKeyPinStore,
   resolvePinnedAccountKeys,
 } from "./accountKeyRotationConsumer.js";
+import { buildServerRekeyPoller, inProcessRekeyApplier } from "./serverRekeyConsumer.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -1483,6 +1511,7 @@ async function main(): Promise<void> {
       identityPriv: identityPrivKey,
       swk: swkHex ? hexToBytes(swkHex.trim()) : undefined,
       cgk: legacyCgk,
+      swkRetired: await readRetiredSwks(SWK_RETIRED_PATH),
     });
   // Raw workload-key bytes for the few consumers that take `swk: Bytes`. Under keyd this is
   // an opaque stand-in that derives labelled subkeys there; in-process it is the key itself.
@@ -2649,6 +2678,7 @@ async function main(): Promise<void> {
           onVerified: async (json) => {
               await adoptPairingSiblings(json);
             },
+          reopened: () => pairingReopened(dataDir),
           guard: (claim) => restarts.guard(() => accountKeyGate.guard(claim)),
           onLog: (m) => console.log(m),
         });
@@ -5715,14 +5745,70 @@ async function wireRuntimeSurfaces(deps: {
           },
           // The sessions' parent is the account itself (parentOf), so a removed device's own cannot be
           // picked out: every owner and companion session ends and browsers approve again.
-          clearOwnerSessions: () => pairedSessions.removeAll(),
+          clearOwnerSessions: async () => {
+            // Each kept device pairs itself again with an order under the new account key.
+            await writeFileDurable(pairingReopenPath(dataDir), JSON.stringify({ until: Date.now() + PAIRING_REOPEN_MS }));
+            return pairedSessions.removeAll();
+          },
           discardArchiveKeys: async () => (serverArchiveService ? await serverArchiveService.discardUnusedKeys() : 0),
           note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok }),
           restart: (reason) => restarts.request(reason),
+          // An org box's gossip key comes from the org's key ring, and a box with no SWK gets one by deposit.
+          rekeyFamilies: () => [...(cfg.orgId ? [] : ["cgk"]), ...(swkHex ? ["swk"] : [])],
+          ...(custodian instanceof KeydCustodian ? { followOwnerKey: (events) => void custodian.followOwnerKey(events) } : {}),
         },
         log: (m) => console.log(m),
       });
       keyPoller.start();
+      // The keys this box holds from the old UMK, replaced by an admin device (serverRekeyConsumer.ts).
+      const rekeyPoller = buildServerRekeyPoller({
+        serverDomain: env.serverFqdn,
+        username: cfg.userId,
+        controlPlaneBaseUrl: env.controlPlaneBaseUrl,
+        fetchImpl: laneFetch,
+        pinStore: fileAccountKeyPinStore(defaultAccountKeyPinPath(dataDir)),
+        gate: accountKeyGate,
+        adminRootPub: () => cfg.adminRootPub ?? null,
+        ownerIrkPub: () => cfg.irkPublicKey,
+        pendingPath: join(dataDir, "server-rekey-pending.json"),
+        applier:
+          custodian instanceof KeydCustodian
+            ? {
+                apply: async (c) =>
+                  custodian.rekey(
+                    c.kind === "swk-rekey" ? "swk" : "cgk",
+                    c.kind === "swk-rekey"
+                      ? { serverDomain: c.rekey.serverDomain, toEpoch: c.rekey.toEpoch, oldSwkCommit: c.rekey.oldSwkCommitHex, sealed: c.rekey.sealedHex, issuedAt: c.rekey.issuedAt, signature: c.signatureHex }
+                      : { serverDomain: c.rekey.serverDomain, toEpoch: c.rekey.toEpoch, sealed: c.rekey.sealedHex, issuedAt: c.rekey.issuedAt, signature: c.signatureHex },
+                  ),
+              }
+            : inProcessRekeyApplier(
+                {
+                  currentSwk: () => (swkBytes ? swkBytes.slice() : null),
+                  currentCgk: () => {
+                    const t = existsSync(CGK_HEX_PATH) ? readFileSync(CGK_HEX_PATH, "utf8").trim() : "";
+                    return /^[0-9a-f]{64}$/.test(t) ? hexToBytes(t) : null;
+                  },
+                  unsealToBox: (blob) => custodian.unsealToBox(blob),
+                  replaceSwk: async (oldSwk, newSwk) => {
+                    const retired = await readRetiredSwks(SWK_RETIRED_PATH);
+                    if (!retired.some((k) => Buffer.from(k).equals(Buffer.from(oldSwk)))) retired.push(oldSwk);
+                    await writeFileDurable(SWK_RETIRED_PATH, retired.map((k) => Buffer.from(k).toString("hex")).join("") + "\n");
+                    await persistSwkHex("/var/flagship/swk.hex", Buffer.from(newSwk).toString("hex"));
+                  },
+                  replaceCgk: async (newCgk) => persistCgkHex(CGK_HEX_PATH, Buffer.from(newCgk).toString("hex")),
+                },
+                swkCommitHex,
+              ),
+        note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok }),
+        restart: (reason) => restarts.request(reason),
+        guard: (f) => restarts.guard(f),
+        log: (m) => console.log(m),
+      });
+      rekeyPoller.start();
+      onRing("rekey", () => rekeyPoller.pollOnce());
+      process.once("SIGTERM", () => rekeyPoller.stop());
+      process.once("SIGINT", () => rekeyPoller.stop());
       onRing("keyRotations", () => keyPoller.pollOnce());
       doorbellRef.current?.onKeyEpoch(() => {
         if (accountKeyGate.ownerKeyHeld()) void keyPoller.pollOnce();
