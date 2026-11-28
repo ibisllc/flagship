@@ -123,3 +123,11 @@ describe("account-key-rotation vectors in the webapp", () => {
     });
   }
 });
+
+describe("webapp admin-root-attestation vectors", () => {
+  const T = V.adminRootAttestation;
+  it("builds the vector's bytes and pins only the valid case", () => {
+    expect(new TextDecoder().decode(A.canonicalAdminRootAttestation(T.fields))).toBe(T.canonical);
+    for (const c of T.cases) expect(A.verifyAdminRootAttestation(c.signed, c.expect), c.name).toBe(c.pinned);
+  });
+});

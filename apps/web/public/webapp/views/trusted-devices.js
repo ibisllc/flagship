@@ -2,6 +2,7 @@
 // Human names are decrypted in this unlocked client and never returned by
 // the control plane.
 
+import { adminGrantKey } from "../lib/adminByGrant.js";
 import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
@@ -402,7 +403,7 @@ function bindPendingBanner() {
       if (!ok) return;
       try {
         const session = getSession();
-        await submitRecoveryVeto({ username: state.username, pending: state.pendingRePair.pending, adminRootSeed: session.adminRootSeed });
+        await submitRecoveryVeto({ username: state.username, pending: state.pendingRePair.pending, adminRootSeed: session.adminRootSeed, adminGrantKey: await adminGrantKey(session) });
         toast(tr("Recovery rejected"));
         await renderTrustedDevices();
       } catch (e) {

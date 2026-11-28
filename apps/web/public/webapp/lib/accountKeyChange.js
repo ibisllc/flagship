@@ -352,7 +352,60 @@ export async function fetchAccountKeys(username, deps = {}) {
   const r = await f(`${deps.baseUrl ?? controlApex()}/api/username/${encodeURIComponent(username)}`, { cache: "no-store" });
   if (!r.ok) throw Object.assign(new Error(`account lookup failed (${r.status})`), { status: r.status });
   const b = await json(r);
-  return { irkPub: lower(b?.irkPub), adminRootPub: b?.adminRootPub ? lower(b.adminRootPub) : null, keyEpoch: typeof b?.keyEpoch === "number" ? b.keyEpoch : 0 };
+  return {
+    irkPub: lower(b?.irkPub),
+    adminRootPub: b?.adminRootPub ? lower(b.adminRootPub) : null,
+    keyEpoch: typeof b?.keyEpoch === "number" ? b.keyEpoch : 0,
+    adminRootAttestation: b?.adminRootAttestation && typeof b.adminRootAttestation === "object" ? b.adminRootAttestation : null,
+  };
+}
+
+const ATTEST_TRIED_PREFIX = "flagship.adminRootAttestTried.";
+const ATTEST_RETRY_MS = 24 * 3_600_000;
+
+/**
+ * The admin-root pin for a browser that joined before browsers pinned it (docs/account-key-rotation.md "Pinning
+ * the admin root later"). A browser that holds the admin root publishes the account key's statement of it (one
+ * admin-root signature, at most once a day while `.com` lacks a current one); a browser without a pin checks the
+ * served statement under the account key it derives itself and pins that root, so a later change reaches it.
+ * Resolves "published", "current", "pinned", "pinned-now", "unpinned" or "skipped". Never pins `.com`'s word.
+ */
+export async function upkeepAdminRootPin({ session, profile }, deps) {
+  if (!(session?.umk instanceof Uint8Array) || !profile?.accountId) return "skipped";
+  const u = lower(profile.accountId);
+  const account = await deps.fetchAccountKeys(u);
+  const localIrk = hex(session.irk?.publicKey ?? new Uint8Array());
+  if (!account.adminRootPub || !account.irkPub || account.irkPub !== localIrk) return "skipped";
+  const expect = { username: u, keyEpoch: account.keyEpoch, irkPubHex: localIrk };
+  const served = account.adminRootAttestation ? rot.verifyAdminRootAttestation(account.adminRootAttestation, expect) : null;
+  if (isAdminRootKey(session.adminRootSeed)) {
+    const own = lower(await deps.adminRootPubHex(session.adminRootSeed));
+    if (own !== account.adminRootPub) return "skipped";
+    pinAdminRoot(u, own);
+    if (served === own) return "current";
+    let tried = 0;
+    try { tried = Number(globalThis.localStorage?.getItem(ATTEST_TRIED_PREFIX + u) ?? 0); } catch { /* none */ }
+    if (Date.now() - tried < ATTEST_RETRY_MS) return "skipped";
+    try { globalThis.localStorage?.setItem(ATTEST_TRIED_PREFIX + u, String(Date.now())); } catch { /* best-effort */ }
+    const attestation = { username: u, keyEpoch: account.keyEpoch, irkPubHex: localIrk, adminRootPubHex: own, issuedAt: Date.now() };
+    const msg = rot.canonicalAdminRootAttestation(attestation);
+    const body = {
+      attestation,
+      irkSignatureHex: hex(await deps.signWithIrk(session.umk, msg)),
+      adminRootSignatureHex: hex(await deps.signWithAdminRoot(session.adminRootSeed, msg)),
+    };
+    const f = deps.fetch ?? fetch;
+    const r = await f(`${deps.baseUrl ?? controlApex()}/api/users/${encodeURIComponent(u)}/admin-root-attestation`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return r.ok ? "published" : "skipped";
+  }
+  if (pinnedAdminRoot(u)) return "pinned";
+  if (served && served === account.adminRootPub) {
+    pinAdminRoot(u, served);
+    return "pinned-now";
+  }
+  return "unpinned";
 }
 
 const PIN_PREFIX = "flagship.adminRootPin.";

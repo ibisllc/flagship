@@ -29,6 +29,7 @@ import {
 } from "../keystore.js";
 import { adminKeyLabel, getSession } from "./state.js";
 import { isAdminRootKey, loadAdminRootKey } from "./keyCustody.js";
+import { adminGrantKey } from "./adminByGrant.js";
 
 /**
  * The canonical-bytes tags of the SENSITIVE orders the webapp signs — mirrors
@@ -130,8 +131,11 @@ export function canonicalTag(bytes) {
 export function makeSensitiveSigner(adminRootSeed, legacy = ksSignWithIrk, deps = {}) {
   const signAdmin = deps.signWithAdminRoot || ksSignWithAdminRoot;
   return async (umk, bytes) => {
-    if (isAdminRootKey(adminRootSeed) && SENSITIVE_TAGS.has(canonicalTag(bytes))) {
-      return signAdmin(adminRootSeed, bytes);
+    if (SENSITIVE_TAGS.has(canonicalTag(bytes))) {
+      if (isAdminRootKey(adminRootSeed)) return signAdmin(adminRootSeed, bytes);
+      // An admin by grant signs with its own account device key (lib/adminByGrant.js).
+      const grantKey = deps.adminGrantKey ? await deps.adminGrantKey() : null;
+      if (grantKey) return grantKey.sign(bytes);
     }
     return legacy(umk, bytes);
   };
@@ -146,7 +150,20 @@ export function makeSensitiveSigner(adminRootSeed, legacy = ksSignWithIrk, deps 
  */
 export function sensitiveSigner(legacy = ksSignWithIrk) {
   const session = getSession();
-  return makeSensitiveSigner(session?.adminRootSeed ?? null, legacy);
+  return makeSensitiveSigner(session?.adminRootSeed ?? null, legacy, { adminGrantKey: () => adminGrantKey(session) });
+}
+
+/**
+ * This browser's admin key for an order it signs itself: the admin root when it holds it, else its own
+ * account device key when it is an admin by grant. `{ kind, pubHex, sign(bytes) }` or null.
+ */
+export async function adminKeyFor(session = getSession()) {
+  if (isAdminRootKey(session?.adminRootSeed)) {
+    const seed = session.adminRootSeed;
+    return { kind: "admin-root", pubHex: await ksAdminRootPubHex(seed), sign: (bytes) => ksSignWithAdminRoot(seed, bytes) };
+  }
+  const g = await adminGrantKey(session);
+  return g ? { kind: "admin-grant", ...g } : null;
 }
 
 /**

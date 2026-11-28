@@ -13,13 +13,13 @@ import {
 import { getActiveProfile } from "./profiles.js";
 import { getSession } from "./state.js";
 import {
-  adminRootPubHex,
   bytesToHex,
   deriveAccountDeviceKeyFromSeed,
-  signWithAdminRoot,
 } from "../keystore.js";
 
 import { tr } from "./i18n.js";
+import { adminKeyFor } from "./adminRoot.js";
+import { isAdminByGrant } from "./adminByGrant.js";
 export async function signedDirectoryFetch(path, init = {}, deps = {}) {
   const session = deps.session ?? getSession();
   const profile = deps.profile ?? getActiveProfile();
@@ -126,7 +126,8 @@ export async function fetchDecryptedDirectory(deps = {}) {
 export async function updateAccountDisplayName(displayName, current, deps = {}) {
   const session = deps.session ?? getSession();
   const profile = deps.profile ?? getActiveProfile();
-  if (!isAdminRootKey(session?.adminRootSeed)) throw new Error("administrator authorization required");
+  const admin = await (deps.adminKeyFor ?? adminKeyFor)(session);
+  if (!admin) throw new Error("administrator authorization required");
   const issuedAt = Date.now();
   const revision = (current?.revision ?? 0) + 1;
   const encrypted = await encryptProfile(displayName, await deriveAccountProfileKey(session.umk), {
@@ -134,11 +135,11 @@ export async function updateAccountDisplayName(displayName, current, deps = {}) 
   });
   const unsigned = {
     accountId: profile.accountId, revision, keyVersion: 1, ...encrypted, issuedAt,
-    signerPubHex: await adminRootPubHex(session.adminRootSeed),
+    signerPubHex: admin.pubHex,
   };
   const envelope = {
     ...unsigned,
-    signatureHex: bytesToHex(await signWithAdminRoot(session.adminRootSeed, canonicalAccountProfile(unsigned))),
+    signatureHex: bytesToHex(await admin.sign(canonicalAccountProfile(unsigned))),
   };
   return putProfile(`/api/accounts/${encodeURIComponent(profile.accountId)}/profile`, {
     profile: envelope, expectedRevision: current?.revision ?? 0,
@@ -171,7 +172,8 @@ export async function updateSelfDisplayName(displayName, current, deps = {}) {
 export async function setManagedDeviceDisplayName(deviceId, displayName, locked, current, deps = {}) {
   const session = deps.session ?? getSession();
   const profile = deps.profile ?? getActiveProfile();
-  if (!isAdminRootKey(session?.adminRootSeed)) throw new Error("administrator authorization required");
+  const admin = await (deps.adminKeyFor ?? adminKeyFor)(session);
+  if (!admin) throw new Error("administrator authorization required");
   const issuedAt = Date.now();
   const revision = (current?.revision ?? 0) + 1;
   const encrypted = await encryptProfile(displayName, await deriveDeviceDirectoryKey(session.umk), {
@@ -179,11 +181,11 @@ export async function setManagedDeviceDisplayName(deviceId, displayName, locked,
   });
   const unsigned = {
     accountId: profile.accountId, deviceId, revision, keyVersion: 1, ...encrypted,
-    locked: !!locked, issuedAt, signerPubHex: await adminRootPubHex(session.adminRootSeed),
+    locked: !!locked, issuedAt, signerPubHex: admin.pubHex,
   };
   const envelope = {
     ...unsigned,
-    signatureHex: bytesToHex(await signWithAdminRoot(session.adminRootSeed, canonicalDeviceManagedProfile(unsigned))),
+    signatureHex: bytesToHex(await admin.sign(canonicalDeviceManagedProfile(unsigned))),
   };
   return putProfile(`/api/accounts/${encodeURIComponent(profile.accountId)}/devices/${deviceId}/managed-profile`, {
     profile: envelope, expectedRevision: current?.revision ?? 0,
@@ -193,7 +195,7 @@ export async function setManagedDeviceDisplayName(deviceId, displayName, locked,
 export async function removeManagedDeviceDisplayName(deviceId, current, deps = {}) {
   const session = deps.session ?? getSession();
   const profile = deps.profile ?? getActiveProfile();
-  if (!isAdminRootKey(session?.adminRootSeed)) throw new Error("administrator authorization required");
+  if (!isAdminRootKey(session?.adminRootSeed) && !isAdminByGrant(profile)) throw new Error("administrator authorization required");
   const path = `/api/accounts/${encodeURIComponent(profile.accountId)}/devices/${deviceId}/managed-profile`;
   const response = await signedDirectoryFetch(path, {
     method: "DELETE",

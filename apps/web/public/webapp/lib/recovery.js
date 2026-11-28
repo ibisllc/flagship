@@ -43,6 +43,7 @@ import {
   profileIdFromCloudName,
 } from "../keystore.js";
 import { getSession } from "./state.js";
+import { adminKeyFor } from "./adminRoot.js";
 import { buildRecoveryEnvelope, ciphertextMismatch, verifySignedRecord } from "./recoveryRecord.js";
 import { controlApex, recoveryOrigin } from "./apex.js";
 import { throwIfRateLimited } from "./rateLimited.js";
@@ -306,6 +307,7 @@ export async function deleteCloudRecovery(username) {
     fetchTokenHashHex: "00".repeat(32),
     prfSaltHashHex: "00".repeat(32),
     sign: (bytes) => signWithIrk(session.umk, bytes),
+    adminSign: await recoveryAdminSigner(session),
   });
   const del = await fetch(
     `${APEX}/api/recovery/by-username/${encodeURIComponent(username)}`,
@@ -516,6 +518,12 @@ export async function applyRecoveryUpdate(seed, username, update) {
   });
 }
 
+/** The admin's signer for a recovery record (the admin root, or an admin by grant's device key), or null. */
+async function recoveryAdminSigner(session) {
+  const admin = await adminKeyFor(session);
+  return admin ? (bytes) => admin.sign(bytes) : null;
+}
+
 async function uploadRecord({
   session, username, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64,
   fetchTokenHashHex, prfSaltHashHex, passkeyAttestationObject, authority, sign,
@@ -537,6 +545,7 @@ async function uploadRecord({
     fetchTokenHashHex,
     prfSaltHashHex,
     sign: sign ?? ((bytes) => signWithIrk(session.umk, bytes)),
+    adminSign: await recoveryAdminSigner(session),
   });
   // SEC-REPAIR-001: the passkey's public key rides beside the signed record; `.com` reads it from
   // the attestation object and checks the passkey before it ever releases this record.

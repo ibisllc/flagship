@@ -68,6 +68,7 @@ import { deviceGrantCanonicalBytes } from "./crossDevicePairing.js";
 import { getSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { canSignAdminOrders } from "./addServerGate.js";
+import { isAdminByGrant } from "./adminByGrant.js";
 import { serverTrust } from "./serverTrust.js";
 import {
   adminRootPubHex,
@@ -169,6 +170,9 @@ export async function ownPageSigner(deps = {}) {
   if (isAdminRootKey(seed)) {
     return { kind: "admin-root", pub: await adminRootPubHex(seed), sign: async (bytes) => bytesToHex(await signWithAdminRoot(seed, bytes)) };
   }
+  // Visitors check the page under the admin root itself, so an admin by grant does not publish it
+  // (docs/account-key-rotation.md "Bare admin root only").
+  if (isAdminByGrant(c.profile)) return null;
   const umk = umkOf(c).seed;
   const irk = await deriveIrkFromSeed(umk);
   return { kind: "irk", pub: bytesToHex(irk.publicKey), sign: async (bytes) => bytesToHex(await signWithIrk(umk, bytes)) };

@@ -18,6 +18,7 @@
 //
 // Must pass packages/protocol/test-vectors/app-access-orders/vectors.json.
 import { isAdminRootKey } from "./keyCustody.js";
+import { isAdminByGrant } from "./adminByGrant.js";
 import { tr } from "./i18n.js";
 
 export const TAG_APP_RANK = "flagship/app-rank/v1";
@@ -188,9 +189,9 @@ export const DEVICE_NOT_LISTED_NOTE = tr("Your server doesn't list this device y
 export const RANKS_UNKNOWN_NOTE = tr("Couldn't read your rank in this app from your server.");
 export const ADMIN_ONLY_MODE_NOTE = tr("Only an admin device can change who can open it.");
 
-/** Whether this unlocked session holds the account's admin root. */
+/** Whether this unlocked session is an admin: it holds the account's admin root, or an admin grant for its own key. */
 export function isAdminDevice(session) {
-  return isAdminRootKey(session?.adminRootSeed);
+  return isAdminRootKey(session?.adminRootSeed) || (!!session?.umk && isAdminByGrant());
 }
 
 /** The ranks this device may give a new invite. */

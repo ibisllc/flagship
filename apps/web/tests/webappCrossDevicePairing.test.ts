@@ -358,9 +358,9 @@ describe("crossDevicePairing — runAdminAddDevice (vouch + seal)", () => {
       protocolGrant(bundle.grant), fromHex(bundle.grantSignature), rootPub,
     )).toBe(true);
 
-    // The admit signature verifies under the account IRK (protocol).
-    const accountIrk = deriveIRK({ seed });
-    expect(verifyDeviceAdmit(out.admit as DeviceAdmit, fromHex(out.admitSigHex), accountIrk.publicKey)).toBe(true);
+    // An admin vouches for the admit: the admin root signs it, and the bundle names that signer (protocol).
+    expect(verifyDeviceAdmit(out.admit as DeviceAdmit, fromHex(out.admitSigHex), rootPub)).toBe(true);
+    expect(bundle.admitSignerPubHex).toBe(toHex(rootPub));
     expect(relay.close).toHaveBeenCalled();
   });
 
@@ -831,7 +831,7 @@ describe("crossDevicePairing — packages/protocol/test-vectors/device-pairing",
     // The webapp signs no hybrid companion, so its bundle carries every key but grantPqSignature.
     // No root in the bundle any more; it names the admin root's public key instead.
     expect(Object.keys(JSON.parse(new TextDecoder().decode(sealed!))).sort())
-      .toEqual([...all(V.bundleKeys).filter((x) => x !== "grantPqSignature" && x !== "wrappedAdminRoot"), "adminRootPubHex"].sort());
+      .toEqual([...all(V.bundleKeys).filter((x) => x !== "grantPqSignature" && x !== "wrappedAdminRoot")].sort());
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(200, {}));
     await postDeviceAdmit({
       username: "harry", admit: {}, admitSigHex: "a", grant: {}, grantSignatureHex: "b", profile: {},

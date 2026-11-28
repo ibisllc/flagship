@@ -24,7 +24,7 @@
 // The grace countdown + completion reuse loginTakeover.js (graceTimeline /
 // finishTakeover).
 
-import { initiateRePair, isCredentialRequiredError } from "./loginTakeover.js";
+import { adminSignatureFor, initiateRePair, isCredentialRequiredError } from "./loginTakeover.js";
 import { generateDeviceId } from "./accountMetadata.js";
 import { ensureRandomAccountDeviceSeed } from "../keystore.js";
 import { controlApex } from "./apex.js";
@@ -160,6 +160,7 @@ export async function runKeyfileImportTakeover(args) {
       oldIrkPubHex: oldIrk.pubHex,
       signHex: toHex(sig),
       oldIrkSignatureHex: toHex(oldIrkSig),
+      ...(await adminSignatureFor(message, args.adminSign !== undefined ? { adminSign: args.adminSign } : {}).then((h) => (h ? { adminSignatureHex: h } : {}))),
       issuedAt,
       fetch: args.fetch,
       baseUrl,

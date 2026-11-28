@@ -46,6 +46,7 @@ import { controlApex } from "./apex.js";
 import { throwIfRateLimited } from "./rateLimited.js";
 
 import { tr } from "./i18n.js";
+import { adminSignatureFor } from "./loginTakeover.js";
 /** Canonical-bytes tag — MUST match @flagship/protocol TAG_RE_PAIR_INITIATE. */
 export const TAG_RE_PAIR_INITIATE = "flagship/re-pair-initiate/v1";
 /** MUST match packages/protocol/src/recovery.ts TAG_RE_PAIR_COMPLETE. */
@@ -143,6 +144,7 @@ export async function runReplaceDeviceCeremony(args, deps = {}) {
     request: { username, newIrkPub: newIrkPubHex, oldIrkPub: oldIrkPubHex, issuedAt },
     signature: bytesToHex(sigBytes),
     oldIrkSignature: bytesToHex(oldSigBytes),
+    ...(await adminSignatureFor(canonical, deps.adminSign !== undefined ? { adminSign: deps.adminSign } : {}).then((h) => (h ? { adminSignature: h } : {}))),
   };
 
   async function post(body) {

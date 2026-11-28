@@ -1,5 +1,5 @@
 {
-  "about": "Adding a device over the pairing relay (owner rule 2026-10-16: admin devices only; a device without the admin root shows the line in `adminOnlyLine` and never opens a code). The admin device vouches with a flagship/device-admit/v2 admit signed by the account key (IRK), and signs a device grant for the new device's key: a MEMBER grant (memberScopes, signerRoot 'membership', signed by the IRK) or, when it promotes the device to admin, an admin grant (every scope, signerRoot 'admin-root', signed by the admin root, whose seed also rides in `wrappedAdminRoot`). The sealed relay bundle is JSON with exactly the keys in `bundleKeys`; the joining device checks the admit and the grant, signs its encrypted name (flagship/device-profile-self/v1) with its own key, and POSTs /api/users/<u>/devices/admit with exactly the keys in `postKeys` (a trailing ? marks a key sent only when present; `grantPqSignature` is the grant's hybrid companion, pq-suites.md §20, passed on unchanged); .com answers 400 'missing device bootstrap' without grant, grantSignature and profile. Grants last 90 days. Scopes sort by their index in DEVICE_SCOPES (scopeOrder), not alphabetically. Seeds are raw Ed25519 seeds.",
+  "about": "Adding a device over the pairing relay (owner rule 2026-10-16: admin devices only; a device without the admin root shows the line in `adminOnlyLine` and never opens a code). The admin device vouches with a flagship/device-admit/v2 admit: on an account that pins an admin root `.com` takes it only signed by an admin (the admin root, `admit.adminRootSignatureHex`, or an admin by grant's own device key) and the bundle names that signer in `admitSignerPubHex`; an account with no admin root (and an older app) signs it with the account key (IRK). It signs a device grant for the new device's key: a MEMBER grant (memberScopes, signerRoot 'membership', signed by the IRK) or, when it promotes the device to admin, an admin grant (every scope, signerRoot 'admin-root', signed by the admin root, whose seed also rides in `wrappedAdminRoot`). The sealed relay bundle is JSON with exactly the keys in `bundleKeys`; the joining device checks the admit and the grant, signs its encrypted name (flagship/device-profile-self/v1) with its own key, and POSTs /api/users/<u>/devices/admit with exactly the keys in `postKeys` (a trailing ? marks a key sent only when present; `grantPqSignature` is the grant's hybrid companion, pq-suites.md §20, passed on unchanged); .com answers 400 'missing device bootstrap' without grant, grantSignature and profile. Grants last 90 days. Scopes sort by their index in DEVICE_SCOPES (scopeOrder), not alphabetically. Seeds are raw Ed25519 seeds.",
   "adminOnlyLine": "Only an admin device of this account can add devices.",
   "keys": {
     "irkSeedHex": "1111111111111111111111111111111111111111111111111111111111111111",
@@ -31,9 +31,11 @@
     "umkSeedHex",
     "admit",
     "admitSig",
+    "admitSignerPubHex?",
     "irkPubHex",
     "grant",
     "grantSignature",
+    "adminRootPubHex?",
     "wrappedAdminRoot?",
     "grantPqSignature?"
   ],
@@ -55,7 +57,8 @@
       "issuedAt": 1760000000000
     },
     "canonical": "flagship/device-admit/v2|harry|10101010101010101010101010101010|d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48|1760000000000",
-    "signatureHex": "4df0e3727d06fa5cc307b45f8067109f00be4d872f41055920da3f7702ba71ab7303ad98b045eac82f9933bffbb7ac3c076f32df027c8adfe7d84d15a0bdcf07"
+    "signatureHex": "4df0e3727d06fa5cc307b45f8067109f00be4d872f41055920da3f7702ba71ab7303ad98b045eac82f9933bffbb7ac3c076f32df027c8adfe7d84d15a0bdcf07",
+    "adminRootSignatureHex": "24802e8e16a245d1c0c7c0f7a0fa8f70e39db4fb4a2ce7a564576b2a9132d6698ce3df7baa086e55ca4751f8439323d163c0647c486578f472ffe932cfb4b806"
   },
   "memberGrant": {
     "grant": {

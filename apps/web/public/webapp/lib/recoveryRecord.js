@@ -81,7 +81,7 @@ export async function escrowChange(newB64, heldDigestHex) {
  */
 export async function buildRecoveryEnvelope({
   op, username, authority, current, credentialIdHex, wrappedUmkB64, wrappedAdminRootB64, wrappedAcmeAccountKeyB64,
-  fetchTokenHashHex, prfSaltHashHex, wrappedUmkDigestHex, sign, now = Date.now,
+  fetchTokenHashHex, prfSaltHashHex, wrappedUmkDigestHex, sign, adminSign = null, now = Date.now,
 }) {
   const priorDigestHex = current ? (current.legacy ? "legacy" : current.digestHex) : "genesis";
   const generation = current && !current.legacy ? current.generation + 1 : 1;
@@ -105,9 +105,13 @@ export async function buildRecoveryEnvelope({
     issuedAt: now(),
   };
   const signature = hexOf(await sign(canonicalRecoveryRecordBytes(claim)));
+  // An account that pins an admin root also needs an admin's signature over the same record (the admin root, or
+  // an admin by grant's own device key): every device can derive the account key.
+  const adminSignature = adminSign && authority.adminRootPubHex !== "none" ? hexOf(await adminSign(canonicalRecoveryRecordBytes(claim))) : null;
   return {
     claim,
     signature,
+    ...(adminSignature ? { adminSignature } : {}),
     ...(wrappedUmkB64 ? { wrappedUmk: wrappedUmkB64 } : {}),
     ...(wrappedAdminRootB64 ? { wrappedAdminRoot: wrappedAdminRootB64 } : {}),
     ...(wrappedAcmeAccountKeyB64 ? { wrappedAcmeAccountKey: wrappedAcmeAccountKeyB64 } : {}),

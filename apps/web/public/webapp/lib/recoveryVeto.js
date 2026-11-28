@@ -52,8 +52,9 @@ export function renderRecoveryReview(snapshot, isAdmin, nowMs = Date.now()) {
 }
 
 /** Sign and submit the veto for the snapshot's attempt. The caller has already confirmed. */
-export async function submitRecoveryVeto({ username, pending, adminRootSeed }, deps = {}) {
-  if (!isAdminRootKey(adminRootSeed)) throw new Error("administrator authorization required");
+export async function submitRecoveryVeto({ username, pending, adminRootSeed, adminGrantKey = null }, deps = {}) {
+  // The admin root, or an admin by grant with its own device key (lib/adminByGrant.js).
+  if (!isAdminRootKey(adminRootSeed) && !adminGrantKey) throw new Error("administrator authorization required");
   const f = deps.fetch || fetch;
   const origin = deps.origin || controlApex();
   const req = {
@@ -61,10 +62,12 @@ export async function submitRecoveryVeto({ username, pending, adminRootSeed }, d
     newIrkPubHex: pending.newIrkPub,
     initiatedAt: pending.initiatedAt,
     completesAt: pending.completesAt,
-    vetoerPubHex: await (deps.adminRootPubHex || adminRootPubHex)(adminRootSeed),
+    vetoerPubHex: isAdminRootKey(adminRootSeed) ? await (deps.adminRootPubHex || adminRootPubHex)(adminRootSeed) : adminGrantKey.pubHex,
     issuedAt: (deps.now || Date.now)(),
   };
-  const sig = await (deps.signWithAdminRoot || signWithAdminRoot)(adminRootSeed, canonicalRePairVetoBytes(req));
+  const sig = isAdminRootKey(adminRootSeed)
+    ? await (deps.signWithAdminRoot || signWithAdminRoot)(adminRootSeed, canonicalRePairVetoBytes(req))
+    : await adminGrantKey.sign(canonicalRePairVetoBytes(req));
   const resp = await f(`${origin}/api/users/${encodeURIComponent(username)}/re-pair/veto`, {
     method: "POST",
     headers: { "content-type": "application/json" },

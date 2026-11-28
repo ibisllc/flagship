@@ -11,6 +11,7 @@
 import { isAdminRootKey } from "./keyCustody.js";
 import { bytesToHex } from "../keystore.js";
 import { signAdminOrder } from "./adminSigning.js";
+import { adminKeyFor } from "./adminRoot.js";
 import { tr } from "./i18n.js";
 
 export const TAG_BOX_RELEASE = "flagship/box-release/v1";
@@ -49,8 +50,13 @@ export function makeBoxRelease({ serverDomain, stkPubHex, issuedAt, random = (n)
  * the classical signature only; the default also adds `pqSignature` when it can.
  */
 export async function signBoxRelease(order, adminRootSeed, sign) {
-  if (!isAdminRootKey(adminRootSeed)) throw new Error(RELEASE_ADMIN_ONLY);
   const canonical = canonicalBoxRelease(order);
+  if (!isAdminRootKey(adminRootSeed)) {
+    // An admin by grant signs with its own account device key (lib/adminByGrant.js).
+    const admin = await adminKeyFor();
+    if (!admin || sign) throw new Error(RELEASE_ADMIN_ONLY);
+    return { order: { ...order }, signatureHex: bytesToHex(await admin.sign(canonical)) };
+  }
   if (sign) return { order: { ...order }, signatureHex: bytesToHex(await sign(adminRootSeed, canonical)) };
   const s = await signAdminOrder(adminRootSeed, canonical);
   return { order: { ...order }, signatureHex: s.signatureHex, ...(s.pqSignature ? { pqSignature: s.pqSignature } : {}) };

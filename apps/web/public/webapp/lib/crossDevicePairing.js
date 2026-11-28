@@ -486,7 +486,10 @@ export async function runAdminAddDevice(deps) {
   if (!(seed instanceof Uint8Array) || seed.length !== 32) {
     throw new Error("runAdminAddDevice: account seed unavailable");
   }
-  if (!isAdminRootKey(deps.adminRootSeed)) throw new Error(ADD_DEVICE_ADMIN_ONLY);
+  // An admin by grant (lib/adminByGrant.js) adds member devices with its own device key; only a holder of the
+  // admin root promotes another admin.
+  const grantKey = isAdminRootKey(deps.adminRootSeed) ? null : (deps.adminGrantKey ?? null);
+  if (!isAdminRootKey(deps.adminRootSeed) && !grantKey) throw new Error(ADD_DEVICE_ADMIN_ONLY);
   // Slice D (D-4): promote-at-add-time seals the admin master root INTO the
   // bundle so the new device becomes a bare-root admin. Only meaningful when
   // the caller opts in (default OFF) AND this admin device actually holds the
@@ -523,25 +526,24 @@ export async function runAdminAddDevice(deps) {
     newDevicePubHex: peer.devicePubHex,
     now,
   });
-  const admitSigHex = await signAdmit({
-    admit,
-    seed,
-    signWithIrk: deps.signWithIrk,
-    bytesToHex: toHex,
-  });
+  // An admin vouches for the admit (`.com` takes no account-key vouch on an account with an admin root).
+  const admitBytes = deviceAdmitCanonicalBytes(admit);
+  const admitSigHex = toHex(grantKey ? await grantKey.sign(admitBytes) : await deps.signWithAdminRoot(adminRootSeed, admitBytes));
+  const admitSignerPubHex = grantKey ? grantKey.pubHex : await (deps.adminRootPubHexOf || ksAdminRootPubHex)(adminRootSeed);
 
   // The device grant: signed by the account key for a member device, by the
   // admin root when promoting (`.com` checks it under the matching key).
-  const grant = buildDeviceGrant({ admit, promoted: promoteAdmin, grantId: deps.grantId });
+  const grant = { ...buildDeviceGrant({ admit, promoted: promoteAdmin, grantId: deps.grantId }), ...(grantKey ? { signerRoot: "membership" } : {}) };
   const grantBytes = deviceGrantCanonicalBytes(grant);
   // Promoting signs an `admin` grant for the new device's own key with the admin root (one passkey prompt,
   // after the SAS was confirmed). The root itself stays here: it is never sealed into the bundle any more, so
   // a promoted device that is later lost holds no copy of it (docs/account-key-rotation.md).
   // Member grants are signed by the admin root too (`.com` caps account-key-signed grants to member scopes,
   // and every holder of the account key can make those).
-  const grantSig = await deps.signWithAdminRoot(adminRootSeed, grantBytes);
+  // An admin by grant signs a member grant with the account key instead (`.com` takes that for member scopes).
+  const grantSig = grantKey ? await deps.signWithIrk(seed, grantBytes) : await deps.signWithAdminRoot(adminRootSeed, grantBytes);
   // Every bundle names the admin root: the joining device pins it (the bundle is SAS-authenticated).
-  const adminRootPubHexForBundle = await (deps.adminRootPubHexOf || ksAdminRootPubHex)(adminRootSeed);
+  const adminRootPubHexForBundle = grantKey ? (deps.pinnedAdminRootHex ?? null) : await (deps.adminRootPubHexOf || ksAdminRootPubHex)(adminRootSeed);
   const irkPubHex = String(deps.irkPubHex ?? "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(irkPubHex)) throw new Error("runAdminAddDevice: account key unavailable");
 
@@ -555,6 +557,7 @@ export async function runAdminAddDevice(deps) {
     umkSeedHex: toHex(seed),
     admit,
     admitSig: admitSigHex,
+    admitSignerPubHex,
     irkPubHex,
     grant,
     grantSignature: toHex(grantSig),
@@ -641,6 +644,9 @@ export function parseSealedBundle(plaintext, opts = {}) {
     adminRootPubHex: typeof parsed.adminRootPubHex === "string" && /^[0-9a-f]{64}$/i.test(parsed.adminRootPubHex)
       ? parsed.adminRootPubHex.toLowerCase()
       : null,
+    admitSignerPubHex: typeof parsed.admitSignerPubHex === "string" && /^[0-9a-f]{64}$/i.test(parsed.admitSignerPubHex)
+      ? parsed.admitSignerPubHex.toLowerCase()
+      : null,
   };
 }
 
@@ -713,7 +719,7 @@ export async function runIncomingJoin(deps) {
 
   // 1 — parse the sealed bundle (carries the OPTIONAL sealed admin root when
   // the admin promoted this device, Slice D D-4).
-  const { seed, admit, admitSigHex, adminRootSeed, grant, grantSignatureHex, grantPqSignature, adminRootPubHex: bundleRootHex } =
+  const { seed, admit, admitSigHex, adminRootSeed, grant, grantSignatureHex, grantPqSignature, adminRootPubHex: bundleRootHex, admitSignerPubHex } =
     parseSealedBundle(deps.bundlePlaintext, { hexToBytes });
   const username = admit?.username;
   if (!username) throw new Error("admit missing username");
@@ -740,13 +746,13 @@ export async function runIncomingJoin(deps) {
     fetch: deps.fetch,
     baseUrl: deps.baseUrl,
   });
-  const ok = await verify({
-    admit,
-    admitSigHex,
-    irkPubHex,
-    verifyEd25519: deps.verifyEd25519,
-    hexToBytes,
-  });
+  // The admit is vouched for by an admin (the admin root or an admin's own device key, both named by the
+  // SAS-authenticated bundle), or by the account key from an app that predates that.
+  let ok = false;
+  for (const signer of [irkPubHex, bundleRootHex, admitSignerPubHex]) {
+    if (ok || !signer) continue;
+    ok = await verify({ admit, admitSigHex, irkPubHex: signer, verifyEd25519: deps.verifyEd25519, hexToBytes });
+  }
   if (!ok) throw new Error("admit signature did not verify under the account key");
   let grantAuthorityHex = null;
   if (grant.signerRoot === "membership") grantAuthorityHex = irkPubHex;

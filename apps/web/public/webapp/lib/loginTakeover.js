@@ -41,6 +41,8 @@
 // unit-testable without IndexedDB / the DOM / the network / a real
 // passkey.
 
+import { adminKeyFor } from "./adminRoot.js";
+import { getSession } from "./state.js";
 import { rePairRefusalText } from "./rePairRefusal.js";
 import { controlApex } from "./apex.js";
 import { throwIfRateLimited } from "./rateLimited.js";
@@ -176,6 +178,24 @@ export async function collectRecoveryFactor(inlinePrompt) {
  *  }} args
  *  @returns {Promise<object>}
  */
+/**
+ * The admin's signature over a re-pair initiate, when this browser now holds the admin root (restored from the
+ * cloud escrow) or is an admin by grant: hex, or undefined. `deps.adminSign(bytes)` overrides it (tests).
+ */
+export async function adminSignatureFor(message, deps = {}) {
+  try {
+    if (typeof deps.adminSign === "function") {
+      const s = await deps.adminSign(message);
+      return s ? (deps.bytesToHex || defaultBytesToHex)(s) : undefined;
+    }
+    if (deps.adminSign === null) return undefined;
+    const admin = await adminKeyFor(getSession());
+    return admin ? (deps.bytesToHex || defaultBytesToHex)(await admin.sign(message)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function initiateRePair(args) {
   const f = args.fetch || fetch;
   const baseUrl = args.baseUrl || APEX;
@@ -193,6 +213,9 @@ export async function initiateRePair(args) {
     ...(args.oldIrkSignatureHex
       ? { oldIrkSignature: args.oldIrkSignatureHex }
       : {}),
+    // On an account that pins an admin root the account key alone is no credential: an admin signs the same
+    // bytes (the admin root, e.g. restored from the cloud escrow, or an admin by grant's device key).
+    ...(args.adminSignatureHex ? { adminSignature: args.adminSignatureHex } : {}),
   };
   const resp = await f(
     `${baseUrl}/api/users/${encodeURIComponent(args.username)}/re-pair`,
@@ -370,6 +393,7 @@ export async function runTakeover(resolution, deps) {
   // proof rides whenever the caller collected one — #52 made the
   // Worker require it on SINGLE accounts too when a second factor is
   // enrolled, so the proof is no longer multi-only.
+  const adminSignatureHex = await adminSignatureFor(message, deps);
   const initiateArgs = {
     username,
     newIrkPubHex,
@@ -378,6 +402,7 @@ export async function runTakeover(resolution, deps) {
     totpProof: deps.totpProof,
     recoveryProof,
     oldIrkSignatureHex,
+    ...(adminSignatureHex ? { adminSignatureHex } : {}),
     issuedAt,
     fetch: deps.fetch,
     baseUrl: deps.baseUrl,

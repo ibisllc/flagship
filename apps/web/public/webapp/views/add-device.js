@@ -33,6 +33,8 @@ import {
   ADD_DEVICE_ADMIN_ONLY,
 } from "../lib/crossDevicePairing.js";
 import { makeAdminRelay } from "../lib/pairingRelay.js";
+import { adminGrantKey } from "../lib/adminByGrant.js";
+import { pinnedAdminRoot } from "../lib/accountKeyChange.js";
 
 import { tr } from "../lib/i18n.js";
 registerView("view-add-device");
@@ -145,6 +147,8 @@ async function startPairing() {
       bytesToHex,
       promoteAdmin,
       adminRootSeed: session.adminRootSeed ?? null,
+      adminGrantKey: await adminGrantKey(session),
+      pinnedAdminRootHex: pinnedAdminRoot(session.username),
       relay,
       onJoinLink: (link) => { void renderQr(link); },
     });

@@ -15,6 +15,8 @@ import {
   persistAdminRootSeed,
   persistReceiveKeySeed,
   putPendingRotation,
+  signWithAdminRoot,
+  signWithIrk,
 } from "../keystore.js";
 import { getSession, unlockSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
@@ -28,7 +30,9 @@ import {
   postRotation,
   receiveAccountKey,
   resumePendingRotation,
+  upkeepAdminRootPin,
 } from "./accountKeyChange.js";
+import { rememberAdminGrant } from "./adminByGrant.js";
 import { isAdminRootKey } from "./keyCustody.js";
 import { tr } from "./i18n.js";
 
@@ -56,6 +60,9 @@ export function accountKeyDeps(overrides = {}) {
     fetchAccountKeys: (u) => fetchAccountKeys(u),
     postRotation: (u, body) => postRotation(u, body),
     markRotationDone,
+    adminRootPubHex: (seed) => adminRootPubHex(seed),
+    signWithIrk: (umk, bytes) => signWithIrk(umk, bytes),
+    signWithAdminRoot: (seed, bytes) => signWithAdminRoot(seed, bytes),
     ...overrides,
   };
 }
@@ -179,6 +186,14 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
         // move: one passkey prompt). A closed prompt is asked again a day later, not on every foreground.
         await migrateOnce({ session: getSession(), profile }, deps).catch(() => "failed");
         await ensureReceiveKey({ session: getSession(), profile }, deps).catch(() => "failed");
+        // A browser that joined before browsers pinned the admin root pins it now, and an admin browser publishes
+        // the account key's statement of it; then an admin by grant learns (or loses) its standing.
+        await upkeepAdminRootPin({ session: getSession(), profile }, deps).catch(() => "failed");
+        if (!isAdminRootKey(getSession()?.adminRootSeed)) {
+          await (deps.fetchDirectory ?? fetchDecryptedDirectory)()
+            .then((directory) => rememberAdminGrant({ session: getSession(), profile, directory }))
+            .catch(() => false);
+        }
       }
     } catch (e) {
       console.error("account key upkeep failed", e);

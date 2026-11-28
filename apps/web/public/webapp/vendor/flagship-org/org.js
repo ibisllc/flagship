@@ -1300,15 +1300,38 @@ function rememberRejected(key) {
   }
   REJECTED.set(key, true);
 }
-function safeVerify(sig, msg, pub, opts2) {
+var L3 = ed25519_CURVE.n;
+function leNumber(b) {
+  let n = 0n;
+  for (let i = b.length - 1; i >= 0; i--) n = n << 8n | BigInt(b[i]);
+  return n;
+}
+function strictVerify(sig, msg, pub) {
+  if (sig.length !== 64 || pub.length !== 32) return false;
+  try {
+    const A = Point.fromHex(pub, false);
+    if (A.isSmallOrder()) return false;
+    const rBytes = sig.subarray(0, 32);
+    const R = Point.fromHex(rBytes, false);
+    const S = leNumber(sig.subarray(32));
+    if (S >= L3) return false;
+    const k = etc.mod(leNumber(sha5122(etc.concatBytes(rBytes, pub, msg))), L3);
+    const sB = S === 0n ? Point.ZERO : Point.BASE.multiply(S);
+    return sB.equals(R.add(A.multiply(k, false)));
+  } catch {
+    return false;
+  }
+}
+function safeVerify(sig, msg, pub) {
   try {
     const pubBytes = pubBytesOf(pub);
     if (!isAcceptableEd25519PublicKey(pubBytes)) return false;
-    if (opts2 !== void 0) return verify(sig, msg, pub, opts2);
-    const key = tripleKey(asBytes(sig), asBytes(msg), pubBytes);
+    const sigBytes = asBytes(sig);
+    const msgBytes = asBytes(msg);
+    const key = tripleKey(sigBytes, msgBytes, pubBytes);
     if (VERIFIED.has(key)) return true;
     if (REJECTED.has(key)) return false;
-    const ok = verify(sig, msg, pub);
+    const ok = strictVerify(sigBytes, msgBytes, pubBytes);
     if (ok) remember(key);
     else rememberRejected(key);
     return ok;
@@ -1325,7 +1348,7 @@ var edHardened = new Proxy(ed25519_exports, {
   get(target, prop, receiver) {
     if (prop === "verify") return safeVerify;
     if (prop === "verifyAsync") {
-      return async (sig, msg, pub, opts2) => safeVerify(sig, msg, pub, opts2);
+      return async (sig, msg, pub) => safeVerify(sig, msg, pub);
     }
     if (prop === "sign") return opaqueSign;
     if (prop === "signAsync") return async (msg, priv) => opaqueSign(msg, priv);
@@ -4435,7 +4458,7 @@ function RejNTTPoly(xof_) {
 }
 function getDilithium(opts_) {
   const opts2 = opts_;
-  const { K, L: L3, GAMMA1, GAMMA2, TAU, ETA, OMEGA } = opts2;
+  const { K, L: L4, GAMMA1, GAMMA2, TAU, ETA, OMEGA } = opts2;
   const { CRH_BYTES, TR_BYTES, C_TILDE_BYTES, XOF128: XOF1282, XOF256: XOF2562, securityLevel } = opts2;
   if (![2, 4].includes(ETA))
     throw new Error("Wrong ETA");
@@ -4517,8 +4540,8 @@ function getDilithium(opts_) {
   const W1Coder = polyCoder2(GAMMA2 === GAMMA2_1 ? 6 : 4);
   const W1Vec = vecCoder(W1Coder, K);
   const publicCoder = splitCoder("publicKey", 32, vecCoder(T1Coder, K));
-  const secretCoder = splitCoder("secretKey", 32, 32, TR_BYTES, vecCoder(ETACoder, L3), vecCoder(ETACoder, K), vecCoder(T0Coder, K));
-  const sigCoder = splitCoder("signature", C_TILDE_BYTES, vecCoder(ZCoder, L3), hintCoder);
+  const secretCoder = splitCoder("secretKey", 32, 32, TR_BYTES, vecCoder(ETACoder, L4), vecCoder(ETACoder, K), vecCoder(T0Coder, K));
+  const sigCoder = splitCoder("signature", C_TILDE_BYTES, vecCoder(ZCoder, L4), hintCoder);
   const CoefFromHalfByte = ETA === 2 ? (n) => n < 15 ? 2 - n % 5 : false : (n) => n < 9 ? 4 - n : false;
   function RejBoundedPoly(xof_) {
     const xof = xof_;
@@ -4611,14 +4634,14 @@ function getDilithium(opts_) {
       if (randSeed)
         cleanBytes(seed);
       seedDst[32] = K;
-      seedDst[33] = L3;
+      seedDst[33] = L4;
       const [rho, rhoPrime, K_] = seedCoder.decode(shake256(seedDst, { dkLen: seedCoder.bytesLen }));
       const xofPrime = XOF2562(rhoPrime);
       const s1 = [];
-      for (let i = 0; i < L3; i++)
+      for (let i = 0; i < L4; i++)
         s1.push(RejBoundedPoly(xofPrime.get(i & 255, i >> 8 & 255)));
       const s2 = [];
-      for (let i = L3; i < L3 + K; i++)
+      for (let i = L4; i < L4 + K; i++)
         s2.push(RejBoundedPoly(xofPrime.get(i & 255, i >> 8 & 255)));
       const s1Hat = s1.map((i) => crystals2.NTT.encode(i.slice()));
       const t0 = [];
@@ -4627,7 +4650,7 @@ function getDilithium(opts_) {
       const t2 = newPoly(N3);
       for (let i = 0; i < K; i++) {
         cleanBytes(t2);
-        for (let j = 0; j < L3; j++) {
+        for (let j = 0; j < L4; j++) {
           const aij = RejNTTPoly(xof.get(j, i));
           polyAdd2(t2, MultiplyNTTs2(aij, s1Hat[j]));
         }
@@ -4655,7 +4678,7 @@ function getDilithium(opts_) {
       const tmp = newPoly(N3);
       for (let i = 0; i < K; i++) {
         tmp.fill(0);
-        for (let j = 0; j < L3; j++) {
+        for (let j = 0; j < L4; j++) {
           const aij = RejNTTPoly(xof.get(j, i));
           polyAdd2(tmp, MultiplyNTTs2(aij, s1Hat[j]));
         }
@@ -4692,12 +4715,12 @@ function getDilithium(opts_) {
       const xof = XOF1282(rho);
       for (let i = 0; i < K; i++) {
         const pv = [];
-        for (let j = 0; j < L3; j++)
+        for (let j = 0; j < L4; j++)
           pv.push(RejNTTPoly(xof.get(j, i)));
         A.push(pv);
       }
       xof.clean();
-      for (let i = 0; i < L3; i++)
+      for (let i = 0; i < L4; i++)
         crystals2.NTT.encode(s1[i]);
       for (let i = 0; i < K; i++) {
         crystals2.NTT.encode(s2[i]);
@@ -4715,13 +4738,13 @@ function getDilithium(opts_) {
       const x256 = XOF2562(rhoprime, ZCoder.bytesLen);
       main_loop: for (let kappa = 0; ; ) {
         const y = [];
-        for (let i = 0; i < L3; i++, kappa++)
+        for (let i = 0; i < L4; i++, kappa++)
           y.push(ZCoder.decode(x256.get(kappa & 255, kappa >> 8)()));
         const z = y.map((i) => crystals2.NTT.encode(i.slice()));
         const w = [];
         for (let i = 0; i < K; i++) {
           const wi = newPoly(N3);
-          for (let j = 0; j < L3; j++)
+          for (let j = 0; j < L4; j++)
             polyAdd2(wi, MultiplyNTTs2(A[i][j], z[j]));
           crystals2.NTT.decode(wi);
           w.push(wi);
@@ -4730,7 +4753,7 @@ function getDilithium(opts_) {
         const cTilde = shake256.create({ dkLen: C_TILDE_BYTES }).update(mu).update(W1Vec.encode(w1)).digest();
         const cHat = crystals2.NTT.encode(SampleInBall(cTilde));
         const cs1 = s1.map((i) => MultiplyNTTs2(i, cHat));
-        for (let i = 0; i < L3; i++) {
+        for (let i = 0; i < L4; i++) {
           polyAdd2(crystals2.NTT.decode(cs1[i]), y[i]);
           if (polyChknorm(cs1[i], GAMMA1 - BETA)) {
             cleanBytes(cTilde, cs1, cHat, w1, w, z, y);
@@ -4781,7 +4804,7 @@ function getDilithium(opts_) {
       const [cTilde, z, h2] = sigCoder.decode(sig);
       if (h2 === false)
         return false;
-      for (let i = 0; i < L3; i++)
+      for (let i = 0; i < L4; i++)
         if (polyChknorm(z[i], GAMMA1 - BETA))
           return false;
       const mu = externalMu ? msg : (
@@ -4790,14 +4813,14 @@ function getDilithium(opts_) {
       );
       const c = crystals2.NTT.encode(SampleInBall(cTilde));
       const zNtt = z.map((i) => i.slice());
-      for (let i = 0; i < L3; i++)
+      for (let i = 0; i < L4; i++)
         crystals2.NTT.encode(zNtt[i]);
       const wTick1 = [];
       const xof = XOF1282(rho);
       for (let i = 0; i < K; i++) {
         const ct12d = MultiplyNTTs2(crystals2.NTT.encode(polyShiftl(t1[i])), c);
         const Az = newPoly(N3);
-        for (let j = 0; j < L3; j++) {
+        for (let j = 0; j < L4; j++) {
           const aij = RejNTTPoly(xof.get(j, i));
           polyAdd2(Az, MultiplyNTTs2(aij, zNtt[j]));
         }

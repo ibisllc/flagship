@@ -14,6 +14,7 @@
 // (shared vectors: packages/protocol/test-vectors/serving-authority/vectors.json).
 
 import { isAdminRootKey } from "./keyCustody.js";
+import { adminGrantKey, isAdminByGrant } from "./adminByGrant.js";
 import {
   activeProfileId,
   bytesToHex,
@@ -240,6 +241,10 @@ export function servingSigner(session = getSession(), profile = getActiveProfile
   if (isDemoProfile(profile)) {
     const umk = session.umk;
     return { kind: "irk", sign: (bytes) => signWithIrk(umk, bytes) };
+  }
+  // An admin by grant signs with its own account device key (lib/adminByGrant.js).
+  if (isAdminByGrant(profile)) {
+    return { kind: "admin", sign: async (bytes) => (await adminGrantKey(session, profile)).sign(bytes) };
   }
   return null;
 }

@@ -445,3 +445,37 @@ export function verifyRekey(build, signatureHex, signerPubHex) {
   }
   return verifyEd(signatureHex, msg, signerPubHex);
 }
+
+// ── The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later") ──
+
+export const TAG_ADMIN_ROOT_ATTESTATION = "flagship/admin-root-attestation/v1";
+
+/** `flagship/admin-root-attestation/v1|username|keyEpoch|irkPubHex|adminRootPubHex|issuedAt`. */
+export function canonicalAdminRootAttestation(a) {
+  const u = String(a?.username ?? "");
+  need(u.length > 0 && !/[|\x00-\x1f\x7f]/.test(u), "username");
+  hex32(a.irkPubHex, "irkPubHex");
+  hex32(a.adminRootPubHex, "adminRootPubHex");
+  need(a.irkPubHex !== a.adminRootPubHex, "adminRootPubHex (is the account key)");
+  return te.encode([TAG_ADMIN_ROOT_ATTESTATION, u.toLowerCase(), uint(a.keyEpoch, "keyEpoch"), a.irkPubHex, a.adminRootPubHex, uint(a.issuedAt, "issuedAt")].join("|"));
+}
+
+/**
+ * The admin root a signed attestation vouches for, checked under the account key this device derives itself
+ * (`expect.irkPubHex`) at the account's epoch, or null.
+ */
+export function verifyAdminRootAttestation(signed, expect) {
+  const a = signed?.attestation;
+  if (!a || typeof a !== "object") return null;
+  if (String(a.username).toLowerCase() !== String(expect.username).toLowerCase()) return null;
+  if (a.keyEpoch !== expect.keyEpoch || a.irkPubHex !== String(expect.irkPubHex).toLowerCase()) return null;
+  let msg;
+  try {
+    msg = canonicalAdminRootAttestation(a);
+  } catch {
+    return null;
+  }
+  if (!verifyEd(signed.irkSignatureHex, msg, a.irkPubHex)) return null;
+  if (!verifyEd(signed.adminRootSignatureHex, msg, a.adminRootPubHex)) return null;
+  return a.adminRootPubHex;
+}

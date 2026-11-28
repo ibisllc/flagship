@@ -611,7 +611,11 @@
 //       the zone from the box name we post to), so two accounts hosting one app id can't link a visitor.
 //       The username claim signs flagship/claim-username/v2, which binds the AID and admin-root keys it carries.
 //       Ed25519 sync verify is strict (S < L, canonical R and A, cofactorless); quantum-safe by default is labelled.
-const SHELL_VERSION = "v264";
+//  v265: an admin promoted by grant signs admin orders, profiles, vetoes, recovery writes and device admits with
+//       its own device key (precaches lib/adminByGrant.js); a browser without an admin-root pin pins the one the
+//       account key vouches for (flagship/admin-root-attestation/v1, lib/accountKeyChange.js and
+//       lib/accountKeyRotation.js precached); a backup's account slot also opens with a retired account key.
+const SHELL_VERSION = "v265";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -773,6 +777,9 @@ const OPTIONAL_SHELL = [
   "/lib/accountResolve.js",
   "/lib/activeOperations.js",
   "/lib/adminRoot.js",
+  "/lib/adminByGrant.js",
+  "/lib/accountKeyChange.js",
+  "/lib/accountKeyRotation.js",
   "/lib/addServerGate.js",
   "/lib/adminRootRotation.js",
   "/lib/adminRootTransfer.js",
