@@ -228,4 +228,24 @@ final class AccountKeyRotationVectorTests: XCTestCase {
                                                    devicePubHex: s(c["devicePubHex"])), c["derived"] as! Bool, s(c["name"]))
         }
     }
+
+    func testAdminRootAttestation() throws {
+        let a = o(try vectors()["adminRootAttestation"])
+        let f = o(a["fields"])
+        let msg = try A.canonicalAdminRootAttestation(username: s(f["username"]), keyEpoch: i64(f["keyEpoch"]), irkPubHex: s(f["irkPubHex"]),
+                                                      adminRootPubHex: s(f["adminRootPubHex"]), issuedAt: i64(f["issuedAt"]))
+        XCTAssertEqual(String(decoding: msg, as: UTF8.self), s(a["canonical"]))
+        let signed = try A.signAdminRootAttestation(username: s(f["username"]), keyEpoch: i64(f["keyEpoch"]), irkPubHex: s(f["irkPubHex"]),
+                                                    adminRootPubHex: s(f["adminRootPubHex"]), issuedAt: i64(f["issuedAt"]),
+                                                    irk: try A.seedSigner(b(a["irkSeedHex"])), adminRoot: try A.seedSigner(b(a["adminRootSeedHex"])))
+        // CryptoKit's Ed25519 signatures are randomized: the round trip verifies instead of matching bytes.
+        XCTAssertEqual(A.verifyAdminRootAttestation(signed, username: s(f["username"]), keyEpoch: i64(f["keyEpoch"]), irkPubHex: s(f["irkPubHex"])),
+                       s(f["adminRootPubHex"]))
+        for c in (a["cases"] as! [[String: Any]]) {
+            let e = o(c["expect"])
+            XCTAssertEqual(A.verifyAdminRootAttestation(o(c["signed"]), username: s(e["username"]), keyEpoch: i64(e["keyEpoch"]), irkPubHex: s(e["irkPubHex"])),
+                           c["pinned"] as? String, s(c["name"]))
+        }
+    }
 }
+

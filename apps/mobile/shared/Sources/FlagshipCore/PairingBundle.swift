@@ -50,6 +50,9 @@ public struct PairingBundle: Codable, Equatable, Sendable {
     /// member's grant with the root too; the incoming device verifies the grant under this key and pins it for
     /// account key rotations (docs/account-key-rotation.md). Absent in bundles from older admins.
     public let adminRootPubHex: String?
+    /// The key that signed the admit (the admin root, or an admin by grant's own device key), hex: `.com` takes an
+    /// admit only from an admin on an account that pins an admin root (docs/account-key-rotation.md).
+    public let admitSignerPubHex: String?
 
     public struct AdmitFields: Codable, Equatable, Sendable {
         public let username: String
@@ -90,7 +93,8 @@ public struct PairingBundle: Codable, Equatable, Sendable {
         grantSignature: String,
         wrappedAdminRoot: String? = nil,
         grantPqSignature: PqSignatureWire? = nil,
-        adminRootPubHex: String? = nil
+        adminRootPubHex: String? = nil,
+        admitSignerPubHex: String? = nil
     ) {
         self.umkSeedHex = umkSeedHex
         self.admit = admit
@@ -101,6 +105,7 @@ public struct PairingBundle: Codable, Equatable, Sendable {
         self.wrappedAdminRoot = wrappedAdminRoot
         self.grantPqSignature = grantPqSignature
         self.adminRootPubHex = adminRootPubHex
+        self.admitSignerPubHex = admitSignerPubHex
     }
 
     public func encoded() throws -> Data {

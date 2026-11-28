@@ -255,7 +255,7 @@ public final class SettingsViewModel {
     /// confirmation first; this is only the signing step.
     public func vetoPendingRecovery(
         adminRootKey: (String) async throws -> Curve25519.Signing.PrivateKey = { reason in
-            try await Keystore.adminRootKey(reason: reason)
+            try await Keystore.adminSigningKey(reason: reason)
         }
     ) async -> RecoveryVetoOutcome {
         guard let username = currentUsername(), !username.isEmpty,
@@ -324,7 +324,7 @@ public final class SettingsViewModel {
         let path = "/api/accounts/\(username.lowercased())/profile"
         do {
             let context = try await directoryContext(method: "PUT", path: path, reason: String(localized: "Rename this account"))
-            let admin = try await Keystore.adminRootKey(reason: String(localized: "Rename this account"))
+            let admin = try await Keystore.adminSigningKey(reason: String(localized: "Rename this account"))
             let signerPub = HexUtil.encode(admin.publicKey.rawRepresentation)
             let ciphertext = try AccountMetadata.encrypt(
                 displayName: displayName,
@@ -394,7 +394,7 @@ public final class SettingsViewModel {
         let path = "/api/accounts/\(username.lowercased())/devices/\(deviceId)/managed-profile"
         do {
             let context = try await directoryContext(method: "PUT", path: path, reason: String(localized: "Manage this device name"))
-            let admin = try await Keystore.adminRootKey(reason: String(localized: "Manage this device name"))
+            let admin = try await Keystore.adminSigningKey(reason: String(localized: "Manage this device name"))
             let signerPub = HexUtil.encode(admin.publicKey.rawRepresentation)
             let ciphertext = try AccountMetadata.encrypt(
                 displayName: displayName,
@@ -428,7 +428,7 @@ public final class SettingsViewModel {
         else { return false }
         let path = "/api/accounts/\(username.lowercased())/devices/\(deviceId)/managed-profile"
         do {
-            _ = try await Keystore.adminRootKey(reason: String(localized: "Remove the managed device name"))
+            _ = try await Keystore.adminSigningKey(reason: String(localized: "Remove the managed device name"))
             let context = try await directoryContext(method: "DELETE", path: path, reason: String(localized: "Remove the managed device name"))
             try await server.deleteDeviceManagedProfile(
                 accountId: username, deviceId: deviceId,

@@ -92,7 +92,8 @@ final class DevicePairingVectorTests: XCTestCase {
                          scopes: DeviceCapabilityGrantEnvelope.memberScopes, issuedAt: 1, expiresAt: 2,
                          signerRoot: "membership"),
             grantSignature: "01", wrappedAdminRoot: "02",
-            grantPqSignature: PqSignatureWire(suite: "s", signature: "03")
+            grantPqSignature: PqSignatureWire(suite: "s", signature: "03"),
+            adminRootPubHex: "04", admitSignerPubHex: "05"
         )
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: try bundle.encoded()) as? [String: Any])
         let want = Set((v["bundleKeys"] as! [String]).map { $0.hasSuffix("?") ? String($0.dropLast()) : $0 })

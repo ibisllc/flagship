@@ -89,8 +89,8 @@ public final class MigrationViewModel {
         self.pollIntervalNs = pollIntervalNs
         self.signer = signer ?? { reason in
             let irk = try await Keystore.deriveIRK(reason: reason)
-            let orderKey = Keystore.hasAdminRoot
-                ? try await Keystore.adminRootKey(reason: reason)
+            let orderKey = Keystore.isAdminDevice
+                ? try await Keystore.adminSigningKey(reason: reason)
                 : nil
             return (irk, orderKey)
         }

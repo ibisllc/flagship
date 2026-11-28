@@ -259,7 +259,10 @@ public final class KeyfileImportViewModel {
                 ),
                 signature: HexUtil.encode(signature),
                 totpProof: nil,
-                oldIrkSignature: HexUtil.encode(oldSignature)
+                oldIrkSignature: HexUtil.encode(oldSignature),
+                adminSignature: Keystore.isAdminDevice
+                    ? (try? await Keystore.adminSigningKey(reason: String(localized: "Authorize an admin action")).signature(for: canonical)).map { HexUtil.encode($0) }
+                    : nil
             ),
             ifMatch: nil
         )

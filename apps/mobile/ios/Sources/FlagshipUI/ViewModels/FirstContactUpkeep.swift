@@ -41,7 +41,7 @@ public enum FirstContactUpkeep {
     /// runs it: an admin device (admin root), or any device of a demo account (the IRK).
     public static func run(app: AppState) async {
         guard let clients, let username = app.currentUser, !username.isEmpty else { return }
-        let isAdmin = Keystore.hasAdminRoot
+        let isAdmin = Keystore.isAdminDevice
         guard isAdmin || app.isDemoAccount else { return }
         let pins = ServerKeyPins()
         for pod in app.pods where pod.status == .online && !pod.isRevoked && !pod.fqdn.isEmpty {

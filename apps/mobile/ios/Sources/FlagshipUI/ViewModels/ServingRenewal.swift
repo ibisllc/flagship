@@ -181,7 +181,7 @@ public enum ServingRenewal {
     /// A renewer for the signed-in account on an admin device, else nil.
     public static func renewer() -> ServingRenewer? {
         guard let app, let mailbox, let user = app.currentUser, !user.isEmpty,
-              !app.isDemoAccount, Keystore.hasAdminRoot else { return nil }
+              !app.isDemoAccount, Keystore.isAdminDevice else { return nil }
         let deviceId = app.activeProfile?.deviceId ?? ""
         let clients = self.clients
         return ServingRenewer(

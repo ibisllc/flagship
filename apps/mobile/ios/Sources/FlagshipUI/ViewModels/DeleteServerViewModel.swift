@@ -77,7 +77,7 @@ public final class DeleteServerViewModel {
             // deposit's mailbox auth still needs the IRK; the unlocked session
             // usually holds the UMK, and a failure only skips the erase order.
             let irk: Curve25519.Signing.PrivateKey?
-            if Keystore.hasAdminRoot {
+            if Keystore.isAdminDevice {
                 irk = try? await Keystore.deriveIRK(reason: reason)
             } else {
                 irk = orderKey

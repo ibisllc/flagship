@@ -793,17 +793,22 @@ public struct RePairInitiateRequest: Encodable, Sendable {
     /// account ownership. Strongest of the three, and the one a
     /// stranger provably cannot produce.
     public let oldIrkSignature: String?
+    /// On an account that pins an admin root the account key alone is no credential: an admin (the admin root, or
+    /// an admin by grant's device key) signs the same bytes (docs/account-key-rotation.md).
+    public let adminSignature: String?
     public init(
         request: Inner,
         signature: String,
         totpProof: TotpProof? = nil,
         recoveryProof: RecoveryProof? = nil,
-        oldIrkSignature: String? = nil
+        oldIrkSignature: String? = nil,
+        adminSignature: String? = nil
     ) {
         self.request = request; self.signature = signature
         self.totpProof = totpProof
         self.recoveryProof = recoveryProof
         self.oldIrkSignature = oldIrkSignature
+        self.adminSignature = adminSignature
     }
 }
 
@@ -2366,11 +2371,15 @@ public struct RecoveryUploadRequest: Codable, Equatable, Sendable {
     /// SEC-REPAIR-001: the passkey's attestation object from its creation (base64url), so `.com` keeps
     /// its public key and checks it before releasing the record. Absent when the credential is unchanged.
     public let passkeyAttestationObject: String?
+    /// An admin's signature over the same claim (the admin root, or an admin by grant's device key): an account that
+    /// pins an admin root needs it (docs/account-key-rotation.md).
+    public let adminSignature: String?
     public init(claim: RecoveryRecordV2, signature: String, wrappedUmk: String, wrappedAdminRoot: String? = nil,
-                wrappedAcmeAccountKey: String? = nil, passkeyAttestationObject: String? = nil) {
+                wrappedAcmeAccountKey: String? = nil, passkeyAttestationObject: String? = nil, adminSignature: String? = nil) {
         self.claim = claim; self.signature = signature; self.wrappedUmk = wrappedUmk
         self.wrappedAdminRoot = wrappedAdminRoot; self.wrappedAcmeAccountKey = wrappedAcmeAccountKey
         self.passkeyAttestationObject = passkeyAttestationObject
+        self.adminSignature = adminSignature
     }
 }
 
@@ -3365,7 +3374,7 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
             throw ScreensClientError.http(status: 403, message: #"{"error":"oldIrkPub does not match the current registered IRK"}"#)
         }
         let isMulti = accountTypeByUser[u] == "multi"
-        let registeredKeyProven = !(body.oldIrkSignature?.isEmpty ?? true)
+        let registeredKeyProven = !(body.oldIrkSignature?.isEmpty ?? true) || !(body.adminSignature?.isEmpty ?? true)
         let codeEnrolled = totpEnrolledAtByUser[u] != nil
             || !(recoveryCodesByUser[u] ?? []).isEmpty
         let cloudEnrolled = !isMulti && (cloudRecoveryByUser[u] ?? false)

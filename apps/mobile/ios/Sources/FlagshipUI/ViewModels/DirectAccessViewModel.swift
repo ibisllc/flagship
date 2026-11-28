@@ -70,7 +70,7 @@ public final class DirectAccessViewModel {
         username: String,
         box: any ScreensClient,
         com: any DirectNamesClient,
-        canManage: Bool = Keystore.hasAdminRoot,
+        canManage: Bool = Keystore.isAdminDevice,
         accessSigner: Signer? = nil,
         nameSigner: Signer? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }

@@ -167,6 +167,11 @@ public final class RecoveryViewModel {
                 prfSaltHashHex: RecoveryDerivation.sha256Hex(secrets.prfSalt),
                 issuedAt: Int64(Date().timeIntervalSince1970 * 1000)
             )
+            // An account that pins an admin root also needs an admin's signature over the same record.
+            var adminSignature: String?
+            if Keystore.isAdminDevice, let admin = try? await Keystore.adminSigningKey(reason: String(localized: "Back up your Flagship account")) {
+                adminSignature = try claim.sign(with: admin)
+            }
             _ = try await client.registerRecoveryEnvelope(.init(
                 claim: claim,
                 signature: try claim.sign(with: irk),
@@ -174,7 +179,8 @@ public final class RecoveryViewModel {
                 wrappedAdminRoot: wrappedAdminRoot,
                 wrappedAcmeAccountKey: wrappedAcme,
                 // SEC-REPAIR-001: `.com` keeps the passkey's public key and checks it at recovery.
-                passkeyAttestationObject: registration.attestationObject.map(RecoveryPasskey.attestationField)
+                passkeyAttestationObject: registration.attestationObject.map(RecoveryPasskey.attestationField),
+                adminSignature: adminSignature
             ))
             recoveredRecordNeedsPasskeyUpdate = false
             phase = .registered(credentialId: credentialIdHex)

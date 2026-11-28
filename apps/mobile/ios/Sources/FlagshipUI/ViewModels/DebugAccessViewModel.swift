@@ -41,7 +41,7 @@ public final class DebugAccessViewModel {
         serverDomain: String,
         view: DebugAccessView?,
         client: any ScreensClient,
-        canManage: Bool = Keystore.hasAdminRoot,
+        canManage: Bool = Keystore.isAdminDevice,
         grantSigner: Signer? = nil,
         revokeSigner: Signer? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
@@ -66,7 +66,7 @@ public final class DebugAccessViewModel {
     /// root with that context; the IRK only on a device without one.
     public static func freshSensitiveKey(reason: String) async throws -> Curve25519.Signing.PrivateKey {
         let context = try await BiometricGate().evaluateReturningContext(reason: reason)
-        if Keystore.hasAdminRoot { return try Keystore.adminRootKey(authenticatedBy: context) }
+        if Keystore.isAdminDevice { return try Keystore.adminSigningKey(authenticatedBy: context) }
         Keystore.cacheSessionUMK(authenticatedBy: context)
         if let irk = Keystore.sessionIRKIfCached() { return irk }
         return try await Keystore.deriveIRK(reason: reason)

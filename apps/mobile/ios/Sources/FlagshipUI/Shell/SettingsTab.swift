@@ -136,7 +136,7 @@ public struct SettingsTab: View {
                     controlDevices: vm.controlDevices,
                     trustedDevices: vm.trustedDevices,
                     pendingRePair: vm.pendingRePair,
-                    canRejectRecovery: Keystore.hasAdminRoot,
+                    canRejectRecovery: Keystore.isAdminDevice,
                     onRejectRecovery: { await vm.vetoPendingRecovery() },
                     canAddDevice: AddDeviceGate.allows(app),
                     onAddDevice: {
@@ -159,7 +159,7 @@ public struct SettingsTab: View {
                     onRemoveTrustedDevice: { device in await vm.removeFromAccount(device) },
                     canChangeAccountKey: Keystore.hasAdminRoot && !app.isDemoAccount,
                     onChangeAccountKey: { device in openChangeAccountKey(for: device) },
-                    canManageNames: Keystore.hasAdminRoot,
+                    canManageNames: Keystore.isAdminDevice,
                     onRenameAccount: { name in await vm.renameAccount(name) },
                     onRenameCurrentDevice: { name in await vm.renameCurrentDevice(name) },
                     onSetManagedDeviceName: { deviceId, name, locked in

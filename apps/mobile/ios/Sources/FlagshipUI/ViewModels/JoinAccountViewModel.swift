@@ -248,7 +248,10 @@ public final class JoinAccountViewModel {
             newDevicePubHex: bundle.admit.newDevicePubHex,
             issuedAt: bundle.admit.issuedAt
         )
-        guard admit.verify(signature: admitSig, irkPub: irkPub) else {
+        // An admin vouches (the admin root or an admin's own device key, both named by the SAS-checked bundle), or
+        // the account key from an app that predates that.
+        let admitSigners = [irkPub] + [bundle.adminRootPubHex, bundle.admitSignerPubHex].compactMap { $0.flatMap(HexUtil.decode) }
+        guard admitSigners.contains(where: { admit.verify(signature: admitSig, irkPub: $0) }) else {
             phase = .failed(String(localized: "The admin's authorization couldn't be verified. Don't continue."))
             return
         }

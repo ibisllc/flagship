@@ -148,7 +148,10 @@ public final class ReplaceDeviceViewModel {
                         issuedAt: issuedAt
                     ),
                     signature: HexUtil.encode(signature),
-                    oldIrkSignature: HexUtil.encode(oldSignature)
+                    oldIrkSignature: HexUtil.encode(oldSignature),
+                    adminSignature: Keystore.isAdminDevice
+                        ? (try? await Keystore.adminSigningKey(reason: String(localized: "Authorize an admin action")).signature(for: canonical)).map { HexUtil.encode($0) }
+                        : nil
                 ),
                 ifMatch: currentEtag
             )

@@ -182,8 +182,8 @@ extension ActivityTab {
             // root when this device holds one (a reburned admin-pinned box rejects
             // an IRK-signed one), else the owner IRK.
             orderKeyProvider: {
-                Keystore.hasAdminRoot
-                    ? try await Keystore.adminRootKey(reason: String(localized: "Authorize your server to serve"))
+                Keystore.isAdminDevice
+                    ? try await Keystore.adminSigningKey(reason: String(localized: "Authorize your server to serve"))
                     : nil
             },
             // "Approve from watch": a plain unlock approval signs the

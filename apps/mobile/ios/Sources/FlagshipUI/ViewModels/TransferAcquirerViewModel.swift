@@ -129,8 +129,8 @@ public final class TransferAcquirerViewModel {
             // §9.8: the v2 claim also commits to THIS account's admin root pub
             // ("" when none) — the box re-pins that anchor at re-home, so it
             // rides inside the signed canonical, never as a `.com`-editable field.
-            let orderKey = Keystore.hasAdminRoot
-                ? try await Keystore.adminRootKey(reason: String(localized: "Take over \(parsed.serverDomain)"))
+            let orderKey = Keystore.isAdminDevice
+                ? try await Keystore.adminSigningKey(reason: String(localized: "Take over \(parsed.serverDomain)"))
                 : nil
             let body = try ServerTransferFlow.buildClaim(
                 offer: parsed, acquirerUsername: username, acquirerIrk: key, orderKey: orderKey,

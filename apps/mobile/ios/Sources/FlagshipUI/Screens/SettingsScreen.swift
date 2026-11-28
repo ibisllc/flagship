@@ -938,7 +938,7 @@ public struct SettingsScreen: View {
                         .accessibilityIdentifier("settings-revoke-browser-\(s.tokenPrefix)")
                 }
             }
-            if !s.current { CompanionDelegationView(sessionId: s.tokenPrefix, canSign: Keystore.hasAdminRoot) }
+            if !s.current { CompanionDelegationView(sessionId: s.tokenPrefix, canSign: Keystore.isAdminDevice) }
         }
     }
 

@@ -243,9 +243,11 @@ public final class CreateServerViewModel {
         cgkDepositStore: PendingCgkDepositStore = PendingCgkDepositStore(),
         mailbox: any SecretMailboxClient = DefaultClients.secretMailbox(),
         sessionStore: any SessionStoring = SessionStore(),
-        adminRootPubHex: @escaping @MainActor () -> String? = { Keystore.hasAdminRoot ? Keystore.adminRootPubHex() : nil },
+        adminRootPubHex: @escaping @MainActor () -> String? = {
+            Keystore.hasAdminRoot ? Keystore.adminRootPubHex() : (Keystore.hasAdminGrant ? Keystore.accountKeyAdminRootPin() : nil)
+        },
         adminRootSigner: @escaping (String) async throws -> Curve25519.Signing.PrivateKey = { reason in
-            try await Keystore.adminRootKey(reason: reason)
+            try await Keystore.adminSigningKey(reason: reason)
         },
         debugGrantKey: @escaping (String) async throws -> Curve25519.Signing.PrivateKey = { reason in
             try await DebugAccessViewModel.freshSensitiveKey(reason: reason)

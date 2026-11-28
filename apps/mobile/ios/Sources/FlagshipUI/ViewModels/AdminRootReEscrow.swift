@@ -137,12 +137,17 @@ public struct AdminRootReEscrow: Sendable {
             prfSaltHashHex: RecoveryDerivation.sha256Hex(secrets.prfSalt),
             issuedAt: Int64(Date().timeIntervalSince1970 * 1000)
         )
+        var adminSignature: String?
+        if Keystore.isAdminDevice, let admin = try? await Keystore.adminSigningKey(reason: String(localized: "Back up your Flagship account")) {
+            adminSignature = try claim.sign(with: admin)
+        }
         _ = try await client.registerRecoveryEnvelope(.init(
             claim: claim,
             signature: try claim.sign(with: irk),
             wrappedUmk: fetched.wrappedUmk,
             wrappedAdminRoot: wrappedAdminRoot,
-            wrappedAcmeAccountKey: nil
+            wrappedAcmeAccountKey: nil,
+            adminSignature: adminSignature
         ))
     }
 }

@@ -452,4 +452,44 @@ public enum AccountKeyRotation {
         guard let msg = try? build() else { return false }
         return verifyEd(signatureHex, msg, signerPubHex)
     }
+
+    // MARK: - The admin root a device pins later (docs/account-key-rotation.md "Pinning the admin root later")
+
+    public static let tagAdminRootAttestation = "flagship/admin-root-attestation/v1"
+
+    /// `flagship/admin-root-attestation/v1|username|keyEpoch|irkPubHex|adminRootPubHex|issuedAt`.
+    public static func canonicalAdminRootAttestation(username u: String, keyEpoch: Int64, irkPubHex: String,
+                                                     adminRootPubHex: String, issuedAt: Int64) throws -> [UInt8] {
+        try need(try hex32(irkPubHex, "irkPubHex") != (try hex32(adminRootPubHex, "adminRootPubHex")), "adminRootPubHex (is the account key)")
+        return join([tagAdminRootAttestation, try username(u.lowercased()), try uint(keyEpoch, "keyEpoch"), irkPubHex, adminRootPubHex,
+                     try uint(issuedAt, "issuedAt")])
+    }
+
+    /// The wire form `.com` keeps: `{ attestation: {…}, irkSignatureHex, adminRootSignatureHex }`.
+    public static func signAdminRootAttestation(username u: String, keyEpoch: Int64, irkPubHex: String, adminRootPubHex: String,
+                                                issuedAt: Int64, irk: Signer, adminRoot: Signer) throws -> [String: Any] {
+        let msg = try canonicalAdminRootAttestation(username: u, keyEpoch: keyEpoch, irkPubHex: irkPubHex,
+                                                    adminRootPubHex: adminRootPubHex, issuedAt: issuedAt)
+        return [
+            "attestation": ["username": u.lowercased(), "keyEpoch": keyEpoch, "irkPubHex": irkPubHex,
+                            "adminRootPubHex": adminRootPubHex, "issuedAt": issuedAt] as [String: Any],
+            "irkSignatureHex": PqBin.hex(try irk(msg)),
+            "adminRootSignatureHex": PqBin.hex(try adminRoot(msg)),
+        ]
+    }
+
+    /// The admin root a signed attestation vouches for, checked under the account key this device derives itself
+    /// (`irkPubHex`) at the account's `keyEpoch`; nil when it doesn't verify.
+    public static func verifyAdminRootAttestation(_ signed: [String: Any]?, username u: String, keyEpoch: Int64, irkPubHex: String) -> String? {
+        guard let signed, let a = signed["attestation"] as? [String: Any],
+              let au = a["username"] as? String, let epoch = (a["keyEpoch"] as? NSNumber)?.int64Value,
+              let irk = a["irkPubHex"] as? String, let root = a["adminRootPubHex"] as? String,
+              let at = (a["issuedAt"] as? NSNumber)?.int64Value,
+              let irkSig = signed["irkSignatureHex"] as? String, let rootSig = signed["adminRootSignatureHex"] as? String
+        else { return nil }
+        guard au.lowercased() == u.lowercased(), epoch == keyEpoch, irk == irkPubHex.lowercased(),
+              let msg = try? canonicalAdminRootAttestation(username: au, keyEpoch: epoch, irkPubHex: irk, adminRootPubHex: root, issuedAt: at)
+        else { return nil }
+        return verifyEd(irkSig, msg, irk) && verifyEd(rootSig, msg, root) ? root : nil
+    }
 }

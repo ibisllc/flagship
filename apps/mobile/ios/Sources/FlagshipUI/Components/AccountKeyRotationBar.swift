@@ -41,6 +41,8 @@ public final class AccountKeyRotationCenter {
         case .installed: receive = .done
         case .failed(let line): receive = .failed(line)
         }
+        await AccountKeyRotationService.pinAdminRootLater(server: server, username: user)
+        await AccountKeyRotationService.refreshAdminGrant(server: server, username: user, deviceId: deviceId)
         if Keystore.accountKeyRecoveryOff, (try? await server.hasCloudRecovery(username: user)) == true {
             Keystore.accountKeyRecoveryOff = false
         }

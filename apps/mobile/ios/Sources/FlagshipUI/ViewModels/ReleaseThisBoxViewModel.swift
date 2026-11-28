@@ -36,7 +36,7 @@ public final class ReleaseThisBoxViewModel {
         username: String,
         stkPubHex: String,
         client: any ScreensClient,
-        canRelease: Bool = Keystore.hasAdminRoot,
+        canRelease: Bool = Keystore.isAdminDevice,
         signer: Signer? = nil,
         pqSigner: PqSigner? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -48,7 +48,7 @@ public final class ReleaseThisBoxViewModel {
         self.canRelease = canRelease
         self.signer = signer ?? { reason in
             let context = try await BiometricGate().evaluateReturningContext(reason: reason)
-            return try Keystore.adminRootKey(authenticatedBy: context)
+            return try Keystore.adminSigningKey(authenticatedBy: context)
         }
         self.pqSigner = pqSigner ?? { canonical, key in
             guard QuantumSafetyService.anyStrict(username: username) else { return nil }

@@ -199,7 +199,7 @@ public final class ServiceAccessViewModel {
         self.serverNames = Dictionary(serverNames.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
         self.homeServer = serverDomain
         self.shownServer = serverDomain
-        self.isAdminDevice = isAdminDevice ?? Keystore.hasAdminRoot
+        self.isAdminDevice = isAdminDevice ?? Keystore.isAdminDevice
         self.adminSigner = adminSigner ?? { reason in try await ServerOrderSaver.sensitiveOrderKey(reason: reason) }
         self.deviceId = device
         self.deviceSigner = deviceSigner ?? { reason in

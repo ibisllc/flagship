@@ -142,15 +142,15 @@ public struct ServerOrderSaver {
     /// with one; a demo account keeps its order on the device), so a device
     /// without it never signs one with the IRK.
     static func adminOrderKey(reason: String) async throws -> Curve25519.Signing.PrivateKey {
-        guard Keystore.hasAdminRoot else { throw AdminOrderRefused() }
+        guard Keystore.isAdminDevice else { throw AdminOrderRefused() }
         return try await sensitiveOrderKey(reason: reason)
     }
 
     static func sensitiveOrderKey(reason: String) async throws -> Curve25519.Signing.PrivateKey {
-        if !Keystore.hasAdminRoot, let irk = Keystore.sessionIRKIfCached() { return irk }
+        if !Keystore.isAdminDevice, let irk = Keystore.sessionIRKIfCached() { return irk }
         let context = try await BiometricGate().evaluateReturningContext(reason: reason)
         Keystore.cacheSessionUMK(authenticatedBy: context)
-        if Keystore.hasAdminRoot { return try Keystore.adminRootKey(authenticatedBy: context) }
+        if Keystore.isAdminDevice { return try Keystore.adminSigningKey(authenticatedBy: context) }
         if let irk = Keystore.sessionIRKIfCached() { return irk }
         return try await Keystore.deriveIRK(reason: reason)
     }

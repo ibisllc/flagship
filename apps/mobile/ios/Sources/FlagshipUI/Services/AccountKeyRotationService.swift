@@ -185,10 +185,74 @@ public enum AccountKeyRotationService {
     }
 
     public static func comState(server: any FlagshipServerClient, username: String) async -> ComState? {
+        await comStateAndAttestation(server: server, username: username)?.state
+    }
+
+    static func comStateAndAttestation(server: any FlagshipServerClient, username: String) async -> (state: ComState, attestation: [String: Any]?)? {
         guard let o = try? await server.accountKeyJson(method: "GET", path: "/api/username/\(username.lowercased())"),
               let irk = o["irkPub"] as? String else { return nil }
-        return ComState(irkPub: irk.lowercased(), adminRootPub: (o["adminRootPub"] as? String)?.lowercased(),
-                        keyEpoch: (o["keyEpoch"] as? NSNumber)?.int64Value ?? 0)
+        return (ComState(irkPub: irk.lowercased(), adminRootPub: (o["adminRootPub"] as? String)?.lowercased(),
+                         keyEpoch: (o["keyEpoch"] as? NSNumber)?.int64Value ?? 0),
+                o["adminRootAttestation"] as? [String: Any])
+    }
+
+    // MARK: - Pinning the admin root later; admins by grant (docs/account-key-rotation.md)
+
+    private static var attestTriedAt: Date?
+
+    /// A device that joined before devices pinned the admin root pins the one the account key vouches for (checked
+    /// under the account key this device derives itself, never `.com`'s word alone); a device holding the admin root
+    /// publishes that statement when `.com` lacks a current one (at most once a day, only within this session's unlock).
+    @discardableResult
+    public static func pinAdminRootLater(server: any FlagshipServerClient, username: String) async -> String {
+        let u = username.lowercased()
+        guard let pair = await comStateAndAttestation(server: server, username: u), let root = pair.state.adminRootPub,
+              let irk = Keystore.sessionIRKIfCached() else { return "skipped" }
+        let com = pair.state
+        let attestation = pair.attestation
+        let localIrk = HexUtil.encode(irk.publicKey.rawRepresentation)
+        guard localIrk == com.irkPub else { return "skipped" }
+        let served = AccountKeyRotation.verifyAdminRootAttestation(attestation, username: u, keyEpoch: com.keyEpoch, irkPubHex: localIrk)
+        if Keystore.hasAdminRoot {
+            guard let own = Keystore.adminRootPubHex()?.lowercased(), own == root else { return "skipped" }
+            if served == own { return "current" }
+            if let t = attestTriedAt, Date().timeIntervalSince(t) < 86_400 { return "skipped" }
+            guard let rootKey = Keystore.sessionAdminRoot() else { return "skipped" }
+            attestTriedAt = Date()
+            guard let body = try? AccountKeyRotation.signAdminRootAttestation(
+                username: u, keyEpoch: com.keyEpoch, irkPubHex: localIrk, adminRootPubHex: own,
+                issuedAt: Int64(Date().timeIntervalSince1970 * 1000),
+                irk: { m in Array(try irk.signature(for: Data(m))) }, adminRoot: { m in Array(try rootKey.signature(for: Data(m))) })
+            else { return "skipped" }
+            _ = try? await server.accountKeyJson(method: "PUT", path: "/api/users/\(u)/admin-root-attestation", body: body)
+            return "published"
+        }
+        if Keystore.accountKeyAdminRootPin() != nil { return "pinned" }
+        if let served, served == root {
+            Keystore.setAccountKeyAdminRootPin(served)
+            return "pinned-now"
+        }
+        return "unpinned"
+    }
+
+    /// Keep (or drop) this device's admin grant from the directory, after it verifies under the pinned admin root.
+    public static func refreshAdminGrant(server: any FlagshipServerClient, username: String, deviceId: String) async {
+        guard !Keystore.hasAdminRoot else { return }
+        let u = username.lowercased()
+        guard let pin = Keystore.accountKeyAdminRootPin() else { Keystore.setAdminGrant(nil); return }
+        guard let key = deviceKey(username: u, deviceId: deviceId),
+              let dir = try? await directory(server: server, username: u, deviceId: deviceId, key: key) else { return }
+        let me = HexUtil.encode(key.publicKey.rawRepresentation)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard let g = dir.grants.first(where: { $0.deviceId == deviceId && $0.revokedAt == nil && $0.signerRoot == "admin-root" }),
+              g.scopes.contains("admin"), g.devicePubHex.lowercased() == me, g.username.lowercased() == u, g.expiresAt > now
+        else { Keystore.setAdminGrant(nil); return }
+        let bytes = DeviceCapabilityGrantEnvelope(grantId: g.grantId, username: u, deviceId: deviceId, devicePubKeyHex: me,
+                                                  scopes: Array(g.scopes), issuedAt: g.issuedAt, expiresAt: g.expiresAt).canonicalBytes()
+        guard AccountKeyRotation.verifyRekey({ Array(bytes) }, signatureHex: g.signatureHex.lowercased(), signerPubHex: pin) else {
+            Keystore.setAdminGrant(nil); return
+        }
+        Keystore.setAdminGrant(.init(accountId: u, deviceId: deviceId, rootHex: pin.lowercased(), expiresAt: g.expiresAt))
     }
 
     /// The account's lane against what this device holds; installs the newest key it was kept with. Prompts at

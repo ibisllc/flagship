@@ -284,7 +284,7 @@ public final class OutboundProxyController {
     public static let defaultSigner: OutboundProxySigner = { reason in
         let context = try await BiometricGate().evaluateReturningContext(reason: reason)
         Keystore.cacheSessionUMK(authenticatedBy: context)
-        if Keystore.hasAdminRoot { return try Keystore.adminRootKey(authenticatedBy: context) }
+        if Keystore.isAdminDevice { return try Keystore.adminSigningKey(authenticatedBy: context) }
         if let irk = Keystore.sessionIRKIfCached() { return irk }
         return try await Keystore.deriveIRK(reason: reason)
     }

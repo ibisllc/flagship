@@ -87,6 +87,7 @@ public final class AddDeviceViewModel {
     /// Called whenever `canPromoteToAdmin`. Defaults to unsealing the active profile's
     /// admin root (`Keystore.adminRootKey`) and hex-encoding its raw seed.
     private let adminRootSeedHex: @MainActor (String) async throws -> String
+    private let adminSigner: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey?
 
     private var ephemeralSk: Curve25519.KeyAgreement.PrivateKey?
     private var aeadKey: SymmetricKey?
@@ -109,8 +110,12 @@ public final class AddDeviceViewModel {
         adminRootSeedHex: @escaping @MainActor (String) async throws -> String = { reason in
             let key = try await Keystore.adminRootKey(reason: reason)
             return HexUtil.encode(key.rawRepresentation)
+        },
+        adminSigner: @escaping @MainActor (String) async throws -> Curve25519.Signing.PrivateKey? = { reason in
+            Keystore.isAdminDevice ? try await Keystore.adminSigningKey(reason: reason) : nil
         }
     ) {
+        self.adminSigner = adminSigner
         self.account = account
         self.relay = relay
         self.deriveIRK = deriveIRK
@@ -195,7 +200,10 @@ public final class AddDeviceViewModel {
                 issuedAt: issuedAt
             )
             let irk = try await deriveIRK(String(localized: "Add a device to your Flagship account"))
-            let admitSig = try admit.sign(with: irk)
+            // An admin vouches for the admit (the admin root, or an admin by grant's own device key); the account key
+            // only where the account pins no admin root (docs/account-key-rotation.md).
+            let admitSigner = (try? await adminSigner(String(localized: "Add a device to your Flagship account"))) ?? irk
+            let admitSig = try admit.sign(with: admitSigner)
             let umkHex = try await currentUMKHex(String(localized: "Share your account key with the new device"))
 
             // Promote-at-add by grant (docs/account-key-rotation.md): the admin root signs a grant with the
@@ -248,6 +256,8 @@ public final class AddDeviceViewModel {
                 grantSignature: HexUtil.encode(Data(grantSignature)),
                 grantPqSignature: grantPq,
                 adminRootPubHex: root.map { HexUtil.encode($0.publicKey.rawRepresentation) }
+                    ?? (Keystore.hasAdminGrant ? Keystore.accountKeyAdminRootPin() : nil),
+                admitSignerPubHex: HexUtil.encode(admitSigner.publicKey.rawRepresentation)
             )
             let payload = try bundle.encoded()
             let sealed = try QrRelay.seal(payload: payload, with: aeadKey)

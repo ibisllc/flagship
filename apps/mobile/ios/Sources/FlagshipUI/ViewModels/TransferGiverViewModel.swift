@@ -68,7 +68,7 @@ public final class TransferGiverViewModel {
         signer: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         randomNonce: @escaping () -> Data = { ServerTransferFlow.random32() },
-        hasAdminRoot: @escaping @MainActor () -> Bool = { Keystore.hasAdminRoot },
+        hasAdminRoot: @escaping @MainActor () -> Bool = { Keystore.isAdminDevice },
         adminRootKey: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil
     ) {
         self.client = client
@@ -79,7 +79,7 @@ public final class TransferGiverViewModel {
         self.randomNonce = randomNonce
         self.signer = signer ?? { reason in try await Keystore.deriveIRK(reason: reason) }
         self.hasAdminRoot = hasAdminRoot
-        self.adminRootKey = adminRootKey ?? { reason in try await Keystore.adminRootKey(reason: reason) }
+        self.adminRootKey = adminRootKey ?? { reason in try await Keystore.adminSigningKey(reason: reason) }
     }
 
     /// Build + deposit the offer (biometric). Advances to `.awaitingClaim` with

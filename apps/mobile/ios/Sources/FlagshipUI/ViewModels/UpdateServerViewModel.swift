@@ -78,7 +78,7 @@ public final class UpdateServerViewModel {
         // IRK-signed order once a root is pinned); IRK only as the legacy
         // fallback for rootless accounts.
         self.adminRootKey = adminRootKey ?? { reason in
-            Keystore.hasAdminRoot ? try await Keystore.adminRootKey(reason: reason) : nil
+            Keystore.isAdminDevice ? try await Keystore.adminSigningKey(reason: reason) : nil
         }
     }
 
