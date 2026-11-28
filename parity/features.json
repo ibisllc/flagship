@@ -3772,6 +3772,120 @@
       }
     },
     {
+      "id": "admin-by-grant-signs",
+      "title": "An admin promoted by grant (an admin-root-signed grant with the admin scope for the device's own key, checked under the pinned admin root) signs admin orders, profiles, vetoes and device admits with that key; recovery writes and re-pair initiates carry an admin's signature (adminSignature); only a holder of the bare root changes the account key or the admin root, or promotes admins",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/ios/Sources/Flagship/Keystore+AccountKeyRotation.swift",
+              "static var isAdminDevice: Bool"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipAPI/Client/FlagshipServerClient.swift",
+              "public let adminSignature: String\\?"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/Keystore.kt",
+              "fun isAdminDevice\\(\\): Boolean"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/api/FlagshipServerClient.kt",
+              "val adminSignature: String\\? = null"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/adminByGrant.js",
+              "export function isAdminByGrant"
+            ],
+            [
+              "apps/web/public/webapp/lib/recoveryRecord.js",
+              "adminSignature"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "admin-root-pin-later",
+      "title": "A device without an admin-root pin pins the admin root the account key vouches for (flagship/admin-root-attestation/v1, served on /api/username/:u, checked under the account key the device derives itself); a device holding the root publishes that statement",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Services/AccountKeyRotationService.swift",
+              "public static func pinAdminRootLater"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/AccountKeyService.kt",
+              "suspend fun pinAdminRootLater"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/accountKeyChange.js",
+              "export async function upkeepAdminRootPin"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "backup-retired-account-keys",
+      "title": "A backup's account slot opens with a retired account key (newest first) when the current one does not open it: a backup made before a change of account key stays openable",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/ServerBackupFormat.swift",
+              "public static func openWithAccountKeys"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/ServerBackupFormat.kt",
+              "var retiredAccountKeks"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/serverBackupFormat.js",
+              "export async function openWithAccountKeys"
+            ]
+          ]
+        }
+      }
+    },
+    {
       "id": "pending-order-keeps-routing-key",
       "title": "A retry of a pending server order registers the same routing key (RCK) for 24 hours, forgotten on cancel or when the server registers; .com also lets the same admin replace the key while no box has activated the name",
       "ref": "web",

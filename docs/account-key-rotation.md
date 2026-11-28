@@ -1,7 +1,9 @@
 # Changing the account key (account master-key rotation)
 
-Status: protocol, `.com`, box and client sides (iOS, Android, webapp) built on `release/0.5` (2026-11-27); the
-per-server re-keys are next. Not deployed; not run on real devices yet.
+Status: protocol, `.com`, box and client sides (iOS, Android, webapp) built on `release/0.5` (2026-11-27); admins by
+grant, the admin-signed recovery/re-pair/admit forms, the later admin-root pin and old backups under retired keys
+added 2026-11-28 (D1 **0165**, webapp shell v265). The per-server re-keys are next. Not deployed; not run on real
+devices yet.
 
 An admin device can replace the account's master key (UMK) with a new one, for example after a device was lost or
 given away. The IRK and the AID, both derived from the UMK, change with it. Kept devices receive the new key; servers
@@ -38,6 +40,7 @@ a classical seal to its identity key; under strict it is added again instead.
 | `POST /api/accounts/:u/devices/:id/umk-rotation/ack` | device-signed | `{ toEpoch }` |
 | `PUT /api/accounts/:u/devices/:id/receive-key` | device-signed | `{ receiveKey, signatureHex }` |
 | `POST /api/accounts/:u/devices/:id/key` | new key + admin root | `flagship/device-key-rotate/v1`, with a grant for the new key |
+| `PUT /api/users/:u/admin-root-attestation` | account key + admin root | `flagship/admin-root-attestation/v1` (below); `/api/username/:u` serves it as `adminRootAttestation` |
 
 The apply body is `{ rotation, signatures, pq?, kept, deliveries?, grants?, recovery?, accountProfile?,
 managedProfiles?, adminRootRotation? }`. `.com` checks the hop against its own state (IRK, AID, epoch, pinned admin
@@ -76,8 +79,59 @@ device's own key; the join bundle carries the admin root's public key (`adminRoo
 itself, so the bare root stays on the device that holds it and in the recovery escrow. Member grants from a
 root-holding device are admin-root-signed too. Join still accepts a bundle with the sealed root from an older app.
 The joining device pins the admin root named by its bundle (the bundle is authenticated by the pairing code) and
-replays account-key changes from it; a device with no pin cannot take a new key and is added again. Operations that
-still need the bare root (adding servers, server orders, rotations) stay with the root-holding device.
+replays account-key changes from it; a device with no pin cannot take a new key and is added again (see "Pinning the
+admin root later" for devices that joined before bundles named it).
+
+A device holding an admin grant is an admin everywhere the admin root is accepted: `.com`'s gate
+(`authorizeSensitiveComOp`) and the box's (`authorizeSensitiveOrder`, which reads the device book's admin grants) take
+a signature by the device key of a valid, unrevoked, unexpired admin-root-signed grant with the `admin` scope, and so
+do account and managed profiles, recovery vetoes and grant revokes. Under strict, an order that reaches the box over
+the PQ channel is carried by that device (`TransportAuthority`); a `.com`-deposited one from a grant admin carries no
+hybrid half yet. Each client keeps its admin grant only after the grant verified under the admin root it pins
+(webapp `lib/adminByGrant.js`, Android `Keystore.hasAdminGrant`, iOS `Keystore.hasAdminGrant`), refreshed from the
+account directory at unlock and foreground, and signs admin orders with that key (`adminSigningKey`, the webapp's
+sensitive signer). An admin by grant adds member devices: the admit is signed by its device key (named in the bundle as
+`admitSignerPubHex`) and the member grant by the account key.
+
+### Bare admin root only
+
+These stay with a device that holds the bare admin root (the founding device, or one that restored it from the
+passkey escrow); `.com` and the boxes refuse an admin grant for them:
+
+- changing the account key (the hop and its deliveries, and the device-key rotate that grants the new key);
+- rotating the admin root itself, and moving it to another account in a transfer (`flagship/admin-root-transfer`);
+- minting or revoking a grant that carries `admin` (promoting or demoting an admin), and Reset account keys
+  (wipe-restart's `adminRootSignature`);
+- publishing the admin-root attestation (it proves possession of the root);
+- the account's voi.ci page (visitors check it under the admin root) and accepting a shared server (`.com` attests
+  the admin root to the sharing box);
+- the account's quantum-safe policy chain on the phones (signed with the admin root's PQ half), and the admin root's
+  recovery escrow.
+
+### Recovery writes, re-pair and device admit
+
+Every device can derive the account key, so on an account that pins an admin root (not a demo account) it no longer
+authorizes these alone:
+
+- a cloud-recovery write or delete also carries `adminSignature` over the same record (403 `admin-key-required`
+  without it);
+- a re-pair initiate counts `adminSignature` over the initiate bytes as the registered-key credential (it keeps the
+  account's grace window and is not held by an earlier veto); the account key's `oldIrkSignature` is no credential
+  there, so a recovery without an admin needs TOTP, a recovery code or the cloud-recovery passkey;
+- a device admit is vouched for by an admin (403 `add-device-admin-only` when the account key signed it); the joining
+  device checks the admit under the bundle's `admitSignerPubHex`, its admin root or the account key.
+
+The re-pair completion stays signed by the recovering device's new key. Accounts with no admin root keep the
+account-key form.
+
+### Pinning the admin root later
+
+`flagship/admin-root-attestation/v1|<username>|<keyEpoch>|<irkPubHex>|<adminRootPubHex>|<issuedAt>`, signed by the
+account key of that epoch and by the admin root it names (vectors in `test-vectors/account-key-rotation`,
+`adminRootAttestation`). A device holding the root publishes it at unlock when `/api/username/:u` serves none for
+the current keys (at most once a day); `.com` keeps it only while the account key, admin root and epoch still match
+(D1 0165). A device with no pin checks the served statement under the account key it derives itself and pins that
+root, so the next account-key change reaches it. `.com` alone cannot make one: it would need the account key.
 
 **Removing a device.** An admin device asks "Could someone else unlock this device?". "No" removes it as before.
 "Yes, or I'm not sure" shows what changing the account key does and runs the rotation:
@@ -102,6 +156,9 @@ directory and servers whose verified epoch reached the new one.
 
 ## Not covered by a rotation
 
-Past backups stay openable with the old key; copies of the old key that were exported stay valid for what they
-already protect; other accounts' servers learn the new per-app identities only when they process a rollover (later
-phase).
+Past backups stay openable: when a backup's account slot does not open with the current account key, every client
+tries the retired account keys it keeps, newest first (webapp `openWithAccountKeys`, Android
+`ServerBackupFormat.retiredAccountKeks`, iOS `ServerBackupFormat.openWithAccountKeys`). The box never derives the
+slot key itself: the client opens the backup and hands the box the content key, so its restore path needs nothing
+new. Copies of the old key that were exported stay valid for what they already protect; other accounts' servers
+learn the new per-app identities only when they process a rollover (later phase).

@@ -252,6 +252,19 @@ over once "let's start 0.5" is said.
   devices admitted before grant companions. Left for the gym: a live run of all of it; webapp-only owners (no phone)
   are not moved to strict; a webapp-signed deposit to a strict box is refused; iOS waits for the admin root when the
   account has several servers. Store builds, a `.com` deploy (no migration) and an endorsed box release ship it.
+- **Account key rotation, Phase 4 gaps closed** (owner, 2026-11-27: the whole rotation ships in 0.5).
+  **Built on `release/0.5` (2026-11-28)**, `docs/account-key-rotation.md`. Admins promoted by grant act as admins on
+  `.com` (the gate takes their device key unless `bareRootOnly`), on the box (the device book's admin grants feed
+  `authorizeSensitiveOrder`) and in all three apps (`isAdminDevice`, `adminSigningKey`); the bare-root-only list is in
+  the doc. On accounts with an admin root, recovery writes carry `adminSignature`, re-pair initiates count only an
+  admin's signature as the registered-key credential, and device admits must be vouched for by an admin
+  (`admitSignerPubHex` in the pairing bundle; device-pairing vectors). Devices joined before bundles named the root
+  pin it from `flagship/admin-root-attestation/v1` (account key + root, D1 **0165**, published by a root-holding
+  device). Old backups open with retired account keys on every client (the box needs nothing). Webapp shell **v265**
+  (unsigned). Left: a `.com`-deposited order from a grant admin carries no hybrid half under strict; the iOS/Android
+  mock gyms and a device run were not run; the box changes need an endorsed release; store builds; D1 0165 before the
+  `.com` deploy.
+
 
 ## Carried over from 0.4
 

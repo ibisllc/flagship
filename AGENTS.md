@@ -302,11 +302,12 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
   "Clients"): Remove asks "Could someone else unlock this device?", rotator + receiver + progress card, random device
   keys with a one-time migration of derived ones, X-Wing receive keys, admins promoted by an admin-root grant (the join
   bundle names `adminRootPubHex`, never the bare root), wipe-restart carries `adminRootSignature`. Every kept device
-  gets a delivery or is revoked and named. Open: grant-only admins act as non-admins wherever the bare root is still
-  required (~30-60 places per app; box/.com grant-admin paths not opened), recovery writes/re-pair/admit stay
-  IRK-signed (no admin-signed form on `.com`), devices joined before this build have no admin-root pin (they are
-  re-added after a rotation), retired UMKs are not yet tried on old backups, no device/real-push run. Needs D1 0164,
-  a `.com` deploy, an endorsed box release, store builds; per-server re-keys are Phase 5.
+  gets a delivery or is revoked and named. 2026-11-28: the Phase 4 gaps are closed (0.5 list entry): grant admins are
+  admins on `.com`, the box and all three apps (bare-root-only list in the doc); recovery writes, re-pair and admit
+  need an admin's signature on admin-root accounts; unpinned devices pin the root from the account key's
+  `admin-root-attestation` (D1 **0165**); old backups open with retired keys; webapp shell v265 (unsigned). Open: no
+  device/real-push or mock-gym run; a grant admin's `.com`-deposited orders have no hybrid half under strict. Needs D1
+  0164 and 0165, a `.com` deploy, an endorsed box release, store builds; per-server re-keys are Phase 5.
 - 2026-11-27, org read tokens (external report 2): `POST /api/orgs/<id>/read-token` (seat key or org server STK,
   `ACCOUNT_READ_TOKEN_SECRET`, budget `org-read-token`); `/log` and `/export` require one (org admin or servers-add);
   other org GETs accept it. On `release/0.5` (2026-11-28): `.com` refuses every untokened org GET but the plan and the
