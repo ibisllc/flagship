@@ -99,6 +99,9 @@ public extension Keystore {
         return key
     }
 
+    /// The device id of this device's admin grant, while it holds one.
+    static var adminGrantDeviceId: String? { hasAdminGrant ? adminGrantRecord()?.deviceId : nil }
+
     /// The public key admin orders from this device are signed with, or nil.
     static func adminSigningPubHex() -> String? {
         if hasAdminRoot { return adminRootPubHex() }

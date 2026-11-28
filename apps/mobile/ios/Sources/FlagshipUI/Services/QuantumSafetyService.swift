@@ -82,6 +82,11 @@ public enum QuantumSafetyService {
     public static func orderPqSignature(canonical: Data, edKey: Curve25519.Signing.PrivateKey, username: String) async -> PqSignatureWire? {
         guard anyStrict(username: username) else { return nil }
         let pub = QSHex.hex([UInt8](edKey.publicKey.rawRepresentation))
+        // An admin by grant signs with its own device key: the hybrid half is that device's ML-DSA key.
+        if let device = Keystore.adminGrantDeviceId, let grantKey = Keystore.adminGrantDeviceKey(),
+           QSHex.hex([UInt8](grantKey.publicKey.rawRepresentation)) == pub {
+            return await pqSignature(canonical: canonical, edKey: edKey, role: .device, subjectId: device.lowercased())
+        }
         let role: PqBindingRole = Keystore.adminRootPubHex()?.lowercased() == pub ? .adminRoot : .accountIrk
         return await pqSignature(canonical: canonical, edKey: edKey, role: role, username: username)
     }
@@ -93,7 +98,12 @@ public enum QuantumSafetyService {
     /// The hybrid signature over an order's canonical bytes by `edKey` (the admin root or the
     /// IRK) and its ML-DSA key on this device; nil when this device holds no PQ half for it.
     public static func pqSignature(canonical: Data, edKey: Curve25519.Signing.PrivateKey, role: PqBindingRole, username: String) async -> PqSignatureWire? {
-        let id = PqIdentity(role: role, subjectId: username, edKey: edKey)
+        await pqSignature(canonical: canonical, edKey: edKey, role: role, subjectId: username)
+    }
+
+    /// The same for an identity keyed by another subject (a device's key is keyed by its device id).
+    public static func pqSignature(canonical: Data, edKey: Curve25519.Signing.PrivateKey, role: PqBindingRole, subjectId: String) async -> PqSignatureWire? {
+        let id = PqIdentity(role: role, subjectId: subjectId, edKey: edKey)
         guard let held = await PqKeyStore.shared.key(for: id),
               let env = try? QuantumSafety.hybridEnvelope(message: [UInt8](canonical), edPublicKey: [UInt8](edKey.publicKey.rawRepresentation),
                                                           edSign: { [UInt8](try edKey.signature(for: Data($0))) }, held: held)

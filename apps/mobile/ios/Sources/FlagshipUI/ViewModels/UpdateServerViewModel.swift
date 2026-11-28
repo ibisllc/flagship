@@ -154,8 +154,7 @@ public final class UpdateServerViewModel {
                 let o = ServerUpdateOrder(serverDomain: body.order.serverDomain, targetCommit: body.order.targetCommit,
                                           fromCommit: body.order.fromCommit, nonce: body.order.nonce, issuedAt: body.order.issuedAt)
                 let key = orderKey ?? irk
-                body.pqSignature = await QuantumSafetyService.pqSignature(canonical: try o.canonicalBytes(), edKey: key,
-                                                                          role: orderKey == nil ? .accountIrk : .adminRoot, username: username)
+                body.pqSignature = await QuantumSafetyService.orderPqSignature(canonical: try o.canonicalBytes(), edKey: key, username: username)
             }
         } catch {
             phase = .failed(String(localized: "Couldn't sign the update order: \(UserErrorText.of(error))"))
