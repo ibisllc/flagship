@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { sha256 } from "@noble/hashes/sha256";
+import { canonicalLuksRekeyConfirm, ed, signRekey } from "@flagship/protocol";
+import { InMemoryStorage } from "@flagship/storage";
+import { handleRekeySealedLuksKey } from "../src/luksKeys.js";
+
+// After an account-key change the disk key's copy on `.com` is sealed again to the new account key by a
+// device of the account, under `flagship/luks-rekey-confirm/v1` signed by that new key.
+
+const HOST = "home.alice.flagship.services";
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+const NEW_IRK = new Uint8Array(32).fill(0x31);
+const OLD_IRK = new Uint8Array(32).fill(0x32);
+const NOW = 1_795_000_000_000;
+
+async function world(keyEpoch = 1) {
+  const s = new InMemoryStorage();
+  await s.usernames.put({ username: "alice", irkPubHex: hex(ed.getPublicKey(NEW_IRK)), keyEpoch, claimedAt: 1 });
+  await s.servers.put({ serverDomain: HOST, username: "alice", identityPubKeyHex: "ab".repeat(32), registeredAt: 2 });
+  await s.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: "cd".repeat(60), sealedAt: 3 });
+  return { s, deps: { servers: s.servers, usernames: s.usernames, luksKeys: s.luksKeys, now: () => NOW } };
+}
+
+function body(opts: { signer?: Uint8Array; epoch?: number; sealed?: Uint8Array; digestOf?: Uint8Array } = {}) {
+  const sealed = opts.sealed ?? new Uint8Array(80).fill(7);
+  const confirm = { serverDomain: HOST, toEpoch: opts.epoch ?? 1, sealedKeyDigestHex: hex(sha256(opts.digestOf ?? sealed)), issuedAt: NOW };
+  return { confirm, sealedKey: hex(sealed), signatureHex: signRekey(canonicalLuksRekeyConfirm(confirm), (m: Uint8Array) => ed.sign(m, opts.signer ?? NEW_IRK)) };
+}
+
+describe("sealing the disk key again after an account-key change", () => {
+  it("replaces the copy only under the account's current key and epoch", async () => {
+    const { s, deps } = await world();
+    expect((await handleRekeySealedLuksKey(deps, HOST, body({ signer: OLD_IRK }))).status).toBe(403);
+    expect((await handleRekeySealedLuksKey(deps, HOST, body({ epoch: 2 }))).status).toBe(409);
+    expect((await handleRekeySealedLuksKey(deps, HOST, body({ digestOf: new Uint8Array(80) }))).status).toBe(403);
+    expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe("cd".repeat(60));
+    expect((await handleRekeySealedLuksKey(deps, HOST, body())).status).toBe(200);
+    expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe("07".repeat(80));
+  });
+
+  it("is refused on an account whose key never changed", async () => {
+    const { deps } = await world(0);
+    expect((await handleRekeySealedLuksKey(deps, HOST, body({ epoch: 0 }))).status).toBe(409);
+  });
+});

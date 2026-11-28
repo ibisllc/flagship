@@ -1,14 +1,15 @@
 import { appUpdateRequired } from "./clientUpdate.js";
-import { verifyPutSealedLuksKey, type PutSealedLuksKey } from "@flagship/protocol";
+import { sha256 } from "@noble/hashes/sha256";
+import { canonicalLuksRekeyConfirm, verifyPutSealedLuksKey, verifyRekey, type LuksRekeyConfirm, type PutSealedLuksKey } from "@flagship/protocol";
 import type { LuksKeyStorage, ServerStorage, UsernameStorage } from "@flagship/storage";
-import { hexToBytes } from "./hex.js";
+import { bytesToHex, hexToBytes } from "./hex.js";
 import {
   ACCOUNT_KEY_HOLDERS_ONLY,
   ACCOUNT_READ_HEADERS,
   requireAccountRead,
   type AccountReadTokenDeps,
 } from "./accountReadToken.js";
-import { forbidden, malformed, notFound, type HandlerResponse, type HandlerResponseWithHeaders } from "./types.js";
+import { conflict, forbidden, malformed, notFound, type HandlerResponse, type HandlerResponseWithHeaders } from "./types.js";
 
 /**
  * The disk key `.com` holds sealed for the account (never readable here).
@@ -132,4 +133,50 @@ export async function handleGetSealedLuksKey(
       sealedAt: rec.sealedAt,
     },
   };
+}
+
+/**
+ * `POST /api/server/:host/sealed-luks-key/rekey` — after an account-key change the copy above is sealed to
+ * the account key the change replaced, which a removed device still holds, and the account's devices can
+ * no longer open it with the new one. A device of the account opens it with its retired key, seals it
+ * again to the new account key and posts it with `flagship/luks-rekey-confirm/v1` signed by the new key
+ * for the current epoch (docs/account-key-rotation.md "Servers"). The box is not needed, so a server
+ * that is off is covered too; `.com` still never holds a key it can read.
+ */
+export async function handleRekeySealedLuksKey(
+  deps: LuksKeyDeps,
+  host: string,
+  body: unknown,
+): Promise<HandlerResponse> {
+  const now = deps.now ?? (() => Date.now());
+  const b = body as { confirm?: Record<string, unknown>; signatureHex?: unknown; sealedKey?: unknown } | null;
+  const c = b?.confirm ?? {};
+  if (
+    typeof c.serverDomain !== "string" ||
+    typeof c.toEpoch !== "number" ||
+    typeof c.sealedKeyDigestHex !== "string" ||
+    typeof c.issuedAt !== "number" ||
+    typeof b?.signatureHex !== "string" ||
+    typeof b.sealedKey !== "string" ||
+    !/^(?:[0-9a-f]{2}){44,1024}$/.test(b.sealedKey)
+  ) {
+    return malformed("malformed body");
+  }
+  if (c.serverDomain !== host) return forbidden("serverDomain / host mismatch");
+  if (Math.abs(now() - c.issuedAt) > (deps.maxAgeMs ?? DEFAULT_MAX_AGE)) return forbidden("stale request");
+  const reg = await deps.servers.get(host);
+  if (!reg) return notFound("unknown server");
+  if (reg.revokedAt) return forbidden("server is revoked");
+  const user = await deps.usernames.get(reg.username.toLowerCase());
+  if (!user) return notFound("unknown user");
+  if ((user.keyEpoch ?? 0) < 1 || user.keyEpoch !== c.toEpoch) return conflict("not for the account's current key");
+  const sealedKey = hexToBytes(b.sealedKey);
+  if (bytesToHex(sha256(sealedKey)) !== c.sealedKeyDigestHex) return forbidden("the digest does not name this sealed key");
+  const confirm: LuksRekeyConfirm = { serverDomain: c.serverDomain, toEpoch: c.toEpoch, sealedKeyDigestHex: c.sealedKeyDigestHex, issuedAt: c.issuedAt };
+  if (!verifyRekey(() => canonicalLuksRekeyConfirm(confirm), b.signatureHex.toLowerCase(), user.irkPubHex.toLowerCase())) {
+    return forbidden("a disk key is sealed again only under the account's current key");
+  }
+  if (!(await deps.luksKeys.getSealed(host))) return notFound("no sealed key on file");
+  await deps.luksKeys.putSealed({ serverDomain: host, sealedKeyHex: b.sealedKey, sealedAt: now() });
+  return { status: 200, body: { ok: true } };
 }

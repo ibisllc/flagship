@@ -135,6 +135,7 @@ import {
   handlePostAssurancePolicyChange,
   handlePostDeviceGrantPq,
   handlePutSealedLuksKey,
+  handleRekeySealedLuksKey,
   handlePostInstallEvent,
   handlePostProvisionStatus,
   handleGetProvisionStatus,
@@ -870,6 +871,7 @@ const ROUTE_RE = {
   DNS01_PUBLISH: /^\/api\/dns-01\/publish$/,
   DNS01_DELETE: /^\/api\/dns-01\/delete$/,
   LUKS_SEALED: /^\/api\/server\/([^/]+)\/sealed-luks-key$/,
+  LUKS_SEALED_REKEY: /^\/api\/server\/([^/]+)\/sealed-luks-key\/rekey$/,
   BOOT_KEY: /^\/api\/server\/([^/]+)\/boot-key$/,
   PQ_KEY_BINDING: /^\/api\/server\/([^/]+)\/pq-key-binding$/,
   // Architecture v2 milestone 2: the account's phone-held identities' key bindings and its
@@ -2227,6 +2229,15 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           luksKeys: storage.luksKeys,
         },
+        decodeURIComponent(m[1]!),
+        await readJson(request),
+      ),
+    );
+  }
+  if (method === "POST" && (m = path.match(ROUTE_RE.LUKS_SEALED_REKEY))) {
+    return finishPlain(
+      await handleRekeySealedLuksKey(
+        { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
         decodeURIComponent(m[1]!),
         await readJson(request),
       ),
