@@ -13,9 +13,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ed } from "../packages/protocol/src/edSync.js";
-import { canonicalCgkRekey, canonicalSwkRekey } from "../packages/protocol/src/accountKeyRotation.js";
+import { canonicalCgkRekey, canonicalDiskRekey, canonicalSwkRekey } from "../packages/protocol/src/accountKeyRotation.js";
 import { sealForRecipientWithRandomness } from "../packages/protocol/src/encryption.js";
-import { swkCommitHex, TAG_SWK_COMMIT } from "../packages/protocol/src/serverRekey.js";
+import { diskRekeyKeyPlain, swkCommitHex, TAG_SWK_COMMIT } from "../packages/protocol/src/serverRekey.js";
 
 const OUT = resolve(import.meta.dirname, "../packages/protocol/test-vectors/server-rekey/vectors.json");
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -28,11 +28,16 @@ const boxPub = ed.getPublicKey(boxSeed);
 const oldSwk = fill(32, 0x11);
 const newSwk = fill(32, 0x22);
 const newCgk = fill(32, 0x33);
+const newIrkSeed = fill(32, 0x71);
+const diskKey = fill(64, 0x44);
 const sealTo = (pt: Uint8Array, eph: number, nonce: number) =>
   hex(sealForRecipientWithRandomness(pt, ed25519.utils.toMontgomery(boxPub), fill(32, eph), fill(12, nonce)));
 
 const cgkFields = { serverDomain: "home.alice.flagship.services", toEpoch: 1, sealedHex: sealTo(newCgk, 0xa1, 0xa2), issuedAt: 1795000000100 };
 const swkFields = { serverDomain: "home.alice.flagship.services", toEpoch: 1, oldSwkCommitHex: swkCommitHex(oldSwk), sealedHex: sealTo(newSwk, 0xb1, 0xb2), issuedAt: 1795000000200 };
+const diskPlain = diskRekeyKeyPlain("home.alice.flagship.services", 1, diskKey);
+const diskFields = { serverDomain: "home.alice.flagship.services", toEpoch: 1, sealedHex: sealTo(diskPlain, 0xc1, 0xc2), issuedAt: 1795000000300 };
+const diskCanonical = canonicalDiskRekey(diskFields);
 const cgkCanonical = canonicalCgkRekey(cgkFields);
 const swkCanonical = canonicalSwkRekey(swkFields);
 
@@ -41,9 +46,11 @@ const vectors = {
     "Per-server re-keys after an account-key change (packages/protocol/src/serverRekey.ts). swkCommit = SHA-256(UTF-8(`flagship/swk-commit/v1|`) || SWK). " +
     "Every port reproduces `swkCommit`, each carrier's `canonical` from its `rekey` fields and its admin-root `signatureHex` (deterministic Ed25519), " +
     "and the seal `sealedHex` from `seal` (fixed randomness, recipient = the box identity's X25519 form); the box opens it with `boxSeedHex`. " +
-    "`parseCases` are carriers every port's parser must refuse.",
+    "`parseCases` are carriers every port's parser must refuse. " +
+    "`diskCarriers`: the disk's keyslot change (`disk-rekey`): `confirmHex` is the new account key's (`newIrkSeedHex`) signature over the same canonical bytes, " +
+    "and the seal's plaintext is UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`.",
   tag: TAG_SWK_COMMIT,
-  keys: { adminRootSeedHex: hex(adminRootSeed), adminRootPubHex: hex(ed.getPublicKey(adminRootSeed)), boxSeedHex: hex(boxSeed), boxPubHex: hex(boxPub) },
+  keys: { adminRootSeedHex: hex(adminRootSeed), adminRootPubHex: hex(ed.getPublicKey(adminRootSeed)), boxSeedHex: hex(boxSeed), boxPubHex: hex(boxPub), newIrkSeedHex: hex(newIrkSeed), newIrkPubHex: hex(ed.getPublicKey(newIrkSeed)) },
   swkCommit: [oldSwk, newSwk, fill(32, 0)].map((s) => ({ swkHex: hex(s), commitHex: swkCommitHex(s) })),
   carriers: [
     {
@@ -58,7 +65,16 @@ const vectors = {
       seal: { plainHex: hex(newSwk), ephSeedHex: hex(fill(32, 0xb1)), nonceHex: hex(fill(12, 0xb2)) },
     },
   ],
+  diskCarriers: [
+    {
+      carrier: { kind: "disk-rekey", rekey: diskFields, signatureHex: hex(ed.sign(diskCanonical, adminRootSeed)), confirmHex: hex(ed.sign(diskCanonical, newIrkSeed)) },
+      canonical: utf8(diskCanonical),
+      diskKeyHex: hex(diskKey),
+      seal: { plainHex: hex(diskPlain), plain: utf8(diskPlain), ephSeedHex: hex(fill(32, 0xc1)), nonceHex: hex(fill(12, 0xc2)) },
+    },
+  ],
   parseCases: [
+    { name: "disk without confirmation", carrier: { kind: "disk-rekey", rekey: diskFields, signatureHex: "00".repeat(64) } },
     { name: "unknown kind", carrier: { kind: "luks-rekey", rekey: cgkFields, signatureHex: "00".repeat(64) } },
     { name: "epoch zero", carrier: { kind: "cgk-rekey", rekey: { ...cgkFields, toEpoch: 0 }, signatureHex: "00".repeat(64) } },
     { name: "short signature", carrier: { kind: "cgk-rekey", rekey: cgkFields, signatureHex: "00".repeat(63) } },

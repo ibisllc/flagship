@@ -1551,6 +1551,9 @@ export async function handlePostRekeyDeposit(deps: SecretMailboxDeps, host: stri
   if (!verifyRekey(() => canonical, c.signatureHex, userRec.adminRootPubHex.toLowerCase())) {
     return forbidden("a re-key needs the account's admin root");
   }
+  if (c.kind === "disk-rekey" && !verifyRekey(() => canonical, c.confirmHex, userRec.irkPubHex.toLowerCase())) {
+    return forbidden("a disk key change is confirmed by the account's current key");
+  }
   const nonce = bytesToHexLocal(sha256(canonical));
   const put = await deps.secretMailbox.putRekeyDeposit({
     serverDomain: host,

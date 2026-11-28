@@ -1,0 +1,206 @@
+/**
+ * The disk's keyslot change after an account-key change (diskRekey.ts): the order of its steps, the
+ * journal a crash resumes from, the rollbacks, and its route through the re-key consumer (a `disk-rekey`
+ * carrier signed by the admin root and confirmed by the new account key). The root steps run against
+ * a fake volume that reads the key files the way the broker's script does.
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildDiskRekey, ed, openSealedFromEd25519Recipient, type RekeyCarrier } from "@flagship/protocol";
+import { AccountKeyEpochGate, type AccountKeyPin, type AccountKeyPinStore } from "../src/accountKeyRotationConsumer.js";
+import { changeDiskKeyslot, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
+import { pollServerRekeys, withDiskRekey, type ServerRekeyApply } from "../src/serverRekeyConsumer.js";
+
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+const seed = (n: number) => new Uint8Array(32).fill(n);
+const FQDN = "home.alice.flagship.services";
+const BOX = { seed: seed(0x31), pub: ed.getPublicKey(seed(0x31)) };
+const ROOT = { seed: seed(0x32), pub: ed.getPublicKey(seed(0x32)) };
+const IRK = { seed: seed(0x34), pub: ed.getPublicKey(seed(0x34)) };
+const OLD = new Uint8Array(64).fill(0x51);
+const NEW = new Uint8Array(64).fill(0x52);
+
+/** A LUKS volume's keyslots, changed by the three steps exactly as DISK_REKEY_SCRIPT does. */
+function fakeVolume(keyDir: string) {
+  const v = { slots: [hex(OLD)], steps: [] as DiskRekeyStep[], fail: new Set<DiskRekeyStep>() };
+  const file = (n: string) => (existsSync(join(keyDir, n)) ? readFileSync(join(keyDir, n)).toString("hex") : "");
+  const runner: DiskKeyslotRunner = {
+    async step(s) {
+      v.steps.push(s);
+      if (v.fail.has(s)) throw new Error(`diskkey ${s}: failed`);
+      const [o, n] = [file("old.key"), file("new.key")];
+      if (s === "add") {
+        if (v.slots.includes(n)) return "new=1";
+        if (!v.slots.includes(o)) throw new Error("diskkey add: the current key opens no keyslot");
+        v.slots.push(n);
+      } else if (s === "kill") {
+        if (!v.slots.includes(n)) throw new Error("diskkey kill: the new key does not open the volume");
+        v.slots = [n];
+      } else {
+        if (!v.slots.includes(o)) throw new Error("diskkey drop-new: the current key opens no keyslot");
+        v.slots = v.slots.filter((k) => k !== n || k === o);
+      }
+      return "ok";
+    },
+  };
+  return { v, runner };
+}
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "disk-rekey-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function setup(verdicts: DepositVerdict[] = ["stored"]) {
+  const keyDir = join(dir, "run");
+  const vol = fakeVolume(keyDir);
+  const deposits: Uint8Array[] = [];
+  const o: DiskRekeyOptions = {
+    journalPath: join(dir, "disk-rekey.key"),
+    keyDir,
+    runner: vol.runner,
+    ownerIrkPub: () => IRK.pub,
+    deposit: async (sealed) => {
+      deposits.push(sealed);
+      return verdicts.length > 1 ? verdicts.shift()! : verdicts[0]!;
+    },
+    randomKey: () => NEW.slice(),
+  };
+  const journal = () => (existsSync(o.journalPath) ? (JSON.parse(readFileSync(o.journalPath, "utf8")) as { state: string; oldKeyHex?: string }) : null);
+  return { o, vol, deposits, journal, keyDir };
+}
+
+describe("changeDiskKeyslot", () => {
+  it("adds, stores the new copy, then leaves the new key as the only keyslot", async () => {
+    const t = setup();
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
+    expect(t.vol.v.steps).toEqual(["add", "kill"]);
+    expect(t.vol.v.slots).toEqual([hex(NEW)]);
+    // `.com`'s copy is the new key, sealed to the new account key.
+    expect(openSealedFromEd25519Recipient(t.deposits[0]!, IRK.seed)).toEqual(NEW);
+    expect(t.journal()).toEqual({ v: 1, toEpoch: 1, state: "done" });
+    expect(existsSync(t.keyDir)).toBe(false);
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: NEW })).toBe("already");
+  });
+
+  it("keeps both keyslots and sends the copy again when `.com` gave no answer", async () => {
+    const t = setup(["unknown", "stored"]);
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).rejects.toThrow(/sent again/);
+    expect(t.vol.v.slots).toEqual([hex(OLD), hex(NEW)]);
+    expect(t.journal()?.state).toBe("added");
+    expect(existsSync(t.keyDir)).toBe(false);
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
+    expect(t.vol.v.steps).toEqual(["add", "kill"]);
+    expect(t.deposits.length).toBe(2);
+    expect(openSealedFromEd25519Recipient(t.deposits[1]!, IRK.seed)).toEqual(NEW);
+    expect(t.vol.v.slots).toEqual([hex(NEW)]);
+  });
+
+  it("rolls the new keyslot back when `.com` refused the copy", async () => {
+    const t = setup(["refused"]);
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).rejects.toThrow(/refused/);
+    expect(t.vol.v.steps).toEqual(["add", "drop-new"]);
+    expect(t.vol.v.slots).toEqual([hex(OLD)]);
+    expect(t.journal()).toBeNull();
+  });
+
+  it("rolls back a failed add, and a key that opens nothing changes nothing", async () => {
+    const t = setup();
+    t.vol.v.fail.add("add");
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).rejects.toThrow(/add/);
+    expect(t.vol.v.steps).toEqual(["add", "drop-new"]);
+    expect(t.journal()).toBeNull();
+    t.vol.v.fail.clear();
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: new Uint8Array(64).fill(9) })).rejects.toThrow(/opens no keyslot/);
+    expect(t.vol.v.slots).toEqual([hex(OLD)]);
+    expect(t.deposits.length).toBe(0);
+  });
+
+  it("never rolls back once the copy is stored: a failed kill is run again", async () => {
+    const t = setup();
+    t.vol.v.fail.add("kill");
+    await expect(changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).rejects.toThrow(/kill/);
+    expect(t.journal()?.state).toBe("deposited");
+    expect(t.vol.v.slots).toEqual([hex(OLD), hex(NEW)]);
+    t.vol.v.fail.clear();
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
+    expect(t.vol.v.steps).toEqual(["add", "kill", "kill"]);
+    expect(t.deposits.length).toBe(1);
+    expect(t.vol.v.slots).toEqual([hex(NEW)]);
+  });
+
+  it("resumes a change interrupted before its add, with the keys it journaled", async () => {
+    const t = setup();
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(t.o.journalPath, JSON.stringify({ v: 1, toEpoch: 1, state: "started", oldKeyHex: hex(OLD), newKeyHex: hex(new Uint8Array(64).fill(0x53)) }));
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
+    expect(t.vol.v.slots).toEqual([hex(new Uint8Array(64).fill(0x53))]);
+  });
+
+  it("finishes an earlier change whose copy `.com` holds before starting the next", async () => {
+    const t = setup();
+    const mid = new Uint8Array(64).fill(0x60);
+    const { writeFileSync } = await import("node:fs");
+    t.vol.v.slots = [hex(OLD), hex(mid)];
+    writeFileSync(t.o.journalPath, JSON.stringify({ v: 1, toEpoch: 1, state: "added", oldKeyHex: hex(OLD), newKeyHex: hex(mid) }));
+    // The admin device found `mid` on `.com`: the earlier change's copy did land.
+    expect(await changeDiskKeyslot(t.o, { toEpoch: 2, currentKey: mid })).toBe("done");
+    expect(t.vol.v.slots).toEqual([hex(NEW)]);
+  });
+});
+
+describe("the disk re-key through the consumer", () => {
+  const pinAt = (epoch: number, rekeyDue: string[]): AccountKeyPin => ({
+    epoch, irkPubHex: hex(IRK.pub), aidPubHex: null, adminRootPubHex: hex(ROOT.pub), laneConsumed: 1, lastDigestHex: null, updatedAt: 0, rekeyDue,
+  });
+  const memPin = (p: AccountKeyPin): AccountKeyPinStore & { pin: AccountKeyPin } => {
+    const s = { pin: p, read: async () => s.pin, write: async (n: AccountKeyPin) => void (s.pin = n) };
+    return s;
+  };
+  const disk = (confirmSeed = IRK.seed, diskKey = OLD) =>
+    buildDiskRekey({ serverDomain: FQDN, toEpoch: 1, diskKey, boxIdentityPub: BOX.pub, issuedAt: 12, adminRoot: (m) => ed.sign(m, ROOT.seed), newIrk: (m) => ed.sign(m, confirmSeed) });
+
+  async function poll(carrier: RekeyCarrier) {
+    const t = setup();
+    const store = memPin(pinAt(1, ["disk"]));
+    const notes: string[] = [];
+    const restarts: string[] = [];
+    const base: ServerRekeyApply = { apply: async () => "stored" };
+    const applier = withDiskRekey(base, {
+      serverDomain: FQDN,
+      openSealed: (b) => openSealedFromEd25519Recipient(b, BOX.seed),
+      change: (req) => changeDiskKeyslot(t.o, req),
+    });
+    let served = false;
+    const fetchImpl = (async () => {
+      const body = served ? { deposits: [] } : { deposits: [carrier] };
+      served = true;
+      return new Response(JSON.stringify(body), { status: body.deposits.length ? 200 : 404 });
+    }) as unknown as typeof fetch;
+    const out = await pollServerRekeys({
+      serverDomain: FQDN, username: "alice", controlPlaneBaseUrl: "https://com.example", fetchImpl, pinStore: store, gate: new AccountKeyEpochGate(),
+      adminRootPub: () => ROOT.pub, ownerIrkPub: () => IRK.pub, pendingPath: join(dir, "pending.json"), applier, pq: null,
+      note: (kind) => notes.push(kind), restart: (r) => restarts.push(r),
+    });
+    return { t, store, out, notes, restarts };
+  }
+
+  it("changes the keyslot, clears the family and does not restart", async () => {
+    const r = await poll(disk());
+    expect(r.out).toEqual({ kind: "applied", families: ["disk"] });
+    expect(r.store.pin.rekeyDue).toEqual([]);
+    expect(r.t.vol.v.slots).toEqual([hex(NEW)]);
+    expect(r.notes).toContain("account.key.rekeyed");
+    expect(r.restarts).toEqual([]);
+  });
+
+  it("refuses one the new account key did not confirm", async () => {
+    const r = await poll(disk(seed(0x77)));
+    expect(r.notes).toContain("account.key.rekey.refused");
+    expect(r.store.pin.rekeyDue).toEqual(["disk"]);
+    expect(r.t.vol.v.steps).toEqual([]);
+  });
+});

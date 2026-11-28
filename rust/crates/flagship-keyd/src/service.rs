@@ -14,7 +14,7 @@ use crate::files::save_key_file;
 use crate::obj;
 use crate::policy::{
     BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, check_sign, check_sign_with,
-    is_pairing_order, is_service_id,
+    is_disk_rekey_key, is_pairing_order, is_service_id,
 };
 use crate::tls::{
     ActivateSlot, Clock, TLS_SLOTS, TlsKeys, is_ecdhe_params, system_clock,
@@ -662,7 +662,13 @@ impl KeydService {
                 }
                 let plain = open_sealed(&blob, self.stk()?)
                     .map_err(|_| KeydError::failed("could not open the blob"))?;
-                if !is_pairing_order(&plain) {
+                if purpose == "disk-rekey-key" {
+                    if !is_disk_rekey_key(&plain) {
+                        return Err(KeydError::forbidden(
+                            "the sealed message is not a disk re-key",
+                        ));
+                    }
+                } else if !is_pairing_order(&plain) {
                     return Err(KeydError::forbidden(
                         "the sealed message is not a pairing order",
                     ));

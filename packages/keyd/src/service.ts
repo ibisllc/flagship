@@ -26,7 +26,7 @@ import {
 import { hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
-import { BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, checkSign, isPairingOrder, isServiceId } from "./policy.js";
+import { BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, checkSign, isDiskRekeyKey, isPairingOrder, isServiceId } from "./policy.js";
 import { AcmeAccount, type AcmeRequest } from "./acme.js";
 import { ArchiveKeys } from "./archive.js";
 import { accountZoneOf, namesFor } from "./migrate.js";
@@ -344,9 +344,9 @@ export class KeydService {
         } catch {
           throw new KeydError("failed", "could not open the blob");
         }
-        if (!isPairingOrder(plain)) {
+        if (purpose === "disk-rekey-key" ? !isDiskRekeyKey(plain) : !isPairingOrder(plain)) {
           plain.fill(0);
-          throw new KeydError("forbidden", "the sealed message is not a pairing order");
+          throw new KeydError("forbidden", purpose === "disk-rekey-key" ? "the sealed message is not a disk re-key" : "the sealed message is not a pairing order");
         }
         return { result: { plain: toHex(plain) } };
       }

@@ -1,11 +1,13 @@
 {
-  "about": "Per-server re-keys after an account-key change (packages/protocol/src/serverRekey.ts). swkCommit = SHA-256(UTF-8(`flagship/swk-commit/v1|`) || SWK). Every port reproduces `swkCommit`, each carrier's `canonical` from its `rekey` fields and its admin-root `signatureHex` (deterministic Ed25519), and the seal `sealedHex` from `seal` (fixed randomness, recipient = the box identity's X25519 form); the box opens it with `boxSeedHex`. `parseCases` are carriers every port's parser must refuse.",
+  "about": "Per-server re-keys after an account-key change (packages/protocol/src/serverRekey.ts). swkCommit = SHA-256(UTF-8(`flagship/swk-commit/v1|`) || SWK). Every port reproduces `swkCommit`, each carrier's `canonical` from its `rekey` fields and its admin-root `signatureHex` (deterministic Ed25519), and the seal `sealedHex` from `seal` (fixed randomness, recipient = the box identity's X25519 form); the box opens it with `boxSeedHex`. `parseCases` are carriers every port's parser must refuse. `diskCarriers`: the disk's keyslot change (`disk-rekey`): `confirmHex` is the new account key's (`newIrkSeedHex`) signature over the same canonical bytes, and the seal's plaintext is UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`.",
   "tag": "flagship/swk-commit/v1",
   "keys": {
     "adminRootSeedHex": "8181818181818181818181818181818181818181818181818181818181818181",
     "adminRootPubHex": "93db9f2ee0f7e39e942fb59441190bf20b9c43cfcc8a051a152499cf392b7a37",
     "boxSeedHex": "9191919191919191919191919191919191919191919191919191919191919191",
-    "boxPubHex": "8ca63145907a2e6c5fb3dc0791c0189b8252da3e4143704b3b2ca4e526f25dd1"
+    "boxPubHex": "8ca63145907a2e6c5fb3dc0791c0189b8252da3e4143704b3b2ca4e526f25dd1",
+    "newIrkSeedHex": "7171717171717171717171717171717171717171717171717171717171717171",
+    "newIrkPubHex": "e2fe2a39b7326642827d6d82d497622cd6c297fe78270eaa436b01f086b6f3cb"
   },
   "swkCommit": [
     {
@@ -61,7 +63,43 @@
       }
     }
   ],
+  "diskCarriers": [
+    {
+      "carrier": {
+        "kind": "disk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "42575d5c8a93833255e09f04054a4f6246d36ed163c1c7f80c1fc9a58a0e912dc2c2c2c2c2c2c2c2c2c2c2c27bc919dc0fd95d11ae5795f1e3ea3f592c9b30d391c0719f159d4313e61354c572db3fa9a55923aa439b1aa4276c4b749747e939e7017d5583e71be8e4b298698e0c2d84027582047c16c2885b9872fcece9c37970bb02de2cd70cd89a8678e1827fc3fbb6c053dc499208f837f5dfac402c24521a1162901a95d744de01d770c45762a31b2b2b8aac1e7127a598289f14067ae2640d346162955a89e840092fa447389c4c2842b96939fddb23da1da1b4051782b9945e2ed40287105f893df7fd99b6fe6d631db1cb0d",
+          "issuedAt": 1795000000300
+        },
+        "signatureHex": "8ce8338d689f8d7183f810faae04209edb477ea1bbf535deea122f8928de6b6b81369a1063f79c7729a7c184424b076c7a2c53d80400388f2021e32fc849ea0c",
+        "confirmHex": "a4707b187f3e1bd45e8eeff29296f920dd3d5b412338b9b47fda43ad95f719dbb3bd31f5e9725672b5e15ac60ce000da89f2b7cf2847991dba4dc92780badc0f"
+      },
+      "canonical": "flagship/disk-rekey/v1|home.alice.flagship.services|1|42575d5c8a93833255e09f04054a4f6246d36ed163c1c7f80c1fc9a58a0e912dc2c2c2c2c2c2c2c2c2c2c2c27bc919dc0fd95d11ae5795f1e3ea3f592c9b30d391c0719f159d4313e61354c572db3fa9a55923aa439b1aa4276c4b749747e939e7017d5583e71be8e4b298698e0c2d84027582047c16c2885b9872fcece9c37970bb02de2cd70cd89a8678e1827fc3fbb6c053dc499208f837f5dfac402c24521a1162901a95d744de01d770c45762a31b2b2b8aac1e7127a598289f14067ae2640d346162955a89e840092fa447389c4c2842b96939fddb23da1da1b4051782b9945e2ed40287105f893df7fd99b6fe6d631db1cb0d|1795000000300",
+      "diskKeyHex": "44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+      "seal": {
+        "plainHex": "666c6167736869702f6469736b2d72656b65792d6b65792f76317c686f6d652e616c6963652e666c6167736869702e73657276696365737c317c3434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434",
+        "plain": "flagship/disk-rekey-key/v1|home.alice.flagship.services|1|44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+        "ephSeedHex": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+        "nonceHex": "c2c2c2c2c2c2c2c2c2c2c2c2"
+      }
+    }
+  ],
   "parseCases": [
+    {
+      "name": "disk without confirmation",
+      "carrier": {
+        "kind": "disk-rekey",
+        "rekey": {
+          "serverDomain": "home.alice.flagship.services",
+          "toEpoch": 1,
+          "sealedHex": "42575d5c8a93833255e09f04054a4f6246d36ed163c1c7f80c1fc9a58a0e912dc2c2c2c2c2c2c2c2c2c2c2c27bc919dc0fd95d11ae5795f1e3ea3f592c9b30d391c0719f159d4313e61354c572db3fa9a55923aa439b1aa4276c4b749747e939e7017d5583e71be8e4b298698e0c2d84027582047c16c2885b9872fcece9c37970bb02de2cd70cd89a8678e1827fc3fbb6c053dc499208f837f5dfac402c24521a1162901a95d744de01d770c45762a31b2b2b8aac1e7127a598289f14067ae2640d346162955a89e840092fa447389c4c2842b96939fddb23da1da1b4051782b9945e2ed40287105f893df7fd99b6fe6d631db1cb0d",
+          "issuedAt": 1795000000300
+        },
+        "signatureHex": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
     {
       "name": "unknown kind",
       "carrier": {

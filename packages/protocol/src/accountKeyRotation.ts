@@ -70,6 +70,7 @@ export const TAG_DEVICE_RECEIVE_KEY = "flagship/device-receive-key/v1";
 export const TAG_CGK_REKEY = "flagship/cgk-rekey/v1";
 export const TAG_SWK_REKEY = "flagship/swk-rekey/v1";
 export const TAG_LUKS_REKEY_CONFIRM = "flagship/luks-rekey-confirm/v1";
+export const TAG_DISK_REKEY = "flagship/disk-rekey/v1";
 
 export const IRK_SCHEMES = ["web", "ios", "android"] as const;
 export type IrkScheme = (typeof IRK_SCHEMES)[number];
@@ -788,6 +789,18 @@ export function canonicalSwkRekey(c: SwkRekey): Bytes {
     sealedHex(c.sealedHex),
     String(uint(c.issuedAt, "issuedAt")),
   ].join("|"));
+}
+
+/** The disk's keyslot changed: `sealedHex` is the disk key the box holds now, sealed to the box (serverRekey.ts). */
+export interface DiskRekey {
+  serverDomain: string;
+  toEpoch: number;
+  sealedHex: string;
+  issuedAt: number;
+}
+
+export function canonicalDiskRekey(c: DiskRekey): Bytes {
+  return enc.encode([TAG_DISK_REKEY, domain(c.serverDomain), String(uint(c.toEpoch, "toEpoch")), sealedHex(c.sealedHex), String(uint(c.issuedAt, "issuedAt"))].join("|"));
 }
 
 export interface LuksRekeyConfirm {

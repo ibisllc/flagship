@@ -44,7 +44,7 @@ export interface ConsumeUnlockKey {
 const TAG_PUT_SEALED_LUKS_KEY = "flagship/put-sealed-luks-key/v1";
 const TAG_CONSUME_UNLOCK_KEY = "flagship/consume-unlock-key/v1";
 
-function canonicalPutSealedLuksKey(r: PutSealedLuksKey): Bytes {
+export function canonicalPutSealedLuksKey(r: PutSealedLuksKey): Bytes {
   return new TextEncoder().encode(
     [TAG_PUT_SEALED_LUKS_KEY, r.serverId, hex(r.sealedKey), r.issuedAt].join("|"),
   );

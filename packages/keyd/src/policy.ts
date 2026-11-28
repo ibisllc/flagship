@@ -108,10 +108,25 @@ export const HYBRID_ONLY_PURPOSES: ReadonlySet<string> = new Set([
 /** The only workload-key derivations keyd hands to the daemon (both unsalted). */
 export const SWK_HKDF_LABELS: ReadonlySet<string> = new Set(["flagship.pb-manifest.v1", "flagship/peer-backup-key/v1", "flagship/reissue-journal-key/v1"]);
 
-/** The sealed messages keyd opens and returns: pairing orders (the daemon must read the order). */
-export const UNSEAL_PURPOSES: ReadonlySet<string> = new Set(["pairing-order"]);
+/**
+ * The sealed messages keyd opens and returns: pairing orders (the daemon must read the order) and the
+ * disk passphrase an admin device sends for a keyslot change after an account-key change (the broker
+ * needs it to add the new keyslot; docs/account-key-rotation.md "Servers").
+ */
+export const UNSEAL_PURPOSES: ReadonlySet<string> = new Set(["pairing-order", "disk-rekey-key"]);
 
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+const DISK_REKEY_KEY = /^flagship\/disk-rekey-key\/v1\|[a-z0-9.-]{1,253}\|(?:0|[1-9][0-9]{0,15})\|(?:[0-9a-f]{2}){16,256}$/;
+
+/** `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>` as UTF-8 (serverRekey.ts). */
+export function isDiskRekeyKey(plain: Uint8Array): boolean {
+  try {
+    return DISK_REKEY_KEY.test(STRICT_UTF8.decode(plain));
+  } catch {
+    return false;
+  }
+}
 
 /** `{"request": {"type": "add-paired-session", …}, "signature": "<hex>", …}` as UTF-8 JSON. */
 export function isPairingOrder(plain: Uint8Array): boolean {

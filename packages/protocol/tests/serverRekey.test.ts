@@ -4,7 +4,10 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
 import {
   buildCgkRekey,
+  buildDiskRekey,
   buildSwkRekey,
+  diskRekeyKeyPlain,
+  parseDiskRekeyKeyPlain,
   openSealedFromEd25519Recipient,
   parseRekeyCarrier,
   rekeyCanonical,
@@ -35,6 +38,34 @@ describe("server re-key vectors", () => {
       expect(hex(openSealedFromEd25519Recipient(bytes(c!.rekey.sealedHex), bytes(V.keys.boxSeedHex)))).toBe(v.seal.plainHex);
       if (c!.kind === "swk-rekey") expect(c!.rekey.oldSwkCommitHex).toBe(swkCommitHex(bytes(v.oldSwkHex)));
     }
+  });
+
+  it("reproduces the disk re-key: canonical bytes, both signatures, the seal and its plaintext", () => {
+    const boxX = ed25519.utils.toMontgomery(bytes(V.keys.boxPubHex));
+    for (const v of V.diskCarriers) {
+      const c = parseRekeyCarrier(v.carrier);
+      expect(c?.kind).toBe("disk-rekey");
+      if (c?.kind !== "disk-rekey") continue;
+      expect(new TextDecoder().decode(rekeyCanonical(c))).toBe(v.canonical);
+      expect(verifyRekey(() => rekeyCanonical(c), c.signatureHex, V.keys.adminRootPubHex)).toBe(true);
+      expect(verifyRekey(() => rekeyCanonical(c), c.confirmHex, V.keys.newIrkPubHex)).toBe(true);
+      expect(hex(diskRekeyKeyPlain(c.rekey.serverDomain, c.rekey.toEpoch, bytes(v.diskKeyHex)))).toBe(v.seal.plainHex);
+      expect(hex(sealForRecipientWithRandomness(bytes(v.seal.plainHex), boxX, bytes(v.seal.ephSeedHex), bytes(v.seal.nonceHex)))).toBe(c.rekey.sealedHex);
+      const plain = openSealedFromEd25519Recipient(bytes(c.rekey.sealedHex), bytes(V.keys.boxSeedHex));
+      expect(hex(parseDiskRekeyKeyPlain(plain, c.rekey.serverDomain, c.rekey.toEpoch)!)).toBe(v.diskKeyHex);
+      expect(parseDiskRekeyKeyPlain(plain, "other.alice.flagship.services", c.rekey.toEpoch)).toBeNull();
+      expect(parseDiskRekeyKeyPlain(plain, c.rekey.serverDomain, c.rekey.toEpoch + 1)).toBeNull();
+    }
+    const built = buildDiskRekey({
+      serverDomain: "home.alice.flagship.services",
+      toEpoch: 3,
+      diskKey: new Uint8Array(64).fill(9),
+      boxIdentityPub: bytes(V.keys.boxPubHex),
+      issuedAt: 7,
+      adminRoot: (m) => ed.sign(m, bytes(V.keys.adminRootSeedHex)),
+      newIrk: (m) => ed.sign(m, bytes(V.keys.newIrkSeedHex)),
+    });
+    expect(parseRekeyCarrier(JSON.parse(JSON.stringify(built)))).toEqual(built);
   });
 
   it("refuses every malformed carrier", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCgkRekey, buildSwkRekey, ed } from "@flagship/protocol";
+import { buildCgkRekey, buildDiskRekey, buildSwkRekey, ed } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleConsumeRekeyDeposits, handlePostRekeyDeposit } from "../src/secretMailbox.js";
 
@@ -49,5 +49,15 @@ describe("the re-key lane", () => {
     expect((await handlePostRekeyDeposit(deps, HOST, { deposit: cgk(1, ROOT, "other.alice.flagship.services") })).status).toBe(403);
     expect((await handlePostRekeyDeposit(deps, HOST, { deposit: { kind: "cgk-rekey" } })).status).toBe(400);
     expect((await handleConsumeRekeyDeposits(deps, HOST)).status).toBe(404);
+  });
+
+  it("keeps a disk re-key only when the account's current key confirmed it", async () => {
+    const { deps } = await world();
+    const disk = (confirm: Uint8Array) =>
+      buildDiskRekey({ serverDomain: HOST, toEpoch: 1, diskKey: new Uint8Array(64).fill(4), boxIdentityPub: BOX, issuedAt: 9, adminRoot: sign(ROOT), newIrk: sign(confirm) });
+    expect((await handlePostRekeyDeposit(deps, HOST, { deposit: disk(seed(0x99)) })).status).toBe(403);
+    expect((await handlePostRekeyDeposit(deps, HOST, { deposit: disk(seed(0x23)) })).status).toBe(200);
+    const got = await handleConsumeRekeyDeposits(deps, HOST);
+    expect((got.body as { deposits: { kind: string; confirmHex: string }[] }).deposits[0]).toMatchObject({ kind: "disk-rekey" });
   });
 });

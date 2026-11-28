@@ -182,6 +182,13 @@ describe("the server", () => {
       await expect(c.call("unseal", { blob: hex(blob) })).rejects.toMatchObject({ code: "bad-request" });
       await expect(c.call("unseal", { blob: hex(blob), purpose: "swk" })).rejects.toMatchObject({ code: "forbidden" });
       expect(openSealedFromEd25519Recipient(blob, SEED)).toEqual(PAIRING_ORDER);
+      // A disk re-key's passphrase comes out under its own purpose only, and only in its fixed shape.
+      const disk = enc(`flagship/disk-rekey-key/v1|home.alice.flagship.services|2|${"ab".repeat(64)}`);
+      expect(unhex((await c.call("unseal", { blob: hex(sealForEd25519Recipient(disk, PUB)), purpose: "disk-rekey-key" })).plain)).toEqual(disk);
+      await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(disk, PUB)), purpose: "pairing-order" })).rejects.toMatchObject({ code: "forbidden" });
+      for (const pt of [PAIRING_ORDER, SWK, enc(`flagship/disk-rekey-key/v1|home.alice.flagship.services|2|${"ab".repeat(8)}`), enc(`flagship/disk-rekey-key/v1|Home|2|${"ab".repeat(64)}`)]) {
+        await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(pt, PUB)), purpose: "disk-rekey-key" })).rejects.toMatchObject({ code: "forbidden" });
+      }
       c.close();
     } finally {
       await k.stop();

@@ -909,6 +909,19 @@ export const FOLDER_FINGERPRINT_SCRIPT =
   `find "$1" \\( -type f -printf 'f %m %s %P\\n' \\) -o \\( -type d -printf 'd %m %P\\n' \\) -o \\( -printf '%y %P\\n' \\) | LC_ALL=C sort | sha256sum | cut -d' ' -f1`;
 /** The one-shot lock marker the premount honours on the next boot (server-daemon hostPower.ts BootUnlockModeSuppressor), byte for byte. */
 export const BOOT_LOCK_ONCE_SCRIPT = `printf 'approve-once\\n' > /boot/flagship-lock-once.new && mv -f /boot/flagship-lock-once.new /boot/flagship-lock-once`;
+/** Where the daemon leaves the two disk passphrases for a keyslot change (0600, a RAM disk). */
+export const DISK_REKEY_DIR = "/run/flagship-daemon/disk-rekey";
+/**
+ * The disk's keyslot change after an account-key change (server-daemon diskRekey.ts; docs/account-key-rotation.md
+ * "Servers"). The root's own LUKS device only (found from `/`, never named by the daemon), keys read from
+ * DISK_REKEY_DIR, never from argv. `$1`:
+ *  - `add`: the current key (old.key) authorizes a new keyslot for new.key, which must then open the volume;
+ *    one already there is reported, not added twice;
+ *  - `kill`: only once new.key opens the volume, every other keyslot is killed, then the burn-time proof
+ *    (docs/luks-burn-passphrase-removal.md): old.key no longer opens it, new.key does, exactly one keyslot;
+ *  - `drop-new`: the rollback before the new key was stored anywhere: kill new.key's keyslot, authorized by old.key.
+ */
+export const DISK_REKEY_SCRIPT = "set -u\nd=/run/flagship-daemon/disk-rekey\nold=\"$d/old.key\"\nnew=\"$d/new.key\"\nsrc=$(findmnt -n -o SOURCE /) || exit 10\ncase \"$src\" in /dev/mapper/?*) ;; *) echo \"the root is not on an encrypted volume\" >&2; exit 10 ;; esac\ndev=$(cryptsetup status \"${src#/dev/mapper/}\" | sed -n 's/^ *device: *//p')\n[ -n \"$dev\" ] || { echo \"no LUKS device under the root\" >&2; exit 10; }\nslots() {\n  cryptsetup luksDump \"$dev\" | awk '/^Version:/{v=$2} /^Keyslots:/{f=1;next} /^[A-Za-z]/{f=0} v==2&&f&&/^ +[0-9]+: *luks2/{sub(\":\",\"\",$1);print $1} v==1&&/^Key Slot [0-9]+: ENABLED/{s=$3;sub(\":\",\"\",s);print s}'\n}\nslot_of() {\n  [ -s \"$1\" ] || return 1\n  for s in $(slots); do\n    if cryptsetup open --test-passphrase --key-slot \"$s\" --key-file \"$1\" \"$dev\" >/dev/null 2>&1; then echo \"$s\"; return 0; fi\n  done\n  return 1\n}\ncase \"${1:-}\" in\nadd)\n  [ -s \"$old\" ] && [ -s \"$new\" ] || { echo \"the key files are missing\" >&2; exit 11; }\n  if n=$(slot_of \"$new\"); then echo \"new=$n\"; exit 0; fi\n  o=$(slot_of \"$old\") || { echo \"the current key opens no keyslot\" >&2; exit 12; }\n  cryptsetup luksAddKey --batch-mode --key-file \"$old\" \"$dev\" \"$new\" || { echo \"luksAddKey failed\" >&2; exit 13; }\n  n=$(slot_of \"$new\") || { echo \"the new key does not open the volume\" >&2; exit 14; }\n  [ \"$n\" != \"$o\" ] || { echo \"the new key landed in the old keyslot\" >&2; exit 14; }\n  echo \"old=$o new=$n\" ;;\nkill)\n  n=$(slot_of \"$new\") || { echo \"the new key does not open the volume: nothing is removed\" >&2; exit 14; }\n  for s in $(slots); do\n    [ \"$s\" = \"$n\" ] && continue\n    cryptsetup luksKillSlot --batch-mode --key-file \"$new\" \"$dev\" \"$s\" || { echo \"luksKillSlot $s failed\" >&2; exit 16; }\n  done\n  if [ -s \"$old\" ] && cryptsetup open --test-passphrase --key-file \"$old\" \"$dev\" >/dev/null 2>&1; then echo \"the old key still opens the volume\" >&2; exit 17; fi\n  slot_of \"$new\" >/dev/null || { echo \"the new key does not open the volume\" >&2; exit 17; }\n  c=$(slots | wc -l | tr -d ' ')\n  [ \"$c\" = 1 ] || { echo \"$c keyslots remain, expected exactly 1\" >&2; exit 17; }\n  echo \"slots=1 new=$n\" ;;\ndrop-new)\n  o=$(slot_of \"$old\") || { echo \"the current key opens no keyslot: the new one is kept\" >&2; exit 12; }\n  if n=$(slot_of \"$new\") && [ \"$n\" != \"$o\" ]; then\n    cryptsetup luksKillSlot --batch-mode --key-file \"$old\" \"$dev\" \"$n\" || { echo \"luksKillSlot $n failed\" >&2; exit 16; }\n  fi\n  echo \"old=$o\" ;;\n*) exit 2 ;;\nesac\n";
 const EGRESS_CHAIN = /^FLAGSHIP-EGRESS(?:6|-NAT|-FWD|-IN)$/;
 /** The sandbox bridges the daemon owns under Podman (egress/networks.ts ensureHostBridge). */
 const BOX_BRIDGE = /^fs-[a-z0-9-]{1,12}$/;
@@ -1009,6 +1022,9 @@ export function hostExec(args: Record<string, unknown>, mounts: MountsReader): E
     }
     case "fingerprint":
       if (a.length === 1 && (IMAGE_DATA.test(a[0]!) || DOCKER_VOLUME_DATA.test(a[0]!))) return { file: "/bin/sh", args: ["-c", FOLDER_FINGERPRINT_SCRIPT, "_", a[0]!], timeoutMs: 30 * 60_000 };
+      break;
+    case "diskkey":
+      if (a.length === 1 && (a[0] === "add" || a[0] === "kill" || a[0] === "drop-new")) return { file: "/bin/sh", args: ["-c", DISK_REKEY_SCRIPT, "_", a[0]], timeoutMs: 10 * 60_000 };
       break;
     case "bootlock":
       if (a.length === 1 && a[0] === "approve-once") return { file: "/bin/sh", args: ["-c", BOOT_LOCK_ONCE_SCRIPT], timeoutMs: 15_000 };

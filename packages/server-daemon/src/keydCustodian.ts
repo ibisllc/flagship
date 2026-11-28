@@ -148,6 +148,9 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   unsealPairingOrder(blob: Bytes): Bytes {
     return unhex(this.#client.call("unseal", { blob: hex(blob), purpose: "pairing-order" }).plain);
   }
+  unsealDiskRekeyKey(blob: Bytes): Bytes {
+    return unhex(this.#client.call("unseal", { blob: hex(blob), purpose: "disk-rekey-key" }).plain);
+  }
   signSecretRequest(req: SecretRequest): Bytes {
     return protocolSignSecretRequest(req, this.#keypair);
   }

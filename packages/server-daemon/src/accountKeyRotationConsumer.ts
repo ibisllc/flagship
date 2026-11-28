@@ -45,7 +45,9 @@ export const ACCOUNT_KEY_ROTATION_CAPABILITY = "account-key-rotation/v1";
  * device from the new UMK; the disk key's copy on `.com` is sealed again to the new account key by the
  * device that changed it; sessions are paired again by each kept device.
  */
-export const REKEY_AFTER_ROTATION = ["cgk", "swk"] as const;
+export const REKEY_AFTER_ROTATION = ["cgk", "swk", "disk"] as const;
+/** Without the box's own answer: the two keys every box holds (the disk only when its root is encrypted). */
+const DEFAULT_REKEY_FAMILIES = ["cgk", "swk"] as const;
 
 /** keyd's form of the lane (owner.rotate): each event's canonical text and its admin-root signature. */
 export function laneForKeyd(lane: readonly AccountKeyChainEvent[]): { kind: "admin-root-rotation" | "account-key-rotation"; canonical: string; signatureHex: string }[] {
@@ -535,7 +537,7 @@ export async function pollAccountKeyRotations(o: AccountKeyRotationConsumerOptio
     fromEpoch: first.fromEpoch, toEpoch: last.toEpoch, oldIrkPubHex: first.oldIrkPubHex, newIrkPubHex: last.newIrkPubHex,
     oldAidPubHex: first.oldAidPubHex, newAidPubHex: last.newAidPubHex, removedDeviceIds: [...new Set(out.hops.flatMap((h) => h.removedDeviceIds))],
   };
-  const families = (o.hooks.rekeyFamilies?.() ?? REKEY_AFTER_ROTATION).filter((f) => (REKEY_AFTER_ROTATION as readonly string[]).includes(f));
+  const families = (o.hooks.rekeyFamilies?.() ?? DEFAULT_REKEY_FAMILIES).filter((f) => (REKEY_AFTER_ROTATION as readonly string[]).includes(f));
   const rekeyDue = [...new Set([...(pin.rekeyDue ?? []), ...families])];
   await o.pinStore.write({ ...out.pin, rekeyDue, pendingApply: combined });
   await applyHops(o, out.hops);

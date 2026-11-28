@@ -176,7 +176,15 @@ export async function handleRekeySealedLuksKey(
   if (!verifyRekey(() => canonicalLuksRekeyConfirm(confirm), b.signatureHex.toLowerCase(), user.irkPubHex.toLowerCase())) {
     return forbidden("a disk key is sealed again only under the account's current key");
   }
-  if (!(await deps.luksKeys.getSealed(host))) return notFound("no sealed key on file");
+  const onFile = await deps.luksKeys.getSealed(host);
+  if (!onFile) return notFound("no sealed key on file");
+  // The copy the device opened: the box may have replaced it since (a new keyslot, diskRekey.ts), and an
+  // older key sealed again over it would no longer open the disk.
+  const replaces = (body as { replacesDigestHex?: unknown }).replacesDigestHex;
+  if (replaces !== undefined) {
+    if (typeof replaces !== "string" || !/^[0-9a-f]{64}$/.test(replaces)) return malformed("malformed replacesDigestHex");
+    if (bytesToHex(sha256(hexToBytes(onFile.sealedKeyHex))) !== replaces) return conflict("the copy on file changed since it was read");
+  }
   await deps.luksKeys.putSealed({ serverDomain: host, sealedKeyHex: b.sealedKey, sealedAt: now() });
   return { status: 200, body: { ok: true } };
 }

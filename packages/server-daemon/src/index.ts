@@ -442,7 +442,8 @@ import {
   fileAccountKeyPinStore,
   resolvePinnedAccountKeys,
 } from "./accountKeyRotationConsumer.js";
-import { buildServerRekeyPoller, inProcessRekeyApplier } from "./serverRekeyConsumer.js";
+import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
+import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -5716,6 +5717,8 @@ async function wireRuntimeSurfaces(deps: {
           return await fetch(url, init);
         }
       };
+      // A box whose root is encrypted holds a disk passphrase a removed device may have kept (diskRekey.ts).
+      const rootLuks = await rootIsEncrypted();
       const keyPoller = buildAccountKeyRotationPoller({
         username: cfg.userId,
         configIrkPubHex: irkHexFromCfg,
@@ -5754,7 +5757,7 @@ async function wireRuntimeSurfaces(deps: {
           note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok }),
           restart: (reason) => restarts.request(reason),
           // An org box's gossip key comes from the org's key ring, and a box with no SWK gets one by deposit.
-          rekeyFamilies: () => [...(cfg.orgId ? [] : ["cgk"]), ...(swkHex ? ["swk"] : [])],
+          rekeyFamilies: () => [...(cfg.orgId ? [] : ["cgk"]), ...(swkHex ? ["swk"] : []), ...(rootLuks ? ["disk"] : [])],
           ...(custodian instanceof KeydCustodian ? { followOwnerKey: (events) => void custodian.followOwnerKey(events) } : {}),
         },
         log: (m) => console.log(m),
@@ -5771,7 +5774,7 @@ async function wireRuntimeSurfaces(deps: {
         adminRootPub: () => cfg.adminRootPub ?? null,
         ownerIrkPub: () => cfg.irkPublicKey,
         pendingPath: join(dataDir, "server-rekey-pending.json"),
-        applier:
+        applier: withDiskRekey(
           custodian instanceof KeydCustodian
             ? {
                 apply: async (c) =>
@@ -5800,6 +5803,25 @@ async function wireRuntimeSurfaces(deps: {
                 },
                 swkCommitHex,
               ),
+          {
+            serverDomain: env.serverFqdn,
+            openSealed: (blob) => {
+              if (!custodian.unsealDiskRekeyKey) throw new Error("this key holder cannot open a disk re-key");
+              return custodian.unsealDiskRekeyKey(blob);
+            },
+            change: (req) =>
+              changeDiskKeyslot(
+                {
+                  journalPath: defaultDiskRekeyJournalPath(dataDir),
+                  runner: hostDiskKeyslotRunner,
+                  ownerIrkPub: () => cfg.irkPublicKey,
+                  deposit: (sealed) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, sealed, signAsBox: (m) => custodian.signAsBox(m) }),
+                  log: (m) => console.log(m),
+                },
+                req,
+              ),
+          },
+        ),
         note: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok }),
         restart: (reason) => restarts.request(reason),
         guard: (f) => restarts.guard(f),

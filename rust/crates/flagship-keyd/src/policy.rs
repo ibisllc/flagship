@@ -78,7 +78,36 @@ pub const SWK_HKDF_LABELS: &[&str] = &[
 ];
 
 /// `UNSEAL_PURPOSES`: the sealed messages keyd opens and returns.
-pub const UNSEAL_PURPOSES: &[&str] = &["pairing-order"];
+pub const UNSEAL_PURPOSES: &[&str] = &["pairing-order", "disk-rekey-key"];
+
+/// `isDiskRekeyKey`: UTF-8 `flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>`, the
+/// domain `[a-z0-9.-]{1,253}`, the epoch a canonical decimal of at most 16 digits, the key 16 to 256
+/// bytes of lowercase hex.
+pub fn is_disk_rekey_key(plain: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(plain) else {
+        return false;
+    };
+    let Some(rest) = text.strip_prefix("flagship/disk-rekey-key/v1|") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('|').collect();
+    let [domain, epoch, key] = parts.as_slice() else {
+        return false;
+    };
+    let domain_ok = (1..=253).contains(&domain.len())
+        && domain
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'-');
+    let epoch_ok = (1..=16).contains(&epoch.len())
+        && epoch.bytes().all(|c| c.is_ascii_digit())
+        && (*epoch == "0" || !epoch.starts_with('0'));
+    let key_ok = key.len() % 2 == 0
+        && (32..=512).contains(&key.len())
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+    domain_ok && epoch_ok && key_ok
+}
 
 /// `isPairingOrder`: UTF-8 JSON `{"request": {"type": "add-paired-session", ..}, "signature": "..", ..}`.
 pub fn is_pairing_order(plain: &[u8]) -> bool {
@@ -953,6 +982,24 @@ mod tests {
                 check_sign_with(bad.as_bytes(), PUB, BOX_SIGN_PURPOSES, Some(&ml)).is_err(),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn disk_rekey_keys() {
+        let key = "ab".repeat(64);
+        assert!(is_disk_rekey_key(
+            format!("flagship/disk-rekey-key/v1|home.alice.flagship.services|2|{key}").as_bytes()
+        ));
+        for bad in [
+            format!("flagship/disk-rekey-key/v1|home.alice.flagship.services|02|{key}"),
+            format!("flagship/disk-rekey-key/v1|Home|2|{key}"),
+            format!("flagship/disk-rekey-key/v1|home|2|{}", "ab".repeat(8)),
+            format!("flagship/disk-rekey-key/v1|home|2|{key}|x"),
+            format!("flagship/disk-rekey-key/v2|home|2|{key}"),
+            format!("flagship/disk-rekey-key/v1|home|2|{}", "AB".repeat(64)),
+        ] {
+            assert!(!is_disk_rekey_key(bad.as_bytes()), "{bad}");
         }
     }
 

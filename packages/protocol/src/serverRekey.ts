@@ -17,15 +17,26 @@
  *
  * `pqSignature` is the admin root's hybrid signature over the same canonical bytes; a strict box
  * takes a re-key only with it. Vectors: packages/protocol/test-vectors/server-rekey/vectors.json.
+ *
+ * The disk's keyslot (`flagship/disk-rekey/v1`, kind `disk-rekey`): a removed device may have kept the
+ * disk passphrase, so the box puts a fresh one in a new keyslot and kills the old one. The admin device
+ * sends the passphrase the disk opens with now (from `.com`'s copy), sealed to the box as
+ *
+ *   UTF-8 "flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>"
+ *
+ * (keyd opens a sealed message of exactly that shape and nothing else of the kind), signed by the admin
+ * root like the others and confirmed by the new account key: `confirmHex` is the new IRK's signature over
+ * the same canonical bytes.
  */
 import { sha256 } from "@noble/hashes/sha256";
 import { resolveMsgSigner, type MsgSigner } from "./canonicalBase.js";
-import { canonicalCgkRekey, canonicalSwkRekey, type CgkRekey, type SwkRekey } from "./accountKeyRotation.js";
+import { canonicalCgkRekey, canonicalDiskRekey, canonicalSwkRekey, type CgkRekey, type DiskRekey, type SwkRekey } from "./accountKeyRotation.js";
 import { sealForEd25519Recipient } from "./encryption.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_SWK_COMMIT = "flagship/swk-commit/v1";
-export type RekeyKind = "cgk-rekey" | "swk-rekey";
+export const TAG_DISK_REKEY_KEY = "flagship/disk-rekey-key/v1";
+export type RekeyKind = "cgk-rekey" | "swk-rekey" | "disk-rekey";
 
 export interface RekeyPqSignature {
   suite: string;
@@ -34,7 +45,8 @@ export interface RekeyPqSignature {
 
 export type RekeyCarrier =
   | { kind: "cgk-rekey"; rekey: CgkRekey; signatureHex: string; pqSignature?: RekeyPqSignature }
-  | { kind: "swk-rekey"; rekey: SwkRekey; signatureHex: string; pqSignature?: RekeyPqSignature };
+  | { kind: "swk-rekey"; rekey: SwkRekey; signatureHex: string; pqSignature?: RekeyPqSignature }
+  | { kind: "disk-rekey"; rekey: DiskRekey; signatureHex: string; confirmHex: string; pqSignature?: RekeyPqSignature };
 
 const HEX = /^(?:[0-9a-f]{2})+$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -55,7 +67,37 @@ export function swkCommitHex(swk: Bytes): string {
 
 /** The canonical bytes a carrier's signatures cover. Throws on a malformed re-key. */
 export function rekeyCanonical(c: Pick<RekeyCarrier, "kind" | "rekey">): Bytes {
+  if (c.kind === "disk-rekey") return canonicalDiskRekey(c.rekey as DiskRekey);
   return c.kind === "cgk-rekey" ? canonicalCgkRekey(c.rekey as CgkRekey) : canonicalSwkRekey(c.rekey as SwkRekey);
+}
+
+const DISK_KEY_PLAIN = /^flagship\/disk-rekey-key\/v1\|([a-z0-9.-]{1,253})\|(0|[1-9][0-9]{0,15})\|((?:[0-9a-f]{2}){16,256})$/;
+
+/** What a disk re-key seals: the disk passphrase, bound to the box and the epoch. */
+export function diskRekeyKeyPlain(serverDomain: string, toEpoch: number, diskKey: Bytes): Bytes {
+  if (diskKey.length < 16 || diskKey.length > 256) throw new Error("a disk key is 16 to 256 bytes");
+  return new TextEncoder().encode(`${TAG_DISK_REKEY_KEY}|${serverDomain.toLowerCase()}|${toEpoch}|${toHex(diskKey)}`);
+}
+
+/** The disk passphrase out of an opened disk re-key, or null when it is not one for this box and epoch. */
+export function parseDiskRekeyKeyPlain(plain: Bytes, serverDomain: string, toEpoch: number): Uint8Array | null {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
+  } catch {
+    return null;
+  }
+  const m = DISK_KEY_PLAIN.exec(text);
+  if (!m || m[1] !== serverDomain.toLowerCase() || Number(m[2]) !== toEpoch) return null;
+  return Uint8Array.from(m[3]!.match(/../g)!.map((h) => parseInt(h, 16)));
+}
+
+/** Phone side: the disk re-key for one box: the passphrase it opens with now, sealed to it; admin root and new IRK sign. */
+export function buildDiskRekey(args: { serverDomain: string; toEpoch: number; diskKey: Bytes; boxIdentityPub: Bytes; issuedAt: number; adminRoot: MsgSigner; newIrk: MsgSigner }): RekeyCarrier {
+  const serverDomain = args.serverDomain.toLowerCase();
+  const rekey: DiskRekey = { serverDomain, toEpoch: args.toEpoch, sealedHex: toHex(sealForEd25519Recipient(diskRekeyKeyPlain(serverDomain, args.toEpoch, args.diskKey), args.boxIdentityPub)), issuedAt: args.issuedAt };
+  const canonical = canonicalDiskRekey(rekey);
+  return { kind: "disk-rekey", rekey, signatureHex: toHex(resolveMsgSigner(args.adminRoot)(canonical)), confirmHex: toHex(resolveMsgSigner(args.newIrk)(canonical)) };
 }
 
 /** Phone side: the CGK re-key for one box, sealed to its identity and signed by the admin root. */
@@ -103,6 +145,9 @@ export function parseRekeyCarrier(raw: unknown): RekeyCarrier | null {
   let out: RekeyCarrier;
   if (o.kind === "cgk-rekey") {
     out = { kind: "cgk-rekey", rekey: { serverDomain, toEpoch, sealedHex, issuedAt }, signatureHex: o.signatureHex };
+  } else if (o.kind === "disk-rekey") {
+    if (typeof o.confirmHex !== "string" || !SIG.test(o.confirmHex)) return null;
+    out = { kind: "disk-rekey", rekey: { serverDomain, toEpoch, sealedHex, issuedAt }, signatureHex: o.signatureHex, confirmHex: o.confirmHex };
   } else if (o.kind === "swk-rekey") {
     if (typeof r.oldSwkCommitHex !== "string" || !HEX64.test(r.oldSwkCommitHex)) return null;
     out = { kind: "swk-rekey", rekey: { serverDomain, toEpoch, oldSwkCommitHex: r.oldSwkCommitHex, sealedHex, issuedAt }, signatureHex: o.signatureHex };

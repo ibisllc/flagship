@@ -99,6 +99,8 @@ export interface BoxSigner {
   unsealToBox(blob: Bytes): Bytes;
   /** Open a pairing order sealed to the box; refuses anything else that was sealed to it. */
   unsealPairingOrder(blob: Bytes): Bytes;
+  /** Open a disk re-key's passphrase sealed to the box (`flagship/disk-rekey-key/v1|…`); refuses anything else. */
+  unsealDiskRekeyKey?(blob: Bytes): Bytes;
   /** Sign a phone/`.com` SecretRequest as the box (canonical-bytes wrapper). */
   signSecretRequest(req: SecretRequest): Bytes;
   /**
@@ -217,6 +219,9 @@ export class KeyCustodian implements BoxSigner, SwkOps, GossipOps {
     return openSealedFromEd25519Recipient(blob, this.#identity.privateKey);
   }
   unsealPairingOrder(blob: Bytes): Bytes {
+    return this.unsealToBox(blob);
+  }
+  unsealDiskRekeyKey(blob: Bytes): Bytes {
     return this.unsealToBox(blob);
   }
   signSecretRequest(req: SecretRequest): Bytes {

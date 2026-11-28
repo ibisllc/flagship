@@ -42,4 +42,15 @@ describe("sealing the disk key again after an account-key change", () => {
     const { deps } = await world(0);
     expect((await handleRekeySealedLuksKey(deps, HOST, body({ epoch: 0 }))).status).toBe(409);
   });
+
+  it("refuses to seal an older copy over one the box replaced since it was read", async () => {
+    const { s, deps } = await world();
+    const read = hex(sha256(Buffer.from("cd".repeat(60), "hex")));
+    await s.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: "ef".repeat(60), sealedAt: 4 });
+    expect((await handleRekeySealedLuksKey(deps, HOST, { ...body(), replacesDigestHex: read })).status).toBe(409);
+    expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe("ef".repeat(60));
+    const now = hex(sha256(Buffer.from("ef".repeat(60), "hex")));
+    expect((await handleRekeySealedLuksKey(deps, HOST, { ...body(), replacesDigestHex: now })).status).toBe(200);
+    expect((await handleRekeySealedLuksKey(deps, HOST, { ...body(), replacesDigestHex: "x" })).status).toBe(400);
+  });
 });

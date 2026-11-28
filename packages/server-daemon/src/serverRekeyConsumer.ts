@@ -20,6 +20,7 @@
  */
 import {
   ed,
+  parseDiskRekeyKeyPlain,
   parseRekeyCarrier,
   rekeyCanonical,
   type RekeyCarrier,
@@ -29,12 +30,16 @@ import { hybridOrderSignature, type PqAuthorityContext } from "./pqAuthority.js"
 import type { AccountKeyEpochGate, AccountKeyPin, AccountKeyPinStore } from "./accountKeyRotationConsumer.js";
 import { keepCorruptAside, readStateFile, writeFileDurable } from "./durableFile.js";
 
-export type RekeyFamily = "cgk" | "swk";
-const FAMILY: Record<RekeyCarrier["kind"], RekeyFamily> = { "cgk-rekey": "cgk", "swk-rekey": "swk" };
+export type RekeyFamily = "cgk" | "swk" | "disk";
+const FAMILY: Record<RekeyCarrier["kind"], RekeyFamily> = { "cgk-rekey": "cgk", "swk-rekey": "swk", "disk-rekey": "disk" };
+const FAMILY_NAME: Record<RekeyFamily, string> = { cgk: "server-to-server key", swk: "workload key", disk: "disk key" };
 
 export interface ServerRekeyApply {
-  /** Switch to the carrier's key; "already" when this box holds it. Throws when it cannot. */
-  apply(c: RekeyCarrier): Promise<"stored" | "already">;
+  /**
+   * Switch to the carrier's key: "stored" (the box restarts under it), "moved" (done, no restart: the
+   * disk's keyslot), "already" when this box holds it. Throws when it cannot.
+   */
+  apply(c: RekeyCarrier): Promise<"stored" | "moved" | "already">;
 }
 
 export interface ServerRekeyOptions {
@@ -71,6 +76,16 @@ export function checkRekey(c: RekeyCarrier, ctx: { serverDomain: string; usernam
   if (!(ctx.pin.rekeyDue ?? []).includes(FAMILY[c.kind])) return "not-due";
   if (!ctx.adminRootPub) return "no-admin-root";
   const canonical = rekeyCanonical(c);
+  // The disk's keyslot is confirmed by the new account key as well as signed by the admin root.
+  if (c.kind === "disk-rekey") {
+    let confirmed = false;
+    try {
+      confirmed = ed.verify(Uint8Array.from(Buffer.from(c.confirmHex, "hex")), canonical, ctx.ownerIrkPub);
+    } catch {
+      confirmed = false;
+    }
+    if (!confirmed) return "bad-confirmation";
+  }
   const ok = authorizeSensitiveOrder({
     order: canonical,
     signature: Uint8Array.from(Buffer.from(c.signatureHex, "hex")),
@@ -193,7 +208,7 @@ export async function pollServerRekeys(o: ServerRekeyOptions): Promise<RekeyPoll
   if (applied.length) {
     o.note(
       "account.key.rekeyed",
-      `This server's ${applied.map((f) => (f === "cgk" ? "server-to-server key" : "workload key")).join(" and ")} changed to the new account key.` +
+      `This server's ${applied.map((f) => FAMILY_NAME[f]).join(" and ")} changed to the new account key.` +
         (stillDue.length ? ` Still waiting for: ${stillDue.join(", ")}.` : ""),
       true,
     );
@@ -237,6 +252,32 @@ export function buildServerRekeyPoller(o: ServerRekeyOptions & { intervalMs?: nu
   };
 }
 
+// ── The disk's keyslot ──────────────────────────────────────────────────
+
+/**
+ * Routes `disk-rekey` carriers to the keyslot change (diskRekey.ts) and everything else to `base`. The
+ * passphrase comes out of the box seal only in its fixed shape, for this box and the carrier's epoch.
+ */
+export function withDiskRekey(
+  base: ServerRekeyApply,
+  disk: { serverDomain: string; openSealed(blob: Uint8Array): Uint8Array; change(req: { toEpoch: number; currentKey: Uint8Array }): Promise<"done" | "already"> },
+): ServerRekeyApply {
+  return {
+    async apply(c) {
+      if (c.kind !== "disk-rekey") return base.apply(c);
+      const plain = disk.openSealed(Uint8Array.from(Buffer.from(c.rekey.sealedHex, "hex")));
+      const key = parseDiskRekeyKeyPlain(plain, disk.serverDomain, c.rekey.toEpoch);
+      plain.fill(0);
+      if (!key) throw new Error("the sealed disk key is not for this server and change");
+      try {
+        return (await disk.change({ toEpoch: c.rekey.toEpoch, currentKey: key })) === "done" ? "moved" : "already";
+      } finally {
+        key.fill(0);
+      }
+    },
+  };
+}
+
 // ── The in-process applier (no keyd) ─────────────────────────────────────
 
 export interface InProcessKeyFiles {
@@ -252,6 +293,7 @@ export interface InProcessKeyFiles {
 export function inProcessRekeyApplier(files: InProcessKeyFiles, swkCommit: (k: Uint8Array) => string): ServerRekeyApply {
   return {
     async apply(c) {
+      if (c.kind === "disk-rekey") throw new Error("the disk's keyslot is not a key file");
       const key = files.unsealToBox(Uint8Array.from(Buffer.from(c.rekey.sealedHex, "hex")));
       if (key.length !== 32) throw new Error("the sealed key is not 32 bytes");
       const eq = (a: Uint8Array | null) => a !== null && Buffer.from(a).equals(Buffer.from(key));

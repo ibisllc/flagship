@@ -156,3 +156,13 @@ Re-run it with `set -a; source .gym-secrets.env; set +a; npx tsc -b && npx tsx
 tools/live-e2e/lanes/luks-burn.ts` (about 8 minutes once the ISO is cached;
 `tools/live-e2e/lanes/vnc-screenshot.py` shows the server console if a run stalls).
 It refuses to start while the gym has any server, and the gym.lock rule applies.
+
+## 6. The same rule after an account-key change (0.5)
+
+A change of the account key can leave a removed device holding the disk passphrase it once opened from `.com`'s copy.
+The box then moves to a fresh passphrase (`docs/account-key-rotation.md` "Servers", `server-daemon/src/diskRekey.ts`,
+the broker's `host diskkey` step): it adds a keyslot for the new passphrase only with the current one, proves the new
+one opens the volume, stores `.com`'s copy of the new one, and only then kills every other keyslot and makes the same
+proof as the install: the old passphrase no longer opens the disk, the new one does, exactly one keyslot is left. A
+crash at any step leaves a disk `.com`'s copy opens. Tested against a stub `cryptsetup`; not yet run on a real volume
+or on metal.
