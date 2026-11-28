@@ -1458,7 +1458,7 @@ export class InMemorySecretMailboxStorage implements SecretMailboxStorage {
   }
 
   async pendingDepositPurposes(serverDomain: string, now: number): Promise<string[]> {
-    const lanes = new Set(["pairing", "entitlement-deposit", "swk", "cgk", "update", "self-delete"]);
+    const lanes = new Set(["pairing", "entitlement-deposit", "swk", "cgk", "update", "self-delete", "rekey"]);
     const out = new Set<string>();
     for (const r of this.rows.values()) {
       if (r.serverDomain !== serverDomain || !lanes.has(r.purpose)) continue;
@@ -1516,6 +1516,14 @@ export class InMemorySecretMailboxStorage implements SecretMailboxStorage {
 
   async consumeUpdateDeposit(serverDomain: string, now: number) {
     return this.consumeGenericDeposit(serverDomain, now, "update");
+  }
+
+  async putRekeyDeposit(rec: PairingDepositRecord) {
+    return this.putGenericDeposit(rec, "rekey");
+  }
+
+  async consumeRekeyDeposit(serverDomain: string, now: number) {
+    return this.consumeGenericDeposit(serverDomain, now, "rekey");
   }
 
   // Shared deposit-lane helpers (the SWK/cgk/update lanes are identical

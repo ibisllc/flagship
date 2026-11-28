@@ -958,7 +958,8 @@ export type SecretMailboxPurpose =
   | "self-delete"
   | "swk"
   | "cgk"
-  | "update";
+  | "update"
+  | "rekey";
 
 /**
  * Deposit-on-unlock pairing — a phone-deposited, box-sealed blob carrying an
@@ -1197,6 +1198,14 @@ export interface SecretMailboxStorage {
    * harmless; the box re-verifies under the pinned admin authority.
    */
   consumeUpdateDeposit(serverDomain: string, now: number): Promise<PairingDepositRecord | undefined>;
+  /**
+   * Re-keys after an account-key change (docs/account-key-rotation.md "Servers"): admin-root-signed
+   * CGK/SWK re-keys sealed to the box, kept until the box comes back (a long TTL). A duplicate nonce
+   * is the same re-key sent twice.
+   */
+  putRekeyDeposit(rec: PairingDepositRecord): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** Box: consume one waiting re-key, or undefined (the handler drains them all). */
+  consumeRekeyDeposit(serverDomain: string, now: number): Promise<PairingDepositRecord | undefined>;
 }
 
 // ──────────────────────────────────────────────────────────────────────

@@ -73,6 +73,8 @@ import {
   handleConsumeSwkDeposit,
   handlePostCgkDeposit,
   handleConsumeCgkDeposit,
+  handleConsumeRekeyDeposits,
+  handlePostRekeyDeposit,
   handlePostUpdateDeposit,
   handleConsumeUpdateDeposit,
   handleConsumeSelfDeleteDeposit,
@@ -907,6 +909,8 @@ const ROUTE_RE = {
   // Post-boot CGK delivery (Phase 6): POST phone deposit (IRK mailbox-auth, the
   // SEALED CGK-delivery carrier) / GET box consume-once read (sealed only).
   CGK_DEPOSIT: /^\/api\/server\/([^/]+)\/cgk-deposit$/,
+  // Re-keys after an account-key change: POST admin-root-signed, GET the box's own read token.
+  REKEY_DEPOSIT: /^\/api\/server\/([^/]+)\/rekey-deposit$/,
   // Admin-authorized in-place server-update order (docs/server-update-mechanism.md):
   //   POST  phone deposits the admin-signed UpdateOrder (mailbox-auth + Slice-D
   //         admin-authority gate — the sensitive-op check)
@@ -2480,6 +2484,15 @@ export async function tryControlPlane(
       const refused = await gateServerRead(storage, env, request, host);
       if (refused) return refused;
       return finishPlain(await handleConsumeCgkDeposit(buildSecretMailboxDeps(), host));
+    }
+    if (method === "POST" && (m = path.match(ROUTE_RE.REKEY_DEPOSIT))) {
+      return finishPlain(await handlePostRekeyDeposit(buildSecretMailboxDeps(), decodeURIComponent(m[1]!), await readJson(request)));
+    }
+    if (method === "GET" && (m = path.match(ROUTE_RE.REKEY_DEPOSIT))) {
+      const host = decodeURIComponent(m[1]!);
+      const refused = await gateServerRead(storage, env, request, host);
+      if (refused) return refused;
+      return finishPlain(await handleConsumeRekeyDeposits(buildSecretMailboxDeps(), host));
     }
     // Admin-authorized in-place server-update order — phone deposit (IRK mailbox-
     // auth + the Slice-D admin-authority gate, the sensitive-op check) + box

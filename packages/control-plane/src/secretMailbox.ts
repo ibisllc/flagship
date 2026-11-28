@@ -27,7 +27,11 @@
  *        never read or forge.
  */
 
+import { sha256 } from "@noble/hashes/sha256";
 import {
+  parseRekeyCarrier,
+  rekeyCanonical,
+  verifyRekey,
   verifyAutoUnlockLeaseV2,
   verifyDeviceEndpointClaim,
   verifyLeaseRevocation,
@@ -1511,4 +1515,72 @@ function pqSignatureForCarrier(raw: unknown): { pqSignature: { suite: string; si
   if (!p || typeof p !== "object" || typeof p.suite !== "string" || typeof p.signature !== "string") return null;
   if (p.suite.length > 64 || p.signature.length > 8192 || !/^[0-9a-f]+$/.test(p.signature)) return null;
   return { pqSignature: { suite: p.suite, signature: p.signature } };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// 6d. POST /api/server/:domain/rekey-deposit  (an admin device: the re-key's admin-root signature)
+//     GET  /api/server/:domain/rekey-deposit  (box, consume-once, the box's own read token)
+//
+// Re-keys after an account-key change (docs/account-key-rotation.md "Servers"): the CGK and SWK
+// replaced under the new UMK, sealed to the box and signed by the account's admin root. `.com`
+// keeps only what the pinned admin root signed for the account's current key epoch, and holds it
+// until the box comes back; the box verifies everything again itself. The hybrid half rides in the
+// carrier opaque.
+// ──────────────────────────────────────────────────────────────────────
+
+const DEFAULT_REKEY_DEPOSIT_TTL = 90 * 24 * 60 * 60_000; // 90 days: a box that was off a while
+const MAX_REKEY_CARRIER = 16 * 1024;
+const MAX_REKEYS_PER_READ = 8;
+
+export async function handlePostRekeyDeposit(deps: SecretMailboxDeps, host: string, body: unknown): Promise<HandlerResponse> {
+  const now = deps.now ?? (() => Date.now());
+  const raw = (body as { deposit?: unknown } | null)?.deposit;
+  const json = JSON.stringify(raw ?? null);
+  if (json.length > MAX_REKEY_CARRIER) return malformed("re-key too large");
+  const c = parseRekeyCarrier(raw);
+  if (!c) return malformed("malformed re-key");
+  if (c.rekey.serverDomain !== host.toLowerCase()) return forbidden("serverDomain / host mismatch");
+  const reg = await deps.servers.get(host);
+  if (!reg) return forbidden("server not registered");
+  if (reg.revokedAt) return forbidden("server is revoked");
+  const userRec = await deps.usernames.get(reg.username.toLowerCase());
+  if (!userRec) return notFound("unknown user");
+  if (!userRec.adminRootPubHex) return forbidden("this account has no admin root");
+  if ((userRec.keyEpoch ?? 0) !== c.rekey.toEpoch) return conflict("the re-key is not for the account's current key");
+  const canonical = rekeyCanonical(c);
+  if (!verifyRekey(() => canonical, c.signatureHex, userRec.adminRootPubHex.toLowerCase())) {
+    return forbidden("a re-key needs the account's admin root");
+  }
+  const nonce = bytesToHexLocal(sha256(canonical));
+  const put = await deps.secretMailbox.putRekeyDeposit({
+    serverDomain: host,
+    username: reg.username,
+    requestNonceHex: nonce,
+    stkPubHex: reg.identityPubKeyHex.toLowerCase(),
+    sealedHex: bytesToHexLocal(new TextEncoder().encode(JSON.stringify(c))),
+    issuedAt: now(),
+    expiresAt: now() + DEFAULT_REKEY_DEPOSIT_TTL,
+  });
+  // The same re-key sent again (a retry) is already waiting.
+  if (!put.ok && put.reason !== "duplicate nonce") return conflict(put.reason);
+  return { status: 200, body: { ok: true, expiresAt: now() + DEFAULT_REKEY_DEPOSIT_TTL } };
+}
+
+export async function handleConsumeRekeyDeposits(deps: SecretMailboxDeps, host: string): Promise<HandlerResponse> {
+  const now = deps.now ?? (() => Date.now());
+  const reg = await deps.servers.get(host);
+  if (!reg) return notFound("unknown server");
+  if (reg.revokedAt) return forbidden("server is revoked");
+  const deposits: unknown[] = [];
+  for (let i = 0; i < MAX_REKEYS_PER_READ; i++) {
+    const row = await deps.secretMailbox.consumeRekeyDeposit(host, now());
+    if (!row) break;
+    try {
+      deposits.push(JSON.parse(new TextDecoder().decode(hexToBytes(row.sealedHex))));
+    } catch {
+      /* a damaged row is dropped */
+    }
+  }
+  if (deposits.length === 0) return notFound("no re-key waiting");
+  return { status: 200, body: { deposits } };
 }

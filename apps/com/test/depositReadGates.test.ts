@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { tryControlPlane } from "../src/controlPlaneRoutes.js";
 import { buildWorld, ORIGIN } from "../../../scripts/cpuHarness.js";
 
-const GATED = ["swk-deposit", "cgk-deposit", "pairing-deposit", "entitlement-deposit", "update"] as const;
+const GATED = ["swk-deposit", "cgk-deposit", "pairing-deposit", "entitlement-deposit", "update", "rekey-deposit"] as const;
 
 describe("deposit lanes: reads need the box's own token", () => {
   for (const lane of GATED) {

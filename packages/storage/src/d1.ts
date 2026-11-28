@@ -2003,7 +2003,7 @@ export class D1SecretMailboxStorage implements SecretMailboxStorage {
       .prepare(
         `SELECT DISTINCT purpose FROM secret_mailbox
          WHERE server_domain = ?1
-           AND purpose IN ('pairing','entitlement-deposit','swk','cgk','update','self-delete')
+           AND purpose IN ('pairing','entitlement-deposit','swk','cgk','update','self-delete','rekey')
            AND expires_at > ?2 AND response_sealed_hex IS NOT NULL
            AND (consumed_at IS NULL OR purpose = 'self-delete')`,
       )
@@ -2069,13 +2069,21 @@ export class D1SecretMailboxStorage implements SecretMailboxStorage {
     return this.consumeGenericDeposit(serverDomain, now, "update");
   }
 
+  async putRekeyDeposit(rec: PairingDepositRecord) {
+    return this.putGenericDeposit(rec, "rekey");
+  }
+
+  async consumeRekeyDeposit(serverDomain: string, now: number) {
+    return this.consumeGenericDeposit(serverDomain, now, "rekey");
+  }
+
   // Shared deposit-lane helpers — the SWK/cgk/update lanes are identical
   // store-and-forward shapes on `secret_mailbox`, distinguished only by purpose
   // (no migration — the column is plain TEXT, the SWK lane already inserts a
   // literal). Parameterized so a new lane is one purpose string.
   private async putGenericDeposit(
     rec: PairingDepositRecord,
-    purpose: "cgk" | "update",
+    purpose: "cgk" | "update" | "rekey",
   ) {
     try {
       await this.db
@@ -2113,7 +2121,7 @@ export class D1SecretMailboxStorage implements SecretMailboxStorage {
   private async consumeGenericDeposit(
     serverDomain: string,
     now: number,
-    purpose: "cgk" | "update",
+    purpose: "cgk" | "update" | "rekey",
   ) {
     await this.db
       .prepare(
