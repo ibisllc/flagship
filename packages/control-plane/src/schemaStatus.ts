@@ -187,6 +187,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0163",
   // Account master-key rotation: the lane of signed hops, sealed deliveries, device receive keys, the key epoch.
   "0164",
+  // The account key's statement of the admin root, for a device that has no admin-root pin yet.
+  "0165",
 ];
 
 export interface SchemaStatusDeps {
