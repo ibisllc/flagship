@@ -101,6 +101,8 @@ export function orgReadFlow(o: OrgReadFlowOptions) {
   const serverDomain = `home.${name}.${o.servicesApex}`;
   let genesisHash = "";
   let boxToken: string | null = null;
+  /** Set by `revokedBoxRefused`: whether this `.com` refuses a tokenless org read. */
+  let enforced: boolean | null = null;
   const sentAuth: string[] = [];
   // The daemon's own org reader, over a fetch that notes whether each org GET carried a token.
   const reader = new OrgReadToken({
@@ -140,6 +142,9 @@ export function orgReadFlow(o: OrgReadFlowOptions) {
     orgId,
     name,
     serverDomain,
+    get enforced(): boolean | null {
+      return enforced;
+    },
 
     /** A fresh org: genesis with four admins (one a board seat), approved by all four. */
     async createOrg(): Promise<string> {
@@ -187,8 +192,9 @@ export function orgReadFlow(o: OrgReadFlowOptions) {
       for (const sub of ["authority", "seats", "keys"]) {
         sentAuth.length = 0;
         const r = await boxGet(`${base}${orgPath(sub)}`, { signal: AbortSignal.timeout(30_000) });
+        // Checked before the status: a `.com` that requires the token refuses a tokenless read, and the cause is the mint.
+        if (!sentAuth.some((a) => /^Bearer ort1\./.test(a))) throw new Error(`GET ${sub} went out without the org read token (the mint failed or .com refused it; HTTP ${r.status})`);
         if (r.status !== 200) throw new Error(`GET ${sub} with the box's token: HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-        if (!sentAuth.some((a) => /^Bearer ort1\./.test(a))) throw new Error(`GET ${sub} went out without the org read token (the mint failed or .com refused it)`);
         if (sub === "authority") {
           const body = (await r.json()) as { org?: { genesisHash?: string } };
           if (body.org?.genesisHash !== genesisHash) throw new Error("authority answered another genesis");
@@ -224,13 +230,19 @@ export function orgReadFlow(o: OrgReadFlowOptions) {
       const mint = await mintBox();
       if (mint.status !== 403) throw new Error(`a revoked box minted an org read token: HTTP ${mint.status}`);
       const notes = ["new token refused (403)"];
-      for (const sub of ["seats", "keys", "authority"]) {
-        const open = await call("GET", orgPath(sub));
-        if (open.status === 401) {
+      // A `.com` that enforces (release 0.5 on) refuses every org read but `plan` and the invite offer without a token,
+      // so a tokenless refusal of one of these must hold for all three; an older `.com` leaves them all open.
+      const tokenless = await Promise.all(["seats", "keys", "authority"].map(async (sub) => [sub, await call("GET", orgPath(sub))] as const));
+      enforced = tokenless.some(([, r]) => r.status === 401);
+      for (const [sub, open] of tokenless) {
+        if (enforced) {
+          if (open.status !== 401) throw new Error(`this .com requires the org read token, yet GET ${sub} without one answered HTTP ${open.status}`);
+          if (open.body?.code !== "org-read-token-required") throw new Error(`GET ${sub} without a token: refusal code ${open.body?.code}`);
           const withOld = await call("GET", orgPath(sub), undefined, old);
           if (withOld.status !== 401) throw new Error(`GET ${sub} needs a token, and the revoked box's old token still read it: HTTP ${withOld.status}`);
-          notes.push(`${sub}: old token refused (401)`);
-        } else notes.push(`${sub}: open without a token on this .com`);
+          notes.push(`${sub}: refused without a token, old token refused (401)`);
+        } else if (open.status === 200) notes.push(`${sub}: open without a token on this .com`);
+        else throw new Error(`GET ${sub} without a token: HTTP ${open.status}`);
       }
       return notes.join("; ");
     },

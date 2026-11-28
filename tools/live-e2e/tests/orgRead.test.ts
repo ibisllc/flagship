@@ -29,8 +29,13 @@ describe("org read token flow (the org-read gym group)", () => {
       expect(await flow.auditScope()).toMatch(/^box token 401, admin token 200/);
       const revoked = await flow.revokedBoxRefused();
       expect(revoked).toMatch(/^new token refused \(403\)/);
-      // main's .com: these reads accept the token but do not need it yet (0.5 makes them need it).
-      expect(revoked).toContain("seats: open without a token on this .com");
+      // Asked of the Worker itself, not the flow: main's `.com` leaves these reads open, 0.5's requires the token.
+      const probe = await w.fetchImpl(`${ORIGIN}/api/orgs/${flow.orgId}/seats`);
+      const enforces = probe.status === 401;
+      expect(flow.enforced).toBe(enforces);
+      for (const sub of ["seats", "keys", "authority"]) {
+        expect(revoked).toContain(enforces ? `${sub}: refused without a token, old token refused (401)` : `${sub}: open without a token on this .com`);
+      }
     } finally {
       w.sqlite.close();
     }
