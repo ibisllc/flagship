@@ -1,0 +1,204 @@
+{
+  "description": "flagship/name-change/v1 and the move of an account's servers: canonical bytes, Ed25519 signature under the account's admin authority, the renamed server name, and the chain a box walks.",
+  "apex": "flagship.services",
+  "authorityPubHex": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+  "nameChanges": [
+    {
+      "request": {
+        "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "oldUsername": "brave-otter",
+        "newUsername": "alice",
+        "issuedAt": 1790000000000
+      },
+      "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+      "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+    },
+    {
+      "request": {
+        "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+        "oldUsername": "alice",
+        "newUsername": "alice-home",
+        "issuedAt": 1792000000000
+      },
+      "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|alice|alice-home|1792000000000",
+      "signatureHex": "e4f79a53f06b2ea9b4c116cc0ecc5025bff9a1adb54d1a46e1bc5d08bfc02ebf7dc052823d1728fbbbbac3ee7c25f4c00f35470b831f9471b4cfe5ec81bfb305"
+    }
+  ],
+  "renamedDomains": [
+    {
+      "serverDomain": "home.brave-otter.flagship.services",
+      "oldUsername": "brave-otter",
+      "newUsername": "alice",
+      "expected": "home.alice.flagship.services"
+    },
+    {
+      "serverDomain": "Home.Brave-Otter.flagship.services",
+      "oldUsername": "Brave-Otter",
+      "newUsername": "Alice",
+      "expected": "home.alice.flagship.services"
+    },
+    {
+      "serverDomain": "home.bob.flagship.services",
+      "oldUsername": "brave-otter",
+      "newUsername": "alice",
+      "expected": null
+    },
+    {
+      "serverDomain": "chess.home.brave-otter.flagship.services",
+      "oldUsername": "brave-otter",
+      "newUsername": "alice",
+      "expected": null
+    },
+    {
+      "serverDomain": "brave-otter.flagship.services",
+      "oldUsername": "brave-otter",
+      "newUsername": "alice",
+      "expected": null
+    },
+    {
+      "serverDomain": "home.brave-otter.fshp.app",
+      "oldUsername": "brave-otter",
+      "newUsername": "alice",
+      "expected": null
+    },
+    {
+      "serverDomain": "home.brave-otter.flagship.services",
+      "oldUsername": "brave-otter",
+      "newUsername": "brave-otter",
+      "expected": null
+    }
+  ],
+  "chains": [
+    {
+      "name": "one rename",
+      "serverDomain": "home.brave-otter.flagship.services",
+      "hops": [
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "serverDomain": "home.alice.flagship.services",
+        "username": "alice"
+      }
+    },
+    {
+      "name": "two renames while the box was off",
+      "serverDomain": "home.brave-otter.flagship.services",
+      "hops": [
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+        },
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "alice",
+            "newUsername": "alice-home",
+            "issuedAt": 1792000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|alice|alice-home|1792000000000",
+          "signatureHex": "e4f79a53f06b2ea9b4c116cc0ecc5025bff9a1adb54d1a46e1bc5d08bfc02ebf7dc052823d1728fbbbbac3ee7c25f4c00f35470b831f9471b4cfe5ec81bfb305"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "serverDomain": "home.alice-home.flagship.services",
+        "username": "alice-home"
+      }
+    },
+    {
+      "name": "a chain for another account",
+      "serverDomain": "home.carol.flagship.services",
+      "hops": [
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "reason": "not-this-account"
+      }
+    },
+    {
+      "name": "hops out of order",
+      "serverDomain": "home.brave-otter.flagship.services",
+      "hops": [
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+        },
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "59c7450a64b69c7eea5e092405e909c8f76cf196999b08fdd18a08057f7f0bf08d909effce7c985d55cf6237856e982e865393fddc627ecaa077bc38bebd5b0b"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "reason": "broken-chain"
+      }
+    },
+    {
+      "name": "signed by another key",
+      "serverDomain": "home.brave-otter.flagship.services",
+      "hops": [
+        {
+          "request": {
+            "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+            "oldUsername": "brave-otter",
+            "newUsername": "alice",
+            "issuedAt": 1790000000000
+          },
+          "canonical": "flagship/name-change/v1|1111111111111111111111111111111111111111111111111111111111111111|brave-otter|alice|1790000000000",
+          "signatureHex": "d2f8ed26c5e01d51da40085874ebf39a52a8577a7dd9bac253ccebed965f78b0bb8ca8fb127b7516dd062d42201976c1d876655c1c0b534d941aaf5d8c0aca05"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "reason": "signature"
+      }
+    },
+    {
+      "name": "no hops",
+      "serverDomain": "home.brave-otter.flagship.services",
+      "hops": [],
+      "expected": {
+        "ok": false,
+        "reason": "empty"
+      }
+    }
+  ]
+}

@@ -100,6 +100,7 @@ export * from "./manifestV2.js";
 export * from "./adapterAttestation.js";
 export * from "./appRelease.js";
 export * from "./nameDibs.js";
+export * from "./accountRename.js";
 export * from "./voiciName.js";
 export * from "./assurancePolicy.js";
 export * from "./strictReentry.js";
