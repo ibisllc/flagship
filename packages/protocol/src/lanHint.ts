@@ -23,6 +23,7 @@
 import { ed } from "./edSync.js";
 import { legacyFieldGuard, resolveMsgSigner, type MsgSigner } from "./canonicalBase.js";
 import type { Bytes } from "./types.js";
+import { isOverlayAddress } from "./overlay.js";
 
 export interface LanEndpoint {
   address: string;
@@ -49,7 +50,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
  * True only for addresses that can only mean "this local network": IPv4
  * RFC 1918 (10/8, 172.16/12, 192.168/16) and IPv6 unique-local (fc00::/7).
  * Everything else — public, loopback, link-local, CGNAT (100.64/10),
- * multicast, unspecified, IPv4-mapped IPv6 — is refused, so a hint can never
+ * multicast, unspecified, IPv4-mapped IPv6, the overlay /48 — is refused, so a hint can never
  * steer a device to the internet or to itself.
  */
 export function isLanAddress(address: string): boolean {
@@ -64,7 +65,8 @@ export function isLanAddress(address: string): boolean {
   if (!/^[0-9a-fA-F:]+$/.test(address)) return false;
   const first = address.split(":")[0]!;
   if (first.length === 0 || first.length > 4) return false;
-  return (parseInt(first, 16) & 0xfe00) === 0xfc00;
+  // An overlay address (fd21:4e7e:dae4::/48) is a name, not a place on this network.
+  return (parseInt(first, 16) & 0xfe00) === 0xfc00 && !isOverlayAddress(address);
 }
 
 export function formatLanEndpoint(e: LanEndpoint): string {

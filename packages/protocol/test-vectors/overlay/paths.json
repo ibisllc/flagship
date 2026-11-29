@@ -1,0 +1,482 @@
+{
+  "cases": [
+    {
+      "name": "own box, proven LAN beats proven direct",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "own box, nothing proven: the relay now, probe the rest",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "unknown"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [
+          "l1",
+          "d1"
+        ],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "own box, a failed LAN path falls back to direct, then relay",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "failed"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": [
+          "l1"
+        ]
+      }
+    },
+    {
+      "name": "own box, every direct path failed: the relay",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "failed"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "failed"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": [
+          "l1",
+          "d1"
+        ]
+      }
+    },
+    {
+      "name": "the relay is never skipped, even marked failed",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "failed"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "failed"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": [
+          "l1"
+        ]
+      }
+    },
+    {
+      "name": "co-manager may see addresses",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "co-manager"
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "invited member may see addresses",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "member"
+      },
+      "expect": {
+        "use": [
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "stranger: every address path refused, relay only",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "stranger"
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [],
+        "refused": [
+          {
+            "id": "l1",
+            "reason": "stranger-ip-hidden"
+          },
+          {
+            "id": "d1",
+            "reason": "stranger-ip-hidden"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "stranger with the owner's opt-in",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "stranger",
+        "strangerDirectOptIn": true
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "relay"
+        ],
+        "probe": [
+          "d1"
+        ],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "stranger, opt-in false is no opt-in",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "stranger",
+        "strangerDirectOptIn": false
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [],
+        "refused": [
+          {
+            "id": "d1",
+            "reason": "stranger-ip-hidden"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "box to box tries unproven paths inline, LAN first",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "unknown"
+        },
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own",
+        "tryUnproven": true
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "box to box after the LAN failed",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "failed"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own",
+        "tryUnproven": true
+      },
+      "expect": {
+        "use": [
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": [
+          "l1"
+        ]
+      }
+    },
+    {
+      "name": "provider order kept within a kind",
+      "paths": [
+        {
+          "id": "l2",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "l3",
+          "kind": "lan",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "l2",
+          "l1",
+          "relay"
+        ],
+        "probe": [
+          "l3"
+        ],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "no relay offered: only what was given",
+      "paths": [
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "l1"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "stranger with no relay offered gets nothing",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        }
+      ],
+      "policy": {
+        "trust": "stranger"
+      },
+      "expect": {
+        "use": [],
+        "probe": [],
+        "refused": [
+          {
+            "id": "d1",
+            "reason": "stranger-ip-hidden"
+          }
+        ],
+        "skipped": []
+      }
+    }
+  ]
+}
