@@ -815,6 +815,16 @@
       "check": "signed-tags",
       "key": "web:flagship/voici-locked-name/v1",
       "reason": "Names on a locked phone (docs/voici-locked-caller-names.md): only a phone that rings keeps the locked-names table; the webapp never answers a call (docs/voici-calls.md §8)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/admin-key-recovery-local/v1",
+      "reason": "The webapp's own storage key for a pending admin-key recovery (HKDF from the account key over its browser copy), local only and never on the wire; iOS keeps the same request in the Keychain and Android in the Android Keystore (AdminKeyRecovery Store)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/admin-key-recovery-local/v1",
+      "reason": "The webapp's own storage key for a pending admin-key recovery (HKDF from the account key over its browser copy), local only and never on the wire; iOS keeps the same request in the Keychain and Android in the Android Keystore (AdminKeyRecovery Store)."
     }
   ]
 }
