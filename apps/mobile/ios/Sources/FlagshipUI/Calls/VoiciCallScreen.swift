@@ -30,7 +30,7 @@ public struct VoiciCallScreen: View {
     /// On a call that needs Flagship unlocked, Answer is "unlock, then answer" (the screen steps aside for the unlock).
     private var ringing: some View {
         VoiciRingingStage(name: center.callerName, status: status, canAnswer: center.phase == .ringing || center.phase == .needsUnlock,
-                          decline: { center.declineOrHangUp() }, answer: { center.answerInApp() })
+                          videoOffered: center.offersVideo, decline: { center.declineOrHangUp() }, answer: { center.answerInApp() })
     }
 
     private var inCall: some View {
@@ -86,6 +86,8 @@ struct VoiciRingingStage: View {
     var name: String
     var status: String
     var canAnswer: Bool
+    /// The caller offers video: answering still starts audio only, the camera is the owner's choice in the call.
+    var videoOffered: Bool = false
     var decline: () -> Void
     var answer: () -> Void
 
@@ -98,6 +100,14 @@ struct VoiciRingingStage: View {
                 Text(verbatim: name).font(.largeTitle.weight(.semibold)).foregroundStyle(CallStageColors.ink)
                     .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
                 Text(verbatim: status).font(.title3).foregroundStyle(CallStageColors.ink.opacity(0.75)).multilineTextAlignment(.center)
+                if videoOffered {
+                    Label("Video offered", systemImage: "video.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(CallStageColors.ink.opacity(0.85))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(CallStageColors.ink.opacity(0.12)))
+                        .accessibilityIdentifier("voici-call-video-offered")
+                }
                 Label("End-to-end encrypted · quantum-safe", systemImage: "lock.fill")
                     .font(.footnote)
                     .foregroundStyle(CallStageColors.ink.opacity(0.55))

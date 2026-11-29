@@ -259,305 +259,322 @@ internal fun ServiceAccessContent(
         }
     }
 
+    val wideAccess = com.flagshipserver.app.ui.shell.LocalWindowWidthClass.current == com.flagshipserver.app.ui.shell.WindowWidthSizeClass.EXPANDED
+
     FSScreen(
         title = stringResource(R.string.access_control),
         onBack = onBack,
         largeTitle = false,
         titleTag = "service-access-title",
+        // A wide window (a tablet) sets the settings and the members side by side instead of one long column.
+        maxContentWidth = if (wideAccess) 1120.dp else com.flagshipserver.app.ui.theme.FSLayout.readingMaxWidth,
     ) {
-        // header
-        FSCard(padding = PaddingValues(FS.space.s4), modifier = Modifier.fillMaxWidth()) {
-            Text(serviceLabel, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-        }
-
-        // Open to all | Members only. The members list never changes with it.
-        FSCard(padding = PaddingValues(FS.space.s4)) {
-            Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                val view = androidx.compose.ui.platform.LocalView.current
-                SingleChoiceSegmentedButtonRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .semantics { testTag = "service-access-restrict-toggle" },
-                ) {
-                    val enabled = vm.isAdmin && !busyMode && phase !is ServiceAccessPhase.Loading
-                    val colors = SegmentedButtonDefaults.colors()
-                    SegmentedButton(
-                        selected = !restricted,
-                        onClick = { if (restricted) { view.fsTick(); applyMode(false) } },
-                        enabled = enabled,
-                        colors = colors,
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.semantics { testTag = "service-access-mode-open" },
-                    ) { Text(stringResource(R.string.open_to_all)) }
-                    SegmentedButton(
-                        selected = restricted,
-                        onClick = { if (!restricted) { view.fsTick(); confirmMembersOnly = true } },
-                        enabled = enabled,
-                        colors = colors,
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.semantics { testTag = "service-access-mode-members" },
-                    ) { Text(stringResource(R.string.members_only)) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-                    if (busyMode) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = FS.colors.primary)
-                    val failed = phase as? ServiceAccessPhase.Failed
-                    Text(
-                        when {
-                            phase is ServiceAccessPhase.Loading -> stringResource(R.string.loading)
-                            busyMode -> stringResource(R.string.saving)
-                            failed != null -> failed.message
-                            restricted -> stringResource(R.string.only_members_and_you_can_open)
-                            else -> stringResource(R.string.anyone_can_open_it_members_who)
-                        },
-                        color = if (failed != null && !busyMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { testTag = "service-access-mode-status" },
-                    )
-                }
-                if (!vm.isAdmin) {
-                    Text(
-                        MODE_ADMIN_ONLY_LINE,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { testTag = "service-access-mode-admin-only" },
-                    )
-                }
+        val settingsPart: @Composable () -> Unit = {
+            // header
+            FSCard(padding = PaddingValues(FS.space.s4), modifier = Modifier.fillMaxWidth()) {
+                Text(serviceLabel, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
             }
-        }
 
-        // A separate list on each server (a Pro option): the switch on admin
-        // devices, and while it's on the picker that retargets the whole screen.
-        if (listScope != null && (vm.showsListScopeToggle || vm.listScopeReadOnlyLine != null || vm.showsServerPicker)) {
-            ListScopeCard(
-                vm = vm,
-                busy = busyScope,
-                needsPro = scopeNeedsPro,
-                shownServer = shownServer,
-                onToggle = { on -> confirmScope = on },
-                onPick = { fqdn ->
-                    scope.launch {
-                        vm.selectServer(fqdn)
-                        (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
-                    }
-                },
-            )
-        }
-
-        // Account members: this account's devices and the co-managing accounts.
-        val accountMembers = members?.accountMembers.orEmpty()
-        if (accountMembers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-            FSSectionHeader(
-                fsString(R.string.account_members, accountMembers.size),
-                modifier = Modifier.semantics { testTag = "service-access-account-members-title" },
-            )
+            // Open to all | Members only. The members list never changes with it.
             FSCard(padding = PaddingValues(FS.space.s4)) {
                 Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                    accountMembers.forEachIndexed { idx, m ->
-                        if (idx > 0) FSCardDivider()
-                        AccountMemberRow(
-                            member = m,
-                            name = vm.accountMemberName(m, deviceNames),
-                            detail = vm.accountMemberDetail(m),
-                            canChange = vm.isAdmin && m.rankTarget != null,
-                            descriptions = members?.descriptions.orEmpty(),
-                            busy = m.rowKey in busyRoles,
-                            onRank = { r ->
-                                scope.launch {
-                                    val name = vm.accountMemberName(m, deviceNames)
-                                    if (vm.setAccountRank(m, r)) toasts.success(if (r == null) FSStrings.get(R.string.is_refused, name) else FSStrings.get(R.string.is_now, name, r.label))
-                                    else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        // Members (n) — in both modes.
-        FSSectionHeader(
-            fsString(R.string.members, people.size),
-            modifier = Modifier.semantics { testTag = "service-access-members-title" },
-        )
-        vm.inviteBlockedLine?.let { line ->
-            Text(
-                line,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = FS.space.s1).semantics { testTag = "service-access-cant-invite" },
-            )
-        }
-        if (vm.canInvite) Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-            FSSecondaryButton(
-                label = stringResource(R.string.add_person),
-                onClick = {
-                    adding = InviteTier.PERSONAL_AUTO; vm.clearLink(); name = ""; photoDataUri = null
-                    newRole = AppMemberRole.fromWire(members?.defaultRole) ?: AppMemberRole.MEMBER
-                },
-                modifier = Modifier.weight(1f).semantics { testTag = "service-access-add-person" },
-                block = true,
-            )
-            FSSecondaryButton(
-                label = stringResource(R.string.add_group),
-                onClick = {
-                    adding = InviteTier.GROUP; vm.clearLink(); name = ""
-                    newRole = AppMemberRole.fromWire(members?.defaultRole) ?: AppMemberRole.MEMBER
-                },
-                modifier = Modifier.weight(1f).semantics { testTag = "service-access-add-group" },
-                block = true,
-            )
-        }
-
-        adding?.let { kind ->
-            val isGroup = kind == InviteTier.GROUP
-            FSCard(padding = PaddingValues(FS.space.s4)) {
-                Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (isGroup) stringResource(R.string.add_a_group) else stringResource(R.string.add_a_person),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        androidx.compose.material3.IconButton(onClick = { adding = null; vm.clearLink() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.close))
-                        }
-                    }
-                    Text(
-                        stringResource(R.string.names_photos_stay_encrypted_to_your),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(if (isGroup) stringResource(R.string.group_name_only_you_your_servers) else stringResource(R.string.name_only_you_your_servers_see)) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    SingleChoiceSegmentedButtonRow(
+                        Modifier
                             .fillMaxWidth()
-                            .semantics { testTag = "service-access-name-field" },
-                    )
-                    val pickedRole = if (vm.isAdmin) newRole else AppMemberRole.MEMBER
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.rank), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        RolePicker(
-                            selected = pickedRole,
-                            tag = "service-access-new-role",
-                            enabled = vm.isAdmin,
-                            descriptions = members?.descriptions.orEmpty(),
-                        ) { newRole = it }
+                            .semantics { testTag = "service-access-restrict-toggle" },
+                    ) {
+                        val enabled = vm.isAdmin && !busyMode && phase !is ServiceAccessPhase.Loading
+                        val colors = SegmentedButtonDefaults.colors()
+                        SegmentedButton(
+                            selected = !restricted,
+                            onClick = { if (restricted) { view.fsTick(); applyMode(false) } },
+                            enabled = enabled,
+                            colors = colors,
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            modifier = Modifier.semantics { testTag = "service-access-mode-open" },
+                        ) { Text(stringResource(R.string.open_to_all)) }
+                        SegmentedButton(
+                            selected = restricted,
+                            onClick = { if (!restricted) { view.fsTick(); confirmMembersOnly = true } },
+                            enabled = enabled,
+                            colors = colors,
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            modifier = Modifier.semantics { testTag = "service-access-mode-members" },
+                        ) { Text(stringResource(R.string.members_only)) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                        if (busyMode) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = FS.colors.primary)
+                        val failed = phase as? ServiceAccessPhase.Failed
+                        Text(
+                            when {
+                                phase is ServiceAccessPhase.Loading -> stringResource(R.string.loading)
+                                busyMode -> stringResource(R.string.saving)
+                                failed != null -> failed.message
+                                restricted -> stringResource(R.string.only_members_and_you_can_open)
+                                else -> stringResource(R.string.anyone_can_open_it_members_who)
+                            },
+                            color = if (failed != null && !busyMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { testTag = "service-access-mode-status" },
+                        )
                     }
                     if (!vm.isAdmin) {
                         Text(
-                            RANK_LOCKED_LINE,
+                            MODE_ADMIN_ONLY_LINE,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.semantics { testTag = "service-access-rank-locked" },
+                            modifier = Modifier.semantics { testTag = "service-access-mode-admin-only" },
                         )
                     }
-                    members?.description(pickedRole.wire)?.let {
-                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (isGroup) {
-                        Text(
-                            stringResource(R.string.everyone_who_joins_through_the_link),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                            OutlinedTextField(
-                                value = maxRedemptionsText,
-                                onValueChange = { maxRedemptionsText = it.filter { c -> c.isDigit() } },
-                                label = { Text(stringResource(R.string.limit_0_unlimited)) },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { testTag = "service-access-group-max" },
-                            )
-                            OutlinedTextField(
-                                value = expiryDaysText,
-                                onValueChange = { expiryDaysText = it.filter { c -> c.isDigit() } },
-                                label = { Text(stringResource(R.string.expires_in_days)) },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { testTag = "service-access-group-expiry" },
-                            )
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3), verticalAlignment = Alignment.CenterVertically) {
-                            FSSecondaryButton(
-                                label = if (photoDataUri == null) stringResource(R.string.add_photo_optional) else stringResource(R.string.change_photo),
-                                onClick = {
-                                    pickPhoto?.invoke()
-                                        ?: photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                            )
-                            if (photoDataUri != null) TextButtonClear { photoDataUri = null }
-                        }
-                    }
-                    FSPrimaryButton(
-                        label = if (busyAdd) stringResource(R.string.creating) else stringResource(R.string.create_invite_link),
-                        enabled = !busyAdd && name.trim().isNotEmpty(),
-                        block = true,
-                        large = true,
-                        onClick = {
-                            scope.launch {
-                                val tier = if (isGroup) InviteTier.GROUP else InviteTier.PERSONAL_AUTO
-                                val maxN = maxRedemptionsText.toIntOrNull() ?: 0
-                                val expiresAt = expiryDaysText.toLongOrNull()?.takeIf { it > 0 }
-                                    ?.let { System.currentTimeMillis() + it * 86_400_000L }
-                                val link = vm.addPerson(name, if (isGroup) null else photoDataUri, tier, maxN, expiresAt, pickedRole)
-                                if (link != null) {
-                                    toasts.success(if (isGroup) FSStrings.get(R.string.group_invite_created) else FSStrings.get(R.string.invite_for_created, name.trim()))
-                                    name = ""
-                                    photoDataUri = null
-                                } else {
-                                    toasts.error(FSStrings.get(R.string.couldnt_create_the_invite_try_again_2))
-                                }
-                            }
-                        },
-                        modifier = Modifier.semantics { testTag = "service-access-create-invite" },
-                    )
-                    roleNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    lastLink?.let { link -> ResultBlock(link = link, onShare = { onShare(link) }, onCopy = { onCopy(link) }) }
                 }
             }
-        }
 
-        if (people.isEmpty()) {
-            FSNote(stringResource(R.string.no_members_yet_add_a_person))
-        } else {
-            people.forEach { person ->
-                PersonRow(
-                    person = person,
-                    role = members?.let { vm.roleFor(person) },
-                    canChangeRank = vm.isAdmin,
-                    descriptions = members?.descriptions.orEmpty(),
-                    alsoIn = vm.alsoIn(person),
-                    invitedBy = vm.invitedBy(person, deviceNames),
-                    canRemove = vm.canRemove(person),
-                    busyRole = person.inviteId in busyRoles,
-                    busyRemove = person.inviteId in removing,
-                    onRole = { r ->
+            // A separate list on each server (a Pro option): the switch on admin
+            // devices, and while it's on the picker that retargets the whole screen.
+            if (listScope != null && (vm.showsListScopeToggle || vm.listScopeReadOnlyLine != null || vm.showsServerPicker)) {
+                ListScopeCard(
+                    vm = vm,
+                    busy = busyScope,
+                    needsPro = scopeNeedsPro,
+                    shownServer = shownServer,
+                    onToggle = { on -> confirmScope = on },
+                    onPick = { fqdn ->
                         scope.launch {
-                            if (vm.setRole(r, person)) toasts.success(FSStrings.get(R.string.is_now, person.name, r.label))
-                            else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
-                        }
-                    },
-                    canRemoveMembers = vm.isAdmin,
-                    onRemove = { confirmRemove = person },
-                    onRemoveMember = { aid ->
-                        scope.launch {
-                            if (vm.removeGroupMember(aid)) toasts.success(FSStrings.get(R.string.member_removed))
-                            else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
+                            vm.selectServer(fqdn)
+                            (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
                         }
                     },
                 )
             }
+
+        }
+        val membersPart: @Composable () -> Unit = {
+            // Account members: this account's devices and the co-managing accounts.
+            val accountMembers = members?.accountMembers.orEmpty()
+            if (accountMembers.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                FSSectionHeader(
+                    fsString(R.string.account_members, accountMembers.size),
+                    modifier = Modifier.semantics { testTag = "service-access-account-members-title" },
+                )
+                FSCard(padding = PaddingValues(FS.space.s4)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
+                        accountMembers.forEachIndexed { idx, m ->
+                            if (idx > 0) FSCardDivider()
+                            AccountMemberRow(
+                                member = m,
+                                name = vm.accountMemberName(m, deviceNames),
+                                detail = vm.accountMemberDetail(m),
+                                canChange = vm.isAdmin && m.rankTarget != null,
+                                descriptions = members?.descriptions.orEmpty(),
+                                busy = m.rowKey in busyRoles,
+                                onRank = { r ->
+                                    scope.launch {
+                                        val name = vm.accountMemberName(m, deviceNames)
+                                        if (vm.setAccountRank(m, r)) toasts.success(if (r == null) FSStrings.get(R.string.is_refused, name) else FSStrings.get(R.string.is_now, name, r.label))
+                                        else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Members (n) — in both modes.
+            FSSectionHeader(
+                fsString(R.string.members, people.size),
+                modifier = Modifier.semantics { testTag = "service-access-members-title" },
+            )
+            vm.inviteBlockedLine?.let { line ->
+                Text(
+                    line,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = FS.space.s1).semantics { testTag = "service-access-cant-invite" },
+                )
+            }
+            if (vm.canInvite) Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3)) {
+                FSSecondaryButton(
+                    label = stringResource(R.string.add_person),
+                    onClick = {
+                        adding = InviteTier.PERSONAL_AUTO; vm.clearLink(); name = ""; photoDataUri = null
+                        newRole = AppMemberRole.fromWire(members?.defaultRole) ?: AppMemberRole.MEMBER
+                    },
+                    modifier = Modifier.weight(1f).semantics { testTag = "service-access-add-person" },
+                    block = true,
+                )
+                FSSecondaryButton(
+                    label = stringResource(R.string.add_group),
+                    onClick = {
+                        adding = InviteTier.GROUP; vm.clearLink(); name = ""
+                        newRole = AppMemberRole.fromWire(members?.defaultRole) ?: AppMemberRole.MEMBER
+                    },
+                    modifier = Modifier.weight(1f).semantics { testTag = "service-access-add-group" },
+                    block = true,
+                )
+            }
+
+            adding?.let { kind ->
+                val isGroup = kind == InviteTier.GROUP
+                FSCard(padding = PaddingValues(FS.space.s4)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (isGroup) stringResource(R.string.add_a_group) else stringResource(R.string.add_a_person),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            androidx.compose.material3.IconButton(onClick = { adding = null; vm.clearLink() }) {
+                                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.close))
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.names_photos_stay_encrypted_to_your),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text(if (isGroup) stringResource(R.string.group_name_only_you_your_servers) else stringResource(R.string.name_only_you_your_servers_see)) },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { testTag = "service-access-name-field" },
+                        )
+                        val pickedRole = if (vm.isAdmin) newRole else AppMemberRole.MEMBER
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.rank), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            RolePicker(
+                                selected = pickedRole,
+                                tag = "service-access-new-role",
+                                enabled = vm.isAdmin,
+                                descriptions = members?.descriptions.orEmpty(),
+                            ) { newRole = it }
+                        }
+                        if (!vm.isAdmin) {
+                            Text(
+                                RANK_LOCKED_LINE,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.semantics { testTag = "service-access-rank-locked" },
+                            )
+                        }
+                        members?.description(pickedRole.wire)?.let {
+                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (isGroup) {
+                            Text(
+                                stringResource(R.string.everyone_who_joins_through_the_link),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3)) {
+                                OutlinedTextField(
+                                    value = maxRedemptionsText,
+                                    onValueChange = { maxRedemptionsText = it.filter { c -> c.isDigit() } },
+                                    label = { Text(stringResource(R.string.limit_0_unlimited)) },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { testTag = "service-access-group-max" },
+                                )
+                                OutlinedTextField(
+                                    value = expiryDaysText,
+                                    onValueChange = { expiryDaysText = it.filter { c -> c.isDigit() } },
+                                    label = { Text(stringResource(R.string.expires_in_days)) },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { testTag = "service-access-group-expiry" },
+                                )
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s3), verticalAlignment = Alignment.CenterVertically) {
+                                FSSecondaryButton(
+                                    label = if (photoDataUri == null) stringResource(R.string.add_photo_optional) else stringResource(R.string.change_photo),
+                                    onClick = {
+                                        pickPhoto?.invoke()
+                                            ?: photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                )
+                                if (photoDataUri != null) TextButtonClear { photoDataUri = null }
+                            }
+                        }
+                        FSPrimaryButton(
+                            label = if (busyAdd) stringResource(R.string.creating) else stringResource(R.string.create_invite_link),
+                            enabled = !busyAdd && name.trim().isNotEmpty(),
+                            block = true,
+                            large = true,
+                            onClick = {
+                                scope.launch {
+                                    val tier = if (isGroup) InviteTier.GROUP else InviteTier.PERSONAL_AUTO
+                                    val maxN = maxRedemptionsText.toIntOrNull() ?: 0
+                                    val expiresAt = expiryDaysText.toLongOrNull()?.takeIf { it > 0 }
+                                        ?.let { System.currentTimeMillis() + it * 86_400_000L }
+                                    val link = vm.addPerson(name, if (isGroup) null else photoDataUri, tier, maxN, expiresAt, pickedRole)
+                                    if (link != null) {
+                                        toasts.success(if (isGroup) FSStrings.get(R.string.group_invite_created) else FSStrings.get(R.string.invite_for_created, name.trim()))
+                                        name = ""
+                                        photoDataUri = null
+                                    } else {
+                                        toasts.error(FSStrings.get(R.string.couldnt_create_the_invite_try_again_2))
+                                    }
+                                }
+                            },
+                            modifier = Modifier.semantics { testTag = "service-access-create-invite" },
+                        )
+                        roleNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        lastLink?.let { link -> ResultBlock(link = link, onShare = { onShare(link) }, onCopy = { onCopy(link) }) }
+                    }
+                }
+            }
+
+            if (people.isEmpty()) {
+                FSNote(stringResource(R.string.no_members_yet_add_a_person))
+            } else {
+                people.forEach { person ->
+                    PersonRow(
+                        person = person,
+                        role = members?.let { vm.roleFor(person) },
+                        canChangeRank = vm.isAdmin,
+                        descriptions = members?.descriptions.orEmpty(),
+                        alsoIn = vm.alsoIn(person),
+                        invitedBy = vm.invitedBy(person, deviceNames),
+                        canRemove = vm.canRemove(person),
+                        busyRole = person.inviteId in busyRoles,
+                        busyRemove = person.inviteId in removing,
+                        onRole = { r ->
+                            scope.launch {
+                                if (vm.setRole(r, person)) toasts.success(FSStrings.get(R.string.is_now, person.name, r.label))
+                                else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
+                            }
+                        },
+                        canRemoveMembers = vm.isAdmin,
+                        onRemove = { confirmRemove = person },
+                        onRemoveMember = { aid ->
+                            scope.launch {
+                                if (vm.removeGroupMember(aid)) toasts.success(FSStrings.get(R.string.member_removed))
+                                else (vm.phase.value as? ServiceAccessPhase.Failed)?.let { toasts.error(it.message) }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        if (wideAccess) {
+            Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s6), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FS.space.s4)) { settingsPart() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FS.space.s4)) { membersPart() }
+            }
+        } else {
+            settingsPart()
+            membersPart()
         }
     }
 

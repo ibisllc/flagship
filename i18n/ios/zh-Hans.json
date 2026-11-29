@@ -4187,5 +4187,6 @@
   "Your turn": "轮到你了",
   "Live": "已上线",
   "used %@ credit": "已使用 %@ 个额度",
-  "used %@ credits": "已使用 %@ 个额度"
+  "used %@ credits": "已使用 %@ 个额度",
+  "Video offered": "视频通话邀请"
 }

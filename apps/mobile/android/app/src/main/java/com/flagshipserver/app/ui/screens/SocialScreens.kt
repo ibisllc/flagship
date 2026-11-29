@@ -22,6 +22,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -194,8 +197,38 @@ private enum class PageField { Name, Bio }
 
 private fun cps(s: String) = s.codePointCount(0, s.length)
 
+/**
+ * Social on a wide window (a tablet): the list beside the open conversation or Calls, as on the iPad. Calls shows
+ * until a conversation is picked, and counts as seen only once the call button opens it. Narrower windows and sample
+ * accounts get the one-column [SocialScreen].
+ */
 @Composable
-fun SocialScreen(nav: NavController) {
+fun SocialHome(nav: NavController) {
+    val wide = com.flagshipserver.app.ui.shell.LocalWindowWidthClass.current == com.flagshipserver.app.ui.shell.WindowWidthSizeClass.EXPANDED
+    val app = com.flagshipserver.app.core.LocalAppState.current
+    val profiles by app.profiles.collectAsState()
+    val activeCloud by app.activeCloudName.collectAsState()
+    val pods by app.pods.collectAsState()
+    val demo = com.flagshipserver.app.core.AppState.isDemoAccount(profiles.firstOrNull { it.cloudName == activeCloud }, pods)
+    if (!wide || demo || LocalVoiciCenter.current == null) return SocialScreen(nav)
+    // "calls", or "thread/<conv>"; null = Calls, not yet opened.
+    var pane by rememberSaveable { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.width(400.dp).fillMaxHeight()) { SocialScreen(nav, openInPane = { pane = it }) }
+        androidx.compose.material3.VerticalDivider()
+        Box(Modifier.weight(1f).fillMaxHeight().testTag("social-detail-pane")) {
+            val route = pane
+            if (route != null && route.startsWith("thread/")) {
+                androidx.compose.runtime.key(route) { ThreadScreen(nav, route.removePrefix("thread/"), onBack = null) }
+            } else {
+                VoiciCallHistoryScreen(nav, onBack = null, markSeen = route == "calls", openThread = { pane = "thread/$it" })
+            }
+        }
+    }
+}
+
+@Composable
+fun SocialScreen(nav: NavController, openInPane: ((String) -> Unit)? = null) {
     val center = LocalVoiciCenter.current ?: return FSScreen(title = stringResource(R.string.voici_your_page), titleTag = "social-title") {
         FSNote(stringResource(R.string.voici_messages_paused))
     }
@@ -264,7 +297,7 @@ fun SocialScreen(nav: NavController) {
                 if (collapsed) CompactHeader(center, page)
             }
         },
-        floatingActionButton = { CallButton(counts.missedCalls) { nav.navigate("calls") } },
+        floatingActionButton = { CallButton(counts.missedCalls) { openInPane?.invoke("calls") ?: nav.navigate("calls") } },
         bottomBar = {
             PagePublishBar(page, editor.unpublished(page)) {
                 scope.launch { if (editor.commit()) flow.publishAll() }
@@ -277,8 +310,8 @@ fun SocialScreen(nav: NavController) {
         if (page.takenDown) FSNote(VoiciCopy.publishError("taken-down"), Modifier.testTag("page-taken-down"))
         page.error?.let { Text(VoiciCopy.publishError(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("page-publish-error")) }
         when (section) {
-            SocialSection.INBOX -> SocialConversations(center, ui, nav, requests = false)
-            SocialSection.REQUESTS -> SocialConversations(center, ui, nav, requests = true)
+            SocialSection.INBOX -> SocialConversations(center, ui, nav, requests = false, openInPane)
+            SocialSection.REQUESTS -> SocialConversations(center, ui, nav, requests = true, openInPane)
             else -> PageProfile(center, page, editor, nav) { boxBottom = it }
         }
         // Room under the last row for the call button.
@@ -1042,7 +1075,13 @@ fun PagePublishBar(page: VoiciPageUi, unpublished: Int, onPublish: () -> Unit) {
 // ── Inbox / Requests ──────────────────────────────────────────────────────
 
 @Composable
-private fun SocialConversations(center: VoiciCenter, ui: com.flagshipserver.app.core.voici.VoiciMessagesUi, nav: NavController, requests: Boolean) {
+private fun SocialConversations(
+    center: VoiciCenter,
+    ui: com.flagshipserver.app.core.voici.VoiciMessagesUi,
+    nav: NavController,
+    requests: Boolean,
+    openInPane: ((String) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val showRequests = requests
@@ -1097,7 +1136,9 @@ private fun SocialConversations(center: VoiciCenter, ui: com.flagshipserver.app.
     } else {
         FSGroup {
             list.forEachIndexed { i, c ->
-                ConversationRow(c, ui.name(c, VoiciCopy::visitorName), ui.unread(c)) { nav.navigate("thread/${c.conv}") }
+                ConversationRow(c, ui.name(c, VoiciCopy::visitorName), ui.unread(c)) {
+                    openInPane?.invoke("thread/${c.conv}") ?: nav.navigate("thread/${c.conv}")
+                }
                 if (i < list.size - 1) FSDivider(0.dp)
             }
         }

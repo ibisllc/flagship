@@ -223,7 +223,14 @@ fun VoiciOutgoingCallPanel(call: VoiciOutgoingCall) {
 }
 
 @Composable
-fun VoiciCallHistoryScreen(nav: NavController) {
+fun VoiciCallHistoryScreen(
+    nav: NavController,
+    onBack: (() -> Unit)? = { nav.popBackStack() },
+    /** False beside Social's list on a wide screen: the calls count as seen only once the call button opens them. */
+    markSeen: Boolean = true,
+    /** Opens a caller's conversation; null pushes it on [nav]. */
+    openThread: ((String) -> Unit)? = null,
+) {
     val center = LocalVoiciCenter.current ?: return
     val messages by center.messages.collectAsState()
     val version by center.callHistoryVersion.collectAsState()
@@ -238,8 +245,8 @@ fun VoiciCallHistoryScreen(nav: NavController) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val toasts = com.flagshipserver.app.core.LocalToastCenter.current
     // Every missed call so far counts as seen once this page is open (the Social call button's count).
-    LaunchedEffect(history) { center.callsSeen() }
-    FSScreen(title = stringResource(R.string.voici_calls_header), onBack = { nav.popBackStack() }, titleTag = "calls-title") {
+    LaunchedEffect(history, markSeen) { if (markSeen) center.callsSeen() }
+    FSScreen(title = stringResource(R.string.voici_calls_header), onBack = onBack, titleTag = "calls-title") {
         current?.let { VoiciOutgoingCallPanel(it) }
         WhoToCall(center)
         if (history.isEmpty()) {
@@ -251,7 +258,7 @@ fun VoiciCallHistoryScreen(nav: NavController) {
                     // account's page when one exists (a caller who never wrote has none, so the row doesn't open).
                     val open: (() -> Unit)? = when {
                         r.direction == "out" && r.callable -> ({ nav.navigate("visitor/${r.peerUsername}/${r.peerPageId}") })
-                        r.direction != "out" && r.conv != null && messages.conversations.any { it.conv == r.conv } -> ({ nav.navigate("thread/${r.conv}") })
+                        r.direction != "out" && r.conv != null && messages.conversations.any { it.conv == r.conv } -> ({ val conv = "${r.conv}"; openThread?.invoke(conv) ?: nav.navigate("thread/$conv") })
                         else -> null
                     }
                     // A caller who never wrote (nothing to open) is rung back from the row while their conversation still

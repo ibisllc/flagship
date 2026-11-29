@@ -84,7 +84,7 @@ class VoiciCallActivity : ComponentActivity() {
     private fun CallScreen() {
         val ui by VoiciCallCenter.ui.collectAsState()
         when (ui.phase) {
-            VoiciCallCenter.Phase.Ringing -> VoiciRingingStage(ui.name, statusLine(ui), onDecline = { VoiciCallCenter.decline() }, onAnswer = { answer() }, onOpenApp = null)
+            VoiciCallCenter.Phase.Ringing -> VoiciRingingStage(ui.name, statusLine(ui), onDecline = { VoiciCallCenter.decline() }, onAnswer = { answer() }, onOpenApp = null, videoOffered = ui.video)
             VoiciCallCenter.Phase.NeedsUnlock -> VoiciRingingStage(
                 ui.name,
                 statusLine(ui),
@@ -94,6 +94,7 @@ class VoiciCallActivity : ComponentActivity() {
                 },
                 onAnswer = null,
                 onOpenApp = { unlockToAnswer() },
+                videoOffered = ui.video,
             )
             else -> {
                 val over = ui.phase == VoiciCallCenter.Phase.Ended || ui.phase == VoiciCallCenter.Phase.Idle

@@ -73,7 +73,7 @@ class StoreWatchCaptureTest(private val lang: String, private val waiting: Boole
             ).encode(),
         )
         compose.setContent {
-            androidx.wear.compose.material.MaterialTheme {
+            androidx.wear.compose.material.MaterialTheme(colors = WearBrand.colors) {
                 WearApp(sync = {}, approve = { _, a -> ApproveReply(a.serverFqdn, ok = true) }, presence = { _, _ -> null })
             }
         }

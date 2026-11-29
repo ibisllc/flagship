@@ -16,7 +16,7 @@ import com.flagshipserver.app.core.DeepLink
 import com.flagshipserver.app.core.LocalDeepLinker
 import com.flagshipserver.app.ui.screens.PostEditorScreen
 import com.flagshipserver.app.ui.screens.SignedInSitesScreen
-import com.flagshipserver.app.ui.screens.SocialScreen
+import com.flagshipserver.app.ui.screens.SocialHome
 import com.flagshipserver.app.ui.screens.SocialSection
 import com.flagshipserver.app.ui.screens.ThreadScreen
 import com.flagshipserver.app.ui.screens.VoiciCallHistoryScreen
@@ -50,7 +50,7 @@ fun MessagesTab() {
         popEnterTransition = com.flagshipserver.app.ui.theme.FSMotion.popEnter,
         popExitTransition = com.flagshipserver.app.ui.theme.FSMotion.popExit,
     ) {
-        composable("messages") { SocialScreen(nav) }
+        composable("messages") { SocialHome(nav) }
         composable("thread/{conv}", arguments = listOf(navArgument("conv") { type = NavType.StringType })) { e ->
             ThreadScreen(nav, e.arguments?.getString("conv").orEmpty())
         }

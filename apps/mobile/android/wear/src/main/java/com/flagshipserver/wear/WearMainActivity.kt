@@ -63,7 +63,7 @@ class WearMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WatchStore.read(this)
-        setContent { MaterialTheme { WearApp() } }
+        setContent { MaterialTheme(colors = WearBrand.colors) { WearApp() } }
     }
 }
 
@@ -121,7 +121,7 @@ private fun Home(data: WatchContext, onApproval: (PendingApproval) -> Unit) {
                         onClick = {},
                         label = { Text(p.podName ?: stringResource(R.string.new_server), maxLines = 1) },
                         secondaryLabel = { Text(p.detail?.takeIf { p.phase == "error" } ?: WatchStrings.phaseTitle(LocalContext.current, p.phase), maxLines = 2) },
-                        colors = ChipDefaults.secondaryChipColors(),
+                        colors = WearBrand.chipColors(),
                         modifier = Modifier.fillMaxWidth().testTag("watch-provision"),
                     )
                 }
@@ -148,7 +148,7 @@ private fun Home(data: WatchContext, onApproval: (PendingApproval) -> Unit) {
                             Text(statusLabel(pod.statusRaw) + if (pod.isLeader) " · " + stringResource(R.string.leader) else "", maxLines = 1)
                         },
                         icon = { StatusDot(pod.statusRaw) },
-                        colors = ChipDefaults.secondaryChipColors(),
+                        colors = WearBrand.chipColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -178,6 +178,31 @@ private fun Home(data: WatchContext, onApproval: (PendingApproval) -> Unit) {
             }
         }
     }
+}
+
+/** The phone's teal on the watch: primary chips and buttons filled teal, the other chips a deep teal container. */
+internal object WearBrand {
+    private val accent = Color(com.flagshipserver.companion.StatusPalette.DARK_ACCENT)
+    private val onAccent = Color(com.flagshipserver.companion.StatusPalette.DARK_ON_ACCENT)
+    private val container = Color(com.flagshipserver.companion.StatusPalette.DARK_ACCENT_CONTAINER)
+    private val ink = Color(com.flagshipserver.companion.StatusPalette.DARK_INK)
+
+    val colors = androidx.wear.compose.material.Colors(
+        primary = accent,
+        primaryVariant = accent,
+        onPrimary = onAccent,
+        secondary = accent,
+        secondaryVariant = accent,
+        onSecondary = onAccent,
+    )
+
+    @Composable
+    fun chipColors() = ChipDefaults.chipColors(
+        backgroundColor = container,
+        contentColor = ink,
+        secondaryContentColor = ink.copy(alpha = 0.75f),
+        iconColor = ink,
+    )
 }
 
 @Composable

@@ -496,7 +496,15 @@ private fun proximityLock(context: Context): PowerManager.WakeLock? {
  * a red Decline and a green Answer (or Open Flagship while the account is locked).
  */
 @Composable
-fun VoiciRingingStage(name: String, status: String, onDecline: () -> Unit, onAnswer: (() -> Unit)?, onOpenApp: (() -> Unit)?) {
+fun VoiciRingingStage(
+    name: String,
+    status: String,
+    onDecline: () -> Unit,
+    onAnswer: (() -> Unit)?,
+    onOpenApp: (() -> Unit)?,
+    /** The caller offers video: answering still starts audio only, the camera is the owner's choice in the call. */
+    videoOffered: Boolean = false,
+) {
     Box(Modifier.fillMaxSize().background(CallCanvas)) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp),
@@ -508,6 +516,20 @@ fun VoiciRingingStage(name: String, status: String, onDecline: () -> Unit, onAns
             Text(name, color = CallInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(12.dp))
             Text(status, color = CallInk.copy(alpha = 0.75f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.testTag("voici-call-status").semantics { liveRegion = LiveRegionMode.Polite })
+            if (videoOffered) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .background(CallInk.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("voici-call-video-offered"),
+                ) {
+                    Icon(Icons.Filled.Videocam, contentDescription = null, tint = CallInk.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                    Text(stringResource(R.string.voici_call_video_offered), color = CallInk.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+                }
+            }
             Spacer(Modifier.height(16.dp))
             E2eLine()
             Spacer(Modifier.weight(1f))

@@ -178,7 +178,7 @@ fun VoiciOpenLinkDialog(url: String, host: String, onDismiss: () -> Unit) {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ThreadScreen(nav: NavController, conv: String) {
+fun ThreadScreen(nav: NavController, conv: String, onBack: (() -> Unit)? = { nav.popBackStack() }) {
     val context = LocalContext.current
     val center = LocalVoiciCenter.current ?: return
     val ui by center.messages.collectAsState()
@@ -218,7 +218,7 @@ fun ThreadScreen(nav: NavController, conv: String) {
 
     FSScreen(
         title = name,
-        onBack = { nav.popBackStack() },
+        onBack = onBack,
         titleTag = "thread-title",
         scrollable = false,
         actions = {

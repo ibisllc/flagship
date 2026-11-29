@@ -18421,5 +18421,9 @@
   "akrec_choose_lost": {
     "en": "Which device did you lose?",
     "ctx": "admin key recovery (docs/account-key-rotation.md)"
+  },
+  "voici_call_video_offered": {
+    "en": "Video offered",
+    "ctx": "voi.ci calls: the ringing screen, when the caller offers video"
   }
 }

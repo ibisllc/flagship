@@ -16,7 +16,7 @@ public struct GymCallStagePreview: View {
     public var body: some View {
         if kind == "ringing" {
             VoiciRingingStage(name: StoreWorld.load()?.ringingName ?? "Anna Lindqvist", status: VoiciCallScreenModel.status(.ringing), canAnswer: true,
-                              decline: {}, answer: {})
+                              videoOffered: StoreWorld.load()?.calls?.ringing.video ?? false, decline: {}, answer: {})
         } else {
             VoiciCallStage(state: state, actions: VoiciCallStageActions(toggleMute: {}, toggleCamera: {}, flipCamera: {}, hangUp: {}, close: {}))
         }

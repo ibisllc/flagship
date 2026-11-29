@@ -130,7 +130,12 @@ over once "let's start 0.5" is said.
   2026-11-26). Same release: `push voip failed` (`pushBridge.ts`) logs which APNs host refused, so a sandbox token
   (Xcode build, 403 `BadEnvironmentKeyInToken` after the sandbox retry) is told apart from a production failure.
 
-- **Store art: three changes that need an app build** (owner, 2026-11-27, from the store-art review; the 0.5 art was
+- ~~**Store art: three changes that need an app build**~~ app side done 2026-11-28 on `release/0.5`: a "Video
+  offered" chip on both ringing screens (the store capture passes the world's `video`), the Wear chips and tile in the
+  brand teal (`StatusPalette.DARK_ACCENT*`, `WearBrand`), Social as list and pane on an iPad and an expanded Android
+  window (Calls until a conversation is picked; it counts as seen only from the call button), and Access control in
+  two columns there. Left: the recapture (an Android tablet takes the two panes only at an expanded width, so the
+  10" capture may need a lower density than its 400 dpi). (owner, 2026-11-27, from the store-art review; the 0.5 art was
   rendered without them). (1) A "video offered" mark on the ringing screen (iOS `VoiciRingingStage`, Android
   `VoiciCallActivity`; a new i18n string), so slide 01 says the caller offers video. (2) Teal chips on Wear OS (the
   servers list and the tile use the system's grey chips; the brand accent there would match the phone). (3) Wide

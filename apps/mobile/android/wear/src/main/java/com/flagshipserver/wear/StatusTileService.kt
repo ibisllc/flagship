@@ -50,8 +50,9 @@ class StatusTileService : TileService() {
 }
 
 private const val WHITE = com.flagshipserver.companion.StatusPalette.DARK_INK.toInt()
-private const val GRAY = com.flagshipserver.companion.StatusPalette.DARK_MUTED.toInt()
 private const val AMBER = com.flagshipserver.companion.StatusPalette.DARK_WARN.toInt()
+private const val TEAL = com.flagshipserver.companion.StatusPalette.DARK_ACCENT.toInt()
+private const val TEAL_CONTAINER = com.flagshipserver.companion.StatusPalette.DARK_ACCENT_CONTAINER.toInt()
 
 /** The tile's layout for [data], in [context]'s language. */
 internal fun statusTileLayout(context: android.content.Context, data: WatchContext): LayoutElementBuilders.LayoutElement {
@@ -73,7 +74,7 @@ internal fun statusTileLayout(context: android.content.Context, data: WatchConte
     val prompt = lines.headline == WatchText.OpenPhone
     val column = LayoutElementBuilders.Column.Builder()
         .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-        .addContent(tileText("Flagship", 13f, GRAY, bold = false, maxLines = 1))
+        .addContent(tileText("Flagship", 13f, TEAL, bold = true, maxLines = 1))
         .addContent(
             tileText(
                 WatchStrings.text(context, lines.headline),
@@ -83,7 +84,35 @@ internal fun statusTileLayout(context: android.content.Context, data: WatchConte
                 maxLines = if (prompt) 3 else 2,
             ),
         )
-    lines.detail?.let { column.addContent(tileText(WatchStrings.text(context, it), 13f, GRAY, bold = false, maxLines = 2)) }
+    // The detail (the leader, the install step) sits on a teal chip, as the watch app's server chips do.
+    lines.detail?.let {
+        column.addContent(
+            LayoutElementBuilders.Spacer.Builder().setHeight(androidx.wear.protolayout.DimensionBuilders.dp(6f)).build(),
+        )
+        column.addContent(
+            LayoutElementBuilders.Box.Builder()
+                .setModifiers(
+                    ModifiersBuilders.Modifiers.Builder()
+                        .setBackground(
+                            ModifiersBuilders.Background.Builder()
+                                .setColor(argb(TEAL_CONTAINER))
+                                .setCorner(ModifiersBuilders.Corner.Builder().setRadius(androidx.wear.protolayout.DimensionBuilders.dp(14f)).build())
+                                .build(),
+                        )
+                        .setPadding(
+                            ModifiersBuilders.Padding.Builder()
+                                .setStart(androidx.wear.protolayout.DimensionBuilders.dp(12f))
+                                .setEnd(androidx.wear.protolayout.DimensionBuilders.dp(12f))
+                                .setTop(androidx.wear.protolayout.DimensionBuilders.dp(6f))
+                                .setBottom(androidx.wear.protolayout.DimensionBuilders.dp(6f))
+                                .build(),
+                        )
+                        .build(),
+                )
+                .addContent(tileText(WatchStrings.text(context, it), 13f, WHITE, bold = false, maxLines = 2))
+                .build(),
+        )
+    }
     return LayoutElementBuilders.Box.Builder()
         .setWidth(expand())
         .setHeight(expand())

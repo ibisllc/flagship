@@ -4187,5 +4187,6 @@
   "Your turn": "あなたの番です",
   "Live": "公開中",
   "used %@ credit": "%@ クレジットを使用",
-  "used %@ credits": "%@ クレジットを使用"
+  "used %@ credits": "%@ クレジットを使用",
+  "Video offered": "ビデオ通話のリクエスト"
 }

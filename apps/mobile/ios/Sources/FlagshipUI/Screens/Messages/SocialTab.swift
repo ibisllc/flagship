@@ -24,7 +24,10 @@ public struct SocialTab: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var path: [MessagesRoute] = []
+    /// On a wide screen (iPad), what the pane beside the list shows: the open conversation, or Calls.
+    @State private var detail: MessagesRoute?
     @State private var section: Section = .profile
     /// How far the Profile has scrolled, and the profile box's height: past it, the compact header shows.
     @State private var profileOffset: CGFloat = 0
@@ -40,20 +43,20 @@ public struct SocialTab: View {
 
     public init() {}
 
+    /// A wide screen shows the list and the open conversation (or Calls) side by side.
+    private var twoPane: Bool { sizeClass == .regular && store.hasAccount && !store.isSampleReadOnly }
+
     public var body: some View {
-        NavigationStack(path: $path) {
-            content
-                .navigationTitle(Text("Social"))
-                .navigationDestination(for: MessagesRoute.self) { route in
-                    switch route {
-                    case .thread(let conv): ThreadScreen(conv: conv)
-                    case .calls: VoiciCallsScreen().onAppear { badges.callsSeen() }.onDisappear { badges.callsSeen() }
-                    case .visitor(let u, let p, let title):
-                        if let client {
-                            VisitorConversationScreen(model: .live(callee: VoiciCallee(username: u, pageId: p), displayName: title, client: client))
-                        }
-                    }
+        Group {
+            if twoPane {
+                HStack(spacing: 0) {
+                    listStack.frame(width: 400)
+                    Divider().ignoresSafeArea()
+                    detailStack
                 }
+            } else {
+                listStack
+            }
         }
         .fullScreenCover(item: $calling) { c in VoiciOutgoingCallScreen(call: c) { calling = nil } }
         .task(id: app.currentUser) { configure() }
@@ -69,6 +72,58 @@ public struct SocialTab: View {
         .task(id: linker.pending) { consume(linker.pending) }
     }
 
+    private var listStack: some View {
+        NavigationStack(path: $path) {
+            content
+                .navigationTitle(Text("Social"))
+                .navigationDestination(for: MessagesRoute.self) { routeView($0) }
+        }
+    }
+
+    /// The pane beside the list: Calls until a conversation is picked. Calls counts as seen only once opened from
+    /// the call button, as on a phone.
+    private var detailStack: some View {
+        NavigationStack {
+            Group {
+                if let detail { routeView(detail) } else { VoiciCallsScreen() }
+            }
+            .navigationDestination(for: MessagesRoute.self) { routeView($0) }
+        }
+        .id(detail)
+        .accessibilityIdentifier("social-detail-pane")
+    }
+
+    @ViewBuilder
+    private func routeView(_ route: MessagesRoute) -> some View {
+        switch route {
+        case .thread(let conv): ThreadScreen(conv: conv)
+        case .calls: VoiciCallsScreen().onAppear { badges.callsSeen() }.onDisappear { badges.callsSeen() }
+        case .visitor(let u, let p, let title):
+            if let client {
+                VisitorConversationScreen(model: .live(callee: VoiciCallee(username: u, pageId: p), displayName: title, client: client))
+            }
+        }
+    }
+
+    /// A row that opens [route]: pushed on a phone, shown in the pane beside the list on a wide screen.
+    @ViewBuilder
+    private func routeRow<RowLabel: View>(_ route: MessagesRoute, @ViewBuilder label: () -> RowLabel) -> some View {
+        if twoPane {
+            Button { detail = route } label: {
+                HStack { label(); Spacer(minLength: 0) }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(detail == route ? Color(.tertiarySystemFill) : FSColors.scheme(scheme).surface)
+            .accessibilityAddTraits(detail == route ? .isSelected : [])
+        } else {
+            NavigationLink(value: route, label: label)
+        }
+    }
+
+    private func openCalls() {
+        if twoPane { detail = .calls } else { path.append(.calls) }
+    }
+
     private func configure() {
         guard let client else { return }
         store.configure(client: client, username: app.currentUser, deviceId: app.activeProfile?.deviceId, isDemo: app.isDemoAccount)
@@ -79,6 +134,7 @@ public struct SocialTab: View {
         case .messages?:
             _ = linker.consume()
             path = []
+            detail = nil
             if !store.isSampleReadOnly { section = store.requests.isEmpty || !store.accepted.filter(store.isUnread).isEmpty ? .inbox : .requests }
             Task { await store.refresh() }
         case .pageEditor?:
@@ -298,7 +354,7 @@ public struct SocialTab: View {
     private var callButton: some View {
         let c = FSColors.scheme(scheme)
         let missed = badges.missedCalls
-        return Button { path.append(.calls) } label: {
+        return Button { openCalls() } label: {
             Image(systemName: "phone.fill")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(c.onPrimary)
@@ -349,7 +405,7 @@ public struct SocialTab: View {
                 if !requests && !store.callablePages.isEmpty {
                     SwiftUI.Section {
                         ForEach(store.callablePages, id: \.pageId) { page in
-                            NavigationLink(value: MessagesRoute.visitor(username: page.username, pageId: page.pageId, title: page.title)) {
+                            routeRow(MessagesRoute.visitor(username: page.username, pageId: page.pageId, title: page.title)) {
                                 Label { Text(verbatim: page.title) } icon: { Image(systemName: "bubble.left.and.text.bubble.right") }
                             }
                             .accessibilityIdentifier("messages-visitor-\(page.username)")
@@ -369,7 +425,7 @@ public struct SocialTab: View {
                 } else {
                     SwiftUI.Section {
                         ForEach(rows) { c in
-                            NavigationLink(value: MessagesRoute.thread(conv: c.conv)) { ConversationRow(c: c, store: store) }
+                            routeRow(MessagesRoute.thread(conv: c.conv)) { ConversationRow(c: c, store: store) }
                                 .accessibilityIdentifier("messages-row-\(store.name(c))")
                         }
                     }

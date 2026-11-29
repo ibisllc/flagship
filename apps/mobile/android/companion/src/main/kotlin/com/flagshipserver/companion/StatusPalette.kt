@@ -18,6 +18,12 @@ object StatusPalette {
     const val DARK_MUTED = 0xFFA39D8FL
     const val DARK_INK = 0xFFECE7D6L
 
+    // The brand teal on the watch, as on the phone: a filled chip (teal, near-black text) for what needs the owner,
+    // and a deep teal container (cream text) for the rest, in place of the system's grey.
+    const val DARK_ACCENT = 0xFF14B8A6L
+    const val DARK_ON_ACCENT = 0xFF0A0A09L
+    const val DARK_ACCENT_CONTAINER = 0xFF113A36L
+
     fun light(tone: PodStatusText.Tone): Long = when (tone) {
         PodStatusText.Tone.GOOD -> LIGHT_OK
         PodStatusText.Tone.BAD -> LIGHT_ERR

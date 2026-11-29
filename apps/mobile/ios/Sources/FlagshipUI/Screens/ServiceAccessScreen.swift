@@ -33,6 +33,8 @@ public struct ServiceAccessScreen: View {
     @Environment(\.podScreensClients) private var podClients
     @Environment(AppState.self) private var app
     @Environment(ToastCenter.self) private var toasts
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let serverDomain: String
     private let serviceRef: String
@@ -73,13 +75,33 @@ public struct ServiceAccessScreen: View {
     public var body: some View {
         let c = FSColors.scheme(scheme)
         ScrollView {
-            VStack(alignment: .leading, spacing: FS.space.s4) {
-                headerCard(c: c)
-                modeCard(c: c)
-                scopeCard(c: c)
-                accountMembersSection(c: c)
-                membersSection(c: c)
-                Spacer().frame(height: FS.space.s12)
+            Group {
+                // A wide screen (iPad) sets the settings and the members side by side instead of one long column.
+                if sizeClass == .regular && !typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: FS.space.s6) {
+                        VStack(alignment: .leading, spacing: FS.space.s4) {
+                            headerCard(c: c)
+                            modeCard(c: c)
+                            scopeCard(c: c)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: FS.space.s4) {
+                            accountMembersSection(c: c)
+                            membersSection(c: c)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.bottom, FS.space.s12)
+                } else {
+                    VStack(alignment: .leading, spacing: FS.space.s4) {
+                        headerCard(c: c)
+                        modeCard(c: c)
+                        scopeCard(c: c)
+                        accountMembersSection(c: c)
+                        membersSection(c: c)
+                        Spacer().frame(height: FS.space.s12)
+                    }
+                }
             }
             .padding(.horizontal, FS.space.s6)
             .padding(.top, FS.space.s4)

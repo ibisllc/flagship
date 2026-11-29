@@ -4488,5 +4488,6 @@
   "akrec_start": "Récupérer la clé d'administration",
   "akrec_no_escrow_title": "Votre récupération dans le cloud n'a pas de copie de la clé d'administration",
   "akrec_no_escrow_line": "Aucun appareil ne peut créer une nouvelle clé d'administration : un appareil administrateur ne le peut pas, à dessein, pour qu'un téléphone volé ne puisse jamais prendre votre compte. Vos serveurs et vos apps continuent de fonctionner, et les appareils administrateurs peuvent tout faire sauf changer la clé du compte ou la clé d'administration et ajouter ou retirer des administrateurs. Vous pouvez retirer l'appareil perdu du compte, mais la clé d'administration qu'il détient fonctionne toujours sur vos serveurs. Pour l'écarter définitivement, retrouvez l'appareil ou déplacez vos serveurs vers un nouveau compte : sauvegardez chaque serveur et restaurez-le dans le nouveau compte.",
-  "akrec_choose_lost": "Quel appareil avez-vous perdu ?"
+  "akrec_choose_lost": "Quel appareil avez-vous perdu ?",
+  "voici_call_video_offered": "Vidéo proposée"
 }
