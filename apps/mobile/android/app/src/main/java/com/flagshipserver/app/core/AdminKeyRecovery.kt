@@ -31,7 +31,7 @@ object AdminKeyRecovery {
     }
 
     private fun key(v: String, name: String): String {
-        require(HEX64.matches(v)) { "$name must be 64 lowercase hex" }
+        require(HEX64.matches(v)) { "a key must be 64 lowercase hex" }
         return v
     }
 

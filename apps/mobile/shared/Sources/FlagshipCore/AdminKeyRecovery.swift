@@ -27,7 +27,7 @@ public enum AdminKeyRecovery {
         try need(!u.isEmpty && u.count <= 64 && u == u.lowercased() && u.range(of: "[|\\x00-\\x1f\\x7f]", options: .regularExpression) == nil, "bad username")
         return u
     }
-    private static func key(_ v: String, _ name: String) throws -> String { try need(hex64(v), "\(name) must be 64 lowercase hex"); return v }
+    private static func key(_ v: String, _ name: String) throws -> String { try need(hex64(v), "a key must be 64 lowercase hex"); return v }
     private static func time(_ v: Int64, _ name: String) throws -> String { try need(v >= 0, "bad \(name)"); return String(v) }
     private static func join(_ p: [String]) -> Data { Data(p.joined(separator: "|").utf8) }
 
