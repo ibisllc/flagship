@@ -4207,5 +4207,12 @@
   "Flagship removed this post for breaking the rules.": "9fd216e7b15c",
   "Quoted by %lld": "741fb3e80325",
   "No comments yet.": "500734d7958c",
-  "Block author": "6f51679ede19"
+  "Block author": "6f51679ede19",
+  "Write a comment": "3ba9ad4c4979",
+  "Comment": "af3f2a0025aa",
+  "Keep your comment under 1,000 characters.": "3ae93568b626",
+  "Your comment has characters that can't be sent.": "684aa1a38a90",
+  "Too many comments. Try again later.": "b5c89f5c31f8",
+  "Couldn't send your comment. Try again.": "4bc17cffa3be",
+  "Author": "ffce3a925d4e"
 }

@@ -17922,5 +17922,33 @@
   "Block author": {
     "en": "Block author",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:915"
+  },
+  "Write a comment": {
+    "en": "Write a comment",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift"
+  },
+  "Comment": {
+    "en": "Comment",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift"
+  },
+  "Keep your comment under 1,000 characters.": {
+    "en": "Keep your comment under 1,000 characters.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/MessagesStore.swift"
+  },
+  "Your comment has characters that can't be sent.": {
+    "en": "Your comment has characters that can't be sent.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/MessagesStore.swift"
+  },
+  "Too many comments. Try again later.": {
+    "en": "Too many comments. Try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/MessagesStore.swift"
+  },
+  "Couldn't send your comment. Try again.": {
+    "en": "Couldn't send your comment. Try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/MessagesStore.swift"
+  },
+  "Author": {
+    "en": "Author",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift"
   }
 }

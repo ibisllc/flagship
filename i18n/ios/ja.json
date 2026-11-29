@@ -4211,5 +4211,12 @@
   "Flagship removed this post for breaking the rules.": "この投稿はルール違反のためFlagshipによって削除されました。",
   "No comments yet.": "まだコメントはありません。",
   "Block author": "投稿者をブロック",
-  "Quoted by %lld": "%lld件の引用"
+  "Quoted by %lld": "%lld件の引用",
+  "Write a comment": "コメントを書く",
+  "Comment": "コメントする",
+  "Keep your comment under 1,000 characters.": "コメントは1,000文字以内にしてください。",
+  "Your comment has characters that can't be sent.": "コメントに送信できない文字が含まれています。",
+  "Too many comments. Try again later.": "コメントが多すぎます。しばらくしてからもう一度お試しください。",
+  "Couldn't send your comment. Try again.": "コメントを送信できませんでした。もう一度お試しください。",
+  "Author": "投稿者"
 }

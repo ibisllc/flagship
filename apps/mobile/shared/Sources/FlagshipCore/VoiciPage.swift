@@ -238,7 +238,7 @@ public enum VoiciPage {
     public static let themes = ["classic", "ink", "sea"]
 
     static func isPageId(_ s: String) -> Bool { CanonicalJson.isLowerHex(s, bytes: 16) }
-    static func isUsername(_ s: String) -> Bool { MessagesAttestations.isUsername(s) }
+    public static func isUsername(_ s: String) -> Bool { MessagesAttestations.isUsername(s) }
 
     public static func isVoiciJpeg(_ b: [UInt8]) -> Bool { b.count >= 4 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff }
 

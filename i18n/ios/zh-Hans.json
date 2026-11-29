@@ -4211,5 +4211,12 @@
   "Flagship removed this post for breaking the rules.": "此帖子因违反规则已被 Flagship 移除。",
   "No comments yet.": "还没有评论。",
   "Block author": "屏蔽作者",
-  "Quoted by %lld": "被引用 %lld 次"
+  "Quoted by %lld": "被引用 %lld 次",
+  "Write a comment": "写评论",
+  "Comment": "评论",
+  "Keep your comment under 1,000 characters.": "评论请少于 1,000 个字符。",
+  "Your comment has characters that can't be sent.": "你的评论包含无法发送的字符。",
+  "Too many comments. Try again later.": "评论太多了。请稍后重试。",
+  "Couldn't send your comment. Try again.": "无法发送你的评论。请重试。",
+  "Author": "作者"
 }

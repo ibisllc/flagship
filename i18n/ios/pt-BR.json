@@ -4213,5 +4213,12 @@
   "Flagship removed this post for breaking the rules.": "O Flagship removeu esta publicação por violar as regras.",
   "No comments yet.": "Ainda não há comentários.",
   "Block author": "Bloquear autor",
-  "Quoted by %lld": "Citado por %lld"
+  "Quoted by %lld": "Citado por %lld",
+  "Write a comment": "Escreva um comentário",
+  "Comment": "Comentar",
+  "Keep your comment under 1,000 characters.": "O comentário deve ter menos de 1.000 caracteres.",
+  "Your comment has characters that can't be sent.": "Seu comentário tem caracteres que não podem ser enviados.",
+  "Too many comments. Try again later.": "Comentários demais. Tente de novo mais tarde.",
+  "Couldn't send your comment. Try again.": "Não foi possível enviar seu comentário. Tente de novo.",
+  "Author": "Autor"
 }

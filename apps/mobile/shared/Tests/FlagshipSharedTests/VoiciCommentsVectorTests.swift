@@ -66,6 +66,18 @@ final class VoiciCommentsVectorTests: XCTestCase {
             let got = VoiciComments.verifyAccepted(c["item"]!, pageId: S.s(w["pageId"]), postId: S.s(w["postId"]), ownerSignPub: S.s(w["ownerSignPub"]))
             XCTAssertEqual(got != nil, c["ok"] == .bool(true), S.s(c["name"]))
         }
+        let oc = v["ownerComment"]!
+        let own = try XCTUnwrap(VoiciComments.parseOwnerComment(oc["comment"]))
+        XCTAssertEqual(S.text(try VoiciComments.canonicalOwnerComment(own)), S.s(oc["canonical"]))
+        let ownSig = try VoiciComments.signOwnerComment(own, ownerSignSeed: S.h(keys["ownerSignSeed"]))
+        XCTAssertTrue(CanonicalJson.ed25519VerifyHex(ownSig, try VoiciComments.canonicalOwnerComment(own), S.s(keys["ownerSignPub"])))
+        for c in S.a(v["ownerChecks"]) {
+            let w = c["want"]!
+            let got = VoiciComments.verifyOwnerComment(c["item"]!, pageId: S.s(w["pageId"]), postId: S.s(w["postId"]), ownerSignPub: S.s(w["ownerSignPub"]))
+            XCTAssertEqual(got != nil, c["ok"] == .bool(true), S.s(c["name"]))
+        }
+        let row = VoiciComments.verifyStreamItem(oc["item"]!, pageId: S.s(keys["pageId"]), postId: S.s(keys["postId"]), ownerSignPub: S.s(keys["ownerSignPub"]))
+        XCTAssertEqual(row?.owner, true)
         let d = v["delete"]!
         let del = try XCTUnwrap(VoiciComments.verifyDelete(d["del"], signature: S.s(d["signature"]), ownerSignPub: S.s(keys["ownerSignPub"])))
         XCTAssertEqual(S.text(try VoiciComments.canonicalDelete(del)), S.s(d["canonical"]))

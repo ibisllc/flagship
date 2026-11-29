@@ -55,6 +55,10 @@ public final class MessagesStore {
     public private(set) var laneOps: [VoiciDraftOp] = []
     public private(set) var isPublishing = false
     public private(set) var publishError: String?
+    /// `.com`'s answer beside the page (§15.5, §15.1): "quoted by" per post, and the current name of each page a repost
+    /// or quote names (a pageId survives a rename).
+    public internal(set) var quotedBy: [String: Int64] = [:]
+    public internal(set) var refNames: [String: String] = [:]
 
     // MARK: Messages
 
@@ -310,7 +314,10 @@ public final class MessagesStore {
             await loadLane(client, keys)
             await loadInbox(client)
             // Comments (docs/voici-and-messages.md §15), while the release switch is on: answered here, best effort.
-            if ProductFeatures.voiciComments { _ = await acceptPendingComments() }
+            if ProductFeatures.voiciComments {
+                _ = await acceptPendingComments()
+                await loadPageMeta()
+            }
             await loadMissedCalls(client)
             await loadCallSettings(client)
             await rebindCallKeyIfNeeded(client)
@@ -1761,6 +1768,8 @@ public struct VoiciCommentRow: Identifiable, Equatable, Sendable {
     public var from: String
     public var text: String
     public var sentAt: Int64
+    /// The page owner's own comment (shown as the page's name).
+    public var owner = false
 }
 
 public struct VoiciPostComments: Equatable, Sendable {
@@ -1809,11 +1818,47 @@ extension MessagesStore {
     public func loadComments(postId: String) async -> VoiciPostComments? {
         guard let client, let idx = index, let body = try? await client.comments(pageId: idx.pageId, postId: postId, since: "") else { return nil }
         let rows = (body["items"]?.array ?? []).compactMap { item -> VoiciCommentRow? in
-            guard let v = VoiciComments.verifyAccepted(item, pageId: idx.pageId, postId: postId, ownerSignPub: idx.ownerSignPub) else { return nil }
-            return VoiciCommentRow(msgId: v.envelope.msgId, from: v.envelope.from, text: v.text, sentAt: v.envelope.sentAt)
+            guard let v = VoiciComments.verifyStreamItem(item, pageId: idx.pageId, postId: postId, ownerSignPub: idx.ownerSignPub) else { return nil }
+            return VoiciCommentRow(msgId: v.msgId, from: v.from, text: v.text, sentAt: v.sentAt, owner: v.owner)
         }
         return VoiciPostComments(items: rows, quotedBy: body["quotedBy"]?.time ?? 0, removed: body["removed"] == .bool(true))
     }
+
+    /// The owner comments under their own post, signed with the page's owner key (§15.2). Nil on success, else a sentence.
+    public func postOwnerComment(postId: String, text raw: String) async -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        if let r = VoiciComments.checkText(text) {
+            if r == "too-long" { return String(localized: "Keep your comment under 1,000 characters.") }
+            if r == "too-short" { return String(localized: "Write something first.") }
+            return String(localized: "Your comment has characters that can't be sent.")
+        }
+        guard let client, let idx = index, let k = keys() else { return Self.sentence(VoiciComError(status: 0, code: "not-found")) }
+        let c = VoiciOwnerComment(pageId: idx.pageId, postId: postId, msgId: newId(), text: text, sentAt: now())
+        do {
+            try await client.commentOwner(username: username, owner: c.json, signature: try VoiciComments.signOwnerComment(c, ownerSignSeed: k.sign.seed))
+            return nil
+        } catch let e as VoiciComError where e.code == "rate-limited" {
+            return String(localized: "Too many comments. Try again later.")
+        } catch let e as VoiciComError where e.code == "network" {
+            return Self.sentence(e)
+        } catch {
+            return String(localized: "Couldn't send your comment. Try again.")
+        }
+    }
+
+    /// `.com`'s answer beside the page: "quoted by" per post and the current names of the pages reposts and quotes name.
+    public func loadPageMeta() async {
+        guard let client, !username.isEmpty, let m = try? await client.pageMeta(username: username) else { return }
+        var q: [String: Int64] = [:]
+        for (k, v) in m["quotedBy"]?.object ?? [:] { if CanonicalJson.isLowerHex(k, bytes: 16), let n = v.time, n > 0 { q[k] = n } }
+        var r: [String: String] = [:]
+        for (k, v) in m["refNames"]?.object ?? [:] { if CanonicalJson.isLowerHex(k, bytes: 16), let u = v.string, VoiciPage.isUsername(u) { r[k] = u } }
+        quotedBy = q
+        refNames = r
+    }
+
+    /// The name the original's page has now (it may have been renamed since the post was written).
+    public func refName(_ ref: VoiciPostRef) -> String { refNames[ref.pageId] ?? ref.u }
 
     /// The owner deletes a comment on their post for good. Nil on success, else a sentence.
     public func deleteComment(postId: String, msgId: String) async -> String? {

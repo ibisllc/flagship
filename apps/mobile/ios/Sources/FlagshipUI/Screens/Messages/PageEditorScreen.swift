@@ -532,14 +532,18 @@ struct PageEditorView: View {
                 .accessibilityIdentifier("page-post-menu")
             }
             if let r = post.repost {
-                Text("Reposted from voi.ci/\(r.u)").font(.caption).foregroundStyle(t.muted)
+                Text("Reposted from voi.ci/\(store.refName(r))").font(.caption).foregroundStyle(t.muted)
             }
             Text(verbatim: post.text).font(.callout).fixedSize(horizontal: false, vertical: true)
             if let q = post.quote {
-                Text("Quoting voi.ci/\(q.u)").font(.caption).foregroundStyle(t.muted)
+                Text("Quoting voi.ci/\(store.refName(q))").font(.caption).foregroundStyle(t.muted)
             }
             ForEach(post.links, id: \.url) { l in
                 if let card = l.card { linkCard(card, url: l.url, t) }
+            }
+            if ProductFeatures.voiciComments, !pending, let n = store.quotedBy[post.id], n > 0 {
+                Text("Quoted by \(n)").font(.caption).foregroundStyle(t.muted)
+                    .accessibilityIdentifier("page-post-quoted-by")
             }
         }
         .padding(.horizontal, 18)
@@ -893,6 +897,13 @@ struct PostCommentsSheet: View {
     @State private var loaded: VoiciPostComments?
     @State private var failed = false
     @State private var problem: String?
+    @State private var ownerText = ""
+    @State private var sending = false
+
+    private var ownerName: String {
+        let n = store.preview.profile.displayName
+        return n.isEmpty ? store.username : n
+    }
 
     var body: some View {
         NavigationStack {
@@ -907,16 +918,38 @@ struct PostCommentsSheet: View {
                         if l.items.isEmpty { Text("No comments yet.").foregroundStyle(.secondary) }
                         ForEach(l.items) { c in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: store.name(pseudonymPub: c.from)).font(.caption.weight(.semibold))
+                                if c.owner {
+                                    HStack(spacing: 6) {
+                                        Text(verbatim: ownerName).font(.caption.weight(.semibold))
+                                        Text("Author").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                } else {
+                                    Text(verbatim: store.name(pseudonymPub: c.from)).font(.caption.weight(.semibold))
+                                }
                                 Text(verbatim: c.text)
                             }
+                            .accessibilityIdentifier(c.owner ? "page-comment-owner" : "page-comment")
                             .swipeActions {
                                 Button(role: .destructive) { Task { await act { await store.deleteComment(postId: post.id, msgId: c.msgId) } } } label: { Label("Delete", systemImage: "trash") }
-                                Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                                if !c.owner {
+                                    Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                                }
                             }
                             .contextMenu {
                                 Button(role: .destructive) { Task { await act { await store.deleteComment(postId: post.id, msgId: c.msgId) } } } label: { Label("Delete", systemImage: "trash") }
-                                Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                                if !c.owner {
+                                    Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                                }
+                            }
+                        }
+                        if post.comments {
+                            Section {
+                                TextField(text: $ownerText, prompt: Text("Write a comment"), axis: .vertical) { Text("Write a comment") }
+                                    .lineLimit(2...6)
+                                    .accessibilityIdentifier("page-owner-comment")
+                                Button("Comment") { Task { await sendOwnerComment() } }
+                                    .disabled(sending || ownerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    .accessibilityIdentifier("page-owner-comment-send")
                             }
                         }
                     }
@@ -940,6 +973,14 @@ struct PostCommentsSheet: View {
 
     private func act(_ op: () async -> String?) async {
         problem = await op()
+        await reload()
+    }
+
+    private func sendOwnerComment() async {
+        sending = true
+        defer { sending = false }
+        problem = await store.postOwnerComment(postId: post.id, text: ownerText)
+        if problem == nil { ownerText = "" }
         await reload()
     }
 }

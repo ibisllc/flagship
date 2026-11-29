@@ -35,11 +35,36 @@ public struct VoiciCommentDelete: Equatable, Sendable {
     public var json: JSONValue { ["pageId": .string(pageId), "postId": .string(postId), "msgId": .string(msgId), "issuedAt": .int(issuedAt)] }
 }
 
+/// The page owner's own comment under one of their posts (§15.2): signed by the page's owner key, no accept.
+public struct VoiciOwnerComment: Equatable, Sendable {
+    public var pageId: String
+    public var postId: String
+    public var msgId: String
+    public var text: String
+    public var sentAt: Int64
+    public init(pageId: String, postId: String, msgId: String, text: String, sentAt: Int64) {
+        self.pageId = pageId; self.postId = postId; self.msgId = msgId; self.text = text; self.sentAt = sentAt
+    }
+    public var json: JSONValue {
+        ["pageId": .string(pageId), "postId": .string(postId), "msgId": .string(msgId), "text": .string(text), "sentAt": .int(sentAt)]
+    }
+}
+
+/// One row a reader shows from either kind of stream item; `owner` marks the page owner's own.
+public struct VoiciStreamComment: Equatable, Sendable {
+    public var msgId: String
+    public var from: String
+    public var text: String
+    public var sentAt: Int64
+    public var owner: Bool
+}
+
 public enum VoiciComments {
     public static let tagComments = "flagship/voici-comments/v1"
     public static let tagAccept = "flagship/voici-comment-accept/v1"
     public static let tagDelete = "flagship/voici-comment-delete/v1"
     public static let tagFollow = "flagship/voici-comment-follow/v1"
+    public static let tagOwnerComment = "flagship/voici-owner-comment/v1"
     public static let kind = "voici-comment"
     public static let maxChars = 1000
     public static let maxBodyBytes = 4 * 1024
@@ -148,6 +173,39 @@ public enum VoiciComments {
               let dBytes = try? WebDelegations.canonicalWebDelegation(del), CanonicalJson.ed25519VerifyHex(delSig, dBytes, env.from),
               WebEnvelope.verifyWebEnvelopeSignature(env, signerPub: del.delegatePub) else { return nil }
         return (env, text)
+    }
+
+    public static func canonicalOwnerComment(_ c: VoiciOwnerComment) throws -> [UInt8] {
+        guard hex(c.pageId, 16), hex(c.postId, 16), hex(c.msgId, 16), checkText(c.text) == nil, c.sentAt >= 0 else { throw bad(tagOwnerComment) }
+        return Array([tagOwnerComment, c.pageId, c.postId, c.msgId, CanonicalJson.sha256Hex(c.text), String(c.sentAt)].joined(separator: "|").utf8)
+    }
+
+    public static func signOwnerComment(_ c: VoiciOwnerComment, ownerSignSeed: [UInt8]) throws -> String {
+        try CanonicalJson.ed25519SignHex(try canonicalOwnerComment(c), seed: ownerSignSeed)
+    }
+
+    public static func parseOwnerComment(_ v: JSONValue?) -> VoiciOwnerComment? {
+        guard let o = v?.object, Set(o.keys) == ["pageId", "postId", "msgId", "text", "sentAt"], let pageId = o["pageId"]?.string,
+              let postId = o["postId"]?.string, let msgId = o["msgId"]?.string, let text = o["text"]?.string, let at = o["sentAt"]?.time else { return nil }
+        let c = VoiciOwnerComment(pageId: pageId, postId: postId, msgId: msgId, text: text, sentAt: at)
+        return (try? canonicalOwnerComment(c)) != nil ? c : nil
+    }
+
+    /// A stream item {owner, signature} on (pageId, postId), signed by the page's current owner key.
+    public static func verifyOwnerComment(_ item: JSONValue, pageId: String, postId: String, ownerSignPub: String) -> VoiciOwnerComment? {
+        guard let o = item.object, Set(o.keys) == ["owner", "signature"], let sig = o["signature"]?.string, let c = parseOwnerComment(o["owner"]),
+              c.pageId == pageId, c.postId == postId, let b = try? canonicalOwnerComment(c), CanonicalJson.ed25519VerifyHex(sig, b, ownerSignPub) else { return nil }
+        return c
+    }
+
+    /// Either kind of stream item as one row, or nil when it doesn't verify.
+    public static func verifyStreamItem(_ item: JSONValue, pageId: String, postId: String, ownerSignPub: String) -> VoiciStreamComment? {
+        if item["owner"] != nil {
+            guard let c = verifyOwnerComment(item, pageId: pageId, postId: postId, ownerSignPub: ownerSignPub) else { return nil }
+            return VoiciStreamComment(msgId: c.msgId, from: ownerSignPub, text: c.text, sentAt: c.sentAt, owner: true)
+        }
+        guard let v = verifyAccepted(item, pageId: pageId, postId: postId, ownerSignPub: ownerSignPub) else { return nil }
+        return VoiciStreamComment(msgId: v.envelope.msgId, from: v.envelope.from, text: v.text, sentAt: v.envelope.sentAt, owner: false)
     }
 
     public static func canonicalDelete(_ d: VoiciCommentDelete) throws -> [UInt8] {

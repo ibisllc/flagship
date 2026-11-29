@@ -149,8 +149,12 @@ public protocol VoiciComClient: Sendable {
     func commentsAccept(username: String, items: [JSONValue]) async throws
     /// `POST /api/voici/pages/<u>/comments/delete` {del, signature}.
     func commentDelete(username: String, del: JSONValue, signature: String) async throws
-    /// A post's accepted stream (public): `{items:[{envelope, accept}], next, more, open, removed, quotedBy}`.
+    /// A post's accepted stream (public): `{items:[{envelope, accept} | {owner, signature}], next, more, open, removed, quotedBy}`.
     func comments(pageId: String, postId: String, since: String) async throws -> JSONValue?
+    /// `POST /api/voici/pages/<u>/comments/owner` {owner, signature}: the owner's own comment (§15.2).
+    func commentOwner(username: String, owner: JSONValue, signature: String) async throws
+    /// `GET /api/voici/pages/<u>/meta` (public): `{removedPosts, comments, quotedBy, refNames}`; nil when there is no page.
+    func pageMeta(username: String) async throws -> JSONValue?
 }
 
 /// `.com`'s answer to a call request: `{callId, room, token, ringMs}`.
@@ -175,6 +179,8 @@ public extension VoiciComClient {
     func commentsAccept(username: String, items: [JSONValue]) async throws { throw VoiciComError(status: 0, code: "unsupported") }
     func commentDelete(username: String, del: JSONValue, signature: String) async throws { throw VoiciComError(status: 0, code: "unsupported") }
     func comments(pageId: String, postId: String, since: String) async throws -> JSONValue? { nil }
+    func commentOwner(username: String, owner: JSONValue, signature: String) async throws { throw VoiciComError(status: 0, code: "unsupported") }
+    func pageMeta(username: String) async throws -> JSONValue? { nil }
     func missedCalls(username: String) async throws -> [VoiciMissedCallItem] { [] }
     func callAllow(username: String, allow: JSONValue, signature: String) async throws { throw VoiciComError(status: 0, code: "unsupported") }
     func registerCallKey(username: String, proof: JSONValue, device: VoiciDeviceSigner) async throws { throw VoiciComError(status: 0, code: "unsupported") }
@@ -365,6 +371,19 @@ public final class LiveVoiciComClient: VoiciComClient, @unchecked Sendable {
     public func comments(pageId: String, postId: String, since: String) async throws -> JSONValue? {
         var r = try json("GET", "/api/voici/comments/\(pageId)/\(postId)", nil)
         r.url = url("/api/voici/comments/\(pageId)/\(postId)", query: [URLQueryItem(name: "since", value: since)])
+        let (data, res) = try await session.gatedData(for: r)
+        let status = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else { throw VoiciComError.from(status: status, data: data) }
+        return JSONValue.parse(utf8: Array(data))
+    }
+
+    public func commentOwner(username: String, owner: JSONValue, signature: String) async throws {
+        try await call(try json("POST", VoiciComPaths.page(username) + "/comments/owner", ["owner": owner, "signature": .string(signature)]))
+    }
+
+    public func pageMeta(username: String) async throws -> JSONValue? {
+        let r = try json("GET", VoiciComPaths.page(username) + "/meta", nil)
         let (data, res) = try await session.gatedData(for: r)
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return nil }
