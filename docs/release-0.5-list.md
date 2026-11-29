@@ -138,7 +138,9 @@ over once "let's start 0.5" is said.
   tablets) and Access control in two columns on a wide screen; the 0.5 art draws both a size larger instead
   (`docs/store-assets/capture-plan.md`, slides 03 and 05). Recapture with `scripts/store-assets/capture-*.sh` after.
 
-- **iOS build chat: English on every language's screen** (found 2026-11-27 rendering the store art). The chat's title
+- ~~**iOS build chat: English on every language's screen**~~ done 2026-11-28 on `release/0.5`: every title goes
+  through `String(localized:)` and the credits line is a one/other pair (`used %@ credit` / `used %@ credits`), with
+  translations in `i18n/ios`; the slide 08 recapture is left. (found 2026-11-27 rendering the store art). The chat's title
   (`VibeCodeSessionScreen.title`: "Ready to deploy", "Your turn", "Building", "Live", "Failed" …; only "Deploying"
   and "Vibe code" go through `String(localized:)`, though `i18n/ios` already translates them) and the per-reply
   "used N credits" (`ModelMenuText.creditsUsed`, a plain interpolation) are hard-coded English. Wrap both (the

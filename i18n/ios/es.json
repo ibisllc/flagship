@@ -4183,5 +4183,11 @@
   "Recover the admin key": "Recuperar la clave de administrador",
   "Your cloud recovery has no copy of the admin key": "Tu recuperación en la nube no tiene copia de la clave de administrador",
   "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "Ningún dispositivo puede crear una clave de administrador nueva: un dispositivo administrador no puede, a propósito, para que un teléfono robado nunca se haga con tu cuenta. Tus servidores y apps siguen funcionando, y los dispositivos administradores pueden hacer todo salvo cambiar la clave de la cuenta o la de administrador y añadir o quitar administradores. Puedes eliminar el dispositivo perdido de la cuenta, pero la clave de administrador que tiene sigue funcionando en tus servidores. Para dejarlo fuera del todo, encuentra el dispositivo o lleva tus servidores a una cuenta nueva: haz una copia de cada servidor y restáurala en la cuenta nueva.",
-  "Which device did you lose?": "¿Qué dispositivo perdiste?"
+  "Which device did you lose?": "¿Qué dispositivo perdiste?",
+  "Building": "Compilando",
+  "Generating": "Generando",
+  "Your turn": "Te toca",
+  "Live": "En vivo",
+  "used %@ credit": "usó %@ crédito",
+  "used %@ credits": "usó %@ créditos"
 }

@@ -208,13 +208,13 @@ public struct VibeCodeSessionScreen: View {
     private var title: String {
         if deploying { return String(localized: "Deploying") }
         switch status {
-        case "streaming": return stream.status == .building ? "Building" : "Generating"
-        case "awaiting-tool-response": return "Your turn"
-        case "ready-to-deploy": return "Ready to deploy"
-        case "deploying": return "Deploying"
-        case "deployed": return "Live"
-        case "failed": return "Failed"
-        case "cancelled": return "Stopped"
+        case "streaming": return stream.status == .building ? String(localized: "Building") : String(localized: "Generating")
+        case "awaiting-tool-response": return String(localized: "Your turn")
+        case "ready-to-deploy": return String(localized: "Ready to deploy")
+        case "deploying": return String(localized: "Deploying")
+        case "deployed": return String(localized: "Live")
+        case "failed": return String(localized: "Failed")
+        case "cancelled": return String(localized: "Stopped")
         default: return String(localized: "Vibe code")
         }
     }

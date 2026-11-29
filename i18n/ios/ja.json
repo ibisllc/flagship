@@ -4181,5 +4181,11 @@
   "Recover the admin key": "管理者キーを取り戻す",
   "Your cloud recovery has no copy of the admin key": "クラウドリカバリーに管理者キーのコピーがありません",
   "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "新しい管理者キーを作れるデバイスはありません。盗まれた電話がアカウントを乗っ取れないよう、管理者デバイスでも作れない設計です。サーバーとアプリはそのまま動き、管理者デバイスは、アカウントキーや管理者キーの変更と管理者の追加・削除以外はすべて行えます。なくしたデバイスをアカウントから削除することはできますが、そのデバイスにある管理者キーはサーバー上で有効なままです。完全に締め出すには、デバイスを見つけるか、サーバーを新しいアカウントに移してください。各サーバーをバックアップし、新しいアカウントに復元します。",
-  "Which device did you lose?": "なくしたデバイスはどれですか？"
+  "Which device did you lose?": "なくしたデバイスはどれですか？",
+  "Building": "ビルド中",
+  "Generating": "生成中",
+  "Your turn": "あなたの番です",
+  "Live": "公開中",
+  "used %@ credit": "%@ クレジットを使用",
+  "used %@ credits": "%@ クレジットを使用"
 }

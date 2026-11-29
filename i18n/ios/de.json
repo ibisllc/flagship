@@ -4183,5 +4183,11 @@
   "Recover the admin key": "Admin-Schlüssel wiederherstellen",
   "Your cloud recovery has no copy of the admin key": "Deine Cloud-Wiederherstellung hat keine Kopie des Admin-Schlüssels",
   "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "Kein Gerät kann einen neuen Admin-Schlüssel erstellen: Ein Admin-Gerät kann es absichtlich nicht, damit ein gestohlenes Telefon dein Konto nie übernehmen kann. Deine Server und Apps laufen weiter, und Admin-Geräte können alles außer den Kontoschlüssel oder den Admin-Schlüssel zu ändern und Admins hinzuzufügen oder zu entfernen. Du kannst das verlorene Gerät aus dem Konto entfernen, aber der Admin-Schlüssel darauf funktioniert auf deinen Servern weiter. Um es endgültig auszuschließen, finde das Gerät oder zieh deine Server in ein neues Konto um: Sichere jeden Server und stelle ihn im neuen Konto wieder her.",
-  "Which device did you lose?": "Welches Gerät hast du verloren?"
+  "Which device did you lose?": "Welches Gerät hast du verloren?",
+  "Building": "Wird gebaut",
+  "Generating": "Wird erzeugt",
+  "Your turn": "Du bist dran",
+  "Live": "Live",
+  "used %@ credit": "hat %@ Guthaben verbraucht",
+  "used %@ credits": "hat %@ Guthaben verbraucht"
 }

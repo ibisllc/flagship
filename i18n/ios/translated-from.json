@@ -4177,5 +4177,11 @@
   "Recover the admin key": "260d5c85812e",
   "Your cloud recovery has no copy of the admin key": "d27e5f40a307",
   "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "ad8ee76611df",
-  "Which device did you lose?": "42b6bb6cc039"
+  "Which device did you lose?": "42b6bb6cc039",
+  "Building": "d42f7d29e3fc",
+  "Generating": "7ccc0032fdf4",
+  "Your turn": "d8fad08e3484",
+  "Live": "5871bc6d2f46",
+  "used %@ credit": "6a1b828fbaef",
+  "used %@ credits": "698804df575a"
 }

@@ -17801,5 +17801,29 @@
   "Which device did you lose?": {
     "en": "Which device did you lose?",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Components/AdminKeyRecoveryCard.swift"
+  },
+  "Building": {
+    "en": "Building",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/VibeCodeSessionScreen.swift:211"
+  },
+  "Generating": {
+    "en": "Generating",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/VibeCodeSessionScreen.swift:211"
+  },
+  "Your turn": {
+    "en": "Your turn",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/VibeCodeSessionScreen.swift:212"
+  },
+  "Live": {
+    "en": "Live",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/VibeCodeSessionScreen.swift:215"
+  },
+  "used %@ credit": {
+    "en": "used %@ credit",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ModelMenu.swift:41"
+  },
+  "used %@ credits": {
+    "en": "used %@ credits",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ModelMenu.swift:41"
   }
 }

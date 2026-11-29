@@ -38,7 +38,7 @@ public enum ModelMenuText {
     /// "used 1 credit".
     public static func creditsUsed(_ credits: Double) -> String {
         let n = decimal(credits)
-        return "used \(n) credit\(n == "1" ? "" : "s")"
+        return n == "1" ? String(localized: "used \(n) credit") : String(localized: "used \(n) credits")
     }
 
     public static let flagshipInference = String(localized: "Flagship Inference")
