@@ -107,9 +107,31 @@ function parseCard(v) {
   return { title: v.title, site: v.site, description: v.description, image: v.image };
 }
 
+/** A repost's or quote's reference to the original post (§15.1), or null. */
+export function parseVoiciPostRef(v) {
+  if (!isObj(v) || !exactKeys(v, ["u", "pageId", "postId", "chunk", "sha256"])) return null;
+  if (typeof v.u !== "string" || !USERNAME.test(v.u) || !isLowerHex(v.pageId, 16) || !isLowerHex(v.postId, 16)) return null;
+  if (!isTime(v.chunk) || !isLowerHex(v.sha256, 32)) return null;
+  return { u: v.u, pageId: v.pageId, postId: v.postId, chunk: v.chunk, sha256: v.sha256 };
+}
+
+const POST_KEYS = ["id", "createdAt", "editedAt", "text", "links"];
+const POST_OPTIONAL = ["comments", "repost", "quote"];
+
+/** A post; it may add comments:1 and one of repost / quote (§15.1). */
 export function parseVoiciPost(v) {
-  if (!isObj(v) || !exactKeys(v, ["id", "createdAt", "editedAt", "text", "links"])) return null;
+  if (!isObj(v)) return null;
+  if (!POST_KEYS.every((k) => k in v) || !Object.keys(v).every((k) => POST_KEYS.includes(k) || POST_OPTIONAL.includes(k))) return null;
   if (!isLowerHex(v.id, 16) || !isTime(v.createdAt) || (v.editedAt !== null && !isTime(v.editedAt))) return null;
+  if ("comments" in v && v.comments !== 1) return null;
+  if ("repost" in v && "quote" in v) return null;
+  const repost = "repost" in v ? parseVoiciPostRef(v.repost) : undefined;
+  const quote = "quote" in v ? parseVoiciPostRef(v.quote) : undefined;
+  if (repost === null || quote === null) return null;
+  if (repost) {
+    if (v.text !== "" || !Array.isArray(v.links) || v.links.length !== 0 || "comments" in v) return null;
+    return { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt, text: "", links: [], repost };
+  }
   if (checkVoiciText("postText", v.text)) return null;
   if (!Array.isArray(v.links) || v.links.length > VOICI_POST_MAX_LINKS) return null;
   const links = [];
@@ -119,7 +141,10 @@ export function parseVoiciPost(v) {
     if (l.card !== null && !card) return null;
     links.push({ url: l.url, card });
   }
-  return { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt, text: v.text, links };
+  const out = { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt, text: v.text, links };
+  if (v.comments === 1) out.comments = 1;
+  if (quote) out.quote = quote;
+  return out;
 }
 
 /** A chunk piece's bytes; `n` is the chunk number its role names. Post ids must be unique in the chunk. */

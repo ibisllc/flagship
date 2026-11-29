@@ -131,6 +131,7 @@ export * from "./messagesAttestation.js";
 export * from "./voiciPage.js";
 export * from "./voiciPageRemove.js";
 export * from "./voiciMessages.js";
+export * from "./voiciComments.js";
 export * from "./voiciCalls.js";
 export * from "./voiciCallModes.js";
 export * from "./voiciConversation.js";

@@ -32,6 +32,7 @@
  * Pieces are canonical JSON (webEnvelope.ts `canonicalJson`) or JPEG:
  *   profile  {v:1, displayName, bio, avatar:<sha256>|null, theme, links:[{url, label, site:<id>|null}]}  ≤ 16 KiB
  *   chunk    {v:1, chunk:<n>, posts:[{id, createdAt, editedAt|null, text, links:[{url, card|null}]}]}    ≤ 256 KiB
+ *            a post may add comments:1 and one of repost / quote: {u, pageId, postId, chunk, sha256} (§15.1)
  *   card     {title, site, description, image:<sha256>|null}
  *   images   JPEG (FF D8 FF), avatar ≤ 150 KiB, card image ≤ 40 KiB.
  *
@@ -114,12 +115,26 @@ export interface VoiciPostLink {
   url: string;
   card: VoiciCard | null;
 }
+/** A repost's or quote's reference to the original post (§15.1). */
+export interface VoiciPostRef {
+  u: string;
+  pageId: string;
+  postId: string;
+  chunk: number;
+  sha256: string;
+}
 export interface VoiciPost {
   id: string;
   createdAt: number;
   editedAt: number | null;
   text: string;
   links: VoiciPostLink[];
+  /** §15.1: comments are open (1 is the only value; absent = closed). */
+  comments?: 1;
+  /** §15.1: a plain repost (text "", no links, no comments). */
+  repost?: VoiciPostRef;
+  /** §15.1: a quote post. */
+  quote?: VoiciPostRef;
 }
 export interface VoiciChunk {
   v: 1;
@@ -202,9 +217,33 @@ function parseCard(v: unknown): VoiciCard | null {
   return { title: v.title as string, site: v.site as string, description: v.description as string, image: v.image as string | null };
 }
 
+/** A §15.1 ref, or null. */
+export function parseVoiciPostRef(v: unknown): VoiciPostRef | null {
+  if (!isObj(v) || !exactKeys(v, ["u", "pageId", "postId", "chunk", "sha256"])) return null;
+  if (typeof v.u !== "string" || !USERNAME.test(v.u) || !isLowerHex(v.pageId, 16) || !isLowerHex(v.postId, 16)) return null;
+  if (!isTime(v.chunk) || !isLowerHex(v.sha256, 32)) return null;
+  return { u: v.u, pageId: v.pageId, postId: v.postId, chunk: v.chunk, sha256: v.sha256 };
+}
+
+const POST_KEYS = ["id", "createdAt", "editedAt", "text", "links"];
+const POST_OPTIONAL = ["comments", "repost", "quote"];
+
 export function parseVoiciPost(v: unknown): VoiciPost | null {
-  if (!isObj(v) || !exactKeys(v, ["id", "createdAt", "editedAt", "text", "links"])) return null;
+  if (!isObj(v)) return null;
+  const ks = Object.keys(v);
+  if (!POST_KEYS.every((k) => k in v) || !ks.every((k) => POST_KEYS.includes(k) || POST_OPTIONAL.includes(k))) return null;
   if (!isLowerHex(v.id, 16) || !isTime(v.createdAt) || (v.editedAt !== null && !isTime(v.editedAt))) return null;
+  if ("comments" in v && v.comments !== 1) return null;
+  if ("repost" in v && "quote" in v) return null;
+  const repost = "repost" in v ? parseVoiciPostRef(v.repost) : undefined;
+  const quote = "quote" in v ? parseVoiciPostRef(v.quote) : undefined;
+  if (repost === null || quote === null) return null;
+  if (repost) {
+    // A plain repost carries nothing of its own: the card and the comments are the original's.
+    if (v.text !== "" || !Array.isArray(v.links) || v.links.length !== 0 || "comments" in v) return null;
+    const out: VoiciPost = { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt as number | null, text: "", links: [], repost };
+    return out;
+  }
   if (checkVoiciText("postText", v.text)) return null;
   if (!Array.isArray(v.links) || v.links.length > VOICI_POST_MAX_LINKS) return null;
   const links: VoiciPostLink[] = [];
@@ -214,7 +253,10 @@ export function parseVoiciPost(v: unknown): VoiciPost | null {
     if (l.card !== null && !card) return null;
     links.push({ url: l.url as string, card });
   }
-  return { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt as number | null, text: v.text as string, links };
+  const out: VoiciPost = { id: v.id, createdAt: v.createdAt, editedAt: v.editedAt as number | null, text: v.text as string, links };
+  if (v.comments === 1) out.comments = 1;
+  if (quote) out.quote = quote;
+  return out;
 }
 
 /** A chunk piece's bytes; `n` is the chunk number its role names. Post ids must be unique in the chunk. */

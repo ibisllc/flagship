@@ -21,6 +21,7 @@ export const PROTOCOL_FILES = [
   "lib/voiciText.js",
   "lib/voiciPage.js",
   "lib/voiciMessages.js",
+  "lib/voiciComments.js",
   "lib/voiciProtocol.js",
   "lib/voiciCallHandoff.js",
   "lib/voiciReveal.js",

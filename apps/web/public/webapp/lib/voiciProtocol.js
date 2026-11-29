@@ -41,9 +41,11 @@
 //                    canonicalVoiciReport, signVoiciMessageReport, verifyVoiciMessageReport,
 //                    verifyVoiciPageReportSignature, parseVoiciSignInRequest, checkVoiciSignInAnswer,
 //                    PHONE_WEB_ORIGINS(_GYM), PHONE_* constants, phoneWebCheck, parsePhoneLiveAnswer
+//   voiciComments.js comments (§15): voiciCommentStream, checkVoiciComment, the accept, delete, follow and report
 
 export * from "./voiciCore.js";
 export * from "./voiciText.js";
 export * from "./voiciPage.js";
 export * from "./voiciMessages.js";
+export * from "./voiciComments.js";
 export * from "./voiciReveal.js";
