@@ -156,6 +156,16 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
         try await request("/api/screens/direct-access", method: "POST", body: try JSONEncoder().encode(signed))
     }
 
+    /// `GET /api/screens/overlay/stranger-direct`.
+    public func strangerDirect() async throws -> OverlayStranger.View {
+        try await request(OverlayStranger.path)
+    }
+
+    /// `POST /api/screens/overlay/stranger-direct` with an order signed behind the biometric gate.
+    public func setStrangerDirect(_ signed: OverlayStranger.SignedOrder) async throws -> OverlayStranger.Change {
+        try await request(OverlayStranger.path, method: "POST", body: try JSONEncoder().encode(signed))
+    }
+
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil,
                                        timeout: TimeInterval? = nil) async throws -> T {
         let data = try await requestData(path, method: method, body: body, timeout: timeout)

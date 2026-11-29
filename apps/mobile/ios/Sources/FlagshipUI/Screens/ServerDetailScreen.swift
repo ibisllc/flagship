@@ -362,6 +362,7 @@ public struct ServerDetailScreen: View {
                         DebugAccessCard(serverDomain: d.serverFqdn, view: d.debugAccess, onChanged: onRefreshDetail)
                     }
                     DirectAccessCard(serverDomain: d.serverFqdn)
+                    OverlayStrangerCard(serverDomain: d.serverFqdn)
                     if let retail = d.retail {
                         ReleaseThisBoxCard(serverDomain: d.serverFqdn, username: d.username, retail: retail)
                     }

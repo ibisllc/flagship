@@ -4214,5 +4214,17 @@
   "Your comment has characters that can't be sent.": "684aa1a38a90",
   "Too many comments. Try again later.": "b5c89f5c31f8",
   "Couldn't send your comment. Try again.": "4bc17cffa3be",
-  "Author": "ffce3a925d4e"
+  "Author": "ffce3a925d4e",
+  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": "ef2429527c2d",
+  "Only an admin device can change this. This device can see it.": "061cf1350875",
+  "Direct paths for strangers weren't changed.": "9d70bc854c31",
+  "Offer strangers a direct path?": "d8ad87223572",
+  "Keep strangers on the relay?": "008e6a2bffe2",
+  "People outside your account reach this server only through the relay again.": "10c5a590098a",
+  "This setting couldn't be changed. Try again.": "be52732b5c35",
+  "On. People outside your account may be offered a direct path, which shows them this server's network address.": "f9db491f0cc4",
+  "Off. People outside your account reach this server only through the relay.": "4b61aa833e35",
+  "Direct paths for strangers": "f602824fa50e",
+  "Strangers may be offered a direct path.": "166b5d467d54",
+  "Strangers stay on the relay.": "805c1982ee0c"
 }

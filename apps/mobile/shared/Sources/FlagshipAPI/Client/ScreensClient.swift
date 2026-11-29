@@ -217,6 +217,10 @@ public protocol ScreensClient: Sendable {
     func directAccess() async throws -> DirectAccess.View
     /// `POST /api/screens/direct-access` with the owner's signed order.
     func setDirectAccess(_ signed: DirectAccess.SignedOrder) async throws -> DirectAccess.Change
+    /// `GET /api/screens/overlay/stranger-direct` (docs/overlay-network.md §10). A box from before answers 404.
+    func strangerDirect() async throws -> OverlayStranger.View
+    /// `POST /api/screens/overlay/stranger-direct` with the owner's signed order.
+    func setStrangerDirect(_ signed: OverlayStranger.SignedOrder) async throws -> OverlayStranger.Change
     // MARK: Container stack (packages/server-daemon/src/archV2Switch.ts)
     /// `GET /api/stack`: the stack, the switch record and the plan for the other stack.
     func stackStatus() async throws -> StackStatus
@@ -595,6 +599,10 @@ public extension ScreensClient {
     func directAccess() async throws -> DirectAccess.View { throw ScreensClientError.notImplemented("direct access") }
     func setDirectAccess(_ signed: DirectAccess.SignedOrder) async throws -> DirectAccess.Change {
         throw ScreensClientError.notImplemented("direct access")
+    }
+    func strangerDirect() async throws -> OverlayStranger.View { throw ScreensClientError.notImplemented("direct paths for strangers") }
+    func setStrangerDirect(_ signed: OverlayStranger.SignedOrder) async throws -> OverlayStranger.Change {
+        throw ScreensClientError.notImplemented("direct paths for strangers")
     }
     func stackStatus() async throws -> StackStatus { throw ScreensClientError.notImplemented("stack") }
     func stackSwitch(body: [String: Any]) async throws -> StackSwitchReply { throw ScreensClientError.notImplemented("stack") }
