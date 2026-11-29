@@ -3,8 +3,12 @@ import { createSqliteD1, type SqliteD1 } from "./support/sqliteD1.js";
 import {
   D1NameChangeStorage,
   D1UsernameStorage,
+  DROPPED_ON_RENAME_COLUMNS,
   NOT_RENAMED_ACCOUNT_COLUMNS,
+  NOT_RENAMED_SERVER_DOMAIN_COLUMNS,
   RENAMED_ACCOUNT_COLUMNS,
+  RENAMED_SERVER_DOMAIN_COLUMNS,
+  RENAMED_SERVER_DOMAIN_JSON_COLUMNS,
 } from "../src/index.js";
 
 // The account rename over real sqlite with every migration applied (D1's batch
@@ -41,6 +45,7 @@ describe("account rename — schema coverage", () => {
     const classified = new Set([
       ...RENAMED_ACCOUNT_COLUMNS.map(([t, c]) => `${t}.${c}`),
       ...NOT_RENAMED_ACCOUNT_COLUMNS.map(([t, c]) => `${t}.${c}`),
+      ...DROPPED_ON_RENAME_COLUMNS.map(([t, c]) => `${t}.${c}`),
     ]);
     const looksLikeAnAccount = /(^|_)(username|account_id|user_id|creator|account|owner|redeemed_by|username_hash|giver_username|acquirer_username)$/;
     const unclassified: string[] = [];
@@ -57,6 +62,102 @@ describe("account rename — schema coverage", () => {
     expect(unclassified).toEqual([]);
     // …and no list entry names a column that doesn't exist.
     expect([...classified].filter((k) => !existing.has(k))).toEqual([]);
+  });
+});
+
+describe("account rename — server names", () => {
+  it("every column that holds a server name is either moved or excluded with a reason", () => {
+    db = createSqliteD1();
+    const tables = db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>;
+    const lists = [
+      ...RENAMED_SERVER_DOMAIN_COLUMNS.map(([t, c]) => `${t}.${c}`),
+      ...NOT_RENAMED_SERVER_DOMAIN_COLUMNS.map(([t, c]) => `${t}.${c}`),
+    ];
+    expect(new Set(lists).size).toBe(lists.length);
+    const classified = new Set(lists);
+    const looksLikeAServer = /(^|_)(server_domain|subdomain|fqdn|pod_canonical|server_fqdn|old_domain|new_domain|server_host)$/;
+    const unclassified: string[] = [];
+    const existing = new Set<string>();
+    for (const { name } of tables) {
+      for (const c of db.raw.prepare(`PRAGMA table_info(${name})`).all() as Array<{ name: string }>) {
+        existing.add(`${name}.${c.name}`);
+        if (looksLikeAServer.test(c.name) && !classified.has(`${name}.${c.name}`)) unclassified.push(`${name}.${c.name}`);
+      }
+    }
+    expect(unclassified).toEqual([]);
+    expect([...classified, ...RENAMED_SERVER_DOMAIN_JSON_COLUMNS.map(([t, c]) => `${t}.${c}`)].filter((k) => !existing.has(k))).toEqual([]);
+  });
+
+  const STK = "77".repeat(32);
+  function seedServers(d: SqliteD1) {
+    d.raw.exec(`
+      INSERT INTO servers (server_domain, username, identity_pubkey_hex, registered_at) VALUES ('home.fresh-poppy.flagship.services', 'fresh-poppy', '${STK}', 1);
+      INSERT INTO servers (server_domain, username, identity_pubkey_hex, registered_at, revoked_at) VALUES ('old.fresh-poppy.flagship.services', 'fresh-poppy', '${"78".repeat(32)}', 1, 5);
+      INSERT INTO routing (subdomain, username, rck_pubkey_hex, registered_at) VALUES ('home.fresh-poppy.flagship.services', 'fresh-poppy', '${"79".repeat(32)}', 1);
+      INSERT INTO daemon_status (server_domain, last_reported) VALUES ('home.fresh-poppy.flagship.services', 3);
+      INSERT INTO daemon_status (server_domain, last_reported) VALUES ('chat.home.fresh-poppy.flagship.services', 3);
+      INSERT INTO server_orders (username, order_json, signature_hex, issued_at) VALUES ('fresh-poppy', '{}', 'aa', 1);
+      INSERT INTO server_boot_keys (server_domain, stk_pub_hex, boot_key_pub_hex, issued_at, signature_hex, stored_at) VALUES ('home.fresh-poppy.flagship.services', '${STK}', '${"7a".repeat(32)}', 1, 'bb', 1);
+      INSERT INTO service_aliases (username, slug, full_label, server_domain, replication_set, declared_at, declared_by_irk_pub_hex, declared_irk_signature_hex) VALUES ('fresh-poppy', 'chat', 'chat', 'home.fresh-poppy.flagship.services', '["home.fresh-poppy.flagship.services","x.other.flagship.services"]', 1, 'aa', 'bb');
+    `);
+  }
+
+  it("moves every server to <server>.<new>, keeps the old name as a boot alias, and drops records signed over the old names", async () => {
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    seedServers(db);
+    // A previous holder of the new name left a revoked server and a daemon report behind.
+    db.raw.exec(`
+      INSERT INTO servers (server_domain, username, identity_pubkey_hex, registered_at, revoked_at) VALUES ('home.acme.flagship.services', 'acme', '${"99".repeat(32)}', 1, 2);
+      INSERT INTO daemon_status (server_domain, last_reported) VALUES ('home.acme.flagship.services', 1);
+    `);
+    const s = new D1NameChangeStorage(db);
+    expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({ ok: true });
+    const all = (sql: string) => db!.raw.prepare(sql).all();
+    expect(all("SELECT server_domain, username, identity_pubkey_hex FROM servers ORDER BY server_domain")).toEqual([
+      { server_domain: "home.acme.flagship.services", username: "acme", identity_pubkey_hex: STK },
+      { server_domain: "old.acme.flagship.services", username: "acme", identity_pubkey_hex: "78".repeat(32) },
+    ]);
+    expect(all("SELECT subdomain, username FROM routing")).toEqual([{ subdomain: "home.acme.flagship.services", username: "acme" }]);
+    // Only server names move: an app host under the server keeps its (now unused) row.
+    expect(all("SELECT server_domain, last_reported FROM daemon_status ORDER BY server_domain")).toEqual([
+      { server_domain: "chat.home.fresh-poppy.flagship.services", last_reported: 3 },
+      { server_domain: "home.acme.flagship.services", last_reported: 3 },
+    ]);
+    expect(all("SELECT server_domain, replication_set FROM service_aliases")).toEqual([
+      { server_domain: "home.acme.flagship.services", replication_set: '["home.acme.flagship.services","x.other.flagship.services"]' },
+    ]);
+    expect(all("SELECT * FROM server_orders")).toEqual([]);
+    expect(all("SELECT server_domain FROM server_boot_keys")).toEqual([{ server_domain: "home.fresh-poppy.flagship.services" }]);
+    expect(await s.serverRenamedTo("home.fresh-poppy.flagship.services")).toBe("home.acme.flagship.services");
+    expect(await s.serverRenamedTo("HOME.fresh-poppy.flagship.services")).toBe("home.acme.flagship.services");
+    expect(await s.serverRenamedTo("home.someone.flagship.services")).toBeNull();
+    expect(all("SELECT kind, account, src FROM relay_log WHERE account = 'acme' AND kind = 'box-register'")).toEqual([
+      { kind: "box-register", account: "acme", src: "home.acme.flagship.services" },
+    ]);
+  });
+
+  it("follows a second rename in the alias, and drops the alias of a name the server is back at", async () => {
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    seedServers(db);
+    const s = new D1NameChangeStorage(db);
+    expect((await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).ok).toBe(true);
+    expect((await s.renameAccount({ aidPubHex: AID, oldUsername: "acme", newUsername: "zeta", at: 10, oldNameHoldMs: 0 })).ok).toBe(true);
+    expect(await s.serverRenamedTo("home.fresh-poppy.flagship.services")).toBe("home.zeta.flagship.services");
+    expect(await s.serverRenamedTo("home.acme.flagship.services")).toBe("home.zeta.flagship.services");
+    expect((await s.renameAccount({ aidPubHex: AID, oldUsername: "zeta", newUsername: "fresh-poppy", at: 11, oldNameHoldMs: 0 })).ok).toBe(true);
+    expect(await s.serverRenamedTo("home.fresh-poppy.flagship.services")).toBeNull();
+    expect(await s.serverRenamedTo("home.acme.flagship.services")).toBe("home.fresh-poppy.flagship.services");
+  });
+
+  it("uses the apex it is given", async () => {
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    db.raw.exec(`INSERT INTO servers (server_domain, username, identity_pubkey_hex, registered_at) VALUES ('home.fresh-poppy.gym.flagship.services', 'fresh-poppy', '${STK}', 1)`);
+    const s = new D1NameChangeStorage(db);
+    expect((await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9, serverApex: "gym.flagship.services" })).ok).toBe(true);
+    expect(db.raw.prepare("SELECT server_domain FROM servers").all()).toEqual([{ server_domain: "home.acme.gym.flagship.services" }]);
   });
 });
 

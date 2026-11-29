@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ed, verifiedBootKey } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleGetBootKey, handlePutBootKey } from "@flagship/control-plane";
-import { ensureBootKeyBinding, rebindBootKey, syncOwnerKeyFile } from "../src/bootKeyFiles.js";
+import { ensureBootKeyBinding, rebindBootKey, syncOwnerKeyFile, syncServerDomainFile } from "../src/bootKeyFiles.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const kp = (n: number) => {
@@ -50,6 +50,18 @@ describe("boot key files", () => {
     const legacy = files({});
     expect(await syncOwnerKeyFile("ab".repeat(32), legacy.deps)).toBe(false);
     expect(legacy.fs.size).toBe(0);
+  });
+
+  it("moves the premount's server name to the box's new name after a rename, only where the file exists", async () => {
+    const f = files({ "/boot/flagship-boot-key.pub": hex(boot.publicKey), "/boot/server-domain": "home.brave-otter.flagship.services\n" });
+    expect(await syncServerDomainFile(S, f.deps)).toBe(true);
+    expect(f.fs.get("/boot/server-domain")).toBe(`${S}\n`);
+    expect(await syncServerDomainFile(S, f.deps)).toBe(false);
+    const none = files({ "/boot/flagship-boot-key.pub": hex(boot.publicKey) });
+    expect(await syncServerDomainFile(S, none.deps)).toBe(false);
+    expect(none.fs.has("/boot/server-domain")).toBe(false);
+    const legacy = files({ "/boot/server-domain": "home.brave-otter.flagship.services\n" });
+    expect(await syncServerDomainFile(S, legacy.deps)).toBe(false);
   });
 
   it("signs the binding again when .com's binding is missing or from another STK", async () => {

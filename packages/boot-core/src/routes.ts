@@ -88,6 +88,17 @@ export interface BootRouteDeps {
    * signature) for the phone. Absent: a v2 request is parked without it, so phones see v1.
    */
   requestPq?: { put(serverDomain: string, nonceHex: string, pqJson: string, expiresAt: number): Promise<void> };
+  /**
+   * The name a server's stored state lives under now. A rename moves a server's leases, lock and watch keys to its
+   * new name, while a box that was off through it still boots with the old one in `/boot/server-domain`
+   * (docs/naming-recovery-and-name-change.md §5). Signatures stay bound to the name the signer used; only the
+   * storage key follows. Absent: every name is its own.
+   */
+  canonicalDomain?: (serverDomain: string) => Promise<string>;
+}
+
+async function stored(deps: BootRouteDeps, serverDomain: string): Promise<string> {
+  return deps.canonicalDomain ? await deps.canonicalDomain(serverDomain) : serverDomain;
 }
 
 const HEX_KEM_PUB = /^[0-9a-f]{2432}$/;
@@ -287,7 +298,7 @@ async function handleDepositLease(
   }
 
   await deps.boxSealedLeases.put({
-    serverDomain: l.serverDomain,
+    serverDomain: await stored(deps, l.serverDomain),
     leaseId: l.leaseId,
     stkPubHex: l.stkPub.toLowerCase(),
     sealedKeyHex,
@@ -347,7 +358,7 @@ async function handleSetSuspension(
 
   let outcome;
   try {
-    outcome = await deps.bootSuspensions.apply(order, b.signature.toLowerCase(), now());
+    outcome = await deps.bootSuspensions.apply({ ...order, serverDomain: await stored(deps, order.serverDomain) }, b.signature.toLowerCase(), now());
   } catch {
     // Could not record it: say so. The caller must not believe it is locked.
     return { status: 503, body: { error: "could not record the suspension", durable: false } };
@@ -360,8 +371,9 @@ async function handleSetSuspension(
     // Anything deposited before a lock must not come back on resume: the owner
     // deposits a fresh, bounded lease after resuming.
     try {
-      leasesRevoked = await deps.boxSealedLeases.revokeAll(order.serverDomain);
-      await deps.watchBootKeys?.revoke(order.serverDomain);
+      const at = await stored(deps, order.serverDomain);
+      leasesRevoked = await deps.boxSealedLeases.revokeAll(at);
+      await deps.watchBootKeys?.revoke(at);
     } catch {
       return { status: 503, body: { error: "suspended, but the leases could not be removed", durable: true, state: publicSuspension(outcome.state) } };
     }
@@ -378,7 +390,7 @@ async function handleGetSuspension(
   const auth = await gate(deps.gate, { role: ["owner", "box"], serverDomain, method: "GET", path }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
   try {
-    const st = (await deps.bootSuspensions.get(serverDomain)) ?? initialSuspension(serverDomain);
+    const st = (await deps.bootSuspensions.get(await stored(deps, serverDomain))) ?? initialSuspension(serverDomain);
     return { status: 200, body: publicSuspension(st) };
   } catch {
     return { status: 503, body: { error: "could not read the suspension" } };
@@ -413,13 +425,13 @@ async function handleGetLease(
   const auth = await gate(deps.gate, { role: "box", serverDomain, method: "GET", path, allowBootKey: true }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
 
-  const row = await deps.boxSealedLeases.release(serverDomain, now());
+  const row = await deps.boxSealedLeases.release(await stored(deps, serverDomain), now());
   if (!row) {
     // release() hands out nothing for a suspended server; say so, so the box
     // asks the phone instead of retrying. Never reveals more than the lock bit.
     let suspended = false;
     try {
-      const st = await deps.bootSuspensions.get(serverDomain);
+      const st = await deps.bootSuspensions.get(await stored(deps, serverDomain));
       suspended = st?.suspended === true;
     } catch {
       suspended = true;
@@ -431,7 +443,9 @@ async function handleGetLease(
   return {
     status: 200,
     body: {
-      serverDomain: row.serverDomain,
+      // The name the box asked under: a lease is signed over the name the box boots with, which a rename does not
+      // change on a box that was off through it (the row itself moved to the new name).
+      serverDomain: serverDomain.toLowerCase(),
       leaseId: row.leaseId,
       stkPub: row.stkPubHex,
       // SEALED — never plaintext (I1). The box unseals with its STK key.
@@ -461,7 +475,7 @@ async function handleRevokeLease(
   const auth = await gate(deps.gate, { role: "owner", serverDomain, method: "DELETE", path }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
 
-  const removed = await deps.boxSealedLeases.revoke(serverDomain, leaseId);
+  const removed = await deps.boxSealedLeases.revoke(await stored(deps, serverDomain), leaseId);
   return { status: 200, body: { ok: true, removed } };
 }
 
@@ -479,7 +493,7 @@ async function handleRevokeAllLeases(
 ): Promise<BootResponse> {
   const auth = await gate(deps.gate, { role: "owner", serverDomain, method: "DELETE", path }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
-  const removed = await deps.boxSealedLeases.revokeAll(serverDomain);
+  const removed = await deps.boxSealedLeases.revokeAll(await stored(deps, serverDomain));
   return { status: 200, body: { ok: true, removed } };
 }
 
@@ -735,7 +749,7 @@ async function handlePostResponse(
   if (auth.role === "delegate") {
     let locked = true;
     try {
-      locked = (await deps.bootSuspensions.get(resp.serverDomain))?.suspended === true;
+      locked = (await deps.bootSuspensions.get(await stored(deps, resp.serverDomain)))?.suspended === true;
     } catch {
       locked = true;
     }
@@ -863,7 +877,7 @@ async function handleDepositWatchKey(
   if (!verifyWatchBootDelegate(dep, sig, hexToBytes(auth.pubKeyHex))) return { status: 403, body: { error: "invalid attestation signature" } };
 
   await deps.watchBootKeys.put({
-    serverDomain: dep.serverDomain.toLowerCase(),
+    serverDomain: (await stored(deps, dep.serverDomain)).toLowerCase(),
     delegatePubHex: dep.delegatePubHex,
     decryptPubHex: dep.decryptPubHex,
     sealedKeyHex: dep.sealedKeyHex,
@@ -892,17 +906,17 @@ async function handleGetWatchKey(
   const auth = await gate(deps.gate, { role: ["owner", "delegate"], serverDomain, method: "GET", path }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
   if (auth.role === "owner") {
-    const rows = await deps.watchBootKeys.list(serverDomain, now());
+    const rows = await deps.watchBootKeys.list(await stored(deps, serverDomain), now());
     return { status: 200, body: { copies: rows.map((r) => ({ delegatePubHex: r.delegatePubHex, decryptPubHex: r.decryptPubHex, expiresAt: r.expiresAt, depositedAt: r.depositedAt })) } };
   }
   let locked = true;
   try {
-    locked = (await deps.bootSuspensions.get(serverDomain))?.suspended === true;
+    locked = (await deps.bootSuspensions.get(await stored(deps, serverDomain)))?.suspended === true;
   } catch {
     locked = true;
   }
   if (locked) return { status: 423, body: { error: "this server is locked: approve its start-up from your phone", locked: true } };
-  const row = await deps.watchBootKeys.release(serverDomain, auth.pubKeyHex, now());
+  const row = await deps.watchBootKeys.release(await stored(deps, serverDomain), auth.pubKeyHex, now());
   if (!row) return { status: 404, body: { error: "no copy for this watch" } };
   return {
     status: 200,
@@ -931,5 +945,5 @@ async function handleRevokeWatchKey(
   if (!deps.watchBootKeys) return { status: 404, body: { error: "not available" } };
   const auth = await gate(deps.gate, { role: "owner", serverDomain, method: "DELETE", path }, authHeader);
   if (!auth.ok) return { status: auth.status, body: { error: auth.error } };
-  return { status: 200, body: { ok: true, removed: await deps.watchBootKeys.revoke(serverDomain) } };
+  return { status: 200, body: { ok: true, removed: await deps.watchBootKeys.revoke(await stored(deps, serverDomain)) } };
 }

@@ -2063,6 +2063,9 @@ export interface NameChangeRecord {
   /** How long the names registry holds the old name (redirecting to the new one); 0 releases it at once. Default:
    *  `NAME_HOLD_MS` (30 days). Not stored in the history. */
   oldNameHoldMs?: number;
+  /** The data apex the account's servers live under (`<server>.<account>.<apex>`), default `flagship.services`. The
+   *  rename moves every server under it to the new name. Not stored. */
+  serverApex?: string;
   /** The owner's signed order (`flagship/name-change/v1` fields, JSON) and its signature (128 hex), kept so a box
    *  can verify its move itself (migration 0168). Absent on renames from before it. */
   requestJson?: string;
@@ -2080,6 +2083,9 @@ export interface NameChangeStorage {
   history(aidPubHex: string): Promise<NameChangeRecord[]>;
   /** Every rename away from `oldUsername` (any account that once held it), newest first. */
   fromName(oldUsername: string): Promise<NameChangeRecord[]>;
+  /** The newest name of a server a rename moved away from `oldDomain` (migration 0169), or null. Callers look the
+   *  name up as a server first: a server registered under it always wins. */
+  serverRenamedTo?(oldDomain: string): Promise<string | null>;
 }
 
 export interface Storage {

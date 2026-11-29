@@ -109,8 +109,11 @@ export async function handlePutBootKey(deps: BootKeyDeps, host: string, body: un
 export async function currentBootKeyBinding(
   deps: Pick<BootKeyDeps, "servers" | "serverBootKeys" | "pqTrust">,
   host: string,
+  /** Where the server is registered now, when `host` is a name a rename moved it away from (the binding stays under
+   *  the name the box signed it for). Default: `host`. */
+  registeredHost?: string,
 ): Promise<{ wire: ReturnType<typeof bootKeyBindingToWire>; bootKeyPubHex: string; stkPubHex: string } | null> {
-  const reg = await deps.servers.get(host.toLowerCase());
+  const reg = await deps.servers.get((registeredHost ?? host).toLowerCase());
   if (!reg || reg.revokedAt) return null;
   const rec = await deps.serverBootKeys.get(host);
   if (!rec) return null;

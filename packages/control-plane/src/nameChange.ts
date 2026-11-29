@@ -99,6 +99,8 @@ export interface NameChangeDeps {
   fetch: DibsFetch;
   now?: () => number;
   freshnessMs?: number;
+  /** The data apex the account's servers live under; the rename moves them to the new name. */
+  apex?: string;
 }
 
 type Kind = "name-change" | "dibs-claim";
@@ -346,6 +348,7 @@ export async function handleNameChange(
       newUsername,
       at: now,
       oldNameHoldMs: signupRename ? 0 : undefined,
+      ...(deps.apex ? { serverApex: deps.apex } : {}),
       // Kept so the account's servers and its other devices can follow the rename on the owner's own word.
       requestJson: JSON.stringify(claim),
       signatureHex: body.signature.toLowerCase(),

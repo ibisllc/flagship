@@ -30,7 +30,12 @@ import {
   rowToName,
   type NameRecord,
 } from "./names.js";
-import { RENAMED_ACCOUNT_COLUMNS } from "./accountRename.js";
+import {
+  DROPPED_ON_RENAME_COLUMNS,
+  RENAMED_ACCOUNT_COLUMNS,
+  RENAMED_SERVER_DOMAIN_COLUMNS,
+  RENAMED_SERVER_DOMAIN_JSON_COLUMNS,
+} from "./accountRename.js";
 import { D1RelayHealthStorage, type RelayHealthStorage } from "./relayHealth.js";
 import { D1BoxProxyLaneStorage, type BoxProxyLaneStorage } from "./boxProxyLane.js";
 import type {
@@ -5705,6 +5710,16 @@ function nameChangeFromRow(x: NameChangeRow): NameChangeRecord {
   };
 }
 
+/** SQL: `col` is `<one label>` + the bound suffix (`.<account>.<apex>`), so only the account's server names match. */
+function serverNameMatch(col: string, suffix: string): string {
+  return `(length(${col}) > length(${suffix}) AND lower(substr(${col}, -length(${suffix}))) = ${suffix} AND instr(substr(${col}, 1, length(${col}) - length(${suffix})), '.') = 0)`;
+}
+
+/** SQL: `col` with its suffix `from` replaced by `to`. */
+function serverNameRewrite(col: string, from: string, to: string): string {
+  return `(lower(substr(${col}, 1, length(${col}) - length(${from}))) || ${to})`;
+}
+
 export class D1NameChangeStorage implements NameChangeStorage {
   constructor(private readonly db: D1Database) {}
 
@@ -5745,6 +5760,9 @@ export class D1NameChangeStorage implements NameChangeStorage {
     }
     const others = cols.filter((c) => c !== "username");
     const present = RENAMED_ACCOUNT_COLUMNS.filter(([t]) => tables.has(t));
+    const apex = (rec.serverApex ?? "flagship.services").trim().toLowerCase().replace(/^\./, "").replace(/\.$/, "");
+    const oldSuffix = `.${oldName}.${apex}`;
+    const newSuffix = `.${newName}.${apex}`;
 
     const stmts: D1PreparedStatement[] = [this.db.prepare("PRAGMA defer_foreign_keys = ON")];
     for (const [t, c] of present) {
@@ -5752,6 +5770,48 @@ export class D1NameChangeStorage implements NameChangeStorage {
       // never shown to anyone — leave it.
       if (t === "vouchers") continue;
       stmts.push(this.db.prepare(`DELETE FROM ${t} WHERE ${c} = ?1`).bind(newName));
+    }
+    // Records signed over the old names can't move; the renaming device signs new ones. A previous holder's under the
+    // new name go too.
+    for (const [t, c] of DROPPED_ON_RENAME_COLUMNS) {
+      if (tables.has(t)) stmts.push(this.db.prepare(`DELETE FROM ${t} WHERE ${c} IN (?1, ?2)`).bind(oldName, newName));
+    }
+    // The account's servers move to `<server>.<new>.<apex>`. A previous holder's leftovers under those names go
+    // first, so a moved row never meets one; then each server's old name is kept for the boot routes.
+    const serverCols = RENAMED_SERVER_DOMAIN_COLUMNS.filter(([t]) => tables.has(t));
+    for (const [t, c] of serverCols) {
+      stmts.push(this.db.prepare(`DELETE FROM ${t} WHERE ${serverNameMatch(c, "?1")}`).bind(newSuffix));
+    }
+    if (tables.has("server_renames")) {
+      stmts.push(
+        this.db
+          .prepare(`UPDATE server_renames SET new_domain = ${serverNameRewrite("new_domain", "?1", "?2")} WHERE ${serverNameMatch("new_domain", "?1")}`)
+          .bind(oldSuffix, newSuffix),
+      );
+      stmts.push(
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO server_renames (old_domain, new_domain, renamed_at)
+               SELECT lower(server_domain), ${serverNameRewrite("lower(server_domain)", "?1", "?2")}, ?3 FROM servers WHERE ${serverNameMatch("server_domain", "?1")}`,
+          )
+          .bind(oldSuffix, newSuffix, rec.at),
+      );
+      // A server back at a name it had before needs no alias for it.
+      stmts.push(this.db.prepare("DELETE FROM server_renames WHERE old_domain = new_domain"));
+    }
+    for (const [t, c] of serverCols) {
+      if (t === "server_renames") continue;
+      stmts.push(
+        this.db.prepare(`UPDATE ${t} SET ${c} = ${serverNameRewrite(c, "?1", "?2")} WHERE ${serverNameMatch(c, "?1")}`).bind(oldSuffix, newSuffix),
+      );
+    }
+    for (const [t, c] of RENAMED_SERVER_DOMAIN_JSON_COLUMNS) {
+      if (!tables.has(t)) continue;
+      stmts.push(
+        this.db
+          .prepare(`UPDATE ${t} SET ${c} = replace(${c}, ?1, ?2) WHERE instr(${c}, ?1) > 0`)
+          .bind(`${oldSuffix}"`, `${newSuffix}"`),
+      );
     }
     stmts.push(
       this.db
@@ -5768,6 +5828,21 @@ export class D1NameChangeStorage implements NameChangeStorage {
     // rolls the whole rename back.
     if (tables.has("names")) stmts.push(...renameOwnerStatements(this.db, oldName, newName, rec.at, rec.oldNameHoldMs ?? NAME_HOLD_MS));
     stmts.push(this.db.prepare("DELETE FROM usernames WHERE username = ?1").bind(oldName));
+    // The relay log learns each live server under its new name (the shape trg_relay_log_box_inserted writes).
+    if (tables.has("relay_log")) {
+      stmts.push(
+        this.db
+          .prepare(
+            `INSERT INTO relay_log (kind, at, account, src, f1, f2, f3, f4, created_at)
+               SELECT 'box-register', ?2, lower(username), lower(server_domain), NULL, lower(identity_pubkey_hex), CAST(reg_gen AS TEXT), '', ?2
+                 FROM servers
+                WHERE username = ?1 AND revoked_at IS NULL AND reg_gen >= 1 AND length(identity_pubkey_hex) = 64
+                  AND lower(identity_pubkey_hex) NOT GLOB '*[^0-9a-f]*' AND length(server_domain) BETWEEN 3 AND 253
+                  AND lower(server_domain) NOT GLOB '*[^a-z0-9.-]*'`,
+          )
+          .bind(newName, rec.at),
+      );
+    }
     stmts.push(
       this.db
         .prepare(
@@ -5799,6 +5874,18 @@ export class D1NameChangeStorage implements NameChangeStorage {
       .bind(aidPubHex.toLowerCase())
       .all<NameChangeRow>();
     return (r.results ?? []).map(nameChangeFromRow);
+  }
+
+  async serverRenamedTo(oldDomain: string): Promise<string | null> {
+    try {
+      const r = await this.db
+        .prepare("SELECT new_domain FROM server_renames WHERE old_domain = ?1")
+        .bind(oldDomain.trim().toLowerCase())
+        .first<{ new_domain: string }>();
+      return r?.new_domain ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async fromName(oldUsername: string): Promise<NameChangeRecord[]> {

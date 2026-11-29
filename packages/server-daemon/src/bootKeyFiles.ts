@@ -18,12 +18,14 @@ import { writeFileDurable } from "./durableFile.js";
 
 export const BOOT_KEY_PUB_PATH = "/boot/flagship-boot-key.pub";
 export const OWNER_KEY_PATH = "/boot/flagship-owner-key.pub";
+export const SERVER_DOMAIN_PATH = "/boot/server-domain";
 
 const HEX32 = /^[0-9a-f]{64}$/;
 
 export interface BootKeyFileDeps {
   bootKeyPubPath?: string;
   ownerKeyPath?: string;
+  serverDomainPath?: string;
   exists?: (p: string) => boolean;
   read?: (p: string) => Promise<string>;
   write?: (p: string, data: string) => Promise<void>;
@@ -42,6 +44,25 @@ export async function syncOwnerKeyFile(irkPubHex: string, deps: BootKeyFileDeps 
   const read = deps.read ?? ((p: string) => readFile(p, "utf8"));
   const cur = await read(path).then((s) => s.trim().toLowerCase(), () => "");
   if (cur === want) return false;
+  await (deps.write ?? ((p: string, d: string) => writeFileDurable(p, d, 0o644)))(path, `${want}\n`);
+  return true;
+}
+
+/**
+ * Keep the name the premount boots with equal to the box's own name. After a rename moved the box to
+ * `<server>.<new>` (accountRenameRehome.ts), its next start-ups ask under the new name, so a lease the phone deposits
+ * for the new name opens; until then `.com` finds the box under its old name (`server_renames`). A lease signed for
+ * the old name no longer opens after the change, so the first start-up after it asks the phone once. Returns true when
+ * it changed.
+ */
+export async function syncServerDomainFile(serverDomain: string, deps: BootKeyFileDeps = {}): Promise<boolean> {
+  const want = serverDomain.trim().toLowerCase();
+  if (!/^[a-z0-9.-]{3,253}$/.test(want) || !hasBootKey(deps)) return false;
+  const path = deps.serverDomainPath ?? SERVER_DOMAIN_PATH;
+  const read = deps.read ?? ((p: string) => readFile(p, "utf8"));
+  const cur = await read(path).then((s) => s.trim().toLowerCase(), () => null);
+  // Only a box that boots with a name file follows; the file is never created here.
+  if (cur === null || cur === "" || cur === want) return false;
   await (deps.write ?? ((p: string, d: string) => writeFileDurable(p, d, 0o644)))(path, `${want}\n`);
   return true;
 }

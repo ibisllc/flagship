@@ -432,7 +432,7 @@ import { fileUpdateOutcomeStore, onUpdateOutcome, updateOutcomeActivity } from "
 import { buildReleaseCatalog } from "./updateReleases.js";
 import { runFirstBootUpdate } from "./firstBootUpdate.js";
 import { installHealthReporter } from "./healthReporter.js";
-import { ensureBootKeyBinding, hasBootKey, rebindBootKey, syncOwnerKeyFile } from "./bootKeyFiles.js";
+import { ensureBootKeyBinding, hasBootKey, rebindBootKey, syncOwnerKeyFile, syncServerDomainFile } from "./bootKeyFiles.js";
 import { bootPqPaths, ensureBootPqMaterial, syncBootUnlockFiles } from "./bootPq.js";
 import { ensureStkPqBinding } from "./pqKeyBinding.js";
 import { installUpdateGuard } from "./updateGuard.js";
@@ -1385,6 +1385,10 @@ async function main(): Promise<void> {
     void syncOwnerKeyFile(bytesToHexLocal(cfg.irkPublicKey))
       .then((changed) => changed && console.log("[boot-key] owner key on /boot updated"))
       .catch((e) => console.log(`[boot-key] owner key not updated: ${(e as Error).message}`));
+    // After a rename re-home the premount should ask under the box's new name.
+    void syncServerDomainFile(env.serverFqdn)
+      .then((changed) => changed && console.log("[boot-key] server name on /boot updated"))
+      .catch((e) => console.log(`[boot-key] server name not updated: ${(e as Error).message}`));
   }
 
   // ---- Box health reporter (healthReporter.ts) ----

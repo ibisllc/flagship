@@ -70,6 +70,22 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   ["voici_ring_backs", "username"],
   ["vouchers", "redeemed_by"],
   ["watch_delegates", "username"],
+  // The account's servers move with it: their rows are keyed by the account and by the server's name, which
+  // becomes `<server>.<new>` (RENAMED_SERVER_DOMAIN_COLUMNS).
+  ["servers", "username"],
+  ["routing", "username"],
+  ["auth_codes", "username"],
+  ["box_claim_keys", "username"],
+  ["secret_mailbox", "username"],
+  ["install_policy_fanout", "username"],
+  ["peer_backup_manifests", "username"],
+  ["pb_holders", "username"],
+  ["pb_roots", "username"],
+  ["server_migrations", "username"],
+  ["server_shares", "owner_username"],
+  ["box_proxy_lane", "username"],
+  ["service_aliases", "username"],
+
   ["webauthn_recovery_records", "username"],
 ];
 
@@ -89,34 +105,14 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["username_offer", "name", "suggestion roster entries, not an account"],
   ["server_transfers", "giver_username", "transfer history"],
   ["server_transfers", "acquirer_username", "transfer history"],
-  // Server-scoped rows encode the owner in the box's FQDN (`<server>.<user>`).
-  // Renaming an account that has servers is refused until the box re-home
-  // (transfer-a-box's namespace migration, same owner) is built and validated,
-  // so these only ever hold revoked servers' history at rename time.
-  ["servers", "username", "server-scoped — rename refused while servers exist"],
-  ["routing", "username", "server-scoped — rename refused while servers exist"],
-  ["auth_codes", "username", "server-scoped — rename refused while servers exist"],
-  ["box_claim_keys", "username", "server-scoped (keyed by an AuthCode serial) — rename refused while servers exist"],
-  ["secret_mailbox", "username", "server-scoped — rename refused while servers exist"],
-  ["install_policy_fanout", "username", "server-scoped — rename refused while servers exist"],
-  ["peer_backup_manifests", "username", "server-scoped — rename refused while servers exist"],
-  ["pb_holders", "username", "server-scoped — rename refused while servers exist"],
-  ["pb_roots", "username", "server-scoped — rename refused while servers exist"],
-  ["server_migrations", "username", "server-scoped — rename refused while servers exist"],
-  ["server_shares", "owner_username", "server-scoped — rename refused while servers exist"],
-  ["server_orders", "username", "names the account's servers — rename refused while servers exist"],
-  ["box_proxy_lane", "username", "server-scoped (keyed by the server's domain) — rename refused while servers exist"],
-  ["service_aliases", "username", "server-scoped — rename refused while servers exist"],
-  ["direct_access_orders", "username", "server-scoped, and the owner's signed order names the box — rename refused while servers exist"],
-  ["direct_names", "username", "a derived direct name carries the account name in its label and its signed order; a rename is refused while servers exist, and without a server a name publishes nothing"],
+  // The rename moves the account's servers (RENAMED_SERVER_DOMAIN_COLUMNS below); these are history.
+  ["direct_access_orders", "username", "the owner's order is signed over the old account and box names; the reconcile withdraws what it published (no live box under that name) and the renaming device orders the new names"],
+  ["direct_names", "username", "a derived direct name carries the account name in its label and its signed order; left for the reconcile to withdraw, the renaming device orders the new names"],
+  ["certificate_orders", "username", "certificate order history; the zone names the old account"],
   // Quantum-safe trust signs the account name into its bytes; a rename is refused
   // while the account holds an account-irk / admin-root binding or a policy change.
   ["pq_key_bindings", "subject_id", "signed — names the account; rename refused while it holds a binding"],
   // Serving authority and issuance (architecture v2): per box, or signed records naming the account.
-  ["serving_policies", "username", "server-scoped (owner-signed per box) — rename refused while servers exist"],
-  ["serving_leases", "username", "server-scoped (signed per box) — rename refused while servers exist"],
-  ["renewal_delegations", "username", "signed — names the account; serves the account's servers, rename refused while servers exist"],
-  ["certificate_orders", "username", "certificate order history; the zone names the old account"],
   ["revocation_log", "account", "signed append-only log — history"],
   ["relay_log", "account", "signed append-only log — history"],
   // voi.ci pages and Messages: the page's signed index lives at voi.ci/<name>; a rename is refused while the account
@@ -137,4 +133,77 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["marketplace_installs", "creator", "app ids embed the creator and are immutable"],
   ["app_purchases", "creator", "app ids embed the creator and are immutable"],
   ["app_sales", "creator_account", "app ids embed the creator and are immutable"],
+];
+
+/** (table, column) pairs a rename DELETES for the old account, inside the rename transaction: each row is signed over
+ *  the old account or server names, so it can't move, and the renaming device signs a new one under the new name. */
+export const DROPPED_ON_RENAME_COLUMNS: ReadonlyArray<readonly [table: string, column: string, reason: string]> = [
+  ["server_orders", "username", "the owner's server order names every server; the renaming device signs it again under the new names"],
+  ["serving_policies", "username", "owner-signed over the account name; the owner's device issues it again under the new name"],
+  ["serving_leases", "username", "signed over the account name; renewed under the new name"],
+  ["renewal_delegations", "username", "signed over the account name; the device delegates its renewal key again under the new name"],
+];
+
+/**
+ * Columns holding one of the account's server names (`<server>.<account>.<apex>`, exactly one server label). The
+ * rename rewrites each `<server>.<old>.<apex>` to `<server>.<new>.<apex>` in the same transaction, clears a previous
+ * holder's leftovers under the new names first, and records each server's old name in `server_renames` so the boot
+ * routes still find a box that was off through the rename. Every column whose name looks like a server name must be
+ * in this list or in {@link NOT_RENAMED_SERVER_DOMAIN_COLUMNS} (`accountRename.test.ts`).
+ */
+export const RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
+  ["servers", "server_domain"],
+  ["routing", "subdomain"],
+  ["auth_codes", "server_domain"],
+  ["box_claim_keys", "server_domain"],
+  ["sealed_luks_keys", "server_domain"],
+  ["unlock_key_deposits", "server_domain"],
+  ["service_aliases", "server_domain"],
+  ["auto_unlock_leases", "server_domain"],
+  ["pending_unlock_approvals", "server_domain"],
+  ["daemon_status", "server_domain"],
+  ["install_policy_fanout", "server_domain"],
+  ["box_sealed_leases", "server_domain"],
+  ["provision_status", "server_domain"],
+  ["acme_account_key_delivery", "server_domain"],
+  ["peer_backup_manifests", "server_domain"],
+  ["server_migrations", "server_domain"],
+  ["server_migrations", "new_server_domain"],
+  ["server_health", "server_domain"],
+  ["server_shares", "server_domain"],
+  ["server_share_unlocks", "server_domain"],
+  ["server_share_push", "server_domain"],
+  ["pb_holders", "server_domain"],
+  ["pb_token_issue", "server_domain"],
+  ["pb_roots", "server_domain"],
+  ["boot_suspensions", "server_domain"],
+  ["watch_boot_keys", "server_domain"],
+  ["box_proxy_lane", "server_domain"],
+  ["custom_domain_orders", "pod_canonical"],
+  ["server_evictions", "pod_canonical"],
+  // An earlier rename's alias follows the server to its newest name.
+  ["server_renames", "new_domain"],
+];
+
+/** Server-name columns a rename leaves alone, and why. */
+export const NOT_RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: string, column: string, reason: string]> = [
+  ["server_boot_keys", "server_domain", "the box's binding is signed over the name it was made for; kept there and found through server_renames until the box binds its boot key again under the new name"],
+  ["server_boot_key_hybrid", "server_domain", "signed over the old name, like server_boot_keys"],
+  ["server_boot_key_pq", "server_domain", "signed over the old name, like server_boot_keys"],
+  ["direct_access_orders", "server_domain", "owner-signed over the old box name (see the account list)"],
+  ["direct_names", "server_domain", "owner-signed over the old box name (see the account list)"],
+  ["server_renames", "old_domain", "the name the server had: the alias itself"],
+  ["secret_mailbox", "server_domain", "a pending box request: the phone checks the box's signature over the name the box asked under, and the row lapses in minutes"],
+  ["boot_request_pq", "server_domain", "the pending request's v2 extension, keyed like secret_mailbox"],
+  ["certificate_orders", "server_domain", "certificate order history"],
+  ["server_transfers", "server_domain", "transfer history"],
+  ["abuse_reports", "server_domain", "the server a report named at intake — history"],
+  ["custom_domain_orders", "fqdn", "the owner's own domain, not a server name"],
+  ["demo_users", "active_server_fqdn", "demo accounts can't rename"],
+];
+
+/** JSON columns that list server names: `"<server>.<old>.<apex>"` becomes `"<server>.<new>.<apex>"` inside them. */
+export const RENAMED_SERVER_DOMAIN_JSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
+  ["service_aliases", "replication_set"],
+  ["account_suspensions", "servers_json"],
 ];

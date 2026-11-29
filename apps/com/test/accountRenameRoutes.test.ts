@@ -4,7 +4,8 @@
  * unknown-name answer, so a renamed account and a deleted one look the same to them.
  */
 import { describe, expect, it } from "vitest";
-import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
+import { tryBootHost, tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
+import { signBootRequest } from "@flagship/boot-core";
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import {
@@ -31,12 +32,13 @@ const devicePub = hex(ed.getPublicKey(deviceSeed));
 const DEVICE = "0123456789abcdef0123456789abcdef";
 const OLD_HOST = "home.brave-otter.flagship.services";
 
-async function setup(renames: Array<[string, string]> = [["brave-otter", "alice"]]) {
+async function setup(renames: Array<[string, string]> = [["brave-otter", "alice"]], before?: (s: D1Storage) => Promise<void>) {
   const sqlite = createSqliteD1();
   const storage = new D1Storage(sqlite as unknown as D1Database);
   await storage.usernames.put({ username: "brave-otter", irkPubHex: hex(irk.publicKey), claimedAt: 1, aidPubHex: AID });
   await storage.deviceIdentities.put({ accountId: "brave-otter", deviceId: DEVICE, devicePubHex: devicePub, platformClass: "ios", createdAt: 1, lastSeenAt: 1, revokedAt: null });
   await storage.servers.put({ serverDomain: OLD_HOST, username: "brave-otter", identityPubKeyHex: stk, registeredAt: 1 });
+  await before?.(storage);
   let at = Date.now() - 60_000;
   for (const [oldUsername, newUsername] of renames) {
     const request = { aidPubHex: AID, oldUsername, newUsername, issuedAt: at };
@@ -148,6 +150,56 @@ describe("a renamed account's servers", () => {
       expect((await askServer(env, OLD_HOST, boxBody(OLD_HOST, "brave-otter", new Uint8Array(32).fill(3)))).status).toBe(404);
       expect((await askServer(env, "home.alice.flagship.services", boxBody("home.alice.flagship.services", "alice"))).status).toBe(404);
       expect((await askServer(env, "home.carol.flagship.services", boxBody("home.carol.flagship.services", "carol"))).status).toBe(404);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("a box that was off through the rename", () => {
+  const LEASE_AT = Date.now();
+  const depositLease = async (s: D1Storage) =>
+    s.boxSealedLeases.put({
+      serverDomain: OLD_HOST,
+      leaseId: "ab".repeat(16),
+      stkPubHex: stk,
+      sealedKeyHex: "cd".repeat(40),
+      issuedAt: LEASE_AT,
+      expiresAt: LEASE_AT + 86_400_000,
+      maxUses: null,
+      usesConsumed: 0,
+      signatureHex: "ef".repeat(64),
+      depositedAt: LEASE_AT,
+    });
+
+  function bootGet(host: string, path: string, seed = stkSeed) {
+    const auth = signBootRequest(
+      { role: "box", serverDomain: host, method: "GET", path, pubKeyHex: hex(ed.getPublicKey(seed)), nonceHex: hex(crypto.getRandomValues(new Uint8Array(32))), issuedAt: Date.now() },
+      seed,
+    );
+    return new Request(`https://boot.flagshipserver.com${path}`, { headers: { authorization: auth } });
+  }
+
+  it("still finds its lease and lock under the old name it boots with", async () => {
+    const { env, storage, close } = await setup([["brave-otter", "alice"]], depositLease);
+    try {
+      expect(await storage.servers.get(OLD_HOST)).toBeUndefined();
+      expect((await storage.servers.get("home.alice.flagship.services"))?.username).toBe("alice");
+      const lease = (await tryBootHost(bootGet(OLD_HOST, `/api/boot/lease/${OLD_HOST}`), env))!;
+      expect(lease.status).toBe(200);
+      expect(await lease.json()).toMatchObject({ serverDomain: OLD_HOST, leaseId: "ab".repeat(16) });
+      const lock = (await tryBootHost(bootGet(OLD_HOST, `/api/boot/suspension/${OLD_HOST}`), env))!;
+      expect(lock.status).toBe(200);
+    } finally {
+      close();
+    }
+  });
+
+  it("another key under the old name gets nothing", async () => {
+    const { env, close } = await setup([["brave-otter", "alice"]], depositLease);
+    try {
+      const res = (await tryBootHost(bootGet(OLD_HOST, `/api/boot/lease/${OLD_HOST}`, new Uint8Array(32).fill(3)), env))!;
+      expect(res.status).toBe(403);
     } finally {
       close();
     }

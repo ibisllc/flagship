@@ -205,6 +205,26 @@ Built on `release/0.5` (2026-11-28):
   the device key `.com` knows (one derived from the old name is stored under the
   new profile), mints a read token and shows the account under the new name.
 
+- **`.com` moves the servers in the rename batch** (D1 **0169**, `packages/storage/src/accountRename.ts`): every
+  server-scoped `username` column and every column holding a server name (`RENAMED_SERVER_DOMAIN_COLUMNS`:
+  `servers`, `routing.subdomain`, leases, deposits, shares, peer backup, health, ...) moves `<server>.<old>.<apex>` →
+  `<server>.<new>.<apex>`; a previous holder's leftovers under the new names are cleared first; records signed over
+  the old names (`server_orders`, serving policies and leases, renewal delegations) are dropped for the renaming
+  device to sign again (`DROPPED_ON_RENAME_COLUMNS`); boot-key bindings, direct-access orders and direct names stay
+  under the name they were signed for. `accountRename.test.ts` fails on any new server-name column in neither list.
+  The relay log gets a `box-register` row for each live server under its new name.
+- **Boot alias (decision 2026-11-28): both a D1 alias and the box rewriting `/boot/server-domain`.** The rename
+  writes `server_renames(old_domain → new_domain)` for every server (a later rename moves `new_domain` on, so a chain
+  resolves in one read). The boot routes (`InProcessDirectoryClient.canonicalDomain`, `BootRouteDeps.canonicalDomain`)
+  look a name up there only when no server is registered under it, so a later holder of an old name is never
+  shadowed; signatures stay bound to the name the signer used and only the storage key follows (a lease is handed out
+  under the name the box asked with). This is what lets a box that was off through the rename unlock: its initramfs
+  runs before the daemon can follow. Once the daemon has re-homed, it rewrites `/boot/server-domain` to the new name
+  (`syncServerDomainFile`, boot-key boxes only) and binds its boot key again under it (`ensureBootKeyBinding`), so
+  later start-ups and new leases use the new name; a lease signed for the old name stops opening then, so that first
+  start-up asks the phone once. The pending-request mailbox keeps the name the box asked under (the phone checks the
+  box's signature over it).
+
 **Still refused (`has-servers`, and the voi.ci / Messages / quantum-safe refusals
 in `D1NameChangeStorage.renameAccount`) until the rest lands:** the `.com` server
 namespace move (every `server_domain` column, `routing.subdomain`, the

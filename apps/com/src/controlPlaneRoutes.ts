@@ -1259,9 +1259,12 @@ export async function tryBootHost(
     // The owner IRK is found from the account label under the services apex; without it a gym box
     // (`<server>.<user>.gym.flagship.services`) parsed as user "gym" and every owner answer was "unknown server".
     ...(env.SERVICES_APEX ? { apex: env.SERVICES_APEX } : {}),
+    // A box that was off through its account's rename still boots with its old name (server_renames).
+    renames: storage.nameChanges,
   });
   const notify = new InProcessNotifyPipe({
     servers: storage.servers,
+    renames: storage.nameChanges,
     ...(forwarder
       ? {
           pushUserDevices: buildPushUserDevices(storage.pushTokens, forwarder, env.CONTROL_APEX),
@@ -1278,6 +1281,7 @@ export async function tryBootHost(
     directory,
     notify,
     gate: { directory, nonces: new D1NonceStore(env.DB) },
+    canonicalDomain: (d: string) => directory.canonicalDomain(d),
     ...(storage.pqTrust?.putRequestPq
       ? { requestPq: { put: (d: string, n: string, j: string, e: number) => storage.pqTrust!.putRequestPq!(d, n, j, e) } }
       : {}),
@@ -1548,6 +1552,7 @@ export async function tryControlPlane(
       auditEvents: storage.auditEvents,
       window: parseDibsWindow(env.DIBS_WINDOW_START, env.DIBS_WINDOW_END),
       fetch: (url: string, init?: Parameters<DibsFetch>[1]) => fetch(url, init),
+      ...(env.SERVICES_APEX ? { apex: env.SERVICES_APEX } : {}),
     };
     const body = await readJson(request);
     return finish(
