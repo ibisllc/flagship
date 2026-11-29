@@ -33,6 +33,7 @@ import type { Bytes, Keypair } from "./types.js";
 export const OVERLAY_QUIC_ALPN = "flagship-overlay/1";
 export const TAG_OVERLAY_QUIC_KEY = "flagship/overlay-quic-key/v1";
 export const TAG_OVERLAY_STRANGER = "flagship/overlay-stranger-direct/v1";
+export const TAG_OVERLAY_PUNCH_OFFER = "flagship/overlay-punch-offer/v1";
 /** Simultaneous open lasts at most this long; the request takes the relay meanwhile (§9.2). */
 export const OVERLAY_PUNCH_WINDOW_MS = 3000;
 export const OVERLAY_MAX_CANDIDATES = 8;
@@ -384,6 +385,22 @@ export function parsePunchOffer(raw: unknown): PunchOffer | null {
   const candidates = parseCandidates(o.candidates);
   if (!candidates) return null;
   return { v: 1, nonce: o.nonce, candidates, mapping: o.mapping as NatMapping };
+}
+
+/**
+ * The offer's bytes, for a signature that carries it (box to box, the app-copy fetch envelope names their SHA-256):
+ * `flagship/overlay-punch-offer/v1|<nonce>|<mapping>|<kind>/<address>/<port>,...` in the offer's order. Throws on an
+ * offer {@link parsePunchOffer} would refuse.
+ */
+export function canonicalPunchOffer(offer: PunchOffer): Bytes {
+  const o = parsePunchOffer(offer);
+  if (!o) throw new Error("overlay-punch-offer: not a valid offer");
+  const cands = o.candidates.map((c) => `${c.kind}/${c.address}/${c.port}`).join(",");
+  return new TextEncoder().encode([TAG_OVERLAY_PUNCH_OFFER, o.nonce, o.mapping, cands].join("|"));
+}
+
+export function punchOfferSha256(offer: PunchOffer): string {
+  return hex(sha256(canonicalPunchOffer(offer)));
 }
 
 const REFUSALS: readonly PunchRefusal[] = ["not-available", "stranger-ip-hidden", "no-candidates", "symmetric-nat", "busy"];

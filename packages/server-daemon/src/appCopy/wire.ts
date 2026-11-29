@@ -11,6 +11,9 @@
  *
  *   flagship/app-copy-fetch/v1|<from>|<to>|<serviceId>|<grant.issuedAt>|<owner signature hex>|<part>|<offset>|<issuedAt>
  *
+ * (for `part` = `punch`, one more field: `|<SHA-256 of the offer's canonical bytes>`, overlayPunch.ts
+ * `canonicalPunchOffer`, so the offer's nonce, mapping and candidates are as the target signed them)
+ *
  * which the source checks against the key `.com`'s server directory holds for
  * `from` (and refuses a revoked one), exactly like peer backup's frames
  * (peerBackup/httpPeerLink.ts). `part` is `meta` (poll until the source has
@@ -59,9 +62,14 @@ export interface FetchEnvelope {
   part: string;
   offset: number;
   issuedAt: number;
+  /** `punch` only: `punchOfferSha256` of the offer the request carries. */
+  punchOfferSha256?: string;
 }
 
 export function fetchEnvelopeBytes(e: FetchEnvelope): Uint8Array {
+  const punch = e.part === "punch";
+  if (punch !== (e.punchOfferSha256 !== undefined)) throw new Error("app-copy-fetch: an offer digest goes with the punch part only");
+  if (punch && !/^[0-9a-f]{64}$/.test(e.punchOfferSha256!)) throw new Error("app-copy-fetch: the offer digest is 32 bytes of lowercase hex");
   return new TextEncoder().encode(
     [
       TAG_APP_COPY_FETCH,
@@ -73,6 +81,7 @@ export function fetchEnvelopeBytes(e: FetchEnvelope): Uint8Array {
       e.part,
       String(e.offset),
       String(e.issuedAt),
+      ...(punch ? [e.punchOfferSha256!] : []),
     ].join("|"),
   );
 }

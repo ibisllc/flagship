@@ -35,7 +35,7 @@ import {
   type AppCopyGrant,
   type Bytes,
   type InstallServiceRequest,
-  type PeerPathKind, checkOverlayQuicPeer, overlayAddress, type LanEndpoint, type PunchAnswer, type PunchOffer } from "@flagship/protocol";
+  type PeerPathKind, checkOverlayQuicPeer, overlayAddress, type LanEndpoint, type PunchAnswer, type PunchOffer, punchOfferSha256 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
@@ -163,7 +163,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string, extra: Record<string, unknown> = {}) => json(status, { error, ...extra });
 
-  async function post(grant: AppCopyGrant, signature: string, part: string, offset: number, route?: Route, extra: Record<string, unknown> = {}): Promise<Response> {
+  async function post(grant: AppCopyGrant, signature: string, part: string, offset: number, route?: Route, offer?: PunchOffer): Promise<Response> {
     const issuedAt = now();
     const auth = opts.signAsBox(
       fetchEnvelopeBytes({
@@ -175,13 +175,14 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
         part,
         offset,
         issuedAt,
+        ...(offer ? { punchOfferSha256: punchOfferSha256(offer) } : {}),
       }),
     );
     const url = `${baseUrl(grant.sourceServer)}${APP_COPY_EXPORT_PATH}`;
     const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS, ...extra }),
+      body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS, ...(offer ? { punch: offer } : {}) }),
       signal: AbortSignal.timeout(5 * 60_000),
     };
     if (!route) return fetchImpl(url, init);
@@ -203,7 +204,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       const key = await opts.resolveSourceKey(grant.sourceServer);
       if (!key) return null;
       const keyHex = toHex(key);
-      const res = await post(grant, signature, "punch", 0, undefined, { punch: offer });
+      const res = await post(grant, signature, "punch", 0, undefined, offer);
       if (res.status !== 200) return null;
       const answer = (await res.json()) as unknown;
       return await opts.overlay.dial(answer, offer, keyHex, (a) =>

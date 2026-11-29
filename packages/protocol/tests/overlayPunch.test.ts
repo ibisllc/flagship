@@ -5,6 +5,7 @@ import {
   candidateProblem,
   canonicalOverlayQuicKey,
   canonicalOverlayStrangerOrder,
+  canonicalPunchOffer,
   checkCallCandidate,
   checkCallSdpCandidates,
   checkOverlayQuicPeer,
@@ -18,6 +19,7 @@ import {
   parseStunBindingResponse,
   planPunch,
   punchDatagram,
+  punchOfferSha256,
   stunBindingRequest,
   stunBindingResponse,
   stunRequestTransactionId,
@@ -72,6 +74,11 @@ describe("overlay punching (docs/overlay-network.md §9)", () => {
 
   it("reads offers and answers with exactly their fields", () => {
     for (const c of v.offers) expect(parsePunchOffer(c.raw) !== null, JSON.stringify(c.raw)).toBe(c.ok);
+    for (const c of v.offerCanonical) {
+      expect(new TextDecoder().decode(canonicalPunchOffer(c.offer))).toBe(c.canonical);
+      expect(punchOfferSha256(c.offer)).toBe(c.sha256);
+    }
+    for (const c of v.offers.filter((o: { ok: boolean }) => !o.ok)) expect(() => canonicalPunchOffer(c.raw), JSON.stringify(c.raw)).toThrow();
     const quicKey = { binding: v.quicKey.binding, signatureHex: v.quicKey.signatureHex };
     const answer = { v: 1, nonce: "ab".repeat(16), candidates: [{ kind: "srflx", address: "93.184.216.34", port: 4433 }], mapping: "independent", quicKey, windowMs: 3000 };
     expect(parsePunchAnswer(answer)).toEqual(answer);

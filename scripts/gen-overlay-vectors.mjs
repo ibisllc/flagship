@@ -243,6 +243,11 @@ const punchParse = [
   { v: 1, nonce: "ab".repeat(16), candidates: [], mapping: "cone" },
   { v: 1, nonce: "ab".repeat(16), candidates: Array.from({ length: 9 }, (_, i) => C("host", `192.168.1.${i + 1}`, 1)), mapping: "unknown" },
 ].map((raw) => ({ raw, ok: P.parsePunchOffer(raw) !== null }));
+const offerCanonical = [
+  { v: 1, nonce: "ab".repeat(16), candidates: [C("host", "192.168.1.40", 50000), C("srflx", "203.0.114.7", 61000)], mapping: "independent" },
+  { v: 1, nonce: "cd".repeat(16), candidates: [C("host", "2a02:8070::5", 50000)], mapping: "unknown" },
+  { v: 1, nonce: "ef".repeat(16), candidates: [], mapping: "dependent" },
+].map((offer) => ({ offer, canonical: new TextDecoder().decode(P.canonicalPunchOffer(offer)), sha256: P.punchOfferSha256(offer) }));
 const punch = {
   alpn: P.OVERLAY_QUIC_ALPN,
   windowMs: P.OVERLAY_PUNCH_WINDOW_MS,
@@ -253,6 +258,7 @@ const punch = {
   plan,
   quicKey: { binding, canonical: new TextDecoder().decode(P.canonicalOverlayQuicKey(binding)), signatureHex: bindingSig, address: boxAddr, checks: quicChecks },
   offers: punchParse,
+  offerCanonical,
   strangerOrder: { orders: stranger, parse: strangerParse },
   calls: { policy: callPolicy, candidates: callCandidates },
 };

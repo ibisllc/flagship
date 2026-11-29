@@ -22,7 +22,7 @@ import { mkdir, open, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { constants as zlibConstants, createGzip } from "node:zlib";
-import { ed, parseAppCopyGrant, verifyAppCopyGrant, type AppCopyGrant, type Bytes, type LanEndpoint, parsePunchOffer } from "@flagship/protocol";
+import { ed, parseAppCopyGrant, verifyAppCopyGrant, type AppCopyGrant, type Bytes, type LanEndpoint, parsePunchOffer, punchOfferSha256, type PunchOffer } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
@@ -248,6 +248,12 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     const authSig = fromHex(auth);
     if (!ownerSig || ownerSig.length !== 64 || !authSig || authSig.length !== 64) return err(400, "invalid signature hex");
 
+    // The offer is under the target's signature (its digest ends the envelope), so a changed candidate fails it.
+    let offer: PunchOffer | null = null;
+    if (part === "punch") {
+      offer = parsePunchOffer(punch);
+      if (!offer) return err(400, "that punch offer can't be read");
+    }
     const callerKey = await opts.resolveCallerKey(from);
     if (!callerKey) return err(403, "unknown caller");
     const envelope = fetchEnvelopeBytes({
@@ -259,6 +265,7 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
       part,
       offset,
       issuedAt,
+      ...(offer ? { punchOfferSha256: punchOfferSha256(offer) } : {}),
     });
     let callerOk = false;
     try {
@@ -313,9 +320,7 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     }
     if (!s) return err(404, "no export is open for this order");
     s.lastUsed = now();
-    if (part === "punch") {
-      const offer = parsePunchOffer(punch);
-      if (!offer) return err(400, "that punch offer can't be read");
+    if (offer) {
       const answer = opts.answerPunch ? await opts.answerPunch(offer) : null;
       return json(200, answer ?? { v: 1, nonce: offer.nonce, refused: "not-available" });
     }

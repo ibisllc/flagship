@@ -275,7 +275,9 @@ to box (vectors in `paths.json`). On the phones the path's id is the box's overl
   `POST /api/screens/overlay/punch {offer}` behind the paired-session gate (the screens surface, inside `pq-session`
   when strict; companion sessions refused), answered with the box's candidates, its mapping and the outer key
   binding, or `{refused}` (`not-available`, `stranger-ip-hidden`, `no-candidates`, `symmetric-nat`). Box to box: the
-  app copy's signed request (`part: "punch"`, over the relayed TLS that ends on the source). `.com` is never in the
+  app copy's signed request (`part: "punch"`, over the relayed TLS that ends on the source); the target's STK
+  signature covers the offer (the fetch envelope ends with the SHA-256 of `flagship/overlay-punch-offer/v1|<nonce>|
+  <mapping>|<kind>/<address>/<port>,...`), so a changed nonce, mapping or candidate is refused. `.com` is never in the
   exchange and stores no candidate. The caller's trust comes from the route the offer arrived on, never the offer:
   the box answers `stranger-ip-hidden` with no candidate unless the owner's opt-in (§10) is on.
 - **Punching**: the answering box sends paced punch datagrams (`00 "FSPUNCH"` + the offer's nonce; QUIC's fixed bit

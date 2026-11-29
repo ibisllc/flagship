@@ -32,6 +32,7 @@ import { startLanListener } from "../src/lanDirect.js";
 import { selfSigned } from "./helpers/selfSignedTls.js";
 import { pickLanEndpoint } from "../src/appCopy/target.js";
 import { APP_COPY_CHUNK_BYTES, APP_COPY_EXPORT_PATH, APP_COPY_PARALLEL, copyEnvKeyFromCgk, fetchEnvelopeBytes } from "../src/appCopy/wire.js";
+import { punchOfferSha256, type PunchOffer } from "@flagship/protocol";
 import { DbWriteLedger } from "../src/dataLayer/ownerDb.js";
 import { DataProvisioner, InMemoryFilesAdmin, InMemoryPostgresAdmin } from "../src/dataLayer/index.js";
 import { AppAccessStore } from "../src/egress/accessStore.js";
@@ -166,6 +167,8 @@ interface WorldOpts {
   lanFetch?: (source: ReturnType<typeof buildAppCopySource>) => LanFetch;
   /** Collects the target's log lines. */
   targetLog?: string[];
+  /** The source's overlay punch answer. */
+  answerPunch?: (offer: unknown) => Promise<unknown>;
 }
 
 async function world(o: WorldOpts = {}) {
@@ -218,6 +221,7 @@ async function world(o: WorldOpts = {}) {
     accessList: (id) => (srcLists.held(id) ? srcLists.list(id) : null),
     ledger: new DbWriteLedger(join(dir, "src-ledger.json"), now, 60 * 60_000),
     ...(o.sourceLan ? { lanEndpoints: () => o.sourceLan! } : {}),
+    ...(o.answerPunch ? { answerPunch: o.answerPunch } : {}),
     now,
   });
   await source.init();
@@ -841,6 +845,35 @@ describe("the source's export endpoint (POST /api/app-copy/export)", () => {
       await new Promise((res) => setTimeout(res, 20));
     }
     throw new Error("never ready");
+  });
+
+  it("answers a punch offer only as the target signed it", async () => {
+    const offers: unknown[] = [];
+    const w = await world({ answerPunch: async (offer) => (offers.push(offer), { v: 1, nonce: (offer as PunchOffer).nonce, refused: "busy" }) });
+    const g = grant();
+    expect((await exportCall(w, { g })).status).toBe(202);
+    const offer: PunchOffer = { v: 1, nonce: "ab".repeat(16), candidates: [{ kind: "srflx", address: "203.0.114.7", port: 61000 }], mapping: "independent" };
+    const punchCall = async (signed: PunchOffer, sent: unknown) => {
+      const issuedAt = Date.now();
+      const env = { from: DST, to: SRC, serviceId: g.grant.serviceId, grantIssuedAt: g.grant.issuedAt, grantSignature: g.signature, part: "punch", offset: 0, issuedAt };
+      const auth = dstBox.signAsBox(fetchEnvelopeBytes({ ...env, punchOfferSha256: punchOfferSha256(signed) }));
+      const r = await w.source.handle(req("POST", APP_COPY_EXPORT_PATH, { from: DST, grant: g.grant, signature: g.signature, part: "punch", offset: 0, issuedAt, auth: hex(auth), punch: sent }));
+      return { status: r!.status, json: JSON.parse(String(r!.body)) as Record<string, unknown> };
+    };
+    const swapped = { ...offer, candidates: [{ kind: "srflx", address: "93.184.216.34", port: 61000 }] };
+    expect(await punchCall(offer, swapped)).toEqual({ status: 403, json: { error: "invalid caller signature" } });
+    expect(await punchCall(offer, { ...offer, mapping: "dependent" })).toEqual({ status: 403, json: { error: "invalid caller signature" } });
+    expect(await punchCall(offer, { ...offer, nonce: "cd".repeat(16) })).toEqual({ status: 403, json: { error: "invalid caller signature" } });
+    expect(offers).toEqual([]);
+    expect(await punchCall(offer, offer)).toEqual({ status: 200, json: { v: 1, nonce: offer.nonce, refused: "busy" } });
+    expect(offers).toEqual([offer]);
+  });
+
+  it("signs a punch digest only on the punch part", () => {
+    const env = { from: DST, to: SRC, serviceId: SERVICE, grantIssuedAt: 1, grantSignature: "00".repeat(64), offset: 0, issuedAt: 1 };
+    expect(() => fetchEnvelopeBytes({ ...env, part: "punch" })).toThrow();
+    expect(() => fetchEnvelopeBytes({ ...env, part: "meta", punchOfferSha256: "0".repeat(64) })).toThrow();
+    expect(new TextDecoder().decode(fetchEnvelopeBytes({ ...env, part: "punch", punchOfferSha256: "0".repeat(64) })).endsWith(`|punch|0|1|${"0".repeat(64)}`)).toBe(true);
   });
 
   it("refuses a caller that isn't the order's target, even a box of the account", async () => {
