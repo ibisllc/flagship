@@ -93,6 +93,9 @@ class QuantumSafetyViewModel(
     val message: StateFlow<String?> = _message
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
+    /** Scopes whose protection still names the account's old name (after a rename), waiting for a carry. */
+    private val _pendingCarries = MutableStateFlow(0)
+    val pendingCarries: StateFlow<Int> = _pendingCarries
     val connectors: List<QuantumSafety.Connector> = QuantumSafety.connectors(emptyList())
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -161,6 +164,7 @@ class QuantumSafetyViewModel(
         }
         recoveryByServer = recovery
         _rows.value = out
+        _pendingCarries.value = pendingCarries(user)?.size ?: 0
         _phase.value = Phase.Loaded
     }
 
@@ -217,6 +221,81 @@ class QuantumSafetyViewModel(
                 }
             }
             AppChoice(id, name, r)
+        }
+    }
+
+    // ── after a rename (docs/naming-recovery-and-name-change.md §5) ─────────────
+
+    private suspend fun pendingCarries(user: String): List<AssurancePolicyCarry.Pending>? =
+        getJson(user, "${base()}/api/accounts/${enc(user)}/assurance-policy-carries")?.let { AssurancePolicyCarry.pendingFromJson(it) }
+
+    /**
+     * Carries each scope `.com` lists to the account's new name (`flagship/assurance-policy-carry/v1`), signed hybrid
+     * by the admin root when this phone holds its bound quantum-safe half, else by this admin phone's own device key
+     * (its grant under the new name verified under the pinned admin root). Only a rename order the pinned admin root
+     * signed is followed. Runs after each binding pass (so right after the phone follows a rename) and from the
+     * screen. Returns how many are still left (another device's turn, or the next unlock).
+     */
+    suspend fun carryAfterRename(interactive: Boolean = false): Int {
+        val user = username()?.lowercase() ?: return 0
+        val keys = QuantumSafetyService.pqKeys ?: return 0
+        val first = pendingCarries(user) ?: return 0
+        if (first.isEmpty()) return 0.also { _pendingCarries.value = 0 }
+        val root = Keystore.adminRootPubHex()?.lowercase()
+        val reason = FSStrings.get(R.string.move_quantum_safe_protection_to_your_new_name)
+        val s: Signer? = runCatching {
+            if (Keystore.hasAdminRoot() && root != null && keys.entry("admin-root", user)?.bindingState == com.flagshipserver.app.keystore.PqKeyStore.BindingState.BOUND) {
+                Signer("admin-root", root, "admin-root", user, adminKey(reason))
+            } else {
+                val dev = deviceId()?.lowercase().orEmpty()
+                val pub = myDevicePubHex(user, dev)
+                val grants = getJson(user, "${base()}/api/users/${enc(user)}/device-grants")?.get("grants")?.jsonArray?.map { it.jsonObject } ?: emptyList()
+                adminDevices = adminDevicesFrom(user, root, grants)
+                if (pub == null || pub !in adminDevices) null else deviceKey(reason)?.let { Signer("admin-device", pub, "device", dev, it) }
+            }
+        }.getOrNull()
+        val entry = s?.let { keys.entry(it.role, it.subject) }
+        var left = first.size
+        var carried = 0
+        if (s != null && entry != null) {
+            var pending: List<AssurancePolicyCarry.Pending>? = first
+            // A chain renamed twice before it was carried needs one carry per rename: ask again until nothing moves.
+            for (round in 0 until 4) {
+                val list = pending ?: break
+                left = 0
+                var moved = 0
+                for (p in list) {
+                    val carry = if (ownRenameOrder(p.renameOrder, root)) AssurancePolicyCarry.forRename(p.state, p.renameOrder, s.kind, s.keyId, PqTrust.SUITE_HYBRID, now()) else null
+                    if (carry == null) { left++; continue }
+                    val ok = runCatching {
+                        val sig = keys.sign(entry, AssurancePolicyCarry.TAG, AssurancePolicyCarry.canonical(carry)) { m -> s.key.sign(m) }
+                        val body = buildJsonObject {
+                            put("carry", AssurancePolicyCarry.carryToJson(carry))
+                            put("signature", buildJsonObject { put("suite", PqTrust.SUITE_HYBRID); put("signature", PqHex.encode(sig)) })
+                        }
+                        transport.execute("POST", "${base()}/api/accounts/${enc(user)}/assurance-policy", body = body.toString().toByteArray(),
+                            contentType = "application/json", accept = setOf(200, 201, 400, 403, 404, 409)).status in 200..299
+                    }.getOrDefault(false)
+                    if (ok) moved++ else left++
+                }
+                carried += moved
+                if (moved == 0 || left == 0) break
+                pending = pendingCarries(user)
+            }
+        }
+        _pendingCarries.value = left
+        if (interactive) {
+            _message.value = FSStrings.get(if (left == 0) R.string.qs_carry_done else R.string.qs_carry_left)
+        }
+        if (carried > 0 || interactive) loadNow()
+        return left
+    }
+
+    /** The screen's button: the same pass, on demand. */
+    fun carryNow() {
+        viewModelScope.launch {
+            _busy.value = true
+            try { carryAfterRename(interactive = true) } finally { _busy.value = false }
         }
     }
 

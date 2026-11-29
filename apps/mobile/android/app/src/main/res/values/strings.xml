@@ -4503,4 +4503,9 @@
     <string name="send_new_invites_to_all">Send new invites to all</string>
     <string name="link_changed">Link changed</string>
     <string name="send_a_new_invite">Send a new invite</string>
+    <string name="move_quantum_safe_protection_to_your_new_name">Move quantum-safe protection to your new account name</string>
+    <string name="qs_carry_done">Quantum-safe protection now follows your new account name.</string>
+    <string name="qs_carry_left">Some protection still names your old account name. Open Flagship on your other admin devices, then try again.</string>
+    <string name="qs_carry_pending">Your account has a new name. Some of your servers\' protection still names the old one, and can\'t be changed until it moves.</string>
+    <string name="qs_carry_button">Move protection to the new name</string>
 </resources>

@@ -46,6 +46,44 @@ class AssurancePolicyCarryVectorsTest {
     }
 
     @Test
+    fun buildsTheCarryASigningDeviceSends() {
+        for (e in v["forRename"]!!.jsonArray) {
+            val c = e.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val order = AssurancePolicyCarry.renameOrderFromJson(c["renameOrder"]!!.jsonObject)!!
+            val got = AssurancePolicyCarry.forRename(state(c["state"]!!.jsonObject), order, c["signerKind"]!!.jsonPrimitive.content,
+                c["signerKeyId"]!!.jsonPrimitive.content, c["suite"]!!.jsonPrimitive.content, c["issuedAt"]!!.jsonPrimitive.long)
+            val expected = c["expected"] as? JsonObject
+            if (expected == null) {
+                assertEquals(name, null, got)
+                continue
+            }
+            val want = expected["carry"]!!.jsonObject
+            assertEquals(name, AssurancePolicyCarry.carryFromJson(want), got)
+            assertEquals(name, expected["canonical"]!!.jsonPrimitive.content, String(AssurancePolicyCarry.canonical(got!!), Charsets.UTF_8))
+            // What the phone posts parses back to the same carry, with exactly the keys `.com` accepts.
+            val wire = AssurancePolicyCarry.carryToJson(got)
+            assertEquals(name, want.keys.sorted(), wire.keys.sorted())
+            assertEquals(name, got, AssurancePolicyCarry.carryFromJson(wire))
+        }
+    }
+
+    @Test
+    fun readsTheListedScopes() {
+        val c = v["forRename"]!!.jsonArray[0].jsonObject
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("carries", kotlinx.serialization.json.JsonArray(listOf(
+                kotlinx.serialization.json.buildJsonObject { put("state", c["state"]!!); put("renameOrder", c["renameOrder"]!!) },
+                kotlinx.serialization.json.buildJsonObject { put("state", JsonNull) },
+            )))
+        }
+        val listed = AssurancePolicyCarry.pendingFromJson(body)
+        assertEquals(1, listed.size)
+        assertEquals(state(c["state"]!!.jsonObject), listed[0].state)
+        assertEquals("alice", listed[0].renameOrder.newUsername)
+    }
+
+    @Test
     fun everyCaseDecidesAsTheVectorsSay() {
         val authority = PqVectors.h(v["authorityPubHex"]!!.jsonPrimitive.content)
         for (e in v["cases"]!!.jsonArray) {

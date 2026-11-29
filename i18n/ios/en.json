@@ -17845,5 +17845,25 @@
   "Send a new invite": {
     "en": "Send a new invite",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServiceAccessScreen.swift"
+  },
+  "Move quantum-safe protection to your new account name": {
+    "en": "Move quantum-safe protection to your new account name",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/QuantumSafetyViewModel.swift"
+  },
+  "Quantum-safe protection now follows your new account name.": {
+    "en": "Quantum-safe protection now follows your new account name.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/QuantumSafetyViewModel.swift"
+  },
+  "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": {
+    "en": "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/QuantumSafetyViewModel.swift"
+  },
+  "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": {
+    "en": "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/QuantumSafetyScreen.swift"
+  },
+  "Move protection to the new name": {
+    "en": "Move protection to the new name",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/QuantumSafetyScreen.swift"
   }
 }

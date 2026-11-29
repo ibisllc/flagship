@@ -171941,6 +171941,211 @@
           }
         }
       }
+    },
+    "Move quantum-safe protection to your new account name": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasar la protección poscuántica a tu nuevo nombre de cuenta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer la protection post-quantique vers votre nouveau nom de compte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Post-Quanten-Schutz auf deinen neuen Kontonamen übertragen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passar a proteção pós-quântica para seu novo nome de conta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "耐量子保護を新しいアカウント名に移す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将抗量子保护转到你的新账户名"
+          }
+        }
+      }
+    },
+    "Quantum-safe protection now follows your new account name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La protección poscuántica ahora sigue a tu nuevo nombre de cuenta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La protection post-quantique suit désormais votre nouveau nom de compte."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Post-Quanten-Schutz gilt jetzt für deinen neuen Kontonamen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A proteção pós-quântica agora acompanha seu novo nome de conta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "耐量子保護は新しいアカウント名に引き継がれました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抗量子保护现已随你的新账户名生效。"
+          }
+        }
+      }
+    },
+    "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte de la protección todavía usa tu nombre de cuenta anterior. Abre Flagship en tus otros dispositivos de administrador y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une partie de la protection porte encore votre ancien nom de compte. Ouvrez Flagship sur vos autres appareils administrateurs, puis réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Teil des Schutzes nennt noch deinen alten Kontonamen. Öffne Flagship auf deinen anderen Admin-Geräten und versuche es dann erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte da proteção ainda usa seu nome de conta antigo. Abra o Flagship nos seus outros dispositivos de administrador e tente de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分保护仍使用你的旧账户名。请在你的其他管理员设备上打开 Flagship，然后重试。"
+          }
+        }
+      }
+    },
+    "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta tiene un nombre nuevo. La protección de algunos de tus servidores todavía usa el anterior y no se puede cambiar hasta que se pase al nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte a un nouveau nom. La protection de certains de vos serveurs porte encore l’ancien et ne peut pas être modifiée tant qu’elle n’a pas été transférée."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto hat einen neuen Namen. Der Schutz einiger deiner Server nennt noch den alten und lässt sich erst ändern, wenn er übertragen ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta tem um novo nome. A proteção de alguns dos seus servidores ainda usa o antigo e não pode ser alterada até ser passada para o novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户已有新名称。部分服务器的保护仍使用旧名称，转移之前无法更改。"
+          }
+        }
+      }
+    },
+    "Move protection to the new name": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasar la protección al nombre nuevo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer la protection vers le nouveau nom"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schutz auf den neuen Namen übertragen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passar a proteção para o novo nome"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護を新しい名前に移す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将保护转到新名称"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

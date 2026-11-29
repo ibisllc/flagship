@@ -4496,4 +4496,9 @@
     <string name="send_new_invites_to_all">Enviar novos convites para todos</string>
     <string name="link_changed">Link alterado</string>
     <string name="send_a_new_invite">Enviar um novo convite</string>
+    <string name="move_quantum_safe_protection_to_your_new_name">Passar a proteção pós-quântica para seu novo nome de conta</string>
+    <string name="qs_carry_done">A proteção pós-quântica agora acompanha seu novo nome de conta.</string>
+    <string name="qs_carry_left">Parte da proteção ainda usa seu nome de conta antigo. Abra o Flagship nos seus outros dispositivos de administrador e tente de novo.</string>
+    <string name="qs_carry_pending">Sua conta tem um novo nome. A proteção de alguns dos seus servidores ainda usa o antigo e não pode ser alterada até ser passada para o novo.</string>
+    <string name="qs_carry_button">Passar a proteção para o novo nome</string>
 </resources>

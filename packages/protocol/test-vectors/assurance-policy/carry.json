@@ -309,5 +309,255 @@
         "error": "rename-mismatch"
       }
     }
+  ],
+  "forRename": [
+    {
+      "name": "admin root, strict installation",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "signerKind": "admin-root",
+      "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": {
+        "carry": {
+          "account": "alice",
+          "scope": {
+            "kind": "installation",
+            "id": "home.alice.flagship.services"
+          },
+          "fromAccount": "brave-otter",
+          "fromScopeId": "home.brave-otter.flagship.services",
+          "fromGeneration": 2,
+          "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+          "profile": "strict",
+          "generation": 3,
+          "signerKind": "admin-root",
+          "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "suite": "hybrid-ed25519-mldsa65/v1",
+          "issuedAt": 1795000060000
+        },
+        "canonical": "flagship/assurance-policy-carry/v1|alice|installation|home.alice.flagship.services|brave-otter|home.brave-otter.flagship.services|2|c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3|39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf|strict|3|admin-root|0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0|hybrid-ed25519-mldsa65/v1|1795000060000"
+      }
+    },
+    {
+      "name": "admin phone as its admin device, strict installation",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "signerKind": "admin-device",
+      "signerKeyId": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": {
+        "carry": {
+          "account": "alice",
+          "scope": {
+            "kind": "installation",
+            "id": "home.alice.flagship.services"
+          },
+          "fromAccount": "brave-otter",
+          "fromScopeId": "home.brave-otter.flagship.services",
+          "fromGeneration": 2,
+          "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+          "profile": "strict",
+          "generation": 3,
+          "signerKind": "admin-device",
+          "signerKeyId": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+          "suite": "hybrid-ed25519-mldsa65/v1",
+          "issuedAt": 1795000060000
+        },
+        "canonical": "flagship/assurance-policy-carry/v1|alice|installation|home.alice.flagship.services|brave-otter|home.brave-otter.flagship.services|2|c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3|39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf|strict|3|admin-device|7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c|hybrid-ed25519-mldsa65/v1|1795000060000"
+      }
+    },
+    {
+      "name": "admin phone, an app's scope",
+      "state": {
+        "scope": {
+          "kind": "service",
+          "id": "home.brave-otter.flagship.services:notes"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 1,
+        "headDigest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "enforcedEver": true
+      },
+      "signerKind": "admin-device",
+      "signerKeyId": "7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C7C",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": {
+        "carry": {
+          "account": "alice",
+          "scope": {
+            "kind": "service",
+            "id": "home.alice.flagship.services:notes"
+          },
+          "fromAccount": "brave-otter",
+          "fromScopeId": "home.brave-otter.flagship.services:notes",
+          "fromGeneration": 1,
+          "fromHeadDigest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+          "profile": "strict",
+          "generation": 2,
+          "signerKind": "admin-device",
+          "signerKeyId": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+          "suite": "hybrid-ed25519-mldsa65/v1",
+          "issuedAt": 1795000060000
+        },
+        "canonical": "flagship/assurance-policy-carry/v1|alice|service|home.alice.flagship.services:notes|brave-otter|home.brave-otter.flagship.services:notes|1|a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1|39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf|strict|2|admin-device|7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c|hybrid-ed25519-mldsa65/v1|1795000060000"
+      }
+    },
+    {
+      "name": "a device scope keeps its id",
+      "state": {
+        "scope": {
+          "kind": "device",
+          "id": "0123456789abcdef0123456789abcdef"
+        },
+        "profile": "compatibility",
+        "rollout": "legacy",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": false
+      },
+      "signerKind": "admin-device",
+      "signerKeyId": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": {
+        "carry": {
+          "account": "alice",
+          "scope": {
+            "kind": "device",
+            "id": "0123456789abcdef0123456789abcdef"
+          },
+          "fromAccount": "brave-otter",
+          "fromScopeId": "0123456789abcdef0123456789abcdef",
+          "fromGeneration": 2,
+          "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+          "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+          "profile": "compatibility",
+          "generation": 3,
+          "signerKind": "admin-device",
+          "signerKeyId": "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+          "suite": "hybrid-ed25519-mldsa65/v1",
+          "issuedAt": 1795000060000
+        },
+        "canonical": "flagship/assurance-policy-carry/v1|alice|device|0123456789abcdef0123456789abcdef|brave-otter|0123456789abcdef0123456789abcdef|2|c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3|39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf|compatibility|3|admin-device|7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c|hybrid-ed25519-mldsa65/v1|1795000060000"
+      }
+    },
+    {
+      "name": "a scope of another account",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.quiet-heron.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "enforcedEver": true
+      },
+      "signerKind": "admin-root",
+      "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": null
+    },
+    {
+      "name": "a scope with no chain",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 0,
+        "headDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "enforcedEver": true
+      },
+      "signerKind": "admin-root",
+      "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000,
+      "expected": null
+    }
   ]
 }

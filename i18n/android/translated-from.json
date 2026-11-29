@@ -4412,5 +4412,10 @@
   "members_joined_before_rename": "ac967b05d2e0",
   "send_new_invites_to_all": "8466bb6c218e",
   "link_changed": "7bb97a520ed3",
-  "send_a_new_invite": "d1c176113246"
+  "send_a_new_invite": "d1c176113246",
+  "move_quantum_safe_protection_to_your_new_name": "e536c600facb",
+  "qs_carry_done": "03291d90294c",
+  "qs_carry_left": "12ca41cb3d07",
+  "qs_carry_pending": "c68990af78e1",
+  "qs_carry_button": "a833b3797e72"
 }

@@ -4492,5 +4492,10 @@
   "members_joined_before_rename": "この人たちはアカウント名の変更前に参加したため、リンクが使えなくなりました。それぞれに新しい招待を送ってください。",
   "send_new_invites_to_all": "全員に新しい招待を送る",
   "link_changed": "リンクが変更されました",
-  "send_a_new_invite": "新しい招待を送る"
+  "send_a_new_invite": "新しい招待を送る",
+  "move_quantum_safe_protection_to_your_new_name": "耐量子保護を新しいアカウント名に移す",
+  "qs_carry_done": "耐量子保護は新しいアカウント名に引き継がれました。",
+  "qs_carry_left": "一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。",
+  "qs_carry_pending": "アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。",
+  "qs_carry_button": "保護を新しい名前に移す"
 }

@@ -18441,5 +18441,25 @@
   "send_a_new_invite": {
     "en": "Send a new invite",
     "ctx": "app members after an account rename (ServiceAccessScreen)"
+  },
+  "move_quantum_safe_protection_to_your_new_name": {
+    "en": "Move quantum-safe protection to your new account name",
+    "ctx": "viewmodels/QuantumSafetyViewModel.kt"
+  },
+  "qs_carry_done": {
+    "en": "Quantum-safe protection now follows your new account name.",
+    "ctx": "viewmodels/QuantumSafetyViewModel.kt"
+  },
+  "qs_carry_left": {
+    "en": "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.",
+    "ctx": "viewmodels/QuantumSafetyViewModel.kt"
+  },
+  "qs_carry_pending": {
+    "en": "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.",
+    "ctx": "ui/screens/QuantumSafetyScreen.kt (prose)"
+  },
+  "qs_carry_button": {
+    "en": "Move protection to the new name",
+    "ctx": "ui/screens/QuantumSafetyScreen.kt (prose)"
   }
 }

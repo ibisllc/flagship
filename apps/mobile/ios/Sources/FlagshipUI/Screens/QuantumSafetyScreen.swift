@@ -38,6 +38,17 @@ public struct QuantumSafetyScreen: View {
                 case .idle, .loading: ProgressView().frame(maxWidth: .infinity)
                 case .failed(let m): Text(m).font(FS.font.bodySm()).foregroundColor(c.danger)
                 case .loaded:
+                    if viewModel.pendingCarries > 0 {
+                        FSCard {
+                            VStack(alignment: .leading, spacing: FS.space.s2) {
+                                Text("Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.")
+                                    .font(FS.font.bodySm()).foregroundColor(c.text).fixedSize(horizontal: false, vertical: true)
+                                Button("Move protection to the new name") { Task { await viewModel.carryNow() } }
+                                    .disabled(viewModel.busy)
+                                    .accessibilityIdentifier("qs-carry-now")
+                            }
+                        }
+                    }
                     if viewModel.servers.isEmpty {
                         Text("You have no servers yet.").font(FS.font.bodySm()).foregroundColor(c.textMuted)
                     }

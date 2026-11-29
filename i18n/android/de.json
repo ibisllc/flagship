@@ -4493,5 +4493,10 @@
   "members_joined_before_rename": "Diese Personen sind beigetreten, bevor sich dein Kontoname geändert hat, daher funktionieren ihre Links nicht mehr. Schicke jeder von ihnen eine neue Einladung.",
   "send_new_invites_to_all": "Allen neue Einladungen schicken",
   "link_changed": "Link geändert",
-  "send_a_new_invite": "Neue Einladung schicken"
+  "send_a_new_invite": "Neue Einladung schicken",
+  "move_quantum_safe_protection_to_your_new_name": "Post-Quanten-Schutz auf deinen neuen Kontonamen übertragen",
+  "qs_carry_done": "Der Post-Quanten-Schutz gilt jetzt für deinen neuen Kontonamen.",
+  "qs_carry_left": "Ein Teil des Schutzes nennt noch deinen alten Kontonamen. Öffne Flagship auf deinen anderen Admin-Geräten und versuche es dann erneut.",
+  "qs_carry_pending": "Dein Konto hat einen neuen Namen. Der Schutz einiger deiner Server nennt noch den alten und lässt sich erst ändern, wenn er übertragen ist.",
+  "qs_carry_button": "Schutz auf den neuen Namen übertragen"
 }

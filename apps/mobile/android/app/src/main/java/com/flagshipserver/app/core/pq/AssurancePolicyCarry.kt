@@ -5,8 +5,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.security.MessageDigest
 
 /**
@@ -85,6 +89,57 @@ object AssurancePolicyCarry {
         if (labels.size < 3 || labels[1] != from || !labels.all { LABEL.matches(it) }) return null
         labels[1] = to
         return labels.joinToString(".") + rest
+    }
+
+    /**
+     * The unsigned carry for a scope's head under the old name ([state]'s scope id the old one); the signer signs its
+     * canonical bytes. Null when the scope is not the renamed account's or has no chain. Same as the TS `carryForRename`.
+     */
+    fun forRename(state: AssurancePolicy.PolicyState, order: RenameOrder, signerKind: String, signerKeyId: String, suite: String, issuedAt: Long): Carry? {
+        val from = order.oldUsername.lowercase()
+        val to = order.newUsername.lowercase()
+        val id = renamedScopeId(state.scope.kind, state.scope.id, from, to) ?: return null
+        if (state.generation < 1 || state.generation >= AssurancePolicy.MAX_POLICY_GENERATION) return null
+        return Carry(
+            to, AssurancePolicy.Scope(state.scope.kind, id), from, state.scope.id, state.generation, state.headDigest, renameOrderDigest(order),
+            state.profile, state.generation + 1, signerKind, signerKeyId.lowercase(), suite, issuedAt,
+        )
+    }
+
+    fun carryToJson(c: Carry): JsonObject = buildJsonObject {
+        put("account", c.account)
+        putJsonObject("scope") { put("kind", c.scope.kind); put("id", c.scope.id) }
+        put("fromAccount", c.fromAccount)
+        put("fromScopeId", c.fromScopeId)
+        put("fromGeneration", c.fromGeneration)
+        put("fromHeadDigest", c.fromHeadDigest)
+        put("renameOrderDigest", c.renameOrderDigest)
+        put("profile", c.profile)
+        put("generation", c.generation)
+        put("signerKind", c.signerKind)
+        put("signerKeyId", c.signerKeyId)
+        put("suite", c.suite)
+        put("issuedAt", c.issuedAt)
+    }
+
+    /** One scope `GET /api/accounts/:u/assurance-policy-carries` lists: its head under the old name and the rename order. */
+    data class Pending(val state: AssurancePolicy.PolicyState, val renameOrder: RenameOrder)
+
+    /** The listed scopes this build can read (one it can't stays listed for another device). */
+    fun pendingFromJson(body: JsonElement): List<Pending> {
+        val arr = (body as? JsonObject)?.get("carries") as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { e ->
+            runCatching {
+                val o = e.jsonObject
+                val st = o["state"]!!.jsonObject
+                val sc = st["scope"]!!.jsonObject
+                val state = AssurancePolicy.PolicyState(
+                    AssurancePolicy.Scope(sc.str("kind"), sc.str("id")), st.str("profile"), st.str("rollout"), st.num("generation"),
+                    st.str("headDigest"), (st["enforcedEver"] as? JsonPrimitive)?.booleanOrNull ?: bad("\"enforcedEver\" must be a boolean"),
+                )
+                Pending(state, renameOrderFromJson(o["renameOrder"] as? JsonObject)!!)
+            }.getOrNull()
+        }
     }
 
     fun interface CarryCheck {

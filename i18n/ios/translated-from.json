@@ -4188,5 +4188,10 @@
   "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "ac967b05d2e0",
   "Send new invites to all": "8466bb6c218e",
   "Link changed": "7bb97a520ed3",
-  "Send a new invite": "d1c176113246"
+  "Send a new invite": "d1c176113246",
+  "Move quantum-safe protection to your new account name": "e536c600facb",
+  "Quantum-safe protection now follows your new account name.": "03291d90294c",
+  "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "12ca41cb3d07",
+  "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "c68990af78e1",
+  "Move protection to the new name": "a833b3797e72"
 }

@@ -4493,5 +4493,10 @@
   "members_joined_before_rename": "Estas pessoas entraram antes de o nome da sua conta mudar, por isso os links delas pararam de funcionar. Envie um novo convite para cada uma.",
   "send_new_invites_to_all": "Enviar novos convites para todos",
   "link_changed": "Link alterado",
-  "send_a_new_invite": "Enviar um novo convite"
+  "send_a_new_invite": "Enviar um novo convite",
+  "move_quantum_safe_protection_to_your_new_name": "Passar a proteção pós-quântica para seu novo nome de conta",
+  "qs_carry_done": "A proteção pós-quântica agora acompanha seu novo nome de conta.",
+  "qs_carry_left": "Parte da proteção ainda usa seu nome de conta antigo. Abra o Flagship nos seus outros dispositivos de administrador e tente de novo.",
+  "qs_carry_pending": "Sua conta tem um novo nome. A proteção de alguns dos seus servidores ainda usa o antigo e não pode ser alterada até ser passada para o novo.",
+  "qs_carry_button": "Passar a proteção para o novo nome"
 }

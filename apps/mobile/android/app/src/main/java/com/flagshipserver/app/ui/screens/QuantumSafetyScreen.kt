@@ -81,6 +81,7 @@ fun QuantumSafetyScreen(nav: NavController) {
     val rows by vm.rows.collectAsState()
     val message by vm.message.collectAsState()
     val busy by vm.busy.collectAsState()
+    val pendingCarries by vm.pendingCarries.collectAsState()
     val browser = remember { mutableStateMapOf<String, Boolean>() }
     val blocked = remember { mutableStateMapOf<String, Boolean>() }
     var confirmLeave by remember { mutableStateOf<String?>(null) }
@@ -102,6 +103,15 @@ fun QuantumSafetyScreen(nav: NavController) {
         when (val p = phase) {
             is QuantumSafetyViewModel.Phase.Failed -> Text(p.message, color = FS.colors.danger)
             QuantumSafetyViewModel.Phase.Loaded -> {
+                if (pendingCarries > 0) {
+                    FSCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                            Text(stringResource(R.string.qs_carry_pending), style = MaterialTheme.typography.bodyMedium)
+                            FSPrimaryButton(stringResource(R.string.qs_carry_button), onClick = { vm.carryNow() }, enabled = !busy,
+                                modifier = Modifier.testTag("qs-carry-now"))
+                        }
+                    }
+                }
                 if (rows.isEmpty()) Text(stringResource(R.string.you_have_no_servers_yet), color = FS.colors.textMuted)
                 for (r in rows) {
                     FSCard {

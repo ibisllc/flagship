@@ -502,6 +502,9 @@ class MainActivity : FragmentActivity() {
                         irk.signer to irk.pubHex
                     },
                 )
+                // After a rename (this pass runs right after the keys are bound again): carry each policy chain first,
+                // so a strict server's protection can change again under the new name.
+                vm.carryAfterRename()
                 val moved = vm.applyDefaults()
                 if (moved > 0 && Keystore.isAdminDevice() && appState.pods.value.count(com.flagshipserver.app.core.ServerOrderProtocol::orderable) >= 2) {
                     com.flagshipserver.app.core.ServerOrderSaver(

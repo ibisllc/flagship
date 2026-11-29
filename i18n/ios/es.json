@@ -4194,5 +4194,10 @@
   "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Estas personas se unieron antes de que cambiara el nombre de tu cuenta, así que sus enlaces dejaron de funcionar. Envía a cada una una invitación nueva.",
   "Send new invites to all": "Enviar invitaciones nuevas a todos",
   "Link changed": "El enlace cambió",
-  "Send a new invite": "Enviar una invitación nueva"
+  "Send a new invite": "Enviar una invitación nueva",
+  "Move quantum-safe protection to your new account name": "Pasar la protección poscuántica a tu nuevo nombre de cuenta",
+  "Quantum-safe protection now follows your new account name.": "La protección poscuántica ahora sigue a tu nuevo nombre de cuenta.",
+  "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "Parte de la protección todavía usa tu nombre de cuenta anterior. Abre Flagship en tus otros dispositivos de administrador y vuelve a intentarlo.",
+  "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "Tu cuenta tiene un nombre nuevo. La protección de algunos de tus servidores todavía usa el anterior y no se puede cambiar hasta que se pase al nuevo.",
+  "Move protection to the new name": "Pasar la protección al nombre nuevo"
 }

@@ -60,15 +60,26 @@ const headState: PolicyState = { scope: { kind: "installation", id: S_OLD }, pro
 const carry = carryForRename({ state: headState, order: request, signerKind: "admin-root", signerKeyId: admin.pub, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: T + 60_000 })!;
 const carryEntry = (c: AssurancePolicyCarry = carry, o: unknown = order) => ({ carry: c, ...(o ? { renameOrder: o } : {}), signature: { suite: c.suite, signature: admin.hybrid(canonicalAssurancePolicyCarry(c)) } });
 
-function sync(account: string, serverDomain: string, chain: () => unknown[], path: string) {
+const phoneSk = Uint8Array.from([...seed(3), ...seed(103)]);
+const phone = {
+  pub: hex(ed.getPublicKey(seed(3))),
+  mldsa: hex(hybridSigKeygen(seed(3), seed(103)).publicKey.subarray(32)),
+  hybrid: (m: Uint8Array) => hex(hybridSign(phoneSk, messagePurpose(m), m)),
+};
+const phoneBinding: VerifiedPqKeyBinding = (() => {
+  const st = { role: "device" as const, subjectId: "d1".repeat(16), ed25519PubHex: phone.pub, mldsaPubHex: phone.mldsa, issuedAt: T };
+  return verifyPqKeyBinding({ v: 1, ...st, signature: phone.hybrid(canonicalPqKeyBinding(st)) }, { role: "device", subjectId: "d1".repeat(16), ed25519PubHex: phone.pub, now: T });
+})();
+
+function sync(account: string, serverDomain: string, chain: () => unknown[], path: string, adminPhone = false) {
   return new AssurancePolicySync({
     path,
     account,
     serverDomain,
     fetchChain: async () => ({ chain: chain(), evidence: { recoveryChecked: true } }),
     adminRootHex: () => admin.pub,
-    isAdminDevice: () => false,
-    bindingFor: (pub) => (pub === admin.pub ? rootBinding : null),
+    isAdminDevice: (pub) => adminPhone && pub === phone.pub,
+    bindingFor: (pub) => (pub === admin.pub ? rootBinding : pub === phone.pub ? phoneBinding : null),
     ownEvidence: () => ({ stkBound: true, bootKeyHybrid: true }),
     verifyRenameOrder: (o) => verifyNameChange(o.request, Uint8Array.from(Buffer.from(o.signatureHex, "hex")), ed.getPublicKey(seed(2))),
     now: () => T,
@@ -116,6 +127,18 @@ describe("a strict box through its account's rename", () => {
     const next: AssurancePolicyChange = { ...strict, account: NEW, scope: { kind: "installation", id: S_NEW }, prior: "strict", next: "compatibility", generation: 3, prevDigest: after.policy().headDigest, acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: T + 80_000 };
     chain = [changeEntry(strict), carryEntry(), changeEntry(next)];
     expect(await after.refresh()).toMatchObject({ profile: "compatibility", generation: 3 });
+  });
+
+  it("follows a carry an admin phone signed as its admin device, only while the box holds it as one", async () => {
+    const byPhone = carryForRename({ state: headState, order: request, signerKind: "admin-device", signerKeyId: phone.pub, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: T + 60_000 })!;
+    const entry = { carry: byPhone, renameOrder: order, signature: { suite: byPhone.suite, signature: phone.hybrid(canonicalAssurancePolicyCarry(byPhone)) } };
+    const notAdmin = sync(NEW, S_NEW, () => [changeEntry(strict), entry], await strictBeforeRename());
+    await notAdmin.load();
+    expect(await notAdmin.refresh()).toMatchObject({ generation: 1 });
+    const held = sync(NEW, S_NEW, () => [changeEntry(strict), entry], await strictBeforeRename(), true);
+    await held.load();
+    expect(await held.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 2 });
+    expect(held.policy().scope.id).toBe(S_NEW);
   });
 
   it("a box with no state replays the old part and the carry; another account's box takes none of it", async () => {

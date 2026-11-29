@@ -7,6 +7,7 @@ import {
   applyPolicyChange,
   assurancePolicyCarryDigest,
   canonicalAssurancePolicyCarry,
+  carryForRename,
   parseAssurancePolicyCarry,
   parseCarriedRenameOrder,
   renamedPolicyScopeId,
@@ -30,6 +31,14 @@ describe("assurance-policy carry vectors", () => {
 
   it("scope ids under the new name", () => {
     for (const s of V.renamedScopeIds) expect(renamedPolicyScopeId(s.kind, s.id, s.oldName, s.newName)).toBe(s.expected);
+  });
+
+  it("builds the carry a signing device sends for each listed scope", () => {
+    for (const c of V.forRename) {
+      const got = carryForRename({ state: c.state, order: c.renameOrder.request, signerKind: c.signerKind, signerKeyId: c.signerKeyId, suite: c.suite, issuedAt: c.issuedAt });
+      expect(got, c.name).toEqual(c.expected?.carry ?? null);
+      if (got) expect(new TextDecoder().decode(canonicalAssurancePolicyCarry(got)), c.name).toBe(c.expected.canonical);
+    }
   });
 
   it("every case decides as the vectors say", () => {

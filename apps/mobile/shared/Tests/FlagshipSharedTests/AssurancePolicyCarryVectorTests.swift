@@ -38,6 +38,22 @@ final class AssurancePolicyCarryVectorTests: XCTestCase {
         }
     }
 
+    func testBuildsTheCarryASigningDeviceSends() throws {
+        let v = try load()
+        for c in v["forRename"] as! [[String: Any]] {
+            let name = c["name"] as! String
+            let order = try decode(CarriedRenameOrder.self, c["renameOrder"])
+            let got = AssurancePolicyCarry.forRename(state: try decode(PolicyState.self, c["state"]), order: order.request,
+                                                     signerKind: try XCTUnwrap(PolicySignerKind(rawValue: c["signerKind"] as! String)),
+                                                     signerKeyId: c["signerKeyId"] as! String,
+                                                     suite: try XCTUnwrap(SignatureSuite(rawValue: c["suite"] as! String)),
+                                                     issuedAt: (c["issuedAt"] as! NSNumber).int64Value)
+            guard let expected = c["expected"] as? [String: Any] else { XCTAssertNil(got, name); continue }
+            XCTAssertEqual(got, try decode(AssurancePolicyCarry.self, expected["carry"]), name)
+            XCTAssertEqual(String(decoding: try AssurancePolicyCarry.canonical(try XCTUnwrap(got)), as: UTF8.self), expected["canonical"] as? String, name)
+        }
+    }
+
     func testEveryCaseDecidesAsTheVectorsSay() throws {
         let v = try load()
         let authority = try Curve25519.Signing.PublicKey(rawRepresentation: HexUtil.decode(v["authorityPubHex"] as! String)!)

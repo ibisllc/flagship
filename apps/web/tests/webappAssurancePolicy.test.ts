@@ -93,6 +93,10 @@ describe("assurance policy carry in the webapp: shared vectors", async () => {
     for (const s of C.renamedScopeIds) expect(carryLib.renamedPolicyScopeId(s.kind, s.id, s.oldName, s.newName)).toBe(s.expected);
     const again = carryLib.carryForRename({ state: C.cases[0].state, order: C.cases[0].renameOrder.request, signerKind: C.carry.carry.signerKind, signerKeyId: C.carry.carry.signerKeyId, suite: C.carry.carry.suite, issuedAt: C.carry.carry.issuedAt });
     expect(again).toEqual(C.carry.carry);
+    for (const f of C.forRename) {
+      const built = carryLib.carryForRename({ state: f.state, order: f.renameOrder.request, signerKind: f.signerKind, signerKeyId: f.signerKeyId, suite: f.suite, issuedAt: f.issuedAt });
+      expect(built, f.name).toEqual(f.expected?.carry ?? null);
+    }
   });
 
   for (const c of C.cases) {

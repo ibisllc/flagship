@@ -93,9 +93,11 @@ over once "let's start 0.5" is said.
   state through the re-home and follows a carry only with an order it verifies. A box that missed its direct-access
   order (not re-homed yet) takes it from `.com`'s list. `has-servers` and the quantum-safe refusal are lifted (an
   account with servers keeps its old name held); live gym group `rename` (two boxes, one off through the rename;
-  not run yet); the dibs page promise is back in all 7 languages. Webapp shell **v273**. Left: the live gym run; a
-  strict scope is carried only by a browser holding the bound admin-root ML-DSA half (an admin phone does not carry
-  yet).
+  not run yet); the dibs page promise is back in all 7 languages. Webapp shell **v273**. An admin phone (iOS,
+  Android) carries too (C7): after the binding pass that follows the rename, and from Settings, Quantum-safe protection
+  ("Move protection to the new name"), signed hybrid by the admin root's bound PQ half, else as its own admin device
+  (`admin-device`, the device's PQ key; `.com` and the box check its grant under the new name). Left: the live gym
+  run; an admin phone that did not rename carries as its device only once item 4 re-mints its grant.
   1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`

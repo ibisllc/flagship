@@ -113,6 +113,27 @@ extension AssurancePolicyCarry {
         return labels.joined(separator: ".") + rest
     }
 
+    /// The unsigned carry for a scope's head under the old name (`state.scope.id` the old id); the signer signs its
+    /// canonical bytes. Nil when the scope is not the renamed account's or has no chain. Same as the TS `carryForRename`.
+    public static func forRename(state: PolicyState, order: CarriedRenameOrder.Request, signerKind: PolicySignerKind, signerKeyId: String,
+                                 suite: SignatureSuite, issuedAt: Int64) -> AssurancePolicyCarry? {
+        let from = order.oldUsername.lowercased(), to = order.newUsername.lowercased()
+        guard let id = renamedScopeId(kind: state.scope.kind, id: state.scope.id, oldName: from, newName: to),
+              state.generation >= 1, state.generation < AssurancePolicy.maxGeneration else { return nil }
+        return AssurancePolicyCarry(account: to, scope: PolicyScope(kind: state.scope.kind, id: id), fromAccount: from, fromScopeId: state.scope.id,
+                                    fromGeneration: state.generation, fromHeadDigest: state.headDigest,
+                                    renameOrderDigest: renameOrderDigest(CarriedRenameOrder(request: order, signatureHex: "")),
+                                    profile: state.profile, generation: state.generation + 1, signerKind: signerKind,
+                                    signerKeyId: signerKeyId.lowercased(), suite: suite, issuedAt: issuedAt)
+    }
+
+    /// One scope `GET /api/accounts/:u/assurance-policy-carries` lists: its head as signed under the old name and the
+    /// rename order the next carry names.
+    public struct Pending: Decodable, Equatable, Sendable {
+        public let state: PolicyState
+        public let renameOrder: CarriedRenameOrder
+    }
+
     public typealias SignatureCheck = (_ msg: [UInt8], _ carry: AssurancePolicyCarry) -> (suiteVerified: Bool, signerActive: Bool)
 
     /// Same checks, order and codes as the TS `applyPolicyCarry`. `renameOrder` is the order already verified, or nil.

@@ -4496,4 +4496,9 @@
     <string name="send_new_invites_to_all">Enviar invitaciones nuevas a todos</string>
     <string name="link_changed">El enlace cambió</string>
     <string name="send_a_new_invite">Enviar una invitación nueva</string>
+    <string name="move_quantum_safe_protection_to_your_new_name">Pasar la protección poscuántica a tu nuevo nombre de cuenta</string>
+    <string name="qs_carry_done">La protección poscuántica ahora sigue a tu nuevo nombre de cuenta.</string>
+    <string name="qs_carry_left">Parte de la protección todavía usa tu nombre de cuenta anterior. Abre Flagship en tus otros dispositivos de administrador y vuelve a intentarlo.</string>
+    <string name="qs_carry_pending">Tu cuenta tiene un nombre nuevo. La protección de algunos de tus servidores todavía usa el anterior y no se puede cambiar hasta que se pase al nuevo.</string>
+    <string name="qs_carry_button">Pasar la protección al nombre nuevo</string>
 </resources>

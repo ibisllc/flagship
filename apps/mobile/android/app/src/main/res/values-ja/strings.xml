@@ -4495,4 +4495,9 @@
     <string name="send_new_invites_to_all">全員に新しい招待を送る</string>
     <string name="link_changed">リンクが変更されました</string>
     <string name="send_a_new_invite">新しい招待を送る</string>
+    <string name="move_quantum_safe_protection_to_your_new_name">耐量子保護を新しいアカウント名に移す</string>
+    <string name="qs_carry_done">耐量子保護は新しいアカウント名に引き継がれました。</string>
+    <string name="qs_carry_left">一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。</string>
+    <string name="qs_carry_pending">アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。</string>
+    <string name="qs_carry_button">保護を新しい名前に移す</string>
 </resources>

@@ -193,6 +193,40 @@ public final class LivePqKeyBindingClient: PqKeyBindingClient, @unchecked Sendab
         }
     }
 
+    /// `GET {com}/api/accounts/:u/assurance-policy-carries`: the scopes whose chain was last signed under an earlier
+    /// name of the account, each to carry once (`AssurancePolicyCarry.forRename`). Nil when it couldn't be read.
+    public func fetchPendingCarries(username: String) async -> [AssurancePolicyCarry.Pending]? {
+        let u = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/accounts/\(u)/assurance-policy-carries"))
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token = await readTokens?.token(for: username) { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        guard let (data, resp) = try? await urlSession.gatedData(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        struct Item: Decodable { let state: PolicyState?; let renameOrder: CarriedRenameOrder? }
+        struct Body: Decodable { let carries: [Item] }
+        guard let b = try? JSONDecoder().decode(Body.self, from: data) else { return nil }
+        // An entry this build can't read stays listed; it is left for another device.
+        return b.carries.compactMap { i in i.state.flatMap { s in i.renameOrder.map { AssurancePolicyCarry.Pending(state: s, renameOrder: $0) } } }
+    }
+
+    /// `POST {com}/api/accounts/:u/assurance-policy` with a carry: nil when stored, else `.com`'s refusal code.
+    public func postPolicyCarry(username: String, carry: AssurancePolicyCarry, signature: SignatureEnvelope) async -> String? {
+        let u = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/accounts/\(u)/assurance-policy"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        struct Body: Encodable { let carry: AssurancePolicyCarry; let signature: SignatureEnvelope }
+        req.httpBody = try? JSONEncoder().encode(Body(carry: carry, signature: signature))
+        do {
+            let (data, resp) = try await urlSession.gatedData(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(status) { return nil }
+            let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return (o?["code"] as? String) ?? (o?["error"] as? String) ?? "http \(status)"
+        } catch {
+            return "network"
+        }
+    }
+
     /// A live device grant with no hybrid companion yet (pq-suites.md §21.2), as the device-grant book lists it.
     public struct GrantWithoutRecord: Sendable, Equatable {
         public let grant: DeviceCapabilityGrantEnvelope

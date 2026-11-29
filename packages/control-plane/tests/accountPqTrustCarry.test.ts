@@ -156,6 +156,23 @@ describe("carrying the policy chain across a rename", () => {
     expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: after, signature: { suite: after.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(after)) } })).status).toBe(200);
   });
 
+  it("an admin phone without the admin root's quantum-safe half carries as its own admin device", async () => {
+    const w = await world();
+    const order = await rename(w);
+    // The renaming phone minted its grant again under the new name (the admin root signs it).
+    const g = { grantId: "22222222-2222-4222-8222-222222222222", username: NEW, deviceId: DEVICE_ID, devicePubKey: ed.getPublicKey(seed(3)), scopes: ["browse", "admin"], issuedAt: T + 35_000, expiresAt: T + 90 * 86_400_000 };
+    const gsig = signDeviceCapabilityGrant(g as never, { privateKey: seed(2), publicKey: ed.getPublicKey(seed(2)) } as never);
+    await w.storage.deviceCapabilityGrants.put({ grantId: g.grantId, username: NEW, deviceId: DEVICE_ID, devicePubHex: dev.pub, scopesJson: JSON.stringify(g.scopes), issuedAt: g.issuedAt, expiresAt: g.expiresAt, signatureHex: hex(gsig), revokedAt: null, signerRoot: "admin-root" });
+    const { state } = ((await handleGetAssurancePolicyCarries(w.deps, NEW)).body as { carries: Array<{ state: PolicyState }> }).carries[0]!;
+    const carry = carryForRename({ state, order: order.request, signerKind: "admin-device", signerKeyId: dev.pub, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: T + 50_000 })!;
+    // The phone's Ed25519 half alone is refused on a strict scope.
+    expect((await handlePostAssurancePolicyChange(w.deps, NEW, signedCarry({ ...carry, suite: "ed25519/v1" }, dev, true))).status).toBe(403);
+    const ok = await handlePostAssurancePolicyChange(w.deps, NEW, signedCarry(carry, dev));
+    expect(ok.status).toBe(200);
+    expect((ok.body as { state: PolicyState }).state).toMatchObject({ scope: { id: S_NEW }, profile: "strict", generation: 2 });
+    expect(((await handleGetAssurancePolicyCarries(w.deps, NEW)).body as { carries: unknown[] }).carries).toEqual([]);
+  });
+
   it("keeps the first ML-DSA key per Ed25519 key across the rename", async () => {
     const w = await world();
     await rename(w);

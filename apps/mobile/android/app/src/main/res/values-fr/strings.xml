@@ -4496,4 +4496,9 @@
     <string name="send_new_invites_to_all">Envoyer de nouvelles invitations à tous</string>
     <string name="link_changed">Lien modifié</string>
     <string name="send_a_new_invite">Envoyer une nouvelle invitation</string>
+    <string name="move_quantum_safe_protection_to_your_new_name">Transférer la protection post-quantique vers votre nouveau nom de compte</string>
+    <string name="qs_carry_done">La protection post-quantique suit désormais votre nouveau nom de compte.</string>
+    <string name="qs_carry_left">Une partie de la protection porte encore votre ancien nom de compte. Ouvrez Flagship sur vos autres appareils administrateurs, puis réessayez.</string>
+    <string name="qs_carry_pending">Votre compte a un nouveau nom. La protection de certains de vos serveurs porte encore l’ancien et ne peut pas être modifiée tant qu’elle n’a pas été transférée.</string>
+    <string name="qs_carry_button">Transférer la protection vers le nouveau nom</string>
 </resources>

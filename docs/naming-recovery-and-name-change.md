@@ -259,7 +259,10 @@ Built on `release/0.5` (2026-11-28):
   `.com` serves the rename order with the entry, takes a carry only with an order it holds for the account and at the
   old head, and refuses a plain change until the carry is in (`carry-required`); the renaming browser lists what to
   carry (`GET /api/accounts/:u/assurance-policy-carries`) and signs each, hybrid with its bound key (a strict scope
-  without it waits). A strict box keeps its state through the re-home (no gap) and follows a carry only with a rename
+  without it waits for an admin phone). An admin phone does the same after the binding pass that follows the rename
+  and from Settings, Quantum-safe protection: as `admin-root` when it holds the root's bound PQ half, else as
+  `admin-device` with its own device key and PQ key, accepted only while its grant under the new name is an
+  admin-root-signed admin grant (`forRename` vectors in the same file). A strict box keeps its state through the re-home (no gap) and follows a carry only with a rename
   order it verifies under its pinned authority; phones and the webapp replay carried chains the same way. Vectors
   `test-vectors/assurance-policy/carry.json` (TS, webapp, Swift, Kotlin).
 - **Direct access after the re-home.** A box that had not re-homed when the renaming device re-signed its

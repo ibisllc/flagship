@@ -40,6 +40,8 @@ public final class QuantumSafetyViewModel {
     public private(set) var thisDeviceCustody: String?
     public var message: String?
     public private(set) var busy = false
+    /// Scopes whose protection still names the account's old name (after a rename), waiting for a carry.
+    public private(set) var pendingCarries = 0
 
     private let app: AppState
     private let now: () -> Int64
@@ -106,6 +108,7 @@ public final class QuantumSafetyViewModel {
         verified.deviceCount = counts?.devices ?? 0
         verified.adminRoot = rootBinding.map(StrictReentry.Binding.init)
         servers = rows
+        pendingCarries = await client.fetchPendingCarries(username: user)?.count ?? 0
         phase = .loaded
     }
 
@@ -184,6 +187,79 @@ public final class QuantumSafetyViewModel {
             message = (error as? QuantumSafetyRefusal)?.sentence ?? String(localized: "\(a.name) wasn't changed.")
             return false
         }
+    }
+
+    // MARK: - After a rename (docs/naming-recovery-and-name-change.md §5)
+
+    /// Carries each scope `.com` lists to the account's new name (`flagship/assurance-policy-carry/v1`), signed hybrid
+    /// by the admin root when this phone holds its bound quantum-safe half, else by this admin phone's own device key.
+    /// Only a rename order the pinned admin root signed is followed. `interactive` (the screen's button) may ask for
+    /// Face ID once for the admin root; otherwise only keys this unlocked session holds are used. Returns what is
+    /// still left to carry (another device's turn, or the next unlock).
+    @discardableResult
+    public func carryAfterRename(interactive: Bool = false) async -> (carried: Int, left: Int) {
+        guard let client = PqIdentityBindingService.client, !user.isEmpty, !app.isDemoAccount else { return (0, 0) }
+        var root: Curve25519.Signing.PrivateKey? = Keystore.sessionAdminRoot()
+        if root == nil, interactive, Keystore.hasAdminRoot {
+            root = try? await ServerOrderSaver.adminOrderKey(reason: String(localized: "Move quantum-safe protection to your new account name"))
+        }
+        let rootHex = Keystore.adminRootPubHex()?.lowercased()
+        guard let s = await carrySigner(root: root, rootHex: rootHex),
+              let held = await PqKeyStore.shared.key(for: PqIdentity(role: s.role, subjectId: s.subject, edKey: s.edKey)) else {
+            let n = await client.fetchPendingCarries(username: user)?.count ?? 0
+            pendingCarries = n
+            return (0, n)
+        }
+        let pub = QSHex.hex([UInt8](s.edKey.publicKey.rawRepresentation))
+        var carried = 0
+        var left = 0
+        // A chain renamed twice before it was carried needs one carry per rename: ask again until nothing moves.
+        for _ in 0..<4 {
+            guard let pending = await client.fetchPendingCarries(username: user) else { break }
+            left = 0
+            var moved = 0
+            for p in pending {
+                guard Self.ownRenameOrder(p.renameOrder, root: rootHex),
+                      let carry = AssurancePolicyCarry.forRename(state: p.state, order: p.renameOrder.request, signerKind: s.kind, signerKeyId: pub,
+                                                                 suite: .hybrid, issuedAt: now()),
+                      let msg = try? AssurancePolicyCarry.canonical(carry),
+                      let env = try? QuantumSafety.hybridEnvelope(message: msg, edPublicKey: [UInt8](s.edKey.publicKey.rawRepresentation),
+                                                                  edSign: { [UInt8](try s.edKey.signature(for: Data($0))) }, held: held)
+                else { left += 1; continue }
+                if await client.postPolicyCarry(username: user, carry: carry, signature: env) == nil { moved += 1 } else { left += 1 }
+            }
+            carried += moved
+            if moved == 0 || left == 0 { break }
+        }
+        pendingCarries = left
+        if interactive {
+            message = left == 0
+                ? String(localized: "Quantum-safe protection now follows your new account name.")
+                : String(localized: "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.")
+        }
+        if carried > 0 || interactive { await load() }
+        return (carried, left)
+    }
+
+    /// The screen's button: the same pass, on demand.
+    public func carryNow() async {
+        busy = true; defer { busy = false }
+        await carryAfterRename(interactive: true)
+    }
+
+    /// Who signs a carry: the admin root with its bound PQ half on this phone, else this admin phone's own device key
+    /// (an admin by grant signs with its grant key). `.com` and every box check the signer themselves.
+    private func carrySigner(root: Curve25519.Signing.PrivateKey?, rootHex: String?) async
+        -> (kind: PolicySignerKind, edKey: Curve25519.Signing.PrivateKey, role: PqBindingRole, subject: String)? {
+        if let root, QSHex.hex([UInt8](root.publicKey.rawRepresentation)) == rootHex,
+           PqKeyStore.shared.status(for: PqIdentity(role: .adminRoot, subjectId: user, edKey: root)) == .bound {
+            return (.adminRoot, root, .adminRoot, user)
+        }
+        if let id = Keystore.adminGrantDeviceId?.lowercased(), let key = Keystore.adminGrantDeviceKey() {
+            return (.adminDevice, key, .device, id)
+        }
+        guard Keystore.hasAdminRoot, !deviceId.isEmpty, let dev = Keystore.sessionAccountDeviceKey(accountId: user, deviceId: deviceId) else { return nil }
+        return (.adminDevice, dev, .device, deviceId)
     }
 
     // MARK: - Strict by default (pq-suites.md §21)
