@@ -229,6 +229,7 @@ const candLines = [
   "candidate:5 1 udp 1845501695 93.184.216.34 61000 typ prflx",
   "candidate:6 1 udp 2122260223 127.0.0.1 50000 typ host",
   "candidate:7 1 udp 2122260223 fd21:4e7e:dae4::1 50000 typ host",
+  "candidate:10 1 udp 2122260223 ::1 50000 typ host",
   "candidate:8 1 udp 1686052607 192.168.1.20 50000 typ srflx",
   "candidate:9 1 tcp 1518280447 192.168.1.20 9 typ host tcptype active",
   "candidate:x",

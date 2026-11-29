@@ -1156,7 +1156,7 @@
         "allowed": [
           "relay"
         ],
-        "result": "candidate-type"
+        "result": "ok"
       },
       {
         "line": "candidate:6 1 udp 2122260223 127.0.0.1 50000 typ host",
@@ -1165,7 +1165,7 @@
           "srflx",
           "relay"
         ],
-        "result": "candidate-address"
+        "result": "ok"
       },
       {
         "line": "candidate:7 1 udp 2122260223 fd21:4e7e:dae4::1 50000 typ host",
@@ -1182,6 +1182,22 @@
           "relay"
         ],
         "result": "candidate-address"
+      },
+      {
+        "line": "candidate:10 1 udp 2122260223 ::1 50000 typ host",
+        "allowed": [
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:10 1 udp 2122260223 ::1 50000 typ host",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
       },
       {
         "line": "candidate:8 1 udp 1686052607 192.168.1.20 50000 typ srflx",

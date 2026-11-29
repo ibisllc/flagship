@@ -291,6 +291,8 @@ public enum OverlayPunch {
               let ra = Range(m.range(at: 1), in: body), let rt = Range(m.range(at: 3), in: body) else { return "candidate-malformed" }
         let address = String(body[ra])
         let type = body[rt].lowercased()
+        // The callee phone gathers only a loopback candidate behind its own TURN responder: it shows nobody an address.
+        if type == "host", let c = DirectAccess.canonicalIp(address), c == "::1" || c.hasPrefix("127.") { return nil }
         if type == "prflx" || !allowed.contains(type) { return "candidate-type" }
         if type == "relay" { return nil }
         if type == "host", address.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.local$", options: [.regularExpression, .caseInsensitive]) != nil { return nil }

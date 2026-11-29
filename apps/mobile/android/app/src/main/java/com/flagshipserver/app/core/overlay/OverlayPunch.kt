@@ -297,6 +297,11 @@ object OverlayPunch {
     fun callIceCandidateTypes(policy: PeerPathPicker.Policy): List<String> =
         if (PeerPathPicker.mayShowAddress(policy)) listOf("host", "srflx", "relay") else listOf("relay")
 
+    private fun isLoopback(a: String): Boolean {
+        val c = DirectAccess.canonicalIp(a) ?: return false
+        return c == "::1" || c.startsWith("127.")
+    }
+
     private val CANDIDATE = Regex("^candidate:\\S+ \\d+ (?:udp|tcp) \\d+ (\\S+) (\\d+) typ (host|srflx|prflx|relay)(?: .*)?$", RegexOption.IGNORE_CASE)
     private val MDNS = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.local$", RegexOption.IGNORE_CASE)
 
@@ -306,6 +311,8 @@ object OverlayPunch {
         val m = CANDIDATE.find(body) ?: return "candidate-malformed"
         val address = m.groupValues[1]
         val type = m.groupValues[3].lowercase()
+        // The callee phone gathers only a loopback candidate behind its own TURN responder: it shows nobody an address.
+        if (type == "host" && isLoopback(address)) return null
         if (type == "prflx" || type !in allowed) return "candidate-type"
         if (type == "relay") return null
         if (type == "host" && MDNS.matches(address)) return null

@@ -469,6 +469,8 @@ export type CallCandidateRefusal = "candidate-malformed" | "candidate-type" | "c
 
 /**
  * One `candidate:` line (the SDP attribute with or without `a=`, or a trickled candidate) against the allowed types.
+ * A loopback host candidate is allowed under any policy: the callee phone gathers only that one, behind its own TURN
+ * responder (docs/voici-calls.md §4), and it shows nobody an address.
  * A host candidate's address must be a LAN or public address, or a browser's mDNS name (`<uuid>.local`); a
  * server-reflexive one public. Peer-reflexive candidates are learnt from checks, never signalled, so never allowed.
  */
@@ -478,6 +480,7 @@ export function checkCallCandidate(line: string, allowed: readonly IceCandidateT
   if (!m) return "candidate-malformed";
   const address = m[1]!;
   const type = m[3]!.toLowerCase();
+  if (type === "host" && classifyAddress(address) === "loopback") return null;
   if (type === "prflx" || !(allowed as readonly string[]).includes(type)) return "candidate-type";
   if (type === "relay") return null;
   const mdns = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.local$/i.test(address);
