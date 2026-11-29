@@ -43,7 +43,7 @@ public enum RecoveryEscrowChange: Equatable, Sendable, Codable {
         }
     }
 
-    var digest: String? {
+    public var digest: String? {
         switch self {
         case .keep(let d), .replace(let d): return d
         case .remove, .none: return nil
@@ -156,14 +156,17 @@ public struct RecoveryRecordV2: Codable, Equatable, Sendable {
 
     /// Before anything is unwrapped: is each ciphertext the one this claim names? Returns the name
     /// of the first that is not, or nil.
-    public func ciphertextMismatch(wrappedUmk: String?, wrappedAdminRoot: String?, wrappedAcmeAccountKey: String?) -> String? {
+    public func ciphertextMismatch(wrappedUmk: String?, wrappedAdminRoot: String?, wrappedAcmeAccountKey: String?,
+                                   adminRootHeldBack: Bool = false) -> String? {
         guard let umk = wrappedUmk, Self.sha256Hex(ofBase64: umk) == wrappedUmkDigestHex else { return "wrappedUmk" }
         func check(_ b64: String?, _ e: RecoveryEscrowChange, _ name: String) -> String? {
             guard let want = e.digest else { return b64 == nil ? nil : name }
             guard let b64, Self.sha256Hex(ofBase64: b64) == want else { return name }
             return nil
         }
-        return check(wrappedAdminRoot, adminRoot, "wrappedAdminRoot") ?? check(wrappedAcmeAccountKey, acmeKey, "wrappedAcmeAccountKey")
+        // An admin-root escrow `.com` holds back for its wait is checked against the same digest at its release.
+        let root = adminRootHeldBack && adminRoot.digest != nil ? nil : check(wrappedAdminRoot, adminRoot, "wrappedAdminRoot")
+        return root ?? check(wrappedAcmeAccountKey, acmeKey, "wrappedAcmeAccountKey")
     }
 }
 

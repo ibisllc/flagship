@@ -71,7 +71,7 @@ public enum AccountKeyRotationFlow {
     }
 
     public static func plan(devices: [Device], selfDeviceId: String, removedDeviceId: String, oldUmk: [UInt8],
-                            accountName: String, strict: Bool) throws -> Plan {
+                            accountName: String, strict: Bool, removedHoldsRoot: Bool = false) throws -> Plan {
         let me = selfDeviceId.lowercased(), gone = removedDeviceId.lowercased()
         guard let selfDevice = devices.first(where: { $0.deviceId == me }) else { throw PlanError(code: "self-not-listed") }
         guard me != gone, let removed = devices.first(where: { $0.deviceId == gone }) else { throw PlanError(code: "removed-not-listed") }
@@ -90,7 +90,7 @@ public enum AccountKeyRotationFlow {
                 kept.append(d)
             }
         }
-        return Plan(selfDevice: selfDevice, removed: removed, kept: kept, excluded: excluded, removedMayHoldAdminRoot: removed.isAdmin)
+        return Plan(selfDevice: selfDevice, removed: removed, kept: kept, excluded: excluded, removedMayHoldAdminRoot: removedHoldsRoot || removed.isAdmin)
     }
 
     // MARK: - The rotator's request

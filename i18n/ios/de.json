@@ -4166,5 +4166,22 @@
   "Turn on now": "Jetzt einschalten",
   "Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.": "Der Post-Quanten-Schutz ist an. Browser und KI-Anbieter bleiben mit klassischem Schutz erreichbar.",
   "Turn on quantum-safe protection": "Post-Quanten-Schutz einschalten",
-  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "Ein Browser erreicht deine Server mit klassischem Schutz: Server mit Post-Quanten-Schutz lassen Browser als gekennzeichnete Ausnahme zu. Die Flagship-App hat Post-Quanten-Schutz."
+  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "Ein Browser erreicht deine Server mit klassischem Schutz: Server mit Post-Quanten-Schutz lassen Browser als gekennzeichnete Ausnahme zu. Die Flagship-App hat Post-Quanten-Schutz.",
+  "Reject the recovery of the admin key": "Wiederherstellung des Admin-Schlüssels ablehnen",
+  "The admin key could not be recovered. Try again.": "Der Admin-Schlüssel konnte nicht wiederhergestellt werden. Versuche es erneut.",
+  "Recovering the admin key": "Admin-Schlüssel wird wiederhergestellt",
+  "The admin key comes back on %@, unless an admin device rejects it.": "Der Admin-Schlüssel kommt am %@ zurück, außer ein Admin-Gerät lehnt ab.",
+  "The wait is over. Finish to remove the lost device and change the account key and the admin key.": "Die Wartezeit ist vorbei. Schließe ab, um das verlorene Gerät zu entfernen und den Kontoschlüssel und den Admin-Schlüssel zu ändern.",
+  "Finish": "Abschließen",
+  "Stop the recovery": "Wiederherstellung stoppen",
+  "An admin device rejected the recovery of the admin key.": "Ein Admin-Gerät hat die Wiederherstellung des Admin-Schlüssels abgelehnt.",
+  "A device asked to recover the admin key": "Ein Gerät möchte den Admin-Schlüssel wiederherstellen",
+  "If nobody rejects it, that device gets the admin key on %@ and can then remove your other devices.": "Wenn niemand ablehnt, erhält dieses Gerät am %@ den Admin-Schlüssel und kann dann deine anderen Geräte entfernen.",
+  "Reject": "Ablehnen",
+  "Lost the device with the admin key?": "Gerät mit dem Admin-Schlüssel verloren?",
+  "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": "Hol dir den Admin-Schlüssel aus deiner Cloud-Wiederherstellung zurück. Er kommt nach einer Wartezeit von 3 Tagen zurück, die jedes Admin-Gerät stoppen kann; danach wird das verlorene Gerät entfernt und die Schlüssel werden geändert.",
+  "Recover the admin key": "Admin-Schlüssel wiederherstellen",
+  "Your cloud recovery has no copy of the admin key": "Deine Cloud-Wiederherstellung hat keine Kopie des Admin-Schlüssels",
+  "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "Kein Gerät kann einen neuen Admin-Schlüssel erstellen: Ein Admin-Gerät kann es absichtlich nicht, damit ein gestohlenes Telefon dein Konto nie übernehmen kann. Deine Server und Apps laufen weiter, und Admin-Geräte können alles außer den Kontoschlüssel oder den Admin-Schlüssel zu ändern und Admins hinzuzufügen oder zu entfernen. Du kannst das verlorene Gerät aus dem Konto entfernen, aber der Admin-Schlüssel darauf funktioniert auf deinen Servern weiter. Um es endgültig auszuschließen, finde das Gerät oder zieh deine Server in ein neues Konto um: Sichere jeden Server und stelle ihn im neuen Konto wieder her.",
+  "Which device did you lose?": "Welches Gerät hast du verloren?"
 }

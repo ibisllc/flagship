@@ -244,7 +244,8 @@ public final class RecoveryViewModel {
                 if let bad = signed.claim.ciphertextMismatch(
                     wrappedUmk: fetched.wrappedUmk,
                     wrappedAdminRoot: fetched.wrappedAdminRoot,
-                    wrappedAcmeAccountKey: fetched.wrappedAcmeAccountKey
+                    wrappedAcmeAccountKey: fetched.wrappedAcmeAccountKey,
+                    adminRootHeldBack: fetched.adminRootHeldBack == true
                 ) {
                     phase = .failed(String(localized: "The stored recovery record does not match its signed digest (\(bad)); refusing to unwrap it."))
                     return nil
@@ -303,6 +304,12 @@ public final class RecoveryViewModel {
                     // re-established via a rotation later.
                 }
             }
+            // `.com` held the admin-root escrow back for its wait (docs/account-key-rotation.md "Lost the device that
+            // held the admin key"): keep this passkey's wrap key for it, so the request goes out once the account is in.
+            if fetched.adminRootHeldBack == true {
+                adminRootWrapKey = AdminRootEscrow.wrapKey(prfSecret: prfSecret)
+                adminRootDigestHex = fetched.signed?.claim.adminRoot.digest
+            }
             // A classically recovered root must not gain a PQ binding from this device
             // (architecture v2): its IRK and admin root are skipped until they rotate.
             PqKeyStore.shared.markRecovered(username: normalizedUser)
@@ -317,6 +324,10 @@ public final class RecoveryViewModel {
             return nil
         }
     }
+
+    /// The passkey's wrap key for the admin-root escrow `.com` held back, and the digest the record names.
+    public private(set) var adminRootWrapKey: Data?
+    public private(set) var adminRootDigestHex: String?
 
     /// True when the last recovery came from a v1 record whose escrow extras carry no signature.
     public private(set) var recoveredRecordWasLegacy = false

@@ -4164,5 +4164,22 @@
   "Turn on now": "今すぐオンにする",
   "Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.": "耐量子保護はオンです。ブラウザーと AI プロバイダーは従来型の保護で引き続き利用できます。",
   "Turn on quantum-safe protection": "耐量子保護をオンにする",
-  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "ブラウザーは従来型の保護でサーバーに接続します。耐量子のサーバーは、明示された例外としてブラウザーを許可します。Flagship アプリは耐量子です。"
+  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "ブラウザーは従来型の保護でサーバーに接続します。耐量子のサーバーは、明示された例外としてブラウザーを許可します。Flagship アプリは耐量子です。",
+  "Reject the recovery of the admin key": "管理者キーのリカバリーを拒否",
+  "The admin key could not be recovered. Try again.": "管理者キーを取り戻せませんでした。もう一度お試しください。",
+  "Recovering the admin key": "管理者キーを取り戻しています",
+  "The admin key comes back on %@, unless an admin device rejects it.": "管理者デバイスが拒否しない限り、管理者キーは %@ に戻ります。",
+  "The wait is over. Finish to remove the lost device and change the account key and the admin key.": "待機は終わりました。完了すると、なくしたデバイスを削除し、アカウントキーと管理者キーを変更します。",
+  "Finish": "完了",
+  "Stop the recovery": "リカバリーを中止",
+  "An admin device rejected the recovery of the admin key.": "管理者デバイスが管理者キーのリカバリーを拒否しました。",
+  "A device asked to recover the admin key": "デバイスが管理者キーのリカバリーを求めています",
+  "If nobody rejects it, that device gets the admin key on %@ and can then remove your other devices.": "誰も拒否しなければ、そのデバイスは %@ に管理者キーを受け取り、あなたのほかのデバイスを削除できるようになります。",
+  "Reject": "拒否",
+  "Lost the device with the admin key?": "管理者キーのあるデバイスをなくしましたか？",
+  "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": "クラウドリカバリーから管理者キーを取り戻します。3日間の待機の後に戻り、その間はどの管理者デバイスでも止められます。その後、なくしたデバイスが削除され、キーが変更されます。",
+  "Recover the admin key": "管理者キーを取り戻す",
+  "Your cloud recovery has no copy of the admin key": "クラウドリカバリーに管理者キーのコピーがありません",
+  "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "新しい管理者キーを作れるデバイスはありません。盗まれた電話がアカウントを乗っ取れないよう、管理者デバイスでも作れない設計です。サーバーとアプリはそのまま動き、管理者デバイスは、アカウントキーや管理者キーの変更と管理者の追加・削除以外はすべて行えます。なくしたデバイスをアカウントから削除することはできますが、そのデバイスにある管理者キーはサーバー上で有効なままです。完全に締め出すには、デバイスを見つけるか、サーバーを新しいアカウントに移してください。各サーバーをバックアップし、新しいアカウントに復元します。",
+  "Which device did you lose?": "なくしたデバイスはどれですか？"
 }

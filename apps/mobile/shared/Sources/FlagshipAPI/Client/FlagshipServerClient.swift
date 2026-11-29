@@ -2451,6 +2451,9 @@ public struct RecoveryFetchResponse: Codable, Equatable, Sendable {
     /// Slice D (D-3) — the escrow-wrapped admin master root (base64), released on
     /// the gated fetch. Absent for accounts with no escrowed admin root.
     public let wrappedAdminRoot: String?
+    /// On an account that pins an admin root `.com` holds the escrow back for a vetoable wait instead
+    /// (docs/account-key-rotation.md "Lost the device that held the admin key").
+    public var adminRootHeldBack: Bool? = nil
     public let prfSaltHash: String?
     public let updatedAt: Int64?
     /// Recovery Phase B — the account's CURRENTLY registered IRK pubkey (hex).

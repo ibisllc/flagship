@@ -4166,5 +4166,22 @@
   "Turn on now": "Activar ahora",
   "Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.": "La protección poscuántica está activada. Los navegadores y los proveedores de IA siguen accesibles con protección clásica.",
   "Turn on quantum-safe protection": "Activar la protección poscuántica",
-  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "Un navegador llega a tus servidores con protección clásica: los servidores con protección poscuántica admiten los navegadores como una excepción señalada. La app Flagship tiene protección poscuántica."
+  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "Un navegador llega a tus servidores con protección clásica: los servidores con protección poscuántica admiten los navegadores como una excepción señalada. La app Flagship tiene protección poscuántica.",
+  "Reject the recovery of the admin key": "Rechazar la recuperación de la clave de administrador",
+  "The admin key could not be recovered. Try again.": "No se pudo recuperar la clave de administrador. Inténtalo de nuevo.",
+  "Recovering the admin key": "Recuperando la clave de administrador",
+  "The admin key comes back on %@, unless an admin device rejects it.": "La clave de administrador vuelve el %@, salvo que un dispositivo administrador lo rechace.",
+  "The wait is over. Finish to remove the lost device and change the account key and the admin key.": "La espera terminó. Finaliza para eliminar el dispositivo perdido y cambiar la clave de la cuenta y la de administrador.",
+  "Finish": "Finalizar",
+  "Stop the recovery": "Detener la recuperación",
+  "An admin device rejected the recovery of the admin key.": "Un dispositivo administrador rechazó la recuperación de la clave de administrador.",
+  "A device asked to recover the admin key": "Un dispositivo pidió recuperar la clave de administrador",
+  "If nobody rejects it, that device gets the admin key on %@ and can then remove your other devices.": "Si nadie lo rechaza, ese dispositivo recibe la clave de administrador el %@ y después puede eliminar tus otros dispositivos.",
+  "Reject": "Rechazar",
+  "Lost the device with the admin key?": "¿Perdiste el dispositivo con la clave de administrador?",
+  "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": "Recupera la clave de administrador desde tu recuperación en la nube. Vuelve tras una espera de 3 días, que cualquier dispositivo administrador puede detener; después se elimina el dispositivo perdido y se cambian las claves.",
+  "Recover the admin key": "Recuperar la clave de administrador",
+  "Your cloud recovery has no copy of the admin key": "Tu recuperación en la nube no tiene copia de la clave de administrador",
+  "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "Ningún dispositivo puede crear una clave de administrador nueva: un dispositivo administrador no puede, a propósito, para que un teléfono robado nunca se haga con tu cuenta. Tus servidores y apps siguen funcionando, y los dispositivos administradores pueden hacer todo salvo cambiar la clave de la cuenta o la de administrador y añadir o quitar administradores. Puedes eliminar el dispositivo perdido de la cuenta, pero la clave de administrador que tiene sigue funcionando en tus servidores. Para dejarlo fuera del todo, encuentra el dispositivo o lleva tus servidores a una cuenta nueva: haz una copia de cada servidor y restáurala en la cuenta nueva.",
+  "Which device did you lose?": "¿Qué dispositivo perdiste?"
 }

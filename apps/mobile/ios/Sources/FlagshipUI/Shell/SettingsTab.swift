@@ -19,6 +19,8 @@ public struct SettingsTab: View {
     @State private var path: [SettingsRoute] = []
     @State private var pqLabels: [String: String] = [:]
     @State private var vm: SettingsViewModel?
+    /// Recovering the admin key after its device is lost (docs/account-key-rotation.md).
+    @State private var adminKeyRecovery: AdminKeyRecoveryModel?
     @State private var replaceVm: ReplaceDeviceViewModel?
     /// SEC-REPAIR-001: "Update account recovery" from the quiet Settings row.
     @State private var recoveryUpdate: RecoveryUpdateViewModel?
@@ -31,7 +33,9 @@ public struct SettingsTab: View {
     /// "Change your account key" for the device being removed (docs/account-key-rotation.md).
     @State private var changeKeyVm: RotateAccountKeyViewModel?
 
-    private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice) {
+    private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice) { openChangeAccountKey(for: device, removedHoldsRoot: false) }
+
+    private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice, removedHoldsRoot: Bool) {
         guard let user = app.currentUser, let deviceId = app.activeProfile?.deviceId else { return }
         let servers = app.placementPods.map { RotateAccountKeyViewModel.Server(name: $0.name, fqdn: $0.fqdn) }
         let clients = podClients
@@ -42,7 +46,7 @@ public struct SettingsTab: View {
             deps: .live(server: server, statusOf: { s in
                 let client = await clients.client(forFqdn: s.fqdn)
                 return try? await client.accountKeyStatus().status
-            }, selfName: { name }))
+            }, selfName: { name }), removedHoldsRoot: removedHoldsRoot)
     }
 
     public init() {}
@@ -291,7 +295,9 @@ public struct SettingsTab: View {
                         guard let user = app.currentUser else { return }
                         recoveryUpdate = RecoveryUpdateViewModel(username: user, client: server,
                                                                  webAuthn: RecoveryWebAuthn.provider(username: user))
-                    }
+                    },
+                    adminKeyRecovery: app.isDemoAccount ? nil : adminKeyRecovery,
+                    onLostAdminKeyRotate: { device in openChangeAccountKey(for: device, removedHoldsRoot: true) }
                 )
                 .sheet(isPresented: Binding(get: { recoveryUpdate != nil }, set: { if !$0 { recoveryUpdate = nil } })) {
                     if let vm = recoveryUpdate {
@@ -341,6 +347,11 @@ public struct SettingsTab: View {
                 )
             }
             if case .idle = vm?.browserSessions { await vm?.load() }
+            if adminKeyRecovery == nil, let user = app.currentUser {
+                let srv = server
+                adminKeyRecovery = AdminKeyRecoveryModel(server: srv, username: user, isAdmin: { Keystore.isAdminDevice },
+                                                         accountHasAdminRoot: { ((try? await srv.pinnedAdminRoot(username: user)) ?? nil).map { !$0.isEmpty && $0 != "none" } ?? false })
+            }
         }
         .task {
             await refreshCompanionPendingCount()

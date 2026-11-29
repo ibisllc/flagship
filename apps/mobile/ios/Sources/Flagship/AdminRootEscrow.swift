@@ -54,6 +54,23 @@ public enum AdminRootEscrow {
         return combined.base64EncodedString()
     }
 
+    /// The raw wrap key for the admin root under this passkey's PRF output, kept while `.com` holds the escrow back for
+    /// its wait (docs/account-key-rotation.md "Lost the device that held the admin key").
+    public static func wrapKey(prfSecret: Data) -> Data {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: prfSecret), salt: escrowSalt, info: Data(), outputByteCount: 32)
+            .withUnsafeBytes { Data($0) }
+    }
+
+    /// `unwrapFromEscrow` with the wrap key itself.
+    public static func unwrap(base64: String, wrapKey: Data) throws -> Data {
+        guard let combined = Data(base64Encoded: base64) else { throw AdminRootEscrowError.base64Decode }
+        do {
+            return try AES.GCM.open(try AES.GCM.SealedBox(combined: combined), using: SymmetricKey(data: wrapKey))
+        } catch {
+            throw AdminRootEscrowError.unwrapFailed(String(describing: error))
+        }
+    }
+
     /// Reverse of `wrapForEscrow` — recover the raw 32-byte admin-root seed.
     /// (Used by the deferred recovery-rotation path; provided now so the escrow
     /// round-trips end-to-end and is unit-testable.)

@@ -374,6 +374,18 @@ public struct Keystore {
         try? keychainWrite(account: slot, data: data, sync: .deviceLocal)
     }
 
+    /// This device's admin-key recovery request for `username` (docs/account-key-rotation.md "Lost the device that held
+    /// the admin key"): the request key and the passkey's wrap key until the release. Device-local, never synced.
+    public static func adminKeyRecoveryItem(_ username: String) -> Data? {
+        keychainRead(account: account("com.flagship.admin-key-recovery", profile: username.lowercased()))
+    }
+
+    public static func setAdminKeyRecoveryItem(_ username: String, _ data: Data?) {
+        let slot = account("com.flagship.admin-key-recovery", profile: username.lowercased())
+        guard let data else { keychainDelete(account: slot); return }
+        try? keychainWrite(account: slot, data: data, sync: .deviceLocal)
+    }
+
     public static func accountDeviceSigningKey(
         umk: Data,
         accountId: String,

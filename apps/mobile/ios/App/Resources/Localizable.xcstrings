@@ -170793,6 +170793,703 @@
           }
         }
       }
+    },
+    "Reject the recovery of the admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazar la recuperación de la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refuser la récupération de la clé d'administration"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung des Admin-Schlüssels ablehnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar a recuperação da chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーのリカバリーを拒否"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝管理员密钥的恢复"
+          }
+        }
+      }
+    },
+    "The admin key could not be recovered. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo recuperar la clave de administrador. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé d'administration n'a pas pu être récupérée. Réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Admin-Schlüssel konnte nicht wiederhergestellt werden. Versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível recuperar a chave de administrador. Tente de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーを取り戻せませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复管理员密钥。请重试。"
+          }
+        }
+      }
+    },
+    "Recovering the admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperando la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération de la clé d'administration"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin-Schlüssel wird wiederhergestellt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperando a chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーを取り戻しています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复管理员密钥"
+          }
+        }
+      }
+    },
+    "The admin key comes back on %@, unless an admin device rejects it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clave de administrador vuelve el %@, salvo que un dispositivo administrador lo rechace."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé d'administration revient le %@, sauf si un appareil administrateur refuse."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Admin-Schlüssel kommt am %@ zurück, außer ein Admin-Gerät lehnt ab."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave de administrador volta em %@, a menos que um dispositivo administrador recuse."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者デバイスが拒否しない限り、管理者キーは %@ に戻ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除非有管理员设备拒绝，管理员密钥将于 %@ 取回。"
+          }
+        }
+      }
+    },
+    "The wait is over. Finish to remove the lost device and change the account key and the admin key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La espera terminó. Finaliza para eliminar el dispositivo perdido y cambiar la clave de la cuenta y la de administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'attente est terminée. Terminez pour retirer l'appareil perdu et changer la clé du compte et la clé d'administration."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wartezeit ist vorbei. Schließe ab, um das verlorene Gerät zu entfernen und den Kontoschlüssel und den Admin-Schlüssel zu ändern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A espera terminou. Conclua para remover o dispositivo perdido e trocar a chave da conta e a de administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待機は終わりました。完了すると、なくしたデバイスを削除し、アカウントキーと管理者キーを変更します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待已结束。完成后将移除丢失的设备，并更换账户密钥和管理员密钥。"
+          }
+        }
+      }
+    },
+    "Finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abschließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
+        }
+      }
+    },
+    "Stop the recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener la recuperación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter la récupération"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung stoppen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interromper a recuperação"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リカバリーを中止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止恢复"
+          }
+        }
+      }
+    },
+    "An admin device rejected the recovery of the admin key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un dispositivo administrador rechazó la recuperación de la clave de administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un appareil administrateur a refusé la récupération de la clé d'administration."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Admin-Gerät hat die Wiederherstellung des Admin-Schlüssels abgelehnt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um dispositivo administrador recusou a recuperação da chave de administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者デバイスが管理者キーのリカバリーを拒否しました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台管理员设备拒绝了管理员密钥的恢复。"
+          }
+        }
+      }
+    },
+    "A device asked to recover the admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un dispositivo pidió recuperar la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un appareil a demandé à récupérer la clé d'administration"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Gerät möchte den Admin-Schlüssel wiederherstellen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um dispositivo pediu para recuperar a chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイスが管理者キーのリカバリーを求めています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有设备请求恢复管理员密钥"
+          }
+        }
+      }
+    },
+    "If nobody rejects it, that device gets the admin key on %@ and can then remove your other devices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si nadie lo rechaza, ese dispositivo recibe la clave de administrador el %@ y después puede eliminar tus otros dispositivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si personne ne refuse, cet appareil reçoit la clé d'administration le %@ et peut ensuite retirer vos autres appareils."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn niemand ablehnt, erhält dieses Gerät am %@ den Admin-Schlüssel und kann dann deine anderen Geräte entfernen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ninguém recusar, esse dispositivo recebe a chave de administrador em %@ e depois pode remover seus outros dispositivos."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰も拒否しなければ、そのデバイスは %@ に管理者キーを受け取り、あなたのほかのデバイスを削除できるようになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果无人拒绝，该设备将于 %@ 获得管理员密钥，随后可以移除你的其他设备。"
+          }
+        }
+      }
+    },
+    "Reject": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refuser"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ablehnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒否"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝"
+          }
+        }
+      }
+    },
+    "Lost the device with the admin key?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Perdiste el dispositivo con la clave de administrador?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez perdu l'appareil qui détient la clé d'administration ?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerät mit dem Admin-Schlüssel verloren?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perdeu o dispositivo com a chave de administrador?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーのあるデバイスをなくしましたか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢失了持有管理员密钥的设备？"
+          }
+        }
+      }
+    },
+    "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera la clave de administrador desde tu recuperación en la nube. Vuelve tras una espera de 3 días, que cualquier dispositivo administrador puede detener; después se elimina el dispositivo perdido y se cambian las claves."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérez la clé d'administration depuis votre récupération dans le cloud. Elle revient après une attente de 3 jours, que tout appareil administrateur peut arrêter ; ensuite, l'appareil perdu est retiré et les clés sont changées."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hol dir den Admin-Schlüssel aus deiner Cloud-Wiederherstellung zurück. Er kommt nach einer Wartezeit von 3 Tagen zurück, die jedes Admin-Gerät stoppen kann; danach wird das verlorene Gerät entfernt und die Schlüssel werden geändert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupere a chave de administrador pela sua recuperação na nuvem. Ela volta após uma espera de 3 dias, que qualquer dispositivo administrador pode interromper; depois, o dispositivo perdido é removido e as chaves são trocadas."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーから管理者キーを取り戻します。3日間の待機の後に戻り、その間はどの管理者デバイスでも止められます。その後、なくしたデバイスが削除され、キーが変更されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从云恢复中取回管理员密钥。需等待 3 天，期间任何管理员设备都可以阻止；之后会移除丢失的设备并更换密钥。"
+          }
+        }
+      }
+    },
+    "Recover the admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupérer la clé d'administration"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin-Schlüssel wiederherstellen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recuperar a chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーを取り戻す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复管理员密钥"
+          }
+        }
+      }
+    },
+    "Your cloud recovery has no copy of the admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu recuperación en la nube no tiene copia de la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre récupération dans le cloud n'a pas de copie de la clé d'administration"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Cloud-Wiederherstellung hat keine Kopie des Admin-Schlüssels"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua recuperação na nuvem não tem cópia da chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーに管理者キーのコピーがありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的云恢复中没有管理员密钥的副本"
+          }
+        }
+      }
+    },
+    "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún dispositivo puede crear una clave de administrador nueva: un dispositivo administrador no puede, a propósito, para que un teléfono robado nunca se haga con tu cuenta. Tus servidores y apps siguen funcionando, y los dispositivos administradores pueden hacer todo salvo cambiar la clave de la cuenta o la de administrador y añadir o quitar administradores. Puedes eliminar el dispositivo perdido de la cuenta, pero la clave de administrador que tiene sigue funcionando en tus servidores. Para dejarlo fuera del todo, encuentra el dispositivo o lleva tus servidores a una cuenta nueva: haz una copia de cada servidor y restáurala en la cuenta nueva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun appareil ne peut créer une nouvelle clé d'administration : un appareil administrateur ne le peut pas, à dessein, pour qu'un téléphone volé ne puisse jamais prendre votre compte. Vos serveurs et vos apps continuent de fonctionner, et les appareils administrateurs peuvent tout faire sauf changer la clé du compte ou la clé d'administration et ajouter ou retirer des administrateurs. Vous pouvez retirer l'appareil perdu du compte, mais la clé d'administration qu'il détient fonctionne toujours sur vos serveurs. Pour l'écarter définitivement, retrouvez l'appareil ou déplacez vos serveurs vers un nouveau compte : sauvegardez chaque serveur et restaurez-le dans le nouveau compte."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Gerät kann einen neuen Admin-Schlüssel erstellen: Ein Admin-Gerät kann es absichtlich nicht, damit ein gestohlenes Telefon dein Konto nie übernehmen kann. Deine Server und Apps laufen weiter, und Admin-Geräte können alles außer den Kontoschlüssel oder den Admin-Schlüssel zu ändern und Admins hinzuzufügen oder zu entfernen. Du kannst das verlorene Gerät aus dem Konto entfernen, aber der Admin-Schlüssel darauf funktioniert auf deinen Servern weiter. Um es endgültig auszuschließen, finde das Gerät oder zieh deine Server in ein neues Konto um: Sichere jeden Server und stelle ihn im neuen Konto wieder her."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum dispositivo pode criar uma nova chave de administrador: um dispositivo administrador não pode, de propósito, para que um celular roubado nunca tome sua conta. Seus servidores e apps continuam funcionando, e os dispositivos administradores podem fazer tudo, exceto trocar a chave da conta ou a de administrador e adicionar ou remover administradores. Você pode remover o dispositivo perdido da conta, mas a chave de administrador que ele tem continua valendo nos seus servidores. Para tirá-lo de vez, encontre o dispositivo ou leve seus servidores para uma conta nova: faça backup de cada servidor e restaure-o na conta nova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい管理者キーを作れるデバイスはありません。盗まれた電話がアカウントを乗っ取れないよう、管理者デバイスでも作れない設計です。サーバーとアプリはそのまま動き、管理者デバイスは、アカウントキーや管理者キーの変更と管理者の追加・削除以外はすべて行えます。なくしたデバイスをアカウントから削除することはできますが、そのデバイスにある管理者キーはサーバー上で有効なままです。完全に締め出すには、デバイスを見つけるか、サーバーを新しいアカウントに移してください。各サーバーをバックアップし、新しいアカウントに復元します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有设备能创建新的管理员密钥：管理员设备也不能，这是有意的设计，这样被盗的手机永远无法接管你的账户。你的服务器和应用会继续运行，管理员设备仍可执行除更换账户密钥或管理员密钥、添加或移除管理员以外的所有操作。你可以将丢失的设备从账户中移除，但它持有的管理员密钥在你的服务器上仍然有效。要彻底排除它，请找到该设备，或将服务器迁移到新账户：备份每台服务器，并在新账户中恢复。"
+          }
+        }
+      }
+    },
+    "Which device did you lose?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué dispositivo perdiste?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel appareil avez-vous perdu ?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welches Gerät hast du verloren?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual dispositivo você perdeu?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "なくしたデバイスはどれですか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你丢失的是哪台设备？"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

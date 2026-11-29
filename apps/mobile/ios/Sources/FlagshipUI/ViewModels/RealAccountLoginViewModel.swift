@@ -231,6 +231,12 @@ public final class RealAccountLoginViewModel {
             return
         }
         adoptRegisteredIrk(seed: seed, registeredPubHex: recoveryVM.registeredIrkPubHex)
+        // The admin root `.com` held back: ask for it now, while the recovery proof is fresh. It comes back after a
+        // wait any admin device can stop (Trusted devices shows it). Best effort.
+        if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
+            await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
+                                                digestHex: recoveryVM.adminRootDigestHex)
+        }
         // A record `.com` released on the passphrase alone: Home offers once to update it, with the
         // passphrase just typed (kept in memory only).
         if recoveryVM.recoveredRecordNeedsPasskeyUpdate {
@@ -417,6 +423,10 @@ public final class RealAccountLoginViewModel {
             return
         }
         adoptRegisteredIrk(seed: seed, registeredPubHex: recoveryVM.registeredIrkPubHex)
+        if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
+            await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
+                                                digestHex: recoveryVM.adminRootDigestHex)
+        }
         // A record `.com` released on the passphrase alone: Home offers once to update it, with the
         // passphrase just typed (kept in memory only).
         if recoveryVM.recoveredRecordNeedsPasskeyUpdate {

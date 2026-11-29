@@ -4164,5 +4164,22 @@
   "Turn on now": "立即开启",
   "Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.": "抗量子保护已开启。浏览器和 AI 提供商继续以传统保护访问。",
   "Turn on quantum-safe protection": "开启抗量子保护",
-  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "浏览器以传统保护连接你的服务器：抗量子服务器将浏览器作为已标明的例外允许。Flagship 应用是抗量子的。"
+  "A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.": "浏览器以传统保护连接你的服务器：抗量子服务器将浏览器作为已标明的例外允许。Flagship 应用是抗量子的。",
+  "Reject the recovery of the admin key": "拒绝管理员密钥的恢复",
+  "The admin key could not be recovered. Try again.": "无法恢复管理员密钥。请重试。",
+  "Recovering the admin key": "正在恢复管理员密钥",
+  "The admin key comes back on %@, unless an admin device rejects it.": "除非有管理员设备拒绝，管理员密钥将于 %@ 取回。",
+  "The wait is over. Finish to remove the lost device and change the account key and the admin key.": "等待已结束。完成后将移除丢失的设备，并更换账户密钥和管理员密钥。",
+  "Finish": "完成",
+  "Stop the recovery": "停止恢复",
+  "An admin device rejected the recovery of the admin key.": "一台管理员设备拒绝了管理员密钥的恢复。",
+  "A device asked to recover the admin key": "有设备请求恢复管理员密钥",
+  "If nobody rejects it, that device gets the admin key on %@ and can then remove your other devices.": "如果无人拒绝，该设备将于 %@ 获得管理员密钥，随后可以移除你的其他设备。",
+  "Reject": "拒绝",
+  "Lost the device with the admin key?": "丢失了持有管理员密钥的设备？",
+  "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": "从云恢复中取回管理员密钥。需等待 3 天，期间任何管理员设备都可以阻止；之后会移除丢失的设备并更换密钥。",
+  "Recover the admin key": "恢复管理员密钥",
+  "Your cloud recovery has no copy of the admin key": "你的云恢复中没有管理员密钥的副本",
+  "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": "没有设备能创建新的管理员密钥：管理员设备也不能，这是有意的设计，这样被盗的手机永远无法接管你的账户。你的服务器和应用会继续运行，管理员设备仍可执行除更换账户密钥或管理员密钥、添加或移除管理员以外的所有操作。你可以将丢失的设备从账户中移除，但它持有的管理员密钥在你的服务器上仍然有效。要彻底排除它，请找到该设备，或将服务器迁移到新账户：备份每台服务器，并在新账户中恢复。",
+  "Which device did you lose?": "你丢失的是哪台设备？"
 }

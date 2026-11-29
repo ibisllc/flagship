@@ -133,6 +133,8 @@ public final class RotateAccountKeyViewModel {
     private let removedName: String
     private let servers: [Server]
     private let deps: Deps
+    /// The removed device held the bare admin root (lost; the root came back from the escrow): the root rotates too.
+    private let removedHoldsRoot: Bool
 
     private var plan: AccountKeyRotationFlow.Plan?
     private var oldUmk: Data?
@@ -156,7 +158,8 @@ public final class RotateAccountKeyViewModel {
     public static func noReceiveKeyLine(_ name: String) -> String { String(localized: "\(name): it can't receive the new key safely") }
 
     public init(server: any FlagshipServerClient, username: String, deviceId: String, removedDeviceId: String, removedName: String,
-                servers: [Server], deps: Deps) {
+                servers: [Server], deps: Deps, removedHoldsRoot: Bool = false) {
+        self.removedHoldsRoot = removedHoldsRoot
         self.server = server; self.username = username.lowercased(); self.deviceId = deviceId.lowercased()
         self.removedDeviceId = removedDeviceId.lowercased(); self.removedName = removedName; self.servers = servers; self.deps = deps
     }
@@ -189,7 +192,8 @@ public final class RotateAccountKeyViewModel {
                              createdAt: d.createdAt, scopes: scopes, grantSignerRoot: signer, receiveKey: receive[id])
             }
             let plan = try AccountKeyRotationFlow.plan(devices: devices, selfDeviceId: deviceId, removedDeviceId: removedDeviceId,
-                                                        oldUmk: [UInt8](umk), accountName: username, strict: deps.strict(username))
+                                                        oldUmk: [UInt8](umk), accountName: username, strict: deps.strict(username),
+                                                        removedHoldsRoot: removedHoldsRoot)
             self.plan = plan
             let directoryKey = try AccountMetadata.deriveDeviceDirectoryKey(umk: umk)
             if let p = dir.accountProfile, let name = try? AccountMetadata.decrypt(
