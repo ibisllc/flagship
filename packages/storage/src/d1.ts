@@ -5750,14 +5750,11 @@ export class D1NameChangeStorage implements NameChangeStorage {
     ) {
       return { ok: false, reason: "renaming an account with quantum-safe protection isn't available yet" };
     }
-    // A voi.ci page lives at voi.ci/<name> under a signed index, and Messages names the page; moving the account
-    // would strand both, so a rename waits until the page and Messages can move with it.
-    if (
-      (tables.has("voici_pages") && (await pqHeld("SELECT 1 AS hit FROM voici_pages WHERE username = ?1 LIMIT 1"))) ||
-      (tables.has("voici_drafts") && (await pqHeld("SELECT 1 AS hit FROM voici_drafts WHERE username = ?1 LIMIT 1"))) ||
-      (tables.has("messages_state") && (await pqHeld("SELECT 1 AS hit FROM messages_state WHERE username = ?1 LIMIT 1")))
-    ) {
-      return { ok: false, reason: "renaming an account with a voi.ci page or Messages isn't available yet" };
+    // The voi.ci page, its pieces and the sealed Messages state move with the account; the renaming device signs the
+    // page's index and seals the state again under the new name. A draft post another device sent for the page is
+    // signed and sealed for the old name by that device, so a rename waits until the page's drafts are published.
+    if (tables.has("voici_drafts") && (await pqHeld("SELECT 1 AS hit FROM voici_drafts WHERE username = ?1 LIMIT 1"))) {
+      return { ok: false, reason: "drafts-pending: publish or discard the posts waiting for your voi.ci page first" };
     }
     const others = cols.filter((c) => c !== "username");
     const present = RENAMED_ACCOUNT_COLUMNS.filter(([t]) => tables.has(t));

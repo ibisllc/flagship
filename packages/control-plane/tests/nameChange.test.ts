@@ -154,6 +154,27 @@ describe("POST /api/account/name-change", () => {
     expect(vouchers).toBeDefined();
   });
 
+  it("drafts waiting for the page refuse with their own code; a rename drops the old name's page index", async () => {
+    const { deps, voucher } = await setup();
+    const code = await voucher("name-change");
+    const drafts: NameChangeDeps = {
+      ...deps,
+      nameChanges: {
+        ...deps.nameChanges,
+        renameAccount: async () => ({ ok: false, reason: "drafts-pending: publish or discard the posts waiting for your voi.ci page first" }),
+        countSince: async () => 0,
+        history: async () => [],
+      },
+    };
+    const r = await handleNameChange(drafts, rename("acme-tools", code));
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "voici-drafts-pending", error: "publish or discard the posts waiting for your voi.ci page first" });
+    const after: string[] = [];
+    const ok = await handleNameChange({ ...deps, afterRename: async (o, n) => void after.push(`${o}->${n}`) }, rename("acme-tools", code));
+    expect(ok.status).toBe(200);
+    expect(after).toEqual(["fresh-poppy->acme-tools"]);
+  });
+
   it("(2) applies the grammar and the reserved list", async () => {
     const { deps, voucher } = await setup();
     expect((await handleNameChange(deps, rename("admin", await voucher("name-change")))).status).toBe(400);

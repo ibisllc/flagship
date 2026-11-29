@@ -374,6 +374,7 @@ import {
   handleOrgSeatGrant,
   handleOrgSeatsGet,
   handleOrgVeto,
+  voiciIndexKey,
 } from "@flagship/control-plane";
 import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
 import {
@@ -384,7 +385,7 @@ import {
 } from "@flagship/boot-core";
 import { InProcessDirectoryClient, InProcessNotifyPipe } from "./bootInProcess.js";
 import { buildPushUserDevices } from "./pushUserDevices.js";
-import { deleteVoiciAccount, voiciEnabled, voiciPagesDeps, type VoiciEnv } from "./voiciRoutes.js";
+import { deleteVoiciAccount, purgeVoiciFiles, voiciEnabled, voiciPagesDeps, type VoiciEnv } from "./voiciRoutes.js";
 import {
   workerCaTrustChain,
   caEnforceFromEnv,
@@ -1553,6 +1554,13 @@ export async function tryControlPlane(
       window: parseDibsWindow(env.DIBS_WINDOW_START, env.DIBS_WINDOW_END),
       fetch: (url: string, init?: Parameters<DibsFetch>[1]) => fetch(url, init),
       ...(env.SERVICES_APEX ? { apex: env.SERVICES_APEX } : {}),
+      // voi.ci/<old> goes dark with the rename: its index leaves R2 and files.voi.ci; the renaming device publishes
+      // the page again under the new name.
+      afterRename: async (oldUsername: string) => {
+        if (!env.VOICI) return;
+        await env.VOICI.delete(voiciIndexKey(oldUsername));
+        await purgeVoiciFiles(env, [voiciIndexKey(oldUsername)]);
+      },
     };
     const body = await readJson(request);
     return finish(

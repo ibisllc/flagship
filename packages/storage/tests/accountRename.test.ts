@@ -243,21 +243,29 @@ describe("D1NameChangeStorage.renameAccount", () => {
     expect((await new D1NameChangeStorage(db).renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).ok).toBe(true);
   });
 
-  it("refuses while the account has a voi.ci page or Messages, changing nothing", async () => {
-    for (const insert of [
-      `INSERT INTO voici_pages (username, page_id, seq, issued_at, accepts_messages, inbox_epoch, owner_sign_pub, index_json, published_at) VALUES ('fresh-poppy', 'p1', 1, 1, 0, 1, 'aa', '{}', 1)`,
-      `INSERT INTO messages_state (username, version, blob, updated_at) VALUES ('fresh-poppy', 1, 'x', 1)`,
-    ]) {
-      db = createSqliteD1();
-      seed(db, "fresh-poppy");
-      db.raw.exec(insert);
-      const s = new D1NameChangeStorage(db);
-      expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({
-        ok: false,
-        reason: "renaming an account with a voi.ci page or Messages isn't available yet",
-      });
-      expect(await s.history(AID)).toEqual([]);
-    }
+  it("moves the voi.ci page, its pieces and the Messages state; refuses while drafts wait, changing nothing", async () => {
+    const one = (d: NonNullable<typeof db>, sql: string) => d.raw.prepare(sql).get() as Record<string, unknown> | undefined;
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    db.raw.exec(
+      `INSERT INTO voici_pages (username, page_id, seq, issued_at, accepts_messages, inbox_epoch, owner_sign_pub, index_json, published_at) VALUES ('fresh-poppy', 'p1', 3, 1, 0, 1, 'aa', '{"seq":3}', 1);
+       INSERT INTO voici_pieces (page_id, sha256, username, size, jpeg, uploaded_at) VALUES ('p1', '${"ab".repeat(32)}', 'fresh-poppy', 10, 0, 1);
+       INSERT INTO messages_state (username, version, blob, updated_at) VALUES ('fresh-poppy', 4, 'x', 1);`,
+    );
+    expect((await new D1NameChangeStorage(db).renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).ok).toBe(true);
+    expect(one(db, "SELECT username, page_id, seq, index_json FROM voici_pages")).toEqual({ username: "acme", page_id: "p1", seq: 3, index_json: '{"seq":3}' });
+    expect(one(db, "SELECT username FROM voici_pieces")).toEqual({ username: "acme" });
+    expect(one(db, "SELECT username, version FROM messages_state")).toEqual({ username: "acme", version: 4 });
+
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    db.raw.exec(`INSERT INTO voici_drafts (username, op_id, device_pub, envelope, size, created_at) VALUES ('fresh-poppy', 'op1', 'aa', '{}', 2, 1)`);
+    const s = new D1NameChangeStorage(db);
+    expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({
+      ok: false,
+      reason: "drafts-pending: publish or discard the posts waiting for your voi.ci page first",
+    });
+    expect(await s.history(AID)).toEqual([]);
   });
 
   describe("the names registry moves in the same batch", () => {

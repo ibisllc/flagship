@@ -16813,5 +16813,9 @@
   "The admin key went to the device that recovered it": {
     "en": "The admin key went to the device that recovered it",
     "ctx": "webapp/lib/auditLog.js:55"
+  },
+  "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.": {
+    "en": "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.",
+    "ctx": "webapp/lib/chooseName.js:175"
   }
 }

@@ -122,9 +122,10 @@ export function boxScopeSha256(serverFqdn, account) {
   const fqdn = String(serverFqdn ?? "").toLowerCase();
   const acct = String(account ?? "").toLowerCase();
   const server = fqdn.split(".")[0] ?? "";
-  const apex = fqdn.slice(`${server}.${acct}.`.length);
-  if (!server || !apex || fqdn !== `${server}.${acct}.${apex}`) throw new Error("not a server of this account");
-  const lines = [`control ${fqdn}`, `apps *.${fqdn}`, `apps *.${acct}.${apex}`].sort();
+  const apex = fqdn.slice(server.length + acct.length + 2);
+  if (!server || !apex || fqdn !== [server, acct, apex].join(".")) throw new Error("not a server of this account");
+  // The box's name list in canonical form: "<class> <name>" lines, sorted.
+  const lines = [["control", fqdn], ["apps", "*." + fqdn], ["apps", ["*", acct, apex].join(".")]].map((l) => l.join(" ")).sort();
   return bytesToHex(sha256(new TextEncoder().encode(lines.join("\n"))));
 }
 

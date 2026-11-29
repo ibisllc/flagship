@@ -1088,3 +1088,79 @@ export async function saveCallHours(hours, deps = {}) {
   }
   throw new VoiciError("state-conflict");
 }
+
+// ── after a rename (docs/naming-recovery-and-name-change.md §5) ────────────
+
+/**
+ * The renaming device, once `.com` moved the account to `newName` (the session already holds it): the page's index,
+ * still signed for `oldName`, is signed again for the new name one seq up (same pageId, keys and pieces; the share
+ * card, which shows the old name, is left out until the next edit), and the sealed Messages state and call hours are
+ * sealed again for the new name. Each step is skipped when already done (a resume), and never throws: returns what
+ * was done, `{page, state, calls}`.
+ */
+export async function carryVoiciToNewName({ oldName, newName }, deps = {}) {
+  const c = ctx(deps);
+  const o = String(oldName).toLowerCase();
+  const n = String(newName).toLowerCase();
+  const out = { page: false, state: false, calls: false };
+  try {
+    out.page = await republishRenamedPage(o, n, c, deps);
+  } catch {
+    /* the page stays dark at the new name until the owner's next publish */
+  }
+  try {
+    out.state = await resealRenamed(c, n, "messages-state", deriveMessagesStateKey(umkOf(c)), (k, u, b) => openMessagesState(k, u, b), (k, u, v, s) => sealMessagesState(k, u, v, s), o);
+  } catch {
+    /* unreadable under the new name until sealed again */
+  }
+  try {
+    out.calls = await resealRenamed(c, n, "voici-call-settings", deriveVoiciCallSettingsKey(umkOf(c)), (k, u, b) => openVoiciCallSettings(k, u, b), (k, u, v, s) => sealVoiciCallSettings(k, u, v, s), o);
+  } catch {
+    /* calls ring any time until the hours are saved again */
+  }
+  return out;
+}
+
+async function republishRenamedPage(o, n, c, deps) {
+  const r = await c.fetch(`${c.apex}/api/voici/pages/${encodeURIComponent(n)}`, { cache: "no-store" });
+  if (r.status === 404) return false;
+  if (!r.ok) throw await readError(r);
+  const raw = (await r.json())?.index;
+  if (raw?.username === n) return false;
+  const keys = deps.accountKeys ?? (await fetchAccountKeys(n, deps));
+  const checked = checkVoiciPageIndex(raw, { username: o, sensitiveKind: keys.kind, sensitivePub: keys.pub });
+  if (!checked.ok) throw new VoiciError("page-unverified", { reason: checked.code });
+  const signer = deps.signer ?? (await ownPageSigner(deps));
+  if (!signer || signer.kind !== keys.kind || signer.pub !== keys.pub) return false;
+  const { kind: _kind, version: _version, signature: _sig, ...prev } = checked.index;
+  const body = { ...prev, username: n, seq: prev.seq + 1, issuedAt: c.now(), pieces: prev.pieces.filter((p) => p.role !== "share"), signerKind: signer.kind, signerPub: signer.pub };
+  const signature = await signer.sign(canonicalVoiciPageIndex(body));
+  const index = { kind: "VoiciPage", version: body.acceptsCalls !== undefined ? 2 : 1, ...body, signature };
+  const p = await c.fetch(`${c.apex}/api/voici/pages/${encodeURIComponent(n)}/publish`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ index }),
+  });
+  if (!p.ok) throw await readError(p);
+  return true;
+}
+
+/** Opens the blob at `/api/accounts/<n>/<lane>` sealed for the old name and seals it for the new one, version + 1. */
+async function resealRenamed(c, n, lane, key, open, seal, o) {
+  const r = await c.readFetch(`${c.apex}/api/accounts/${encodeURIComponent(n)}/${lane}`, { cache: "no-store" }, { username: n });
+  if (r.status === 404) return false;
+  if (!r.ok) throw await readError(r);
+  const body = await r.json();
+  const blob = body?.state === undefined ? body : body.state;
+  if (!blob || open(key, n, blob)) return false;
+  const value = open(key, o, blob);
+  if (!value) return false;
+  const path = `/api/accounts/${n}/${lane}`;
+  const w = await c.fetch(`${c.apex}${path}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...(await deviceHeaders(c, "PUT", path)) },
+    body: JSON.stringify(seal(key, n, blob.version + 1, value)),
+  });
+  if (!w.ok) throw await readError(w);
+  return true;
+}

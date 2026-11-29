@@ -82,6 +82,8 @@ export interface NameChangeBlindVouchers {
 }
 
 export interface NameChangeDeps {
+  /** After a committed rename: drops what lives outside D1 under the old name (the voi.ci page's R2 index). */
+  afterRename?: (oldUsername: string, newUsername: string) => Promise<void>;
   usernames: UsernameStorage;
   nameChanges: NameChangeStorage;
   vouchers: VoucherStorage;
@@ -359,9 +361,17 @@ export async function handleNameChange(
   }
   if (!renamed.ok) {
     await refund();
-    const code = /taken/.test(renamed.reason) ? "taken" : /quantum|voi\.ci|Messages/.test(renamed.reason) ? "rename-unavailable" : "rename-failed";
-    return { status: 409, body: { error: renamed.reason, code } };
+    const code = /taken/.test(renamed.reason)
+      ? "taken"
+      : renamed.reason.startsWith("drafts-pending")
+        ? "voici-drafts-pending"
+        : /quantum|voi\.ci|Messages/.test(renamed.reason)
+          ? "rename-unavailable"
+          : "rename-failed";
+    return { status: 409, body: { error: renamed.reason.replace(/^drafts-pending: /, ""), code } };
   }
+  // What lives outside D1 under the old name (the voi.ci page's R2 index) goes dark at once. Best effort.
+  if (deps.afterRename) await deps.afterRename(oldUsername, newUsername).catch(() => {});
 
   if (grant) await spendNameGrant(grantDeps, grant.codeHash);
   if (a.kind === "dibs-claim") {

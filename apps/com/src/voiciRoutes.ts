@@ -593,6 +593,11 @@ export async function serveVoiciHost(request: Request, url: URL, env: VoiciEnv):
 // ── removal (takedown, account deletion) and upkeep ─────────────────────────
 
 /** Purges files.voi.ci URLs (Cloudflare API, 30 a call). Without the token and zone nothing is purged. */
+/** Purges these R2 keys from files.voi.ci. */
+export async function purgeVoiciFiles(env: VoiciEnv, paths: string[]): Promise<void> {
+  return purgeFiles(env, paths);
+}
+
 async function purgeFiles(env: VoiciEnv, paths: string[]): Promise<void> {
   if (!env.CLOUDFLARE_PURGE_TOKEN || !env.VOICI_FILES_ZONE_ID || paths.length === 0) return;
   const files = paths.map((p) => `${voiciFilesOrigin(env)}/${p}`);

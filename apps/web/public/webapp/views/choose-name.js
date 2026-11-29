@@ -22,6 +22,7 @@ import { signDirectAccessOrder } from "../lib/directAccess.js";
 import { signDirectNameOrder } from "../lib/directName.js";
 import { boxClient } from "../lib/api.js";
 import { carryServerPins } from "../lib/serverPins.js";
+import { carryVoiciToNewName, fetchAccountKeys } from "../lib/voiciOwner.js";
 import {
   carryOf,
   renamedServerName,
@@ -378,6 +379,11 @@ export async function liveChooseNameIo(session = getSession()) {
     async mintReadToken(newName) {
       clearAccountReadTokens();
       await mintAccountReadToken(newName).catch(() => null);
+    },
+    async carryVoici(oldName, newName) {
+      const keys = await fetchAccountKeys(newName);
+      const signer = keys.kind === "admin-root" ? { kind: "admin-root", pub: keys.pub, sign: async (b) => bytesToHex(await admin.sign(b)) } : undefined;
+      return carryVoiciToNewName({ oldName, newName }, { session, accountKeys: keys, ...(signer ? { signer } : {}) });
     },
     async readCarry(oldName) {
       const [serving, direct] = await Promise.all([fetchServing(oldName), fetchDirectState(oldName).catch(() => null)]);

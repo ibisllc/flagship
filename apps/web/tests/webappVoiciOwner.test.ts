@@ -22,6 +22,7 @@ import {
   isUnread,
   voiciWebOrigin,
   VOICI_FIRST_PUBLISH,
+  carryVoiciToNewName,
 } from "../public/webapp/lib/voiciOwner.js";
 import { approveSignIn, parseVoiciSignInLink, pagePseudonym, revokeSignedInSite } from "../public/webapp/lib/voiciSignIn.js";
 import { voiciErrorText } from "../public/webapp/lib/voiciCopy.js";
@@ -615,5 +616,47 @@ describe("the owner's call-back ring (privacy §2.12)", () => {
     expect(ringId).toMatch(/^[0-9a-f]{32}$/);
     expect(seen[0]!.url).toBe(`https://flagshipserver.com/api/voici/rings/${ringId}`);
     expect(seen[0]!.url).not.toContain(U);
+  });
+});
+
+describe("after the account is renamed", () => {
+  it("signs the page's index again for the new name, one seq up, and seals the Messages state again", async () => {
+    const com = fakeCom();
+    const profileOp = makeDraftOp("profile", { profile: { ...defaultVoiciProfile(U), displayName: "Alice", bio: "Hi" } }, { deviceId: "d", now: NOW - 10 });
+    await publishVoiciPage({ ops: [profileOp] }, deps(com, { published: null }));
+    const { emptyMessagesState } = await import("../public/webapp/lib/voiciMessages.js");
+    await updateMessagesState((st: any) => st, deps(com, { current: { state: emptyMessagesState(), version: 0 } }));
+    const old = com.state.index;
+    const oldBlob = com.state.blob;
+    expect(oldBlob?.version).toBe(1);
+    // `.com` moved the rows: the new name answers with what the old name held.
+    const N = "alice-new";
+    const sent: Array<{ path: string; body: any }> = [];
+    const json = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+    let blob = oldBlob;
+    const fetch = async (url: string, init: any = {}) => {
+      const path = new URL(url).pathname;
+      if (path === `/api/voici/pages/${N}` && (init.method ?? "GET") === "GET") return json(200, { index: old });
+      if (path === `/api/accounts/${N}/messages-state` && (init.method ?? "GET") === "GET") return json(200, blob);
+      if (path === `/api/accounts/${N}/voici-call-settings`) return json(404, { code: "not-found" });
+      sent.push({ path, body: JSON.parse(init.body) });
+      if (path.endsWith("/messages-state")) blob = JSON.parse(init.body);
+      return json(200, { ok: true });
+    };
+    const d = {
+      ...deps(com),
+      fetch,
+      readFetch: (url: string, init: unknown) => fetch(url, init as any),
+      session: { ...session, username: N },
+      profile: { ...profile, accountId: N },
+      accountKeys: { kind: "admin-root", pub: ADMIN_PUB, adminRootPub: ADMIN_PUB, irkPub: "11".repeat(32) },
+    };
+    expect(await carryVoiciToNewName({ oldName: U, newName: N }, d)).toEqual({ page: true, state: true, calls: false });
+    const published = sent.find((x) => x.path === `/api/voici/pages/${N}/publish`)!.body.index;
+    const r = P.checkVoiciPublish(published, { username: N, sensitiveKind: "admin-root", sensitivePub: ADMIN_PUB, storedSeq: old.seq, storedPageId: old.pageId, now: NOW });
+    expect(r.ok).toBe(true);
+    expect(published.pageId).toBe(old.pageId);
+    expect(published.pieces.some((p: any) => p.role === "share")).toBe(false);
+    expect(blob.version).toBe(2);
   });
 });

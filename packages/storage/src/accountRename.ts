@@ -86,6 +86,13 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   ["box_proxy_lane", "username"],
   ["service_aliases", "username"],
 
+  // The voi.ci page moves under its pageId (the R2 index at the old name is deleted after the rename); its signed index
+  // names the account, so the renaming device publishes it again, one seq up, under the new name. The sealed Messages
+  // state is opened and sealed again under the new name by the same device.
+  ["voici_pages", "username"],
+  ["voici_pieces", "username"],
+  ["messages_state", "username"],
+
   ["webauthn_recovery_records", "username"],
 ];
 
@@ -115,12 +122,9 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   // Serving authority and issuance (architecture v2): per box, or signed records naming the account.
   ["revocation_log", "account", "signed append-only log — history"],
   ["relay_log", "account", "signed append-only log — history"],
-  // voi.ci pages and Messages: the page's signed index lives at voi.ci/<name>; a rename is refused while the account
-  // has a page, drafts or Messages (D1NameChangeStorage.renameAccount).
-  ["voici_pages", "username", "voi.ci page — rename refused while the account has one"],
-  ["voici_pieces", "username", "pieces of the voi.ci page — rename refused while the account has a page"],
+  // voi.ci drafts: each is signed and sealed for the old name by the device that sent it; a rename is refused while
+  // the account has any (D1NameChangeStorage.renameAccount).
   ["voici_drafts", "username", "voi.ci page drafts — rename refused while the account has any"],
-  ["messages_state", "username", "Messages — rename refused while the account has set it up"],
   ["voici_reports", "username", "reports about a page — history"],
   ["abuse_reports", "account", "the account a report was resolved to at intake — history"],
   ["assurance_policy_changes", "account", "signed — names the account; rename refused while it holds a change"],

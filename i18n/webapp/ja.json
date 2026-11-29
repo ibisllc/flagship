@@ -4002,6 +4002,7 @@
   "Our privacy policy changed on {0}.": "プライバシーポリシーは{0}に変更されました。",
   "Read the policy": "ポリシーを読む",
   "Open this link when you create your account.": "アカウントを作成するときにこのリンクを開いてください。",
+  "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.": "先に voi.ci ページで待機中の投稿を公開するか破棄してください。アカウントの名前は {0} のままです。",
   "This link has expired. Ask for a new one.": "このリンクは期限切れです。新しいリンクを依頼してください。",
   "This link doesn't work any more. Ask for a new one.": "このリンクはもう使えません。新しいリンクを依頼してください。",
   "This name is held for the owner of {0}.com until {1}.": "この名前は {1} まで {0}.com の所有者のために確保されています。",

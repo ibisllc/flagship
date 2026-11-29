@@ -171,6 +171,8 @@ export function nameChoiceRefusalText(body, { wanted = "", kept = "", paidWith =
     return tr("Open this link when you create your account.");
   }
   switch (code) {
+    case "voici-drafts-pending":
+      return tr("Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.", kept);
     case "grant-expired":
       return tr("This link has expired. Ask for a new one.");
     case "grant-invalid":
@@ -391,6 +393,9 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
   //    orders again for the new server names and the derived names that end in the new account name. Best effort,
   //    one at a time: a server keeps the default setting (no time limit) until its policy arrives.
   if (carry) await reissueCarried(carry, { oldName, newName }, io);
+  // 8. The voi.ci page's index and the sealed Messages state and call hours name the account: signed and sealed again
+  //    under the new name (lib/voiciOwner.js carryVoiciToNewName). Best effort.
+  if (io.carryVoici) await io.carryVoici(oldName, newName).catch(() => null);
 }
 
 // ── what the rename drops, signed again ─────────────────────────────────────
