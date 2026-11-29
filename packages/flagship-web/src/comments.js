@@ -7,7 +7,7 @@
 //   sendVoiciComment(envelope, postId, {apiBase, fetch?}) -> {ok, status}|{ok:false, code, retryAfterSec?}
 //   fetchVoiciComments({apiBase, pageId, postId, ownerSignPub, since?, fetch?})
 //        -> {ok, items:[{msgId, from, text, sentAt}], next, more, open, removed, quotedBy}|{ok:false, code}
-//   fetchVoiciPageMeta({apiBase, username, fetch?}) -> {removedPosts:Set, comments:boolean}
+//   fetchVoiciPageMeta({apiBase, username, fetch?}) -> {removedPosts:Set, comments:boolean, quotedBy:Map, refNames:Map}
 //   buildCommentReport({pageId, postId, msgId, reason, note, session?, issuedAt?}) -> body of POST /api/voici/reports
 //   enableCommentAlerts({session, postId, apiBase, store, notice, win?, fetch?}) / commentAlertsOn(store, pageId, postId)
 
@@ -113,16 +113,26 @@ export async function fetchVoiciComments(o) {
   };
 }
 
-/** What `.com` says about a page beyond its signed index: posts Flagship took down, and whether comments are on. */
+/**
+ * What `.com` says about a page beyond its signed index: posts Flagship took down, whether comments are on, each
+ * post's "quoted by" count (Map postId → n), and the current name of each page its reposts and quotes name (Map
+ * pageId → username: a pageId is the page's for life, so a reference follows a rename, §15.1).
+ */
 export async function fetchVoiciPageMeta(o) {
   const f = o.fetch ?? globalThis.fetch.bind(globalThis);
+  const HEX32 = /^[0-9a-f]{32}$/;
+  const USER = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
   try {
     const res = await f(`${o.apiBase}/api/voici/pages/${o.username}/meta`, { ...NO_CREDS, method: "GET" });
     const j = res.ok ? await res.json() : null;
-    const ids = Array.isArray(j?.removedPosts) ? j.removedPosts.filter((x) => typeof x === "string" && /^[0-9a-f]{32}$/.test(x)) : [];
-    return { removedPosts: new Set(ids), comments: j?.comments === true };
+    const ids = Array.isArray(j?.removedPosts) ? j.removedPosts.filter((x) => typeof x === "string" && HEX32.test(x)) : [];
+    const quotedBy = new Map();
+    for (const [k, v] of Object.entries(j?.quotedBy && typeof j.quotedBy === "object" ? j.quotedBy : {})) if (HEX32.test(k) && Number.isSafeInteger(v) && v > 0) quotedBy.set(k, v);
+    const refNames = new Map();
+    for (const [k, v] of Object.entries(j?.refNames && typeof j.refNames === "object" ? j.refNames : {})) if (HEX32.test(k) && typeof v === "string" && USER.test(v)) refNames.set(k, v);
+    return { removedPosts: new Set(ids), comments: j?.comments === true, quotedBy, refNames };
   } catch {
-    return { removedPosts: new Set(), comments: false };
+    return { removedPosts: new Set(), comments: false, quotedBy: new Map(), refNames: new Map() };
   }
 }
 

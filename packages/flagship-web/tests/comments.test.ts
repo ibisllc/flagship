@@ -50,6 +50,23 @@ describe("flagship-web comments", () => {
     expect(r.ok && r.items).toEqual([{ msgId: V.comment.envelope.msgId, from: V.keys.pseudonymPub, text: V.comment.text, sentAt: V.t0 }]);
   });
 
+  it("the page's meta: removed posts, quoted-by counts and the current names of referenced pages", async () => {
+    const fetch = (async () =>
+      json({
+        removedPosts: ["ab".repeat(16), "bad"],
+        comments: true,
+        quotedBy: { [V.keys.postId]: 3, ["cd".repeat(16)]: 0, nothex: 2 },
+        refNames: { [V.keys.pageId]: "carol-new", ["ef".repeat(16)]: "Not A Name" },
+      })) as unknown as typeof globalThis.fetch;
+    const m = await W.fetchVoiciPageMeta({ apiBase: "https://flagshipserver.com", username: "alice", fetch });
+    expect([...m.removedPosts]).toEqual(["ab".repeat(16)]);
+    expect(m.comments).toBe(true);
+    expect([...m.quotedBy]).toEqual([[V.keys.postId, 3]]);
+    expect([...m.refNames]).toEqual([[V.keys.pageId, "carol-new"]]);
+    const down = (async () => json({}, 500)) as unknown as typeof globalThis.fetch;
+    expect(await W.fetchVoiciPageMeta({ apiBase: "https://flagshipserver.com", username: "alice", fetch: down })).toMatchObject({ comments: false });
+  });
+
   it("a comment report: anonymous, or B over the vectors' bytes", async () => {
     const anon = await W.buildCommentReport({ ...V.report.report });
     expect(anon.signer).toBeNull();

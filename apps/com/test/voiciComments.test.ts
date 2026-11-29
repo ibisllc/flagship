@@ -67,7 +67,7 @@ async function world() {
 
 describe("voi.ci comments on D1", () => {
   it("the storage's statements: posts, quotes, comments, follows", async () => {
-    const { store } = await world();
+    const { store, db } = await world();
     await store.replaceChunkPosts(PAGE_ID, 0, "aa".repeat(32), [
       { postId: POST_ID, comments: true, refKind: null, refPage: null, refPost: null },
       { postId: "9e".repeat(16), comments: false, refKind: "quote", refPage: "bb".repeat(16), refPost: "cc".repeat(16) },
@@ -78,6 +78,18 @@ describe("voi.ci comments on D1", () => {
       ["9e".repeat(16), 1],
     ]);
     expect(await store.quoteCount("bb".repeat(16), "cc".repeat(16))).toBe(1);
+    expect(await store.quoteCounts("bb".repeat(16))).toEqual({ ["cc".repeat(16)]: 1 });
+    // The quoted page renamed: its pageId is the same, so the quoting page's refNames name it as it is now.
+    expect(await store.refPageNames(PAGE_ID)).toEqual({});
+    await db
+      .prepare(
+        "INSERT INTO voici_pages (username, page_id, seq, issued_at, accepts_messages, inbox_epoch, owner_sign_pub, index_json, published_at) VALUES ('carol-new', ?1, 2, 1, 1, 1, ?2, '{}', 1)",
+      )
+      .bind("bb".repeat(16), V.keys.ownerSignPub)
+      .run();
+    expect(await store.refPageNames(PAGE_ID)).toEqual({ ["bb".repeat(16)]: "carol-new" });
+    await db.prepare("UPDATE voici_pages SET taken_down_at = 5 WHERE page_id = ?1").bind("bb".repeat(16)).run();
+    expect(await store.refPageNames(PAGE_ID)).toEqual({});
     await store.setPostTakedown(PAGE_ID, "9e".repeat(16), "spam", T0);
     expect(await store.quoteCount("bb".repeat(16), "cc".repeat(16))).toBe(0);
     await store.dropChunksFrom(PAGE_ID, 1);

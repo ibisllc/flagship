@@ -68,6 +68,13 @@ export interface VoiciCommentsStorage {
   dropChunksFrom(pageId: string, fromChunk: number): Promise<void>;
   /** Live quote posts naming (pageId, postId), on pages neither removed nor taken down. */
   quoteCount(pageId: string, postId: string): Promise<number>;
+  /** quoteCount for every post of a page that has a live quote: postId → count (§15.5). */
+  quoteCounts(pageId: string): Promise<Record<string, number>>;
+  /**
+   * The current username of every live page a repost or quote on this page names (§15.1 "After a rename"): pageId →
+   * username. A pageId is the page's for life, so a reference follows its original through a rename.
+   */
+  refPageNames(pageId: string): Promise<Record<string, string>>;
   setPostTakedown(pageId: string, postId: string, reason: string | null, at: number): Promise<void>;
   listPostTakedowns(pageId: string): Promise<string[]>;
 
@@ -217,6 +224,29 @@ export class D1VoiciCommentsStorage implements VoiciCommentsStorage {
       .bind(pageId, postId)
       .first<{ n: number }>();
     return r?.n ?? 0;
+  }
+
+  async quoteCounts(pageId: string) {
+    const rs = await this.db
+      .prepare(
+        "SELECT q.ref_post AS post_id, COUNT(*) AS n FROM voici_posts q JOIN voici_pages p ON p.page_id = q.page_id " +
+          "WHERE q.ref_kind = 'quote' AND q.ref_page = ?1 AND p.taken_down_at IS NULL AND p.removed_at IS NULL " +
+          "AND NOT EXISTS (SELECT 1 FROM voici_post_takedowns t WHERE t.page_id = q.page_id AND t.post_id = q.post_id) GROUP BY q.ref_post",
+      )
+      .bind(pageId)
+      .all<{ post_id: string; n: number }>();
+    return Object.fromEntries((rs.results ?? []).map((r) => [r.post_id, r.n]));
+  }
+
+  async refPageNames(pageId: string) {
+    const rs = await this.db
+      .prepare(
+        "SELECT DISTINCT p.page_id AS page_id, p.username AS username FROM voici_posts q JOIN voici_pages p ON p.page_id = q.ref_page " +
+          "WHERE q.page_id = ?1 AND q.ref_page IS NOT NULL AND p.taken_down_at IS NULL AND p.removed_at IS NULL",
+      )
+      .bind(pageId)
+      .all<{ page_id: string; username: string }>();
+    return Object.fromEntries((rs.results ?? []).map((r) => [r.page_id, r.username]));
   }
 
   async setPostTakedown(pageId: string, postId: string, reason: string | null, at: number) {
@@ -382,7 +412,10 @@ export class InMemoryVoiciCommentsStorage implements VoiciCommentsStorage {
   follows: (VoiciCommentFollowRecord & { lastPushedAt: number | null })[] = [];
   reports: VoiciCommentReportRecord[] = [];
   private nextId = 1;
-  constructor(private readonly pageLive: (pageId: string) => boolean = () => true) {}
+  constructor(
+    private readonly pageLive: (pageId: string) => boolean = () => true,
+    private readonly pageName: (pageId: string) => string | null = () => null,
+  ) {}
 
   async listPosts(pageId: string) {
     return this.posts.filter((p) => p.pageId === pageId).map((p) => ({ ...p }));
@@ -401,6 +434,23 @@ export class InMemoryVoiciCommentsStorage implements VoiciCommentsStorage {
   }
   async quoteCount(pageId: string, postId: string) {
     return this.posts.filter((p) => p.refKind === "quote" && p.refPage === pageId && p.refPost === postId && this.pageLive(p.pageId) && !this.takedowns.has(`${p.pageId}/${p.postId}`)).length;
+  }
+  async quoteCounts(pageId: string) {
+    const out: Record<string, number> = {};
+    for (const p of this.posts) {
+      if (p.refKind !== "quote" || p.refPage !== pageId || !p.refPost || !this.pageLive(p.pageId) || this.takedowns.has(`${p.pageId}/${p.postId}`)) continue;
+      out[p.refPost] = (out[p.refPost] ?? 0) + 1;
+    }
+    return out;
+  }
+  async refPageNames(pageId: string) {
+    const out: Record<string, string> = {};
+    for (const p of this.posts) {
+      if (p.pageId !== pageId || !p.refPage || !this.pageLive(p.refPage)) continue;
+      const u = this.pageName(p.refPage);
+      if (u) out[p.refPage] = u;
+    }
+    return out;
   }
   async setPostTakedown(pageId: string, postId: string, reason: string | null) {
     if (reason === null) this.takedowns.delete(`${pageId}/${postId}`);

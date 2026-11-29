@@ -1581,6 +1581,18 @@ a different `pageId`, a taken-down page or post, or a chunk without the post: "T
 can't be fetched right now: "Couldn't load this post" with Try again. `sha256` tells a reader the post changed since
 (it shows the current text).
 
+**After a rename** (decided 2026-11-28). A ref keeps the `u` it was written with; what follows the original is its
+`pageId`. A page keeps its pageId for life (a rename moves the page under its pageId and republishes the index one seq
+up under the new name, `accountRename.ts`), and the new name's signed index names the same pageId, so the pageId
+already links the two names in public: resolving by it tells no one anything new. `.com`'s answer beside a page
+(`GET /api/voici/pages/<u>/meta`) carries `refNames`: pageId → current username for every live page the page's held
+reposts and quotes name (from `voici_posts.ref_page` joined to `voici_pages`). Readers load the original at
+`refNames[pageId]`, else at `u`, and still check that the signed index there names `pageId`: an old name someone else
+claimed after the rename reads "This post was removed", never their post. The private `/api/accounts/:old/renamed`
+stays account-only. Not chosen: rewriting refs at rename (other people's signed pages can't be rewritten), and a
+public old-name → new-name lookup (it would link names the owner never published together; refNames links only names
+the pageId already links). Left: a ref on a phone-only chunk `.com` never held has no row, so it falls back to `u`.
+
 ### 15.2 The comment stream
 
 `stream = H("flagship/voici-comments/v1|" + pageId + "|" + postId)`: one per post, keyed by (owner page, post id),

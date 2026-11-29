@@ -135,12 +135,12 @@ async function showPage(cfg, username, handoff = null) {
   const social = meta.comments
     ? {
         commentsPanel: (post, open) => commentsPanel({ ...ctx(), store: socialStore }, post, open),
-        refCard: (ref) => refCard({ ...ctx(), store: socialStore }, ref),
+        refCard: (ref) => refCard({ ...ctx(), store: socialStore, refNames: meta.refNames }, ref),
         refOf: (post) => {
           const at = chunkOf.get(post.id);
           return at ? { u: username, pageId: index.pageId, postId: post.id, chunk: at.chunk, sha256: at.sha256 } : null;
         },
-        repostHref: (ref, kind) => lib.repostLink({ apex: cfg.apex, username: ref.u, pageId: ref.pageId, postId: ref.postId, chunk: ref.chunk, sha256: ref.sha256, kind }),
+        repostHref: (ref, kind) => lib.repostLink({ apex: cfg.apex, username: meta.refNames?.get(ref.pageId) ?? ref.u, pageId: ref.pageId, postId: ref.postId, chunk: ref.chunk, sha256: ref.sha256, kind }),
       }
     : null;
   rerender = () => {

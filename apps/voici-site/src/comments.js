@@ -223,29 +223,34 @@ function openCommentReport(ctx, post, c) {
 
 const refPages = new Map();
 
-/** The original post a repost or quote names, read from its own signed page: {post, displayName} | {removed} | {failed}. */
+/** The name the original's page has now: `.com`'s answer beside this page (its pageId survives a rename, §15.1), else the ref's. */
+const refName = (ctx, ref) => ctx.refNames?.get(ref.pageId) ?? ref.u;
+
+/** The original post a repost or quote names, read from its own signed page: {post, displayName, u} | {removed} | {failed}. */
 async function loadRef(ctx, ref) {
   const { lib, cfg } = ctx;
-  let p = refPages.get(ref.u);
+  const u = refName(ctx, ref);
+  let p = refPages.get(u);
   if (!p) {
     p = (async () => {
-      const r = await lib.loadVoiciPage({ username: ref.u, filesBase: cfg.files, apiBase: cfg.apiBase, services: cfg.services });
+      const r = await lib.loadVoiciPage({ username: u, filesBase: cfg.files, apiBase: cfg.apiBase, services: cfg.services });
       if (!r.ok) return r.code === "not-found" ? { gone: true } : { failed: true };
-      const [profile, meta] = await Promise.all([r.reader.profile(), lib.fetchVoiciPageMeta({ apiBase: cfg.apiBase, username: ref.u })]);
+      const [profile, meta] = await Promise.all([r.reader.profile(), lib.fetchVoiciPageMeta({ apiBase: cfg.apiBase, username: u })]);
       return { index: r.index, reader: r.reader, profile, removed: meta.removedPosts };
     })().catch(() => ({ failed: true }));
-    refPages.set(ref.u, p);
+    refPages.set(u, p);
   }
   const page = await p;
   if (page.failed) {
-    refPages.delete(ref.u);
+    refPages.delete(u);
     return { failed: true };
   }
+  // The signed index must name the ref's pageId: a name someone else took after a rename shows "removed", never their post.
   if (page.gone || page.index.pageId !== ref.pageId || page.removed.has(ref.postId)) return { removed: true };
   const c = await page.reader.chunkResult(ref.chunk);
   if (!c.ok) return c.code === "phone-offline" ? { failed: true } : { removed: true };
   const post = c.chunk.posts.find((x) => x.id === ref.postId);
-  return post ? { post, displayName: page.profile?.displayName ?? ref.u } : { removed: true };
+  return post ? { post, displayName: page.profile?.displayName ?? u, u } : { removed: true };
 }
 
 /** The card of a repost's or quote's original: filled in once its page is checked. */
@@ -270,8 +275,8 @@ export function refCard(ctx, ref) {
       h(
         doc,
         "a",
-        { class: "ref-link", href: `https://${cfg.host}/${ref.u}#p-${ref.postId.slice(0, 12)}` },
-        h(doc, "p", { class: "ref-head" }, h(doc, "span", { class: "ref-name" }, r.displayName), h(doc, "span", { class: "ref-handle" }, `${cfg.host}/${ref.u}`), h(doc, "time", {}, formatDate(r.post.createdAt))),
+        { class: "ref-link", href: `https://${cfg.host}/${r.u}#p-${ref.postId.slice(0, 12)}` },
+        h(doc, "p", { class: "ref-head" }, h(doc, "span", { class: "ref-name" }, r.displayName), h(doc, "span", { class: "ref-handle" }, `${cfg.host}/${r.u}`), h(doc, "time", {}, formatDate(r.post.createdAt))),
         h(doc, "p", { class: "ref-text" }, r.post.text),
       ),
     );

@@ -1,10 +1,14 @@
 // The page renderer on a minimal fake DOM, fed hostile content (which verify.js would only let through if the owner
 // signed it, and which must still come out as text): no element is made from content, every link is https or
 // mailto with noopener, pending posts are grayed, and the message button follows acceptsMessages.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as lib from "../../../packages/flagship-web/src/proto/lib/voiciProtocol.js";
 import { h, safeHref } from "../src/dom.js";
 import { postAnchors, postForHash, renderPage } from "../src/page.js";
+import { refCard } from "../src/comments.js";
+
+// messages.js loads the build-only QR encoder; a repost card never reaches it.
+vi.mock("../src/messages.js", () => ({ visitorName: () => "", showSignIn: () => undefined }));
 import { initLocale, locale } from "../src/i18n.js";
 
 type Node = FakeEl | FakeText;
@@ -388,5 +392,40 @@ describe("the owner page's order and post links (owner review, 2026-11-20)", () 
     expect(opened).toEqual(["4".repeat(32)]);
     const reposts = [...root.walk()].filter((e) => e.tagName === "a" && e.textContent === "Repost").map((a) => a.getAttribute("href"));
     expect(reposts).toContain(`https://flagshipserver.com/app/voici-repost#i=${"d".repeat(32)}&k=repost`);
+  });
+
+  it("a repost card follows its original through a rename, and refuses a name someone else took", async () => {
+    const doc = new FakeDoc();
+    const PAGE = "e".repeat(32);
+    const POST = "f".repeat(32);
+    const ref = { u: "carol-old", pageId: PAGE, postId: POST, chunk: 0, sha256: "ab".repeat(32) };
+    const asked: string[] = [];
+    const pageAt = (username: string, pageId: string) => ({
+      ok: true,
+      index: { pageId },
+      reader: {
+        profile: async () => ({ displayName: `Name of ${username}` }),
+        chunkResult: async () => ({ ok: true, chunk: { posts: [{ id: POST, createdAt: 1_800_000_000_000, text: `post on ${username}` }] } }),
+      },
+    });
+    const fakeLib = {
+      loadVoiciPage: async ({ username }: { username: string }) => {
+        asked.push(username);
+        return username === "carol-new" ? pageAt(username, PAGE) : pageAt(username, "0".repeat(32));
+      },
+      fetchVoiciPageMeta: async () => ({ removedPosts: new Set() }),
+    };
+    const cfg = { host: "voi.ci", files: "https://files.voi.ci", apiBase: "https://flagshipserver.com", services: "flagship.services" };
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const renamed = refCard({ doc, cfg, lib: fakeLib, refNames: new Map([[PAGE, "carol-new"]]) } as never, ref) as unknown as FakeEl;
+    await settle();
+    expect(asked).toEqual(["carol-new"]);
+    expect(renamed.textContent).toContain("post on carol-new");
+    expect([...renamed.walk()].find((e) => e.tagName === "a")!.getAttribute("href")).toBe(`https://voi.ci/carol-new#p-${POST.slice(0, 12)}`);
+    // Without `.com`'s answer the old name loads, and its signed index names another page: removed, never their post.
+    const taken = refCard({ doc, cfg, lib: fakeLib } as never, ref) as unknown as FakeEl;
+    await settle();
+    expect(asked).toEqual(["carol-new", "carol-old"]);
+    expect(taken.textContent).toContain("This post was removed.");
   });
 });

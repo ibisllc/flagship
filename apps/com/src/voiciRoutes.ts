@@ -324,14 +324,20 @@ export async function handleVoiciApi(request: Request, env: VoiciEnv, ctx?: Wait
   }
 
   // What `.com` says beside a page's signed index (§15.4): the posts Flagship took down (readers never show them, with
-  // comments on or off) and whether comments are on.
+  // comments on or off), whether comments are on, and with them on, each post's "quoted by" count and the current
+  // name of every page this page's reposts and quotes name (a pageId survives a rename, §15.1).
   if ((m = path.match(/^\/api\/voici\/pages\/([^/]+)\/meta$/)) && method === "GET") {
     const wait = await limited(env, "voici-page-read", request, undefined, ctx);
     if (wait !== null) return tooMany(wait);
     const page = await storage.voici.getPage(decodeURIComponent(m[1]!).toLowerCase());
     if (!page || page.removedAt != null || page.takenDownAt != null) return notFound();
-    const removedPosts = await storage.voiciComments.listPostTakedowns(page.pageId);
-    return new Response(JSON.stringify({ removedPosts, comments: voiciCommentsOn(env) }), { headers: { "content-type": "application/json", "cache-control": "no-cache" } });
+    const on = voiciCommentsOn(env);
+    const [removedPosts, quotedBy, refNames] = await Promise.all([
+      storage.voiciComments.listPostTakedowns(page.pageId),
+      on ? storage.voiciComments.quoteCounts(page.pageId) : {},
+      on ? storage.voiciComments.refPageNames(page.pageId) : {},
+    ]);
+    return new Response(JSON.stringify({ removedPosts, comments: on, quotedBy, refNames }), { headers: { "content-type": "application/json", "cache-control": "no-cache" } });
   }
   if (path.startsWith("/api/voici/comments/") || PAGE_COMMENTS.test(path)) {
     if (!voiciCommentsOn(env)) return toResponse(voiciRefusal(404, "comments-off"));
