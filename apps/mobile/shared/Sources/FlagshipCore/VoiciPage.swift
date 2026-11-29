@@ -58,17 +58,41 @@ public struct VoiciPostLink: Equatable, Sendable {
     public var json: JSONValue { ["url": .string(url), "card": card?.json ?? .null] }
 }
 
+/// A repost's or quote's reference to the original post (docs/voici-and-messages.md §15.1).
+public struct VoiciPostRef: Equatable, Sendable {
+    public var u: String
+    public var pageId: String
+    public var postId: String
+    public var chunk: Int64
+    public var sha256: String
+    public init(u: String, pageId: String, postId: String, chunk: Int64, sha256: String) {
+        self.u = u; self.pageId = pageId; self.postId = postId; self.chunk = chunk; self.sha256 = sha256
+    }
+    public var json: JSONValue { ["u": .string(u), "pageId": .string(pageId), "postId": .string(postId), "chunk": .int(chunk), "sha256": .string(sha256)] }
+}
+
 public struct VoiciPost: Equatable, Sendable {
     public var id: String
     public var createdAt: Int64
     public var editedAt: Int64?
     public var text: String
     public var links: [VoiciPostLink]
-    public init(id: String, createdAt: Int64, editedAt: Int64?, text: String, links: [VoiciPostLink]) {
+    /// §15.1: comments are open (written as `comments: 1`).
+    public var comments: Bool
+    /// §15.1: a plain repost (text "", no links, no comments).
+    public var repost: VoiciPostRef?
+    /// §15.1: a quote post.
+    public var quote: VoiciPostRef?
+    public init(id: String, createdAt: Int64, editedAt: Int64?, text: String, links: [VoiciPostLink], comments: Bool = false, repost: VoiciPostRef? = nil, quote: VoiciPostRef? = nil) {
         self.id = id; self.createdAt = createdAt; self.editedAt = editedAt; self.text = text; self.links = links
+        self.comments = comments; self.repost = repost; self.quote = quote
     }
     public var json: JSONValue {
-        ["id": .string(id), "createdAt": .int(createdAt), "editedAt": .optInt(editedAt), "text": .string(text), "links": .array(links.map(\.json))]
+        var o: [String: JSONValue] = ["id": .string(id), "createdAt": .int(createdAt), "editedAt": .optInt(editedAt), "text": .string(text), "links": .array(links.map(\.json))]
+        if comments { o["comments"] = .int(1) }
+        if let repost { o["repost"] = repost.json }
+        if let quote { o["quote"] = quote.json }
+        return .object(o)
     }
 }
 
@@ -278,10 +302,34 @@ public enum VoiciPage {
         return VoiciCard(title: r["title"]!.string!, site: r["site"]!.string!, description: r["description"]!.string!, image: image)
     }
 
+    static let refUsername = try! NSRegularExpression(pattern: "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+
+    /// A §15.1 ref, or nil.
+    public static func parseVoiciPostRef(_ v: JSONValue?) -> VoiciPostRef? {
+        guard let r = v?.object, exactKeys(r, ["u", "pageId", "postId", "chunk", "sha256"]), let u = r["u"]?.string,
+              refUsername.firstMatch(in: u, range: NSRange(u.startIndex..., in: u)) != nil,
+              CanonicalJson.isLowerHex(r["pageId"], bytes: 16), CanonicalJson.isLowerHex(r["postId"], bytes: 16),
+              CanonicalJson.isLowerHex(r["sha256"], bytes: 32), let chunk = r["chunk"]?.time else { return nil }
+        return VoiciPostRef(u: u, pageId: r["pageId"]!.string!, postId: r["postId"]!.string!, chunk: chunk, sha256: r["sha256"]!.string!)
+    }
+
     public static func parseVoiciPost(_ v: JSONValue?) -> VoiciPost? {
-        guard let r = v?.object, exactKeys(r, ["id", "createdAt", "editedAt", "text", "links"]),
+        let required: Set<String> = ["id", "createdAt", "editedAt", "text", "links"]
+        guard let r = v?.object, required.isSubset(of: Set(r.keys)), Set(r.keys).isSubset(of: required.union(["comments", "repost", "quote"])),
               CanonicalJson.isLowerHex(r["id"], bytes: 16), let id = r["id"]?.string, let createdAt = r["createdAt"]?.time,
-              let ed = r["editedAt"], ed.isNull || ed.time != nil, VoiciText.checkVoiciText(.postText, r["text"]) == nil,
+              let ed = r["editedAt"], ed.isNull || ed.time != nil else { return nil }
+        if let c = r["comments"], !c.isOne { return nil }
+        if r["repost"] != nil && r["quote"] != nil { return nil }
+        var repost: VoiciPostRef?
+        var quote: VoiciPostRef?
+        if let x = r["repost"] { guard let p = parseVoiciPostRef(x) else { return nil }; repost = p }
+        if let x = r["quote"] { guard let p = parseVoiciPostRef(x) else { return nil }; quote = p }
+        if let repost {
+            // A plain repost carries nothing of its own: the card and the comments are the original's.
+            guard r["text"]?.string == "", r["links"]?.array?.isEmpty == true, r["comments"] == nil else { return nil }
+            return VoiciPost(id: id, createdAt: createdAt, editedAt: ed.time, text: "", links: [], repost: repost)
+        }
+        guard VoiciText.checkVoiciText(.postText, r["text"]) == nil,
               let links = r["links"]?.array, links.count <= postMaxLinks else { return nil }
         var out: [VoiciPostLink] = []
         for l in links {
@@ -291,7 +339,7 @@ public enum VoiciPage {
             guard let card = parseCard(c) else { return nil }
             out.append(VoiciPostLink(url: url, card: card))
         }
-        return VoiciPost(id: id, createdAt: createdAt, editedAt: ed.time, text: r["text"]!.string!, links: out)
+        return VoiciPost(id: id, createdAt: createdAt, editedAt: ed.time, text: r["text"]!.string!, links: out, comments: r["comments"] != nil, quote: quote)
     }
 
     /// A chunk piece's bytes; `n` is the chunk number its role names. Post ids are unique in the chunk.
