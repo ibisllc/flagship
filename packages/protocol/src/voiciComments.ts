@@ -133,6 +133,8 @@ export interface VoiciCommentCheckContext {
   blocked?: ReadonlySet<string>;
   revoked?: ReadonlySet<string>;
   rateLimit?: (env: WebEnvelope) => "rate-limited" | null;
+  /** `.com` only: the platform's verdict on B's signature (checked natively beforehand), instead of the pure-JS one. */
+  envelopeSigOk?: (env: WebEnvelope, delegatePub: string) => boolean;
 }
 
 type Fail = { ok: false; code: VoiciCommentRefusal };
@@ -182,7 +184,8 @@ export function checkVoiciComment(input: unknown, ctx: VoiciCommentCheckContext)
   const ts = parseVoiciThreadStatement(c.threadStmt);
   if (!ts || ts.pageId !== ctx.pageId || ts.pseudonymPub !== env.from || typeof c.threadSig !== "string") return no("bad-thread");
   if (!ed25519VerifyHex(c.threadSig, canonicalVoiciThreadStatement(ts), env.from)) return no("bad-thread");
-  if (!verifyWebEnvelopeSignature(env, del.delegation.delegatePub)) return no("bad-signature");
+  const sigOk = ctx.envelopeSigOk ? ctx.envelopeSigOk(env, del.delegation.delegatePub) : verifyWebEnvelopeSignature(env, del.delegation.delegatePub);
+  if (!sigOk) return no("bad-signature");
   if (ctx.fresh && Math.abs(env.sentAt - ctx.now) > VOICI_SEND_SKEW_MS) return no("stale");
   return { ok: true, envelope: env, body };
 }

@@ -17865,5 +17865,10 @@
   "Move protection to the new name": {
     "en": "Move protection to the new name",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/QuantumSafetyScreen.swift"
+  },
+  "Someone commented on your page.": {
+    "en": "Someone commented on your page.",
+    "ctx": "packages/control-plane/src/pushBridge.ts (APNs alert, shown by iOS from loc-key)",
+    "manual": true
   }
 }

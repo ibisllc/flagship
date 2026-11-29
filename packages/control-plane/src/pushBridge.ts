@@ -320,6 +320,8 @@ const APNS_ALERT_DEFAULT = { title: "Flagship", body: "Open Flagship to see what
 /** A `kind` that rides another category's wake but reads differently. */
 const APNS_KIND_ALERTS: Record<string, { title: string; body: string }> = {
   "share-start-up": { title: "Flagship", body: "A server shared with you is asking you to unlock it." },
+  // voi.ci comments (docs/voici-and-messages.md §15.2): rides the messages category; names no post or commenter.
+  comment: { title: "Flagship", body: "Someone commented on your page." },
 };
 
 export function apnsAlertFor(category: string, kind?: string): { title: string; body: string } {

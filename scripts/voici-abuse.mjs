@@ -13,6 +13,10 @@
 //   npm run voici-abuse -- dismiss <report-id>
 //   npm run voici-abuse -- takedown <username> <reason>  repeats until the page's pieces are all deleted and purged
 //   npm run voici-abuse -- restore <username>
+//   npm run voici-abuse -- takedown-comment <pageId> <msgId> <reason>   one comment, on the post and every repost (§15.4)
+//   npm run voici-abuse -- restore-comment <pageId> <msgId>
+//   npm run voici-abuse -- takedown-post <username> <postId> <reason>   the post everywhere voi.ci serves it
+//   npm run voici-abuse -- restore-post <username> <postId>             (the owner then publishes again)
 //
 // <reason>: spam | harassment | impersonation | illegal | other.
 // Env: FLAGSHIP_ADMIN_SECRET (required), FLAGSHIP_BASE_URL (default https://flagshipserver.com).
@@ -41,11 +45,12 @@ export function parseArgs(argv) {
     else o.args.push(a);
   }
   o.verb = o.args.shift();
-  const need = { list: 0, show: 1, "open-tag": 1, ban: 3, unban: 1, dismiss: 1, takedown: 2, restore: 1 }[o.verb];
+  const need = { list: 0, show: 1, "open-tag": 1, ban: 3, unban: 1, dismiss: 1, takedown: 2, restore: 1, "takedown-comment": 3, "restore-comment": 2, "takedown-post": 3, "restore-post": 2 }[o.verb];
   if (o.help) return o;
-  if (need === undefined) throw new Error("first argument: list | show | open-tag | ban | unban | dismiss | takedown | restore");
+  if (need === undefined) throw new Error("first argument: list | show | open-tag | ban | unban | dismiss | takedown | restore | takedown-comment | restore-comment | takedown-post | restore-post");
   if (o.args.length !== need) throw new Error(`${o.verb} takes ${need} argument(s)`);
-  if ((o.verb === "ban" && !REASONS.includes(o.args[2])) || (o.verb === "takedown" && !REASONS.includes(o.args[1]))) {
+  const takedownReason = o.verb === "takedown-comment" || o.verb === "takedown-post" ? o.args[2] : undefined;
+  if ((o.verb === "ban" && !REASONS.includes(o.args[2])) || (o.verb === "takedown" && !REASONS.includes(o.args[1])) || (takedownReason !== undefined && !REASONS.includes(takedownReason))) {
     throw new Error(`reason must be one of: ${REASONS.join(", ")}`);
   }
   return o;
@@ -135,6 +140,10 @@ async function main() {
   else if (o.verb === "unban") out(JSON.stringify(await call("POST", "unban", { username: a })));
   else if (o.verb === "dismiss") out(JSON.stringify(await call("POST", "dismiss", { reportId: a })));
   else if (o.verb === "restore") out(JSON.stringify(await call("POST", "restore", { username: a })));
+  else if (o.verb === "takedown-comment") out(JSON.stringify(await call("POST", "takedown-comment", { pageId: a, msgId: b, reason: c })));
+  else if (o.verb === "restore-comment") out(JSON.stringify(await call("POST", "restore-comment", { pageId: a, msgId: b })));
+  else if (o.verb === "takedown-post") out(JSON.stringify(await call("POST", "takedown-post", { username: a, postId: b, reason: c })));
+  else if (o.verb === "restore-post") out(JSON.stringify(await call("POST", "restore-post", { username: a, postId: b })));
   else if (o.verb === "takedown") {
     for (let i = 0; i < 100; i++) {
       const r = await call("POST", "takedown", { username: a, reason: b });

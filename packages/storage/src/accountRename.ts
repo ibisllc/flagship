@@ -125,6 +125,7 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   // the account has any (D1NameChangeStorage.renameAccount).
   ["voici_drafts", "username", "voi.ci page drafts — rename refused while the account has any"],
   ["voici_reports", "username", "reports about a page — history"],
+  ["voici_comment_reports", "username", "reports about a comment on a page — history"],
   ["abuse_reports", "account", "the account a report was resolved to at intake — history"],
   ["assurance_policy_changes", "account", "signed — the account a change was signed under; the chain moves by scope_id and the renaming device signs a carry under the new name (assurancePolicyCarry.ts)"],
   ["assurance_policy_states", "scope_id", "names a server, service or device, never the account; a server's scopes move to its new name in the rename batch"],

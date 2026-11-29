@@ -361,6 +361,9 @@ DIBS_WINDOW_END = "2027-11-05T00:00:00Z"
 # then a .com deploy, answers every voi.ci page, Messages and call route 404 and leaves voi.ci a plain shortener.
 # Calls have no switch of their own: they ship with the release that carries them (owner, 2026-11-20).
 VOICI_ENABLED = "on"
+# voi.ci comments and reposts (docs/voici-and-messages.md §15.9): "on" opens the comment, follow and moderation routes
+# and tells the site to show comments. Off until the apps that accept comments ship (release/version.json voiciComments).
+VOICI_COMMENTS = "off"
 # Google Play licence testers' purchases (purchaseType 0) are accepted, so Play review and our own testers can buy a
 # voucher pack (owner, 2026-11-20). Only accounts on the Play Console licence-tester list can make them.
 GOOGLE_PLAY_ALLOW_TEST = "1"

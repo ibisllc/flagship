@@ -52,6 +52,7 @@ export * from "./voucherRails.js";
 export * from "./appleJws.js";
 export * from "./googlePlay.js";
 export * from "./voiciAlerts.js";
+export * from "./voiciComments.js";
 export * from "./serviceRename.js";
 export * from "./customDomain.js";
 export * from "./customDomainEntitlement.js";

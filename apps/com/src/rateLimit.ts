@@ -278,6 +278,8 @@ export type RateLimitEndpoint =
   | "voici-page-read"
   // A visitor's browser offering a phone-only voi.ci piece to `.com`'s cache (docs/voici-and-messages.md §2.7a).
   | "voici-piece-cache"
+  // voi.ci comments (docs/voici-and-messages.md §15.6): sends per address (the per-post caps are D1 counts).
+  | "voici-comment"
   // The operator's example voi.ci page of a sample account (POST /api/dev/sample-user/<u>/voici-example-page): admin
   // secret only, and each run signs and writes a whole page. Per source and per account (the path names it), so a
   // leaked secret or a loop can't churn a page or R2.
@@ -617,6 +619,7 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "messages-enroll-device-over": [{ axis: "ip", limit: 3, windowSec: 86_400 }],
   "voici-report": [{ axis: "ip", limit: 10, windowSec: 3600 }],
   "voici-send": [{ axis: "ip", limit: 60, windowSec: 3600 }],
+  "voici-comment": [{ axis: "ip", limit: 120, windowSec: 3600 }],
   "voici-new-conversation": [{ axis: "subject", limit: 200, windowSec: 86_400 }],
   "voici-call": [{ axis: "ip", limit: 30, windowSec: 3600 }],
   "voici-call-caller": [

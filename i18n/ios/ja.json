@@ -4197,5 +4197,6 @@
   "Quantum-safe protection now follows your new account name.": "耐量子保護は新しいアカウント名に引き継がれました。",
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。",
-  "Move protection to the new name": "保護を新しい名前に移す"
+  "Move protection to the new name": "保護を新しい名前に移す",
+  "Someone commented on your page.": "あなたのページにコメントがありました。"
 }

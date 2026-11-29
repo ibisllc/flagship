@@ -37,10 +37,12 @@ import {
   voiciIsPhoneChunk,
   type DeviceCapabilityGrant,
   type DeviceScope,
+  type VoiciChunk,
   type VoiciPageIndex,
   type VoiciSignerKind,
 } from "@flagship/protocol";
-import type { UsernameRecord, UsernameStorage, VoiciPageRecord, VoiciPieceRecord, VoiciStorage } from "@flagship/storage";
+import type { UsernameRecord, UsernameStorage, VoiciCommentsStorage, VoiciPageRecord, VoiciPieceRecord, VoiciStorage } from "@flagship/storage";
+import { applyVoiciPosts, planVoiciPosts } from "./voiciComments.js";
 import { requireAccountRead, ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, type AccountReadTokenDeps } from "./accountReadToken.js";
 import { authorizeActiveDevice, type AccountDirectoryDeps, type DirectoryAuthorization } from "./accountDirectory.js";
 import { hexToBytes } from "./hex.js";
@@ -81,6 +83,8 @@ export interface VoiciPagesDeps {
   removePageObjects?: (username: string, pageId: string) => Promise<void>;
   /** Purges these R2 keys from files.voi.ci (the Worker's purgeFiles). */
   purge?: (keys: string[]) => Promise<void>;
+  /** Comments and reposts (§15): the post rows a publish keeps, and the posts Flagship took down. */
+  comments?: VoiciCommentsStorage;
   now?: () => number;
 }
 
@@ -157,7 +161,7 @@ export async function handleVoiciPieceUpload(
 
 // ── publish ─────────────────────────────────────────────────────────────────
 
-type PieceCheck = { ok: true; refs: string[]; parsed: boolean } | { ok: false; code: "missing-piece" | "bad-piece" };
+type PieceCheck = { ok: true; refs: string[]; parsed: boolean; chunk?: VoiciChunk } | { ok: false; code: "missing-piece" | "bad-piece" };
 
 async function checkPiece(deps: VoiciPagesDeps, pageId: string, role: string, ref: { sha256: string; size: number }, row: VoiciPieceRecord | undefined): Promise<PieceCheck> {
   if (!row || row.size !== ref.size) return { ok: false, code: "missing-piece" };
@@ -176,7 +180,7 @@ async function checkPiece(deps: VoiciPagesDeps, pageId: string, role: string, re
   if (!c) return { ok: false, code: "bad-piece" };
   const refs = new Set<string>();
   for (const post of c.posts) for (const l of post.links) if (l.card?.image) refs.add(l.card.image);
-  return { ok: true, refs: [...refs].sort(), parsed: true };
+  return { ok: true, refs: [...refs].sort(), parsed: true, chunk: c };
 }
 
 /**
@@ -252,6 +256,15 @@ export async function handleVoiciPublish(deps: VoiciPagesDeps, username: string,
   if (badCard && !badCard.ok) return voiciRefusal(badCard.code === "missing-piece" ? 409 : 400, badCard.code);
   if (!refsMatch(index, refsByRole)) return voiciRefusal(400, "bad-piece");
   const held = [...first, ...heldCards];
+  let plan: Awaited<ReturnType<typeof planVoiciPosts>> | null = null;
+  if (deps.comments) {
+    const parsedChunks = new Map<string, VoiciChunk>();
+    checks.forEach((c, i) => {
+      if (c.ok && c.chunk) parsedChunks.set(first[i]!.role, c.chunk);
+    });
+    plan = await planVoiciPosts({ comments: deps.comments, bucket: deps.bucket }, index, parsedChunks);
+    if (!plan.ok) return voiciRefusal(403, "post-taken-down", { postId: plan.postId });
+  }
   const indexJson = JSON.stringify(index);
   const accepted = await deps.voici.publishPage(
     {
@@ -280,6 +293,7 @@ export async function handleVoiciPublish(deps: VoiciPagesDeps, username: string,
       .filter(({ c }) => c.ok && c.parsed)
       .map(({ p, c }) => deps.voici.setPieceParse(index.pageId, p.sha256, p.role, (c as { refs: string[] }).refs)),
   ]);
+  if (plan?.ok && deps.comments) await applyVoiciPosts(deps.comments, plan.plan);
   await settleIndexObject(deps, u, index.seq);
   return okNoStore({ ok: true, pageId: index.pageId, seq: index.seq });
 }
@@ -365,7 +379,7 @@ export async function handleVoiciRemove(deps: VoiciPagesDeps, username: string, 
  * unreferenced, so the 30-day sweep drops it. The route limits callers per IP address. The index pins the hash, so a cached piece can never be a wrong one.
  */
 export async function handleVoiciPieceCache(
-  deps: Pick<VoiciPagesDeps, "voici" | "bucket" | "now">,
+  deps: Pick<VoiciPagesDeps, "voici" | "bucket" | "now" | "comments">,
   username: string,
   sha256: string,
   body: Uint8Array,
@@ -387,6 +401,9 @@ export async function handleVoiciPieceCache(
   if (ref.role.startsWith("chunk-")) {
     const c = parseVoiciChunkPiece(body, Number(ref.role.slice("chunk-".length)));
     if (!c) return voiciRefusal(400, "bad-piece");
+    // A post Flagship took down is never served again from `.com` (§15.4), whoever offers its chunk.
+    const down = deps.comments ? new Set(await deps.comments.listPostTakedowns(page.pageId)) : new Set<string>();
+    if (c.posts.some((p) => down.has(p.id))) return voiciRefusal(404, "not-found");
     imageRefs = [...new Set(c.posts.flatMap((p) => p.links.flatMap((l) => (l.card?.image ? [l.card.image] : []))))].sort();
   } else if (!jpeg) {
     return voiciRefusal(400, "bad-piece");
@@ -415,11 +432,18 @@ export async function voiciListedPiece(deps: Pick<VoiciPagesDeps, "voici" | "buc
   return { bytes: new Uint8Array(await obj.arrayBuffer()), contentType: isImage ? "image/jpeg" : "application/json" };
 }
 
-export async function handleVoiciGetPage(deps: Pick<VoiciPagesDeps, "voici">, username: string): Promise<HandlerResponseWithHeaders> {
+export async function handleVoiciGetPage(
+  deps: Pick<VoiciPagesDeps, "voici" | "comments"> & { commentsOn?: boolean },
+  username: string,
+): Promise<HandlerResponseWithHeaders> {
   const page = await deps.voici.getPage(username.toLowerCase());
   if (!page || isRemoved(page)) return voiciRefusal(404, "not-found");
   if (page.takenDownAt !== null) return voiciRefusal(410, "taken-down");
-  return { status: 200, body: { index: JSON.parse(page.indexJson) }, headers: { "cache-control": "no-cache" } };
+  const index = JSON.parse(page.indexJson);
+  if (!deps.comments) return { status: 200, body: { index }, headers: { "cache-control": "no-cache" } };
+  // §15: readers never show a post Flagship took down, from any source; `comments` says the site may show comments.
+  const removedPosts = await deps.comments.listPostTakedowns(page.pageId);
+  return { status: 200, body: { index, removedPosts, comments: deps.commentsOn === true }, headers: { "cache-control": "no-cache" } };
 }
 
 // voi.ci/<name> is resolved by resolveVoiciPath (voici.ts): one function for links, codes and pages

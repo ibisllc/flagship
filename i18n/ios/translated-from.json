@@ -4193,5 +4193,6 @@
   "Quantum-safe protection now follows your new account name.": "03291d90294c",
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "12ca41cb3d07",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "c68990af78e1",
-  "Move protection to the new name": "a833b3797e72"
+  "Move protection to the new name": "a833b3797e72",
+  "Someone commented on your page.": "666f8ad001e2"
 }

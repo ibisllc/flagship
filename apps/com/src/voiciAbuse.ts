@@ -10,6 +10,11 @@
  *   POST /api/admin/voici/takedown               (x-admin-secret) {username, reason}; repeat until done: true
  *   POST /api/admin/voici/restore                (x-admin-secret) {username}
  *   GET  /api/admin/voici/stats                  (x-admin-secret) counts for `npm run ops -- voici`
+ *   POST /api/admin/voici/takedown-comment       (x-admin-secret) {pageId, msgId, reason}   (§15.4)
+ *   POST /api/admin/voici/restore-comment        (x-admin-secret) {pageId, msgId}
+ *   POST /api/admin/voici/takedown-post          (x-admin-secret) {username, postId, reason}
+ *   POST /api/admin/voici/restore-post           (x-admin-secret) {username, postId}
+ * A comment report (kind "comment", §15.4) is kept in voici_comment_reports beside the comment's envelope.
  *
  * The reporter's address is never stored (the rate limiter counts it in Durable Objects only). `.com` never opens
  * an abuse tag: the owner does, offline (scripts/voici-abuse.mjs). Pages and their pieces live in R2 (`VOICI`,
@@ -18,6 +23,7 @@
 import { authorizeAdmin } from "@flagship/control-plane";
 import {
   b64Decode,
+  canonicalVoiciCommentReport,
   canonicalVoiciReport,
   checkWebDelegation,
   isLowerHex,
@@ -28,6 +34,7 @@ import {
   parseWebEnvelope,
   verifyVoiciMessageReport,
   VOICI_WEB_ORIGIN,
+  type VoiciCommentReport,
   type VoiciMessageReport,
   type VoiciPageReport,
   voiciNameKey,
@@ -288,7 +295,103 @@ export async function handleVoiciReport(request: Request, env: VoiciAbuseEnv, de
       .run();
     return reply({ reportId: id }, 200);
   }
+
+  if (body.kind === "comment") {
+    if (!exactKeys(body, ["kind", "pageId", "postId", "msgId", "reason", "note", "issuedAt", "signer"])) return reply({ error: "malformed", code: "malformed" }, 400);
+    const r = body as unknown as VoiciCommentReport & { signer: unknown };
+    let bytes: Uint8Array;
+    try {
+      bytes = canonicalVoiciCommentReport(r);
+    } catch {
+      return reply({ error: "malformed", code: "malformed" }, 400);
+    }
+    const page = await pages.byPageId(r.pageId);
+    if (!page) return reply({ error: "not found", code: "not-found" }, 404);
+    const c = await db
+      .prepare("SELECT envelope_json, from_pub, post_id FROM voici_comments WHERE page_id = ?1 AND msg_id = ?2 AND status IN ('pending', 'accepted')")
+      .bind(r.pageId, r.msgId)
+      .first<{ envelope_json: string | null; from_pub: string; post_id: string }>();
+    if (!c?.envelope_json || c.post_id !== r.postId) return reply({ error: "not found", code: "not-found" }, 404);
+    let signed = 0;
+    if (r.signer !== null) {
+      const s = r.signer as Record<string, unknown>;
+      if (!s || typeof s !== "object" || !exactKeys(s, ["delegation", "delegationSig", "sig"])) return reply({ error: "malformed", code: "malformed" }, 400);
+      const principal = (s.delegation as { principalPub?: unknown } | null)?.principalPub;
+      const del = checkWebDelegation(s.delegation, s.delegationSig, {
+        scope: "voici-messages",
+        origin: voiciWebOrigin(env),
+        audience: page.pageId,
+        principalPub: typeof principal === "string" ? principal : "",
+        now,
+      });
+      if (!del.ok || typeof s.sig !== "string" || !p256VerifyP1363(s.sig, bytes, del.delegation.delegatePub)) return reply({ error: "bad signature", code: "bad-signature" }, 403);
+      signed = 1;
+    }
+    // One open report per comment: later reports of it answer the same id.
+    const open = await db.prepare("SELECT id FROM voici_comment_reports WHERE page_id = ?1 AND msg_id = ?2 AND status = 'open'").bind(r.pageId, r.msgId).first<{ id: string }>();
+    if (open) return reply({ reportId: open.id }, 200);
+    const id = randomId();
+    await db
+      .prepare(
+        "INSERT INTO voici_comment_reports (id, username, page_id, post_id, msg_id, pseudonym_pub, reason, note, envelope_json, signed, status, created_at) " +
+          "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'open', ?11)",
+      )
+      .bind(id, page.username, page.pageId, r.postId, r.msgId, c.from_pub, r.reason, r.note, c.envelope_json, signed, now)
+      .run();
+    return reply({ reportId: id }, 200);
+  }
   return reply({ error: "malformed", code: "malformed" }, 400);
+}
+
+interface CommentReportRow {
+  id: string;
+  username: string;
+  page_id: string;
+  post_id: string;
+  msg_id: string;
+  pseudonym_pub: string;
+  reason: string;
+  note: string | null;
+  envelope_json: string;
+  signed: number;
+  status: string;
+  created_at: number;
+  resolved_at: number | null;
+}
+
+function commentSummary(r: CommentReportRow) {
+  let abuseEpoch: number | null = null;
+  try {
+    abuseEpoch = (JSON.parse(r.envelope_json) as { cred?: { attestation?: { abuseEpoch?: number } } }).cred?.attestation?.abuseEpoch ?? null;
+  } catch {
+    abuseEpoch = null;
+  }
+  return {
+    id: r.id,
+    kind: "comment" as const,
+    username: r.username,
+    pageId: r.page_id,
+    postId: r.post_id,
+    msgId: r.msg_id,
+    reason: r.reason,
+    signed: r.signed === 1,
+    hasText: true,
+    abuseEpoch,
+    status: r.status,
+    createdAt: r.created_at,
+    resolvedAt: r.resolved_at,
+  };
+}
+
+/** The comment's text, read from its public body (comments are not sealed). */
+function commentText(envelopeJson: string): string | null {
+  try {
+    const b64 = (JSON.parse(envelopeJson) as { bodyB64?: unknown }).bodyB64;
+    const bytes = b64Decode(b64);
+    return bytes ? ((JSON.parse(new TextDecoder().decode(bytes)) as { text?: string }).text ?? null) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── admin ───────────────────────────────────────────────────────────────────
@@ -474,12 +577,20 @@ export async function handleVoiciAdmin(request: Request, env: VoiciAbuseEnv, dep
     const rows = await db
       .prepare(`SELECT * FROM voici_reports ${all ? "" : "WHERE status = 'open'"} ORDER BY created_at ASC LIMIT 500`)
       .all<ReportRow>();
-    return json({ reports: (rows.results ?? []).map(summary) }, 200);
+    const comments = await db
+      .prepare(`SELECT * FROM voici_comment_reports ${all ? "" : "WHERE status = 'open'"} ORDER BY created_at ASC LIMIT 500`)
+      .all<CommentReportRow>();
+    const list = [...(rows.results ?? []).map(summary), ...(comments.results ?? []).map(commentSummary)].sort((x, y) => x.createdAt - y.createdAt);
+    return json({ reports: list }, 200);
   }
   const one = /^reports\/([0-9a-f]{32})$/.exec(sub);
   if (request.method === "GET" && one) {
     const r = await db.prepare("SELECT * FROM voici_reports WHERE id = ?1").bind(one[1]).first<ReportRow>();
-    if (!r) return json({ error: "not found", code: "not-found" }, 404);
+    if (!r) {
+      const c = await db.prepare("SELECT * FROM voici_comment_reports WHERE id = ?1").bind(one[1]).first<CommentReportRow>();
+      if (!c) return json({ error: "not found", code: "not-found" }, 404);
+      return json({ report: { ...commentSummary(c), note: c.note, envelope: JSON.parse(c.envelope_json), text: commentText(c.envelope_json) } }, 200);
+    }
     return json({ report: { ...summary(r), note: r.note, envelope: r.envelope_json ? JSON.parse(r.envelope_json) : null, attached: r.attached_b64 } }, 200);
   }
   if (request.method === "GET" && sub === "stats") {
@@ -523,11 +634,14 @@ export async function handleVoiciAdmin(request: Request, env: VoiciAbuseEnv, dep
   if (sub === "ban") {
     const b = parseVoiciBanRequest(body);
     if (!b) return json({ error: "malformed", code: "malformed" }, 400);
-    const report = await db.prepare("SELECT * FROM voici_reports WHERE id = ?1").bind(b.reportId).first<ReportRow>();
+    const report =
+      (await db.prepare("SELECT * FROM voici_reports WHERE id = ?1").bind(b.reportId).first<ReportRow>()) ??
+      (await db.prepare("SELECT id, pseudonym_pub, 'comment' AS kind FROM voici_comment_reports WHERE id = ?1").bind(b.reportId).first<Pick<ReportRow, "id" | "pseudonym_pub" | "kind">>());
     if (!report) return json({ error: "no such report", code: "not-found" }, 404);
+    const reportTable = (report.kind as string) === "comment" ? "voici_comment_reports" : "voici_reports";
     const stmts = [
       db.prepare("INSERT OR REPLACE INTO voici_bans (username, reason, report_id, banned_at) VALUES (?1, ?2, ?3, ?4)").bind(b.username, b.reason, b.reportId, now),
-      db.prepare("UPDATE voici_reports SET status = 'banned', resolved_at = ?2 WHERE id = ?1").bind(b.reportId, now),
+      db.prepare(`UPDATE ${reportTable} SET status = 'banned', resolved_at = ?2 WHERE id = ?1`).bind(b.reportId, now),
     ];
     if (report.pseudonym_pub) {
       stmts.push(db.prepare("INSERT OR IGNORE INTO voici_banned_pseudonyms (pseudonym_pub, report_id, banned_at) VALUES (?1, ?2, ?3)").bind(report.pseudonym_pub, b.reportId, now));
@@ -554,8 +668,11 @@ export async function handleVoiciAdmin(request: Request, env: VoiciAbuseEnv, dep
   if (sub === "dismiss") {
     const o = body as { reportId?: unknown } | null;
     if (!o || typeof o.reportId !== "string" || !/^[0-9a-f]{32}$/.test(o.reportId)) return json({ error: "malformed", code: "malformed" }, 400);
-    const res = await db.prepare("UPDATE voici_reports SET status = 'dismissed', resolved_at = ?2 WHERE id = ?1 AND status = 'open'").bind(o.reportId, now).run();
-    return res.meta?.changes ? json({ ok: true }, 200) : json({ error: "no open report with that id", code: "not-found" }, 404);
+    const [res, res2] = await db.batch([
+      db.prepare("UPDATE voici_reports SET status = 'dismissed', resolved_at = ?2 WHERE id = ?1 AND status = 'open'").bind(o.reportId, now),
+      db.prepare("UPDATE voici_comment_reports SET status = 'dismissed', resolved_at = ?2 WHERE id = ?1 AND status = 'open'").bind(o.reportId, now),
+    ]);
+    return res?.meta?.changes || res2?.meta?.changes ? json({ ok: true }, 200) : json({ error: "no open report with that id", code: "not-found" }, 404);
   }
   if (sub === "takedown") {
     const t = parseVoiciTakedownRequest(body);
@@ -576,6 +693,47 @@ export async function handleVoiciAdmin(request: Request, env: VoiciAbuseEnv, dep
       db.prepare("UPDATE voici_pages SET taken_down_at = NULL, takedown_reason = NULL WHERE username = ?1").bind(o.username),
     ]);
     return res?.meta?.changes ? json({ ok: true }, 200) : json({ error: "not taken down", code: "not-found" }, 404);
+  }
+  // Comments and posts (§15.4): a comment's row, or a post everywhere it is served (its stream, its chunk in R2).
+  const o = (body ?? {}) as Record<string, unknown>;
+  const reason = typeof o.reason === "string" && o.reason.length >= 1 && o.reason.length <= 200 ? o.reason : null;
+  if (sub === "takedown-comment" || sub === "restore-comment") {
+    if (!isLowerHex(o.pageId, 16) || !isLowerHex(o.msgId, 16) || (sub === "takedown-comment" && !reason)) return json({ error: "malformed", code: "malformed" }, 400);
+    const sql =
+      sub === "takedown-comment"
+        ? "UPDATE voici_comments SET status = 'taken-down' WHERE page_id = ?1 AND msg_id = ?2 AND status IN ('pending', 'accepted')"
+        : "UPDATE voici_comments SET status = CASE WHEN accept_json IS NULL THEN 'pending' ELSE 'accepted' END WHERE page_id = ?1 AND msg_id = ?2 AND status = 'taken-down'";
+    const [res] = await db.batch([
+      db.prepare(sql).bind(o.pageId, o.msgId),
+      ...(sub === "takedown-comment"
+        ? [db.prepare("UPDATE voici_comment_reports SET status = 'taken-down', resolved_at = ?3 WHERE page_id = ?1 AND msg_id = ?2 AND status = 'open'").bind(o.pageId, o.msgId, now)]
+        : []),
+    ]);
+    return res?.meta?.changes ? json({ ok: true }, 200) : json({ error: "no such comment", code: "not-found" }, 404);
+  }
+  if (sub === "takedown-post" || sub === "restore-post") {
+    if (typeof o.username !== "string" || !USERNAME.test(o.username) || !isLowerHex(o.postId, 16) || (sub === "takedown-post" && !reason)) return json({ error: "malformed", code: "malformed" }, 400);
+    const page = await db.prepare("SELECT page_id FROM voici_pages WHERE username = ?1").bind(o.username).first<{ page_id: string }>();
+    if (!page) return json({ error: "no such page", code: "not-found" }, 404);
+    if (sub === "restore-post") {
+      const res = await db.prepare("DELETE FROM voici_post_takedowns WHERE page_id = ?1 AND post_id = ?2").bind(page.page_id, o.postId).run();
+      return res.meta?.changes ? json({ ok: true }, 200) : json({ error: "not taken down", code: "not-found" }, 404);
+    }
+    await db
+      .prepare("INSERT INTO voici_post_takedowns (page_id, post_id, reason, taken_down_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (page_id, post_id) DO UPDATE SET reason = excluded.reason")
+      .bind(page.page_id, o.postId, reason, now)
+      .run();
+    // The chunk that holds it leaves R2 and the cache (so files.voi.ci can't serve it); its row goes too, so `.com`
+    // never presumes it holds the chunk and a later publish must upload one without the post.
+    const post = await db.prepare("SELECT chunk_sha FROM voici_posts WHERE page_id = ?1 AND post_id = ?2").bind(page.page_id, o.postId).first<{ chunk_sha: string }>();
+    let purged = true;
+    if (post && env.VOICI) {
+      const key = `v1/p/${page.page_id}/${post.chunk_sha}`;
+      purged = await purgeUrls(env, fetchFn, [`https://${env.VOICI_FILES_HOST ?? "files.voi.ci"}/${key}`]);
+      await env.VOICI.delete(key);
+      await db.prepare("DELETE FROM voici_pieces WHERE page_id = ?1 AND sha256 = ?2").bind(page.page_id, post.chunk_sha).run();
+    }
+    return json({ ok: true, chunkRemoved: !!post, purged }, 200);
   }
   return json({ error: "not found" }, 404);
 }

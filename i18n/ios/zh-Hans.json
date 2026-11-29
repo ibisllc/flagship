@@ -4197,5 +4197,6 @@
   "Quantum-safe protection now follows your new account name.": "抗量子保护现已随你的新账户名生效。",
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "部分保护仍使用你的旧账户名。请在你的其他管理员设备上打开 Flagship，然后重试。",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "你的账户已有新名称。部分服务器的保护仍使用旧名称，转移之前无法更改。",
-  "Move protection to the new name": "将保护转到新名称"
+  "Move protection to the new name": "将保护转到新名称",
+  "Someone commented on your page.": "有人在你的页面上发表了评论。"
 }

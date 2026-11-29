@@ -122,7 +122,7 @@ export async function p256VerifyFast(sigHex: string, msg: Bytes, pubHex: string)
 }
 
 /** Starts the Ed25519 checks the sync verdicts below will ask for, natively, so they answer from memory. */
-async function warmCred(c: Record<string, unknown>): Promise<void> {
+export async function warmCred(c: Record<string, unknown>): Promise<void> {
   const jobs: Promise<boolean>[] = [];
   const att = parseMessagesKeyAttestation(c.attestation);
   if (att) jobs.push(edVerifyFast(att.signature, canonicalMessagesKeyAttestation(att), att.signedBy));

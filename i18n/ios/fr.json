@@ -4199,5 +4199,6 @@
   "Quantum-safe protection now follows your new account name.": "La protection post-quantique suit désormais votre nouveau nom de compte.",
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "Une partie de la protection porte encore votre ancien nom de compte. Ouvrez Flagship sur vos autres appareils administrateurs, puis réessayez.",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "Votre compte a un nouveau nom. La protection de certains de vos serveurs porte encore l’ancien et ne peut pas être modifiée tant qu’elle n’a pas été transférée.",
-  "Move protection to the new name": "Transférer la protection vers le nouveau nom"
+  "Move protection to the new name": "Transférer la protection vers le nouveau nom",
+  "Someone commented on your page.": "Quelqu’un a commenté votre page."
 }

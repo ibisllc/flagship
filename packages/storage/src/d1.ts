@@ -12,6 +12,7 @@ import { D1ServerOrderStorage, type ServerOrderStorage } from "./serverOrders.js
 import { D1DirectAccessStorage, type DirectAccessStorage } from "./directAccess.js";
 import { D1VoiciStorage, type VoiciStorage } from "./voici.js";
 import { D1VoiciCallStorage, type VoiciCallStorage } from "./voiciCalls.js";
+import { D1VoiciCommentsStorage, type VoiciCommentsStorage } from "./voiciComments.js";
 import { D1AccountKeyRotationStorage } from "./accountKeyRotations.js";
 import { D1ServerBootKeyStorage, type ServerBootKeyStorage } from "./serverBootKeys.js";
 import { D1BoxClaimStorage, type BoxClaimStorage } from "./boxClaims.js";
@@ -5457,6 +5458,7 @@ export class D1Storage implements Storage {
   voici: VoiciStorage;
   /** voi.ci calls (migration 0146). */
   voiciCalls: VoiciCallStorage;
+  voiciComments: VoiciCommentsStorage;
   relayHealth: RelayHealthStorage;
   boxProxyLane: BoxProxyLaneStorage;
   directAccess: DirectAccessStorage;
@@ -5531,6 +5533,7 @@ export class D1Storage implements Storage {
     this.pqTrust = new D1PqTrustStorage(db);
     this.voici = new D1VoiciStorage(db);
     this.voiciCalls = new D1VoiciCallStorage(db);
+    this.voiciComments = new D1VoiciCommentsStorage(db);
     this.relayHealth = new D1RelayHealthStorage(db);
     this.boxProxyLane = new D1BoxProxyLaneStorage(db);
     this.directAccess = new D1DirectAccessStorage(db);

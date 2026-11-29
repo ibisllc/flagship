@@ -38,6 +38,13 @@ import {
   handleVoiciConvDelete,
   handleVoiciCallSettingsGet,
   handleVoiciCallSettingsPut,
+  handleVoiciCommentDelete,
+  handleVoiciCommentFollow,
+  handleVoiciCommentSend,
+  handleVoiciCommentsAccept,
+  handleVoiciCommentsPending,
+  handleVoiciCommentsRead,
+  sendVoiciCommentAlerts,
   resolveVoiciPath,
   appHome,
   runVoiciGc,
@@ -68,6 +75,8 @@ export interface VoiciEnv extends RateLimitEnv, VoiciCallEnv, VoiciPromoEnv {
   VOICI?: VoiciBucket;
   /** "on" turns the routes and the page shells on. */
   VOICI_ENABLED?: string;
+  /** "on" opens comments and reposts (docs/voici-and-messages.md §15.9). */
+  VOICI_COMMENTS?: string;
   /** "https://voi.ci"; the gym sets "https://gym.voi.ci". */
   VOICI_WEB_ORIGIN?: string;
   /** files.voi.ci (gym files.gym.voi.ci) and its zone, for purging after a deletion (with CLOUDFLARE_PURGE_TOKEN). */
@@ -88,6 +97,7 @@ export interface VoiciEnv extends RateLimitEnv, VoiciCallEnv, VoiciPromoEnv {
 }
 
 export const voiciEnabled = (env: { VOICI_ENABLED?: string }) => env.VOICI_ENABLED === "on";
+export const voiciCommentsOn = (env: { VOICI_COMMENTS?: string }) => env.VOICI_COMMENTS === "on";
 export const voiciWebOrigin = (env: { VOICI_WEB_ORIGIN?: string }) => env.VOICI_WEB_ORIGIN ?? "https://voi.ci";
 const webHost = (env: VoiciEnv) => new URL(voiciWebOrigin(env)).hostname;
 /** files.voi.ci (gym files.gym.voi.ci). */
@@ -100,6 +110,8 @@ export function isVoiciHost(hostname: string, env: VoiciEnv): boolean {
 
 const ACCOUNT_VOICI = /^\/api\/accounts\/([^/]+)\/(voici-drafts|voici-drafts\/consume|messages-state|voici-call-settings)$/;
 const PAGE_ROUTE = /^\/api\/voici\/pages\/([^/]+)(?:\/(pieces|publish|remove|inbox|block)(?:\/([0-9a-f]{64}))?)?$/;
+const PAGE_COMMENTS = /^\/api\/voici\/pages\/([^/]+)\/comments\/(pending|accept|delete)$/;
+const COMMENT_STREAM = /^\/api\/voici\/comments\/([0-9a-f]{32})\/([0-9a-f]{32})$/;
 
 /** The paths this file owns. */
 export function isVoiciApiPath(pathname: string): boolean {
@@ -115,6 +127,9 @@ export function isVoiciCorsPath(method: string, pathname: string): boolean {
   // A phone-only piece (§2.7a): read from `.com`'s cache, or offered to it after the owner's phone answered.
   if ((m === "GET" || m === "POST") && /^\/api\/voici\/pages\/[^/]+\/pieces\/[0-9a-f]{64}$/.test(pathname)) return true;
   if (m === "POST" && pathname === "/api/voici/reports") return true;
+  // Comments (§15): a post's stream, a visitor's comment and follow.
+  if (m === "GET" && COMMENT_STREAM.test(pathname)) return true;
+  if (m === "POST" && (pathname === "/api/voici/comments/send" || pathname === "/api/voici/comments/follow")) return true;
   if (m === "POST" && pathname === "/api/voici/calls") return true;
   return (m === "GET" || m === "POST") && pathname.startsWith("/api/voici/web/");
 }
@@ -212,6 +227,7 @@ export function voiciPagesDeps(env: VoiciEnv, storage: D1Storage, db: D1Database
     usernames: storage.usernames,
     bucket: env.VOICI ?? noBucket,
     isAccountBanned: (u: string) => isAccountBanned(db, u),
+    ...(voiciCommentsOn(env) ? { comments: storage.voiciComments, commentsOn: true } : {}),
     // The owner's removal keeps the visitors' reply alerts: their conversations stay.
     removePageObjects: (u: string, pageId: string) => removeVoiciPageObjects(env, storage, u, pageId, { keepAlerts: true }),
     purge: (keys: string[]) => purgeFiles(env, keys),
@@ -306,6 +322,66 @@ export async function handleVoiciApi(request: Request, env: VoiciEnv, ctx?: Wait
     }
   }
 
+  if (path.startsWith("/api/voici/comments/") || PAGE_COMMENTS.test(path)) {
+    if (!voiciCommentsOn(env)) return toResponse(voiciRefusal(404, "comments-off"));
+    const forwarder = buildOptionalPushForwarder(env as unknown as ControlPlaneEnv);
+    const sender = webPushSender(env);
+    const commentDeps = {
+      voici: storage.voici,
+      comments: storage.voiciComments,
+      origin: voiciWebOrigin(env),
+      caKeys: (t: number) => caKeys(env, t),
+      isPseudonymBanned: (p: string) => isPseudonymBanned(db, p),
+      limitSend: () => limited(env, "voici-comment", request, undefined, ctx),
+      ...(forwarder
+        ? {
+            notifyOwner: (u: string) =>
+              buildVoiciPush({
+                usernames: storage.usernames,
+                grants: storage.deviceCapabilityGrants,
+                pushTokens: storage.pushTokens,
+                forward: forwarder,
+                ...(env.CONTROL_APEX ? { apex: env.CONTROL_APEX } : {}),
+              }).message(u, "comment"),
+          }
+        : {}),
+    };
+    if ((m = path.match(COMMENT_STREAM)) && method === "GET") {
+      const wait = await limited(env, "voici-page-read", request, undefined, ctx);
+      if (wait !== null) return tooMany(wait);
+      return toResponse(await handleVoiciCommentsRead(commentDeps, m[1]!, m[2]!, url.searchParams.get("since") ?? ""));
+    }
+    if (path === "/api/voici/comments/send" && method === "POST") return toResponse(await handleVoiciCommentSend(commentDeps, await request.text()));
+    if (path === "/api/voici/comments/follow" && method === "POST") {
+      const wait = await limited(env, "voici-thread", request, undefined, ctx);
+      if (wait !== null) return tooMany(wait);
+      if (!sender) return toResponse(voiciRefusal(503, "unavailable"));
+      return toResponse(await handleVoiciCommentFollow(commentDeps, await readJson(request)));
+    }
+    if ((m = path.match(PAGE_COMMENTS))) {
+      const username = decodeURIComponent(m[1]!).toLowerCase();
+      const wait = await limited(env, "voici-owner", request, undefined, ctx);
+      if (wait !== null) return tooMany(wait);
+      const owner = {
+        ...ownerDeps(env, storage),
+        comments: storage.voiciComments,
+        ...(sender
+          ? {
+              accepted: (u: string, stream: string) => {
+                const job = sendVoiciCommentAlerts({ comments: storage.voiciComments, send: sender }, u, stream).catch(() => undefined);
+                if (ctx) ctx.waitUntil(job);
+                else return job;
+              },
+            }
+          : {}),
+      };
+      if (m[2] === "pending" && method === "GET") return toResponse(await handleVoiciCommentsPending(owner, username, url.searchParams.get("since") ?? "", request.headers.get("authorization")));
+      if (m[2] === "accept" && method === "POST") return toResponse(await handleVoiciCommentsAccept(owner, username, await readJson(request)));
+      if (m[2] === "delete" && method === "POST") return toResponse(await handleVoiciCommentDelete(owner, username, await readJson(request)));
+    }
+    return notFound();
+  }
+
   if ((m = path.match(PAGE_ROUTE))) {
     const username = decodeURIComponent(m[1]!).toLowerCase();
     const tail = m[2];
@@ -333,7 +409,7 @@ export async function handleVoiciApi(request: Request, env: VoiciEnv, ctx?: Wait
       const declared = Number(request.headers.get("content-length"));
       if (Number.isFinite(declared) && declared > VOICI_CHUNK_MAX_BYTES) return toResponse(voiciRefusal(413, "too-large"));
       const body = new Uint8Array(await request.arrayBuffer());
-      return toResponse(await handleVoiciPieceCache({ voici: storage.voici, bucket: env.VOICI }, username, piece, body));
+      return toResponse(await handleVoiciPieceCache({ voici: storage.voici, bucket: env.VOICI, ...(voiciCommentsOn(env) ? { comments: storage.voiciComments } : {}) }, username, piece, body));
     }
     if (piece) return notFound();
     if (tail === "pieces" && method === "POST") {
@@ -639,6 +715,7 @@ export async function deleteVoiciAccount(env: VoiciEnv, storage: Pick<D1Storage,
   const page = await storage.voici.getPage(username);
   if (page) await removeVoiciPageObjects(env, storage, username, page.pageId);
   await storage.voici.deleteAccount(username);
+  if (env.DB && page) await new D1Storage(env.DB).voiciComments.deletePage(page.pageId);
   if (env.DB) {
     const calls = new D1Storage(env.DB).voiciCalls;
     await Promise.all([page ? calls.deleteCallsForPage(page.pageId) : null, calls.deleteCallsForAccount(username)]);
