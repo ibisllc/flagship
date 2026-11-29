@@ -156,7 +156,7 @@ export async function loadPageMeta(username, deps = {}) {
  */
 export async function postOwnerComment(page, postId, text, deps = {}) {
   const c = ctx(deps);
-  text = typeof text === "string" ? text.normalize("NFC") : text;
+  text = typeof text === "string" ? text.trim().normalize("NFC") : text;
   const bad = checkVoiciCommentText(text);
   if (bad) throw Object.assign(new Error("comment"), { code: bad });
   const keys = ownerKeys(c.umk, page.index.pageId, page.index.inboxEpoch);
