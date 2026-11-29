@@ -10,6 +10,8 @@
 //   marketplace        whether this release shows the marketplace (owner, 2026-11-19: off in 0.4,
 //                      0.5 turns it on); the webapp, iOS and Android hide every entry point while false.
 //                      A product gate (the marketplace is not part of 0.4), not launch sequencing.
+//   voiciComments      whether the apps show voi.ci comments and reposts (docs/voici-and-messages.md §15.9);
+//                      .com has its own switch (VOICI_COMMENTS). Off until the apps that accept comments ship.
 //
 // The Rust crates (rust/Cargo.toml workspace version, the wasi-sdk, and their Cargo.lock entries) carry the
 // product version as "<product>.0", so the relay and the box binaries report this release (0.4's relay said 0.3.0).
@@ -42,6 +44,7 @@ export function parseVersion(text) {
   if (!/^\d+\.\d+\.\d+$/.test(v.studio ?? "")) errors.push(`studio must look like "0.2.0" (got ${JSON.stringify(v.studio)})`);
   else if (v.studio.split(".").slice(0, 2).join(".") !== v.product) errors.push(`studio ${v.studio} must start with the product version ${v.product}`);
   if (typeof v.marketplace !== "boolean") errors.push(`marketplace must be true or false (got ${JSON.stringify(v.marketplace)})`);
+  if (typeof v.voiciComments !== "boolean") errors.push(`voiciComments must be true or false (got ${JSON.stringify(v.voiciComments)})`);
   return { v, errors };
 }
 
@@ -62,6 +65,7 @@ export function surfaces(v) {
   add("webapp:product", "apps/web/public/webapp/lib/buildInfo.js", `(export const PRODUCT_VERSION = ")([^"]*)(")`, v.product, "webapp product version");
   add("webapp:label", "apps/web/public/webapp/lib/buildInfo.js", `(export const PRODUCT_LABEL = ")([^"]*)(")`, v.label, "webapp product label");
   add("webapp:marketplace", "apps/web/public/webapp/lib/buildInfo.js", `(export const MARKETPLACE_ENABLED = )(true|false)(;)`, String(v.marketplace), "webapp marketplace switch");
+  add("webapp:voici-comments", "apps/web/public/webapp/lib/buildInfo.js", `(export const VOICI_COMMENTS_ENABLED = )(true|false)(;)`, String(v.voiciComments), "webapp voi.ci comments switch");
 
   add("ios:project.yml:version", "apps/mobile/ios/App/project.yml", `(MARKETING_VERSION: ")([^"]*)(")`, v.iosVersion, "iOS store version");
   add("ios:project.yml:build", "apps/mobile/ios/App/project.yml", `(CURRENT_PROJECT_VERSION: ")([^"]*)(")`, String(v.iosBuild), "iOS store build");
@@ -70,6 +74,7 @@ export function surfaces(v) {
   add("ios:about:product", "apps/mobile/ios/Sources/FlagshipUI/Shell/ProductVersion.swift", `(static let product = ")([^"]*)(")`, v.product, "iOS About product version");
   add("ios:about:label", "apps/mobile/ios/Sources/FlagshipUI/Shell/ProductVersion.swift", `(static let label = (?:String\\(localized: )?")([^"]*)(")`, v.label, "iOS About label");
   add("ios:marketplace", "apps/mobile/shared/Sources/FlagshipCore/ProductFeatures.swift", `(public static let marketplace = )(true|false)()$`, String(v.marketplace), "iOS marketplace switch");
+  add("ios:voici-comments", "apps/mobile/shared/Sources/FlagshipCore/ProductFeatures.swift", `(public static let voiciComments = )(true|false)()$`, String(v.voiciComments), "iOS voi.ci comments switch");
 
   add("mac:plist", "apps/builder-mac/Info.plist", `(<key>CFBundleShortVersionString</key>\\s*<string>)([^<]*)(</string>)`, v.studio, "Mac Studio bundle version");
   add("mac:label", "apps/builder-mac/Sources/FlagshipBuilderCore/StudioVersion.swift", `(static let label = ")([^"]*)(")`, v.label, "Mac Studio About label");
@@ -86,7 +91,7 @@ export function surfaces(v) {
 
 /** Surfaces that must read release/version.json themselves instead of holding a copy. */
 export const READERS = [
-  ["android:app", "apps/mobile/android/app/build.gradle.kts", ["release/version.json", `releaseVersion["androidVersionCode"]`, `releaseVersion["product"]`, `releaseVersion["label"]`, `buildConfigField("boolean", "MARKETPLACE", releaseVersion["marketplace"].toString())`]],
+  ["android:app", "apps/mobile/android/app/build.gradle.kts", ["release/version.json", `releaseVersion["androidVersionCode"]`, `releaseVersion["product"]`, `releaseVersion["label"]`, `buildConfigField("boolean", "MARKETPLACE", releaseVersion["marketplace"].toString())`, `buildConfigField("boolean", "VOICI_COMMENTS", releaseVersion["voiciComments"].toString())`]],
   ["android:wear", "apps/mobile/android/wear/build.gradle.kts", ["release/version.json", `1_000_000 + (releaseVersion["androidVersionCode"]`, `releaseVersion["product"]`]],
   ["mac:makefile", "apps/builder-mac/Makefile", ["release/version.json", "CFBundleShortVersionString"]],
   ["studio-release.yml", ".github/workflows/studio-release.yml", ["release/version.json"]],

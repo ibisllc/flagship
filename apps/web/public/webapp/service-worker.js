@@ -637,7 +637,11 @@
 //       instead of showing "This account was removed" (precaches lib/accountRenamed.js).
 //  v274: Settings, Notifications says which push service carries this browser's notifications and, while it is
 //       Google, the Google-free choices (Firefox, or the Android app with a UnifiedPush app such as ntfy).
-const SHELL_VERSION = "v274";
+//  v275: voi.ci comments and reposts (docs/voici-and-messages.md §15; behind VOICI_COMMENTS_ENABLED): the owner's
+//       browser accepts or deletes waiting comments, Allow comments in the composer, a post's Comments with Delete and
+//       Block author, and reposts / quotes from /app/voici-repost (precaches lib/voiciComments.js and
+//       lib/voiciCommentsOwner.js).
+const SHELL_VERSION = "v275";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -863,6 +867,8 @@ const OPTIONAL_SHELL = [
   "/lib/socialCounts.js",
   "/lib/socialActivity.js",
   "/lib/voiciReveal.js",
+  "/lib/voiciComments.js",
+  "/lib/voiciCommentsOwner.js",
   "/lib/voiciCallSettings.js",
   "/lib/vouchers.js",
   "/lib/plan.js",

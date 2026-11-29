@@ -10,7 +10,7 @@
 // when there's no recognised alias.
 
 import { parseViewQuery, clearViewQuery } from "./router.js";
-import { MARKETPLACE_ENABLED } from "./buildInfo.js";
+import { MARKETPLACE_ENABLED, VOICI_COMMENTS_ENABLED } from "./buildInfo.js";
 import { humanError } from "./humanError.js";
 import { toast } from "./toast.js";
 import { transferLinkFromLocation } from "./serverTransfer.js";
@@ -98,6 +98,21 @@ export async function dispatchInitialView() {
     if (link) {
       const { enterVoiciSignIn } = await import("../views/voici-sign-in.js");
       return enterVoiciSignIn(link);
+    }
+  }
+
+  // A repost or quote from voi.ci (`/app/voici-repost#u=&p=&i=&c=&h=&k=`, docs/voici-and-messages.md §15.7): the
+  // page editor with the original as the card.
+  if (VOICI_COMMENTS_ENABLED && window.location.pathname.replace(/\/+$/, "") === "/app/voici-repost") {
+    const raw = window.location.href;
+    window.history.replaceState({}, "", "/");
+    const { parseRepostLink } = await import("./voiciCommentsOwner.js");
+    const link = parseRepostLink(raw);
+    if (link) {
+      const { enterYourPage } = await import("../views/messages.js");
+      await enterYourPage();
+      const { openRepostSheet } = await import("../views/page-editor.js");
+      return openRepostSheet(link);
     }
   }
 

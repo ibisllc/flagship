@@ -7738,6 +7738,22 @@
       "open/index.html"
     ]
   },
+  "s1e165c4792": {
+    "en": "Repost on your voi.ci page",
+    "kind": "text",
+    "ctx": "p",
+    "pages": [
+      "open/index.html"
+    ]
+  },
+  "s36916be220": {
+    "en": "Get the Flagship app, then open this link again to add the post to your page, or do it in the web app.",
+    "kind": "text",
+    "ctx": "p",
+    "pages": [
+      "open/index.html"
+    ]
+  },
   "sa90a6e7e3a": {
     "en": "An account name set aside for you",
     "kind": "text",

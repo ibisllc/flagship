@@ -1018,5 +1018,7 @@
   "s2576f928ad": "A barreira de saída dos apps avaliava só a primeira requisição HTTP sem criptografia de cada conexão",
   "s103a5552c7": "Baixa · relatada e corrigida em novembro de 2026 · correção <1>58f6f453</1> · crédito: Huzaifa Jawaid",
   "s7249cf6e3f": "Em HTTP sem criptografia, a barreira que limita um app aos hosts aprovados verificava só a primeira requisição de uma conexão, então as requisições seguintes na mesma conexão podiam chegar a qualquer host.",
-  "s0da0c1af33": "Agora cada requisição é avaliada pelo próprio host. A correção chega a cada servidor com a próxima atualização dele."
+  "s0da0c1af33": "Agora cada requisição é avaliada pelo próprio host. A correção chega a cada servidor com a próxima atualização dele.",
+  "s1e165c4792": "Reposte na sua página do voi.ci",
+  "s36916be220": "Baixe o app Flagship e abra este link de novo para adicionar a publicação à sua página, ou faça isso no app web."
 }

@@ -1018,5 +1018,7 @@
   "s2576f928ad": "Die Egress-Sperre für Apps prüfte nur die erste unverschlüsselte HTTP-Anfrage jeder Verbindung",
   "s103a5552c7": "Niedrig · gemeldet und behoben im November 2026 · Fix <1>58f6f453</1> · Dank an: Huzaifa Jawaid",
   "s7249cf6e3f": "Bei unverschlüsseltem HTTP prüfte die Sperre, die eine App auf ihre freigegebenen Hosts beschränkt, nur die erste Anfrage einer Verbindung, sodass spätere Anfragen über dieselbe Verbindung jeden Host erreichen konnten.",
-  "s0da0c1af33": "Jede Anfrage wird jetzt anhand ihres eigenen Hosts geprüft. Der Fix erreicht jeden Server mit seinem nächsten Update."
+  "s0da0c1af33": "Jede Anfrage wird jetzt anhand ihres eigenen Hosts geprüft. Der Fix erreicht jeden Server mit seinem nächsten Update.",
+  "s1e165c4792": "Auf deiner voi.ci-Seite teilen",
+  "s36916be220": "Hol dir die Flagship-App und öffne diesen Link erneut, um den Beitrag auf deiner Seite hinzuzufügen, oder mach es in der Web-App."
 }

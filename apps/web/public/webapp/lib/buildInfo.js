@@ -10,7 +10,7 @@
 import { tr } from "./i18n.js";
 
 export const PLATFORM = "web";
-export const WEB_BUILD = 274;
+export const WEB_BUILD = 275;
 export const PROTOCOL_LEVEL = 1;
 
 // The one product version every Flagship surface shows (release/version.json;
@@ -21,6 +21,9 @@ export const PRODUCT_LABEL = "Beta";
 // Whether this release shows the marketplace (release/version.json "marketplace"; off in 0.4,
 // 0.5 turns it on). While false no screen links to it and its routes are ignored.
 export const MARKETPLACE_ENABLED = false;
+// voi.ci comments and reposts (release/version.json "voiciComments", docs/voici-and-messages.md §15.9): while false
+// no screen shows them and the repost link is ignored.
+export const VOICI_COMMENTS_ENABLED = false;
 
 export function aboutVersionLine() {
   return tr("Flagship {0} {1} (web build {2})", PRODUCT_VERSION, PRODUCT_LABEL, WEB_BUILD);

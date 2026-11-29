@@ -24,6 +24,8 @@ import { getActiveProfile } from "./profiles.js";
 import { isDemoProfile } from "./demoAccount.js";
 import { tr } from "./i18n.js";
 import { clearRemovedSnapshot, loadRemovedSnapshot } from "./voiciPagePublic.js";
+import { VOICI_COMMENTS_ENABLED } from "./buildInfo.js";
+import { acceptPendingComments } from "./voiciCommentsOwner.js";
 
 function fresh() {
   return {
@@ -105,9 +107,16 @@ export async function refreshWorld(deps = {}) {
       const inbox = await (deps.loadInbox ?? loadInbox)(world.page, deps);
       world.conversations = inbox.conversations;
       world.anonBlocks = inbox.anonBlocks ?? [];
+      world.inboxBlocks = Array.isArray(inbox.blocks) ? inbox.blocks : [];
       world.inboxError = null;
     } catch (e) {
       world.inboxError = e;
+    }
+    // Comments on the page (docs/voici-and-messages.md §15): accepted or deleted here under the page's rules, best
+    // effort (the next refresh tries again).
+    if (VOICI_COMMENTS_ENABLED || deps.comments) {
+      const blocked = new Set([...(Array.isArray(world.state?.blocks) ? world.state.blocks : []), ...(world.inboxBlocks ?? [])]);
+      await (deps.acceptPendingComments ?? acceptPendingComments)(world.page, { ...deps, blocked }).catch(() => undefined);
     }
     try {
       world.missedCalls = (await (deps.loadMissedCalls ?? loadMissedCalls)(world.page, deps)).calls;

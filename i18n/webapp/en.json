@@ -16869,5 +16869,85 @@
   "UnifiedPush apps": {
     "en": "UnifiedPush apps",
     "ctx": "webapp/index.html"
+  },
+  "Reposted from voi.ci/{0}": {
+    "en": "Reposted from voi.ci/{0}",
+    "ctx": "webapp/views/page-editor.js:194"
+  },
+  "Quoting voi.ci/{0}": {
+    "en": "Quoting voi.ci/{0}",
+    "ctx": "webapp/views/page-editor.js:196"
+  },
+  "Allow comments": {
+    "en": "Allow comments",
+    "ctx": "webapp/views/page-editor.js:523"
+  },
+  "Comments": {
+    "en": "Comments",
+    "ctx": "webapp/views/page-editor.js:566"
+  },
+  "Loading comments…": {
+    "en": "Loading comments…",
+    "ctx": "webapp/views/page-editor.js:588"
+  },
+  "Couldn't load the comments.": {
+    "en": "Couldn't load the comments.",
+    "ctx": "webapp/views/page-editor.js:593"
+  },
+  "Flagship removed this post for breaking the rules.": {
+    "en": "Flagship removed this post for breaking the rules.",
+    "ctx": "webapp/views/page-editor.js:597"
+  },
+  "Quoted by {0} post": {
+    "en": "Quoted by {0} post",
+    "ctx": "webapp/views/page-editor.js:600"
+  },
+  "Quoted by {0} posts": {
+    "en": "Quoted by {0} posts",
+    "ctx": "webapp/views/page-editor.js:600"
+  },
+  "No comments yet.": {
+    "en": "No comments yet.",
+    "ctx": "webapp/views/page-editor.js:602"
+  },
+  "Block author": {
+    "en": "Block author",
+    "ctx": "webapp/views/page-editor.js:610"
+  },
+  "Delete this comment?": {
+    "en": "Delete this comment?",
+    "ctx": "webapp/views/page-editor.js:620"
+  },
+  "It's removed from your page for everyone.": {
+    "en": "It's removed from your page for everyone.",
+    "ctx": "webapp/views/page-editor.js:620"
+  },
+  "Couldn't delete the comment. Try again.": {
+    "en": "Couldn't delete the comment. Try again.",
+    "ctx": "webapp/views/page-editor.js:625"
+  },
+  "They can't comment on your posts or message you, and this comment is removed.": {
+    "en": "They can't comment on your posts or message you, and this comment is removed.",
+    "ctx": "webapp/views/page-editor.js:634"
+  },
+  "Couldn't block them. Try again.": {
+    "en": "Couldn't block them. Try again.",
+    "ctx": "webapp/views/page-editor.js:643"
+  },
+  "Quote post": {
+    "en": "Quote post",
+    "ctx": "webapp/views/page-editor.js:657"
+  },
+  "Repost": {
+    "en": "Repost",
+    "ctx": "webapp/views/page-editor.js:657"
+  },
+  "From voi.ci/{0}": {
+    "en": "From voi.ci/{0}",
+    "ctx": "webapp/views/page-editor.js:661"
+  },
+  "It appears on your page as it is on theirs, with their comments.": {
+    "en": "It appears on your page as it is on theirs, with their comments.",
+    "ctx": "webapp/views/page-editor.js:662"
   }
 }

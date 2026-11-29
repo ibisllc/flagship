@@ -17,7 +17,7 @@ import { escapeHtml } from "../lib/util.js";
 import { formatWhen } from "../lib/dateFormat.js";
 import { buildOverlay, ensureHost, inlineAlert, inlineChoice, inlineConfirm } from "../lib/modal.js";
 import { getActiveProfile } from "../lib/profiles.js";
-import { emitWorld, world } from "../lib/voiciWorld.js";
+import { emitWorld, visitorName, world } from "../lib/voiciWorld.js";
 import {
   checkVoiciLinkUrl,
   findVoiciLinks,
@@ -53,6 +53,8 @@ import { VOICI_ACCEPT_NOTE, VOICI_NOT_PUBLISHED, VOICI_RULES_TEXT, VOICI_RULES_T
 import { dateLocale, tr, trn } from "../lib/i18n.js";
 import { parseVoiciCallHours } from "../lib/voiciCallSettings.js";
 import { browserTimeZone, callHoursFields, callHoursValue } from "../lib/voiciCallOut.js";
+import { VOICI_COMMENTS_ENABLED } from "../lib/buildInfo.js";
+import { allowCommentsChoice, blockCommenter, deleteComment, loadPostComments, rememberAllowComments, repostPost } from "../lib/voiciCommentsOwner.js";
 
 const isAdmin = () => canPublishPage();
 const deviceId = () => getActiveProfile()?.deviceId || "webapp";
@@ -189,7 +191,9 @@ function postHtml(p, { pending = false, removing = false } = {}) {
         ${label ? `<span class="vp-muted" data-post-pending>${escapeHtml(label)}</span>` : ""}
         ${removing ? "" : `<button type="button" class="vp-icon-btn" data-post-menu="${escapeHtml(p.id)}" aria-label="${escapeHtml(tr("Post options"))}"><span class="icon" aria-hidden="true">${moreHorizontalIcon}</span></button>`}
       </div>
+      ${p.repost ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Reposted from voi.ci/{0}", p.repost.u))}</p>` : ""}
       <p class="vp-post-text" data-post-text></p>
+      ${p.quote ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Quoting voi.ci/{0}", p.quote.u))}</p>` : ""}
       ${p.links
         .filter((l) => l.card)
         .map((l) => `<div class="vp-card"><span class="vp-card-title">${escapeHtml(l.card.title)}</span><span class="vp-muted mono">${escapeHtml(l.card.site || voiciUrlHost(l.url) || "")}</span></div>`)
@@ -500,13 +504,23 @@ function openLinksSheet() {
   });
 }
 
-function postFrom(text, prev) {
+function postFrom(text, prev, allowComments = false) {
   const links = findVoiciLinks(text)
     .filter((l) => !checkVoiciLinkUrl(l.url))
     .slice(0, VOICI_POST_MAX_LINKS)
     .map((l) => ({ url: l.url, card: prev?.links.find((x) => x.url === l.url)?.card ?? null }));
   const now = Date.now();
-  return { id: prev?.id ?? hex(crypto.getRandomValues(new Uint8Array(16))), createdAt: prev?.createdAt ?? now, editedAt: prev ? now : null, text, links };
+  const post = { id: prev?.id ?? hex(crypto.getRandomValues(new Uint8Array(16))), createdAt: prev?.createdAt ?? now, editedAt: prev ? now : null, text, links };
+  // Comments and quotes (docs/voici-and-messages.md §15.1): the switch, and a quote's original, carry over an edit.
+  if (VOICI_COMMENTS_ENABLED ? allowComments : prev?.comments === 1) post.comments = 1;
+  if (prev?.quote) post.quote = prev.quote;
+  return post;
+}
+
+/** The "Allow comments" switch under a composer, from this device's last choice (or the post's own). */
+function allowCommentsHtml(on) {
+  if (!VOICI_COMMENTS_ENABLED) return "";
+  return `<label class="pe-toggle mt-2"><input type="checkbox" id="post-allow-comments"${on ? " checked" : ""}> <span>${escapeHtml(tr("Allow comments"))}</span></label>`;
 }
 
 function findPost(id) {
@@ -522,6 +536,7 @@ function openPostSheet(prev) {
       body.innerHTML = `
         <label class="visually-hidden" for="post-text">${escapeHtml(tr("Write a post"))}</label>
         <textarea id="post-text" rows="6" placeholder="${escapeHtml(tr("Write a post"))}"></textarea>
+        ${allowCommentsHtml(prev ? prev.comments === 1 : allowCommentsChoice())}
         <p class="pe-error hidden" id="post-problem" role="alert"></p>
         <button type="button" class="mt-2 full-width" id="post-save">${escapeHtml(prev ? tr("Save") : tr("Add post"))}</button>`;
       const ta = body.querySelector("#post-text");
@@ -535,8 +550,10 @@ function openPostSheet(prev) {
           el.classList.remove("hidden");
           return;
         }
+        const allow = body.querySelector("#post-allow-comments")?.checked ?? false;
+        if (VOICI_COMMENTS_ENABLED) rememberAllowComments(allow);
         close();
-        await addPageOp(makeDraftOp(prev ? "post-edit" : "post-add", { post: postFrom(p.text, prev) }, { deviceId: deviceId() }));
+        await addPageOp(makeDraftOp(prev ? "post-edit" : "post-add", { post: postFrom(p.text, prev, allow) }, { deviceId: deviceId() }));
       });
     },
   });
@@ -545,11 +562,13 @@ function openPostSheet(prev) {
 async function postMenu(id) {
   const post = findPost(id);
   if (!post) return;
-  const choices = [{ id: "edit", label: tr("Edit"), secondary: true }];
+  const choices = post.repost ? [] : [{ id: "edit", label: tr("Edit"), secondary: true }];
+  if (VOICI_COMMENTS_ENABLED && world.page && (post.comments === 1 || post.quote)) choices.unshift({ id: "comments", label: tr("Comments"), secondary: true });
   if (post.links.some((l) => l.card)) choices.push({ id: "cards", label: tr("Remove link cards"), secondary: true });
   choices.push({ id: "delete", label: tr("Delete"), danger: true });
   const pick = await inlineChoice({ title: tr("Post options"), choices });
-  if (pick === "edit") openPostSheet(post);
+  if (pick === "comments") openCommentsSheet(post);
+  else if (pick === "edit") openPostSheet(post);
   else if (pick === "cards") {
     const next = { ...post, editedAt: Date.now(), links: post.links.map((l) => ({ url: l.url, card: null })) };
     await addPageOp(makeDraftOp("post-edit", { post: next }, { deviceId: deviceId() }));
@@ -557,6 +576,112 @@ async function postMenu(id) {
     const ok = await inlineConfirm({ title: tr("Delete this post?"), message: tr("It's removed from your page when the change is published."), okLabel: tr("Delete"), danger: true });
     if (ok) await addPageOp(makeDraftOp("post-delete", { postId: id }, { deviceId: deviceId() }));
   }
+}
+
+/** A post's comments as visitors see them, each with Delete and Block author (§15.3). */
+function openCommentsSheet(post) {
+  openSheet({
+    title: tr("Comments"),
+    testid: "page-comments-sheet",
+    build: (body) => {
+      const draw = async () => {
+        body.innerHTML = `<p class="vp-muted">${escapeHtml(tr("Loading comments…"))}</p>`;
+        let got;
+        try {
+          got = await loadPostComments(world.page, post.id);
+        } catch {
+          body.innerHTML = `<p class="vp-muted">${escapeHtml(tr("Couldn't load the comments."))}</p>`;
+          return;
+        }
+        if (got.removed) {
+          body.innerHTML = `<p class="vp-muted">${escapeHtml(tr("Flagship removed this post for breaking the rules."))}</p>`;
+          return;
+        }
+        const quoted = got.quotedBy ? `<p class="vp-muted">${escapeHtml(trn(got.quotedBy, "Quoted by {0} post", "Quoted by {0} posts"))}</p>` : "";
+        if (!got.items.length) {
+          body.innerHTML = `${quoted}<p class="vp-muted">${escapeHtml(tr("No comments yet."))}</p>`;
+          return;
+        }
+        body.innerHTML = `${quoted}<ol class="vp-comments">${got.items
+          .map(
+            (c, i) => `<li class="vp-comment" data-comment="${i}">
+              <p class="vp-muted"><strong>${escapeHtml(visitorName(c.from))}</strong> · ${escapeHtml(formatWhen(c.sentAt))}</p>
+              <p class="vp-post-text" data-comment-text></p>
+              <div class="row gap-2"><button type="button" class="secondary" data-comment-delete="${i}">${escapeHtml(tr("Delete"))}</button><button type="button" class="danger" data-comment-block="${i}">${escapeHtml(tr("Block author"))}</button></div>
+            </li>`,
+          )
+          .join("")}</ol>`;
+        body.querySelectorAll("[data-comment]").forEach((li) => {
+          li.querySelector("[data-comment-text]").textContent = got.items[Number(li.getAttribute("data-comment"))].text;
+        });
+        body.querySelectorAll("[data-comment-delete]").forEach((b) =>
+          b.addEventListener("click", async () => {
+            const c = got.items[Number(b.getAttribute("data-comment-delete"))];
+            if (!(await inlineConfirm({ title: tr("Delete this comment?"), message: tr("It's removed from your page for everyone."), okLabel: tr("Delete"), danger: true }))) return;
+            try {
+              await deleteComment(world.page, post.id, c.msgId);
+              await draw();
+            } catch {
+              toast(tr("Couldn't delete the comment. Try again."), "err");
+            }
+          }),
+        );
+        body.querySelectorAll("[data-comment-block]").forEach((b) =>
+          b.addEventListener("click", async () => {
+            const c = got.items[Number(b.getAttribute("data-comment-block"))];
+            const ok = await inlineConfirm({
+              title: tr("Block {0}?", visitorName(c.from)),
+              message: tr("They can't comment on your posts or message you, and this comment is removed."),
+              okLabel: tr("Block"),
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              await blockCommenter(world.page, post.id, c);
+              await draw();
+            } catch {
+              toast(tr("Couldn't block them. Try again."), "err");
+            }
+          }),
+        );
+      };
+      void draw();
+    },
+  });
+}
+
+/** A repost or quote from a voi.ci link (§15.7): a repost adds the original as it is; a quote adds the owner's text. */
+export function openRepostSheet(link) {
+  const quote = link.kind === "quote";
+  openSheet({
+    title: quote ? tr("Quote post") : tr("Repost"),
+    testid: "page-repost-sheet",
+    build: (body, close) => {
+      body.innerHTML = `
+        <p class="vp-muted">${escapeHtml(tr("From voi.ci/{0}", link.ref.u))}</p>
+        ${quote ? `<label class="visually-hidden" for="quote-text">${escapeHtml(tr("Write a post"))}</label><textarea id="quote-text" rows="5" placeholder="${escapeHtml(tr("Write a post"))}"></textarea>${allowCommentsHtml(allowCommentsChoice())}` : `<p>${escapeHtml(tr("It appears on your page as it is on theirs, with their comments."))}</p>`}
+        <p class="pe-error hidden" id="repost-problem" role="alert"></p>
+        <button type="button" class="mt-2 full-width" id="repost-save">${escapeHtml(quote ? tr("Add post") : tr("Repost"))}</button>`;
+      body.querySelector("#repost-save").addEventListener("click", async () => {
+        let post;
+        if (quote) {
+          const p = prepareVoiciText("postText", body.querySelector("#quote-text").value);
+          if (!p.ok) {
+            const el = body.querySelector("#repost-problem");
+            el.textContent = voiciTextProblem(p.code, 2000);
+            el.classList.remove("hidden");
+            return;
+          }
+          const allow = body.querySelector("#post-allow-comments")?.checked ?? false;
+          rememberAllowComments(allow);
+          const draft = postFrom(p.text, null, allow);
+          post = repostPost(link, { text: draft.text, links: draft.links, allowComments: allow, id: draft.id, now: draft.createdAt });
+        } else post = repostPost(link);
+        close();
+        await addPageOp(makeDraftOp("post-add", { post }, { deviceId: deviceId() }));
+      });
+    },
+  });
 }
 
 // ── Social options ──────────────────────────────────────────────────────────

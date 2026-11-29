@@ -5,5 +5,6 @@
   "iosBuild": 12,
   "androidVersionCode": 16,
   "studio": "0.4.0",
-  "marketplace": false
+  "marketplace": false,
+  "voiciComments": false
 }

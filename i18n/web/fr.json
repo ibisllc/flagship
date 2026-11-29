@@ -1018,5 +1018,7 @@
   "s2576f928ad": "La barrière de sortie des apps ne jugeait que la première requête HTTP en clair de chaque connexion",
   "s103a5552c7": "Faible · signalé et corrigé en novembre 2026 · correctif <1>58f6f453</1> · crédit : Huzaifa Jawaid",
   "s7249cf6e3f": "En HTTP en clair, la barrière qui limite une app à ses hôtes approuvés ne vérifiait que la première requête d’une connexion, si bien que les requêtes suivantes sur la même connexion pouvaient atteindre n’importe quel hôte.",
-  "s0da0c1af33": "Chaque requête est maintenant jugée d’après son propre hôte. Le correctif atteint chaque serveur avec sa prochaine mise à jour."
+  "s0da0c1af33": "Chaque requête est maintenant jugée d’après son propre hôte. Le correctif atteint chaque serveur avec sa prochaine mise à jour.",
+  "s1e165c4792": "Republier sur votre page voi.ci",
+  "s36916be220": "Installez l’app Flagship, puis rouvrez ce lien pour ajouter la publication à votre page, ou faites-le dans l’app web."
 }
