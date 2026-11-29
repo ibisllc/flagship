@@ -642,7 +642,8 @@
 //       Block author, and reposts / quotes from /app/voici-repost (precaches lib/voiciComments.js and
 //       lib/voiciCommentsOwner.js).
 //  v276: voi.ci comments and reposts finished (docs/voici-and-messages.md §15): "quoted by" and the original's
-//       current name (it follows a rename) in the post list, and the owner's own comments under their posts.
+//       current name (it follows a rename) in the post list, and the owner's own comments under their posts; the
+//       switch (VOICI_COMMENTS_ENABLED) is on.
 const SHELL_VERSION = "v276";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 

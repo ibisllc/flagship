@@ -188,7 +188,7 @@ CONTROL_APEX = "gym.flagshipserver.com"
 VOICI_WEB_ORIGIN = "https://gym.voi.ci"
 VOICI_ENABLED = "on"
 # voi.ci comments and reposts (docs/voici-and-messages.md §15.9): "on" opens the comment, follow and moderation routes
-# and tells the site to show comments. On in the gym, off in production until the apps that accept comments ship.
+# and tells the site to show comments. On, as in production from 0.5.
 VOICI_COMMENTS = "on"
 # The marketplace: off, as in production (0.4). No gym group or gym spec uses it; 0.5 turns both on.
 MARKETPLACE = "off"

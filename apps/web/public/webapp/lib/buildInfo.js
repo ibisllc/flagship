@@ -23,7 +23,7 @@ export const PRODUCT_LABEL = "Beta";
 export const MARKETPLACE_ENABLED = false;
 // voi.ci comments and reposts (release/version.json "voiciComments", docs/voici-and-messages.md §15.9): while false
 // no screen shows them and the repost link is ignored.
-export const VOICI_COMMENTS_ENABLED = false;
+export const VOICI_COMMENTS_ENABLED = true;
 
 export function aboutVersionLine() {
   return tr("Flagship {0} {1} (web build {2})", PRODUCT_VERSION, PRODUCT_LABEL, WEB_BUILD);

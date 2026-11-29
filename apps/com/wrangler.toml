@@ -362,8 +362,9 @@ DIBS_WINDOW_END = "2027-11-05T00:00:00Z"
 # Calls have no switch of their own: they ship with the release that carries them (owner, 2026-11-20).
 VOICI_ENABLED = "on"
 # voi.ci comments and reposts (docs/voici-and-messages.md §15.9): "on" opens the comment, follow and moderation routes
-# and tells the site to show comments. Off until the apps that accept comments ship (release/version.json voiciComments).
-VOICI_COMMENTS = "off"
+# and tells the site to show comments. On from 0.5 (release/version.json voiciComments): deploy it after D1 0170 and
+# with the store builds whose apps accept comments, so a comment never waits for an app that can't take it.
+VOICI_COMMENTS = "on"
 # Google Play licence testers' purchases (purchaseType 0) are accepted, so Play review and our own testers can buy a
 # voucher pack (owner, 2026-11-20). Only accounts on the Play Console licence-tester list can make them.
 GOOGLE_PLAY_ALLOW_TEST = "1"

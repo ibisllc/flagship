@@ -8,5 +8,5 @@ public enum ProductFeatures {
     public static let marketplace = false
     /// voi.ci comments and reposts (docs/voici-and-messages.md §15.9). While false no
     /// screen shows them, nothing accepts comments and the repost link is ignored.
-    public static let voiciComments = false
+    public static let voiciComments = true
 }

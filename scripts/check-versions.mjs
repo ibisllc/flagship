@@ -11,7 +11,7 @@
 //                      0.5 turns it on); the webapp, iOS and Android hide every entry point while false.
 //                      A product gate (the marketplace is not part of 0.4), not launch sequencing.
 //   voiciComments      whether the apps show voi.ci comments and reposts (docs/voici-and-messages.md §15.9);
-//                      .com has its own switch (VOICI_COMMENTS). Off until the apps that accept comments ship.
+//                      .com has its own switch (VOICI_COMMENTS). On from 0.5.
 //
 // The Rust crates (rust/Cargo.toml workspace version, the wasi-sdk, and their Cargo.lock entries) carry the
 // product version as "<product>.0", so the relay and the box binaries report this release (0.4's relay said 0.3.0).

@@ -46,12 +46,22 @@ describe("release/version.json", () => {
     expect(v.androidVersionCode).toBe(16);
     expect(v.studio).toBe("0.4.0");
     expect(v.marketplace).toBe(false);
+    expect(v.voiciComments).toBe(true);
   });
 
   it("carries the marketplace switch to the webapp, iOS and Android", () => {
     expect(readFileSync(join(ROOT, "apps/web/public/webapp/lib/buildInfo.js"), "utf8")).toContain(`export const MARKETPLACE_ENABLED = ${V.marketplace};`);
     expect(readFileSync(join(ROOT, "apps/mobile/shared/Sources/FlagshipCore/ProductFeatures.swift"), "utf8")).toContain(`public static let marketplace = ${V.marketplace}`);
     expect(readFileSync(join(ROOT, "apps/mobile/android/app/build.gradle.kts"), "utf8")).toContain('buildConfigField("boolean", "MARKETPLACE", releaseVersion["marketplace"].toString())');
+  });
+
+  it("carries the voi.ci comments switch to the webapp, iOS and Android, and .com's switch agrees in both Workers", () => {
+    expect(readFileSync(join(ROOT, "apps/web/public/webapp/lib/buildInfo.js"), "utf8")).toContain(`export const VOICI_COMMENTS_ENABLED = ${V.voiciComments};`);
+    expect(readFileSync(join(ROOT, "apps/mobile/shared/Sources/FlagshipCore/ProductFeatures.swift"), "utf8")).toContain(`public static let voiciComments = ${V.voiciComments}`);
+    expect(readFileSync(join(ROOT, "apps/mobile/android/app/build.gradle.kts"), "utf8")).toContain('buildConfigField("boolean", "VOICI_COMMENTS", releaseVersion["voiciComments"].toString())');
+    for (const f of ["apps/com/wrangler.toml", "apps/com/wrangler.gym.toml"]) {
+      expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(new RegExp(`^VOICI_COMMENTS = "${V.voiciComments ? "on" : "off"}"$`, "m"));
+    }
   });
 
   it("puts the Wear OS app one million above the phone's version code", () => {
@@ -134,7 +144,7 @@ describe("drift is caught", () => {
     const next = `${V.product.slice(0, dot)}.${Number(V.product.slice(dot + 1)) + 1}`;
     writeFileSync(
       join(dir, "release/version.json"),
-      JSON.stringify({ product: next, label: "Beta", iosVersion: V.iosVersion, iosBuild: V.iosBuild + 1, androidVersionCode: V.androidVersionCode + 1, studio: `${next}.0`, marketplace: V.marketplace }),
+      JSON.stringify({ product: next, label: "Beta", iosVersion: V.iosVersion, iosBuild: V.iosBuild + 1, androidVersionCode: V.androidVersionCode + 1, studio: `${next}.0`, marketplace: V.marketplace, voiciComments: V.voiciComments }),
     );
     expect(checkVersions(repoAt(dir)).findings.length).toBeGreaterThan(0);
     const changed = writeVersions(dir);
