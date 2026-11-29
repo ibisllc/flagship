@@ -17,6 +17,15 @@ public protocol InviteOwnerStoring: Sendable {
     /// nil. An invite opened on an app's own host (`<app>.<box>`) still counts
     /// for the box.
     func ownerAidHex(forServer serverDomain: String) -> String?
+    /// Remember that this phone joined `serviceRef` on `serverDomain` (identity rollovers after an account-key change).
+    func rememberApp(serverDomain: String, serviceRef: String)
+    /// The apps this phone joined: box name and app id.
+    func joinedApps() -> [(host: String, appRef: String)]
+}
+
+public extension InviteOwnerStoring {
+    func rememberApp(serverDomain: String, serviceRef: String) {}
+    func joinedApps() -> [(host: String, appRef: String)] { [] }
 }
 
 public struct InviteOwnerStore: InviteOwnerStoring, @unchecked Sendable {
@@ -53,6 +62,23 @@ public struct InviteOwnerStore: InviteOwnerStoring, @unchecked Sendable {
         var all = readAll()
         all[host] = ["ownerAid": aid, "at": now()]
         defaults.set(all, forKey: Self.storeKey)
+    }
+
+    static let appsKey = "flagship.inviteOwners.v1.apps"
+
+    public func rememberApp(serverDomain: String, serviceRef: String) {
+        let host = Self.normalizeHost(serverDomain)
+        guard !host.isEmpty, serviceRef.range(of: "^[a-z0-9]([a-z0-9-]{0,126}[a-z0-9])?$", options: .regularExpression) != nil else { return }
+        var all = defaults.dictionary(forKey: Self.appsKey) as? [String: [String]] ?? [:]
+        var refs = all[host] ?? []
+        if !refs.contains(serviceRef) { refs.append(serviceRef) }
+        all[host] = refs
+        defaults.set(all, forKey: Self.appsKey)
+    }
+
+    public func joinedApps() -> [(host: String, appRef: String)] {
+        let all = defaults.dictionary(forKey: Self.appsKey) as? [String: [String]] ?? [:]
+        return all.keys.sorted().flatMap { h in (all[h] ?? []).map { (host: h, appRef: $0) } }
     }
 
     public func ownerAidHex(forServer serverDomain: String) -> String? {

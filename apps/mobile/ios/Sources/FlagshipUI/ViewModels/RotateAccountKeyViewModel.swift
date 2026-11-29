@@ -118,6 +118,7 @@ public final class RotateAccountKeyViewModel {
                                                      change: .init(oldIrkPubHex: a.rotation.oldIrkPubHex, newIrkPubHex: a.rotation.newIrkPubHex,
                                                                    newIrkScheme: a.rotation.newIrkScheme, toEpoch: a.rotation.toEpoch),
                                                      items: items)
+                    IdentityRollovers.markPending(toEpoch: a.rotation.toEpoch)
                 })
         }
     }

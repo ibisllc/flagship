@@ -39,12 +39,16 @@ public final class AccountKeyRotationCenter {
         await ServerRekeys.flush(server: server)
         await ServerRekeys.retryDiskReseal(server: server, username: user, reason: RotateAccountKeyViewModel.reason)
         if interactive { receive = .installing }
+        var tookEpoch: Int64?
         switch await AccountKeyRotationService.receive(server: server, username: user, deviceId: deviceId, interactive: interactive, selfName: name) {
         case .upToDate: if receive != .done { receive = .idle }
         case .waiting: receive = .waiting
-        case .installed: receive = .done
+        case .installed(let e): receive = .done; tookEpoch = e
         case .failed(let line): receive = .failed(line)
         }
+        // Shares and joined apps on other people's servers follow the new key (docs/account-key-rotation.md
+        // "Other owners' servers"); what waits (a server that was off) goes at the next check.
+        await IdentityRollovers.run(server: server, username: user, deviceId: deviceId, toEpoch: tookEpoch, reason: RotateAccountKeyViewModel.reason)
         await AccountKeyRotationService.pinAdminRootLater(server: server, username: user)
         await AccountKeyRotationService.refreshAdminGrant(server: server, username: user, deviceId: deviceId)
         if Keystore.accountKeyRecoveryOff, (try? await server.hasCloudRecovery(username: user)) == true {

@@ -725,6 +725,12 @@ public struct ServerShareMemberFlow: Sendable {
         return acc.accept.memberPubHex == memberPubHex
     }
 
+    /// Saves `e` into the list sealed under `seed` (moving "Shared with me" to a new account key).
+    public func saveInboxEntry(_ e: SharedServerEntry, seed: Data) async throws {
+        try await inboxPut(SharedServerEntry(entryId: ServerShare.randomShareId(), shareId: e.shareId, secretHex: e.secretHex,
+                                             serverDomain: e.serverDomain, serverName: e.serverName, acceptedAt: e.acceptedAt), seed: seed)
+    }
+
     private func inboxPut(_ e: SharedServerEntry, seed: Data) async throws {
         let inboxKey = try ServerShare.deriveShareInboxKey(umkSeed: seed)
         let entry = ShareInboxEntry(shareId: e.shareId, secretHex: e.secretHex, serverDomain: e.serverDomain,
@@ -739,7 +745,11 @@ public struct ServerShareMemberFlow: Sendable {
     /// §9 "B's Shared with me": every inbox entry that opens, one per share
     /// (the newest when a link was accepted twice).
     public func inbox() async throws -> [SharedServerEntry] {
-        let seed = try await umkSeed(String(localized: "Show the servers shared with you"))
+        try await inbox(seed: try await umkSeed(String(localized: "Show the servers shared with you")))
+    }
+
+    /// The "Shared with me" entries sealed under `seed` (a retired account key's list, after a change).
+    public func inbox(seed: Data) async throws -> [SharedServerEntry] {
         let inboxKey = try ServerShare.deriveShareInboxKey(umkSeed: seed)
         let sealKey = try ServerShare.deriveShareInboxSealKey(umkSeed: seed)
         let req = ShareInboxRequest(inboxPubHex: HexUtil.encode(inboxKey.publicKey.rawRepresentation), op: .list,
@@ -760,7 +770,11 @@ public struct ServerShareMemberFlow: Sendable {
     }
 
     public func deleteInboxEntry(_ entryId: String) async throws {
-        let seed = try await umkSeed(String(localized: "Update the servers shared with you"))
+        try await deleteInboxEntry(entryId, seed: try await umkSeed(String(localized: "Update the servers shared with you")))
+    }
+
+    /// Removes an entry from the list sealed under `seed`.
+    public func deleteInboxEntry(_ entryId: String, seed: Data) async throws {
         let inboxKey = try ServerShare.deriveShareInboxKey(umkSeed: seed)
         let req = ShareInboxRequest(inboxPubHex: HexUtil.encode(inboxKey.publicKey.rawRepresentation), op: .delete,
                                     entryId: entryId, ctSha256: "", issuedAt: now())

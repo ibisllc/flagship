@@ -126,6 +126,7 @@ public final class InviteRedeemViewModel {
             if let authorAidHex {
                 owners.remember(serverDomain: serverDomain, ownerAidHex: authorAidHex)
             }
+            owners.rememberApp(serverDomain: serverDomain, serviceRef: serviceRef)
             if result.pending {
                 await handlePending(serviceRef: result.serviceRef, contactAid: key)
             } else {

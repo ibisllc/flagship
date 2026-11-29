@@ -534,6 +534,21 @@ public final class ServerShareClient: Sendable {
                        headers: [Self.sessionHeader: shareToken])
     }
 
+    /// POSTs a JSON body to a box: the status (0 when unreachable) and the refusal code (identity rollovers).
+    public func boxPostJSON(serverDomain: String, path: String, body: [String: Any]) async -> (Int, String?) {
+        guard let base = boxBase(serverDomain), let url = URL(string: base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path),
+              let data = try? JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes])
+        else { return (0, nil) }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "accept")
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.httpBody = data
+        guard let (status, out) = try? await box.send(req) else { return (0, nil) }
+        let o = (try? JSONSerialization.jsonObject(with: out)) as? [String: Any]
+        return (status, o?["code"] as? String)
+    }
+
     public func boxLeave(serverDomain: String, leave: ServerShareLeave, signature: String) async throws {
         try await sendVoid(box, try boxURL(serverDomain), "POST", "/api/shares/leave",
                            body: ShareSignedBody(key: "leave", envelope: leave, signature: signature))
