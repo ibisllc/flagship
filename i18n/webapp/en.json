@@ -16817,5 +16817,21 @@
   "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.": {
     "en": "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.",
     "ctx": "webapp/lib/chooseName.js:175"
+  },
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": {
+    "en": "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.",
+    "ctx": "webapp/views/service-access.js:851"
+  },
+  "Send new invites to all": {
+    "en": "Send new invites to all",
+    "ctx": "webapp/views/service-access.js:852"
+  },
+  "Link changed": {
+    "en": "Link changed",
+    "ctx": "webapp/views/service-access.js:1059"
+  },
+  "Send a new invite": {
+    "en": "Send a new invite",
+    "ctx": "webapp/views/service-access.js:1090"
   }
 }

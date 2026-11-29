@@ -225,6 +225,28 @@ describe("rank picker and revoke rules", () => {
   });
 });
 
+describe("members who joined before the account was renamed", () => {
+  it("say Link changed and offer a new invite to a device that may invite", async () => {
+    const view = await load("views/service-access.js");
+    const mr = await load("lib/memberRoles.js");
+    const AID = "b1".repeat(32);
+    const members = {
+      defaultRole: "member",
+      members: [{ aid: AID, role: "member", grants: [{ inviteId: "inv-sam", role: "member", tier: "admin" }], direct: null, linkChanged: true }],
+      invites: [{ inviteId: "inv-sam", role: "member", set: false, tier: "admin" }],
+    };
+    const sam = { inviteId: "inv-sam", bundle: { name: "Sam" }, boundAID: AID, maxRedemptions: null, creatorTier: "admin", creatorDeviceId: PHONE };
+    expect(mr.linkChangedFor(sam, members)).toBe(true);
+    expect(mr.linkChangedFor({ ...sam, boundAID: "c3".repeat(32) }, members)).toBe(false);
+    const row = view.peopleRowHtml(sam, members, () => "", { isAdmin: true, deviceId: THIS_DEVICE, canInvite: true });
+    expect(row).toContain("Link changed");
+    expect(row).toContain('data-action="sa-reinvite"');
+    const cannot = view.peopleRowHtml(sam, members, () => "", { isAdmin: false, deviceId: THIS_DEVICE, canInvite: false });
+    expect(cannot).toContain("Link changed");
+    expect(cannot).not.toContain('data-action="sa-reinvite"');
+  });
+});
+
 describe("Invited by", () => {
   it("names the device from the directory, with fallbacks", async () => {
     const mr = await load("lib/memberRoles.js");

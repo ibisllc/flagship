@@ -956,6 +956,17 @@ export class ServiceAccessStore {
     return this.catchingUp.has(serviceRef);
   }
 
+  /** Every app's allow-list, serviceRef → member ids (a rename notes them: renamedMembers.ts). */
+  allowLists(): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const ref of this.byService.keys()) {
+      if (ref === DEFAULT_ROW) continue;
+      const ids = this.allowList(ref);
+      if (ids.length) out[ref] = ids;
+    }
+    return out;
+  }
+
   /** The apps on this box that know an invite (it was redeemed or accepted here). */
   servicesWithInvite(inviteId: string): string[] {
     return [...this.byService.entries()]

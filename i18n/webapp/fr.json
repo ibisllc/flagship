@@ -4129,5 +4129,9 @@
   "The admin key could not be recovered. Try again.": "La clé d'administration n'a pas pu être récupérée. Réessayez.",
   "An admin rejected a recovery of the admin key": "Un administrateur a refusé une récupération de la clé d'administration",
   "A recovery of the admin key was stopped": "Une récupération de la clé d'administration a été arrêtée",
-  "The admin key went to the device that recovered it": "La clé d'administration est allée à l'appareil qui l'a récupérée"
+  "The admin key went to the device that recovered it": "La clé d'administration est allée à l'appareil qui l'a récupérée",
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Ces personnes ont rejoint l'app avant le changement du nom de votre compte : leurs liens ne fonctionnent plus. Envoyez à chacune une nouvelle invitation.",
+  "Send new invites to all": "Envoyer de nouvelles invitations à tous",
+  "Link changed": "Lien modifié",
+  "Send a new invite": "Envoyer une nouvelle invitation"
 }

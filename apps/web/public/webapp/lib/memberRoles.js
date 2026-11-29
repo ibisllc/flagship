@@ -306,6 +306,15 @@ export function rowRole({ inviteId, boundAID }, members) {
 }
 
 /**
+ * Did this row's person join before the account was renamed? The box marks them `linkChanged` (naming doc §5, "App
+ * members after a rename"): their link names the old account, so they need a new invite.
+ */
+export function linkChangedFor({ boundAID, boundAIDs } = {}, members) {
+  const aids = [boundAID, ...(Array.isArray(boundAIDs) ? boundAIDs : [])].filter(Boolean).map((a) => String(a).toLowerCase());
+  return aids.length > 0 && aids.some((a) => members?.members?.find((m) => m.aid === a)?.linkChanged === true);
+}
+
+/**
  * The person's other grants, for "Sam: Manager (also in Family: Member)".
  * `labelOf(inviteId)` names a grant (a group's label); unnamed ones are skipped.
  */

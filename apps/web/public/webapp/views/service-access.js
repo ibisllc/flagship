@@ -79,6 +79,7 @@ import {
   aidsToPrune,
   alsoInText,
   canRevokeInvite,
+  linkChangedFor,
   deviceNameResolver,
   fetchMembers,
   inviteAbility,
@@ -469,6 +470,22 @@ function crownHtml(role) {
 
 /** Which form the add card shows: "person" | "group". */
 let addKind = "person";
+/** Names still waiting for a new invite after the account's name changed ("Send new invites to all"). */
+let reinviteQueue = [];
+
+/** Opens "Add a person" with the next name filled in; each invite is still made (and signed) one at a time. */
+function startReinvites(names) {
+  reinviteQueue = names.filter(Boolean);
+  nextReinvite();
+}
+
+function nextReinvite() {
+  const name = reinviteQueue.shift();
+  if (!name) return;
+  openAddCard("person");
+  const input = $("sa-name");
+  if (input) input.value = name;
+}
 
 function openAddCard(kind) {
   addKind = kind;
@@ -702,6 +719,8 @@ async function onAdd(serviceRef) {
     pickedPhotoDataUri = null;
     if ($("sa-photo-preview")) $("sa-photo-preview").innerHTML = "";
     await renderPeople(serviceRef);
+    // The next person waiting for a new invite: their name goes in once this link was shared.
+    if (reinviteQueue.length && $("sa-name")) $("sa-name").value = reinviteQueue.shift();
   } catch (e) {
     if (status) {
       status.className = "mt-2 text-sm err-text";
@@ -822,10 +841,27 @@ async function renderPeople(serviceRef) {
     managerClass: !!me && !me.refused && isManagerClass(me.rank),
     members: lastMembers,
     deviceNames: deviceNamesMap,
+    canInvite: ability.canInvite,
   };
+  // People who joined before the account's name changed (naming doc §5): one line, and new invites for them all.
+  const relinks = lastMembers
+    ? lastInvites.filter((i) => !(i.maxRedemptions !== null && i.maxRedemptions !== undefined) && linkChangedFor(i, lastMembers))
+    : [];
+  const relinkCard = relinks.length
+    ? `<div class="card" data-testid="service-access-link-changed"><p class="note">${tr("These people joined before your account name changed, so their links stopped working. Send each of them a new invite.")}</p>${
+        ability.canInvite && relinks.length > 1 ? `<button class="secondary mt-2" type="button" data-action="sa-reinvite-all">${tr("Send new invites to all")}</button>` : ""
+      }</div>`
+    : "";
   root.innerHTML =
     (lastMembers ? "" : `<div class="card"><p class="err-text">${tr("Couldn't load roles from your server.")}</p></div>`) +
+    relinkCard +
     lastInvites.map((i) => peopleRowHtml(i, lastMembers, labelOf, ctx)).join("");
+  root.querySelectorAll('[data-action="sa-reinvite"]').forEach((b) => {
+    b.addEventListener("click", () => startReinvites([b.getAttribute("data-name") || ""]));
+  });
+  root.querySelector('[data-action="sa-reinvite-all"]')?.addEventListener("click", () =>
+    startReinvites(relinks.map((i) => i.bundle?.name ?? "").filter(Boolean)),
+  );
   root.querySelectorAll('[data-action="sa-remove"]').forEach((b) => {
     b.addEventListener("click", () =>
       onRemovePerson(
@@ -1000,7 +1036,7 @@ export function accountMemberRowHtml(row, ctx = { isAdmin: false, devicePub: "",
  * its rank (a picker on an admin device, read-only elsewhere), who invited it,
  * and Remove/Revoke where this device may withdraw it.
  */
-export function peopleRowHtml(i, members, labelOf, ctx = { isAdmin: false, deviceId: "", devicePub: "", managerClass: false, members: null, deviceNames: null }) {
+export function peopleRowHtml(i, members, labelOf, ctx = { isAdmin: false, deviceId: "", devicePub: "", managerClass: false, members: null, deviceNames: null, canInvite: false }) {
   // A co-manager's invitee is named under their key, which this account can't open.
   const name = i.bundle?.name ?? (i.creatorTier === "co-manager" ? tr("Someone they invited") : "unknown");
   const photo = i.bundle?.photo;
@@ -1018,6 +1054,9 @@ export function peopleRowHtml(i, members, labelOf, ctx = { isAdmin: false, devic
   } else {
     statusText = i.boundAID ? tr("active") : tr("invite sent — not opened yet");
   }
+  // Joined before the account's name changed: the old link no longer opens the app.
+  const relink = !isGroup && members && linkChangedFor(i, members);
+  if (relink) statusText = tr("Link changed");
   const also = isGroup ? "" : alsoInText(otherGrants(i, members, labelOf));
   const avatar = isGroup
     ? `<div class="sa-avatar" aria-hidden="true">${usersIcon}</div>`
@@ -1048,6 +1087,7 @@ export function peopleRowHtml(i, members, labelOf, ctx = { isAdmin: false, devic
         </div>
         <div class="sa-member-actions">
           ${picker}
+          ${relink && ctx.canInvite ? `<button class="secondary" type="button" data-action="sa-reinvite" data-name="${escapeHtml(name)}">${tr("Send a new invite")}</button>` : ""}
           ${remove}
         </div>
       </div>

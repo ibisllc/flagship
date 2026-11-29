@@ -438,6 +438,7 @@ import { ensureStkPqBinding } from "./pqKeyBinding.js";
 import { installUpdateGuard } from "./updateGuard.js";
 import { daemonRestarts as restarts } from "./restartCoordinator.js";
 import { buildRenameWatcher } from "./accountRenameRehome.js";
+import { RenamedMembers, renamedMembersRef } from "./renamedMembers.js";
 import { accountGoneGate } from "./accountGone.js";
 import {
   AccountKeyEpochGate,
@@ -5357,6 +5358,7 @@ async function wireRuntimeSurfaces(deps: {
               username: cfg.userId,
               adminGrants: () => deps.accessPrincipals.book?.adminGrants() ?? [],
               onEntry: (ref, e) => deps.accessSyncRef.current?.record(ref, e),
+              linkChanged: (id, aid) => renamedMembersRef.current?.linkChanged(id, aid) ?? false,
               store,
               app: (id) => {
                 const a = runtime.servicePlatform?.byServiceId(id);
@@ -6212,6 +6214,10 @@ async function wireOwnerHandlers(deps: {
   });
   await accessStore.load();
   deps.serviceAccessRef.current = accessStore;
+  // Members who joined before an account rename (renamedMembers.ts), beside the access state.
+  const renamedMembers = new RenamedMembers(`${accessDataDir}/data/flagship-access/renamed-members.json`, (m) => console.log(m));
+  await renamedMembers.load();
+  renamedMembersRef.current = renamedMembers;
   // The Rust access authority (release plan R4): with FLAGSHIP_ACCESS_AUTHORITY=rust (the arch-v2 default once its
   // socket is up) it classifies the account people from the box's own files, verifies and applies handed-over
   // entries and is the only writer of the access state and journal; in shadow it is asked and compared.
@@ -6747,7 +6753,13 @@ async function wireOwnerHandlers(deps: {
         ownerIrkPub: cfg.irkPublicKey,
         ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
         onLog: (m) => console.log(m),
-        onMoved: () => restarts.request("account-renamed"),
+        // Before the restart: the members each app holds now joined under the old name (new invites, naming doc §5).
+        onMoved: (m) => {
+          void renamedMembers
+            .note(Date.now(), m.oldServerDomain ?? env.serverFqdn, m.newServerDomain, accessStore.allowLists())
+            .catch((e) => console.error(`[rename] couldn't note the apps' members: ${(e as Error).message}`))
+            .finally(() => restarts.request("account-renamed"));
+        },
       });
       const stopListening = accountGoneGate.onGone((u) => {
         if (u === cfg.userId.toLowerCase()) void renames.check();

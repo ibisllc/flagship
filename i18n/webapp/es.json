@@ -4129,5 +4129,9 @@
   "The admin key could not be recovered. Try again.": "No se pudo recuperar la clave de administrador. Inténtalo de nuevo.",
   "An admin rejected a recovery of the admin key": "Un administrador rechazó una recuperación de la clave de administrador",
   "A recovery of the admin key was stopped": "Se detuvo una recuperación de la clave de administrador",
-  "The admin key went to the device that recovered it": "La clave de administrador llegó al dispositivo que la recuperó"
+  "The admin key went to the device that recovered it": "La clave de administrador llegó al dispositivo que la recuperó",
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Estas personas se unieron antes de que cambiara el nombre de tu cuenta, así que sus enlaces dejaron de funcionar. Envía a cada una una invitación nueva.",
+  "Send new invites to all": "Enviar invitaciones nuevas a todos",
+  "Link changed": "El enlace cambió",
+  "Send a new invite": "Enviar una invitación nueva"
 }

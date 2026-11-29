@@ -7,7 +7,7 @@
  *        → { mode, roles, defaultRole, descriptions,
  *            accountMembers:[{kind:"device", deviceId, devicePub, tier, rank, set, refused}
  *                           |{kind:"co-manager", shareId, label, rank, set, refused}],
- *            members:[{aid, role, grants:[{inviteId, role, tier}], direct}],
+ *            members:[{aid, role, grants:[{inviteId, role, tier}], direct, linkChanged?}],
  *            invites:[{inviteId, role, set, tier, creatorPub, creatorDeviceId,
  *                      creatorShareId, creatorLabel}] }
  *   POST /api/screens/services/:id/members/rank   { order, signature }   (flagship/app-rank/v1)
@@ -111,6 +111,8 @@ export interface MemberRolesHttpOptions extends SensitiveAuthority {
   adminGrants?: () => readonly AdminGrantView[];
   /** An installed app's manifest; null when not installed here. */
   app: (serviceId: string) => { manifest: Pick<AppManifest, "access"> } | null;
+  /** Did this member join before the account was renamed (renamedMembers.ts)? Their link names the old account. */
+  linkChanged?: (serviceId: string, aid: string) => boolean;
   /** Every rank order this box accepted (docs/service-access-gating.md "One list per app"). */
   onEntry?: (serviceRef: string, entry: AccessEntry) => void;
   now?: () => number;
@@ -257,6 +259,8 @@ export function buildMemberRolesHttp(
           role: opts.store.roleOf(serviceId, aid, defaultRole) ?? defaultRole,
           grants,
           direct: ladderRole(set.aids[aid]),
+          // Joined before a rename: the apps offer "Send a new invite".
+          ...(opts.linkChanged?.(serviceId, aid) ? { linkChanged: true } : {}),
         };
       });
     const invites = [...known].map((inviteId) => {
