@@ -107,6 +107,9 @@ is per owner): the per-app identity rule (`AGENTS.md`) forbids a long-lived
 id shared between contexts. A per-owner id would let A link B across A's own
 servers. A per-share key is unlinkable everywhere, survives B's IRK rotations
 and new devices (it comes from the UMK), and changes only with B's account.
+When B changes its account key, B's devices move the share to the new member key with
+`flagship/server-share-member-rollover/v1` (`POST /api/shares/rollover` on S; docs/account-key-rotation.md
+"Other owners' servers"); S takes only the new key from then on.
 
 ## 4. Envelopes
 

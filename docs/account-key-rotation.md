@@ -4,7 +4,8 @@ Status: protocol, `.com`, box and client sides (iOS, Android, webapp) built on `
 grant, the admin-signed recovery/re-pair/admit forms, the later admin-root pin and old backups under retired keys
 added 2026-11-28 (D1 **0165**, webapp shell v265); the per-server re-keys ("Servers" below) added the same day (no
 migration, webapp shell v266); the disk keyslot change, resending lost re-keys and peer backups under retired keys
-added the same day (no migration, webapp shell v267). Not deployed; not run on real devices or boxes yet.
+added the same day (no migration, webapp shell v267); other owners' servers (identity rollovers) added the same day (no
+migration, webapp shell v268). Not deployed; not run on real devices or boxes yet.
 
 An admin device can replace the account's master key (UMK) with a new one, for example after a device was lost or
 given away. The IRK and the AID, both derived from the UMK, change with it. Kept devices receive the new key; servers
@@ -160,6 +161,63 @@ card is up; iOS `ServerRekeys.resendDue` while it is up and the session holds th
 Android `AccountKeyService.resendDue` at each unlock for the 90 days `.com` keeps re-keys, until every server answered
 with nothing due). A duplicate is harmless: the box drops a re-key whose family is no longer due.
 
+## Other owners' servers
+
+The account is known on servers other people run by keys derived from the UMK: a member key on each server shared
+with it (`flagship/server-share-member/v1|<shareId>`) and an id for each app it joined
+(`flagship/app-aid/v2|<accountZone>|<appRef>`). A removed device still derives the old ones. After a change every device
+moves each relationship it knows of, one at a time (`packages/protocol/src/identityRollover.ts`, vectors
+`test-vectors/identity-rollover`, `tools/identity-rollover-vectors.ts`; TS, Rust (signatures), webapp, Swift, Kotlin):
+
+```
+flagship/server-share-member-rollover/v1|<serverDomain>|<shareId>|<oldMemberPubHex>|<newMemberPubHex>|<rolloverKeyPubHex>|<issuedAt>
+flagship/app-aid-rollover/v1|<accountZone>|<appRef>|<oldAidPubHex>|<newAidPubHex>|<rolloverKeyPubHex>|<issuedAt>
+rollover key = Ed25519 seed HKDF(newUMK, "flagship/identity-rollover-key/v1|share|<serverDomain>|<shareId>")
+                                    or "flagship/identity-rollover-key/v1|app|<accountZone>|<appRef>"
+flagship/rollover-key-attestation-request/v1|<username>|<deviceId>|<keyPubHex>|<issuedAt>     (the device key)
+```
+
+Each statement is signed over the same bytes by the old key, the new key and the rollover key, and carries `.com`'s
+CA attestation of the rollover key (`flagship/account-key-attestation/v1`, keyKind `rollover`, 7 days). `.com` issues
+it at `POST /api/accounts/:u/devices/:id/rollover-key-attestation` only to a device that is active after a change
+(directory headers plus the request signed by the same device key; a removed device gets `403 device-removed`, an
+account that never changed its key `409 no-key-change`; rate budget `rollover-key-attestation`). A removed device holds
+the old key but cannot get a key of its own attested, so it cannot move a relationship to itself. Nothing links two
+moves: each names one relationship, its rollover key is fresh, and `.com` sees only rollover keys, never the
+relationship. (Residual: a device that is removed later could have had a rollover key attested while it was still
+current and race the real move within the attestation's 7 days; the box keeps whichever move came first and refuses
+the other, so the real device's move fails visibly.)
+
+- **Shares** (`POST /api/shares/rollover` on the shared box, `{ rollover }`): the box (`ShareStore.rollover`) takes it
+  when it names this box and a share it holds, moves the share's current key, and the signatures and attestation hold;
+  the move is kept with the share (`rollovers`, re-verified at every load, TS and the Rust access authority), the old
+  key's share sessions end, and from then on sessions, leaves, update orders, signed access lists and database writes
+  take only the new key. The same move again answers `applied: false`; a second move from a key that already moved is
+  `409 already-moved`; one from a key the share never held `403 not-this-share`. The owner's later grants may name
+  any key the share held. The app journals' `share` entries carry the moves (from the key the grant names), so the
+  apps' other servers follow the co-manager's key (`coManagers[].former`); their siblings check each move's attestation
+  at the move's own time. Invites the co-manager made before the change stop letting new people in (their creator key
+  moved); whoever joined stays; the co-manager withdraws them with the key they were made with.
+- **Apps** (`POST /api/service-access/aid-rollover` on the app's box, `{ rollover }`): the box checks the zone is its
+  own account's, the app is installed, the old id is a member, then moves the member's place, grants, redemptions, role
+  and every order naming them to the new id (`rollAid`, TS and Rust); `roles.rolled` remembers the move, so a join or
+  order that names the old id later lands on the new one in any order, the old id joins nothing new itself, and its
+  browser sessions end. The move is an `aid-rollover` journal entry for the app's other servers.
+- **"Shared with me"** is sealed under the account key: the device copies every entry a retired key opens into the
+  new key's list, then deletes the old entry.
+
+The clients (webapp `lib/identityRollover.js`, Android `IdentityRollover.kt` + `AccountKeyService.moveOtherPeoplesPlaces`,
+iOS `IdentityRollover.swift` + `IdentityRollovers.swift`) run after a change the device made or took, then at each
+unlock (webapp: each upkeep pass and Retry on the progress card) until every relationship moved, trying the old key of
+each earlier change in turn when a server knew an older one; a server that is off waits for the next pass. The apps a
+device joined come from its own record of redeemed invites (the webapp's invite-owner book; Android and iOS record them
+from this release on, so apps joined on a phone before it are not moved from that phone). The webapp's progress card
+counts the moves; the phones count them (`otherPlacesProgress`, `IdentityRollovers.progress`) but show no line yet.
+
+Not moved: a co-manager's boot copy on `.com` stays sealed to the old member key until the sharing owner's app
+re-seals it (`flagship/server-share-unlock/v1`), and its start-up push registration with it; per-share admin keys only
+signed the acceptance and need nothing.
+
 ## Clients
 
 **Device keys.** A device's account key is random and never derived from the UMK: the UMK yields only the IRK and the
@@ -265,5 +323,5 @@ slot key itself: the client opens the backup and hands the box the content key, 
 new. Peer backups between accounts are the same: a server backed up before the change sealed its record under the
 PBK of its old SWK, so Restore from other servers derives the PBK from the current account key, then from each
 retired one, and starts the restore with the one that opened the record (webapp `describePeerRoot`, iOS
-`findPeerBackup`, Android `LivePeerRestoreSource`). Copies of the old key that were exported stay valid for what they already protect; other accounts' servers
-learn the new per-app identities only when they process a rollover (later phase).
+`findPeerBackup`, Android `LivePeerRestoreSource`). Copies of the old key that were exported stay valid for what they already protect; other owners' servers learn the
+new identities from the rollovers above.

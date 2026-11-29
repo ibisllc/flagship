@@ -779,6 +779,14 @@ allow-list state travels with the copy), and it is the same whoever sends the
 invite, so the owner's invite and a co-manager's invite to one app bind the
 same id.
 
+**After the visitor's account key changes** the id changes with the UMK. Each of
+the visitor's devices sends the app's box `flagship/app-aid-rollover/v1`
+(`POST /api/service-access/aid-rollover`), signed by the old id, the new id and
+a rollover key `.com` attested for a current device; the box moves the member's
+grants and rank to the new id and journals the move for the app's other
+servers. Each app is moved separately, with nothing shared across moves
+(docs/account-key-rotation.md "Other owners' servers").
+
 **Why the zone (v2, external report, 2026-11-27).** v1 used the app ref alone
 (`flagship/app-aid/v1|<appRef>`). The app ref is not unique to one owner: a
 marketplace app keeps its creator's id (`<creator>--<slug>`) on every account

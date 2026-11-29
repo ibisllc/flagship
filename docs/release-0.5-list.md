@@ -285,6 +285,21 @@ over once "let's start 0.5" is said.
   the phone once at its next start until a new lease is made); no gym, device or real-box run; ships with an endorsed
   box release, a `.com` deploy and store builds.
 
+- **Account key rotation, Phase 6: other owners' servers** (owner, 2026-11-27). **Built on `release/0.5` (2026-11-28)**,
+  `docs/account-key-rotation.md` "Other owners' servers". After a change each device moves every share in "Shared with
+  me" (`flagship/server-share-member-rollover/v1`, `POST /api/shares/rollover`) and every app it joined
+  (`flagship/app-aid-rollover/v1`, `POST /api/service-access/aid-rollover`) to the keys the new UMK gives, each signed
+  by the old key, the new key and a per-relationship rollover key that `.com` attests only for a device active after the
+  change (`POST /api/accounts/:u/devices/:id/rollover-key-attestation`, keyKind `rollover`; no migration). The box keeps
+  the first move from a key, ends the old key's sessions and refuses it after; the moves ride the app journals (`share`
+  entries' `rollovers`, `aid-rollover` entries), and the Rust access authority makes the same changes (shared write
+  vectors). "Shared with me" moves to the new key's list. Vectors `test-vectors/identity-rollover` (TS, Rust, webapp,
+  Swift, Kotlin). Webapp shell **v268** (unsigned; progress card line). Left: the phones count the moves but show no
+  progress-card line yet (needs i18n strings on both); apps joined on a phone before this build are not known to that
+  phone, so it can't move them (the webapp, or a re-invite, can); the co-manager's boot copy on `.com` stays sealed to
+  the old member key until the sharing owner's app re-seals it (and its start-up push registration with it), nothing
+  does that automatically yet; Rust checks only the signatures (the daemon checks the CA attestation, Rust has no CA
+  chain); no gym, device or real-box run. Ships with a `.com` deploy, an endorsed box release and store builds.
 
 ## Carried over from 0.4
 
