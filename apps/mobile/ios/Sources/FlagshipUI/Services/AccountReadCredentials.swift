@@ -12,6 +12,16 @@ import FlagshipCore
 /// later mints need no unlock. With neither, it returns nothing and the read
 /// waits for the next unlock.
 public struct AccountReadCredentials: Sendable {
+    /// Whose read token to mint: the signed-in account, else (a VoIP push launched the app with no screen, so nothing
+    /// is restored yet) the account and device of the call ringing here on the locked call key. Only this device's
+    /// stored account key can then sign, never a prompt.
+    public static func identity(signedIn user: String?, deviceId: String?,
+                                duringCall call: (user: String, deviceId: String)?) -> (user: String?, deviceId: String) {
+        if let user, !user.isEmpty { return (user.lowercased(), deviceId ?? "") }
+        if let call, !call.user.isEmpty, !call.deviceId.isEmpty { return (call.user.lowercased(), call.deviceId) }
+        return (nil, "")
+    }
+
     public var storedDeviceKey: @Sendable (_ accountId: String, _ deviceId: String) -> Curve25519.Signing.PrivateKey?
     public var sessionUMK: @Sendable () -> Data?
     public var sessionIRK: @Sendable () -> Curve25519.Signing.PrivateKey?

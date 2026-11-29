@@ -67,6 +67,16 @@ public final class VoiciCallCenter: NSObject {
 
     /// This device holds its bare name for the call in progress (PhoneRouteController.callStarted).
     @ObservationIgnored private var holdsRoute = false
+    /// Where a VoIP push is reported (CallKit's provider; a recorder in the unit tests).
+    @ObservationIgnored var reporterOverride: VoiciCallReporting?
+    private var reporter: VoiciCallReporting? { reporterOverride ?? provider.map(CallKitReporter.init) }
+    /// The account's keys while it is unlocked (Messages), and the call key "Answer calls while Flagship is locked"
+    /// keeps (the Keychain, after first unlock); the unit tests swap both.
+    @ObservationIgnored var unlockedCallKeys: () async -> VoiciCallKeys? = { await MessagesStore.shared.callKeys() }
+    @ObservationIgnored var lockedCallKey: () -> VoiciCallKey? = { VoiciCallKeyStore.currentAccountKey }
+    /// Opens the room socket and holds the phone's bare name for the call; the unit tests record instead.
+    @ObservationIgnored var connectSession: (VoiciCallSession) -> Void = { $0.connect() }
+    @ObservationIgnored var holdRoute: () -> Void = { PhoneRouteController.callStarted() }
     @ObservationIgnored private var registry: PKPushRegistry?
     @ObservationIgnored private var provider: CXProvider?
     @ObservationIgnored private var callController: CXCallController?
@@ -254,7 +264,7 @@ public final class VoiciCallCenter: NSObject {
         offersVideo = false
         remoteCamera = "off"
         phase = .ringing
-        if let keys = await MessagesStore.shared.callKeys() {
+        if let keys = await unlockedCallKeys() {
             join(call, keys)
         } else if let locked = await lockedKeys() {
             // "Answer calls while Flagship is locked" is on: the call key answers; the caller stays "Someone on voi.ci".
@@ -294,16 +304,16 @@ public final class VoiciCallCenter: NSObject {
         // with the app in the background (CallKit answers there).
         if !holdsRoute {
             holdsRoute = true
-            PhoneRouteController.callStarted()
+            holdRoute()
         }
         let s = VoiciCallSession(push: call, keys: keys, media: m) { [weak self] e in self?.onSession(e) }
         session = s
-        s.connect()
+        connectSession(s)
     }
 
     /// The call key of this device's account, while the setting is on (it was made and bound on an unlocked device).
     private func lockedKeys() async -> VoiciCallKeys? {
-        guard let k = VoiciCallKeyStore.currentAccountKey else { return nil }
+        guard let k = lockedCallKey() else { return nil }
         // A VoIP push may have launched the app with no screen yet: Messages isn't configured then.
         let client = MessagesStore.shared.client ?? fallbackClient
         let ca = await client?.caKeys() ?? []
@@ -799,34 +809,56 @@ extension VoiciCallCenter: PKPushRegistryDelegate {
             MainActor.assumeIsolated { self.incomingRing(ring, completion: completion) }
             return
         }
-        MainActor.assumeIsolated {
-            let id = UUID()
-            let call = PushNotifications.voiciCall(info)
-            let u = CXCallUpdate()
-            u.remoteHandle = CXHandle(type: .generic, value: "voi.ci")
-            u.localizedCallerName = String(localized: "Someone on voi.ci")
-            u.hasVideo = false
-            u.supportsHolding = false
-            u.supportsDTMF = false
-            let busy = self.session != nil || self.push != nil
-            guard let provider = self.provider else { return completion() }
-            provider.reportNewIncomingCall(with: id, update: u) { error in
-                Task { @MainActor in
-                    guard error == nil, let call, !busy, self.shouldRing(issuedAt: call.issuedAt) else {
-                        // A malformed, late or second call, or outside the business hours: reported (Apple requires
-                        // it), then ended at once.
-                        let why = error != nil ? "callkit-refused" : call == nil ? "malformed-push" : busy ? "busy" : "late-or-outside-hours"
-                        voiciCallLog.notice("call not taken: \(why, privacy: .public)")
-                        provider.reportCall(with: id, endedAt: nil, reason: call == nil || busy ? .failed : .unanswered)
-                        return completion()
-                    }
-                    self.callUUID = id
-                    await self.incoming(call)
-                    completion()
+        MainActor.assumeIsolated { self.receiveCallPush(info, completion: completion) }
+    }
+}
+
+extension VoiciCallCenter {
+    /// A `voici-call` VoIP push, also on a cold launch with no screen (the app was killed): reported to CallKit before
+    /// anything else, then rung with the account's keys, the locked call key, or "Unlock to answer". Without CallKit
+    /// (the China mainland storefront, or not known yet) nothing is reported: no registry asks for VoIP pushes there.
+    func receiveCallPush(_ info: [AnyHashable: Any], completion: @escaping () -> Void) {
+        let id = UUID()
+        let call = PushNotifications.voiciCall(info)
+        let u = CXCallUpdate()
+        u.remoteHandle = CXHandle(type: .generic, value: "voi.ci")
+        u.localizedCallerName = String(localized: "Someone on voi.ci")
+        u.hasVideo = false
+        u.supportsHolding = false
+        u.supportsDTMF = false
+        let busy = session != nil || push != nil
+        guard let reporter else { return completion() }
+        reporter.reportIncoming(id: id, update: u) { error in
+            Task { @MainActor in
+                guard error == nil, let call, !busy, self.shouldRing(issuedAt: call.issuedAt) else {
+                    // A malformed, late or second call, or outside the business hours: reported (Apple requires
+                    // it), then ended at once.
+                    let why = error != nil ? "callkit-refused" : call == nil ? "malformed-push" : busy ? "busy" : "late-or-outside-hours"
+                    voiciCallLog.notice("call not taken: \(why, privacy: .public)")
+                    reporter.reportEnded(id: id, reason: call == nil || busy ? .failed : .unanswered)
+                    return completion()
                 }
+                self.callUUID = id
+                await self.incoming(call)
+                completion()
             }
         }
     }
+}
+
+/// Where an incoming VoIP call is reported: CallKit's provider in the app.
+protocol VoiciCallReporting: AnyObject {
+    func reportIncoming(id: UUID, update: CXCallUpdate, completion: @escaping (Error?) -> Void)
+    func reportEnded(id: UUID, reason: CXCallEndedReason)
+}
+
+final class CallKitReporter: VoiciCallReporting {
+    let provider: CXProvider
+    init(_ provider: CXProvider) { self.provider = provider }
+    func reportIncoming(id: UUID, update: CXCallUpdate, completion: @escaping (Error?) -> Void) {
+        provider.reportNewIncomingCall(with: id, update: update) { completion($0) }
+    }
+    func reportEnded(id: UUID, reason: CXCallEndedReason) { provider.reportCall(with: id, endedAt: nil, reason: reason) }
 }
 
 // MARK: CallKit

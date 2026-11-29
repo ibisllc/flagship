@@ -78,8 +78,10 @@ struct FlagshipApp: App {
             minter: LiveAccountReadTokenMinter(),
             store: KeychainAccountReadTokenStore(),
             credentials: { username in
+                // A VoIP push may have launched the app with no screen: the ringing call's account then reads.
                 let (user, deviceId) = await MainActor.run {
-                    (state.currentUser?.lowercased(), state.activeProfile?.deviceId ?? "")
+                    AccountReadCredentials.identity(signedIn: state.currentUser, deviceId: state.activeProfile?.deviceId,
+                                                    duringCall: PhoneRouteController.activeCallIdentity)
                 }
                 guard user == username else { return [] }
                 return AccountReadCredentials.keystore.credentials(username: username, deviceId: deviceId)

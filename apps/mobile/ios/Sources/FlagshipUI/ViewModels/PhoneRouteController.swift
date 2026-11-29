@@ -70,6 +70,8 @@ public enum PhoneRouteController {
     /// in the background, with no screen): the locked call key's account and device. Used only during a call, while the
     /// app has no signed-in state of its own.
     public static var callIdentity: (user: String, deviceId: String)?
+    /// That identity, only while a call rings or runs here.
+    public static var activeCallIdentity: (user: String, deviceId: String)? { lifecycle.calls > 0 ? callIdentity : nil }
 
     private static func identity() -> (user: String, deviceId: String)? {
         if let app, let user = app.currentUser, !user.isEmpty {
