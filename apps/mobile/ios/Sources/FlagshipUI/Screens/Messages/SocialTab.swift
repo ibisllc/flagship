@@ -149,6 +149,11 @@ public struct SocialTab: View {
                 // warning still come first; a refusal shows its sentence here, on the Profile.
                 if goPublic { flow.setPublic(true) }
             }
+        case .voiciRepost(let quote, let ref)?:
+            _ = linker.consume()
+            path = []
+            section = .profile
+            store.pendingRepost = VoiciRepostRequest(quote: quote, ref: ref)
         default:
             break
         }

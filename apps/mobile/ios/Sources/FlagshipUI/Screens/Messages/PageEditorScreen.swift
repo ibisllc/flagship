@@ -185,6 +185,8 @@ struct PageEditorView: View {
     @State private var editingLinks = false
     @State private var composing = false
     @State private var editingPost: VoiciPost?
+    @State private var commentsPost: VoiciPost?
+    @State private var repostLink: RepostLink?
     @FocusState private var focused: Field?
     @ScaledMetric(relativeTo: .title) private var avatarSide: CGFloat = 96
 
@@ -253,7 +255,20 @@ struct PageEditorView: View {
         }
         .sheet(isPresented: $composing) { NewPostSheet() }
         .sheet(item: $editingPost) { post in
-            EditPostSheet(post: post) { text in Task { await store.editPost(VoiciPost(id: post.id, createdAt: post.createdAt, editedAt: nil, text: text, links: post.links)) } }
+            EditPostSheet(post: post) { text, comments in
+                var p = post
+                p.text = text
+                p.editedAt = nil
+                p.comments = comments
+                Task { await store.editPost(p) }
+            }
+        }
+        .sheet(item: $commentsPost) { post in PostCommentsSheet(post: post) }
+        .sheet(item: $repostLink) { link in RepostSheet(link: link) }
+        .onChange(of: store.pendingRepost, initial: true) { _, r in
+            guard ProductFeatures.voiciComments, let r else { return }
+            store.pendingRepost = nil
+            repostLink = RepostLink(quote: r.quote, ref: r.ref)
         }
     }
 
@@ -496,7 +511,12 @@ struct PageEditorView: View {
                 }
                 Spacer()
                 Menu {
-                    Button { editingPost = post } label: { Label("Edit", systemImage: "pencil") }
+                    if ProductFeatures.voiciComments, !pending, post.comments || post.quote != nil {
+                        Button { commentsPost = post } label: { Label("Comments", systemImage: "bubble.left.and.bubble.right") }
+                    }
+                    if post.repost == nil {
+                        Button { editingPost = post } label: { Label("Edit", systemImage: "pencil") }
+                    }
                     if post.links.contains(where: { $0.card != nil }) {
                         Button {
                             var p = post
@@ -511,7 +531,13 @@ struct PageEditorView: View {
                 .accessibilityLabel(Text("Post options"))
                 .accessibilityIdentifier("page-post-menu")
             }
+            if let r = post.repost {
+                Text("Reposted from voi.ci/\(r.u)").font(.caption).foregroundStyle(t.muted)
+            }
             Text(verbatim: post.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if let q = post.quote {
+                Text("Quoting voi.ci/\(q.u)").font(.caption).foregroundStyle(t.muted)
+            }
             ForEach(post.links, id: \.url) { l in
                 if let card = l.card { linkCard(card, url: l.url, t) }
             }
@@ -612,10 +638,19 @@ struct EditLinksSheet: View {
 }
 
 /// Write a post: a draft, grayed on the page until it is published. Link cards are fetched here, as before.
+/// The composer's "Allow comments" switch is sticky per device: the last choice, on the first time (§15).
+enum VoiciAllowComments {
+    static let key = "flagship.voici.allowComments"
+    static var last: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    static func remember(_ on: Bool) { UserDefaults.standard.set(on, forKey: key) }
+}
+
 struct NewPostSheet: View {
+    var quote: VoiciPostRef? = nil
     private let store = MessagesStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var allowComments = VoiciAllowComments.last
     @State private var posting = false
     @State private var problem: String?
     @FocusState private var focused: Bool
@@ -629,6 +664,10 @@ struct NewPostSheet: View {
                         .focused($focused)
                         .accessibilityIdentifier("page-new-post")
                         .onChange(of: text) { _, v in if v.count > 2_000 { text = String(v.prefix(2_000)) } }
+                    if let quote { Text("Quoting voi.ci/\(quote.u)").font(.caption).foregroundStyle(.secondary) }
+                    if ProductFeatures.voiciComments {
+                        Toggle("Allow comments", isOn: $allowComments).accessibilityIdentifier("page-allow-comments")
+                    }
                 } footer: {
                     HStack {
                         if let problem { Text(verbatim: problem).foregroundStyle(.red) }
@@ -666,7 +705,8 @@ struct NewPostSheet: View {
             if let img = fetched?.image, let sha = fetched?.card.image { images[sha] = img }
             postLinks.append(VoiciPostLink(url: m.url, card: fetched?.card))
         }
-        await store.addPost(text: t, links: postLinks, images: images)
+        if ProductFeatures.voiciComments { VoiciAllowComments.remember(allowComments) }
+        await store.addPost(text: t, links: postLinks, images: images, comments: ProductFeatures.voiciComments && allowComments, quote: quote)
         dismiss()
     }
 }
@@ -734,14 +774,18 @@ struct AddLinkSheet: View {
 
 struct EditPostSheet: View {
     let post: VoiciPost
-    let onSave: (String) -> Void
+    let onSave: (String, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var allowComments = false
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Post", text: $text, axis: .vertical).lineLimit(3...12)
+                if ProductFeatures.voiciComments {
+                    Toggle("Allow comments", isOn: $allowComments)
+                }
             }
             .navigationTitle(Text("Edit post"))
             .navigationBarTitleDisplayMode(.inline)
@@ -751,12 +795,12 @@ struct EditPostSheet: View {
                     Button("Save") {
                         let t = text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
                         guard VoiciText.checkVoiciText(.postText, t) == nil else { return }
-                        onSave(t)
+                        onSave(t, ProductFeatures.voiciComments ? allowComments : post.comments)
                         dismiss()
                     }
                 }
             }
-            .onAppear { text = post.text }
+            .onAppear { text = post.text; allowComments = post.comments }
         }
     }
 }
@@ -798,5 +842,104 @@ struct VoiciRulesSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - comments and reposts (docs/voici-and-messages.md §15)
+
+struct RepostLink: Identifiable {
+    var id: String { ref.pageId + ref.postId + (quote ? "q" : "r") }
+    var quote: Bool
+    var ref: VoiciPostRef
+}
+
+/// A repost or quote from a voi.ci link: a repost adds the original as it is; a quote opens the composer with it.
+struct RepostSheet: View {
+    let link: RepostLink
+    private let store = MessagesStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if link.quote {
+            NewPostSheet(quote: link.ref)
+        } else {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text("From voi.ci/\(link.ref.u)")
+                    } footer: {
+                        Text("It appears on your page as it is on theirs, with their comments.")
+                    }
+                }
+                .navigationTitle(Text("Repost"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Repost") { Task { await store.addRepost(link.ref); dismiss() } }
+                            .accessibilityIdentifier("page-repost-save")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A post's comments as visitors see them, each with Delete and Block author (§15.3).
+struct PostCommentsSheet: View {
+    let post: VoiciPost
+    private let store = MessagesStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var loaded: VoiciPostComments?
+    @State private var failed = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if failed {
+                    Text("Couldn't load the comments.")
+                } else if let l = loaded {
+                    if l.removed {
+                        Text("Flagship removed this post for breaking the rules.")
+                    } else {
+                        if l.quotedBy > 0 { Text("Quoted by \(l.quotedBy)").font(.caption).foregroundStyle(.secondary) }
+                        if l.items.isEmpty { Text("No comments yet.").foregroundStyle(.secondary) }
+                        ForEach(l.items) { c in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: store.name(pseudonymPub: c.from)).font(.caption.weight(.semibold))
+                                Text(verbatim: c.text)
+                            }
+                            .swipeActions {
+                                Button(role: .destructive) { Task { await act { await store.deleteComment(postId: post.id, msgId: c.msgId) } } } label: { Label("Delete", systemImage: "trash") }
+                                Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                            }
+                            .contextMenu {
+                                Button(role: .destructive) { Task { await act { await store.deleteComment(postId: post.id, msgId: c.msgId) } } } label: { Label("Delete", systemImage: "trash") }
+                                Button { Task { await act { await store.blockCommenter(postId: post.id, row: c) } } } label: { Label("Block author", systemImage: "hand.raised") }
+                            }
+                        }
+                    }
+                } else {
+                    Text("Loading comments…").foregroundStyle(.secondary)
+                }
+                if let problem { Text(verbatim: problem).foregroundStyle(.red) }
+            }
+            .navigationTitle(Text("Comments"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task { await reload() }
+        }
+    }
+
+    private func reload() async {
+        let r = await store.loadComments(postId: post.id)
+        loaded = r
+        failed = r == nil
+    }
+
+    private func act(_ op: () async -> String?) async {
+        problem = await op()
+        await reload()
     }
 }

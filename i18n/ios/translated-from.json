@@ -4194,5 +4194,18 @@
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "12ca41cb3d07",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "c68990af78e1",
   "Move protection to the new name": "a833b3797e72",
-  "Someone commented on your page.": "666f8ad001e2"
+  "Someone commented on your page.": "666f8ad001e2",
+  "Reposted from voi.ci/%@": "1676094f545c",
+  "Quoting voi.ci/%@": "0ad75148d040",
+  "Comments": "e7e71da0dc9a",
+  "Allow comments": "1d9dc53441ad",
+  "Repost": "f2c947afe7f8",
+  "From voi.ci/%@": "3a9c560d4c3b",
+  "It appears on your page as it is on theirs, with their comments.": "73b95f0605a1",
+  "Couldn't load the comments.": "98dd64ace748",
+  "Loading comments…": "973306563c65",
+  "Flagship removed this post for breaking the rules.": "9fd216e7b15c",
+  "Quoted by %lld": "741fb3e80325",
+  "No comments yet.": "500734d7958c",
+  "Block author": "6f51679ede19"
 }

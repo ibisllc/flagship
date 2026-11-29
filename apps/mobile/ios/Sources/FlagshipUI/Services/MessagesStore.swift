@@ -309,6 +309,8 @@ public final class MessagesStore {
             await loadState(client)
             await loadLane(client, keys)
             await loadInbox(client)
+            // Comments (docs/voici-and-messages.md §15), while the release switch is on: answered here, best effort.
+            if ProductFeatures.voiciComments { _ = await acceptPendingComments() }
             await loadMissedCalls(client)
             await loadCallSettings(client)
             await rebindCallKeyIfNeeded(client)
@@ -661,8 +663,8 @@ public final class MessagesStore {
         return nil
     }
 
-    public func addPost(text: String, links: [VoiciPostLink], images: [String: [UInt8]]) async {
-        let post = VoiciPost(id: newId(), createdAt: now(), editedAt: nil, text: text, links: links)
+    public func addPost(text: String, links: [VoiciPostLink], images: [String: [UInt8]], comments: Bool = false, quote: VoiciPostRef? = nil) async {
+        let post = VoiciPost(id: newId(), createdAt: now(), editedAt: nil, text: text, links: links, comments: comments, quote: quote)
         await record(VoiciDraftOp(opId: newId(), op: "post-add", at: now(), deviceId: deviceId, post: post, images: draftImages(images)))
     }
 
@@ -671,6 +673,15 @@ public final class MessagesStore {
         p.editedAt = now()
         await record(VoiciDraftOp(opId: newId(), op: "post-edit", at: now(), deviceId: deviceId, post: p, images: draftImages(images)))
     }
+
+    /// A plain repost (§15.1): the original as it is on its page, with its comments; nothing of the owner's own.
+    public func addRepost(_ ref: VoiciPostRef) async {
+        let post = VoiciPost(id: newId(), createdAt: now(), editedAt: nil, text: "", links: [], repost: ref)
+        await record(VoiciDraftOp(opId: newId(), op: "post-add", at: now(), deviceId: deviceId, post: post, images: nil))
+    }
+
+    /// A repost or quote link waiting for the page editor (`/app/voici-repost#…`, §15.7); the editor takes it once.
+    public var pendingRepost: VoiciRepostRequest?
 
     public func deletePost(_ id: String) async {
         await record(VoiciDraftOp(opId: newId(), op: "post-delete", at: now(), deviceId: deviceId, postId: id))
@@ -1734,6 +1745,103 @@ enum VoiciImageStore {
         guard CanonicalJson.isLowerHex(sha, bytes: 32), let d = try? Data(contentsOf: dir.appendingPathComponent(sha)),
               CanonicalJson.sha256Hex(Array(d)) == sha else { return nil }
         return Array(d)
+    }
+}
+
+// MARK: - comments (docs/voici-and-messages.md §15)
+
+public struct VoiciRepostRequest: Equatable, Sendable {
+    public var quote: Bool
+    public var ref: VoiciPostRef
+}
+
+public struct VoiciCommentRow: Identifiable, Equatable, Sendable {
+    public var id: String { msgId }
+    public var msgId: String
+    public var from: String
+    public var text: String
+    public var sentAt: Int64
+}
+
+public struct VoiciPostComments: Equatable, Sendable {
+    public var items: [VoiciCommentRow]
+    public var quotedBy: Int64
+    public var removed: Bool
+}
+
+extension MessagesStore {
+    /// Takes the comments `.com` holds for the page and answers each under the page's rules: the post is on this
+    /// device's copy of the page with comments on, the author isn't blocked, the comment checks as of when it was
+    /// sent. Accepted ones are signed with the page's owner key; the rest are deleted. No approval queue.
+    @discardableResult
+    public func acceptPendingComments() async -> Int {
+        guard let client, let idx = index, let k = keys() else { return 0 }
+        let ca = await client.caKeys()
+        guard !ca.isEmpty else { return 0 }
+        var posts: [String: VoiciPost] = [:]
+        for c in published?.chunks ?? [] { for p in c { posts[p.id] = p } }
+        let blocked = Set(state.blocks + local.blocks)
+        var since = ""
+        var accepted = 0
+        for _ in 0..<10 {
+            guard let page = try? await client.commentsPending(username: username, since: since), let items = page["items"]?.array else { return accepted }
+            var accepts: [JSONValue] = []
+            for item in items {
+                guard let postId = item["postId"]?.string, let env = item["envelope"] else { continue }
+                let sentAt = env["sentAt"]?.time
+                var ok = false
+                if posts[postId]?.comments == true, let sentAt,
+                   case .ok(let e) = VoiciComments.check(env, pageId: idx.pageId, postId: postId, origin: Endpoints.voiciOrigin, caKeys: ca, now: sentAt, blocked: blocked),
+                   let signed = try? VoiciComments.signAccept(e, postId: postId, acceptedAt: now(), ownerSignSeed: k.sign.seed) {
+                    accepts.append(["accept": signed.accept.json(), "signature": .string(signed.signature)])
+                    ok = true
+                }
+                if !ok, let msgId = env["msgId"]?.string { _ = await deleteComment(postId: postId, msgId: msgId) }
+            }
+            if !accepts.isEmpty, (try? await client.commentsAccept(username: username, items: accepts)) != nil { accepted += accepts.count }
+            guard page["more"] == .bool(true), let next = page["cursor"]?.string else { return accepted }
+            since = next
+        }
+        return accepted
+    }
+
+    /// A post's accepted comments as visitors see them, each checked under the page's owner key; nil when unreadable.
+    public func loadComments(postId: String) async -> VoiciPostComments? {
+        guard let client, let idx = index, let body = try? await client.comments(pageId: idx.pageId, postId: postId, since: "") else { return nil }
+        let rows = (body["items"]?.array ?? []).compactMap { item -> VoiciCommentRow? in
+            guard let v = VoiciComments.verifyAccepted(item, pageId: idx.pageId, postId: postId, ownerSignPub: idx.ownerSignPub) else { return nil }
+            return VoiciCommentRow(msgId: v.envelope.msgId, from: v.envelope.from, text: v.text, sentAt: v.envelope.sentAt)
+        }
+        return VoiciPostComments(items: rows, quotedBy: body["quotedBy"]?.time ?? 0, removed: body["removed"] == .bool(true))
+    }
+
+    /// The owner deletes a comment on their post for good. Nil on success, else a sentence.
+    public func deleteComment(postId: String, msgId: String) async -> String? {
+        guard let client, let idx = index, let k = keys() else { return Self.sentence(VoiciComError(status: 0, code: "not-found")) }
+        let d = VoiciCommentDelete(pageId: idx.pageId, postId: postId, msgId: msgId, issuedAt: now())
+        do {
+            try await client.commentDelete(username: username, del: d.json, signature: try VoiciComments.signDelete(d, ownerSignSeed: k.sign.seed))
+            return nil
+        } catch let e as VoiciComError where e.status == 404 {
+            return nil
+        } catch {
+            return Self.sentence(error)
+        }
+    }
+
+    /// Messages' block for a commenter (the state blob and `.com`'s filter), and their comment goes.
+    public func blockCommenter(postId: String, row: VoiciCommentRow) async -> String? {
+        guard let client, let idx = index, let k = keys() else { return Self.sentence(VoiciComError(status: 0, code: "not-found")) }
+        let b = VoiciBlock(pageId: idx.pageId, pseudonymPub: row.from, op: "block", issuedAt: now())
+        do {
+            try await client.block(username: username, block: b, signature: try VoiciMessages.signVoiciBlock(b, ownerSignSeed: k.sign.seed))
+        } catch {
+            return Self.sentence(error)
+        }
+        await editState { s in
+            if !s.blocks.contains(row.from) { s.blocks.append(row.from) }
+        }
+        return await deleteComment(postId: postId, msgId: row.msgId)
     }
 }
 

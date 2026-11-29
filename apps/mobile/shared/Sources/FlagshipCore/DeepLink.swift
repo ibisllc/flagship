@@ -171,6 +171,11 @@ public enum DeepLink: Equatable, Sendable {
     case messages
     case pageEditor
 
+    /// A repost or quote from voi.ci (`https://<apex>/app/voici-repost#u=&p=&i=&c=&h=&k=repost|quote`,
+    /// docs/voici-and-messages.md §15.7): the page editor with the original as the card. Ignored while
+    /// `ProductFeatures.voiciComments` is false.
+    case voiciRepost(quote: Bool, ref: VoiciPostRef)
+
     /// Vouchers bought elsewhere (the web shop), `https://<apex>/app/vouchers#v=<payload>` (docs/anonymous-vouchers.md
     /// "Voucher links"). The vouchers ride only in the fragment; the whole link goes to `VoucherLink.parse`, so a damaged
     /// link still opens the screen that says so.
@@ -363,6 +368,15 @@ public enum DeepLink: Equatable, Sendable {
             return .voucherLink(link: url.absoluteString)
         case "choose-name":
             return NameGrant.from(fragmentParams(url)).map { .nameGrant($0) }
+        case "voici-repost":
+            guard ProductFeatures.voiciComments else { return nil }
+            let f = fragmentParams(url)
+            guard let k = f["k"], k == "repost" || k == "quote", let chunk = f["c"].flatMap({ Int64($0) }),
+                  let ref = VoiciPage.parseVoiciPostRef(.object([
+                      "u": .string(f["u"] ?? ""), "pageId": .string(f["p"] ?? ""), "postId": .string(f["i"] ?? ""),
+                      "chunk": .int(chunk), "sha256": .string(f["h"] ?? ""),
+                  ])) else { return nil }
+            return .voiciRepost(quote: k == "quote", ref: ref)
         case "backup-download":
             let f = fragmentParams(url)
             guard let s = f["s"]?.lowercased(), s.hasSuffix(".\(Endpoints.dataApex)"),

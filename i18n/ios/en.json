@@ -17870,5 +17870,57 @@
     "en": "Someone commented on your page.",
     "ctx": "packages/control-plane/src/pushBridge.ts (APNs alert, shown by iOS from loc-key)",
     "manual": true
+  },
+  "Reposted from voi.ci/%@": {
+    "en": "Reposted from voi.ci/%@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:535"
+  },
+  "Quoting voi.ci/%@": {
+    "en": "Quoting voi.ci/%@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:539"
+  },
+  "Comments": {
+    "en": "Comments",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:515"
+  },
+  "Allow comments": {
+    "en": "Allow comments",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:669"
+  },
+  "Repost": {
+    "en": "Repost",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:874"
+  },
+  "From voi.ci/%@": {
+    "en": "From voi.ci/%@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:869"
+  },
+  "It appears on your page as it is on theirs, with their comments.": {
+    "en": "It appears on your page as it is on theirs, with their comments.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:871"
+  },
+  "Couldn't load the comments.": {
+    "en": "Couldn't load the comments.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:901"
+  },
+  "Loading comments…": {
+    "en": "Loading comments…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:924"
+  },
+  "Flagship removed this post for breaking the rules.": {
+    "en": "Flagship removed this post for breaking the rules.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:904"
+  },
+  "Quoted by %lld": {
+    "en": "Quoted by %lld",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:906"
+  },
+  "No comments yet.": {
+    "en": "No comments yet.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:907"
+  },
+  "Block author": {
+    "en": "Block author",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/Messages/PageEditorScreen.swift:915"
   }
 }

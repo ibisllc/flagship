@@ -4198,5 +4198,18 @@
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。",
   "Move protection to the new name": "保護を新しい名前に移す",
-  "Someone commented on your page.": "あなたのページにコメントがありました。"
+  "Someone commented on your page.": "あなたのページにコメントがありました。",
+  "Reposted from voi.ci/%@": "voi.ci/%@ からリポスト",
+  "Quoting voi.ci/%@": "voi.ci/%@ を引用",
+  "Comments": "コメント",
+  "Allow comments": "コメントを許可",
+  "Repost": "リポスト",
+  "From voi.ci/%@": "voi.ci/%@ から",
+  "It appears on your page as it is on theirs, with their comments.": "相手のページと同じ内容で、そのコメントとともにあなたのページに表示されます。",
+  "Couldn't load the comments.": "コメントを読み込めませんでした。",
+  "Loading comments…": "コメントを読み込んでいます…",
+  "Flagship removed this post for breaking the rules.": "この投稿はルール違反のためFlagshipによって削除されました。",
+  "No comments yet.": "まだコメントはありません。",
+  "Block author": "投稿者をブロック",
+  "Quoted by %lld": "%lld件の引用"
 }

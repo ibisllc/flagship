@@ -502,7 +502,7 @@ public struct RootShell: View {
         case .recoverySetup, .joinAccount, .companionDockApproval,
              .accountSecurity, .accountDevices: return .settings
         case .transferOffer, .shareServer, .builderPair, .sharedWithMe: return .home
-        case .messages, .pageEditor: return .messages
+        case .messages, .pageEditor, .voiciRepost: return .messages
         case .inviteRedeem, .inviteAccept, .knockAuthorize, .approveBackupDownload, .voiciSignIn, .orgJoin, .voucherLink, .nameGrant: return selected
         }
     }

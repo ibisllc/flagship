@@ -4200,5 +4200,18 @@
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "Une partie de la protection porte encore votre ancien nom de compte. Ouvrez Flagship sur vos autres appareils administrateurs, puis réessayez.",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "Votre compte a un nouveau nom. La protection de certains de vos serveurs porte encore l’ancien et ne peut pas être modifiée tant qu’elle n’a pas été transférée.",
   "Move protection to the new name": "Transférer la protection vers le nouveau nom",
-  "Someone commented on your page.": "Quelqu’un a commenté votre page."
+  "Someone commented on your page.": "Quelqu’un a commenté votre page.",
+  "Reposted from voi.ci/%@": "Republié depuis voi.ci/%@",
+  "Quoting voi.ci/%@": "Cite voi.ci/%@",
+  "Comments": "Commentaires",
+  "Allow comments": "Autoriser les commentaires",
+  "Repost": "Republier",
+  "From voi.ci/%@": "De voi.ci/%@",
+  "It appears on your page as it is on theirs, with their comments.": "Elle apparaît sur votre page telle qu’elle est sur la sienne, avec ses commentaires.",
+  "Couldn't load the comments.": "Impossible de charger les commentaires.",
+  "Loading comments…": "Chargement des commentaires…",
+  "Flagship removed this post for breaking the rules.": "Flagship a supprimé cette publication, qui enfreignait les règles.",
+  "No comments yet.": "Pas encore de commentaires.",
+  "Block author": "Bloquer l’auteur",
+  "Quoted by %lld": "Cité par %lld"
 }

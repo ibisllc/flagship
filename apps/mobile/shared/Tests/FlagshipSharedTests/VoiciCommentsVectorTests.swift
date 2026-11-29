@@ -85,4 +85,13 @@ final class VoiciCommentsVectorTests: XCTestCase {
         XCTAssertEqual(S.text(rb), S.s(r["canonical"]))
         XCTAssertTrue(WebEnvelope.p256VerifyP1363(S.s(r["signature"]), rb, S.s(keys["browserPub"])))
     }
+
+    /// The repost link opens the page editor only while the release switch is on (§15.7).
+    func testRepostLink() throws {
+        let h = String(repeating: "ab", count: 32), p = String(repeating: "0f", count: 16), i = String(repeating: "9c", count: 16)
+        let url = try XCTUnwrap(URL(string: DeepLink.appRouteURL("voici-repost").absoluteString + "#u=carol&p=\(p)&i=\(i)&c=2&h=\(h)&k=quote"))
+        let ref = VoiciPostRef(u: "carol", pageId: p, postId: i, chunk: 2, sha256: h)
+        XCTAssertEqual(DeepLink.parse(url), ProductFeatures.voiciComments ? .voiciRepost(quote: true, ref: ref) : nil)
+        XCTAssertEqual(VoiciPage.parseVoiciPostRef(ref.json), ref)
+    }
 }

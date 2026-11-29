@@ -4198,5 +4198,18 @@
   "Some protection still names your old account name. Open Flagship on your other admin devices, then try again.": "部分保护仍使用你的旧账户名。请在你的其他管理员设备上打开 Flagship，然后重试。",
   "Your account has a new name. Some of your servers' protection still names the old one, and can't be changed until it moves.": "你的账户已有新名称。部分服务器的保护仍使用旧名称，转移之前无法更改。",
   "Move protection to the new name": "将保护转到新名称",
-  "Someone commented on your page.": "有人在你的页面上发表了评论。"
+  "Someone commented on your page.": "有人在你的页面上发表了评论。",
+  "Reposted from voi.ci/%@": "转发自 voi.ci/%@",
+  "Quoting voi.ci/%@": "引用 voi.ci/%@",
+  "Comments": "评论",
+  "Allow comments": "允许评论",
+  "Repost": "转发",
+  "From voi.ci/%@": "来自 voi.ci/%@",
+  "It appears on your page as it is on theirs, with their comments.": "它会按原样出现在你的页面上，并带有原帖的评论。",
+  "Couldn't load the comments.": "无法加载评论。",
+  "Loading comments…": "正在加载评论…",
+  "Flagship removed this post for breaking the rules.": "此帖子因违反规则已被 Flagship 移除。",
+  "No comments yet.": "还没有评论。",
+  "Block author": "屏蔽作者",
+  "Quoted by %lld": "被引用 %lld 次"
 }
