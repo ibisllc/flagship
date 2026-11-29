@@ -91,7 +91,7 @@ object OverlayAddress {
 /** How much the caller and the peer already trust each other; all but STRANGER may see addresses. */
 enum class PeerTrust(val wire: String) { OWN("own"), CO_MANAGER("co-manager"), MEMBER("member"), STRANGER("stranger") }
 
-enum class PeerPathKind(val wire: String) { LAN("lan"), DIRECT("direct"), RELAY("relay");
+enum class PeerPathKind(val wire: String) { LAN("lan"), UDP_DIRECT("udp-direct"), DIRECT("direct"), RELAY("relay");
     /** A path that shows each side the other's network address. */
     val showsAddress: Boolean get() = this != RELAY
 }
@@ -109,8 +109,8 @@ object PeerPathPicker {
         val relays = ArrayList<String>()
         val refused = ArrayList<String>()
         val skipped = ArrayList<String>()
-        val proven = mapOf(PeerPathKind.LAN to ArrayList<String>(), PeerPathKind.DIRECT to ArrayList())
-        val unknown = mapOf(PeerPathKind.LAN to ArrayList<String>(), PeerPathKind.DIRECT to ArrayList())
+        val proven = mapOf(PeerPathKind.LAN to ArrayList<String>(), PeerPathKind.UDP_DIRECT to ArrayList(), PeerPathKind.DIRECT to ArrayList())
+        val unknown = mapOf(PeerPathKind.LAN to ArrayList<String>(), PeerPathKind.UDP_DIRECT to ArrayList(), PeerPathKind.DIRECT to ArrayList())
         for (p in paths) {
             if (p.kind == PeerPathKind.RELAY) { relays += p.id; continue }
             if (!mayShowAddress(policy)) { refused += p.id; continue }
@@ -122,8 +122,9 @@ object PeerPathPicker {
         }
         val use = ArrayList<String>()
         val probe = ArrayList<String>()
-        use += proven.getValue(PeerPathKind.LAN) + proven.getValue(PeerPathKind.DIRECT)
-        val rest = unknown.getValue(PeerPathKind.LAN) + unknown.getValue(PeerPathKind.DIRECT)
+        // A proven LAN path, then a punched UDP path, then TCP to a public address (§9.1).
+        use += proven.getValue(PeerPathKind.LAN) + proven.getValue(PeerPathKind.UDP_DIRECT) + proven.getValue(PeerPathKind.DIRECT)
+        val rest = unknown.getValue(PeerPathKind.LAN) + unknown.getValue(PeerPathKind.UDP_DIRECT) + unknown.getValue(PeerPathKind.DIRECT)
         if (policy.tryUnproven) use += rest else probe += rest
         use += relays
         return Pick(use, probe, refused, skipped)

@@ -477,6 +477,212 @@
         ],
         "skipped": []
       }
+    },
+    {
+      "name": "a punched UDP path ranks after a proven LAN path and before direct",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "proven"
+        },
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "u1",
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "an unproven UDP path is punched in the background",
+      "paths": [
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "unknown"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "d1",
+          "relay"
+        ],
+        "probe": [
+          "u1"
+        ],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "a failed UDP path falls back to direct, then the relay",
+      "paths": [
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "failed"
+        },
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own"
+      },
+      "expect": {
+        "use": [
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": [
+          "u1"
+        ]
+      }
+    },
+    {
+      "name": "stranger never gets a UDP path",
+      "paths": [
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "stranger"
+      },
+      "expect": {
+        "use": [
+          "relay"
+        ],
+        "probe": [],
+        "refused": [
+          {
+            "id": "u1",
+            "reason": "stranger-ip-hidden"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "stranger with the opt-in may",
+      "paths": [
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "proven"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "stranger",
+        "strangerDirectOptIn": true
+      },
+      "expect": {
+        "use": [
+          "u1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
+    },
+    {
+      "name": "box to box tries an unproven UDP path between LAN and direct",
+      "paths": [
+        {
+          "id": "d1",
+          "kind": "direct",
+          "state": "unknown"
+        },
+        {
+          "id": "u1",
+          "kind": "udp-direct",
+          "state": "unknown"
+        },
+        {
+          "id": "l1",
+          "kind": "lan",
+          "state": "unknown"
+        },
+        {
+          "id": "relay",
+          "kind": "relay",
+          "state": "unknown"
+        }
+      ],
+      "policy": {
+        "trust": "own",
+        "tryUnproven": true
+      },
+      "expect": {
+        "use": [
+          "l1",
+          "u1",
+          "d1",
+          "relay"
+        ],
+        "probe": [],
+        "refused": [],
+        "skipped": []
+      }
     }
   ]
 }

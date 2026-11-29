@@ -96,7 +96,10 @@ public enum PeerTrust: String, Sendable {
 }
 
 public enum PeerPathKind: String, Sendable {
-    case lan, direct, relay
+    case lan
+    /// QUIC over UDP after hole punching (§9.1); same privacy class as `lan` and `direct`.
+    case udpDirect = "udp-direct"
+    case direct, relay
     /// A path that shows each side the other's network address.
     public var showsAddress: Bool { self != .relay }
 }
@@ -135,8 +138,8 @@ public enum PeerPathPicker {
     public static func pick(_ paths: [Path], policy: Policy) -> Pick {
         var pick = Pick()
         var relays: [String] = []
-        var proven: [PeerPathKind: [String]] = [.lan: [], .direct: []]
-        var unknown: [PeerPathKind: [String]] = [.lan: [], .direct: []]
+        var proven: [PeerPathKind: [String]] = [.lan: [], .udpDirect: [], .direct: []]
+        var unknown: [PeerPathKind: [String]] = [.lan: [], .udpDirect: [], .direct: []]
         for p in paths {
             if p.kind == .relay { relays.append(p.id); continue }
             if !mayShowAddress(policy) { pick.refused.append(p.id); continue }
@@ -146,8 +149,9 @@ public enum PeerPathPicker {
             case .unknown: unknown[p.kind, default: []].append(p.id)
             }
         }
-        pick.use = proven[.lan, default: []] + proven[.direct, default: []]
-        let rest = unknown[.lan, default: []] + unknown[.direct, default: []]
+        // A proven LAN path, then a punched UDP path, then TCP to a public address (§9.1).
+        pick.use = proven[.lan, default: []] + proven[.udpDirect, default: []] + proven[.direct, default: []]
+        let rest = unknown[.lan, default: []] + unknown[.udpDirect, default: []] + unknown[.direct, default: []]
         if policy.tryUnproven { pick.use += rest } else { pick.probe = rest }
         pick.use += relays
         return pick

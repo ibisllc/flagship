@@ -131,8 +131,8 @@ interface Route {
 
 export { pickLanEndpoint };
 
-const WHERE: Record<PeerPathKind, string> = { lan: "on the local network", direct: "at its public address", relay: "through the relay" };
-const NEXT: Record<PeerPathKind, string> = { lan: "the local network", direct: "its public address", relay: "the relay" };
+const WHERE: Record<PeerPathKind, string> = { lan: "on the local network", "udp-direct": "over a punched UDP path", direct: "at its public address", relay: "through the relay" };
+const NEXT: Record<PeerPathKind, string> = { lan: "the local network", "udp-direct": "a punched UDP path", direct: "its public address", relay: "the relay" };
 
 export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   const now = opts.now ?? (() => Date.now());

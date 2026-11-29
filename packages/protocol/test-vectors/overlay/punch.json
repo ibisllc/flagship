@@ -1,0 +1,1236 @@
+{
+  "alpn": "flagship-overlay/1",
+  "windowMs": 3000,
+  "punchDatagram": {
+    "nonceHex": "abababababababababababababababab",
+    "packetHex": "00465350554e4348abababababababababababababababab"
+  },
+  "stun": {
+    "request": {
+      "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "packetHex": "000100002112a442a0a1a2a3a4a5a6a7a8a9aaab"
+    },
+    "responses": [
+      {
+        "address": "93.184.216.34",
+        "port": 54321,
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab002000080001f5237caa7c60",
+        "mapped": {
+          "address": "93.184.216.34",
+          "port": 54321
+        }
+      },
+      {
+        "address": "2a01:4f8:c17:1::1",
+        "port": 3478,
+        "packetHex": "010100182112a442a0a1a2a3a4a5a6a7a8a9aaab0020001400022c840b13a0baacb6a2a2a4a5a6a7a8a9aaaa",
+        "mapped": {
+          "address": "2a01:4f8:c17:1::1",
+          "port": 3478
+        }
+      },
+      {
+        "address": "::ffff:198.18.0.9",
+        "port": 1,
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab0020000800012113e700a44b",
+        "mapped": {
+          "address": "198.18.0.9",
+          "port": 1
+        }
+      }
+    ],
+    "requestChecks": [
+      {
+        "name": "a plain request",
+        "packetHex": "000100002112a442a0a1a2a3a4a5a6a7a8a9aaab",
+        "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      {
+        "name": "a request with an attribute",
+        "packetHex": "000100082112a442a0a1a2a3a4a5a6a7a8a9aaab8022000466730000",
+        "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      {
+        "name": "a wrong magic cookie",
+        "packetHex": "000100000012a442a0a1a2a3a4a5a6a7a8a9aaab",
+        "transactionIdHex": null
+      },
+      {
+        "name": "a response is not a request",
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab00200008000121137caa7c60",
+        "transactionIdHex": null
+      },
+      {
+        "name": "a length that disagrees",
+        "packetHex": "000100042112a442a0a1a2a3a4a5a6a7a8a9aaab",
+        "transactionIdHex": null
+      },
+      {
+        "name": "too short",
+        "packetHex": "000100002112a442a0a1a2a3a4a5a6a7a8a9aa",
+        "transactionIdHex": null
+      }
+    ],
+    "responseChecks": [
+      {
+        "name": "the right transaction",
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab002000080001f5237caa7c60",
+        "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+        "mapped": {
+          "address": "93.184.216.34",
+          "port": 54321
+        }
+      },
+      {
+        "name": "another transaction",
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab002000080001f5237caa7c60",
+        "transactionIdHex": "a1a1a2a3a4a5a6a7a8a9aaab",
+        "mapped": null
+      },
+      {
+        "name": "truncated",
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab002000080001f5237caa7c",
+        "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+        "mapped": null
+      },
+      {
+        "name": "MAPPED-ADDRESS only",
+        "packetHex": "0101000c2112a442a0a1a2a3a4a5a6a7a8a9aaab000100080001d4315db8d822",
+        "transactionIdHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+        "mapped": {
+          "address": "93.184.216.34",
+          "port": 54321
+        }
+      }
+    ]
+  },
+  "mapping": [
+    {
+      "name": "one mapping toward two echo endpoints",
+      "answers": [
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        },
+        {
+          "server": "iad1:3479",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        }
+      ],
+      "expect": "independent"
+    },
+    {
+      "name": "a new port per destination",
+      "answers": [
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        },
+        {
+          "server": "iad1:3479",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40001
+          }
+        }
+      ],
+      "expect": "dependent"
+    },
+    {
+      "name": "a new address per destination",
+      "answers": [
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        },
+        {
+          "server": "fra1:3478",
+          "mapped": {
+            "address": "93.184.216.35",
+            "port": 40000
+          }
+        }
+      ],
+      "expect": "dependent"
+    },
+    {
+      "name": "one answer is not enough",
+      "answers": [
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        }
+      ],
+      "expect": "unknown"
+    },
+    {
+      "name": "two answers from the same endpoint count once",
+      "answers": [
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40000
+          }
+        },
+        {
+          "server": "iad1:3478",
+          "mapped": {
+            "address": "93.184.216.34",
+            "port": 40002
+          }
+        }
+      ],
+      "expect": "unknown"
+    },
+    {
+      "name": "no answers (UDP blocked)",
+      "answers": [],
+      "expect": "unknown"
+    }
+  ],
+  "candidates": [
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "192.168.1.20",
+        "port": 50000
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "10.0.0.5",
+        "port": 443
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "fd00::5",
+        "port": 50000
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "2a01:4f8:c17:1::1",
+        "port": 50000
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "93.184.216.34",
+        "port": 50000
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "srflx",
+        "address": "93.184.216.34",
+        "port": 50000
+      },
+      "result": "ok"
+    },
+    {
+      "candidate": {
+        "kind": "srflx",
+        "address": "192.168.1.20",
+        "port": 50000
+      },
+      "result": "srflx-not-public"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "127.0.0.1",
+        "port": 50000
+      },
+      "result": "special-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "169.254.0.9",
+        "port": 50000
+      },
+      "result": "special-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "fe80::1",
+        "port": 50000
+      },
+      "result": "special-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "100.64.0.1",
+        "port": 50000
+      },
+      "result": "special-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "fd21:4e7e:dae4::1",
+        "port": 50000
+      },
+      "result": "overlay-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "224.0.0.1",
+        "port": 50000
+      },
+      "result": "special-address"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "::ffff:192.168.1.2",
+        "port": 50000
+      },
+      "result": "malformed"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "2001:DB8::1",
+        "port": 50000
+      },
+      "result": "non-canonical"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "192.168.1.20",
+        "port": 0
+      },
+      "result": "bad-port"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "192.168.1.20",
+        "port": 70000
+      },
+      "result": "bad-port"
+    },
+    {
+      "candidate": {
+        "kind": "relay",
+        "address": "93.184.216.34",
+        "port": 3478
+      },
+      "result": "malformed"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "192.168.1.20"
+      },
+      "result": "malformed"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "192.168.1.20",
+        "port": 1,
+        "extra": true
+      },
+      "result": "malformed"
+    },
+    {
+      "candidate": {
+        "kind": "host",
+        "address": "not-an-ip",
+        "port": 1
+      },
+      "result": "malformed"
+    }
+  ],
+  "plan": [
+    {
+      "name": "both cone NATs: the private host first, then reflexive",
+      "local": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.1.20",
+            "port": 50000
+          },
+          {
+            "kind": "srflx",
+            "address": "93.184.216.34",
+            "port": 61000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.7.3",
+            "port": 4433
+          },
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": true,
+        "targets": [
+          {
+            "kind": "host",
+            "address": "192.168.7.3",
+            "port": 4433
+          },
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      }
+    },
+    {
+      "name": "a symmetric NAT on one side: no reflexive targets, host ones kept",
+      "local": {
+        "mapping": "dependent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.1.20",
+            "port": 50000
+          },
+          {
+            "kind": "srflx",
+            "address": "93.184.216.34",
+            "port": 61000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.7.3",
+            "port": 4433
+          },
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": true,
+        "targets": [
+          {
+            "kind": "host",
+            "address": "192.168.7.3",
+            "port": 4433
+          }
+        ]
+      }
+    },
+    {
+      "name": "a symmetric NAT and only reflexive candidates: refused",
+      "local": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "srflx",
+            "address": "93.184.216.34",
+            "port": 61000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "dependent",
+        "candidates": [
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": false,
+        "reason": "symmetric-nat"
+      }
+    },
+    {
+      "name": "only families the caller has",
+      "local": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "srflx",
+            "address": "93.184.216.34",
+            "port": 61000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "2a01:4f8:c17:1::1",
+            "port": 4433
+          },
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": true,
+        "targets": [
+          {
+            "kind": "srflx",
+            "address": "203.0.114.1",
+            "port": 4433
+          }
+        ]
+      }
+    },
+    {
+      "name": "a public IPv6 host on the box, IPv6 on the phone",
+      "local": {
+        "mapping": "unknown",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "2a02:8070::5",
+            "port": 50000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "unknown",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "2a01:4f8:c17:1::1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": true,
+        "targets": [
+          {
+            "kind": "host",
+            "address": "2a01:4f8:c17:1::1",
+            "port": 4433
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing to try",
+      "local": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.1.20",
+            "port": 50000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "independent",
+        "candidates": []
+      },
+      "expect": {
+        "try": false,
+        "reason": "no-candidates"
+      }
+    },
+    {
+      "name": "bad candidates are never targets",
+      "local": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.1.20",
+            "port": 50000
+          }
+        ]
+      },
+      "remote": {
+        "mapping": "independent",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "127.0.0.1",
+            "port": 4433
+          },
+          {
+            "kind": "host",
+            "address": "fd21:4e7e:dae4::1",
+            "port": 4433
+          }
+        ]
+      },
+      "expect": {
+        "try": false,
+        "reason": "no-candidates"
+      }
+    }
+  ],
+  "quicKey": {
+    "binding": {
+      "role": "box-stk",
+      "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+      "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "issuedAt": 1800000000000,
+      "expiresAt": 1800021600000
+    },
+    "canonical": "flagship/overlay-quic-key/v1|box-stk|48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd|5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a|1800000000000|1800021600000",
+    "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+    "address": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+    "checks": [
+      {
+        "name": "the box's key, its address, the shown certificate",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "ok"
+      },
+      {
+        "name": "a certificate the binding doesn't name",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b",
+        "now": 1800000060000,
+        "result": "spki-mismatch"
+      },
+      {
+        "name": "dialed another address",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:42aa:b4cc:b281:3540:3937",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "key-mismatch"
+      },
+      {
+        "name": "a key the caller doesn't trust for this peer",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "key-mismatch"
+      },
+      {
+        "name": "the device role for a box key",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "device",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "key-mismatch"
+      },
+      {
+        "name": "a signature over other bytes",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "0a103017b18364d7c25e88cc65a9c4ca0c07aeaf0d5c9bc7f8ae1002c3b75aa09e3ce186c9549fd3252ef0cd7f5e6a10bb32e4bacfb3e670cac5b6528d52ff0c",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "bad-signature"
+      },
+      {
+        "name": "after it ends",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800021600000,
+        "result": "expired"
+      },
+      {
+        "name": "long before it starts",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1799999400000,
+        "result": "expired"
+      },
+      {
+        "name": "a lifetime over a day",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800090000000
+        },
+        "signatureHex": "b32e15d2e8cf510b9cdfc6a1321cf228f6f0b2d150a800445b0789fa91076d78cda07bf9e241a504fb19e4c2cb4561a94ce8459a4bac625cc8c663fdc0b8d601",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "expired"
+      },
+      {
+        "name": "upper-case key hex",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075A597E721A156E2E0799DE5CC0C5324DC6E7EAF1CDD46250868EC53215DD",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "1aaf61299c1ee5d0daabe18c68a449f8f3f835c7674571b16e853ee26dec78903da1df2ac33c22833bac56b4411fb15ae5b5b9d41c18c075664d8714a8c8340a",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "malformed"
+      },
+      {
+        "name": "a short signature",
+        "binding": {
+          "role": "box-stk",
+          "nodeKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "spkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+          "issuedAt": 1800000000000,
+          "expiresAt": 1800021600000
+        },
+        "signatureHex": "00",
+        "dialedAddress": "fd21:4e7e:dae4:4b3f:5ebe:5832:438a:5da6",
+        "role": "box-stk",
+        "trustedKeyHex": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "presentedSpkiSha256": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "now": 1800000060000,
+        "result": "malformed"
+      }
+    ]
+  },
+  "offers": [
+    {
+      "raw": {
+        "v": 1,
+        "nonce": "abababababababababababababababab",
+        "candidates": [
+          {
+            "kind": "srflx",
+            "address": "93.184.216.34",
+            "port": 61000
+          }
+        ],
+        "mapping": "independent"
+      },
+      "ok": true
+    },
+    {
+      "raw": {
+        "v": 1,
+        "nonce": "abababababababababababababababab",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "127.0.0.1",
+            "port": 1
+          }
+        ],
+        "mapping": "independent"
+      },
+      "ok": false
+    },
+    {
+      "raw": {
+        "v": 1,
+        "nonce": "ABABABABABABABABABABABABABABABAB",
+        "candidates": [],
+        "mapping": "unknown"
+      },
+      "ok": false
+    },
+    {
+      "raw": {
+        "v": 2,
+        "nonce": "abababababababababababababababab",
+        "candidates": [],
+        "mapping": "unknown"
+      },
+      "ok": false
+    },
+    {
+      "raw": {
+        "v": 1,
+        "nonce": "abababababababababababababababab",
+        "candidates": [],
+        "mapping": "cone"
+      },
+      "ok": false
+    },
+    {
+      "raw": {
+        "v": 1,
+        "nonce": "abababababababababababababababab",
+        "candidates": [
+          {
+            "kind": "host",
+            "address": "192.168.1.1",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.2",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.3",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.4",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.5",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.6",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.7",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.8",
+            "port": 1
+          },
+          {
+            "kind": "host",
+            "address": "192.168.1.9",
+            "port": 1
+          }
+        ],
+        "mapping": "unknown"
+      },
+      "ok": false
+    }
+  ],
+  "strangerOrder": {
+    "orders": [
+      {
+        "order": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": true,
+          "issuedAt": 1800000000000
+        },
+        "canonical": "flagship/overlay-stranger-direct/v1|home.alice.flagship.services|on|1800000000000",
+        "signerPubHex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "signatureHex": "13d1689e46509612259da661477456c9bdd9cd2e2b93e62c505877efefb4a3e9886e380060bd091abdf045ea80abc4603e1fb9941030f40aed821ce9e4a45a04",
+        "sha256": "aed2d09defec5602285f7e87a33cb4a4c61354695ea1b4a58ec1bab732788ee0"
+      },
+      {
+        "order": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": false,
+          "issuedAt": 1800000000001
+        },
+        "canonical": "flagship/overlay-stranger-direct/v1|home.alice.flagship.services|off|1800000000001",
+        "signerPubHex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "signatureHex": "49e6674210d735a89f165844661f0cb4c6af247b6fddb46f6bd8cadb8204004be938f0861a6e1f257f192b1d5e114b9d495fec70d3090d9fa8df560c2d32f50f",
+        "sha256": "4cf3dc2a570e202af1688cc00a775bafa9b98bd45f8802adfefa26b61a809fd5"
+      }
+    ],
+    "parse": [
+      {
+        "raw": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": true,
+          "issuedAt": 1
+        },
+        "ok": true
+      },
+      {
+        "raw": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": "yes",
+          "issuedAt": 1
+        },
+        "ok": false
+      },
+      {
+        "raw": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": true,
+          "issuedAt": 0
+        },
+        "ok": false
+      },
+      {
+        "raw": {
+          "serverDomain": "a|b",
+          "enabled": true,
+          "issuedAt": 1
+        },
+        "ok": false
+      },
+      {
+        "raw": {
+          "serverDomain": "home.alice.flagship.services",
+          "enabled": true,
+          "issuedAt": 1,
+          "extra": 1
+        },
+        "ok": false
+      }
+    ]
+  },
+  "calls": {
+    "policy": [
+      {
+        "policy": {
+          "trust": "own"
+        },
+        "types": [
+          "host",
+          "srflx",
+          "relay"
+        ]
+      },
+      {
+        "policy": {
+          "trust": "co-manager"
+        },
+        "types": [
+          "host",
+          "srflx",
+          "relay"
+        ]
+      },
+      {
+        "policy": {
+          "trust": "member"
+        },
+        "types": [
+          "host",
+          "srflx",
+          "relay"
+        ]
+      },
+      {
+        "policy": {
+          "trust": "stranger"
+        },
+        "types": [
+          "relay"
+        ]
+      },
+      {
+        "policy": {
+          "trust": "stranger",
+          "strangerDirectOptIn": true
+        },
+        "types": [
+          "host",
+          "srflx",
+          "relay"
+        ]
+      }
+    ],
+    "candidates": [
+      {
+        "line": "candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host generation 0",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host generation 0",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "a=candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "a=candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:2 1 udp 1686052607 93.184.216.34 61000 typ srflx raddr 192.168.1.20 rport 50000",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:2 1 udp 1686052607 93.184.216.34 61000 typ srflx raddr 192.168.1.20 rport 50000",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:3 1 udp 41885439 198.18.1.1 3478 typ relay raddr 93.184.216.34 rport 61000",
+        "allowed": [
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:3 1 udp 41885439 198.18.1.1 3478 typ relay raddr 93.184.216.34 rport 61000",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:4 1 udp 2122260223 2c1a63a4-5bd5-4b07-9e43-3d6c4ad1e1b2.local 50000 typ host",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:4 1 udp 2122260223 2c1a63a4-5bd5-4b07-9e43-3d6c4ad1e1b2.local 50000 typ host",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:5 1 udp 1845501695 93.184.216.34 61000 typ prflx",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:5 1 udp 1845501695 93.184.216.34 61000 typ prflx",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:6 1 udp 2122260223 127.0.0.1 50000 typ host",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:6 1 udp 2122260223 127.0.0.1 50000 typ host",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "candidate-address"
+      },
+      {
+        "line": "candidate:7 1 udp 2122260223 fd21:4e7e:dae4::1 50000 typ host",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:7 1 udp 2122260223 fd21:4e7e:dae4::1 50000 typ host",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "candidate-address"
+      },
+      {
+        "line": "candidate:8 1 udp 1686052607 192.168.1.20 50000 typ srflx",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:8 1 udp 1686052607 192.168.1.20 50000 typ srflx",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "candidate-address"
+      },
+      {
+        "line": "candidate:9 1 tcp 1518280447 192.168.1.20 9 typ host tcptype active",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-type"
+      },
+      {
+        "line": "candidate:9 1 tcp 1518280447 192.168.1.20 9 typ host tcptype active",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "ok"
+      },
+      {
+        "line": "candidate:x",
+        "allowed": [
+          "relay"
+        ],
+        "result": "candidate-malformed"
+      },
+      {
+        "line": "candidate:x",
+        "allowed": [
+          "host",
+          "srflx",
+          "relay"
+        ],
+        "result": "candidate-malformed"
+      }
+    ]
+  }
+}

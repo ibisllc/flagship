@@ -120,7 +120,9 @@ export function checkOverlayAddress(address: string, role: OverlayRole, publicKe
 
 /** How much the caller and the peer already trust each other. Everything but `stranger` may see addresses. */
 export type PeerTrust = "own" | "co-manager" | "member" | "stranger";
-export type PeerPathKind = "lan" | "direct" | "relay";
+/** `udp-direct`: QUIC over UDP after hole punching (§9.1); same privacy class as `lan` and `direct`. */
+export type PeerPathKind = "lan" | "udp-direct" | "direct" | "relay";
+export const PEER_PATH_KINDS: readonly PeerPathKind[] = ["lan", "udp-direct", "direct", "relay"];
 export type PeerPathState = "proven" | "unknown" | "failed";
 
 export interface PeerPathInput {
@@ -159,8 +161,9 @@ export function mayShowAddress(policy: PeerPathPolicy): boolean {
 export function pickPeerPaths(paths: readonly PeerPathInput[], policy: PeerPathPolicy): PeerPathPick {
   const pick: PeerPathPick = { use: [], probe: [], refused: [], skipped: [] };
   const relays: string[] = [];
-  const proven: Record<"lan" | "direct", string[]> = { lan: [], direct: [] };
-  const unknown: Record<"lan" | "direct", string[]> = { lan: [], direct: [] };
+  type AddressKind = Exclude<PeerPathKind, "relay">;
+  const proven: Record<AddressKind, string[]> = { lan: [], "udp-direct": [], direct: [] };
+  const unknown: Record<AddressKind, string[]> = { lan: [], "udp-direct": [], direct: [] };
   for (const p of paths) {
     if (p.kind === "relay") {
       relays.push(p.id);
@@ -174,9 +177,11 @@ export function pickPeerPaths(paths: readonly PeerPathInput[], policy: PeerPathP
     else if (p.state === "proven") proven[p.kind].push(p.id);
     else unknown[p.kind].push(p.id);
   }
-  pick.use.push(...proven.lan, ...proven.direct);
-  if (policy.tryUnproven) pick.use.push(...unknown.lan, ...unknown.direct);
-  else pick.probe.push(...unknown.lan, ...unknown.direct);
+  // A proven LAN path, then a punched UDP path, then TCP to a public address (§9.1).
+  pick.use.push(...proven.lan, ...proven["udp-direct"], ...proven.direct);
+  const untried = [...unknown.lan, ...unknown["udp-direct"], ...unknown.direct];
+  if (policy.tryUnproven) pick.use.push(...untried);
+  else pick.probe.push(...untried);
   pick.use.push(...relays);
   return pick;
 }
