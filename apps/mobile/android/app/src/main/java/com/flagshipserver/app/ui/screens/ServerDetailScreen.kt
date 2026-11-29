@@ -498,6 +498,7 @@ fun ServerDetailScreen(
             JournalCard(serverDomain = d.value.serverFqdn)
             debugVm?.let { vm -> DebugAccessCard(vm = vm, onChanged = { detailVm?.load() }) }
             client?.let { DirectAccessCard(serverDomain = d.value.serverFqdn, box = it) }
+            client?.let { OverlayStrangerCard(serverDomain = d.value.serverFqdn, box = it) }
             releaseVm?.let { ReleaseThisBoxCard(it) }
             d.value.runtimeView?.let { RuntimeSection(it) }
             onOpenLocalAi?.let { LocalAiCard(onOpen = it) }

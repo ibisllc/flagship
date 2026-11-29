@@ -4531,4 +4531,16 @@
     <string name="voici_comment_too_long">Keep your comment under 1,000 characters.</string>
     <string name="voici_comment_bad_chars">Your comment has characters that can\'t be sent.</string>
     <string name="voici_comment_write_first">Write something first.</string>
+    <string name="ov_stranger_title">Direct paths for strangers</string>
+    <string name="ov_stranger_on_line">On. People outside your account may be offered a direct path, which shows them this server\'s network address.</string>
+    <string name="ov_stranger_off_line">Off. People outside your account reach this server only through the relay.</string>
+    <string name="ov_stranger_warning">A direct path shows the other side this server\'s network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven\'t approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other\'s address.</string>
+    <string name="ov_stranger_admin_only">Only an admin device can change this. This device can see it.</string>
+    <string name="ov_stranger_confirm_on_title">Offer strangers a direct path?</string>
+    <string name="ov_stranger_confirm_off_title">Keep strangers on the relay?</string>
+    <string name="ov_stranger_confirm_off_body">People outside your account reach this server only through the relay again.</string>
+    <string name="ov_stranger_failed">This setting couldn\'t be changed. Try again.</string>
+    <string name="ov_stranger_not_changed">Direct paths for strangers weren\'t changed.</string>
+    <string name="ov_stranger_on_notice">Strangers may be offered a direct path.</string>
+    <string name="ov_stranger_off_notice">Strangers stay on the relay.</string>
 </resources>

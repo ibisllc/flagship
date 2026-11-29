@@ -163,6 +163,17 @@ class LiveScreensClient(
             json.encodeToString(com.flagshipserver.app.core.DirectAccess.SignedOrder.serializer(), signed).toByteArray(),
         )
 
+    override suspend fun strangerDirect(): com.flagshipserver.app.core.overlay.OverlayStranger.View =
+        request(com.flagshipserver.app.core.overlay.OverlayStranger.PATH, com.flagshipserver.app.core.overlay.OverlayStranger.View.serializer())
+
+    override suspend fun setStrangerDirect(signed: com.flagshipserver.app.core.overlay.OverlayStranger.SignedOrder): com.flagshipserver.app.core.overlay.OverlayStranger.Change =
+        request(
+            com.flagshipserver.app.core.overlay.OverlayStranger.PATH,
+            com.flagshipserver.app.core.overlay.OverlayStranger.Change.serializer(),
+            "POST",
+            json.encodeToString(com.flagshipserver.app.core.overlay.OverlayStranger.SignedOrder.serializer(), signed).toByteArray(),
+        )
+
     override suspend fun serverDetail(): ServerDetailResponse =
         request("/api/screens/server-detail", ServerDetailResponse.serializer())
 

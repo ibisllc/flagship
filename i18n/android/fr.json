@@ -4521,5 +4521,17 @@
   "voici_comment_too_many": "Trop de commentaires. Réessayez plus tard.",
   "voici_comment_too_long": "Votre commentaire doit faire moins de 1 000 caractères.",
   "voici_comment_bad_chars": "Votre commentaire contient des caractères qui ne peuvent pas être envoyés.",
-  "voici_comment_write_first": "Écrivez d’abord quelque chose."
+  "voici_comment_write_first": "Écrivez d’abord quelque chose.",
+  "ov_stranger_title": "Connexions directes pour les inconnus",
+  "ov_stranger_on_line": "Activé. Des personnes extérieures à votre compte peuvent se voir proposer une connexion directe, qui leur montre l'adresse réseau de ce serveur.",
+  "ov_stranger_off_line": "Désactivé. Les personnes extérieures à votre compte ne joignent ce serveur que via le relais.",
+  "ov_stranger_warning": "Une connexion directe montre à l'autre partie l'adresse réseau de ce serveur, et montre la sienne à ce serveur. Si c'est activé, des personnes extérieures à votre compte, comme quelqu'un qui appelle depuis votre page voi.ci ou un visiteur que vous n'avez pas approuvé, peuvent s'en voir proposer une. Laissez-le désactivé pour les garder sur le relais : aucune des deux parties ne voit alors l'adresse de l'autre.",
+  "ov_stranger_admin_only": "Seul un appareil administrateur peut modifier ceci. Cet appareil peut le consulter.",
+  "ov_stranger_confirm_on_title": "Proposer une connexion directe aux inconnus ?",
+  "ov_stranger_confirm_off_title": "Garder les inconnus sur le relais ?",
+  "ov_stranger_confirm_off_body": "Les personnes extérieures à votre compte ne joignent de nouveau ce serveur que via le relais.",
+  "ov_stranger_failed": "Impossible de modifier ce réglage. Réessayez.",
+  "ov_stranger_not_changed": "Les connexions directes pour les inconnus n'ont pas été modifiées.",
+  "ov_stranger_on_notice": "Une connexion directe peut être proposée aux inconnus.",
+  "ov_stranger_off_notice": "Les inconnus restent sur le relais."
 }

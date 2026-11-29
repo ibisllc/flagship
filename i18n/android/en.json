@@ -18553,5 +18553,53 @@
   "voici_comment_write_first": {
     "en": "Write something first.",
     "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "ov_stranger_title": {
+    "en": "Direct paths for strangers",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_on_line": {
+    "en": "On. People outside your account may be offered a direct path, which shows them this server's network address.",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_off_line": {
+    "en": "Off. People outside your account reach this server only through the relay.",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_warning": {
+    "en": "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_admin_only": {
+    "en": "Only an admin device can change this. This device can see it.",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_confirm_on_title": {
+    "en": "Offer strangers a direct path?",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_confirm_off_title": {
+    "en": "Keep strangers on the relay?",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_confirm_off_body": {
+    "en": "People outside your account reach this server only through the relay again.",
+    "ctx": "ui/screens/OverlayStrangerCard.kt"
+  },
+  "ov_stranger_failed": {
+    "en": "This setting couldn't be changed. Try again.",
+    "ctx": "viewmodels/OverlayStrangerViewModel.kt"
+  },
+  "ov_stranger_not_changed": {
+    "en": "Direct paths for strangers weren't changed.",
+    "ctx": "viewmodels/OverlayStrangerViewModel.kt"
+  },
+  "ov_stranger_on_notice": {
+    "en": "Strangers may be offered a direct path.",
+    "ctx": "viewmodels/OverlayStrangerViewModel.kt"
+  },
+  "ov_stranger_off_notice": {
+    "en": "Strangers stay on the relay.",
+    "ctx": "viewmodels/OverlayStrangerViewModel.kt"
   }
 }

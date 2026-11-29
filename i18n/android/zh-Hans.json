@@ -4520,5 +4520,17 @@
   "voici_comment_too_many": "评论太多了。请稍后重试。",
   "voici_comment_too_long": "评论请少于 1,000 个字符。",
   "voici_comment_bad_chars": "你的评论包含无法发送的字符。",
-  "voici_comment_write_first": "请先写点内容。"
+  "voici_comment_write_first": "请先写点内容。",
+  "ov_stranger_title": "陌生人的直接路径",
+  "ov_stranger_on_line": "已开启。你账户以外的人可能会获得直接路径，这会让他们看到此服务器的网络地址。",
+  "ov_stranger_off_line": "已关闭。你账户以外的人只能通过中继访问此服务器。",
+  "ov_stranger_warning": "直接路径会让对方看到此服务器的网络地址，也会让此服务器看到对方的地址。开启后，你账户以外的人（例如从你的 voi.ci 页面打来电话的人，或你未批准的访问者）可能会获得直接路径。保持关闭，他们就会一直通过中继连接，双方都看不到对方的地址。",
+  "ov_stranger_admin_only": "只有管理员设备可以更改此项。此设备只能查看。",
+  "ov_stranger_confirm_on_title": "要向陌生人提供直接路径吗？",
+  "ov_stranger_confirm_off_title": "要让陌生人继续通过中继连接吗？",
+  "ov_stranger_confirm_off_body": "你账户以外的人将再次只能通过中继访问此服务器。",
+  "ov_stranger_failed": "无法更改此设置。请重试。",
+  "ov_stranger_not_changed": "陌生人的直接路径未更改。",
+  "ov_stranger_on_notice": "陌生人可能会获得直接路径。",
+  "ov_stranger_off_notice": "陌生人继续通过中继连接。"
 }

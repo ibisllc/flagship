@@ -4521,5 +4521,17 @@
   "voici_comment_too_many": "Comentários demais. Tente de novo mais tarde.",
   "voici_comment_too_long": "O comentário deve ter menos de 1.000 caracteres.",
   "voici_comment_bad_chars": "Seu comentário tem caracteres que não podem ser enviados.",
-  "voici_comment_write_first": "Escreva algo primeiro."
+  "voici_comment_write_first": "Escreva algo primeiro.",
+  "ov_stranger_title": "Caminhos diretos para desconhecidos",
+  "ov_stranger_on_line": "Ativado. Pessoas de fora da sua conta podem receber um caminho direto, que mostra a elas o endereço de rede deste servidor.",
+  "ov_stranger_off_line": "Desativado. Pessoas de fora da sua conta acessam este servidor só pelo relay.",
+  "ov_stranger_warning": "Um caminho direto mostra ao outro lado o endereço de rede deste servidor e mostra a este servidor o dele. Com isto ativado, pessoas de fora da sua conta, como alguém que liga pela sua página do voi.ci ou um visitante que você não aprovou, podem receber um. Deixe desativado para mantê-las no relay, assim nenhum lado vê o endereço do outro.",
+  "ov_stranger_admin_only": "Só um dispositivo de administrador pode alterar isto. Este dispositivo pode ver.",
+  "ov_stranger_confirm_on_title": "Oferecer um caminho direto a desconhecidos?",
+  "ov_stranger_confirm_off_title": "Manter desconhecidos no relay?",
+  "ov_stranger_confirm_off_body": "Pessoas de fora da sua conta voltam a acessar este servidor só pelo relay.",
+  "ov_stranger_failed": "Não foi possível alterar esta configuração. Tente novamente.",
+  "ov_stranger_not_changed": "Os caminhos diretos para desconhecidos não foram alterados.",
+  "ov_stranger_on_notice": "Desconhecidos podem receber um caminho direto.",
+  "ov_stranger_off_notice": "Desconhecidos continuam no relay."
 }

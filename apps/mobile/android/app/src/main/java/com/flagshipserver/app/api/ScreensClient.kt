@@ -438,6 +438,14 @@ interface ScreensClient {
     suspend fun directAccess(): com.flagshipserver.app.core.DirectAccess.View =
         throw ScreensError.NotImplemented("direct access")
 
+    /** `GET /api/screens/overlay/stranger-direct` (docs/overlay-network.md §10). A box from before answers 404. */
+    suspend fun strangerDirect(): com.flagshipserver.app.core.overlay.OverlayStranger.View =
+        throw ScreensError.NotImplemented("direct paths for strangers")
+
+    /** `POST /api/screens/overlay/stranger-direct` with the owner's signed order. */
+    suspend fun setStrangerDirect(signed: com.flagshipserver.app.core.overlay.OverlayStranger.SignedOrder): com.flagshipserver.app.core.overlay.OverlayStranger.Change =
+        throw ScreensError.NotImplemented("direct paths for strangers")
+
     /** `POST /api/screens/direct-access` with the owner's signed order. */
     suspend fun setDirectAccess(signed: com.flagshipserver.app.core.DirectAccess.SignedOrder): com.flagshipserver.app.core.DirectAccess.Change =
         throw ScreensError.NotImplemented("direct access")
