@@ -4417,5 +4417,19 @@
   "qs_carry_done": "03291d90294c",
   "qs_carry_left": "12ca41cb3d07",
   "qs_carry_pending": "c68990af78e1",
-  "qs_carry_button": "a833b3797e72"
+  "qs_carry_button": "a833b3797e72",
+  "voici_quoting": "1cefdcbcb2dc",
+  "voici_allow_comments": "1d9dc53441ad",
+  "voici_comments": "e7e71da0dc9a",
+  "voici_repost": "f2c947afe7f8",
+  "voici_repost_from": "efd5cab6d5c2",
+  "voici_repost_note": "73b95f0605a1",
+  "voici_comments_load_failed": "98dd64ace748",
+  "voici_comments_loading": "973306563c65",
+  "voici_post_removed_by_flagship": "9fd216e7b15c",
+  "voici_quoted_by": "33f8e0b8f7bb",
+  "voici_comments_none": "500734d7958c",
+  "voici_block_author": "6f51679ede19",
+  "voici_comment_delete_failed": "bb283ee8b388",
+  "voici_comment_block_failed": "d24b1996b216"
 }

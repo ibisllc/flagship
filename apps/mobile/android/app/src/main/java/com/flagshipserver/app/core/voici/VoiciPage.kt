@@ -56,16 +56,43 @@ data class VoiciPostLink(val url: String, val card: VoiciCard?) {
     fun toJson() = JsonObject(linkedMapOf("url" to JsonPrimitive(url), "card" to (card?.toJson() ?: JsonNull)))
 }
 
-data class VoiciPost(val id: String, val createdAt: Long, val editedAt: Long?, val text: String, val links: List<VoiciPostLink>) {
+/** A repost's or quote's reference to the original post (docs/voici-and-messages.md §15.1). */
+data class VoiciPostRef(val u: String, val pageId: String, val postId: String, val chunk: Long, val sha256: String) {
     fun toJson() = JsonObject(
         linkedMapOf(
+            "u" to JsonPrimitive(u),
+            "pageId" to JsonPrimitive(pageId),
+            "postId" to JsonPrimitive(postId),
+            "chunk" to JsonPrimitive(chunk),
+            "sha256" to JsonPrimitive(sha256),
+        ),
+    )
+}
+
+/** A post; §15.1 adds `comments` (written as 1 when open) and one of `repost` / `quote`. */
+data class VoiciPost(
+    val id: String,
+    val createdAt: Long,
+    val editedAt: Long?,
+    val text: String,
+    val links: List<VoiciPostLink>,
+    val comments: Boolean = false,
+    val repost: VoiciPostRef? = null,
+    val quote: VoiciPostRef? = null,
+) {
+    fun toJson(): JsonObject {
+        val m = linkedMapOf<String, JsonElement>(
             "id" to JsonPrimitive(id),
             "createdAt" to JsonPrimitive(createdAt),
             "editedAt" to (editedAt?.let { JsonPrimitive(it) } ?: JsonNull),
             "text" to JsonPrimitive(text),
             "links" to JsonArray(links.map { it.toJson() }),
-        ),
-    )
+        )
+        if (comments) m["comments"] = JsonPrimitive(1)
+        repost?.let { m["repost"] = it.toJson() }
+        quote?.let { m["quote"] = it.toJson() }
+        return JsonObject(m)
+    }
 }
 
 data class VoiciChunk(val chunk: Int, val posts: List<VoiciPost>) {
@@ -272,12 +299,31 @@ object VoiciPage {
         return VoiciCard(VoiciJs.str(o["title"])!!, VoiciJs.str(o["site"])!!, VoiciJs.str(o["description"])!!, image)
     }
 
+    /** A §15.1 ref, or null. */
+    fun parseVoiciPostRef(v: JsonElement?): VoiciPostRef? {
+        val o = VoiciJs.obj(v) ?: return null
+        if (!VoiciJs.exactKeys(o, listOf("u", "pageId", "postId", "chunk", "sha256"))) return null
+        val u = VoiciJs.str(o["u"]) ?: return null
+        if (!USERNAME.matches(u) || !hex(o["pageId"], 16) || !hex(o["postId"], 16) || !hex(o["sha256"], 32)) return null
+        val chunk = VoiciJs.time(o["chunk"]) ?: return null
+        return VoiciPostRef(u, VoiciJs.str(o["pageId"])!!, VoiciJs.str(o["postId"])!!, chunk, VoiciJs.str(o["sha256"])!!)
+    }
+
     fun parseVoiciPost(v: JsonElement?): VoiciPost? {
         val o = VoiciJs.obj(v) ?: return null
-        if (!VoiciJs.exactKeys(o, listOf("id", "createdAt", "editedAt", "text", "links"))) return null
+        if (!VoiciJs.exactKeysOpt(o, listOf("id", "createdAt", "editedAt", "text", "links"), listOf("comments", "repost", "quote"))) return null
         if (!hex(o["id"], 16)) return null
         val createdAt = VoiciJs.time(o["createdAt"]) ?: return null
         val editedAt: Long? = if (o["editedAt"] is JsonNull) null else (VoiciJs.time(o["editedAt"]) ?: return null)
+        if (o.containsKey("comments") && !(o["comments"] is JsonPrimitive && !(o["comments"] as JsonPrimitive).isString && VoiciJs.isNumEq(o["comments"], 1))) return null
+        if (o.containsKey("repost") && o.containsKey("quote")) return null
+        val repost = if (o.containsKey("repost")) (parseVoiciPostRef(o["repost"]) ?: return null) else null
+        val quote = if (o.containsKey("quote")) (parseVoiciPostRef(o["quote"]) ?: return null) else null
+        if (repost != null) {
+            // A plain repost carries nothing of its own: the card and the comments are the original's.
+            if (VoiciJs.str(o["text"]) != "" || (VoiciJs.arr(o["links"])?.size ?: -1) != 0 || o.containsKey("comments")) return null
+            return VoiciPost(VoiciJs.str(o["id"])!!, createdAt, editedAt, "", emptyList(), repost = repost)
+        }
         if (VoiciText.checkVoiciText(VoiciTextField.postText, o["text"]) != null) return null
         val arr = VoiciJs.arr(o["links"]) ?: return null
         if (arr.size > VOICI_POST_MAX_LINKS) return null
@@ -288,7 +334,7 @@ object VoiciPage {
             val card = if (l["card"] is JsonNull) null else (parseCard(l["card"]) ?: return null)
             links.add(VoiciPostLink(VoiciJs.str(l["url"])!!, card))
         }
-        return VoiciPost(VoiciJs.str(o["id"])!!, createdAt, editedAt, VoiciJs.str(o["text"])!!, links)
+        return VoiciPost(VoiciJs.str(o["id"])!!, createdAt, editedAt, VoiciJs.str(o["text"])!!, links, comments = o.containsKey("comments"), quote = quote)
     }
 
     /** A chunk piece's bytes; `n` is the chunk number its role names. Post ids must be unique in the chunk. */

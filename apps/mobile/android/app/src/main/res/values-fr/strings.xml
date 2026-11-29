@@ -4501,4 +4501,18 @@
     <string name="qs_carry_left">Une partie de la protection porte encore votre ancien nom de compte. Ouvrez Flagship sur vos autres appareils administrateurs, puis réessayez.</string>
     <string name="qs_carry_pending">Votre compte a un nouveau nom. La protection de certains de vos serveurs porte encore l’ancien et ne peut pas être modifiée tant qu’elle n’a pas été transférée.</string>
     <string name="qs_carry_button">Transférer la protection vers le nouveau nom</string>
+    <string name="voici_quoting">Cite voi.ci/%1$s</string>
+    <string name="voici_allow_comments">Autoriser les commentaires</string>
+    <string name="voici_comments">Commentaires</string>
+    <string name="voici_repost">Republier</string>
+    <string name="voici_repost_from">De voi.ci/%1$s</string>
+    <string name="voici_repost_note">Elle apparaît sur votre page telle qu’elle est sur la sienne, avec ses commentaires.</string>
+    <string name="voici_comments_load_failed">Impossible de charger les commentaires.</string>
+    <string name="voici_comments_loading">Chargement des commentaires…</string>
+    <string name="voici_post_removed_by_flagship">Flagship a supprimé cette publication, qui enfreignait les règles.</string>
+    <string name="voici_quoted_by">Cité par %1$d</string>
+    <string name="voici_comments_none">Pas encore de commentaires.</string>
+    <string name="voici_block_author">Bloquer l’auteur</string>
+    <string name="voici_comment_delete_failed">Impossible de supprimer le commentaire. Réessayez.</string>
+    <string name="voici_comment_block_failed">Impossible de bloquer cette personne. Réessayez.</string>
 </resources>

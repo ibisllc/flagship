@@ -4497,5 +4497,19 @@
   "qs_carry_done": "耐量子保護は新しいアカウント名に引き継がれました。",
   "qs_carry_left": "一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。",
   "qs_carry_pending": "アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。",
-  "qs_carry_button": "保護を新しい名前に移す"
+  "qs_carry_button": "保護を新しい名前に移す",
+  "voici_quoting": "voi.ci/%1$s を引用",
+  "voici_allow_comments": "コメントを許可",
+  "voici_comments": "コメント",
+  "voici_repost": "リポスト",
+  "voici_repost_from": "voi.ci/%1$s から",
+  "voici_repost_note": "相手のページと同じ内容で、そのコメントとともにあなたのページに表示されます。",
+  "voici_comments_load_failed": "コメントを読み込めませんでした。",
+  "voici_comments_loading": "コメントを読み込んでいます…",
+  "voici_post_removed_by_flagship": "この投稿はルール違反のためFlagshipによって削除されました。",
+  "voici_quoted_by": "%1$d件の引用",
+  "voici_comments_none": "まだコメントはありません。",
+  "voici_block_author": "投稿者をブロック",
+  "voici_comment_delete_failed": "コメントを削除できませんでした。もう一度お試しください。",
+  "voici_comment_block_failed": "ブロックできませんでした。もう一度お試しください。"
 }

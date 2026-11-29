@@ -4498,5 +4498,19 @@
   "qs_carry_done": "Der Post-Quanten-Schutz gilt jetzt für deinen neuen Kontonamen.",
   "qs_carry_left": "Ein Teil des Schutzes nennt noch deinen alten Kontonamen. Öffne Flagship auf deinen anderen Admin-Geräten und versuche es dann erneut.",
   "qs_carry_pending": "Dein Konto hat einen neuen Namen. Der Schutz einiger deiner Server nennt noch den alten und lässt sich erst ändern, wenn er übertragen ist.",
-  "qs_carry_button": "Schutz auf den neuen Namen übertragen"
+  "qs_carry_button": "Schutz auf den neuen Namen übertragen",
+  "voici_quoting": "Zitiert voi.ci/%1$s",
+  "voici_allow_comments": "Kommentare erlauben",
+  "voici_comments": "Kommentare",
+  "voici_repost": "Teilen",
+  "voici_repost_from": "Von voi.ci/%1$s",
+  "voici_repost_note": "Er erscheint auf deiner Seite so wie auf der anderen, mit den Kommentaren dort.",
+  "voici_comments_load_failed": "Die Kommentare konnten nicht geladen werden.",
+  "voici_comments_loading": "Kommentare werden geladen…",
+  "voici_post_removed_by_flagship": "Flagship hat diesen Beitrag wegen eines Regelverstoßes entfernt.",
+  "voici_quoted_by": "Zitiert von %1$d",
+  "voici_comments_none": "Noch keine Kommentare.",
+  "voici_block_author": "Verfasser blockieren",
+  "voici_comment_delete_failed": "Der Kommentar konnte nicht gelöscht werden. Versuche es erneut.",
+  "voici_comment_block_failed": "Blockieren hat nicht geklappt. Versuche es erneut."
 }

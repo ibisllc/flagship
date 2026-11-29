@@ -4498,5 +4498,19 @@
   "qs_carry_done": "La protección poscuántica ahora sigue a tu nuevo nombre de cuenta.",
   "qs_carry_left": "Parte de la protección todavía usa tu nombre de cuenta anterior. Abre Flagship en tus otros dispositivos de administrador y vuelve a intentarlo.",
   "qs_carry_pending": "Tu cuenta tiene un nombre nuevo. La protección de algunos de tus servidores todavía usa el anterior y no se puede cambiar hasta que se pase al nuevo.",
-  "qs_carry_button": "Pasar la protección al nombre nuevo"
+  "qs_carry_button": "Pasar la protección al nombre nuevo",
+  "voici_quoting": "Citando voi.ci/%1$s",
+  "voici_allow_comments": "Permitir comentarios",
+  "voici_comments": "Comentarios",
+  "voici_repost": "Republicar",
+  "voici_repost_from": "De voi.ci/%1$s",
+  "voici_repost_note": "Aparece en tu página tal como está en la suya, con sus comentarios.",
+  "voici_comments_load_failed": "No se pudieron cargar los comentarios.",
+  "voici_comments_loading": "Cargando comentarios…",
+  "voici_post_removed_by_flagship": "Flagship eliminó esta publicación por incumplir las normas.",
+  "voici_quoted_by": "Citado por %1$d",
+  "voici_comments_none": "Todavía no hay comentarios.",
+  "voici_block_author": "Bloquear al autor",
+  "voici_comment_delete_failed": "No se pudo eliminar el comentario. Inténtalo de nuevo.",
+  "voici_comment_block_failed": "No se pudo bloquear. Inténtalo de nuevo."
 }

@@ -4497,5 +4497,19 @@
   "qs_carry_done": "抗量子保护现已随你的新账户名生效。",
   "qs_carry_left": "部分保护仍使用你的旧账户名。请在你的其他管理员设备上打开 Flagship，然后重试。",
   "qs_carry_pending": "你的账户已有新名称。部分服务器的保护仍使用旧名称，转移之前无法更改。",
-  "qs_carry_button": "将保护转到新名称"
+  "qs_carry_button": "将保护转到新名称",
+  "voici_quoting": "引用 voi.ci/%1$s",
+  "voici_allow_comments": "允许评论",
+  "voici_comments": "评论",
+  "voici_repost": "转发",
+  "voici_repost_from": "来自 voi.ci/%1$s",
+  "voici_repost_note": "它会按原样出现在你的页面上，并带有原帖的评论。",
+  "voici_comments_load_failed": "无法加载评论。",
+  "voici_comments_loading": "正在加载评论…",
+  "voici_post_removed_by_flagship": "此帖子因违反规则已被 Flagship 移除。",
+  "voici_quoted_by": "被引用 %1$d 次",
+  "voici_comments_none": "还没有评论。",
+  "voici_block_author": "屏蔽作者",
+  "voici_comment_delete_failed": "无法删除评论。请重试。",
+  "voici_comment_block_failed": "无法屏蔽对方。请重试。"
 }

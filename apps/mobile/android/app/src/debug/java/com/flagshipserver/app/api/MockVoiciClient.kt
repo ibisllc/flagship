@@ -289,6 +289,55 @@ class MockVoiciClient(
         rings += r
     }
 
+    // ── comments (docs/voici-and-messages.md §15) ──
+
+    /** What waits for an owner device: owner → [{postId, envelope}]. */
+    val pendingComments = HashMap<String, MutableList<JsonObject>>()
+    /** "<pageId>/<postId>" → [{envelope, accept}], as `.com` serves the stream. */
+    val acceptedComments = HashMap<String, MutableList<JsonObject>>()
+    val commentDeletes = ArrayList<JsonObject>()
+
+    override suspend fun commentsPending(username: String, since: String): JsonObject = synchronized(this) {
+        JsonObject(mapOf("items" to kotlinx.serialization.json.JsonArray(pendingComments[username].orEmpty().toList()), "cursor" to JsonPrimitive("1"), "more" to JsonPrimitive(false)))
+    }
+
+    override suspend fun commentsAccept(username: String, body: JsonObject): Unit = synchronized(this) {
+        val idx = pages[username]?.let(VoiciPage::parseVoiciPageIndex) ?: refuse(404, "not-found")
+        for (e in (body["items"] as? kotlinx.serialization.json.JsonArray).orEmpty()) {
+            val o = e as? JsonObject ?: refuse(400, "malformed")
+            val a = com.flagshipserver.app.core.voici.VoiciComments.parseVoiciCommentAccept(o["accept"] as? JsonObject) ?: refuse(400, "malformed")
+            val sig = VoiciJs.str(o["signature"]) ?: refuse(400, "malformed")
+            if (!WebEnvelopes.ed25519VerifyHex(sig, com.flagshipserver.app.core.voici.VoiciComments.canonicalVoiciCommentAccept(a), idx.body.ownerSignPub)) refuse(403, "bad-signature")
+            val list = pendingComments[username] ?: continue
+            val hit = list.firstOrNull { VoiciJs.str((it["envelope"] as JsonObject)["msgId"]) == a.msgId } ?: continue
+            list.remove(hit)
+            acceptedComments.getOrPut("${a.pageId}/${a.postId}") { mutableListOf() } +=
+                JsonObject(mapOf("envelope" to hit["envelope"]!!, "accept" to a.toJson(sig)))
+        }
+    }
+
+    override suspend fun commentDelete(username: String, body: JsonObject): Unit = synchronized(this) {
+        val idx = pages[username]?.let(VoiciPage::parseVoiciPageIndex) ?: refuse(404, "not-found")
+        val d = com.flagshipserver.app.core.voici.VoiciComments.verifyVoiciCommentDelete(body["del"] as? JsonObject, VoiciJs.str(body["signature"]), idx.body.ownerSignPub)
+            ?: refuse(403, "bad-signature")
+        commentDeletes += body
+        pendingComments[username]?.removeAll { VoiciJs.str((it["envelope"] as JsonObject)["msgId"]) == d.msgId }
+        acceptedComments["${d.pageId}/${d.postId}"]?.removeAll { VoiciJs.str((it["envelope"] as JsonObject)["msgId"]) == d.msgId }
+    }
+
+    override suspend fun comments(pageId: String, postId: String, since: String): JsonObject = synchronized(this) {
+        JsonObject(
+            mapOf(
+                "items" to kotlinx.serialization.json.JsonArray(acceptedComments["$pageId/$postId"].orEmpty().toList()),
+                "next" to JsonPrimitive(""),
+                "more" to JsonPrimitive(false),
+                "open" to JsonPrimitive(true),
+                "removed" to JsonPrimitive(false),
+                "quotedBy" to JsonPrimitive(0),
+            ),
+        )
+    }
+
     private fun ownerOf(pageId: String): String? = pages.entries.firstOrNull { VoiciJs.str(it.value["pageId"]) == pageId }?.key
 
     override suspend fun send(envelope: JsonObject, direct: Boolean) = synchronized(this) {

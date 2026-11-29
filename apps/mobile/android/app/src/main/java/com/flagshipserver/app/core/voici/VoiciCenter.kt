@@ -1099,6 +1099,8 @@ class VoiciCenter(
             runCatching { checkReveals(convs.values) }
             _messages.value = _messages.value.copy(loading = false, error = null)
             refreshMissedCalls(u, umk, idx, ca)
+            // Comments (§15), while the release switch is on: answered here, best effort.
+            if (com.flagshipserver.app.BuildConfig.VOICI_COMMENTS) runCatching { acceptPendingComments() }
         } catch (e: VoiciHttpError) {
             _messages.value = _messages.value.copy(loading = false, error = e.code ?: "network")
         } catch (e: Exception) {
@@ -1193,6 +1195,104 @@ class VoiciCenter(
         return try {
             client.report(body)
             null
+        } catch (e: VoiciHttpError) {
+            e.code ?: "network"
+        } catch (e: Exception) {
+            "network"
+        }
+    }
+
+    // ── comments (docs/voici-and-messages.md §15) ──
+
+    /**
+     * Takes the comments `.com` holds for the page and answers each under the page's rules: the post is on this
+     * device's copy of the page with comments on, the author isn't blocked, the comment checks as of when it was sent.
+     * Accepted ones are signed with the page's owner key; the rest are deleted. No approval queue. Returns how many
+     * were accepted. Best effort: the next refresh tries again.
+     */
+    suspend fun acceptPendingComments(): Int {
+        val u = user() ?: return 0
+        val umk = keyring.umk() ?: return 0
+        val local = withLocal { _, _, l -> l } ?: return 0
+        val keys = ownerKeys(local, umk) ?: return 0
+        val ca = caKeys()
+        if (ca.isEmpty()) return 0
+        val posts = publishedState(u, local).chunks.flatten().associateBy { it.id }
+        val state = local.state?.let(VoiciMessages::parseMessagesState) ?: MessagesState()
+        val blocked = (local.inboxBlocks + state.blocks).toSet()
+        var since = ""
+        var accepted = 0
+        repeat(10) {
+            val page = runCatching { client.commentsPending(u, since) }.getOrNull() ?: return accepted
+            val items = page["items"] as? kotlinx.serialization.json.JsonArray ?: return accepted
+            val accepts = mutableListOf<JsonObject>()
+            for (e in items) {
+                val o = e as? JsonObject ?: continue
+                val postId = VoiciJs.str(o["postId"]) ?: continue
+                val env = o["envelope"] as? JsonObject ?: continue
+                val sentAt = VoiciJs.time(env["sentAt"])
+                val ok = posts[postId]?.comments == true && sentAt != null &&
+                    VoiciComments.checkVoiciComment(env, keys.pageId, postId, origin(), ca, sentAt, blocked = blocked).ok
+                val parsed = if (ok) WebEnvelopes.parseWebEnvelope(env) else null
+                if (parsed != null) {
+                    val (a, sig) = VoiciComments.signVoiciCommentAccept(parsed, postId, now(), keys.sign.seed)
+                    accepts += JsonObject(mapOf("accept" to a.toJson(), "signature" to JsonPrimitive(sig)))
+                } else {
+                    VoiciJs.str(env["msgId"])?.let { deleteComment(postId, it) }
+                }
+            }
+            if (accepts.isNotEmpty() && runCatching { client.commentsAccept(u, JsonObject(mapOf("items" to kotlinx.serialization.json.JsonArray(accepts)))) }.isSuccess) {
+                accepted += accepts.size
+            }
+            if ((page["more"] as? JsonPrimitive)?.content != "true") return accepted
+            since = VoiciJs.str(page["cursor"]) ?: return accepted
+        }
+        return accepted
+    }
+
+    data class VoiciCommentRow(val msgId: String, val from: String, val text: String, val sentAt: Long)
+    data class VoiciPostComments(val items: List<VoiciCommentRow>, val quotedBy: Long, val removed: Boolean)
+
+    /** A post's accepted comments as visitors see them, each checked under the page's owner key; null when unreadable. */
+    suspend fun loadComments(postId: String): VoiciPostComments? {
+        val local = withLocal { _, _, l -> l } ?: return null
+        val idx = local.publishedIndex?.let(VoiciPage::parseVoiciPageIndex) ?: return null
+        val body = runCatching { client.comments(idx.body.pageId, postId, "") }.getOrNull() ?: return null
+        val rows = (body["items"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { item ->
+            VoiciComments.verifyVoiciAcceptedComment(item, idx.body.pageId, postId, idx.body.ownerSignPub)?.let {
+                VoiciCommentRow(it.envelope.msgId, it.envelope.from, it.text, it.envelope.sentAt)
+            }
+        }
+        return VoiciPostComments(rows, VoiciJs.time(body["quotedBy"]) ?: 0, (body["removed"] as? JsonPrimitive)?.content == "true")
+    }
+
+    /** The owner deletes a comment on their post for good. Null on success, else a refusal code. */
+    suspend fun deleteComment(postId: String, msgId: String): String? {
+        val umk = keyring.umk() ?: return "not-found"
+        val u = user() ?: return "not-found"
+        val local = withLocal { _, _, l -> l } ?: return "not-found"
+        val keys = ownerKeys(local, umk) ?: return "not-found"
+        val d = VoiciCommentDelete(keys.pageId, postId, msgId, now())
+        return try {
+            client.commentDelete(u, JsonObject(mapOf("del" to d.toJson(), "signature" to JsonPrimitive(VoiciComments.signVoiciCommentDelete(d, keys.sign.seed)))))
+            null
+        } catch (e: VoiciHttpError) {
+            if (e.status == 404) null else e.code ?: "network"
+        } catch (e: Exception) {
+            "network"
+        }
+    }
+
+    /** Messages' block for a commenter (the state blob and `.com`'s filter), and their comment goes. */
+    suspend fun blockCommenter(postId: String, row: VoiciCommentRow): String? {
+        val umk = keyring.umk() ?: return "not-found"
+        val u = user() ?: return "not-found"
+        val local = withLocal { _, _, l -> l } ?: return "not-found"
+        val keys = ownerKeys(local, umk) ?: return "not-found"
+        changeState { s -> s.copy(blocks = (s.blocks + row.from).distinct().sorted()) }
+        return try {
+            client.block(u, VoiciOwner.blockBody(keys, row.from, true, now()))
+            deleteComment(postId, row.msgId)
         } catch (e: VoiciHttpError) {
             e.code ?: "network"
         } catch (e: Exception) {

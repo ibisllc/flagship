@@ -4501,4 +4501,18 @@
     <string name="qs_carry_left">Ein Teil des Schutzes nennt noch deinen alten Kontonamen. Öffne Flagship auf deinen anderen Admin-Geräten und versuche es dann erneut.</string>
     <string name="qs_carry_pending">Dein Konto hat einen neuen Namen. Der Schutz einiger deiner Server nennt noch den alten und lässt sich erst ändern, wenn er übertragen ist.</string>
     <string name="qs_carry_button">Schutz auf den neuen Namen übertragen</string>
+    <string name="voici_quoting">Zitiert voi.ci/%1$s</string>
+    <string name="voici_allow_comments">Kommentare erlauben</string>
+    <string name="voici_comments">Kommentare</string>
+    <string name="voici_repost">Teilen</string>
+    <string name="voici_repost_from">Von voi.ci/%1$s</string>
+    <string name="voici_repost_note">Er erscheint auf deiner Seite so wie auf der anderen, mit den Kommentaren dort.</string>
+    <string name="voici_comments_load_failed">Die Kommentare konnten nicht geladen werden.</string>
+    <string name="voici_comments_loading">Kommentare werden geladen…</string>
+    <string name="voici_post_removed_by_flagship">Flagship hat diesen Beitrag wegen eines Regelverstoßes entfernt.</string>
+    <string name="voici_quoted_by">Zitiert von %1$d</string>
+    <string name="voici_comments_none">Noch keine Kommentare.</string>
+    <string name="voici_block_author">Verfasser blockieren</string>
+    <string name="voici_comment_delete_failed">Der Kommentar konnte nicht gelöscht werden. Versuche es erneut.</string>
+    <string name="voici_comment_block_failed">Blockieren hat nicht geklappt. Versuche es erneut.</string>
 </resources>

@@ -18461,5 +18461,61 @@
   "qs_carry_button": {
     "en": "Move protection to the new name",
     "ctx": "ui/screens/QuantumSafetyScreen.kt (prose)"
+  },
+  "voici_quoting": {
+    "en": "Quoting voi.ci/%1$s",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_allow_comments": {
+    "en": "Allow comments",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comments": {
+    "en": "Comments",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_repost": {
+    "en": "Repost",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_repost_from": {
+    "en": "From voi.ci/%1$s",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_repost_note": {
+    "en": "It appears on your page as it is on theirs, with their comments.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comments_load_failed": {
+    "en": "Couldn't load the comments.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comments_loading": {
+    "en": "Loading comments…",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_post_removed_by_flagship": {
+    "en": "Flagship removed this post for breaking the rules.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_quoted_by": {
+    "en": "Quoted by %1$d",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comments_none": {
+    "en": "No comments yet.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_block_author": {
+    "en": "Block author",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_delete_failed": {
+    "en": "Couldn't delete the comment. Try again.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_block_failed": {
+    "en": "Couldn't block them. Try again.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
   }
 }

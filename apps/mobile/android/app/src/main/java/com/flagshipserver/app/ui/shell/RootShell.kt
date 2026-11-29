@@ -166,6 +166,7 @@ fun RootShell(
             is com.flagshipserver.app.core.DeepLink.VoiciSignIn -> selected
             is com.flagshipserver.app.core.DeepLink.Messages -> RootDestination.MESSAGES
             com.flagshipserver.app.core.DeepLink.PageEditor -> RootDestination.MESSAGES
+            is com.flagshipserver.app.core.DeepLink.VoiciRepost -> RootDestination.MESSAGES
             is com.flagshipserver.app.core.DeepLink.VoucherLink -> selected
             is com.flagshipserver.app.core.DeepLink.ChooseName -> selected
         }

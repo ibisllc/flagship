@@ -183,6 +183,11 @@ sealed interface DeepLink {
         override fun toString(): String = "ChooseName"
     }
 
+    /** A repost or quote from voi.ci (`/app/voici-repost#u=&p=&i=&c=&h=&k=`, docs/voici-and-messages.md §15.7). */
+    data class VoiciRepost(val quote: Boolean, val ref: com.flagshipserver.app.core.voici.VoiciPostRef) : DeepLink {
+        override fun toString(): String = "VoiciRepost"
+    }
+
     companion object {
         /// Parse a `flagship://...` URI, its `https://<control host>/app/...`
         /// twin, a control-host App Link (/join, /remote, …) OR a box
@@ -239,6 +244,28 @@ sealed interface DeepLink {
             return parseHost(host, uri)
         }
 
+        /** `u=&p=&i=&c=&h=&k=repost|quote`, as the webapp's parseRepostLink. */
+        fun voiciRepostLink(fragment: String?): DeepLink? {
+            val p = (fragment ?: return null).split('&').mapNotNull { kv ->
+                val i = kv.indexOf('=')
+                if (i <= 0) null else kv.substring(0, i) to Uri.decode(kv.substring(i + 1))
+            }.toMap()
+            val k = p["k"]
+            if (k != "repost" && k != "quote") return null
+            val ref = com.flagshipserver.app.core.voici.VoiciPage.parseVoiciPostRef(
+                kotlinx.serialization.json.JsonObject(
+                    mapOf(
+                        "u" to kotlinx.serialization.json.JsonPrimitive(p["u"] ?: ""),
+                        "pageId" to kotlinx.serialization.json.JsonPrimitive(p["p"] ?: ""),
+                        "postId" to kotlinx.serialization.json.JsonPrimitive(p["i"] ?: ""),
+                        "chunk" to kotlinx.serialization.json.JsonPrimitive(p["c"]?.toLongOrNull() ?: -1L),
+                        "sha256" to kotlinx.serialization.json.JsonPrimitive(p["h"] ?: ""),
+                    ),
+                ),
+            ) ?: return null
+            return VoiciRepost(k == "quote", ref)
+        }
+
         /** `o=<32 hex>&s=<32 hex>&k=<64 hex>`, as iOS DeepLink.orgJoinLink. */
         fun orgJoinLink(fragment: String?): DeepLink? {
             val p = (fragment ?: return null).split('&').mapNotNull { kv ->
@@ -289,6 +316,8 @@ sealed interface DeepLink {
                 "marketplace" -> Marketplace.takeIf { com.flagshipserver.app.BuildConfig.MARKETPLACE }
                 "create-server" -> CreateServer
                 "choose-name" -> ChooseName(NameGrant.parseFragment(uri.encodedFragment))
+                // Off while release/version.json "voiciComments" is false: the link does nothing.
+                "voici-repost" -> voiciRepostLink(uri.encodedFragment).takeIf { com.flagshipserver.app.BuildConfig.VOICI_COMMENTS }
                 "share" -> ServerShare.parseShareLink(uri.toString())?.let { ShareOffer(it.shareId, it.secretHex) }
                 "backup-download" -> {
                     val s = (params["s"] ?: "").lowercase()

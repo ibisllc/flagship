@@ -14,6 +14,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.flagshipserver.app.core.DeepLink
 import com.flagshipserver.app.core.LocalDeepLinker
+import com.flagshipserver.app.ui.screens.PendingRepost
 import com.flagshipserver.app.ui.screens.PostEditorScreen
 import com.flagshipserver.app.ui.screens.SignedInSitesScreen
 import com.flagshipserver.app.ui.screens.SocialHome
@@ -40,6 +41,13 @@ fun MessagesTab() {
                 deepLinker.consume()
                 nav.popBackStack("messages", inclusive = false)
                 SocialSection.current.value = SocialSection.PROFILE
+            }
+            is DeepLink.VoiciRepost -> {
+                deepLinker.consume()
+                nav.popBackStack("messages", inclusive = false)
+                SocialSection.current.value = SocialSection.PROFILE
+                PendingRepost.value = link
+                nav.navigate("post/new")
             }
             else -> { /* not for this tab */ }
         }

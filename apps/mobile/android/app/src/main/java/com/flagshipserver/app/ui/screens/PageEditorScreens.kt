@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +66,8 @@ import com.flagshipserver.app.core.voici.VoiciPageState
 import com.flagshipserver.app.core.voici.VoiciPageUi
 import com.flagshipserver.app.core.voici.VoiciPost
 import com.flagshipserver.app.core.voici.VoiciPostLink
+import com.flagshipserver.app.core.voici.VoiciCenter
+import com.flagshipserver.app.core.DeepLink
 import com.flagshipserver.app.core.voici.VoiciProfile
 import com.flagshipserver.app.core.voici.VoiciProfileLink
 import com.flagshipserver.app.core.voici.VoiciText
@@ -104,6 +107,17 @@ private class PostLinkDraft(val url: String, val host: String, card: VoiciCard?,
     var removed by mutableStateOf(false)
 }
 
+/** A repost or quote link waiting for the post editor (docs/voici-and-messages.md §15.7); taken once. */
+object PendingRepost {
+    var value: DeepLink.VoiciRepost? = null
+}
+
+/** The composer's "Allow comments" switch is sticky per device: the last choice, on the first time (§15). */
+private const val ALLOW_COMMENTS_PREFS = "flagship.voici"
+private const val ALLOW_COMMENTS_KEY = "allowComments"
+private fun allowCommentsChoice(ctx: Context) = ctx.getSharedPreferences(ALLOW_COMMENTS_PREFS, Context.MODE_PRIVATE).getBoolean(ALLOW_COMMENTS_KEY, true)
+private fun rememberAllowComments(ctx: Context, on: Boolean) = ctx.getSharedPreferences(ALLOW_COMMENTS_PREFS, Context.MODE_PRIVATE).edit().putBoolean(ALLOW_COMMENTS_KEY, on).apply()
+
 @Composable
 fun PostEditorScreen(nav: NavController, postId: String) {
     val center = LocalVoiciCenter.current ?: return
@@ -111,6 +125,16 @@ fun PostEditorScreen(nav: NavController, postId: String) {
     val existing = page.working?.chunks?.flatten()?.firstOrNull { it.id == postId }
     val scope = rememberCoroutineScope()
     val toasts = LocalToastCenter.current
+    val context = LocalContext.current
+    val commentsOn = com.flagshipserver.app.BuildConfig.VOICI_COMMENTS
+    val repost = remember(postId) { if (postId == "new") PendingRepost.value.also { PendingRepost.value = null } else null }
+    var allowComments by remember(postId) { mutableStateOf(existing?.comments ?: allowCommentsChoice(context)) }
+    var showComments by remember { mutableStateOf(false) }
+    if (repost != null && !repost.quote) {
+        PlainRepostScreen(nav, center, repost.ref)
+        return
+    }
+    val quote = existing?.quote ?: repost?.ref
     var text by remember(postId) { mutableStateOf(existing?.text ?: "") }
     var saving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -125,6 +149,13 @@ fun PostEditorScreen(nav: NavController, postId: String) {
             supportingText = { Text(stringResource(R.string.voici_counter, cps(text), 2000)) },
             modifier = Modifier.fillMaxWidth().testTag("post-text"),
         )
+        if (quote != null) Text(stringResource(R.string.voici_quoting, quote.u), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (commentsOn) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.voici_allow_comments), modifier = Modifier.weight(1f))
+                Switch(checked = allowComments, onCheckedChange = { allowComments = it }, modifier = Modifier.testTag("post-allow-comments"))
+            }
+        }
         if (found.isNotEmpty()) {
             FSSectionHeader(stringResource(R.string.voici_post_links_found))
             found.forEach { url ->
@@ -169,14 +200,20 @@ fun PostEditorScreen(nav: NavController, postId: String) {
                     VoiciPostLink(url, card)
                 }
                 val now = System.currentTimeMillis()
-                if (existing == null) center.edit("post-add", post = VoiciPost(VoiciOwner.randomHex(16), now, null, t, links))
-                else center.edit("post-edit", post = existing.copy(text = t, links = links, editedAt = now))
+                val comments = if (commentsOn) allowComments else existing?.comments == true
+                if (commentsOn) rememberAllowComments(context, allowComments)
+                if (existing == null) center.edit("post-add", post = VoiciPost(VoiciOwner.randomHex(16), now, null, t, links, comments = comments, quote = quote))
+                else center.edit("post-edit", post = existing.copy(text = t, links = links, editedAt = now, comments = comments))
                 saving = false
                 nav.popBackStack()
             }
         }, enabled = !saving && text.isNotBlank(), block = true, modifier = Modifier.testTag("post-save"))
+        if (commentsOn && existing != null && postId !in page.pendingPostIds && (existing.comments || existing.quote != null)) {
+            FSGhostButton(stringResource(R.string.voici_comments), { showComments = true }, modifier = Modifier.testTag("post-comments"))
+        }
         if (existing != null) FSGhostButton(stringResource(R.string.voici_delete_post), { deleting = true }, modifier = Modifier.testTag("post-delete"))
     }
+    if (showComments && existing != null) PostCommentsDialog(center, existing.id) { showComments = false }
     if (deleting && existing != null) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(stringResource(R.string.voici_delete_post_title)) },
@@ -187,5 +224,73 @@ fun PostEditorScreen(nav: NavController, postId: String) {
             }, modifier = Modifier.testTag("post-delete-confirm"))
         },
         dismissButton = { FSGhostButton(stringResource(R.string.voici_cancel), { deleting = false }) },
+    )
+}
+
+/** A plain repost (§15.1): the original as it is on its page, with its comments; nothing of the owner's own. */
+@Composable
+private fun PlainRepostScreen(nav: NavController, center: VoiciCenter, ref: com.flagshipserver.app.core.voici.VoiciPostRef) {
+    val scope = rememberCoroutineScope()
+    FSScreen(title = stringResource(R.string.voici_repost), onBack = { nav.popBackStack() }, titleTag = "repost-title") {
+        Text(stringResource(R.string.voici_repost_from, ref.u), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.voici_repost_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FSPrimaryButton(stringResource(R.string.voici_repost), {
+            scope.launch {
+                center.edit("post-add", post = VoiciPost(VoiciOwner.randomHex(16), System.currentTimeMillis(), null, "", emptyList(), repost = ref))
+                nav.popBackStack()
+            }
+        }, block = true, modifier = Modifier.testTag("repost-save"))
+    }
+}
+
+/** A post's comments as visitors see them, each with Delete and Block author (§15.3). */
+@Composable
+private fun PostCommentsDialog(center: VoiciCenter, postId: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val toasts = LocalToastCenter.current
+    var loaded by remember { mutableStateOf<VoiciCenter.VoiciPostComments?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var round by remember { mutableStateOf(0) }
+    LaunchedEffect(round) {
+        val r = center.loadComments(postId)
+        loaded = r
+        failed = r == null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.voici_comments)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                val l = loaded
+                when {
+                    failed -> Text(stringResource(R.string.voici_comments_load_failed))
+                    l == null -> Text(stringResource(R.string.voici_comments_loading))
+                    l.removed -> Text(stringResource(R.string.voici_post_removed_by_flagship))
+                    else -> {
+                        if (l.quotedBy > 0) Text(stringResource(R.string.voici_quoted_by, l.quotedBy.toInt()), style = MaterialTheme.typography.labelSmall)
+                        if (l.items.isEmpty()) Text(stringResource(R.string.voici_comments_none))
+                        l.items.forEach { c ->
+                            FSCard {
+                                Text(VoiciCopy.visitorName(c.from), style = MaterialTheme.typography.labelMedium)
+                                Text(c.text, style = MaterialTheme.typography.bodyMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                                    FSGhostButton(stringResource(R.string.voici_delete), {
+                                        scope.launch {
+                                            if (center.deleteComment(postId, c.msgId) != null) toasts.error(FSStrings.get(R.string.voici_comment_delete_failed)) else round++
+                                        }
+                                    })
+                                    FSGhostButton(stringResource(R.string.voici_block_author), {
+                                        scope.launch {
+                                            if (center.blockCommenter(postId, c) != null) toasts.error(FSStrings.get(R.string.voici_comment_block_failed)) else round++
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { FSGhostButton(stringResource(R.string.voici_done), onDismiss) },
     )
 }

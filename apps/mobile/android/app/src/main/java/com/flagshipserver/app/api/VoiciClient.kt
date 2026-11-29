@@ -134,6 +134,14 @@ interface VoiciClient {
     suspend fun anonBlock(username: String, body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
     /** `POST /api/voici/web/conv-delete`: a signed delete; `.com` forgets the conversation. */
     suspend fun deleteConversation(body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
+    /** Comments (docs/voici-and-messages.md §15): what waits for an owner device (read token). */
+    suspend fun commentsPending(username: String, since: String): JsonObject? = null
+    /** `POST /api/voici/pages/<u>/comments/accept` {items:[{accept, signature}]}. */
+    suspend fun commentsAccept(username: String, body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
+    /** `POST /api/voici/pages/<u>/comments/delete` {del, signature}. */
+    suspend fun commentDelete(username: String, body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
+    /** A post's accepted stream (public): `{items:[{envelope, accept}], next, more, open, removed, quotedBy}`. */
+    suspend fun comments(pageId: String, postId: String, since: String): JsonObject? = null
 }
 
 class LiveVoiciClient(
@@ -231,6 +239,26 @@ class LiveVoiciClient(
 
     override suspend fun consumeDrafts(username: String, body: JsonObject) {
         postJson("${base()}/api/accounts/${enc(username)}/voici-drafts/consume", body)
+    }
+
+    override suspend fun commentsPending(username: String, since: String): JsonObject? = call {
+        AccountReadTokens.authorize(username) { auth ->
+            val r = transport.execute("GET", "${base()}/api/voici/pages/${enc(username)}/comments/pending?since=${URLEncoder.encode(since, "UTF-8")}", extraHeaders = auth, accept = setOf(200, 404))
+            if (r.status == 404) null else parse(r.body)
+        }
+    }
+
+    override suspend fun commentsAccept(username: String, body: JsonObject) {
+        postJson("${base()}/api/voici/pages/${enc(username)}/comments/accept", body)
+    }
+
+    override suspend fun commentDelete(username: String, body: JsonObject) {
+        postJson("${base()}/api/voici/pages/${enc(username)}/comments/delete", body)
+    }
+
+    override suspend fun comments(pageId: String, postId: String, since: String): JsonObject? = call {
+        val r = transport.execute("GET", "${base()}/api/voici/comments/$pageId/$postId?since=${URLEncoder.encode(since, "UTF-8")}", accept = setOf(200, 404))
+        if (r.status == 404) null else parse(r.body)
     }
 
     override suspend fun inbox(username: String, since: String): VoiciInboxPage = call {

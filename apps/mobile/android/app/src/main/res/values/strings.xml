@@ -4508,4 +4508,18 @@
     <string name="qs_carry_left">Some protection still names your old account name. Open Flagship on your other admin devices, then try again.</string>
     <string name="qs_carry_pending">Your account has a new name. Some of your servers\' protection still names the old one, and can\'t be changed until it moves.</string>
     <string name="qs_carry_button">Move protection to the new name</string>
+    <string name="voici_quoting">Quoting voi.ci/%1$s</string>
+    <string name="voici_allow_comments">Allow comments</string>
+    <string name="voici_comments">Comments</string>
+    <string name="voici_repost">Repost</string>
+    <string name="voici_repost_from">From voi.ci/%1$s</string>
+    <string name="voici_repost_note">It appears on your page as it is on theirs, with their comments.</string>
+    <string name="voici_comments_load_failed">Couldn\'t load the comments.</string>
+    <string name="voici_comments_loading">Loading comments…</string>
+    <string name="voici_post_removed_by_flagship">Flagship removed this post for breaking the rules.</string>
+    <string name="voici_quoted_by">Quoted by %1$d</string>
+    <string name="voici_comments_none">No comments yet.</string>
+    <string name="voici_block_author">Block author</string>
+    <string name="voici_comment_delete_failed">Couldn\'t delete the comment. Try again.</string>
+    <string name="voici_comment_block_failed">Couldn\'t block them. Try again.</string>
 </resources>

@@ -4500,4 +4500,18 @@
     <string name="qs_carry_left">一部の保護はまだ以前のアカウント名のままです。ほかの管理者デバイスで Flagship を開いてから、もう一度お試しください。</string>
     <string name="qs_carry_pending">アカウントの名前が変わりました。一部のサーバーの保護はまだ以前の名前のままで、移すまで変更できません。</string>
     <string name="qs_carry_button">保護を新しい名前に移す</string>
+    <string name="voici_quoting">voi.ci/%1$s を引用</string>
+    <string name="voici_allow_comments">コメントを許可</string>
+    <string name="voici_comments">コメント</string>
+    <string name="voici_repost">リポスト</string>
+    <string name="voici_repost_from">voi.ci/%1$s から</string>
+    <string name="voici_repost_note">相手のページと同じ内容で、そのコメントとともにあなたのページに表示されます。</string>
+    <string name="voici_comments_load_failed">コメントを読み込めませんでした。</string>
+    <string name="voici_comments_loading">コメントを読み込んでいます…</string>
+    <string name="voici_post_removed_by_flagship">この投稿はルール違反のためFlagshipによって削除されました。</string>
+    <string name="voici_quoted_by">%1$d件の引用</string>
+    <string name="voici_comments_none">まだコメントはありません。</string>
+    <string name="voici_block_author">投稿者をブロック</string>
+    <string name="voici_comment_delete_failed">コメントを削除できませんでした。もう一度お試しください。</string>
+    <string name="voici_comment_block_failed">ブロックできませんでした。もう一度お試しください。</string>
 </resources>
