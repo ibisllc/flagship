@@ -11,6 +11,7 @@ import { openMessages } from "./messages.js";
 import { openCall, openHandoffCall, watchRings } from "./call.js";
 import { footer, postForHash, postAnchors, renderPage, renderState } from "./page.js";
 import { openReport } from "./report.js";
+import { commentsPanel, refCard } from "./comments.js";
 
 const doc = document;
 const win = window;
@@ -94,6 +95,10 @@ async function showPage(cfg, username, handoff = null) {
 
   const images = new Map();
   const posts = [];
+  // Where each post came from (chunk and its hash), for the reposts it may become (§15.1); and what `.com` says beside
+  // the index: posts Flagship took down (never shown) and whether comments are on.
+  const chunkOf = new Map();
+  const metaP = lib.fetchVoiciPageMeta({ apiBase: cfg.apiBase, username });
   let next = reader.chunkCount() - 1;
   // Older chunks only the owner's phone holds (§2.7a): when neither `.com`'s cache nor the phone has one, the page says
   // so and offers Try again; it is not a failure of the page.
@@ -112,6 +117,8 @@ async function showPage(cfg, username, handoff = null) {
       const shas = [...new Set(c.posts.flatMap((p) => p.links.map((l) => l.card?.image).filter(Boolean)))];
       const urls = await Promise.all(shas.map(async (s) => [s, await blobUrlOf(await reader.image(s))]));
       for (const [s, u] of urls) if (u) images.set(s, u);
+      const sha = lib.pieceRef(index, `chunk-${next + 1}`)?.sha256 ?? null;
+      for (const p of c.posts) if (sha) chunkOf.set(p.id, { chunk: next + 1, sha256: sha });
       posts.push(...[...c.posts].reverse());
       if (c.posts.length) return true;
     }
@@ -123,6 +130,19 @@ async function showPage(cfg, username, handoff = null) {
   doc.documentElement.setAttribute("data-theme", profile.theme);
   const ctx = () => ({ doc, win, cfg, lib, store: null, page });
   const withStore = async (fn) => fn({ ...ctx(), store: await store() });
+  const meta = await metaP;
+  const socialStore = await store();
+  const social = meta.comments
+    ? {
+        commentsPanel: (post, open) => commentsPanel({ ...ctx(), store: socialStore }, post, open),
+        refCard: (ref) => refCard({ ...ctx(), store: socialStore }, ref),
+        refOf: (post) => {
+          const at = chunkOf.get(post.id);
+          return at ? { u: username, pageId: index.pageId, postId: post.id, chunk: at.chunk, sha256: at.sha256 } : null;
+        },
+        repostHref: (ref, kind) => lib.repostLink({ apex: cfg.apex, username: ref.u, pageId: ref.pageId, postId: ref.postId, chunk: ref.chunk, sha256: ref.sha256, kind }),
+      }
+    : null;
   rerender = () => {
     doc.title = `${profile.displayName} · voi.ci`;
     renderPage(doc, root, {
@@ -138,6 +158,8 @@ async function showPage(cfg, username, handoff = null) {
         rerender();
       },
       cardImageUrl: (sha) => images.get(sha) ?? null,
+      removedPosts: meta.removedPosts,
+      social,
       lib: P,
       onMessage: () => withStore(openMessages),
       onCall: () => withStore(openCall),

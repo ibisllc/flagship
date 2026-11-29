@@ -43,7 +43,7 @@ const LITERAL = /(?<![\w.$])(t\(\s*)?(["'`])((?:(?!\2)[^\\\n]|\\.)*)\2/g;
 const KEEP = new Map([
   // the worker's fallback when IndexedDB holds no notice; flagship-web's enableReplyAlerts stores the localized
   // {title, body} (t("You have a reply on voi.ci.")) before it subscribes, so a visitor never sees this one
-  ["sw.js", new Set(["You have a reply on voi.ci."])],
+  ["sw.js", new Set(["You have a reply on voi.ci.", "New comments on voi.ci."])],
   // the stores' own names, shown as each store spells them in every language
   ["front.js", new Set(["App Store", "Google Play"])],
 ]);

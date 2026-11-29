@@ -124,6 +124,7 @@ export function isVoiciCorsPath(method: string, pathname: string): boolean {
   if (m === "GET" && /^\/api\/username\/[^/]+$/.test(pathname)) return true;
   if (m === "GET" && /^\/api\/voici\/pages\/[^/]+$/.test(pathname)) return true;
   if (m === "GET" && /^\/api\/voici\/pages\/[^/]+\/call-challenge$/.test(pathname)) return true;
+  if (m === "GET" && /^\/api\/voici\/pages\/[^/]+\/meta$/.test(pathname)) return true;
   // A phone-only piece (§2.7a): read from `.com`'s cache, or offered to it after the owner's phone answered.
   if ((m === "GET" || m === "POST") && /^\/api\/voici\/pages\/[^/]+\/pieces\/[0-9a-f]{64}$/.test(pathname)) return true;
   if (m === "POST" && pathname === "/api/voici/reports") return true;
@@ -322,6 +323,16 @@ export async function handleVoiciApi(request: Request, env: VoiciEnv, ctx?: Wait
     }
   }
 
+  // What `.com` says beside a page's signed index (§15.4): the posts Flagship took down (readers never show them, with
+  // comments on or off) and whether comments are on.
+  if ((m = path.match(/^\/api\/voici\/pages\/([^/]+)\/meta$/)) && method === "GET") {
+    const wait = await limited(env, "voici-page-read", request, undefined, ctx);
+    if (wait !== null) return tooMany(wait);
+    const page = await storage.voici.getPage(decodeURIComponent(m[1]!).toLowerCase());
+    if (!page || page.removedAt != null || page.takenDownAt != null) return notFound();
+    const removedPosts = await storage.voiciComments.listPostTakedowns(page.pageId);
+    return new Response(JSON.stringify({ removedPosts, comments: voiciCommentsOn(env) }), { headers: { "content-type": "application/json", "cache-control": "no-cache" } });
+  }
   if (path.startsWith("/api/voici/comments/") || PAGE_COMMENTS.test(path)) {
     if (!voiciCommentsOn(env)) return toResponse(voiciRefusal(404, "comments-off"));
     const forwarder = buildOptionalPushForwarder(env as unknown as ControlPlaneEnv);

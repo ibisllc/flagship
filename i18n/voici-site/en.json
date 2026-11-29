@@ -1,83 +1,83 @@
 {
   "Link copied": {
     "en": "Link copied",
-    "ctx": "voici-site/app.js:47"
+    "ctx": "voici-site/app.js:48"
   },
   "Couldn't copy the link.": {
     "en": "Couldn't copy the link.",
-    "ctx": "voici-site/app.js:49"
+    "ctx": "voici-site/app.js:50"
   },
   "Reload": {
     "en": "Reload",
-    "ctx": "voici-site/app.js:54"
+    "ctx": "voici-site/app.js:55"
   },
   "There's no page here.": {
     "en": "There's no page here.",
-    "ctx": "voici-site/app.js:67"
+    "ctx": "voici-site/app.js:68"
   },
   "voi.ci/{0} hasn't published a page.": {
     "en": "voi.ci/{0} hasn't published a page.",
-    "ctx": "voici-site/app.js:67"
+    "ctx": "voici-site/app.js:68"
   },
   "This page is out of date.": {
     "en": "This page is out of date.",
-    "ctx": "voici-site/app.js:68"
+    "ctx": "voici-site/app.js:69"
   },
   "You've seen a newer version of it. Reload to get it.": {
     "en": "You've seen a newer version of it. Reload to get it.",
-    "ctx": "voici-site/app.js:68"
+    "ctx": "voici-site/app.js:69"
   },
   "Couldn't load this page.": {
     "en": "Couldn't load this page.",
-    "ctx": "voici-site/app.js:69"
+    "ctx": "voici-site/app.js:70"
   },
   "Check your connection and try again.": {
     "en": "Check your connection and try again.",
-    "ctx": "voici-site/app.js:69"
+    "ctx": "voici-site/app.js:70"
   },
   "This page couldn't be checked.": {
     "en": "This page couldn't be checked.",
-    "ctx": "voici-site/app.js:76"
+    "ctx": "voici-site/app.js:77"
   },
   "What arrived doesn't match what its owner signed, so nothing of it is shown.": {
     "en": "What arrived doesn't match what its owner signed, so nothing of it is shown.",
-    "ctx": "voici-site/app.js:76"
+    "ctx": "voici-site/app.js:77"
   },
   "About voi.ci": {
     "en": "About voi.ci",
-    "ctx": "voici-site/app.js:183"
+    "ctx": "voici-site/app.js:205"
   },
   "voi.ci shows the public pages of Flagship accounts. Your browser checks every page against its owner's signature before showing it. The site is open source, and every file of this build is listed with its SHA-256 in its manifest.": {
     "en": "voi.ci shows the public pages of Flagship accounts. Your browser checks every page against its owner's signature before showing it. The site is open source, and every file of this build is listed with its SHA-256 in its manifest.",
-    "ctx": "voici-site/app.js:188"
+    "ctx": "voici-site/app.js:210"
   },
   "This build": {
     "en": "This build",
-    "ctx": "voici-site/app.js:193"
+    "ctx": "voici-site/app.js:215"
   },
   "Manifest": {
     "en": "Manifest",
-    "ctx": "voici-site/app.js:195"
+    "ctx": "voici-site/app.js:217"
   },
   "Report abuse": {
     "en": "Report abuse",
-    "ctx": "voici-site/app.js:196"
+    "ctx": "voici-site/app.js:218"
   },
   "This copy of the site isn't running on voi.ci.": {
     "en": "This copy of the site isn't running on voi.ci.",
-    "ctx": "voici-site/app.js:212"
+    "ctx": "voici-site/app.js:234"
   },
   "Check the address and try again.": {
     "en": "Check the address and try again.",
-    "ctx": "voici-site/app.js:217"
+    "ctx": "voici-site/app.js:239"
   },
   "This link was removed.": {
     "en": "This link was removed.",
-    "ctx": "voici-site/app.js:221"
+    "ctx": "voici-site/app.js:243"
   },
   "It doesn't lead anywhere any more. Ask whoever shared it for a new one.": {
     "en": "It doesn't lead anywhere any more. Ask whoever shared it for a new one.",
-    "ctx": "voici-site/app.js:221"
+    "ctx": "voici-site/app.js:243"
   },
   "They aren't taking calls right now.": {
     "en": "They aren't taking calls right now.",
@@ -339,6 +339,162 @@
     "en": "Audio output {0}",
     "ctx": "voici-site/call.js:741"
   },
+  "Comments are closed on this post.": {
+    "en": "Comments are closed on this post.",
+    "ctx": "voici-site/comments.js:14"
+  },
+  "This post was removed.": {
+    "en": "This post was removed.",
+    "ctx": "voici-site/comments.js:15"
+  },
+  "Too many comments. Try again in about {0} minutes.": {
+    "en": "Too many comments. Try again in about {0} minutes.",
+    "ctx": "voici-site/comments.js:16"
+  },
+  "Too many comments. Try again later.": {
+    "en": "Too many comments. Try again later.",
+    "ctx": "voici-site/comments.js:17"
+  },
+  "Keep your comment under 1,000 characters.": {
+    "en": "Keep your comment under 1,000 characters.",
+    "ctx": "voici-site/comments.js:18"
+  },
+  "Write something first.": {
+    "en": "Write something first.",
+    "ctx": "voici-site/comments.js:19"
+  },
+  "Your sign-in to this page ended. Sign in again.": {
+    "en": "Your sign-in to this page ended. Sign in again.",
+    "ctx": "voici-site/comments.js:20"
+  },
+  "Your comment has characters that can't be sent.": {
+    "en": "Your comment has characters that can't be sent.",
+    "ctx": "voici-site/comments.js:21"
+  },
+  "Couldn't send your comment. Try again.": {
+    "en": "Couldn't send your comment. Try again.",
+    "ctx": "voici-site/comments.js:22"
+  },
+  "Loading comments…": {
+    "en": "Loading comments…",
+    "ctx": "voici-site/comments.js:30"
+  },
+  "Sending": {
+    "en": "Sending",
+    "ctx": "voici-site/comments.js:49"
+  },
+  "Report this comment": {
+    "en": "Report this comment",
+    "ctx": "voici-site/comments.js:52"
+  },
+  "Couldn't load the comments.": {
+    "en": "Couldn't load the comments.",
+    "ctx": "voici-site/comments.js:60"
+  },
+  "Try again": {
+    "en": "Try again",
+    "ctx": "voici-site/comments.js:60"
+  },
+  "Quoted by {0}": {
+    "en": "Quoted by {0}",
+    "ctx": "voici-site/comments.js:75"
+  },
+  "Show more comments": {
+    "en": "Show more comments",
+    "ctx": "voici-site/comments.js:76"
+  },
+  "No comments yet.": {
+    "en": "No comments yet.",
+    "ctx": "voici-site/comments.js:77"
+  },
+  "To comment on {0}'s posts, approve this sign-in in your Flagship app.": {
+    "en": "To comment on {0}'s posts, approve this sign-in in your Flagship app.",
+    "ctx": "voici-site/comments.js:96"
+  },
+  "Sign in to comment": {
+    "en": "Sign in to comment",
+    "ctx": "voici-site/comments.js:98"
+  },
+  "Write a comment": {
+    "en": "Write a comment",
+    "ctx": "voici-site/comments.js:103"
+  },
+  "Comment": {
+    "en": "Comment",
+    "ctx": "voici-site/comments.js:105"
+  },
+  "You get an alert when someone comments here.": {
+    "en": "You get an alert when someone comments here.",
+    "ctx": "voici-site/comments.js:107"
+  },
+  "Get an alert for new comments": {
+    "en": "Get an alert for new comments",
+    "ctx": "voici-site/comments.js:109"
+  },
+  "You comment as {0}, the name this page knows you by. Everyone who can see this page can read it.": {
+    "en": "You comment as {0}, the name this page knows you by. Everyone who can see this page can read it.",
+    "ctx": "voici-site/comments.js:119"
+  },
+  "New comments on voi.ci.": {
+    "en": "New comments on voi.ci.",
+    "ctx": "voici-site/comments.js:158"
+  },
+  "Alerts are blocked for voi.ci in this browser.": {
+    "en": "Alerts are blocked for voi.ci in this browser.",
+    "ctx": "voici-site/comments.js:161"
+  },
+  "Couldn't turn on alerts. Try again.": {
+    "en": "Couldn't turn on alerts. Try again.",
+    "ctx": "voici-site/comments.js:161"
+  },
+  "What's wrong? (optional)": {
+    "en": "What's wrong? (optional)",
+    "ctx": "voici-site/comments.js:174"
+  },
+  "Send report": {
+    "en": "Send report",
+    "ctx": "voici-site/comments.js:176"
+  },
+  "Why are you reporting it?": {
+    "en": "Why are you reporting it?",
+    "ctx": "voici-site/comments.js:181"
+  },
+  "Note": {
+    "en": "Note",
+    "ctx": "voici-site/comments.js:182"
+  },
+  "Cancel": {
+    "en": "Cancel",
+    "ctx": "voici-site/comments.js:186"
+  },
+  "Keep the note under 500 characters.": {
+    "en": "Keep the note under 500 characters.",
+    "ctx": "voici-site/comments.js:193"
+  },
+  "The note has characters that can't be sent.": {
+    "en": "The note has characters that can't be sent.",
+    "ctx": "voici-site/comments.js:193"
+  },
+  "Too many reports from your network. Try again later.": {
+    "en": "Too many reports from your network. Try again later.",
+    "ctx": "voici-site/comments.js:203"
+  },
+  "Couldn't send the report. Try again.": {
+    "en": "Couldn't send the report. Try again.",
+    "ctx": "voici-site/comments.js:203"
+  },
+  "Thanks. Flagship will look at this comment.": {
+    "en": "Thanks. Flagship will look at this comment.",
+    "ctx": "voici-site/comments.js:214"
+  },
+  "Loading…": {
+    "en": "Loading…",
+    "ctx": "voici-site/comments.js:254"
+  },
+  "Couldn't load this post.": {
+    "en": "Couldn't load this post.",
+    "ctx": "voici-site/comments.js:263"
+  },
   "iPhone and iPad": {
     "en": "iPhone and iPad",
     "ctx": "voici-site/front.js:38"
@@ -589,127 +745,123 @@
   },
   "Sign in with Flagship": {
     "en": "Sign in with Flagship",
-    "ctx": "voici-site/messages.js:125"
+    "ctx": "voici-site/messages.js:126"
   },
   "Waiting for your app…": {
     "en": "Waiting for your app…",
-    "ctx": "voici-site/messages.js:130"
+    "ctx": "voici-site/messages.js:131"
   },
   "Scan with your phone's camera.": {
     "en": "Scan with your phone's camera.",
-    "ctx": "voici-site/messages.js:131"
+    "ctx": "voici-site/messages.js:132"
   },
   "To message {0}, approve this sign-in in your Flagship app.": {
     "en": "To message {0}, approve this sign-in in your Flagship app.",
-    "ctx": "voici-site/messages.js:135"
+    "ctx": "voici-site/messages.js:136"
   },
   "Show a QR code instead": {
     "en": "Show a QR code instead",
-    "ctx": "voici-site/messages.js:137"
+    "ctx": "voici-site/messages.js:138"
   },
   "On this device?": {
     "en": "On this device?",
-    "ctx": "voici-site/messages.js:137"
+    "ctx": "voici-site/messages.js:138"
   },
   "You appear as a visitor with a name made for this page. They never see your username.": {
     "en": "You appear as a visitor with a name made for this page. They never see your username.",
-    "ctx": "voici-site/messages.js:144"
+    "ctx": "voici-site/messages.js:145"
   },
   "Messages are private. If someone reports your message, Flagship can see which account sent it.": {
     "en": "Messages are private. If someone reports your message, Flagship can see which account sent it.",
-    "ctx": "voici-site/messages.js:145"
+    "ctx": "voici-site/messages.js:146"
   },
   "No Flagship app yet?": {
     "en": "No Flagship app yet?",
-    "ctx": "voici-site/messages.js:147"
+    "ctx": "voici-site/messages.js:148"
   },
   "Get Flagship": {
     "en": "Get Flagship",
-    "ctx": "voici-site/messages.js:147"
+    "ctx": "voici-site/messages.js:148"
   },
   "Check that your app shows this code:": {
     "en": "Check that your app shows this code:",
-    "ctx": "voici-site/messages.js:165"
+    "ctx": "voici-site/messages.js:166"
   },
   "Approve in your app.": {
     "en": "Approve in your app.",
-    "ctx": "voici-site/messages.js:169"
+    "ctx": "voici-site/messages.js:170"
   },
   "Start again": {
     "en": "Start again",
-    "ctx": "voici-site/messages.js:178"
+    "ctx": "voici-site/messages.js:179"
   },
   "Conversation": {
     "en": "Conversation",
-    "ctx": "voici-site/messages.js:209"
+    "ctx": "voici-site/messages.js:210"
   },
   "Stop call-backs": {
     "en": "Stop call-backs",
-    "ctx": "voici-site/messages.js:211"
+    "ctx": "voici-site/messages.js:212"
   },
   "Some messages haven't arrived yet.": {
     "en": "Some messages haven't arrived yet.",
-    "ctx": "voici-site/messages.js:222"
+    "ctx": "voici-site/messages.js:223"
   },
   "Message": {
     "en": "Message",
-    "ctx": "voici-site/messages.js:224"
+    "ctx": "voici-site/messages.js:225"
   },
   "Write a message": {
     "en": "Write a message",
-    "ctx": "voici-site/messages.js:224"
+    "ctx": "voici-site/messages.js:225"
   },
   "Send": {
     "en": "Send",
-    "ctx": "voici-site/messages.js:226"
+    "ctx": "voici-site/messages.js:227"
   },
   "You appear here as {0}. They never see your username.": {
     "en": "You appear here as {0}. They never see your username.",
-    "ctx": "voici-site/messages.js:244"
+    "ctx": "voici-site/messages.js:245"
   },
   "Sign out of this page": {
     "en": "Sign out of this page",
-    "ctx": "voici-site/messages.js:247"
+    "ctx": "voici-site/messages.js:248"
   },
   "Open {0}?": {
     "en": "Open {0}?",
-    "ctx": "voici-site/messages.js:268"
-  },
-  "Cancel": {
-    "en": "Cancel",
-    "ctx": "voici-site/messages.js:274"
+    "ctx": "voici-site/messages.js:269"
   },
   "Open": {
     "en": "Open",
-    "ctx": "voici-site/messages.js:288"
+    "ctx": "voici-site/messages.js:289"
   },
   "Say hello. {0} will see you as {1}.": {
     "en": "Say hello. {0} will see you as {1}.",
-    "ctx": "voici-site/messages.js:298"
+    "ctx": "voici-site/messages.js:299"
   },
   "You have a reply on voi.ci.": {
     "en": "You have a reply on voi.ci.",
-    "ctx": "voici-site/messages.js:334"
+    "ctx": "voici-site/messages.js:335"
   },
   "You'll get an alert when they reply.": {
     "en": "You'll get an alert when they reply.",
-    "ctx": "voici-site/messages.js:352"
+    "ctx": "voici-site/messages.js:353"
   },
   "Turn off alerts": {
     "en": "Turn off alerts",
-    "ctx": "voici-site/messages.js:353"
+    "ctx": "voici-site/messages.js:354"
   },
   "Get an alert when they reply": {
     "en": "Get an alert when they reply",
-    "ctx": "voici-site/messages.js:359"
+    "ctx": "voici-site/messages.js:360"
   },
   "The alert only says that they replied, never what they wrote.": {
     "en": "The alert only says that they replied, never what they wrote.",
-    "ctx": "voici-site/messages.js:360"
+    "ctx": "voici-site/messages.js:361"
   },
   "Your sign-in for this page has ended. Sign in again.": {
     "en": "Your sign-in for this page has ended. Sign in again.",
-    "ctx": "voici-site/messages.js:376"
+    "ctx": "voici-site/messages.js:377"
   },
   "Links": {
     "en": "Links",
@@ -719,45 +871,57 @@
     "en": "Quantum-safe encrypted communication.",
     "ctx": "voici-site/page.js:102"
   },
+  "Comments": {
+    "en": "Comments",
+    "ctx": "voici-site/page.js:209"
+  },
+  "Repost": {
+    "en": "Repost",
+    "ctx": "voici-site/page.js:221"
+  },
+  "Quote": {
+    "en": "Quote",
+    "ctx": "voici-site/page.js:222"
+  },
+  "Reposted": {
+    "en": "Reposted",
+    "ctx": "voici-site/page.js:238"
+  },
   "Edited": {
     "en": "Edited",
-    "ctx": "voici-site/page.js:205"
+    "ctx": "voici-site/page.js:252"
   },
   "Not published yet": {
     "en": "Not published yet",
-    "ctx": "voici-site/page.js:206"
+    "ctx": "voici-site/page.js:253"
   },
   "Link to this post": {
     "en": "Link to this post",
-    "ctx": "voici-site/page.js:208"
+    "ctx": "voici-site/page.js:255"
   },
   "Posts": {
     "en": "Posts",
-    "ctx": "voici-site/page.js:229"
+    "ctx": "voici-site/page.js:278"
   },
   "Show older posts": {
     "en": "Show older posts",
-    "ctx": "voici-site/page.js:233"
+    "ctx": "voici-site/page.js:282"
   },
   "Older posts are on {0}'s phone, which is offline right now.": {
     "en": "Older posts are on {0}'s phone, which is offline right now.",
-    "ctx": "voici-site/page.js:240"
-  },
-  "Try again": {
-    "en": "Try again",
-    "ctx": "voici-site/page.js:241"
+    "ctx": "voici-site/page.js:289"
   },
   "Make your page": {
     "en": "Make your page",
-    "ctx": "voici-site/page.js:255"
+    "ctx": "voici-site/page.js:304"
   },
   "Report this page": {
     "en": "Report this page",
-    "ctx": "voici-site/page.js:260"
+    "ctx": "voici-site/page.js:309"
   },
   "Loading": {
     "en": "Loading",
-    "ctx": "voici-site/page.js:315"
+    "ctx": "voici-site/page.js:364"
   },
   "Spam": {
     "en": "Spam",
@@ -779,22 +943,6 @@
     "en": "Something else",
     "ctx": "voici-site/report.js:15"
   },
-  "What's wrong? (optional)": {
-    "en": "What's wrong? (optional)",
-    "ctx": "voici-site/report.js:27"
-  },
-  "Send report": {
-    "en": "Send report",
-    "ctx": "voici-site/report.js:29"
-  },
-  "Why are you reporting it?": {
-    "en": "Why are you reporting it?",
-    "ctx": "voici-site/report.js:34"
-  },
-  "Note": {
-    "en": "Note",
-    "ctx": "voici-site/report.js:35"
-  },
   "Sent as {0}, the name this page knows you by.": {
     "en": "Sent as {0}, the name this page knows you by.",
     "ctx": "voici-site/report.js:39"
@@ -802,22 +950,6 @@
   "Sent without your name. Flagship reviews every report.": {
     "en": "Sent without your name. Flagship reviews every report.",
     "ctx": "voici-site/report.js:39"
-  },
-  "Keep the note under 500 characters.": {
-    "en": "Keep the note under 500 characters.",
-    "ctx": "voici-site/report.js:48"
-  },
-  "The note has characters that can't be sent.": {
-    "en": "The note has characters that can't be sent.",
-    "ctx": "voici-site/report.js:48"
-  },
-  "Too many reports from your network. Try again later.": {
-    "en": "Too many reports from your network. Try again later.",
-    "ctx": "voici-site/report.js:58"
-  },
-  "Couldn't send the report. Try again.": {
-    "en": "Couldn't send the report. Try again.",
-    "ctx": "voici-site/report.js:58"
   },
   "Thanks. Flagship will look at this page.": {
     "en": "Thanks. Flagship will look at this page.",

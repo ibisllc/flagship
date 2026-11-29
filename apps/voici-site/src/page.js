@@ -191,8 +191,55 @@ export function postForHash(hash, posts) {
   return posts.find((p) => p.id === m[1] || anchors.get(p.id) === `p-${m[1]}`) ?? null;
 }
 
+/** The row under a post (§15): Comments (opens the stream under it), Repost and Quote (they open the visitor's app). */
+function socialRow(doc, post, o) {
+  const s = o.social;
+  if (!s) return null;
+  const target = post.repost ?? null;
+  const panel = h(doc, "div", { class: "comments-slot" });
+  let shown = false;
+  const toggle = (btn) => {
+    shown = !shown;
+    btn.setAttribute("aria-expanded", shown ? "true" : "false");
+    if (shown) panel.appendChild(s.commentsPanel(post, post.comments === 1));
+    else panel.replaceChildren();
+  };
+  const commentsBtn =
+    !target && (post.comments === 1 || post.quote)
+      ? h(doc, "button", { class: "post-action", type: "button", "aria-expanded": "false", on: { click: (e) => toggle(e.currentTarget) } }, icon(doc, "message", "icon icon-sm"), h(doc, "span", {}, t("Comments")))
+      : null;
+  const ref = target ?? s.refOf(post);
+  return h(
+    doc,
+    "div",
+    { class: "post-social" },
+    h(
+      doc,
+      "div",
+      { class: "post-actions" },
+      commentsBtn,
+      ref ? h(doc, "a", { class: "post-action", href: s.repostHref(ref, "repost"), target: "_blank", rel: "noopener noreferrer nofollow ugc" }, icon(doc, "arrowUpRight", "icon icon-sm"), h(doc, "span", {}, t("Repost"))) : null,
+      ref ? h(doc, "a", { class: "post-action", href: s.repostHref(ref, "quote"), target: "_blank", rel: "noopener noreferrer nofollow ugc" }, h(doc, "span", {}, t("Quote"))) : null,
+    ),
+    panel,
+  );
+}
+
 export function postEl(doc, post, o, anchor = null) {
   const pending = o.pendingIds?.has(post.id) ?? false;
+  if (o.removedPosts?.has(post.id)) {
+    return h(doc, "article", { class: "post is-removed", "data-post": post.id, id: anchor }, h(doc, "p", { class: "muted" }, t("This post was removed.")));
+  }
+  if (post.repost) {
+    return h(
+      doc,
+      "article",
+      { class: "post is-repost", "data-post": post.id, id: anchor },
+      h(doc, "p", { class: "post-meta" }, h(doc, "span", { class: "post-reposted" }, t("Reposted")), h(doc, "time", { datetime: new Date(post.createdAt).toISOString() }, formatDate(post.createdAt))),
+      o.social ? o.social.refCard(post.repost) : null,
+      pending ? null : socialRow(doc, post, o),
+    );
+  }
   return h(
     doc,
     "article",
@@ -210,6 +257,8 @@ export function postEl(doc, post, o, anchor = null) {
     ),
     h(doc, "p", { class: "post-text" }, linkedText(doc, post.text, o.lib.findVoiciLinks)),
     post.links.length ? h(doc, "div", { class: "post-links" }, post.links.map((l) => card(doc, l, o.cardImageUrl, o.lib))) : null,
+    post.quote && o.social ? o.social.refCard(post.quote) : null,
+    pending ? null : socialRow(doc, post, o),
   );
 }
 

@@ -120,7 +120,8 @@ export async function openMessages(ctx) {
   else showSignIn(ctx);
 }
 
-function showSignIn(ctx, notice) {
+/** The sign-in sheet; `o.lede` replaces the message lede, `o.then(session)` runs instead of opening the thread. */
+export function showSignIn(ctx, notice, o = {}) {
   const { doc, lib, cfg, page } = ctx;
   const sheet = openSheet(doc, { title: t("Sign in with Flagship"), onClose: () => flow.cancel() });
   const phoneFirst = prefersPhoneFlow(ctx.win);
@@ -132,7 +133,7 @@ function showSignIn(ctx, notice) {
   replace(
     sheet.body,
     notice ? h(doc, "p", { class: "callout callout-warn" }, notice) : null,
-    h(doc, "p", { class: "lede" }, t("To message {0}, approve this sign-in in your Flagship app.", page.profile.displayName)),
+    h(doc, "p", { class: "lede" }, o.lede ?? t("To message {0}, approve this sign-in in your Flagship app.", page.profile.displayName)),
     phoneFirst ? openBtn : qrBlock,
     phoneFirst ? h(doc, "details", { class: "alt-flow" }, h(doc, "summary", {}, t("Show a QR code instead")), qrBlock) : h(doc, "p", { class: "alt-line" }, t("On this device?"), " ", openBtn),
     codeBox,
@@ -170,12 +171,12 @@ function showSignIn(ctx, notice) {
     },
   });
   flow.done.then(
-    (session) => showThread(ctx, session),
+    (session) => (o.then ? (closeSheet(), o.then(session)) : showThread(ctx, session)),
     (e) => {
       if (e?.code === "cancelled") return;
       replace(status, icon(doc, "alert", "icon icon-sm"), signInRefusal(e?.code));
       status.classList.add("is-error");
-      sheet.body.appendChild(h(doc, "button", { class: "btn btn-secondary", type: "button", on: { click: () => showSignIn(ctx) } }, t("Start again")));
+      sheet.body.appendChild(h(doc, "button", { class: "btn btn-secondary", type: "button", on: { click: () => showSignIn(ctx, undefined, o) } }, t("Start again")));
     },
   );
 }

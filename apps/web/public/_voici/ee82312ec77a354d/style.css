@@ -2336,3 +2336,144 @@ body.has-call {
     transition: none;
   }
 }
+
+/* Comments and reposts (docs/voici-and-messages.md §15) */
+.post-social {
+  margin-top: 14px;
+}
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.post-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.post-action:hover,
+.post-action[aria-expanded="true"] {
+  border-color: var(--fill-line);
+  color: var(--ink);
+}
+.post-reposted {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.post.is-removed .muted {
+  margin: 0;
+}
+.ref-card {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.ref-card .muted {
+  margin: 0;
+}
+.ref-link {
+  display: block;
+  color: var(--ink);
+  text-decoration: none;
+}
+.ref-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.ref-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ref-text {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comments {
+  margin-top: 12px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--rule);
+}
+.comment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.comment {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.comment.is-sending {
+  opacity: 0.6;
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.comment-author {
+  font-weight: 600;
+  color: var(--ink);
+}
+.comment-report {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.comment-text {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-status,
+.comment-meta {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.comment-meta:empty,
+.comment-status:empty {
+  display: none;
+}
+.comment-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.comment-input {
+  width: 100%;
+  resize: vertical;
+}
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

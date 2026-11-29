@@ -346,4 +346,47 @@ describe("the owner page's order and post links (owner review, 2026-11-20)", () 
     expect(got).toEqual(["p-aaaaaaaaaaaa"]);
     expect(byClass(page(), "post-link")).toHaveLength(0);
   });
+
+  it("comments and reposts (§15): removed posts say so, reposts and quotes show the original's card, Comments only where open", () => {
+    const doc = new FakeDoc();
+    const root = doc.createElement("div");
+    const ref = { u: "carol", pageId: "c".repeat(32), postId: "d".repeat(32), chunk: 0, sha256: "e".repeat(64) };
+    const posts = [
+      { id: "1".repeat(32), createdAt: 1, editedAt: null, text: "open", links: [], comments: 1 },
+      { id: "2".repeat(32), createdAt: 2, editedAt: null, text: "closed", links: [] },
+      { id: "3".repeat(32), createdAt: 3, editedAt: null, text: "", links: [], repost: ref },
+      { id: "4".repeat(32), createdAt: 4, editedAt: null, text: "my take", links: [], quote: ref },
+      { id: "5".repeat(32), createdAt: 5, editedAt: null, text: "secret removed text", links: [] },
+    ];
+    const cards: unknown[] = [];
+    const opened: string[] = [];
+    renderPage(doc as unknown as Document, root as unknown as Element, {
+      username: "alice",
+      host: "voi.ci",
+      apex: "flagshipserver.com",
+      index: { acceptsMessages: 0 },
+      profile: { displayName: "Alice", bio: "", theme: "classic", links: [] },
+      avatarUrl: null,
+      posts,
+      cardImageUrl: () => null,
+      lib,
+      removedPosts: new Set(["5".repeat(32)]),
+      social: {
+        commentsPanel: (p: { id: string }) => (opened.push(p.id), doc.createElement("div")),
+        refCard: (r: unknown) => (cards.push(r), doc.createElement("div")),
+        refOf: (p: { id: string }) => ({ ...ref, u: "alice", postId: p.id }),
+        repostHref: (r: { postId: string }, k: string) => `https://flagshipserver.com/app/voici-repost#i=${r.postId}&k=${k}`,
+      },
+    });
+    expect(root.textContent).toContain("This post was removed.");
+    expect(root.textContent).not.toContain("secret removed text");
+    expect(root.textContent).toContain("Reposted");
+    expect(cards).toEqual([ref, ref]);
+    const commentButtons = [...root.walk()].filter((e) => e.tagName === "button" && e.textContent === "Comments");
+    expect(commentButtons).toHaveLength(2);
+    (commentButtons[0]!.listeners.click![0] as (e: unknown) => void)({ currentTarget: commentButtons[0] });
+    expect(opened).toEqual(["4".repeat(32)]);
+    const reposts = [...root.walk()].filter((e) => e.tagName === "a" && e.textContent === "Repost").map((a) => a.getAttribute("href"));
+    expect(reposts).toContain(`https://flagshipserver.com/app/voici-repost#i=${"d".repeat(32)}&k=repost`);
+  });
 });
