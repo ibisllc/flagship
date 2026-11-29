@@ -362,6 +362,8 @@ export interface RouteEnv extends OhttpEnv {
   /** SNI passthrough anycast IPs (also used by serverRegister to publish DNS). */
   SERVICES_PASSTHROUGH_IPV4?: string;
   SERVICES_PASSTHROUGH_IPV6?: string;
+  /** The relays' STUN Binding echo ports (docs/overlay-network.md §9.2), comma-separated; unset = no echo. */
+  RELAY_UDP_ECHO_PORTS?: string;
   /** RateLimitCounter Durable Objects: every budget in rateLimit.ts, the
    *  /qr-pipe and /builder-pipe upgrade caps included. */
   RATE_LIMITS?: RateLimitNamespace;
@@ -1575,6 +1577,17 @@ function jsonHealth(): Response {
  * daemons must ignore unknown fields, and a future Worker deploy can
  * populate the array without any daemon-side change.
  */
+/** `{address, port}` for every relay IPv4 and echo port; the passthrough IPv4 when the directory names none. */
+function udpEchoEndpoints(env: Pick<RouteEnv, "RELAY_UDP_ECHO_PORTS" | "SERVICES_PASSTHROUGH_IPV4">, relays: Array<{ ipv4: string[] }>): Array<{ address: string; port: number }> {
+  const ports = [...new Set(String(env.RELAY_UDP_ECHO_PORTS ?? "").split(",").map((p) => p.trim()).filter((p) => /^[0-9]{1,5}$/.test(p)).map(Number))]
+    .filter((p) => p > 0 && p < 65536)
+    .slice(0, 2);
+  if (ports.length === 0) return [];
+  const fromDirectory = relays.flatMap((r) => r.ipv4);
+  const addresses = [...new Set(fromDirectory.length > 0 ? fromDirectory : env.SERVICES_PASSTHROUGH_IPV4 ? [env.SERVICES_PASSTHROUGH_IPV4] : [])];
+  return addresses.slice(0, 4).flatMap((address) => ports.map((port) => ({ address, port })));
+}
+
 function jsonServicesEndpoints(env: RouteEnv, relays: Array<{ relayId: string; tunnelHost: string; ipv4: string[]; ipv6: string[] }>): Response {
   // With the mesh on, the default hub is the load-balanced name every full relay answers (relay-mesh.md §2);
   // TUNNEL_HUB_URL, when set, still wins (rollout step 4 sets it to the same name).
@@ -1586,6 +1599,9 @@ function jsonServicesEndpoints(env: RouteEnv, relays: Array<{ relayId: string; t
     passthroughIPv6: env.SERVICES_PASSTHROUGH_IPV6 ?? null,
     // Every relay in the newest CA-signed directory; phones test each with the echo (docs/relay-addresses.md).
     relays,
+    // The relays' UDP address echo (docs/overlay-network.md §9.2): a node asks two of these from the socket it will
+    // punch from. IPv4 only (Fly delivers public UDP over IPv4 only). Empty while the echo is off.
+    udpEcho: udpEchoEndpoints(env, relays),
     siblings: [] as Array<{ wsUrl: string; pubKeyHex: string }>,
     issuedAt: new Date().toISOString(),
   };
@@ -2034,6 +2050,7 @@ async function serveWipPreview(
 }
 
 export const _internal = {
+  udpEchoEndpoints,
   PROXY_PREFIX,
   STATUS_PROBE_PATH,
   STATUS_RELAY_PATH,

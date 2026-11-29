@@ -30,4 +30,5 @@ pub mod serving;
 pub mod serving_feed;
 pub mod sni;
 pub mod throttle;
+pub mod udp_echo;
 pub mod usage;

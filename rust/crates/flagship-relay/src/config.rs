@@ -19,6 +19,12 @@ pub struct Settings {
     pub sni_port: u16,
     /// `RELAY_ECHO_PORT`: the PROXY-protocol address echo; off when unset.
     pub echo_port: Option<u16>,
+    /// `RELAY_UDP_ECHO_PORTS`: the STUN Binding echo (docs/overlay-network.md §9.2), at most two comma-separated
+    /// ports so one relay alone lets a node compare two mappings; off when unset.
+    pub udp_echo_ports: Vec<u16>,
+    /// `RELAY_UDP_HOST`: the address the UDP echo binds (default `HOST`). On Fly it must be `fly-global-services`,
+    /// the only address Fly delivers public UDP to.
+    pub udp_host: String,
     pub apex: String,
     pub com_base_url: String,
     /// `SERVICES_CONTROL_SECRET`: `.com` blesses only a caller holding it.
@@ -210,6 +216,27 @@ fn port(vars: &HashMap<String, String>, name: &str) -> Result<Option<u16>, Strin
     }
 }
 
+fn udp_ports(vars: &HashMap<String, String>) -> Result<Vec<u16>, String> {
+    let Some(list) = nonempty(vars, "RELAY_UDP_ECHO_PORTS") else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for p in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let n = p
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("RELAY_UDP_ECHO_PORTS has a bad port: {p:?}"))?;
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    if out.len() > 2 {
+        return Err("RELAY_UDP_ECHO_PORTS takes at most two ports".into());
+    }
+    Ok(out)
+}
+
 fn millis(vars: &HashMap<String, String>, name: &str) -> Option<Duration> {
     let n: f64 = vars.get(name)?.trim().parse().ok()?;
     (n.is_finite() && n >= 0.0).then(|| Duration::from_millis(n as u64))
@@ -232,6 +259,10 @@ impl Settings {
             hub_port: port(vars, "PORT")?.unwrap_or(3000),
             sni_port: port(vars, "TUNNEL_TCP_PORT")?.ok_or("TUNNEL_TCP_PORT is required")?,
             echo_port: port(vars, "RELAY_ECHO_PORT")?,
+            udp_echo_ports: udp_ports(vars)?,
+            udp_host: nonempty(vars, "RELAY_UDP_HOST")
+                .or_else(|| nonempty(vars, "HOST"))
+                .unwrap_or_else(|| "0.0.0.0".to_owned()),
             hub_host: nonempty(vars, "FLAGSHIP_HUB_HOST").unwrap_or_else(|| apex.clone()),
             apex,
             com_base_url: nonempty(vars, "FLAGSHIP_COM_BASE_URL")
@@ -304,6 +335,27 @@ mod tests {
     }
 
     #[test]
+    fn the_udp_echo_takes_at_most_two_ports() {
+        let base = [("TUNNEL_TCP_PORT", "8443")];
+        let with = |v: &str, host: Option<&str>| {
+            let mut kv = base.to_vec();
+            kv.push(("RELAY_UDP_ECHO_PORTS", v));
+            if let Some(h) = host {
+                kv.push(("RELAY_UDP_HOST", h));
+            }
+            Settings::from_vars(&vars(&kv))
+        };
+        let s = with("3478, 3479", Some("fly-global-services")).unwrap();
+        assert_eq!(s.udp_echo_ports, vec![3478, 3479]);
+        assert_eq!(s.udp_host, "fly-global-services");
+        assert_eq!(with("3478,3478", None).unwrap().udp_echo_ports, vec![3478]);
+        assert_eq!(with("3478", None).unwrap().udp_host, "0.0.0.0");
+        assert!(with("1,2,3", None).is_err());
+        assert!(with("0", None).is_err());
+        assert!(with("nope", None).is_err());
+    }
+
+    #[test]
     fn the_fly_environment_gives_the_production_settings() {
         let s = Settings::from_vars(&vars(&[
             ("PORT", "3000"),
@@ -369,6 +421,7 @@ mod tests {
         );
         assert_eq!(s.hub_key_path, Some(PathBuf::from("/data/hub.key")));
         assert_eq!(s.echo_port, None);
+        assert!(s.udp_echo_ports.is_empty());
     }
 
     #[test]

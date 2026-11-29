@@ -499,6 +499,9 @@ FLAGSHIP_BASE_ISO_KEY = "flagship-base-alpine-3.21.0-x86_64-apkovl3-debug3.iso"
 # records (off by default; the reap tool is the primary trim).
 SERVICES_PASSTHROUGH_IPV4 = "149.248.216.86"
 SERVICES_PASSTHROUGH_IPV6 = "2a09:8280:1::110:d2b6:0"
+# The relays' STUN Binding echo ports (docs/overlay-network.md §9.2; fly.relay.mesh.toml RELAY_UDP_ECHO_PORTS),
+# served in /api/services/endpoints `udpEcho`.
+RELAY_UDP_ECHO_PORTS = "3478,3479"
 # WebSocket URL daemons dial for the tunnel hub. Surfaced at
 # /api/services/endpoints so daemons can discover migrations silently
 # (no need to update each daemon's environment when we move the hub).

@@ -42,7 +42,11 @@ describe("production relay mesh Fly profiles", () => {
       expect(/^primary_region = "iad"$/m.test(t)).toBe(true);
       expect(new RegExp(`dockerfile = "${dockerfile}"`).test(strip(t))).toBe(true);
       expect(ports(t)).toEqual(ports(base));
-      expect(services(t).map((s) => s.internal)).toEqual([8443, 3000, 3001]);
+      expect(services(t).map((s) => s.internal)).toEqual([8443, 3000, 3001, 3478, 3479]);
+      // The overlay's STUN echo: UDP on Fly's UDP address (docs/overlay-network.md §9.2).
+      expect(strip(t).match(/protocol = "udp"/g)?.length).toBe(2);
+      expect(env(t, "RELAY_UDP_ECHO_PORTS")).toBe("3478,3479");
+      expect(env(t, "RELAY_UDP_HOST")).toBe("fly-global-services");
       for (const s of services(t)) {
         expect(s.min).toBe(1);
         expect(s.autoStop).toBe("off");

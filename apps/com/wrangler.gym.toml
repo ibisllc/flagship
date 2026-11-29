@@ -229,6 +229,8 @@ RATE_LIMIT_SCALE = "10"
 # `<server>.<user>.gym.flagship.services` pointing at these.
 SERVICES_PASSTHROUGH_IPV4 = "137.66.62.214"
 SERVICES_PASSTHROUGH_IPV6 = "2a09:8280:1::12d:5999:0"
+# The relays' STUN Binding echo ports (docs/overlay-network.md §9.2), as in wrangler.toml.
+RELAY_UDP_ECHO_PORTS = "3478,3479"
 
 # Base-ISO + manifest vars — REUSE prod's values verbatim (the base OS is the
 # same Debian/Alpine; the gym personalizes the same bytes). Only the temp-bucket

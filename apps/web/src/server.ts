@@ -64,6 +64,7 @@ import {
 import { startSniRouter, type RunningSniRouter } from "./tunnel/sniRouter.js";
 import { routerStats } from "./tunnel/routerStats.js";
 import { startAddressEcho, type RunningAddressEcho } from "./lib/addressEcho.js";
+import { parseUdpEchoPorts, startUdpEcho } from "./lib/udpEcho.js";
 import { UsageMeter } from "./tunnel/usageMeter.js";
 import { overQuotaBytesPerSec } from "./tunnel/throttle.js";
 import { startTunnelHub, type TunnelHubHandle } from "./tunnel/tunnelHub.js";
@@ -901,6 +902,16 @@ if (invokedDirectly) {
     : undefined;
   const relayEchoPort = process.env.RELAY_ECHO_PORT ? Number(process.env.RELAY_ECHO_PORT) : undefined;
   const graceEnv = Number(process.env.FLAGSHIP_DRAIN_GRACE_MS);
+  // The overlay's STUN Binding echo (docs/overlay-network.md §9.2), as the Rust relay runs it. A port that can't be
+  // bound leaves the relay working without it.
+  const udpEchoPorts = parseUdpEchoPorts(process.env.RELAY_UDP_ECHO_PORTS);
+  if (udpEchoPorts.length > 0) {
+    const udpHost = process.env.RELAY_UDP_HOST || process.env.HOST || "0.0.0.0";
+    startUdpEcho(udpHost, udpEchoPorts).then(
+      (e) => console.log(`udp echo listening on ${udpHost} :${e.ports.join(", :")} (STUN Binding)`),
+      (e) => console.warn(`udp echo not started (${(e as Error).message}); the relay works without it`),
+    );
+  }
   start({ tunnelTcpPort, relayEchoPort }).then((running) => {
     drainOnSignal(running, {
       graceMs: Number.isFinite(graceEnv) && graceEnv >= 0 ? graceEnv : DEFAULT_DRAIN_GRACE_MS,

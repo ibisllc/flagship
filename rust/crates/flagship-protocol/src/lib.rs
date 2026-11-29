@@ -5,6 +5,7 @@ pub mod canonical_v1;
 pub mod envelope;
 pub mod error;
 pub mod parse;
+pub mod stun;
 pub mod suite;
 
 pub use canonical_v1::CanonicalV1;

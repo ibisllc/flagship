@@ -52,6 +52,10 @@ kill_timeout = "30s"
   PORT = "3000"
   TUNNEL_TCP_PORT = "8443"
   RELAY_ECHO_PORT = "3001"
+  # The overlay's STUN Binding echo (docs/overlay-network.md §9.2): two ports, so a node can compare two mappings
+  # with one relay. Fly delivers public UDP only to the fly-global-services address, and only over IPv4.
+  RELAY_UDP_ECHO_PORTS = "3478,3479"
+  RELAY_UDP_HOST = "fly-global-services"
   # The mesh (relay-mesh.md §15.7). FLAGSHIP_SERVICES_APEX and FLAGSHIP_COM_BASE_URL stay unset: the production
   # defaults (flagship.services, https://flagshipserver.com).
   FLAGSHIP_MESH = "on"
@@ -113,6 +117,28 @@ kill_timeout = "30s"
   [[services.ports]]
     port = 8444
     handlers = ["tls", "proxy_proto"]
+
+# UDP :3478 and :3479 → the STUN Binding echo (RELAY_UDP_ECHO_PORTS). Answers carry only the source address the
+# datagram came from; a source gets at most 40 answers in 10 s. IPv4 only on Fly (the dedicated IPv4).
+[[services]]
+  protocol = "udp"
+  internal_port = 3478
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 3478
+
+[[services]]
+  protocol = "udp"
+  internal_port = 3479
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 3479
 
 [[vm]]
   cpu_kind = "shared"

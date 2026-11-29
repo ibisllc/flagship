@@ -466,6 +466,29 @@ async fn run(s: Settings) -> Result<(), String> {
     };
     let running = relay::start_with_mesh(cfg, listeners, collab, wiring.map(|w| w.mesh))
         .map_err(|e| e.to_string())?;
+    // The overlay's STUN Binding echo (docs/overlay-network.md §9.2). A port that can't be bound leaves the relay
+    // working without it: boxes and phones then see no reflexive address and stay on the relay.
+    let udp_echo = if s.udp_echo_ports.is_empty() {
+        None
+    } else {
+        match flagship_relay::udp_echo::start(&s.udp_host, &s.udp_echo_ports).await {
+            Ok(e) => {
+                let ports: Vec<String> = e.addrs.iter().map(|a| a.port().to_string()).collect();
+                log(&format!(
+                    "udp echo listening on {} :{} (STUN Binding)",
+                    s.udp_host,
+                    ports.join(", :")
+                ));
+                Some(e)
+            }
+            Err(e) => {
+                log(&format!(
+                    "udp echo not started ({e}); the relay works without it"
+                ));
+                None
+            }
+        }
+    };
     log(&format!(
         "SNI router listening on :{} (raw TCP / TLS passthrough)",
         running.sni_addr.port()
@@ -501,6 +524,9 @@ async fn run(s: Settings) -> Result<(), String> {
     }
     for t in serving_tasks {
         t.abort();
+    }
+    if let Some(e) = udp_echo {
+        e.shutdown();
     }
     running.shutdown().await;
     Ok(())

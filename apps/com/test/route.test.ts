@@ -436,6 +436,22 @@ describe("/api/services/endpoints (discovery)", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("names the relays' UDP echo endpoints for the overlay (docs/overlay-network.md §9.2), none while it is off", async () => {
+    const on = JSON.parse(await (await route(new Request("https://flagshipserver.com/api/services/endpoints"), makeEnv({ SERVICES_PASSTHROUGH_IPV4: "149.248.216.86", RELAY_UDP_ECHO_PORTS: "3478,3479" }))).text());
+    expect(on.udpEcho).toEqual([
+      { address: "149.248.216.86", port: 3478 },
+      { address: "149.248.216.86", port: 3479 },
+    ]);
+    const off = JSON.parse(await (await route(new Request("https://flagshipserver.com/api/services/endpoints"), makeEnv({ SERVICES_PASSTHROUGH_IPV4: "149.248.216.86" }))).text());
+    expect(off.udpEcho).toEqual([]);
+    expect(_internal.udpEchoEndpoints({ RELAY_UDP_ECHO_PORTS: "1,2,3" }, [{ ipv4: ["93.184.216.34", "93.184.216.35"] }])).toEqual([
+      { address: "93.184.216.34", port: 1 },
+      { address: "93.184.216.34", port: 2 },
+      { address: "93.184.216.35", port: 1 },
+      { address: "93.184.216.35", port: 2 },
+    ]);
+  });
+
   it("falls back to the hardcoded default when TUNNEL_HUB_URL isn't set", async () => {
     const r = await route(
       new Request("https://flagshipserver.com/api/services/endpoints"),
