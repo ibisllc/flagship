@@ -128,15 +128,21 @@ fun JoinDeviceScreen(
         return
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val vm = remember(link) {
         JoinDeviceViewModel(
             joinLink = link!!,
             relay = relays.incoming,
             server = server,
             app = app,
+            pushToken = { com.flagshipserver.app.push.CurrentPushToken.read(context) },
         )
     }
     val phase by vm.phase.collectAsState()
+    // A join that carried no push token (none had arrived yet) registers as soon as the transport has one.
+    LaunchedEffect(phase is JoinDevicePhase.Joined) {
+        if (phase is JoinDevicePhase.Joined) com.flagshipserver.app.push.PushHolder.registrar?.registerCurrentTokenAsync()
+    }
 
     LaunchedEffect(vm) { vm.start() }
 

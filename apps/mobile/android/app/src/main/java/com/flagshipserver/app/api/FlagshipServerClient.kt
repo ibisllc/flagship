@@ -355,9 +355,18 @@ data class DeviceAdmitRequest(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val grantPqSignature: PqSignatureWire? = null,
     val profile: AccountBootstrapRequest.Profile,
-    val request: PushTokenRegisterRequest.Inner,
+    /** The push registration; null when the phone holds no push token yet (it registers once it has one). */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val request: PushTokenRegisterRequest.Inner? = null,
     /** PushTokenRegister signature, carried for storage. Hex. */
-    val signature: String,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val signature: String? = null,
+    /** The device's kind for the Trusted devices lists, sent when [request] is null. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val platformClass: String? = null,
 ) {
     @Serializable
     data class Grant(
@@ -384,7 +393,8 @@ data class DeviceAdmitRequest(
 @Serializable
 data class DeviceAdmitResponse(
     val ok: Boolean,
-    val tokenId: String,
+    /** Absent when the join carried no push registration. */
+    val tokenId: String? = null,
     /** Wall-clock ms before which the freshly-admitted device cannot
      *  revoke others / hold admin reach. ~14 days out. */
     val quarantineUntil: Long? = null,

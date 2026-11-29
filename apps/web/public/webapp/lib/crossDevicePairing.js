@@ -369,8 +369,9 @@ export async function fetchAccountIrkPubHex({ username, fetch: f = fetch, baseUr
  *    admit: object,
  *    admitSigHex: string,
  *    grantPqSignature?: { suite: string, signature: string },   the grant's hybrid companion from the bundle, passed on as is
- *    request: object,        the PushTokenRegister fields (username, platform, providerToken, pushX25519Pub, label, issuedAt)
- *    signatureHex: string,   carried for storage; the server does NOT verify it (the admit is the IRK consent)
+ *    request?: object|null,  the PushTokenRegister fields (username, platform, providerToken, pushX25519Pub, label, issuedAt);
+ *                            null when the device has no push subscription yet (sent with platformClass "web" instead)
+ *    signatureHex?: string|null, carried for storage; the server does NOT verify it (the admit is the IRK consent)
  *    fetch?: typeof fetch,
  *    baseUrl?: string,
  *  }} args
@@ -391,8 +392,9 @@ export async function postDeviceAdmit(args) {
         grantSignature: args.grantSignatureHex,
         ...(args.grantPqSignature ? { grantPqSignature: args.grantPqSignature } : {}),
         profile: args.profile,
-        request: args.request,
-        signature: args.signatureHex,
+        ...(args.request
+          ? { request: args.request, signature: args.signatureHex }
+          : { platformClass: "web" }),
       }),
     },
   );
@@ -689,7 +691,7 @@ export const BUNDLE_OUT_OF_DATE =
  *    fetchAccountIrkPubHex?: (args: object) => Promise<string>,
  *    verifyAdmit?: (args: object) => Promise<boolean>,
  *    verifyEd25519: (pub: Uint8Array, sig: Uint8Array, bytes: Uint8Array) => Promise<boolean>,
- *    registerPush: (args: { username: string, deviceId: string, deviceIrkPubHex: string }) => Promise<{ request: object, signatureHex: string }>,
+ *    registerPush?: (args: { username: string, deviceId: string, deviceIrkPubHex: string }) => Promise<{ request: object, signatureHex: string } | null>,
  *    postDeviceAdmit?: (args: object) => Promise<object>,
  *    addProfile?: (profile: object, opts?: object) => unknown,
  *    setUsername?: (username: string) => void,
@@ -780,11 +782,13 @@ export async function runIncomingJoin(deps) {
   // 4 — register THIS device's push token and sign its private name (both
   // with the fresh device key), then POST the admit. `.com` admits it
   // QUARANTINED; until it has, nothing is stored here.
-  const { request, signatureHex } = await deps.registerPush({
-    username,
-    deviceId: admit.deviceId,
-    deviceIrkPubHex: myPub,
-  });
+  // A registration only with a real push token: `.com` refuses one nothing can deliver to. Without one the
+  // device joins with no push registration and registers from Settings once it has a subscription.
+  const registration = typeof deps.registerPush === "function"
+    ? await deps.registerPush({ username, deviceId: admit.deviceId, deviceIrkPubHex: myPub })
+    : null;
+  const request = registration?.request ?? null;
+  const signatureHex = request ? registration.signatureHex : null;
   const profileIssuedAt = now();
   const encrypted = await encryptProfile(deviceDisplayName, await deriveDeviceDirectoryKey(seed), {
     accountId: username,

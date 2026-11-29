@@ -118,7 +118,7 @@ class AdminPromoteAndRotateTest {
             relay = relay.incoming,
             server = server,
             app = incomingApp,
-            providerToken = "fcm-token",
+            pushToken = { "fcm" to "fcm-token" },
             now = { 2_000L },
         )
 

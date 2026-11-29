@@ -261,7 +261,9 @@ final class Phase3bPairingTests: XCTestCase {
         let admitted = server.admittedDevices["acme"] ?? []
         XCTAssertEqual(admitted.count, 1)
         XCTAssertEqual(admitted.first?.admit.username, "acme")
-        XCTAssertEqual(admitted.first?.request.deviceId, admitted.first?.admit.deviceId)
+        // No placeholder push token: the join registers none, PushRegistrar sends the real APNs token later.
+        XCTAssertNil(admitted.first?.request)
+        XCTAssertEqual(admitted.first?.platformClass, "ios")
         XCTAssertEqual(admitted.first?.profile.deviceId, admitted.first?.admit.deviceId)
         // The carried admit signature verifies under the account IRK
         // (the unforgeable vouch the Worker re-checks server-side).

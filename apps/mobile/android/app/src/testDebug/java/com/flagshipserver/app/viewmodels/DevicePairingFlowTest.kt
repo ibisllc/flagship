@@ -144,7 +144,7 @@ class DevicePairingFlowTest {
             relay = relay.incoming,
             server = server,
             app = incomingApp,
-            providerToken = "fcm-token-123",
+            pushToken = { "fcm" to "fcm-token-123" },
             now = { 2_000L },
         )
 
@@ -311,7 +311,7 @@ class DevicePairingFlowTest {
             relay = relay.incoming,
             server = server,
             app = incomingApp,
-            providerToken = "fcm-gate",
+            pushToken = { "fcm" to "fcm-gate" },
             now = { 2_000L },
         )
 

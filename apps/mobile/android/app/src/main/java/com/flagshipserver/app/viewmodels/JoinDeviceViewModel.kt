@@ -84,9 +84,9 @@ class JoinDeviceViewModel(
     private val relay: IncomingPairingRelay,
     private val server: FlagshipServerClient,
     private val app: AppState,
-    /** FCM provider token. On a real device this is the OS-issued token;
-     *  tests pass a placeholder. */
-    private val providerToken: String = "",
+    /** This phone's push token as `platform to providerToken` (FCM or UnifiedPush), or null when it has none:
+     *  the join then registers no push and the phone registers once its transport hands it a token. */
+    private val pushToken: suspend () -> Pair<String, String>? = { null },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -255,15 +255,25 @@ class JoinDeviceViewModel(
             val push = Keystore.loadOrCreatePushX25519()
             val pushPubHex = HexUtil.encode(push.publicKey)
             val issuedAt = now()
-            val canonical = com.flagshipserver.app.core.PushTokenRegister.canonicalBytes(
-                username = cloudName,
-                deviceId = deviceId,
-                platform = "fcm",
-                providerToken = providerToken,
-                pushX25519PubHex = pushPubHex,
-                issuedAt = issuedAt,
-            )
-            val registerSig = HexUtil.encode(Ed25519Sign(deviceKeyPair.privateKey).sign(canonical))
+            val token = pushToken()?.takeIf { it.second.isNotBlank() }
+            val registration = token?.let { (platform, providerToken) ->
+                val canonical = com.flagshipserver.app.core.PushTokenRegister.canonicalBytes(
+                    username = cloudName,
+                    deviceId = deviceId,
+                    platform = platform,
+                    providerToken = providerToken,
+                    pushX25519PubHex = pushPubHex,
+                    issuedAt = issuedAt,
+                )
+                PushTokenRegisterRequest.Inner(
+                    username = cloudName,
+                    deviceId = deviceId,
+                    platform = platform,
+                    providerToken = providerToken,
+                    pushX25519Pub = pushPubHex,
+                    issuedAt = issuedAt,
+                ) to HexUtil.encode(Ed25519Sign(deviceKeyPair.privateKey).sign(canonical))
+            }
             val profileIssuedAt = now()
             val profileCiphertext = AccountMetadata.encrypt(
                 displayName = deviceDisplayName,
@@ -316,15 +326,9 @@ class JoinDeviceViewModel(
                         signerPubHex = devicePubHex,
                         signatureHex = HexUtil.encode(profileSignature),
                     ),
-                    request = PushTokenRegisterRequest.Inner(
-                        username = cloudName,
-                        deviceId = deviceId,
-                        platform = "fcm",
-                        providerToken = providerToken,
-                        pushX25519Pub = pushPubHex,
-                        issuedAt = issuedAt,
-                    ),
-                    signature = registerSig,
+                    request = registration?.first,
+                    signature = registration?.second,
+                    platformClass = if (registration == null) "android" else null,
                 ),
             )
             Keystore.setPushTokenId(resp.tokenId)

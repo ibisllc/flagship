@@ -391,35 +391,10 @@ public final class JoinAccountViewModel {
         umk: Data,
         deviceDisplayName: String
     ) async throws -> Int64? {
-        let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
-        let pushKeypair = try Keystore.loadOrCreatePushX25519()
-        let pushPubHex = HexUtil.encode(pushKeypair.publicKey.rawRepresentation)
-        // The incoming device has no real APNs token at pairing time;
-        // use a placeholder provider token (the real token re-registers
-        // via PushRegistrar once APNs grants one post-onboarding).
-        let providerToken = HexUtil.encode(Data((0..<8).map { _ in UInt8.random(in: 0...255) }))
+        // No push registration rides the admit: the device has no APNs token yet, and `.com` refuses a token
+        // nothing can deliver to. PushRegistrar registers the real one once APNs hands it over (it re-fires
+        // when the account becomes current).
         let deviceId = bundle.admit.deviceId
-        let inner = PushTokenRegisterRequest.Inner(
-            username: account,
-            deviceId: deviceId,
-            platform: "apns",
-            providerToken: providerToken,
-            pushX25519Pub: pushPubHex,
-            issuedAt: issuedAt
-        )
-        // Sign the push register with the fresh account-scoped device key.
-        // The admission handler binds and verifies this key before accepting
-        // the transport token.
-        let bytes = PushTokenRegister.canonicalBytes(
-            username: account,
-            deviceId: deviceId,
-            platform: "apns",
-            providerToken: providerToken,
-            pushX25519PubHex: pushPubHex,
-            issuedAt: issuedAt
-        )
-        let regSig = try pushSigningKey.signature(for: bytes)
-
         let directoryKey = try AccountMetadata.deriveDeviceDirectoryKey(umk: umk)
         let profileCiphertext = try AccountMetadata.encrypt(
             displayName: deviceDisplayName,
@@ -475,8 +450,9 @@ public final class JoinAccountViewModel {
                 signerPubHex: profileSignerPub,
                 signatureHex: HexUtil.encode(Data(profileSignature))
             ),
-            request: inner,
-            signature: HexUtil.encode(Data(regSig))
+            request: nil,
+            signature: nil,
+            platformClass: "ios"
         )
         let resp = try await server.admitDevice(account: account, body: req)
         try? Keystore.setPushTokenId(resp.tokenId)

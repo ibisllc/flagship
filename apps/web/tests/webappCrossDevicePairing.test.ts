@@ -844,6 +844,15 @@ describe("crossDevicePairing — packages/protocol/test-vectors/device-pairing",
       request: {}, signatureHex: "c", fetch: fetchMock,
     });
     expect(Object.keys(JSON.parse(fetchMock.mock.calls[1]![1].body)).sort()).toEqual(all(V.postKeys));
+    // No push subscription yet: no registration (`.com` refuses a placeholder one), the platform instead.
+    await postDeviceAdmit({
+      username: "harry", admit: {}, admitSigHex: "a", grant: {}, grantSignatureHex: "b", profile: {},
+      request: null, signatureHex: null, fetch: fetchMock,
+    });
+    const bare = JSON.parse(fetchMock.mock.calls[2]![1].body);
+    expect(bare).not.toHaveProperty("request");
+    expect(bare).not.toHaveProperty("signature");
+    expect(bare.platformClass).toBe("web");
   });
 
   it("a joining browser passes the bundle's hybrid companion on to /devices/admit", async () => {

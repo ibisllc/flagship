@@ -161,6 +161,7 @@ export async function handlePushRegister(
   if (r.platform !== "apns" && r.platform !== "fcm" && r.platform !== "webpush" && r.platform !== "unifiedpush") {
     return malformed("platform must be apns|fcm|webpush|unifiedpush");
   }
+  if (!providerTokenUsable(r.providerToken)) return malformed("providerToken required");
   const deviceId = r.deviceId.toLowerCase();
   if (!DEVICE_ID_RE.test(deviceId)) return malformed("deviceId must be 16-byte lowercase hex");
   const userRec = await deps.usernames.get(r.username);
@@ -223,7 +224,11 @@ export async function handlePushRegister(
   // quarantined between put + stamp. quarantineAlertsFiredBitmap stays
   // 0; the cron OR-s in the T+0 rung on its first tick.
   const quarantine = options?.quarantine === true;
-  const carriedQuarantine = Math.max(0, ...superseded.map((token) => token.quarantineUntil ?? 0));
+  // A device admitted without a push registration gets its quarantine from the admit's audit row on its first one.
+  const admittedQuarantine = !quarantine && !userTokens.some((token) => token.deviceId === deviceId)
+    ? await admitQuarantineFromAudit(deps, r.username, deviceId, now)
+    : 0;
+  const carriedQuarantine = Math.max(admittedQuarantine, ...superseded.map((token) => token.quarantineUntil ?? 0));
   const carriedBitmap = superseded.reduce((bits, token) => bits | (token.quarantineAlertsFiredBitmap ?? 0), 0);
   const quarantineUntil = Math.max(quarantine ? now + QUARANTINE_MS : 0, carriedQuarantine > now ? carriedQuarantine : 0);
   await deps.pushTokens.put({
@@ -269,6 +274,21 @@ export async function handlePushRegister(
   return ok({ ok: true, tokenId: storedId, ...(quarantine ? { quarantineUntil } : {}) });
 }
 
+const MAX_PROVIDER_TOKEN = 4_096;
+
+/** An empty token is a registration nothing can deliver to: every push to the account would then cost a refusal. */
+function providerTokenUsable(token: string): boolean {
+  return token.trim().length > 0 && token.length <= MAX_PROVIDER_TOKEN;
+}
+
+async function admitQuarantineFromAudit(deps: PushDeps, username: string, deviceId: string, now: number): Promise<number> {
+  if (!deps.auditEvents) return 0;
+  const events = await deps.auditEvents.list(username.toLowerCase(), 0, 200);
+  const prefix = deviceId.slice(0, 8);
+  const admitted = events.find((e) => e.eventKind === "device-added" && e.devicePrefix === prefix && (e.quarantineUntil ?? 0) > now);
+  return admitted?.quarantineUntil ?? 0;
+}
+
 /**
  * Phase 3b — POST /api/users/:u/devices/admit
  *
@@ -287,6 +307,9 @@ export async function handlePushRegister(
  * `device-added` audit fires (when `auditEvents` is wired). The admit
  * binds `newDevicePubHex` so a captured admit can't be re-aimed at a
  * different device.
+ *
+ * `request` + `signature` are optional: a device with no push token yet joins without them (it is quarantined
+ * through the audit row, picked up by its first registration) and `platformClass` names its kind instead.
  */
 interface AdmitBody {
   admit?: {
@@ -312,7 +335,10 @@ interface AdmitBody {
   profile?: DeviceSelfProfileEnvelope;
   request?: RegisterBody["request"];
   signature?: string;
+  platformClass?: string;
 }
+
+const PLATFORM_CLASSES = new Set(["ios", "android", "web"]);
 
 const DEVICE_PUB_HEX_RE = /^[0-9a-f]{64}$/;
 
@@ -356,8 +382,13 @@ export async function handleVouchedDeviceAdmit(
     return forbidden("register username does not match admit");
   }
   const deviceId = a.deviceId.toLowerCase();
-  if (!DEVICE_ID_RE.test(deviceId) || body.request?.deviceId?.toLowerCase() !== deviceId) {
+  const withPush = body.request !== undefined && body.request !== null;
+  if (!DEVICE_ID_RE.test(deviceId) || (withPush && body.request?.deviceId?.toLowerCase() !== deviceId)) {
     return forbidden("register deviceId does not match admit");
+  }
+  // Refused before anything is stored, so a bad registration never leaves a half-admitted device.
+  if (withPush && (typeof body.request?.providerToken !== "string" || !providerTokenUsable(body.request.providerToken))) {
+    return malformed("providerToken required");
   }
   const newDevicePubHex = a.newDevicePubHex.toLowerCase();
   if (!DEVICE_PUB_HEX_RE.test(newDevicePubHex)) {
@@ -459,7 +490,9 @@ export async function handleVouchedDeviceAdmit(
     accountId: a.username,
     deviceId,
     devicePubHex: newDevicePubHex,
-    platformClass: platformClassForPush(body.request?.platform),
+    platformClass: withPush
+      ? platformClassForPush(body.request?.platform)
+      : (typeof body.platformClass === "string" && PLATFORM_CLASSES.has(body.platformClass) ? body.platformClass : null),
     createdAt: now,
     lastSeenAt: now,
     revokedAt: null,
@@ -517,6 +550,24 @@ export async function handleVouchedDeviceAdmit(
   } else {
     const profilePut = await deps.deviceSelfProfiles.put(profileRecord, 0);
     if (!profilePut.ok) return conflict("profile conflict");
+  }
+
+  if (!withPush) {
+    const quarantineUntil = now + QUARANTINE_MS;
+    if (!existingIdentity && deps.auditEvents) {
+      await recordAuditEvent(
+        { auditEvents: deps.auditEvents },
+        {
+          username: a.username.toLowerCase(),
+          eventKind: "device-added",
+          detail: "New device joined via pairing",
+          devicePrefix: deviceId.slice(0, 8),
+          postedAt: now,
+          quarantineUntil,
+        },
+      );
+    }
+    return ok({ ok: true, quarantineUntil });
   }
 
   // The admit is valid: admit the incoming device QUARANTINED. We

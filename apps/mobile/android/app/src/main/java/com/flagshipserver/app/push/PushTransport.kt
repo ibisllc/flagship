@@ -13,6 +13,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
 
 enum class PushTransport(val platform: String?) {
     UNIFIEDPUSH("unifiedpush"),
@@ -104,5 +105,26 @@ class PushTransportStore(private val prefs: SharedPreferences) {
                     context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE),
                 ).also { shared = it }
             }
+    }
+}
+
+/**
+ * This phone's current push token as `platform to providerToken`, from the transport it delivers through: the
+ * UnifiedPush endpoint it holds, else the FCM token. Null when push is off, the phone has no transport, or the token
+ * doesn't arrive in time: the caller then registers nothing rather than an empty token.
+ */
+object CurrentPushToken {
+    suspend fun read(context: Context, timeoutMs: Long = 10_000): Pair<String, String>? {
+        if (!com.flagshipserver.app.core.PrivacySettings.fromContext(context).pushNotificationsEnabled.value) return null
+        val transports = PushTransportStore.from(context)
+        return when (transports.transport) {
+            PushTransport.UNIFIEDPUSH -> transports.unifiedPushToken?.takeIf { it.isNotBlank() }?.let { "unifiedpush" to it }
+            PushTransport.NONE -> null
+            else -> kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                runCatching {
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().token.await()
+                }.getOrNull()
+            }?.takeIf { it.isNotBlank() }?.let { "fcm" to it }
+        }
     }
 }

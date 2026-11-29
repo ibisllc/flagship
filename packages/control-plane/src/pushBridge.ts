@@ -407,15 +407,17 @@ const APNS_SANDBOX_HOST = "api.sandbox.push.apple.com";
  * with 400 BadDeviceToken; the same key works on the sandbox host, so that one refusal is retried there. A configured
  * `host` other than production is used as is.
  */
-async function postApns(fetchImpl: FetchLike, host: string | undefined, token: string, init: Parameters<FetchLike>[1]): Promise<{ status: number; ok: boolean; text: string }> {
+async function postApns(fetchImpl: FetchLike, host: string | undefined, token: string, init: Parameters<FetchLike>[1]): Promise<{ status: number; ok: boolean; text: string; host: string }> {
   const first = host ?? APNS_PRODUCTION_HOST;
+  let answeredBy = first;
   let r = await fetchImpl(`https://${first}/3/device/${token}`, init);
   let text = r.ok ? "" : await r.text();
   if (r.status === 400 && first === APNS_PRODUCTION_HOST && text.includes("BadDeviceToken")) {
+    answeredBy = APNS_SANDBOX_HOST;
     r = await fetchImpl(`https://${APNS_SANDBOX_HOST}/3/device/${token}`, init);
     text = r.ok ? "" : await r.text();
   }
-  return { status: r.status, ok: r.ok, text };
+  return { status: r.status, ok: r.ok, text, host: answeredBy };
 }
 
 async function sendApns(args: {
@@ -498,7 +500,7 @@ export function buildVoipPushSender(cfg: { apns: NonNullable<PushBridgeConfig["a
           if (r.ok) sent++;
           else {
             if (r.status === 410) gone?.(t);
-            console.warn(`push voip failed: ${r.status} ${r.text.replace(/[A-Za-z0-9_:-]{60,}/g, "…").slice(0, 200)}`);
+            console.warn(`push voip failed: ${r.host} ${r.status} ${r.text.replace(/[A-Za-z0-9_:-]{60,}/g, "…").slice(0, 200)}`);
           }
         } catch (e) {
           // One token failing is not the call failing.

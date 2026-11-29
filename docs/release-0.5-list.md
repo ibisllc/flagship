@@ -115,7 +115,12 @@ over once "let's start 0.5" is said.
   5. Later (not 0.5): VP9 compresses ~30-40 % better than VP8. Using it is a protocol change (the SDP check on three
      platforms, a VP9 clear-header rule in the frame crypto, vectors, VP8 kept for old apps) plus the build flag.
 
-- **Android join registers an empty FCM token** (found 2026-11-26 in the device call test). `JoinDeviceViewModel`'s
+- ~~**Android join registers an empty FCM token**~~ done 2026-11-28 on `release/0.5`: Android joins with the phone's
+  real token (`CurrentPushToken`: the UnifiedPush endpoint, else FCM) or no registration; iOS and the webapp drop
+  their placeholder tokens (the webapp's was refused outright; shell **v271**). `.com` refuses an empty token at
+  register and at admit (before storing anything), admits a join with no registration (quarantine via its
+  `device-added` audit row, taken up by the first registration), D1 **0167** drops the empty rows, and `push voip
+  failed` names the APNs host. Ships with D1 0167 before the `.com` deploy and store builds. (found 2026-11-26 in the device call test). `JoinDeviceViewModel`'s
   `providerToken` defaults to `""` and `JoinDeviceScreen` never passes one, so every Android join's admit stores a
   `push_tokens` row with platform `fcm` and an empty token, and every push to that account then costs one FCM 400
   ("not a valid FCM registration token"). A build without Firebase (or a phone without Play services) then has only

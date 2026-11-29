@@ -70,7 +70,10 @@ class JoinDeviceViewModelTest {
      *  to the point where the incoming VM is in VerifySas. The incoming
      *  device's fresh Ed25519 pubkey is captured from the buffered hello
      *  so the test can mint a binding admit. */
-    private suspend fun runUpToVerifySas(creator: IrkLineage.Scheme = IrkLineage.OWN): Stage {
+    private suspend fun runUpToVerifySas(
+        creator: IrkLineage.Scheme = IrkLineage.OWN,
+        pushToken: Pair<String, String>? = "fcm" to "fcm-tok-X",
+    ): Stage {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val relay = MockDevicePairingRelay()
         val app = AppState()
@@ -109,7 +112,7 @@ class JoinDeviceViewModelTest {
             relay = relay.incoming,
             server = server,
             app = app,
-            providerToken = "fcm-tok-X",
+            pushToken = { pushToken },
             now = { 10_000L },
         )
         vm.start()
@@ -175,6 +178,26 @@ class JoinDeviceViewModelTest {
         assertEquals(account, s.server.lastDeviceAdmit!!.first)
         assertEquals(account, s.app.currentUser.first())
         assertTrue("account opened on success", s.app.isPaired.first())
+        // The join registers the phone's real push token, never an empty one.
+        assertEquals("fcm", s.server.lastDeviceAdmit!!.second.request?.platform)
+        assertEquals("fcm-tok-X", s.server.lastDeviceAdmit!!.second.request?.providerToken)
+    }
+
+    @Test fun joinWithoutAPushToken_sendsNoRegistration() = runTest {
+        val s = runUpToVerifySas(pushToken = null)
+        val helloPub = s.relay.admin.awaitPeerHello("sid-test")
+        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(32, 64))
+        val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+        val admit = DeviceAdmit(account, deviceId, devicePubHex.lowercase(), 10_000L)
+        val sealed = s.adminEphemeral.seal(bundleFor(s, admit).toJsonBytes())
+        s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
+        s.vm.confirmDisplayName("Reviewer Android")
+        s.vm.verifyAndJoin()
+        assertTrue(s.vm.phase.first() is JoinDevicePhase.Joined)
+        val req = s.server.lastDeviceAdmit!!.second
+        assertNull("no push registration without a token", req.request)
+        assertNull(req.signature)
+        assertEquals("android", req.platformClass)
     }
 
     /** An account made on the webapp or iOS registers that client's IRK: the joined device adopts

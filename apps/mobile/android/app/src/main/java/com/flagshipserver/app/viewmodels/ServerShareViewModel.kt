@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.tasks.await
 import okhttp3.OkHttpClient
 
 /** Everything the share screens need, provided once by the activity (live only). */
@@ -73,18 +72,7 @@ class ServerShareRuntime(
                 keys = KeystoreShareKeys(),
                 pushStore = SharePushPrefs.from(context),
                 pushToken = {
-                    if (!com.flagshipserver.app.core.PrivacySettings.fromContext(context).pushNotificationsEnabled.value) {
-                        null
-                    } else {
-                        val transports = com.flagshipserver.app.push.PushTransportStore.from(context)
-                        if (transports.transport == com.flagshipserver.app.push.PushTransport.UNIFIEDPUSH) {
-                            transports.unifiedPushToken?.let { "unifiedpush" to it }
-                        } else {
-                            runCatching {
-                                com.google.firebase.messaging.FirebaseMessaging.getInstance().token.await()
-                            }.getOrNull()?.let { "fcm" to it }
-                        }
-                    }
+                    com.flagshipserver.app.push.CurrentPushToken.read(context)
                 },
             )
             return ServerShareRuntime(client, memberScreens = { domain, token ->

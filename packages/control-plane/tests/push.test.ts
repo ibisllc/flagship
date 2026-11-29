@@ -216,6 +216,112 @@ describe("account-scoped push registration", () => {
   });
 });
 
+function joinFixture(storage: InMemoryStorage, irk: Keypair, providerToken: string | null, issuedAt = 100) {
+  const joinedDeviceId = "03".repeat(16);
+  const joined = keypair(11);
+  const admit = { username: "alice", deviceId: joinedDeviceId, newDevicePubHex: hex(joined.publicKey), issuedAt };
+  const grant = {
+    grantId: "grant-joined-3",
+    username: "alice",
+    deviceId: joinedDeviceId,
+    devicePubKey: joined.publicKey,
+    scopes: ["view-directory"],
+    issuedAt,
+    expiresAt: issuedAt + 86_400_000,
+  };
+  const encrypted = encryptDeviceProfile("Phone", deriveDeviceDirectoryKey(new Uint8Array(32).fill(4)), {
+    accountId: "alice", deviceId: joinedDeviceId, revision: 1, keyVersion: 1, nonce: new Uint8Array(12).fill(5),
+  });
+  const unsignedProfile = { ...encrypted, deviceId: joinedDeviceId, issuedAt, signerPubHex: hex(joined.publicKey) };
+  const pushClaim = {
+    username: "alice", deviceId: joinedDeviceId, platform: "fcm" as const, providerToken: providerToken ?? "",
+    pushX25519Pub: pushPublicKey, issuedAt,
+  };
+  const body = {
+    admit,
+    admitSig: hex(signDeviceAdmit(admit, irk)),
+    grant: {
+      grantId: grant.grantId, username: grant.username, deviceId: grant.deviceId, devicePubHex: hex(joined.publicKey),
+      scopes: grant.scopes, issuedAt: grant.issuedAt, expiresAt: grant.expiresAt, signerRoot: "membership" as const,
+    },
+    grantSignature: hex(signDeviceCapabilityGrant(grant as never, irk)),
+    profile: { ...unsignedProfile, signatureHex: signDeviceSelfProfile(unsignedProfile, joined) },
+    ...(providerToken === null
+      ? { platformClass: "android" }
+      : { request: { ...pushClaim, pushX25519Pub: hex(pushPublicKey) }, signature: hex(signPushTokenRegister(pushClaim, joined)) }),
+  };
+  const deps = {
+    pushTokens: storage.pushTokens,
+    deviceIdentities: storage.deviceIdentities,
+    deviceCapabilityGrants: storage.deviceCapabilityGrants,
+    deviceSelfProfiles: storage.deviceSelfProfiles,
+    usernames: storage.usernames,
+    auditEvents: storage.auditEvents,
+    now: () => issuedAt,
+  };
+  return { body, deps, joinedDeviceId, joined, pushClaim };
+}
+
+describe("push registrations need a provider token", () => {
+  it("refuses an empty provider token at registration", async () => {
+    const { storage, device } = await harness();
+    const claim = { username: "alice", deviceId, platform: "fcm" as const, providerToken: "", pushX25519Pub: pushPublicKey, issuedAt: 100 };
+    const r = await handlePushRegister(
+      { pushTokens: storage.pushTokens, deviceIdentities: storage.deviceIdentities, usernames: storage.usernames, now: () => 100 },
+      { request: { ...claim, pushX25519Pub: hex(pushPublicKey) }, signature: hex(signPushTokenRegister(claim, device)) },
+    );
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ error: "providerToken required" });
+    expect(await storage.pushTokens.listByUser("alice")).toHaveLength(0);
+  });
+
+  it("refuses a join carrying an empty provider token before storing anything", async () => {
+    const { storage, irk } = await harness();
+    const { body, deps, joinedDeviceId } = joinFixture(storage, irk, "");
+    const r = await handleVouchedDeviceAdmit(deps, "alice", body);
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ error: "providerToken required" });
+    expect(await storage.deviceIdentities.get("alice", joinedDeviceId)).toBeUndefined();
+    expect(await storage.pushTokens.listByUser("alice")).toHaveLength(0);
+  });
+
+  it("admits a join with a real token quarantined on its row", async () => {
+    const { storage, irk } = await harness();
+    const { body, deps, joinedDeviceId } = joinFixture(storage, irk, "fcm-registration-token");
+    const r = await handleVouchedDeviceAdmit(deps, "alice", body);
+    expect(r.status).toBe(200);
+    const rows = await storage.pushTokens.listByUser("alice");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ deviceId: joinedDeviceId, providerToken: "fcm-registration-token", quarantineUntil: 100 + QUARANTINE_MS });
+  });
+
+  it("admits a join with no push registration, and its first registration later is still quarantined", async () => {
+    const { storage, irk } = await harness();
+    const { body, deps, joinedDeviceId, joined } = joinFixture(storage, irk, null);
+    const r = await handleVouchedDeviceAdmit(deps, "alice", body);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, quarantineUntil: 100 + QUARANTINE_MS });
+    expect(r.body).not.toHaveProperty("tokenId");
+    expect(await storage.pushTokens.listByUser("alice")).toHaveLength(0);
+    expect((await storage.deviceIdentities.get("alice", joinedDeviceId))?.platformClass).toBe("android");
+    const audit = await storage.auditEvents.list("alice", 0, 10);
+    expect(audit.filter((e) => e.eventKind === "device-added")).toHaveLength(1);
+    // An identical retry neither fails nor writes a second audit row.
+    expect((await handleVouchedDeviceAdmit(deps, "alice", body)).status).toBe(200);
+    expect((await storage.auditEvents.list("alice", 0, 10)).filter((e) => e.eventKind === "device-added")).toHaveLength(1);
+
+    const later = 100 + 86_400_000;
+    const fcm = { username: "alice", deviceId: joinedDeviceId, platform: "fcm" as const, providerToken: "fcm-later", pushX25519Pub: pushPublicKey, issuedAt: later };
+    const reg = await handlePushRegister(
+      { ...deps, now: () => later },
+      { request: { ...fcm, pushX25519Pub: hex(pushPublicKey) }, signature: hex(signPushTokenRegister(fcm, joined)) },
+    );
+    expect(reg.status).toBe(200);
+    const [row] = await storage.pushTokens.listByUser("alice");
+    expect(row?.quarantineUntil).toBe(100 + QUARANTINE_MS);
+  });
+});
+
 describe("handlePushRelay app-access", () => {
   it("relays a box-signed app-access alert and still refuses unknown categories", async () => {
     const { signPushRelayRequest } = await import("@flagship/protocol");

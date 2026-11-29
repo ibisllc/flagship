@@ -106,7 +106,7 @@ class LiveDevicePairingFlowTest {
                 relay = incomingRelay,
                 server = server,
                 app = incomingApp,
-                providerToken = "fcm-live",
+                pushToken = { "fcm" to "fcm-live" },
                 now = { 2_000L },
             )
             incomingVm.start()

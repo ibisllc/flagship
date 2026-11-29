@@ -82,44 +82,6 @@ async function mintDeviceKey() {
   return { seed, pubHex: bytesToHex(irk.publicKey), deviceId: generateDeviceId() };
 }
 
-/** Register THIS device's push token, signed by its fresh device key.
- *  Returns the on-wire { request, signatureHex } the admit POST carries.
- *  The server skips verifying this signature (the admit is the IRK
- *  consent), but we sign it anyway for storage/forward-compat. */
-function makeRegisterPush(deviceSeed) {
-  return async ({ username, deviceId, deviceIrkPubHex }) => {
-    void deviceIrkPubHex;
-    const issuedAt = Date.now();
-    // Web Push needs a real subscription; we don't force the permission
-    // prompt at join (it can be wired later from Settings), so register a
-    // placeholder providerToken + an ephemeral push key so the admit still
-    // completes and the device joins now.
-    const providerToken = JSON.stringify({ endpoint: "", keys: {} });
-    const pushX25519Pub = crypto.getRandomValues(new Uint8Array(32));
-    const request = {
-      username,
-      deviceId,
-      platform: "webpush",
-      providerToken,
-      pushX25519Pub: bytesToHex(pushX25519Pub),
-      issuedAt,
-    };
-    const canonical = new TextEncoder().encode(
-      [
-        "flagship/push-token-register/v2",
-        request.username,
-        request.deviceId,
-        request.platform,
-        request.providerToken,
-        request.pushX25519Pub,
-        request.issuedAt,
-      ].join("|"),
-    );
-    const sig = await signWithAdminRoot(deviceSeed, canonical);
-    return { request, signatureHex: bytesToHex(sig) };
-  };
-}
-
 async function startJoin() {
   if (!pendingLink) {
     setStatus("error", tr("no pairing link — open the QR link the admin showed you."));
@@ -192,7 +154,6 @@ async function startJoin() {
       deviceDisplayName: tr("This browser"),
       unlockSession,
       verifyEd25519: verifyWithEd25519Pub,
-      registerPush: makeRegisterPush(device.seed),
       addProfile: (p) => addProfile(p, { setActive: true }),
       setUsername: (u) => profileSet("username", u),
       bytesToHex,

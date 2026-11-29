@@ -1560,8 +1560,11 @@ public struct DeviceAdmitRequest: Codable, Equatable, Sendable {
     /// The signing root's hybrid companion over the grant (pq-suites.md §20), from the pairing bundle.
     public let grantPqSignature: PqSignatureWire?
     public let profile: AccountBootstrapRequest.Profile
-    public let request: PushTokenRegisterRequest.Inner
-    public let signature: String                   // hex; carried, not verified
+    /// The push registration; nil when the device holds no push token yet (it registers once it has one).
+    public let request: PushTokenRegisterRequest.Inner?
+    public let signature: String?                  // hex; carried, not verified
+    /// The device's kind for the Trusted devices lists, sent when `request` is nil.
+    public let platformClass: String?
     public init(
         admit: Admit,
         admitSig: String,
@@ -1569,8 +1572,9 @@ public struct DeviceAdmitRequest: Codable, Equatable, Sendable {
         grantSignature: String,
         grantPqSignature: PqSignatureWire? = nil,
         profile: AccountBootstrapRequest.Profile,
-        request: PushTokenRegisterRequest.Inner,
-        signature: String
+        request: PushTokenRegisterRequest.Inner?,
+        signature: String?,
+        platformClass: String? = nil
     ) {
         self.admit = admit
         self.admitSig = admitSig
@@ -1580,6 +1584,7 @@ public struct DeviceAdmitRequest: Codable, Equatable, Sendable {
         self.profile = profile
         self.request = request
         self.signature = signature
+        self.platformClass = platformClass
     }
 }
 
@@ -1589,9 +1594,10 @@ public struct DeviceAdmitRequest: Codable, Equatable, Sendable {
 /// countdown from it.
 public struct DeviceAdmitResponse: Codable, Equatable, Sendable {
     public let ok: Bool
-    public let tokenId: String
+    /// Absent when the join carried no push registration.
+    public let tokenId: String?
     public let quarantineUntil: Int64?
-    public init(ok: Bool, tokenId: String, quarantineUntil: Int64?) {
+    public init(ok: Bool, tokenId: String?, quarantineUntil: Int64?) {
         self.ok = ok
         self.tokenId = tokenId
         self.quarantineUntil = quarantineUntil
@@ -3182,12 +3188,19 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         if body.admit.username.lowercased() != acct {
             throw ScreensClientError.http(status: 403, message: String(localized: "admit username / url mismatch"))
         }
-        if body.request.username.lowercased() != body.admit.username.lowercased() {
+        if let push = body.request, push.username.lowercased() != body.admit.username.lowercased() {
             throw ScreensClientError.http(status: 403, message: String(localized: "register username does not match admit"))
         }
+        if let push = body.request, push.providerToken.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw ScreensClientError.http(status: 400, message: "providerToken required")
+        }
         admittedDevices[acct, default: []].append(body)
-        let id = String(format: "tok_%06d", nextPushTokenId); nextPushTokenId += 1
-        registeredPushTokens[id] = body.request
+        var id: String?
+        if let push = body.request {
+            let next = String(format: "tok_%06d", nextPushTokenId); nextPushTokenId += 1
+            registeredPushTokens[next] = push
+            id = next
+        }
         let until = nowProvider() + Self.quarantineMs
         return DeviceAdmitResponse(ok: true, tokenId: id, quarantineUntil: until)
     }

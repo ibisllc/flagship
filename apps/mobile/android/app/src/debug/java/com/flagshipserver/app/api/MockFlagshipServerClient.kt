@@ -490,6 +490,7 @@ class MockFlagshipServerClient(
 
     override suspend fun registerPushToken(req: PushTokenRegisterRequest): PushTokenRegisterResponse {
         tick()
+        if (req.request.providerToken.isBlank()) throw HttpException(400, "providerToken required")
         val id = "tok_%06d".format(nextPushTokenId++)
         _registeredPushTokens[id] = req.request
         return PushTokenRegisterResponse(ok = true, tokenId = id)
@@ -1072,8 +1073,9 @@ class MockFlagshipServerClient(
         tick()
         lastDeviceAdmit = account to req
         if (admitShouldRejectProof) throw HttpException(401, "invalid admit proof")
-        val id = "tok_%06d".format(nextPushTokenId++)
-        _registeredPushTokens[id] = req.request
+        val push = req.request
+        if (push != null && push.providerToken.isBlank()) throw HttpException(400, "providerToken required")
+        val id = push?.let { "tok_%06d".format(nextPushTokenId++).also { id -> _registeredPushTokens[id] = it } }
         return DeviceAdmitResponse(
             ok = true,
             tokenId = id,
