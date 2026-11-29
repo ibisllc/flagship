@@ -35,13 +35,11 @@
 // name is claimed under its look-alike key and the old one is held for 30 days, redirecting to the new name. A
 // first rename within the sign-up window (`SIGNUP_RENAME_WINDOW_MS` of the account's claim) releases the old name at
 // once instead: it is the random name `.com` suggested at sign-up, which only its owner has seen (the rename is
-// refused once the account has a voi.ci page or a server, so nothing public ever pointed at it), and the apps'
-// "Choose your own account name" runs this rename straight after creating the account.
+// held as usual once the account has a live server, whose names were public), and the apps' "Choose your own account
+// name" runs this rename straight after creating the account.
 //
-// Not yet: accounts with servers. A box's FQDN, certificate, unlock lease and
-// routing all encode the owner name; moving them is transfer-a-box's
-// same-owner re-home, which isn't built or validated, so a rename is refused
-// while any server is live rather than risk a box that can't unlock.
+// An account with servers moves them in the same batch (`<server>.<old>` → `<server>.<new>`; each box follows on the
+// owner's signed order, naming doc §5 "Re-home as built"); its quantum-safe chains are carried by the renaming device.
 
 import { verifyNameChange, voiciNameProblem, type NameChange, type PaymentsConfig } from "@flagship/protocol";
 import type {
@@ -183,13 +181,6 @@ function unitsFor(deps: NameChangeDeps, priceUsd: number): number | null {
   return Math.ceil(priceUsd / deps.blind.config.unitUsd);
 }
 
-const HAS_SERVERS = "renaming an account that has servers isn't available yet";
-
-async function liveServerCount(deps: NameChangeDeps, username: string): Promise<number> {
-  const servers = await deps.servers.listForUser(username);
-  return servers.filter((s) => !s.revokedAt).length;
-}
-
 /** `POST /api/account/name-change/quote` — `{ username, newUsername }` →
  *  `{ available, kind, priceUsd }` or `{ available:false, reason }`. Public:
  *  it reveals only what the public username lookup and DNS already do.
@@ -197,7 +188,7 @@ async function liveServerCount(deps: NameChangeDeps, username: string): Promise<
  *  Without `username` it is the choose-name screen's precheck, asked as the
  *  person types before any account exists: the same answer about the name
  *  itself (format, taken, offered, the dibs hold, a name grant), without the
- *  account's own checks (same name, live servers). */
+ *  account's own checks (same name). */
 export async function handleNameChangeQuote(
   deps: NameChangeDeps,
   body: { username?: unknown; newUsername?: unknown; nameGrant?: unknown } | undefined,
@@ -217,9 +208,6 @@ export async function handleNameChangeQuote(
   }
   const a = await assessName(deps, old, body.newUsername, { liftDibs: body.nameGrant !== undefined });
   if (!a.ok) return ok({ available: false, reason: a.reason, code: a.code, ...(a.extra ?? {}) });
-  if (!precheck && (await liveServerCount(deps, old)) > 0) {
-    return ok({ available: false, reason: HAS_SERVERS, code: "has-servers" });
-  }
   if (grantPaid) return ok({ available: true, kind: a.kind, priceUsd: 0, paid: true });
   const units = unitsFor(deps, a.priceUsd);
   return ok({ available: true, kind: a.kind, priceUsd: a.priceUsd, ...(units !== null ? { units } : {}) });
@@ -284,9 +272,6 @@ export async function handleNameChange(
   );
   if (!authz.ok) return forbidden("invalid signature");
 
-  if ((await liveServerCount(deps, oldUsername)) > 0) {
-    return { status: 409, body: { error: HAS_SERVERS, code: "has-servers" } };
-  }
   if ((await deps.nameChanges.countSince(claim.aidPubHex, now - NAME_CHANGE_COOLDOWN_MS)) > 0) {
     return { status: 429, body: { error: "you can change your name once every 30 days", code: "cooldown" } };
   }
@@ -303,7 +288,9 @@ export async function handleNameChange(
   const a = await assessName(deps, oldUsername, r.newUsername, { liftDibs: grant !== null });
   if (!a.ok) return { status: a.status, body: refusalBody(a) };
   const firstRename = (await deps.nameChanges.countSince(claim.aidPubHex, 0)) === 0;
-  const signupRename = firstRename && now - userRec.claimedAt >= 0 && now - userRec.claimedAt <= SIGNUP_RENAME_WINDOW_MS;
+  // A server's names were public (DNS, certificates), so the old name is held as usual once one is live.
+  const hasServers = (await deps.servers.listForUser(oldUsername)).some((x) => !x.revokedAt);
+  const signupRename = !hasServers && firstRename && now - userRec.claimedAt >= 0 && now - userRec.claimedAt <= SIGNUP_RENAME_WINDOW_MS;
 
   // (1) Pay, then rename; refund if the rename fails. Both spends are atomic,
   // so of two racing requests with one payment only one reaches the rename.

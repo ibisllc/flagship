@@ -5737,19 +5737,11 @@ export class D1NameChangeStorage implements NameChangeStorage {
     const cols = ((await this.db.prepare("PRAGMA table_info(usernames)").all<{ name: string }>()).results ?? [])
       .map((r) => r.name);
     if (!cols.includes("username")) return { ok: false, reason: "usernames schema unreadable" };
-    // Quantum-safe trust names the account inside signed bytes (the account-irk and
-    // admin-root key bindings, every assurance-policy change), so those rows can't be
-    // rewritten; moving the account without them would drop its protection.
+    // Quantum-safe trust signs the account name in (the account-irk and admin-root bindings, every policy change):
+    // those rows stay as signed. The chains move with each server's scope below and are carried to the new name by
+    // the renaming device (assurancePolicyCarry.ts); the account's devices bind their keys again under it.
     const pqHeld = async (sql: string): Promise<boolean> =>
       !!(await this.db.prepare(sql).bind(oldName).first<{ hit: number }>());
-    if (
-      (tables.has("pq_key_bindings") &&
-        (await pqHeld("SELECT 1 AS hit FROM pq_key_bindings WHERE role IN ('account-irk', 'admin-root') AND subject_id = ?1 LIMIT 1"))) ||
-      (tables.has("assurance_policy_changes") &&
-        (await pqHeld("SELECT 1 AS hit FROM assurance_policy_changes WHERE account = ?1 LIMIT 1")))
-    ) {
-      return { ok: false, reason: "renaming an account with quantum-safe protection isn't available yet" };
-    }
     // The voi.ci page, its pieces and the sealed Messages state move with the account; the renaming device signs the
     // page's index and seals the state again under the new name. A draft post another device sent for the page is
     // signed and sealed for the old name by that device, so a rename waits until the page's drafts are published.

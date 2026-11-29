@@ -88,8 +88,9 @@ export function signedParts(r) {
 export async function bindAdminRootPq({ edSeed, mldsaSeed }, deps = {}) {
   const username = (deps.username ?? getSession()?.username ?? "").toLowerCase();
   if (!username) return null;
-  // Not while "Choose your own account name" is unfinished: `.com` refuses to rename an account whose admin root
-  // has a quantum-safe binding (it signs the name). Null leaves the record unbound, so the next use binds it.
+  // Not while "Choose your own account name" is unfinished: the binding signs the account name, so it waits for the
+  // name the account keeps (the rename's own step binds it under the new name). Null leaves the record unbound, so the
+  // next use binds it.
   if (nameChoicePendingFor(username, deps.storage)) return null;
   const f = deps.fetch ?? fetch;
   const wire = await signPqKeyBinding({ role: "admin-root", subjectId: username, issuedAt: (deps.now ?? Date.now)() }, edSeed, mldsaSeed);

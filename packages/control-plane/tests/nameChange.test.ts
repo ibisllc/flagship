@@ -244,10 +244,12 @@ describe("POST /api/account/name-change", () => {
     expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), adminRoot))).status).toBe(200);
   });
 
-  it("refuses an account with a live server (box re-home isn't built yet) and a demo account", async () => {
+  it("renames an account with a live server, holding the old name (its servers' names were public), and refuses a demo account", async () => {
     const { storage, deps, voucher } = await setup();
     await storage.servers.put({ serverDomain: "home.fresh-poppy.flagship.services", username: "fresh-poppy", identityPubKeyHex: "aa".repeat(32), registeredAt: 1 });
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change")))).status).toBe(409);
+    const r = await handleNameChange(deps, rename("acme-tools", await voucher("name-change")));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, oldNameReleased: false });
 
     const demo = await setup();
     await demo.storage.usernames.setDemo("fresh-poppy", true);
@@ -495,6 +497,7 @@ describe("the quote's precheck (no username)", () => {
     expect((await handleNameChangeQuote(deps, { newUsername: 7 })).status).toBe(400);
     expect((await handleNameChangeQuote(deps, undefined)).status).toBe(400);
     const withServers: NameChangeDeps = { ...deps, servers: { ...deps.servers, listForUser: async () => [{ revokedAt: undefined } as never] } };
-    expect((await handleNameChangeQuote(withServers, { username: "fresh-poppy", newUsername: "acme-tools" })).body).toMatchObject({ code: "has-servers" });
+    // An account with servers renames too: its servers move with it (naming doc §5).
+    expect((await handleNameChangeQuote(withServers, { username: "fresh-poppy", newUsername: "acme-tools" })).body).toMatchObject({ available: true });
   });
 });

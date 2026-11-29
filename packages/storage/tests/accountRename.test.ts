@@ -220,27 +220,45 @@ describe("D1NameChangeStorage.renameAccount", () => {
     expect(rows).toEqual([{ bytes_egress: 123 }]);
   });
 
-  it("refuses while the account's quantum-safe trust names it in signed bytes, changing nothing", async () => {
-    const one = (d: NonNullable<typeof db>, sql: string) => d.raw.prepare(sql).get() as Record<string, unknown> | undefined;
-    for (const insert of [
-      `INSERT INTO pq_key_bindings (role, subject_id, ed25519_pub_hex, mldsa_pub_hex, issued_at, signature_hex, stored_at) VALUES ('admin-root', 'fresh-poppy', '${"22".repeat(32)}', 'aa', 1, 'bb', 1)`,
-      `INSERT INTO assurance_policy_changes (scope_kind, scope_id, generation, account, change_json, suite, signature_hex, digest, prev_digest, stored_at) VALUES ('device', 'd1', 1, 'fresh-poppy', '{}', 's', 'bb', 'cc', 'dd', 1)`,
-    ]) {
-      db = createSqliteD1();
-      seed(db, "fresh-poppy");
-      db.raw.exec(insert);
-      const s = new D1NameChangeStorage(db);
-      expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({
-        ok: false,
-        reason: "renaming an account with quantum-safe protection isn't available yet",
-      });
-      expect(one(db, "SELECT account_id FROM device_identities")).toEqual({ account_id: "fresh-poppy" });
-      expect(await s.history(AID)).toEqual([]);
-    }
+  it("moves each server's policy chains to its new name and keeps the signed bindings, clearing a previous holder's", async () => {
     db = createSqliteD1();
     seed(db, "fresh-poppy");
-    db.raw.exec(`INSERT INTO pq_key_bindings (role, subject_id, ed25519_pub_hex, mldsa_pub_hex, issued_at, signature_hex, stored_at) VALUES ('device', 'dev-1', '${"33".repeat(32)}', 'aa', 1, 'bb', 1)`);
-    expect((await new D1NameChangeStorage(db).renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).ok).toBe(true);
+    const S = "home.fresh-poppy.flagship.services";
+    const ins = (t: "assurance_policy_states" | "assurance_policy_changes", kind: string, id: string, account = "fresh-poppy") =>
+      t === "assurance_policy_states"
+        ? `INSERT INTO assurance_policy_states (scope_kind, scope_id, profile, rollout, generation, head_digest, enforced_ever, updated_at) VALUES ('${kind}', '${id}', 'strict', 'enforced', 1, '${"cc".repeat(32)}', 1, 1);`
+        : `INSERT INTO assurance_policy_changes (scope_kind, scope_id, generation, account, change_json, suite, signature_hex, digest, prev_digest, stored_at) VALUES ('${kind}', '${id}', 1, '${account}', '{}', 's', 'bb', '${"cc".repeat(32)}', '${"00".repeat(32)}', 1);`;
+    db.raw.exec([
+      ins("assurance_policy_states", "installation", S),
+      ins("assurance_policy_changes", "installation", S),
+      ins("assurance_policy_states", "service", `${S}:notes`),
+      ins("assurance_policy_changes", "service", `${S}:notes`),
+      ins("assurance_policy_states", "device", "d1"),
+      ins("assurance_policy_changes", "device", "d1"),
+      // A previous holder of the new name left a chain and an account-irk binding behind.
+      ins("assurance_policy_states", "installation", "home.acme.flagship.services"),
+      ins("assurance_policy_changes", "installation", "home.acme.flagship.services", "acme"),
+      `INSERT INTO pq_key_bindings (role, subject_id, ed25519_pub_hex, mldsa_pub_hex, issued_at, signature_hex, stored_at) VALUES ('account-irk', 'acme', '${"44".repeat(32)}', 'aa', 1, 'bb', 1);`,
+      `INSERT INTO pq_key_bindings (role, subject_id, ed25519_pub_hex, mldsa_pub_hex, issued_at, signature_hex, stored_at) VALUES ('admin-root', 'fresh-poppy', '${"22".repeat(32)}', 'aa', 1, 'bb', 1);`,
+      // Another account's server with a look-alike name, and an app host, stay put.
+      ins("assurance_policy_states", "installation", "home.fresh-poppy2.flagship.services"),
+    ].join("\n"));
+    const s = new D1NameChangeStorage(db);
+    expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({ ok: true });
+    const all = (sql: string) => db!.raw.prepare(sql).all();
+    expect(all("SELECT scope_kind, scope_id FROM assurance_policy_states ORDER BY scope_kind, scope_id")).toEqual([
+      { scope_kind: "device", scope_id: "d1" },
+      { scope_kind: "installation", scope_id: "home.acme.flagship.services" },
+      { scope_kind: "installation", scope_id: "home.fresh-poppy2.flagship.services" },
+      { scope_kind: "service", scope_id: "home.acme.flagship.services:notes" },
+    ]);
+    // The rows keep the account they were signed under; the previous holder's chain is gone.
+    expect(all("SELECT scope_kind, scope_id, account FROM assurance_policy_changes ORDER BY scope_kind, scope_id")).toEqual([
+      { scope_kind: "device", scope_id: "d1", account: "fresh-poppy" },
+      { scope_kind: "installation", scope_id: "home.acme.flagship.services", account: "fresh-poppy" },
+      { scope_kind: "service", scope_id: "home.acme.flagship.services:notes", account: "fresh-poppy" },
+    ]);
+    expect(all("SELECT role, subject_id FROM pq_key_bindings ORDER BY role")).toEqual([{ role: "admin-root", subject_id: "fresh-poppy" }]);
   });
 
   it("moves the voi.ci page, its pieces and the Messages state; refuses while drafts wait, changing nothing", async () => {
