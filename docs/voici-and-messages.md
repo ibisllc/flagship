@@ -8,7 +8,7 @@ signed, content-addressed, R2-cached feed pattern reused for pages), `docs/archi
 (`flagship/hybrid-seal/v1`), `docs/share-a-server.md` §5.1 (account-key attestations),
 `docs/account-read-token.md`, `docs/service-access-gating.md` (per-app identity).
 
-Not in 0.3: visitors posting or commenting on pages, the voi.ci discovery homepage, live (WebSocket) delivery,
+Not in 0.3: visitors posting or commenting on pages (comments and reposts: §15, 0.5), the voi.ci discovery homepage, live (WebSocket) delivery,
 calls, attachments other than text and links, a shared pseudonym blocklist.
 
 ## 0. Decisions in one page
@@ -1546,3 +1546,165 @@ translations. D3 then restarts.
 - Phone endpoint: §8.2 exactly.
 - Deploy order: migration 0123 → `.com` (with `VOICI_ENABLED=off` until the apps ship; the routes answer 404) →
   store builds → `VOICI_ENABLED=on`. No box release.
+
+## 15. Comments and reposts (0.5)
+
+Status: design 2026-11-28 (release/0.5 item 7), built on `release/0.5` behind the `voiciComments` release switch
+(§15.9). Owner decisions (2026-11-20): who may comment is whoever the owner lets see the page; one "Allow comments"
+switch per post, sticky from the last choice; no approval queue; the owner can delete a comment on their own post and
+block its author; visitors can report a comment; `.com` honours takedowns. Pages are public today, so "whoever the
+page lets in" is every signed-in voi.ci visitor (a page that is limited to some people, when it exists, limits
+comments the same way).
+
+### 15.1 What the post carries
+
+Three optional post fields (§2.6), each absent unless set, so every post written before reads as it did. A reader
+older than this refuses a chunk that has one (exact keys), as with `phoneChunks`: it only matters once an owner uses
+them.
+
+```text
+comments: 1                      comments are open on this post (1 is the only value)
+repost:   <ref>                  a plain repost: text "", links [], no comments, no quote
+quote:    <ref>                  a quote post: its own text (1..2000) and its own comments
+ref = {u, pageId, postId, chunk, sha256}
+  u       the original page's username (the username rule)
+  pageId  its pageId (32 hex); postId the original post's id (32 hex)
+  chunk   the chunk number that held it (a decimal integer >= 0); sha256 that chunk's hash when it was reposted
+```
+
+A post has at most one of `repost`, `quote`. The ref is inside the reposter's signed chunk, so it is the reposter's
+signed statement; the original's text is never copied: the card is rendered from the original's own signed page (it
+can't be faked, and an edit or a deletion there shows). A plain repost has no comments of its own: its card opens the
+original's single comment stream. A quote post has its own stream. Readers resolve a ref by loading `u`'s verified
+index, checking it names `pageId`, and looking up `postId` in chunk `chunk` (chunk numbers are stable, §2.6). No page,
+a different `pageId`, a taken-down page or post, or a chunk without the post: "This post was removed". A chunk that
+can't be fetched right now: "Couldn't load this post" with Try again. `sha256` tells a reader the post changed since
+(it shows the current text).
+
+### 15.2 The comment stream
+
+`stream = H("flagship/voici-comments/v1|" + pageId + "|" + postId)`: one per post, keyed by (owner page, post id),
+shared by every plain repost of it.
+
+A comment is a web envelope (§7.1) with `kind "voici-comment"`, `audience` = pageId, `conv` = stream, `from` = the
+commenter's pseudonym P **for that page** (§6.2: per page, so a commenter can't be linked across pages), `seq` 1 (a
+comment is identified by `msgId`; `seq` is unused), `sigAlg "p256"` (the browser key B), `cred` = the voici-message cred
+(§7.1, the same sign-in: attestation, delegation with scope `voici-messages`, thread statement). The body is public,
+canonical JSON, not sealed: `{v:1, text}`, text 1..1000 code points after NFC with the bio's refusals (`commentText`).
+Body at most 4 KiB.
+
+`checkVoiciComment(envelope, ctx)` is the voici-message check with the comment's body and conv: size, schema, kind,
+audience, blocked / banned, revoked, rate hook, attestation, delegation, thread statement, `conv == stream(pageId,
+postId)`, B's signature, then freshness only when `ctx.fresh` (at `.com` on send). Refusals as §8.3 plus
+`comments-off` (the post doesn't take comments) and `no-post`.
+
+**Acceptance.** `.com` never publishes a comment on its own: it holds it as pending and wakes the owner's devices. An
+owner device (the phone, or any device holding the UMK: iOS, Android, the webapp) takes the pending list on its next
+inbox fetch, checks each comment itself (the same check, at the comment's `sentAt`; the post is in its own page copy
+with `comments: 1`; the author isn't blocked in its Messages state) and signs, with the page's owner messages signing
+key (§1):
+
+```text
+flagship/voici-comment-accept/v1|<pageId>|<postId>|<msgId>|<from>|<H(canonicalJson(envelope))>|<acceptedAt>
+```
+
+There is no approval queue: the device accepts every comment the page's rules let in, automatically, and deletes the
+rest (below). Best effort: a comment shows once an owner device has run; the visitor's own browser shows it at once
+as "Sending" (only to them).
+
+**Reading.** `GET https://<control apex>/api/voici/comments/<pageId>/<postId>?since=<cursor>` (no auth, CORS for the
+voi.ci origin, `voici-page-read` budget): `{items:[{envelope, accept}], next, open, quotedBy, removed}`, oldest
+first, 100 a page. A reader shows a comment only when `accept` verifies under the page's current `ownerSignPub`, the
+envelope's B signature verifies under its delegation's `delegatePub`, the delegation verifies under `from`, and the
+body parses (`verifyVoiciAcceptedComment`). Times are not re-checked (the owner checked them when it accepted). The
+author shows as their pseudonym name (§6.2, "Visitor 4F3A"); the owner's own apps show their local nickname.
+
+**Subscriptions.** Following a post's comments is held per browser key, like reply alerts (§8.3 "Alerts"), never by
+account: `POST /api/voici/comments/follow` `{stream, pageId, postId, op, endpoint, issuedAt, sig, cred,
+subscription?}`, sig = B over `flagship/voici-comment-follow/v1|<stream>|<op on|off>|<H(endpoint)>|<issuedAt>`. Rows
+(D1 `voici_comment_follows`): (stream, H(endpoint)) → page, subscription, B, expiresAt (the delegation's),
+lastPushedAt; at most 500 per stream, 50 streams per browser key. When a comment is accepted, `.com` claims the
+stream's rows not pushed in the last hour and sends each an RFC 8291 push `{"kind":"voici-comment","u":"<user>"}`
+(fixed text "New comments on voi.ci."); the site offers "Follow comments" after a visitor's first comment, and the
+next visit catches up from the stream in any case.
+
+**Owner devices** get a content-free push (category `messages`, kind `comment`, at most one per post per hour) when a
+comment is pending; the device accepts on wake.
+
+### 15.3 Delete and block (the owner)
+
+```text
+flagship/voici-comment-delete/v1|<pageId>|<postId>|<msgId>|<issuedAt>     Ed25519 by ownerSignPub
+```
+
+`POST /api/voici/pages/<u>/comments/delete` `{del, signature}` removes a pending or accepted comment for good (the
+row keeps only `msgId` and `deleted_at`, so a replay can't bring it back). Block is Messages' block (§9.1, the same
+signed `flagship/voici-block/v1` for the page and P): `.com` then drops that pseudonym's comments on every post of the
+page before any signature check (answering `accepted`, no oracle), and owner devices refuse them on their own copy.
+The apps' comment row offers Delete, Block author (Block also deletes that comment) and Report.
+
+### 15.4 Report (anyone) and takedown (`.com`)
+
+A comment report reuses `POST /api/voici/reports` (§9.2):
+
+```text
+flagship/voici-report/v1|comment|<pageId>|<postId>|<msgId>|<reason>|<H(note)>|<issuedAt>
+wire {kind:"comment", pageId, postId, msgId, reason, note, issuedAt, signer}   signer null or {delegation, delegationSig, sig}
+```
+
+`.com` stores it beside the comment's envelope (its attestation carries the abuse tag, so a ban works exactly as for
+a message) and the operator's queue (`npm run voici-abuse -- list`) shows it; one report per (comment, signer or
+address-free anonymous, per day). Takedown (`x-admin-secret`, `npm run voici-abuse -- takedown-comment <pageId>
+<postId> <msgId> <reason>` and `takedown-post <username> <postId> <reason>`):
+
+- **A comment**: the row becomes `taken-down`; no route serves it again, on the original or any repost (one stream).
+- **A post**: D1 `voici_post_takedowns`; its stream closes (`removed: true`, no items, sends refused `no-post`); the
+  chunk piece that holds it is deleted from R2 and purged from `files.voi.ci`; the page answer (`GET
+  /api/voici/pages/<u>`) lists `removedPosts`, and readers never show those ids, from any source (the phone's piece
+  route included); every repost and quote card of it reads "This post was removed"; `.com` refuses a cached-chunk
+  offer that holds it and a publish whose held chunks still hold it (`post-taken-down` with `postId`; the apps say
+  "Flagship removed one of your posts for breaking the rules. Delete it, then publish again.").
+- Restore (`restore-post`, `restore-comment`) reverses either.
+
+### 15.5 Quoted by
+
+At publish `.com` parses each held chunk (it already does, §3) and keeps `voici_posts(page_id, post_id, chunk,
+comments, ref_kind, ref_page, ref_post)`, replaced per held chunk (phone-only chunks keep their rows). "Quoted by N"
+is the number of live quote posts naming (pageId, postId) on pages not taken down; the comment answer carries it as
+`quotedBy`. It is a count only, never a merged thread. The same rows tell `.com` whether a post takes comments
+(`comments-off`) without opening chunks at send.
+
+### 15.6 Limits
+
+| What | Limit |
+|---|---|
+| Comment sends per IP | `voici-comment` 120/hour |
+| Comments per pseudonym on one post | 20/hour, 100/day (D1) |
+| Pending comments per page | 1,000 (then `page-busy`) |
+| Comment follows per IP | the `voici-thread` budget |
+| Reports per IP | `voici-report` (§9.4) |
+
+### 15.7 Reposting from the apps
+
+voi.ci shows Repost and Quote on every post (a repost card reposts its original); both open the app link
+`https://<control apex>/app/voici-repost#u=<u>&p=<pageId>&i=<postId>&c=<chunk>&h=<sha256>&k=repost|quote` (the
+fragment, which browsers never send). The app (iOS, Android, the webapp) loads and verifies the original, shows it as
+the card, and writes the post into the owner's page (admin device: publishes; other devices: a draft, §5.2).
+The "Allow comments" switch in every post composer is remembered per device (the last choice; on the first time).
+
+### 15.8 What this tells whom
+
+- A commenter's identity toward a page is that page's pseudonym P, the same the owner sees in Messages; another page's
+  owner can't link it (per page). Comments are public, so anyone reading the page sees "Visitor 4F3A" and the text.
+- `.com` sees which pseudonym commented on which post (public anyway) and, for a follow, a push endpoint for B (as
+  reply alerts, §8.3).
+- A repost tells the original's readers nothing; `.com` counts quotes, which are public posts.
+
+### 15.9 Release switch and deploy
+
+`release/version.json` `voiciComments` (carried by `check-versions.mjs --write` to the webapp, iOS and Android, which
+hide every comment and repost control while it is off) and `VOICI_COMMENTS` on `.com` (`on`/`off`; off: the comment,
+follow and comment-moderation routes answer 404 `comments-off`, the page answer says `comments: false` and the site
+hides the controls). Order: D1 **0170** → `.com` → store builds → both switches on. Vectors:
+`packages/protocol/test-vectors/voici-comments/vectors.json` (TS, webapp/flagship-web, Swift, Kotlin), generated by
+`tools/voici-comments-vectors.ts`.

@@ -97,7 +97,10 @@ over once "let's start 0.5" is said.
   Android) carries too (C7): after the binding pass that follows the rename, and from Settings, Quantum-safe protection
   ("Move protection to the new name"), signed hybrid by the admin root's bound PQ half, else as its own admin device
   (`admin-device`, the device's PQ key; `.com` and the box check its grant under the new name). Left: the live gym
-  run; an admin phone that did not rename carries as its device only once item 4 re-mints its grant.
+  run. (Checked 2026-11-28: the renaming
+  browser already re-mints every other device's grant under the new name, admin grants under the admin root, since
+  C4 step 4 (`remintOtherDeviceGrants`); phones rename only at sign-up, alone on the account. So an admin phone that
+  did not rename already carries as its admin device.)
   1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
