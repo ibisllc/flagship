@@ -37,6 +37,7 @@ import {
   upkeepAdminRootPin,
 } from "./accountKeyChange.js";
 import { rememberAdminGrant } from "./adminByGrant.js";
+import { rolloverProgress, runIdentityRollovers } from "./identityRollover.js";
 import { isAdminRootKey } from "./keyCustody.js";
 import { tr } from "./i18n.js";
 
@@ -102,9 +103,34 @@ export async function afterRotation({ username, oldUmk, newUmk, rotation, rekeys
   // Tried again on the next pass with the retired key this browser keeps.
   write(RESEAL_PREFIX, username, failed === null || failed.length ? reseal : null);
   await repairOwnSessions(username, list).catch(() => null);
+  await moveOtherPeoplesPlaces(username, rotation.toEpoch).catch(() => null);
 }
 
 const RESEAL_PREFIX = "flagship.diskKeyReseal.";
+const ROLLOVER_PREFIX = "flagship.identityRolloverEpoch.";
+
+/**
+ * Move this browser's place on other people's servers and apps to the new account key (docs/account-key-rotation.md
+ * "Other owners' servers"): every share in "Shared with me" and every app it joined. Runs after a change this
+ * browser made or took, then on each pass until each one moved.
+ */
+export async function moveOtherPeoplesPlaces(username, toEpoch = read(ROLLOVER_PREFIX, username)?.toEpoch) {
+  const session = getSession();
+  const profile = getActiveProfile();
+  if (!(session?.umk instanceof Uint8Array) || !profile?.deviceId || typeof toEpoch !== "number") return null;
+  const retired = retiredUmksFor(session.umk);
+  if (!retired.length) return null;
+  write(ROLLOVER_PREFIX, username, { toEpoch });
+  const res = await runIdentityRollovers({ username: String(username).toLowerCase(), deviceId: profile.deviceId, umk: session.umk, retiredUmks: retired, toEpoch });
+  if (res.total > 0 && res.moved >= res.total) write(ROLLOVER_PREFIX, username, null);
+  return res;
+}
+
+/** The progress card's count of places moved on other people's servers, while some still wait. */
+export function otherPlacesProgress(username) {
+  const t = read(ROLLOVER_PREFIX, username)?.toEpoch;
+  return typeof t === "number" ? rolloverProgress(username, t) : null;
+}
 
 /** A disk-key reseal that did not finish, done with the retired account key for that change. */
 async function retryDiskReseal(username, umk) {
@@ -245,6 +271,8 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
       await flushServerRekeys(String(profile.accountId).toLowerCase()).catch(() => null);
       await retryDiskReseal(String(profile.accountId).toLowerCase(), getSession().umk).catch(() => null);
       await resendLostRekeys(profile.accountId).catch(() => []);
+      // Places on other people's servers and apps that have not moved yet (a server that was off).
+      if (read(ROLLOVER_PREFIX, profile.accountId)) await moveOtherPeoplesPlaces(profile.accountId).catch(() => null);
       const own = isAdminRootKey(session.adminRootSeed) ? await adminRootPubHex(session.adminRootSeed) : null;
       const before = keyChangeWaiting(profile.accountId);
       const res = await receiveAccountKey({ session: getSession(), profile }, { ...deps, ownAdminRootPubHex: own });
@@ -254,6 +282,8 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
         await updateSelfDisplayName(tr("This browser"), null).catch(() => {});
         // Every server ended its sessions at the change: pair this browser again under the new key.
         await repairOwnSessions(String(profile.accountId).toLowerCase()).catch(() => null);
+        // Its shares and the apps it joined on other people's servers move to the new keys too.
+        if (typeof res.toEpoch === "number") await moveOtherPeoplesPlaces(profile.accountId, res.toEpoch).catch(() => null);
         write(WAITING_PREFIX, profile.accountId, null);
         emit("updated", ACCOUNT_KEY_COPY.bannerDone);
       } else if (res.state === "current" && before) {

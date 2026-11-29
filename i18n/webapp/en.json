@@ -16570,6 +16570,10 @@
     "en": "Servers on the new key: {0} of {1}",
     "ctx": "webapp/lib/accountKeyChange.js:71"
   },
+  "Shared servers and apps of other people on the new key: {0} of {1}": {
+    "en": "Shared servers and apps of other people on the new key: {0} of {1}",
+    "ctx": "webapp/lib/accountKeyChange.js:72"
+  },
   "Waiting for {0}": {
     "en": "Waiting for {0}",
     "ctx": "webapp/lib/accountKeyChange.js:72"

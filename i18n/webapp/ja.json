@@ -4068,6 +4068,7 @@
   "Account key change": "アカウントのキーの変更",
   "Devices updated: {0} of {1}": "更新済みのデバイス：{1} 台中 {0} 台",
   "Servers on the new key: {0} of {1}": "新しいキーのサーバー：{1} 台中 {0} 台",
+  "Shared servers and apps of other people on the new key: {0} of {1}": "新しいキーに移った、ほかの人の共有サーバーとアプリ：{1} 件中 {0} 件",
   "Waiting for {0}": "{0} を待っています",
   "Still to do on {0}: {1}": "{0} で残っている作業：{1}",
   "Retry": "再試行",

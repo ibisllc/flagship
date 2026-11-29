@@ -33,6 +33,8 @@ import {
   keyChangeWaiting,
   onAccountKeyState,
   recoveryOffAfterKeyChange,
+  moveOtherPeoplesPlaces,
+  otherPlacesProgress,
   resendLostRekeys,
   rotationInProgress,
   runAccountKeyUpkeep,
@@ -204,6 +206,7 @@ export function progressHtml(progress, { recoveryOff }) {
   if (progress) {
     parts.push(`<p class="note small" data-devices>${escapeHtml(ACCOUNT_KEY_COPY.devicesUpdated(progress.devices.updated, progress.devices.total))}</p>`);
     parts.push(`<p class="note small" data-servers>${escapeHtml(ACCOUNT_KEY_COPY.serversUpdated(progress.servers.updated, progress.servers.total))}</p>`);
+    if (progress.others) parts.push(`<p class="note small" data-others>${escapeHtml(ACCOUNT_KEY_COPY.othersUpdated(progress.others.updated, progress.others.total))}</p>`);
     for (const name of progress.servers.waiting) parts.push(`<p class="note small" data-waiting>${escapeHtml(ACCOUNT_KEY_COPY.waitingFor(name))}</p>`);
     if (!rotationComplete(progress)) parts.push(`<button class="secondary mt-2" data-key-change-retry>${escapeHtml(ACCOUNT_KEY_COPY.retry)}</button>`);
   }
@@ -230,7 +233,7 @@ export async function renderAccountKeyProgress() {
   if (marker) {
     const directory = await fetchDecryptedDirectory().catch(() => null);
     const statuses = await fetchServerKeyStatuses(await accountPods(u), { screensFetchForPod });
-    progress = rotationProgress({ keyEpoch: marker.keyEpoch, kept: marker.kept, selfProfiles: directory?.selfProfiles ?? [], serverStatuses: statuses });
+    progress = rotationProgress({ keyEpoch: marker.keyEpoch, kept: marker.kept, selfProfiles: directory?.selfProfiles ?? [], serverStatuses: statuses, others: otherPlacesProgress(u) });
     if (rotationComplete(progress)) clearRotationProgress(u);
   }
   return progressHtml(progress, { recoveryOff });
@@ -241,7 +244,10 @@ export function bindAccountKeyProgress(root, rerender) {
   // Retry sends again what a server still reports due (a re-key lost between the change and the outbox).
   root.querySelector("[data-key-change-retry]")?.addEventListener("click", () => {
     const u = String(getActiveProfile()?.accountId ?? "").toLowerCase();
-    void resendLostRekeys(u).catch(() => []).finally(() => rerender());
+    void resendLostRekeys(u)
+      .catch(() => [])
+      .then(() => moveOtherPeoplesPlaces(u).catch(() => null))
+      .finally(() => rerender());
   });
   root.querySelector("[data-key-change-recovery]")?.addEventListener("click", () => show("view-recovery"));
 }

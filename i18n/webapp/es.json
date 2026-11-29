@@ -4068,6 +4068,7 @@
   "Account key change": "Cambio de clave de la cuenta",
   "Devices updated: {0} of {1}": "Dispositivos actualizados: {0} de {1}",
   "Servers on the new key: {0} of {1}": "Servidores con la nueva clave: {0} de {1}",
+  "Shared servers and apps of other people on the new key: {0} of {1}": "Servidores compartidos y apps de otras personas con la nueva clave: {0} de {1}",
   "Waiting for {0}": "Esperando a {0}",
   "Still to do on {0}: {1}": "Pendiente en {0}: {1}",
   "Retry": "Reintentar",

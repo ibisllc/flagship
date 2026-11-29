@@ -4068,6 +4068,7 @@
   "Account key change": "账户密钥更改",
   "Devices updated: {0} of {1}": "已更新的设备：{0}/{1}",
   "Servers on the new key: {0} of {1}": "使用新密钥的服务器：{0}/{1}",
+  "Shared servers and apps of other people on the new key: {0} of {1}": "已使用新密钥的他人共享服务器和应用：{0}/{1}",
   "Waiting for {0}": "正在等待 {0}",
   "Still to do on {0}: {1}": "{0} 上仍需完成：{1}",
   "Retry": "重试",

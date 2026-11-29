@@ -70,6 +70,7 @@ export const ACCOUNT_KEY_COPY = Object.freeze({
   progressTitle: tr("Account key change"),
   devicesUpdated: (n, total) => tr("Devices updated: {0} of {1}", n, total),
   serversUpdated: (n, total) => tr("Servers on the new key: {0} of {1}", n, total),
+  othersUpdated: (n, total) => tr("Shared servers and apps of other people on the new key: {0} of {1}", n, total),
   waitingFor: (name) => tr("Waiting for {0}", name),
   retry: tr("Retry"),
   recoveryOff: tr("Cloud recovery is off since the account key changed. Set it up again."),
@@ -315,7 +316,7 @@ export function openDeliveryForHop({ rotation, deliveries, self, secrets }) {
  * profile at the hop, and each device publishes its own again under the new key). A server counts once it
  * verified the change and replaced every key it held from the old account key (`rekeyDue` empty).
  */
-export function rotationProgress({ keyEpoch, kept, selfProfiles, serverStatuses }) {
+export function rotationProgress({ keyEpoch, kept, selfProfiles, serverStatuses, others = null }) {
   const ids = new Set((selfProfiles ?? []).map((p) => p.deviceId));
   const keptIds = (kept ?? []).map((k) => k.deviceId);
   const servers = serverStatuses ?? [];
@@ -329,12 +330,14 @@ export function rotationProgress({ keyEpoch, kept, selfProfiles, serverStatuses 
       total: servers.length,
       waiting: servers.filter((s) => !on.includes(s)).map((s) => s.name),
     },
+    // This browser's shares and apps on other people's servers (identityRollover.js), when it has any.
+    ...(others && others.total > 0 ? { others: { updated: others.moved, total: others.total } } : {}),
   };
 }
 
 /** True when the progress card has nothing left to show. */
 export function rotationComplete(p) {
-  return p.devices.updated >= p.devices.total && p.servers.updated >= p.servers.total;
+  return p.devices.updated >= p.devices.total && p.servers.updated >= p.servers.total && (!p.others || p.others.updated >= p.others.total);
 }
 
 // ── IO ─────────────────────────────────────────────────────────────────────
