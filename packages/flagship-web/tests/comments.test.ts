@@ -42,12 +42,15 @@ describe("flagship-web comments", () => {
     let asked = "";
     const fetch = (async (url: string) => {
       asked = url;
-      return json({ items: [V.accept.item, bad], next: "7", more: false, open: true, removed: false, quotedBy: 2 });
+      return json({ items: [V.accept.item, bad, V.ownerComment.item], next: "7", more: false, open: true, removed: false, quotedBy: 2 });
     }) as unknown as typeof globalThis.fetch;
     const r = await W.fetchVoiciComments({ apiBase: "https://flagshipserver.com", pageId: V.keys.pageId, postId: V.keys.postId, ownerSignPub: V.keys.ownerSignPub, fetch });
     expect(asked).toBe(`https://flagshipserver.com/api/voici/comments/${V.keys.pageId}/${V.keys.postId}?since=`);
     expect(r).toMatchObject({ ok: true, next: "7", open: true, quotedBy: 2 });
-    expect(r.ok && r.items).toEqual([{ msgId: V.comment.envelope.msgId, from: V.keys.pseudonymPub, text: V.comment.text, sentAt: V.t0 }]);
+    expect(r.ok && r.items).toEqual([
+      { msgId: V.comment.envelope.msgId, from: V.keys.pseudonymPub, text: V.comment.text, sentAt: V.t0, owner: false },
+      { msgId: V.ownerComment.comment.msgId, from: V.keys.ownerSignPub, text: V.ownerComment.comment.text, sentAt: V.ownerComment.comment.sentAt, owner: true },
+    ]);
   });
 
   it("the page's meta: removed posts, quoted-by counts and the current names of referenced pages", async () => {

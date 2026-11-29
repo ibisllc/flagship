@@ -3,7 +3,7 @@
  "files": {
   "app.js": "5eca1f5d3a571cc3f4f8a4949c86e237384c31a92c9395a5aed31cd330defafa",
   "call.js": "abaabe15c25ed48a52c9fcce6cd31311ea0d1f1c7d80354cc491a6f630ffb4c8",
-  "comments.js": "85efcd9ea394cc8c1a34f53779da2b42e1eaa664d17cf7c288edcb267e7174d8",
+  "comments.js": "d924c931cf7f0b5853f15d9ebf20ad4c4937aac46836a728e48aa818589d9873",
   "config.js": "1f0a2c02033730528d0529b8363702dbcc804eaf7ce6924447c219b69b28f6d4",
   "dom.js": "faa65e667ee1fcbf999e0ff12098726863ba477c083bc7f67a2bf4f3c73c2b3a",
   "favicon.svg": "681d17250cf4c5dd68f3122ec6dc9d8aab8c7d3c83e8318561350ded950d6cf2",
@@ -12,7 +12,7 @@
   "flagship-web/callModes.js": "df022fa00fdcdd31be19f10bbe0e0fb45b5496f370acd2fbc5e451db284335d5",
   "flagship-web/callProtocol.js": "66ba8741ebb5e23fa31d4b13952bf53bfe41b16746c4045e0444b32517af108b",
   "flagship-web/callWorker.js": "b3e20623c56d25b2114e6b940471ba8d3dec03008782d3e49b5a368c2e1d2feb",
-  "flagship-web/comments.js": "a939a24eedc1bb702b87c1e020ba3d5f84c2458f1e6e04650b1c2de0504262ec",
+  "flagship-web/comments.js": "3a29766302938effa9528a7b81f4e5027f4354a04dda2785a3d888eb54c25763",
   "flagship-web/deliver.js": "7675fa4aefe7af0e6e2a4738e44fc6c63891a455b0d7a5164ad6e513526eda83",
   "flagship-web/envelope.js": "a90463eb195d2eca0366624cd65d42ce730213c29218aece8f9ec5bcdf302cc5",
   "flagship-web/handoff.js": "bcf215414bf689c91f33ae83b531cf9e3c6acc67f9a35f0617f9abf4a588383c",
@@ -20,7 +20,7 @@
   "flagship-web/pipeCrypto.js": "8ee6c0ae0029ecadc1d63657b01b606809cab4872b7cfe8d0bb527a55b943f83",
   "flagship-web/proto/lib/edKey.js": "a5398753cd6af41f289c0f9c0fbea9dea6973bd9af76035ea07ac93588c53296",
   "flagship-web/proto/lib/voiciCallHandoff.js": "98f7eeb6e61f1d516cebfa864fe18eef109dca67d4e54fc3c0fa4be2b2a02609",
-  "flagship-web/proto/lib/voiciComments.js": "03713f8ef43c04213540ddc5ab6f2118f5fc4f676a296ec71cf0b07f81d38070",
+  "flagship-web/proto/lib/voiciComments.js": "5f1afb0eb71420019ef8b2a0d71938d0bb3ffafcb478ca71a6cf979c4f577655",
   "flagship-web/proto/lib/voiciCore.js": "8ba9a4e28734c805bc5c7a844dad4c61424d40bfb51db60864995662d4b98d9c",
   "flagship-web/proto/lib/voiciMessages.js": "0cc18093714448d258a591c645716409a307bc67761d1c166a3962ad02d15940",
   "flagship-web/proto/lib/voiciPage.js": "47b5cdadfe24fc2bc3307a81243b6fc17f4bbaaac83c714ed1721375d46dc9a8",
@@ -42,7 +42,7 @@
   "report.js": "81f7cc38f3a6a231635bc13049a6dcf017fe5b4223f0df4349105af14f152a2e",
   "share-card.jpg": "281be0edf4daa9b24b172166e533c327bd07af087638b36d19b4c992df447b1d",
   "sheet.js": "a875be200121ce81155d5a6ca3a73c933462aa3f751d1ea7069a235d6fbd5736",
-  "strings.js": "c8b791b607c997e1eac925630eafe9f2bc72b5cf2663920a2ac6482bc8af5344",
+  "strings.js": "39cd589f35dd581ca90dade690803027b4940fac3510d05258667e987a5cf5bb",
   "style.css": "493c0dd140949aa8f70942d9373335e2b9ddba4ef1288521a3e9584fc12b25f1",
   "sw.js": "0aabc07d417f46b6635f9dde63c99adc9000af349d16f40b430fbda6f6925b05"
  }

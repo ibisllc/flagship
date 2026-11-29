@@ -383,9 +383,11 @@ function commentSummary(r: CommentReportRow) {
   };
 }
 
-/** The comment's text, read from its public body (comments are not sealed). */
+/** The comment's text, read from its public body (comments are not sealed), or the page owner's own comment's. */
 function commentText(envelopeJson: string): string | null {
   try {
+    const owner = (JSON.parse(envelopeJson) as { owner?: { text?: unknown } }).owner;
+    if (owner && typeof owner.text === "string") return owner.text;
     const b64 = (JSON.parse(envelopeJson) as { bodyB64?: unknown }).bodyB64;
     const bytes = b64Decode(b64);
     return bytes ? ((JSON.parse(new TextDecoder().decode(bytes)) as { text?: string }).text ?? null) : null;

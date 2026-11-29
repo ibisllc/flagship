@@ -11,6 +11,8 @@ import {
   signVoiciCommentAccept,
   signVoiciCommentDelete,
   signVoiciCommentFollowP256,
+  signVoiciOwnerComment,
+  verifyVoiciStreamItem,
   signWebEnvelopeP256,
   verifyVoiciAcceptedComment,
   voiciCommentBodyBytes,
@@ -25,6 +27,7 @@ import {
   handleVoiciCommentSend,
   handleVoiciCommentsAccept,
   handleVoiciCommentsRead,
+  handleVoiciOwnerComment,
   handleVoiciGetPage,
   handleVoiciPieceUpload,
   handleVoiciPublish,
@@ -96,6 +99,29 @@ describe("voi.ci comments on .com", () => {
       [w.quote.id, false, "quote"],
     ]);
     expect(await w.comments.quoteCount("aa".repeat(16), "bb".repeat(16))).toBe(1);
+  });
+
+  it("the owner's own comment: stored accepted, never pending, readers verify it under the page key", async () => {
+    const w = await world();
+    const c = { pageId: PAGE_ID, postId: w.open.id, msgId: "c5".repeat(16), text: "Thanks for reading!", sentAt: T0 };
+    const sig = signVoiciOwnerComment(c, ownerSign.seed);
+    expect((await handleVoiciOwnerComment(w.owner, USER, { owner: c, signature: sig })).body).toMatchObject({ ok: true, status: "accepted" });
+    expect((await w.comments.listPending(PAGE_ID, 0, 10)).length).toBe(0);
+    const read = await handleVoiciCommentsRead(w.deps, PAGE_ID, w.open.id, "");
+    const items = (read.body as { items: unknown[] }).items;
+    expect(items).toEqual([{ owner: c, signature: sig }]);
+    expect(verifyVoiciStreamItem(items[0], { pageId: PAGE_ID, postId: w.open.id, ownerSignPub: hex(ownerSign.publicKey) })).toMatchObject({ owner: true, text: c.text });
+    // Another key, a closed post, a stale time: refused.
+    const other = { ...c, msgId: "c6".repeat(16) };
+    expect((await handleVoiciOwnerComment(w.owner, USER, { owner: other, signature: signVoiciOwnerComment(other, w.v.pseud.seed) })).status).toBe(403);
+    const shut = { ...c, msgId: "c7".repeat(16), postId: w.closed.id };
+    expect((await handleVoiciOwnerComment(w.owner, USER, { owner: shut, signature: signVoiciOwnerComment(shut, ownerSign.seed) })).body).toMatchObject({ code: "comments-off" });
+    const old = { ...c, msgId: "c8".repeat(16), sentAt: T0 - 3_600_000 };
+    expect((await handleVoiciOwnerComment(w.owner, USER, { owner: old, signature: signVoiciOwnerComment(old, ownerSign.seed) })).body).toMatchObject({ code: "stale" });
+    // The owner deletes it like any other.
+    const del = { pageId: PAGE_ID, postId: w.open.id, msgId: c.msgId, issuedAt: T0 };
+    expect((await handleVoiciCommentDelete(w.owner, USER, { del, signature: signVoiciCommentDelete(del, ownerSign.seed) })).status).toBe(200);
+    expect(((await handleVoiciCommentsRead(w.deps, PAGE_ID, w.open.id, "")).body as { items: unknown[] }).items).toEqual([]);
   });
 
   it("pending until the owner accepts; readers verify the accept; one wake while comments wait", async () => {

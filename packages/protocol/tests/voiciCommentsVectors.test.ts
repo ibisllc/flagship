@@ -36,6 +36,9 @@ describe("voici comments vectors", () => {
     const again = P.signVoiciCommentAccept(V.comment.envelope, V.keys.postId, V.accept.accept.acceptedAt, P.hexToBytes(V.keys.ownerSignSeed));
     expect(again).toEqual({ accept: V.accept.accept, signature: V.accept.signature });
     for (const c of V.readerChecks) expect(P.verifyVoiciAcceptedComment(c.item, c.want).ok, c.name).toBe(c.ok);
+    expect(dec.decode(P.canonicalVoiciOwnerComment(V.ownerComment.comment))).toBe(V.ownerComment.canonical);
+    expect(P.signVoiciOwnerComment(V.ownerComment.comment, P.hexToBytes(V.keys.ownerSignSeed))).toBe(V.ownerComment.signature);
+    for (const c of V.ownerChecks) expect(P.verifyVoiciOwnerComment(c.item, c.want).ok, c.name).toBe(c.ok);
     expect(dec.decode(P.canonicalVoiciCommentDelete(V.delete.del))).toBe(V.delete.canonical);
     expect(P.signVoiciCommentDelete(V.delete.del, P.hexToBytes(V.keys.ownerSignSeed))).toBe(V.delete.signature);
     for (const c of V.deleteChecks) expect(P.verifyVoiciCommentDelete(c.del, c.signature, c.ownerSignPub) !== null, c.name).toBe(c.ok);

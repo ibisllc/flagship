@@ -44,7 +44,8 @@ export function commentsPanel(ctx, post, open) {
         doc,
         "p",
         { class: "comment-head" },
-        h(doc, "span", { class: "comment-author" }, visitorName(lib, c.from)),
+        h(doc, "span", { class: "comment-author" }, c.owner ? page.profile.displayName : visitorName(lib, c.from)),
+        c.owner ? h(doc, "span", { class: "tag" }, t("Author")) : null,
         h(doc, "time", { datetime: new Date(c.sentAt).toISOString() }, formatDate(c.sentAt)),
         sending ? h(doc, "span", { class: "tag tag-pending" }, t("Sending")) : null,
         sending

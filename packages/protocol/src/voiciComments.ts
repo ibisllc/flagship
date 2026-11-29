@@ -10,6 +10,8 @@
  *   accept   flagship/voici-comment-accept/v1|<pageId>|<postId>|<msgId>|<from>|<H(canonicalJson(envelope))>|<acceptedAt>
  *            Ed25519 by the page's ownerSignPub
  *   delete   flagship/voici-comment-delete/v1|<pageId>|<postId>|<msgId>|<issuedAt>, Ed25519 by ownerSignPub
+ *   owner    flagship/voici-owner-comment/v1|<pageId>|<postId>|<msgId>|<H(UTF-8 text)>|<sentAt>, Ed25519 by ownerSignPub:
+ *            the page owner's own comment, item {owner:{pageId, postId, msgId, text, sentAt}, signature}
  *   follow   flagship/voici-comment-follow/v1|<stream>|<on|off>|<endpointHash>|<issuedAt>, P-256 by B
  *   report   flagship/voici-report/v1|comment|<pageId>|<postId>|<msgId>|<reason>|<H(UTF-8 note)>|<issuedAt>,
  *            P-256 by B when signed (signer {delegation, delegationSig, sig}), else anonymous
@@ -48,6 +50,7 @@ export const TAG_VOICI_COMMENTS = "flagship/voici-comments/v1";
 export const TAG_VOICI_COMMENT_ACCEPT = "flagship/voici-comment-accept/v1";
 export const TAG_VOICI_COMMENT_DELETE = "flagship/voici-comment-delete/v1";
 export const TAG_VOICI_COMMENT_FOLLOW = "flagship/voici-comment-follow/v1";
+export const TAG_VOICI_OWNER_COMMENT = "flagship/voici-owner-comment/v1";
 export const VOICI_COMMENT_KIND = "voici-comment";
 export const VOICI_COMMENT_MAX_CHARS = 1000;
 export const VOICI_COMMENT_MAX_BODY_BYTES = 4 * 1024;
@@ -256,6 +259,69 @@ export function verifyVoiciAcceptedComment(
   if (!ed25519VerifyHex(env.cred.delegationSig, canonicalWebDelegation(del), env.from)) return { ok: false };
   if (!verifyWebEnvelopeSignature(env, del.delegatePub)) return { ok: false };
   return { ok: true, envelope: env, body, accept };
+}
+
+// ── the owner's own comment ────────────────────────────────────────────────
+
+/**
+ * The page owner commenting under their own post (§15.2 "The owner's comments"): no pseudonym, browser key or
+ * accept, just the owner key's signature, which a reader checks under the page's ownerSignPub as it checks accepts.
+ */
+export interface VoiciOwnerComment {
+  pageId: string;
+  postId: string;
+  msgId: string;
+  text: string;
+  sentAt: number;
+}
+
+export function canonicalVoiciOwnerComment(c: VoiciOwnerComment): Bytes {
+  need(
+    isLowerHex(c.pageId, 16) && isLowerHex(c.postId, 16) && isLowerHex(c.msgId, 16) && checkVoiciCommentText(c.text) === null && isTime(c.sentAt),
+    TAG_VOICI_OWNER_COMMENT,
+  );
+  return enc([TAG_VOICI_OWNER_COMMENT, c.pageId, c.postId, c.msgId, sha256Hex(c.text), String(c.sentAt)].join("|"));
+}
+
+export function signVoiciOwnerComment(c: VoiciOwnerComment, ownerSignSeed: Bytes): string {
+  return hex(ed.sign(canonicalVoiciOwnerComment(c), ownerSignSeed));
+}
+
+export function parseVoiciOwnerComment(v: unknown): VoiciOwnerComment | null {
+  if (!exactKeys(v, ["pageId", "postId", "msgId", "text", "sentAt"])) return null;
+  const c = v as unknown as VoiciOwnerComment;
+  try {
+    canonicalVoiciOwnerComment(c);
+  } catch {
+    return null;
+  }
+  return { pageId: c.pageId, postId: c.postId, msgId: c.msgId, text: c.text, sentAt: c.sentAt };
+}
+
+/** A stream item {owner, signature}: the owner's comment on (pageId, postId), signed by the page's current ownerSignPub. */
+export function verifyVoiciOwnerComment(item: unknown, want: { pageId: string; postId: string; ownerSignPub: string }): { ok: true; comment: VoiciOwnerComment } | { ok: false } {
+  if (!exactKeys(item, ["owner", "signature"]) || typeof item.signature !== "string") return { ok: false };
+  const c = parseVoiciOwnerComment(item.owner);
+  if (!c || c.pageId !== want.pageId || c.postId !== want.postId) return { ok: false };
+  return ed25519VerifyHex(item.signature, canonicalVoiciOwnerComment(c), want.ownerSignPub) ? { ok: true, comment: c } : { ok: false };
+}
+
+/** One row a reader shows, from either kind of stream item; null when it doesn't verify. `owner` marks the page owner's. */
+export interface VoiciStreamComment {
+  msgId: string;
+  from: string;
+  text: string;
+  sentAt: number;
+  owner: boolean;
+}
+
+export function verifyVoiciStreamItem(item: unknown, want: { pageId: string; postId: string; ownerSignPub: string }): VoiciStreamComment | null {
+  if (isObj(item) && "owner" in item) {
+    const o = verifyVoiciOwnerComment(item, want);
+    return o.ok ? { msgId: o.comment.msgId, from: want.ownerSignPub, text: o.comment.text, sentAt: o.comment.sentAt, owner: true } : null;
+  }
+  const v = verifyVoiciAcceptedComment(item, want);
+  return v.ok ? { msgId: v.envelope.msgId, from: v.envelope.from, text: v.body.text, sentAt: v.envelope.sentAt, owner: false } : null;
 }
 
 // ── delete ─────────────────────────────────────────────────────────────────

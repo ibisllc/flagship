@@ -6,7 +6,9 @@
 // Exported API: TAG_VOICI_COMMENTS, TAG_VOICI_COMMENT_ACCEPT, TAG_VOICI_COMMENT_DELETE, TAG_VOICI_COMMENT_FOLLOW,
 // VOICI_COMMENT_KIND, VOICI_COMMENT_MAX_CHARS, VOICI_COMMENT_MAX_BODY_BYTES, voiciCommentStream, checkVoiciCommentText,
 // voiciCommentBodyBytes, parseVoiciCommentBody, checkVoiciComment, voiciCommentHash, canonicalVoiciCommentAccept,
-// signVoiciCommentAccept, parseVoiciCommentAccept, verifyVoiciAcceptedComment, canonicalVoiciCommentDelete,
+// signVoiciCommentAccept, parseVoiciCommentAccept, verifyVoiciAcceptedComment, TAG_VOICI_OWNER_COMMENT,
+// canonicalVoiciOwnerComment, signVoiciOwnerComment, parseVoiciOwnerComment, verifyVoiciOwnerComment,
+// verifyVoiciStreamItem, canonicalVoiciCommentDelete,
 // signVoiciCommentDelete, verifyVoiciCommentDelete, canonicalVoiciCommentFollow, verifyVoiciCommentFollow,
 // canonicalVoiciCommentReport.
 
@@ -39,6 +41,7 @@ export const TAG_VOICI_COMMENTS = "flagship/voici-comments/v1";
 export const TAG_VOICI_COMMENT_ACCEPT = "flagship/voici-comment-accept/v1";
 export const TAG_VOICI_COMMENT_DELETE = "flagship/voici-comment-delete/v1";
 export const TAG_VOICI_COMMENT_FOLLOW = "flagship/voici-comment-follow/v1";
+export const TAG_VOICI_OWNER_COMMENT = "flagship/voici-owner-comment/v1";
 export const VOICI_COMMENT_KIND = "voici-comment";
 export const VOICI_COMMENT_MAX_CHARS = 1000;
 export const VOICI_COMMENT_MAX_BODY_BYTES = 4 * 1024;
@@ -185,6 +188,47 @@ export function verifyVoiciAcceptedComment(item, want) {
   if (!ed25519VerifyHex(env.cred.delegationSig, canonicalWebDelegation(del), env.from)) return { ok: false };
   if (!verifyWebEnvelopeSignature(env, del.delegatePub)) return { ok: false };
   return { ok: true, envelope: env, body, accept };
+}
+
+/** The page owner's own comment (§15.2): {pageId, postId, msgId, text, sentAt}, Ed25519 by the page's owner key. */
+export function canonicalVoiciOwnerComment(c) {
+  need(
+    isLowerHex(c.pageId, 16) && isLowerHex(c.postId, 16) && isLowerHex(c.msgId, 16) && checkVoiciCommentText(c.text) === null && isTime(c.sentAt),
+    TAG_VOICI_OWNER_COMMENT,
+  );
+  return enc([TAG_VOICI_OWNER_COMMENT, c.pageId, c.postId, c.msgId, sha256Hex(c.text), String(c.sentAt)].join("|"));
+}
+
+export function signVoiciOwnerComment(c, ownerSignSeed) {
+  return ed25519SignHex(canonicalVoiciOwnerComment(c), ownerSignSeed);
+}
+
+export function parseVoiciOwnerComment(v) {
+  if (!exactKeys(v, ["pageId", "postId", "msgId", "text", "sentAt"])) return null;
+  try {
+    canonicalVoiciOwnerComment(v);
+  } catch {
+    return null;
+  }
+  return { pageId: v.pageId, postId: v.postId, msgId: v.msgId, text: v.text, sentAt: v.sentAt };
+}
+
+/** A stream item {owner, signature}; want = {pageId, postId, ownerSignPub}. */
+export function verifyVoiciOwnerComment(item, want) {
+  if (!exactKeys(item, ["owner", "signature"]) || typeof item.signature !== "string") return { ok: false };
+  const c = parseVoiciOwnerComment(item.owner);
+  if (!c || c.pageId !== want.pageId || c.postId !== want.postId) return { ok: false };
+  return ed25519VerifyHex(item.signature, canonicalVoiciOwnerComment(c), want.ownerSignPub) ? { ok: true, comment: c } : { ok: false };
+}
+
+/** Either kind of stream item as one row {msgId, from, text, sentAt, owner}, or null when it doesn't verify. */
+export function verifyVoiciStreamItem(item, want) {
+  if (isObj(item) && "owner" in item) {
+    const o = verifyVoiciOwnerComment(item, want);
+    return o.ok ? { msgId: o.comment.msgId, from: want.ownerSignPub, text: o.comment.text, sentAt: o.comment.sentAt, owner: true } : null;
+  }
+  const v = verifyVoiciAcceptedComment(item, want);
+  return v.ok ? { msgId: v.envelope.msgId, from: v.envelope.from, text: v.body.text, sentAt: v.envelope.sentAt, owner: false } : null;
 }
 
 export function canonicalVoiciCommentDelete(d) {

@@ -1624,8 +1624,25 @@ There is no approval queue: the device accepts every comment the page's rules le
 rest (below). Best effort: a comment shows once an owner device has run; the visitor's own browser shows it at once
 as "Sending" (only to them).
 
+**The owner's comments** (built 2026-11-28). The page owner comments under their own posts as the page, not as a
+visitor: no pseudonym, browser key or accept, just the page's owner messages signing key, which readers already trust
+for accepts:
+
+```text
+flagship/voici-owner-comment/v1|<pageId>|<postId>|<msgId>|<H(UTF-8 text)>|<sentAt>     Ed25519 by ownerSignPub
+item {owner:{pageId, postId, msgId, text, sentAt}, signature}                        text: the comment text rules
+```
+
+`POST /api/voici/pages/<u>/comments/owner` `{owner, signature}` checks the signature under the page's ownerSignPub,
+`sentAt` within 10 minutes, and the same post rules (`no-post`, `comments-off`) and per-author limits as a visitor's
+comment (keyed by ownerSignPub); it is stored accepted at once (never pending, so no owner device ever weighs it) and
+wakes the post's followers. Any owner device signs it (iOS, Android, the webapp: whoever holds the UMK, as for
+accepts). Delete, report and takedown work on its msgId like any other. Readers take either item shape
+(`verifyVoiciStreamItem`) and show an owner comment under the page's display name with an "Author" tag; the apps
+offer no Block on it. Vectors: `ownerComment`, `ownerChecks`.
+
 **Reading.** `GET https://<control apex>/api/voici/comments/<pageId>/<postId>?since=<cursor>` (no auth, CORS for the
-voi.ci origin, `voici-page-read` budget): `{items:[{envelope, accept}], next, open, quotedBy, removed}`, oldest
+voi.ci origin, `voici-page-read` budget): `{items:[{envelope, accept} | {owner, signature}], next, open, quotedBy, removed}`, oldest
 first, 100 a page. A reader shows a comment only when `accept` verifies under the page's current `ownerSignPub`, the
 envelope's B signature verifies under its delegation's `delegatePub`, the delegation verifies under `from`, and the
 body parses (`verifyVoiciAcceptedComment`). Times are not re-checked (the owner checked them when it accepted). The
@@ -1683,7 +1700,9 @@ address-free anonymous, per day). Takedown (`x-admin-secret`, `npm run voici-abu
 At publish `.com` parses each held chunk (it already does, §3) and keeps `voici_posts(page_id, post_id, chunk,
 comments, ref_kind, ref_page, ref_post)`, replaced per held chunk (phone-only chunks keep their rows). "Quoted by N"
 is the number of live quote posts naming (pageId, postId) on pages not taken down; the comment answer carries it as
-`quotedBy`. It is a count only, never a merged thread. The same rows tell `.com` whether a post takes comments
+`quotedBy`, and the page's meta answer carries every post's count at once (`quotedBy: {postId: n}`), which the
+apps' own post lists show under each post ("Quoted by 3 posts"; iOS, Android, the webapp). It is a count only, never
+a merged thread. The same rows tell `.com` whether a post takes comments
 (`comments-off`) without opening chunks at send.
 
 ### 15.6 Limits

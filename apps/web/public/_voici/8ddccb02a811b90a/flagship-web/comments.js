@@ -6,7 +6,7 @@
 //   buildVoiciComment(session, {postId, text, msgId?, sentAt?}) -> envelope
 //   sendVoiciComment(envelope, postId, {apiBase, fetch?}) -> {ok, status}|{ok:false, code, retryAfterSec?}
 //   fetchVoiciComments({apiBase, pageId, postId, ownerSignPub, since?, fetch?})
-//        -> {ok, items:[{msgId, from, text, sentAt}], next, more, open, removed, quotedBy}|{ok:false, code}
+//        -> {ok, items:[{msgId, from, text, sentAt, owner}], next, more, open, removed, quotedBy}|{ok:false, code}
 //   fetchVoiciPageMeta({apiBase, username, fetch?}) -> {removedPosts:Set, comments:boolean, quotedBy:Map, refNames:Map}
 //   buildCommentReport({pageId, postId, msgId, reason, note, session?, issuedAt?}) -> body of POST /api/voici/reports
 //   enableCommentAlerts({session, postId, apiBase, store, notice, win?, fetch?}) / commentAlertsOn(store, pageId, postId)
@@ -18,7 +18,7 @@ import {
   canonicalVoiciCommentReport,
   canonicalWebEnvelope,
   checkVoiciCommentText,
-  verifyVoiciAcceptedComment,
+  verifyVoiciStreamItem,
   voiciCommentStream,
 } from "./proto/lib/voiciProtocol.js";
 import { messageCred, randomHex, signP256 } from "./envelope.js";
@@ -99,8 +99,9 @@ export async function fetchVoiciComments(o) {
   }
   const items = [];
   for (const it of Array.isArray(j?.items) ? j.items : []) {
-    const v = verifyVoiciAcceptedComment(it, { pageId: o.pageId, postId: o.postId, ownerSignPub: o.ownerSignPub });
-    if (v.ok) items.push({ msgId: v.envelope.msgId, from: v.envelope.from, text: v.body.text, sentAt: v.envelope.sentAt });
+    // A visitor's comment under the owner's accept, or the owner's own (owner: true), both under the page's key.
+    const v = verifyVoiciStreamItem(it, { pageId: o.pageId, postId: o.postId, ownerSignPub: o.ownerSignPub });
+    if (v) items.push(v);
   }
   return {
     ok: true,

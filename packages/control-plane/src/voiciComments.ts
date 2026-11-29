@@ -7,6 +7,7 @@
  *   GET  /api/voici/pages/<u>/comments/pending        read token                       what an owner device accepts
  *   POST /api/voici/pages/<u>/comments/accept         {items:[{accept, signature}]}    ownerSignPub
  *   POST /api/voici/pages/<u>/comments/delete         {del, signature}                 ownerSignPub
+ *   POST /api/voici/pages/<u>/comments/owner          {owner, signature}               ownerSignPub: the owner's own
  *
  * `.com` never publishes a comment on its own: it stores it pending and wakes the owner's devices, which check it
  * themselves and sign an accept. Blocked and banned commenters are answered as if it worked (no oracle).
@@ -22,6 +23,8 @@ import {
   isLowerHex,
   parseVoiciChunkPiece,
   parseVoiciCommentAccept,
+  parseVoiciOwnerComment,
+  canonicalVoiciOwnerComment,
   parseWebDelegation,
   parseWebEnvelope,
   sha256Hex,
@@ -214,6 +217,13 @@ export async function handleVoiciCommentSend(deps: VoiciCommentsDeps, bodyText: 
 
 // ── read ────────────────────────────────────────────────────────────────────
 
+/** A stored row as a stream item: a visitor's {envelope, accept}, or the owner's own {owner, signature}. */
+function streamItem(envelopeJson: string, acceptJson: string): Record<string, unknown> {
+  const e = JSON.parse(envelopeJson) as Record<string, unknown>;
+  const a = JSON.parse(acceptJson) as Record<string, unknown>;
+  return isObj(e.owner) ? { owner: e.owner, signature: a.signature } : { envelope: e, accept: a };
+}
+
 /** The accepted stream of one post, oldest first, with "quoted by" and whether it is open or removed. */
 export async function handleVoiciCommentsRead(
   deps: Pick<VoiciCommentsDeps, "voici" | "comments">,
@@ -234,7 +244,7 @@ export async function handleVoiciCommentsRead(
   const after = since === "" ? 0 : Number(since);
   const rows = await deps.comments.listAccepted(pageId, postId, after, VOICI_COMMENTS_PAGE + 1);
   const out = rows.slice(0, VOICI_COMMENTS_PAGE);
-  const items = out.map((r) => ({ envelope: JSON.parse(r.envelopeJson!), accept: JSON.parse(r.acceptJson!) }));
+  const items = out.map((r) => streamItem(r.envelopeJson!, r.acceptJson!));
   return {
     status: 200,
     body: { items, next: out.length ? String(out[out.length - 1]!.id) : since, more: rows.length > VOICI_COMMENTS_PAGE, open: post?.comments ?? false, removed: false, quotedBy },
@@ -320,6 +330,41 @@ export async function handleVoiciCommentDelete(deps: VoiciCommentsOwnerDeps, use
   if (!row || row.postId !== d.postId) return voiciRefusal(404, "not-found");
   await deps.comments.setCommentStatus(page.pageId, d.msgId, "deleted");
   return ok({ ok: true, msgId: d.msgId });
+}
+
+/**
+ * Body {owner, signature}: the page owner's own comment under one of their posts (§15.2), signed by the page's
+ * ownerSignPub and stored accepted (no accept of its own: the signature is the owner's). Same post rules and
+ * per-author limits as a visitor's comment; the post's followers get the usual push.
+ */
+export async function handleVoiciOwnerComment(deps: VoiciCommentsOwnerDeps, username: string, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const u = username.toLowerCase();
+  if (!isObj(body) || typeof body.signature !== "string") return voiciRefusal(400, "malformed");
+  const c = parseVoiciOwnerComment(body.owner);
+  if (!c) return voiciRefusal(400, "malformed");
+  const page = await deps.voici.getPage(u);
+  if (!page || page.removedAt != null || page.takenDownAt != null) return voiciRefusal(404, "not-found");
+  if (c.pageId !== page.pageId) return voiciRefusal(400, "malformed");
+  if (!(await edVerifyFast(body.signature, canonicalVoiciOwnerComment(c), page.ownerSignPub).catch(() => false))) return voiciRefusal(403, "bad-signature");
+  if (Math.abs(now - c.sentAt) > VOICI_SEND_SKEW_MS) return voiciRefusal(403, "stale");
+  const [post, takenDown] = await Promise.all([deps.comments.getPost(page.pageId, c.postId), deps.comments.listPostTakedowns(page.pageId)]);
+  if (!post || takenDown.includes(c.postId)) return voiciRefusal(404, "no-post");
+  if (!post.comments) return voiciRefusal(403, "comments-off");
+  const [hour, day] = await Promise.all([
+    deps.comments.countByAuthor(page.pageId, c.postId, page.ownerSignPub, now - HOUR),
+    deps.comments.countByAuthor(page.pageId, c.postId, page.ownerSignPub, now - DAY),
+  ]);
+  if (hour >= VOICI_COMMENTS_PER_AUTHOR_HOUR || day >= VOICI_COMMENTS_PER_AUTHOR_DAY) return voiciRefusal(429, "rate-limited", { retryAfterSec: 3600 });
+  const stored = await deps.comments.insertAcceptedComment(
+    { pageId: page.pageId, postId: c.postId, msgId: c.msgId, fromPub: page.ownerSignPub, envelopeJson: JSON.stringify({ owner: c }), storedAt: now },
+    JSON.stringify({ signature: body.signature }),
+  );
+  if (stored) {
+    const job = deps.accepted?.(u, voiciCommentStream(page.pageId, c.postId));
+    if (job) await Promise.resolve(job).catch(() => undefined);
+  }
+  return ok({ ok: true, status: "accepted", msgId: c.msgId });
 }
 
 // ── follow ──────────────────────────────────────────────────────────────────

@@ -80,6 +80,8 @@ export interface VoiciCommentsStorage {
 
   /** A new pending comment; false when (pageId, msgId) exists in any state. */
   insertComment(rec: Omit<VoiciCommentRecord, "id" | "acceptJson" | "status" | "acceptedAt">): Promise<boolean>;
+  /** The page owner's own comment (§15.2), accepted as it is stored; false when (pageId, msgId) exists. */
+  insertAcceptedComment(rec: Omit<VoiciCommentRecord, "id" | "acceptJson" | "status" | "acceptedAt">, acceptJson: string): Promise<boolean>;
   getComment(pageId: string, msgId: string): Promise<VoiciCommentRecord | null>;
   countPending(pageId: string): Promise<number>;
   /** Comments one author stored on one post since `since` (every state but taken down). */
@@ -267,6 +269,16 @@ export class D1VoiciCommentsStorage implements VoiciCommentsStorage {
     const res = await this.db
       .prepare("INSERT OR IGNORE INTO voici_comments (page_id, post_id, msg_id, from_pub, envelope_json, status, stored_at) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)")
       .bind(rec.pageId, rec.postId, rec.msgId, rec.fromPub, rec.envelopeJson, rec.storedAt)
+      .run();
+    return (res.meta.changes ?? 0) === 1;
+  }
+
+  async insertAcceptedComment(rec: Omit<VoiciCommentRecord, "id" | "acceptJson" | "status" | "acceptedAt">, acceptJson: string) {
+    const res = await this.db
+      .prepare(
+        "INSERT OR IGNORE INTO voici_comments (page_id, post_id, msg_id, from_pub, envelope_json, accept_json, status, stored_at, accepted_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'accepted', ?7, ?7)",
+      )
+      .bind(rec.pageId, rec.postId, rec.msgId, rec.fromPub, rec.envelopeJson, acceptJson, rec.storedAt)
       .run();
     return (res.meta.changes ?? 0) === 1;
   }
@@ -462,6 +474,11 @@ export class InMemoryVoiciCommentsStorage implements VoiciCommentsStorage {
   async insertComment(rec: Omit<VoiciCommentRecord, "id" | "acceptJson" | "status" | "acceptedAt">) {
     if (this.comments.some((c) => c.pageId === rec.pageId && c.msgId === rec.msgId)) return false;
     this.comments.push({ ...rec, id: this.nextId++, acceptJson: null, status: "pending", acceptedAt: null });
+    return true;
+  }
+  async insertAcceptedComment(rec: Omit<VoiciCommentRecord, "id" | "acceptJson" | "status" | "acceptedAt">, acceptJson: string) {
+    if (this.comments.some((c) => c.pageId === rec.pageId && c.msgId === rec.msgId)) return false;
+    this.comments.push({ ...rec, id: this.nextId++, acceptJson, status: "accepted", acceptedAt: rec.storedAt });
     return true;
   }
   async getComment(pageId: string, msgId: string) {

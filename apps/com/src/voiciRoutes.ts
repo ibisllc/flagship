@@ -39,6 +39,7 @@ import {
   handleVoiciCallSettingsGet,
   handleVoiciCallSettingsPut,
   handleVoiciCommentDelete,
+  handleVoiciOwnerComment,
   handleVoiciCommentFollow,
   handleVoiciCommentSend,
   handleVoiciCommentsAccept,
@@ -110,7 +111,7 @@ export function isVoiciHost(hostname: string, env: VoiciEnv): boolean {
 
 const ACCOUNT_VOICI = /^\/api\/accounts\/([^/]+)\/(voici-drafts|voici-drafts\/consume|messages-state|voici-call-settings)$/;
 const PAGE_ROUTE = /^\/api\/voici\/pages\/([^/]+)(?:\/(pieces|publish|remove|inbox|block)(?:\/([0-9a-f]{64}))?)?$/;
-const PAGE_COMMENTS = /^\/api\/voici\/pages\/([^/]+)\/comments\/(pending|accept|delete)$/;
+const PAGE_COMMENTS = /^\/api\/voici\/pages\/([^/]+)\/comments\/(pending|accept|delete|owner)$/;
 const COMMENT_STREAM = /^\/api\/voici\/comments\/([0-9a-f]{32})\/([0-9a-f]{32})$/;
 
 /** The paths this file owns. */
@@ -395,6 +396,7 @@ export async function handleVoiciApi(request: Request, env: VoiciEnv, ctx?: Wait
       if (m[2] === "pending" && method === "GET") return toResponse(await handleVoiciCommentsPending(owner, username, url.searchParams.get("since") ?? "", request.headers.get("authorization")));
       if (m[2] === "accept" && method === "POST") return toResponse(await handleVoiciCommentsAccept(owner, username, await readJson(request)));
       if (m[2] === "delete" && method === "POST") return toResponse(await handleVoiciCommentDelete(owner, username, await readJson(request)));
+      if (m[2] === "owner" && method === "POST") return toResponse(await handleVoiciOwnerComment(owner, username, await readJson(request)));
     }
     return notFound();
   }
