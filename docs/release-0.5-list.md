@@ -70,6 +70,12 @@ over once "let's start 0.5" is said.
   after being off (`accountRenameRehome.ts`); the webapp, Android and iOS follow a rename instead of showing "This
   account was removed"; vectors `test-vectors/name-change/`. `has-servers` and the page / Messages / quantum-safe
   refusals stay on until the rest lands, in this order:
+  **C4 (2026-11-28):** step 1 done (D1 **0169** `server_renames`; boot alias decision in the naming doc §5); step 2
+  done for `.com` (one-off voi.ci links rewritten; app links and named links already resolve live) and for the server
+  order (the renaming browser signs it again); boot-key bindings re-bind by themselves after the re-home
+  (`ensureBootKeyBinding` under the new name); step 4 done (webapp; phones rename only at sign-up, before any other
+  device). Left: direct names (fshp.app) and serving policies/leases re-signed by the renaming device, steps 3, 5, 6,
+  7. Parity is green (the admin-key-recovery local label is allowlisted: the phones keep it in the Keychain/Keystore).
   1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
