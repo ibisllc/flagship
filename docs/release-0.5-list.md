@@ -294,12 +294,32 @@ over once "let's start 0.5" is said.
   the first move from a key, ends the old key's sessions and refuses it after; the moves ride the app journals (`share`
   entries' `rollovers`, `aid-rollover` entries), and the Rust access authority makes the same changes (shared write
   vectors). "Shared with me" moves to the new key's list. Vectors `test-vectors/identity-rollover` (TS, Rust, webapp,
-  Swift, Kotlin). Webapp shell **v268** (unsigned; progress card line). Left: the phones count the moves but show no
-  progress-card line yet (needs i18n strings on both); apps joined on a phone before this build are not known to that
-  phone, so it can't move them (the webapp, or a re-invite, can); the co-manager's boot copy on `.com` stays sealed to
-  the old member key until the sharing owner's app re-seals it (and its start-up push registration with it), nothing
-  does that automatically yet; Rust checks only the signatures (the daemon checks the CA attestation, Rust has no CA
-  chain); no gym, device or real-box run. Ships with a `.com` deploy, an endorsed box release and store builds.
+  Swift, Kotlin). Webapp shell **v268** (unsigned; progress card line). B11 (2026-11-28) closed the loose ends: the phones'
+  progress cards show the moves too (same wording as the webapp), the owner's app seals a co-manager's start-up copy on
+  `.com` again to the moved member key when it opens the server's sharing section (the box lists each share's
+  `rollovers`, `.com` the copy's `unlockMemberPubHex`; the moves sent with it re-point the co-manager's start-up
+  notices, `movePushKey`, and let a leave signed with the moved key through), and a test covers a moved co-manager
+  withdrawing an earlier invite; webapp shell **v269**. Left: apps joined on a phone before this build are not known
+  to that phone, so it can't move them (the webapp, or a re-invite, can); Rust checks only the signatures (the daemon
+  checks the CA attestation, Rust has no CA chain); no gym, device or real-box run. Ships with a `.com` deploy, an endorsed box release and store builds.
+
+- **Account key rotation, Phase 7: the device holding the admin key is lost** (owner, 2026-11-27). **Built on
+  `release/0.5` (2026-11-28)**, `docs/account-key-rotation.md` "Lost the device that held the admin key". On an account
+  that pins an admin root the recovery fetch holds the escrowed root back (`adminRootHeldBack`); a device asks for it
+  with a fresh request key and the passkey-checked recovery proof (`flagship/admin-root-recovery/v1`,
+  `POST /api/users/:u/admin-root-recovery`, D1 **0166**), every device is pushed, the admin root or an admin-grant device
+  may veto during the 3-day wait (`/veto`, the vetoed key blocked a day), and only afterwards does the same request key
+  get the ciphertext (`/release`, while the account still pins that root). The device then changes the account key with
+  the lost device removed and the admin root rotating in the same request (Phases 5-6 follow); boxes follow the
+  rotation chain and refuse the old root after (`adminKeyRecoveryBox.test.ts`). All three apps: a cloud recovery asks
+  at once, Trusted devices shows the wait (Stop, then Finish and the lost-device choice), an admin's Reject, and on a
+  device without the admin key the way in, or, with no escrow, the plain answer (no device can make a new admin key;
+  remove the lost device, find it, or move the servers to a new account). Vectors `test-vectors/admin-root-recovery`
+  (TS, webapp, Swift, Kotlin). Webapp shell **v270** (unsigned). Left: a thief who can unlock the lost device can still
+  act first during the wait (documented); the recovery page is a separate static origin and ships with the webapp
+  deploy; existing store builds see `adminRootHeldBack` as a record mismatch on admin-root accounts and refuse the
+  recovery until updated; not run on a device, the gym or a real box. Ships with D1 0166 before the `.com` deploy, an
+  endorsed box release (nothing new on the box beyond tests) and store builds.
 
 ## Carried over from 0.4
 

@@ -5,7 +5,9 @@ grant, the admin-signed recovery/re-pair/admit forms, the later admin-root pin a
 added 2026-11-28 (D1 **0165**, webapp shell v265); the per-server re-keys ("Servers" below) added the same day (no
 migration, webapp shell v266); the disk keyslot change, resending lost re-keys and peer backups under retired keys
 added the same day (no migration, webapp shell v267); other owners' servers (identity rollovers) added the same day (no
-migration, webapp shell v268). Not deployed; not run on real devices or boxes yet.
+migration, webapp shell v268); a co-manager's start-up copy following their key move (no migration, webapp shell v269)
+and recovering the admin key after its device is lost (D1 **0166**, webapp shell v270) added the same day. Not
+deployed; not run on real devices or boxes yet.
 
 An admin device can replace the account's master key (UMK) with a new one, for example after a device was lost or
 given away. The IRK and the AID, both derived from the UMK, change with it. Kept devices receive the new key; servers
