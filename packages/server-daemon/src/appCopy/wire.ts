@@ -122,6 +122,8 @@ export interface CopyMeta {
   accessList: string | null;
   /** Where the target may fetch the parts without the relay (the source's LAN listener). */
   lan?: LanEndpoint[];
+  /** The source's public endpoints, when its owner turned direct access on (docs/overlay-network.md §4.4). */
+  direct?: LanEndpoint[];
   /** Which app this is and the code it has run (appLineage.ts); absent from older sources. */
   lineage?: AppLineage;
 }

@@ -4665,6 +4665,7 @@ async function wireRuntimeSurfaces(deps: {
       accessList: (id) => runtime.egress.exportList(id),
       ledger: new DbWriteLedger(join(dataDir, "data", "app-copy-exports.json"), undefined, 60 * 60_000),
       lanEndpoints: () => runtime.lan?.endpoints() ?? [],
+      directEndpoints: () => deps.directAccess?.endpoints() ?? [],
       log: (m) => console.log(m),
     });
     await source.init();

@@ -27,7 +27,6 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import {
   egressSuggestions,
-  isLanAddress,
   parseAppCopyGrant,
   parseAnyManifest,
   parseServiceId,
@@ -36,7 +35,7 @@ import {
   type AppCopyGrant,
   type Bytes,
   type InstallServiceRequest,
-  type LanEndpoint,
+  type PeerPathKind,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
@@ -48,6 +47,7 @@ import type { AppEnvStore } from "../serviceEnvStore.js";
 import { writeSourceTree } from "../llm/serviceSource.js";
 import type { AppCopyOps } from "./ops.js";
 import { makeLanFetch, type LanFetch } from "./lanFetch.js";
+import { directProvider, lanProvider, openPeerRoute, pickLanEndpoint, relayProvider, type PeerRoute } from "../transport/peerTransport.js";
 import { checkTarFile } from "../serverArchive/tarCheck.js";
 import { AppCopyStore, type CopyHeld, type CopyRecord } from "./store.js";
 import {
@@ -121,34 +121,18 @@ const P = { meta: 0.02, fetchStart: 0.05, fetchEnd: 0.8, image: 0.85, start: 0.9
 
 class CopyFailed extends Error {}
 
-/** How one copy reaches its source: the LAN endpoint while it works, else the relay. */
+/** How one copy reaches its source: the transport's route (docs/overlay-network.md §4.4). */
 interface Route {
-  lan: LanEndpoint | null;
-  /** Data chunks that came over the LAN. */
+  peer: PeerRoute;
+  /** Data chunks that came over the LAN, and over a direct public address. */
   lanChunks: number;
+  directChunks: number;
 }
 
-/**
- * A local address of the source to try: one on this box's own /24 (or /64)
- * first. Never one of this box's own addresses: every box can carry the same
- * private address on an internal bridge, and dialling it reaches this box.
- */
-export function pickLanEndpoint(offered: unknown, own: string[]): LanEndpoint | null {
-  if (!Array.isArray(offered)) return null;
-  const self = new Set(own.map((a) => a.toLowerCase()));
-  const ok = offered.filter(
-    (e): e is LanEndpoint =>
-      typeof e?.address === "string" &&
-      isLanAddress(e.address) &&
-      !self.has(e.address.toLowerCase()) &&
-      Number.isInteger(e.port) &&
-      e.port > 0 &&
-      e.port < 65536,
-  );
-  const prefix = (a: string) => (a.includes(":") ? a.split(":").slice(0, 4).join(":") : a.split(".").slice(0, 3).join("."));
-  const mine = new Set(own.map(prefix));
-  return ok.find((e) => mine.has(prefix(e.address))) ?? ok[0] ?? null;
-}
+export { pickLanEndpoint };
+
+const WHERE: Record<PeerPathKind, string> = { lan: "on the local network", direct: "at its public address", relay: "through the relay" };
+const NEXT: Record<PeerPathKind, string> = { lan: "the local network", direct: "its public address", relay: "the relay" };
 
 export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   const now = opts.now ?? (() => Date.now());
@@ -189,18 +173,13 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS }),
       signal: AbortSignal.timeout(5 * 60_000),
     };
-    const lan = route?.lan;
-    if (lan && lanFetch) {
-      try {
-        const res = await lanFetch(lan, url, init);
-        if (res.status === 200 && part !== "meta" && part !== "done") route.lanChunks++;
-        return res;
-      } catch (e) {
-        if (route.lan) log(`[app-copy] ${grant.serviceId}: ${grant.sourceServer} isn't answering on the local network (${(e as Error).message}); using the relay`);
-        route.lan = null;
-      }
+    if (!route) return fetchImpl(url, init);
+    const { res, path } = await route.peer.fetch(url, init);
+    if (res.status === 200 && part !== "meta" && part !== "done") {
+      if (path.kind === "lan") route.lanChunks++;
+      else if (path.kind === "direct") route.directChunks++;
     }
-    return fetchImpl(url, init);
+    return res;
   }
 
   async function refusal(res: Response): Promise<string> {
@@ -335,8 +314,20 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       const appName = typeof manifest.name === "string" ? manifest.name : rec.appName;
       await opts.store.update(rec.copyId, { appName });
 
-      const route: Route = { lan: lanFetch ? pickLanEndpoint(meta.lan, opts.ownLanAddresses?.() ?? []) : null, lanChunks: 0 };
-      if (route.lan) log(`[app-copy] ${grant.serviceId}: fetching from ${grant.sourceServer} on the local network`);
+      const own = opts.ownLanAddresses?.() ?? [];
+      // The source is one of the owner's servers (the owner's signed order names both): it may see this box's address.
+      const peer: PeerRoute = openPeerRoute({
+        trust: "own",
+        tryUnproven: true,
+        providers: [lanProvider(meta.lan, own), directProvider(meta.direct, own), relayProvider],
+        endpointFetch: lanFetch,
+        relayFetch: fetchImpl,
+        onFallback: (failed, e) =>
+          log(`[app-copy] ${grant.serviceId}: ${grant.sourceServer} isn't answering ${WHERE[failed.kind]} (${e.message}); using ${NEXT[peer.current()?.kind ?? "relay"]}`),
+      });
+      const route: Route = { peer, lanChunks: 0, directChunks: 0 };
+      const first = peer.current();
+      if (first && first.kind !== "relay") log(`[app-copy] ${grant.serviceId}: fetching from ${grant.sourceServer} ${WHERE[first.kind]}`);
       const total = meta.parts.reduce((n, p) => n + p.bytes, 0);
       const capRefusal = opts.admitIncoming?.(total) ?? null;
       if (capRefusal) throw new Error(capRefusal);
@@ -455,7 +446,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
         progress: undefined,
         finishedAt: now(),
         held: undefined,
-        route: route.lanChunks > 0 ? "lan" : "relay",
+        route: route.lanChunks > 0 ? "lan" : route.directChunks > 0 ? "direct" : "relay",
         ...(pendingEnv.length > 0 ? { pendingEnv } : {}),
       });
       log(`[app-copy] ${grant.serviceId}: copied from ${grant.sourceServer}`);

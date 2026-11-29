@@ -69,6 +69,8 @@ export interface AppCopySourceOptions extends SensitiveAuthority {
   ledger: { claim(key: string): Promise<boolean> };
   /** The LAN-direct listener's addresses, offered to the target in the description. */
   lanEndpoints?: () => LanEndpoint[];
+  /** This box's public endpoints while direct access is on (only the copy's target, over the relayed TLS, sees them). */
+  directEndpoints?: () => LanEndpoint[];
   now?: () => number;
   log?: (m: string) => void;
 }
@@ -180,6 +182,8 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     };
     const lan = opts.lanEndpoints?.() ?? [];
     if (lan.length > 0) s.meta.lan = lan;
+    const direct = opts.directEndpoints?.() ?? [];
+    if (direct.length > 0) s.meta.direct = direct;
   }
 
   async function chunk(s: ExportSession, part: string, offset: number): Promise<HttpResponse> {
