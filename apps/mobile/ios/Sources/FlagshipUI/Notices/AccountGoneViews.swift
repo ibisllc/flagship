@@ -330,6 +330,7 @@ private struct AccountGoneHost: ViewModifier {
     @Environment(AccountGoneCenter.self) private var gone: AccountGoneCenter?
     @Environment(AppState.self) private var app
     @Environment(PrivacySettings.self) private var privacy
+    @Environment(\.sessionStore) private var sessionStore
 
     func body(content: Content) -> some View {
         let name = gone?.goneName
@@ -357,7 +358,7 @@ private struct AccountGoneHost: ViewModifier {
             return
         }
         Task { @MainActor in
-            let moved = await AccountRenamed.follow(old: name, deviceId: deviceId, key: key, ops: LiveAccountRenamedOps(app: app)) { path, headers in
+            let moved = await AccountRenamed.follow(old: name, deviceId: deviceId, key: key, ops: LiveAccountRenamedOps(app: app, sessions: sessionStore)) { path, headers in
                 let base = Endpoints.controlBaseUrl.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 guard let url = URL(string: base + path) else { throw URLError(.badURL) }
                 var req = URLRequest(url: url, timeoutInterval: 20)
@@ -398,6 +399,22 @@ extension View {
 @MainActor
 struct LiveAccountRenamedOps: AccountRenamed.Ops {
     let app: AppState
+    var sessions: (any SessionStoring)? = nil
+    var dataApex: String { Endpoints.dataApex }
+    func serverRecords() -> [any AccountRenamed.ServerRecords] { [PinRecords(), UntrustedRecords()] }
+
+    /// The key pins: a re-homed box's request under its new name is judged against the same pin.
+    private struct PinRecords: AccountRenamed.ServerRecords {
+        let pins = ServerKeyPins()
+        func domains() -> [String] { pins.domains() }
+        func carry(from: String, to: String) { pins.carry(from: from, to: to) }
+    }
+
+    /// A server this device stopped trusting stays untrusted under its new name.
+    private struct UntrustedRecords: AccountRenamed.ServerRecords {
+        func domains() -> [String] { Array(UntrustedServers.shared.all) }
+        func carry(from: String, to: String) { UntrustedServers.shared.mark(to) }
+    }
     func moveSlot(_ old: String, _ new: String) { Keystore.moveProfileSlot(from: old, to: new) }
     func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? {
         Keystore.storedAccountDeviceSigningKey(accountId: account, deviceId: deviceId)
@@ -409,6 +426,11 @@ struct LiveAccountRenamedOps: AccountRenamed.Ops {
     func renamed(_ old: String, _ new: String) {
         var tokens = Keystore.loadAccountReadTokens()
         if tokens.removeValue(forKey: old) != nil { Keystore.saveAccountReadTokens(tokens) }
+        // This device's session with each box moves to the box's new name.
+        if let sessions {
+            let apex = dataApex
+            Task { await AccountRenamed.carrySessions(old: old, new: new, apex: apex, store: sessions) }
+        }
         app.renameAccount(from: old, to: new)
     }
 }

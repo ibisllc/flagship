@@ -34,6 +34,47 @@ object AccountRenamed {
         fun storeDeviceId(deviceId: String)
         /** The app shows the account under [new] (profile list, current user, read tokens). */
         fun renamed(old: String, new: String)
+        /** The data apex the account's servers are named under (`flagship.services`). */
+        val dataApex: String get() = "flagship.services"
+        /** This device's per-server records (key pins, box sessions, ...), each carried to the servers' new names. */
+        fun serverRecords(): List<ServerRecords> = emptyList()
+    }
+
+    /** One kind of per-server record this device keeps, by server name. */
+    interface ServerRecords {
+        fun domains(): List<String>
+        /** The record of [from] now also (or only) belongs to [to]; never overwrites a record [to] already has. */
+        fun carry(from: String, to: String)
+    }
+
+    private val LABEL = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+    /**
+     * `<server>.<old>.<apex>` → `<server>.<new>.<apex>`, or null when it isn't one of the old name's servers. Mirrors
+     * `renamedServerDomain` (packages/protocol/src/accountRename.ts; vectors `test-vectors/name-change/` renamedDomains).
+     */
+    fun renamedServerDomain(serverDomain: String, old: String, new: String, apex: String): String? {
+        val d = serverDomain.lowercase()
+        val o = old.lowercase()
+        val n = new.lowercase()
+        val a = apex.lowercase().trim('.')
+        val tail = ".$o.$a"
+        if (!d.endsWith(tail) || n == o || !LABEL.matches(n)) return null
+        val server = d.removeSuffix(tail)
+        if (!LABEL.matches(server)) return null
+        return "$server.$n.$a"
+    }
+
+    /** Carries each record of a server of [old] to its name under [new]. Returns the (from, to) pairs carried. */
+    fun carryServers(old: String, new: String, apex: String, records: List<ServerRecords>): List<Pair<String, String>> {
+        val moved = mutableListOf<Pair<String, String>>()
+        for (r in records) {
+            for (d in runCatching { r.domains() }.getOrDefault(emptyList())) {
+                val to = renamedServerDomain(d, old, new, apex) ?: continue
+                if (runCatching { r.carry(d.lowercase(), to) }.isSuccess) moved += d.lowercase() to to
+            }
+        }
+        return moved.distinct()
     }
 
     fun path(old: String): String = "/api/accounts/${java.net.URLEncoder.encode(old.lowercase(), "UTF-8")}/renamed"
@@ -71,6 +112,9 @@ object AccountRenamed {
         // The key `.com` registered: a stored one moved with the profile; one derived from the old name is kept.
         if (ops.keptSeed(deviceId) == null) ops.derivedSeed(o, deviceId)?.let { ops.storeSeed(deviceId, it) }
         ops.storeDeviceId(deviceId)
+        // The same boxes under their new names: their key pins (so the entitlement request a re-homed box sends under
+        // its new name is answered without a first-contact prompt) and this device's sessions with them.
+        carryServers(o, n, ops.dataApex, ops.serverRecords())
         ops.renamed(o, n)
     }
 

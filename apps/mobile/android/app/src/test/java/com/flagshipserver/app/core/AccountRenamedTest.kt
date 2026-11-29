@@ -73,4 +73,36 @@ class AccountRenamedTest {
         assertNull(AccountGone.accountNameInPath("/api/accounts/brave-otter/renamed"))
         assertEquals("brave-otter", AccountGone.accountNameInPath("/api/accounts/brave-otter/read-token"))
     }
+
+    @Test fun theServersKeyPinsAndSessionsFollowToTheNewNames() {
+        val pinStore = InMemoryServerKeyPinStore()
+        val pins = ServerKeyPins(pinStore, UntrustedServers(InMemoryUntrustedServerStore()))
+        pins.recordFirstSeen("home.brave-otter.flagship.services", "aa".repeat(32))
+        pins.recordFirstSeen("home.bob.flagship.services", "bb".repeat(32))
+        // A pin the new name already holds is never overwritten.
+        pins.recordFirstSeen("cabin.brave-otter.flagship.services", "cc".repeat(32))
+        pins.recordFirstSeen("cabin.alice.flagship.services", "dd".repeat(32))
+        val sessions = mutableMapOf("home.brave-otter.flagship.services" to "tok")
+        val ops = object : AccountRenamed.Ops by Recorder() {
+            override fun serverRecords() = listOf(
+                object : AccountRenamed.ServerRecords {
+                    override fun domains() = pins.domains()
+                    override fun carry(from: String, to: String) { pins.carry(from, to) }
+                },
+                object : AccountRenamed.ServerRecords {
+                    override fun domains() = sessions.keys.toList()
+                    override fun carry(from: String, to: String) { sessions.remove(from)?.let { sessions[to] = it } }
+                },
+            )
+        }
+        AccountRenamed.adopt("brave-otter", "alice", device, ops)
+        assertEquals("aa".repeat(32), pins.pinnedHex("home.alice.flagship.services"))
+        // The old name keeps it for a start-up request sent before the box moved.
+        assertEquals("aa".repeat(32), pins.pinnedHex("home.brave-otter.flagship.services"))
+        assertEquals("dd".repeat(32), pins.pinnedHex("cabin.alice.flagship.services"))
+        assertNull(pins.pinnedHex("home.alice.flagship.services".replace("home", "bob")))
+        assertEquals(mapOf("home.alice.flagship.services" to "tok"), sessions)
+        // The box's request under its new name now finds the pin: no first-contact prompt.
+        assertEquals(ServerKeyPins.Check.Matches, pins.check("home.alice.flagship.services", "aa".repeat(32)))
+    }
 }

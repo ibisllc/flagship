@@ -83,4 +83,57 @@ final class AccountRenamedTests: XCTestCase {
             XCTAssertTrue(pub.isValidSignature(Data(S.h(c["signatureHex"])), for: bytes))
         }
     }
+
+    func testRenamedServerNamesMatchTheBox() throws {
+        typealias S = VoiciVectorSupport
+        let v = try S.load("packages/protocol/test-vectors/name-change/vectors.json", from: #filePath)
+        for c in S.a(v["renamedDomains"]) {
+            XCTAssertEqual(
+                AccountRenamed.renamedServerDomain(S.s(c["serverDomain"]), old: S.s(c["oldUsername"]), new: S.s(c["newUsername"]), apex: S.s(v["apex"])),
+                S.optS(c["expected"]))
+        }
+    }
+
+    private final class PinCarryRecorder: AccountRenamed.Ops {
+        let pins: ServerKeyPins
+        init(pins: ServerKeyPins) { self.pins = pins }
+        func moveSlot(_ old: String, _ new: String) {}
+        func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? { nil }
+        func storeKey(_ key: Curve25519.Signing.PrivateKey, account: String, deviceId: String) {}
+        func renamed(_ old: String, _ new: String) {}
+        struct Pins: AccountRenamed.ServerRecords {
+            let pins: ServerKeyPins
+            func domains() -> [String] { pins.domains() }
+            func carry(from: String, to: String) { pins.carry(from: from, to: to) }
+        }
+        func serverRecords() -> [any AccountRenamed.ServerRecords] { [Pins(pins: pins)] }
+    }
+
+    func testTheServersKeyPinsFollowToTheNewNames() {
+        let pins = ServerKeyPins.volatile()
+        let a = Data(repeating: 0xaa, count: 32), b = Data(repeating: 0xbb, count: 32), c = Data(repeating: 0xcc, count: 32)
+        pins.pin(a, for: "home.brave-otter.flagship.services")
+        pins.pin(b, for: "home.bob.flagship.services")
+        pins.pin(b, for: "cabin.brave-otter.flagship.services")
+        pins.pin(c, for: "cabin.alice.flagship.services")
+        AccountRenamed.adopt(old: "brave-otter", new: "alice", deviceId: device, key: key, ops: PinCarryRecorder(pins: pins))
+        XCTAssertEqual(pins.check(a, for: "home.alice.flagship.services"), .matches)
+        // The old name keeps it for a start-up request sent before the box moved; a pin already there stays.
+        XCTAssertEqual(pins.check(a, for: "home.brave-otter.flagship.services"), .matches)
+        XCTAssertEqual(pins.check(c, for: "cabin.alice.flagship.services"), .matches)
+        XCTAssertNil(pins.record("home.alice.flagship.services".replacingOccurrences(of: "home", with: "bob")))
+    }
+
+    func testTheSessionsFollowToTheNewNames() async {
+        let store = SessionStore(defaults: UserDefaults(suiteName: "rename.sessions.\(UUID().uuidString)")!)
+        await store.setSessionToken("tok", forPodId: "pod-home.brave-otter.flagship.services")
+        await store.setSessionToken("other", forPodId: "pod-home.bob.flagship.services")
+        await AccountRenamed.carrySessions(old: "brave-otter", new: "alice", apex: "flagship.services", store: store)
+        let moved = await store.sessionToken(forPodId: "pod-home.alice.flagship.services")
+        let left = await store.sessionToken(forPodId: "pod-home.brave-otter.flagship.services")
+        let other = await store.sessionToken(forPodId: "pod-home.bob.flagship.services")
+        XCTAssertEqual(moved, "tok")
+        XCTAssertNil(left)
+        XCTAssertEqual(other, "other")
+    }
 }

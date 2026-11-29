@@ -1324,12 +1324,13 @@ private fun AppRoot(
     // A removed device's keys are already erased, so it shows over the lock screen too (nothing is left to unlock).
     // A renamed account gets the same answer as a deleted one: ask first (core/AccountRenamed.kt); the screen waits.
     val renameChecking by com.flagshipserver.app.core.LiveAccountRenamed.checking.collectAsState()
+    val renameSessions = LocalSessionStore.current
     LaunchedEffect(goneName, isUnlocked, deviceRemoved) {
         val name = goneName ?: return@LaunchedEffect
         if (!isUnlocked || deviceRemoved) return@LaunchedEffect
         com.flagshipserver.app.core.LiveAccountRenamed.checking.value = true
         val moved = runCatching {
-            com.flagshipserver.app.core.LiveAccountRenamed.follow(name, app, com.flagshipserver.app.AppRuntime.okHttp())
+            com.flagshipserver.app.core.LiveAccountRenamed.follow(name, app, com.flagshipserver.app.AppRuntime.okHttp(), renameSessions)
         }.getOrDefault(false)
         if (moved) com.flagshipserver.app.core.AccountGone.clear()
         com.flagshipserver.app.core.LiveAccountRenamed.checking.value = false

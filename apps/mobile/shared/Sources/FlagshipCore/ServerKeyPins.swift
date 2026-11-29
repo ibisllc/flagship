@@ -127,6 +127,20 @@ public struct ServerKeyPins: @unchecked Sendable {
         return true
     }
 
+    /// The account was renamed: the server `from` is now `to` (same box, same key). Its pin, with what it vouched
+    /// for, is copied to the new name when nothing is pinned there yet; the old name keeps it for a start-up request
+    /// the box sent under its old name before it moved. True when `to` now holds the same pin.
+    @discardableResult
+    public func carry(from: String, to: String) -> Bool {
+        let f = Self.normalize(from), t = Self.normalize(to)
+        guard let r = record(f) else { return false }
+        if let have = record(t) { return have.stkHex == r.stkHex }
+        var m = all
+        m[t] = r.stored
+        all = m
+        return true
+    }
+
     /// The explicit re-trust: the next blessing pins whatever key the server then has.
     public func forget(_ serverDomain: String) {
         var m = all

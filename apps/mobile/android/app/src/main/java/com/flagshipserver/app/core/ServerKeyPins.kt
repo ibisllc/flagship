@@ -119,6 +119,22 @@ class ServerKeyPins(
         }
     }
 
+    /**
+     * The account was renamed: the server [from] is now [to] (same box, same key). Its pin, with what it vouched for,
+     * is copied to the new name when nothing is pinned there yet; the old name keeps it for a start-up request the box
+     * sent under its old name before it moved. Returns whether [to] now holds the same pin.
+     */
+    @Synchronized
+    fun carry(from: String, to: String): Boolean {
+        val f = from.lowercase()
+        val t = to.lowercase()
+        val raw = store.get(f) ?: return false
+        val pin = decode(raw) ?: return false
+        val have = stored(t)
+        if (have == null) store.put(t, encode(pin))
+        return (have ?: pin).stk == pin.stk
+    }
+
     /** The explicit re-trust after a reinstall from a new recipe or a re-pair: the next key blessed is pinned. */
     @Synchronized
     fun forget(serverDomain: String) = store.remove(serverDomain.lowercase())

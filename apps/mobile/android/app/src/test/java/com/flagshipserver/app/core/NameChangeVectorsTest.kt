@@ -37,4 +37,18 @@ class NameChangeVectorsTest {
             verify.verify(HexUtil.decode(o["signatureHex"]!!.jsonPrimitive.content), bytes)
         }
     }
+
+    @Test fun renamedServerNamesMatchTheBox() {
+        val v = Json.parseToJsonElement(vectorsFile().readText()).jsonObject
+        val apex = v["apex"]!!.jsonPrimitive.content
+        for (c in v["renamedDomains"]!!.jsonArray) {
+            val o = c.jsonObject
+            val want = o["expected"]!!.let { if (it is kotlinx.serialization.json.JsonNull) null else it.jsonPrimitive.content }
+            assertEquals(
+                o.toString(),
+                want,
+                AccountRenamed.renamedServerDomain(o["serverDomain"]!!.jsonPrimitive.content, o["oldUsername"]!!.jsonPrimitive.content, o["newUsername"]!!.jsonPrimitive.content, apex),
+            )
+        }
+    }
 }
