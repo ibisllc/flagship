@@ -425,11 +425,11 @@ export function buildShareInvites(deps: ShareInvitesDeps) {
       return err(403, "Your device's clock looks off. Check it and try again.", "stale");
     }
     const revoke: RevokeServiceInvite = { inviteId: rv.inviteId, issuedAt: rv.issuedAt };
-    // Signed with the key the invite was made with (what `.com` checks), which may be one the share has since moved
-    // from; withdrawing only ever takes access away.
+    // Signed with the share's key now, or with the key the invite was made with (what `.com` checks) when the share
+    // has since moved from it; withdrawing only ever takes access away.
     const chain = [...(c.rollovers ?? []).map((r) => r.rollover.oldMemberPubHex), c.memberPubHex];
-    const signer = chain.includes(rec.memberPubHex) ? rec.memberPubHex : c.memberPubHex;
-    if (!verifyRevokeServiceInvite(revoke, hexBytes(sigHex)!, hexBytes(signer)!)) {
+    const signers = [...new Set([c.memberPubHex, ...(chain.includes(rec.memberPubHex) ? [rec.memberPubHex] : [])])];
+    if (!signers.some((k) => verifyRevokeServiceInvite(revoke, hexBytes(sigHex)!, hexBytes(k)!))) {
       return err(403, "invalid signature", "invalid-signature");
     }
     // Mirrors a non-admin device: only while they may still invite there.

@@ -197,7 +197,8 @@ the other, so the real device's move fails visibly.)
   any key the share held. The app journals' `share` entries carry the moves (from the key the grant names), so the
   apps' other servers follow the co-manager's key (`coManagers[].former`); their siblings check each move's attestation
   at the move's own time. Invites the co-manager made before the change stop letting new people in (their creator key
-  moved); whoever joined stays; the co-manager withdraws them with the key they were made with.
+  moved); whoever joined stays; the co-manager can still withdraw them (the box takes the share's key now or the key they were
+made with; `.com` hears of the withdraw only when it is signed with the key they were made with).
 - **Apps** (`POST /api/service-access/aid-rollover` on the app's box, `{ rollover }`): the box checks the zone is its
   own account's, the app is installed, the old id is a member, then moves the member's place, grants, redemptions, role
   and every order naming them to the new id (`rollAid`, TS and Rust); `roles.rolled` remembers the move, so a join or
