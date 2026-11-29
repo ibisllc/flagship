@@ -69,4 +69,18 @@ final class AccountRenamedTests: XCTestCase {
         XCTAssertNil(AccountGoneRegistry.accountName(in: URL(string: "https://flagshipserver.com/api/accounts/brave-otter/renamed")))
         XCTAssertEqual(AccountGoneRegistry.accountName(in: URL(string: "https://flagshipserver.com/api/accounts/brave-otter/read-token")), "brave-otter")
     }
+
+    /// The rename orders the app signs match packages/protocol/test-vectors/name-change (bytes and signatures).
+    func testNameChangeVectors() throws {
+        typealias S = VoiciVectorSupport
+        let v = try S.load("packages/protocol/test-vectors/name-change/vectors.json", from: #filePath)
+        let pub = try Curve25519.Signing.PublicKey(rawRepresentation: Data(S.h(v["authorityPubHex"])))
+        for c in S.a(v["nameChanges"]) {
+            let r = c["request"]
+            let bytes = NameChangeEnvelope.canonicalBytes(aidPubHex: S.s(r?["aidPubHex"]), oldUsername: S.s(r?["oldUsername"]),
+                                                          newUsername: S.s(r?["newUsername"]), issuedAt: S.i(r?["issuedAt"]))
+            XCTAssertEqual(String(decoding: bytes, as: UTF8.self), S.s(c["canonical"]))
+            XCTAssertTrue(pub.isValidSignature(Data(S.h(c["signatureHex"])), for: bytes))
+        }
+    }
 }

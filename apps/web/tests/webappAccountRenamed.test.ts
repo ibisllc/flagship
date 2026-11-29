@@ -81,4 +81,11 @@ describe("my account was renamed", () => {
     expect(g.answerIfAccountGone("https://flagshipserver.com/api/accounts/brave-otter/renamed")).toBeNull();
     expect(g.answerIfAccountGone("https://flagshipserver.com/api/users/brave-otter/pods")).not.toBeNull();
   });
+
+  it("signs the rename orders of packages/protocol/test-vectors/name-change", async () => {
+    const { canonicalNameChangeBytes } = await imp("nameChange.js");
+    const { readFileSync } = await import("node:fs");
+    const v = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/name-change/vectors.json"), "utf8"));
+    for (const c of v.nameChanges) expect(new TextDecoder().decode(canonicalNameChangeBytes(c.request))).toBe(c.canonical);
+  });
 });
