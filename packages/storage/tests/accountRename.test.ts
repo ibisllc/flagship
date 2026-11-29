@@ -9,6 +9,7 @@ import {
   RENAMED_ACCOUNT_COLUMNS,
   RENAMED_SERVER_DOMAIN_COLUMNS,
   RENAMED_SERVER_DOMAIN_JSON_COLUMNS,
+  RENAMED_SERVER_URL_COLUMNS,
 } from "../src/index.js";
 
 // The account rename over real sqlite with every migration applied (D1's batch
@@ -85,7 +86,7 @@ describe("account rename — server names", () => {
       }
     }
     expect(unclassified).toEqual([]);
-    expect([...classified, ...RENAMED_SERVER_DOMAIN_JSON_COLUMNS.map(([t, c]) => `${t}.${c}`)].filter((k) => !existing.has(k))).toEqual([]);
+    expect([...classified, ...[...RENAMED_SERVER_DOMAIN_JSON_COLUMNS, ...RENAMED_SERVER_URL_COLUMNS].map(([t, c]) => `${t}.${c}`)].filter((k) => !existing.has(k))).toEqual([]);
   });
 
   const STK = "77".repeat(32);
@@ -98,6 +99,9 @@ describe("account rename — server names", () => {
       INSERT INTO daemon_status (server_domain, last_reported) VALUES ('chat.home.fresh-poppy.flagship.services', 3);
       INSERT INTO server_orders (username, order_json, signature_hex, issued_at) VALUES ('fresh-poppy', '{}', 'aa', 1);
       INSERT INTO server_boot_keys (server_domain, stk_pub_hex, boot_key_pub_hex, issued_at, signature_hex, stored_at) VALUES ('home.fresh-poppy.flagship.services', '${STK}', '${"7a".repeat(32)}', 1, 'bb', 1);
+      INSERT INTO voici_links (code, username, target_url, created_at) VALUES ('abc123', 'fresh-poppy', 'https://chat.home.fresh-poppy.flagship.services/room?x=1', 1);
+      INSERT INTO voici_links (code, username, target_url, created_at) VALUES ('abc124', 'fresh-poppy', 'https://home.fresh-poppy.flagship.services', 1);
+      INSERT INTO voici_links (code, username, target_url, created_at) VALUES ('abc125', 'fresh-poppy', 'https://example.com/a.fresh-poppy.flagship.services', 1);
       INSERT INTO service_aliases (username, slug, full_label, server_domain, replication_set, declared_at, declared_by_irk_pub_hex, declared_irk_signature_hex) VALUES ('fresh-poppy', 'chat', 'chat', 'home.fresh-poppy.flagship.services', '["home.fresh-poppy.flagship.services","x.other.flagship.services"]', 1, 'aa', 'bb');
     `);
   }
@@ -126,6 +130,11 @@ describe("account rename — server names", () => {
     ]);
     expect(all("SELECT server_domain, replication_set FROM service_aliases")).toEqual([
       { server_domain: "home.acme.flagship.services", replication_set: '["home.acme.flagship.services","x.other.flagship.services"]' },
+    ]);
+    expect(all("SELECT code, username, target_url FROM voici_links ORDER BY code")).toEqual([
+      { code: "abc123", username: "acme", target_url: "https://chat.home.acme.flagship.services/room?x=1" },
+      { code: "abc124", username: "acme", target_url: "https://home.acme.flagship.services" },
+      { code: "abc125", username: "acme", target_url: "https://example.com/a.fresh-poppy.flagship.services" },
     ]);
     expect(all("SELECT * FROM server_orders")).toEqual([]);
     expect(all("SELECT server_domain FROM server_boot_keys")).toEqual([{ server_domain: "home.fresh-poppy.flagship.services" }]);

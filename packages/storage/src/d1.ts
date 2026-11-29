@@ -35,6 +35,7 @@ import {
   RENAMED_ACCOUNT_COLUMNS,
   RENAMED_SERVER_DOMAIN_COLUMNS,
   RENAMED_SERVER_DOMAIN_JSON_COLUMNS,
+  RENAMED_SERVER_URL_COLUMNS,
 } from "./accountRename.js";
 import { D1RelayHealthStorage, type RelayHealthStorage } from "./relayHealth.js";
 import { D1BoxProxyLaneStorage, type BoxProxyLaneStorage } from "./boxProxyLane.js";
@@ -5803,6 +5804,30 @@ export class D1NameChangeStorage implements NameChangeStorage {
       if (t === "server_renames") continue;
       stmts.push(
         this.db.prepare(`UPDATE ${t} SET ${c} = ${serverNameRewrite(c, "?1", "?2")} WHERE ${serverNameMatch(c, "?1")}`).bind(oldSuffix, newSuffix),
+      );
+    }
+    for (const [t, c] of RENAMED_SERVER_URL_COLUMNS) {
+      if (!tables.has(t)) continue;
+      // `https://<host><old suffix>` followed by the path, a port, a query, a fragment or nothing.
+      // Only inside the host: the match must end where the host does (before the first `/`, or the URL's end).
+      const hostEnd = `(8 + instr(substr(${c}, 9) || '/', '/'))`;
+      for (const end of ["/", ":", "?", "#"]) {
+        stmts.push(
+          this.db
+            .prepare(
+              `UPDATE ${t} SET ${c} = substr(${c}, 1, instr(${c}, ?1) - 1) || ?2 || substr(${c}, instr(${c}, ?1) + length(?1))
+                WHERE ${c} LIKE 'https://%' AND instr(${c}, ?1) > 8 AND instr(${c}, ?1) + length(?1) - 1 <= ${hostEnd}`,
+            )
+            .bind(`${oldSuffix}${end}`, `${newSuffix}${end}`),
+        );
+      }
+      stmts.push(
+        this.db
+          .prepare(
+            `UPDATE ${t} SET ${c} = substr(${c}, 1, length(${c}) - length(?1)) || ?2
+              WHERE ${c} LIKE 'https://%' AND instr(substr(${c}, 9), '/') = 0 AND substr(${c}, -length(?1)) = ?1`,
+          )
+          .bind(oldSuffix, newSuffix),
       );
     }
     for (const [t, c] of RENAMED_SERVER_DOMAIN_JSON_COLUMNS) {

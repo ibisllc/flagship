@@ -207,3 +207,11 @@ export const RENAMED_SERVER_DOMAIN_JSON_COLUMNS: ReadonlyArray<readonly [table: 
   ["service_aliases", "replication_set"],
   ["account_suspensions", "servers_json"],
 ];
+
+/** Columns holding a full URL whose host may be one of the account's names (`https://<app>.<server>.<old>.<apex>/…`,
+ *  a one-off voi.ci code's target): the host's `.<old>.<apex>` becomes `.<new>.<apex>`. App-bound codes and named
+ *  links resolve their target on each visit and need nothing. */
+export const RENAMED_SERVER_URL_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [
+  ["voici_links", "target_url"],
+  ["names", "target"],
+];
