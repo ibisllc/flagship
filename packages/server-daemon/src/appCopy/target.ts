@@ -35,8 +35,7 @@ import {
   type AppCopyGrant,
   type Bytes,
   type InstallServiceRequest,
-  type PeerPathKind,
-} from "@flagship/protocol";
+  type PeerPathKind, checkOverlayQuicPeer, overlayAddress, type LanEndpoint, type PunchAnswer, type PunchOffer } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
@@ -47,7 +46,7 @@ import type { AppEnvStore } from "../serviceEnvStore.js";
 import { writeSourceTree } from "../llm/serviceSource.js";
 import type { AppCopyOps } from "./ops.js";
 import { makeLanFetch, type LanFetch } from "./lanFetch.js";
-import { directProvider, lanProvider, openPeerRoute, pickLanEndpoint, relayProvider, type PeerRoute } from "../transport/peerTransport.js";
+import { directProvider, lanProvider, openPeerRoute, pickLanEndpoint, relayProvider, udpProvider, type PeerRoute } from "../transport/peerTransport.js";
 import { checkTarFile } from "../serverArchive/tarCheck.js";
 import { AppCopyStore, type CopyHeld, type CopyRecord } from "./store.js";
 import {
@@ -101,6 +100,17 @@ export interface AppCopyTargetOptions extends SensitiveAuthority {
   baseUrl?: (server: string) => string;
   /** Fetch over the source's LAN listener; null ⇒ always the relay. */
   lanFetch?: LanFetch | null;
+  /**
+   * The overlay's UDP path to the source (docs/overlay-network.md §9, transport/overlayUdp.ts): this box's offer goes
+   * to the source inside a signed copy request, and the answer's outer key must be one the source's STK (as `.com`'s
+   * directory names it) vouched for. Absent: the copy uses the LAN, direct and relay paths only.
+   */
+  overlay?: {
+    makeOffer(): Promise<PunchOffer | null>;
+    dial(answer: unknown, offer: PunchOffer, peerStkHex: string, check: (a: Extract<PunchAnswer, { quicKey: unknown }>) => boolean): Promise<LanEndpoint | null>;
+  } | null;
+  /** The source's identity key (its STK), as `.com`'s server directory holds it. */
+  resolveSourceKey?: (serverFqdn: string) => Promise<Uint8Array | null>;
   /** This box's own LAN addresses (to prefer a source address on the same subnet). */
   ownLanAddresses?: () => string[];
   /** Whether `bytes` of app may come onto this server (the backup policy's limit): null, or why not. */
@@ -126,6 +136,7 @@ interface Route {
   peer: PeerRoute;
   /** Data chunks that came over the LAN, and over a direct public address. */
   lanChunks: number;
+  udpChunks: number;
   directChunks: number;
 }
 
@@ -152,7 +163,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
   const err = (status: number, error: string, extra: Record<string, unknown> = {}) => json(status, { error, ...extra });
 
-  async function post(grant: AppCopyGrant, signature: string, part: string, offset: number, route?: Route): Promise<Response> {
+  async function post(grant: AppCopyGrant, signature: string, part: string, offset: number, route?: Route, extra: Record<string, unknown> = {}): Promise<Response> {
     const issuedAt = now();
     const auth = opts.signAsBox(
       fetchEnvelopeBytes({
@@ -170,16 +181,46 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
     const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS }),
+      body: JSON.stringify({ from: opts.serverFqdn, grant, signature, part, offset, issuedAt, auth: toHex(auth), accept: COPY_ENCODINGS, ...extra }),
       signal: AbortSignal.timeout(5 * 60_000),
     };
     if (!route) return fetchImpl(url, init);
     const { res, path } = await route.peer.fetch(url, init);
     if (res.status === 200 && part !== "meta" && part !== "done") {
       if (path.kind === "lan") route.lanChunks++;
+      else if (path.kind === "udp-direct") route.udpChunks++;
       else if (path.kind === "direct") route.directChunks++;
     }
     return res;
+  }
+
+  /** Punch toward the source and dial it over QUIC; the loopback endpoint that reaches it, or null (no wait beyond the window). */
+  async function udpEndpoint(grant: AppCopyGrant, signature: string): Promise<LanEndpoint | null> {
+    if (!opts.overlay || !lanFetch || !opts.resolveSourceKey) return null;
+    try {
+      const offer = await opts.overlay.makeOffer();
+      if (!offer) return null;
+      const key = await opts.resolveSourceKey(grant.sourceServer);
+      if (!key) return null;
+      const keyHex = toHex(key);
+      const res = await post(grant, signature, "punch", 0, undefined, { punch: offer });
+      if (res.status !== 200) return null;
+      const answer = (await res.json()) as unknown;
+      return await opts.overlay.dial(answer, offer, keyHex, (a) =>
+        checkOverlayQuicPeer({
+          binding: a.quicKey.binding,
+          signatureHex: a.quicKey.signatureHex,
+          dialedAddress: overlayAddress("box-stk", key),
+          role: "box-stk",
+          trustedKeyHex: keyHex,
+          // The binary's verifier then holds the handshake to exactly this key.
+          presentedSpkiSha256: a.quicKey.binding.spkiSha256,
+          now: now(),
+        }) === null,
+      );
+    } catch {
+      return null;
+    }
   }
 
   async function refusal(res: Response): Promise<string> {
@@ -315,17 +356,18 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       await opts.store.update(rec.copyId, { appName });
 
       const own = opts.ownLanAddresses?.() ?? [];
+      const udp = await udpEndpoint(grant, signature);
       // The source is one of the owner's servers (the owner's signed order names both): it may see this box's address.
       const peer: PeerRoute = openPeerRoute({
         trust: "own",
         tryUnproven: true,
-        providers: [lanProvider(meta.lan, own), directProvider(meta.direct, own), relayProvider],
+        providers: [lanProvider(meta.lan, own), udpProvider(udp), directProvider(meta.direct, own), relayProvider],
         endpointFetch: lanFetch,
         relayFetch: fetchImpl,
         onFallback: (failed, e) =>
           log(`[app-copy] ${grant.serviceId}: ${grant.sourceServer} isn't answering ${WHERE[failed.kind]} (${e.message}); using ${NEXT[peer.current()?.kind ?? "relay"]}`),
       });
-      const route: Route = { peer, lanChunks: 0, directChunks: 0 };
+      const route: Route = { peer, lanChunks: 0, udpChunks: 0, directChunks: 0 };
       const first = peer.current();
       if (first && first.kind !== "relay") log(`[app-copy] ${grant.serviceId}: fetching from ${grant.sourceServer} ${WHERE[first.kind]}`);
       const total = meta.parts.reduce((n, p) => n + p.bytes, 0);
@@ -446,7 +488,7 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
         progress: undefined,
         finishedAt: now(),
         held: undefined,
-        route: route.lanChunks > 0 ? "lan" : route.directChunks > 0 ? "direct" : "relay",
+        route: route.lanChunks > 0 ? "lan" : route.udpChunks > 0 ? "udp-direct" : route.directChunks > 0 ? "direct" : "relay",
         ...(pendingEnv.length > 0 ? { pendingEnv } : {}),
       });
       log(`[app-copy] ${grant.serviceId}: copied from ${grant.sourceServer}`);

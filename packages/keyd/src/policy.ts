@@ -32,6 +32,9 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   // own public addresses inside the owner's order. A verifier checks both against that owner-signed order.
   "flagship/lan-hint/v2",
   "flagship/direct-address/v1",
+  // The overlay (docs/overlay-network.md §9.3): the STK vouching for the box's outer QUIC key, which a peer checks
+  // against the overlay address it dialed before the inner TLS starts.
+  "flagship/overlay-quic-key/v1",
   // The box answering its owner's phone on the LAN with .com gone (docs/data-sovereignty.md):
   // names the phone's nonce and the certificate on the wire; classical and hybrid.
   "flagship/rescue-hello/v1",

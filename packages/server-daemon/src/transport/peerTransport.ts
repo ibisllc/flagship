@@ -79,6 +79,11 @@ export function lanProvider(offered: unknown, own: string[]): PathProvider {
   return () => (e ? [{ id: pathId("lan", e), kind: "lan", endpoint: e }] : []);
 }
 
+/** The overlay's UDP path as a provider: the loopback end of a QUIC connection the overlay punched and dialed. */
+export function udpProvider(endpoint: LanEndpoint | null): PathProvider {
+  return () => (endpoint ? [{ id: pathId("udp-direct", endpoint), kind: "udp-direct", endpoint }] : []);
+}
+
 /** Direct access as a provider: the peer's public endpoints (IPv6 first, then a forwarded IPv4), at most 2. */
 export function directProvider(offered: unknown, own: string[]): PathProvider {
   const self = new Set(own.map((a) => a.toLowerCase()));

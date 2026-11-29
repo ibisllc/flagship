@@ -22,7 +22,7 @@ import { mkdir, open, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { constants as zlibConstants, createGzip } from "node:zlib";
-import { ed, parseAppCopyGrant, verifyAppCopyGrant, type AppCopyGrant, type Bytes, type LanEndpoint } from "@flagship/protocol";
+import { ed, parseAppCopyGrant, verifyAppCopyGrant, type AppCopyGrant, type Bytes, type LanEndpoint, parsePunchOffer } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse } from "../runtime.js";
@@ -71,6 +71,11 @@ export interface AppCopySourceOptions extends SensitiveAuthority {
   lanEndpoints?: () => LanEndpoint[];
   /** This box's public endpoints while direct access is on (only the copy's target, over the relayed TLS, sees them). */
   directEndpoints?: () => LanEndpoint[];
+  /**
+   * The overlay's punch answer (transport/overlayUdp.ts) for the copy's target, which the owner's order names: the
+   * offer arrives in a request the target signed, over the relayed TLS that ends on this box. Absent: not available.
+   */
+  answerPunch?: (offer: unknown) => Promise<unknown>;
   now?: () => number;
   log?: (m: string) => void;
 }
@@ -222,7 +227,7 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
       return err(400, "invalid json");
     }
     const grant = parseAppCopyGrant(body?.grant);
-    const { from, part, offset, issuedAt, signature, auth, accept } = body ?? {};
+    const { from, part, offset, issuedAt, signature, auth, accept, punch } = body ?? {};
     if (
       !grant ||
       typeof from !== "string" ||
@@ -308,6 +313,12 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
     }
     if (!s) return err(404, "no export is open for this order");
     s.lastUsed = now();
+    if (part === "punch") {
+      const offer = parsePunchOffer(punch);
+      if (!offer) return err(400, "that punch offer can't be read");
+      const answer = opts.answerPunch ? await opts.answerPunch(offer) : null;
+      return json(200, answer ?? { v: 1, nonce: offer.nonce, refused: "not-available" });
+    }
     if (part === "done") {
       await close(s);
       return json(200, { ok: true });

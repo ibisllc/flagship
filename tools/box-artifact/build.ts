@@ -115,7 +115,7 @@ function arg(argv: string[], name: string): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 /** The Rust binaries every box artifact carries (rustStack/units.ts names them the same way). */
-export const RUST_BINARIES = ["flagship-keyd", "flagship-broker", "flagship-core", "flagship-wasi-worker", "flagship-gpud", "flagship-updater", "flagship-access", "flagship-ingress"] as const;
+export const RUST_BINARIES = ["flagship-keyd", "flagship-broker", "flagship-core", "flagship-wasi-worker", "flagship-gpud", "flagship-updater", "flagship-access", "flagship-ingress", "flagship-overlay"] as const;
 
 /**
  * The TypeScript compiler is pinned on its own (release plan G9): the root package.json names one exact
@@ -306,7 +306,7 @@ async function build(argv: string[]): Promise<void> {
         rustc = execFileSync("rustc", ["--version"], { cwd: join(src, "rust"), encoding: "utf8" }).trim();
         cargoVersion = execFileSync("cargo", ["--version"], { cwd: join(src, "rust"), encoding: "utf8" }).trim();
         const target = rustTarget(arch);
-        execFileSync("cargo", ["build", "--release", "--locked", "--target", target, "-p", "flagship-keyd", "-p", "flagship-broker", "-p", "flagship-core", "-p", "flagship-wasi", "-p", "flagship-gpu", "-p", "flagship-updater", "-p", "flagship-access", "-p", "flagship-ingress"], {
+        execFileSync("cargo", ["build", "--release", "--locked", "--target", target, "-p", "flagship-keyd", "-p", "flagship-broker", "-p", "flagship-core", "-p", "flagship-wasi", "-p", "flagship-gpu", "-p", "flagship-updater", "-p", "flagship-access", "-p", "flagship-ingress", "-p", "flagship-overlay"], {
           cwd: join(src, "rust"),
           stdio: "inherit",
           env: {

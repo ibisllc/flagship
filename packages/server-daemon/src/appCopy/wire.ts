@@ -48,7 +48,7 @@ export const APP_COPY_PARALLEL = 4;
 export type CopyEncoding = "gzip";
 export const COPY_ENCODINGS: readonly CopyEncoding[] = ["gzip"];
 
-export const PART_RE = /^(meta|done|image|files|source|db:[A-Za-z0-9_-]{1,63})$/;
+export const PART_RE = /^(meta|done|punch|image|files|source|db:[A-Za-z0-9_-]{1,63})$/;
 
 export interface FetchEnvelope {
   from: string;

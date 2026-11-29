@@ -42,6 +42,7 @@ import { Doorbell, type DoorbellLane } from "./doorbell.js";
 import { buildSignedLanHint, hostAddresses, lanPortFromEnv, leafCertSha256 } from "./lanDirect.js";
 import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js";
 import { StrangerDirectController } from "./transport/strangerDirect.js";
+import { fetchUdpEchoEndpoints, pinnedOverlayBinary } from "./transport/overlayUdp.js";
 import { buildRescue } from "./rescue/rescue.js";
 import { buildRescueAuthorize } from "./rescue/authority.js";
 import { exportNotice } from "./rescue/exportNotice.js";
@@ -2479,6 +2480,24 @@ async function main(): Promise<void> {
     });
     runtime = await startDaemonRuntime({
       ...(directAccess ? { directAccess } : {}),
+      // The overlay's UDP path (docs/overlay-network.md §9): only with the release's pinned QUIC binary.
+      ...(() => {
+        const bin = pinnedOverlayBinary(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship");
+        if (!bin.path) {
+          console.log(`[overlay] UDP path not available (${bin.reason})`);
+          return {};
+        }
+        return {
+          overlayUdp: {
+            binary: bin.path,
+            listenPort: Number(process.env.FLAGSHIP_OVERLAY_UDP_PORT ?? 0) || 0,
+            stkPubHex: Buffer.from(custodian.boxPublicKey()).toString("hex"),
+            sign: (msg: Uint8Array) => custodian.signAsBox(msg),
+            echoEndpoints: () => fetchUdpEchoEndpoints(env.controlPlaneBaseUrl),
+            strangerDirect: () => strangerDirect?.enabled() === true,
+          },
+        };
+      })(),
       serverFqdn: env.serverFqdn!,
       identityPrivKey,
       custodian,
@@ -4687,6 +4706,8 @@ async function wireRuntimeSurfaces(deps: {
       ledger: new DbWriteLedger(join(dataDir, "data", "app-copy-exports.json"), undefined, 60 * 60_000),
       lanEndpoints: () => runtime.lan?.endpoints() ?? [],
       directEndpoints: () => deps.directAccess?.endpoints() ?? [],
+      // The target is the box the owner's signed order names (one of the account's own servers).
+      answerPunch: async (offer) => (runtime.overlayUdp ? await runtime.overlayUdp.answerPunch(offer, "own") : null),
       log: (m) => console.log(m),
     });
     await source.init();
@@ -4726,6 +4747,8 @@ async function wireRuntimeSurfaces(deps: {
             lanFetch: strictAwareLanFetch(() => deps.siblingFetchRef.current?.strict() ?? false),
           }
         : { lanFetch: null }),
+      overlay: runtime.overlayUdp,
+      resolveSourceKey: buildComStkResolver({ controlPlaneBaseUrl: env.controlPlaneBaseUrl }),
       log: (m) => console.log(m),
     });
     void target.recover(interrupted).catch((e: Error) => console.warn(`[app-copy] recovery failed: ${e.message}`));
@@ -5472,6 +5495,7 @@ async function wireRuntimeSurfaces(deps: {
         sign: (msg) => custodian.signAsBox(msg),
       }),
     strangerDirect: deps.strangerDirect,
+    overlayPunch: () => runtime.overlayUdp,
     ...(deps.directAccess
       ? {
           directAccess: {

@@ -50,6 +50,7 @@ import { DEBUG_PATH, DEBUG_REVOKE_PATH, buildDebugAccessHttp, type DebugAccessCo
 import { BOX_RELEASE_PATH, buildBoxReleaseHttp, type BoxReleaseConsumer } from "../retailClaim/releaseOrder.js";
 import { DIRECT_ACCESS_PATH, DIRECT_ADDRESS_PATH, LAN_HINT_V2_PATH, buildDirectAccessHttp, type buildSignedLanHintV2, type DirectAccessController } from "../directAccess.js";
 import { STRANGER_DIRECT_PATH, buildStrangerDirectHttp, type StrangerDirectController } from "../transport/strangerDirect.js";
+import { OVERLAY_PUNCH_PATH, buildOverlayPunchHttp, type OverlayUdp } from "../transport/overlayUdp.js";
 import {
   summarizeAttachment,
   prepareAttachments,
@@ -274,6 +275,11 @@ export interface ScreensHttpDeps {
    * transport/strangerDirect.ts). Its state rides server-detail as `overlay.strangerDirect`.
    */
   strangerDirect?: StrangerDirectController | null;
+  /**
+   * The overlay's punch exchange (`/api/screens/overlay/punch`, transport/overlayUdp.ts). Always answered, so a
+   * phone learns at once that a box has no UDP path (null here) and stays on the others.
+   */
+  overlayPunch?: () => OverlayUdp | null;
   directAccess?: {
     controller: DirectAccessController;
     sign: (msg: Uint8Array) => Uint8Array;
@@ -735,6 +741,14 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     if (deps.boxRelease && path === BOX_RELEASE_PATH) {
       const r = await buildBoxReleaseHttp({
         consumer: deps.boxRelease,
+        denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
+      })(path, method, req);
+      if (r) return r;
+    }
+
+    if (deps.overlayPunch && path === OVERLAY_PUNCH_PATH) {
+      const r = await buildOverlayPunchHttp({
+        overlay: deps.overlayPunch(),
         denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
       })(path, method, req);
       if (r) return r;

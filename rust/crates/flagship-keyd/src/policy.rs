@@ -26,6 +26,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/lan-hint/v1",
     "flagship/lan-hint/v2",
     "flagship/direct-address/v1",
+    "flagship/overlay-quic-key/v1",
     "flagship/rescue-hello/v1",
     "flagship/dns01-publish/v1",
     "flagship/dns01-delete/v1",

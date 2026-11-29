@@ -303,6 +303,12 @@ export interface DaemonRuntimeOptions {
    */
   directAccess?: import("./directAccess.js").DirectAccessController;
   /**
+   * The overlay's UDP path (docs/overlay-network.md §9; transport/overlayUdp.ts): the pinned QUIC binary, fed into
+   * the same loopback TLS server through a forwarder that admits only this box's zone. Omit (or no binary) to keep
+   * every peer on the paths it had.
+   */
+  overlayUdp?: Omit<import("./transport/overlayUdp.js").OverlayUdpOptions, "backendPort" | "hostAddresses">;
+  /**
    * Run every app and staging container in gVisor (docs/app-runtimes.md §5.1):
    * set it up at boot, keep retrying, and start no app without it. The
    * production entry turns it on; tools and demos that run the runtime don't.
@@ -620,6 +626,8 @@ export interface DaemonRuntime {
   reconnectTunnel(): void;
   /** LAN-direct listener; null when `lanDirect` wasn't requested. */
   lan: import("./lanDirect.js").LanListener | null;
+  /** The overlay's UDP path; null when not requested or its binary isn't available. */
+  overlayUdp: import("./transport/overlayUdp.js").OverlayUdp | null;
   /**
    * In-pod live-siblings router. Receives FRAME_DOMAIN_GRANTED events
    * from the tunnel hub and inbound sibling-app-message frames from
@@ -1250,6 +1258,37 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
         })
       : null;
   directNamesRef.current = directNames;
+  // The overlay's UDP path: like LAN-direct an optimisation, so a failure leaves the box on the paths it had.
+  let overlayForwarder: import("./lanDirect.js").LanListener | null = null;
+  let overlayUdp: import("./transport/overlayUdp.js").OverlayUdp | null = null;
+  if (opts.overlayUdp?.binary) {
+    try {
+      const { startLanListener, lanAddressesFromInterfaces } = await import("./lanDirect.js");
+      const { OverlayUdp, hostCandidateAddresses } = await import("./transport/overlayUdp.js");
+      const { publicInterfaceAddresses } = await import("./directAccess.js");
+      overlayForwarder = await startLanListener({
+        port: 0,
+        backendPort: tlsPort,
+        zone: opts.serverFqdn,
+        listAddresses: () => ["127.0.0.1"],
+        ingress: "public",
+        maxPerSource: 128,
+        log: (m) => console.log(`[overlay] ${m}`),
+      });
+      const backendPort = overlayForwarder.endpoints()[0]?.port;
+      if (backendPort) {
+        const os = await import("node:os");
+        const made = new OverlayUdp({
+          ...opts.overlayUdp,
+          backendPort,
+          hostAddresses: () => hostCandidateAddresses([...lanAddressesFromInterfaces(os.networkInterfaces()), ...publicInterfaceAddresses()]),
+        });
+        if (await made.start()) overlayUdp = made;
+      }
+    } catch (e) {
+      console.warn(`[overlay] could not start (${(e as Error).message}); the other paths work as before`);
+    }
+  }
   const directListener = opts.directAccess
     ? (await import("./directAccess.js")).startDirectListener({
         controller: opts.directAccess,
@@ -1963,6 +2002,8 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       lanDiscovery?.close();
       await lan?.close();
       await directListener?.close();
+      overlayUdp?.close();
+      await overlayForwarder?.close();
       tls.close();
     },
     certManager,
@@ -1985,6 +2026,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     },
     reconnectTunnel: () => tunnel.reconnect(),
     lan,
+    overlayUdp,
     siblingRouter,
     appBackup,
     envStore,
