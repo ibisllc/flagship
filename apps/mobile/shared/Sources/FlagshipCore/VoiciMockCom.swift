@@ -269,6 +269,131 @@ public final class MockVoiciComClient: VoiciComClient, @unchecked Sendable {
         w { callAllows.append(allow) }
     }
 
+    // MARK: comments (docs/voici-and-messages.md §15)
+
+    /// One stored comment, as `.com` keeps it: pending until an owner device accepts, then served.
+    public struct MockComment: Equatable, Sendable {
+        public var postId: String
+        public var msgId: String
+        public var from: String
+        public var envelope: JSONValue?
+        public var accept: JSONValue?
+        /// The owner's own comment: {owner, signature}, stored accepted.
+        public var ownerItem: JSONValue?
+        public var status: String
+        public var storedAt: Int64
+    }
+    public var comments: [String: [MockComment]] = [:]
+    /// "Quoted by" per (pageId, postId), as `.com` counts it from other pages' quote posts.
+    public var quoteCounts: [String: [String: Int64]] = [:]
+    /// The current name of a page by its pageId (`refNames` of the meta answer).
+    public var pageNames: [String: String] = [:]
+
+    /// The posts of `u`'s published page that `.com` holds (every chunk in the mock), by id.
+    private func heldPosts(_ u: String) -> [String: VoiciPost] {
+        guard let idx = pages[u].flatMap({ VoiciPage.parseVoiciPageIndex($0) }) else { return [:] }
+        var out: [String: VoiciPost] = [:]
+        for p in idx.pieces where p.role.hasPrefix("chunk-") {
+            guard let n = Int64(p.role.dropFirst(6)), let b = pieces[idx.pageId]?[p.sha256], let c = VoiciPage.parseVoiciChunkPiece(b, n: n) else { continue }
+            for post in c.posts { out[post.id] = post }
+        }
+        return out
+    }
+
+    /// A visitor's comment, as `POST /api/voici/comments/send` takes it: the post must take comments; a blocked
+    /// pseudonym is answered as if it worked (nothing is stored).
+    public func sendComment(postId: String, envelope: JSONValue) throws {
+        try down()
+        try w {
+            guard let pageId = envelope["audience"]?.string, let u = owner(of: pageId) else { throw VoiciComError(status: 404, code: "not-found") }
+            guard let post = heldPosts(u)[postId] else { throw VoiciComError(status: 404, code: "no-post") }
+            guard post.comments else { throw VoiciComError(status: 403, code: "comments-off") }
+            guard let from = envelope["from"]?.string, let msgId = envelope["msgId"]?.string else { throw VoiciComError(status: 400, code: "malformed") }
+            if (blocks[u] ?? []).contains(from) { return }
+            if (comments[pageId] ?? []).contains(where: { $0.msgId == msgId }) { return }
+            comments[pageId, default: []].append(MockComment(postId: postId, msgId: msgId, from: from, envelope: envelope, accept: nil, ownerItem: nil, status: "pending", storedAt: now()))
+        }
+    }
+
+    private func pageOf(_ username: String) -> VoiciPageIndex? { pages[username.lowercased()].flatMap { VoiciPage.parseVoiciPageIndex($0) } }
+
+    public func commentsPending(username: String, since: String) async throws -> JSONValue? {
+        w {
+            guard let idx = pageOf(username) else { return nil }
+            let items = (comments[idx.pageId] ?? []).filter { $0.status == "pending" }.map { c -> JSONValue in
+                ["postId": .string(c.postId), "envelope": c.envelope ?? .null, "storedAt": .int(c.storedAt)]
+            }
+            return ["pageId": .string(idx.pageId), "items": .array(items), "cursor": .string(String(items.count)), "more": .bool(false)]
+        }
+    }
+
+    public func commentsAccept(username: String, items: [JSONValue]) async throws {
+        try down()
+        try w {
+            guard let idx = pageOf(username) else { throw VoiciComError(status: 404, code: "not-found") }
+            for it in items {
+                guard let a = VoiciComments.parseAccept(it["accept"]), let sig = it["signature"]?.string, a.pageId == idx.pageId,
+                      let bytes = try? VoiciComments.canonicalAccept(a), CanonicalJson.ed25519VerifyHex(sig, bytes, idx.ownerSignPub)
+                else { throw VoiciComError(status: 403, code: "bad-signature") }
+                guard let i = comments[idx.pageId]?.firstIndex(where: { $0.msgId == a.msgId && $0.status == "pending" && $0.postId == a.postId && $0.from == a.from }) else { continue }
+                comments[idx.pageId]![i].accept = a.json(signature: sig)
+                comments[idx.pageId]![i].status = "accepted"
+            }
+        }
+    }
+
+    public func commentDelete(username: String, del: JSONValue, signature: String) async throws {
+        try down()
+        try w {
+            guard let idx = pageOf(username) else { throw VoiciComError(status: 404, code: "not-found") }
+            guard let d = VoiciComments.verifyDelete(del, signature: signature, ownerSignPub: idx.ownerSignPub), d.pageId == idx.pageId
+            else { throw VoiciComError(status: 403, code: "bad-signature") }
+            guard let i = comments[idx.pageId]?.firstIndex(where: { $0.msgId == d.msgId && $0.postId == d.postId }) else { throw VoiciComError(status: 404, code: "not-found") }
+            comments[idx.pageId]![i] = MockComment(postId: d.postId, msgId: d.msgId, from: "", envelope: nil, accept: nil, ownerItem: nil, status: "deleted", storedAt: comments[idx.pageId]![i].storedAt)
+        }
+    }
+
+    public func comments(pageId: String, postId: String, since: String) async throws -> JSONValue? {
+        w {
+            guard owner(of: pageId) != nil else { return nil }
+            let items = (comments[pageId] ?? []).filter { $0.postId == postId && $0.status == "accepted" }.map { c -> JSONValue in
+                c.ownerItem ?? ["envelope": c.envelope ?? .null, "accept": c.accept ?? .null]
+            }
+            let open = owner(of: pageId).flatMap { heldPosts($0)[postId]?.comments } ?? false
+            return ["items": .array(items), "next": .string(String(items.count)), "more": .bool(false), "open": .bool(open), "removed": .bool(false),
+                    "quotedBy": .int(quoteCounts[pageId]?[postId] ?? 0)]
+        }
+    }
+
+    public func commentOwner(username: String, owner: JSONValue, signature: String) async throws {
+        try down()
+        try w {
+            let u = username.lowercased()
+            guard let idx = pageOf(u) else { throw VoiciComError(status: 404, code: "not-found") }
+            let item: JSONValue = ["owner": owner, "signature": .string(signature)]
+            guard let c = VoiciComments.parseOwnerComment(owner) else { throw VoiciComError(status: 400, code: "malformed") }
+            guard VoiciComments.verifyOwnerComment(item, pageId: idx.pageId, postId: c.postId, ownerSignPub: idx.ownerSignPub) != nil
+            else { throw VoiciComError(status: 403, code: "bad-signature") }
+            guard let post = heldPosts(u)[c.postId] else { throw VoiciComError(status: 404, code: "no-post") }
+            guard post.comments else { throw VoiciComError(status: 403, code: "comments-off") }
+            if (comments[idx.pageId] ?? []).contains(where: { $0.msgId == c.msgId }) { return }
+            comments[idx.pageId, default: []].append(MockComment(postId: c.postId, msgId: c.msgId, from: idx.ownerSignPub, envelope: nil, accept: nil, ownerItem: item, status: "accepted", storedAt: now()))
+        }
+    }
+
+    public func pageMeta(username: String) async throws -> JSONValue? {
+        w {
+            guard let idx = pageOf(username) else { return nil }
+            var refs: [String: JSONValue] = [:]
+            for post in heldPosts(username.lowercased()).values {
+                guard let r = post.quote ?? post.repost, let name = pageNames[r.pageId] else { continue }
+                refs[r.pageId] = .string(name)
+            }
+            let q = (quoteCounts[idx.pageId] ?? [:]).mapValues { JSONValue.int($0) }
+            return ["removedPosts": .array([]), "comments": .bool(true), "quotedBy": .object(q), "refNames": .object(refs)]
+        }
+    }
+
     /// The account whose page `pageId` names.
     private func owner(of pageId: String) -> String? {
         pages.first { $0.value["pageId"]?.string == pageId }?.key
@@ -401,6 +526,16 @@ public struct MockVoiciVisitor: Sendable {
         let ts = VoiciThreadStatement(pageId: pageId, pseudonymPub: p, threadPub: CanonicalJson.hex(thread.publicKey), issuedAt: since)
         cred = VoiciMessageCred(attestation: att, delegation: del, delegationSig: try WebDelegations.signWebDelegation(del, principalSeed: pseudonym.seed),
                                 threadStmt: ts, threadSig: try VoiciMessages.signVoiciThreadStatement(ts, pseudonymSeed: pseudonym.seed))
+    }
+
+    /// A `voici-comment` on `postId` of this page (§15.2): public body, signed by the browser key.
+    public func comment(_ text: String, postId: String, sentAt: Int64) throws -> JSONValue {
+        let msgId = CanonicalJson.hex(VoiciMessages.random(16))
+        var env = WebEnvelope(kind: VoiciComments.kind, audience: pageId, conv: try VoiciComments.stream(pageId: pageId, postId: postId), from: pseudonymPub,
+                              msgId: msgId, seq: 1, sentAt: sentAt, bodyB64: CanonicalJson.b64Encode(try VoiciComments.bodyBytes(text)), cred: cred.json, sigAlg: .p256)
+        let sig = try browser.signature(for: Data(try WebEnvelope.canonicalWebEnvelope(env)))
+        env.sig = CanonicalJson.hex(Array(sig.rawRepresentation))
+        return env.json
     }
 
     /// A `voici-message` to the page whose inbox key is `inboxPub`.
