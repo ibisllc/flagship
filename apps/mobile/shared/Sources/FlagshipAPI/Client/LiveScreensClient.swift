@@ -110,12 +110,27 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
                 // A pin mismatch here means some other device holds that LAN
                 // address — not an interception of the relay path.
                 let otherDevice = CertPinMismatchSink.shared.consumeRecentMismatch(host: host)
-                LanDirectRegistry.shared.markFailed(host: host, why: otherDevice ? "another device answered" : "\((error as NSError).domain) \((error as NSError).code)")
+                PeerTransport.shared.markFailed(host: host, why: otherDevice ? "another device answered" : "\((error as NSError).domain) \((error as NSError).code)")
                 guard otherDevice || LanDirectRegistry.mayResendOverRelay(error, method: req.httpMethod) else { throw error }
             }
         }
         #endif
         return try await urlSession.gatedData(for: req)
+    }
+
+    /// `POST /api/screens/overlay/punch` with `{offer}` (docs/overlay-network.md §9.2): the box's answer, or nil.
+    /// Over the relayed TLS to the box, never through `.com`.
+    public func overlayPunch(_ offer: [String: Any]) async -> Any? {
+        guard let base = await store.podBaseUrl, let token = await store.sessionToken,
+              let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + OverlayPunch.path),
+              let body = try? JSONSerialization.data(withJSONObject: ["offer": offer]) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.setValue(token, forHTTPHeaderField: "x-flagship-session")
+        guard let (data, resp) = try? await urlSession.gatedData(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
     }
 
     /// The box's STK-signed LAN hint, or nil (204: it has none to offer).

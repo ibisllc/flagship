@@ -175,6 +175,13 @@ struct FlagshipApp: App {
             fetchHintV2: { try? await lanClient.lanHintV2() },
             authorityPubsFor: { _ in Keystore.adminRootPubHex().flatMap { HexUtil.decode($0) }.map { [$0] } ?? [] }
         )
+        // The overlay's punched UDP path (docs/overlay-network.md §9): candidates go to the active box over its
+        // relayed TLS; the relays' echo endpoints come from `.com`'s endpoints answer.
+        UdpDirectRegistry.shared.configure(
+            pinFor: { CertPinRegistry.shared.pinFor(host: $0) },
+            postPunch: { await lanClient.overlayPunch($0) },
+            echo: { await RelayAddressFetcher.fetch().map(udpEchoEndpoints) ?? [] }
+        )
         // Relay addresses (docs/relay-addresses.md): when a box's name won't resolve, ask `.com`
         // where the relay is, test it against a known box, and reach the box through it.
         RelayAddressRegistry.shared.configure(

@@ -249,6 +249,9 @@ public final class LanDirectRegistry: @unchecked Sendable {
         probes.removeAll()
         lastRefresh.removeAll()
         lock.unlock()
+        #if canImport(Network)
+        UdpDirectRegistry.shared.onNetworkChanged()
+        #endif
     }
 
     /// Fetch, verify and store the active box's hint, at most once per
@@ -268,6 +271,10 @@ public final class LanDirectRegistry: @unchecked Sendable {
                 return true
             }
             guard due else { return }
+            #if canImport(Network)
+            // The overlay's punched UDP path to the same box, in the background (docs/overlay-network.md §9).
+            UdpDirectRegistry.shared.refreshOwn(box: box, stkPub: stk)
+            #endif
             if let fetchHintV2, let env = await fetchHintV2() {
                 accept(box: box, envelope: env, stkPub: stk, pinnedCertSha256: pin, authorityPubs: authorityPubsFor?(box) ?? [])
             } else if let env = await fetchHint() {
