@@ -225,17 +225,34 @@ Built on `release/0.5` (2026-11-28):
   start-up asks the phone once. The pending-request mailbox keeps the name the box asked under (the phone checks the
   box's signature over it).
 
-**Still refused (`has-servers`, and the voi.ci / Messages / quantum-safe refusals
-in `D1NameChangeStorage.renameAccount`) until the rest lands:** the `.com` server
-namespace move (every `server_domain` column, `routing.subdomain`, the
-server-scoped `username` columns, with a schema-coverage test like
-`accountRename.test.ts`), the boot path for a box whose `/boot/server-domain`
-still names the old host, the records signed over a server name (boot-key
-bindings, server order, serving policies and leases, direct names), the phone's
-pins carried to the new names, app links / voi.ci named links / fshp.app names,
-pages and Messages re-signed, the quantum-safe bindings re-made under the new name,
-the other devices' grants re-minted by the renaming admin device, and the members
-step below. The list is kept in `docs/release-0.5-list.md`.
+- **What the renaming device signs again (webapp, `lib/chooseName.js` `settleRenamedAccount`):** before the rename it
+  reads, under the old name, each server's serving policy and the direct-access and direct-name orders (`carryOf`,
+  kept with the pending choice so a resume has them); afterwards it signs each policy again for the server's new name
+  (one `policyGen` up, scope hash of the new name list: `boxScopeSha256`; the first lease with it, later leases and
+  the renewal delegation follow by themselves), each direct-access order for the new server name, and each derived
+  direct name `<slug>--<old>` as `<slug>--<new>`. A box drops a held policy signed for the old account at load, so it
+  serves with no time limit until the new policy arrives.
+- **Pins and sessions (all three apps):** a device that renames or follows a rename copies its pin of every
+  `<server>.<old>` to `<server>.<new>` (the old name keeps it, for a start-up request the box sent under its old name)
+  and moves its box session; an untrusted server stays untrusted. The re-homed box's entitlement request under its new
+  name is then judged against the same pin, so no first-contact prompt (`AccountRenamed.carryServers`, iOS/Android;
+  `carryServerPins`, webapp; vectors `renamedDomains`).
+- **voi.ci page and Messages:** `.com` moves `voici_pages`, `voici_pieces` and `messages_state` and deletes the old
+  name's R2 index at once (`afterRename`). The renaming browser signs the index again for the new name, one seq up
+  (same pageId, keys and pieces; the share card, which shows the old name, waits for the next edit), and seals the
+  Messages state and call hours again under the new name (`carryVoiciToNewName`, `lib/voiciOwner.js`). Draft posts are
+  signed and sealed for the old name by the device that sent them, so `.com` refuses a rename while any wait
+  (`voici-drafts-pending`, with its own sentence).
+- **Members:** built as below (`renamedMembers.ts`; `linkChanged` on the member list; Link changed / Send a new invite
+  / Send new invites to all in all three apps).
+
+**Still refused (`has-servers` and the quantum-safe refusal in `D1NameChangeStorage.renameAccount`) until:** the
+quantum-safe keys are bound again under the new name. The account-irk ML-DSA seed lives on the phone that made it, so
+the phone (iOS, Android) must sign a new `account-irk` binding for the new name when it follows the rename, the
+renaming browser a new `admin-root` binding (it holds that seed), and the owner-signed assurance-policy chain (signed
+over the account name, replayed by boxes) must be carried: a new genesis under the new name that references the old
+chain's head, which `.com` and the boxes accept only with the rename order. Then `has-servers` lifts, with a live gym
+group (two boxes, one off through the rename) and the dibs page promise. The list is kept in `docs/release-0.5-list.md`.
 
 ### App members after a rename (decided 2026-11-28: new invites)
 
@@ -258,10 +275,11 @@ Why not B10's rollover (an old-zone id signing over to the new-zone id):
    as a convenience that keeps a member's rank and the app's data for them. It is
    not in 0.5.
 
-What remains for it: the box notes, when it applies a rename, which members of
-each app joined before it, the member list (`GET /api/screens/services/:id/members`)
-marks them "link changed", and the apps offer "Send a new invite" per member and
-for all (§5b), with the copy in `i18n/`.
+Built (2026-11-28): when the box applies a rename it notes the members each app holds
+(`renamed-members.json` beside the access state, so Migrate carries it), the member list
+(`GET /api/screens/services/:id/members`) marks them `linkChanged`, and the three apps show
+"Link changed" with "Send a new invite" per member and "Send new invites to all", which fills in
+each name in turn for the usual one-signature-per-invite flow.
 
 ## 5b. Restricted-service access continuity across a rename
 

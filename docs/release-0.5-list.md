@@ -76,6 +76,13 @@ over once "let's start 0.5" is said.
   (`ensureBootKeyBinding` under the new name); step 4 done (webapp; phones rename only at sign-up, before any other
   device). Left: direct names (fshp.app) and serving policies/leases re-signed by the renaming device, steps 3, 5, 6,
   7. Parity is green (the admin-key-recovery local label is allowlisted: the phones keep it in the Keychain/Keystore).
+  **C5 (2026-11-28):** steps 2 (serving policies, direct-access and direct-name orders re-signed by the renaming
+  browser), 3 (pins and box sessions carried on iOS, Android and the webapp), 5 for voi.ci and Messages (page index
+  re-signed, Messages state and call hours re-sealed; `.com` moves the rows, takes the old index off voi.ci, refuses
+  only while draft posts wait: `voici-drafts-pending`) and 6 (members marked `linkChanged`, new invites in all three
+  apps) are built and tested; webapp shell **v272**. Left: step 5's quantum-safe part (the phone re-binds its
+  account-irk ML-DSA key under the new name, the browser its admin-root one, and the assurance-policy chain is carried
+  with a genesis that names the old head), so `has-servers` and the quantum-safe refusal stay on; then step 7.
   1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
