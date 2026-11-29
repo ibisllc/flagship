@@ -4437,6 +4437,7 @@
   "akr_progress_title": "Cambio de la clave de la cuenta",
   "akr_progress_devices": "Dispositivos actualizados: %1$d de %2$d",
   "akr_progress_servers": "Servidores con la nueva clave: %1$d de %2$d",
+  "akr_progress_others": "Servidores compartidos y apps de otras personas con la nueva clave: %1$d de %2$d",
   "akr_progress_waiting": "Esperando a %1$s",
   "akr_progress_rekey": "Pendiente en %1$s: %2$s",
   "akr_banner_waiting": "Se cambió la clave de tu cuenta. Desbloquea para continuar.",

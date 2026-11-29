@@ -4100,6 +4100,7 @@
   "Account key change": "アカウントキーの変更",
   "Devices updated: %lld of %lld": "更新済みのデバイス：%lld / %lld",
   "Servers on the new key: %lld of %lld": "新しいキーのサーバー：%lld / %lld",
+  "Shared servers and apps of other people on the new key: %lld of %lld": "新しいキーに移った、ほかの人の共有サーバーとアプリ：%lld / %lld",
   "Waiting for %@": "%@ を待っています",
   "This device couldn't check the new account key. Ask an admin device to add it again.": "このデバイスは新しいアカウントキーを確認できませんでした。管理者デバイスにもう一度追加してもらってください。",
   "Get your new account key": "新しいアカウントキーを受け取る",

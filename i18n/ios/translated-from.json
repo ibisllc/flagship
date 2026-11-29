@@ -4096,6 +4096,7 @@
   "Account key change": "87a2132bc7d9",
   "Devices updated: %lld of %lld": "e459ad0b36e8",
   "Servers on the new key: %lld of %lld": "95e77293c574",
+  "Shared servers and apps of other people on the new key: %lld of %lld": "8d00721adcbc",
   "Waiting for %@": "4ae05af58c89",
   "This device couldn't check the new account key. Ask an admin device to add it again.": "1a4ee263fb00",
   "Get your new account key": "d9f4027cf733",

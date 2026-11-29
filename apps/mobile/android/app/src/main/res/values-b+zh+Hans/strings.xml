@@ -4438,6 +4438,7 @@
     <string name="akr_progress_title">账户密钥更改</string>
     <string name="akr_progress_devices">已更新的设备：%1$d / %2$d</string>
     <string name="akr_progress_servers">使用新密钥的服务器：%1$d / %2$d</string>
+    <string name="akr_progress_others">已使用新密钥的他人共享服务器和应用：%1$d/%2$d</string>
     <string name="akr_progress_waiting">正在等待 %1$s</string>
     <string name="akr_progress_rekey">%1$s 上尚待完成：%2$s</string>
     <string name="akr_banner_waiting">你的账户密钥已更改。请解锁以继续。</string>

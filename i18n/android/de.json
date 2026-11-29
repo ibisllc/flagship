@@ -4437,6 +4437,7 @@
   "akr_progress_title": "Änderung des Kontoschlüssels",
   "akr_progress_devices": "Aktualisierte Geräte: %1$d von %2$d",
   "akr_progress_servers": "Server mit dem neuen Schlüssel: %1$d von %2$d",
+  "akr_progress_others": "Geteilte Server und Apps anderer Personen mit dem neuen Schlüssel: %1$d von %2$d",
   "akr_progress_waiting": "Warte auf %1$s",
   "akr_progress_rekey": "Noch zu tun auf %1$s: %2$s",
   "akr_banner_waiting": "Dein Kontoschlüssel wurde geändert. Entsperre, um fortzufahren.",

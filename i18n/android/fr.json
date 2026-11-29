@@ -4437,6 +4437,7 @@
   "akr_progress_title": "Changement de clé du compte",
   "akr_progress_devices": "Appareils mis à jour : %1$d sur %2$d",
   "akr_progress_servers": "Serveurs sur la nouvelle clé : %1$d sur %2$d",
+  "akr_progress_others": "Serveurs partagés et apps d'autres personnes sur la nouvelle clé : %1$d sur %2$d",
   "akr_progress_waiting": "En attente de %1$s",
   "akr_progress_rekey": "Reste à faire sur %1$s : %2$s",
   "akr_banner_waiting": "La clé de votre compte a été changée. Déverrouillez pour continuer.",

@@ -18205,6 +18205,10 @@
     "en": "Servers on the new key: %1$d of %2$d",
     "ctx": "account key rotation (docs/account-key-rotation.md)"
   },
+  "akr_progress_others": {
+    "en": "Shared servers and apps of other people on the new key: %1$d of %2$d",
+    "ctx": "account key rotation (docs/account-key-rotation.md)"
+  },
   "akr_progress_waiting": {
     "en": "Waiting for %1$s",
     "ctx": "account key rotation (docs/account-key-rotation.md)"

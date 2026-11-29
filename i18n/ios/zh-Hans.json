@@ -4100,6 +4100,7 @@
   "Account key change": "账户密钥更改",
   "Devices updated: %lld of %lld": "已更新的设备：%lld / %lld",
   "Servers on the new key: %lld of %lld": "使用新密钥的服务器：%lld / %lld",
+  "Shared servers and apps of other people on the new key: %lld of %lld": "已使用新密钥的他人共享服务器和应用：%lld/%lld",
   "Waiting for %@": "正在等待 %@",
   "This device couldn't check the new account key. Ask an admin device to add it again.": "此设备无法验证新的账户密钥。请让管理员设备重新添加它。",
   "Get your new account key": "获取你的新账户密钥",

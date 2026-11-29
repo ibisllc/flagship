@@ -168170,6 +168170,47 @@
         }
       }
     },
+    "Shared servers and apps of other people on the new key: %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servidores compartidos y apps de otras personas con la nueva clave: %lld de %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveurs partagés et apps d'autres personnes sur la nouvelle clé : %lld sur %lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geteilte Server und Apps anderer Personen mit dem neuen Schlüssel: %lld von %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servidores compartilhados e apps de outras pessoas com a nova chave: %lld de %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいキーに移った、ほかの人の共有サーバーとアプリ：%lld / %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已使用新密钥的他人共享服务器和应用：%lld/%lld"
+          }
+        }
+      }
+    },
     "Waiting for %@": {
       "extractionState": "manual",
       "localizations": {

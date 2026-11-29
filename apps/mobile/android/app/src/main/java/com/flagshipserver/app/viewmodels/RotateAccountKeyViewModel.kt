@@ -291,8 +291,12 @@ class RotateAccountKeyViewModel(
         val serversTotal: Int,
         val waitingFor: List<String>,
         val rekeyDue: List<Pair<String, List<String>>>,
+        /** Shares and joined apps on other people's servers moved to the new key (docs/account-key-rotation.md
+         *  "Other owners' servers"); null when this phone knows of none. */
+        val others: com.flagshipserver.app.core.IdentityRollover.Progress? = null,
     ) {
-        val complete: Boolean get() = devicesUpdated >= devicesTotal && serversOnNewKey >= serversTotal
+        val complete: Boolean get() = devicesUpdated >= devicesTotal && serversOnNewKey >= serversTotal &&
+            (others == null || others.moved >= others.total)
     }
 
     private val _progress = MutableStateFlow<Progress?>(null)
@@ -314,7 +318,7 @@ class RotateAccountKeyViewModel(
             }
             // A re-key lost between the change and the outbox: the server still lists it, so it is built and sent again.
             runCatching { keys.resendDue(username, read.mapNotNull { (pod, st) -> st?.let { pod.fqdn.lowercase() to it } }.toMap()) }
-            progressOf(kept, dir, epoch, read.map { (pod, st) -> pod.name to st })
+            progressOf(kept, dir, epoch, read.map { (pod, st) -> pod.name to st }, AccountKeyService.otherPlacesProgress())
         }.getOrNull()
     }
 
@@ -324,6 +328,7 @@ class RotateAccountKeyViewModel(
             dir: AccountDirectoryResponse,
             epoch: Long,
             servers: List<Pair<String, com.flagshipserver.app.api.AccountKeyBoxStatus?>>,
+            others: com.flagshipserver.app.core.IdentityRollover.Progress? = null,
         ): Progress {
             val withName = dir.selfProfiles.map { it.deviceId.lowercase() }.toSet()
             val onNew = servers.filter { (it.second?.trustedEpoch ?: -1) >= epoch && it.second?.rekeyDue.isNullOrEmpty() }
@@ -334,6 +339,7 @@ class RotateAccountKeyViewModel(
                 serversTotal = servers.size,
                 waitingFor = servers.filter { it !in onNew }.map { it.first },
                 rekeyDue = servers.mapNotNull { (name, st) -> st?.rekeyDue?.takeIf { it.isNotEmpty() }?.let { name to it } },
+                others = others?.takeIf { it.total > 0 },
             )
         }
     }

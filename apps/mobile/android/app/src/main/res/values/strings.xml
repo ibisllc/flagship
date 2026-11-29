@@ -4446,6 +4446,7 @@
     <string name="akr_progress_title">Account key change</string>
     <string name="akr_progress_devices">Devices updated: %1$d of %2$d</string>
     <string name="akr_progress_servers">Servers on the new key: %1$d of %2$d</string>
+    <string name="akr_progress_others">Shared servers and apps of other people on the new key: %1$d of %2$d</string>
     <string name="akr_progress_waiting">Waiting for %1$s</string>
     <string name="akr_progress_rekey">Still to do on %1$s: %2$s</string>
     <string name="akr_banner_waiting">Your account key was changed. Unlock to continue.</string>

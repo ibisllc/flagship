@@ -4102,6 +4102,7 @@
   "Account key change": "Cambio de clave de la cuenta",
   "Devices updated: %lld of %lld": "Dispositivos actualizados: %lld de %lld",
   "Servers on the new key: %lld of %lld": "Servidores con la nueva clave: %lld de %lld",
+  "Shared servers and apps of other people on the new key: %lld of %lld": "Servidores compartidos y apps de otras personas con la nueva clave: %lld de %lld",
   "Waiting for %@": "Esperando a %@",
   "This device couldn't check the new account key. Ask an admin device to add it again.": "Este dispositivo no pudo comprobar la nueva clave de la cuenta. Pide a un dispositivo administrador que lo vuelva a añadir.",
   "Get your new account key": "Obtén la nueva clave de tu cuenta",

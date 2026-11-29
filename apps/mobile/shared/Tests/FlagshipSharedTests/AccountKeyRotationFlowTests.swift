@@ -262,4 +262,15 @@ final class AccountKeyRotationFlowTests: XCTestCase {
         XCTAssertFalse(p.isComplete)
         XCTAssertTrue(F.progress(kept: ["a"], selfProfileDeviceIds: ["a"], servers: [("home", 1)], keyEpoch: 1).isComplete)
     }
+
+    func testProgressWaitsForOtherPeoplesServers() {
+        let waiting = F.progress(kept: ["a"], selfProfileDeviceIds: ["a"], servers: [("home", 1)], keyEpoch: 1,
+                                 others: IdentityRollover.Progress(moved: 1, total: 3))
+        XCTAssertEqual(waiting.others, IdentityRollover.Progress(moved: 1, total: 3))
+        XCTAssertFalse(waiting.isComplete)
+        XCTAssertTrue(F.progress(kept: ["a"], selfProfileDeviceIds: ["a"], servers: [("home", 1)], keyEpoch: 1,
+                                 others: IdentityRollover.Progress(moved: 3, total: 3)).isComplete)
+        XCTAssertNil(F.progress(kept: ["a"], selfProfileDeviceIds: ["a"], servers: [("home", 1)], keyEpoch: 1,
+                                others: IdentityRollover.Progress(moved: 0, total: 0)).others)
+    }
 }

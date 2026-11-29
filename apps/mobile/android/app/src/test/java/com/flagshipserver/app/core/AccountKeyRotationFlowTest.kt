@@ -255,4 +255,16 @@ class AccountKeyRotationFlowTest {
         assertEquals(listOf("cabin" to listOf("luks"), "barn" to listOf("swk")), p.rekeyDue)
         assertFalse(p.complete)
     }
+
+    @Test fun progressWaitsForOtherPeoplesServersToo() {
+        val dir = AccountDirectoryResponse(user, selfProfiles = listOf(AccountDirectorySelfProfile(user, selfId, 1, 1, "00", "00", "00", "00", 0, 0)))
+        val home = listOf("home" to AccountKeyBoxStatus(trustedEpoch = 1, capability = AccountKeyRotationFlow.CAPABILITY))
+        assertTrue(RotateAccountKeyViewModel.progressOf(listOf(selfId), dir, 1, home).complete)
+        val waiting = RotateAccountKeyViewModel.progressOf(listOf(selfId), dir, 1, home, IdentityRollover.Progress(1, 3))
+        assertEquals(IdentityRollover.Progress(1, 3), waiting.others)
+        assertFalse(waiting.complete)
+        assertTrue(RotateAccountKeyViewModel.progressOf(listOf(selfId), dir, 1, home, IdentityRollover.Progress(3, 3)).complete)
+        // Nothing known on other people's servers: no line.
+        assertEquals(null, RotateAccountKeyViewModel.progressOf(listOf(selfId), dir, 1, home, IdentityRollover.Progress(0, 0)).others)
+    }
 }

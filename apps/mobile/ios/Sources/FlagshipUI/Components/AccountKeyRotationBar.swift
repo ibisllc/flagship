@@ -25,6 +25,9 @@ public final class AccountKeyRotationCenter {
     public static let progressTitle = String(localized: "Account key change")
     public static func devicesLine(_ done: Int, _ total: Int) -> String { String(localized: "Devices updated: \(done) of \(total)") }
     public static func serversLine(_ done: Int, _ total: Int) -> String { String(localized: "Servers on the new key: \(done) of \(total)") }
+    public static func othersLine(_ done: Int, _ total: Int) -> String {
+        String(localized: "Shared servers and apps of other people on the new key: \(done) of \(total)")
+    }
     public static func waitingForLine(_ name: String) -> String { String(localized: "Waiting for \(name)") }
 
     /// Resume a rotation this device sent, then look for a key waiting for it. `interactive` may ask for the unlock.
@@ -84,7 +87,7 @@ public final class AccountKeyRotationCenter {
             }
         }
         let p = AccountKeyRotationFlow.progress(kept: record.keptDeviceIds, selfProfileDeviceIds: Set(dir.selfProfiles.map(\.deviceId)),
-                                                servers: servers, keyEpoch: record.toEpoch)
+                                                servers: servers, keyEpoch: record.toEpoch, others: IdentityRollovers.progress())
         if p.isComplete {
             Keystore.accountKeyProgress = nil
             progress = nil
@@ -166,6 +169,10 @@ public struct AccountKeyRotationBar: View {
                 Text(AccountKeyRotationCenter.progressTitle).font(FS.font.bodySm().weight(.semibold))
                 Text(AccountKeyRotationCenter.devicesLine(p.devicesUpdated, p.devicesTotal)).font(FS.font.bodySm())
                 Text(AccountKeyRotationCenter.serversLine(p.serversOnNewKey, p.serversTotal)).font(FS.font.bodySm())
+                if let o = p.others {
+                    Text(AccountKeyRotationCenter.othersLine(o.moved, o.total)).font(FS.font.bodySm())
+                        .accessibilityIdentifier("account-key-progress-others")
+                }
                 ForEach(p.waitingFor, id: \.self) { name in
                     Text(AccountKeyRotationCenter.waitingForLine(name)).font(FS.font.bodySm()).foregroundColor(c.textMuted)
                 }

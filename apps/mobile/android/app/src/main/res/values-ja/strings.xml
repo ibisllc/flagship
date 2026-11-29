@@ -4438,6 +4438,7 @@
     <string name="akr_progress_title">アカウントキーの変更</string>
     <string name="akr_progress_devices">更新済みのデバイス：%2$d 台中 %1$d 台</string>
     <string name="akr_progress_servers">新しいキーのサーバー：%2$d 台中 %1$d 台</string>
+    <string name="akr_progress_others">新しいキーに移った、ほかの人の共有サーバーとアプリ：%2$d 件中 %1$d 件</string>
     <string name="akr_progress_waiting">%1$s を待っています</string>
     <string name="akr_progress_rekey">%1$s で残っている作業：%2$s</string>
     <string name="akr_banner_waiting">アカウントキーが変更されました。続けるにはロックを解除してください。</string>

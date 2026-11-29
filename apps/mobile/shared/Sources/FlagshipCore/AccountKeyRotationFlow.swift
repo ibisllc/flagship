@@ -393,17 +393,23 @@ public enum AccountKeyRotationFlow {
         public var serversTotal: Int
         /// Servers still on the old key (their names).
         public var waitingFor: [String]
-        public var isComplete: Bool { devicesUpdated >= devicesTotal && serversOnNewKey >= serversTotal }
+        /// Shares and joined apps on other people's servers moved to the new key ("Other owners' servers"); nil when
+        /// this device knows of none.
+        public var others: IdentityRollover.Progress? = nil
+        public var isComplete: Bool {
+            devicesUpdated >= devicesTotal && serversOnNewKey >= serversTotal && (others.map { $0.moved >= $0.total } ?? true)
+        }
     }
 
     /// A kept device counts as updated once its own self profile is back (`.com` dropped them all at the hop
     /// and each device writes its own under the new key); a server once it verified the new epoch itself.
     public static func progress(kept: [String], selfProfileDeviceIds: Set<String>, servers: [(name: String, trustedEpoch: Int64?)],
-                                keyEpoch: Int64) -> Progress {
+                                keyEpoch: Int64, others: IdentityRollover.Progress? = nil) -> Progress {
         let ids = Set(kept.map { $0.lowercased() })
         let updated = ids.intersection(Set(selfProfileDeviceIds.map { $0.lowercased() })).count
         let onNew = servers.filter { ($0.trustedEpoch ?? -1) >= keyEpoch }
         return Progress(devicesUpdated: updated, devicesTotal: ids.count, serversOnNewKey: onNew.count, serversTotal: servers.count,
-                        waitingFor: servers.filter { ($0.trustedEpoch ?? -1) < keyEpoch }.map(\.name))
+                        waitingFor: servers.filter { ($0.trustedEpoch ?? -1) < keyEpoch }.map(\.name),
+                        others: others.flatMap { $0.total > 0 ? $0 : nil })
     }
 }

@@ -163,6 +163,9 @@ fun AccountKeyProgressCard(p: RotateAccountKeyViewModel.Progress, onRetry: () ->
             Text(stringResource(R.string.akr_progress_title), style = MaterialTheme.typography.titleMedium)
             Text(fsString(R.string.akr_progress_devices, p.devicesUpdated, p.devicesTotal), style = MaterialTheme.typography.bodyMedium)
             Text(fsString(R.string.akr_progress_servers, p.serversOnNewKey, p.serversTotal), style = MaterialTheme.typography.bodyMedium)
+            p.others?.let { o ->
+                Text(fsString(R.string.akr_progress_others, o.moved, o.total), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("akr-progress-others"))
+            }
             for (name in p.waitingFor) Text(fsString(R.string.akr_progress_waiting, name), style = MaterialTheme.typography.bodySmall)
             if (!p.complete) FSSecondaryButton(stringResource(R.string.retry), onClick = onRetry, modifier = Modifier.testTag("akr-progress-retry"))
         }

@@ -4439,6 +4439,7 @@
     <string name="akr_progress_title">Troca da chave da conta</string>
     <string name="akr_progress_devices">Dispositivos atualizados: %1$d de %2$d</string>
     <string name="akr_progress_servers">Servidores com a nova chave: %1$d de %2$d</string>
+    <string name="akr_progress_others">Servidores compartilhados e apps de outras pessoas com a nova chave: %1$d de %2$d</string>
     <string name="akr_progress_waiting">Aguardando %1$s</string>
     <string name="akr_progress_rekey">Ainda falta em %1$s: %2$s</string>
     <string name="akr_banner_waiting">A chave da sua conta foi trocada. Desbloqueie para continuar.</string>
