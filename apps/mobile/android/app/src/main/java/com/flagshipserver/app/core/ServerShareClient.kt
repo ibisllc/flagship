@@ -61,6 +61,8 @@ data class ComShareRow(
     val createdAt: Long = 0,
     val expiresAt: Long = 0,
     val unlock: Boolean = false,
+    /** The member key the boot copy is sealed to (it trails the share after the co-manager changed their account key). */
+    val unlockMemberPubHex: String? = null,
 )
 
 @Serializable
@@ -89,6 +91,8 @@ data class BoxShare(
     val issuedAt: Long = 0,
     val sharedAt: Long? = null,
     val lastSeenAt: Long? = null,
+    /** The co-manager's key moves, as the box took them (docs/account-key-rotation.md "Other owners' servers"). */
+    val rollovers: List<JsonObject> = emptyList(),
 )
 
 @Serializable
@@ -187,7 +191,13 @@ private data class DemoShareKeyAttestationBody(val keyPubHex: String)
 data class ShareRevokeBody(val revoke: ServerShare.Revoke, val signature: String)
 
 @Serializable
-data class ShareUnlockBody(val unlock: ServerShare.Unlock, val signature: String, val sealedKey: String? = null)
+data class ShareUnlockBody(
+    val unlock: ServerShare.Unlock,
+    val signature: String,
+    val sealedKey: String? = null,
+    /** The moves linking the key the old copy names to this one, so the co-manager's start-up notices follow. */
+    val rollovers: List<JsonObject>? = null,
+)
 
 @Serializable
 data class ShareAcceptBody(val acceptance: String)
@@ -279,6 +289,9 @@ data class ActiveShare(
     val memberPubHex: String,
     val issuedAt: Long,
     val lastSeenAt: Long?,
+    /** The key `.com`'s start-up copy is sealed to, or null when there is none. */
+    val unlockMemberPubHex: String? = null,
+    val rollovers: List<JsonObject> = emptyList(),
 )
 
 data class PendingShare(
@@ -514,8 +527,10 @@ class ServerShareClient(
                 "accepted" -> accepted += checkAcceptance(row, serverDomain, secret, options) ?: continue
             }
         }
+        val copyKey = rows.associate { it.shareId to it.unlockMemberPubHex }
         val active = onBox?.shares.orEmpty().map {
-            ActiveShare(it.shareId, it.label, it.level, it.unlockAtBoot, it.seeAppData, it.memberPubHex, it.issuedAt, it.lastSeenAt)
+            ActiveShare(it.shareId, it.label, it.level, it.unlockAtBoot, it.seeAppData, it.memberPubHex, it.issuedAt, it.lastSeenAt,
+                copyKey[it.shareId], it.rollovers)
         }
         return OwnerShares(active, pending, accepted, boxProblem, onBox?.coManagers)
     }
@@ -628,8 +643,30 @@ class ServerShareClient(
         if (r.status != 404) expectOk(r, "cancel the link")
     }
 
+    /**
+     * Start-up copies on `.com` still sealed to a key the co-manager moved away from (they changed their account key):
+     * seal each again to the key the share holds now, with the moves, so their devices' start-up notices follow
+     * (docs/account-key-rotation.md "Other owners' servers"). The share ids sealed again; a failure waits for the next load.
+     */
+    suspend fun resealMoved(username: String, serverDomain: String, shares: OwnerShares): List<String> {
+        val done = ArrayList<String>()
+        for (s in shares.active) {
+            val from = s.unlockMemberPubHex ?: continue
+            if (!s.unlockAtBoot || from == s.memberPubHex) continue
+            val moves = IdentityRollover.shareMovesLinking(serverDomain, s.shareId, s.rollovers, from, s.memberPubHex) ?: continue
+            try {
+                setUnlock(username, serverDomain, s.shareId, s.memberPubHex, on = true, rollovers = moves)
+                done += s.shareId
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        return done
+    }
+
     /** Put B's boot copy (the disk key sealed to their member key) on `.com`, or withdraw it. */
-    suspend fun setUnlock(username: String, serverDomain: String, shareId: String, memberPubHex: String, on: Boolean) {
+    suspend fun setUnlock(username: String, serverDomain: String, shareId: String, memberPubHex: String, on: Boolean, rollovers: List<JsonObject>? = null) {
         val url = "${apexBase()}/api/users/${enc(username)}/server-shares/$shareId/unlock"
         if (!on) {
             val unlock = ServerShare.Unlock(serverDomain, shareId, memberPubHex, ServerShare.SHARE_UNLOCK_OFF, now())
@@ -659,7 +696,7 @@ class ServerShareClient(
         diskKey.fill(0)
         val unlock = ServerShare.Unlock(serverDomain, shareId, memberPubHex, ServerShare.shareSha256Hex(sealedHex), now())
         val sig = ServerShare.signHex(unlock, keys.sensitive(reason))
-        expectOk(post(apex, url, ShareUnlockBody(unlock, sig, sealedHex), ShareUnlockBody.serializer()), "save the start-up copy")
+        expectOk(post(apex, url, ShareUnlockBody(unlock, sig, sealedHex, rollovers?.takeIf { it.isNotEmpty() }), ShareUnlockBody.serializer()), "save the start-up copy")
     }
 
     suspend fun activity(serverDomain: String, ownerSession: String, limit: Int = 50): List<ActivityEntry> {

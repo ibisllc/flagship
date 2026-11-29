@@ -109,6 +109,37 @@ object IdentityRollover {
         return signed(fields, canonical(m), oldSeed, newSeed, rolloverSeed, attestation)
     }
 
+    /**
+     * The moves of a co-manager's member key that lead from [fromKey] to [toKey], each signed by its old, new and
+     * rollover key; null when they don't link the two. The owner's phone seals the start-up copy again to [toKey]
+     * with them (the shared server took each move only with `.com`'s word on its rollover key).
+     */
+    fun shareMovesLinking(serverDomain: String, shareId: String, rollovers: List<JsonObject>, fromKey: String, toKey: String): List<JsonObject>? {
+        if (rollovers.isEmpty() || rollovers.size > 16) return null
+        val chain = ArrayList<JsonObject>()
+        var at = fromKey
+        for (m in rollovers) {
+            val f = m["rollover"] as? JsonObject ?: continue
+            fun str(k: String) = (f[k] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            if (str("shareId") != shareId || !str("serverDomain").equals(serverDomain, ignoreCase = true) || str("oldMemberPubHex") != at) continue
+            val ok = runCatching {
+                val move = ShareMove(str("serverDomain"), shareId, at, str("newMemberPubHex"), str("rolloverKeyPubHex"),
+                    (f["issuedAt"] as kotlinx.serialization.json.JsonPrimitive).content.toLong())
+                val bytes = canonical(move)
+                for ((sigKey, pub) in listOf("oldSignature" to move.oldMemberPubHex, "newSignature" to move.newMemberPubHex, "rolloverSignature" to move.rolloverKeyPubHex)) {
+                    val sig = HexUtil.decode((m[sigKey] as kotlinx.serialization.json.JsonPrimitive).content)!!
+                    CheckedEd25519Verify(HexUtil.decode(pub)!!).verify(sig, bytes)
+                }
+                true
+            }.getOrDefault(false)
+            if (!ok) return null
+            chain += m
+            at = str("newMemberPubHex")
+            if (at == toKey) return chain
+        }
+        return null
+    }
+
     fun sign(m: AppMove, oldSeed: ByteArray, newSeed: ByteArray, rolloverSeed: ByteArray, attestation: JsonObject): JsonObject {
         val fields = buildJsonObject {
             put("accountZone", m.accountZone); put("appRef", m.appRef); put("oldAidPubHex", m.oldAidPubHex)

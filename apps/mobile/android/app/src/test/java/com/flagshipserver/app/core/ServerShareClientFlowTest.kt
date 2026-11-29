@@ -7,13 +7,16 @@ import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -57,6 +60,10 @@ class ServerShareClientFlowTest {
         val ended = HashSet<String>()
         val nonces = HashSet<String>()
         var unlockCopy: Pair<String, String>? = null
+        /** The member key `.com`'s copy is sealed to. */
+        var unlockCopyKey: String? = null
+        /** The co-manager's key moves the box took, per share. */
+        val rollovers = HashMap<String, List<JsonObject>>()
         var pending: List<JsonObject> = emptyList()
         var bootResponse: JsonObject? = null
         /** What `.com` serves at /api/server/:host/boot-key; null = 404 (a box without one). */
@@ -145,6 +152,7 @@ class ServerShareClientFlowTest {
                                     put("state", if (r["ended"] == true) "ended" else if (r["acceptance"] != null) "accepted" else "offered")
                                     put("owner", r["owner"] as String); (r["acceptance"] as String?)?.let { put("acceptance", it) }
                                     put("expiresAt", r["expiresAt"] as Long); put("unlock", unlockCopy?.first == id)
+                                    if (unlockCopy?.first == id) unlockCopyKey?.let { put("unlockMemberPubHex", it) }
                                 })
                             }
                         })
@@ -163,6 +171,7 @@ class ServerShareClientFlowTest {
                     val sealed = b["sealedKey"]?.jsonPrimitive?.content
                     if (sealed != null && ServerShare.shareSha256Hex(sealed) != u.sealedSha256) return err(403, "bad copy")
                     unlockCopy = sealed?.let { revoke.groupValues[1] to it }
+                    unlockCopyKey = sealed?.let { u.memberPubHex }
                     ok()
                 }
                 url == "$apex/api/server/$domain/sealed-luks-key" ->
@@ -231,6 +240,7 @@ class ServerShareClientFlowTest {
                                 put("shareId", g.shareId); put("label", g.label); put("level", g.level)
                                 put("unlockAtBoot", g.unlockAtBoot); put("seeAppData", g.seeAppData)
                                 put("memberPubHex", g.memberPubHex); put("issuedAt", g.issuedAt)
+                                rollovers[g.shareId]?.let { put("rollovers", JsonArray(it)) }
                             })
                         }
                     })
@@ -567,6 +577,40 @@ class ServerShareClientFlowTest {
             assertTrue(second.seeAppData)
             assertTrue(second.issuedAt > first.issuedAt)
             assertEquals(first.memberPubHex, second.memberPubHex)
+        }
+    }
+
+    @Test fun theOwnersPhoneSealsTheStartUpCopyAgainAfterTheCoManagerMovedKeys() {
+        val world = World()
+        val (owner, _, entry) = shareAndConfirm(world, options.copy(unlockAtBoot = true))
+        runBlocking {
+            val oldPub = world.unlockCopyKey!!
+            val oldSeed = ServerShare.deriveShareMemberKeySeed(memberKeys.umkSeed, entry.shareId)
+            val newUmk = ByteArray(32) { 0x5a }
+            val newSeed = ServerShare.deriveShareMemberKeySeed(newUmk, entry.shareId)
+            val newPub = IdentityRollover.pubHex(newSeed)
+            val rkSeed = IdentityRollover.shareRolloverSeed(newUmk, domain, entry.shareId)
+            val move = IdentityRollover.sign(
+                IdentityRollover.ShareMove(domain, entry.shareId, oldPub, newPub, IdentityRollover.pubHex(rkSeed), clock),
+                oldSeed, newSeed, rkSeed, buildJsonObject { put("keyKind", "rollover") },
+            )
+            world.held[entry.shareId] = world.held.getValue(entry.shareId).copy(memberPubHex = newPub)
+
+            // A move whose signature doesn't hold is not followed.
+            world.rollovers[entry.shareId] = listOf(JsonObject(move + ("newSignature" to JsonPrimitive("00".repeat(64)))))
+            assertEquals(emptyList<String>(), owner.resealMoved("alice", domain, owner.ownerShares("alice", domain, "owner-session")))
+            assertEquals(oldPub, world.unlockCopyKey)
+
+            world.rollovers[entry.shareId] = listOf(move)
+            val shares = owner.ownerShares("alice", domain, "owner-session")
+            assertEquals(oldPub, shares.active.single().unlockMemberPubHex)
+            assertEquals(listOf(entry.shareId), owner.resealMoved("alice", domain, shares))
+            assertEquals(newPub, world.unlockCopyKey)
+            val sent = world.calls.last { it.url.endsWith("/server-shares/${entry.shareId}/unlock") }
+            assertEquals(listOf(move), (sent.body!!["rollovers"] as JsonArray).map { it as JsonObject })
+            assertArrayEquals(diskKey, SecretSeal.openWithEd25519Seed(HexUtil.decode(world.unlockCopy!!.second)!!, newSeed))
+            // Nothing left the next time.
+            assertEquals(emptyList<String>(), owner.resealMoved("alice", domain, owner.ownerShares("alice", domain, "owner-session")))
         }
     }
 

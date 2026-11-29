@@ -208,6 +208,10 @@ class OwnerShareViewModel(
                 runCatching { client.activity(serverDomain, s) }.getOrNull()
             }.orEmpty()
             _ui.update { it.copy(loading = false, shares = shares, error = null, activity = activity) }
+            // A co-manager changed their account key: their start-up copy follows the share to the new key.
+            if (shares.active.any { it.unlockAtBoot && it.unlockMemberPubHex != null && it.unlockMemberPubHex != it.memberPubHex }) {
+                client.resealMoved(username, serverDomain, shares)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
