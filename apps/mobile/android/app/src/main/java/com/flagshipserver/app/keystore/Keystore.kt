@@ -488,6 +488,14 @@ object Keystore {
 
     class AccountDeviceKey(val signer: Ed25519Sign, val pubHex: String)
 
+    /** Only the account device key stored on the device (never derived from the UMK): what a locked call may use. */
+    fun keptAccountDeviceKey(deviceId: String): AccountDeviceKey? {
+        if (!Regex("^[0-9a-f]{32}$").matches(deviceId)) return null
+        val seed = requirePrefs().getString(pkey("account.device.seed.$deviceId"), null)?.let(HexUtil::decode)
+            ?.takeIf { it.size == 32 } ?: return null
+        return AccountDeviceKey(Ed25519Sign(seed), HexUtil.encode(Ed25519Sign.KeyPair.newKeyPairFromSeed(seed).publicKey))
+    }
+
     fun accountDevicePublicKey(umk: ByteArray, accountId: String, deviceId: String): ByteArray {
         val stored = requirePrefs().getString(pkey("account.device.seed.$deviceId"), null)
             ?.let(HexUtil::decode)

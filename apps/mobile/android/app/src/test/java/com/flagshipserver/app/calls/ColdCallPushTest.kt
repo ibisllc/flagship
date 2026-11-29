@@ -55,7 +55,8 @@ class ColdCallPushTest {
         override fun displayName() = ""
     }
 
-    private class ColdParts(private val vault: VoiciCallKeyVault) : AppRuntime.Parts {
+    private class ColdParts(private val vault: VoiciCallKeyVault, private val routable: Boolean = true) : AppRuntime.Parts {
+        override fun canRouteLockedCall() = routable
         var centers = 0
         var routes = 0
         override fun attach(app: Context) {}
@@ -178,5 +179,38 @@ class ColdCallPushTest {
         assertNull("no room join without a key", joined)
         assertNotEquals(0, parts.centers)
         VoiciCallCenter.decline()
+    }
+
+    @Test fun aLockedCallWithNoRouteForItsMediaAsksToUnlock() {
+        // "Require passphrase at launch": no session here, and nothing kept the route could claim the bare name with.
+        val vault = MemoryCallKeyVault()
+        boundKey(vault)
+        AppRuntime.parts = ColdParts(vault, routable = false)
+
+        PushMessageHandler.handle(ctx, push(), messageId = null)
+
+        assertTrue(waitFor { VoiciCallCenter.ui.value.phase == VoiciCallCenter.Phase.NeedsUnlock })
+        assertNull("no silent call: the locked key does not join without a media route", joined)
+        VoiciCallCenter.decline()
+    }
+
+    @Test fun aMalformedCallKeyEndsTheCallInsteadOfCrashingTheJoin() {
+        val vault = MemoryCallKeyVault()
+        val signer = vault.generate("alice")
+        vault.save(VoiciCallKey("alice", "not-a-device-id", "page-1", "00".repeat(32), JsonObject(emptyMap()), signer))
+        AppRuntime.parts = ColdParts(vault)
+        val crashes = java.util.concurrent.atomic.AtomicInteger()
+        val prior = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> crashes.incrementAndGet() }
+        try {
+            PushMessageHandler.handle(ctx, push(), messageId = null)
+            assertEquals(callId, VoiciCallCenter.ui.value.callId)
+            assertTrue(waitFor { VoiciCallCenter.ui.value.phase == VoiciCallCenter.Phase.Ended })
+            assertEquals("failed", VoiciCallCenter.ui.value.endCode)
+            assertNull("the malformed key never reached the room", joined)
+            assertEquals(0, crashes.get())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(prior)
+        }
     }
 }

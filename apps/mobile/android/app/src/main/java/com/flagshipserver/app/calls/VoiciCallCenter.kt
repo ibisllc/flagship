@@ -138,9 +138,13 @@ object VoiciCallCenter {
             runCatching { com.flagshipserver.app.AppRuntime.prepareCalls(app) }
             val keys = runCatching { VoiciCenter.shared?.callKeys() }.getOrNull()
                 // "Answer calls while Flagship is locked" is on: the call key answers; the caller stays "Someone on voi.ci".
+                // Without a route for its media (nothing kept for it while "Require passphrase at launch" keeps the
+                // account shut) the call would connect without audio: ask to unlock instead.
                 ?: runCatching { VoiciCenter.shared?.lockedCallKeys() }.getOrNull()
+                    ?.takeIf { com.flagshipserver.app.AppRuntime.canRouteLockedCall() }
             if ((keys == null || !startSession(push, keys)) && session == null) update { it.copy(phase = Phase.NeedsUnlock) }
-            ring(push)
+            // A join that failed at once (a malformed call key) already ended the call: nothing left to ring.
+            if (pendingPush === push) ring(push)
         }
         // A ring that never joined the room (locked and never unlocked) learns nothing from the caller: end it when
         // the ring time is up, or Telecom keeps it ringing and every later call is ignored as busy.

@@ -72,6 +72,33 @@ object PhoneRouteController {
 
     private val lifecycle = PhoneRouteLifecycle()
 
+    /** The account and device the route claims as (see PhoneRouteIdentity): the session's, else, during a call, the kept one. */
+    private fun identity(app: AppState): PhoneRouteIdentity? = PhoneRouteIdentity.resolve(
+        sessionAccount = app.currentUser.value,
+        sessionDeviceId = app.activeProfile?.deviceId,
+        callActive = lifecycle.calls > 0,
+        keptAccount = runCatching { Keystore.activeProfile() }.getOrNull(),
+        keptDeviceId = runCatching { Keystore.accountDeviceId() }.getOrNull(),
+        hasKeptDeviceKey = { _, d -> runCatching { Keystore.keptAccountDeviceKey(d) != null }.getOrDefault(false) },
+    )
+
+    /**
+     * A call answered with the locked call key can reach this device: either a session is open, or the device kept
+     * what the route needs. False means the caller's media would have no path, so the call asks to unlock instead.
+     */
+    fun canRouteLockedCall(): Boolean {
+        val app = appState ?: return false
+        if (okHttp == null || store == null) return false
+        return PhoneRouteIdentity.resolve(
+            sessionAccount = app.currentUser.value,
+            sessionDeviceId = app.activeProfile?.deviceId,
+            callActive = true,
+            keptAccount = runCatching { Keystore.activeProfile() }.getOrNull(),
+            keptDeviceId = runCatching { Keystore.accountDeviceId() }.getOrNull(),
+            hasKeptDeviceKey = { _, d -> runCatching { Keystore.keptAccountDeviceKey(d) != null }.getOrDefault(false) },
+        ) != null && runCatching { Keystore.hasUmkSeed() }.getOrDefault(false)
+    }
+
     @Synchronized
     fun appForeground() {
         lifecycle.enterForeground()
@@ -117,14 +144,18 @@ object PhoneRouteController {
         val app = appState ?: return
         val http = okHttp ?: return
         val store = store ?: return
-        val user = app.currentUser.value?.takeIf { it.isNotEmpty() } ?: return
+        val id = identity(app) ?: return
+        val user = id.account
+        val deviceId = id.deviceId
+        val locked = app.currentUser.value.isNullOrEmpty()
         if (app.isDemoAccountNow() || !Keystore.hasUmkSeed()) return
-        val deviceId = app.activeProfile?.deviceId?.takeIf { it.isNotEmpty() } ?: return
         val admin = Keystore.hasAdminRoot()
         job = scope.launch {
             // The account device key kept on the device after the first unlock (as iOS does), never the UMK: a call
             // answered from the lock screen (the call key) must still claim the bare name, or its media has no path.
-            val kept = runCatching { Keystore.sessionAccountDeviceKey(user, deviceId) }.getOrNull() ?: return@launch
+            val kept = runCatching {
+                if (locked) Keystore.keptAccountDeviceKey(deviceId) else Keystore.sessionAccountDeviceKey(user, deviceId)
+            }.getOrNull() ?: return@launch
             val deviceKey = kept.signer
             val devicePub = kept.pubHex
             val apex = Endpoints.dataApex

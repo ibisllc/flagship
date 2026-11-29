@@ -119,7 +119,19 @@ class VoiciCallSession(
 
     private fun randHex(n: Int) = HexUtil.encode(ByteArray(n).also(rng::nextBytes))
 
+    /**
+     * Joins the room. A call key or push with a malformed field (bad hex, a room that is no host) throws while the
+     * join is built: that ends the call here instead of failing the caller's coroutine with the call left ringing.
+     */
     fun connect() {
+        try {
+            join()
+        } catch (e: Exception) {
+            end("failed", "bad-call-key")
+        }
+    }
+
+    private fun join() {
         val path = "/api/voici/calls/${push.callId}/device"
         val requestId = randHex(16)
         val at = now()
@@ -202,7 +214,16 @@ class VoiciCallSession(
      * Answers: [cameraAble] says this phone can send video (it has a camera); the call itself starts as audio.
      * Returns null once the signed answer is sent, else a code: "not-ready", "media-unavailable", "failed".
      */
-    suspend fun answer(cameraAble: Boolean): String? {
+    suspend fun answer(cameraAble: Boolean): String? =
+        try {
+            answerOnce(cameraAble)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            "failed"
+        }
+
+    private suspend fun answerOnce(cameraAble: Boolean): String? {
         val r = request ?: return "not-ready"
         val turn = CallTurnCredential(randHex(16), randHex(32))
         val xpub = HexUtil.decode(r.callerXwingPub) ?: return "failed"

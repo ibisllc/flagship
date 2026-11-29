@@ -23,6 +23,8 @@ object AppRuntime {
         fun newReadTokens(appState: AppState, okHttp: OkHttpClient): AccountReadTokens
         fun routeInstalled(): Boolean
         fun installRoute(app: Context, appState: AppState, okHttp: OkHttpClient)
+        /** A call answered with the locked call key has a route for its media (PhoneRouteController.canRouteLockedCall). */
+        fun canRouteLockedCall(): Boolean = true
     }
 
     @Volatile internal var parts: Parts = LiveParts
@@ -86,6 +88,12 @@ object AppRuntime {
         voiciCenter(app)
         if (!parts.routeInstalled()) parts.installRoute(app, state, okHttp())
     }
+
+    /**
+     * Whether a call answered with the locked call key can reach this device. With "Require passphrase at launch" on
+     * nothing of the session is restored here; the route then needs what the device kept after its first unlock.
+     */
+    fun canRouteLockedCall(): Boolean = mockRun || parts.canRouteLockedCall()
 
     internal fun resetForTest() = synchronized(lock) {
         attached = false
@@ -154,6 +162,8 @@ object AppRuntime {
 
         override fun installRoute(app: Context, appState: AppState, okHttp: OkHttpClient) =
             com.flagshipserver.app.phoneroute.PhoneRouteController.install(app, appState, okHttp)
+
+        override fun canRouteLockedCall() = com.flagshipserver.app.phoneroute.PhoneRouteController.canRouteLockedCall()
     }
 }
 
