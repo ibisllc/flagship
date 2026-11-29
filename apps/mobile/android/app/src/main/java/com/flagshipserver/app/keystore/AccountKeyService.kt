@@ -98,6 +98,9 @@ object AccountKeyService {
             runCatching { receive(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "receive: ${it.javaClass.simpleName}") }
             // Shares and joined apps on other people's servers that have not moved yet (a server that was off).
             runCatching { moveOtherPeoplesPlaces(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "rollovers: ${it.javaClass.simpleName}") }
+            if (!Keystore.sensitiveSigningNeedsPrompt()) {
+                runCatching { registerSelfIfMissing(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "register: ${it.javaClass.simpleName}") }
+            }
             runCatching { migrateDeviceKey(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "device key: ${it.javaClass.simpleName}") }
             runCatching { publishReceiveKey(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "receive key: ${it.javaClass.simpleName}") }
             runCatching { pinAdminRootLater(server, user) }.onFailure { ErrorLog.step("account-key", "admin-root pin: ${it.javaClass.simpleName}") }
@@ -588,6 +591,46 @@ object AccountKeyService {
      * key and signs its grant (same scopes). A device without the admin root cannot (see the doc); it is left as
      * it is and a rotation asks for it to be added again.
      */
+    /**
+     * A phone that came back through cloud recovery's instant path holds the account key but is no device of the
+     * account: nothing registered its id, so it can't read Trusted devices or stay in an account-key change (the
+     * lost-device key change needs it kept). It registers itself with its account-key-derived device key under a
+     * member grant the account key signs (what Add a device gives a device it does not promote); [migrateDeviceKey]
+     * then gives it a key of its own once it holds the admin root. Returns "present", "registered" or "skipped".
+     */
+    suspend fun registerSelfIfMissing(server: FlagshipServerClient, user: String, deviceId: String, now: Long = System.currentTimeMillis()): String {
+        val u = user.lowercase()
+        if (!Regex("^[0-9a-f]{32}$").matches(deviceId)) return "skipped"
+        val auth = deviceAuth(u, deviceId, "GET", "/api/accounts/$u/directory") ?: return "skipped"
+        try {
+            val dir = server.accountDirectory(u, auth)
+            if (dir.devices.any { it.deviceId.lowercase() == deviceId && it.revokedAt == null }) return "present"
+        } catch (e: com.flagshipserver.app.core.HttpException) {
+            if (e.status != 401 && e.status != 403) return "skipped"
+        }
+        val key = Keystore.sessionAccountDeviceKey(u, deviceId) ?: return "skipped"
+        val umk = Keystore.umkSeedIfOpen() ?: return "skipped"
+        try {
+            // A stored random key belongs to a device `.com` admitted; only the derived one is new here.
+            if (!AccountKeyRotation.deviceKeyIsUmkDerived(umk, u, deviceId, key.pubHex)) return "skipped"
+        } finally {
+            umk.fill(0)
+        }
+        val scopes = com.flagshipserver.app.core.PairingGrants.MEMBER_SCOPES
+        val grantId = java.util.UUID.randomUUID().toString().lowercase()
+        val expiresAt = now + 90L * 24 * 3_600_000
+        val bytes = com.flagshipserver.app.core.DeviceCapabilityGrant.canonicalBytes(grantId, u, deviceId, key.pubHex, scopes, now, expiresAt)
+        val irk = Keystore.deriveIRK(com.flagshipserver.app.core.FSStrings.get(com.flagshipserver.app.R.string.authorize_flagship))
+        val body = buildJsonObject {
+            put("grant", buildJsonObject {
+                put("grantId", grantId); put("username", u); put("deviceId", deviceId); put("devicePubKey", key.pubHex)
+                put("scopes", JsonArray(scopes.map { kotlinx.serialization.json.JsonPrimitive(it) })); put("issuedAt", now); put("expiresAt", expiresAt)
+            })
+            put("signature", HexUtil.encode(irk.sign(bytes)))
+        }
+        return if (server.mintDeviceGrant(u, body)) "registered" else "present"
+    }
+
     suspend fun migrateDeviceKey(server: FlagshipServerClient, user: String, deviceId: String, deviceName: String?) {
         if (Keystore.accountDeviceKeyIsRandom()) return
         val u = user.lowercase()

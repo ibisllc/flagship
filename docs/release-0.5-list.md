@@ -327,7 +327,12 @@ over once "let's start 0.5" is said.
   at once, Trusted devices shows the wait (Stop, then Finish and the lost-device choice), an admin's Reject, and on a
   device without the admin key the way in, or, with no escrow, the plain answer (no device can make a new admin key;
   remove the lost device, find it, or move the servers to a new account). Vectors `test-vectors/admin-root-recovery`
-  (TS, webapp, Swift, Kotlin). Webapp shell **v270** (unsigned). Left: a thief who can unlock the lost device can still
+  (TS, webapp, Swift, Kotlin). Webapp shell **v270** (unsigned). 2026-11-28: a device back through cloud recovery
+  (the phones' instant path, the webapp's takeover) was no registered device, so it could neither read Trusted devices
+  nor stay in this key change (`self-missing`); it now registers itself with its account-key-derived key under a member
+  grant the account key signs (`POST /api/users/:u/device-grants`; iOS and Android at unlock and before the change,
+  the webapp before Trusted devices and the change), and the change's existing step moves it off the derived key.
+  Left: a thief who can unlock the lost device can still
   act first during the wait (documented); the recovery page is a separate static origin and ships with the webapp
   deploy; existing store builds see `adminRootHeldBack` as a record mismatch on admin-root accounts and refuse the
   recovery until updated; not run on a device, the gym or a real box. Ships with D1 0166 before the `.com` deploy, an

@@ -155,6 +155,9 @@ interface FlagshipServerClient {
 
     /** `PUT /api/users/:u/admin-root-attestation`: the account key's statement of the admin root (docs/account-key-rotation.md). */
     suspend fun putAdminRootAttestation(username: String, body: JsonObject): Unit = error("account key rotation unavailable")
+    /** `POST /api/users/:u/device-grants`: a grant (signed inside the body) that also registers its device. False when
+     *  the device already holds a live grant (409). */
+    suspend fun mintDeviceGrant(username: String, body: JsonObject): Boolean = error("account key rotation unavailable")
     /** GET /api/username/:u: the IRK, admin root and key epoch `.com` holds. */
     suspend fun accountKeyState(username: String): AccountKeyStateRecord = error("account key state unavailable")
     /** `/api/users/:u/admin-root-recovery[/veto|cancel|release]` (docs/account-key-rotation.md): the status and body. */
@@ -1886,6 +1889,14 @@ class LiveFlagshipServerClient(
             "POST", "$base/api/accounts/${java.net.URLEncoder.encode(accountId.lowercase(), "UTF-8")}/devices/${deviceId.lowercase()}/key",
             body.toString().toByteArray(), "application/json; charset=utf-8", accept = setOf(200),
         )
+    }
+
+    override suspend fun mintDeviceGrant(username: String, body: JsonObject): Boolean {
+        val r = transport.execute(
+            "POST", "$base/api/users/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/device-grants",
+            body.toString().toByteArray(), "application/json; charset=utf-8", accept = setOf(200, 201, 409),
+        )
+        return r.status != 409
     }
 
     override suspend fun putAdminRootAttestation(username: String, body: JsonObject) {

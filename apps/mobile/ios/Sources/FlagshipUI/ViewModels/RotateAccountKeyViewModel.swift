@@ -65,6 +65,9 @@ public final class RotateAccountKeyViewModel {
         /// After `.com` applied the change: the servers' re-keys, the disk keys sealed again, this device paired again
         /// (docs/account-key-rotation.md "Servers").
         public var afterRotation: (AfterRotation) async -> Void
+        /// Before the plan: a phone back through cloud recovery registers itself as a device of the account, and an
+        /// admin device moves off a key derived from the account key (the plan refuses either).
+        public var prepareSelf: (_ username: String, _ deviceId: String, _ umk: Data) async -> Void = { _, _, _ in }
 
         public init(hasAdminRoot: @escaping () -> Bool, umk: @escaping (String) async throws -> Data,
                     adminRoot: @escaping (String) async throws -> Curve25519.Signing.PrivateKey,
@@ -80,6 +83,12 @@ public final class RotateAccountKeyViewModel {
             self.boxStatus = boxStatus; self.strict = strict; self.hasRecovery = hasRecovery; self.pqCompanion = pqCompanion
             self.rootRotationCompanion = rootRotationCompanion; self.savePending = savePending; self.clearPending = clearPending
             self.promote = promote; self.now = now; self.afterRotation = afterRotation
+        }
+
+        public func with(prepareSelf: @escaping (_ username: String, _ deviceId: String, _ umk: Data) async -> Void) -> Deps {
+            var d = self
+            d.prepareSelf = prepareSelf
+            return d
         }
 
         public static func live(server: any FlagshipServerClient, statusOf: @escaping (Server) async -> AccountKeyBoxStatus?,
@@ -120,6 +129,12 @@ public final class RotateAccountKeyViewModel {
                                                      items: items)
                     IdentityRollovers.markPending(toEpoch: a.rotation.toEpoch)
                 })
+            .with(prepareSelf: { u, id, umk in
+                _ = await AccountKeyRotationService.registerSelfIfMissing(server: server, username: u, deviceId: id, umk: umk)
+                let root: Curve25519.Signing.PrivateKey?
+                if let held = Keystore.sessionAdminRoot() { root = held } else { root = try? await Keystore.adminRootKey(reason: RotateAccountKeyViewModel.reason) }
+                _ = await AccountKeyRotationService.migrateDerivedDeviceKey(server: server, username: u, deviceId: id, umk: umk, adminRoot: root)
+            })
         }
     }
 
@@ -174,6 +189,7 @@ public final class RotateAccountKeyViewModel {
         do {
             let umk = try await deps.umk(Self.reason)
             oldUmk = umk
+            await deps.prepareSelf(username, deviceId, umk)
             guard let key = deps.deviceKey(username, deviceId) else { phase = .unavailable(Self.failedLine); return }
             guard let com = await AccountKeyRotationService.comState(server: server, username: username) else {
                 phase = .unavailable(Self.failedLine); return

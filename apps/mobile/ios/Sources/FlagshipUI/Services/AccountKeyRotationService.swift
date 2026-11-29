@@ -65,6 +65,54 @@ public enum AccountKeyRotationService {
         }
     }
 
+    // MARK: - A device back through cloud recovery
+
+    public enum SelfRegistration: Equatable, Sendable { case present, registered, failed }
+
+    /// A phone that came back through cloud recovery's instant path holds the account key but is no device of the
+    /// account: nothing registered its id, so it can't read Trusted devices or stay in an account-key change (the
+    /// lost-device key change needs it kept). It registers itself with its account-key-derived device key under a
+    /// member grant the account key signs (what Add a device gives a device it does not promote); the move off the
+    /// derived key (`migrateDerivedDeviceKey`) then gives it a key of its own once it holds the admin root.
+    public static func registerSelfIfMissing(server: any FlagshipServerClient, username: String, deviceId: String,
+                                             umk: Data) async -> SelfRegistration {
+        let u = username.lowercased()
+        let id = deviceId.lowercased()
+        guard AccountMetadata.isDeviceId(id), let key = deviceKey(username: u, deviceId: id) else { return .failed }
+        do {
+            let dir = try await directory(server: server, username: u, deviceId: id, key: key)
+            if dir.devices.contains(where: { $0.deviceId.lowercased() == id && $0.revokedAt == nil }) { return .present }
+        } catch let r as AccountKeyRefusal where r.status != 401 && r.status != 403 {
+            return .failed
+        } catch ScreensClientError.http(let status, _) where status != 401 && status != 403 {
+            return .failed
+        } catch {
+            // Refused: this device id is not registered.
+        }
+        let pub = HexUtil.encode(key.publicKey.rawRepresentation)
+        // A stored (random) key belongs to a device `.com` admitted; only the derived one is new here.
+        guard AccountKeyRotation.deviceKeyIsUmkDerived(umk: [UInt8](umk), accountName: u, deviceId: id, devicePubHex: pub),
+              let irk = Keystore.sessionIRKIfCached() else { return .failed }
+        let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        let scopes = DeviceCapabilityGrantEnvelope.memberScopes
+        let env = DeviceCapabilityGrantEnvelope(grantId: UUID().uuidString.lowercased(), username: u, deviceId: id,
+                                                devicePubKeyHex: pub, scopes: scopes, issuedAt: issuedAt,
+                                                expiresAt: issuedAt + 90 * 24 * 3_600_000)
+        do {
+            let sig = HexUtil.encode(try irk.signature(for: env.canonicalBytes()))
+            _ = try await server.accountKeyJson(method: "POST", path: "/api/users/\(u)/device-grants", body: [
+                "grant": ["grantId": env.grantId, "username": u, "deviceId": id, "devicePubKey": pub, "scopes": scopes,
+                          "issuedAt": issuedAt, "expiresAt": env.expiresAt],
+                "signature": sig,
+            ])
+            return .registered
+        } catch let r as AccountKeyRefusal where r.status == 409 {
+            return .present
+        } catch {
+            return .failed
+        }
+    }
+
     // MARK: - Phase 0: off a device key derived from the account key
 
     public enum DeviceKeyMigration: Equatable, Sendable { case notNeeded, migrated, needsAdmin, failed }

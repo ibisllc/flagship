@@ -21,6 +21,7 @@ import {
   fetchServerKeyStatuses,
   migrateDerivedDeviceKey,
   planRotation,
+  registerSelfDevice,
   rotationComplete,
   rotationProgress,
   runRotation,
@@ -130,6 +131,28 @@ async function anyServerStrict(username, pods) {
  * The "Yes, or I'm not sure" path for `device`. `nameOf(device)` names a directory row. Resolves true when the
  * key was changed. Every refusal is shown in its own sentence.
  */
+/**
+ * The account's directory, with this browser in it: one back through cloud recovery was never registered (it can't
+ * even read the directory), so it registers itself first, under a member grant the account key signs.
+ */
+export async function directoryWithSelf() {
+  const session = getSession();
+  const profile = getActiveProfile();
+  const listed = (dir) => dir.devices.some((d) => d.deviceId === profile?.deviceId && (d.revokedAt ?? null) === null);
+  const directory = await fetchDecryptedDirectory().catch(() => null);
+  if (directory && listed(directory)) return directory;
+  if (!session?.irk?.privateKey) {
+    if (directory) return directory;
+    return fetchDecryptedDirectory();
+  }
+  const res = await registerSelfDevice({ session, profile }, {
+    deriveAccountDeviceSeed: deriveAccountDeviceSeedFromSeed,
+    signWithIrk: async (bytes) => new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, session.irk.privateKey, bytes)),
+  }).catch(() => "failed");
+  if (res !== "registered" && directory) return directory;
+  return fetchDecryptedDirectory();
+}
+
 export async function startAccountKeyChange(device, { nameOf, modal, removedHoldsRoot = false }) {
   const session = getSession();
   const profile = getActiveProfile();
@@ -158,7 +181,7 @@ export async function startAccountKeyChange(device, { nameOf, modal, removedHold
     await alert(ACCOUNT_KEY_COPY.conflict);
     return false;
   }
-  let directory = await fetchDecryptedDirectory();
+  let directory = await directoryWithSelf();
   let plan;
   try {
     plan = planRotation({ username: u, directory, removedDeviceId: device.deviceId, selfDeviceId: profile.deviceId, umk: session.umk, removedHoldsRoot });

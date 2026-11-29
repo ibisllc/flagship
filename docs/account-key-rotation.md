@@ -341,6 +341,10 @@ the root is lost or stolen:
    recovery proof the passkey-checked fetch just minted). It keeps the request key and the passkey's wrap key for the
    admin root (HKDF of the PRF output under `flagship/recovery-admin-root-wrap/v1`) under the device's own protection
    until the release.
+   A new phone that recovered the account key this way is no registered device yet (nothing admitted its id), so it
+   registers itself first: its account-key-derived device key under a member grant the account key signs
+   (`POST /api/users/:u/device-grants`), at the next unlock and again before the key change; step 4 then moves it off
+   the derived key with the recovered root, as for any admin device.
 2. **Wait, and veto.** The wait is the single-device re-pair wait (3 days, `ADMIN_ROOT_RECOVERY_WAIT_MS`). Every device
    of the account is pushed at the start and at a veto. Any admin (the admin root, or a device with a live admin grant)
    rejects it with `flagship/admin-root-recovery-veto/v1` (`POST .../veto`); the vetoed request key may not ask again

@@ -262,6 +262,8 @@ struct FlagshipApp: App {
                 mocked = GymLaunch.usesMocks
                 #endif
                 if !mocked, !AccountRenameResume.isRenaming(user) {
+                    // Back through cloud recovery: register this phone as a device of the account first.
+                    _ = await AccountKeyRotationService.registerSelfIfMissing(server: serverClient, username: user, deviceId: deviceId, umk: umk)
                     _ = await AccountKeyRotationService.migrateDerivedDeviceKey(
                         server: serverClient, username: user, deviceId: deviceId, umk: umk, adminRoot: Keystore.sessionAdminRoot())
                     await AccountKeyRotationService.publishReceiveKey(server: serverClient, username: user, deviceId: deviceId)

@@ -497,6 +497,37 @@ export async function ensureReceiveKey({ session, profile }, deps) {
  * a random key, signed by itself and the admin root, with a grant for it (same scopes, admin root). Returns
  * "random" (nothing to do), "not-admin", "migrated", or "refused-<status>".
  */
+/**
+ * A browser or phone that came back through cloud recovery is no device of the account yet: nothing registered its
+ * id, so it can neither read Trusted devices nor stay in an account-key change. It registers itself with its
+ * account-key-derived device key under a member grant the account key signs (what Add a device gives a device it
+ * does not promote); the key change then gives it a key of its own (the "self-derived" step). Returns
+ * "registered", "present" (the id already has a live grant) or `refused-<status>`.
+ */
+export async function registerSelfDevice({ session, profile }, deps) {
+  const umk = session?.umk;
+  if (!(umk instanceof Uint8Array) || !profile?.accountId || !/^[0-9a-f]{32}$/.test(profile.deviceId ?? "")) return "skipped";
+  const u = lower(profile.accountId);
+  const devicePubHex = pubOf(await deps.deriveAccountDeviceSeed(umk, u, profile.deviceId));
+  const now = Date.now();
+  const scopes = ["browse", "install-service", "vibe-code", "view-directory"];
+  const g = { grantId: crypto.randomUUID().toLowerCase(), username: u, deviceId: profile.deviceId, devicePubHex, scopes, issuedAt: now, expiresAt: now + GRANT_TTL_MS };
+  const signature = hex(await deps.signWithIrk(deviceGrantCanonicalBytes(g)));
+  const f = deps.fetch ?? fetch;
+  const r = await f(`${deps.baseUrl ?? controlApex()}/api/users/${encodeURIComponent(u)}/device-grants`, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      grant: { grantId: g.grantId, username: u, deviceId: g.deviceId, devicePubKey: devicePubHex, scopes, issuedAt: g.issuedAt, expiresAt: g.expiresAt },
+      signature,
+    }),
+  });
+  if (r.ok) return "registered";
+  if (r.status === 409) return "present";
+  return `refused-${r.status}`;
+}
+
 export async function migrateDerivedDeviceKey({ session, profile, grant }, deps) {
   const umk = session?.umk;
   if (!(umk instanceof Uint8Array) || !profile?.accountId || !/^[0-9a-f]{32}$/.test(profile.deviceId ?? "")) return "skipped";

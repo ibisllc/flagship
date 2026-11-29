@@ -60,6 +60,8 @@ class RotateAccountKeyViewModel(
         fun strict(user: String): Boolean
         fun adminHybrid(user: String, rootSeed: ByteArray, rootPub: String): ((String, ByteArray) -> ByteArray)?
         suspend fun migrateOwnKey(server: FlagshipServerClient, user: String, deviceId: String, name: String?)
+        /** A phone back through cloud recovery registers itself as a device of the account first. */
+        suspend fun registerSelf(server: FlagshipServerClient, user: String, deviceId: String) {}
         suspend fun promote(server: FlagshipServerClient, user: String, deviceId: String, name: String?, r: AccountKeyRotation.Rotation)
         /** The servers whose keys come from the account key (docs/account-key-rotation.md "Servers"). */
         suspend fun rekeyTargets(user: String): List<com.flagshipserver.app.core.ServerRekeys.Target> = emptyList()
@@ -85,6 +87,9 @@ class RotateAccountKeyViewModel(
                 QuantumSafetyService.rootSigner(user, "admin-root", Ed25519Sign(rootSeed), rootPub)
             override suspend fun migrateOwnKey(server: FlagshipServerClient, user: String, deviceId: String, name: String?) =
                 AccountKeyService.migrateDeviceKey(server, user, deviceId, name)
+            override suspend fun registerSelf(server: FlagshipServerClient, user: String, deviceId: String) {
+                AccountKeyService.registerSelfIfMissing(server, user, deviceId)
+            }
             override suspend fun rekeyTargets(user: String) = AccountKeyService.rekeyTargets(user)
             override suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>) =
                 AccountKeyService.diskKeys(user, targets, irkSeeds)
@@ -143,6 +148,7 @@ class RotateAccountKeyViewModel(
             if (behind.isNotEmpty()) {
                 _phase.value = Phase.Unavailable(s(R.string.akr_update_servers_first, behind.joinToString(", ") { it.name })); return
             }
+            keys.registerSelf(server, username, deviceId)
             keys.migrateOwnKey(server, username, deviceId, deviceName())
             val dir = loadDirectory()
             val umk = keys.umk()

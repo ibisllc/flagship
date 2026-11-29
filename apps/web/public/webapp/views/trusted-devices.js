@@ -25,7 +25,6 @@ import {
   submitRecoveryVeto,
 } from "../lib/recoveryVeto.js";
 import {
-  fetchDecryptedDirectory,
   removeAccountDevice,
   removeManagedDeviceDisplayName,
   setManagedDeviceDisplayName,
@@ -100,7 +99,7 @@ async function fetchDevices() {
     return;
   }
   state.username = username;
-  const directory = await fetchDecryptedDirectory();
+  const directory = await (await import("./rotateAccountKey.js")).directoryWithSelf();
   state.accountDisplayName = directory.accountDisplayName;
   state.accountProfile = directory.accountProfile;
   state.selfProfiles = directory.selfProfiles;

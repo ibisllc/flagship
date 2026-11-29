@@ -345,6 +345,41 @@ final class AccountKeyRotationClientTests: XCTestCase {
         XCTAssertEqual(again, .notNeeded)
     }
 
+    /// Cloud recovery's instant path leaves a phone that holds the account key but is no device of the account: it
+    /// registers itself (its derived key, a member grant the account key signs), once.
+    func testARecoveredPhoneRegistersItselfAsADevice() async throws {
+        try await Keystore.generateUMK(reason: "test")
+        let umk = try await Keystore.currentUMK(reason: "test").withUnsafeBytes { Data($0) }
+        let irk = try await irkNow()
+        let id = randomId()
+        let other = Curve25519.Signing.PrivateKey()
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        server.accountDirectories[user] = AccountDirectoryResponse(
+            accountId: user, accountProfile: nil, devices: [device(randomId(), other)], grants: [], selfProfiles: [], managedProfiles: [])
+        let com = FakeCom(irkPub: pub(irk), adminRootPub: "")
+        server.accountKeyHandler = { m, p, b in com.handle(m, p, b) }
+        let res = await AccountKeyRotationService.registerSelfIfMissing(server: server, username: user, deviceId: id, umk: umk)
+        XCTAssertEqual(res, .registered)
+        let body = try XCTUnwrap(com.post("/api/users/\(user)/device-grants"))
+        let g = try XCTUnwrap(body["grant"] as? [String: Any])
+        let derived = try AccountMetadata.deriveAccountDeviceKey(umk: umk, accountId: user, deviceId: id)
+        XCTAssertEqual(g["devicePubKey"] as? String, pub(derived))
+        XCTAssertEqual(g["deviceId"] as? String, id)
+        XCTAssertEqual(g["scopes"] as? [String], DeviceCapabilityGrantEnvelope.memberScopes)
+        let env = DeviceCapabilityGrantEnvelope(grantId: g["grantId"] as! String, username: user, deviceId: id, devicePubKeyHex: pub(derived),
+                                                scopes: DeviceCapabilityGrantEnvelope.memberScopes,
+                                                issuedAt: (g["issuedAt"] as! NSNumber).int64Value, expiresAt: (g["expiresAt"] as! NSNumber).int64Value)
+        let sig = try XCTUnwrap(HexUtil.decode(body["signature"] as! String))
+        XCTAssertTrue(irk.publicKey.isValidSignature(sig, for: env.canonicalBytes()), "the account key signs the member grant")
+        // Listed now: nothing more is sent.
+        server.accountDirectories[user] = AccountDirectoryResponse(
+            accountId: user, accountProfile: nil, devices: [device(id, derived)], grants: [], selfProfiles: [], managedProfiles: [])
+        let again = await AccountKeyRotationService.registerSelfIfMissing(server: server, username: user, deviceId: id, umk: umk)
+        XCTAssertEqual(again, .present)
+        XCTAssertEqual(com.posts.filter { $0.0.hasSuffix("/device-grants") }.count, 1)
+    }
+
     func testWipeAndRestartSendsTheAdminRootSignature() async throws {
         try await Keystore.generateUMK(reason: "test")
         let root = Curve25519.Signing.PrivateKey()
