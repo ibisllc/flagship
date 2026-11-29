@@ -78,3 +78,47 @@ describe("applying and replaying changes", () => {
     expect(replayPolicyChain(scope, chain, { prepared: () => false, check: ok }).generation).toBe(0);
   });
 });
+
+describe("assurance policy carry in the webapp: shared vectors", async () => {
+  const C = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/test-vectors/assurance-policy/carry.json"), "utf8"));
+  const carryLib = await import("../public/webapp/lib/assurancePolicy.js");
+  const { ed25519 } = await import("../public/webapp/vendor/noble-post-quantum/pq-verify.js");
+  const { canonicalNameChangeBytes } = await import("../public/webapp/lib/nameChange.js");
+  const unhex = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
+
+  it("canonical bytes, digests and moved scope ids", () => {
+    expect(new TextDecoder().decode(carryLib.canonicalAssurancePolicyCarry(C.carry.carry))).toBe(C.carry.canonical);
+    expect(carryLib.assurancePolicyCarryDigest(C.carry.carry)).toBe(C.carry.digest);
+    expect(carryLib.renameOrderDigest(C.cases[0].renameOrder.request)).toBe(C.renameOrderDigest);
+    for (const s of C.renamedScopeIds) expect(carryLib.renamedPolicyScopeId(s.kind, s.id, s.oldName, s.newName)).toBe(s.expected);
+    const again = carryLib.carryForRename({ state: C.cases[0].state, order: C.cases[0].renameOrder.request, signerKind: C.carry.carry.signerKind, signerKeyId: C.carry.carry.signerKeyId, suite: C.carry.carry.suite, issuedAt: C.carry.carry.issuedAt });
+    expect(again).toEqual(C.carry.carry);
+  });
+
+  for (const c of C.cases) {
+    it(c.name, () => {
+      if (c.renameOrder) expect(ed25519.verify(unhex(c.renameOrder.signatureHex), canonicalNameChangeBytes(c.renameOrder.request), unhex(C.authorityPubHex), { zip215: false })).toBe(true);
+      let got: unknown;
+      try {
+        got = { ok: true, state: carryLib.applyPolicyCarry(c.state, c.carry, { account: c.account, renameOrder: c.renameOrder?.request ?? null, check: ok }) };
+      } catch (e) {
+        if (!(e instanceof PolicyError)) throw e;
+        got = { ok: false, error: e.code };
+      }
+      expect(got).toEqual(c.expect);
+    });
+  }
+
+  it("a replay follows a carried chain only with the account and a verified rename order", () => {
+    const v = C.cases[0];
+    const head = { change: { account: "brave-otter", scope: v.state.scope, prior: "compatibility", next: "strict", generation: 1, prevDigest: GENESIS_DIGEST, affectedPeersDigest: "aa".repeat(32), acknowledgedLoss: [], signerKind: "admin-root", signerKeyId: C.authorityPubHex, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: 1 }, signature: { suite: "hybrid-ed25519-mldsa65/v1", signature: "00" } };
+    const headDigest = assurancePolicyDigest(head.change);
+    const carry = carryLib.carryForRename({ state: { ...v.state, generation: 1, headDigest }, order: v.renameOrder.request, signerKind: "admin-root", signerKeyId: C.authorityPubHex, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: 2 });
+    const chain = [head, { carry, renameOrder: v.renameOrder, signature: { suite: "hybrid-ed25519-mldsa65/v1", signature: "00" } }];
+    const scope = { kind: "installation", id: carry.scope.id };
+    const base = { prepared: () => true, check: ok };
+    expect(replayPolicyChain(scope, chain, base).generation).toBe(0);
+    expect(replayPolicyChain(scope, chain, { ...base, account: "alice", verifyRenameOrder: () => false }).generation).toBe(0);
+    expect(replayPolicyChain(scope, chain, { ...base, account: "alice", verifyRenameOrder: () => true })).toMatchObject({ profile: "strict", generation: 2 });
+  });
+});

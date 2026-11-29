@@ -23,6 +23,7 @@ import { signDirectNameOrder } from "../lib/directName.js";
 import { boxClient } from "../lib/api.js";
 import { carryServerPins } from "../lib/serverPins.js";
 import { carryVoiciToNewName, fetchAccountKeys } from "../lib/voiciOwner.js";
+import { carryQuantumSafeToNewName } from "../lib/renameQuantumSafe.js";
 import {
   carryOf,
   renamedServerName,
@@ -313,6 +314,9 @@ function adminSigner(session) {
     seed() {
       return opened?.edSeed ?? (isLockedKey(session.adminRootSeed) ? null : session.adminRootSeed);
     },
+    mldsaSeed() {
+      return opened?.mldsaSeed ?? null;
+    },
     wipe() {
       opened?.edSeed?.fill(0);
       opened?.mldsaSeed?.fill(0);
@@ -384,6 +388,16 @@ export async function liveChooseNameIo(session = getSession()) {
       const keys = await fetchAccountKeys(newName);
       const signer = keys.kind === "admin-root" ? { kind: "admin-root", pub: keys.pub, sign: async (b) => bytesToHex(await admin.sign(b)) } : undefined;
       return carryVoiciToNewName({ oldName, newName }, { session, accountKeys: keys, ...(signer ? { signer } : {}) });
+    },
+    async carryQuantumSafe(_oldName, newName) {
+      await admin.open();
+      const edSeed = admin.seed();
+      if (!edSeed) return null;
+      // `.com` says whether this browser's ML-DSA half is the one bound for the root (409 pq-key-changed when not).
+      return carryQuantumSafeToNewName(
+        { newName, edSeed, mldsaSeed: admin.mldsaSeed() },
+        { fetch: (...a) => globalThis.fetch(...a), readFetch: (url, init) => accountReadFetch(url, init, { username: newName }), apex: controlApex(), now: Date.now },
+      );
     },
     async readCarry(oldName) {
       const [serving, direct] = await Promise.all([fetchServing(oldName), fetchDirectState(oldName).catch(() => null)]);

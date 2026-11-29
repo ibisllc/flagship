@@ -396,6 +396,11 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
   // 8. The voi.ci page's index and the sealed Messages state and call hours name the account: signed and sealed again
   //    under the new name (lib/voiciOwner.js carryVoiciToNewName). Best effort.
   if (io.carryVoici) await io.carryVoici(oldName, newName).catch(() => null);
+  // 9. Quantum-safe: the admin root's key binding names the account, and each server's assurance-policy chain was
+  //    signed under the old name. The binding is signed again (same ML-DSA key) and each chain carried to the new name
+  //    (lib/renameQuantumSafe.js); a strict server stays strict meanwhile. Best effort: a chain left waits for the
+  //    next settle or an admin phone.
+  if (io.carryQuantumSafe) await io.carryQuantumSafe(oldName, newName).catch(() => null);
 }
 
 // ── what the rename drops, signed again ─────────────────────────────────────

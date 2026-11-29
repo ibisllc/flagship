@@ -14,7 +14,9 @@ import { getSession } from "../lib/state.js";
 import { escapeHtml } from "../lib/util.js";
 import { controlApex } from "../lib/apex.js";
 import { accountReadFetch } from "../lib/accountRead.js";
-import { replayPolicyChain, strictInForce, TAG_ASSURANCE_POLICY } from "../lib/assurancePolicy.js";
+import { replayPolicyChain, strictInForce, TAG_ASSURANCE_POLICY, TAG_ASSURANCE_POLICY_CARRY } from "../lib/assurancePolicy.js";
+import { canonicalNameChangeBytes } from "../lib/nameChange.js";
+import { ed25519 } from "../vendor/noble-post-quantum/pq-verify.js";
 import { verifyCriticalSignature, verifyPqKeyBinding } from "../lib/pqBinding.js";
 import { adminRootPubHex } from "../keystore.js";
 
@@ -41,16 +43,26 @@ export function describePolicy(state, headLoss, verified) {
   return { strict, line: tr("Strict. {0} {1}", browsers, source) };
 }
 
-/** Replays a served chain under the admin root's verified binding (null when none). */
-export function replayServed(scope, chain, adminRootHex, adminBinding) {
+/** Replays a served chain under the admin root's verified binding (null when none); `account` follows a chain carried
+ *  from an earlier name of the account, through the owner's rename order signed by the same admin root. */
+export function replayServed(scope, chain, adminRootHex, adminBinding, account = null) {
   let headLoss = [];
   const state = replayPolicyChain(scope, chain, {
     prepared: () => true,
+    account,
+    verifyRenameOrder: (o) => {
+      try {
+        return !!adminRootHex && ed25519.verify(unhex(o.signatureHex), canonicalNameChangeBytes(o.request), unhex(adminRootHex), { zip215: false });
+      } catch {
+        return false;
+      }
+    },
     check: (msg, c, sig, before) => {
       const signerActive = c.signerKind === "admin-root" && c.signerKeyId === adminRootHex;
+      const carry = c.fromHeadDigest !== undefined;
       try {
-        const v = verifyCriticalSignature({ message: msg, expectedPurpose: TAG_ASSURANCE_POLICY, envelope: sig, signerEd25519PubHex: c.signerKeyId, binding: signerActive ? adminBinding : null, policy: before });
-        if (v.suite === c.suite) headLoss = c.acknowledgedLoss ?? [];
+        const v = verifyCriticalSignature({ message: msg, expectedPurpose: carry ? TAG_ASSURANCE_POLICY_CARRY : TAG_ASSURANCE_POLICY, envelope: sig, signerEd25519PubHex: c.signerKeyId, binding: signerActive ? adminBinding : null, policy: before });
+        if (v.suite === c.suite && !carry) headLoss = c.acknowledgedLoss ?? [];
         return { suiteVerified: v.suite === c.suite, signerActive };
       } catch {
         return { suiteVerified: false, signerActive };
@@ -59,6 +71,8 @@ export function replayServed(scope, chain, adminRootHex, adminBinding) {
   });
   return { state, headLoss };
 }
+
+const unhex = (h) => Uint8Array.from(String(h).match(/../g) ?? [], (x) => parseInt(x, 16));
 
 /** The apps a server reports for itself on /pods (it runs or leads them). Exported for tests. */
 export function appIdsOf(pod) {
@@ -78,7 +92,7 @@ async function appLines(base, user, fqdn, ids, rootHex, adminBinding) {
     const scope = { kind: "service", id: `${fqdn}:${id}` };
     const served = await getJson(`${base}/api/accounts/${encodeURIComponent(user)}/assurance-policy/service/${encodeURIComponent(scope.id)}`).catch(() => null);
     const chain = Array.isArray(served?.chain) ? served.chain : [];
-    const mine = replayServed(scope, chain, rootHex, adminBinding);
+    const mine = replayServed(scope, chain, rootHex, adminBinding, user);
     const verified = chain.length === 0 || mine.state.generation === chain.length;
     out.push({ id, line: describeApp(verified ? mine.state : served?.state, verified) });
   }
@@ -122,9 +136,9 @@ async function render() {
     const scope = { kind: "installation", id: fqdn };
     const served = await getJson(`${base}/api/accounts/${encodeURIComponent(user)}/assurance-policy/installation/${encodeURIComponent(fqdn)}`).catch(() => null);
     const chain = Array.isArray(served?.chain) ? served.chain : [];
-    const mine = replayServed(scope, chain, rootHex, adminBinding);
+    const mine = replayServed(scope, chain, rootHex, adminBinding, user);
     const verified = chain.length === 0 || mine.state.generation === chain.length;
-    const d = verified ? describePolicy(mine.state, mine.headLoss, true) : describePolicy(served?.state, chain.at(-1)?.change?.acknowledgedLoss, false);
+    const d = verified ? describePolicy(mine.state, mine.headLoss, true) : describePolicy(served?.state, chain.findLast((e) => e?.change)?.change?.acknowledgedLoss, false);
     const apps = d.strict ? await appLines(base, user, fqdn, appIdsOf(p), rootHex, adminBinding) : [];
     const appHtml = apps.length
       ? `<p class="note">${tr("Apps on this server (set from the Flagship app):")}</p><ul class="qs-apps">${apps.map((a) => `<li data-service="${escapeHtml(a.id)}">${escapeHtml(a.id)}: ${escapeHtml(a.line)}</li>`).join("")}</ul>`
