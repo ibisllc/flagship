@@ -437,6 +437,8 @@ import { bootPqPaths, ensureBootPqMaterial, syncBootUnlockFiles } from "./bootPq
 import { ensureStkPqBinding } from "./pqKeyBinding.js";
 import { installUpdateGuard } from "./updateGuard.js";
 import { daemonRestarts as restarts } from "./restartCoordinator.js";
+import { buildRenameWatcher } from "./accountRenameRehome.js";
+import { accountGoneGate } from "./accountGone.js";
 import {
   AccountKeyEpochGate,
   buildAccountKeyRotationPoller,
@@ -6725,6 +6727,30 @@ async function wireOwnerHandlers(deps: {
     process.once("SIGTERM", () => rehomePoller.stop());
     process.once("SIGINT", () => rehomePoller.stop());
     console.log("[daemon] transfer re-home poller armed");
+
+    // The account was renamed (accountRenameRehome.ts): asked at start-up and whenever `.com` first says the account
+    // is gone, since a renamed account and a deleted one get the same answer. On the owner's verified orders the
+    // marker above names the new canonical and the daemon restarts into it.
+    const apex = apexFromBoxFqdn(env.serverFqdn);
+    if (apex) {
+      const renames = buildRenameWatcher({
+        serverDomain: env.serverFqdn,
+        dataApex: apex,
+        controlPlaneBaseUrl: env.controlPlaneBaseUrl,
+        markerPath: process.env.FLAGSHIP_REHOME_MARKER ?? `${dataDir}/transfer-rehome.json`,
+        boxPublicKey: () => identityKeypair.publicKey,
+        signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
+        ownerIrkPub: cfg.irkPublicKey,
+        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
+        onLog: (m) => console.log(m),
+        onMoved: () => restarts.request("account-renamed"),
+      });
+      const stopListening = accountGoneGate.onGone((u) => {
+        if (u === cfg.userId.toLowerCase()) void renames.check();
+      });
+      process.once("SIGTERM", stopListening);
+      void renames.check();
+    }
   }
   // Web-experience gating (docs "Web-experience gating"): QR-login for a
   // restricted service's WEBSITE (a browser can't AID-sign). Shares the access +

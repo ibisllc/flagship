@@ -32,12 +32,32 @@ export class AccountGoneGate {
     return this.held(username) ? this.holds.get(username.toLowerCase())!.lengthMs : 0;
   }
 
+  private readonly goneListeners = new Set<(username: string) => void>();
+
+  /**
+   * Called when a hold starts (not while one runs): the same answer comes for a deleted account and a renamed one, so
+   * the rename watcher (accountRenameRehome.ts) asks `.com` then whether this box's account moved.
+   */
+  onGone(listener: (username: string) => void): () => void {
+    this.goneListeners.add(listener);
+    return () => this.goneListeners.delete(listener);
+  }
+
   /** `.com` answered account-not-found: hold, twice as long as the last hold each time it says so again. */
   noteGone(username: string): void {
     const key = username.toLowerCase();
     const prev = this.holds.get(key);
+    const starts = !this.held(key);
     const lengthMs = prev ? Math.min(prev.lengthMs * 2, MAX_HOLD_MS) : FIRST_HOLD_MS;
     this.holds.set(key, { until: this.now() + lengthMs, lengthMs });
+    if (!starts) return;
+    for (const l of this.goneListeners) {
+      try {
+        l(key);
+      } catch {
+        /* a listener's failure never changes the hold */
+      }
+    }
   }
 
   /** `.com` answered something else for the account: it exists. */
