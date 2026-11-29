@@ -928,7 +928,7 @@ export function bindingSubject(endpoint: RateLimitEndpoint, pathname: string): s
     return o ? `orgs:${o[1]}` : undefined;
   }
   if (endpoint === "re-pair-veto") {
-    const v = /^\/api\/users\/([^/]+)\/re-pair\/veto$/.exec(pathname);
+    const v = /^\/api\/users\/([^/]+)\/(?:re-pair|admin-root-recovery)\/veto$/.exec(pathname);
     if (!v) return undefined;
     try {
       return `users:${decodeURIComponent(v[1]!).trim().toLowerCase()}`;
@@ -985,6 +985,11 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
     return "re-pair-initiate";
   }
   if (m === "POST" && /^\/api\/users\/[^/]+\/re-pair\/veto$/.test(pathname)) return "re-pair-veto";
+  // Recovering the admin key (docs/account-key-rotation.md): asking is a recovery initiate, a veto a recovery veto;
+  // the wait screen's read, the asker's cancel and the release are bounded by the one request they act on.
+  if (m === "POST" && /^\/api\/users\/[^/]+\/admin-root-recovery$/.test(pathname)) return "re-pair-initiate";
+  if (m === "POST" && /^\/api\/users\/[^/]+\/admin-root-recovery\/veto$/.test(pathname)) return "re-pair-veto";
+  if (/^\/api\/users\/[^/]+\/admin-root-recovery(?:\/(?:cancel|release))?$/.test(pathname) && m !== "OPTIONS") return "account-key-device";
   if (m === "POST" && /^\/api\/users\/[^/]+\/account-key-rotation$/.test(pathname)) return "account-key-rotation";
   if (/^\/api\/accounts\/[^/]+\/devices\/[^/]+\/(?:key|receive-key|umk-rotation(?:\/ack)?)$/.test(pathname) && m !== "OPTIONS") return "account-key-device";
   if (m === "PUT" && /^\/api\/users\/[^/]+\/admin-root-attestation$/.test(pathname)) return "account-key-device";
@@ -1251,6 +1256,7 @@ export function extractUsernameHash(pathname: string): string | undefined {
     // Re-pair initiate is keyed by its TARGET account, so one handle
     // can't be hammered from a rotating source address.
     pathname.match(/^\/api\/users\/([^/]+)\/re-pair$/) ??
+    pathname.match(/^\/api\/users\/([^/]+)\/admin-root-recovery$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/totp\/verify$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/share-key-attestation$/) ??

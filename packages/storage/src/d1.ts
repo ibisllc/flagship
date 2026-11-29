@@ -7,6 +7,7 @@ import {
   voiciNameKey,
 } from "@flagship/protocol";
 import { D1ServerShareStorage, type ServerShareStorage } from "./serverShares.js";
+import { D1AdminRootRecoveryStorage, type AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import { D1ServerOrderStorage, type ServerOrderStorage } from "./serverOrders.js";
 import { D1DirectAccessStorage, type DirectAccessStorage } from "./directAccess.js";
 import { D1VoiciStorage, type VoiciStorage } from "./voici.js";
@@ -5443,6 +5444,7 @@ export class D1Storage implements Storage {
   namespace: NamespaceStorage;
   peerBackupManifests: PeerBackupManifestStorage;
   serverShares: ServerShareStorage;
+  adminRootRecoveries: AdminRootRecoveryStorage;
   serverOrders: ServerOrderStorage;
   serverBootKeys: ServerBootKeyStorage;
   pqTrust: PqTrustStorage;
@@ -5517,6 +5519,7 @@ export class D1Storage implements Storage {
     this.namespace = new D1NamespaceStorage(db);
     this.peerBackupManifests = new D1PeerBackupManifestStorage(db);
     this.serverShares = new D1ServerShareStorage(db);
+    this.adminRootRecoveries = new D1AdminRootRecoveryStorage(db);
     this.serverOrders = new D1ServerOrderStorage(db);
     this.serverBootKeys = new D1ServerBootKeyStorage(db);
     this.pqTrust = new D1PqTrustStorage(db);

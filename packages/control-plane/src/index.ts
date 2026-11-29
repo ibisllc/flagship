@@ -35,6 +35,7 @@ export * from "./accountPqTrust.js";
 export * from "./secretMailbox.js";
 export * from "./notifyOwner.js";
 export * from "./rePair.js";
+export * from "./adminRootRecovery.js";
 export * from "./wipeRestart.js";
 export * from "./webauthnRecovery.js";
 export * from "./passkeyAssertion.js";

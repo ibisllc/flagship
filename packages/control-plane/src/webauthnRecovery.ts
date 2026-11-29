@@ -608,11 +608,13 @@ export async function handleFetchWrappedUmkWithToken(
       ...(rec.wrappedAcmeAccountKeyB64
         ? { wrappedAcmeAccountKey: rec.wrappedAcmeAccountKeyB64 }
         : {}),
-      // Slice D (D-3) — release the escrowed admin master root alongside the
-      // UMK so credential recovery can re-establish (and rotate) admin
-      // authority. Ciphertext only; absent when no admin root was escrowed.
+      // The escrowed admin root (ciphertext only). On an account that pins an admin root it is held back: a new
+      // device gets it only after the admin-key recovery wait, which any admin may veto
+      // (adminRootRecovery.ts, docs/account-key-rotation.md "Lost the device that held the admin key").
       ...(rec.wrappedAdminRootB64
-        ? { wrappedAdminRoot: rec.wrappedAdminRootB64 }
+        ? userRec?.adminRootPubHex && !userRec.isDemo
+          ? { adminRootHeldBack: true }
+          : { wrappedAdminRoot: rec.wrappedAdminRootB64 }
         : {}),
       // The PRF salt hash is returned so the client can verify it
       // re-derives the same value from the passphrase locally — a

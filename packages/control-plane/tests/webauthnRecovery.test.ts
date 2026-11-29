@@ -706,11 +706,21 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     );
   }
 
-  /** unwrap(released wrappedAdminRoot) pub == stored admin_root_pub_hex. */
-  async function assertInvariant(storage: InMemoryStorage, fetchToken: Uint8Array, prf: Uint8Array) {
+  /**
+   * What a recovery releases: the fetch holds the admin root back on an account that pins one, and the admin-key
+   * recovery (adminRootRecovery.ts) releases the escrowed copy after its wait.
+   */
+  async function releasedEscrow(storage: InMemoryStorage, fetchToken: Uint8Array): Promise<string | undefined> {
     const res = await gatedFetch(storage, fetchToken);
     expect(res.status).toBe(200);
-    const released = (res.body as { wrappedAdminRoot?: string }).wrappedAdminRoot;
+    expect((res.body as { adminRootHeldBack?: boolean }).adminRootHeldBack).toBe(true);
+    expect((res.body as { wrappedAdminRoot?: string }).wrappedAdminRoot).toBeUndefined();
+    return (await storage.webauthnRecovery.get(USERNAME))?.wrappedAdminRootB64;
+  }
+
+  /** unwrap(released wrappedAdminRoot) pub == stored admin_root_pub_hex. */
+  async function assertInvariant(storage: InMemoryStorage, fetchToken: Uint8Array, prf: Uint8Array) {
+    const released = await releasedEscrow(storage, fetchToken);
     expect(typeof released).toBe("string");
     const recoveredSeed = await unwrapAdminSeed(released!, prf);
     const recoveredPub = adminPubHex(recoveredSeed);
@@ -781,8 +791,7 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     // …but the escrow still wraps root0. Recovery therefore restores a DEAD root
     // whose pub NO LONGER equals the stored anchor — the documented hazard. We
     // PIN it so a future "auto re-escrow on rotation" change flips this test.
-    const res = await gatedFetch(storage, fetchToken);
-    const released = (res.body as { wrappedAdminRoot?: string }).wrappedAdminRoot;
+    const released = await releasedEscrow(storage, fetchToken);
     const recoveredSeed = await unwrapAdminSeed(released!, prf);
     expect(adminPubHex(recoveredSeed)).toBe(adminPubHex(root0)); // the stale/dead root
     expect(adminPubHex(recoveredSeed)).not.toBe(

@@ -1,3 +1,4 @@
+import { InMemoryAdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import { InMemoryServerShareStorage } from "./serverShares.js";
 import { InMemoryServerOrderStorage } from "./serverOrders.js";
 import { InMemoryServerBootKeyStorage } from "./serverBootKeys.js";
@@ -2731,6 +2732,7 @@ export class InMemoryStorage implements Storage {
   namespace = new InMemoryNamespaceStorage();
   peerBackupManifests = new InMemoryPeerBackupManifestStorage();
   serverShares = new InMemoryServerShareStorage();
+  adminRootRecoveries = new InMemoryAdminRootRecoveryStorage();
   serverOrders = new InMemoryServerOrderStorage();
   serverBootKeys = new InMemoryServerBootKeyStorage();
   pqTrust = new InMemoryPqTrustStorage();

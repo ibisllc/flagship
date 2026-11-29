@@ -189,6 +189,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0164",
   // The account key's statement of the admin root, for a device that has no admin-root pin yet.
   "0165",
+  // Admin-key recovery requests: the escrowed admin root is released only after a wait any admin may veto.
+  "0166",
 ];
 
 export interface SchemaStatusDeps {

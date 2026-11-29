@@ -3,6 +3,7 @@ export * from "./inMemory.js";
 export * from "./d1.js";
 export * from "./schema.js";
 export * from "./serverShares.js";
+export * from "./adminRootRecoveries.js";
 export * from "./serverOrders.js";
 export * from "./directAccess.js";
 export * from "./requestD1.js";

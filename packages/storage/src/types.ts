@@ -12,6 +12,7 @@ import type { NameRegistryStorage } from "./names.js";
 import type { MeterBatchEntry, MeterBatchResult, MeterCounter, MeterStore } from "@ibisllc/billing-metering";
 import type { BootSuspensionOrder, BootSuspensionState, SuspensionOutcome } from "@flagship/protocol";
 import type { ServerShareStorage } from "./serverShares.js";
+import type { AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import type { ServerOrderStorage } from "./serverOrders.js";
 import type { DirectAccessStorage } from "./directAccess.js";
 import type { VoiciStorage } from "./voici.js";
@@ -577,7 +578,13 @@ export type AuditEventKind =
   | "invite-created"
   // The account's master key was changed by an admin device: the lane moved one epoch; removed and
   // not-kept devices were revoked in the same step. Content-free (no device names).
-  | "account-key-rotated";
+  | "account-key-rotated"
+  // An admin-key recovery after the device holding the admin root was lost (docs/account-key-rotation.md):
+  // asked, vetoed by an admin, cancelled by the asker, the escrowed root released after the wait.
+  | "admin-key-recovery-started"
+  | "admin-key-recovery-vetoed"
+  | "admin-key-recovery-cancelled"
+  | "admin-key-recovery-released";
 
 /**
  * Plan B Phase 5 — recovery-method tag stored next to a re-pair
@@ -2132,6 +2139,8 @@ export interface Storage {
   namespace: NamespaceStorage;
   peerBackupManifests: PeerBackupManifestStorage;
   serverShares: ServerShareStorage;
+  /** Admin-key recovery requests (migration 0166). */
+  adminRootRecoveries: AdminRootRecoveryStorage;
   /** The owner's server order (docs/server-order.md). */
   serverOrders: ServerOrderStorage;
   serverBootKeys: ServerBootKeyStorage;

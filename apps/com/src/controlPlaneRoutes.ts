@@ -107,6 +107,11 @@ import {
   handleNotifyOwner,
   handleObjectRePair,
   handleVetoRePair,
+  handleStartAdminRootRecovery,
+  handleGetAdminRootRecovery,
+  handleVetoAdminRootRecovery,
+  handleCancelAdminRootRecovery,
+  handleReleaseAdminRootRecovery,
   handleTotpDisable,
   handleTotpEnrollBegin,
   handleTotpEnrollConfirm,
@@ -1016,6 +1021,9 @@ const ROUTE_RE = {
   RE_PAIR_COMPLETE: /^\/api\/users\/([^/]+)\/re-pair\/complete$/,
   RE_PAIR_VETO: /^\/api\/users\/([^/]+)\/re-pair\/veto$/,
   RE_PAIR_GET: /^\/api\/users\/([^/]+)\/re-pair$/,
+  // Recovering the admin key after its device is lost (docs/account-key-rotation.md).
+  ADMIN_ROOT_RECOVERY: /^\/api\/users\/([^/]+)\/admin-root-recovery$/,
+  ADMIN_ROOT_RECOVERY_ACT: /^\/api\/users\/([^/]+)\/admin-root-recovery\/(veto|cancel|release)$/,
   // v1.2 Plan B Phase 3 — TOTP 2FA enrollment + verification.
   TOTP_ENROLL_BEGIN: /^\/api\/users\/([^/]+)\/totp\/enroll-begin$/,
   TOTP_ENROLL_CONFIRM: /^\/api\/users\/([^/]+)\/totp\/enroll-confirm$/,
@@ -2951,6 +2959,31 @@ export async function tryControlPlane(
         await readJson(request),
       ),
     );
+  }
+
+  // ---- Admin-key recovery (docs/account-key-rotation.md "Lost the device that held the admin key") ----
+  if ((m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY)) || (m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY_ACT))) {
+    const fanout = buildOptionalV12PushFanout(env);
+    const deps = {
+      usernames: storage.usernames,
+      recoveries: storage.adminRootRecoveries,
+      webauthnRecovery: storage.webauthnRecovery,
+      grants: storage.deviceCapabilityGrants,
+      pushTokens: storage.pushTokens,
+      auditEvents: storage.auditEvents,
+      ...(fanout ? { pushFanout: fanout } : {}),
+      ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+    };
+    const u = decodeURIComponent(m[1]!);
+    const act = m[2];
+    if (!act && method === "GET") return finishPlain(await handleGetAdminRootRecovery(deps, u));
+    if (method === "POST") {
+      const body = await readJson(request);
+      if (!act) return finishPlain(await handleStartAdminRootRecovery(deps, u, body));
+      if (act === "veto") return finishPlain(await handleVetoAdminRootRecovery(deps, u, body));
+      if (act === "cancel") return finishPlain(await handleCancelAdminRootRecovery(deps, u, body));
+      return finishPlain(await handleReleaseAdminRootRecovery(deps, u, body));
+    }
   }
 
   // ---- Recovery re-pair (J.3) ----
