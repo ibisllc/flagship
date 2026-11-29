@@ -293,6 +293,14 @@ class ServiceAccessViewModel(
     }
 
     /** "also in Family: Member" for a person who joined through other invites too. */
+    /** Joined before the account was renamed (the box marks them): their link stopped working. */
+    fun linkChanged(p: AccessPerson): Boolean {
+        val m = _members.value ?: return false
+        if (p.isGroup) return false
+        val aid = p.boundAidHex?.lowercase() ?: return false
+        return m.members.any { it.aid.lowercase() == aid && it.linkChanged }
+    }
+
     fun alsoIn(p: AccessPerson): String {
         val m = _members.value ?: return ""
         if (p.isGroup) return ""

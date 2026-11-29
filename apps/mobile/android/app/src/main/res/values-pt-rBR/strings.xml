@@ -4492,4 +4492,8 @@
     <string name="akrec_no_escrow_line">Nenhum dispositivo pode criar uma nova chave de administrador: um dispositivo administrador não pode, de propósito, para que um celular roubado nunca tome sua conta. Seus servidores e apps continuam funcionando, e os dispositivos administradores podem fazer tudo, exceto trocar a chave da conta ou a de administrador e adicionar ou remover administradores. Você pode remover o dispositivo perdido da conta, mas a chave de administrador que ele tem continua valendo nos seus servidores. Para tirá-lo de vez, encontre o dispositivo ou leve seus servidores para uma conta nova: faça backup de cada servidor e restaure-o na conta nova.</string>
     <string name="akrec_choose_lost">Qual dispositivo você perdeu?</string>
     <string name="voici_call_video_offered">Vídeo oferecido</string>
+    <string name="members_joined_before_rename">Estas pessoas entraram antes de o nome da sua conta mudar, por isso os links delas pararam de funcionar. Envie um novo convite para cada uma.</string>
+    <string name="send_new_invites_to_all">Enviar novos convites para todos</string>
+    <string name="link_changed">Link alterado</string>
+    <string name="send_a_new_invite">Enviar um novo convite</string>
 </resources>

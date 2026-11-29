@@ -4492,4 +4492,8 @@
     <string name="akrec_no_escrow_line">Ningún dispositivo puede crear una clave de administrador nueva: un dispositivo administrador no puede, a propósito, para que un teléfono robado nunca se haga con tu cuenta. Tus servidores y apps siguen funcionando, y los dispositivos administradores pueden hacer todo salvo cambiar la clave de la cuenta o la de administrador y añadir o quitar administradores. Puedes eliminar el dispositivo perdido de la cuenta, pero la clave de administrador que tiene sigue funcionando en tus servidores. Para dejarlo fuera del todo, encuentra el dispositivo o lleva tus servidores a una cuenta nueva: haz una copia de cada servidor y restáurala en la cuenta nueva.</string>
     <string name="akrec_choose_lost">¿Qué dispositivo perdiste?</string>
     <string name="voici_call_video_offered">Video ofrecido</string>
+    <string name="members_joined_before_rename">Estas personas se unieron antes de que cambiara el nombre de tu cuenta, así que sus enlaces dejaron de funcionar. Envía a cada una una invitación nueva.</string>
+    <string name="send_new_invites_to_all">Enviar invitaciones nuevas a todos</string>
+    <string name="link_changed">El enlace cambió</string>
+    <string name="send_a_new_invite">Enviar una invitación nueva</string>
 </resources>

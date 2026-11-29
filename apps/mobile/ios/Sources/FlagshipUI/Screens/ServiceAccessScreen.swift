@@ -52,6 +52,8 @@ public struct ServiceAccessScreen: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var photoDataUri: String?
     @State private var confirmRemove: ServiceAccessViewModel.Person?
+    /// Names still waiting for a new invite after the account was renamed ("Send new invites to all").
+    @State private var reinviteQueue: [String] = []
     @State private var groupMaxText = "10"
     @State private var groupExpires = true
     /// The list-scope switch's pick awaiting its confirm; nil: none.
@@ -422,6 +424,22 @@ public struct ServiceAccessScreen: View {
                     .accessibilityIdentifier("service-access-invite-why")
             }
             if let adding, vm?.canInvite == true { addCard(adding, c: c) }
+            if let relinks = vm?.linkChangedPeople, !relinks.isEmpty {
+                FSCard {
+                    VStack(alignment: .leading, spacing: FS.space.s2) {
+                        Text("These people joined before your account name changed, so their links stopped working. Send each of them a new invite.")
+                            .font(FS.font.caption())
+                            .foregroundColor(c.textMuted)
+                        if vm?.canInvite == true, relinks.count > 1 {
+                            FSSecondaryButton(String(localized: "Send new invites to all"), block: true) {
+                                startReinvites(relinks.map(\.name))
+                            }
+                            .accessibilityIdentifier("service-access-reinvite-all")
+                        }
+                    }
+                }
+                .accessibilityIdentifier("service-access-link-changed")
+            }
             if people.isEmpty {
                 FSCard {
                     Text(vm?.canInvite == true ? String(localized: "No members yet. Add a person or a group.") : "No members yet.")
@@ -612,6 +630,13 @@ public struct ServiceAccessScreen: View {
                     if let also = vm?.alsoIn(for: p), !also.isEmpty {
                         Text(also).font(FS.font.caption()).foregroundColor(c.textMuted)
                     }
+                    if vm?.linkChanged(for: p) == true, vm?.canInvite == true {
+                        Button("Send a new invite") { startReinvites([p.name]) }
+                            .font(FS.font.scaled(13, weight: .semibold))
+                            .buttonStyle(.plain)
+                            .foregroundColor(c.accent)
+                            .accessibilityIdentifier("service-access-reinvite-\(p.inviteId)")
+                    }
                     if let by = vm?.invitedBy(for: p) {
                         // Never truncated: beside Revoke when it fits, else Revoke goes under it.
                         ViewThatFits(in: .horizontal) {
@@ -684,6 +709,7 @@ public struct ServiceAccessScreen: View {
             let cap = p.groupMax ?? 0
             return cap == 0 ? String(localized: "\(used) joined") : String(localized: "\(used) of \(cap) joined")
         }
+        if vm?.linkChanged(for: p) == true { return String(localized: "Link changed") }
         if p.manual && !p.bound { return "you approve · not yet in" }
         return p.bound ? String(localized: "active") : String(localized: "invite sent — not opened yet")
     }
@@ -814,6 +840,14 @@ public struct ServiceAccessScreen: View {
         newRole = vm?.isAdminDevice == false ? .member : AppMemberRole(wire: vm?.members?.defaultRole) ?? .member
     }
 
+    /// Opens "Add a person" with the next waiting name filled in; each invite is still made one at a time.
+    private func startReinvites(_ names: [String]) {
+        reinviteQueue = names.filter { !$0.isEmpty }
+        guard !reinviteQueue.isEmpty else { return }
+        openAdd(.person)
+        name = reinviteQueue.removeFirst()
+    }
+
     @MainActor
     private func add(_ kind: AddKind) async {
         guard let vm else { return }
@@ -832,7 +866,7 @@ public struct ServiceAccessScreen: View {
         let link = await vm.addPerson(name: trimmed, photo: kind == .group ? nil : photoDataUri, tier: tier, role: newRole)
         if link != nil {
             toasts.success(kind == .group ? String(localized: "Group invite created.") : String(localized: "Invite for \(trimmed) created."))
-            name = ""
+            name = reinviteQueue.isEmpty ? "" : reinviteQueue.removeFirst()
             photoDataUri = nil
             photoItem = nil
         } else if case .failed(let msg) = vm.phase {

@@ -4499,4 +4499,8 @@
     <string name="akrec_no_escrow_line">No device can make a new admin key: an admin device can\'t, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.</string>
     <string name="akrec_choose_lost">Which device did you lose?</string>
     <string name="voici_call_video_offered">Video offered</string>
+    <string name="members_joined_before_rename">These people joined before your account name changed, so their links stopped working. Send each of them a new invite.</string>
+    <string name="send_new_invites_to_all">Send new invites to all</string>
+    <string name="link_changed">Link changed</string>
+    <string name="send_a_new_invite">Send a new invite</string>
 </resources>

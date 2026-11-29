@@ -4491,4 +4491,8 @@
     <string name="akrec_no_escrow_line">没有设备能创建新的管理员密钥：管理员设备也不能，这是有意的设计，这样被盗的手机永远无法接管你的账户。你的服务器和应用会继续运行，管理员设备仍可执行除更换账户密钥或管理员密钥、添加或移除管理员以外的所有操作。你可以将丢失的设备从账户中移除，但它持有的管理员密钥在你的服务器上仍然有效。要彻底排除它，请找到该设备，或将服务器迁移到新账户：备份每台服务器，并在新账户中恢复。</string>
     <string name="akrec_choose_lost">你丢失的是哪台设备？</string>
     <string name="voici_call_video_offered">视频通话邀请</string>
+    <string name="members_joined_before_rename">这些人是在你的账户名更改之前加入的，所以他们的链接已失效。请给每个人发送新的邀请。</string>
+    <string name="send_new_invites_to_all">给所有人发送新邀请</string>
+    <string name="link_changed">链接已更改</string>
+    <string name="send_a_new_invite">发送新邀请</string>
 </resources>

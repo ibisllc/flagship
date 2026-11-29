@@ -4408,5 +4408,9 @@
   "akrec_no_escrow_title": "d27e5f40a307",
   "akrec_no_escrow_line": "ad8ee76611df",
   "akrec_choose_lost": "42b6bb6cc039",
-  "voici_call_video_offered": "80a9b800001c"
+  "voici_call_video_offered": "80a9b800001c",
+  "members_joined_before_rename": "ac967b05d2e0",
+  "send_new_invites_to_all": "8466bb6c218e",
+  "link_changed": "7bb97a520ed3",
+  "send_a_new_invite": "d1c176113246"
 }

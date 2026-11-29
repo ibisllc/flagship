@@ -18425,5 +18425,21 @@
   "voici_call_video_offered": {
     "en": "Video offered",
     "ctx": "voi.ci calls: the ringing screen, when the caller offers video"
+  },
+  "members_joined_before_rename": {
+    "en": "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.",
+    "ctx": "app members after an account rename (ServiceAccessScreen)"
+  },
+  "send_new_invites_to_all": {
+    "en": "Send new invites to all",
+    "ctx": "app members after an account rename (ServiceAccessScreen)"
+  },
+  "link_changed": {
+    "en": "Link changed",
+    "ctx": "app members after an account rename (ServiceAccessScreen)"
+  },
+  "send_a_new_invite": {
+    "en": "Send a new invite",
+    "ctx": "app members after an account rename (ServiceAccessScreen)"
   }
 }

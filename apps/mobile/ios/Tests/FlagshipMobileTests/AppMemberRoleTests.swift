@@ -52,6 +52,14 @@ final class AppMemberRoleTests: XCTestCase {
 
     private let device = String(repeating: "d0", count: 16)
 
+    func test_aMemberWhoJoinedBeforeARenameIsMarkedLinkChanged() throws {
+        let json = #"{"aid":"\#(String(repeating: "b1", count: 32))","role":"member","grants":[],"direct":null,"linkChanged":true}"#
+        let marked = try JSONDecoder().decode(AppMember.self, from: Data(json.utf8))
+        XCTAssertEqual(marked.linkChanged, true)
+        let plain = try JSONDecoder().decode(AppMember.self, from: Data(#"{"aid":"aa","role":"member","grants":[]}"#.utf8))
+        XCTAssertNil(plain.linkChanged)
+    }
+
     private func makeVM(_ access: MockServiceAccessClient, _ screens: MockScreensClient,
                         roleKey: Curve25519.Signing.PrivateKey, isAdmin: Bool = true) -> ServiceAccessViewModel {
         let a = key(5); let hh = Data(repeating: 0x33, count: 32); let d = key(0xd0)

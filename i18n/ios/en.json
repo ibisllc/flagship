@@ -17829,5 +17829,21 @@
   "Video offered": {
     "en": "Video offered",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Calls/VoiciCallScreen.swift:104"
+  },
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": {
+    "en": "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServiceAccessScreen.swift"
+  },
+  "Send new invites to all": {
+    "en": "Send new invites to all",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServiceAccessScreen.swift"
+  },
+  "Link changed": {
+    "en": "Link changed",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServiceAccessScreen.swift"
+  },
+  "Send a new invite": {
+    "en": "Send a new invite",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServiceAccessScreen.swift"
   }
 }

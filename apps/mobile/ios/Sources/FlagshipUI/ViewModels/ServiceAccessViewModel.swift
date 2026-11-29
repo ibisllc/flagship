@@ -350,6 +350,15 @@ public final class ServiceAccessViewModel {
         return AppMembersResponse.alsoInText(others)
     }
 
+    /// Joined before the account was renamed (the box marks them): their link stopped working.
+    public func linkChanged(for p: Person) -> Bool {
+        guard let members, !p.isGroup, let aid = p.boundAID?.lowercased() else { return false }
+        return members.members.contains { $0.aid.lowercased() == aid && $0.linkChanged == true }
+    }
+
+    /// Everyone who needs a new invite after the account was renamed.
+    public var linkChangedPeople: [Person] { people.filter { linkChanged(for: $0) } }
+
     /// How many people a members-only switch leaves able to open it.
     public var memberPeopleCount: Int { members?.members.count ?? allowCount }
 

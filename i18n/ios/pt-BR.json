@@ -4190,5 +4190,9 @@
   "Live": "No ar",
   "used %@ credit": "usou %@ crédito",
   "used %@ credits": "usou %@ créditos",
-  "Video offered": "Vídeo oferecido"
+  "Video offered": "Vídeo oferecido",
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Estas pessoas entraram antes de o nome da sua conta mudar, por isso os links delas pararam de funcionar. Envie um novo convite para cada uma.",
+  "Send new invites to all": "Enviar novos convites para todos",
+  "Link changed": "Link alterado",
+  "Send a new invite": "Enviar um novo convite"
 }

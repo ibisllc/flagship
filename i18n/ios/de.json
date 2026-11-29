@@ -4190,5 +4190,9 @@
   "Live": "Live",
   "used %@ credit": "hat %@ Guthaben verbraucht",
   "used %@ credits": "hat %@ Guthaben verbraucht",
-  "Video offered": "Video angeboten"
+  "Video offered": "Video angeboten",
+  "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Diese Personen sind beigetreten, bevor sich dein Kontoname geändert hat, daher funktionieren ihre Links nicht mehr. Schicke jeder von ihnen eine neue Einladung.",
+  "Send new invites to all": "Allen neue Einladungen schicken",
+  "Link changed": "Link geändert",
+  "Send a new invite": "Neue Einladung schicken"
 }

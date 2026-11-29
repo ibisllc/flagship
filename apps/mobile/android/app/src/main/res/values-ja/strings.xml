@@ -4491,4 +4491,8 @@
     <string name="akrec_no_escrow_line">新しい管理者キーを作れるデバイスはありません。盗まれた電話がアカウントを乗っ取れないよう、管理者デバイスでも作れない設計です。サーバーとアプリはそのまま動き、管理者デバイスは、アカウントキーや管理者キーの変更と管理者の追加・削除以外はすべて行えます。なくしたデバイスをアカウントから削除することはできますが、そのデバイスにある管理者キーはサーバー上で有効なままです。完全に締め出すには、デバイスを見つけるか、サーバーを新しいアカウントに移してください。各サーバーをバックアップし、新しいアカウントに復元します。</string>
     <string name="akrec_choose_lost">なくしたデバイスはどれですか？</string>
     <string name="voici_call_video_offered">ビデオ通話のリクエスト</string>
+    <string name="members_joined_before_rename">この人たちはアカウント名の変更前に参加したため、リンクが使えなくなりました。それぞれに新しい招待を送ってください。</string>
+    <string name="send_new_invites_to_all">全員に新しい招待を送る</string>
+    <string name="link_changed">リンクが変更されました</string>
+    <string name="send_a_new_invite">新しい招待を送る</string>
 </resources>

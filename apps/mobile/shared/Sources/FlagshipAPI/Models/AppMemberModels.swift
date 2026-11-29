@@ -66,11 +66,15 @@ public struct AppMember: Codable, Equatable, Sendable {
     public let grants: [AppMemberGrant]
     /// A role set on them directly (members who joined before grants were tracked).
     public let direct: String?
-    public init(aid: String, role: String, grants: [AppMemberGrant], direct: String? = nil) {
+    /// They joined before the account was renamed: their link names the old account, so they need a new invite
+    /// (docs/naming-recovery-and-name-change.md §5, "App members after a rename").
+    public let linkChanged: Bool?
+    public init(aid: String, role: String, grants: [AppMemberGrant], direct: String? = nil, linkChanged: Bool? = nil) {
         self.aid = aid
         self.role = role
         self.grants = grants
         self.direct = direct
+        self.linkChanged = linkChanged
     }
 }
 

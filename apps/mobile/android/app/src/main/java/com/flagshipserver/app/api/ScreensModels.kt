@@ -1954,6 +1954,9 @@ data class AppMember(
     val role: String,
     val grants: List<AppMemberGrant> = emptyList(),
     val direct: String? = null,
+    /** Joined before the account was renamed: their link names the old account, so they need a new invite
+     *  (docs/naming-recovery-and-name-change.md §5, "App members after a rename"). */
+    val linkChanged: Boolean = false,
 )
 
 /** `creatorPub` is the key that signed the create (an account device key or

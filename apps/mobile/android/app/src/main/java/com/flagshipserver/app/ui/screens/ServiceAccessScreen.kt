@@ -230,6 +230,16 @@ internal fun ServiceAccessContent(
     var expiryDaysText by remember { mutableStateOf("7") }
     var removing by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmRemove by remember { mutableStateOf<AccessPerson?>(null) }
+    // Names still waiting for a new invite after the account was renamed ("Send new invites to all").
+    var reinviteQueue by remember { mutableStateOf<List<String>>(emptyList()) }
+    val startReinvites: (List<String>) -> Unit = { names ->
+        val q = names.filter { it.isNotEmpty() }
+        if (q.isNotEmpty()) {
+            adding = InviteTier.PERSONAL_AUTO; vm.clearLink(); photoDataUri = null
+            name = q.first()
+            reinviteQueue = q.drop(1)
+        }
+    }
     var confirmMembersOnly by remember { mutableStateOf(false) }
     var confirmScope by remember { mutableStateOf<Boolean?>(null) }
 
@@ -520,7 +530,8 @@ internal fun ServiceAccessContent(
                                     val link = vm.addPerson(name, if (isGroup) null else photoDataUri, tier, maxN, expiresAt, pickedRole)
                                     if (link != null) {
                                         toasts.success(if (isGroup) FSStrings.get(R.string.group_invite_created) else FSStrings.get(R.string.invite_for_created, name.trim()))
-                                        name = ""
+                                        name = reinviteQueue.firstOrNull().orEmpty()
+                                        reinviteQueue = reinviteQueue.drop(1)
                                         photoDataUri = null
                                     } else {
                                         toasts.error(FSStrings.get(R.string.couldnt_create_the_invite_try_again_2))
@@ -535,6 +546,25 @@ internal fun ServiceAccessContent(
                 }
             }
 
+            val relinks = people.filter { vm.linkChanged(it) }
+            if (relinks.isNotEmpty()) {
+                FSCard(padding = PaddingValues(FS.space.s4), modifier = Modifier.semantics { testTag = "service-access-link-changed" }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                        Text(
+                            stringResource(R.string.members_joined_before_rename),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (vm.canInvite && relinks.size > 1) {
+                            FSSecondaryButton(
+                                label = stringResource(R.string.send_new_invites_to_all),
+                                onClick = { startReinvites(relinks.map { it.name }) },
+                                modifier = Modifier.semantics { testTag = "service-access-reinvite-all" },
+                            )
+                        }
+                    }
+                }
+            }
             if (people.isEmpty()) {
                 FSNote(stringResource(R.string.no_members_yet_add_a_person))
             } else {
@@ -545,6 +575,8 @@ internal fun ServiceAccessContent(
                         canChangeRank = vm.isAdmin,
                         descriptions = members?.descriptions.orEmpty(),
                         alsoIn = vm.alsoIn(person),
+                        linkChanged = vm.linkChanged(person),
+                        onReinvite = if (vm.canInvite) ({ startReinvites(listOf(person.name)) }) else null,
                         invitedBy = vm.invitedBy(person, deviceNames),
                         canRemove = vm.canRemove(person),
                         busyRole = person.inviteId in busyRoles,
@@ -858,6 +890,8 @@ private fun PersonRow(
     canChangeRank: Boolean,
     descriptions: Map<String, String>,
     alsoIn: String,
+    linkChanged: Boolean = false,
+    onReinvite: (() -> Unit)? = null,
     invitedBy: String?,
     canRemove: Boolean,
     canRemoveMembers: Boolean,
@@ -888,7 +922,8 @@ private fun PersonRow(
                     val sub = if (person.isGroup) {
                         if (person.maxRedemptions == 0) fsString(R.string.joined, person.redemptions)
                         else fsString(R.string.of_joined, person.redemptions, person.maxRedemptions)
-                    } else if (person.bound) stringResource(R.string.invite_active) else stringResource(R.string.invite_sent_not_opened_yet)
+                    } else if (linkChanged) stringResource(R.string.link_changed)
+                    else if (person.bound) stringResource(R.string.invite_active) else stringResource(R.string.invite_sent_not_opened_yet)
                     Text(
                         sub,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -897,6 +932,12 @@ private fun PersonRow(
                     )
                     if (alsoIn.isNotEmpty()) {
                         Text(alsoIn, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (linkChanged && onReinvite != null) {
+                        com.flagshipserver.app.ui.components.TextButton(
+                            onClick = onReinvite,
+                            modifier = Modifier.semantics { testTag = "service-access-reinvite-${person.inviteId}" },
+                        ) { Text(stringResource(R.string.send_a_new_invite)) }
                     }
                 }
                 role?.let {
