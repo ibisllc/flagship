@@ -241,6 +241,10 @@ public struct OwnerShareRow: Identifiable, Equatable, Sendable {
     public var lastSeenAt: Int64?
     /// `.com` holds B's start-up copy. Nil when the invitations weren't read.
     public var startupKeyOnFile: Bool?
+    /// The member key `.com`'s start-up copy is sealed to (it trails `memberPubHex` after B changed their account key).
+    public var startupKeyMemberPubHex: String? = nil
+    /// B's key moves, as the box took them.
+    public var rollovers: [ShareJSON] = []
     public var acceptance: ShareAcceptancePayload?
 
     public var id: String { shareId }
@@ -264,6 +268,11 @@ public struct OwnerShareRow: Identifiable, Equatable, Sendable {
     /// Active, with unlock at boot on, but `.com` holds no copy for B.
     public var needsStartupKey: Bool {
         status == .active && unlockAtBoot && startupKeyOnFile == false
+    }
+
+    /// `.com`'s start-up copy is sealed to a key B moved away from.
+    public var startupKeyMoved: Bool {
+        status == .active && unlockAtBoot && startupKeyMemberPubHex != nil && memberPubHex != nil && startupKeyMemberPubHex != memberPubHex
     }
 }
 
@@ -350,9 +359,11 @@ public struct ServerShareOwnerFlow: Sendable {
             do { boxList = try await client.boxShares(serverDomain: domain, ownerToken: ownerToken) } catch { boxError = error }
         }
         var rows: [OwnerShareRow] = (boxList?.shares ?? []).map {
-            OwnerShareRow(shareId: $0.shareId, label: $0.label, level: $0.level, unlockAtBoot: $0.unlockAtBoot,
-                          seeAppData: $0.seeAppData, status: .active, memberPubHex: $0.memberPubHex,
-                          grantIssuedAt: $0.issuedAt, lastSeenAt: $0.lastSeenAt)
+            var row = OwnerShareRow(shareId: $0.shareId, label: $0.label, level: $0.level, unlockAtBoot: $0.unlockAtBoot,
+                                    seeAppData: $0.seeAppData, status: .active, memberPubHex: $0.memberPubHex,
+                                    grantIssuedAt: $0.issuedAt, lastSeenAt: $0.lastSeenAt)
+            row.rollovers = $0.rollovers ?? []
+            return row
         }
         let endedOnBox = Set((boxList?.ended ?? []).map(\.shareId))
         guard readInvitations else {
@@ -370,6 +381,7 @@ public struct ServerShareOwnerFlow: Sendable {
         for r in comRows where r.serverDomain.lowercased() == domain && r.state != "ended" {
             if let i = rows.firstIndex(where: { $0.shareId == r.shareId }) {
                 rows[i].startupKeyOnFile = r.unlock
+                rows[i].startupKeyMemberPubHex = r.unlockMemberPubHex
                 continue
             }
             if endedOnBox.contains(r.shareId) { continue }
@@ -482,10 +494,32 @@ public struct ServerShareOwnerFlow: Sendable {
         try await depositStartupKey(serverDomain: serverDomain.lowercased(), shareId: row.shareId, memberPubHex: member, key: key)
     }
 
+    /// Start-up copies still sealed to a key B moved away from (B changed their account key): seal each again to the
+    /// key the share holds now, with the moves, so B's start-up notices follow (docs/account-key-rotation.md "Other
+    /// owners' servers"). The share ids sealed again; one that fails waits for the next load.
+    public func resealMoved(_ snapshot: OwnerSharesSnapshot, serverDomain: String, serverName: String) async -> [String] {
+        let domain = serverDomain.lowercased()
+        var done: [String] = []
+        for row in snapshot.rows where row.startupKeyMoved {
+            guard let from = row.startupKeyMemberPubHex, let to = row.memberPubHex,
+                  let moves = IdentityRollover.shareMovesLinking(serverDomain: domain, shareId: row.shareId, rollovers: row.rollovers,
+                                                                 from: from, to: to)
+            else { continue }
+            do {
+                let key = try await keys.sensitive(String(localized: "Let \(row.label) approve \(serverName)'s start-up"))
+                try await depositStartupKey(serverDomain: domain, shareId: row.shareId, memberPubHex: to, key: key, rollovers: moves)
+                done.append(row.shareId)
+            } catch {
+                continue
+            }
+        }
+        return done
+    }
+
     /// §9 step 6: open the disk key exactly as boot approval does, seal it to
-    /// B's member key, sign #8 over the sealed copy's hash.
+    /// B's member key, sign #8 over the sealed copy's hash. `rollovers` link the key an older copy names to this one.
     public func depositStartupKey(serverDomain: String, shareId: String, memberPubHex: String,
-                                  key: Curve25519.Signing.PrivateKey) async throws {
+                                  key: Curve25519.Signing.PrivateKey, rollovers: [ShareJSON]? = nil) async throws {
         guard let memberPub = HexUtil.decode(memberPubHex), memberPub.count == 32 else { throw ServerShareFlowError.badLink }
         let sealedForOwner: String
         do {
@@ -506,7 +540,7 @@ public struct ServerShareOwnerFlow: Sendable {
         let unlock = ServerShareUnlock(serverDomain: serverDomain, shareId: shareId, memberPubHex: memberPubHex,
                                        sealedSha256: ServerShare.shareSha256Hex(sealed), issuedAt: now())
         try await client.putUnlock(username: username, unlock: unlock,
-                                   signature: HexUtil.encode(try unlock.sign(with: key)), sealedKey: sealed)
+                                   signature: HexUtil.encode(try unlock.sign(with: key)), sealedKey: sealed, rollovers: rollovers)
     }
 
     public func withdrawStartupKey(serverDomain: String, shareId: String, memberPubHex: String,

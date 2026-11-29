@@ -383,9 +383,15 @@ public final class ShareServerCardModel {
         guard let flow else { return }
         if state.value == nil { state = .loading }
         do {
-            let snap = try await flow.load(serverDomain: serverDomain, ownerToken: await ownerToken(),
+            var snap = try await flow.load(serverDomain: serverDomain, ownerToken: await ownerToken(),
                                            readInvitations: allowAuth || keysUnlocked())
             state = .loaded(snap)
+            // A co-manager changed their account key: their start-up copy follows the share to the new key.
+            if snap.rows.contains(where: \.startupKeyMoved),
+               !(await flow.resealMoved(snap, serverDomain: serverDomain, serverName: serverName)).isEmpty {
+                snap = try await flow.load(serverDomain: serverDomain, ownerToken: await ownerToken(), readInvitations: true)
+                state = .loaded(snap)
+            }
         } catch {
             if state.value == nil { state = .failed(ServerShareCopy.message(for: error)) }
             else { errorMessage = ServerShareCopy.message(for: error) }

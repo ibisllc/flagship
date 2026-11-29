@@ -24,6 +24,11 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
         let path: String
     }
 
+    /// The box moved a share's member key (the co-manager changed their account key): the key now and the moves.
+    var movedKey: [String: String] = [:]
+    var moves: [String: [[String: Any]]] = [:]
+    var lastUnlockRollovers: Any?
+
     let lock = NSLock()
     let domain: String
     let ownerSensitivePub: Data
@@ -142,6 +147,7 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
                     "state": row.ended != nil ? "ended" : (row.acceptHex != nil ? "accepted" : "offered"),
                     "owner": row.ownerHex, "acceptance": row.acceptHex as Any? ?? NSNull(),
                     "expiresAt": row.expiresAt, "unlock": row.unlock != nil,
+                    "unlockMemberPubHex": row.unlock?.memberPubHex as Any? ?? NSNull(),
                 ]
             }])
         }
@@ -162,6 +168,7 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
                 guard let sealed = b["sealedKey"] as? String, ServerShare.shareSha256Hex(sealed) == u.sealedSha256
                 else { return (403, ["error": "sealed copy is not the one that was signed"]) }
                 rows[parts[4]]?.unlock = (u.memberPubHex, sealed)
+                lastUnlockRollovers = b["rollovers"]
             }
             return (200, ["ok": true])
         }
@@ -271,7 +278,8 @@ final class FakeShareBackend: ServerShareTransport, @unchecked Sendable {
                 return (200, ["shares": grants.values.map { g -> [String: Any] in
                     ["shareId": g.grant.shareId, "label": g.grant.label, "level": g.grant.level.rawValue,
                      "unlockAtBoot": g.grant.unlockAtBoot, "seeAppData": g.grant.seeAppData,
-                     "memberPubHex": g.grant.memberPubHex, "issuedAt": g.grant.issuedAt, "lastSeenAt": 5]
+                     "memberPubHex": movedKey[g.grant.shareId] ?? g.grant.memberPubHex, "issuedAt": g.grant.issuedAt, "lastSeenAt": 5,
+                     "rollovers": moves[g.grant.shareId] as Any? ?? NSNull()]
                 }, "ended": endedOnBox.map { ["shareId": $0, "label": "x", "endedAt": 1, "reason": "revoked"] },
                 "coManagers": coManagers as Any? ?? NSNull()])
             }
@@ -677,6 +685,41 @@ final class ServerShareFlowTests: XCTestCase {
         try await owner.change(row, level: .view, unlockAtBoot: false, seeAppData: false,
                                serverDomain: domain, serverName: "Home", ownerToken: backend.ownerToken)
         XCTAssertNil(backend.rows[row.shareId]?.unlock, "turning it off withdraws the copy")
+    }
+
+    func test_afterTheCoManagerMovedKeys_theOwnerSealsTheStartUpCopyAgain_withTheMoves() async throws {
+        let (row, _) = try await shareAndConfirm(ShareDraft(label: "Sam", level: .view, unlockAtBoot: true, seeAppData: false))
+        let oldKey = try ServerShare.deriveShareMemberKey(umkSeed: memberUmk, shareId: row.shareId)
+        let newUmk = Data(repeating: 0x5a, count: 32)
+        let newKey = try ServerShare.deriveShareMemberKey(umkSeed: newUmk, shareId: row.shareId)
+        let rkSeed = try IdentityRollover.shareRolloverSeed(newUmk: newUmk, serverDomain: domain, shareId: row.shareId)
+        let oldHex = HexUtil.encode(oldKey.publicKey.rawRepresentation), newHex = HexUtil.encode(newKey.publicKey.rawRepresentation)
+        let move = try IdentityRollover.sign(
+            IdentityRollover.ShareMove(serverDomain: domain, shareId: row.shareId, oldMemberPubHex: oldHex, newMemberPubHex: newHex,
+                                       rolloverKeyPubHex: try IdentityRollover.pubHex(rkSeed), issuedAt: 9),
+            oldSeed: oldKey.rawRepresentation, newSeed: newKey.rawRepresentation, rolloverSeed: rkSeed, attestation: ["keyKind": "rollover"])
+        backend.movedKey[row.shareId] = newHex
+
+        // A move whose signature doesn't hold is not followed.
+        var forged = move
+        forged["newSignature"] = String(repeating: "00", count: 64)
+        backend.moves[row.shareId] = [forged]
+        let before = try await owner.load(serverDomain: domain, ownerToken: backend.ownerToken, readInvitations: true)
+        XCTAssertTrue(try XCTUnwrap(before.rows.first).startupKeyMoved)
+        let none = await owner.resealMoved(before, serverDomain: domain, serverName: "Home")
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(backend.rows[row.shareId]?.unlock?.memberPubHex, oldHex)
+
+        backend.moves[row.shareId] = [move]
+        let snap = try await owner.load(serverDomain: domain, ownerToken: backend.ownerToken, readInvitations: true)
+        let done = await owner.resealMoved(snap, serverDomain: domain, serverName: "Home")
+        XCTAssertEqual(done, [row.shareId])
+        let copy = try XCTUnwrap(backend.rows[row.shareId]?.unlock)
+        XCTAssertEqual(copy.memberPubHex, newHex)
+        XCTAssertEqual(try SecretSeal.openWithEd25519Seed(blob: HexUtil.decode(copy.sealed)!, recipientEd25519Seed: newKey.rawRepresentation), diskKey)
+        XCTAssertEqual((backend.lastUnlockRollovers as? [[String: Any]])?.first?["newSignature"] as? String, move["newSignature"] as? String)
+        let after = try await owner.load(serverDomain: domain, ownerToken: backend.ownerToken, readInvitations: true)
+        XCTAssertFalse(try XCTUnwrap(after.rows.first).startupKeyMoved)
     }
 
     func test_startupApproval_refusesAnotherStk() async throws {

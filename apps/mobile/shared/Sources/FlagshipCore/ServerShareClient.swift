@@ -74,10 +74,13 @@ public struct ComShareRow: Decodable, Equatable, Sendable {
     public let createdAt: Int64?
     public let expiresAt: Int64
     public let unlock: Bool
+    /// The member key the start-up copy is sealed to; it trails the share after the co-manager changed their account key.
+    public let unlockMemberPubHex: String?
 
     public init(shareId: String, serverDomain: String, state: String, owner: String?, acceptance: String?,
                 acceptedAt: Int64? = nil, endKind: String? = nil, endedAt: Int64? = nil, createdAt: Int64? = nil,
-                expiresAt: Int64, unlock: Bool = false) {
+                expiresAt: Int64, unlock: Bool = false, unlockMemberPubHex: String? = nil) {
+        self.unlockMemberPubHex = unlockMemberPubHex
         self.shareId = shareId
         self.serverDomain = serverDomain
         self.state = state
@@ -103,6 +106,41 @@ public struct ComShareView: Decodable, Equatable, Sendable {
     public let unlock: Bool
 }
 
+/// A JSON value carried through as it came: a co-manager's key moves, checked here and handed to `.com` unchanged.
+public indirect enum ShareJSON: Codable, Equatable, Sendable {
+    case null, bool(Bool), int(Int64), double(Double), string(String), array([ShareJSON]), object([String: ShareJSON])
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let i = try? c.decode(Int64.self) { self = .int(i) }
+        else if let d = try? c.decode(Double.self) { self = .double(d) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([ShareJSON].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: ShareJSON].self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+
+    public subscript(_ key: String) -> ShareJSON? { if case .object(let o) = self { return o[key] }; return nil }
+    public var string: String? { if case .string(let s) = self { return s }; return nil }
+    public var int: Int64? {
+        switch self { case .int(let i): return i; case .double(let d) where d == d.rounded(): return Int64(exactly: d); default: return nil }
+    }
+}
+
 public struct BoxShareSummary: Codable, Equatable, Sendable {
     public let shareId: String
     public let label: String
@@ -113,9 +151,13 @@ public struct BoxShareSummary: Codable, Equatable, Sendable {
     public let issuedAt: Int64
     public let sharedAt: Int64?
     public let lastSeenAt: Int64?
+    /// The co-manager's key moves the box took (docs/account-key-rotation.md "Other owners' servers").
+    public let rollovers: [ShareJSON]?
 
     public init(shareId: String, label: String, level: ServerShareLevel, unlockAtBoot: Bool, seeAppData: Bool,
-                memberPubHex: String?, issuedAt: Int64, sharedAt: Int64? = nil, lastSeenAt: Int64? = nil) {
+                memberPubHex: String?, issuedAt: Int64, sharedAt: Int64? = nil, lastSeenAt: Int64? = nil,
+                rollovers: [ShareJSON]? = nil) {
+        self.rollovers = rollovers
         self.shareId = shareId
         self.label = label
         self.level = level
@@ -278,6 +320,8 @@ struct ShareUnlockBody: Encodable {
     let unlock: ServerShareUnlock
     let signature: String
     let sealedKey: String?
+    /// The moves linking the key the old copy names to this one, so the co-manager's start-up notices follow.
+    var rollovers: [ShareJSON]? = nil
 }
 
 struct ShareGrantBody: Encodable {
@@ -358,9 +402,11 @@ public final class ServerShareClient: Sendable {
                            body: ShareSignedBody(key: "revoke", envelope: revoke, signature: signature))
     }
 
-    public func putUnlock(username: String, unlock: ServerShareUnlock, signature: String, sealedKey: String?) async throws {
+    public func putUnlock(username: String, unlock: ServerShareUnlock, signature: String, sealedKey: String?,
+                          rollovers: [ShareJSON]? = nil) async throws {
         try await sendVoid(com, apex(), "POST", "/api/users/\(seg(username))/server-shares/\(unlock.shareId)/unlock",
-                           body: ShareUnlockBody(unlock: unlock, signature: signature, sealedKey: sealedKey))
+                           body: ShareUnlockBody(unlock: unlock, signature: signature, sealedKey: sealedKey,
+                                                 rollovers: rollovers?.isEmpty == false ? rollovers : nil))
     }
 
     /// The disk key sealed to the owner's phone keys (as boot approval reads

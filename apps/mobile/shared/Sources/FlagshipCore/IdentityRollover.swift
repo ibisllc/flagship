@@ -109,6 +109,34 @@ public enum IdentityRollover {
         return try signed(fields, try canonical(m), oldSeed, newSeed, rolloverSeed, attestation)
     }
 
+    /// The moves of a co-manager's member key that lead from `from` to `to`, each signed by its old, new and rollover
+    /// key; nil when they don't link the two. The owner's phone seals the start-up copy again to `to` with them (the
+    /// shared server took each move only with `.com`'s word on its rollover key).
+    public static func shareMovesLinking(serverDomain: String, shareId: String, rollovers: [ShareJSON], from: String, to: String) -> [ShareJSON]? {
+        guard !rollovers.isEmpty, rollovers.count <= 16 else { return nil }
+        var chain: [ShareJSON] = []
+        var at = from
+        for m in rollovers {
+            guard let f = m["rollover"], f["shareId"]?.string == shareId, f["serverDomain"]?.string?.lowercased() == serverDomain.lowercased(),
+                  f["oldMemberPubHex"]?.string == at else { continue }
+            guard let next = f["newMemberPubHex"]?.string, let rk = f["rolloverKeyPubHex"]?.string, let issuedAt = f["issuedAt"]?.int,
+                  let domain = f["serverDomain"]?.string,
+                  let bytes = try? canonical(ShareMove(serverDomain: domain, shareId: shareId, oldMemberPubHex: at, newMemberPubHex: next,
+                                                       rolloverKeyPubHex: rk, issuedAt: issuedAt))
+            else { return nil }
+            for (sigKey, pub) in [("oldSignature", at), ("newSignature", next), ("rolloverSignature", rk)] {
+                guard let sig = m[sigKey]?.string.flatMap(HexUtil.decode), let pubData = HexUtil.decode(pub),
+                      let key = try? Curve25519.Signing.PublicKey(rawRepresentation: pubData),
+                      key.isValidSignature(sig, for: bytes)
+                else { return nil }
+            }
+            chain.append(m)
+            at = next
+            if at == to { return chain }
+        }
+        return nil
+    }
+
     // MARK: The run
 
     /// What the run needs from the phone and the network (the app wires the real ones; tests a fake).
