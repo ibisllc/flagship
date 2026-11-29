@@ -560,6 +560,9 @@ class MainActivity : FragmentActivity() {
                     LiveScreensClient(client = okHttp, store = store).accountKeyStatus().status
                 }
             }
+        // docs/account-key-rotation.md "Other owners' servers": shares and joined apps move to the new keys.
+        if (useLive) com.flagshipserver.app.keystore.AccountKeyService.rolloverDeps =
+            com.flagshipserver.app.keystore.AccountKeyService.RolloverDeps(liveShares.client, { com.flagshipserver.app.core.InviteOwners.book }, { com.flagshipserver.app.core.Endpoints.dataApex })
         if (useLive) com.flagshipserver.app.keystore.AccountKeyService.wake = {
             if (!appState.isDemoAccountNow()) com.flagshipserver.app.keystore.AccountKeyService.onUnlockOrWake(
                 liveFlagshipServer, appState.currentUser.value, appState.activeProfile?.deviceId?.lowercase(), appState.activeProfile?.deviceDisplayName,

@@ -787,6 +787,17 @@ class ServerShareClient(
         return ServerShare.AcceptAdminProof(admit, signature, attestation)
     }
 
+    /** Saves [entry] into the list sealed under [umk] (moving "Shared with me" to a new account key). */
+    suspend fun saveToInboxWith(umk: ByteArray, entry: SharedEntry): SharedEntry = saveToInbox(umk, entry)
+
+    /** POSTs [body] to a box: the status (0 when unreachable) and the refusal code (identity rollovers). */
+    suspend fun postToBox(serverDomain: String, path: String, body: JsonObject): Pair<Int, String?> = try {
+        val r = call(box, "POST", "${boxBase(serverDomain)}$path", body.toString())
+        r.status to errorCode(r)
+    } catch (_: Exception) {
+        0 to null
+    }
+
     private suspend fun saveToInbox(umk: ByteArray, entry: SharedEntry): SharedEntry {
         val entryId = HexUtil.encode(random(16))
         val ct = ServerShare.sealShareJson(
@@ -813,8 +824,10 @@ class ServerShareClient(
     }
 
     /** B's "Shared with me" entries, newest first; entries this phone can't open are skipped. */
-    suspend fun inbox(): List<SharedEntry> {
-        val umk = keys.umk(FSStrings.get(R.string.show_the_servers_shared_with_you))
+    suspend fun inbox(): List<SharedEntry> = inboxWith(keys.umk(FSStrings.get(R.string.show_the_servers_shared_with_you)))
+
+    /** The "Shared with me" entries sealed under [umk] (a retired account key's list, after a change). */
+    suspend fun inboxWith(umk: ByteArray): List<SharedEntry> {
         val req = ServerShare.InboxRequest(HexUtil.encode(ServerShare.deriveShareInboxPub(umk)), ServerShare.OP_LIST, "", "", now())
         val sig = ServerShare.signHex(req, ServerShare.deriveShareInboxKey(umk))
         val r = post(apex, "${apexBase()}/api/share-inbox", ShareInboxBody(req, sig), ShareInboxBody.serializer())
@@ -831,8 +844,10 @@ class ServerShareClient(
         return out.groupBy { it.shareId }.map { (_, dupes) -> dupes.maxBy { it.acceptedAt } }.sortedByDescending { it.acceptedAt }
     }
 
-    suspend fun inboxDelete(entryId: String) {
-        val umk = keys.umk(FSStrings.get(R.string.remove_a_shared_server))
+    suspend fun inboxDelete(entryId: String) = inboxDeleteWith(keys.umk(FSStrings.get(R.string.remove_a_shared_server)), entryId)
+
+    /** Removes an entry from the list sealed under [umk]. */
+    suspend fun inboxDeleteWith(umk: ByteArray, entryId: String) {
         val req = ServerShare.InboxRequest(HexUtil.encode(ServerShare.deriveShareInboxPub(umk)), ServerShare.OP_DELETE, entryId, "", now())
         val sig = ServerShare.signHex(req, ServerShare.deriveShareInboxKey(umk))
         expectOk(post(apex, "${apexBase()}/api/share-inbox", ShareInboxBody(req, sig), ShareInboxBody.serializer()), "remove the share")

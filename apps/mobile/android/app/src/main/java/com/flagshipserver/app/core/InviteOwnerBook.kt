@@ -25,7 +25,15 @@ interface InviteOwnerBook {
      *  An invite opened on an app's own host (`<app>.<box>`) counts for the box. */
     fun ownerFor(serverId: String): String?
 
+    /** Remember that this phone joined [serviceRef] on [serverDomain] (identity rollovers after an account-key change). */
+    fun rememberApp(serverDomain: String, serviceRef: String) {}
+
+    /** The apps this phone joined: box name and app id. */
+    fun joinedApps(): List<Pair<String, String>> = emptyList()
+
     companion object {
+        val APP_REF = Regex("^[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?$")
+
         private val HEX64 = Regex("^[0-9a-f]{64}$")
 
         fun normHost(host: String): String = host.trim().lowercase().trimEnd('.')
@@ -61,6 +69,26 @@ class SharedPreferencesInviteOwnerBook(
     @Synchronized
     override fun ownerFor(serverId: String): String? = InviteOwnerBook.lookup(readAll(), serverId)
 
+    private val appsSerializer = MapSerializer(String.serializer(), kotlinx.serialization.builtins.ListSerializer(String.serializer()))
+    private val appsKey get() = "$storageKey.apps"
+
+    private fun readApps(): Map<String, List<String>> {
+        val raw = prefs.getString(appsKey, null) ?: return emptyMap()
+        return runCatching { json.decodeFromString(appsSerializer, raw) }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    override fun rememberApp(serverDomain: String, serviceRef: String) {
+        val host = InviteOwnerBook.normHost(serverDomain)
+        if (host.isEmpty() || !InviteOwnerBook.APP_REF.matches(serviceRef)) return
+        val next = readApps().toMutableMap()
+        next[host] = (next[host].orEmpty() + serviceRef).distinct()
+        prefs.edit().putString(appsKey, json.encodeToString(appsSerializer, next)).apply()
+    }
+
+    @Synchronized
+    override fun joinedApps(): List<Pair<String, String>> = readApps().flatMap { (h, refs) -> refs.map { h to it } }
+
     private fun readAll(): Map<String, String> {
         val raw = prefs.getString(storageKey, null) ?: return emptyMap()
         return runCatching { json.decodeFromString(mapSerializer, raw) }.getOrDefault(emptyMap())
@@ -76,6 +104,16 @@ class SharedPreferencesInviteOwnerBook(
 
 class InMemoryInviteOwnerBook : InviteOwnerBook {
     val entries = mutableMapOf<String, String>()
+    val apps = mutableListOf<Pair<String, String>>()
+
+    @Synchronized
+    override fun rememberApp(serverDomain: String, serviceRef: String) {
+        val p = InviteOwnerBook.normHost(serverDomain) to serviceRef
+        if (p.first.isNotEmpty() && InviteOwnerBook.APP_REF.matches(serviceRef) && p !in apps) apps += p
+    }
+
+    @Synchronized
+    override fun joinedApps(): List<Pair<String, String>> = apps.toList()
 
     @Synchronized
     override fun remember(serverDomain: String, ownerAidHex: String) {

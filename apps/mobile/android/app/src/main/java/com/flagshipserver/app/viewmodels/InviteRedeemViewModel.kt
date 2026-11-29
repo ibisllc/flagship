@@ -115,6 +115,7 @@ class InviteRedeemViewModel(
                 serverDomain, secret, HexUtil.encode(redeemPub), HexUtil.encode(sig), ts,
             )
             if (authorAid != null) owners.remember(serverDomain, authorAid)
+            owners.rememberApp(serverDomain, ref)
             if (result.pending) {
                 emitAcceptance(result, redeemPub, redeemSigner)
             } else {

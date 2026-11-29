@@ -1024,6 +1024,7 @@ object Keystore {
     private const val KEY_RECEIVE_PUBLISHED = "account.receive.published"
     private const val KEY_PENDING_ROTATION = "account.key.pending"
     private const val KEY_SERVER_REKEYS = "serverRekeys.v1"
+    private const val KEY_IDENTITY_ROLLOVERS = "identity_rollovers"
     private const val KEY_DISK_RESEAL = "diskKeyReseal.v1"
     private const val KEY_REKEY_WATCH = "serverRekeyWatch.v1"
     private const val KEY_DEVICE_KEY_MIGRATED = "account.device.key.random"
@@ -1122,6 +1123,15 @@ object Keystore {
 
     /** Server re-keys `.com` has not taken yet (docs/account-key-rotation.md "Servers"): sealed to the servers, not secret. */
     fun serverRekeyOutbox(): String? = requirePrefs().getString(pkey(KEY_SERVER_REKEYS), null)
+
+    /** The identity rollovers done for the newest account-key change (docs/account-key-rotation.md "Other owners' servers"). */
+    fun identityRolloverState(): String? = requirePrefs().getString(pkey(KEY_IDENTITY_ROLLOVERS), null)
+
+    fun setIdentityRolloverState(json: String?) {
+        val e = requirePrefs().edit()
+        if (json == null) e.remove(pkey(KEY_IDENTITY_ROLLOVERS)) else e.putString(pkey(KEY_IDENTITY_ROLLOVERS), json)
+        e.commit()
+    }
 
     fun setServerRekeyOutbox(json: String?) {
         val e = requirePrefs().edit()

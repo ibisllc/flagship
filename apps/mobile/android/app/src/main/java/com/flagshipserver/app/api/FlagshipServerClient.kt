@@ -147,6 +147,9 @@ interface FlagshipServerClient {
         error("account key rotation unavailable")
     suspend fun putDeviceReceiveKey(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: JsonObject): Unit =
         error("account key rotation unavailable")
+    /** POST /api/accounts/:u/devices/:id/rollover-key-attestation: `.com`'s word on a rollover key (identity rollovers). */
+    suspend fun rolloverKeyAttestation(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: JsonObject): JsonObject =
+        error("account key rotation unavailable")
     /** POST /api/accounts/:u/devices/:id/key (`flagship/device-key-rotate/v1`; signed inside the body). */
     suspend fun rotateDeviceKey(accountId: String, deviceId: String, body: JsonObject): Unit = error("account key rotation unavailable")
 
@@ -1852,6 +1855,11 @@ class LiveFlagshipServerClient(
             "POST", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}/umk-rotation/ack", authorization,
             """{"toEpoch":$toEpoch}""".toByteArray(),
         )
+    }
+
+    override suspend fun rolloverKeyAttestation(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: JsonObject): JsonObject {
+        val r = directoryCall("POST", "/api/accounts/${accountId.lowercase()}/devices/${deviceId.lowercase()}/rollover-key-attestation", authorization, body.toString().toByteArray())
+        return transport.json.parseToJsonElement(r.decodeToString()) as JsonObject
     }
 
     override suspend fun putDeviceReceiveKey(accountId: String, deviceId: String, authorization: AccountDirectoryAuthorization, body: JsonObject) {

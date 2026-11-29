@@ -96,6 +96,8 @@ object AccountKeyService {
                 runCatching { resendDue(user) }.onFailure { ErrorLog.step("account-key", "resend re-keys: ${it.javaClass.simpleName}") }
             }
             runCatching { receive(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "receive: ${it.javaClass.simpleName}") }
+            // Shares and joined apps on other people's servers that have not moved yet (a server that was off).
+            runCatching { moveOtherPeoplesPlaces(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "rollovers: ${it.javaClass.simpleName}") }
             runCatching { migrateDeviceKey(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "device key: ${it.javaClass.simpleName}") }
             runCatching { publishReceiveKey(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "receive key: ${it.javaClass.simpleName}") }
             runCatching { pinAdminRootLater(server, user) }.onFailure { ErrorLog.step("account-key", "admin-root pin: ${it.javaClass.simpleName}") }
@@ -236,6 +238,7 @@ object AccountKeyService {
         runCatching { Keystore.clearWatchDelegate() }
         deviceName?.let { runCatching { publishSelfProfile(server, user, deviceId, it) } }
         runCatching { PqIdentityUpgrade.trigger() }
+        runCatching { moveOtherPeoplesPlaces(server, user, deviceId, Keystore.accountKeyEpoch()) }
     }
 
     /** This device's name, encrypted under the current account key and signed by its device key. */
@@ -258,6 +261,87 @@ object AccountKeyService {
             ))
         } finally {
             umk.fill(0)
+        }
+    }
+
+    // ── Other people's servers after a change (docs/account-key-rotation.md "Other owners' servers") ──
+
+    /** What the identity rollovers need: the share client (inbox, box posts) and the apps this phone joined. Set by MainActivity. */
+    class RolloverDeps(
+        val shares: com.flagshipserver.app.core.ServerShareClient,
+        val book: () -> com.flagshipserver.app.core.InviteOwnerBook,
+        val dataApex: () -> String,
+    )
+    @Volatile var rolloverDeps: RolloverDeps? = null
+
+    /** The moves done for one change, kept with the account's other key-change state: `{toEpoch, done, total}`. */
+    private object KeystoreDoneStore : com.flagshipserver.app.core.IdentityRollover.DoneStore {
+        private fun read(): JsonObject? = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(Keystore.identityRolloverState() ?: "") as? JsonObject }.getOrNull()
+        private fun epochOf(o: JsonObject?) = (o?.get("toEpoch") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
+        override fun done(toEpoch: Long): Set<String> {
+            val o = read()?.takeIf { epochOf(it) == toEpoch } ?: return emptySet()
+            return (o["done"] as? JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }?.toSet().orEmpty()
+        }
+        override fun save(toEpoch: Long, done: Set<String>, total: Int) {
+            Keystore.setIdentityRolloverState(buildJsonObject {
+                put("toEpoch", toEpoch); put("total", total)
+                put("done", JsonArray(done.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            }.toString())
+        }
+        fun pending(): Long? {
+            val o = read() ?: return null
+            val total = (o["total"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            val e = epochOf(o) ?: return null
+            return e.takeIf { total == 0 || done(e).size < total }
+        }
+        fun progress(): com.flagshipserver.app.core.IdentityRollover.Progress? {
+            val o = read() ?: return null
+            val e = epochOf(o) ?: return null
+            val total = (o["total"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: 0
+            return com.flagshipserver.app.core.IdentityRollover.Progress(done(e).size, total).takeIf { total > 0 }
+        }
+    }
+
+    /** The progress card's count of shares and joined apps on other people's servers moved to the new key. */
+    fun otherPlacesProgress(): com.flagshipserver.app.core.IdentityRollover.Progress? = runCatching { KeystoreDoneStore.progress() }.getOrNull()
+
+    /**
+     * Moves this phone's shares and the apps it joined on other people's servers to the new account key's keys, and
+     * "Shared with me" to the new key's list. Runs after a change this phone made or took, then at each unlock until
+     * every one moved. Never prompts: it needs the open session.
+     */
+    suspend fun moveOtherPeoplesPlaces(server: FlagshipServerClient, user: String, deviceId: String, toEpoch: Long? = null): com.flagshipserver.app.core.IdentityRollover.Progress? {
+        val deps = rolloverDeps ?: return null
+        val u = user.lowercase()
+        val store = KeystoreDoneStore
+        val epoch = toEpoch ?: store.pending() ?: return null
+        val umk = Keystore.umkSeedIfOpen() ?: return null
+        val retired = Keystore.retiredUmkEpochs().sortedDescending().mapNotNull { runCatching { Keystore.retiredUmkSeed(it) }.getOrNull() }
+        val io = object : com.flagshipserver.app.core.IdentityRollover.Io {
+            override suspend fun inbox(umk: ByteArray) = deps.shares.inboxWith(umk)
+            override suspend fun saveInbox(umk: ByteArray, entry: com.flagshipserver.app.core.SharedEntry) { deps.shares.saveToInboxWith(umk, entry) }
+            override suspend fun deleteInbox(umk: ByteArray, entryId: String) = deps.shares.inboxDeleteWith(umk, entryId)
+            override suspend fun attest(keyPubHex: String): JsonObject? {
+                val path = "/api/accounts/$u/devices/$deviceId/rollover-key-attestation"
+                val auth = deviceAuth(u, deviceId, "POST", path) ?: return null
+                val key = Keystore.sessionAccountDeviceKey(u, deviceId) ?: return null
+                val at = System.currentTimeMillis()
+                val sig = key.signer.sign(com.flagshipserver.app.core.IdentityRollover.canonicalAttestationRequest(u, deviceId, keyPubHex, at))
+                val body = buildJsonObject {
+                    put("request", buildJsonObject { put("username", u); put("deviceId", deviceId); put("keyPubHex", keyPubHex); put("issuedAt", at) })
+                    put("signature", HexUtil.encode(sig))
+                }
+                return server.rolloverKeyAttestation(u, deviceId, auth, body)["attestation"] as? JsonObject
+            }
+            override suspend fun post(host: String, path: String, body: JsonObject) = deps.shares.postToBox(host, path, body)
+            override fun joinedApps() = deps.book().joinedApps()
+            override fun dataApex() = deps.dataApex()
+            override fun now() = System.currentTimeMillis()
+        }
+        return try {
+            com.flagshipserver.app.core.IdentityRollover.run(umk, retired, epoch, io, store)
+        } finally {
+            umk.fill(0); retired.forEach { it.fill(0) }
         }
     }
 
@@ -356,6 +440,9 @@ object AccountKeyService {
         val failed = runCatching { resealDiskKeys(user, oldUmk, newUmk, reseal) }.getOrNull()
         Keystore.setDiskResealPending(if (failed == null || failed.isNotEmpty()) reseal.toString() else null)
         runCatching { repairSessions(user) }
+        // Its shares and joined apps on other people's servers move at the next unlock check (it holds the session).
+        runCatching { KeystoreDoneStore.save(r.toEpoch.toLong(), emptySet(), 0) }
+        AccountKeyService.request()
     }
 
     private fun outbox(): List<JsonObject> = runCatching {
