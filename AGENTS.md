@@ -268,7 +268,10 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
   iOS ringing from a TestFlight/App Store build, the photo picker and onboarding on real devices.
 - Switched off on purpose at launch: `STRIPE_BANK_TRANSFER` (Business batches by bank transfer; sandbox test first),
   marketplace (`MARKETPLACE = "off"`, 0.5). Delete the retired prod secret `ADAPTER_REVIEW_ANTHROPIC_KEY`.
-- Owner question: should call traffic count toward the data allowance (today only phone-to-caller bytes are metered)?
+- Call traffic counts toward the data allowance (owner, 2026-11-29). The Rust relay counted only the caller→phone leg
+  (the TS relay counted both); branch `fix/meter-phone-downlink` counts the phone→caller leg too, charged to the phone's
+  owner and slowed like box traffic once over quota. Needs a `.services` relay deploy (quiet hours). Open: a throttled
+  account's calls share its 256 kbit/s bucket with its other traffic (a call is ~7 kB/s each way, ~50 MB an hour).
 - Repo convergence: every machine's checkout on `main`; retire merged `0.4/*` branches and worktrees; `gym-0.4`
   replaces `gym`.
 - 0.5 scope: `docs/release-0.5-list.md`.
