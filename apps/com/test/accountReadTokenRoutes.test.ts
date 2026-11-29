@@ -76,6 +76,36 @@ describe("account read token routes", () => {
     }
   });
 
+  it("gates overlay discovery like /pods (docs/overlay-network.md §5)", async () => {
+    const { env, close } = await setup();
+    try {
+      const bare = await tryControlPlane(new Request(`${ORIGIN}/api/users/alice/overlay`), env);
+      expect(bare!.status).toBe(401);
+      const minted = await tryControlPlane(
+        new Request(`${ORIGIN}/api/accounts/alice/read-token`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(irkBody()),
+        }),
+        env,
+      );
+      const { token } = (await minted!.json()) as { token: string };
+      const res = await tryControlPlane(
+        new Request(`${ORIGIN}/api/users/alice/overlay`, { headers: { authorization: `Bearer ${token}` } }),
+        env,
+      );
+      expect(res!.status).toBe(200);
+      expect(res!.headers.get("cache-control")).toBe("private, no-store");
+      const body = (await res!.json()) as { prefix: string; nodes: { serverDomain: string; publicKeyHex: string; address: string }[] };
+      expect(body.prefix).toBe("fd21:4e7e:dae4::/48");
+      expect(body.nodes).toEqual([
+        expect.objectContaining({ serverDomain: "home.alice.flagship.services", publicKeyHex: stk, address: expect.stringMatching(/^fd21:4e7e:dae4:/) }),
+      ]);
+    } finally {
+      close();
+    }
+  });
+
   it("stores the owner's server order and returns it on /pods", async () => {
     const { env, close } = await setup();
     try {

@@ -190,7 +190,7 @@ export async function handlePostDirectAccessOrder(deps: DirectAccessDeps, userna
 
 // ── the box's address update ──────────────────────────────────────────────
 
-function parseAddressUpdate(raw: unknown): DirectAddressUpdate | null {
+export function parseAddressUpdate(raw: unknown): DirectAddressUpdate | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const u = raw as Record<string, unknown>;
   const keys = ["serverDomain", "orderSha256", "addresses", "port", "issuedAt"];

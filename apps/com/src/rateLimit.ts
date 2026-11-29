@@ -1151,7 +1151,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && pathname === "/api/vouchers/batch-issue") return "vouchers-batch-issue";
   if (m === "POST" && pathname === "/api/vouchers/apple/notifications") return "vouchers-apple-notifications";
   if (/^\/api\/accounts\/[^/]+\/voucher-wallet$/.test(pathname)) return "voucher-wallet";
-  if (m === "GET" && /^\/api\/users\/[^/]+\/(?:allowance|plan-attestation)$/.test(pathname)) {
+  if (m === "GET" && /^\/api\/users\/[^/]+\/(?:allowance|plan-attestation|overlay)$/.test(pathname)) {
     return "user-allowance";
   }
   if (m === "POST" && (pathname === "/api/stripe/checkout" || pathname === "/api/stripe/app-checkout")) {

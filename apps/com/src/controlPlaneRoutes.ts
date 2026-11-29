@@ -184,6 +184,7 @@ import {
   handleUsersCheck,
   handleUsernameLookup,
   handleGetUserPods,
+  handleGetOverlayDiscovery,
   handleMintAccountReadToken,
   handleMintOrgReadToken,
   requireOrgRead,
@@ -797,6 +798,8 @@ const ROUTE_RE = {
   USAGE_STATUS: /^\/api\/usage\/status$/,
   USER_ALLOWANCE: /^\/api\/users\/([^/]+)\/allowance$/,
   USER_PLAN_ATTESTATION: /^\/api\/users\/([^/]+)\/plan-attestation$/,
+  // Overlay discovery (docs/overlay-network.md §5): the account's servers' current endpoints.
+  USER_OVERLAY: /^\/api\/users\/([^/]+)\/overlay$/,
   USER_PURCHASES: /^\/api\/users\/([^/]+)\/purchases$/,
   ADMIN_APP_PRICE: /^\/api\/admin\/marketplace\/([^/]+)\/([^/]+)\/price$/,
   ADMIN_APP_GRANT_PURCHASE: /^\/api\/admin\/marketplace\/([^/]+)\/([^/]+)\/grant-purchase$/,
@@ -1171,6 +1174,7 @@ export function isAccountGoneResponse(r: Response): boolean {
 
 const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.USER_PODS },
+  { re: ROUTE_RE.USER_OVERLAY },
   { re: ROUTE_RE.USER_STREAM },
   { re: ROUTE_RE.USER_AUDIT },
   { re: ROUTE_RE.USER_OUTSTANDING_ORDERS },
@@ -3128,6 +3132,15 @@ export async function tryControlPlane(
         },
         decodeURIComponent(m[1]!),
       ),
+    );
+  }
+  // Overlay discovery (docs/overlay-network.md §5): gated like /pods by the read token, which only the
+  // account's own devices and servers hold. Nothing about shares, LAN addresses or devices' endpoints.
+  if (method === "GET" && (m = path.match(ROUTE_RE.USER_OVERLAY))) {
+    const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
+    if (gate) return gate;
+    return finishRead(
+      await handleGetOverlayDiscovery({ servers: storage.servers, directAccess: storage.directAccess }, decodeURIComponent(m[1]!)),
     );
   }
   // The box-signed pending requests for a device without the IRK (a locked phone answering for its watch).
