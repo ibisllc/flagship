@@ -46,6 +46,8 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   ["pending_re_pairs", "username"],
   // An admin's veto holds its day against the rejected key under the new name too (security report F3).
   ["re_pair_vetoed_keys", "username"],
+  // An admin-key recovery waiting (and a vetoed request key's block) moves with the account.
+  ["admin_root_recoveries", "username"],
   ["push_tokens", "username"],
   ["recovery_shards", "username"],
   ["tier_subscriptions", "username"],
