@@ -100,6 +100,13 @@ class VoiciCommentsFlowTest {
         // The owner comments as the page; readers see it as the owner's, and the owner can delete it.
         assertEquals(null, alice.postOwnerComment(open.id, "Thanks for reading!"))
         assertEquals("too-short", alice.postOwnerComment(open.id, ""))
+        // Below the UI: a blank comment is refused and nothing is sent; spaces around a comment are trimmed.
+        assertEquals("too-short", alice.postOwnerComment(open.id, "  \n\t "))
+        assertEquals(1, alice.loadComments(open.id)!!.items.size)
+        assertEquals(null, alice.postOwnerComment(open.id, "  Glad you came.\n"))
+        val both = requireNotNull(alice.loadComments(open.id))
+        assertEquals(setOf("Thanks for reading!", "Glad you came."), both.items.map { it.text }.toSet())
+        assertEquals(null, alice.deleteComment(open.id, both.items.single { it.text == "Glad you came." }.msgId))
         val got = requireNotNull(alice.loadComments(open.id))
         assertEquals(listOf("Thanks for reading!" to true), got.items.map { it.text to it.owner })
         assertEquals(null, alice.deleteComment(open.id, got.items.single().msgId))

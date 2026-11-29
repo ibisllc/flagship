@@ -1277,7 +1277,7 @@ class VoiciCenter(
 
     /** The owner comments under their own post, signed with the page's owner key (§15.2). Null on success, else a refusal code. */
     suspend fun postOwnerComment(postId: String, raw: String): String? {
-        val text = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+        val text = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFC)
         VoiciComments.checkVoiciCommentText(text)?.let { return it }
         val umk = keyring.umk() ?: return "not-found"
         val u = user() ?: return "not-found"
