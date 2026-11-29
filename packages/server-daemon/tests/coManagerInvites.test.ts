@@ -19,6 +19,7 @@ import {
   deriveIRK,
   deriveShareInviteBundleKey,
   deriveShareMemberKey,
+  deriveShareRolloverKey,
   ed,
   randomServiceInviteId,
   sealInviteBundle,
@@ -30,6 +31,7 @@ import {
   signServerShareGrant,
   signServerShareLeave,
   signServerShareRevoke,
+  signShareMemberRollover,
   verifyServiceInviteCoManagerRelay,
   type AppRankOrder,
   type CreateServiceInvite,
@@ -364,15 +366,16 @@ describe("the co-manager's own routes (/api/shares/invites)", () => {
     });
     const { grant, signature } = grantOf(level);
     const caller: InviteCaller = { shareId: SHARE_ID, label: "Sam", level, memberPubHex: MEMBER, grant, grantSignature: signature };
-    const call = async (method: string, path: string, body?: unknown) => {
-      const res = (await inv.handle(caller, { method, path, headers: {}, body: Buffer.from(body ? JSON.stringify(body) : "") }))!;
+    const callAs = async (who: InviteCaller, method: string, path: string, body?: unknown) => {
+      const res = (await inv.handle(who, { method, path, headers: {}, body: Buffer.from(body ? JSON.stringify(body) : "") }))!;
       return { status: res.status, body: JSON.parse(String(res.body)) as Record<string, unknown> };
     };
+    const call = (method: string, path: string, body?: unknown) => callAs(caller, method, path, body);
     const create = (signer: Keypair = member, extra: Partial<CreateServiceInvite> = {}) => {
       const c = signedCreate(signer, crypto.getRandomValues(new Uint8Array(32)), extra);
       return call("POST", "/api/shares/invites", { request: c.create, signature: c.createSig }).then((r) => ({ ...r, c }));
     };
-    return { b, inv, inviteStore, posted, journal, call, create };
+    return { b, inv, inviteStore, posted, journal, call, callAs, caller, create };
   }
 
   it("lists whether they may invite, the owner AID and their own invites", async () => {
@@ -472,6 +475,32 @@ describe("the co-manager's own routes (/api/shares/invites)", () => {
     const made = await r.create();
     await r.b.rank("refused");
     expect((await r.call("POST", "/api/shares/invites/withdraw", revokeOf(made.c.inviteId, member))).body.code).toBe("refused");
+  });
+
+  it("after the co-manager changed their account key, withdraws an invite made before the move with either key", async () => {
+    const newUmk = { seed: new Uint8Array(32).fill(0x34) };
+    const moved = deriveShareMemberKey(newUmk, SHARE_ID);
+    const rk = deriveShareRolloverKey(newUmk, FQDN, SHARE_ID);
+    const move = signShareMemberRollover(
+      { serverDomain: FQDN, shareId: SHARE_ID, oldMemberPubHex: MEMBER, newMemberPubHex: hex(moved.publicKey), rolloverKeyPubHex: hex(rk.publicKey), issuedAt: NOW },
+      { old: member, new: moved, rollover: rk },
+      { keyKind: "rollover", keyPubHex: hex(rk.publicKey), issuedAt: NOW - 1000, expiresAt: NOW + 3_600_000, signatureHex: "00".repeat(64) } as never,
+    );
+    for (const signer of [moved, member]) {
+      const r = routes();
+      const made = await r.create();
+      await r.b.store.addAllowed(SERVICE, hex(friend.publicKey), made.c.inviteId);
+      // The box moved the share: the caller is the new key, with the move that leads to it.
+      r.b.shares[0]!.memberPubHex = hex(moved.publicKey);
+      const after: InviteCaller = { ...r.caller, memberPubHex: hex(moved.publicKey), rollovers: [move] };
+      const revoke = { inviteId: made.c.inviteId, issuedAt: NOW };
+      const stranger = await r.callAs(after, "POST", "/api/shares/invites/withdraw", { revoke, signature: hex(signRevokeServiceInvite(revoke, otherMember)) });
+      expect(stranger.body.code).toBe("invalid-signature");
+      const w = await r.callAs(after, "POST", "/api/shares/invites/withdraw", { revoke, signature: hex(signRevokeServiceInvite(revoke, signer)) });
+      expect(w.body).toEqual({ ok: true, pruned: 1, comNotified: true });
+      expect(r.b.store.isAllowed(SERVICE, hex(friend.publicKey))).toBe(false);
+      expect(r.inviteStore.list(SHARE_ID)).toHaveLength(0);
+    }
   });
 
   it("a share change or end goes into the journal of every app the share invited people to", async () => {

@@ -212,12 +212,21 @@ iOS `IdentityRollover.swift` + `IdentityRollovers.swift`) run after a change the
 unlock (webapp: each upkeep pass and Retry on the progress card) until every relationship moved, trying the old key of
 each earlier change in turn when a server knew an older one; a server that is off waits for the next pass. The apps a
 device joined come from its own record of redeemed invites (the webapp's invite-owner book; Android and iOS record them
-from this release on, so apps joined on a phone before it are not moved from that phone). The webapp's progress card
-counts the moves; the phones count them (`otherPlacesProgress`, `IdentityRollovers.progress`) but show no line yet.
+from this release on, so apps joined on a phone before it are not moved from that phone). The progress card on all
+three counts the moves ("Shared servers and apps of other people on the new key: n of m"; Android `otherPlacesProgress`,
+iOS `IdentityRollovers.progress`), and the change is finished only once they are all moved.
 
-Not moved: a co-manager's boot copy on `.com` stays sealed to the old member key until the sharing owner's app
-re-seals it (`flagship/server-share-unlock/v1`), and its start-up push registration with it; per-share admin keys only
-signed the acceptance and need nothing.
+The co-manager's start-up copy: `.com` keeps the disk key sealed to the member key the owner named
+(`flagship/server-share-unlock/v1`), and the co-manager's start-up notices only for that key. The owner's box lists each
+share's moves (`rollovers` on `GET /api/screens/shares`) and `.com` the key the copy is sealed to (`unlockMemberPubHex`
+on the owner's share list). When the owner's app opens the server's sharing section and the two keys differ, it checks
+that the moves link them (each signed by its old, new and rollover key) and seals the copy again to the key the share
+holds now, sending the moves with it (webapp `resealMovedShares`, Android `ServerShareClient.resealMoved`, iOS
+`ServerShareOwnerFlow.resealMoved`; a phone asks for the admin key's unlock once). `.com` re-points the start-up push
+registrations made under the old key when the moves it gets link the old copy's key to the new one (`movePushKey`;
+without them they stop matching and the co-manager turns notices on again). A leave signed with the moved key is taken
+while the copy still names the old one when it carries the moves. Per-share admin keys only signed the acceptance and
+need nothing.
 
 ## Clients
 
