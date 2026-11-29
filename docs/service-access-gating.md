@@ -822,7 +822,7 @@ clients:
   rotation in 0.5, so it is no more stable) and `.com`'s rows (not something the
   visitor can check without asking `.com` which apps they visit). The zone is the
   one value the visitor's client can verify itself, over TLS. A rename of an
-  account that has servers (refused today, `has-servers`) moves every box to the
+  account that has servers (built in 0.5) moves every box to the
   new name and so gives its visitors new ids: that feature asks them to join
   again, as §5b of `naming-recovery-and-name-change.md` already flags every
   grantee for a new link (decided 2026-11-28, with the reasons, in that doc's

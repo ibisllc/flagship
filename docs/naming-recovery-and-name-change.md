@@ -246,13 +246,28 @@ Built on `release/0.5` (2026-11-28):
 - **Members:** built as below (`renamedMembers.ts`; `linkChanged` on the member list; Link changed / Send a new invite
   / Send new invites to all in all three apps).
 
-**Still refused (`has-servers` and the quantum-safe refusal in `D1NameChangeStorage.renameAccount`) until:** the
-quantum-safe keys are bound again under the new name. The account-irk ML-DSA seed lives on the phone that made it, so
-the phone (iOS, Android) must sign a new `account-irk` binding for the new name when it follows the rename, the
-renaming browser a new `admin-root` binding (it holds that seed), and the owner-signed assurance-policy chain (signed
-over the account name, replayed by boxes) must be carried: a new genesis under the new name that references the old
-chain's head, which `.com` and the boxes accept only with the rename order. Then `has-servers` lifts, with a live gym
-group (two boxes, one off through the rename) and the dibs page promise. The list is kept in `docs/release-0.5-list.md`.
+- **Quantum-safe keys and the policy chain (2026-11-28).** The account-irk and admin-root bindings sign the account
+  name, so they are signed again under the new name with the same ML-DSA key: the phone that holds the account-irk
+  seed moves it to the new subject when it follows the rename (iOS `PqKeyStore.moveAccount`, Android
+  `PqKeyStore.moveAccount`) and binds it at once; the renaming browser binds the admin root
+  (`lib/renameQuantumSafe.js`). `.com` keeps the old rows and refuses a binding under the new name whose ML-DSA key
+  differs from the one bound for the same Ed25519 key under an earlier name (`pq-key-changed`). Device bindings name
+  only the device and stay. Each server's assurance-policy chain moves with its scope in the rename batch (rows keep
+  the bytes signed under the old name) and goes on through one carry per scope (`flagship/assurance-policy-carry/v1`,
+  `packages/protocol/src/assurancePolicyCarry.ts`): the first entry under the new name, naming the old head
+  (generation, digest), the old scope id and the rename order's digest, keeping the profile, generation one up.
+  `.com` serves the rename order with the entry, takes a carry only with an order it holds for the account and at the
+  old head, and refuses a plain change until the carry is in (`carry-required`); the renaming browser lists what to
+  carry (`GET /api/accounts/:u/assurance-policy-carries`) and signs each, hybrid with its bound key (a strict scope
+  without it waits). A strict box keeps its state through the re-home (no gap) and follows a carry only with a rename
+  order it verifies under its pinned authority; phones and the webapp replay carried chains the same way. Vectors
+  `test-vectors/assurance-policy/carry.json` (TS, webapp, Swift, Kotlin).
+- **Direct access after the re-home.** A box that had not re-homed when the renaming device re-signed its
+  direct-access order ignores that copy; `.com` serves each server's signed order with the account's direct-access
+  state, and the box takes one newer than its own on its regular read, after verifying it.
+- **Lifted (2026-11-28):** `has-servers` and the quantum-safe refusal. An account with a live server keeps its old
+  name held (its servers' names were public), even on a sign-up rename. Live gym group `rename` (two boxes, one off
+  through the rename).
 
 ### App members after a rename (decided 2026-11-28: new invites)
 

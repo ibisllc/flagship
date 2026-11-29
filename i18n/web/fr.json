@@ -960,7 +960,7 @@
   "s52f632bc3e": "Chaque voie nécessitait le lien d’invitation lui-même. Le décompte et l’ajout ne font plus qu’une étape, l’utilisation des invitations est limitée en fréquence, et chaque serveur applique la limite d’une invitation et admet les mêmes premières personnes que les autres serveurs de l’app, à partir de la prochaine mise à jour de chaque serveur. Les invitations de test restées en production au-delà de leur limite ont été révoquées.",
   "sa90a6e7e3a": "Un nom de compte réservé pour vous",
   "s9b3ba30249": "Installez l'app Flagship, puis rouvrez ce lien quand vous créez votre compte, ou créez-le dans l'app web.",
-  "s9c4573bd77": "<1>20 $, une seule fois.</1> Réclamer un nom réservé coûte 20 $ (un changement de nom ordinaire coûte 10 $).",
+  "s70cf8933b6": "<1>20 $, une seule fois.</1> Réclamer un nom réservé coûte 20 $ (un changement de nom ordinaire coûte 10 $). Vos serveurs passent au nouveau nom avec vous.",
   "sdef8a04b8d": "Les signalements envoyés avec le formulaire sont chiffrés avec cette clé dès leur arrivée sur notre serveur : seuls les détenteurs de la clé peuvent les lire.",
   "s26bb75c451": "<1>Laissez ce champ vide</1> <2/>",
   "s7846696ce9": "Choisissez une gravité.",

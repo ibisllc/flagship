@@ -83,6 +83,19 @@ over once "let's start 0.5" is said.
   apps) are built and tested; webapp shell **v272**. Left: step 5's quantum-safe part (the phone re-binds its
   account-irk ML-DSA key under the new name, the browser its admin-root one, and the assurance-policy chain is carried
   with a genesis that names the old head), so `has-servers` and the quantum-safe refusal stay on; then step 7.
+  **Built 2026-11-28 (C6).** Quantum-safe: the phone (iOS, Android) moves its account-irk (and an admin phone's
+  admin-root) ML-DSA key to the new name and binds it again with the same key; the renaming browser binds the admin
+  root again; device bindings name only the device and stay (`.com` refuses a different ML-DSA key across the rename).
+  The policy chain moves with each server's scope and goes on through a carry (`flagship/assurance-policy-carry/v1`,
+  `assurancePolicyCarry.ts`; vectors `test-vectors/assurance-policy/carry.json`, TS, webapp, Swift, Kotlin) that names
+  the old head and the rename order; `.com` lists what to carry (`GET /api/accounts/:u/assurance-policy-carries`),
+  takes a carry only with its order and refuses a plain change before it (`carry-required`); a strict box keeps its
+  state through the re-home and follows a carry only with an order it verifies. A box that missed its direct-access
+  order (not re-homed yet) takes it from `.com`'s list. `has-servers` and the quantum-safe refusal are lifted (an
+  account with servers keeps its old name held); live gym group `rename` (two boxes, one off through the rename;
+  not run yet); the dibs page promise is back in all 7 languages. Webapp shell **v273**. Left: the live gym run; a
+  strict scope is carried only by a browser holding the bound admin-root ML-DSA half (an admin phone does not carry
+  yet).
   1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
