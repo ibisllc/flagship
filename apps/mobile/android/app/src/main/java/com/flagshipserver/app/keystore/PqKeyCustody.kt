@@ -209,6 +209,38 @@ class PqKeyStore(
     fun forget(role: String, subjectId: String) = persistence.remove(key(role, subjectId))
 
     /**
+     * After an account rename (naming doc §5): this phone's keys for [old] belong to [new]. The profile's entries move
+     * to the new profile; the account-irk and admin-root keys, whose binding names the account, move to the new
+     * subject as UNSENT, so the next binding pass signs their binding again for the new name with the same ML-DSA key
+     * (`.com` refuses another one). A device key's binding names only the device and stays as it is.
+     */
+    @Synchronized
+    fun moveAccount(old: String, new: String): Int {
+        val o = old.lowercase()
+        val n = new.lowercase()
+        if (o == n) return 0
+        var moved = 0
+        for (k in persistence.keys().filter { it.startsWith("pq.mldsa.v1.") }) {
+            val parts = k.removePrefix("pq.mldsa.v1.").split(".")
+            if (parts.size != 3) continue
+            val (prof, role, subject) = parts
+            val accountRole = role == "account-irk" || role == "admin-root"
+            val toProfile = if (prof == o) n else prof
+            val toSubject = if (accountRole && subject == o) n else subject
+            if (toProfile == prof && toSubject == subject) continue
+            val e = persistence.load(k)?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() } ?: continue
+            val to = "pq.mldsa.v1.$toProfile.$role.$toSubject"
+            if (persistence.load(to) == null) {
+                val next = e.copy(subjectId = toSubject, state = if (accountRole && e.bindingState == BindingState.BOUND) BindingState.UNSENT.name else e.state)
+                persistence.save(to, json.encodeToString(Entry.serializer(), next))
+            }
+            persistence.remove(k)
+            moved++
+        }
+        return moved
+    }
+
+    /**
      * Move every seed still under the old Keystore-window wrapping under the session KEK
      * ([SessionKekPqSeedWrapper]). Run right after the unlock prompt, while its authentication
      * still opens the old wrapping; a seed it cannot open stays as it was. Returns how many moved.

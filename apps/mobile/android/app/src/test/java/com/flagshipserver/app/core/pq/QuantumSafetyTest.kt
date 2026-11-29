@@ -36,6 +36,20 @@ class QuantumSafetyTest {
     }
 
     @Test
+    fun aRenameMovesTheHeldStatesToTheNewNames() {
+        val mem = Mem()
+        var profile = "brave-otter"
+        val store = QuantumSafety.Store(mem) { profile }
+        val scope = AssurancePolicy.Scope("installation", "home.brave-otter.flagship.services")
+        store.adopt("brave-otter", QuantumSafety.Replayed(AssurancePolicy.PolicyState(scope, "strict", "enforced", 1, "c".repeat(64), true), emptyList()))
+        org.junit.Assert.assertEquals(1, store.moveAccount("brave-otter", "alice"))
+        profile = "alice"
+        val moved = store.replayed("alice", AssurancePolicy.Scope("installation", "home.alice.flagship.services"))!!
+        org.junit.Assert.assertTrue(moved.strict)
+        org.junit.Assert.assertEquals(1L, moved.state.generation)
+    }
+
+    @Test
     fun strictWithTheBrowserAnswerLeavingItAndAntiRollback() {
         val b = binding()
         val scope = AssurancePolicy.Scope("installation", server)

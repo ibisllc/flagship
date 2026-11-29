@@ -100,6 +100,32 @@ public enum QuantumSafety {
             defaults.set(try JSONEncoder().encode(Saved(state: r.state, headLoss: r.headLoss)), forKey: k)
         }
 
+        /// After a rename: what this device held for `old`'s scopes now belongs to `new`, each server's scope under
+        /// its new name, so anti-rollback goes on across the rename. Never overwrites a state already held for `new`.
+        @discardableResult
+        public func moveAccount(old: String, new: String) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            let o = old.lowercased(), n = new.lowercased()
+            let p = "\(Self.prefix)\(o)|"
+            var moved = 0
+            for (k, v) in defaults.dictionaryRepresentation() where k.hasPrefix(p) {
+                let rest = k.dropFirst(p.count).split(separator: "|", maxSplits: 1).map(String.init)
+                guard rest.count == 2, let kind = PolicyScopeKind(rawValue: rest[0]), let data = v as? Data,
+                      var saved = try? JSONDecoder().decode(Saved.self, from: data),
+                      let id = AssurancePolicyCarry.renamedScopeId(kind: kind, id: rest[1], oldName: o, newName: n) else { continue }
+                let to = key(n, PolicyScope(kind: kind, id: id))
+                if defaults.data(forKey: to) == nil {
+                    saved = Saved(state: PolicyState(scope: PolicyScope(kind: kind, id: id), profile: saved.state.profile, rollout: saved.state.rollout,
+                                                     generation: saved.state.generation, headDigest: saved.state.headDigest, enforcedEver: saved.state.enforcedEver),
+                                  headLoss: saved.headLoss)
+                    if let enc = try? JSONEncoder().encode(saved) { defaults.set(enc, forKey: to) }
+                }
+                defaults.removeObject(forKey: k)
+                moved += 1
+            }
+            return moved
+        }
+
         /// Forgets every scope of the account (sign out, wipe, removing this device).
         public func forget(account: String) {
             lock.lock(); defer { lock.unlock() }

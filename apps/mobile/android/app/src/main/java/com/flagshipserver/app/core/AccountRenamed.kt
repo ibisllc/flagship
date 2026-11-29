@@ -38,6 +38,11 @@ object AccountRenamed {
         val dataApex: String get() = "flagship.services"
         /** This device's per-server records (key pins, box sessions, ...), each carried to the servers' new names. */
         fun serverRecords(): List<ServerRecords> = emptyList()
+        /**
+         * Quantum-safe state: the ML-DSA keys this phone holds for the account (the account-irk and admin-root keys
+         * bind again under the new name) and the policy states it replayed (anti-rollback across the rename).
+         */
+        fun movePqState(old: String, new: String) {}
     }
 
     /** One kind of per-server record this device keeps, by server name. */
@@ -115,6 +120,7 @@ object AccountRenamed {
         // The same boxes under their new names: their key pins (so the entitlement request a re-homed box sends under
         // its new name is answered without a first-contact prompt) and this device's sessions with them.
         carryServers(o, n, ops.dataApex, ops.serverRecords())
+        ops.movePqState(o, n)
         ops.renamed(o, n)
     }
 

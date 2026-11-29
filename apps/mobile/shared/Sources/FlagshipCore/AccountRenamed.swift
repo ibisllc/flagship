@@ -30,6 +30,9 @@ public enum AccountRenamed {
         var dataApex: String { get }
         /// This device's per-server records (key pins, ...), each carried to the servers' new names.
         func serverRecords() -> [any ServerRecords]
+        /// Quantum-safe state: the account key's (and an admin root's) ML-DSA key moves to the new name, to be bound
+        /// again with the same key, and the policy states this device replayed follow the servers' new names.
+        func movePqState(_ old: String, _ new: String)
     }
 
     /// One kind of per-server record this device keeps, by server name.
@@ -125,6 +128,7 @@ public enum AccountRenamed {
         // The same boxes under their new names: their key pins, so the entitlement request a re-homed box sends under
         // its new name is answered without a first-contact prompt.
         carryServers(old: o, new: n, apex: ops.dataApex, records: ops.serverRecords())
+        ops.movePqState(o, n)
         ops.renamed(o, n)
     }
 
@@ -151,4 +155,5 @@ public enum AccountRenamed {
 extension AccountRenamed.Ops {
     public var dataApex: String { "flagship.services" }
     public func serverRecords() -> [any AccountRenamed.ServerRecords] { [] }
+    public func movePqState(_ old: String, _ new: String) {}
 }

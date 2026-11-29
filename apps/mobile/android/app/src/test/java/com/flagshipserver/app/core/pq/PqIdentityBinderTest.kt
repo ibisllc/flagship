@@ -22,6 +22,7 @@ class PqIdentityBinderTest {
         override fun load(key: String) = map[key]
         override fun save(key: String, value: String) { map[key] = value }
         override fun remove(key: String) { map.remove(key) }
+        override fun keys(): Set<String> = map.keys.toSet()
     }
 
     /** Stands in for the Keystore key: XOR with a fixed pad, and a switch for "needs auth". */
@@ -65,6 +66,23 @@ class PqIdentityBinderTest {
     private val edPub = PqHex.encode(PqHybrid.ed25519PublicKey(edSeed))
     private fun irk() = PqIdentityBinder.Identity("account-irk", "alice", edPub) { m -> PqHybrid.ed25519Sign(edSeed, m) }
     private var clock = 1_790_000_000_000L
+
+    @Test
+    fun aRenameBindsTheAccountKeyAgainWithTheSameMlDsaKey() = runBlocking {
+        var profile = "brave-otter"
+        val store = PqKeyStore(MemPersistence(), FakeWrapper(), profile = { profile })
+        val client = FakeClient()
+        val binder = PqIdentityBinder(store, client) { clock }
+        val old = PqIdentityBinder.Identity("account-irk", "brave-otter", edPub) { m -> PqHybrid.ed25519Sign(edSeed, m) }
+        assertEquals(PqIdentityBinder.Outcome.BOUND, binder.bindAll("brave-otter", listOf(old))["account-irk"])
+        val before = store.entry("account-irk", "brave-otter")!!.mldsaPubHex
+        assertEquals(1, store.moveAccount("brave-otter", "alice"))
+        profile = "alice"
+        assertEquals(PqKeyStore.BindingState.UNSENT, store.entry("account-irk", "alice")!!.bindingState)
+        clock += 1000
+        assertEquals(PqIdentityBinder.Outcome.BOUND, binder.bindAll("alice", listOf(irk()))["account-irk"])
+        assertEquals(before, client.stored["account-irk|alice"]!!.mldsaPubHex)
+    }
 
     @Test
     fun bindsOnceThenSkips() = runBlocking {

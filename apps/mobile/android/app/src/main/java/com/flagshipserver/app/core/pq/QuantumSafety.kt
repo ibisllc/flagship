@@ -59,6 +59,47 @@ object QuantumSafety {
         return Replayed(AssurancePolicy.adoptStoredState(current, s), loss)
     }
 
+    /**
+     * [replay] for a served chain that may carry it from an earlier name of the account (AssurancePolicyCarry): the
+     * part under the old name is replayed under it, each carry counts only with a rename order [verifyRenameOrder]
+     * accepts. [signer] gives the trusted Ed25519 key and verified binding for a signer kind and key id, or null.
+     */
+    fun replayEntries(
+        scope: AssurancePolicy.Scope,
+        account: String,
+        entries: List<AssurancePolicyCarry.Entry>,
+        current: AssurancePolicy.PolicyState?,
+        signer: (kind: String, keyId: String) -> Pair<String, PqTrust.VerifiedBinding?>?,
+        verifyRenameOrder: (AssurancePolicyCarry.RenameOrder) -> Boolean,
+    ): Replayed {
+        val ready = AssurancePolicy.RolloutEvidence(capabilityAdvertised = true, boundPublicKeys = true, recipientsVerified = true, recoveryChecked = true)
+        val (s, loss) = AssurancePolicyCarry.replay(
+            scope, account, entries,
+            prepare = { st, _ ->
+                var x = st
+                if (x.rollout == "legacy") x = AssurancePolicy.advanceRollout(x, "capable", ready)
+                if (x.rollout == "capable") x = AssurancePolicy.advanceRollout(x, "prepared", ready)
+                x
+            },
+            verifyChange = { e, before -> AssurancePolicy.gateCheck(e, before) { c -> signer(c.signerKind, c.signerKeyId) } },
+            verifyCarry = { e, before ->
+                val who = signer(e.carry.signerKind, e.carry.signerKeyId)
+                when {
+                    who == null -> AssurancePolicy.SignatureVerdict(suiteVerified = false, signerActive = false)
+                    e.signature.suite != e.carry.suite -> AssurancePolicy.SignatureVerdict(false, true)
+                    else -> try {
+                        PqTrust.verifyCriticalSignature(AssurancePolicyCarry.canonical(e.carry), AssurancePolicyCarry.TAG, e.signature, who.first, who.second, before)
+                        AssurancePolicy.SignatureVerdict(suiteVerified = true, signerActive = true)
+                    } catch (_: PqTrustException) {
+                        AssurancePolicy.SignatureVerdict(suiteVerified = false, signerActive = true)
+                    }
+                }
+            },
+            verifyRenameOrder = verifyRenameOrder,
+        )
+        return Replayed(AssurancePolicy.adoptStoredState(current, s), loss)
+    }
+
     /** Key-value persistence (SharedPreferences "flagship.assurance.v1" in the app). */
     interface Persistence {
         fun load(key: String): String?
@@ -89,6 +130,29 @@ object QuantumSafety {
         fun adopt(account: String, r: Replayed) {
             replayed(account, r.state.scope)?.let { AssurancePolicy.adoptStoredState(it.state, r.state) }
             p.save(key(account, r.state.scope), encode(r))
+        }
+
+        /**
+         * After a rename: what this phone held for [old]'s scopes now belongs to [new], each server's scope under its
+         * new name, so anti-rollback goes on across the rename. Never overwrites a state already held under [new].
+         */
+        @Synchronized
+        fun moveAccount(old: String, new: String): Int {
+            val o = old.lowercase()
+            val n = new.lowercase()
+            var moved = 0
+            for (k in p.keys().filter { it.startsWith("assurance.v1.") }) {
+                val parts = k.removePrefix("assurance.v1.").split("|", limit = 4)
+                if (parts.size != 4 || parts[1] != o) continue
+                val id = AssurancePolicyCarry.renamedScopeId(parts[2], parts[3], o, n) ?: continue
+                val prof = if (parts[0] == o) n else parts[0]
+                val to = "assurance.v1.$prof|$n|${parts[2]}|$id"
+                val v = p.load(k) ?: continue
+                if (p.load(to) == null) p.save(to, v)
+                p.remove(k)
+                moved++
+            }
+            return moved
         }
 
         @Synchronized

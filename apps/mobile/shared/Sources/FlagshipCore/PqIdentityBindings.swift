@@ -151,12 +151,14 @@ public final class LivePqKeyBindingClient: PqKeyBindingClient, @unchecked Sendab
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return nil }
         guard (200..<300).contains(status) else { throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "") }
-        struct Body: Decodable { let chain: [AssurancePolicy.SignedChange] }
-        return try JSONDecoder().decode(Body.self, from: data).chain
+        struct Body: Decodable { let chain: [AssurancePolicyEntry] }
+        return try JSONDecoder().decode(Body.self, from: data).chain.compactMap(\.signedChange)
     }
 
     /// The served chain with `.com`'s `evidence.recoveryChecked` (the readiness check shows it).
-    public func fetchPolicy(username: String, scope: PolicyScope) async throws -> (chain: [AssurancePolicy.SignedChange], recoveryChecked: Bool) {
+    /// `chain` holds the owner's changes only; `entries` is the whole chain with any carry from an earlier name of the
+    /// account (`QuantumSafety.replayEntries` replays it).
+    public func fetchPolicy(username: String, scope: PolicyScope) async throws -> (chain: [AssurancePolicy.SignedChange], entries: [AssurancePolicyEntry], recoveryChecked: Bool) {
         let u = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
         let id = scope.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? scope.id
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/accounts/\(u)/assurance-policy/\(scope.kind.rawValue)/\(id)"))
@@ -164,12 +166,12 @@ public final class LivePqKeyBindingClient: PqKeyBindingClient, @unchecked Sendab
         if let token = await readTokens?.token(for: username) { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         let (data, resp) = try await urlSession.gatedData(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 404 { return ([], false) }
+        if status == 404 { return ([], [], false) }
         guard (200..<300).contains(status) else { throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "") }
         struct Ev: Decodable { let recoveryChecked: Bool? }
-        struct Body: Decodable { let chain: [AssurancePolicy.SignedChange]; let evidence: Ev? }
+        struct Body: Decodable { let chain: [AssurancePolicyEntry]; let evidence: Ev? }
         let b = try JSONDecoder().decode(Body.self, from: data)
-        return (b.chain, b.evidence?.recoveryChecked ?? false)
+        return (b.chain.compactMap(\.signedChange), b.chain, b.evidence?.recoveryChecked ?? false)
     }
 
     /// `POST {com}/api/accounts/:u/assurance-policy`: nil when stored, else `.com`'s refusal code.

@@ -17,6 +17,7 @@ final class AccountRenamedTests: XCTestCase {
         func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? { stored }
         func storeKey(_ key: Curve25519.Signing.PrivateKey, account: String, deviceId: String) { log.append("keep \(account)") }
         func renamed(_ old: String, _ new: String) { log.append("renamed \(old) \(new)") }
+        func movePqState(_ old: String, _ new: String) { log.append("pq \(old) \(new)") }
     }
 
     func testTheQuestionIsTheDirectoryRequestSignedForTheOldName() throws {
@@ -39,13 +40,13 @@ final class AccountRenamedTests: XCTestCase {
         XCTAssertTrue(moved)
         XCTAssertEqual(asked, "/api/accounts/brave-otter/renamed")
         // The key `.com` knows (derived from the old name) is kept under the new profile.
-        XCTAssertEqual(ops.log, ["move brave-otter alice", "keep alice", "renamed brave-otter alice"])
+        XCTAssertEqual(ops.log, ["move brave-otter alice", "keep alice", "pq brave-otter alice", "renamed brave-otter alice"])
     }
 
     func testAStoredKeyMovesWithTheSlot() {
         let ops = Recorder(stored: key)
         AccountRenamed.adopt(old: "brave-otter", new: "alice", deviceId: device, key: key, ops: ops)
-        XCTAssertEqual(ops.log, ["move brave-otter alice", "renamed brave-otter alice"])
+        XCTAssertEqual(ops.log, ["move brave-otter alice", "pq brave-otter alice", "renamed brave-otter alice"])
     }
 
     func testADeletedAccountStaysGone() async {

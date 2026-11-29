@@ -48,9 +48,15 @@ object LiveAccountRenamed {
         }.getOrNull()
         override fun storeSeed(deviceId: String, seed: ByteArray) = Keystore.storeAccountDeviceSeed(deviceId, seed)
         override fun storeDeviceId(deviceId: String) = Keystore.storeAccountDeviceId(deviceId)
+        override fun movePqState(old: String, new: String) {
+            runCatching { com.flagshipserver.app.keystore.QuantumSafetyService.pqKeys?.moveAccount(old, new) }
+            runCatching { com.flagshipserver.app.keystore.QuantumSafetyService.store?.moveAccount(old, new) }
+        }
         override fun renamed(old: String, new: String) {
             val display = app.activeProfile?.accountDisplayName ?: new
             app.renameAccount(old, new, display)
+            // The account key's (and an admin root's) binding names the account: sign it again for the new name now.
+            com.flagshipserver.app.keystore.PqIdentityUpgrade.trigger()
         }
     }
 

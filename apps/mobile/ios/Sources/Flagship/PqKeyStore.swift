@@ -185,6 +185,78 @@ public final class PqKeyStore: PqIdentityKeyStore, @unchecked Sendable {
         return ids.filter { !(($0.role == .accountIrk || $0.role == .adminRoot) && keys.contains($0.edPubHex)) }
     }
 
+    // MARK: Rename
+
+    private static let pendingMovesKey = "flagship.pq.renameMoves"
+
+    /// After an account rename (naming doc §5): the account-irk and admin-root keys, whose binding names the account,
+    /// move to the new name with the same ML-DSA key, sealed again under the new subject (needs the unlocked session)
+    /// and pending, so the next binding pass signs their binding for the new name (`.com` refuses another key). A
+    /// device key's binding names only the device and stays as it is. A move that can't open its seed now waits for the
+    /// next unlock (`finishPendingMoves`).
+    @discardableResult
+    public func moveAccount(old: String, new: String) -> Int {
+        let o = old.lowercased(), n = new.lowercased()
+        guard o != n else { return 0 }
+        var moved = 0
+        var left = false
+        for role in [PqBindingRole.accountIrk, .adminRoot] {
+            let prefix = "com.flagship.pq-identity.\(role.rawValue).\(o)."
+            for raw in Keystore.pqRecords(prefix: prefix) {
+                guard let r = try? JSONDecoder().decode(Record.self, from: raw), r.role == role.rawValue, r.subjectId == o else { continue }
+                if move(r, to: n) { moved += 1 } else { left = true }
+            }
+        }
+        var pending = UserDefaults.standard.array(forKey: Self.pendingMovesKey) as? [[String]] ?? []
+        pending.removeAll { $0 == [o, n] }
+        if left { pending.append([o, n]) }
+        UserDefaults.standard.set(pending, forKey: Self.pendingMovesKey)
+        return moved
+    }
+
+    /// Finishes renames whose keys could not be sealed again at the time (run at unlock).
+    public func finishPendingMoves() {
+        for pair in UserDefaults.standard.array(forKey: Self.pendingMovesKey) as? [[String]] ?? [] where pair.count == 2 {
+            moveAccount(old: pair[0], new: pair[1])
+        }
+    }
+
+    private func move(_ r: Record, to subject: String) -> Bool {
+        let oldSlot = "com.flagship.pq-identity.\(r.role).\(r.subjectId).\(r.ed25519PubHex.prefix(16))"
+        let newSlot = "com.flagship.pq-identity.\(r.role).\(subject).\(r.ed25519PubHex.prefix(16))"
+        let oldAad = Data(["flagship/pq-seed-wrap/v1", r.role, r.subjectId, r.ed25519PubHex].joined(separator: "|").utf8)
+        let newAad = Data(["flagship/pq-seed-wrap/v1", r.role, subject, r.ed25519PubHex].joined(separator: "|").utf8)
+        if Keystore.pqRecordRead(newSlot) != nil {
+            Keystore.pqRecordDelete(oldSlot)
+            return true
+        }
+        guard r.custody == .hardwareWrapped, let sealed = r.sealedSeed, let eph = r.ephemeralPub else { return false }
+        lock.lock()
+        let cached = sessionSeeds[oldSlot]
+        lock.unlock()
+        let seed: Data
+        if let cached {
+            seed = cached
+        } else if let ctx = Keystore.sessionAuthContext, let opened = try? Keystore.pqOpenSeed(sealed, ephemeralPub: eph, aad: oldAad, context: ctx) {
+            seed = opened
+        } else {
+            return false
+        }
+        guard let again = try? Keystore.pqSealSeed(seed, aad: newAad) else { return false }
+        var next = r
+        next.subjectId = subject
+        next.sealedSeed = again.sealed
+        next.ephemeralPub = again.ephemeralPub
+        next.status = .pending
+        guard let data = try? JSONEncoder().encode(next), (try? Keystore.pqRecordWrite(newSlot, data)) != nil else { return false }
+        Keystore.pqRecordDelete(oldSlot)
+        lock.lock()
+        sessionSeeds[oldSlot] = nil
+        sessionSeeds[newSlot] = seed
+        lock.unlock()
+        return true
+    }
+
     public func discard(_ id: PqIdentity) {
         Keystore.pqRecordDelete(slot(id))
         lock.lock(); defer { lock.unlock() }
@@ -257,6 +329,7 @@ public enum PqIdentityBindingService {
 
     /// The at-unlock upgrade: everything this unlocked session holds.
     public static func upgradeAtUnlock(username: String, deviceId: String?) {
+        PqKeyStore.shared.finishPendingMoves()
         let identities = PqKeyStore.shared.withoutRecoveredRoots(sessionIdentities(username: username, deviceId: deviceId), username: username)
         guard let (binder, client) = current else { return }
         let after = afterUpgrade

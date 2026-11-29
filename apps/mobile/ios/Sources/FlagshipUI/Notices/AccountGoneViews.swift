@@ -416,6 +416,10 @@ struct LiveAccountRenamedOps: AccountRenamed.Ops {
         func carry(from: String, to: String) { UntrustedServers.shared.mark(to) }
     }
     func moveSlot(_ old: String, _ new: String) { Keystore.moveProfileSlot(from: old, to: new) }
+    func movePqState(_ old: String, _ new: String) {
+        PqKeyStore.shared.moveAccount(old: old, new: new)
+        QuantumSafetyService.store.moveAccount(old: old, new: new)
+    }
     func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? {
         Keystore.storedAccountDeviceSigningKey(accountId: account, deviceId: deviceId)
     }
@@ -432,5 +436,7 @@ struct LiveAccountRenamedOps: AccountRenamed.Ops {
             Task { await AccountRenamed.carrySessions(old: old, new: new, apex: apex, store: sessions) }
         }
         app.renameAccount(from: old, to: new)
+        // The account key's (and an admin root's) binding names the account: sign it again for the new name now.
+        PqIdentityBindingService.upgradeAtUnlock(username: new, deviceId: Keystore.accountDeviceId(accountId: new))
     }
 }

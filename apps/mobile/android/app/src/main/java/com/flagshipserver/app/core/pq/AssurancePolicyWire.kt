@@ -66,7 +66,8 @@ object AssurancePolicyWire {
     /** A served chain: `{ chain: [{ change, signature: { suite, signature } }] }`. */
     fun chainFromJson(body: JsonElement): List<AssurancePolicy.SignedChange> {
         val arr = (body as? JsonObject)?.get("chain") as? JsonArray ?: return emptyList()
-        return arr.map { e ->
+        // A carry entry (AssurancePolicyCarry) is not a change: AssurancePolicyCarry.entriesFromJson reads those.
+        return arr.filter { (it as? JsonObject)?.containsKey("change") == true }.map { e ->
             val o = e.jsonObject
             val sig = o["signature"]!!.jsonObject
             AssurancePolicy.SignedChange(changeFromJson(o["change"]!!.jsonObject), PqTrust.SignatureEnvelope(sig.s("suite"), sig.s("signature")))

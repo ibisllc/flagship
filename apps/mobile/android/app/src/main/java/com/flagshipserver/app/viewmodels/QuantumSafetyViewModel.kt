@@ -9,6 +9,7 @@ import com.flagshipserver.app.core.BoxKeyPins
 import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.JsonHttpTransport
 import com.flagshipserver.app.core.pq.AssurancePolicy
+import com.flagshipserver.app.core.pq.AssurancePolicyCarry
 import com.flagshipserver.app.core.pq.AssurancePolicyWire
 import com.flagshipserver.app.core.pq.PqHex
 import com.flagshipserver.app.core.pq.PqTrust
@@ -148,9 +149,9 @@ class QuantumSafetyViewModel(
             var replayed = store.replayed(user, scope)
             val body = getJson(user, "${base()}/api/accounts/${enc(user)}/assurance-policy/installation/${enc(host)}")
             if (body != null) {
-                val chain = runCatching { AssurancePolicyWire.chainFromJson(body) }.getOrDefault(emptyList())
+                val chain = runCatching { AssurancePolicyCarry.entriesFromJson(body) }.getOrDefault(emptyList())
                 runCatching {
-                    QuantumSafety.replay(scope, user, chain, replayed?.state) { c -> trustedSigner(c, root, rootBinding) }
+                    QuantumSafety.replayEntries(scope, user, chain, replayed?.state, { k, id -> trustedSigner(k, id, root, rootBinding) }) { o -> ownRenameOrder(o, root) }
                 }.getOrNull()?.let { r -> runCatching { store.adopt(user, r) }; replayed = r }
             }
             val checked = body?.get("evidence")?.jsonObject?.get("recoveryChecked")?.jsonPrimitive?.booleanOrNull == true
@@ -163,10 +164,17 @@ class QuantumSafetyViewModel(
         _phase.value = Phase.Loaded
     }
 
-    private fun trustedSigner(c: AssurancePolicy.Change, root: String?, rootBinding: PqTrust.VerifiedBinding?): Pair<String, PqTrust.VerifiedBinding?>? = when {
-        c.signerKind == "admin-root" && c.signerKeyId == root -> root to rootBinding
-        c.signerKind == "admin-device" -> adminDevices[c.signerKeyId]?.let { c.signerKeyId to it.binding }
+    private fun trustedSigner(kind: String, keyId: String, root: String?, rootBinding: PqTrust.VerifiedBinding?): Pair<String, PqTrust.VerifiedBinding?>? = when {
+        kind == "admin-root" && keyId == root -> root to rootBinding
+        kind == "admin-device" -> adminDevices[keyId]?.let { keyId to it.binding }
         else -> null
+    }
+
+    /** A carried chain's rename order counts only when the pinned admin root signed it (the owner's own rename). */
+    private fun ownRenameOrder(o: AssurancePolicyCarry.RenameOrder, root: String?): Boolean {
+        val key = root?.let { PqHex.decode(it) } ?: return false
+        val sig = PqHex.decode(o.signatureHex) ?: return false
+        return runCatching { CheckedEd25519Verify(key).verify(sig, o.canonical()) }.isSuccess
     }
 
     /** Devices whose grant the pinned admin root signed with the admin scope, and their bound PQ keys. */
@@ -201,8 +209,10 @@ class QuantumSafetyViewModel(
             val scope = QuantumSafety.serviceScope(host, id)
             var r = store.replayed(user, scope)
             getJson(user, "${base()}/api/accounts/${enc(user)}/assurance-policy/service/${enc(scope.id)}")?.let { body ->
-                val chain = runCatching { AssurancePolicyWire.chainFromJson(body) }.getOrDefault(emptyList())
-                runCatching { QuantumSafety.replay(scope, user, chain, r?.state) { c -> trustedSigner(c, root, rootBinding) } }.getOrNull()?.let { n ->
+                val chain = runCatching { AssurancePolicyCarry.entriesFromJson(body) }.getOrDefault(emptyList())
+                runCatching {
+                    QuantumSafety.replayEntries(scope, user, chain, r?.state, { k, id -> trustedSigner(k, id, root, rootBinding) }) { o -> ownRenameOrder(o, root) }
+                }.getOrNull()?.let { n ->
                     runCatching { store.adopt(user, n) }; r = n
                 }
             }

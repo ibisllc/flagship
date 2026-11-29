@@ -82,9 +82,10 @@ public final class QuantumSafetyViewModel {
             let scope = PolicyScope(kind: .installation, id: host)
             var row = ServerRow(fqdn: host, name: pod.name, replayed: QuantumSafetyService.store.replayed(account: user, scope: scope), readiness: nil)
             if let served = try? await client.fetchPolicy(username: user, scope: scope) {
-                if let r = try? QuantumSafety.replay(scope: scope, account: user, chain: served.chain, current: row.replayed?.state,
-                                                     adminRootHex: root, isAdminDevice: { $0 == myPub },
-                                                     bindingFor: { $0 == root ? rootBinding : ($0 == myPub ? myBinding : nil) }) {
+                if let r = try? QuantumSafety.replayEntries(scope: scope, account: user, entries: served.entries, current: row.replayed?.state,
+                                                            adminRootHex: root, isAdminDevice: { $0 == myPub },
+                                                            bindingFor: { $0 == root ? rootBinding : ($0 == myPub ? myBinding : nil) },
+                                                            verifyRenameOrder: { Self.ownRenameOrder($0, root: root) }) {
                     try? QuantumSafetyService.store.adopt(account: user, r)
                     row.replayed = r
                 }
@@ -118,15 +119,23 @@ public final class QuantumSafetyViewModel {
             var choice = AppChoice(serviceId: a.serviceId, name: a.urlLabel.isEmpty ? a.slug : a.urlLabel,
                                    replayed: QuantumSafetyService.store.replayed(account: user, scope: scope))
             if let served = try? await client.fetchPolicy(username: user, scope: scope),
-               let r = try? QuantumSafety.replay(scope: scope, account: user, chain: served.chain, current: choice.replayed?.state,
-                                                 adminRootHex: root, isAdminDevice: { $0 == myPub },
-                                                 bindingFor: { $0 == root ? rootBinding : ($0 == myPub ? myBinding : nil) }) {
+               let r = try? QuantumSafety.replayEntries(scope: scope, account: user, entries: served.entries, current: choice.replayed?.state,
+                                                        adminRootHex: root, isAdminDevice: { $0 == myPub },
+                                                        bindingFor: { $0 == root ? rootBinding : ($0 == myPub ? myBinding : nil) },
+                                                        verifyRenameOrder: { Self.ownRenameOrder($0, root: root) }) {
                 try? QuantumSafetyService.store.adopt(account: user, r)
                 choice.replayed = r
             }
             out.append(choice)
         }
         return out
+    }
+
+    /// A carried chain's rename order counts only when the pinned admin root signed it (the owner's own rename).
+    nonisolated static func ownRenameOrder(_ o: CarriedRenameOrder, root: String?) -> Bool {
+        guard let root, let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: HexUtil.decode(root) ?? Data()),
+              let sig = HexUtil.decode(o.signatureHex) else { return false }
+        return pub.isValidCheckedSignature(sig, for: Data(o.canonical))
     }
 
     /// The re-entry evidence for a scope that was strict before (assurancePolicy.ts): what this

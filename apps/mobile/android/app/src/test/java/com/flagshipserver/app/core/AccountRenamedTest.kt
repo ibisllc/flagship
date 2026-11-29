@@ -21,6 +21,7 @@ class AccountRenamedTest {
         override fun derivedSeed(old: String, deviceId: String): ByteArray { log += "derive $old"; return ByteArray(32) { 9 } }
         override fun storeSeed(deviceId: String, seed: ByteArray) { log += "keep ${seed[0]}" }
         override fun storeDeviceId(deviceId: String) { log += "id" }
+        override fun movePqState(old: String, new: String) { log += "pq $old $new" }
         override fun renamed(old: String, new: String) { log += "renamed $old $new" }
     }
 
@@ -44,13 +45,13 @@ class AccountRenamedTest {
         assertTrue(moved)
         assertEquals("/api/accounts/brave-otter/renamed", asked)
         // The key `.com` knows was derived from the old name: kept under the new profile.
-        assertEquals(listOf("move brave-otter alice", "derive brave-otter", "keep 9", "id", "renamed brave-otter alice"), ops.log)
+        assertEquals(listOf("move brave-otter alice", "derive brave-otter", "keep 9", "id", "pq brave-otter alice", "renamed brave-otter alice"), ops.log)
     }
 
     @Test fun aStoredDeviceKeyMovesWithTheProfile() {
         val ops = Recorder(kept = ByteArray(32) { 1 })
         AccountRenamed.adopt("brave-otter", "alice", device, ops)
-        assertEquals(listOf("move brave-otter alice", "id", "renamed brave-otter alice"), ops.log)
+        assertEquals(listOf("move brave-otter alice", "id", "pq brave-otter alice", "renamed brave-otter alice"), ops.log)
     }
 
     @Test fun aDeletedAccountStaysGone() = runBlocking {
