@@ -359,6 +359,10 @@ describe("reading back and the outside probe", () => {
     const view = (await handleGetDirectAccess(h.deps, U)).body as { apex: string; servers: Array<{ on: boolean }>; names: Array<{ name: string; state: string; probe: { reachable: boolean } }> };
     expect(view.apex).toBe("fshp.app");
     expect(view.servers[0]!.on).toBe(true);
+    // The owner's signed order rides along, for a box that missed it to verify and take.
+    const held = view.servers[0] as unknown as { signed: { order: { serverDomain: string; enabled: boolean }; signatureHex: string } };
+    expect(held.signed.order).toMatchObject({ enabled: true });
+    expect(held.signed.signatureHex).toMatch(/^[0-9a-f]{128}$/);
     expect(view.names[0]!.name).toBe(NAME);
     expect(view.names[0]!.state).toBe("published");
     expect(view.names[0]!.probe.reachable).toBe(true);

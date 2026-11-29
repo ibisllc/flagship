@@ -152,6 +152,14 @@ export class DirectNames {
     const first = !this.read;
     this.read = true;
     const me = this.o.serverFqdn.toLowerCase();
+    // The owner's direct-access order for this box, when `.com` holds one newer than the box's (a box that was off
+    // when it was sent, or that re-homed under a new name after a rename and so ignored the device's copy).
+    for (const raw of Array.isArray((body as { servers?: unknown }).servers) ? ((body as { servers: unknown[] }).servers) : []) {
+      const s = raw as { serverDomain?: unknown; signed?: unknown };
+      if (typeof s?.serverDomain !== "string" || s.serverDomain.toLowerCase() !== me || !s.signed) continue;
+      const took = await this.o.controller.takeFromCom(s.signed).catch(() => null);
+      if (took && !took.ok) this.log(`the direct access order .com holds was not taken (${took.code})`);
+    }
     const next: string[] = [];
     for (const raw of Array.isArray(body.names) ? body.names : []) {
       const n = raw as { order?: unknown; signatureHex?: unknown; pqSignature?: unknown; suspended?: unknown };

@@ -217,6 +217,21 @@ export class DirectAccessController {
     return this.serial(() => this.apply(body, lang));
   }
 
+  /**
+   * The owner's order as `.com` holds it, for a box that missed it (off when it was sent, or still under its old name
+   * after a rename, when the device's copy was for the new name). Same checks as {@link take}, except that an order
+   * signed a while ago is fine: the floor still refuses anything not newer than what the box holds. Quiet when it is
+   * not newer.
+   */
+  async takeFromCom(body: unknown): Promise<DirectResult | null> {
+    await this.start();
+    return this.serial(async () => {
+      const o = parseDirectAccessOrder((body as { order?: unknown } | null)?.order);
+      if (!o || o.issuedAt <= this.state.floorIssuedAt) return null;
+      return this.apply(body, "en", { signedEarlier: true });
+    });
+  }
+
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.chain.then(fn, fn);
     this.chain = run.catch(() => {});
@@ -305,7 +320,7 @@ export class DirectAccessController {
     await writeFileDurable(this.opts.statePath, JSON.stringify(this.state));
   }
 
-  private async apply(body: unknown, lang: string): Promise<DirectResult> {
+  private async apply(body: unknown, lang: string, opts: { signedEarlier?: boolean } = {}): Promise<DirectResult> {
     const refuse = (status: number, code: string, error: string): DirectResult => ({ ok: false, status, code, error });
     const b = body as { order?: unknown; signatureHex?: unknown; pqSignature?: unknown } | null;
     const order = b && typeof b === "object" ? parseDirectAccessOrder(b.order) : null;
@@ -327,7 +342,8 @@ export class DirectAccessController {
     if (order.issuedAt <= this.state.floorIssuedAt) {
       return refuse(409, "replayed", t(lang, "That direct access order is older than the last change. Try again."));
     }
-    if (Math.abs(this.now() - order.issuedAt) > (this.opts.maxSkewMs ?? 10 * 60_000)) {
+    const skew = this.opts.maxSkewMs ?? 10 * 60_000;
+    if (opts.signedEarlier ? order.issuedAt - this.now() > skew : Math.abs(this.now() - order.issuedAt) > skew) {
       return refuse(422, "stale", t(lang, "This device's clock is too far from the server's. Check the time and try again."));
     }
     const wasOn = this.order() !== null;

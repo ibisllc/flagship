@@ -410,7 +410,8 @@ export async function liveChooseNameIo(session = getSession()) {
     async reorderDirectAccess(order, newName) {
       const signed = await signDirectAccessOrder(order, { umk, sign: async (_umk, bytes) => admin.sign(bytes) });
       await postDirectAccessOrder(newName, signed);
-      // The box takes it once it runs under its new name; until then `.com`'s copy keeps the names pointed.
+      // A box that has not re-homed yet ignores this copy; once it runs under its new name it takes `.com`'s copy
+      // (directNames.ts), and until then `.com`'s copy keeps the names pointed.
       await boxClient(order.serverDomain).fetch("/api/screens/direct-access", { method: "POST", body: JSON.stringify(signed) }).catch(() => null);
     },
     async reorderDirectName(order, newName, apex) {

@@ -501,6 +501,9 @@ export async function handleGetDirectAccess(deps: DirectAccessDeps, username: st
         issuedAt: o.issuedAt,
         boxAddresses: update?.addresses ?? null,
         boxReportedAt: update?.issuedAt ?? null,
+        // The owner's signed order itself, so a box that missed it (off, or still under its old name after a rename)
+        // picks it up and verifies it there.
+        ...(order ? { signed: { order, signatureHex: o.signatureHex, ...(o.pqSignatureJson ? { pqSignature: safeJson(o.pqSignatureJson) } : {}) } } : {}),
       };
     }),
     names: names.map((n) => nameView(n, apex, certificates)),

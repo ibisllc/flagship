@@ -436,3 +436,52 @@ describe("one certificate per direct name with the TLS key in keyd", () => {
     }
   });
 });
+
+describe("a box picks up its direct-access order from .com", () => {
+  async function empty() {
+    const dir = mkdtempSync(join(tmpdir(), "direct-pickup-"));
+    return new DirectAccessController({
+      serverDomain: SERVER,
+      authority: () => ({ ownerIrkPub: irk.publicKey, adminRootPub: admin.publicKey, username: "alice", activeGrants: [] }),
+      statePath: join(dir, "direct-access.json"),
+      interfaces: () => ifaces,
+      now: () => NOW + 1000,
+    });
+  }
+  const served = (servers: unknown[]) => (c: DirectAccessController) =>
+    new DirectNames({
+      controller: c,
+      comBaseUrl: "https://flagshipserver.com/",
+      username: "alice",
+      serverFqdn: SERVER,
+      signAsBox: (m) => ed.sign(m, stk.privateKey),
+      readFetch: async () => new Response(JSON.stringify({ apex: "fshp.app", servers, names: [] }), { status: 200 }),
+      fetchImpl: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
+      log: () => {},
+    });
+
+  it("takes the owner's order signed days ago (a box that re-homed after a rename, or was off), once", async () => {
+    const o = { ...accessOrder(), issuedAt: NOW - 3 * 86_400_000 };
+    const c = await empty();
+    const d = served([{ serverDomain: SERVER, signed: { order: o, signatureHex: hex(signDirectAccessOrder(o, admin)) } }])(c);
+    expect(c.order()).toBeNull();
+    await d.refreshNames();
+    expect(c.order()).toMatchObject({ addresses: ["81.2.69.142"], issuedAt: o.issuedAt });
+    expect(await c.takeFromCom({ order: o, signatureHex: hex(signDirectAccessOrder(o, admin)) })).toBeNull();
+  });
+
+  it("refuses one the owner didn't sign, one for another server, and one older than what it holds", async () => {
+    const o = { ...accessOrder(), issuedAt: NOW - 60_000 };
+    const forged = await empty();
+    await served([{ serverDomain: SERVER, signed: { order: o, signatureHex: hex(signDirectAccessOrder(o, irk)) } }])(forged).refreshNames();
+    expect(forged.order()).toBeNull();
+    const other = await empty();
+    const elsewhere = { ...o, serverDomain: "home.bob.flagship.services" };
+    await served([{ serverDomain: "home.bob.flagship.services", signed: { order: elsewhere, signatureHex: hex(signDirectAccessOrder(elsewhere, admin)) } }])(other).refreshNames();
+    expect(other.order()).toBeNull();
+    const held = await controller();
+    const older = { ...accessOrder(), addresses: ["81.2.69.143"], issuedAt: NOW - 60_000 };
+    await served([{ serverDomain: SERVER, signed: { order: older, signatureHex: hex(signDirectAccessOrder(older, admin)) } }])(held).refreshNames();
+    expect(held.order()?.addresses).toEqual(["81.2.69.142"]);
+  });
+});
