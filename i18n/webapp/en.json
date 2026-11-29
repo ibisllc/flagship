@@ -16949,5 +16949,25 @@
   "It appears on your page as it is on theirs, with their comments.": {
     "en": "It appears on your page as it is on theirs, with their comments.",
     "ctx": "webapp/views/page-editor.js:662"
+  },
+  "Write a comment": {
+    "en": "Write a comment",
+    "ctx": "webapp/views/page-editor.js"
+  },
+  "Comment": {
+    "en": "Comment",
+    "ctx": "webapp/views/page-editor.js"
+  },
+  "Couldn't send your comment. Try again.": {
+    "en": "Couldn't send your comment. Try again.",
+    "ctx": "webapp/views/page-editor.js"
+  },
+  "Too many comments. Try again later.": {
+    "en": "Too many comments. Try again later.",
+    "ctx": "webapp/views/page-editor.js"
+  },
+  "Author": {
+    "en": "Author",
+    "ctx": "webapp/views/page-editor.js"
   }
 }

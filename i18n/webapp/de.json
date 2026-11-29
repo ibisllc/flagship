@@ -4162,5 +4162,10 @@
   "Quote post": "Beitrag zitieren",
   "Repost": "Teilen",
   "From voi.ci/{0}": "Von voi.ci/{0}",
-  "It appears on your page as it is on theirs, with their comments.": "Er erscheint auf deiner Seite so wie auf der anderen, mit den Kommentaren dort."
+  "It appears on your page as it is on theirs, with their comments.": "Er erscheint auf deiner Seite so wie auf der anderen, mit den Kommentaren dort.",
+  "Write a comment": "Kommentar schreiben",
+  "Comment": "Kommentieren",
+  "Couldn't send your comment. Try again.": "Dein Kommentar konnte nicht gesendet werden. Versuche es erneut.",
+  "Too many comments. Try again later.": "Zu viele Kommentare. Versuche es später erneut.",
+  "Author": "Autor"
 }

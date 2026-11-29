@@ -54,7 +54,7 @@ import { dateLocale, tr, trn } from "../lib/i18n.js";
 import { parseVoiciCallHours } from "../lib/voiciCallSettings.js";
 import { browserTimeZone, callHoursFields, callHoursValue } from "../lib/voiciCallOut.js";
 import { VOICI_COMMENTS_ENABLED } from "../lib/buildInfo.js";
-import { allowCommentsChoice, blockCommenter, deleteComment, loadPostComments, rememberAllowComments, repostPost } from "../lib/voiciCommentsOwner.js";
+import { allowCommentsChoice, blockCommenter, deleteComment, loadPageMeta, loadPostComments, postOwnerComment, rememberAllowComments, repostPost } from "../lib/voiciCommentsOwner.js";
 
 const isAdmin = () => canPublishPage();
 const deviceId = () => getActiveProfile()?.deviceId || "webapp";
@@ -182,7 +182,29 @@ function linksHtml(links) {
     .join("");
 }
 
+// `.com`'s answer beside the page (§15.5, §15.1): "quoted by" per post and the current name of each referenced page.
+const pageMeta = { quotedBy: new Map(), refNames: new Map(), at: 0, loading: false };
+const PAGE_META_TTL_MS = 60_000;
+
+function refreshPageMeta() {
+  if (!VOICI_COMMENTS_ENABLED || !world.page || pageMeta.loading || Date.now() - pageMeta.at < PAGE_META_TTL_MS) return;
+  pageMeta.loading = true;
+  void loadPageMeta(pageUsername())
+    .then((m) => {
+      const changed = JSON.stringify([...m.quotedBy, ...m.refNames]) !== JSON.stringify([...pageMeta.quotedBy, ...pageMeta.refNames]);
+      Object.assign(pageMeta, m, { at: Date.now() });
+      if (changed) renderProfile();
+    })
+    .finally(() => {
+      pageMeta.loading = false;
+    });
+}
+
+/** The name the original's page has now (it may have been renamed since the post was written). */
+const refUser = (ref) => pageMeta.refNames.get(ref.pageId) ?? ref.u;
+
 function postHtml(p, { pending = false, removing = false } = {}) {
+  const quoted = !pending && !removing ? (pageMeta.quotedBy.get(p.id) ?? 0) : 0;
   const label = removing ? tr("Removal not published yet") : pending ? pendingLabel() : "";
   return `
     <article class="vp-post${pending || removing ? " is-pending" : ""}" data-post="${escapeHtml(p.id)}" data-testid="${pending || removing ? "page-post-pending" : "page-post"}">
@@ -191,13 +213,14 @@ function postHtml(p, { pending = false, removing = false } = {}) {
         ${label ? `<span class="vp-muted" data-post-pending>${escapeHtml(label)}</span>` : ""}
         ${removing ? "" : `<button type="button" class="vp-icon-btn" data-post-menu="${escapeHtml(p.id)}" aria-label="${escapeHtml(tr("Post options"))}"><span class="icon" aria-hidden="true">${moreHorizontalIcon}</span></button>`}
       </div>
-      ${p.repost ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Reposted from voi.ci/{0}", p.repost.u))}</p>` : ""}
+      ${p.repost ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Reposted from voi.ci/{0}", refUser(p.repost)))}</p>` : ""}
       <p class="vp-post-text" data-post-text></p>
-      ${p.quote ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Quoting voi.ci/{0}", p.quote.u))}</p>` : ""}
+      ${p.quote ? `<p class="vp-muted" data-post-ref>${escapeHtml(tr("Quoting voi.ci/{0}", refUser(p.quote)))}</p>` : ""}
       ${p.links
         .filter((l) => l.card)
         .map((l) => `<div class="vp-card"><span class="vp-card-title">${escapeHtml(l.card.title)}</span><span class="vp-muted mono">${escapeHtml(l.card.site || voiciUrlHost(l.url) || "")}</span></div>`)
         .join("")}
+      ${quoted ? `<p class="vp-muted" data-post-quoted>${escapeHtml(trn(quoted, "Quoted by {0} post", "Quoted by {0} posts"))}</p>` : ""}
     </article>`;
 }
 
@@ -218,6 +241,7 @@ export function renderProfile() {
   const m = editorModel();
   const p = m.merged.profile;
   const posts = postsNewestFirst(m.merged.chunks);
+  refreshPageMeta();
   const photoLabel = p.avatar ? tr("Change photo") : tr("Add photo");
   root.innerHTML = `
     <div class="vp" data-page-theme="${escapeHtml(p.theme)}" data-testid="social-profile">
@@ -578,7 +602,14 @@ async function postMenu(id) {
   }
 }
 
-/** A post's comments as visitors see them, each with Delete and Block author (§15.3). */
+/** Why the owner's own comment didn't go. */
+function ownerCommentProblem(code) {
+  if (code === "too-short" || code === "too-long" || code === "bidi" || code === "control" || code === "bom" || code === "edge-invisible" || code === "surrogate") return voiciTextProblem(code, 1000);
+  if (code === "rate-limited") return tr("Too many comments. Try again later.");
+  return tr("Couldn't send your comment. Try again.");
+}
+
+/** A post's comments as visitors see them, each with Delete and Block author (§15.3), and the owner's own composer. */
 function openCommentsSheet(post) {
   openSheet({
     title: tr("Comments"),
@@ -598,21 +629,43 @@ function openCommentsSheet(post) {
           return;
         }
         const quoted = got.quotedBy ? `<p class="vp-muted">${escapeHtml(trn(got.quotedBy, "Quoted by {0} post", "Quoted by {0} posts"))}</p>` : "";
-        if (!got.items.length) {
-          body.innerHTML = `${quoted}<p class="vp-muted">${escapeHtml(tr("No comments yet."))}</p>`;
-          return;
-        }
-        body.innerHTML = `${quoted}<ol class="vp-comments">${got.items
-          .map(
-            (c, i) => `<li class="vp-comment" data-comment="${i}">
-              <p class="vp-muted"><strong>${escapeHtml(visitorName(c.from))}</strong> · ${escapeHtml(formatWhen(c.sentAt))}</p>
+        // The owner comments too, as the page's name, where the post takes comments.
+        const compose =
+          post.comments === 1
+            ? `<label class="visually-hidden" for="owner-comment">${escapeHtml(tr("Write a comment"))}</label>
+               <textarea id="owner-comment" rows="2" placeholder="${escapeHtml(tr("Write a comment"))}" data-testid="page-owner-comment"></textarea>
+               <p class="pe-error hidden" id="owner-comment-problem" role="alert"></p>
+               <button type="button" class="mt-2" id="owner-comment-send">${escapeHtml(tr("Comment"))}</button>`
+            : "";
+        const name = (c) => (c.owner ? editorModel().merged.profile.displayName || pageUsername() : visitorName(c.from));
+        body.innerHTML = `${quoted}${
+          got.items.length
+            ? `<ol class="vp-comments">${got.items
+                .map(
+                  (c, i) => `<li class="vp-comment" data-comment="${i}">
+              <p class="vp-muted"><strong>${escapeHtml(name(c))}</strong>${c.owner ? ` · ${escapeHtml(tr("Author"))}` : ""} · ${escapeHtml(formatWhen(c.sentAt))}</p>
               <p class="vp-post-text" data-comment-text></p>
-              <div class="row gap-2"><button type="button" class="secondary" data-comment-delete="${i}">${escapeHtml(tr("Delete"))}</button><button type="button" class="danger" data-comment-block="${i}">${escapeHtml(tr("Block author"))}</button></div>
+              <div class="row gap-2"><button type="button" class="secondary" data-comment-delete="${i}">${escapeHtml(tr("Delete"))}</button>${c.owner ? "" : `<button type="button" class="danger" data-comment-block="${i}">${escapeHtml(tr("Block author"))}</button>`}</div>
             </li>`,
-          )
-          .join("")}</ol>`;
+                )
+                .join("")}</ol>`
+            : `<p class="vp-muted">${escapeHtml(tr("No comments yet."))}</p>`
+        }${compose}`;
         body.querySelectorAll("[data-comment]").forEach((li) => {
           li.querySelector("[data-comment-text]").textContent = got.items[Number(li.getAttribute("data-comment"))].text;
+        });
+        body.querySelector("#owner-comment-send")?.addEventListener("click", async (ev) => {
+          const btn = ev.currentTarget;
+          const problem = body.querySelector("#owner-comment-problem");
+          btn.disabled = true;
+          try {
+            await postOwnerComment(world.page, post.id, body.querySelector("#owner-comment").value);
+            await draw();
+          } catch (e) {
+            problem.textContent = ownerCommentProblem(e?.code);
+            problem.classList.remove("hidden");
+            btn.disabled = false;
+          }
         });
         body.querySelectorAll("[data-comment-delete]").forEach((b) =>
           b.addEventListener("click", async () => {

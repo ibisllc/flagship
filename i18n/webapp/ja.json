@@ -4162,5 +4162,10 @@
   "Quote post": "投稿を引用",
   "Repost": "リポスト",
   "From voi.ci/{0}": "voi.ci/{0} から",
-  "It appears on your page as it is on theirs, with their comments.": "相手のページと同じ内容で、そのコメントとともにあなたのページに表示されます。"
+  "It appears on your page as it is on theirs, with their comments.": "相手のページと同じ内容で、そのコメントとともにあなたのページに表示されます。",
+  "Write a comment": "コメントを書く",
+  "Comment": "コメントする",
+  "Couldn't send your comment. Try again.": "コメントを送信できませんでした。もう一度お試しください。",
+  "Too many comments. Try again later.": "コメントが多すぎます。しばらくしてからもう一度お試しください。",
+  "Author": "投稿者"
 }

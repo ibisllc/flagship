@@ -4162,5 +4162,10 @@
   "Quote post": "引用帖子",
   "Repost": "转发",
   "From voi.ci/{0}": "来自 voi.ci/{0}",
-  "It appears on your page as it is on theirs, with their comments.": "它会按原样出现在你的页面上，并带有原帖的评论。"
+  "It appears on your page as it is on theirs, with their comments.": "它会按原样出现在你的页面上，并带有原帖的评论。",
+  "Write a comment": "写评论",
+  "Comment": "评论",
+  "Couldn't send your comment. Try again.": "无法发送你的评论。请重试。",
+  "Too many comments. Try again later.": "评论太多了。请稍后重试。",
+  "Author": "作者"
 }

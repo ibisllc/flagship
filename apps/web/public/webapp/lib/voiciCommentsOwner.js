@@ -4,7 +4,8 @@
 // deletes it. No approval queue: every comment the rules let in is accepted. The owner also reads a post's stream,
 // deletes a comment and blocks its author; a repost or quote link (`/app/voici-repost#…`) becomes a post.
 //
-// Exported API: acceptPendingComments, loadPostComments, deleteComment, blockCommenter, parseRepostLink,
+// Exported API: acceptPendingComments, loadPostComments, loadPageMeta, postOwnerComment, deleteComment, blockCommenter,
+// parseRepostLink,
 // repostPost, ALLOW_COMMENTS_KEY, allowCommentsChoice, rememberAllowComments.
 
 import {
@@ -13,7 +14,9 @@ import {
   isLowerHex,
   signVoiciCommentAccept,
   signVoiciCommentDelete,
-  verifyVoiciAcceptedComment,
+  signVoiciOwnerComment,
+  checkVoiciCommentText,
+  verifyVoiciStreamItem,
 } from "./voiciProtocol.js";
 import { accountReadFetch } from "./accountRead.js";
 import { controlApex } from "./apex.js";
@@ -120,10 +123,54 @@ export async function loadPostComments(page, postId, deps = {}) {
   const ownerSignPub = page.index.ownerSignPub;
   const items = [];
   for (const it of Array.isArray(body?.items) ? body.items : []) {
-    const v = verifyVoiciAcceptedComment(it, { pageId: page.index.pageId, postId, ownerSignPub });
-    if (v.ok) items.push({ msgId: v.envelope.msgId, from: v.envelope.from, text: v.body.text, sentAt: v.envelope.sentAt });
+    // A visitor's comment under the page's accept, or the owner's own (owner: true).
+    const v = verifyVoiciStreamItem(it, { pageId: page.index.pageId, postId, ownerSignPub });
+    if (v) items.push(v);
   }
   return { items, quotedBy: Number.isSafeInteger(body?.quotedBy) ? body.quotedBy : 0, removed: body?.removed === true, next: body?.next ?? "", more: body?.more === true };
+}
+
+/**
+ * `.com`'s answer beside the page (§15.4, §15.5): each post's "quoted by" count and the current name of each page a
+ * repost or quote names (a pageId survives a rename, §15.1). Public; empty maps when it can't be read.
+ */
+export async function loadPageMeta(username, deps = {}) {
+  const f = deps.fetch ?? ((...a) => globalThis.fetch(...a));
+  const apex = deps.apex ?? controlApex();
+  const quotedBy = new Map();
+  const refNames = new Map();
+  try {
+    const r = await f(`${apex}/api/voici/pages/${encodeURIComponent(username)}/meta`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    for (const [k, v] of Object.entries(j?.quotedBy && typeof j.quotedBy === "object" ? j.quotedBy : {})) if (isLowerHex(k, 16) && Number.isSafeInteger(v) && v > 0) quotedBy.set(k, v);
+    for (const [k, v] of Object.entries(j?.refNames && typeof j.refNames === "object" ? j.refNames : {})) if (isLowerHex(k, 16) && typeof v === "string" && USERNAME.test(v)) refNames.set(k, v);
+  } catch {
+    /* offline: the post list shows the names the posts were written with */
+  }
+  return { quotedBy, refNames };
+}
+
+/**
+ * The owner comments under their own post (§15.2 "The owner's comments"), signed with the page's owner key; it shows
+ * at once, as the page's name. Throws {code} with the text rule's refusal or `.com`'s code.
+ */
+export async function postOwnerComment(page, postId, text, deps = {}) {
+  const c = ctx(deps);
+  text = typeof text === "string" ? text.normalize("NFC") : text;
+  const bad = checkVoiciCommentText(text);
+  if (bad) throw Object.assign(new Error("comment"), { code: bad });
+  const keys = ownerKeys(c.umk, page.index.pageId, page.index.inboxEpoch);
+  const owner = { pageId: page.index.pageId, postId, msgId: hex(crypto.getRandomValues(new Uint8Array(16))), text, sentAt: c.now() };
+  const r = await c.fetch(`${c.apex}/api/voici/pages/${encodeURIComponent(c.username)}/comments/owner`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ owner, signature: signVoiciOwnerComment(owner, keys.sign.seed) }),
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => null);
+    throw Object.assign(new Error("comment"), { code: typeof j?.code === "string" ? j.code : "failed" });
+  }
+  return { msgId: owner.msgId, from: page.index.ownerSignPub, text, sentAt: owner.sentAt, owner: true };
 }
 
 export async function deleteComment(page, postId, msgId, deps = {}) {

@@ -4162,5 +4162,10 @@
   "Quote post": "Citar publicación",
   "Repost": "Republicar",
   "From voi.ci/{0}": "De voi.ci/{0}",
-  "It appears on your page as it is on theirs, with their comments.": "Aparece en tu página tal como está en la suya, con sus comentarios."
+  "It appears on your page as it is on theirs, with their comments.": "Aparece en tu página tal como está en la suya, con sus comentarios.",
+  "Write a comment": "Escribe un comentario",
+  "Comment": "Comentar",
+  "Couldn't send your comment. Try again.": "No se pudo enviar tu comentario. Inténtalo de nuevo.",
+  "Too many comments. Try again later.": "Demasiados comentarios. Vuelve a intentarlo más tarde.",
+  "Author": "Autor"
 }

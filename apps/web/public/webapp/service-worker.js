@@ -641,7 +641,9 @@
 //       browser accepts or deletes waiting comments, Allow comments in the composer, a post's Comments with Delete and
 //       Block author, and reposts / quotes from /app/voici-repost (precaches lib/voiciComments.js and
 //       lib/voiciCommentsOwner.js).
-const SHELL_VERSION = "v275";
+//  v276: voi.ci comments and reposts finished (docs/voici-and-messages.md §15): "quoted by" and the original's
+//       current name (it follows a rename) in the post list, and the owner's own comments under their posts.
+const SHELL_VERSION = "v276";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as P from "../public/webapp/lib/voiciProtocol.js";
-import { acceptPendingComments, allowCommentsChoice, parseRepostLink, rememberAllowComments, repostPost } from "../public/webapp/lib/voiciCommentsOwner.js";
+import { acceptPendingComments, allowCommentsChoice, loadPageMeta, loadPostComments, parseRepostLink, postOwnerComment, rememberAllowComments, repostPost } from "../public/webapp/lib/voiciCommentsOwner.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const V: any = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "packages", "protocol", "test-vectors", "voici-comments", "vectors.json"), "utf8"));
@@ -62,6 +62,33 @@ describe("webapp: the owner's comments", () => {
     const r = repostPost({ ...link, kind: "repost" }, { now: 5, id: "2".repeat(32) });
     expect(r).toEqual({ id: "2".repeat(32), createdAt: 5, editedAt: null, text: "", links: [], repost: link.ref });
     expect(P.parseVoiciPost(r)).toEqual(r);
+  });
+
+  it("the owner's own comment: signed with the page key, read back as the owner's", async () => {
+    const w = world();
+    const c = await postOwnerComment(page(true), V.keys.postId, "Thanks for reading", w.deps);
+    expect(w.posted[0]!.url).toBe("https://flagshipserver.com/api/voici/pages/alice/comments/owner");
+    const item = w.posted[0]!.body;
+    expect(item.owner).toMatchObject({ pageId: V.keys.pageId, postId: V.keys.postId, text: "Thanks for reading", msgId: c.msgId });
+    const want = { pageId: V.keys.pageId, postId: V.keys.postId, ownerSignPub: V.keys.ownerSignPub };
+    expect(P.verifyVoiciOwnerComment(item, want).ok).toBe(true);
+    await expect(postOwnerComment(page(true), V.keys.postId, "", w.deps)).rejects.toMatchObject({ code: "too-short" });
+    const read = await loadPostComments(page(true), V.keys.postId, { ...w.deps, fetch: async () => json({ items: [item, V.accept.item], quotedBy: 0 }) });
+    expect(read.items.map((x: { owner: boolean }) => x.owner)).toEqual([true, false]);
+  });
+
+  it("the page's meta for the post list: quoted-by counts and the current names of referenced pages", async () => {
+    let asked = "";
+    const fetch = async (url: string) => {
+      asked = url;
+      return json({ removedPosts: [], comments: true, quotedBy: { [V.keys.postId]: 2, bad: 1 }, refNames: { [V.keys.pageId]: "carol-new", ["ab".repeat(16)]: "BAD" } });
+    };
+    const m = await loadPageMeta("alice", { fetch, apex: "https://flagshipserver.com" });
+    expect(asked).toBe("https://flagshipserver.com/api/voici/pages/alice/meta");
+    expect([...m.quotedBy]).toEqual([[V.keys.postId, 2]]);
+    expect([...m.refNames]).toEqual([[V.keys.pageId, "carol-new"]]);
+    const off = await loadPageMeta("alice", { fetch: async () => { throw new Error("offline"); }, apex: "https://flagshipserver.com" });
+    expect(off.quotedBy.size + off.refNames.size).toBe(0);
   });
 
   it("Allow comments is sticky from the last choice, on the first time", () => {
