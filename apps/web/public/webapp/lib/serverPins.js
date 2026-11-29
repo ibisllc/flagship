@@ -113,6 +113,29 @@ export function pinServerKey(domain, stkHex, how = "first-sight") {
 }
 
 /**
+ * The account was renamed: each pinned server `rename(domain)` names (its `<server>.<new>` name) gets the same pin, with
+ * what it vouched for, when nothing is pinned there yet. The old name keeps it, for a start-up request the box sent
+ * under its old name before it moved. Returns how many names took a pin.
+ */
+export function carryServerPins(rename) {
+  const map = readMap(PINS_KEY);
+  let n = 0;
+  for (const d of new Set([...Object.keys(map), ...memPins.keys()])) {
+    const to = norm(rename(d) ?? "");
+    const rec = pinRecord(d);
+    if (!to || !rec || pinRecord(to)) continue;
+    memPins.set(to, rec);
+    map[to] = rec;
+    n++;
+  }
+  if (n) {
+    writeMap(PINS_KEY, map);
+    emit();
+  }
+  return n;
+}
+
+/**
  * The explicit re-trust: forget the pin (a new recipe for this name, or the server was deleted).
  * Never call this from anything that reads `.com` or a box.
  */

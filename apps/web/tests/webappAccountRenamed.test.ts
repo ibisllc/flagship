@@ -39,6 +39,29 @@ function io(answer: () => Response | Promise<Response>) {
   };
 }
 
+describe("the account's servers under their new names", () => {
+  it("carries the pins to <server>.<new> and keeps a pin the new name already had", async () => {
+    const mem = new Map<string, string>();
+    (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+    try {
+      const pins = await imp("serverPins.js");
+      const m = await imp("accountRenamed.js");
+      pins.pinServerKey("home.brave-otter.flagship.services", "aa".repeat(32));
+      pins.pinServerKey("home.bob.flagship.services", "bb".repeat(32));
+      pins.pinServerKey("cabin.brave-otter.flagship.services", "cc".repeat(32));
+      pins.pinServerKey("cabin.alice.flagship.services", "dd".repeat(32));
+      const w = { ...io(() => json({})), carryServerPins: pins.carryServerPins };
+      await m.adoptRenamedAccount({ oldName: "brave-otter", newName: "alice", deviceId: DEVICE }, w);
+      expect(pins.pinnedStk("home.alice.flagship.services")).toBe("aa".repeat(32));
+      expect(pins.pinnedStk("home.brave-otter.flagship.services")).toBe("aa".repeat(32));
+      expect(pins.pinnedStk("cabin.alice.flagship.services")).toBe("dd".repeat(32));
+      expect(pins.pinnedStk("home.alice.flagship.services".replace("home", "bob"))).toBeNull();
+    } finally {
+      delete (globalThis as any).localStorage;
+    }
+  });
+});
+
 describe("my account was renamed", () => {
   it("asks with the device key for the old name and adopts the new one", async () => {
     const m = await imp("accountRenamed.js");

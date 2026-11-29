@@ -11,6 +11,8 @@
 // The admin device that made the rename re-signed what is signed over the name (lib/chooseName.js
 // settleRenamedAccount); the boxes follow on their own (packages/server-daemon/src/accountRenameRehome.ts).
 
+import { dataApex } from "./apex.js";
+
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The path the device signs, for the account's old name. */
@@ -54,6 +56,8 @@ export async function adoptRenamedAccount({ oldName, newName, deviceId }, io) {
   const seed = await io.deriveAccountDeviceSeed(io.umk, oldName, deviceId);
   await io.persistAccountDeviceSeed(io.umk, newName, deviceId, seed);
   await io.moveLocalAccount(oldName, newName);
+  // The same boxes under their new names keep this browser's pins (no first-contact question for a re-homed box).
+  if (io.carryServerPins) io.carryServerPins((d) => renamedServerName(d, oldName, newName));
   await io.mintReadToken(newName);
 }
 
@@ -67,4 +71,17 @@ export async function followRenamedAccount({ oldName, deviceId }, io) {
   if (!found) return false;
   await adoptRenamedAccount({ oldName: String(oldName).toLowerCase(), newName: found.username, deviceId }, io);
   return true;
+}
+
+/** `<server>.<old>.<apex>` → `<server>.<new>.<apex>`, or null when it isn't one of the old name's servers. Mirrors
+ *  `renamedServerDomain` (packages/protocol/src/accountRename.ts; vectors `test-vectors/name-change/` renamedDomains). */
+export function renamedServerName(serverDomain, oldName, newName, apex = dataApex()) {
+  const d = String(serverDomain ?? "").toLowerCase();
+  const o = String(oldName ?? "").toLowerCase();
+  const n = String(newName ?? "").toLowerCase();
+  const tail = `.${o}.${String(apex).toLowerCase()}`;
+  if (!d.endsWith(tail) || !n || n === o || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(n)) return null;
+  const server = d.slice(0, -tail.length);
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(server)) return null;
+  return `${server}.${n}.${String(apex).toLowerCase()}`;
 }

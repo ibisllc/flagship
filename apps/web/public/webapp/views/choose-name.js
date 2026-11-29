@@ -21,8 +21,10 @@ import { fetchDirectState, postDirectAccessOrder, postDirectNameOrder } from "..
 import { signDirectAccessOrder } from "../lib/directAccess.js";
 import { signDirectNameOrder } from "../lib/directName.js";
 import { boxClient } from "../lib/api.js";
+import { carryServerPins } from "../lib/serverPins.js";
 import {
   carryOf,
+  renamedServerName,
   claimChosenName,
   clearNameChoice,
   dibsPageUrl,
@@ -371,6 +373,7 @@ export async function liveChooseNameIo(session = getSession()) {
       renameProfile(oldName, newName);
       renameProfileRecord(oldName, newName);
       session.username = newName;
+      carryServerPins((d) => renamedServerName(d, oldName, newName));
     },
     async mintReadToken(newName) {
       clearAccountReadTokens();

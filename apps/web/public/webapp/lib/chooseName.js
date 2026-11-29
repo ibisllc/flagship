@@ -17,7 +17,10 @@
 // is finished (or dropped, keeping the suggested name) at the next unlock. Nothing paid is lost: `.com` puts a code
 // or the vouchers back when the rename fails, and bought vouchers stay in the account's wallet.
 
-import { controlApex, dataApex } from "./apex.js";
+import { controlApex } from "./apex.js";
+import { renamedServerName } from "./accountRenamed.js";
+
+export { renamedServerName };
 import { canonicalNameChangeBytes } from "./nameChange.js";
 import { nameProblemText, nameTakenText, voiciNameProblem } from "./nameRules.js";
 import { currentLanguage, dateLocale, tr } from "./i18n.js";
@@ -391,19 +394,6 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
 }
 
 // ── what the rename drops, signed again ─────────────────────────────────────
-
-/** `<server>.<old>.<apex>` → `<server>.<new>.<apex>`, or null when it isn't one of the old name's servers. Mirrors
- *  `renamedServerDomain` (packages/protocol/src/accountRename.ts; vectors `test-vectors/name-change/` renamedDomains). */
-export function renamedServerName(serverDomain, oldName, newName, apex = dataApex()) {
-  const d = String(serverDomain ?? "").toLowerCase();
-  const o = String(oldName ?? "").toLowerCase();
-  const n = String(newName ?? "").toLowerCase();
-  const tail = `.${o}.${String(apex).toLowerCase()}`;
-  if (!d.endsWith(tail) || !n || n === o || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(n)) return null;
-  const server = d.slice(0, -tail.length);
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(server)) return null;
-  return `${server}.${n}.${String(apex).toLowerCase()}`;
-}
 
 /**
  * The records to carry, read under the old name before the rename: `{serving: [...], direct: {apex, servers, names}}`

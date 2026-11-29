@@ -31,6 +31,7 @@ import {
 } from "./accountGone.js";
 import { clearAccountReadTokens, deviceRequestHeaders, mintAccountReadToken } from "./accountRead.js";
 import { followRenamedAccount } from "./accountRenamed.js";
+import { carryServerPins } from "./serverPins.js";
 import { controlApex } from "./apex.js";
 import { renameProfile } from "./profiles.js";
 import { renameProfileRecord } from "./profilesStore.js";
@@ -349,6 +350,7 @@ function followRename(name) {
         renameProfileRecord(oldName, newName);
         session.username = newName;
       },
+      carryServerPins,
       async mintReadToken(newName) {
         clearAccountReadTokens();
         await mintAccountReadToken(newName).catch(() => null);
