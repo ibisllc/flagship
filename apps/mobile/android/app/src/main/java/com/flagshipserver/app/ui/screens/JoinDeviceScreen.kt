@@ -128,14 +128,14 @@ fun JoinDeviceScreen(
         return
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val vm = remember(link) {
         JoinDeviceViewModel(
             joinLink = link!!,
             relay = relays.incoming,
             server = server,
             app = app,
-            pushToken = { com.flagshipserver.app.push.CurrentPushToken.read(context) },
+            pushToken = { com.flagshipserver.app.push.CurrentPushToken.read(appContext) },
         )
     }
     val phase by vm.phase.collectAsState()
