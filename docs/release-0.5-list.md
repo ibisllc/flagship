@@ -63,6 +63,29 @@ over once "let's start 0.5" is said.
   box's entitlement, app links, voi.ci named links, fshp.app names, access lists, offline boxes on their next check-in),
   re-sign pages and Messages records, keep the quantum-safe binding, and teach every client that its account was
   renamed (today a renamed account looks deleted to its other devices). Then put the promise back on the dibs page.
+  **Partly built 2026-11-28** (naming doc §5 "Re-home as built"; members decided: new invites, "App members after a
+  rename"). Done: `.com` keeps the signed rename order (D1 **0168**) and tells the account's own devices
+  (`GET /api/accounts/:old/renamed`) and boxes (`POST /api/server/:host/rename`) the new name, nobody else; the box
+  verifies the owner's orders under its pinned authority and re-homes through transfer-a-box's marker, online and
+  after being off (`accountRenameRehome.ts`); the webapp, Android and iOS follow a rename instead of showing "This
+  account was removed"; vectors `test-vectors/name-change/`. `has-servers` and the page / Messages / quantum-safe
+  refusals stay on until the rest lands, in this order:
+  1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
+     server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
+     schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
+     names the old host (or the box rewrites `/boot/server-domain` through privd); DNS needs nothing (root wildcard).
+  2. Records signed over a server name: boot-key bindings (the box re-signs under its STK), the server order (the
+     phone re-signs), serving policies and leases, direct names (fshp.app: new derived names), service aliases and
+     app links (`appHome`), voi.ci named links' targets.
+  3. Phones: carry each box's key pin and session to `<server>.<new>`, answer the box's entitlement request for the
+     new canonical without a first-contact prompt when the STK matches the pinned one.
+  4. The renaming admin device: re-mint every other device's grant under the new name (today it re-mints only its
+     own, `settleRenamedAccount` / `LiveNameChoiceOps.settle` / `AccountRenameFinisher`).
+  5. Pages and Messages: re-sign the voi.ci index and Messages records under the new name, then drop those refusals;
+     quantum-safe: bind the account-irk / admin-root keys again under the new name and carry the policy chain.
+  6. Members: the box marks members who joined before the rename, the member list says "link changed", the apps
+     offer "Send a new invite" (per member and all), copy through `i18n/`.
+  7. Lift `has-servers`, a gym group (rename with two boxes, one off), then the dibs page promise in all 7 languages.
 
 - **Low-order Ed25519 keys, phase 2** (owner, 2026-11-24; external report, severity Low, defence in depth). Phase 1
   (backend, non-breaking) is on `main`: `edSync` refuses any key that is not canonical or is of small order

@@ -823,9 +823,10 @@ clients:
   visitor can check without asking `.com` which apps they visit). The zone is the
   one value the visitor's client can verify itself, over TLS. A rename of an
   account that has servers (refused today, `has-servers`) moves every box to the
-  new name and so gives its visitors new ids: that feature must ask them to join
+  new name and so gives its visitors new ids: that feature asks them to join
   again, as §5b of `naming-recovery-and-name-change.md` already flags every
-  grantee for a new link. A server transferred to another account, or a backup
+  grantee for a new link (decided 2026-11-28, with the reasons, in that doc's
+  "App members after a rename"). A server transferred to another account, or a backup
   restored into another account, likewise starts with no members.
 
 Consequences:

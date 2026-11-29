@@ -171,6 +171,78 @@ namespace-migration re-home + DNS + routing) · A′ cert SAN re-derivation
 lane) · per-box DNS publisher (`services-zone`). **New:** the name-change order +
 the orchestration that drives all boxes through re-home under one request.
 
+### Re-home as built (0.5, in progress)
+
+Built on `release/0.5` (2026-11-28):
+
+- **The owner's order is the box's consent.** `.com` keeps each rename's signed
+  `flagship/name-change/v1` order (D1 **0168**, `name_changes.request_json` /
+  `signature_hex`). A box moves only on those orders: it verifies each under the
+  authority it pins (admin root or an admin by grant, else the owner IRK:
+  `authorizeSensitiveOrder`), walks the chain from its own account
+  (`walkRenameChain`, `packages/protocol/src/accountRename.ts`) and works out its
+  new name itself (`renamedServerDomain`). `.com`'s own answer must agree. No new
+  signed bytes; vectors `test-vectors/name-change/` (TS; webapp, Swift, Kotlin read
+  the order bytes).
+- **Who learns the new name.** Nobody gets a public "old → new" record. A device
+  asks `GET /api/accounts/<old>/renamed` with the directory request it already
+  signs, for the old name; a box asks `POST /api/server/<old host>/rename` with its
+  box read-token request for the old name. `.com` answers only a live device of the
+  renamed account, or the box whose key matches, and otherwise exactly the
+  unknown-name `404 account-not-found` (`packages/control-plane/src/accountRenamed.ts`).
+  A name that changed hands after its hold is followed only while the AID stays
+  the same.
+- **Box** (`packages/server-daemon/src/accountRenameRehome.ts`): asks at start-up
+  (a box that was off through the rename) and whenever `.com` first says the
+  account is gone (`AccountGoneGate.onGone`), writes transfer-a-box's re-home marker
+  (new canonical, same owner IRK, no admin change) and restarts into it; the A′
+  certificate logic re-issues for the new names and the entitlement self-heal asks
+  the owner's phone for an entitlement under the new canonical through the box
+  request inbox (the phone re-signs it there).
+- **Clients** (webapp `lib/accountRenamed.js`, Android `core/AccountRenamed.kt`, iOS
+  `FlagshipCore/AccountRenamed.swift`): before "This account was removed" shows,
+  the device asks; on the answer it moves its key slots to the new profile, keeps
+  the device key `.com` knows (one derived from the old name is stored under the
+  new profile), mints a read token and shows the account under the new name.
+
+**Still refused (`has-servers`, and the voi.ci / Messages / quantum-safe refusals
+in `D1NameChangeStorage.renameAccount`) until the rest lands:** the `.com` server
+namespace move (every `server_domain` column, `routing.subdomain`, the
+server-scoped `username` columns, with a schema-coverage test like
+`accountRename.test.ts`), the boot path for a box whose `/boot/server-domain`
+still names the old host, the records signed over a server name (boot-key
+bindings, server order, serving policies and leases, direct names), the phone's
+pins carried to the new names, app links / voi.ci named links / fshp.app names,
+pages and Messages re-signed, the quantum-safe bindings re-made under the new name,
+the other devices' grants re-minted by the renaming admin device, and the members
+step below. The list is kept in `docs/release-0.5-list.md`.
+
+### App members after a rename (decided 2026-11-28: new invites)
+
+A visitor's per-app id is derived from the hosting account's zone
+(`flagship/app-aid/v2|<account>.<apex>|<appRef>`, service-access-gating.md
+"Per-app identity"), so a rename gives every member a new id. **Members join again
+through fresh invites** from the owner; their old grants simply stop matching.
+Why not B10's rollover (an old-zone id signing over to the new-zone id):
+
+1. The visitor can learn the new name only from the owner: there is no public
+   old → new record (§5b, and `.com` answers only the account's own devices). So
+   the owner sends every member a new link in any case, which is §5b's "URL
+   changed, resend".
+2. The visitor's client would have to accept a box's word that it "used to be"
+   the old zone, checked only against a pin of the old box's key that plain-browser
+   visitors and older app builds don't hold. So the re-invite path has to exist
+   anyway.
+3. A zone move would not let the owner link a visitor across apps (each move
+   names one app, with keys that appear nowhere else), so it stays possible later
+   as a convenience that keeps a member's rank and the app's data for them. It is
+   not in 0.5.
+
+What remains for it: the box notes, when it applies a rename, which members of
+each app joined before it, the member list (`GET /api/screens/services/:id/members`)
+marks them "link changed", and the apps offer "Send a new invite" per member and
+for all (§5b), with the copy in `i18n/`.
+
 ## 5b. Restricted-service access continuity across a rename
 
 **Authorization survives a rename with NO work** — grounded in
