@@ -103,14 +103,16 @@ data class RecoveryRecordV2(
     }
 
     /** Before anything is unwrapped: is each ciphertext the one this claim names? Returns the first that is not. */
-    fun ciphertextMismatch(wrappedUmk: String?, wrappedAdminRoot: String?, wrappedAcmeAccountKey: String?): String? {
+    fun ciphertextMismatch(wrappedUmk: String?, wrappedAdminRoot: String?, wrappedAcmeAccountKey: String?, adminRootHeldBack: Boolean = false): String? {
         if (wrappedUmk == null || sha256HexOfBase64(wrappedUmk) != wrappedUmkDigestHex) return "wrappedUmk"
         fun check(b64: String?, e: RecoveryEscrowChange, name: String): String? {
             val want = if (e.change == "keep" || e.change == "replace") e.digestHex else null
             if (want == null) return if (b64 == null) null else name
             return if (b64 != null && sha256HexOfBase64(b64) == want) null else name
         }
-        return check(wrappedAdminRoot, adminRoot, "wrappedAdminRoot") ?: check(wrappedAcmeAccountKey, acmeKey, "wrappedAcmeAccountKey")
+        // An admin-root escrow `.com` holds back for its wait is checked against the same digest at its release.
+        val root = if (adminRootHeldBack && adminRoot.change != "none") null else check(wrappedAdminRoot, adminRoot, "wrappedAdminRoot")
+        return root ?: check(wrappedAcmeAccountKey, acmeKey, "wrappedAcmeAccountKey")
     }
 
     companion object {

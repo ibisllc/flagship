@@ -4474,4 +4474,21 @@
     <string name="qs_turn_on_now">Ativar agora</string>
     <string name="qs_turned_on_default">A proteção pós-quântica está ativada. Navegadores e provedores de IA continuam acessíveis com proteção clássica.</string>
     <string name="qs_browser_classical_exception">Um navegador acessa seus servidores com proteção clássica: servidores com proteção pós-quântica aceitam navegadores como uma exceção indicada. O app Flagship tem proteção pós-quântica.</string>
+    <string name="akrec_reject_reason">Recusar a recuperação da chave de administrador</string>
+    <string name="akrec_failed">Não foi possível recuperar a chave de administrador. Tente de novo.</string>
+    <string name="akrec_waiting_title">Recuperando a chave de administrador</string>
+    <string name="akrec_waiting_line">A chave de administrador volta em %1$s, a menos que um dispositivo administrador recuse.</string>
+    <string name="akrec_ready_line">A espera terminou. Conclua para remover o dispositivo perdido e trocar a chave da conta e a de administrador.</string>
+    <string name="akrec_finish">Concluir</string>
+    <string name="akrec_cancel">Interromper a recuperação</string>
+    <string name="akrec_vetoed_line">Um dispositivo administrador recusou a recuperação da chave de administrador.</string>
+    <string name="akrec_review_title">Um dispositivo pediu para recuperar a chave de administrador</string>
+    <string name="akrec_review_line">Se ninguém recusar, esse dispositivo recebe a chave de administrador em %1$s e depois pode remover seus outros dispositivos.</string>
+    <string name="akrec_reject">Recusar</string>
+    <string name="akrec_entry">Perdeu o dispositivo com a chave de administrador?</string>
+    <string name="akrec_entry_line">Recupere a chave de administrador pela sua recuperação na nuvem. Ela volta após uma espera de 3 dias, que qualquer dispositivo administrador pode interromper; depois, o dispositivo perdido é removido e as chaves são trocadas.</string>
+    <string name="akrec_start">Recuperar a chave de administrador</string>
+    <string name="akrec_no_escrow_title">Sua recuperação na nuvem não tem cópia da chave de administrador</string>
+    <string name="akrec_no_escrow_line">Nenhum dispositivo pode criar uma nova chave de administrador: um dispositivo administrador não pode, de propósito, para que um celular roubado nunca tome sua conta. Seus servidores e apps continuam funcionando, e os dispositivos administradores podem fazer tudo, exceto trocar a chave da conta ou a de administrador e adicionar ou remover administradores. Você pode remover o dispositivo perdido da conta, mas a chave de administrador que ele tem continua valendo nos seus servidores. Para tirá-lo de vez, encontre o dispositivo ou leve seus servidores para uma conta nova: faça backup de cada servidor e restaure-o na conta nova.</string>
+    <string name="akrec_choose_lost">Qual dispositivo você perdeu?</string>
 </resources>

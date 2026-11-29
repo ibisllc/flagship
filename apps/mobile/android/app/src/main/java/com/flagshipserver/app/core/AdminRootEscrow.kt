@@ -63,6 +63,19 @@ object AdminRootEscrow {
         return cipher.doFinal(ctWithTag)
     }
 
+    /** The raw wrap key for the admin root under this passkey's PRF output. Kept while `.com` holds the escrow back
+     *  for its wait (docs/account-key-rotation.md "Lost the device that held the admin key"). */
+    fun wrapKey(prfSecret: ByteArray): ByteArray = hkdfSha256(ikm = prfSecret, salt = ESCROW_WRAP_SALT, info = ByteArray(0), length = 32)
+
+    /** [unwrapFromEscrow] with the wrap key itself. */
+    fun unwrapWithKey(base64Blob: String, wrapKey: ByteArray): ByteArray {
+        val blob = java.util.Base64.getDecoder().decode(base64Blob)
+        require(blob.size > 12) { "escrow blob too short" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(wrapKey, "AES"), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
+        return cipher.doFinal(blob.copyOfRange(12, blob.size))
+    }
+
     private fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(salt, "HmacSHA256"))

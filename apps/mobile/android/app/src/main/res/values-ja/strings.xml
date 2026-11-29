@@ -4473,4 +4473,21 @@
     <string name="qs_turn_on_now">今すぐオンにする</string>
     <string name="qs_turned_on_default">耐量子保護はオンです。ブラウザーと AI プロバイダーは従来型の保護で引き続き利用できます。</string>
     <string name="qs_browser_classical_exception">ブラウザーは従来型の保護でサーバーに接続します。耐量子のサーバーは、明示された例外としてブラウザーを許可します。Flagship アプリは耐量子です。</string>
+    <string name="akrec_reject_reason">管理者キーのリカバリーを拒否</string>
+    <string name="akrec_failed">管理者キーを取り戻せませんでした。もう一度お試しください。</string>
+    <string name="akrec_waiting_title">管理者キーを取り戻しています</string>
+    <string name="akrec_waiting_line">管理者デバイスが拒否しない限り、管理者キーは %1$s に戻ります。</string>
+    <string name="akrec_ready_line">待機は終わりました。完了すると、なくしたデバイスを削除し、アカウントキーと管理者キーを変更します。</string>
+    <string name="akrec_finish">完了</string>
+    <string name="akrec_cancel">リカバリーを中止</string>
+    <string name="akrec_vetoed_line">管理者デバイスが管理者キーのリカバリーを拒否しました。</string>
+    <string name="akrec_review_title">デバイスが管理者キーのリカバリーを求めています</string>
+    <string name="akrec_review_line">誰も拒否しなければ、そのデバイスは %1$s に管理者キーを受け取り、あなたのほかのデバイスを削除できるようになります。</string>
+    <string name="akrec_reject">拒否</string>
+    <string name="akrec_entry">管理者キーのあるデバイスをなくしましたか？</string>
+    <string name="akrec_entry_line">クラウドリカバリーから管理者キーを取り戻します。3日間の待機の後に戻り、その間はどの管理者デバイスでも止められます。その後、なくしたデバイスが削除され、キーが変更されます。</string>
+    <string name="akrec_start">管理者キーを取り戻す</string>
+    <string name="akrec_no_escrow_title">クラウドリカバリーに管理者キーのコピーがありません</string>
+    <string name="akrec_no_escrow_line">新しい管理者キーを作れるデバイスはありません。盗まれた電話がアカウントを乗っ取れないよう、管理者デバイスでも作れない設計です。サーバーとアプリはそのまま動き、管理者デバイスは、アカウントキーや管理者キーの変更と管理者の追加・削除以外はすべて行えます。なくしたデバイスをアカウントから削除することはできますが、そのデバイスにある管理者キーはサーバー上で有効なままです。完全に締め出すには、デバイスを見つけるか、サーバーを新しいアカウントに移してください。各サーバーをバックアップし、新しいアカウントに復元します。</string>
+    <string name="akrec_choose_lost">なくしたデバイスはどれですか？</string>
 </resources>

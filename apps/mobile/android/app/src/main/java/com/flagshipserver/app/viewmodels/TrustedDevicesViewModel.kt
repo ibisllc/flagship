@@ -229,6 +229,105 @@ class TrustedDevicesViewModel(
         }
     }
 
+    // ── Recovering the admin key after its device is lost (docs/account-key-rotation.md) ─────────────────────────
+
+    /** What the admin-key recovery card shows. */
+    sealed interface AdminKeyRecoveryUi {
+        /** This phone asked: the wait, then Finish. */
+        data class Mine(val status: com.flagshipserver.app.core.AdminKeyRecovery.Status) : AdminKeyRecoveryUi
+        /** This phone's request was rejected or ended. */
+        data object Over : AdminKeyRecoveryUi
+        /** Another device asked; this admin may reject it. */
+        data class Review(val status: com.flagshipserver.app.core.AdminKeyRecovery.Status) : AdminKeyRecoveryUi
+        /** This phone holds no admin key: the way in. */
+        data object Entry : AdminKeyRecoveryUi
+    }
+
+    private val _adminKeyRecovery = MutableStateFlow<AdminKeyRecoveryUi?>(null)
+    val adminKeyRecovery: StateFlow<AdminKeyRecoveryUi?> = _adminKeyRecovery.asStateFlow()
+
+    suspend fun loadAdminKeyRecovery(isAdmin: Boolean = Keystore.adminSigningPubHex() != null) {
+        val user = username()?.lowercase()
+        if (user.isNullOrEmpty()) { _adminKeyRecovery.value = null; return }
+        val svc = com.flagshipserver.app.keystore.AdminKeyRecoveryService
+        val st = runCatching { svc.status(server, user) }.getOrNull()
+        val mine = runCatching { svc.pending(user) }.getOrNull()
+        _adminKeyRecovery.value = when {
+            mine != null && st != null && st.requestPubHex == mine.requestPubHex -> if (st.live) AdminKeyRecoveryUi.Mine(st) else AdminKeyRecoveryUi.Over
+            st != null && st.live && st.state != "released" && isAdmin -> AdminKeyRecoveryUi.Review(st)
+            !Keystore.hasAdminRoot() && runCatching { server.accountKeyState(user).adminRootPubHex != null }.getOrDefault(false) -> AdminKeyRecoveryUi.Entry
+            else -> null
+        }
+    }
+
+    /** What asking for the admin key came to. */
+    sealed interface AdminKeyAsk {
+        data object Started : AdminKeyAsk
+        /** The cloud recovery holds no copy of the admin key: the plain answer. */
+        data object NoEscrow : AdminKeyAsk
+        data class Failed(val reason: String) : AdminKeyAsk
+    }
+
+    /** Whether the account's cloud recovery names an admin-key escrow (before asking for the passphrase). */
+    suspend fun hasAdminKeyEscrow(): Boolean {
+        val user = username()?.lowercase() ?: return false
+        val (status, body) = runCatching { server.adminRootRecoveryCall("GET", "/api/recovery/by-username/${java.net.URLEncoder.encode(user, "UTF-8")}", null) }
+            .getOrDefault(0 to null)
+        return status == 200 && body?.get("adminRootDigestHex") != null
+    }
+
+    /** The passphrase and the recovery passkey, then the request (the escrow comes back after the wait). */
+    suspend fun askForAdminKey(passphrase: String, webauthn: com.flagshipserver.app.keystore.WebAuthnProvider): AdminKeyAsk {
+        val user = username()?.lowercase() ?: return AdminKeyAsk.Failed(FSStrings.get(R.string.akrec_failed))
+        return try {
+            val ceremony = object : com.flagshipserver.app.keystore.CloudRecoveryEnrollment.PasskeyCeremony {
+                override suspend fun create(username: String, prfEvalInput: ByteArray): Pair<String, ByteArray> = throw IllegalStateException("no passkey is made here")
+                override suspend fun assert(credentialId: String, prfEvalInput: ByteArray): ByteArray = webauthn.prfAssertWithSalt(credentialId, prfEvalInput)
+                override suspend fun assertForRecovery(credentialId: String, prfEvalInput: ByteArray, challenge: String): Pair<ByteArray, String?> =
+                    webauthn.prfAssertWithChallenge(credentialId, prfEvalInput, challenge)
+            }
+            val r = com.flagshipserver.app.keystore.CloudRecoveryEnrollment.restore(server, ceremony, user, passphrase, now())
+            r.umkSeed.fill(0)
+            val wrapKey = r.adminRootWrapKey ?: return AdminKeyAsk.NoEscrow
+            val proof = r.recoveryProofToken ?: return AdminKeyAsk.Failed(FSStrings.get(R.string.akrec_failed))
+            com.flagshipserver.app.keystore.AdminKeyRecoveryService.begin(server, user, wrapKey, proof, r.adminRootDigestHex)
+                ?: return AdminKeyAsk.Failed(FSStrings.get(R.string.akrec_failed))
+            loadAdminKeyRecovery()
+            AdminKeyAsk.Started
+        } catch (t: Throwable) {
+            AdminKeyAsk.Failed(UserErrorText.of(t, FSStrings.get(R.string.akrec_failed)))
+        }
+    }
+
+    suspend fun cancelAdminKeyRecovery() {
+        val user = username() ?: return
+        runCatching { com.flagshipserver.app.keystore.AdminKeyRecoveryService.cancel(server, user) }
+        loadAdminKeyRecovery()
+    }
+
+    /** After the wait: the root on this phone. The screen then opens the change with the lost device removed. */
+    suspend fun finishAdminKeyRecovery(): String? {
+        val user = username() ?: return FSStrings.get(R.string.akrec_failed)
+        return try {
+            com.flagshipserver.app.keystore.AdminKeyRecoveryService.finish(server, user)
+            null
+        } catch (t: Throwable) {
+            loadAdminKeyRecovery()
+            UserErrorText.of(t, FSStrings.get(R.string.akrec_failed))
+        }
+    }
+
+    suspend fun rejectAdminKeyRecovery(s: com.flagshipserver.app.core.AdminKeyRecovery.Status): String? {
+        val user = username() ?: return FSStrings.get(R.string.couldnt_reject_the_recovery_try_again)
+        return try {
+            com.flagshipserver.app.keystore.AdminKeyRecoveryService.veto(server, user, s)
+            loadAdminKeyRecovery()
+            null
+        } catch (t: Throwable) {
+            UserErrorText.of(t, FSStrings.get(R.string.couldnt_reject_the_recovery_try_again))
+        }
+    }
+
     /** What "Remove from account" ended in (docs/revocation-ui.md). A later "Could someone else unlock this
      *  device?" step slots in before [removeFromAccount] without changing its callers. */
     sealed interface RemoveOutcome {

@@ -126,7 +126,7 @@ class RotateAccountKeyViewModel(
     private fun s(id: Int, vararg a: Any) = FSStrings.get(id, *a)
 
     /** Check the account can change its key now, and work out who keeps it. One unlock prompt. */
-    suspend fun prepare(removedDeviceId: String) {
+    suspend fun prepare(removedDeviceId: String, removedHoldsRoot: Boolean = false) {
         _phase.value = Phase.Checking
         try {
             if (!keys.hasAdminRoot()) { _phase.value = Phase.Unavailable(s(R.string.akr_needs_admin_device)); return }
@@ -150,7 +150,7 @@ class RotateAccountKeyViewModel(
                 strict = keys.strict(username)
                 val names = AccountDeviceNames.names(dir, username, umk)
                 val devices = AccountKeyRotationFlow.devices(dir, username, { d -> names[d.deviceId] ?: d.supportCode }, now())
-                val p = AccountKeyRotationFlow.plan(devices, deviceId, removedDeviceId, umk, username, strict)
+                val p = AccountKeyRotationFlow.plan(devices, deviceId, removedDeviceId, umk, username, strict, removedHoldsRoot)
                 recoveryOn = runCatching { server.hasCloudRecovery(username) }.getOrDefault(false)
                 plan = p
                 directory = dir

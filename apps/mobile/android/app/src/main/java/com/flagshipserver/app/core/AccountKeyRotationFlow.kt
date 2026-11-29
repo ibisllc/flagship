@@ -55,9 +55,11 @@ object AccountKeyRotationFlow {
         val removed: Device,
         val kept: List<Device>,
         val excluded: List<Excluded>,
+        /** The removed device held the bare admin root (lost, the root recovered from the escrow): it rotates too. */
+        val removedHoldsRoot: Boolean = false,
     ) {
-        /** The removed device may hold the admin root (an admin's grant): the root changes first. */
-        val removedHeldAdminKey: Boolean get() = removed.isAdministrator
+        /** The removed device may hold the admin root (an admin's grant, or the bare root): the root changes first. */
+        val removedHeldAdminKey: Boolean get() = removedHoldsRoot || removed.isAdministrator
         val keptDevices: List<KeptDevice> get() = kept.map { KeptDevice(it.deviceId, it.devicePubHex) }
     }
 
@@ -84,7 +86,7 @@ object AccountKeyRotationFlow {
      * holds the old UMK can sign as it); under strict a device without a receive key goes (it can only be reached
      * with a classical seal). This device stays and must hold a random key.
      */
-    fun plan(devices: List<Device>, selfId: String, removedId: String, oldUmk: ByteArray, username: String, strict: Boolean): Plan {
+    fun plan(devices: List<Device>, selfId: String, removedId: String, oldUmk: ByteArray, username: String, strict: Boolean, removedHoldsRoot: Boolean = false): Plan {
         val self = devices.firstOrNull { it.deviceId == selfId.lowercase() } ?: throw PlanException("self-not-active")
         val removed = devices.firstOrNull { it.deviceId == removedId.lowercase() } ?: throw PlanException("removed-not-active")
         if (self.deviceId == removed.deviceId) throw PlanException("removing-self")
@@ -99,7 +101,7 @@ object AccountKeyRotationFlow {
                 else -> kept += d
             }
         }
-        return Plan(self, removed, kept.sortedBy { it.createdAt }, excluded)
+        return Plan(self, removed, kept.sortedBy { it.createdAt }, excluded, removedHoldsRoot)
     }
 
     /** The admin root that signs the hop: the current one, or (when the removed device may hold it) a new one. */

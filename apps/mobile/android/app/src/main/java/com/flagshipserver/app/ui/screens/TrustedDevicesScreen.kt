@@ -179,6 +179,8 @@ fun TrustedDevicesScreen(nav: NavController) {
             snapshot = pendingRePair,
             onFinalize = { completesAt -> nav.navigate("replace-finalize/$completesAt") },
         )
+        // Recovering the admin key after its device is lost (docs/account-key-rotation.md).
+        AdminKeyRecoveryCard(vm, nav, (state as? TrustedDevicesViewModel.State.Loaded)?.devices.orEmpty())
         keyProgress?.takeIf { !it.complete }?.let { p ->
             AccountKeyProgressCard(p, onRetry = { scope.launch { vm.loadKeyProgress(app.pods.value) { pod -> podClients.screens(pod) } } })
         }

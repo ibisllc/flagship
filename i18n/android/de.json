@@ -4471,5 +4471,22 @@
   "qs_devices_need_record": "%1$s deiner Geräte brauchen noch ihren Post-Quanten-Eintrag. Öffne Flagship auf einem Admin-Telefon oder -Tablet, das deinen Admin-Schlüssel hat.",
   "qs_turn_on_now": "Jetzt einschalten",
   "qs_turned_on_default": "Der Post-Quanten-Schutz ist an. Browser und KI-Anbieter bleiben mit klassischem Schutz erreichbar.",
-  "qs_browser_classical_exception": "Ein Browser erreicht deine Server mit klassischem Schutz: Server mit Post-Quanten-Schutz lassen Browser als gekennzeichnete Ausnahme zu. Die Flagship-App hat Post-Quanten-Schutz."
+  "qs_browser_classical_exception": "Ein Browser erreicht deine Server mit klassischem Schutz: Server mit Post-Quanten-Schutz lassen Browser als gekennzeichnete Ausnahme zu. Die Flagship-App hat Post-Quanten-Schutz.",
+  "akrec_reject_reason": "Wiederherstellung des Admin-Schlüssels ablehnen",
+  "akrec_failed": "Der Admin-Schlüssel konnte nicht wiederhergestellt werden. Versuche es erneut.",
+  "akrec_waiting_title": "Admin-Schlüssel wird wiederhergestellt",
+  "akrec_waiting_line": "Der Admin-Schlüssel kommt am %1$s zurück, außer ein Admin-Gerät lehnt ab.",
+  "akrec_ready_line": "Die Wartezeit ist vorbei. Schließe ab, um das verlorene Gerät zu entfernen und den Kontoschlüssel und den Admin-Schlüssel zu ändern.",
+  "akrec_finish": "Abschließen",
+  "akrec_cancel": "Wiederherstellung stoppen",
+  "akrec_vetoed_line": "Ein Admin-Gerät hat die Wiederherstellung des Admin-Schlüssels abgelehnt.",
+  "akrec_review_title": "Ein Gerät möchte den Admin-Schlüssel wiederherstellen",
+  "akrec_review_line": "Wenn niemand ablehnt, erhält dieses Gerät am %1$s den Admin-Schlüssel und kann dann deine anderen Geräte entfernen.",
+  "akrec_reject": "Ablehnen",
+  "akrec_entry": "Gerät mit dem Admin-Schlüssel verloren?",
+  "akrec_entry_line": "Hol dir den Admin-Schlüssel aus deiner Cloud-Wiederherstellung zurück. Er kommt nach einer Wartezeit von 3 Tagen zurück, die jedes Admin-Gerät stoppen kann; danach wird das verlorene Gerät entfernt und die Schlüssel werden geändert.",
+  "akrec_start": "Admin-Schlüssel wiederherstellen",
+  "akrec_no_escrow_title": "Deine Cloud-Wiederherstellung hat keine Kopie des Admin-Schlüssels",
+  "akrec_no_escrow_line": "Kein Gerät kann einen neuen Admin-Schlüssel erstellen: Ein Admin-Gerät kann es absichtlich nicht, damit ein gestohlenes Telefon dein Konto nie übernehmen kann. Deine Server und Apps laufen weiter, und Admin-Geräte können alles außer den Kontoschlüssel oder den Admin-Schlüssel zu ändern und Admins hinzuzufügen oder zu entfernen. Du kannst das verlorene Gerät aus dem Konto entfernen, aber der Admin-Schlüssel darauf funktioniert auf deinen Servern weiter. Um es endgültig auszuschließen, finde das Gerät oder zieh deine Server in ein neues Konto um: Sichere jeden Server und stelle ihn im neuen Konto wieder her.",
+  "akrec_choose_lost": "Welches Gerät hast du verloren?"
 }

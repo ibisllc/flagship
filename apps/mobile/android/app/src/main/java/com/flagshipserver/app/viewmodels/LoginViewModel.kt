@@ -172,6 +172,11 @@ class LoginViewModel(
      *  recovered device. Null when the account never escrowed one. */
     private var recoveredAdminRootSeed: ByteArray? = null
 
+    /** `.com` held the admin-root escrow back: the passkey's wrap key for it and the digest the record names, so the
+     *  request for it goes out once the account is installed (docs/account-key-rotation.md). */
+    private var adminRootWrapKey: ByteArray? = null
+    private var adminRootDigestHex: String? = null
+
     /** MULTI second factor captured by [submitSecondFactor], threaded
      *  into the re-pair `totpProof`. */
     private var secondFactor: RePairInitiateRequest.TotpProof? = null
@@ -232,6 +237,8 @@ class LoginViewModel(
             recoveredSeed = result.umkSeed
             recoveredAcmeScalar = result.acmeScalar
             recoveredAdminRootSeed = result.adminRootSeed
+            adminRootWrapKey = result.adminRootWrapKey
+            adminRootDigestHex = result.adminRootDigestHex
             // The credential for the re-pair this may lead to: `.com`'s
             // attestation that the unwrap above was passphrase-gated.
             recoveryProofToken = result.recoveryProofToken
@@ -402,6 +409,13 @@ class LoginViewModel(
                 try {
                     Keystore.importAdminRoot(seed)
                 } catch (_: Throwable) { /* recoverable via a surviving admin device */ }
+            }
+            // 1d. The admin root `.com` held back: ask for it now, while the recovery proof is fresh. It comes back after
+            //     a wait any admin device can stop (Trusted devices shows it). Best effort.
+            val wrapKey = adminRootWrapKey
+            val proof = recoveryProofToken
+            if (wrapKey != null && proof != null) {
+                com.flagshipserver.app.keystore.AdminKeyRecoveryService.begin(server, username, wrapKey, proof, adminRootDigestHex)
             }
 
             // 2. Recovery Phase A vs B (single-device only) — the decision

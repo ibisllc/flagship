@@ -55,7 +55,7 @@ import com.flagshipserver.app.viewmodels.RotateAccountKeyViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-fun RotateAccountKeyScreen(nav: NavController, removedDeviceId: String) {
+fun RotateAccountKeyScreen(nav: NavController, removedDeviceId: String, removedHoldsRoot: Boolean = false) {
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
     val podClients = LocalPodClients.current
@@ -78,7 +78,7 @@ fun RotateAccountKeyScreen(nav: NavController, removedDeviceId: String) {
     val phase = vm.phase.collectAsState().value
     val progress = vm.progress.collectAsState().value
     val scope = rememberCoroutineScope()
-    LaunchedEffect(removedDeviceId) { if (vm.phase.value == RotateAccountKeyViewModel.Phase.Idle) vm.prepare(removedDeviceId) }
+    LaunchedEffect(removedDeviceId) { if (vm.phase.value == RotateAccountKeyViewModel.Phase.Idle) vm.prepare(removedDeviceId, removedHoldsRoot) }
 
     FSScreen(title = stringResource(R.string.akr_change_account_key), onBack = { nav.popBackStack() }) {
         when (phase) {

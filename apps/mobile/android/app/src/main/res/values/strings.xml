@@ -4481,4 +4481,21 @@
     <string name="qs_turn_on_now">Turn on now</string>
     <string name="qs_turned_on_default">Quantum-safe protection is on. Browsers and AI providers stay reachable with classical protection.</string>
     <string name="qs_browser_classical_exception">A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.</string>
+    <string name="akrec_reject_reason">Reject the recovery of the admin key</string>
+    <string name="akrec_failed">The admin key could not be recovered. Try again.</string>
+    <string name="akrec_waiting_title">Recovering the admin key</string>
+    <string name="akrec_waiting_line">The admin key comes back on %1$s, unless an admin device rejects it.</string>
+    <string name="akrec_ready_line">The wait is over. Finish to remove the lost device and change the account key and the admin key.</string>
+    <string name="akrec_finish">Finish</string>
+    <string name="akrec_cancel">Stop the recovery</string>
+    <string name="akrec_vetoed_line">An admin device rejected the recovery of the admin key.</string>
+    <string name="akrec_review_title">A device asked to recover the admin key</string>
+    <string name="akrec_review_line">If nobody rejects it, that device gets the admin key on %1$s and can then remove your other devices.</string>
+    <string name="akrec_reject">Reject</string>
+    <string name="akrec_entry">Lost the device with the admin key?</string>
+    <string name="akrec_entry_line">Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.</string>
+    <string name="akrec_start">Recover the admin key</string>
+    <string name="akrec_no_escrow_title">Your cloud recovery has no copy of the admin key</string>
+    <string name="akrec_no_escrow_line">No device can make a new admin key: an admin device can\'t, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.</string>
+    <string name="akrec_choose_lost">Which device did you lose?</string>
 </resources>

@@ -1025,6 +1025,8 @@ object Keystore {
     private const val KEY_PENDING_ROTATION = "account.key.pending"
     private const val KEY_SERVER_REKEYS = "serverRekeys.v1"
     private const val KEY_IDENTITY_ROLLOVERS = "identity_rollovers"
+    /** This phone's admin-key recovery request (docs/account-key-rotation.md "Lost the device that held the admin key"). */
+    private const val KEY_ADMIN_KEY_RECOVERY = "admin_key_recovery"
     private const val KEY_DISK_RESEAL = "diskKeyReseal.v1"
     private const val KEY_REKEY_WATCH = "serverRekeyWatch.v1"
     private const val KEY_DEVICE_KEY_MIGRATED = "account.device.key.random"
@@ -1126,6 +1128,14 @@ object Keystore {
 
     /** The identity rollovers done for the newest account-key change (docs/account-key-rotation.md "Other owners' servers"). */
     fun identityRolloverState(): String? = requirePrefs().getString(pkey(KEY_IDENTITY_ROLLOVERS), null)
+
+    fun adminKeyRecoveryState(): String? = requirePrefs().getString(pkey(KEY_ADMIN_KEY_RECOVERY), null)
+
+    fun setAdminKeyRecoveryState(json: String?) {
+        val e = requirePrefs().edit()
+        if (json == null) e.remove(pkey(KEY_ADMIN_KEY_RECOVERY)) else e.putString(pkey(KEY_ADMIN_KEY_RECOVERY), json)
+        e.commit()
+    }
 
     fun setIdentityRolloverState(json: String?) {
         val e = requirePrefs().edit()

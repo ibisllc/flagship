@@ -4471,5 +4471,22 @@
   "qs_devices_need_record": "%1$s de vos appareils ont encore besoin de leur enregistrement post-quantique. Ouvrez Flagship sur un téléphone ou une tablette administrateur qui détient votre clé administrateur.",
   "qs_turn_on_now": "Activer maintenant",
   "qs_turned_on_default": "La protection post-quantique est activée. Les navigateurs et les fournisseurs d’IA restent joignables avec une protection classique.",
-  "qs_browser_classical_exception": "Un navigateur atteint vos serveurs avec une protection classique : les serveurs à protection post-quantique acceptent les navigateurs comme exception signalée. L'app Flagship a une protection post-quantique."
+  "qs_browser_classical_exception": "Un navigateur atteint vos serveurs avec une protection classique : les serveurs à protection post-quantique acceptent les navigateurs comme exception signalée. L'app Flagship a une protection post-quantique.",
+  "akrec_reject_reason": "Refuser la récupération de la clé d'administration",
+  "akrec_failed": "La clé d'administration n'a pas pu être récupérée. Réessayez.",
+  "akrec_waiting_title": "Récupération de la clé d'administration",
+  "akrec_waiting_line": "La clé d'administration revient le %1$s, sauf si un appareil administrateur refuse.",
+  "akrec_ready_line": "L'attente est terminée. Terminez pour retirer l'appareil perdu et changer la clé du compte et la clé d'administration.",
+  "akrec_finish": "Terminer",
+  "akrec_cancel": "Arrêter la récupération",
+  "akrec_vetoed_line": "Un appareil administrateur a refusé la récupération de la clé d'administration.",
+  "akrec_review_title": "Un appareil a demandé à récupérer la clé d'administration",
+  "akrec_review_line": "Si personne ne refuse, cet appareil reçoit la clé d'administration le %1$s et peut ensuite retirer vos autres appareils.",
+  "akrec_reject": "Refuser",
+  "akrec_entry": "Vous avez perdu l'appareil qui détient la clé d'administration ?",
+  "akrec_entry_line": "Récupérez la clé d'administration depuis votre récupération dans le cloud. Elle revient après une attente de 3 jours, que tout appareil administrateur peut arrêter ; ensuite, l'appareil perdu est retiré et les clés sont changées.",
+  "akrec_start": "Récupérer la clé d'administration",
+  "akrec_no_escrow_title": "Votre récupération dans le cloud n'a pas de copie de la clé d'administration",
+  "akrec_no_escrow_line": "Aucun appareil ne peut créer une nouvelle clé d'administration : un appareil administrateur ne le peut pas, à dessein, pour qu'un téléphone volé ne puisse jamais prendre votre compte. Vos serveurs et vos apps continuent de fonctionner, et les appareils administrateurs peuvent tout faire sauf changer la clé du compte ou la clé d'administration et ajouter ou retirer des administrateurs. Vous pouvez retirer l'appareil perdu du compte, mais la clé d'administration qu'il détient fonctionne toujours sur vos serveurs. Pour l'écarter définitivement, retrouvez l'appareil ou déplacez vos serveurs vers un nouveau compte : sauvegardez chaque serveur et restaurez-le dans le nouveau compte.",
+  "akrec_choose_lost": "Quel appareil avez-vous perdu ?"
 }

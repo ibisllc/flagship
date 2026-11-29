@@ -4470,5 +4470,22 @@
   "qs_devices_need_record": "你有 %1$s 台设备仍需要抗量子记录。请在持有管理员密钥的管理员手机或平板电脑上打开 Flagship。",
   "qs_turn_on_now": "立即开启",
   "qs_turned_on_default": "抗量子保护已开启。浏览器和 AI 提供商继续以传统保护访问。",
-  "qs_browser_classical_exception": "浏览器以传统保护连接你的服务器：抗量子服务器将浏览器作为已标明的例外允许。Flagship 应用是抗量子的。"
+  "qs_browser_classical_exception": "浏览器以传统保护连接你的服务器：抗量子服务器将浏览器作为已标明的例外允许。Flagship 应用是抗量子的。",
+  "akrec_reject_reason": "拒绝管理员密钥的恢复",
+  "akrec_failed": "无法恢复管理员密钥。请重试。",
+  "akrec_waiting_title": "正在恢复管理员密钥",
+  "akrec_waiting_line": "除非有管理员设备拒绝，管理员密钥将于 %1$s 取回。",
+  "akrec_ready_line": "等待已结束。完成后将移除丢失的设备，并更换账户密钥和管理员密钥。",
+  "akrec_finish": "完成",
+  "akrec_cancel": "停止恢复",
+  "akrec_vetoed_line": "一台管理员设备拒绝了管理员密钥的恢复。",
+  "akrec_review_title": "有设备请求恢复管理员密钥",
+  "akrec_review_line": "如果无人拒绝，该设备将于 %1$s 获得管理员密钥，随后可以移除你的其他设备。",
+  "akrec_reject": "拒绝",
+  "akrec_entry": "丢失了持有管理员密钥的设备？",
+  "akrec_entry_line": "从云恢复中取回管理员密钥。需等待 3 天，期间任何管理员设备都可以阻止；之后会移除丢失的设备并更换密钥。",
+  "akrec_start": "恢复管理员密钥",
+  "akrec_no_escrow_title": "你的云恢复中没有管理员密钥的副本",
+  "akrec_no_escrow_line": "没有设备能创建新的管理员密钥：管理员设备也不能，这是有意的设计，这样被盗的手机永远无法接管你的账户。你的服务器和应用会继续运行，管理员设备仍可执行除更换账户密钥或管理员密钥、添加或移除管理员以外的所有操作。你可以将丢失的设备从账户中移除，但它持有的管理员密钥在你的服务器上仍然有效。要彻底排除它，请找到该设备，或将服务器迁移到新账户：备份每台服务器，并在新账户中恢复。",
+  "akrec_choose_lost": "你丢失的是哪台设备？"
 }

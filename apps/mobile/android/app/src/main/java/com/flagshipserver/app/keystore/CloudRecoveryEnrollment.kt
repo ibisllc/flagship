@@ -155,6 +155,10 @@ object CloudRecoveryEnrollment {
          *  the account never escrowed one. The caller re-establishes admin via
          *  Keystore.importAdminRoot. */
         val adminRootSeed: ByteArray? = null,
+        /** `.com` held the admin-root escrow back: this passkey's wrap key for it, kept for the release after the wait
+         *  (docs/account-key-rotation.md "Lost the device that held the admin key"), and the digest the record names. */
+        val adminRootWrapKey: ByteArray? = null,
+        val adminRootDigestHex: String? = null,
         /** `.com`'s attestation that this restore cleared the passphrase
          *  gate. The caller carries it into a follow-on re-pair, which
          *  `.com` refuses without a credential. Null on a deployment
@@ -206,7 +210,7 @@ object CloudRecoveryEnrollment {
         // unwrap if `.com` returned a different one (swapped, dropped or added). A legacy record has
         // no such signature; it is recovered but reported as carrying unsigned extras.
         fetched.signed?.let { signed ->
-            val bad = signed.claim.ciphertextMismatch(fetched.wrappedUmk, fetched.wrappedAdminRoot, fetched.wrappedAcmeAccountKey)
+            val bad = signed.claim.ciphertextMismatch(fetched.wrappedUmk, fetched.wrappedAdminRoot, fetched.wrappedAcmeAccountKey, fetched.adminRootHeldBack)
             if (bad != null) {
                 throw ValidationError("The stored recovery record does not match its signed digest ($bad); refusing to unwrap it.")
             }
@@ -248,6 +252,8 @@ object CloudRecoveryEnrollment {
             umkSeed = umkSeed,
             acmeScalar = acmeScalar,
             adminRootSeed = adminRootSeed,
+            adminRootWrapKey = if (fetched.adminRootHeldBack) AdminRootEscrow.wrapKey(prfSecret) else null,
+            adminRootDigestHex = fetched.signed?.claim?.adminRoot?.digestHex,
             recoveryProofToken = fetched.recoveryProof?.token,
             recordWasLegacy = fetched.signed == null,
             passkeyLegacy = fetched.passkeyLegacy == true,

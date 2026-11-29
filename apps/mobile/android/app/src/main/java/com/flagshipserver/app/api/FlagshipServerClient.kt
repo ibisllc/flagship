@@ -157,6 +157,9 @@ interface FlagshipServerClient {
     suspend fun putAdminRootAttestation(username: String, body: JsonObject): Unit = error("account key rotation unavailable")
     /** GET /api/username/:u: the IRK, admin root and key epoch `.com` holds. */
     suspend fun accountKeyState(username: String): AccountKeyStateRecord = error("account key state unavailable")
+    /** `/api/users/:u/admin-root-recovery[/veto|cancel|release]` (docs/account-key-rotation.md): the status and body. */
+    suspend fun adminRootRecoveryCall(method: String, path: String, body: JsonObject?): Pair<Int, JsonObject?> =
+        error("admin key recovery unavailable")
 
     /** Account-level audit log surfaced via /api/users/:u/audit. Used
      *  by the Activity feed to render device-disconnect / device-
@@ -1460,6 +1463,8 @@ data class GatedRecoveryEnvelope(
     // Slice D (D-3) — the escrowed admin master root, unwrapped on restore and
     // re-established via Keystore.importAdminRoot.
     val wrappedAdminRoot: String? = null,
+    /** On an account that pins an admin root `.com` holds the escrow back for a vetoable wait instead. */
+    val adminRootHeldBack: Boolean = false,
     val prfSaltHash: String? = null,
     val updatedAt: Long? = null,
     /** `.com`'s short-lived attestation that this fetch cleared the
@@ -1878,6 +1883,15 @@ class LiveFlagshipServerClient(
             "PUT", "$base/api/users/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/admin-root-attestation",
             body.toString().toByteArray(), "application/json; charset=utf-8", accept = setOf(200),
         )
+    }
+
+    override suspend fun adminRootRecoveryCall(method: String, path: String, body: JsonObject?): Pair<Int, JsonObject?> {
+        val r = transport.execute(
+            method, "$base$path", body?.toString()?.toByteArray(), if (body != null) "application/json; charset=utf-8" else null,
+            mapOf("cache-control" to "no-store"), accept = (200..599).toSet(),
+        )
+        val o = runCatching { transport.json.parseToJsonElement(r.body.decodeToString()) as? JsonObject }.getOrNull()
+        return r.status to o
     }
 
     override suspend fun accountKeyState(username: String): AccountKeyStateRecord {

@@ -92,6 +92,8 @@ class AccountKeyRotationFlowTest {
         assertEquals(listOf(selfId, phoneId), plan.kept.map { it.deviceId })
         assertEquals(listOf(webId to AccountKeyRotationFlow.ExcludeReason.DERIVED_KEY), plan.excluded.map { it.device.deviceId to it.reason })
         assertFalse(plan.removedHeldAdminKey)
+        // The lost device held the bare admin root (the root came back from the escrow): the root rotates too.
+        assertTrue(AccountKeyRotationFlow.plan(devices(), selfId, removedId, oldUmk, user, strict = false, removedHoldsRoot = true).removedHeldAdminKey)
     }
 
     @Test fun underStrictADeviceWithoutAReceiveKeyIsAddedAgain() {

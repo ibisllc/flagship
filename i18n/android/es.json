@@ -4471,5 +4471,22 @@
   "qs_devices_need_record": "%1$s de tus dispositivos aún necesitan su registro poscuántico. Abre Flagship en un teléfono o tableta de administrador que tenga tu clave de administrador.",
   "qs_turn_on_now": "Activar ahora",
   "qs_turned_on_default": "La protección poscuántica está activada. Los navegadores y los proveedores de IA siguen accesibles con protección clásica.",
-  "qs_browser_classical_exception": "Un navegador llega a tus servidores con protección clásica: los servidores con protección poscuántica admiten los navegadores como una excepción señalada. La app Flagship tiene protección poscuántica."
+  "qs_browser_classical_exception": "Un navegador llega a tus servidores con protección clásica: los servidores con protección poscuántica admiten los navegadores como una excepción señalada. La app Flagship tiene protección poscuántica.",
+  "akrec_reject_reason": "Rechazar la recuperación de la clave de administrador",
+  "akrec_failed": "No se pudo recuperar la clave de administrador. Inténtalo de nuevo.",
+  "akrec_waiting_title": "Recuperando la clave de administrador",
+  "akrec_waiting_line": "La clave de administrador vuelve el %1$s, salvo que un dispositivo administrador lo rechace.",
+  "akrec_ready_line": "La espera terminó. Finaliza para eliminar el dispositivo perdido y cambiar la clave de la cuenta y la de administrador.",
+  "akrec_finish": "Finalizar",
+  "akrec_cancel": "Detener la recuperación",
+  "akrec_vetoed_line": "Un dispositivo administrador rechazó la recuperación de la clave de administrador.",
+  "akrec_review_title": "Un dispositivo pidió recuperar la clave de administrador",
+  "akrec_review_line": "Si nadie lo rechaza, ese dispositivo recibe la clave de administrador el %1$s y después puede eliminar tus otros dispositivos.",
+  "akrec_reject": "Rechazar",
+  "akrec_entry": "¿Perdiste el dispositivo con la clave de administrador?",
+  "akrec_entry_line": "Recupera la clave de administrador desde tu recuperación en la nube. Vuelve tras una espera de 3 días, que cualquier dispositivo administrador puede detener; después se elimina el dispositivo perdido y se cambian las claves.",
+  "akrec_start": "Recuperar la clave de administrador",
+  "akrec_no_escrow_title": "Tu recuperación en la nube no tiene copia de la clave de administrador",
+  "akrec_no_escrow_line": "Ningún dispositivo puede crear una clave de administrador nueva: un dispositivo administrador no puede, a propósito, para que un teléfono robado nunca se haga con tu cuenta. Tus servidores y apps siguen funcionando, y los dispositivos administradores pueden hacer todo salvo cambiar la clave de la cuenta o la de administrador y añadir o quitar administradores. Puedes eliminar el dispositivo perdido de la cuenta, pero la clave de administrador que tiene sigue funcionando en tus servidores. Para dejarlo fuera del todo, encuentra el dispositivo o lleva tus servidores a una cuenta nueva: haz una copia de cada servidor y restáurala en la cuenta nueva.",
+  "akrec_choose_lost": "¿Qué dispositivo perdiste?"
 }
