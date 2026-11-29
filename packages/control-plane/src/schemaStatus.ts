@@ -191,6 +191,14 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0165",
   // Admin-key recovery requests: the escrowed admin root is released only after a wait any admin may veto.
   "0166",
+  // Push registrations with an empty provider token dropped (`.com` refuses them now).
+  "0167",
+  // A rename keeps the owner's signed order, so the box can follow it and devices learn the new name.
+  "0168",
+  // Where a renamed account's servers went, for a box that boots with the old name.
+  "0169",
+  // voi.ci comments and reposts.
+  "0170",
 ];
 
 export interface SchemaStatusDeps {
