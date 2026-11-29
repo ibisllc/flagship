@@ -95,10 +95,11 @@ describe("the renaming device re-signs the other devices' grants", () => {
       { grantId: "tablet", deviceId: "2".repeat(32), devicePubHex: "06".repeat(32), scopes: ["browse", "view-directory"], issuedAt: 2, expiresAt: 3 },
       { grantId: "after", deviceId: "3".repeat(32), devicePubHex: "07".repeat(32), scopes: ["browse"], issuedAt: 5_000, expiresAt: 9e12 },
     ];
-    const io = { ...h.io, listDeviceGrants: vi.fn(async () => listed) };
+    const io = { ...h.io, listDeviceGrants: vi.fn(async () => listed), resignServerOrder: vi.fn(async () => {}) };
     const out = await claimChosenName({ ...base, method: "code", code: "FLAG-AAAAA-BBBBB" }, io);
     expect(out).toEqual({ ok: true, name: "acme-tools" });
     expect(io.listDeviceGrants).toHaveBeenCalledWith("acme-tools");
+    expect(io.resignServerOrder).toHaveBeenCalledWith("fresh-poppy", "acme-tools");
     expect(h.calls.slice(4)).toEqual([
       "POST /api/users/acme-tools/device-grants",
       "POST /api/users/acme-tools/device-grants/revoke",

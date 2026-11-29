@@ -15,6 +15,7 @@ import { signedDirectoryFetch, updateAccountDisplayName, updateSelfDisplayName }
 import { decryptProfile, deriveAccountProfileKey, deriveDeviceDirectoryKey } from "../lib/accountMetadata.js";
 import { accountReadFetch, clearAccountReadTokens, mintAccountReadToken } from "../lib/accountRead.js";
 import { controlApex } from "../lib/apex.js";
+import { saveServerOrder, serverOrderOf } from "../lib/serverOrder.js";
 import {
   claimChosenName,
   clearNameChoice,
@@ -368,6 +369,10 @@ export async function liveChooseNameIo(session = getSession()) {
     async mintReadToken(newName) {
       clearAccountReadTokens();
       await mintAccountReadToken(newName).catch(() => null);
+    },
+    async resignServerOrder(oldName) {
+      const prev = serverOrderOf(oldName);
+      if (prev?.stks?.length) await saveServerOrder({ stks: prev.stks });
     },
     async listDeviceGrants(newName) {
       const r = await accountReadFetch(`${controlApex()}/api/users/${encodeURIComponent(newName)}/device-grants`, { cache: "no-store" }, { username: newName });

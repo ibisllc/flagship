@@ -380,6 +380,9 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
   // 5. Every other device's grant was signed over the old name too: sign each again under the new one, same key and
   //    scopes. An admin grant takes the admin root, any other the account key (as .com checks them).
   if (io.listDeviceGrants) await remintOtherDeviceGrants({ newName, deviceId, before: issuedAt }, io);
+  // 6. The server order names the account: `.com` dropped it with the rename, so the same order is signed again under
+  //    the new name. Best effort: without it the servers fall back to their default order until the next drag.
+  if (io.resignServerOrder) await io.resignServerOrder(oldName, newName).catch(() => null);
 }
 
 /** Re-signs, under `newName`, each live grant of another device issued before `before`. Returns how many. */
