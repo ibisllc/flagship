@@ -265,10 +265,14 @@ class MainActivity : FragmentActivity() {
         // about a hundred per app, and an unremoved one made a long-lived process
         // (many recreations) fail with TooManyRequestsException.
         val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) =
+            override fun onAvailable(network: android.net.Network) {
                 com.flagshipserver.app.core.LanDirectRegistry.shared.onNetworkChanged()
-            override fun onLost(network: android.net.Network) =
+                com.flagshipserver.app.core.overlay.UdpDirectRegistry.shared.onNetworkChanged()
+            }
+            override fun onLost(network: android.net.Network) {
                 com.flagshipserver.app.core.LanDirectRegistry.shared.onNetworkChanged()
+                com.flagshipserver.app.core.overlay.UdpDirectRegistry.shared.onNetworkChanged()
+            }
         }
         getSystemService(android.net.ConnectivityManager::class.java)?.let { cm ->
             runCatching { cm.registerDefaultNetworkCallback(networkCallback) }
@@ -364,6 +368,20 @@ class MainActivity : FragmentActivity() {
                             // admin device holds; other devices use the LAN part alone.
                             fetchV2 = { liveScreens.lanHintV2() },
                             authorityPubs = { listOfNotNull(Keystore.adminRootPubHex()?.let(com.flagshipserver.app.core.HexUtil::decode)) },
+                        )
+                        // The overlay's punched UDP path (docs/overlay-network.md §9), in the background: only the
+                        // device's own box, its candidates sent over the relayed TLS, never through `.com`.
+                        com.flagshipserver.app.core.overlay.UdpDirectRegistry.shared.refresh(
+                            box,
+                            boxKey,
+                            trust = com.flagshipserver.app.core.overlay.PeerTrust.OWN,
+                            post = { offer -> liveScreens.overlayPunch(offer) },
+                            echo = {
+                                runCatching {
+                                    val req = okhttp3.Request.Builder().url("${com.flagshipserver.app.core.Endpoints.controlBaseUrl}/api/services/endpoints").build()
+                                    okHttp.newCall(req).execute().use { r -> r.body?.string()?.let { b -> com.flagshipserver.app.core.overlay.udpEchoEndpoints(b) } }
+                                }.getOrNull().orEmpty()
+                            },
                         )
                     }
                 }

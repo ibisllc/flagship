@@ -163,6 +163,14 @@ class LiveScreensClient(
             json.encodeToString(com.flagshipserver.app.core.DirectAccess.SignedOrder.serializer(), signed).toByteArray(),
         )
 
+    override suspend fun overlayPunch(offer: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? =
+        request(
+            com.flagshipserver.app.core.overlay.OverlayPunch.PATH,
+            kotlinx.serialization.json.JsonElement.serializer(),
+            "POST",
+            kotlinx.serialization.json.JsonObject(mapOf("offer" to offer)).toString().toByteArray(),
+        )
+
     override suspend fun strangerDirect(): com.flagshipserver.app.core.overlay.OverlayStranger.View =
         request(com.flagshipserver.app.core.overlay.OverlayStranger.PATH, com.flagshipserver.app.core.overlay.OverlayStranger.View.serializer())
 

@@ -29,7 +29,7 @@ object RelayPathProvider : PeerPathProvider {
 }
 
 class PeerTransport(
-    private val providers: List<PeerPathProvider> = listOf(LanDirectPathProvider(), RelayPathProvider),
+    private val providers: List<PeerPathProvider> = listOf(LanDirectPathProvider(), UdpDirectPathProvider(), RelayPathProvider),
     /** The only peers routed today are the device's own boxes and its shares' (hints come only from them). */
     private val trustOf: (String) -> PeerTrust = { PeerTrust.OWN },
     private val strangerDirectOptIn: () -> Boolean = { false },

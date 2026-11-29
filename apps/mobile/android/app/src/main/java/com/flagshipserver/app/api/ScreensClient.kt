@@ -438,6 +438,9 @@ interface ScreensClient {
     suspend fun directAccess(): com.flagshipserver.app.core.DirectAccess.View =
         throw ScreensError.NotImplemented("direct access")
 
+    /** `POST /api/screens/overlay/punch` with `{offer}` (docs/overlay-network.md §9.2): the box's answer, or null. */
+    suspend fun overlayPunch(offer: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? = null
+
     /** `GET /api/screens/overlay/stranger-direct` (docs/overlay-network.md §10). A box from before answers 404. */
     suspend fun strangerDirect(): com.flagshipserver.app.core.overlay.OverlayStranger.View =
         throw ScreensError.NotImplemented("direct paths for strangers")

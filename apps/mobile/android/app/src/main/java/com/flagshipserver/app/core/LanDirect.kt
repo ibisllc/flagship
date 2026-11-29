@@ -24,6 +24,8 @@ package com.flagshipserver.app.core
 import com.flagshipserver.app.R
 import com.flagshipserver.app.core.overlay.LanDirectPathProvider
 import com.flagshipserver.app.core.overlay.PeerTransport
+import com.flagshipserver.app.core.overlay.UdpDirectPathProvider
+import com.flagshipserver.app.core.overlay.UdpDirectRegistry
 import com.flagshipserver.app.core.overlay.RelayPathProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -293,7 +295,7 @@ private fun normalized(address: String): String =
 class LanDirectDns(
     registry: LanDirectRegistry = LanDirectRegistry.shared,
     private val delegate: Dns = Dns.SYSTEM,
-    private val transport: PeerTransport = PeerTransport(listOf(LanDirectPathProvider(registry), RelayPathProvider)),
+    private val transport: PeerTransport = PeerTransport(listOf(LanDirectPathProvider(registry), UdpDirectPathProvider(), RelayPathProvider)),
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
         val lan = transport.directAddressFor(hostname) ?: return delegate.lookup(hostname)
@@ -316,6 +318,7 @@ class LanDirectDns(
  */
 class LanAwareSocketFactory(
     private val registry: LanDirectRegistry = LanDirectRegistry.shared,
+    private val udp: UdpDirectRegistry = UdpDirectRegistry.shared,
     private val lanConnectTimeoutMs: Int = LAN_CONNECT_TIMEOUT_MS,
     private val delegate: SocketFactory = SocketFactory.getDefault(),
 ) : SocketFactory() {
@@ -335,6 +338,12 @@ class LanAwareSocketFactory(
     private inner class LanAwareSocket : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
             val address = (endpoint as? InetSocketAddress)?.address?.hostAddress
+            // The overlay's punched path (docs/overlay-network.md §9): the box's overlay address is a name for the
+            // loopback bridge into its QUIC connection; the TLS inside is the box's own, pinned as always.
+            if (address != null && udp.isOverlayRoute(address)) {
+                val port = udp.bridgePortFor(address) ?: throw java.net.ConnectException("no punched path to $address")
+                return super.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), if (timeout == 0) lanConnectTimeoutMs else minOf(timeout, lanConnectTimeoutMs))
+            }
             val lan = address != null && LanHint.isLanAddress(address.substringBefore('%'))
             val direct = address != null && !lan && registry.isDirectAddress(address)
             if (address == null || (!lan && !direct)) {
@@ -370,6 +379,7 @@ class LanAwareSocketFactory(
  */
 class LanDirectFallbackInterceptor(
     private val registry: LanDirectRegistry = LanDirectRegistry.shared,
+    private val udp: UdpDirectRegistry = UdpDirectRegistry.shared,
 ) : Interceptor {
     companion object {
         fun failedBeforeDelivery(e: IOException): Boolean =
@@ -382,11 +392,13 @@ class LanDirectFallbackInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val host = request.url.host
-        if (registry.provenAddressFor(host) == null) return chain.proceed(request)
+        val viaUdp = registry.provenAddressFor(host) == null && udp.overlayAddressFor(host) != null
+        if (registry.provenAddressFor(host) == null && !viaUdp) return chain.proceed(request)
         return try {
             chain.proceed(request)
         } catch (e: IOException) {
-            registry.markFailed(host, e.javaClass.simpleName)
+            // The same resend rule for a punched path that died mid-request (a network change behind a restrictive NAT).
+            if (viaUdp) udp.markFailed(host) else registry.markFailed(host, e.javaClass.simpleName)
             if (!failedBeforeDelivery(e) && request.method !in READS) throw e
             chain.proceed(request)
         }
