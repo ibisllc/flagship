@@ -350,11 +350,14 @@ over once "let's start 0.5" is said.
 - Payments step 6 (the Monero view wallet, after the accountant's advice) and step 7 (paid marketplace apps, 10% cut).
 - WireGuard full tunnel for the outbound proxy.
 - OHTTP for every box's setup, and the OHTTP client in the initramfs.
-- **Answering while locked from a killed app (owner, 2026-11-21).** "Answer calls while Flagship is locked" works only
-  while the app process is alive: VoiciCenter, AppState and the phone route are built by MainActivity, so a call push
-  that cold-starts the process finds no call key (VoiciCenter.shared is null) and falls back to "Unlock to answer".
-  Build the call path from the push itself (Android FlagshipFcmService, iOS PushKit) without the main screen; test
-  with the process killed (`adb shell am kill`) on both phones.
+- ~~**Answering while locked from a killed app (owner, 2026-11-21).**~~ Done (2026-11-28). Android: a call push
+  builds the call path itself (`AppRuntime.prepareCalls`, shared with MainActivity; FCM and UnifiedPush both go
+  through `PushMessageHandler`); `ColdCallPushTest` (Robolectric, no Activity) and an emulator run with the app
+  killed (`am kill`, push from the debug-only `GymPushReceiver`): Telecom rings with the full-screen notification,
+  the call key joins, no key gives "Unlock to answer". iOS: `receiveCallPush` reports every VoIP push to CallKit
+  first (none where CallKit is off), the locked call key answers, and a cold launch mints the route's read token
+  for the ringing call's account; `VoiciColdCallPushTests`. Still needs real phones: a call from a killed app on a
+  locked iPhone (PushKit can't be simulated) and on an Android phone with FCM, audio end to end.
 
 ## Reassess at the start of 0.5
 
