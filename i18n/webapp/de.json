@@ -4133,5 +4133,14 @@
   "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "Diese Personen sind beigetreten, bevor sich dein Kontoname geändert hat, daher funktionieren ihre Links nicht mehr. Schicke jeder von ihnen eine neue Einladung.",
   "Send new invites to all": "Allen neue Einladungen schicken",
   "Link changed": "Link geändert",
-  "Send a new invite": "Neue Einladung schicken"
+  "Send a new invite": "Neue Einladung schicken",
+  "Google (Firebase Cloud Messaging)": "Google (Firebase Cloud Messaging)",
+  "Mozilla": "Mozilla",
+  "Apple": "Apple",
+  "Microsoft": "Microsoft",
+  "This browser's push service": "Der Push-Dienst dieses Browsers",
+  "Push service": "Push-Dienst",
+  "Keep Google out of your notifications": "Halte Google aus deinen Benachrichtigungen heraus",
+  "This browser receives them through Google. Google sees that a notification arrived and when, never what it says or which account. Firefox uses Mozilla's push service instead, and the Flagship app on Android can use a UnifiedPush app such as ntfy.": "Dieser Browser erhält sie über Google. Google sieht, dass eine Benachrichtigung ankam und wann, aber nie, was darin steht oder zu welchem Konto sie gehört. Firefox nutzt stattdessen den Push-Dienst von Mozilla, und die Flagship-App auf Android kann eine UnifiedPush-App wie ntfy nutzen.",
+  "UnifiedPush apps": "UnifiedPush-Apps"
 }

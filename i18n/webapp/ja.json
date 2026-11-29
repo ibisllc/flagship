@@ -4133,5 +4133,14 @@
   "These people joined before your account name changed, so their links stopped working. Send each of them a new invite.": "この人たちはアカウント名の変更前に参加したため、リンクが使えなくなりました。それぞれに新しい招待を送ってください。",
   "Send new invites to all": "全員に新しい招待を送る",
   "Link changed": "リンクが変更されました",
-  "Send a new invite": "新しい招待を送る"
+  "Send a new invite": "新しい招待を送る",
+  "Google (Firebase Cloud Messaging)": "Google（Firebase Cloud Messaging）",
+  "Mozilla": "Mozilla",
+  "Apple": "Apple",
+  "Microsoft": "Microsoft",
+  "This browser's push service": "このブラウザーのプッシュサービス",
+  "Push service": "プッシュサービス",
+  "Keep Google out of your notifications": "通知から Google を外す",
+  "This browser receives them through Google. Google sees that a notification arrived and when, never what it says or which account. Firefox uses Mozilla's push service instead, and the Flagship app on Android can use a UnifiedPush app such as ntfy.": "このブラウザーは Google 経由で通知を受け取ります。Google には通知が届いたことと時刻はわかりますが、内容やどのアカウントかは決してわかりません。Firefox は代わりに Mozilla のプッシュサービスを使い、Android の Flagship アプリは ntfy などの UnifiedPush アプリを使えます。",
+  "UnifiedPush apps": "UnifiedPush アプリ"
 }

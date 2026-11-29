@@ -1279,6 +1279,12 @@
             When this is off, nothing from Flagship is pushed to this device, so Apple and Google never see when your servers need you. You'll have to open Flagship to approve unlocks and see requests.
           </p>
           <div class="row mt-2"><span class="label">This browser</span><span class="pill" id="push-status">checking…</span></div>
+          <div class="row mt-2 hidden" id="push-service-row"><span class="label">Push service</span><span class="value" id="push-service"></span></div>
+          <div class="mt-2 hidden" id="push-google-out" data-testid="push-google-out">
+            <p class="weight-600">Keep Google out of your notifications</p>
+            <p class="note mt-1">This browser receives them through Google. Google sees that a notification arrived and when, never what it says or which account. Firefox uses Mozilla's push service instead, and the Flagship app on Android can use a UnifiedPush app such as ntfy.</p>
+            <a class="note mt-1" href="https://unifiedpush.org/users/distributors/" target="_blank" rel="noopener">UnifiedPush apps</a>
+          </div>
           <button id="push-enable" class="full-width mt-2" style="display: none;">Allow browser notifications</button>
         </div>
 

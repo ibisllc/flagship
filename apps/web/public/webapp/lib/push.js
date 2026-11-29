@@ -103,6 +103,41 @@ export async function webPushProviderToken() {
 }
 
 /**
+ * Which push service carries a Web Push subscription, from its endpoint's host: the browser picks it, not Flagship
+ * (Chrome and most Chromium browsers use Google's, Firefox Mozilla's, Safari Apple's, Edge Microsoft's).
+ */
+export function pushServiceOf(endpoint) {
+  let host = "";
+  try {
+    host = new URL(String(endpoint)).hostname.toLowerCase();
+  } catch {
+    return "other";
+  }
+  const under = (d) => host === d || host.endsWith(`.${d}`);
+  if (under("googleapis.com")) return "google";
+  if (under("mozilla.com")) return "mozilla";
+  if (under("push.apple.com")) return "apple";
+  if (under("notify.windows.com")) return "microsoft";
+  return "other";
+}
+
+/** The push service's name as Settings shows it. */
+export function pushServiceLabel(service) {
+  switch (service) {
+    case "google":
+      return tr("Google (Firebase Cloud Messaging)");
+    case "mozilla":
+      return tr("Mozilla");
+    case "apple":
+      return tr("Apple");
+    case "microsoft":
+      return tr("Microsoft");
+    default:
+      return tr("This browser's push service");
+  }
+}
+
+/**
  * Unsubscribe locally + tell .com to drop the token. The .com side
  * needs the tokenId; we fetch it from local storage if we kept it,
  * otherwise we just drop the push subscription and accept that the

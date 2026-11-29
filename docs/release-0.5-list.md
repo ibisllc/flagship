@@ -432,7 +432,11 @@ over once "let's start 0.5" is said.
   Until then `release/adapter-vetting-keys.json` is empty, so boxes keep community adapter lookup off. 0.4 shipped
   them unset on purpose.
 - ~~Fit release.sh~~ and ~~remove the VOICI_CALLS switch~~: done in 0.4 (`0.4/release-fit`, 2026-11-21; 32 steps).
-- **Make the Google-free push choice visible on Android** (owner, 2026-11-20). FCM is the default where Google Play
+- ~~**Make the Google-free push choice visible on Android**~~ done: Android since `2bb369b65` (Settings,
+  Notifications, "Push service" names UnifiedPush and its app, Google, or none; while it is Google, "Keep Google out of
+  your notifications" opens UnifiedPush's list of apps), and the webapp (C7, shell **v274**): the same line from the
+  subscription's endpoint (Google, Mozilla, Apple, Microsoft), and while it is Google the same why, Firefox or the
+  Android app with ntfy as the way out, and the link (`pushServiceOf`, `webappPushService.test.ts`). (owner, 2026-11-20). FCM is the default where Google Play
   services exist (0.4 sets up Firebase); a phone with a UnifiedPush distributor (ntfy, NextPush, Sunup) already uses
   it instead, even with Play services. Add a Settings line under notifications that says which service delivers
   pushes and, while it is Google, offers "Keep Google out of your notifications: install a UnifiedPush app such as

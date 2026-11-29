@@ -16833,5 +16833,41 @@
   "Send a new invite": {
     "en": "Send a new invite",
     "ctx": "webapp/views/service-access.js:1090"
+  },
+  "Google (Firebase Cloud Messaging)": {
+    "en": "Google (Firebase Cloud Messaging)",
+    "ctx": "webapp/lib/push.js:128"
+  },
+  "Mozilla": {
+    "en": "Mozilla",
+    "ctx": "webapp/lib/push.js:130"
+  },
+  "Apple": {
+    "en": "Apple",
+    "ctx": "webapp/lib/push.js:132"
+  },
+  "Microsoft": {
+    "en": "Microsoft",
+    "ctx": "webapp/lib/push.js:134"
+  },
+  "This browser's push service": {
+    "en": "This browser's push service",
+    "ctx": "webapp/lib/push.js:136"
+  },
+  "Push service": {
+    "en": "Push service",
+    "ctx": "webapp/index.html"
+  },
+  "Keep Google out of your notifications": {
+    "en": "Keep Google out of your notifications",
+    "ctx": "webapp/index.html"
+  },
+  "This browser receives them through Google. Google sees that a notification arrived and when, never what it says or which account. Firefox uses Mozilla's push service instead, and the Flagship app on Android can use a UnifiedPush app such as ntfy.": {
+    "en": "This browser receives them through Google. Google sees that a notification arrived and when, never what it says or which account. Firefox uses Mozilla's push service instead, and the Flagship app on Android can use a UnifiedPush app such as ntfy.",
+    "ctx": "webapp/index.html"
+  },
+  "UnifiedPush apps": {
+    "en": "UnifiedPush apps",
+    "ctx": "webapp/index.html"
   }
 }

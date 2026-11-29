@@ -1,5 +1,7 @@
 import {
   notificationPermission,
+  pushServiceLabel,
+  pushServiceOf,
   subscribeToWebPush,
   unsubscribeFromWebPush,
   webPushSupported,
@@ -357,13 +359,20 @@ async function refreshPushStatus() {
   }
   const perm = notificationPermission();
   let active = false;
+  let endpoint = null;
   try {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
     active = !!sub && perm === "granted";
+    endpoint = sub?.endpoint ?? null;
   } catch {
     active = false;
   }
+  // Which service carries this browser's notifications; while it is Google, the Google-free choices.
+  const service = on && active && endpoint ? pushServiceOf(endpoint) : null;
+  $("push-service-row")?.classList.toggle("hidden", !service);
+  if ($("push-service")) $("push-service").textContent = service ? pushServiceLabel(service) : "";
+  $("push-google-out")?.classList.toggle("hidden", service !== "google");
   pill.textContent = !on ? "off" : active ? "on" : perm === "denied" ? "blocked" : tr("not allowed yet");
   // On, but this browser isn't subscribed (never allowed, or allowed before
   // the switch existed): offer the permission prompt, which needs a tap.

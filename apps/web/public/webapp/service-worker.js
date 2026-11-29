@@ -635,7 +635,9 @@
 //       device, registers itself (a member grant the account key signs) before Trusted devices and a key change.
 //       A browser whose account another device renamed asks `.com` with its device key and moves to the new name
 //       instead of showing "This account was removed" (precaches lib/accountRenamed.js).
-const SHELL_VERSION = "v273";
+//  v274: Settings, Notifications says which push service carries this browser's notifications and, while it is
+//       Google, the Google-free choices (Firefox, or the Android app with a UnifiedPush app such as ntfy).
+const SHELL_VERSION = "v274";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
