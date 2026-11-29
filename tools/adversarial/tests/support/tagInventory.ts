@@ -29,6 +29,11 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/app-aid-rollover/v1": "vectors: test-vectors/identity-rollover app + refuse (identityRollover.test.ts; appAidRollover.test.ts on the box: replay, forged, one side only, a rolled id signing in)",
   "flagship/rollover-key-attestation-request/v1": "vectors: test-vectors/identity-rollover request (wrong key named; .com rolloverKeyAttestation.test.ts: removed device, other device id, never-rotated account, stale)",
   "flagship/identity-rollover-key/v1": "kdf: the per-relationship rollover key under the new account key (test-vectors/identity-rollover)",
+  // ---- admin-key recovery after the device holding the admin root is lost (test-vectors/admin-root-recovery)
+  "flagship/admin-root-recovery/v1": "vectors: test-vectors/admin-root-recovery request + refuse (adminRootRecovery.test.ts; .com adminRootRecovery.test.ts: no recovery proof, another root, veto-blocked key, a second request)",
+  "flagship/admin-root-recovery-veto/v1": "vectors: test-vectors/admin-root-recovery veto (.com: a non-admin vetoer, another attempt, after release)",
+  "flagship/admin-root-recovery-cancel/v1": "vectors: test-vectors/admin-root-recovery cancel (.com: another request key)",
+  "flagship/admin-root-recovery-release/v1": "vectors: test-vectors/admin-root-recovery release (.com: before the wait, vetoed, another key, past the window, a rotated root)",
   "flagship/admin-root-attestation/v1": "vectors: test-vectors/account-key-rotation adminRootAttestation cases (another epoch, account key or account, either signature by another key, another root named)",
   // ---- bespoke (envelopeForgery.hybrid.test.ts)
   "flagship/hybrid-sig/ed25519-mldsa65/v1": "bespoke AT-ENV-20 (splice, strip, purpose swap, key-half substitution)",

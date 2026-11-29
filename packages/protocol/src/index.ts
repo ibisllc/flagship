@@ -51,6 +51,7 @@ export * from "./appAccessOrders.js";
 export * from "./serverShare.js";
 export * from "./accountKeyAttestation.js";
 export * from "./identityRollover.js";
+export * from "./adminRootRecovery.js";
 export * from "./authTime.js";
 export * from "./companionDelegation.js";
 export * from "./watchBootDelegate.js";

@@ -1,0 +1,125 @@
+{
+  "description": "flagship/admin-root-recovery/v1 and its veto, cancel and release (docs/account-key-rotation.md)",
+  "statements": [
+    {
+      "name": "request",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "adminRootPubHex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+        "issuedAt": 1800000000000
+      },
+      "canonical": "flagship/admin-root-recovery/v1|alice|af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d|2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6|1800000000000",
+      "signerSeedHex": "6161616161616161616161616161616161616161616161616161616161616161",
+      "signature": "35318312a5d39477268b7bf73b59cc8b108388d6fccf9c8e89e2703dc23182352d65608c8db78080bb58271d3bd18a14470baea64940d65be7c5482e3cd06d0f"
+    },
+    {
+      "name": "veto",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "initiatedAt": 1800000000000,
+        "completesAt": 1800259200000,
+        "vetoerPubHex": "a7f6dfaf8f38b89ba8ce649b594f91e4d01fdc57f9c9493df43b5e50a9987367",
+        "issuedAt": 1800000600000
+      },
+      "canonical": "flagship/admin-root-recovery-veto/v1|alice|af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d|1800000000000|1800259200000|a7f6dfaf8f38b89ba8ce649b594f91e4d01fdc57f9c9493df43b5e50a9987367|1800000600000",
+      "signerSeedHex": "6363636363636363636363636363636363636363636363636363636363636363",
+      "signature": "a9c5ae0796acbbbb2cb82dc25c4018513f95a87cc2ac5c5f2bda01f3a9088c10a973acd2bf32f303a16f680f4c3270b496dc6e2200825499c8651cd4133ab104"
+    },
+    {
+      "name": "cancel",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "issuedAt": 1800000700000
+      },
+      "canonical": "flagship/admin-root-recovery-cancel/v1|alice|af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d|1800000700000",
+      "signerSeedHex": "6161616161616161616161616161616161616161616161616161616161616161",
+      "signature": "1c0cd4d48e13d4ca603b63af2086b9e331226c799446f534d0ef0aa94529f599a9619fef57d789ba3bae6eb6bdef14db594443f1db0417b2617f6c5c575aff01"
+    },
+    {
+      "name": "release",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "initiatedAt": 1800000000000,
+        "issuedAt": 1800259300000
+      },
+      "canonical": "flagship/admin-root-recovery-release/v1|alice|af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d|1800000000000|1800259300000",
+      "signerSeedHex": "6161616161616161616161616161616161616161616161616161616161616161",
+      "signature": "97f74cd747edde255fc6845b8240815e4938bfa1cd326570235d4359162f7976281b94f6d8720c9280efd0229c58c310c3c3eb40aee51cbabe3aacebc7e31b0a"
+    }
+  ],
+  "escrow": {
+    "prfSecretHex": "6464646464646464646464646464646464646464646464646464646464646464",
+    "wrapKeyHex": "2e4d3891296f2368023888b336abd36ff6959b5de80da0a2b371d62f08c58b6a",
+    "adminRootSeedHex": "6262626262626262626262626262626262626262626262626262626262626262",
+    "adminRootPubHex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+    "wrappedAdminRoot": "ZWVlZWVlZWVlZWVl2wTGhlzv4BMPB906G1C2klJfXD+leL7+5JbXnN55/h4Qajwev9M1u+zyWNevm2nu"
+  },
+  "refuse": [
+    {
+      "kind": "request",
+      "name": "upper-case username",
+      "fields": {
+        "username": "Alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "adminRootPubHex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "kind": "request",
+      "name": "separator in the username",
+      "fields": {
+        "username": "al|ice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "adminRootPubHex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "kind": "request",
+      "name": "short request key",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "adminRootPubHex": "2df04125f0015afb47ce853aef8772094ff9498c14cb1b9e12973c2927da0fa6",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "kind": "request",
+      "name": "upper-case admin root",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "adminRootPubHex": "2DF04125F0015AFB47CE853AEF8772094FF9498C14CB1B9E12973C2927DA0FA6",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "kind": "veto",
+      "name": "negative time",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "initiatedAt": 1800000000000,
+        "completesAt": -1,
+        "vetoerPubHex": "a7f6dfaf8f38b89ba8ce649b594f91e4d01fdc57f9c9493df43b5e50a9987367",
+        "issuedAt": 1800000600000
+      }
+    },
+    {
+      "kind": "release",
+      "name": "fractional time",
+      "fields": {
+        "username": "alice",
+        "requestPubHex": "af06a3e3291714e4f356c19c9b15cd1951ec6e6662aa77be07547f289383341d",
+        "initiatedAt": 1800000000000,
+        "issuedAt": 1.5
+      }
+    }
+  ]
+}
