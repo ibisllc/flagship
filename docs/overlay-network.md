@@ -59,8 +59,8 @@ phone. The trade-off is 80 bits of commitment instead of cjdns's 120. That is en
 still buys nothing a peer would trust.
 
 Code: TS `packages/protocol/src/overlay.ts` (`overlayAddress`, `overlayAddressBytes`, `checkOverlayAddress`,
-`isOverlayAddress`, `parseIpv6`, `formatIpv6`), Swift `apps/mobile/shared/Sources/FlagshipCore/OverlayAddress.swift`,
-Kotlin `apps/mobile/android/.../core/overlay/OverlayAddress.kt`. Vectors
+`isOverlayAddress`, `parseIpv6`, `formatIpv6`), Swift `apps/mobile/shared/Sources/FlagshipAPI/Client/Overlay.swift`
+(`OverlayAddress`), Kotlin `apps/mobile/android/.../core/overlay/Overlay.kt` (`OverlayAddress`). Vectors
 `packages/protocol/test-vectors/overlay/addresses.json` (`node scripts/gen-overlay-vectors.mjs [--check]`).
 
 ### 2.3 Never a LAN address
@@ -123,11 +123,13 @@ Milestone 1's providers are the paths that already existed:
 
 Code: box `packages/server-daemon/src/transport/peerTransport.ts` (app copies are its first caller); Android
 `core/overlay/PeerTransport.kt` (behind `LanDirectDns`, so every OkHttp call to a box goes through it); iOS
-`FlagshipAPI/Client/PeerTransport.swift` (behind `LiveScreensClient.sendPreferringLan`).
+`FlagshipAPI/Client/PeerTransport.swift` (behind `LiveScreensClient.sendPreferringLan`). A provider is a small
+interface (`PathProvider` / `PeerPathProvider`: "the paths you know to this peer, now, without waiting"), so
+milestone 2's UDP provider plugs in beside the three.
 
 ### 4.2 The picker and the privacy rule
 
-`pickPeerPaths` is pure and shared (TS `overlay.ts`, Swift `PeerPathPicker`, Kotlin `PeerPathPicker`; vectors
+`pickPeerPaths` is pure and shared (TS `overlay.ts`, Swift and Kotlin `PeerPathPicker` beside `OverlayAddress`; vectors
 `packages/protocol/test-vectors/overlay/paths.json`). Its rules, in order:
 
 1. **Privacy first.** A `lan` or `direct` path shows each side the other's network address. It is allowed only
@@ -229,11 +231,16 @@ than a second relay fleet.
   Swift `FlagshipSharedTests/OverlayVectorTests.swift`, Kotlin `core/overlay/OverlayVectorsTest.kt`.
 - Box: `packages/server-daemon/tests/peerTransport.test.ts`; the app-copy suites (`appCopy.test.ts`,
   `appCopyLanFetch.test.ts`) unchanged and green behind the transport.
-- `.com`: `packages/control-plane/tests/overlayDiscovery.test.ts` (read token, revoked servers left out,
-  direct addresses only when on, no LAN addresses).
+- `.com`: `packages/control-plane/tests/overlayDiscovery.test.ts` (revoked servers left out, direct addresses
+  only when on, the box's newest update for the order in force, no LAN addresses) and the read-token gate in
+  `apps/com/test/accountReadTokenRoutes.test.ts`.
 - Phones: the existing `LanDirectTest`, `LanHintTest`, `DirectAccessRegistryTest`, `RelayFallbackTest`
   (Android) and `LanDirectFallbackTests`, `DirectAccessRegistryTests`, `RelayFallbackTests` (iOS shared)
-  unchanged and green, plus a transport test on each that the route for a hinted box is what LAN-direct gave.
+  unchanged and green, plus a transport test on each (`core/overlay/PeerTransportTest.kt`,
+  `FlagshipSharedTests/PeerTransportTests.swift`): the route for a hinted box is what LAN-direct gave, nothing
+  proven means the relay, and a stranger is never probed or given an address path.
+- Not run yet: any of it on a real box, phone or network; the `direct` offer in an app copy between two boxes
+  with direct access on.
 
 ## 9. Milestone 2: QUIC over UDP with hole punching (the next job; designed, not built)
 

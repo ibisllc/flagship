@@ -11,6 +11,13 @@ over once "let's start 0.5" is said.
 
 1. **The overlay network** (owner, 2026-11-16): key-derived ULA addresses, trusted peers direct and strangers through
    relays, a PQ transport, and one relay mesh. Design: `docs/networking-vision.md`, overlay section.
+   **Milestone 1 built (2026-11-28, `docs/overlay-network.md`):** the Flagship /48 `fd21:4e7e:dae4::/48`, addresses
+   from a hash of the key and role with their checks, the path picker and its privacy rule (TS, Swift, Kotlin; vectors
+   `packages/protocol/test-vectors/overlay`), the transport layer on the box (app copies; a source with direct
+   access on also offers its public endpoints), Android (`LanDirectDns`) and iOS (`LiveScreensClient`) with relay,
+   direct and LAN-direct as its providers and the old behaviour unchanged, and `.com` discovery
+   (`GET /api/users/<u>/overlay`, read token). Needs a `.com` deploy, an endorsed box release and store builds; not
+   run on a real box or phone. **Next, milestone 2:** QUIC over UDP with hole punching (design in §9 of the doc).
 2. ~~Business / Enterprise plan~~: moved into 0.4 (owner, 2026-11-17: "I meant putting the enterprise features in 0.4").
 3. **Cluster backup** (the owner's own servers back each other up, orchestrated by Flagship; a paid feature) and
    **Flagship Vault** (end-to-end encrypted off-site backup space, included in plans plus prepaid blocks). Both are in
