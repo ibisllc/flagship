@@ -6255,6 +6255,7 @@ async function wireOwnerHandlers(deps: {
   const access = buildServiceAccessHttp({
     drafts: restoredAccess,
     serverId: env.serverFqdn,
+    verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
     ownerIrkPub: cfg.irkPublicKey,
     // gating v2 box-as-authority: verify the .com-relayed signed create against
     // the config-pinned owner AID (preferred) OR the owner IRK (transition).

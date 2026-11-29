@@ -56,6 +56,9 @@ import {
   verifyServiceAllowRemoveV2,
   parseServerShareGrant,
   parseSignedShareMemberRollover,
+  parseSignedAppAidRollover,
+  verifyAppAidRolloverSignatures,
+  type AppAidRollover,
   parseServerShareLeave,
   parseServerShareRevoke,
   verifyServerShareGrant,
@@ -165,6 +168,12 @@ export interface MemberRoles {
    * each keeps the same first N by (`at`, entry hash), so their lists agree.
    */
   redeemed: Record<string, string>;
+  /**
+   * old app id → the id it moved to, after its holder changed their account key (identityRollover.ts, an
+   * `aid-rollover` entry). Every later change naming an old id applies to the id it moved to, so the order in which a
+   * rollover and the joins it moves arrive doesn't matter. Absent while empty.
+   */
+  rolled?: Record<string, string>;
 }
 
 /** A co-manager as an app's journal knows them (the box that holds the share uses its share store). */
@@ -276,6 +285,11 @@ function readRoles(v: unknown): MemberRoles {
   strMap(r.withdrawn, out.withdrawn);
   strMap(r.redeemed, out.redeemed);
   readCoManagers(r.coManagers, out.coManagers);
+  if (r.rolled && typeof r.rolled === "object") {
+    const rolled: Record<string, string> = {};
+    for (const [k, x] of Object.entries(r.rolled)) if (/^[0-9a-f]{64}$/.test(k) && typeof x === "string" && /^[0-9a-f]{64}$/.test(x)) rolled[k] = x;
+    if (Object.keys(rolled).length > 0) out.rolled = rolled;
+  }
   for (const [k, v] of Object.entries(out.creators)) if (!/^[0-9a-f]{64}$/.test(v)) delete out.creators[k];
   for (const [k, v] of Object.entries(out.evidence)) if (!/^[0-9a-f]{128}:flagship\/app-rank\/v1\|/.test(v) || v.length > 4400) delete out.evidence[k];
   for (const [k, v] of Object.entries(out.withdrawn)) if (!/^\d+:[0-9a-f]{128}$/.test(v)) delete out.withdrawn[k];
@@ -302,7 +316,15 @@ function copyRoles(r: MemberRoles): MemberRoles {
     withdrawn: { ...r.withdrawn },
     redeemed: { ...r.redeemed },
     coManagers: Object.fromEntries(Object.entries(r.coManagers).map(([k, v]) => [k, { ...v }])),
+    ...(r.rolled && Object.keys(r.rolled).length > 0 ? { rolled: { ...r.rolled } } : {}),
   };
+}
+
+/** The id an app id moved to (followed to its last move), or the id itself. */
+function rolledTo(roles: MemberRoles, aid: string): string {
+  let a = aid;
+  for (let i = 0; i < 16 && roles.rolled?.[a]; i++) a = roles.rolled[a]!;
+  return a;
 }
 
 function accountRank(v: string | undefined): AccountRank | null {
@@ -697,8 +719,8 @@ export class ServiceAccessStore {
 
   /** Apply a verified removal order (latest order wins per person); true when someone was removed. */
   private async ts_applyRemoveOrder(serviceRef: string, aidHex: string, issuedAt: number): Promise<"removed" | "absent" | "stale"> {
-    const aid = aidHex.toLowerCase();
     const e = this.entry(serviceRef);
+    const aid = rolledTo(e.roles, aidHex.toLowerCase());
     const key = `remove:${aid}`;
     const last = e.roles.seq[key];
     if (last !== undefined && issuedAt <= last) return "stale";
@@ -715,7 +737,7 @@ export class ServiceAccessStore {
    */
   private async ts_addAllowed(serviceRef: string, visitorAidHex: string, inviteId?: string): Promise<boolean> {
     const e = this.entry(serviceRef);
-    const aid = visitorAidHex.toLowerCase();
+    const aid = rolledTo(e.roles, visitorAidHex.toLowerCase());
     const already = e.allow.includes(aid);
     if (!already && e.allow.length >= ALLOW_LIST_CAP) {
       console.error(`[service-access] ${serviceRef} allow-list at cap (${ALLOW_LIST_CAP}); refusing add`);
@@ -755,7 +777,7 @@ export class ServiceAccessStore {
     cap: number,
   ): Promise<"admitted" | "full" | "list-full"> {
     const e = this.entry(serviceRef);
-    const aid = aidHex.toLowerCase();
+    const aid = rolledTo(e.roles, aidHex.toLowerCase());
     const key = `${inviteId}/${aid}`;
     const mine = `${at}:${hash.toLowerCase()}`;
     if (!e.allow.includes(aid) && e.allow.length >= ALLOW_LIST_CAP) return "list-full";
@@ -795,7 +817,7 @@ export class ServiceAccessStore {
   private async ts_removeAllowed(serviceRef: string, visitorAidHex: string): Promise<boolean> {
     const e = this.byService.get(serviceRef);
     if (!e) return false;
-    const aid = visitorAidHex.toLowerCase();
+    const aid = rolledTo(e.roles, visitorAidHex.toLowerCase());
     const before = e.allow.length;
     e.allow = e.allow.filter((x) => x !== aid);
     for (const gid of Object.keys(e.groups)) {
@@ -813,6 +835,49 @@ export class ServiceAccessStore {
     }
     await this.persist();
     return true;
+  }
+
+  /**
+   * Move a member's app id to the one their new account key gives (a verified `aid-rollover`): their place on the
+   * list, every grant and redemption, their own role and every order naming them follow; the old id is remembered as
+   * moved, so a join or order naming it later applies to the new one and the old id signs nobody in again.
+   * `unchanged` when this move is already known, `stale` when the old id already moved elsewhere.
+   */
+  private async ts_rollAid(serviceRef: string, oldHex: string, newHex: string): Promise<"applied" | "unchanged" | "stale"> {
+    const e = this.entry(serviceRef);
+    const o = oldHex.toLowerCase();
+    const n = newHex.toLowerCase();
+    const prev = e.roles.rolled?.[o];
+    if (prev !== undefined) return prev === n ? "unchanged" : "stale";
+    if (o === n || rolledTo(e.roles, n) !== n) return "stale";
+    const swap = (a: string) => (a === o ? n : a);
+    const dedupe = (l: string[]) => [...new Set(l.map(swap))];
+    e.allow = dedupe(e.allow);
+    for (const id of Object.keys(e.groups)) e.groups[id] = dedupe(e.groups[id]!);
+    const moveKey = (m: Record<string, string> | Record<string, number>, from: string, to: string) => {
+      if (!(from in m)) return;
+      if (!(to in m)) (m as Record<string, unknown>)[to] = (m as Record<string, unknown>)[from];
+      delete (m as Record<string, unknown>)[from];
+    };
+    moveKey(e.roles.aids, o, n);
+    for (const [k] of Object.entries(e.roles.grants)) if (k.endsWith(`/${o}`)) moveKey(e.roles.grants, k, `${k.slice(0, -o.length)}${n}`);
+    for (const [k] of Object.entries(e.roles.redeemed)) if (k.endsWith(`/${o}`)) moveKey(e.roles.redeemed, k, `${k.slice(0, -o.length)}${n}`);
+    for (const m of [e.roles.seq, e.roles.evidence] as Record<string, unknown>[]) {
+      for (const k of Object.keys(m)) {
+        if (k === `remove:${o}` || k === `aid:${o}` || k.endsWith(`/${o}`)) moveKey(m as Record<string, string>, k, `${k.slice(0, -o.length)}${n}`);
+      }
+    }
+    const rolled = { ...(e.roles.rolled ?? {}) };
+    for (const [k, v] of Object.entries(rolled)) if (v === o) rolled[k] = n;
+    rolled[o] = n;
+    e.roles.rolled = rolled;
+    await this.persist();
+    return "applied";
+  }
+
+  /** Whether `aidHex` is an app id that moved to another (its holder changed their account key). */
+  hasRolled(serviceRef: string, aidHex: string): boolean {
+    return this.byService.get(serviceRef)?.roles.rolled?.[aidHex.toLowerCase()] !== undefined;
   }
 
   /**
@@ -1006,7 +1071,7 @@ export class ServiceAccessStore {
    */
   private async ts_removeIfUngranted(serviceRef: string, aidHex: string): Promise<boolean> {
     const e = this.byService.get(serviceRef);
-    if (!e || this.grantsOf(e, aidHex.toLowerCase()).length > 0) return false;
+    if (!e || this.grantsOf(e, rolledTo(e.roles, aidHex.toLowerCase())).length > 0) return false;
     return this.removeAllowed(serviceRef, aidHex);
   }
 
@@ -1211,6 +1276,10 @@ export class ServiceAccessStore {
 
   async removeIfUngranted(serviceRef: string, aidHex: string): Promise<boolean> {
     return this.write("removeIfUngranted", { serviceRef, aid: aidHex }, () => this.ts_removeIfUngranted(serviceRef, aidHex)) as Promise<boolean>;
+  }
+
+  async rollAid(serviceRef: string, oldHex: string, newHex: string): Promise<"applied" | "unchanged" | "stale"> {
+    return this.write("rollAid", { serviceRef, old: oldHex, new: newHex }, () => this.ts_rollAid(serviceRef, oldHex, newHex)) as Promise<"applied" | "unchanged" | "stale">;
   }
 
   async noteCoManager(serviceRef: string, shareId: string, rec: CoManagerRecord): Promise<"applied" | "unchanged" | "stale"> {
@@ -1525,6 +1594,8 @@ export interface ServiceAccessHttpOptions {
    * handed to the app's other servers. Box-internal changes aren't reported.
    */
   onEntry?: (serviceRef: string, entry: AccessEntry) => void;
+  /** `.com`'s word on a rollover key (the box's CA chain and trusted clock); absent: app id rollovers are refused. */
+  verifyRolloverAttestation?: (s: SignedRollover<AppAidRollover>) => { ok: true } | { ok: false; reason: string };
   /** Someone new joined an app through an invite redeemed on this box (an Activity entry for the owner). */
   onJoined?: (serviceRef: string) => void;
   /** Permissions a restore held back (N09): approved here, with an admin's signature over the draft. */
@@ -1819,7 +1890,62 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
       if (!rateLimiter.allow(`redeem:${clientKey(req)}`, now())) return bad(429, "rate limited");
       return handleRedeem(req);
     }
+    // A member changed their account key: their id for one app moves to the one the new key gives.
+    if (req.path === "/api/service-access/aid-rollover" && req.method === "POST") {
+      if (!rateLimiter.allow(`rollover:${clientKey(req)}`, now())) return bad(429, "rate limited");
+      return handleAidRollover(req);
+    }
     return null;
+  }
+
+  /** This box's account zone (`<account>.<apex>`): the zone every app id a visitor signs for here is derived under. */
+  function ownZone(): string {
+    return opts.serverId.toLowerCase().replace(/\.$/, "").split(".").slice(1).join(".");
+  }
+
+  /** The three signatures and, unless `fromJournal`, nothing else: what both the route and a sibling's entry need. */
+  function checkAidRollover(signed: SignedRollover<AppAidRollover>): { ok: true } | { ok: false; status: number; code: string } {
+    const r = signed.rollover;
+    if (r.accountZone !== ownZone()) return { ok: false, status: 403, code: "other-account" };
+    if (!opts.serviceInstalled(r.appRef)) return { ok: false, status: 404, code: "no-such-app" };
+    const sigs = verifyAppAidRolloverSignatures(signed);
+    if (!sigs.ok) return { ok: false, status: 403, code: sigs.reason };
+    return { ok: true };
+  }
+
+  /**
+   * POST /api/service-access/aid-rollover `{ rollover }` — a member's app id moves to the one their new account key
+   * gives (identityRollover.ts): signed by the old id, the new id and a rollover key `.com` attested for a device
+   * current after the change. The same move again answers `applied: false`; a second move from the same old id is
+   * refused (the first one in wins). The old id's browser sessions end, and the app's other servers follow from its
+   * journal.
+   */
+  async function handleAidRollover(req: HttpRequest): Promise<HttpResponse> {
+    let body: Record<string, unknown> | null = null;
+    try {
+      body = JSON.parse(req.body.toString("utf8")) as Record<string, unknown>;
+    } catch {
+      body = null;
+    }
+    const signed = parseSignedAppAidRollover(body?.rollover);
+    if (!signed) return jsonResponse(400, { error: "malformed rollover", code: "malformed" });
+    const r = signed.rollover;
+    const c = checkAidRollover(signed);
+    if (!c.ok) return jsonResponse(c.status, { error: "this rollover can't be taken here", code: c.code });
+    const att = opts.verifyRolloverAttestation?.(signed) ?? { ok: false as const, reason: "no-authorized-ca-keys" };
+    if (!att.ok) {
+      const status = att.reason === "no-authorized-ca-keys" || att.reason === "pin-unconfigured" ? 503 : 403;
+      return jsonResponse(status, { error: "the rollover key isn't vouched for", code: att.reason });
+    }
+    const known = opts.store.allowList(r.appRef).includes(r.oldAidPubHex) || opts.store.hasRolled(r.appRef, r.oldAidPubHex);
+    if (!known) return jsonResponse(404, { error: "that id isn't a member of this app", code: "not-a-member" });
+    const result = await opts.store.rollAid(r.appRef, r.oldAidPubHex, r.newAidPubHex);
+    if (result === "stale") return jsonResponse(409, { error: "this id already moved to another", code: "already-moved" });
+    if (result === "applied") {
+      await opts.sessions?.closeAllForAid(r.oldAidPubHex).catch(() => 0);
+      opts.onEntry?.(r.appRef, { kind: "aid-rollover", rollover: signed as unknown as Record<string, unknown> });
+    }
+    return jsonResponse(200, { ok: true, applied: result === "applied" });
   }
 
   /**
@@ -2099,6 +2225,8 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
     // `.com` named the invite's first binder, and the box then handed a later
     // redeemer a session as that person). Anything else binds nobody.
     if (comBody.boundAID.toLowerCase() !== visitorAID) return bad(502, "upstream bound another account");
+    // An id that moved (its holder changed their account key) joins nothing new: a removed device still holds it.
+    if (opts.store.hasRolled(verified.serviceRef, visitorAID)) return bad(403, "this id moved to a new one: open the invite again");
     if (verified.expiresAt !== undefined && body.redeemedAt > verified.expiresAt) return bad(410, "invite expired");
     const join: AccessEntry = {
       kind: "join",
@@ -2410,6 +2538,14 @@ export function buildServiceAccessHttp(opts: ServiceAccessHttpOptions): ServiceA
         // A manual-approve acceptance carried no author proof (security report
         // F4 e): no server lets one in any more, whichever server took it.
         return "refused";
+      case "aid-rollover": {
+        // `.com`'s word on the rollover key was checked when the entry arrived (memberRollover.ts).
+        const signed = parseSignedAppAidRollover(e.rollover);
+        if (!signed || signed.rollover.appRef !== serviceRef || !checkAidRollover(signed).ok) return "refused";
+        const r = await opts.store.rollAid(serviceRef, signed.rollover.oldAidPubHex, signed.rollover.newAidPubHex);
+        if (r === "applied") await opts.sessions?.closeAllForAid(signed.rollover.oldAidPubHex).catch(() => 0);
+        return r;
+      }
     }
   }
 

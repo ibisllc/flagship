@@ -56,7 +56,12 @@ export type AccessEntry =
        * it, and a leave is signed by the last key.
        */
       rollovers?: Record<string, unknown>[];
-    };
+    }
+  /**
+   * A member's app id moved to the one their new account key gives (identityRollover.ts): the signed rollover. The
+   * first move from an id is kept.
+   */
+  | { kind: "aid-rollover"; rollover: Record<string, unknown> };
 
 /** How a share ended, with its proof. */
 export type ShareEnd =
@@ -80,6 +85,8 @@ export function entryKey(e: AccessEntry): string {
       return `withdraw:${e.revoke.inviteId}`;
     case "share":
       return `share:${String(e.grant.shareId)}`;
+    case "aid-rollover":
+      return `aid-rollover:${String((e.rollover.rollover as Record<string, unknown> | undefined)?.oldAidPubHex ?? "")}`;
   }
 }
 
@@ -98,6 +105,8 @@ function entryTime(e: AccessEntry): number {
       return e.revoke.issuedAt;
     case "share":
       return Number(e.grant.issuedAt);
+    case "aid-rollover":
+      return Number((e.rollover.rollover as Record<string, unknown> | undefined)?.issuedAt);
   }
 }
 
@@ -165,6 +174,12 @@ export function parseEntry(v: unknown): AccessEntry | null {
         if (!(end.kind === "revoke" && obj(end.revoke)) && !(end.kind === "leave" && obj(end.leave))) return null;
       }
       if (r.rollovers !== undefined && (!Array.isArray(r.rollovers) || r.rollovers.length > 16 || !r.rollovers.every(obj))) return null;
+      return r as unknown as AccessEntry;
+    }
+    case "aid-rollover": {
+      const o = r.rollover as Record<string, unknown> | undefined;
+      const inner = o?.rollover as Record<string, unknown> | undefined;
+      if (!obj(o) || !obj(inner) || typeof inner.oldAidPubHex !== "string" || typeof inner.issuedAt !== "number") return null;
       return r as unknown as AccessEntry;
     }
     default:

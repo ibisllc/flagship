@@ -81,6 +81,8 @@ pub struct Roles {
     pub co_managers: BTreeMap<String, CoManagerRecord>,
     /// `<inviteId>/<aid>` → `<at>:<entryHash>`: the redemptions let in through a capped invite (security report F4).
     pub redeemed: BTreeMap<String, String>,
+    /// Old app id → the id it moved to (its holder changed their account key; `rolled` in TypeScript).
+    pub rolled: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,8 +185,11 @@ fn read_roles(v: Option<&Value>) -> Roles {
         evidence: str_map(r.get("evidence")),
         withdrawn: str_map(r.get("withdrawn")),
         redeemed: str_map(r.get("redeemed")),
+        rolled: str_map(r.get("rolled")),
         ..Roles::default()
     };
+    out.rolled
+        .retain(|k, v| lower_hex(k, 64) && lower_hex(v, 64));
     if let Some(m) = r.get("coManagers").and_then(Value::as_object) {
         for (id, o) in m {
             if !lower_hex(id, 32) || !o.is_object() {
@@ -293,7 +298,7 @@ fn roles_json(r: &Roles) -> Value {
                 .collect(),
         )
     };
-    json!({
+    let mut out = json!({
         "aids": m(&r.aids),
         "invites": m(&r.invites),
         "grants": m(&r.grants),
@@ -314,7 +319,23 @@ fn roles_json(r: &Roles) -> Value {
             }
             (k.clone(), o)
         }).collect()),
-    })
+    });
+    if let (false, Some(o)) = (r.rolled.is_empty(), out.as_object_mut()) {
+        o.insert("rolled".to_owned(), m(&r.rolled));
+    }
+    out
+}
+
+/// The id an app id moved to, followed to its last move (`rolledTo`), or the id itself.
+fn rolled_to(roles: &Roles, aid: &str) -> String {
+    let mut a = aid.to_owned();
+    for _ in 0..16 {
+        match roles.rolled.get(&a) {
+            Some(n) => a = n.clone(),
+            None => break,
+        }
+    }
+    a
 }
 
 fn former_of(v: Option<&Value>) -> Vec<String> {
@@ -485,9 +506,9 @@ impl Store {
 
     /// `"removed"`, `"absent"` or `"stale"`.
     pub fn apply_remove_order(&mut self, r: &str, aid: &str, at: u64) -> &'static str {
-        let aid = aid.to_lowercase();
-        let key = format!("remove:{aid}");
         let e = self.entry(r);
+        let aid = rolled_to(&e.roles, &aid.to_lowercase());
+        let key = format!("remove:{aid}");
         if e.roles
             .seq
             .get(&key)
@@ -505,8 +526,8 @@ impl Store {
 
     /// Whether the AID was newly added (false also at the cap).
     pub fn add_allowed(&mut self, r: &str, aid: &str, invite_id: Option<&str>) -> bool {
-        let aid = aid.to_lowercase();
         let e = self.entry(r);
+        let aid = rolled_to(&e.roles, &aid.to_lowercase());
         let already = e.allow.contains(&aid);
         if !already && e.allow.len() >= ALLOW_LIST_CAP {
             return false;
@@ -534,9 +555,9 @@ impl Store {
         hash: &str,
         cap: u64,
     ) -> &'static str {
-        let aid = aid.to_lowercase();
         let hash = hash.to_lowercase();
         let e = self.entry(r);
+        let aid = rolled_to(&e.roles, &aid.to_lowercase());
         if !e.allow.contains(&aid) && e.allow.len() >= ALLOW_LIST_CAP {
             return "list-full";
         }
@@ -580,10 +601,10 @@ impl Store {
     }
 
     pub fn remove_allowed(&mut self, r: &str, aid: &str) -> bool {
-        let aid = aid.to_lowercase();
         let Some(e) = self.row_mut(r) else {
             return false;
         };
+        let aid = rolled_to(&e.roles, &aid.to_lowercase());
         let before = e.allow.len();
         e.allow.retain(|x| *x != aid);
         for (_, m) in &mut e.groups {
@@ -771,10 +792,88 @@ impl Store {
 
     pub fn remove_if_ungranted(&mut self, r: &str, aid: &str) -> bool {
         let Some(e) = self.row(r) else { return false };
-        if !e.grants_of(&aid.to_lowercase()).is_empty() {
+        if !e
+            .grants_of(&rolled_to(&e.roles, &aid.to_lowercase()))
+            .is_empty()
+        {
             return false;
         }
         self.remove_allowed(r, aid)
+    }
+
+    /// `rollAid`: a member's app id moves to the one their new account key gives. `"applied"`, `"unchanged"` (this
+    /// move is known) or `"stale"` (the old id already moved elsewhere, or the new id moved on).
+    pub fn roll_aid(&mut self, r: &str, old: &str, new: &str) -> &'static str {
+        let (o, n) = (old.to_lowercase(), new.to_lowercase());
+        let e = self.entry(r);
+        if let Some(prev) = e.roles.rolled.get(&o) {
+            return if *prev == n { "unchanged" } else { "stale" };
+        }
+        if o == n || rolled_to(&e.roles, &n) != n {
+            return "stale";
+        }
+        let dedupe = |l: &[String]| {
+            let mut out: Vec<String> = Vec::new();
+            for a in l {
+                let a = if *a == o { n.clone() } else { a.clone() };
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+            out
+        };
+        e.allow = dedupe(&e.allow);
+        for (_, m) in &mut e.groups {
+            *m = dedupe(m);
+        }
+        fn move_key<V: Clone>(m: &mut BTreeMap<String, V>, from: &str, to: String) {
+            if let Some(v) = m.remove(from) {
+                m.entry(to).or_insert(v);
+            }
+        }
+        move_key(&mut e.roles.aids, &o, n.clone());
+        let suffix = format!("/{o}");
+        let renamed = |k: &str| {
+            format!(
+                "{}{n}",
+                k.get(..k.len().saturating_sub(o.len())).unwrap_or_default()
+            )
+        };
+        let hits = |m: &BTreeMap<String, String>| {
+            m.keys()
+                .filter(|k| k.ends_with(&suffix))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        for k in hits(&e.roles.grants) {
+            move_key(&mut e.roles.grants, &k, renamed(&k));
+        }
+        for k in hits(&e.roles.redeemed) {
+            move_key(&mut e.roles.redeemed, &k, renamed(&k));
+        }
+        let named =
+            |k: &str| k == format!("remove:{o}") || k == format!("aid:{o}") || k.ends_with(&suffix);
+        let seq_keys: Vec<String> = e.roles.seq.keys().filter(|k| named(k)).cloned().collect();
+        for k in seq_keys {
+            move_key(&mut e.roles.seq, &k, renamed(&k));
+        }
+        let ev_keys: Vec<String> = e
+            .roles
+            .evidence
+            .keys()
+            .filter(|k| named(k))
+            .cloned()
+            .collect();
+        for k in ev_keys {
+            move_key(&mut e.roles.evidence, &k, renamed(&k));
+        }
+        for v in e.roles.rolled.values_mut() {
+            if *v == o {
+                v.clone_from(&n);
+            }
+        }
+        e.roles.rolled.insert(o, n);
+        "applied"
     }
 
     /// `setRole` for an invited target (`aid`, `invite`, `grant`): `"ok"` or `"stale"`.

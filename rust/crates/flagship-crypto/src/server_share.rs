@@ -280,6 +280,60 @@ pub fn verify_member_rollover(
     })
 }
 
+pub const TAG_APP_AID_ROLLOVER: &str = "flagship/app-aid-rollover/v1";
+
+/// A member's app id moving to the one their new account key gives (`identityRollover.ts`):
+/// `flagship/app-aid-rollover/v1|<accountZone>|<appRef>|<oldAid>|<newAid>|<rolloverKeyPub>|<issuedAt>`, signed by the
+/// old id, the new id and the CA-attested rollover key (the attestation is the daemon's to check).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppAidRollover {
+    pub account_zone: String,
+    pub app_ref: String,
+    pub old_aid_pub_hex: String,
+    pub new_aid_pub_hex: String,
+    pub rollover_key_pub_hex: String,
+    pub issued_at: u64,
+}
+
+/// # Errors
+/// A field that is not what the envelope allows, or a key the move reuses.
+pub fn app_aid_rollover_canonical(r: &AppAidRollover) -> Result<String, ShareError> {
+    domain(&r.account_zone)?;
+    domain(&r.app_ref)?;
+    pubkey(&r.old_aid_pub_hex)?;
+    pubkey(&r.new_aid_pub_hex)?;
+    pubkey(&r.rollover_key_pub_hex)?;
+    if r.old_aid_pub_hex == r.new_aid_pub_hex
+        || r.rollover_key_pub_hex == r.old_aid_pub_hex
+        || r.rollover_key_pub_hex == r.new_aid_pub_hex
+    {
+        return Err(ShareError::BadPublicKey);
+    }
+    Ok(CanonicalV1::new(TAG_APP_AID_ROLLOVER)?
+        .text(&r.account_zone)?
+        .text(&r.app_ref)?
+        .text(&r.old_aid_pub_hex)?
+        .text(&r.new_aid_pub_hex)?
+        .text(&r.rollover_key_pub_hex)?
+        .uint(r.issued_at)?
+        .finish_string())
+}
+
+/// All three signatures over the move.
+#[must_use]
+pub fn verify_app_aid_rollover(
+    r: &AppAidRollover,
+    old_sig: &str,
+    new_sig: &str,
+    rollover_sig: &str,
+) -> bool {
+    app_aid_rollover_canonical(r).is_ok_and(|c| {
+        verify(&c, old_sig, &r.old_aid_pub_hex)
+            && verify(&c, new_sig, &r.new_aid_pub_hex)
+            && verify(&c, rollover_sig, &r.rollover_key_pub_hex)
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerShareAcceptAdmin {
     pub server_domain: String,

@@ -541,6 +541,27 @@ pub fn apply_entry(
                 redeemed_at,
                 &entry_hash(entry),
             ),
+            Verified::AidRollover {
+                account_zone,
+                old_aid,
+                new_aid,
+            } => {
+                let own = people
+                    .anchors
+                    .server_domain
+                    .trim_end_matches('.')
+                    .split_once('.')
+                    .map_or("", |(_, z)| z)
+                    .to_lowercase();
+                if account_zone != own {
+                    return EntryResult::Refused;
+                }
+                match store.roll_aid(r, &old_aid, &new_aid) {
+                    "applied" => EntryResult::Applied,
+                    "unchanged" => EntryResult::Unchanged,
+                    _ => EntryResult::Stale,
+                }
+            }
             Verified::Share {
                 share_id,
                 member_pub,

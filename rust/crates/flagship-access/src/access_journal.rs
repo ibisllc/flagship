@@ -124,6 +124,10 @@ pub fn parse_entry(v: &Value) -> Option<AccessEntry> {
                 .is_some_and(|rv| is_str(rv.get("inviteId")) && is_num(rv.get("issuedAt")))
                 && is_sig(r.get("signature"))
         }
+        "aid-rollover" => {
+            let inner = obj(r.get("rollover")).and_then(|o| obj(o.get("rollover")));
+            inner.is_some_and(|i| is_str(i.get("oldAidPubHex")) && is_num(i.get("issuedAt")))
+        }
         "share" => {
             let g = obj(r.get("grant"));
             if !g.is_some_and(|g| is_str(g.get("shareId")) && is_num(g.get("issuedAt")))
@@ -175,6 +179,14 @@ pub fn entry_key(e: &AccessEntry) -> String {
         ),
         "withdraw" => format!("withdraw:{}", js_string(field("revoke", "inviteId"))),
         "share" => format!("share:{}", js_string(field("grant", "shareId"))),
+        "aid-rollover" => format!(
+            "aid-rollover:{}",
+            js_string(
+                v.get("rollover")
+                    .and_then(|o| o.get("rollover"))
+                    .and_then(|o| o.get("oldAidPubHex"))
+            )
+        ),
         _ => String::new(),
     }
 }
@@ -193,6 +205,13 @@ fn entry_time(e: &AccessEntry) -> f64 {
         "accept" => field("accept", "acceptedAt"),
         "withdraw" => field("revoke", "issuedAt"),
         "share" => field("grant", "issuedAt"),
+        "aid-rollover" => {
+            e.0.get("rollover")
+                .and_then(|o| o.get("rollover"))
+                .and_then(|o| o.get("issuedAt"))
+                .and_then(Value::as_f64)
+                .unwrap_or(f64::NAN)
+        }
         _ => f64::NAN,
     }
 }

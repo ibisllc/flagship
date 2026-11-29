@@ -1,8 +1,10 @@
 /**
  * Identity rollovers on this box (docs/account-key-rotation.md "Other owners' servers"): the CA chain `.com`'s word
- * on a rollover key is checked under, and the check of the rollovers an app journal's `share` entry carries.
+ * on a rollover key is checked under, and the check of the rollovers an app journal's `share` and `aid-rollover`
+ * entries carry.
  */
 import {
+  parseSignedAppAidRollover,
   parseSignedShareMemberRollover,
   verifyRolloverAttestation,
   type CaTrustChain,
@@ -25,6 +27,10 @@ export function readCaChain(): CaTrustChain | null {
  * The signatures are the applier's (TypeScript or the Rust access authority). Entries without rollovers pass.
  */
 export function journalRolloversAttested(e: AccessEntry, chain: CaTrustChain | null, now = Date.now()): boolean {
+  if (e.kind === "aid-rollover") {
+    const r = parseSignedAppAidRollover(e.rollover);
+    return r !== null && verifyRolloverAttestation(r, chain, now, { atStatementTime: true }).ok;
+  }
   if (e.kind !== "share" || !e.rollovers?.length) return true;
   for (const raw of e.rollovers) {
     const r = parseSignedShareMemberRollover(raw);

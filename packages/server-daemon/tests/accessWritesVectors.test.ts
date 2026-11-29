@@ -31,6 +31,7 @@ import {
   signServiceAllowRemoveV2,
   signAccountKeyAttestation,
   signShareMemberRollover,
+  signAppAidRollover,
   verifyServerShareGrant,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -71,6 +72,14 @@ const movedTo = key(0x86);
 const remoteMovedTo = key(0x87);
 const rolloverKey = key(0x88);
 const evilTo = key(0x89);
+/** A member's app id moving after they changed their account key (identityRollover.ts). */
+function aidMove(from: Keypair, to: Keypair, o: { zone?: string; oneSided?: boolean; at?: number } = {}): AccessEntry {
+  const r = { accountZone: o.zone ?? "alice.flagship.services", appRef: APP, oldAidPubHex: hex(from.publicKey), newAidPubHex: hex(to.publicKey), rolloverKeyPubHex: hex(rolloverKey.publicKey), issuedAt: o.at ?? NOW - 450 };
+  const att = signAccountKeyAttestation({ keyKind: "rollover", keyPubHex: r.rolloverKeyPubHex, issuedAt: NOW - 800, expiresAt: NOW + 1e9 }, key(0xca));
+  const signed = signAppAidRollover(r, { old: from, new: to, rollover: rolloverKey }, att);
+  if (o.oneSided) signed.newSignature = signed.oldSignature;
+  return { kind: "aid-rollover", rollover: signed as unknown as Record<string, unknown> };
+}
 /** A member key's move after the member changed their account key (identityRollover.ts); the CA attestation is the daemon's to check. */
 function moveOf(domain: string, shareId: string, from: Keypair, to: Keypair, signers: { old?: Keypair; new?: Keypair } = {}) {
   const r = { serverDomain: domain, shareId, oldMemberPubHex: hex(from.publicKey), newMemberPubHex: hex(to.publicKey), rolloverKeyPubHex: hex(rolloverKey.publicKey), issuedAt: NOW - 700 };
@@ -82,6 +91,7 @@ function moveOf(domain: string, shareId: string, from: Keypair, to: Keypair, sig
 }
 const person = (n: number) => deriveAccountId({ seed: new Uint8Array(32).fill(n) });
 const [friend, friend2, friend3, friend4, contact] = [person(21), person(22), person(23), person(24), person(25)];
+const [friendMoved, friendFork] = [person(26), person(27)];
 
 function listed(k: Keypair, id: string, signer: Keypair, opts: { scopes?: string[]; username?: string } = {}) {
   const g: DeviceCapabilityGrant = {
@@ -291,6 +301,13 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
       A(removeE(friend2, root, NOW - 500), "the admin removes a person"),
       A(joinE(root, inv(3), friend2, NOW - 510), "a join older than the removal is stale"),
       A(removeE(friend3, stranger, NOW - 495), "a stranger's removal"),
+      A(aidMove(friend, friendMoved, { oneSided: true }), "an app id's move signed by the old id only"),
+      A(aidMove(friend, friendMoved, { zone: "bob.flagship.services" }), "a move of an id for another account's apps"),
+      A(aidMove(friend, friendMoved), "a member changed their account key: their id moves"),
+      A(aidMove(friend, friendMoved), "the same move again changes nothing"),
+      A(aidMove(friend, friendFork, { at: NOW - 440 }), "a second move from the same id is stale"),
+      A(joinE(root, inv(13), friend, NOW - 445), "a join naming the old id lands on the new one"),
+      A(rankE(`aid:${aidOf(friendMoved)}`, "manager", root, NOW - 444), "a rank for the new id"),
       A(shareE(remoteMember, root), "a co-manager of another server, from its share"),
       A(shareE(remoteMember, stranger), "a share grant a stranger signed"),
       A(joinE(remoteMember, inv(4), friend3, NOW - 400), "a join through that co-manager's invite"),
@@ -332,6 +349,10 @@ const SCENARIOS: Array<{ name: string; pinned: boolean; steps: Step[] }> = [
       M("revokeGroup", { inviteId: "manual" }, "a group revoked on every app"),
       M("removeAllowed", { serviceRef: "alice--nothing", aid: aidOf(friend) }, "a removal from an app with no row"),
       M("importEntry", { serviceRef: "alice--copy", entry: { mode: "restricted", allow: [aidOf(friend), "nothex", aidOf(friend)], groups: { g1: [aidOf(friend), aidOf(friend3)] }, roles: { aids: { [aidOf(friend)]: "manager", [aidOf(friend3)]: "master" }, grants: { [`g1/${aidOf(friend)}`]: "master", [`g2/${aidOf(friend)}`]: "member" }, creators: { g1: "zz" } } } }, "a copied app's list"),
+      M("rollAid", { serviceRef: "alice--notes", old: aidOf(friend3), new: aidOf(friendMoved) }, "a store change: an id moves"),
+      M("addAllowed", { serviceRef: "alice--notes", aid: aidOf(friend3), inviteId: "later" }, "an add naming the moved id"),
+      M("rollAid", { serviceRef: "alice--notes", old: aidOf(friendMoved), new: aidOf(friend3) }, "an id never moves back onto one that moved"),
+      M("removeAllowed", { serviceRef: "alice--notes", aid: aidOf(friend3) }, "a removal naming the moved id"),
       M("forget", { serviceRef: "alice--notes" }, "an uninstalled app is forgotten"),
       M("forget", { serviceRef: "alice--notes" }, "forgetting twice changes nothing"),
     ],
@@ -394,6 +415,7 @@ async function runScenario(sc: (typeof SCENARIOS)[number]) {
         setRole: () => store.setRole(a.serviceRef, a.target, a.targetKey, a.role, a.issuedAt, a.evidence),
         setAccountRank: () => store.setAccountRank(a.serviceRef, a.targetKey, a.rank, a.issuedAt, a.evidence),
         noteCoManager: () => store.noteCoManager(a.serviceRef, a.shareId, a.rec),
+        rollAid: () => store.rollAid(a.serviceRef, a.old, a.new),
         removeIfUngranted: () => store.removeIfUngranted(a.serviceRef, a.aid),
         revokeGroup: () => store.revokeGroup(a.inviteId, a.serviceRef),
         removeAllowed: () => store.removeAllowed(a.serviceRef, a.aid),
@@ -431,7 +453,7 @@ describe("access write vectors", () => {
     // A manual-approve acceptance is refused everywhere (security report F4).
     expect(steps.filter((s) => s.entry?.kind === "accept").every((s) => s.expect.result === "refused")).toBe(true);
     expect(steps.filter((s) => s.op === "mutate" && (s as { method?: string }).method === "admitRedemption").map((s) => s.expect.result)).toEqual(["admitted", "full", "admitted", "full"]);
-    for (const kind of ["mode", "remove", "join", "withdraw", "share", "rank"]) {
+    for (const kind of ["mode", "remove", "join", "withdraw", "share", "rank", "aid-rollover"]) {
       const ofKind = steps.filter((s) => s.entry?.kind === kind).map((s) => s.expect.result);
       expect(ofKind, kind).toContain("applied");
       expect(ofKind.some((r) => r === "refused" || r === "stale" || r === "unchanged"), kind).toBe(true);

@@ -258,6 +258,7 @@ pub fn handle_store_mutate(p: &WritePaths, a: &Value) -> Result<Value, String> {
             int(&x, "cap")?
         )),
         "removeAllowed" => json!(s.remove_allowed(r()?, text(&x, "aid")?)),
+        "rollAid" => json!(s.roll_aid(r()?, text(&x, "old")?, text(&x, "new")?)),
         "removeIfUngranted" => json!(s.remove_if_ungranted(r()?, text(&x, "aid")?)),
         "revokeGroup" => json!(s.revoke_group(
             text(&x, "inviteId")?,

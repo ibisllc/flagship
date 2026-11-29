@@ -11,8 +11,8 @@ use flagship_crypto::access_orders::{
     verify_service_allow_remove,
 };
 use flagship_crypto::server_share::{
-    ServerShareGrant, ServerShareLeave, ServerShareRevoke, ShareMemberRollover, verify_grant,
-    verify_leave, verify_member_rollover, verify_revoke,
+    AppAidRollover, ServerShareGrant, ServerShareLeave, ServerShareRevoke, ShareMemberRollover,
+    verify_app_aid_rollover, verify_grant, verify_leave, verify_member_rollover, verify_revoke,
 };
 use flagship_crypto::service_invite::{
     CreateServiceInvite, RedeemServiceInvite, RevokeServiceInvite, verify_create, verify_redeem,
@@ -97,6 +97,12 @@ pub enum Verified {
         server_domain: String,
         issued_at: u64,
         ended: bool,
+    },
+    /// A member's app id moved (they changed their account key); the zone is the applier's to check.
+    AidRollover {
+        account_zone: String,
+        old_aid: String,
+        new_aid: String,
     },
 }
 
@@ -268,6 +274,35 @@ pub fn rollover_chain(
     Some((key, former))
 }
 
+/// An app id's move: the three signatures over the statement, for this app.
+fn verify_aid_rollover(e: &Value, service_ref: &str) -> Option<Verified> {
+    let o = obj(e.get("rollover")?)?;
+    let r = obj(o.get("rollover")?)?;
+    let m = AppAidRollover {
+        account_zone: text(r, "accountZone")?.to_string(),
+        app_ref: text(r, "appRef")?.to_string(),
+        old_aid_pub_hex: text(r, "oldAidPubHex")?.to_string(),
+        new_aid_pub_hex: text(r, "newAidPubHex")?.to_string(),
+        rollover_key_pub_hex: text(r, "rolloverKeyPubHex")?.to_string(),
+        issued_at: int(r, "issuedAt")?,
+    };
+    if m.app_ref != service_ref
+        || !verify_app_aid_rollover(
+            &m,
+            text(o, "oldSignature")?,
+            text(o, "newSignature")?,
+            text(o, "rolloverSignature")?,
+        )
+    {
+        return None;
+    }
+    Some(Verified::AidRollover {
+        account_zone: m.account_zone,
+        old_aid: m.old_aid_pub_hex,
+        new_aid: m.new_aid_pub_hex,
+    })
+}
+
 /// A share entry: the grant under an admin-only key, and its end (the admin's revoke, or the member's own leave
 /// under the grant's member key) when there is one.
 fn verify_share(e: &Value, t: &EntryTrust) -> Option<Verified> {
@@ -339,6 +374,9 @@ pub fn verify_entry(entry: &AccessEntry, service_ref: &str, t: &EntryTrust) -> V
     let verified = match e.get("kind").and_then(Value::as_str) {
         Some("rank") => return Verdict::Skipped,
         Some("share") => (installed).then(|| verify_share(e, t)).flatten(),
+        Some("aid-rollover") => (installed)
+            .then(|| verify_aid_rollover(e, service_ref))
+            .flatten(),
         Some("mode") => (|| {
             let o = obj(e.get("order")?)?;
             if o.contains_key("serverId") {
