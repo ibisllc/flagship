@@ -17,7 +17,7 @@
 // is finished (or dropped, keeping the suggested name) at the next unlock. Nothing paid is lost: `.com` puts a code
 // or the vouchers back when the rename fails, and bought vouchers stay in the account's wallet.
 
-import { controlApex } from "./apex.js";
+import { controlApex, dataApex } from "./apex.js";
 import { canonicalNameChangeBytes } from "./nameChange.js";
 import { nameProblemText, nameTakenText, voiciNameProblem } from "./nameRules.js";
 import { currentLanguage, dateLocale, tr } from "./i18n.js";
@@ -332,7 +332,7 @@ export function canonicalGrantRevokeBytes(r) {
  * Safe to run twice (a resume after a crash): the key is stored again, a second grant is harmless, a revoked grant
  * stays revoked, and a profile already readable under the new name is left alone.
  */
-export async function settleRenamedAccount({ oldName, newName, deviceId, oldGrantId, oldGrantIds = [] }, io) {
+export async function settleRenamedAccount({ oldName, newName, deviceId, oldGrantId, oldGrantIds = [], carry = null }, io) {
   const umk = io.session.umk;
   // 1. The key `.com` registered was derived from the old name.
   const seed = await io.deriveAccountDeviceSeed(umk, oldName, deviceId);
@@ -383,6 +383,97 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
   // 6. The server order names the account: `.com` dropped it with the rename, so the same order is signed again under
   //    the new name. Best effort: without it the servers fall back to their default order until the next drag.
   if (io.resignServerOrder) await io.resignServerOrder(oldName, newName).catch(() => null);
+  // 7. What `.com` dropped or left under the old names, read before the rename (`carry`): each server's serving
+  //    setting is signed again under the new name (its first lease with it), and the direct-access and direct-name
+  //    orders again for the new server names and the derived names that end in the new account name. Best effort,
+  //    one at a time: a server keeps the default setting (no time limit) until its policy arrives.
+  if (carry) await reissueCarried(carry, { oldName, newName }, io);
+}
+
+// ── what the rename drops, signed again ─────────────────────────────────────
+
+/** `<server>.<old>.<apex>` → `<server>.<new>.<apex>`, or null when it isn't one of the old name's servers. Mirrors
+ *  `renamedServerDomain` (packages/protocol/src/accountRename.ts; vectors `test-vectors/name-change/` renamedDomains). */
+export function renamedServerName(serverDomain, oldName, newName, apex = dataApex()) {
+  const d = String(serverDomain ?? "").toLowerCase();
+  const o = String(oldName ?? "").toLowerCase();
+  const n = String(newName ?? "").toLowerCase();
+  const tail = `.${o}.${String(apex).toLowerCase()}`;
+  if (!d.endsWith(tail) || !n || n === o || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(n)) return null;
+  const server = d.slice(0, -tail.length);
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(server)) return null;
+  return `${server}.${n}.${String(apex).toLowerCase()}`;
+}
+
+/**
+ * The records to carry, read under the old name before the rename: `{serving: [...], direct: {apex, servers, names}}`
+ * as `.com` serves them, cut to what {@link carriedOrders} needs so the saved choice stays small.
+ */
+export function carryOf({ serving = null, direct = null } = {}) {
+  const policies = (Array.isArray(serving) ? serving : [])
+    .map((row) => ({ serverDomain: String(row?.serverDomain ?? "").toLowerCase(), record: row?.policy?.record ?? null }))
+    .filter((x) => x.serverDomain && x.record && typeof x.record === "object")
+    .map((x) => ({
+      serverDomain: x.serverDomain,
+      box: x.record.box,
+      regGen: x.record.regGen,
+      policyGen: x.record.policyGen,
+      grace: x.record.grace,
+      onLapse: x.record.onLapse,
+    }));
+  const servers = (Array.isArray(direct?.servers) ? direct.servers : [])
+    .filter((s) => s?.on === true && typeof s.serverDomain === "string")
+    .map((s) => ({ serverDomain: s.serverDomain.toLowerCase(), addresses: s.addresses ?? [], prefixes: s.prefixes ?? [], port: s.port ?? 443 }));
+  const names = (Array.isArray(direct?.names) ? direct.names : [])
+    .filter((n) => n?.kind === "derived" && n.enabled === true && typeof n.name === "string" && typeof n.serverDomain === "string")
+    .map((n) => ({ name: n.name.toLowerCase(), serverDomain: n.serverDomain.toLowerCase(), addresses: n.addresses ?? [], caa: n.caa === "off" ? "off" : "pin" }));
+  return { policies, direct: { apex: typeof direct?.apex === "string" ? direct.apex : null, servers, names } };
+}
+
+/** The derived direct name `<slug>--<old>.<apex>` → `<slug>--<new>.<apex>`, or null for any other name. */
+export function renamedDirectName(name, oldName, newName) {
+  const n = String(name ?? "").toLowerCase();
+  const dot = n.indexOf(".");
+  if (dot < 0) return null;
+  const label = n.slice(0, dot);
+  const suffix = `--${String(oldName).toLowerCase()}`;
+  if (!label.endsWith(suffix) || label.length === suffix.length) return null;
+  return `${label.slice(0, -suffix.length)}--${String(newName).toLowerCase()}${n.slice(dot)}`;
+}
+
+/**
+ * The orders to sign again under the new name, from a {@link carryOf} record: `{policies, access, names}`. Each
+ * policy is the old setting for the server's new name (policyGen one above the old, so a box still holding the old
+ * one takes it); `access` and `names` are unsigned direct orders dated `now`. Anything not under the old name is left.
+ */
+export function carriedOrders(carry, { oldName, newName, now }) {
+  const policies = [];
+  for (const p of carry?.policies ?? []) {
+    const serverDomain = renamedServerName(p.serverDomain, oldName, newName);
+    if (!serverDomain || !Number.isSafeInteger(p.regGen) || !Number.isSafeInteger(p.policyGen)) continue;
+    policies.push({ serverDomain, view: { boxPub: p.box, regGen: p.regGen, policyGen: p.policyGen }, grace: p.grace, onLapse: p.onLapse });
+  }
+  const access = [];
+  for (const s of carry?.direct?.servers ?? []) {
+    const serverDomain = renamedServerName(s.serverDomain, oldName, newName);
+    if (!serverDomain) continue;
+    access.push({ serverDomain, enabled: true, addresses: [...s.addresses], prefixes: [...s.prefixes], port: s.port, issuedAt: now });
+  }
+  const names = [];
+  for (const n of carry?.direct?.names ?? []) {
+    const serverDomain = renamedServerName(n.serverDomain, oldName, newName);
+    const name = renamedDirectName(n.name, oldName, newName);
+    if (!serverDomain || !name) continue;
+    names.push({ name, serverDomain, enabled: true, addresses: [...n.addresses], caa: n.caa, issuedAt: now });
+  }
+  return { policies, access, names };
+}
+
+async function reissueCarried(carry, { oldName, newName }, io) {
+  const { policies, access, names } = carriedOrders(carry, { oldName, newName, now: io.now() });
+  for (const p of policies) if (io.reissueServingPolicy) await io.reissueServingPolicy(p, newName).catch(() => null);
+  for (const o of access) if (io.reorderDirectAccess) await io.reorderDirectAccess(o, newName).catch(() => null);
+  for (const o of names) if (io.reorderDirectName) await io.reorderDirectName(o, newName, carry.direct?.apex ?? null).catch(() => null);
 }
 
 /** Re-signs, under `newName`, each live grant of another device issued before `before`. Returns how many. */
@@ -487,6 +578,8 @@ export async function claimChosenName(rec, io) {
     return { redirected: true };
   }
 
+  // What `.com` drops or leaves under the old names, read while the old name still opens them (settle step 7).
+  if (io.readCarry && rec.carry === undefined) rec = { ...rec, carry: await io.readCarry(kept).catch(() => null) };
   saveNameChoice({ ...rec, stage: "renaming" }, io.storage);
   const r = await renameOnCom({ aidPubHex: io.aidPubHex, oldName: kept, newName: rec.wanted, payment, grant: grantFor(rec) }, io);
   if (!r.ok) {
@@ -494,7 +587,7 @@ export async function claimChosenName(rec, io) {
     return fail(r.body, vouchers ? "vouchers" : "code");
   }
   saveNameChoice({ ...rec, stage: "settling" }, io.storage);
-  await settleRenamedAccount({ oldName: kept, newName: rec.wanted, deviceId: rec.deviceId, oldGrantId: rec.oldGrantId, oldGrantIds: rec.oldGrantIds }, io);
+  await settleRenamedAccount({ oldName: kept, newName: rec.wanted, deviceId: rec.deviceId, oldGrantId: rec.oldGrantId, oldGrantIds: rec.oldGrantIds, carry: rec.carry ?? null }, io);
   if (vouchers) await io.dropSpentVouchers(vouchers.map((v) => io.voucherNullifier(v)));
   clearNameChoice(io.storage);
   return { ok: true, name: rec.wanted };
@@ -519,7 +612,7 @@ export async function resumeNameChoice(io) {
     const r = await io.fetch(`${io.apex ?? controlApex()}/api/username/${encodeURIComponent(rec.wanted)}`, { cache: "no-store" });
     const body = r.ok ? await json(r) : null;
     if (body?.irkPub && String(body.irkPub).toLowerCase() === io.irkPubHex.toLowerCase()) {
-      await settleRenamedAccount({ oldName: rec.suggested, newName: rec.wanted, deviceId: rec.deviceId, oldGrantId: rec.oldGrantId, oldGrantIds: rec.oldGrantIds }, io);
+      await settleRenamedAccount({ oldName: rec.suggested, newName: rec.wanted, deviceId: rec.deviceId, oldGrantId: rec.oldGrantId, oldGrantIds: rec.oldGrantIds, carry: rec.carry ?? null }, io);
       clearNameChoice(io.storage);
       return { ok: true, name: rec.wanted };
     }

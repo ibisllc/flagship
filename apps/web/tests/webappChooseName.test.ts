@@ -19,7 +19,14 @@ import {
   heldStatusText,
   heldWhyText,
   precheckName,
+  carryOf,
+  carriedOrders,
+  renamedDirectName,
+  renamedServerName,
 } from "../public/webapp/lib/chooseName.js";
+import { boxScopeSha256 } from "../public/webapp/lib/servingAuthority.js";
+import { boxNameList, nameListSha256 } from "@flagship/protocol";
+import nameChangeVectors from "../../../packages/protocol/test-vectors/name-change/vectors.json";
 
 function memStorage() {
   const m = new Map<string, string>();
@@ -116,6 +123,77 @@ describe("the renaming device re-signs the other devices' grants", () => {
       expiresAt: 1_000 + 24 * 3_600_000,
     });
     expect(h.bodies["/api/users/acme-tools/device-grants/revoke"].request).toMatchObject({ grantId: "tablet", reason: "replaced" });
+  });
+});
+
+describe("what the rename drops, signed again under the new name", () => {
+  it("renames a server the way the box does (shared vectors)", () => {
+    for (const v of nameChangeVectors.renamedDomains) expect(renamedServerName(v.serverDomain, v.oldUsername, v.newUsername, nameChangeVectors.apex)).toBe(v.expected);
+    expect(renamedServerName("home.other.flagship.services", "fresh-poppy", "acme-tools")).toBeNull();
+    expect(renamedDirectName("notes--fresh-poppy.fshp.app", "fresh-poppy", "acme-tools")).toBe("notes--acme-tools.fshp.app");
+    expect(renamedDirectName("notes--other.fshp.app", "fresh-poppy", "acme-tools")).toBeNull();
+  });
+
+  it("the scope hash matches the box's name list", () => {
+    const want = nameListSha256(boxNameList("home", "acme-tools", "flagship.services"));
+    expect(boxScopeSha256("home.acme-tools.flagship.services", "acme-tools")).toBe(want);
+    expect(() => boxScopeSha256("home.other.flagship.services", "acme-tools")).toThrow();
+  });
+
+  it("reads the setting and direct orders before the rename, then signs each again for the new names", async () => {
+    const h = harness();
+    const carried = carryOf({
+      serving: [
+        { serverDomain: "home.fresh-poppy.flagship.services", policy: { record: { account: "fresh-poppy", box: "aa".repeat(32), regGen: 2, policyGen: 3, grace: "7d", onLapse: "lock-server" } } },
+        { serverDomain: "cabin.fresh-poppy.flagship.services", policy: null },
+      ],
+      direct: {
+        apex: "fshp.app",
+        servers: [
+          { serverDomain: "home.fresh-poppy.flagship.services", on: true, addresses: ["203.0.113.5"], prefixes: [], port: 443 },
+          { serverDomain: "cabin.fresh-poppy.flagship.services", on: false, addresses: [], prefixes: [], port: 443 },
+        ],
+        names: [
+          { name: "notes--fresh-poppy.fshp.app", kind: "derived", serverDomain: "home.fresh-poppy.flagship.services", enabled: true, addresses: [], caa: "pin" },
+          { name: "old--fresh-poppy.fshp.app", kind: "derived", serverDomain: "home.fresh-poppy.flagship.services", enabled: false, addresses: [], caa: "pin" },
+        ],
+      },
+    });
+    const order: string[] = [];
+    const io = {
+      ...h.io,
+      readCarry: vi.fn(async (old: string) => {
+        order.push(`read ${old}`);
+        return carried;
+      }),
+      reissueServingPolicy: vi.fn(async () => void order.push("policy")),
+      reorderDirectAccess: vi.fn(async () => void order.push("access")),
+      reorderDirectName: vi.fn(async () => void order.push("name")),
+    };
+    h.io.fetch.mockImplementationOnce(async (url: string) => {
+      order.push("quote");
+      return json(200, { available: true, kind: "name-change", priceUsd: 10, units: 10 });
+    });
+    expect(await claimChosenName({ ...base, method: "code", code: "FLAG-AAAAA-BBBBB" }, io)).toEqual({ ok: true, name: "acme-tools" });
+    expect(order).toEqual(["quote", "read fresh-poppy", "policy", "access", "name"]);
+    expect(io.reissueServingPolicy).toHaveBeenCalledWith(
+      { serverDomain: "home.acme-tools.flagship.services", view: { boxPub: "aa".repeat(32), regGen: 2, policyGen: 3 }, grace: "7d", onLapse: "lock-server" },
+      "acme-tools",
+    );
+    expect(io.reorderDirectAccess).toHaveBeenCalledWith(
+      { serverDomain: "home.acme-tools.flagship.services", enabled: true, addresses: ["203.0.113.5"], prefixes: [], port: 443, issuedAt: 1_000 },
+      "acme-tools",
+    );
+    expect(io.reorderDirectName).toHaveBeenCalledWith(
+      { name: "notes--acme-tools.fshp.app", serverDomain: "home.acme-tools.flagship.services", enabled: true, addresses: [], caa: "pin", issuedAt: 1_000 },
+      "acme-tools",
+      "fshp.app",
+    );
+  });
+
+  it("a resume after a crash still has what was read before the rename", () => {
+    const c = carriedOrders({ policies: [], direct: { apex: null, servers: [], names: [] } }, { oldName: "a-b", newName: "c-d", now: 1 });
+    expect(c).toEqual({ policies: [], access: [], names: [] });
   });
 });
 

@@ -34,6 +34,7 @@ import { isCompanionProfile } from "./companionGuard.js";
 import { isDemoProfile } from "./demoAccount.js";
 import { SERVER_ADMIN_ONLY } from "./addServerGate.js";
 import { rememberServingState } from "./bootSuspension.js";
+import { sha256 } from "../vendor/noble-hashes/sha2.js";
 
 import { tr } from "./i18n.js";
 export const TAG_SERVING_POLICY = "flagship/serving-policy/v1";
@@ -110,6 +111,21 @@ export function canonicalServingLease(l) {
   intField("notAfter", l.notAfter);
   if (l.notAfter <= l.issuedAt) throw new Error("notAfter must be after issuedAt");
   return te([TAG_SERVING_LEASE, l.account, l.box, l.regGen, l.policyGen, l.leaseId, l.issuedAt, l.notAfter]);
+}
+
+/**
+ * The scope hash a policy signs for a box: its canonical name list (`control <box>`, `apps *.<box>`,
+ * `apps *.<account>.<apex>`, sorted, `\n`-joined). Mirrors `boxNameList` + `nameListSha256` in
+ * packages/protocol/src/servingAuthority.ts and the box's `scopeSha256Of`.
+ */
+export function boxScopeSha256(serverFqdn, account) {
+  const fqdn = String(serverFqdn ?? "").toLowerCase();
+  const acct = String(account ?? "").toLowerCase();
+  const server = fqdn.split(".")[0] ?? "";
+  const apex = fqdn.slice(`${server}.${acct}.`.length);
+  if (!server || !apex || fqdn !== `${server}.${acct}.${apex}`) throw new Error("not a server of this account");
+  const lines = [`control ${fqdn}`, `apps *.${fqdn}`, `apps *.${acct}.${apex}`].sort();
+  return bytesToHex(sha256(new TextEncoder().encode(lines.join("\n"))));
 }
 
 /** The lease an admin device signs when the app is opened: the full grace ahead of now. Null under an indefinite policy. */

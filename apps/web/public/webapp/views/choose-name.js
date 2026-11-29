@@ -16,7 +16,13 @@ import { decryptProfile, deriveAccountProfileKey, deriveDeviceDirectoryKey } fro
 import { accountReadFetch, clearAccountReadTokens, mintAccountReadToken } from "../lib/accountRead.js";
 import { controlApex } from "../lib/apex.js";
 import { saveServerOrder, serverOrderOf } from "../lib/serverOrder.js";
+import { boxScopeSha256, fetchServing, saveServingPolicy } from "../lib/servingAuthority.js";
+import { fetchDirectState, postDirectAccessOrder, postDirectNameOrder } from "../lib/directNames.js";
+import { signDirectAccessOrder } from "../lib/directAccess.js";
+import { signDirectNameOrder } from "../lib/directName.js";
+import { boxClient } from "../lib/api.js";
 import {
+  carryOf,
   claimChosenName,
   clearNameChoice,
   dibsPageUrl,
@@ -369,6 +375,24 @@ export async function liveChooseNameIo(session = getSession()) {
     async mintReadToken(newName) {
       clearAccountReadTokens();
       await mintAccountReadToken(newName).catch(() => null);
+    },
+    async readCarry(oldName) {
+      const [serving, direct] = await Promise.all([fetchServing(oldName), fetchDirectState(oldName).catch(() => null)]);
+      return carryOf({ serving, direct });
+    },
+    async reissueServingPolicy({ serverDomain, view, grace, onLapse }, newName) {
+      const scopeSha256 = boxScopeSha256(serverDomain, newName);
+      await saveServingPolicy({ serverDomain, view: { ...view, scopeSha256 }, grace, onLapse }, { session, signer: { kind: "admin", sign: (b) => admin.sign(b) } });
+    },
+    async reorderDirectAccess(order, newName) {
+      const signed = await signDirectAccessOrder(order, { umk, sign: async (_umk, bytes) => admin.sign(bytes) });
+      await postDirectAccessOrder(newName, signed);
+      // The box takes it once it runs under its new name; until then `.com`'s copy keeps the names pointed.
+      await boxClient(order.serverDomain).fetch("/api/screens/direct-access", { method: "POST", body: JSON.stringify(signed) }).catch(() => null);
+    },
+    async reorderDirectName(order, newName, apex) {
+      const signed = await signDirectNameOrder(order, { umk, sign: async (_umk, bytes) => admin.sign(bytes), ...(apex ? { apex } : {}) });
+      await postDirectNameOrder(newName, signed);
     },
     async resignServerOrder(oldName) {
       const prev = serverOrderOf(oldName);
