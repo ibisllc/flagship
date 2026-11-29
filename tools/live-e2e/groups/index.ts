@@ -33,6 +33,7 @@ import type { Group } from "./types.js";
 import { update } from "./update.js";
 import { vouchers } from "./vouchers.js";
 import { RELEASE_03_GROUPS } from "./release03/index.js";
+import { RELEASE_05_GROUPS } from "./release05/index.js";
 
 export type { Group, GroupCtx, Slot } from "./types.js";
 
@@ -71,4 +72,5 @@ export const GROUPS: Group[] = [
   lifecycle,
   rename,
   ...RELEASE_03_GROUPS,
+  ...RELEASE_05_GROUPS,
 ];

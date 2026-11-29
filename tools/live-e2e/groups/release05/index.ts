@@ -1,0 +1,5 @@
+// The live groups for what 0.5 adds. Registered in groups/index.ts as `...RELEASE_05_GROUPS`.
+import type { Group } from "../types.js";
+import { voiciComments } from "./voiciComments.js";
+
+export const RELEASE_05_GROUPS: Group[] = [voiciComments];
