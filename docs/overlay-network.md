@@ -3,8 +3,9 @@
 Status: milestone 1 built on `release/0.5` (2026-11-28): this design, the address derivation and its checks
 (TS, Swift, Kotlin, shared vectors), the path picker with the privacy rule (same three ports, shared vectors),
 the transport layer on the box and both phones with today's relay, direct (IPv6, or a forwarded IPv4) and
-LAN-direct as its providers, and `.com` discovery. Milestone 2 (QUIC over UDP with hole punching) is designed
-in §9 and not built. Owner's direction: `docs/networking-vision.md`, "The overlay" (2026-11-16).
+LAN-direct as its providers, and `.com` discovery. Milestone 2 (QUIC over UDP with hole punching) built on
+`release/0.5` (2026-11-29), as §9 describes, with the owner's opt-in for strangers (§10); Android's QUIC stack waits
+for an owner decision (§9.7). Owner's direction: `docs/networking-vision.md`, "The overlay" (2026-11-16).
 
 Read with: `docs/lan-direct.md` (the first provider), `docs/relay-addresses.md` (how a phone reaches the relay
 when DNS fails), `docs/architecture-v2/relay-mesh.md` (the relays), `docs/architecture-v2/pq-suites.md` §13
@@ -242,7 +243,7 @@ than a second relay fleet.
 - Not run yet: any of it on a real box, phone or network; the `direct` offer in an app copy between two boxes
   with direct access on.
 
-## 9. Milestone 2: QUIC over UDP with hole punching (the next job; designed, not built)
+## 9. Milestone 2: QUIC over UDP with hole punching (built 2026-11-29)
 
 Goal (stage 1's second half, `networking-vision.md`): the apps' own traffic (the app browser, calls, server
 access) reaches overlay addresses over UDP, directly when the two ends can punch through their NATs, through a
@@ -250,66 +251,129 @@ relay when they can't. No VPN permission.
 
 ### 9.1 A fourth provider: `udp-direct`
 
-A new path kind with the same privacy class as `lan` and `direct` (it shows the address), so the picker's rules
-apply unchanged: trusted peers only, strangers by owner opt-in. It ranks after a proven `lan` path and before
-`direct` (TCP to a public address) once proven.
+A path kind with the same privacy class as `lan` and `direct` (it shows the address), so the picker's rules apply
+unchanged: trusted peers only, strangers by owner opt-in. It ranks after a proven `lan` path and before `direct`
+(TCP to a public address) once proven; an unproven one is punched in the background on a phone and tried inline box
+to box (vectors in `paths.json`). On the phones the path's id is the box's overlay address: Android's
+`LanDirectDns` hands OkHttp that address and `LanAwareSocketFactory` turns it into the loopback bridge; iOS's
+`PeerTransport.directSession` returns the punched session.
 
 ### 9.2 Candidates and signaling
 
-- **Reflexive addresses**: each relay answers a UDP binding request (STUN-compatible, RFC 8489 Binding only, on a
-  new UDP port next to the `:8444` echo) with the source address it saw. A box and a phone each ask two relays
-  to learn whether their NAT maps per destination (then direct punching is unlikely and the relay is used).
-- **Host candidates**: the LAN and direct endpoints already known (LAN hint, direct-access update), plus the
-  phone's own interface addresses, filtered by the same rules as today (no loopback, link-local, CGNAT, overlay).
-- **Exchange**: candidates go only over a channel already authenticated end to end, so nobody else learns them:
-  phone to box over the existing relayed TLS (a `POST /api/overlay/punch` on the box behind the paired-session
-  gate, and inside `pq-session` when strict); box to box over the sibling channel; device to device (later)
-  through a box both trust. `.com` is never in the exchange and stores no candidate.
-- **Punching**: both ends send QUIC Initial packets to each other's candidates at once (simultaneous open),
-  paced, for at most 3 s; the first pair to complete the handshake wins; the others are dropped. A request never
-  waits for this: like LAN-direct's probe it runs in the background and the request takes the relay meanwhile.
+- **Reflexive addresses**: each relay answers STUN Binding requests (RFC 8489, Binding only, XOR-MAPPED-ADDRESS) on
+  UDP 3478 and 3479 (`RELAY_UDP_ECHO_PORTS`; on Fly bound to `fly-global-services`, IPv4 only), rate limited to 40
+  answers per source per 10 s, nothing kept. Rust relay `flagship-relay/src/udp_echo.rs` (codec
+  `flagship-protocol/src/stun.rs`), TS rollback `apps/web/src/lib/udpEcho.ts`, both in `fly.toml`,
+  `fly.mesh.toml`, `fly.relay.mesh.toml`. `.com` names the endpoints in `/api/services/endpoints` `udpEcho`
+  (every directory relay's IPv4 × the ports in `RELAY_UDP_ECHO_PORTS`). A node asks two endpoints from the socket
+  it will punch from; the same mapping toward both is `independent`, two mappings `dependent` (a symmetric NAT:
+  reflexive candidates are then not used), fewer than two answers `unknown` (UDP blocked, or no echo).
+- **Host candidates**: the node's LAN (RFC 1918, ULA) and public interface addresses on its UDP port. Loopback,
+  link-local, CGNAT, multicast, documentation, IPv4-mapped and overlay addresses are never candidates
+  (`candidateProblem`); a reflexive candidate must be public.
+- **Exchange**: only over a channel already authenticated end to end. Phone to box:
+  `POST /api/screens/overlay/punch {offer}` behind the paired-session gate (the screens surface, inside `pq-session`
+  when strict; companion sessions refused), answered with the box's candidates, its mapping and the outer key
+  binding, or `{refused}` (`not-available`, `stranger-ip-hidden`, `no-candidates`, `symmetric-nat`). Box to box: the
+  app copy's signed request (`part: "punch"`, over the relayed TLS that ends on the source). `.com` is never in the
+  exchange and stores no candidate. The caller's trust comes from the route the offer arrived on, never the offer:
+  the box answers `stranger-ip-hidden` with no candidate unless the owner's opt-in (§10) is on.
+- **Punching**: the answering box sends paced punch datagrams (`00 "FSPUNCH"` + the offer's nonce; QUIC's fixed bit
+  clear, so QUIC stacks drop them) from its QUIC socket toward the caller's candidates for 3 s, and lets QUIC
+  connections in only from addresses the offer named (10 minutes); the caller dials every planned candidate at once
+  (`planPunch`: private hosts, then reflexive, then public hosts, in families it has) and the first handshake wins.
+  Requests never wait: the phones punch in the background (after each LAN-hint refresh) and take the relay meanwhile;
+  an app copy punches once (bounded by the window) and then takes the best path.
 
 ### 9.3 QUIC and what it is bound to
 
-- Outer layer: QUIC v1 (RFC 9000) with TLS 1.3 using **raw public keys** (RFC 7250) or a self-signed certificate
-  carrying the node's Ed25519 key; each side checks the other's key against the overlay address it dialed (§3)
-  and the key it already trusts. ALPN `flagship-overlay/1`.
-- Inner layer, unchanged: one QUIC stream carries the same byte stream the relay carries today, so the box's own
-  TLS (its WebPKI certificate, pinned through the STK) still ends on the box and `pq-session` still runs inside
-  it. The outer QUIC protects the path; the inner TLS is the security boundary, as on every other provider.
-- PQ: the outer handshake uses X25519MLKEM768 where the stack offers it; it is not relied on (the inner layer is).
-- Stacks (to confirm in the milestone): box `quinn` in the Rust stack (`rust/`), fed into the same loopback TLS
-  server LAN-direct pipes into; iOS Network.framework QUIC (`NWProtocolQUIC`, with `allowLocalEndpointReuse` and
-  a fixed local port so punching and the connection share a mapping); Android a QUIC library over a
-  `DatagramSocket` we own (candidates: `kwik` in pure Java, or `quiche` through the NDK; Cronet can't punch).
-  The app keeps OkHttp/URLSession by giving them a local stream (iOS: the `ProxyConfiguration` CONNECT route
-  LAN-direct and `LoopbackAddressShim` already use; Android: a socket factory that opens a QUIC stream).
+- **Outer key**: each side's QUIC certificate is an ephemeral P-256 key made at start (Network.framework's identities
+  can't be Ed25519 and Android's JCA stacks prefer P-256, so raw Ed25519 keys were ruled out). The node's own key
+  vouches for it: `flagship/overlay-quic-key/v1|<role>|<nodeKeyHex>|<spkiSha256>|<issuedAt>|<expiresAt>` signed by
+  the box's STK through keyd (a new box purpose), at most a day. The dialer checks, before any stream: the binding
+  names the key it already trusts for the peer, that key derives the overlay address it dialed, the signature, the
+  lifetime, and that the certificate the handshake showed hashes to the binding's SPKI (`checkOverlayQuicPeer`,
+  vectors in `punch.json`). The Rust client and iOS's verify block refuse any other certificate inside the
+  handshake; Android checks the stack's certificate before it opens a stream. ALPN `flagship-overlay/1`.
+- **Inner layer, unchanged**: each bidirectional stream carries one TCP connection's bytes into the box's loopback
+  forwarder (`startLanListener` on 127.0.0.1, `ingress: "public"`, only the box's zone at the TLS gate, CONNECT or a
+  bare ClientHello), which feeds the TLS server the tunnel feeds. The box's own TLS and `pq-session` still end on the
+  box. The outer QUIC protects the path; the inner TLS is the security boundary.
+- **Stacks (decided)**:
+  - box: **quinn 0.11.12 in Rust** (`rust/crates/flagship-overlay`, binary `flagship-overlay`, pinned in the release's
+    `installer/rust/PINS.json` like the other Rust binaries and run by the daemon as a child,
+    `transport/overlayUdp.ts`). Node has no stable QUIC (`node:quic` is experimental and absent from the official
+    builds), and quinn takes the socket we hand it, so one socket carries STUN, punch datagrams and QUIC (STUN
+    answers are taken out before quinn, `socket.rs`). No binary, an unpinned or mismatched one, or
+    `FLAGSHIP_OVERLAY_UDP=0`: not available, nothing else changes. Dependencies new to the tree: quinn, quinn-proto,
+    quinn-udp, lru-slab, rand_pcg, tinyvec, web-time (cargo-deny: advisories, bans, licenses, sources ok);
+  - iOS: **Network.framework** (`NWProtocolQUIC` in an `NWConnectionGroup` with `NWMultiplexGroup`, one
+    `NWConnection(from:)` per stream; the group needs a `newConnectionHandler` before it starts). STUN runs first on a
+    UDP `NWConnection` from a local port that the QUIC parameters then require (`allowLocalEndpointReuse`), so the
+    punched mapping is the one used. URLSession reaches the box through a loopback forwarder used as its CONNECT proxy
+    (`QuicBridge`); the box's forwarder takes the CONNECT. Network.framework opens one more, empty stream alongside
+    the first (the box drops it);
+  - Android: see §9.7.
 
 ### 9.4 Relay fallback over UDP
 
-When punching fails, the path is the relay. Milestone 2 keeps today's TCP relay as that fallback (it works
-everywhere, including networks that block UDP) and adds a UDP relay on the mesh machines only if measurements
-show calls need it: a TURN-like allocation, authorized by the relay-mesh attachment (box) or the phone route
-grant (phone), forwarding only ciphertext between two allocations.
+When punching fails, the path is the relay: today's TCP relay stays the fallback (it works everywhere, including
+networks that block UDP). A UDP relay (TURN-like allocations on the mesh machines) is not built; it waits for
+measurements that show calls need it.
 
 ### 9.5 Calls
 
-A call between two parties the picker allows (`own`, `co-manager`, `member`) may use ICE with host and
-server-reflexive candidates; a call with a stranger keeps `iceTransportPolicy: relay` unless the owner opted in
-with the address warning. The SDP checks (`checkVoiciCallSdp`) must then accept the candidate types the picker
-allowed and nothing else.
+`callIceCandidateTypes(policy)` gives the candidate types the picker allows (host and server-reflexive only where it
+would show an address) and `checkCallCandidate` / `checkCallSdpCandidates` check a line or an SDP against them, on all
+three ports with vectors. A loopback host candidate passes under any policy: the callee phone gathers only that one,
+behind its own TURN responder, and it shows nobody an address. Today every call is with someone the phone treats as a
+stranger (a voi.ci caller), the caller is relay-only and the callee gathers loopback only, so nothing changes; a call
+between trusted parties that may go direct uses these checks when it is built.
 
-### 9.6 What milestone 2 must test
+### 9.6 What milestone 2 tests
 
-Two NATs (full cone, address-restricted, symmetric) in the gym or a lab; UDP blocked (falls to the relay, no
-wait); a network change mid-stream (the request in flight follows LAN-direct's resend rules); a stranger never
-sees a host or reflexive candidate; the outer key mismatching the overlay address fails before the inner TLS
-starts.
+- Rust (`flagship-overlay/src/natsim.rs`, a user-space NAT whose mappings are real loopback sockets): two
+  port-restricted cone NATs punch through (and fail without the box's punch datagrams); full cones connect; a symmetric
+  NAT reads as `dependent` and does not get through a restricted one; UDP blocked finds nothing and gives up within
+  the window; a key the binding doesn't name and a caller no offer named fail before the inner TLS (the backend sees
+  no connection); a network change mid-request follows the connection through a cone (QUIC migration) and stalls
+  behind a restricted NAT, where the caller resends over the relay (LAN-direct's rule; Android's interceptor and iOS's
+  funnel charge the failure to the UDP path). Relay echo: Rust and TS.
+- Box (`server-daemon/tests/overlayUdp.test.ts`): an owner device gets candidates and an STK-vouched key the phone's
+  check accepts; a stranger gets a refusal, no candidate and no punch; host candidates are LAN and public only; the
+  route refuses companions; the real binary speaks the line protocol, refuses an unnamed caller and a wrong key, and
+  carries the box's TLS end to end into the zone gate. Opt-in: `strangerDirect.test.ts`.
+- Phones: vectors on Kotlin and Swift; Android `UdpDirectTest` (no offer to a stranger, nothing dialed without the
+  STK's binding, the certificate check before any stream, the bridge OkHttp connects to) and `KwikPunchTest`; iOS
+  `OverlayPunchTests` on macOS against the box's binary (refused before an offer, refused for the wrong key, a stream
+  end to end from the port first used for STUN).
+- Not run: two real NATs (gym or lab), any real phone, box or relay; the box's UDP port through a real home router;
+  the Fly UDP services (never deployed).
+
+### 9.7 Android's QUIC stack (waiting for the owner)
+
+The provider is built (`core/overlay/UdpDirect.kt`: STUN from a socket it owns, the offer, the checks, the bridge) and
+ships with `UnavailableQuicDialer`, so it offers no path. Candidates:
+
+- **kwik 0.10.3** (pure Java; takes our `DatagramSocket` through its `DatagramSocketFactory`; client key share
+  secp256r1, so no XDH): punches against the box's binary in a JVM test (`KwikPunchTest`, test dependency only).
+  It is **LGPL-3.0**, which the app has no dependency under today. Owner decision. If approved, move `KwikQuicDialer`
+  from the test sources to main, and check Android 10-13 for the newer Java APIs it calls (`Stream.toList`,
+  `InputStream.readAllBytes`) or turn on core library desugaring. kwik dials one target at a time (it reads the socket
+  it is given), so simultaneous open across candidates becomes sequential within the window;
+- **quiche** (BSD-2) or the box's own **quinn** through JNI (MIT/Apache, the same code as the box): an NDK build in
+  the vendored-libraries pipeline (`tools/libwebrtc`, as `libflagship_turn_ffi.so` is built), not run here.
 
 ## 10. Open
 
 - Whether devices other than phones (Studios) join as `device` peers in stage 1 or wait for stage 2.
-- The owner opt-in for strangers has no setting yet: the picker takes it as an input, and nothing turns it on.
-  It needs a sensitive owner order (biometric, the IP warning) when a feature first wants it.
+- The owner's opt-in for strangers exists (2026-11-29): a per-server sensitive order
+  `flagship/overlay-stranger-direct/v1|<serverDomain>|<on|off>|<issuedAt>` (admin root; the IRK only where none is
+  pinned), signed behind a fresh biometric after the address warning on the server page of all three apps ("Direct
+  paths for strangers"), checked and kept by the box (`transport/strangerDirect.ts`,
+  `GET|POST /api/screens/overlay/stranger-direct`, `overlay.strangerDirect` in server-detail), off by default and off
+  on a damaged file. The box's punch answer reads it. No stranger reaches the punch route today (it is behind the
+  paired-session gate), so it changes nothing until a stranger-facing UDP feature uses it.
+- Android's QUIC stack (§9.7).
 - An address book for overlay addresses typed by people (a box's address shown on its page) is UI work for when
   an address is something a person uses.

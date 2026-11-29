@@ -17,7 +17,12 @@ over once "let's start 0.5" is said.
    access on also offers its public endpoints), Android (`LanDirectDns`) and iOS (`LiveScreensClient`) with relay,
    direct and LAN-direct as its providers and the old behaviour unchanged, and `.com` discovery
    (`GET /api/users/<u>/overlay`, read token). Needs a `.com` deploy, an endorsed box release and store builds; not
-   run on a real box or phone. **Next, milestone 2:** QUIC over UDP with hole punching (design in §9 of the doc).
+   run on a real box or phone. **Milestone 2 built (2026-11-29, §9 of the doc):** the `udp-direct` provider (QUIC v1
+   after hole punching; quinn in a pinned Rust binary on the box, Network.framework on iOS), the relays' STUN echo
+   (Rust and TS relays, UDP 3478/3479), candidates only over authenticated channels, the outer key bound to the STK,
+   and the owner's opt-in for strangers on all three apps. Android's QUIC stack waits for the owner (kwik is
+   LGPL-3.0); Android ships the provider as "not available". Needs a relay deploy, a `.com` deploy, an endorsed box
+   release (with `flagship-overlay` pinned) and store builds; punched only in user-space NAT tests so far.
 2. ~~Business / Enterprise plan~~: moved into 0.4 (owner, 2026-11-17: "I meant putting the enterprise features in 0.4").
 3. **Cluster backup** (the owner's own servers back each other up, orchestrated by Flagship; a paid feature) and
    **Flagship Vault** (end-to-end encrypted off-site backup space, included in plans plus prepaid blocks). Both are in
