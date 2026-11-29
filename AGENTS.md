@@ -268,7 +268,10 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
   iOS ringing from a TestFlight/App Store build, the photo picker and onboarding on real devices.
 - Switched off on purpose at launch: `STRIPE_BANK_TRANSFER` (Business batches by bank transfer; sandbox test first),
   marketplace (`MARKETPLACE = "off"`, 0.5). Delete the retired prod secret `ADAPTER_REVIEW_ANTHROPIC_KEY`.
-- Owner question: should call traffic count toward the data allowance (today only phone-to-caller bytes are metered)?
+- Call traffic counts toward the data allowance (owner, 2026-11-29): decided and on `main` (the Rust relay now
+  counts the phone→caller leg too, charged to the phone's owner and slowed like box traffic once over quota; it
+  counted only caller→phone, the TS relay both). Waits for a `.services` relay deploy (quiet hours). Open: a throttled
+  account's calls share its 256 kbit/s bucket with its other traffic (a call is ~7 kB/s each way, ~50 MB an hour).
 - Repo convergence (2026-11-29, Chromebook): the 81 `0.4/*` branches and the merged `fix/remote-sas` and
   `fix/egress-companion` are archived under `refs/archive/2026-11-29/` and deleted (their work is on `main`; only
   cloud reports and a Chrome TURN harness (`0.4/ice-fix`) were not). `gym` is the live gym branch (rebased by

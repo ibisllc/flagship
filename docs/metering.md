@@ -71,7 +71,10 @@ admit, overageUsd }`. Unchanged by leases.
 ## The relay
 
 - Counts every byte both ways per account (`<server>.<user>.flagship.services`
-  → `<user>`) in the SNI splice; custom domains aren't attributed yet.
+  → `<user>`) in the SNI splice; custom domains aren't attributed yet. A phone's
+  bare name (`<user>.flagship.services`, voi.ci calls and pages) counts both ways
+  toward the phone owner too (owner, 2026-11-29: call traffic counts); before
+  that the Rust relay counted only the caller→phone leg.
 - Enforces the lease locally: an account is slowed (256 kbit/s,
   `FLAGSHIP_OVER_QUOTA_KBPS`) the moment a throttle lease arrives or its grant
   runs out, never refused, so an owner can always reach their box.
