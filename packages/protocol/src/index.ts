@@ -103,6 +103,7 @@ export * from "./nameDibs.js";
 export * from "./accountRename.js";
 export * from "./voiciName.js";
 export * from "./assurancePolicy.js";
+export * from "./assurancePolicyCarry.js";
 export * from "./strictReentry.js";
 export * from "./pqHybrid.js";
 export * from "./pqTrust.js";

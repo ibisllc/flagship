@@ -96,6 +96,8 @@ export interface PqTrustStorage {
   listAccountBindings(username: string, deviceIds?: readonly string[]): Promise<PqKeyBindingRecord[]>;
   /** A scope's policy changes, oldest first. */
   listPolicyChanges(scopeKind: string, scopeId: string): Promise<PolicyChangeRecord[]>;
+  /** The states of a server's scopes: its installation and every `<serverDomain>:<name>` scope. */
+  listPolicyStatesForServer?(serverDomain: string): Promise<PolicyStateRecord[]>;
   /**
    * Appends `change` and moves the scope's state to `next`, atomically, only while the state in
    * force is still `expected` (generation and head digest; no row = generation 0, genesis). Two
@@ -317,6 +319,19 @@ export class D1PqTrustStorage implements PqTrustStorage {
     return (r.results ?? []).map((x) => bindingOf(x)!).filter(Boolean);
   }
 
+  async listPolicyStatesForServer(serverDomain: string) {
+    const d = serverDomain.toLowerCase();
+    const r = await this.db
+      .prepare(
+        `SELECT ${POLICY_COLS} FROM assurance_policy_states
+          WHERE (scope_kind = 'installation' AND scope_id = ?1)
+             OR (scope_kind NOT IN ('installation', 'device') AND substr(scope_id, 1, length(?1) + 1) = ?1 || ':')`,
+      )
+      .bind(d)
+      .all<PolicyRow>();
+    return (r.results ?? []).map((x) => policyOf(x)!).filter(Boolean);
+  }
+
   async listPolicyChanges(scopeKind: string, scopeId: string) {
     const r = await this.db
       .prepare("SELECT * FROM assurance_policy_changes WHERE scope_kind = ?1 AND scope_id = ?2 ORDER BY generation ASC")
@@ -471,6 +486,32 @@ export class InMemoryPqTrustStorage implements PqTrustStorage {
     return [...this.bindings.values()]
       .filter((b) => ((b.role === "account-irk" || b.role === "admin-root") && b.subjectId === u) || (b.role === "device" && (!ids || ids.has(b.subjectId))))
       .map((b) => ({ ...b }));
+  }
+
+  async listPolicyStatesForServer(serverDomain: string) {
+    const d = serverDomain.toLowerCase();
+    return [...this.policies.values()]
+      .filter((p) => (p.scopeKind === "installation" && p.scopeId === d) || (p.scopeKind !== "installation" && p.scopeKind !== "device" && p.scopeId.startsWith(`${d}:`)))
+      .map((p) => ({ ...p }));
+  }
+
+  /** Tests: what the D1 rename batch does to a server's scopes (assurance_policy_* scope_id moves). */
+  moveServerScopes(fromDomain: string, toDomain: string) {
+    const from = fromDomain.toLowerCase();
+    const to = toDomain.toLowerCase();
+    const moved = (id: string) => (id === from ? to : id.startsWith(`${from}:`) ? to + id.slice(from.length) : null);
+    for (const map of [this.policies, this.changes] as Map<string, unknown>[]) {
+      for (const [key, v] of [...map.entries()]) {
+        const [kind, id] = [key.slice(0, key.indexOf("|")), key.slice(key.indexOf("|") + 1)];
+        if (kind === "device") continue;
+        const next = moved(id);
+        if (!next || (kind === "installation") !== (next === to)) continue;
+        map.delete(key);
+        const k2 = `${kind}|${next}`;
+        if (Array.isArray(v)) map.set(k2, v.map((c: PolicyChangeRecord) => ({ ...c, scopeId: next })));
+        else map.set(k2, { ...(v as PolicyStateRecord), scopeId: next });
+      }
+    }
   }
 
   async listPolicyChanges(scopeKind: string, scopeId: string) {

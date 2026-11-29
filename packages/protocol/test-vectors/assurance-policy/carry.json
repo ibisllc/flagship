@@ -1,0 +1,313 @@
+{
+  "description": "flagship/assurance-policy-carry/v1: the first entry of a scope's chain under an account's new name. It names the old head and the rename order; the carry's signature is taken as valid (the caller's gate checks it), the rename order's signature is real under authorityPubHex.",
+  "tag": "flagship/assurance-policy-carry/v1",
+  "authorityPubHex": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+  "carry": {
+    "carry": {
+      "account": "alice",
+      "scope": {
+        "kind": "installation",
+        "id": "home.alice.flagship.services"
+      },
+      "fromAccount": "brave-otter",
+      "fromScopeId": "home.brave-otter.flagship.services",
+      "fromGeneration": 2,
+      "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+      "profile": "strict",
+      "generation": 3,
+      "signerKind": "admin-root",
+      "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+      "suite": "hybrid-ed25519-mldsa65/v1",
+      "issuedAt": 1795000060000
+    },
+    "canonical": "flagship/assurance-policy-carry/v1|alice|installation|home.alice.flagship.services|brave-otter|home.brave-otter.flagship.services|2|c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3|39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf|strict|3|admin-root|0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0|hybrid-ed25519-mldsa65/v1|1795000060000",
+    "digest": "e3f579ca3a81504ff42ae1115e69b66cac7ee7f7ba0c2c88e0c06b99b340adf2"
+  },
+  "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+  "renamedScopeIds": [
+    {
+      "kind": "installation",
+      "id": "home.brave-otter.flagship.services",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": "home.alice.flagship.services"
+    },
+    {
+      "kind": "service",
+      "id": "home.brave-otter.flagship.services:notes",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": "home.alice.flagship.services:notes"
+    },
+    {
+      "kind": "connector",
+      "id": "home.brave-otter.flagship.services:openai",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": "home.alice.flagship.services:openai"
+    },
+    {
+      "kind": "device",
+      "id": "0123456789abcdef0123456789abcdef",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": "0123456789abcdef0123456789abcdef"
+    },
+    {
+      "kind": "installation",
+      "id": "home.bob.flagship.services",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": null
+    },
+    {
+      "kind": "service",
+      "id": "home.brave-otter.flagship.services",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": null
+    },
+    {
+      "kind": "installation",
+      "id": "brave-otter.flagship.services",
+      "oldName": "brave-otter",
+      "newName": "alice",
+      "expected": null
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid continuation",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "carry": {
+        "account": "alice",
+        "scope": {
+          "kind": "installation",
+          "id": "home.alice.flagship.services"
+        },
+        "fromAccount": "brave-otter",
+        "fromScopeId": "home.brave-otter.flagship.services",
+        "fromGeneration": 2,
+        "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+        "profile": "strict",
+        "generation": 3,
+        "signerKind": "admin-root",
+        "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "suite": "hybrid-ed25519-mldsa65/v1",
+        "issuedAt": 1795000060000
+      },
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "account": "alice",
+      "expect": {
+        "ok": true,
+        "state": {
+          "scope": {
+            "kind": "installation",
+            "id": "home.alice.flagship.services"
+          },
+          "profile": "strict",
+          "rollout": "enforced",
+          "generation": 3,
+          "headDigest": "e3f579ca3a81504ff42ae1115e69b66cac7ee7f7ba0c2c88e0c06b99b340adf2",
+          "enforcedEver": true
+        }
+      }
+    },
+    {
+      "name": "continuation without a rename order",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "carry": {
+        "account": "alice",
+        "scope": {
+          "kind": "installation",
+          "id": "home.alice.flagship.services"
+        },
+        "fromAccount": "brave-otter",
+        "fromScopeId": "home.brave-otter.flagship.services",
+        "fromGeneration": 2,
+        "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+        "profile": "strict",
+        "generation": 3,
+        "signerKind": "admin-root",
+        "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "suite": "hybrid-ed25519-mldsa65/v1",
+        "issuedAt": 1795000060000
+      },
+      "renameOrder": null,
+      "account": "alice",
+      "expect": {
+        "ok": false,
+        "error": "no-rename-order"
+      }
+    },
+    {
+      "name": "continuation pointing at the wrong head",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "carry": {
+        "account": "alice",
+        "scope": {
+          "kind": "installation",
+          "id": "home.alice.flagship.services"
+        },
+        "fromAccount": "brave-otter",
+        "fromScopeId": "home.brave-otter.flagship.services",
+        "fromGeneration": 2,
+        "fromHeadDigest": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+        "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+        "profile": "strict",
+        "generation": 3,
+        "signerKind": "admin-root",
+        "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "suite": "hybrid-ed25519-mldsa65/v1",
+        "issuedAt": 1795000060000
+      },
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "account": "alice",
+      "expect": {
+        "ok": false,
+        "error": "broken-chain"
+      }
+    },
+    {
+      "name": "continuation replayed onto another account",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.quiet-heron.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "enforcedEver": true
+      },
+      "carry": {
+        "account": "alice",
+        "scope": {
+          "kind": "installation",
+          "id": "home.alice.flagship.services"
+        },
+        "fromAccount": "brave-otter",
+        "fromScopeId": "home.brave-otter.flagship.services",
+        "fromGeneration": 2,
+        "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+        "profile": "strict",
+        "generation": 3,
+        "signerKind": "admin-root",
+        "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "suite": "hybrid-ed25519-mldsa65/v1",
+        "issuedAt": 1795000060000
+      },
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "brave-otter",
+          "newUsername": "alice",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "98eb1a685a355f45766b5a3c8391cb584b5b3bf9b019e3b34d271a5520c595eddd7cd8ea53c2da3905a957de54f985d52d79d558a644c903ae43379600c71d0c"
+      },
+      "account": "bob",
+      "expect": {
+        "ok": false,
+        "error": "wrong-account"
+      }
+    },
+    {
+      "name": "continuation with another account's rename order",
+      "state": {
+        "scope": {
+          "kind": "installation",
+          "id": "home.brave-otter.flagship.services"
+        },
+        "profile": "strict",
+        "rollout": "enforced",
+        "generation": 2,
+        "headDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "enforcedEver": true
+      },
+      "carry": {
+        "account": "alice",
+        "scope": {
+          "kind": "installation",
+          "id": "home.alice.flagship.services"
+        },
+        "fromAccount": "brave-otter",
+        "fromScopeId": "home.brave-otter.flagship.services",
+        "fromGeneration": 2,
+        "fromHeadDigest": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "renameOrderDigest": "39d739be7794f6dea455ed6f49b15a12ebf442cfe719b7a245ff08bfb170d5cf",
+        "profile": "strict",
+        "generation": 3,
+        "signerKind": "admin-root",
+        "signerKeyId": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "suite": "hybrid-ed25519-mldsa65/v1",
+        "issuedAt": 1795000060000
+      },
+      "renameOrder": {
+        "request": {
+          "aidPubHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "oldUsername": "quiet-heron",
+          "newUsername": "bob",
+          "issuedAt": 1795000000000
+        },
+        "signatureHex": "e0a9a71a413989bff7577953ae05906ee1a66c812517d56f5e251bc3be73c98ea051972b8cd170ea7e5d3531fc9f15d808f53d24531e6dc45305f9add02b3f0d"
+      },
+      "account": "alice",
+      "expect": {
+        "ok": false,
+        "error": "rename-mismatch"
+      }
+    }
+  ]
+}

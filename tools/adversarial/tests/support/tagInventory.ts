@@ -96,6 +96,7 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/adapter-attestation/v1": "vectors adapterAttestation.test.ts (pinned vetting keys, revocation final)",
   "flagship/adapter-index/v1": "vectors adapterAttestation.test.ts, server-daemon adapterTrust.test.ts (chained, rollback-protected)",
   "flagship/assurance-policy/v1": "vectors assurancePolicy.test.ts (chained owner policy, anti-rollback); downgrade fork covers strict transitions",
+  "flagship/assurance-policy-carry/v1": "vectors: test-vectors/assurance-policy/carry.json (assurancePolicyCarry.test.ts: no rename order, wrong head, replayed onto another account, another account's rename order, classical carry of a strict scope); .com accountPqTrust.test.ts and the box assurancePolicySync.test.ts refuse a carry without its verified rename order",
   "flagship/strict-reentry/v1": "vectors strictReentryVectors.test.ts",
   "flagship/auto-unlock-lease/v3": "vectors bootUnlockV2.test.ts (hybrid seal purpose; downgrade cases)",
   "flagship/boot-key-binding/v1": "vectors bootKeyVectors.test.ts",

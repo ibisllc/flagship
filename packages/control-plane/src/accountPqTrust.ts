@@ -2,6 +2,13 @@ import {
   PolicyError,
   PqTrustError,
   TAG_ASSURANCE_POLICY,
+  TAG_ASSURANCE_POLICY_CARRY,
+  applyPolicyCarry,
+  parseAssurancePolicyCarry,
+  renamedPolicyScopeId,
+  renameOrderDigest,
+  type AssurancePolicyCarry,
+  type NameChange,
   advanceRollout,
   applyPolicyChange,
   assurancePolicyDigest,
@@ -24,6 +31,9 @@ import {
 import type {
   DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
+  NameChangeRecord,
+  NameChangeStorage,
+  PolicyChangeRecord,
   PolicyStateRecord,
   PqKeyBindingRecord,
   PqTrustStorage,
@@ -60,6 +70,9 @@ export interface AccountPqTrustDeps {
   servers: ServerStorage;
   pqTrust: PqTrustStorage;
   recovery?: WebauthnRecoveryStorage;
+  /** The account's renames (the owner's signed orders): a carried chain names one, and a binding under a new name
+   *  keeps the ML-DSA key bound under the old one. */
+  nameChanges?: Pick<NameChangeStorage, "history">;
   now?: () => number;
 }
 
@@ -107,6 +120,16 @@ export async function handlePutAccountPqKeyBinding(deps: AccountPqTrustDeps, use
     verifyPqKeyBinding(wire, { role: wire.role, subjectId: wire.subjectId, ed25519PubHex: key, now });
   } catch (e) {
     return forbidden(e instanceof PqTrustError ? e.code : "bad-signature");
+  }
+  // A renamed account binds its account key and admin root again under the new name; the first ML-DSA key per
+  // Ed25519 key still wins, so it must be the key bound under an earlier name of this account.
+  if ((wire.role === "account-irk" || wire.role === "admin-root") && deps.nameChanges && userRec.aidPubHex) {
+    for (const h of await deps.nameChanges.history(userRec.aidPubHex)) {
+      const before = await deps.pqTrust.getBinding(wire.role, h.oldUsername.toLowerCase());
+      if (before && before.ed25519PubHex.toLowerCase() === wire.ed25519PubHex && before.mldsaPubHex.toLowerCase() !== wire.mldsaPubHex.toLowerCase()) {
+        return conflict("pq-key-changed");
+      }
+    }
   }
   const put = await deps.pqTrust.putBinding({
     role: wire.role,
@@ -311,7 +334,7 @@ function parseChange(raw: unknown): AssurancePolicyChange | null {
  * pinned admin root, or a live device holding an admin-root-signed `admin` grant, may sign;
  * `signerKeyId` is that key's 64-hex Ed25519 public key.
  */
-async function policySigner(deps: AccountPqTrustDeps, userRec: UsernameRecord, c: AssurancePolicyChange, now: number): Promise<{ ok: true; ed: string; binding: VerifiedPqKeyBinding | null } | { ok: false; code: string }> {
+async function policySigner(deps: AccountPqTrustDeps, userRec: UsernameRecord, c: Pick<AssurancePolicyChange, "signerKind" | "signerKeyId">, now: number): Promise<{ ok: true; ed: string; binding: VerifiedPqKeyBinding | null } | { ok: false; code: string }> {
   const root = userRec.adminRootPubHex?.toLowerCase();
   if (!root) return { ok: false, code: "not-owner-authority" };
   const key = c.signerKeyId.toLowerCase();
@@ -327,10 +350,151 @@ async function policySigner(deps: AccountPqTrustDeps, userRec: UsernameRecord, c
   return { ok: true, ed: key, binding: await verifiedBinding(deps, "device", dev.deviceId, key, now) };
 }
 
+/** The account and scope id a stored entry was signed under (a change, or a carry's new side). */
+function signedSide(r: PolicyChangeRecord): { account: string; scopeId: string } | null {
+  try {
+    const j = JSON.parse(r.changeJson) as { carry?: AssurancePolicyCarry; account?: string; scope?: { id?: string } };
+    if (j.carry) return { account: j.carry.account, scopeId: j.carry.scope.id };
+    return typeof j.account === "string" && typeof j.scope?.id === "string" ? { account: j.account, scopeId: j.scope.id } : null;
+  } catch {
+    return null;
+  }
+}
+
+function orderOf(h: NameChangeRecord): { request: NameChange; signatureHex: string } | null {
+  if (!h.requestJson || !h.signatureHex) return null;
+  try {
+    const r = JSON.parse(h.requestJson) as NameChange;
+    return { request: { aidPubHex: r.aidPubHex, oldUsername: r.oldUsername, newUsername: r.newUsername, issuedAt: r.issuedAt }, signatureHex: h.signatureHex };
+  } catch {
+    return null;
+  }
+}
+
+/** Where a scope signed under `account` lives now: its id moved through every later rename of the account. */
+function followRenames(history: readonly NameChangeRecord[], kind: string, id: string, account: string): { account: string; id: string } | null {
+  let acct = account.toLowerCase();
+  let cur = id;
+  for (const h of history) {
+    if (h.oldUsername.toLowerCase() !== acct) continue;
+    const next = renamedPolicyScopeId(kind, cur, acct, h.newUsername);
+    if (!next) return null;
+    cur = next;
+    acct = h.newUsername.toLowerCase();
+  }
+  return { account: acct, id: cur };
+}
+
+/**
+ * `POST /api/accounts/:u/assurance-policy` with `{ carry, signature }`: continues a scope's chain under the account's
+ * new name (assurancePolicyCarry.ts). Accepted only with the rename order it names, which `.com` holds from the rename
+ * itself and hands on with the entry, and only at the chain's head as it was signed under the old name.
+ */
+async function handlePostAssurancePolicyCarry(deps: AccountPqTrustDeps, u: string, b: { carry?: unknown; signature?: unknown }, now: number): Promise<HandlerResponseWithHeaders> {
+  const carry = parseAssurancePolicyCarry(b.carry);
+  if (!carry) return malformed("malformed carry");
+  const sig = b.signature as SignatureEnvelope | undefined;
+  if (!sig || typeof sig !== "object" || typeof sig.signature !== "string" || typeof sig.suite !== "string") return malformed("malformed signature");
+  const userRec = await deps.usernames.get(u);
+  if (!userRec) return notFound("username not registered");
+  if (!userRec.aidPubHex || !deps.nameChanges) return forbidden("no-rename-order");
+  const history = await deps.nameChanges.history(userRec.aidPubHex);
+  const hop = history.map(orderOf).find((o) => o !== null && renameOrderDigest(o.request) === carry.renameOrderDigest) ?? null;
+  if (!hop) return forbidden("no-rename-order");
+  const at = history.findIndex((h) => orderOf(h)?.signatureHex === hop.signatureHex);
+  const where = followRenames(history.slice(at + 1), carry.scope.kind, carry.scope.id, carry.account);
+  if (!where || where.account !== u) return forbidden("wrong-account");
+  const owned = await ownScope(deps, u, { kind: carry.scope.kind, id: where.id });
+  if (!owned.ok) return forbidden(owned.reason);
+
+  const rows = await deps.pqTrust.listPolicyChanges(carry.scope.kind, where.id);
+  const head = rows[rows.length - 1];
+  const side = head ? signedSide(head) : null;
+  if (!side || side.account !== carry.fromAccount || side.scopeId !== carry.fromScopeId) return conflict("broken-chain");
+  const stored = await deps.pqTrust.getPolicy(carry.scope.kind, where.id);
+  const state = policyStateOf(stored, { kind: carry.scope.kind, id: carry.fromScopeId });
+
+  const signer = await policySigner(deps, userRec, carry, now);
+  if (!signer.ok) return forbidden(signer.code);
+  if (sig.suite !== carry.suite) return forbidden("bad-signature");
+  let next: PolicyState;
+  try {
+    next = applyPolicyCarry(state, carry, {
+      account: carry.account,
+      renameOrder: hop.request,
+      check: (msg) => {
+        verifyCriticalSignature({ message: msg, expectedPurpose: TAG_ASSURANCE_POLICY_CARRY, envelope: { suite: sig.suite, signature: sig.signature.toLowerCase() }, signerEd25519PubHex: signer.ed, binding: signer.binding, policy: state });
+        return { suiteVerified: true, signerActive: true };
+      },
+    });
+  } catch (e) {
+    if (e instanceof PqTrustError) return forbidden(e.code);
+    if (e instanceof PolicyError) return e.code === "stale-generation" || e.code === "broken-chain" ? conflict(e.code) : forbidden(e.code);
+    throw e;
+  }
+  const put = await deps.pqTrust.appendPolicyChange(
+    {
+      scopeKind: carry.scope.kind,
+      scopeId: where.id,
+      generation: carry.generation,
+      account: carry.account,
+      changeJson: JSON.stringify({ carry, renameOrder: hop }),
+      suite: sig.suite,
+      signatureHex: sig.signature.toLowerCase(),
+      digest: next.headDigest,
+      prevDigest: carry.fromHeadDigest,
+      storedAt: now,
+    },
+    recordOf({ ...next, scope: { kind: carry.scope.kind, id: where.id } }, now),
+    { generation: state.generation, headDigest: state.headDigest },
+  );
+  if (!put.ok) return conflict("fork");
+  return ok({ ok: true, state: { ...next, scope: { kind: carry.scope.kind, id: where.id } } });
+}
+
+/**
+ * `GET /api/accounts/:u/assurance-policy-carries` (read token): the account's scopes whose chain was last signed under
+ * an earlier name, each with its head (scope id as signed) and the rename order the next carry names. The renaming
+ * device signs one carry per entry (carryForRename) and asks again until the list is empty.
+ */
+export async function handleGetAssurancePolicyCarries(deps: AccountPqTrustDeps, username: string): Promise<HandlerResponseWithHeaders> {
+  const u = username.toLowerCase();
+  const userRec = await deps.usernames.get(u);
+  if (!userRec) return notFound("username not registered");
+  const history = userRec.aidPubHex && deps.nameChanges ? await deps.nameChanges.history(userRec.aidPubHex) : [];
+  if (history.length === 0) return ok({ carries: [] }, { "cache-control": "private, no-store" });
+  const states: PolicyStateRecord[] = [];
+  if (deps.pqTrust.listPolicyStatesForServer) {
+    for (const s of await deps.servers.listForUser(u)) {
+      if (s.revokedAt) continue;
+      states.push(...(await deps.pqTrust.listPolicyStatesForServer(s.serverDomain)));
+    }
+  }
+  for (const d of (await liveDevices(deps, u)).keys()) {
+    const p = await deps.pqTrust.getPolicy("device", d);
+    if (p) states.push(p);
+  }
+  const carries = [];
+  for (const rec of states) {
+    if (rec.generation < 1) continue;
+    const rows = await deps.pqTrust.listPolicyChanges(rec.scopeKind, rec.scopeId);
+    const head = rows[rows.length - 1];
+    const side = head ? signedSide(head) : null;
+    if (!side || side.account === u) continue;
+    const h = history.find((x) => x.oldUsername.toLowerCase() === side.account);
+    const order = h ? orderOf(h) : null;
+    if (!order) continue;
+    const state = policyStateOf(rec, { kind: rec.scopeKind as PolicyScope["kind"], id: side.scopeId });
+    carries.push({ state, renameOrder: order });
+  }
+  return ok({ carries }, { "cache-control": "private, no-store" });
+}
+
 export async function handlePostAssurancePolicyChange(deps: AccountPqTrustDeps, username: string, body: unknown): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
   const u = username.toLowerCase();
-  const b = (typeof body === "object" && body !== null ? body : {}) as { change?: unknown; signature?: unknown };
+  const b = (typeof body === "object" && body !== null ? body : {}) as { change?: unknown; signature?: unknown; carry?: unknown };
+  if (b.carry !== undefined) return handlePostAssurancePolicyCarry(deps, u, b, now);
   const change = parseChange(b.change);
   if (!change) return malformed("malformed change");
   const sig = b.signature as SignatureEnvelope | undefined;
@@ -343,6 +507,13 @@ export async function handlePostAssurancePolicyChange(deps: AccountPqTrustDeps, 
   if (!owned.ok) return forbidden(owned.reason);
 
   const stored = await deps.pqTrust.getPolicy(change.scope.kind, change.scope.id);
+  if (stored && stored.generation > 0) {
+    // A chain last signed under an earlier name of the account goes on only through a carry (with its rename order).
+    const rows = await deps.pqTrust.listPolicyChanges(change.scope.kind, change.scope.id);
+    const head = rows[rows.length - 1];
+    const side = head ? signedSide(head) : null;
+    if (side && (side.account !== u || side.scopeId !== change.scope.id)) return conflict("carry-required");
+  }
   const before = policyStateOf(stored, change.scope);
   const state = advanceByEvidence(before, await rolloutEvidence(deps, userRec, change.scope, owned.server, now));
   if (change.generation <= state.generation) {
@@ -399,7 +570,11 @@ export async function handleGetAssurancePolicy(deps: AccountPqTrustDeps, usernam
   const owned = await ownScope(deps, u, scope);
   if (!owned.ok) return notFound(owned.reason);
   const [rec, rows] = await Promise.all([deps.pqTrust.getPolicy(scope.kind, scope.id), deps.pqTrust.listPolicyChanges(scope.kind, scope.id)]);
-  const chain = rows.map((r) => ({ change: JSON.parse(r.changeJson) as AssurancePolicyChange, signature: { suite: r.suite, signature: r.signatureHex } }));
+  const chain = rows.map((r) => {
+    const j = JSON.parse(r.changeJson) as AssurancePolicyChange | { carry: AssurancePolicyCarry; renameOrder: unknown };
+    const signature = { suite: r.suite, signature: r.signatureHex };
+    return "carry" in j ? { carry: j.carry, renameOrder: j.renameOrder, signature } : { change: j, signature };
+  });
   const evidence = await rolloutEvidence(deps, userRec, scope, owned.server, now);
   return ok({ scope, state: policyStateOf(rec, scope), chain, evidence: { recoveryChecked: !!evidence.recoveryChecked } }, { "cache-control": "private, no-store" });
 }

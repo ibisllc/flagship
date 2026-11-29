@@ -116,9 +116,8 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["direct_access_orders", "username", "the owner's order is signed over the old account and box names; the reconcile withdraws what it published (no live box under that name) and the renaming device orders the new names"],
   ["direct_names", "username", "a derived direct name carries the account name in its label and its signed order; left for the reconcile to withdraw, the renaming device orders the new names"],
   ["certificate_orders", "username", "certificate order history; the zone names the old account"],
-  // Quantum-safe trust signs the account name into its bytes; a rename is refused
-  // while the account holds an account-irk / admin-root binding or a policy change.
-  ["pq_key_bindings", "subject_id", "signed — names the account; rename refused while it holds a binding"],
+  // Quantum-safe trust signs the account name into its bytes, so the rows can't be rewritten.
+  ["pq_key_bindings", "subject_id", "signed over the old name; kept so the binding under the new name must keep its ML-DSA key (a previous holder's under the new name is deleted); the phone and the renaming browser bind again under the new name"],
   // Serving authority and issuance (architecture v2): per box, or signed records naming the account.
   ["revocation_log", "account", "signed append-only log — history"],
   ["relay_log", "account", "signed append-only log — history"],
@@ -127,8 +126,8 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["voici_drafts", "username", "voi.ci page drafts — rename refused while the account has any"],
   ["voici_reports", "username", "reports about a page — history"],
   ["abuse_reports", "account", "the account a report was resolved to at intake — history"],
-  ["assurance_policy_changes", "account", "signed — names the account; rename refused while it holds a change"],
-  ["assurance_policy_states", "scope_id", "names a server, service or device, never the account"],
+  ["assurance_policy_changes", "account", "signed — the account a change was signed under; the chain moves by scope_id and the renaming device signs a carry under the new name (assurancePolicyCarry.ts)"],
+  ["assurance_policy_states", "scope_id", "names a server, service or device, never the account; a server's scopes move to its new name in the rename batch"],
   // Demo accounts are operator-managed and can't rename.
   ["demo_users", "username", "demo accounts can't rename"],
   ["demo_llm_ledger", "username", "demo accounts can't rename"],

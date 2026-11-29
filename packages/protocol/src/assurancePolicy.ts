@@ -151,7 +151,10 @@ export type PolicyErrorCode =
   | "rollback-refused"
   | "needs-policy-change"
   | "missing-evidence"
-  | "upgrade-required";
+  | "upgrade-required"
+  | "no-rename-order"
+  | "wrong-account"
+  | "rename-mismatch";
 
 export class PolicyError extends Error {
   constructor(

@@ -336,6 +336,7 @@ import { legacyOrigin } from "./appLineage.js";
 import { authorizeRestoreOrder } from "./serverArchive/merge/authorize.js";
 import { parseServiceId as parseServiceIdForMerge } from "@flagship/protocol";
 import { orgNewestRingFor, type OrgKeyRings } from "@flagship/protocol";
+import { verifyNameChange, type NameChange } from "@flagship/protocol";
 import { buildRestoreWait, type RestoreWait } from "./serverArchive/restoreWait.js";
 import { buildMigratePause, movingPage, type MigratePause } from "./serverArchive/migratePause.js";
 import { BackupPolicyStore } from "./backupPolicy/policy.js";
@@ -6044,8 +6045,20 @@ async function wireOwnerHandlers(deps: {
   }
   // Architecture v2 (docs/architecture-v2/pq-suites.md §11): replay the owner's assurance
   // policy chain for this installation and apply it to every sensitive order.
+  // A chain carried from an earlier name of the account names the owner's rename order; the box follows it only
+  // when the order verifies under the authority it pins (the same gate as its own re-home, accountRenameRehome.ts).
+  const verifyRenameOrder = (o: { request: NameChange; signatureHex: string }) =>
+    authorizeSensitiveOrder({
+      order: o.request,
+      signature: Uint8Array.from(Buffer.from(o.signatureHex, "hex")),
+      verify: verifyNameChange,
+      ownerIrkPub: cfg.irkPublicKey,
+      ...(cfg.adminRootPub && cfg.adminRootPub.length === 32 ? { adminRootPub: cfg.adminRootPub } : {}),
+      username: o.request.oldUsername.toLowerCase(),
+    });
   const assurance = new AssurancePolicySync({
     path: `${accessDataDir}/assurance-policy.json`,
+    verifyRenameOrder,
     account: cfg.userId,
     serverDomain: env.serverFqdn,
     fetchChain: async () => {
@@ -6151,6 +6164,7 @@ async function wireOwnerHandlers(deps: {
   // The owner's per-app and per-connector choices (pq-suites.md §13.6), replayed like the installation's.
   const scoped = new ScopedPolicies({
     dir: accessDataDir,
+    verifyRenameOrder,
     account: cfg.userId,
     serverDomain: env.serverFqdn,
     fetchScope: async (scope) => {

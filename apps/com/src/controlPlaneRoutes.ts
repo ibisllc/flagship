@@ -137,6 +137,7 @@ import {
   handleGetAccountPqKeyBindings,
   handlePutAccountPqKeyBinding,
   handleGetAssurancePolicy,
+  handleGetAssurancePolicyCarries,
   handlePostAssurancePolicyChange,
   handlePostDeviceGrantPq,
   handlePutSealedLuksKey,
@@ -891,6 +892,8 @@ const ROUTE_RE = {
   ASSURANCE_POLICY: /^\/api\/accounts\/([^/]+)\/assurance-policy$/,
   DEVICE_GRANT_PQ: /^\/api\/accounts\/([^/]+)\/device-grants\/([0-9a-zA-Z-]{8,64})\/pq-signature$/,
   ASSURANCE_POLICY_SCOPE: /^\/api\/accounts\/([^/]+)\/assurance-policy\/([a-z]+)\/([^/]+)$/,
+  // After a rename: the scopes whose chain the renaming device carries to the new name (assurancePolicyCarry.ts).
+  ASSURANCE_POLICY_CARRIES: /^\/api\/accounts\/([^/]+)\/assurance-policy-carries$/,
   // Phone-as-unlock-endpoint RELAY (docs/security-phone-as-unlock-
   // endpoint.md). The box POSTs an STK-signed SecretRequest to its
   // mailbox; the phone GETs pending + POSTs the sealed reply; the box
@@ -1183,6 +1186,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ASSURANCE_POLICY },
   { re: ROUTE_RE.DEVICE_GRANT_PQ },
   { re: ROUTE_RE.ASSURANCE_POLICY_SCOPE, methods: ["GET"] },
+  { re: ROUTE_RE.ASSURANCE_POLICY_CARRIES, methods: ["GET"] },
   { re: ROUTE_RE.ACCOUNT_READ_TOKEN },
   { re: ROUTE_RE.SERVER_ORDER },
   { re: ROUTE_RE.ACCOUNT_PROFILE },
@@ -2329,6 +2333,7 @@ export async function tryControlPlane(
       servers: storage.servers,
       pqTrust: storage.pqTrust,
       recovery: storage.webauthnRecovery,
+      nameChanges: storage.nameChanges,
     });
     if (method === "PUT" && (m = path.match(ROUTE_RE.ACCOUNT_PQ_KEY_BINDINGS))) {
       return finishPlain(await handlePutAccountPqKeyBinding(accountPqDeps(), decodeURIComponent(m[1]!), await readJson(request)));
@@ -2350,6 +2355,12 @@ export async function tryControlPlane(
       const refused = await gateAccountRead(storage, env, request, username);
       if (refused) return refused;
       return finishPlain(await handleGetAssurancePolicy(accountPqDeps(), username, m[2]!, decodeURIComponent(m[3]!)));
+    }
+    if (method === "GET" && (m = path.match(ROUTE_RE.ASSURANCE_POLICY_CARRIES))) {
+      const username = decodeURIComponent(m[1]!).toLowerCase();
+      const refused = await gateAccountRead(storage, env, request, username);
+      if (refused) return refused;
+      return finishPlain(await handleGetAssurancePolicyCarries(accountPqDeps(), username));
     }
   }
   if ((method === "PUT" || method === "GET") && (m = path.match(ROUTE_RE.PQ_KEY_BINDING))) {

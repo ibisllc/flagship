@@ -5803,6 +5803,31 @@ export class D1NameChangeStorage implements NameChangeStorage {
         this.db.prepare(`UPDATE ${t} SET ${c} = ${serverNameRewrite(c, "?1", "?2")} WHERE ${serverNameMatch(c, "?1")}`).bind(oldSuffix, newSuffix),
       );
     }
+    // Quantum-safe trust: each scope's assurance-policy chain moves to the server's new name (the rows keep the bytes
+    // the owner signed under the old one; the renaming device signs a carry that continues the chain under the new
+    // name, assurancePolicyCarry.ts), so a strict server stays strict with no gap. A previous holder's chains under
+    // the new names go first. The account-irk and admin-root bindings name the account: the old ones stay (the next
+    // binding under the new name must keep their ML-DSA key) and a previous holder's under the new name go.
+    for (const t of ["assurance_policy_changes", "assurance_policy_states"]) {
+      if (!tables.has(t)) continue;
+      const dom = "substr(scope_id, 1, instr(scope_id, ':') - 1)";
+      const scoped = "scope_kind NOT IN ('installation', 'device') AND instr(scope_id, ':') > 1";
+      stmts.push(this.db.prepare(`DELETE FROM ${t} WHERE scope_kind = 'installation' AND ${serverNameMatch("scope_id", "?1")}`).bind(newSuffix));
+      stmts.push(this.db.prepare(`DELETE FROM ${t} WHERE ${scoped} AND ${serverNameMatch(dom, "?1")}`).bind(newSuffix));
+      stmts.push(
+        this.db
+          .prepare(`UPDATE ${t} SET scope_id = ${serverNameRewrite("scope_id", "?1", "?2")} WHERE scope_kind = 'installation' AND ${serverNameMatch("scope_id", "?1")}`)
+          .bind(oldSuffix, newSuffix),
+      );
+      stmts.push(
+        this.db
+          .prepare(`UPDATE ${t} SET scope_id = ${serverNameRewrite(dom, "?1", "?2")} || substr(scope_id, instr(scope_id, ':')) WHERE ${scoped} AND ${serverNameMatch(dom, "?1")}`)
+          .bind(oldSuffix, newSuffix),
+      );
+    }
+    if (tables.has("pq_key_bindings")) {
+      stmts.push(this.db.prepare("DELETE FROM pq_key_bindings WHERE role IN ('account-irk', 'admin-root') AND subject_id = ?1").bind(newName));
+    }
     for (const [t, c] of RENAMED_SERVER_URL_COLUMNS) {
       if (!tables.has(t)) continue;
       // `https://<host><old suffix>` followed by the path, a port, a query, a fragment or nothing.

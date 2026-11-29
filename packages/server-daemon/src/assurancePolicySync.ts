@@ -22,13 +22,20 @@ import { readFile } from "node:fs/promises";
 import {
   PolicyError,
   TAG_ASSURANCE_POLICY,
+  TAG_ASSURANCE_POLICY_CARRY,
+  applyPolicyCarry,
+  assurancePolicyCarryDigest,
+  parseAssurancePolicyCarry,
+  parseCarriedRenameOrder,
   adoptStoredState,
   advanceRollout,
   assurancePolicyDigest,
   applyPolicyChange,
   legacyPolicyState,
   verifyCriticalSignature,
+  type AssurancePolicyCarry,
   type AssurancePolicyChange,
+  type CarriedRenameOrder,
   type PolicyScope,
   type PolicyState,
   type RolloutEvidence,
@@ -52,6 +59,11 @@ export interface AssurancePolicySyncOptions {
   ownEvidence: () => { stkBound: boolean; bootKeyHybrid: boolean };
   /** The scope replayed; the installation (this server) unless an app's scope is given. */
   scope?: PolicyScope;
+  /**
+   * Whether a rename order a carried chain names is the owner's (verified under the authority the box pins). Without
+   * it, a chain carried from an earlier name of the account is not followed past its old part.
+   */
+  verifyRenameOrder?: (order: CarriedRenameOrder) => boolean;
   now?: () => number;
   log?: (m: string) => void;
 }
@@ -202,40 +214,95 @@ export class AssurancePolicySync {
     return this.replayWithLoss(chain, recoveryChecked).state;
   }
 
+  /**
+   * Which account and scope id each entry must be signed under. The part after the last carry is this box's own
+   * (its account, its scope); a carry's new side must match the part after it, and the part before it is the carry's
+   * old side (an earlier name of the account, the server's old scope id). Null where the chain cannot be followed.
+   */
+  private contexts(chain: readonly unknown[]): Array<{ account: string; scopeId: string } | null> {
+    const out: Array<{ account: string; scopeId: string } | null> = new Array(chain.length).fill(null);
+    let cur: { account: string; scopeId: string } | null = { account: this.opts.account.toLowerCase(), scopeId: this.scope.id };
+    for (let i = chain.length - 1; i >= 0 && cur; i--) {
+      const raw = (chain[i] as { carry?: unknown } | null)?.carry;
+      if (raw === undefined) {
+        out[i] = cur;
+        continue;
+      }
+      const carry = parseAssurancePolicyCarry(raw);
+      if (!carry || carry.account !== cur.account || carry.scope.id !== cur.scopeId || carry.scope.kind !== this.scope.kind) break;
+      out[i] = cur;
+      cur = { account: carry.fromAccount, scopeId: carry.fromScopeId };
+    }
+    return out;
+  }
+
+  private static signedSide(entry: unknown): { account: string; scopeId: string; generation: number; digest: string } | null {
+    const e = entry as { change?: AssurancePolicyChange; carry?: unknown } | null;
+    try {
+      if (e?.carry !== undefined) {
+        const c = parseAssurancePolicyCarry(e.carry);
+        return c ? { account: c.account, scopeId: c.scope.id, generation: c.generation, digest: assurancePolicyCarryDigest(c) } : null;
+      }
+      const c = e?.change;
+      return c ? { account: c.account, scopeId: c.scope.id, generation: c.generation, digest: assurancePolicyDigest(c) } : null;
+    } catch {
+      return null;
+    }
+  }
+
   private replayWithLoss(chain: readonly unknown[], recoveryChecked: boolean): { state: PolicyState; headLoss: readonly string[] } {
-    let s = legacyPolicyState(this.scope);
+    const ctx = this.contexts(chain);
+    const scoped = (id: string): PolicyScope => ({ kind: this.scope.kind, id });
+    let s = legacyPolicyState(scoped(ctx[0]?.scopeId ?? this.scope.id));
     let headLoss: readonly string[] = [];
     let start = 0;
     if (!this.failClosed && this.state.generation > 0) {
-      const at = chain.findIndex((entry) => {
-        const c = (entry as { change?: AssurancePolicyChange } | null)?.change;
-        if (!c || c.generation !== this.state.generation) return false;
-        try {
-          return assurancePolicyDigest(c) === this.state.headDigest;
-        } catch {
-          return false;
-        }
+      const at = chain.findIndex((entry, i) => {
+        const side = AssurancePolicySync.signedSide(entry);
+        const c = ctx[i];
+        return !!side && !!c && side.account === c.account && side.scopeId === c.scopeId && side.generation === this.state.generation && side.digest === this.state.headDigest;
       });
       if (at >= 0) {
-        s = this.state;
+        s = { ...this.state, scope: scoped(ctx[at]!.scopeId) };
         headLoss = this.headLoss;
         start = at + 1;
       }
     }
-    for (const entry of chain.slice(start)) {
-      const e = entry as { change?: AssurancePolicyChange; signature?: SignatureEnvelope } | null;
-      const change = e?.change;
+    for (let i = start; i < chain.length; i++) {
+      const c = ctx[i];
+      if (!c) break;
+      const e = chain[i] as { change?: AssurancePolicyChange; carry?: unknown; renameOrder?: unknown; signature?: SignatureEnvelope } | null;
       const sig = e?.signature;
-      if (!change || !sig || change.account !== this.opts.account.toLowerCase()) break;
+      if (!sig) break;
+      if (e?.carry !== undefined) {
+        const carry = parseAssurancePolicyCarry(e.carry)!;
+        const order = parseCarriedRenameOrder(e.renameOrder);
+        const verified = !!order && (this.opts.verifyRenameOrder?.(order) ?? false);
+        try {
+          s = applyPolicyCarry(s, carry, {
+            account: c.account,
+            renameOrder: verified ? order!.request : null,
+            check: (msg, x) => this.check(msg, x, sig, s, TAG_ASSURANCE_POLICY_CARRY),
+          });
+        } catch (err) {
+          this.opts.log?.(`[assurance] carry ${carry.generation} refused: ${(err as { code?: string }).code ?? (err as Error).message}`);
+          break;
+        }
+        continue;
+      }
+      const change = e?.change;
+      if (!change || change.account !== c.account || change.scope?.id !== c.scopeId) break;
       try {
         if (change.next === "strict") s = this.prepare(s, change, recoveryChecked);
-        s = applyPolicyChange(s, change, (msg, c) => this.check(msg, c, sig, s));
+        s = applyPolicyChange(s, change, (msg, x) => this.check(msg, x, sig, s, TAG_ASSURANCE_POLICY));
         headLoss = [...change.acknowledgedLoss];
       } catch (err) {
         this.opts.log?.(`[assurance] change ${change.generation} refused: ${(err as { code?: string }).code ?? (err as Error).message}`);
         break;
       }
     }
+    // Only a replay that reached this box's own part counts; an old part alone never stands in for it.
+    if (s.scope.id !== this.scope.id) return { state: legacyPolicyState(this.scope), headLoss: [] };
     return { state: s, headLoss };
   }
 
@@ -255,7 +322,7 @@ export class AssurancePolicySync {
     return out;
   }
 
-  private check(msg: Uint8Array, c: AssurancePolicyChange, sig: SignatureEnvelope, state: PolicyState) {
+  private check(msg: Uint8Array, c: Pick<AssurancePolicyChange | AssurancePolicyCarry, "signerKind" | "signerKeyId" | "suite">, sig: SignatureEnvelope, state: PolicyState, purpose: string) {
     const key = c.signerKeyId.toLowerCase();
     const root = this.opts.adminRootHex();
     const signerActive = !!root && (c.signerKind === "admin-root" ? key === root : c.signerKind === "admin-device" && this.opts.isAdminDevice(key));
@@ -264,7 +331,7 @@ export class AssurancePolicySync {
       try {
         const v = verifyCriticalSignature({
           message: msg,
-          expectedPurpose: TAG_ASSURANCE_POLICY,
+          expectedPurpose: purpose,
           envelope: { suite: sig.suite, signature: String(sig.signature).toLowerCase() },
           signerEd25519PubHex: key,
           binding: this.opts.bindingFor(key),
