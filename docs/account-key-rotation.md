@@ -324,6 +324,49 @@ gives the hop's IRK and AID, installs it (IRK in the rotator's scheme, version 1
 publishes its own profile again and acknowledges. A progress card on admin devices counts devices back in the
 directory and servers whose verified epoch reached the new one.
 
+## Lost the device that held the admin key
+
+The bare admin root lives only on the founding device (or one that restored it) and, wrapped under the cloud-recovery
+passkey, on `.com` (`webauthn_recovery_records.wrapped_admin_root_b64`). Admins by grant can do almost everything, but
+not the bare-root-only acts above, and by design none of them can make a new admin root. So when the device holding
+the root is lost or stolen:
+
+1. **Ask.** On any device of the account (a remaining one, or a new one that recovered the account key), Settings,
+   "Lost the device with the admin key?" runs the cloud-recovery passphrase and passkey once (the gated fetch, which
+   on an account that pins an admin root no longer returns `wrappedAdminRoot` but `adminRootHeldBack: true`). The
+   device makes a fresh request key and asks `.com` (`POST /api/users/:u/admin-root-recovery`, signed
+   `flagship/admin-root-recovery/v1|<u>|<requestPubHex>|<adminRootPubHex>|<issuedAt>` with the request key, carrying the
+   recovery proof the passkey-checked fetch just minted). It keeps the request key and the passkey's wrap key for the
+   admin root (HKDF of the PRF output under `flagship/recovery-admin-root-wrap/v1`) under the device's own protection
+   until the release.
+2. **Wait, and veto.** The wait is the single-device re-pair wait (3 days, `ADMIN_ROOT_RECOVERY_WAIT_MS`). Every device
+   of the account is pushed at the start and at a veto. Any admin (the admin root, or a device with a live admin grant)
+   rejects it with `flagship/admin-root-recovery-veto/v1` (`POST .../veto`); the vetoed request key may not ask again
+   for a day, another key starts a full wait. The asker can cancel (`.../cancel`). `GET` shows where it stands
+   (`waiting`, `ready`, `released`, `vetoed`, `cancelled`, `expired`) for the wait card and the veto card.
+3. **Release.** After the wait, within 7 days, the asker signs `flagship/admin-root-recovery-release/v1` with the same
+   request key and gets the ciphertext (`.../release`), only while the account still pins the root that was asked
+   for. A veto can no longer take it back once released. The device unwraps the root and checks it is the pinned one.
+4. **Cut the lost device out at once.** The device then runs the account-key change with the lost device(s) removed and
+   the admin root rotating in the same request (the recovered root signs `flagship/admin-root-rotation/v1` to a new
+   root, the new root signs the hop). `.com` pins the new root; boxes replay the rotation chain from their pin and then
+   the hop, so the old root orders nothing anywhere, and a rotation the old root signs later forks off the chain and is
+   not followed (`adminKeyRecoveryBox.test.ts`). The servers' re-keys (Phase 5) and the moves on other people's servers
+   (Phase 6) follow as after any change; cloud recovery is set up again with the new root.
+
+The thief: the lost device still holds the old root until step 4 lands. Phones keep it behind the device unlock, so the
+wait protects against someone who got the passphrase and passkey, not against a thief who can unlock the device and
+acts first; whoever lands the rotation first holds the account.
+
+**No escrow.** An account whose cloud recovery holds no copy of the admin root (recovery never set up on the root
+device, or set up before the root was escrowed) can't get a new admin root: an admin by grant can't mint one, `.com`
+can't, and nothing else holds the old one. The apps say so plainly (Settings, the same entry): the servers and apps keep
+working and admins by grant keep doing everything but the bare-root-only acts; the lost device can be removed from the
+account, but the admin key it holds stays valid on the servers, so whoever unlocks it could still give them orders.
+The way out is to find the device, or to move the servers to a new account (back up each server and restore it into a
+new account), which cuts the old key out completely. Setting up cloud recovery on the device that holds the admin key is
+what makes this recoverable.
+
 ## Not covered by a rotation
 
 Past backups stay openable: when a backup's account slot does not open with the current account key, every client
