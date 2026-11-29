@@ -75,7 +75,10 @@ object VoiciCallCenter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** The room WebSocket to `.com`: the pinning factory's client (the update lock, account-gone and pin rules apply), with a ping. */
-    private val http by lazy { com.flagshipserver.app.core.HttpClientFactory.build().newBuilder().pingInterval(20, TimeUnit.SECONDS).build() }
+    private val liveHttp by lazy { com.flagshipserver.app.core.HttpClientFactory.build().newBuilder().pingInterval(20, TimeUnit.SECONDS).build() }
+    /** A unit test's room client (it sees the join without a network); null uses the live one. */
+    @Volatile internal var httpOverride: okhttp3.OkHttpClient? = null
+    private val http: okhttp3.OkHttpClient get() = httpOverride ?: liveHttp
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui.asStateFlow()
 
