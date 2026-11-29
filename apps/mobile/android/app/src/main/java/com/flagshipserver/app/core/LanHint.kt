@@ -6,6 +6,8 @@
 
 package com.flagshipserver.app.core
 
+import com.flagshipserver.app.core.overlay.OverlayAddress
+
 import kotlinx.serialization.Serializable
 
 object LanHint {
@@ -44,7 +46,8 @@ object LanHint {
         if (!address.contains(':') || address.contains('.') || !V6.matches(address)) return false
         val first = address.substringBefore(':')
         if (first.isEmpty() || first.length > 4) return false
-        return (first.toInt(16) and 0xfe00) == 0xfc00
+        // An overlay address (fd21:4e7e:dae4::/48) is a name, not a place on this network.
+        return (first.toInt(16) and 0xfe00) == 0xfc00 && !OverlayAddress.isOverlay(address)
     }
 
     fun format(e: Endpoint): String =

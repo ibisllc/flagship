@@ -22,6 +22,9 @@
 package com.flagshipserver.app.core
 
 import com.flagshipserver.app.R
+import com.flagshipserver.app.core.overlay.LanDirectPathProvider
+import com.flagshipserver.app.core.overlay.PeerTransport
+import com.flagshipserver.app.core.overlay.RelayPathProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -286,12 +289,14 @@ class LanDirectRegistry(
 private fun normalized(address: String): String =
     runCatching { InetAddress.getByName(address).hostAddress }.getOrNull() ?: address
 
+/** The transport layer's face to OkHttp (docs/overlay-network.md §4): the picked path's address, then the relay's. */
 class LanDirectDns(
-    private val registry: LanDirectRegistry = LanDirectRegistry.shared,
+    registry: LanDirectRegistry = LanDirectRegistry.shared,
     private val delegate: Dns = Dns.SYSTEM,
+    private val transport: PeerTransport = PeerTransport(listOf(LanDirectPathProvider(registry), RelayPathProvider)),
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
-        val lan = registry.lanAddressFor(hostname) ?: return delegate.lookup(hostname)
+        val lan = transport.directAddressFor(hostname) ?: return delegate.lookup(hostname)
         val lanAddr = InetAddress.getByName(lan)
         // The relay addresses stay as fallback routes; a LAN-only moment
         // (internet down) still works because the LAN address comes first.
