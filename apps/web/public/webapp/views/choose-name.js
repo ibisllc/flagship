@@ -13,7 +13,8 @@ import {
 } from "../keystore.js";
 import { signedDirectoryFetch, updateAccountDisplayName, updateSelfDisplayName } from "../lib/accountDirectory.js";
 import { decryptProfile, deriveAccountProfileKey, deriveDeviceDirectoryKey } from "../lib/accountMetadata.js";
-import { clearAccountReadTokens, mintAccountReadToken } from "../lib/accountRead.js";
+import { accountReadFetch, clearAccountReadTokens, mintAccountReadToken } from "../lib/accountRead.js";
+import { controlApex } from "../lib/apex.js";
 import {
   claimChosenName,
   clearNameChoice,
@@ -367,6 +368,12 @@ export async function liveChooseNameIo(session = getSession()) {
     async mintReadToken(newName) {
       clearAccountReadTokens();
       await mintAccountReadToken(newName).catch(() => null);
+    },
+    async listDeviceGrants(newName) {
+      const r = await accountReadFetch(`${controlApex()}/api/users/${encodeURIComponent(newName)}/device-grants`, { cache: "no-store" }, { username: newName });
+      if (!r.ok) throw new Error(`device grants (${r.status})`);
+      const body = await r.json();
+      return Array.isArray(body?.grants) ? body.grants : [];
     },
     buyPack: (units) => buyWithStripe(units),
     navigate: (url) => globalThis.location.assign(url),

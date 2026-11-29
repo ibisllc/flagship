@@ -86,6 +86,38 @@ describe("the local check", () => {
   });
 });
 
+describe("the renaming device re-signs the other devices' grants", () => {
+  it("each live grant of another device, under the new name, with the key and scopes it had", async () => {
+    const h = harness();
+    const listed = [
+      { grantId: "own", deviceId: "0".repeat(32), devicePubHex: "03".repeat(32), scopes: ["browse"], issuedAt: 1, expiresAt: 9e12 },
+      { grantId: "phone", deviceId: "1".repeat(32), devicePubHex: "05".repeat(32), scopes: ["browse", "admin"], issuedAt: 1, expiresAt: 9e12 },
+      { grantId: "tablet", deviceId: "2".repeat(32), devicePubHex: "06".repeat(32), scopes: ["browse", "view-directory"], issuedAt: 2, expiresAt: 3 },
+      { grantId: "after", deviceId: "3".repeat(32), devicePubHex: "07".repeat(32), scopes: ["browse"], issuedAt: 5_000, expiresAt: 9e12 },
+    ];
+    const io = { ...h.io, listDeviceGrants: vi.fn(async () => listed) };
+    const out = await claimChosenName({ ...base, method: "code", code: "FLAG-AAAAA-BBBBB" }, io);
+    expect(out).toEqual({ ok: true, name: "acme-tools" });
+    expect(io.listDeviceGrants).toHaveBeenCalledWith("acme-tools");
+    expect(h.calls.slice(4)).toEqual([
+      "POST /api/users/acme-tools/device-grants",
+      "POST /api/users/acme-tools/device-grants/revoke",
+      "POST /api/users/acme-tools/device-grants",
+    ]);
+    // The admin device's grant is signed with the admin root; the member one with the account key, after its old
+    // grant is revoked (one live grant per device).
+    expect(h.io.signAdmin).toHaveBeenCalledTimes(3);
+    expect(h.bodies["/api/users/acme-tools/device-grants"].grant).toMatchObject({
+      username: "acme-tools",
+      deviceId: "2".repeat(32),
+      devicePubKey: "06".repeat(32),
+      scopes: ["browse", "view-directory"],
+      expiresAt: 1_000 + 24 * 3_600_000,
+    });
+    expect(h.bodies["/api/users/acme-tools/device-grants/revoke"].request).toMatchObject({ grantId: "tablet", reason: "replaced" });
+  });
+});
+
 describe("claimChosenName", () => {
   it("with a code: quote, rename, then the grant swap before the profiles, then the local move and a token", async () => {
     const h = harness();

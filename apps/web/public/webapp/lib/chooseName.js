@@ -377,6 +377,56 @@ export async function settleRenamedAccount({ oldName, newName, deviceId, oldGran
   // 4. This browser's copy, and a read token for the new name.
   await io.moveLocalAccount(oldName, newName);
   await io.mintReadToken(newName);
+  // 5. Every other device's grant was signed over the old name too: sign each again under the new one, same key and
+  //    scopes. An admin grant takes the admin root, any other the account key (as .com checks them).
+  if (io.listDeviceGrants) await remintOtherDeviceGrants({ newName, deviceId, before: issuedAt }, io);
+}
+
+/** Re-signs, under `newName`, each live grant of another device issued before `before`. Returns how many. */
+export async function remintOtherDeviceGrants({ newName, deviceId, before }, io) {
+  const apex = io.apex ?? controlApex();
+  const own = String(deviceId).toLowerCase();
+  let done = 0;
+  for (const g of await io.listDeviceGrants(newName)) {
+    const id = String(g?.deviceId ?? "").toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(id) || id === own || !(g.issuedAt < before)) continue;
+    if (!Array.isArray(g.scopes) || g.scopes.length === 0 || !/^[0-9a-f]{64}$/.test(g.devicePubHex ?? "")) continue;
+    const admin = g.scopes.includes("admin");
+    // .com keeps one live grant per device: the old one goes first (an admin grant replaces it itself).
+    if (!admin) {
+      const revoke = { grantId: g.grantId, username: newName, reason: "replaced", issuedAt: io.now() };
+      const r = await io.fetch(`${apex}/api/users/${encodeURIComponent(newName)}/device-grants/revoke`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ request: revoke, signature: hex(await io.signIrk(canonicalGrantRevokeBytes(revoke))) }),
+      });
+      if (!r.ok && r.status !== 404) throw new Error(`grant revoke (${r.status})`);
+    }
+    const issuedAt = io.now();
+    const grant = {
+      grantId: io.randomUUID(),
+      username: newName,
+      deviceId: id,
+      devicePubHex: g.devicePubHex.toLowerCase(),
+      scopes: g.scopes,
+      issuedAt,
+      expiresAt: Math.max(issuedAt + 24 * 3_600_000, Number(g.expiresAt) || 0),
+    };
+    const bytes = canonicalGrantBytes(grant);
+    const minted = await io.fetch(`${apex}/api/users/${encodeURIComponent(newName)}/device-grants`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        grant: { grantId: grant.grantId, username: newName, deviceId: id, devicePubKey: grant.devicePubHex, scopes: grant.scopes, issuedAt, expiresAt: grant.expiresAt },
+        signature: hex(await (admin ? io.signAdmin(bytes) : io.signIrk(bytes))),
+      }),
+    });
+    if (!minted.ok) throw new Error(`device grant (${minted.status})`);
+    done++;
+  }
+  return done;
 }
 
 // ── the whole choice ────────────────────────────────────────────────────────
