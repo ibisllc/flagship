@@ -1,0 +1,28 @@
+[package]
+name = "flagship-overlay"
+description = "The overlay's UDP path on the box (docs/overlay-network.md §9): QUIC v1 after hole punching, one stream per inner TLS connection, the STUN echo client and the punch datagrams."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "flagship-overlay"
+path = "src/bin/flagship-overlay.rs"
+
+[dependencies]
+flagship-protocol = { path = "../flagship-protocol" }
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "crypto"] }
+sha2 = { version = "=0.11.0", default-features = false }
+serde_json = { version = "=1.0.151", default-features = false, features = ["std"] }
+getrandom = { version = "=0.4.3", default-features = false }
+tokio = { version = "=1.53.3", default-features = false, features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "=1.53.3", default-features = false, features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros"] }
