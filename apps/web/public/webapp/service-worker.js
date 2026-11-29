@@ -630,12 +630,12 @@
 //       for the escrowed copy after a cloud-recovery passkey step, waits out the wait any admin device can stop
 //       (Trusted devices), then removes the lost device and changes the account key and the admin key (precaches
 //       lib/adminKeyRecovery.js and views/adminKeyRecoveryCard.js; docs/account-key-rotation.md).
-//  v271: a joining browser sends no push registration (it had sent a placeholder subscription .com refuses); it
+//  v272: a joining browser sends no push registration (it had sent a placeholder subscription .com refuses); it
 //       registers from Settings once it has a real one. A browser back through cloud recovery, never registered as a
 //       device, registers itself (a member grant the account key signs) before Trusted devices and a key change.
 //       A browser whose account another device renamed asks `.com` with its device key and moves to the new name
 //       instead of showing "This account was removed" (precaches lib/accountRenamed.js).
-const SHELL_VERSION = "v271";
+const SHELL_VERSION = "v272";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
