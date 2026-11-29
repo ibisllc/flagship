@@ -123,6 +123,15 @@ describe("share member rollover", () => {
     expect(x.store.get(SHARE)).not.toBeNull();
   });
 
+  it("shows the owner the moves, so the owner's app can seal the start-up copy again to the new key", async () => {
+    const x = setup();
+    await share(x);
+    const signed = rollover();
+    await post(x, signed);
+    const list = parse(await x.shares.handleOwner("/api/screens/shares", "GET", req("GET", "/api/screens/shares", null)));
+    expect(list.body.shares[0]).toMatchObject({ memberPubHex: hex(newMember.publicKey), rollovers: [signed] });
+  });
+
   it("answers the same rollover again with applied:false, and refuses a fork from the old key", async () => {
     const x = setup();
     await share(x);

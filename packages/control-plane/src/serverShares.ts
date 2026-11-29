@@ -19,6 +19,8 @@ import {
   parseServerShareRevoke,
   parseServerShareUnlock,
   parseShareInboxRequest,
+  parseSignedShareMemberRollover,
+  SHARE_ROLLOVER_CHAIN_MAX,
   shareSha256Hex,
   SHARE_UNLOCK_OFF,
   verifyServerShareLeave,
@@ -28,6 +30,7 @@ import {
   verifyServerShareRevoke,
   verifyServerShareUnlock,
   verifyShareInboxRequest,
+  verifyShareMemberRolloverSignatures,
 } from "@flagship/protocol";
 import type {
   DeviceCapabilityGrantStorage,
@@ -202,10 +205,16 @@ export async function handleListServerShares(deps: ServerShareDeps, username: st
       endedAt: r.endedAt,
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
-      unlock: (await deps.shares.getUnlock(r.shareId)) !== null,
+      ...(await unlockOf(deps, r.shareId)),
     })),
   );
   return ok({ shares });
+}
+
+/** Whether a boot copy is on file and the member key it is sealed to (the owner's app re-seals it after a key move). */
+async function unlockOf(deps: ServerShareDeps, shareId: string): Promise<{ unlock: boolean; unlockMemberPubHex?: string }> {
+  const u = await deps.shares.getUnlock(shareId);
+  return u ? { unlock: true, unlockMemberPubHex: u.memberPubHex } : { unlock: false };
 }
 
 // POST /api/users/:u/server-shares/:id/revoke — the owner ends a share.
@@ -238,6 +247,27 @@ export async function handleRevokeServerShare(
 }
 
 // POST /api/users/:u/server-shares/:id/unlock — put or withdraw the boot copy.
+/**
+ * Whether `raw` is a chain of member-key moves of this share (docs/account-key-rotation.md "Other owners' servers")
+ * from `fromKey` to `toKey`, each signed by its old, new and rollover key. The CA word on each rollover key was checked
+ * by the shared box when it took the move; here the chain only links the key a stored copy or token names to the key
+ * the share holds now.
+ */
+export function shareKeyChainLinks(raw: unknown, serverDomain: string, shareId: string, fromKey: string, toKey: string): boolean {
+  if (fromKey === toKey) return true;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > SHARE_ROLLOVER_CHAIN_MAX) return false;
+  let at = fromKey;
+  for (const item of raw) {
+    const r = parseSignedShareMemberRollover(item);
+    if (!r || r.rollover.shareId !== shareId || r.rollover.serverDomain !== serverDomain) return false;
+    if (r.rollover.oldMemberPubHex !== at) continue;
+    if (!verifyShareMemberRolloverSignatures(r).ok) return false;
+    at = r.rollover.newMemberPubHex;
+    if (at === toKey) return true;
+  }
+  return false;
+}
+
 export async function handleServerShareUnlock(
   deps: ServerShareDeps,
   username: string,
@@ -271,6 +301,12 @@ export async function handleServerShareUnlock(
     await deps.shares.deleteUnlock(shareId);
     return ok({ ok: true, unlock: false });
   }
+  // The co-manager moved to a new member key and the owner sealed the copy again to it: the start-up notices their
+  // devices registered under the old key follow, when the owner's app hands the moves that link the two keys.
+  const moves =
+    prev && prev.memberPubHex !== unlock.memberPubHex && shareKeyChainLinks(b.rollovers, row.serverDomain, shareId, prev.memberPubHex, unlock.memberPubHex)
+      ? prev.memberPubHex
+      : null;
   await deps.shares.putUnlock({
     shareId,
     serverDomain: row.serverDomain,
@@ -280,7 +316,8 @@ export async function handleServerShareUnlock(
     signatureHex: String(b.signature),
     issuedAt: unlock.issuedAt,
   });
-  return ok({ ok: true, unlock: true });
+  const pushesMoved = moves ? await deps.shares.movePushKey(shareId, moves, unlock.memberPubHex) : 0;
+  return ok({ ok: true, unlock: true, ...(moves ? { pushesMoved } : {}) });
 }
 
 // GET /api/server-shares/:id — anyone holding the link token.
@@ -338,7 +375,10 @@ export async function handleLeaveServerShare(
   if (leave.serverDomain.toLowerCase() !== row.serverDomain) return forbidden("leave is for another server");
   if (!verifyServerShareLeave(leave, s, hexToBytes(leave.memberPubHex))) return forbidden("invalid signature");
   const copy = await deps.shares.getUnlock(shareId);
-  if (copy && copy.memberPubHex !== leave.memberPubHex) return forbidden("not this share's key");
+  // A copy still sealed to a key the member moved away from: the moves link it to the key that signed the leave.
+  if (copy && !shareKeyChainLinks(b.rollovers, row.serverDomain, shareId, copy.memberPubHex, leave.memberPubHex)) {
+    return forbidden("not this share's key");
+  }
   if (row.endedAt !== null) return ok({ ok: true, alreadyEnded: true });
   await deps.shares.end(shareId, "leave", JSON.stringify({ leave, signature: b.signature }), clock(deps));
   return ok({ ok: true });

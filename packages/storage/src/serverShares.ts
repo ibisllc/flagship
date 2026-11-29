@@ -95,6 +95,8 @@ export interface ServerShareStorage {
   /** False when the share already holds `cap` tokens (and this one is new). */
   putPush(rec: ServerSharePushRecord, cap: number): Promise<boolean>;
   deletePush(shareId: string, tokenSha256: string): Promise<boolean>;
+  /** Re-points the share's tokens registered under `fromKey` to `toKey` (the member moved keys); how many moved. */
+  movePushKey(shareId: string, fromKey: string, toKey: string): Promise<number>;
   /** Tokens to wake for this server: shares still running whose boot copy names the same key. */
   pushTargetsForServer(serverDomain: string): Promise<ServerSharePushRecord[]>;
   /** False when the inbox already holds `cap` entries (and this id is new). */
@@ -328,6 +330,14 @@ export class D1ServerShareStorage implements ServerShareStorage {
     return (res.meta.changes ?? 0) > 0;
   }
 
+  async movePushKey(shareId: string, fromKey: string, toKey: string): Promise<number> {
+    const res = await this.db
+      .prepare(`UPDATE server_share_push SET member_pub_hex = ?3 WHERE share_id = ?1 AND member_pub_hex = ?2`)
+      .bind(shareId, fromKey, toKey)
+      .run();
+    return res.meta.changes ?? 0;
+  }
+
   async pushTargetsForServer(serverDomain: string): Promise<ServerSharePushRecord[]> {
     const rs = await this.db
       .prepare(
@@ -465,6 +475,17 @@ export class InMemoryServerShareStorage implements ServerShareStorage {
 
   async deletePush(shareId: string, tokenSha256: string): Promise<boolean> {
     return this.pushes.delete(`${shareId}|${tokenSha256}`);
+  }
+
+  async movePushKey(shareId: string, fromKey: string, toKey: string): Promise<number> {
+    let n = 0;
+    for (const p of this.pushes.values()) {
+      if (p.shareId === shareId && p.memberPubHex === fromKey) {
+        p.memberPubHex = toKey;
+        n++;
+      }
+    }
+    return n;
   }
 
   async pushTargetsForServer(serverDomain: string): Promise<ServerSharePushRecord[]> {

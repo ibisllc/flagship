@@ -360,6 +360,9 @@ export function buildShares(deps: SharesDeps) {
           issuedAt: h.grant.issuedAt,
           sharedAt: h.sharedAt,
           lastSeenAt: h.lastSeenAt,
+          // The co-manager's key moves (an account-key change): the owner's app seals the start-up copy again to the
+          // key they lead to and hands them to `.com` (docs/account-key-rotation.md "Other owners' servers").
+          ...(h.rollovers?.length ? { rollovers: h.rollovers } : {}),
         })),
         ended: deps.store.listEnded().slice(0, 50),
       });

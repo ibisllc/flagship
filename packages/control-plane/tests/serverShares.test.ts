@@ -8,7 +8,11 @@ import {
   deriveIRK,
   deriveShareInboxKey,
   deriveShareMemberKey,
+  deriveShareRolloverKey,
+  ROLLOVER_KEY_ATTESTATION_TTL_MS,
   shareSha256Hex,
+  signAccountKeyAttestation,
+  signShareMemberRollover,
   shareTokenFromSecret,
   shareTokenHash,
   signServerShareLeave,
@@ -22,6 +26,7 @@ import {
   type Keypair,
   type ServerShareOffer,
   type ServerSharePush,
+  type ShareMemberRollover,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import {
@@ -233,6 +238,68 @@ describe("start-up notices", () => {
     const off = { serverDomain: S, shareId: SHARE, memberPubHex: hex(member.publicKey), sealedSha256: "off", issuedAt: NOW + 1 };
     expect((await handleServerShareUnlock(d, "alice", SHARE, { unlock: off, signature: hex(signServerShareUnlock(off, owner)) })).status).toBe(200);
     expect(await storage.serverShares.pushTargetsForServer(S)).toEqual([]);
+  });
+});
+
+describe("a co-manager who changed their account key (docs/account-key-rotation.md)", () => {
+  const APNS = "a0".repeat(32);
+  const newUmk = { seed: new Uint8Array(32).fill(24) };
+  const moved = deriveShareMemberKey(newUmk, SHARE);
+  const CA = deriveIRK({ seed: new Uint8Array(32).fill(0xc4) });
+  const move = (from: Keypair = member, to: Keypair = moved, umk = newUmk) => {
+    const rk = deriveShareRolloverKey(umk, S, SHARE);
+    const r: ShareMemberRollover = { serverDomain: S, shareId: SHARE, oldMemberPubHex: hex(from.publicKey), newMemberPubHex: hex(to.publicKey), rolloverKeyPubHex: hex(rk.publicKey), issuedAt: NOW };
+    const att = signAccountKeyAttestation({ keyKind: "rollover", keyPubHex: hex(rk.publicKey), issuedAt: NOW - 1000, expiresAt: NOW - 1000 + ROLLOVER_KEY_ATTESTATION_TTL_MS }, CA);
+    return signShareMemberRollover(r, { old: from, new: to, rollover: rk }, att);
+  };
+  const reseal = (memberPubHex: string, issuedAt = NOW + 1) => {
+    const sealed = "ef".repeat(80);
+    const unlock = { serverDomain: S, shareId: SHARE, memberPubHex, sealedSha256: shareSha256Hex(sealed), issuedAt };
+    return { unlock, signature: hex(signServerShareUnlock(unlock, owner)), sealedKey: sealed };
+  };
+  async function withNotice() {
+    const x = await offered();
+    await x.storage.serverShares.putUnlock({ shareId: SHARE, serverDomain: S, memberPubHex: hex(member.publicKey), sealedKeyHex: "aa", depositJson: "{}", signatureHex: "bb", issuedAt: 1 });
+    const push: ServerSharePush = { serverDomain: S, shareId: SHARE, memberPubHex: hex(member.publicKey), op: "put", platform: "apns", tokenSha256: shareSha256Hex(APNS), issuedAt: NOW };
+    expect((await handleServerSharePush(x.d, SHARE, token, { push, signature: hex(signServerSharePush(push, member)), providerToken: APNS })).status).toBe(200);
+    return x;
+  }
+
+  it("lists the key the owner's copy is sealed to, so the owner's app can see it moved", async () => {
+    const { d } = await withNotice();
+    const list = { username: "alice", issuedAt: NOW };
+    const r = await handleListServerShares(d, "alice", { list, signature: hex(signServerShareList(list, owner)) });
+    expect((r.body as { shares: unknown[] }).shares[0]).toMatchObject({ unlock: true, unlockMemberPubHex: hex(member.publicKey) });
+  });
+
+  it("re-points the start-up notices when the owner seals the copy again to the moved key with the moves", async () => {
+    const { d, storage } = await withNotice();
+    const r = await handleServerShareUnlock(d, "alice", SHARE, { ...reseal(hex(moved.publicKey)), rollovers: [move()] });
+    expect(r.body).toMatchObject({ ok: true, unlock: true, pushesMoved: 1 });
+    expect(await storage.serverShares.unlockForMember(S, hex(moved.publicKey))).toMatchObject({ sealedKeyHex: "ef".repeat(80) });
+    expect((await storage.serverShares.pushTargetsForServer(S)).map((t) => [t.memberPubHex, t.providerToken])).toEqual([[hex(moved.publicKey), APNS]]);
+  });
+
+  it("seals again without moving the notices when the moves are missing, forged or lead elsewhere", async () => {
+    const other = deriveShareMemberKey({ seed: new Uint8Array(32).fill(25) }, SHARE);
+    const forged = { ...move(), oldSignature: "00".repeat(64) };
+    for (const [i, rollovers] of [undefined, [forged], [move(member, other, { seed: new Uint8Array(32).fill(25) })]].entries()) {
+      const { d, storage } = await withNotice();
+      const r = await handleServerShareUnlock(d, "alice", SHARE, { ...reseal(hex(moved.publicKey), NOW + 1 + i), ...(rollovers ? { rollovers } : {}) });
+      expect(r.status).toBe(200);
+      expect((r.body as Record<string, unknown>).pushesMoved).toBeUndefined();
+      // The old key's tokens no longer match the copy: nothing wakes until the co-manager registers again.
+      expect(await storage.serverShares.pushTargetsForServer(S)).toEqual([]);
+    }
+  });
+
+  it("lets the moved key leave while the copy still names the old one, given the moves", async () => {
+    const { d, storage } = await withNotice();
+    const leave = { serverDomain: S, shareId: SHARE, memberPubHex: hex(moved.publicKey), issuedAt: NOW };
+    const signature = hex(signServerShareLeave(leave, moved));
+    expect((await handleLeaveServerShare(d, SHARE, token, { leave, signature })).status).toBe(403);
+    expect((await handleLeaveServerShare(d, SHARE, token, { leave, signature, rollovers: [move()] })).status).toBe(200);
+    expect(await storage.serverShares.getUnlock(SHARE)).toBeNull();
   });
 });
 
