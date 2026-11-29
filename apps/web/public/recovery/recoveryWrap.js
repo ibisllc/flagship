@@ -50,6 +50,15 @@ async function deriveWrapKey(prfBytes, saltBytes, usages) {
 }
 
 /**
+ * The raw wrap key under a domain salt. The admin root's, while `.com` holds the escrow back for its wait
+ * (docs/account-key-rotation.md "Lost the device that held the admin key"): the webapp keeps it until the release.
+ */
+export async function wrapKeyBytes(prfBytes, saltBytes) {
+  const ikm = await crypto.subtle.importKey("raw", prfBytes, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: saltBytes, info: new Uint8Array() }, ikm, 256));
+}
+
+/**
  * Wrap `plaintext` under HKDF(prfBytes, saltBytes) with the given 12-byte
  * nonce. Split out so the KAT can pin a deterministic ciphertext; production
  * callers use {@link wrapWithPrf}, which supplies a fresh random nonce.

@@ -626,7 +626,11 @@
 //       lib/identityRollover.js; docs/account-key-rotation.md "Other owners' servers").
 //  v269: the owner's browser seals a co-manager's start-up copy again to the key their share moved to after they
 //       changed their account key, and hands .com the moves so their start-up notices follow.
-const SHELL_VERSION = "v269";
+//  v270: a browser of the account can recover the admin key after the device that held it is lost: it asks .com
+//       for the escrowed copy after a cloud-recovery passkey step, waits out the wait any admin device can stop
+//       (Trusted devices), then removes the lost device and changes the account key and the admin key (precaches
+//       lib/adminKeyRecovery.js and views/adminKeyRecoveryCard.js; docs/account-key-rotation.md).
+const SHELL_VERSION = "v270";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -791,6 +795,7 @@ const OPTIONAL_SHELL = [
   "/lib/adminByGrant.js",
   "/lib/serverRekeys.js",
   "/lib/identityRollover.js",
+  "/lib/adminKeyRecovery.js",
   "/lib/accountKeyChange.js",
   "/lib/accountKeyRotation.js",
   "/lib/addServerGate.js",
@@ -994,6 +999,7 @@ const OPTIONAL_SHELL = [
   "/views/secured-sessions.js",
   "/views/service-access.js",
   "/views/trusted-devices.js",
+  "/views/adminKeyRecoveryCard.js",
 ];
 
 // Combined list kept for the existing webappStatic test, which scans

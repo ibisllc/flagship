@@ -249,7 +249,31 @@ export async function recoverFromCloud(username) {
       username,
     });
   }
+  // On an account that pins an admin root `.com` holds the escrowed copy back: ask for it now, while the recovery
+  // proof is fresh; it comes back after the wait (docs/account-key-rotation.md "Lost the device that held the admin
+  // key"). Best effort: Trusted devices offers it again.
+  lastAdminKeyRecovery = null;
+  if (result.adminRootHeldBack === true && Array.isArray(result.adminRootWrapKey) && result.adminRootWrapKey.length === 32 && lastRecoveryProof) {
+    try {
+      const { beginAdminKeyRecovery } = await import("./adminKeyRecovery.js");
+      lastAdminKeyRecovery = await beginAdminKeyRecovery({
+        username: who,
+        umk: seed,
+        wrapKey: new Uint8Array(result.adminRootWrapKey),
+        proofToken: lastRecoveryProof.token,
+        digestHex: typeof result.adminRootDigestHex === "string" ? result.adminRootDigestHex : null,
+      });
+    } catch (e) {
+      console.warn("[recovery] admin key recovery not started", e?.code ?? e?.message ?? e);
+    }
+  }
   return seed;
+}
+
+let lastAdminKeyRecovery = null;
+/** The admin-key recovery the last cloud recovery started (`{ state, completesAt, … }`), or null. */
+export function lastStartedAdminKeyRecovery() {
+  return lastAdminKeyRecovery;
 }
 
 /**

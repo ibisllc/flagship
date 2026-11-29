@@ -21,6 +21,8 @@ const KNOWN: Record<string, string> = {
   "lib/enrollment.js": "checks a new server's first-contact proof with the recipe's one-time secret, and Studio's report of the key it saw (HMAC): no signing or account key",
   "lib/serverShare.js": "share envelopes",
   "lib/serverShares.js": "share envelopes",
+  "lib/adminKeyRecovery.js": "admin-key recovery: a fresh request key that signs only its own request, and the escrow's wrap key until the release (docs/account-key-rotation.md)",
+  "lib/identityRollover.js": "identity rollovers after an account-key change: the per-relationship rollover keys and the old and new member keys and app ids, derived from the account keys the browser holds (docs/account-key-rotation.md)",
   "lib/pinLock.js": "local app-lock wrap key (never leaves the browser, signs nothing)",
   "lib/servingAuthority.js": "the serving renewal key: a non-extractable WebCrypto ECDSA P-256 key in IndexedDB that signs only serving leases, delegated by the admin root; the admin root itself stays in the keystore",
   "lib/directoryKeyDelivery.js": "directory key envelopes",

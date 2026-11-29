@@ -120,7 +120,11 @@ export function verifiedReceiveKey(username, device, receiveKeys) {
  * `{ removed, kept: [{device, receiveKey}], excluded: [{device, reason}], removedHeldAdmin }`; throws
  * `{code: "self-derived"}` when this browser's own key still comes from the account key (migrate it first).
  */
-export function planRotation({ username, directory, removedDeviceId, selfDeviceId, umk, strict = false }) {
+/**
+ * `removedHoldsRoot`: the removed device held the bare admin root (it was lost and the root came back from the
+ * escrow, docs/account-key-rotation.md "Lost the device that held the admin key"), so the root rotates too.
+ */
+export function planRotation({ username, directory, removedDeviceId, selfDeviceId, umk, strict = false, removedHoldsRoot = false }) {
   const active = (directory.devices ?? []).filter((d) => d.revokedAt === null || d.revokedAt === undefined);
   const removed = active.find((d) => d.deviceId === removedDeviceId);
   if (!removed) throw Object.assign(new Error("removed device not found"), { code: "removed-not-found" });
@@ -147,7 +151,7 @@ export function planRotation({ username, directory, removedDeviceId, selfDeviceI
     kept.push({ device: d, receiveKey, self: false });
   }
   if (!kept.some((k) => k.self)) throw Object.assign(new Error("this browser is not an active device of the account"), { code: "self-missing" });
-  return { removed, kept, excluded, removedHeldAdmin: scopesOf(removed.grant).includes("admin") };
+  return { removed, kept, excluded, removedHeldAdmin: removedHoldsRoot || scopesOf(removed.grant).includes("admin") };
 }
 
 // ── Building the request ──────────────────────────────────────────────────

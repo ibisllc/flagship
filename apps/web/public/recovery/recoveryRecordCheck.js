@@ -13,7 +13,7 @@ async function digestOfB64(b64) {
 }
 
 /** Returns null when every ciphertext matches the claim, else the name of the one that does not. */
-export async function ciphertextMismatch(claim, { wrappedUmkB64, wrappedAdminRootB64, wrappedAcmeAccountKeyB64 }) {
+export async function ciphertextMismatch(claim, { wrappedUmkB64, wrappedAdminRootB64, wrappedAcmeAccountKeyB64, adminRootHeldBack = false }) {
   if (!wrappedUmkB64 || (await digestOfB64(wrappedUmkB64)) !== claim.wrappedUmkDigestHex) return "wrappedUmk";
   const check = async (b64, e, name) => {
     const want = e && (e.change === "keep" || e.change === "replace") ? e.digestHex : undefined;
@@ -21,6 +21,8 @@ export async function ciphertextMismatch(claim, { wrappedUmkB64, wrappedAdminRoo
     if (!b64) return name;
     return (await digestOfB64(b64)) === want ? null : name;
   };
-  return (await check(wrappedAdminRootB64, claim.adminRoot, "wrappedAdminRoot"))
+  // An escrowed admin root `.com` holds back for its wait is checked against the same digest when it is released.
+  const adminRoot = adminRootHeldBack && claim.adminRoot && claim.adminRoot.change !== "none" ? null : await check(wrappedAdminRootB64, claim.adminRoot, "wrappedAdminRoot");
+  return adminRoot
     ?? (await check(wrappedAcmeAccountKeyB64, claim.acmeKey, "wrappedAcmeAccountKey"));
 }

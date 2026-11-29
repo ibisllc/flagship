@@ -130,7 +130,7 @@ async function anyServerStrict(username, pods) {
  * The "Yes, or I'm not sure" path for `device`. `nameOf(device)` names a directory row. Resolves true when the
  * key was changed. Every refusal is shown in its own sentence.
  */
-export async function startAccountKeyChange(device, { nameOf, modal }) {
+export async function startAccountKeyChange(device, { nameOf, modal, removedHoldsRoot = false }) {
   const session = getSession();
   const profile = getActiveProfile();
   const u = String(profile?.accountId ?? session.username ?? "").toLowerCase();
@@ -161,7 +161,7 @@ export async function startAccountKeyChange(device, { nameOf, modal }) {
   let directory = await fetchDecryptedDirectory();
   let plan;
   try {
-    plan = planRotation({ username: u, directory, removedDeviceId: device.deviceId, selfDeviceId: profile.deviceId, umk: session.umk });
+    plan = planRotation({ username: u, directory, removedDeviceId: device.deviceId, selfDeviceId: profile.deviceId, umk: session.umk, removedHoldsRoot });
   } catch (e) {
     if (e?.code !== "self-derived") throw e;
     // This browser's own key still comes from the account key: give it its own first (the admin root signs).
@@ -178,7 +178,7 @@ export async function startAccountKeyChange(device, { nameOf, modal }) {
       await updateSelfDisplayName(me.selfDisplayName, directory.selfProfiles.find((p) => p.deviceId === profile.deviceId) ?? null).catch(() => {});
     }
     directory = await fetchDecryptedDirectory();
-    plan = planRotation({ username: u, directory, removedDeviceId: device.deviceId, selfDeviceId: profile.deviceId, umk: session.umk });
+    plan = planRotation({ username: u, directory, removedDeviceId: device.deviceId, selfDeviceId: profile.deviceId, umk: session.umk, removedHoldsRoot });
   }
   const recoveryOn = await hasCloudRecovery(u);
   if (!(await openSummary(summaryHtml({ plan, recoveryOn, nameOf })))) return false;

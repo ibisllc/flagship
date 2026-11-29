@@ -16737,5 +16737,81 @@
   "This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.": {
     "en": "This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.",
     "ctx": "webapp/lib/adminSigning.js"
+  },
+  "Lost the device with the admin key?": {
+    "en": "Lost the device with the admin key?",
+    "ctx": "webapp/lib/adminKeyRecovery.js:23"
+  },
+  "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.": {
+    "en": "Get the admin key back from your cloud recovery. It comes back after a wait of 3 days, which any admin device can stop, and then the lost device is removed and the keys are changed.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:24"
+  },
+  "Recover the admin key": {
+    "en": "Recover the admin key",
+    "ctx": "webapp/lib/adminKeyRecovery.js:25"
+  },
+  "Recovering the admin key": {
+    "en": "Recovering the admin key",
+    "ctx": "webapp/lib/adminKeyRecovery.js:26"
+  },
+  "The admin key comes back on {0}, unless an admin device rejects it.": {
+    "en": "The admin key comes back on {0}, unless an admin device rejects it.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:27"
+  },
+  "The wait is over. Finish to remove the lost device and change the account key and the admin key.": {
+    "en": "The wait is over. Finish to remove the lost device and change the account key and the admin key.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:28"
+  },
+  "Stop the recovery": {
+    "en": "Stop the recovery",
+    "ctx": "webapp/lib/adminKeyRecovery.js:30"
+  },
+  "An admin device rejected the recovery of the admin key.": {
+    "en": "An admin device rejected the recovery of the admin key.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:31"
+  },
+  "A device asked to recover the admin key": {
+    "en": "A device asked to recover the admin key",
+    "ctx": "webapp/lib/adminKeyRecovery.js:32"
+  },
+  "If nobody rejects it, that device gets the admin key on {0} and can then remove your other devices.": {
+    "en": "If nobody rejects it, that device gets the admin key on {0} and can then remove your other devices.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:33"
+  },
+  "Reject": {
+    "en": "Reject",
+    "ctx": "webapp/lib/adminKeyRecovery.js:34"
+  },
+  "The recovery of the admin key was rejected.": {
+    "en": "The recovery of the admin key was rejected.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:35"
+  },
+  "Which device did you lose?": {
+    "en": "Which device did you lose?",
+    "ctx": "webapp/lib/adminKeyRecovery.js:36"
+  },
+  "Your cloud recovery has no copy of the admin key": {
+    "en": "Your cloud recovery has no copy of the admin key",
+    "ctx": "webapp/lib/adminKeyRecovery.js:37"
+  },
+  "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.": {
+    "en": "No device can make a new admin key: an admin device can't, by design, so a stolen phone can never take over your account. Your servers and apps keep working, and admin devices can still do everything except change the account key or the admin key and add or remove admins. You can remove the lost device from the account, but the admin key it holds still works on your servers. To cut it out for good, find the device, or move your servers to a new account: back up each server and restore it into the new account.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:38"
+  },
+  "The admin key could not be recovered. Try again.": {
+    "en": "The admin key could not be recovered. Try again.",
+    "ctx": "webapp/lib/adminKeyRecovery.js:39"
+  },
+  "An admin rejected a recovery of the admin key": {
+    "en": "An admin rejected a recovery of the admin key",
+    "ctx": "webapp/lib/auditLog.js:53"
+  },
+  "A recovery of the admin key was stopped": {
+    "en": "A recovery of the admin key was stopped",
+    "ctx": "webapp/lib/auditLog.js:54"
+  },
+  "The admin key went to the device that recovered it": {
+    "en": "The admin key went to the device that recovered it",
+    "ctx": "webapp/lib/auditLog.js:55"
   }
 }

@@ -52,6 +52,7 @@ import {
   unwrapWithPrf,
   HKDF_UMK_SALT,
   HKDF_ADMIN_ROOT_SALT,
+  wrapKeyBytes,
 } from "./recoveryWrap.js";
 import { ciphertextMismatch } from "./recoveryRecordCheck.js";
 import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";
@@ -335,6 +336,7 @@ $("recover-go")?.addEventListener("click", async () => {
     if (signed) {
       const bad = await ciphertextMismatch(signed.claim, {
         wrappedUmkB64, wrappedAdminRootB64, wrappedAcmeAccountKeyB64: fetched.wrappedAcmeAccountKeyB64,
+        adminRootHeldBack: fetched.adminRootHeldBack,
       });
       if (bad) throw new Error(tr("The stored recovery record does not match its signed digest ({0}). Refusing to unwrap it.", bad));
     }
@@ -370,11 +372,17 @@ $("recover-go")?.addEventListener("click", async () => {
       }
     }
 
+    // The escrowed admin root `.com` holds back: the webapp asks for it and waits (docs/account-key-rotation.md
+    // "Lost the device that held the admin key"); it needs this passkey's wrap key for it at the release.
+    const adminRootWrapKey = fetched.adminRootHeldBack ? await wrapKeyBytes(prfBytes, HKDF_ADMIN_ROOT_SALT) : null;
     postToParent({
       type: "flagship-recovery-recover-result",
       username,
       umk: Array.from(umk), // serialize for structured-clone safety
       ...(adminRootSeed ? { adminRootSeed: Array.from(adminRootSeed) } : {}),
+      ...(adminRootWrapKey
+        ? { adminRootHeldBack: true, adminRootWrapKey: Array.from(adminRootWrapKey), ...(signed?.claim?.adminRoot?.digestHex ? { adminRootDigestHex: signed.claim.adminRoot.digestHex } : {}) }
+        : {}),
       ...(recoveryProof ? { recoveryProof } : {}),
       ...(signed ? { signedRecord: { claim: signed.claim, signatureHex: signed.signatureHex } } : { recordLegacy: true }),
       ...(fetched.passkeyLegacy ? { passkeyLegacy: true } : {}),
@@ -568,6 +576,7 @@ async function fetchWrappedUmk(username, fetchToken, passkey, credentialIdHex) {
     // Slice D (D-3): the admin master root rides as a SEPARATE escrow blob
     // (`.com` releases it alongside the UMK on the gated fetch when present).
     wrappedAdminRootB64: typeof b.wrappedAdminRoot === "string" ? b.wrappedAdminRoot : null,
+    adminRootHeldBack: b.adminRootHeldBack === true,
     wrappedAcmeAccountKeyB64: typeof b.wrappedAcmeAccountKey === "string" ? b.wrappedAcmeAccountKey : null,
     signed: b.signed && typeof b.signed === "object" && b.signed.claim && typeof b.signed.signatureHex === "string" ? b.signed : null,
     prfSaltHash: b.prfSaltHash,
