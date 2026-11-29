@@ -1322,7 +1322,19 @@ private fun AppRoot(
     val goneReason by com.flagshipserver.app.core.AccountGone.reason.collectAsState()
     val deviceRemoved = goneName != null && goneReason == com.flagshipserver.app.core.AccountGone.Reason.DEVICE_REMOVED
     // A removed device's keys are already erased, so it shows over the lock screen too (nothing is left to unlock).
-    val showAccountGone = (goneName != null || keyLost) && isPaired && (isUnlocked || deviceRemoved)
+    // A renamed account gets the same answer as a deleted one: ask first (core/AccountRenamed.kt); the screen waits.
+    val renameChecking by com.flagshipserver.app.core.LiveAccountRenamed.checking.collectAsState()
+    LaunchedEffect(goneName, isUnlocked, deviceRemoved) {
+        val name = goneName ?: return@LaunchedEffect
+        if (!isUnlocked || deviceRemoved) return@LaunchedEffect
+        com.flagshipserver.app.core.LiveAccountRenamed.checking.value = true
+        val moved = runCatching {
+            com.flagshipserver.app.core.LiveAccountRenamed.follow(name, app, com.flagshipserver.app.AppRuntime.okHttp())
+        }.getOrDefault(false)
+        if (moved) com.flagshipserver.app.core.AccountGone.clear()
+        com.flagshipserver.app.core.LiveAccountRenamed.checking.value = false
+    }
+    val showAccountGone = (goneName != null || keyLost) && isPaired && (isUnlocked || deviceRemoved) && !(renameChecking && !deviceRemoved && !keyLost)
     val suspendedShowing = com.flagshipserver.app.ui.components.abuseSuspendedShowing()
 
     // Keep the global operations sliver's deploy feeder in sync with the pod

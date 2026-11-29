@@ -66,9 +66,12 @@ object AccountGone {
     @Volatile var ownNames: () -> List<String> = { emptyList() }
 
     private val OWN_ACCOUNT_PATH = Regex("/api/(?:users|accounts)/([^/?#]+)(?:[/?#]|$)")
+    private val RENAMED_PATH = Regex("/api/accounts/[^/?#]+/renamed(?:[?#]|$)")
 
     /** The account a `.com` path names, lowercased, or null. */
     fun accountNameInPath(path: String): String? {
+        // "Was this account renamed?" (AccountRenamed.kt) is asked of the gone name itself.
+        if (RENAMED_PATH.containsMatchIn(path)) return null
         val m = OWN_ACCOUNT_PATH.find(path) ?: return null
         val name = try {
             java.net.URLDecoder.decode(m.groupValues[1], "UTF-8").lowercase()
