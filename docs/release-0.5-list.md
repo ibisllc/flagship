@@ -381,6 +381,12 @@ over once "let's start 0.5" is said.
   first (none where CallKit is off), the locked call key answers, and a cold launch mints the route's read token
   for the ringing call's account; `VoiciColdCallPushTests`. Still needs real phones: a call from a killed app on a
   locked iPhone (PushKit can't be simulated) and on an Android phone with FCM, audio end to end.
+  Android follow-ups (2026-11-28): with "Require passphrase at launch" on, no session is restored for a cold call,
+  so the phone route now claims the bare name during a call with the device key kept after the first unlock (never
+  one derived from the account key; `PhoneRouteIdentity`), and with nothing kept the call says "Unlock to answer"
+  instead of connecting without audio (`AppRuntime.canRouteLockedCall`); a call key with a malformed field ends the
+  call as failed instead of throwing out of the join (`VoiciCallSession.connect`). `ColdCallPushTest`,
+  `PhoneRouteIdentityTest`.
 
 ## Reassess at the start of 0.5
 
