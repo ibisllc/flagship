@@ -624,7 +624,9 @@
 //  v268: after an account-key change each browser moves its shares and the apps it joined on other people's servers
 //       to the new account key's keys, and "Shared with me" to the new key's list (precaches
 //       lib/identityRollover.js; docs/account-key-rotation.md "Other owners' servers").
-const SHELL_VERSION = "v268";
+//  v269: the owner's browser seals a co-manager's start-up copy again to the key their share moved to after they
+//       changed their account key, and hands .com the moves so their start-up notices follow.
+const SHELL_VERSION = "v269";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

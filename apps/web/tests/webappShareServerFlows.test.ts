@@ -8,7 +8,11 @@ import {
   deriveIRK,
   deriveShareAdminKey,
   deriveShareMemberKey,
+  deriveShareRolloverKey,
   ed,
+  ROLLOVER_KEY_ATTESTATION_TTL_MS,
+  signAccountKeyAttestation,
+  signShareMemberRollover,
   verifyAppAccessGrant,
   verifyServerShareAcceptAdmin,
   verifyServerShareGrant,
@@ -591,6 +595,40 @@ describe("share this server — start-up notices", () => {
     await shares.leaveShare(entry, { ...w.depsB, storage });
     expect(shares.sharePushState(entry.shareId, storage)).toBeNull();
     expect(await w.storage.serverShares.pushTargetsForServer(S)).toEqual([]);
+  });
+
+  it("after the co-manager changes their account key, the owner's app seals the start-up copy to the new key and the notices follow", async () => {
+    const w = await world();
+    const { created, entry } = await sharedWithB(w);
+    const storage = memoryStorage();
+    await shares.setSharePush(entry, true, { ...w.depsB, storage, providerToken: async () => TOKEN });
+    const oldKey = deriveShareMemberKey({ seed: umkB }, created.shareId);
+    const newUmk = { seed: new Uint8Array(32).fill(23) };
+    const newKey = deriveShareMemberKey(newUmk, created.shareId);
+    const rk = deriveShareRolloverKey(newUmk, S, created.shareId);
+    const now = Date.now();
+    const att = signAccountKeyAttestation({ keyKind: "rollover", keyPubHex: hex(rk.publicKey), issuedAt: now - 1000, expiresAt: now - 1000 + ROLLOVER_KEY_ATTESTATION_TTL_MS }, TEST_CA);
+    const move = signShareMemberRollover(
+      { serverDomain: S, shareId: created.shareId, oldMemberPubHex: hex(oldKey.publicKey), newMemberPubHex: hex(newKey.publicKey), rolloverKeyPubHex: hex(rk.publicKey), issuedAt: now },
+      { old: oldKey, new: newKey, rollover: rk },
+      att,
+    );
+    expect((await w.store.rollover(move, () => ({ ok: true }))).ok).toBe(true);
+
+    const state = await shares.loadOwnerShares(S, w.depsA);
+    expect(state.active[0]).toMatchObject({ memberPubHex: hex(newKey.publicKey), unlockMemberPubHex: hex(oldKey.publicKey) });
+    // A move that doesn't hold is not followed.
+    const forged = { ...state, active: [{ ...state.active[0], rollovers: [{ ...move, newSignature: "00".repeat(64) }] }] };
+    expect(await shares.resealMovedShares(S, forged, w.depsA)).toEqual([]);
+    expect((await w.storage.serverShares.getUnlock(created.shareId))?.memberPubHex).toBe(hex(oldKey.publicKey));
+
+    expect(await shares.resealMovedShares(S, state, w.depsA)).toEqual([created.shareId]);
+    const copy = await w.storage.serverShares.getUnlock(created.shareId);
+    expect(copy?.memberPubHex).toBe(hex(newKey.publicKey));
+    expect(await bootSeal.openSealedWithEd25519Seed(fromHex(copy!.sealedKeyHex), newKey.privateKey.slice(0, 32))).toEqual(w.diskKey);
+    expect((await w.storage.serverShares.pushTargetsForServer(S)).map((t) => [t.memberPubHex, t.providerToken])).toEqual([[hex(newKey.publicKey), TOKEN]]);
+    // Nothing left to do the next time the section opens.
+    expect(await shares.resealMovedShares(S, await shares.loadOwnerShares(S, w.depsA), w.depsA)).toEqual([]);
   });
 });
 

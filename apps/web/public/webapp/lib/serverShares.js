@@ -13,6 +13,7 @@ import { verifyEd25519 } from "./edKey.js";
 import { noteKeyChanged, pinnedStk } from "./serverPins.js";
 import * as ss from "./serverShare.js";
 import * as si from "./serviceInvite.js";
+import { canonicalShareMemberRollover, verifyRolloverSignatures } from "./identityRollover.js";
 import { controlApex, bootOrigin } from "./apex.js";
 import { getSession } from "./state.js";
 import { boxClient, ScreensError } from "./api.js";
@@ -303,6 +304,8 @@ export async function loadOwnerShares(serverDomain, deps = {}) {
         issuedAt: s.issuedAt,
         lastSeenAt: s.lastSeenAt ?? null,
         unlockDeposited: c ? !!c.row.unlock : null,
+        unlockMemberPubHex: c && typeof c.row.unlockMemberPubHex === "string" ? c.row.unlockMemberPubHex : null,
+        rollovers: Array.isArray(s.rollovers) ? s.rollovers : [],
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -469,8 +472,55 @@ async function defaultOpenDiskKey(d, serverDomain) {
   }
 }
 
-/** Put (or withdraw) B's sealed copy of the disk key: #8. */
-export async function setUnlockDeposit(serverDomain, { shareId, memberPubHex, on }, deps = {}) {
+/**
+ * The moves of a co-manager's member key (an account-key change on their side, docs/account-key-rotation.md "Other
+ * owners' servers") that lead from `fromKey` to `toKey`, each signed by its old, new and rollover key; null when they
+ * don't link the two. The server took each one only with `.com`'s word on its rollover key.
+ */
+export async function shareMovesLinking(serverDomain, shareId, rollovers, fromKey, toKey) {
+  if (!Array.isArray(rollovers) || rollovers.length === 0 || rollovers.length > 16) return null;
+  const chain = [];
+  let at = fromKey;
+  for (const m of rollovers) {
+    const r = m?.rollover;
+    if (!r || r.shareId !== shareId || lower(r.serverDomain) !== lower(serverDomain) || r.oldMemberPubHex !== at) continue;
+    let ok = false;
+    try {
+      ok = await verifyRolloverSignatures(canonicalShareMemberRollover(r), { oldHex: r.oldMemberPubHex, newHex: r.newMemberPubHex, rolloverHex: r.rolloverKeyPubHex }, m);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return null;
+    chain.push(m);
+    at = r.newMemberPubHex;
+    if (at === toKey) return chain;
+  }
+  return null;
+}
+
+/**
+ * Start-up copies on `.com` still sealed to a key the co-manager moved away from: seal each again to the key the share
+ * holds now and hand `.com` the moves, so their devices' start-up notices follow. Runs when the owner opens the
+ * server's sharing section; a failure waits for the next time. Returns the share ids sealed again.
+ */
+export async function resealMovedShares(serverDomain, state, deps = {}) {
+  const done = [];
+  for (const s of state?.active ?? []) {
+    if (!s.unlockAtBoot || !s.unlockMemberPubHex || s.unlockMemberPubHex === s.memberPubHex) continue;
+    const moves = await shareMovesLinking(serverDomain, s.shareId, s.rollovers, s.unlockMemberPubHex, s.memberPubHex);
+    if (!moves) continue;
+    try {
+      await setUnlockDeposit(serverDomain, { shareId: s.shareId, memberPubHex: s.memberPubHex, on: true, rollovers: moves }, deps);
+      done.push(s.shareId);
+    } catch (e) {
+      console.warn(`[shares] start-up copy not sealed again yet: ${e?.message ?? e}`);
+    }
+  }
+  return done;
+}
+
+/** Put (or withdraw) B's sealed copy of the disk key: #8. `rollovers` link the key a stored copy names to this one. */
+export async function setUnlockDeposit(serverDomain, { shareId, memberPubHex, on, rollovers = null }, deps = {}) {
   const d = ctx(deps);
   needUmk(d);
   const domain = lower(serverDomain);
@@ -490,7 +540,7 @@ export async function setUnlockDeposit(serverDomain, { shareId, memberPubHex, on
   const res = await postJson(
     d,
     `${d.apex}/api/users/${encodeURIComponent(d.username)}/server-shares/${shareId}/unlock`,
-    { unlock, signature, ...(sealedKey ? { sealedKey } : {}) },
+    { unlock, signature, ...(sealedKey ? { sealedKey } : {}), ...(rollovers?.length ? { rollovers } : {}) },
   );
   if (!res.ok) throw new ShareError(errText(res, tr("Couldn't update start-up approval.")), "unlock-failed", res.status);
   return { on: !!on };

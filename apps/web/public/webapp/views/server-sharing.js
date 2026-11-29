@@ -29,6 +29,7 @@ import {
   createShareOffer,
   fetchActivity,
   loadOwnerShares,
+  resealMovedShares,
   ownerShareLink,
   revokeShare,
   shareErrorText,
@@ -189,6 +190,8 @@ async function refreshShares(body) {
   // Finish a Remove (or a Leave) that reached only the box, so `.com` drops
   // the start-up copy too.
   if (canEdit) for (const id of state.unfinished ?? []) void cancelShareOffer(fqdn, id).catch(() => {});
+  // A co-manager changed their account key: their start-up copy follows the share to the new key.
+  if (canEdit && hasDisk(body)) void resealMovedShares(fqdn, state).catch(() => {});
 }
 
 function wireRows(body, state) {
