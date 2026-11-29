@@ -32,11 +32,28 @@ data class VoiciCommentDelete(val pageId: String, val postId: String, val msgId:
 
 data class VoiciAcceptedComment(val envelope: WebEnvelope, val text: String, val accept: VoiciCommentAccept)
 
+/** The page owner's own comment under one of their posts (§15.2): signed by the page's owner key, no accept. */
+data class VoiciOwnerComment(val pageId: String, val postId: String, val msgId: String, val text: String, val sentAt: Long) {
+    fun toJson() = JsonObject(
+        linkedMapOf(
+            "pageId" to JsonPrimitive(pageId),
+            "postId" to JsonPrimitive(postId),
+            "msgId" to JsonPrimitive(msgId),
+            "text" to JsonPrimitive(text),
+            "sentAt" to JsonPrimitive(sentAt),
+        ),
+    )
+}
+
+/** One row a reader shows from either kind of stream item; [owner] marks the page owner's own. */
+data class VoiciStreamComment(val msgId: String, val from: String, val text: String, val sentAt: Long, val owner: Boolean)
+
 object VoiciComments {
     const val TAG_VOICI_COMMENTS = "flagship/voici-comments/v1"
     const val TAG_VOICI_COMMENT_ACCEPT = "flagship/voici-comment-accept/v1"
     const val TAG_VOICI_COMMENT_DELETE = "flagship/voici-comment-delete/v1"
     const val TAG_VOICI_COMMENT_FOLLOW = "flagship/voici-comment-follow/v1"
+    const val TAG_VOICI_OWNER_COMMENT = "flagship/voici-owner-comment/v1"
     const val VOICI_COMMENT_KIND = "voici-comment"
     const val VOICI_COMMENT_MAX_CHARS = 1000
     const val VOICI_COMMENT_MAX_BODY_BYTES = 4 * 1024
@@ -178,6 +195,51 @@ object VoiciComments {
         if (!WebEnvelopes.ed25519VerifyHex(delSig, WebDelegations.canonicalWebDelegation(del), env.from)) return null
         if (!WebEnvelopes.verifyWebEnvelopeSignature(env, del.delegatePub)) return null
         return VoiciAcceptedComment(env, text, accept)
+    }
+
+    fun canonicalVoiciOwnerComment(c: VoiciOwnerComment): ByteArray {
+        need(hex(c.pageId, 16) && hex(c.postId, 16) && hex(c.msgId, 16) && checkVoiciCommentText(c.text) == null && c.sentAt >= 0, TAG_VOICI_OWNER_COMMENT)
+        return VoiciJs.utf8(listOf(TAG_VOICI_OWNER_COMMENT, c.pageId, c.postId, c.msgId, WebEnvelopes.sha256Hex(c.text), c.sentAt.toString()).joinToString("|"))
+    }
+
+    fun signVoiciOwnerComment(c: VoiciOwnerComment, ownerSignSeed: ByteArray): String = VoiciJs.hex(VoiciJs.edSign(ownerSignSeed, canonicalVoiciOwnerComment(c)))
+
+    fun parseVoiciOwnerComment(o: JsonObject?): VoiciOwnerComment? {
+        if (o == null || !VoiciJs.exactKeys(o, listOf("pageId", "postId", "msgId", "text", "sentAt"))) return null
+        val c = VoiciOwnerComment(
+            VoiciJs.str(o["pageId"]) ?: return null,
+            VoiciJs.str(o["postId"]) ?: return null,
+            VoiciJs.str(o["msgId"]) ?: return null,
+            VoiciJs.str(o["text"]) ?: return null,
+            VoiciJs.time(o["sentAt"]) ?: return null,
+        )
+        return try {
+            canonicalVoiciOwnerComment(c)
+            c
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** A stream item {owner, signature} on (pageId, postId), signed by the page's current owner key. */
+    fun verifyVoiciOwnerComment(item: JsonElement?, pageId: String, postId: String, ownerSignPub: String): VoiciOwnerComment? {
+        val o = VoiciJs.obj(item) ?: return null
+        if (!VoiciJs.exactKeys(o, listOf("owner", "signature"))) return null
+        val sig = VoiciJs.str(o["signature"]) ?: return null
+        val c = parseVoiciOwnerComment(VoiciJs.obj(o["owner"])) ?: return null
+        if (c.pageId != pageId || c.postId != postId) return null
+        return if (WebEnvelopes.ed25519VerifyHex(sig, canonicalVoiciOwnerComment(c), ownerSignPub)) c else null
+    }
+
+    /** Either kind of stream item as one row, or null when it doesn't verify. */
+    fun verifyVoiciStreamItem(item: JsonElement?, pageId: String, postId: String, ownerSignPub: String): VoiciStreamComment? {
+        val o = VoiciJs.obj(item) ?: return null
+        if (o.containsKey("owner")) {
+            val c = verifyVoiciOwnerComment(o, pageId, postId, ownerSignPub) ?: return null
+            return VoiciStreamComment(c.msgId, ownerSignPub, c.text, c.sentAt, owner = true)
+        }
+        val v = verifyVoiciAcceptedComment(o, pageId, postId, ownerSignPub) ?: return null
+        return VoiciStreamComment(v.envelope.msgId, v.envelope.from, v.text, v.envelope.sentAt, owner = false)
     }
 
     fun canonicalVoiciCommentDelete(d: VoiciCommentDelete): ByteArray {

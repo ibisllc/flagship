@@ -4511,5 +4511,14 @@
   "voici_comments_none": "まだコメントはありません。",
   "voici_block_author": "投稿者をブロック",
   "voici_comment_delete_failed": "コメントを削除できませんでした。もう一度お試しください。",
-  "voici_comment_block_failed": "ブロックできませんでした。もう一度お試しください。"
+  "voici_comment_block_failed": "ブロックできませんでした。もう一度お試しください。",
+  "voici_reposted_from": "voi.ci/%1$s からリポスト",
+  "voici_comment_author": "投稿者",
+  "voici_comment_write": "コメントを書く",
+  "voici_comment_send": "コメントする",
+  "voici_comment_send_failed": "コメントを送信できませんでした。もう一度お試しください。",
+  "voici_comment_too_many": "コメントが多すぎます。しばらくしてからもう一度お試しください。",
+  "voici_comment_too_long": "コメントは1,000文字以内にしてください。",
+  "voici_comment_bad_chars": "コメントに送信できない文字が含まれています。",
+  "voici_comment_write_first": "先に何か入力してください。"
 }

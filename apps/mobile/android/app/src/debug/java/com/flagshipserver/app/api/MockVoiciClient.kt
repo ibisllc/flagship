@@ -321,8 +321,35 @@ class MockVoiciClient(
         val d = com.flagshipserver.app.core.voici.VoiciComments.verifyVoiciCommentDelete(body["del"] as? JsonObject, VoiciJs.str(body["signature"]), idx.body.ownerSignPub)
             ?: refuse(403, "bad-signature")
         commentDeletes += body
-        pendingComments[username]?.removeAll { VoiciJs.str((it["envelope"] as JsonObject)["msgId"]) == d.msgId }
-        acceptedComments["${d.pageId}/${d.postId}"]?.removeAll { VoiciJs.str((it["envelope"] as JsonObject)["msgId"]) == d.msgId }
+        pendingComments[username]?.removeAll { commentMsgId(it) == d.msgId }
+        acceptedComments["${d.pageId}/${d.postId}"]?.removeAll { commentMsgId(it) == d.msgId }
+    }
+
+    /** A stream item's msgId: a visitor's {envelope, accept} or the owner's own {owner, signature}. */
+    private fun commentMsgId(item: JsonObject): String? = VoiciJs.str(((item["envelope"] ?: item["owner"]) as? JsonObject)?.get("msgId"))
+
+    /** "Quoted by" per "<pageId>/<postId>", and the current name of a page by its pageId (the meta answer). */
+    val quoteCounts = HashMap<String, Long>()
+    val pageNames = HashMap<String, String>()
+
+    override suspend fun commentOwner(username: String, body: JsonObject): Unit = synchronized(this) {
+        val idx = pages[username]?.let(VoiciPage::parseVoiciPageIndex) ?: refuse(404, "not-found")
+        val c = com.flagshipserver.app.core.voici.VoiciComments.parseVoiciOwnerComment(body["owner"] as? JsonObject) ?: refuse(400, "malformed")
+        com.flagshipserver.app.core.voici.VoiciComments.verifyVoiciOwnerComment(body, idx.body.pageId, c.postId, idx.body.ownerSignPub) ?: refuse(403, "bad-signature")
+        acceptedComments.getOrPut("${c.pageId}/${c.postId}") { mutableListOf() } += body
+    }
+
+    override suspend fun pageMeta(username: String): JsonObject? = synchronized(this) {
+        val idx = pages[username]?.let(VoiciPage::parseVoiciPageIndex) ?: return@synchronized null
+        val prefix = "${idx.body.pageId}/"
+        JsonObject(
+            mapOf(
+                "removedPosts" to kotlinx.serialization.json.JsonArray(emptyList()),
+                "comments" to JsonPrimitive(true),
+                "quotedBy" to JsonObject(quoteCounts.filterKeys { it.startsWith(prefix) }.map { (k, v) -> k.removePrefix(prefix) to JsonPrimitive(v) }.toMap()),
+                "refNames" to JsonObject(pageNames.mapValues { JsonPrimitive(it.value) }),
+            ),
+        )
     }
 
     override suspend fun comments(pageId: String, postId: String, since: String): JsonObject = synchronized(this) {

@@ -1100,7 +1100,10 @@ class VoiciCenter(
             _messages.value = _messages.value.copy(loading = false, error = null)
             refreshMissedCalls(u, umk, idx, ca)
             // Comments (§15), while the release switch is on: answered here, best effort.
-            if (com.flagshipserver.app.BuildConfig.VOICI_COMMENTS) runCatching { acceptPendingComments() }
+            if (com.flagshipserver.app.BuildConfig.VOICI_COMMENTS) {
+                runCatching { acceptPendingComments() }
+                runCatching { loadPageMeta() }
+            }
         } catch (e: VoiciHttpError) {
             _messages.value = _messages.value.copy(loading = false, error = e.code ?: "network")
         } catch (e: Exception) {
@@ -1250,8 +1253,46 @@ class VoiciCenter(
         return accepted
     }
 
-    data class VoiciCommentRow(val msgId: String, val from: String, val text: String, val sentAt: Long)
+    /** [owner]: the page owner's own comment (shown as the page's name). */
+    data class VoiciCommentRow(val msgId: String, val from: String, val text: String, val sentAt: Long, val owner: Boolean = false)
     data class VoiciPostComments(val items: List<VoiciCommentRow>, val quotedBy: Long, val removed: Boolean)
+
+    /** `.com`'s answer beside the page (§15.5, §15.1): "quoted by" per post, and the current name of each page a repost or quote names. */
+    data class VoiciPageMeta(val quotedBy: Map<String, Long> = emptyMap(), val refNames: Map<String, String> = emptyMap()) {
+        /** The name the original's page has now (it may have been renamed since the post was written). */
+        fun refName(ref: VoiciPostRef): String = refNames[ref.pageId] ?: ref.u
+    }
+    private val USERNAME_RE = Regex("^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+    private val _pageMeta = MutableStateFlow(VoiciPageMeta())
+    val pageMeta: StateFlow<VoiciPageMeta> = _pageMeta.asStateFlow()
+
+    suspend fun loadPageMeta() {
+        val u = user() ?: return
+        val m = runCatching { client.pageMeta(u) }.getOrNull() ?: return
+        val hex16 = { k: String -> WebEnvelopes.isLowerHex(k, 16) }
+        val q = (m["quotedBy"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> VoiciJs.time(v)?.takeIf { hex16(k) && it > 0 }?.let { k to it } }.toMap()
+        val r = (m["refNames"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> VoiciJs.str(v)?.takeIf { hex16(k) && USERNAME_RE.matches(it) }?.let { k to it } }.toMap()
+        _pageMeta.value = VoiciPageMeta(q, r)
+    }
+
+    /** The owner comments under their own post, signed with the page's owner key (§15.2). Null on success, else a refusal code. */
+    suspend fun postOwnerComment(postId: String, raw: String): String? {
+        val text = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+        VoiciComments.checkVoiciCommentText(text)?.let { return it }
+        val umk = keyring.umk() ?: return "not-found"
+        val u = user() ?: return "not-found"
+        val local = withLocal { _, _, l -> l } ?: return "not-found"
+        val keys = ownerKeys(local, umk) ?: return "not-found"
+        val c = VoiciOwnerComment(keys.pageId, postId, VoiciJs.hex(java.security.SecureRandom().let { r -> ByteArray(16).also(r::nextBytes) }), text, now())
+        return try {
+            client.commentOwner(u, JsonObject(mapOf("owner" to c.toJson(), "signature" to JsonPrimitive(VoiciComments.signVoiciOwnerComment(c, keys.sign.seed)))))
+            null
+        } catch (e: VoiciHttpError) {
+            e.code ?: "network"
+        } catch (e: Exception) {
+            "network"
+        }
+    }
 
     /** A post's accepted comments as visitors see them, each checked under the page's owner key; null when unreadable. */
     suspend fun loadComments(postId: String): VoiciPostComments? {
@@ -1259,8 +1300,8 @@ class VoiciCenter(
         val idx = local.publishedIndex?.let(VoiciPage::parseVoiciPageIndex) ?: return null
         val body = runCatching { client.comments(idx.body.pageId, postId, "") }.getOrNull() ?: return null
         val rows = (body["items"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { item ->
-            VoiciComments.verifyVoiciAcceptedComment(item, idx.body.pageId, postId, idx.body.ownerSignPub)?.let {
-                VoiciCommentRow(it.envelope.msgId, it.envelope.from, it.text, it.envelope.sentAt)
+            VoiciComments.verifyVoiciStreamItem(item, idx.body.pageId, postId, idx.body.ownerSignPub)?.let {
+                VoiciCommentRow(it.msgId, it.from, it.text, it.sentAt, it.owner)
             }
         }
         return VoiciPostComments(rows, VoiciJs.time(body["quotedBy"]) ?: 0, (body["removed"] as? JsonPrimitive)?.content == "true")

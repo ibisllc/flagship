@@ -785,8 +785,14 @@ private fun PostRow(center: VoiciCenter, page: VoiciPageUi, post: VoiciPost, t: 
                 }
             }
         }
+        // Reposts and quotes name their original by its page's current name (a pageId survives a rename, §15.1).
+        val meta by center.pageMeta.collectAsState()
+        post.repost?.let { Text(stringResource(R.string.voici_reposted_from, meta.refName(it)), color = t.muted, style = MaterialTheme.typography.labelSmall) }
         Text(post.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 12.dp))
+        post.quote?.let { Text(stringResource(R.string.voici_quoting, meta.refName(it)), color = t.muted, style = MaterialTheme.typography.labelSmall) }
         post.links.forEach { l -> l.card?.let { LinkCard(center, it, l.url, t) } }
+        val quoted = if (com.flagshipserver.app.BuildConfig.VOICI_COMMENTS && !pending) meta.quotedBy[post.id] ?: 0L else 0L
+        if (quoted > 0) Text(stringResource(R.string.voici_quoted_by, quoted.toInt()), color = t.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("page-post-quoted-by"))
     }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },

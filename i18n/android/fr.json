@@ -4512,5 +4512,14 @@
   "voici_comments_none": "Pas encore de commentaires.",
   "voici_block_author": "Bloquer l’auteur",
   "voici_comment_delete_failed": "Impossible de supprimer le commentaire. Réessayez.",
-  "voici_comment_block_failed": "Impossible de bloquer cette personne. Réessayez."
+  "voici_comment_block_failed": "Impossible de bloquer cette personne. Réessayez.",
+  "voici_reposted_from": "Republié depuis voi.ci/%1$s",
+  "voici_comment_author": "Auteur",
+  "voici_comment_write": "Écrire un commentaire",
+  "voici_comment_send": "Commenter",
+  "voici_comment_send_failed": "Impossible d’envoyer votre commentaire. Réessayez.",
+  "voici_comment_too_many": "Trop de commentaires. Réessayez plus tard.",
+  "voici_comment_too_long": "Votre commentaire doit faire moins de 1 000 caractères.",
+  "voici_comment_bad_chars": "Votre commentaire contient des caractères qui ne peuvent pas être envoyés.",
+  "voici_comment_write_first": "Écrivez d’abord quelque chose."
 }

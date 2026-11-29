@@ -4522,4 +4522,13 @@
     <string name="voici_block_author">Block author</string>
     <string name="voici_comment_delete_failed">Couldn\'t delete the comment. Try again.</string>
     <string name="voici_comment_block_failed">Couldn\'t block them. Try again.</string>
+    <string name="voici_reposted_from">Reposted from voi.ci/%1$s</string>
+    <string name="voici_comment_author">Author</string>
+    <string name="voici_comment_write">Write a comment</string>
+    <string name="voici_comment_send">Comment</string>
+    <string name="voici_comment_send_failed">Couldn\'t send your comment. Try again.</string>
+    <string name="voici_comment_too_many">Too many comments. Try again later.</string>
+    <string name="voici_comment_too_long">Keep your comment under 1,000 characters.</string>
+    <string name="voici_comment_bad_chars">Your comment has characters that can\'t be sent.</string>
+    <string name="voici_comment_write_first">Write something first.</string>
 </resources>

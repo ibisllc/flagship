@@ -4431,5 +4431,14 @@
   "voici_comments_none": "500734d7958c",
   "voici_block_author": "6f51679ede19",
   "voici_comment_delete_failed": "bb283ee8b388",
-  "voici_comment_block_failed": "d24b1996b216"
+  "voici_comment_block_failed": "d24b1996b216",
+  "voici_reposted_from": "fbffccaed0c3",
+  "voici_comment_author": "ffce3a925d4e",
+  "voici_comment_write": "3ba9ad4c4979",
+  "voici_comment_send": "af3f2a0025aa",
+  "voici_comment_send_failed": "4bc17cffa3be",
+  "voici_comment_too_many": "b5c89f5c31f8",
+  "voici_comment_too_long": "3ae93568b626",
+  "voici_comment_bad_chars": "684aa1a38a90",
+  "voici_comment_write_first": "4aadced725d8"
 }

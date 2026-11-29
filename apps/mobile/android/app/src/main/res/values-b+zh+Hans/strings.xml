@@ -4514,4 +4514,13 @@
     <string name="voici_block_author">屏蔽作者</string>
     <string name="voici_comment_delete_failed">无法删除评论。请重试。</string>
     <string name="voici_comment_block_failed">无法屏蔽对方。请重试。</string>
+    <string name="voici_reposted_from">转发自 voi.ci/%1$s</string>
+    <string name="voici_comment_author">作者</string>
+    <string name="voici_comment_write">写评论</string>
+    <string name="voici_comment_send">评论</string>
+    <string name="voici_comment_send_failed">无法发送你的评论。请重试。</string>
+    <string name="voici_comment_too_many">评论太多了。请稍后重试。</string>
+    <string name="voici_comment_too_long">评论请少于 1,000 个字符。</string>
+    <string name="voici_comment_bad_chars">你的评论包含无法发送的字符。</string>
+    <string name="voici_comment_write_first">请先写点内容。</string>
 </resources>

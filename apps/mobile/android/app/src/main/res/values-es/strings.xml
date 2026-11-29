@@ -4515,4 +4515,13 @@
     <string name="voici_block_author">Bloquear al autor</string>
     <string name="voici_comment_delete_failed">No se pudo eliminar el comentario. Inténtalo de nuevo.</string>
     <string name="voici_comment_block_failed">No se pudo bloquear. Inténtalo de nuevo.</string>
+    <string name="voici_reposted_from">Republicado de voi.ci/%1$s</string>
+    <string name="voici_comment_author">Autor</string>
+    <string name="voici_comment_write">Escribe un comentario</string>
+    <string name="voici_comment_send">Comentar</string>
+    <string name="voici_comment_send_failed">No se pudo enviar tu comentario. Inténtalo de nuevo.</string>
+    <string name="voici_comment_too_many">Demasiados comentarios. Vuelve a intentarlo más tarde.</string>
+    <string name="voici_comment_too_long">El comentario debe tener menos de 1000 caracteres.</string>
+    <string name="voici_comment_bad_chars">Tu comentario tiene caracteres que no se pueden enviar.</string>
+    <string name="voici_comment_write_first">Escribe algo primero.</string>
 </resources>

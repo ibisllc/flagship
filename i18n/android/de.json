@@ -4512,5 +4512,14 @@
   "voici_comments_none": "Noch keine Kommentare.",
   "voici_block_author": "Verfasser blockieren",
   "voici_comment_delete_failed": "Der Kommentar konnte nicht gelöscht werden. Versuche es erneut.",
-  "voici_comment_block_failed": "Blockieren hat nicht geklappt. Versuche es erneut."
+  "voici_comment_block_failed": "Blockieren hat nicht geklappt. Versuche es erneut.",
+  "voici_reposted_from": "Geteilt von voi.ci/%1$s",
+  "voici_comment_author": "Autor",
+  "voici_comment_write": "Kommentar schreiben",
+  "voici_comment_send": "Kommentieren",
+  "voici_comment_send_failed": "Dein Kommentar konnte nicht gesendet werden. Versuche es erneut.",
+  "voici_comment_too_many": "Zu viele Kommentare. Versuche es später erneut.",
+  "voici_comment_too_long": "Dein Kommentar darf höchstens 1.000 Zeichen lang sein.",
+  "voici_comment_bad_chars": "Dein Kommentar enthält Zeichen, die nicht gesendet werden können.",
+  "voici_comment_write_first": "Schreib zuerst etwas."
 }

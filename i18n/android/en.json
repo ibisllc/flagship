@@ -18517,5 +18517,41 @@
   "voici_comment_block_failed": {
     "en": "Couldn't block them. Try again.",
     "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_reposted_from": {
+    "en": "Reposted from voi.ci/%1$s",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_author": {
+    "en": "Author",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_write": {
+    "en": "Write a comment",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_send": {
+    "en": "Comment",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_send_failed": {
+    "en": "Couldn't send your comment. Try again.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_too_many": {
+    "en": "Too many comments. Try again later.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_too_long": {
+    "en": "Keep your comment under 1,000 characters.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_bad_chars": {
+    "en": "Your comment has characters that can't be sent.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
+  },
+  "voici_comment_write_first": {
+    "en": "Write something first.",
+    "ctx": "Social tab: voi.ci comments and reposts (docs/voici-and-messages.md §15)"
   }
 }

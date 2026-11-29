@@ -86,4 +86,29 @@ class VoiciCommentsFlowTest {
         assertTrue(mock.blocks["alice"].orEmpty().contains(got.items.single().from))
         assertEquals(0, alice.loadComments(open.id)!!.items.size)
     }
+
+    @Test fun ownerCommentsAndPageMeta() = runBlocking {
+        val mock = MockVoiciClient()
+        mock.accounts["alice"] = VoiciAccountKeys("ee".repeat(32), VoiciJs.hex(VoiciJs.edPub(root)))
+        val alice = VoiciCenter(mock, K(umk, root), VoiciVault(MemoryVoiciVaultStore()), { listOf(mock.caPub) }, scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        alice.refresh()
+        alice.acceptRules()
+        val open = VoiciPost("33".repeat(16), mock.now(), null, "Comments welcome", emptyList(), comments = true)
+        alice.edit("post-add", post = open)
+        assertTrue(alice.publish("test"))
+        val pageId = VoiciJs.str(mock.page("alice")!!["pageId"])!!
+        // The owner comments as the page; readers see it as the owner's, and the owner can delete it.
+        assertEquals(null, alice.postOwnerComment(open.id, "Thanks for reading!"))
+        assertEquals("too-short", alice.postOwnerComment(open.id, ""))
+        val got = requireNotNull(alice.loadComments(open.id))
+        assertEquals(listOf("Thanks for reading!" to true), got.items.map { it.text to it.owner })
+        assertEquals(null, alice.deleteComment(open.id, got.items.single().msgId))
+        assertEquals(0, alice.loadComments(open.id)!!.items.size)
+        // "Quoted by" and a renamed original's current name, from the page's meta.
+        mock.quoteCounts["$pageId/${open.id}"] = 2
+        mock.pageNames["ab".repeat(16)] = "carol-new"
+        alice.loadPageMeta()
+        assertEquals(2L, alice.pageMeta.value.quotedBy[open.id])
+        assertEquals("carol-new", alice.pageMeta.value.refName(VoiciPostRef("carol-old", "ab".repeat(16), "cd".repeat(16), 0, "ef".repeat(32))))
+    }
 }

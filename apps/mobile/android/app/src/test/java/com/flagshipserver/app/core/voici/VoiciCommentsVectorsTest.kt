@@ -87,6 +87,17 @@ class VoiciCommentsVectorsTest {
             val got = VoiciComments.verifyVoiciAcceptedComment(x["item"], w.s("pageId"), w.s("postId"), w.s("ownerSignPub"))
             assertEquals(x.s("name"), x["ok"]!!.jsonPrimitive.boolean, got != null)
         }
+        val oc = V.o("ownerComment")
+        val own = requireNotNull(VoiciComments.parseVoiciOwnerComment(oc.o("comment")))
+        assertEquals(oc.s("canonical"), utf8(VoiciComments.canonicalVoiciOwnerComment(own)))
+        assertEquals(oc.s("signature"), VoiciComments.signVoiciOwnerComment(own, h(keys.s("ownerSignSeed"))))
+        for (c in V.a("ownerChecks")) {
+            val x = c.jsonObject
+            val w = x.o("want")
+            val got = VoiciComments.verifyVoiciOwnerComment(x["item"], w.s("pageId"), w.s("postId"), w.s("ownerSignPub"))
+            assertEquals(x.s("name"), x["ok"]!!.jsonPrimitive.boolean, got != null)
+        }
+        assertEquals(true, VoiciComments.verifyVoiciStreamItem(oc["item"], keys.s("pageId"), keys.s("postId"), keys.s("ownerSignPub"))?.owner)
         val d = V.o("delete")
         val del = VoiciCommentDelete(d.o("del").s("pageId"), d.o("del").s("postId"), d.o("del").s("msgId"), d.o("del").l("issuedAt"))
         assertEquals(d.s("canonical"), utf8(VoiciComments.canonicalVoiciCommentDelete(del)))

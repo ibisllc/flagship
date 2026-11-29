@@ -213,7 +213,7 @@ fun PostEditorScreen(nav: NavController, postId: String) {
         }
         if (existing != null) FSGhostButton(stringResource(R.string.voici_delete_post), { deleting = true }, modifier = Modifier.testTag("post-delete"))
     }
-    if (showComments && existing != null) PostCommentsDialog(center, existing.id) { showComments = false }
+    if (showComments && existing != null) PostCommentsDialog(center, existing.id, existing.comments) { showComments = false }
     if (deleting && existing != null) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(stringResource(R.string.voici_delete_post_title)) },
@@ -243,14 +243,27 @@ private fun PlainRepostScreen(nav: NavController, center: VoiciCenter, ref: com.
     }
 }
 
-/** A post's comments as visitors see them, each with Delete and Block author (§15.3). */
+/** Why the owner's own comment didn't go. */
+private fun ownerCommentProblem(code: String): String = when (code) {
+    "too-short" -> FSStrings.get(R.string.voici_comment_write_first)
+    "too-long" -> FSStrings.get(R.string.voici_comment_too_long)
+    "rate-limited" -> FSStrings.get(R.string.voici_comment_too_many)
+    "not-nfc", "control", "bidi", "bom", "surrogate", "edge-invisible" -> FSStrings.get(R.string.voici_comment_bad_chars)
+    else -> FSStrings.get(R.string.voici_comment_send_failed)
+}
+
+/** A post's comments as visitors see them, each with Delete and Block author (§15.3), and the owner's own composer. */
 @Composable
-private fun PostCommentsDialog(center: VoiciCenter, postId: String, onDismiss: () -> Unit) {
+private fun PostCommentsDialog(center: VoiciCenter, postId: String, takesComments: Boolean, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val toasts = LocalToastCenter.current
     var loaded by remember { mutableStateOf<VoiciCenter.VoiciPostComments?>(null) }
     var failed by remember { mutableStateOf(false) }
     var round by remember { mutableStateOf(0) }
+    var ownerText by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    val page by center.page.collectAsState()
+    val ownerName = page.working?.profile?.displayName?.takeIf { it.isNotBlank() } ?: page.username
     LaunchedEffect(round) {
         val r = center.loadComments(postId)
         loaded = r
@@ -270,8 +283,15 @@ private fun PostCommentsDialog(center: VoiciCenter, postId: String, onDismiss: (
                         if (l.quotedBy > 0) Text(stringResource(R.string.voici_quoted_by, l.quotedBy.toInt()), style = MaterialTheme.typography.labelSmall)
                         if (l.items.isEmpty()) Text(stringResource(R.string.voici_comments_none))
                         l.items.forEach { c ->
-                            FSCard {
-                                Text(VoiciCopy.visitorName(c.from), style = MaterialTheme.typography.labelMedium)
+                            FSCard(modifier = Modifier.testTag(if (c.owner) "page-comment-owner" else "page-comment")) {
+                                if (c.owner) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s2), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(ownerName, style = MaterialTheme.typography.labelMedium)
+                                        Text(stringResource(R.string.voici_comment_author), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                } else {
+                                    Text(VoiciCopy.visitorName(c.from), style = MaterialTheme.typography.labelMedium)
+                                }
                                 Text(c.text, style = MaterialTheme.typography.bodyMedium)
                                 Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
                                     FSGhostButton(stringResource(R.string.voici_delete), {
@@ -279,13 +299,31 @@ private fun PostCommentsDialog(center: VoiciCenter, postId: String, onDismiss: (
                                             if (center.deleteComment(postId, c.msgId) != null) toasts.error(FSStrings.get(R.string.voici_comment_delete_failed)) else round++
                                         }
                                     })
-                                    FSGhostButton(stringResource(R.string.voici_block_author), {
+                                    if (!c.owner) FSGhostButton(stringResource(R.string.voici_block_author), {
                                         scope.launch {
                                             if (center.blockCommenter(postId, c) != null) toasts.error(FSStrings.get(R.string.voici_comment_block_failed)) else round++
                                         }
                                     })
                                 }
                             }
+                        }
+                        if (takesComments) {
+                            OutlinedTextField(
+                                value = ownerText, onValueChange = { ownerText = it },
+                                label = { Text(stringResource(R.string.voici_comment_write)) }, minLines = 2,
+                                modifier = Modifier.fillMaxWidth().testTag("page-owner-comment"),
+                            )
+                            FSGhostButton(stringResource(R.string.voici_comment_send), {
+                                sending = true
+                                scope.launch {
+                                    val problem = center.postOwnerComment(postId, ownerText.trim())
+                                    sending = false
+                                    if (problem != null) toasts.error(ownerCommentProblem(problem)) else {
+                                        ownerText = ""
+                                        round++
+                                    }
+                                }
+                            }, enabled = !sending && ownerText.isNotBlank(), modifier = Modifier.testTag("page-owner-comment-send"))
                         }
                     }
                 }

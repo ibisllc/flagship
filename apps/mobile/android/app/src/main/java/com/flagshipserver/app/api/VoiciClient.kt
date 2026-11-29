@@ -142,6 +142,10 @@ interface VoiciClient {
     suspend fun commentDelete(username: String, body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
     /** A post's accepted stream (public): `{items:[{envelope, accept}], next, more, open, removed, quotedBy}`. */
     suspend fun comments(pageId: String, postId: String, since: String): JsonObject? = null
+    /** `POST /api/voici/pages/<u>/comments/owner` {owner, signature}: the owner's own comment (§15.2). */
+    suspend fun commentOwner(username: String, body: JsonObject): Unit = throw VoiciHttpError(0, "unsupported", JsonObject(emptyMap()))
+    /** `GET /api/voici/pages/<u>/meta` (public): {removedPosts, comments, quotedBy, refNames}; null when there is no page. */
+    suspend fun pageMeta(username: String): JsonObject? = null
 }
 
 class LiveVoiciClient(
@@ -254,6 +258,15 @@ class LiveVoiciClient(
 
     override suspend fun commentDelete(username: String, body: JsonObject) {
         postJson("${base()}/api/voici/pages/${enc(username)}/comments/delete", body)
+    }
+
+    override suspend fun commentOwner(username: String, body: JsonObject) {
+        postJson("${base()}/api/voici/pages/${enc(username)}/comments/owner", body)
+    }
+
+    override suspend fun pageMeta(username: String): JsonObject? = call {
+        val r = transport.execute("GET", "${base()}/api/voici/pages/${enc(username)}/meta", accept = setOf(200, 404))
+        if (r.status == 404) null else parse(r.body)
     }
 
     override suspend fun comments(pageId: String, postId: String, since: String): JsonObject? = call {
