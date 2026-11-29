@@ -55,10 +55,11 @@
   "Restoring from a backup": "バックアップから復元中",
   "This app is being restored from a backup": "このアプリはバックアップから復元中です",
   "It will be back in a few seconds. This page checks again on its own.": "数秒で戻ります。このページは自動で再確認します。",
+  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "このサーバーは耐量子化されているため、復元には耐量子署名が必要です。耐量子保護をオンにした管理者のスマートフォンで Flagship アプリを使ってください。",
+  "Only an admin device of this account can restore a backup.": "バックアップを復元できるのは、このアカウントの管理者デバイスだけです。",
   "That restore order can't be read.": "その復元の指示を読み取れません。",
   "That restore order is for another server.": "その復元の指示は別のサーバー向けです。",
   "That restore order is too old. Try again.": "その復元の指示は古すぎます。もう一度お試しください。",
-  "Only an admin device of this account can restore a backup.": "バックアップを復元できるのは、このアカウントの管理者デバイスだけです。",
   "This server can't restore from that place yet. Send the backup file instead.": "このサーバーはまだその場所から復元できません。代わりにバックアップファイルを送ってください。",
   "A restore is already running on this server.": "このサーバーではすでに復元が実行中です。",
   "Another restore is being checked on this server. Cancel it first.": "このサーバーでは別の復元を確認中です。先にそれをキャンセルしてください。",
@@ -102,5 +103,8 @@
   "{0} is private": "{0} は非公開です",
   "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "この Flagship アプリは制限されています。ホストに招待を依頼し、Flagship アプリで招待を承諾してください。",
   "URL:": "URL：",
-  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "このサーバーは耐量子化されているため、復元には耐量子署名が必要です。耐量子保護をオンにした管理者のスマートフォンで Flagship アプリを使ってください。"
+  "That setting can't be read.": "その設定を読み取れません。",
+  "That setting is for another server.": "その設定は別のサーバー用です。",
+  "This server takes this setting only from an admin device of this account.": "このサーバーは、このアカウントの管理者デバイスからのみこの設定を受け付けます。",
+  "That setting is older than the last change. Try again.": "その設定は前回の変更より古いものです。もう一度お試しください。"
 }

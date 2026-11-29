@@ -57,10 +57,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "Restaurando desde una copia de seguridad",
     "This app is being restored from a backup": "Esta app se está restaurando desde una copia de seguridad",
     "It will be back in a few seconds. This page checks again on its own.": "Volverá en unos segundos. Esta página se vuelve a comprobar sola.",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor es resistente a la computación cuántica, así que una restauración necesita una firma resistente a la computación cuántica. Usa la app Flagship en un teléfono administrador con la protección resistente a la computación cuántica activada.",
+    "Only an admin device of this account can restore a backup.": "Solo un dispositivo administrador de esta cuenta puede restaurar una copia de seguridad.",
     "That restore order can't be read.": "No se puede leer esa orden de restauración.",
     "That restore order is for another server.": "Esa orden de restauración es para otro servidor.",
     "That restore order is too old. Try again.": "Esa orden de restauración es demasiado antigua. Inténtalo de nuevo.",
-    "Only an admin device of this account can restore a backup.": "Solo un dispositivo administrador de esta cuenta puede restaurar una copia de seguridad.",
     "This server can't restore from that place yet. Send the backup file instead.": "Este servidor aún no puede restaurar desde ahí. Envía el archivo de copia de seguridad.",
     "A restore is already running on this server.": "Ya hay una restauración en curso en este servidor.",
     "Another restore is being checked on this server. Cancel it first.": "Se está comprobando otra restauración en este servidor. Cancélala primero.",
@@ -104,7 +105,10 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} es privada",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "Esta app de Flagship tiene el acceso restringido. Pide al anfitrión que te invite y acepta la invitación en tu app de Flagship.",
     "URL:": "URL:",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor es resistente a la computación cuántica, así que una restauración necesita una firma resistente a la computación cuántica. Usa la app Flagship en un teléfono administrador con la protección resistente a la computación cuántica activada."
+    "That setting can't be read.": "No se puede leer ese ajuste.",
+    "That setting is for another server.": "Ese ajuste es para otro servidor.",
+    "This server takes this setting only from an admin device of this account.": "Este servidor solo acepta este ajuste desde un dispositivo de administración de esta cuenta.",
+    "That setting is older than the last change. Try again.": "Ese ajuste es anterior al último cambio. Inténtalo de nuevo."
   },
   "fr": {
     "That direct access order can't be read.": "Impossible de lire cet ordre d'accès direct.",
@@ -163,10 +167,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "Restauration depuis une sauvegarde",
     "This app is being restored from a backup": "Cette app est en cours de restauration depuis une sauvegarde",
     "It will be back in a few seconds. This page checks again on its own.": "Elle revient dans quelques secondes. Cette page se recharge d’elle-même.",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Ce serveur est résistant au quantique : une restauration exige donc une signature résistante au quantique. Utilisez l’app Flagship sur un téléphone administrateur avec la protection résistante au quantique activée.",
+    "Only an admin device of this account can restore a backup.": "Seul un appareil administrateur de ce compte peut restaurer une sauvegarde.",
     "That restore order can't be read.": "Cet ordre de restauration est illisible.",
     "That restore order is for another server.": "Cet ordre de restauration concerne un autre serveur.",
     "That restore order is too old. Try again.": "Cet ordre de restauration est trop ancien. Réessayez.",
-    "Only an admin device of this account can restore a backup.": "Seul un appareil administrateur de ce compte peut restaurer une sauvegarde.",
     "This server can't restore from that place yet. Send the backup file instead.": "Ce serveur ne peut pas encore restaurer depuis cet endroit. Envoyez plutôt le fichier de sauvegarde.",
     "A restore is already running on this server.": "Une restauration est déjà en cours sur ce serveur.",
     "Another restore is being checked on this server. Cancel it first.": "Une autre restauration est en cours de vérification sur ce serveur. Annulez-la d’abord.",
@@ -210,7 +215,10 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} est privée",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "Cette app Flagship est protégée. Demandez à l’hôte de vous inviter, puis acceptez l’invitation dans votre app Flagship.",
     "URL:": "URL :",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Ce serveur est résistant au quantique : une restauration exige donc une signature résistante au quantique. Utilisez l’app Flagship sur un téléphone administrateur avec la protection résistante au quantique activée."
+    "That setting can't be read.": "Impossible de lire ce réglage.",
+    "That setting is for another server.": "Ce réglage est destiné à un autre serveur.",
+    "This server takes this setting only from an admin device of this account.": "Ce serveur n'accepte ce réglage que depuis un appareil administrateur de ce compte.",
+    "That setting is older than the last change. Try again.": "Ce réglage est plus ancien que la dernière modification. Réessayez."
   },
   "de": {
     "That direct access order can't be read.": "Dieser Auftrag für den Direktzugriff kann nicht gelesen werden.",
@@ -269,10 +277,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "Wiederherstellung aus einer Sicherung",
     "This app is being restored from a backup": "Diese App wird aus einer Sicherung wiederhergestellt",
     "It will be back in a few seconds. This page checks again on its own.": "Sie ist in wenigen Sekunden wieder da. Diese Seite prüft das von selbst erneut.",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Dieser Server ist quantensicher, daher braucht eine Wiederherstellung eine quantensichere Signatur. Nutze die Flagship-App auf einem Admin-Telefon mit eingeschaltetem quantensicheren Schutz.",
+    "Only an admin device of this account can restore a backup.": "Nur ein Admin-Gerät dieses Kontos kann eine Sicherung wiederherstellen.",
     "That restore order can't be read.": "Dieser Wiederherstellungsauftrag kann nicht gelesen werden.",
     "That restore order is for another server.": "Dieser Wiederherstellungsauftrag ist für einen anderen Server.",
     "That restore order is too old. Try again.": "Dieser Wiederherstellungsauftrag ist zu alt. Versuche es erneut.",
-    "Only an admin device of this account can restore a backup.": "Nur ein Admin-Gerät dieses Kontos kann eine Sicherung wiederherstellen.",
     "This server can't restore from that place yet. Send the backup file instead.": "Dieser Server kann von dort noch nicht wiederherstellen. Sende stattdessen die Sicherungsdatei.",
     "A restore is already running on this server.": "Auf diesem Server läuft bereits eine Wiederherstellung.",
     "Another restore is being checked on this server. Cancel it first.": "Auf diesem Server wird gerade eine andere Wiederherstellung geprüft. Brich sie zuerst ab.",
@@ -316,7 +325,10 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} ist privat",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "Diese Flagship-App ist geschützt. Bitte den Gastgeber, dich einzuladen, und nimm die Einladung dann in deiner Flagship-App an.",
     "URL:": "URL:",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Dieser Server ist quantensicher, daher braucht eine Wiederherstellung eine quantensichere Signatur. Nutze die Flagship-App auf einem Admin-Telefon mit eingeschaltetem quantensicheren Schutz."
+    "That setting can't be read.": "Diese Einstellung kann nicht gelesen werden.",
+    "That setting is for another server.": "Diese Einstellung ist für einen anderen Server.",
+    "This server takes this setting only from an admin device of this account.": "Dieser Server nimmt diese Einstellung nur von einem Admin-Gerät dieses Kontos an.",
+    "That setting is older than the last change. Try again.": "Diese Einstellung ist älter als die letzte Änderung. Versuche es noch einmal."
   },
   "pt-BR": {
     "That direct access order can't be read.": "Não foi possível ler essa ordem de acesso direto.",
@@ -375,10 +387,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "Restaurando a partir de um backup",
     "This app is being restored from a backup": "Este app está sendo restaurado a partir de um backup",
     "It will be back in a few seconds. This page checks again on its own.": "Ele volta em alguns segundos. Esta página verifica de novo sozinha.",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor é resistente à computação quântica, então uma restauração precisa de uma assinatura resistente à computação quântica. Use o app Flagship em um celular de administrador com a proteção resistente à computação quântica ativada.",
+    "Only an admin device of this account can restore a backup.": "Só um dispositivo administrador desta conta pode restaurar um backup.",
     "That restore order can't be read.": "Não é possível ler essa ordem de restauração.",
     "That restore order is for another server.": "Essa ordem de restauração é para outro servidor.",
     "That restore order is too old. Try again.": "Essa ordem de restauração é antiga demais. Tente de novo.",
-    "Only an admin device of this account can restore a backup.": "Só um dispositivo administrador desta conta pode restaurar um backup.",
     "This server can't restore from that place yet. Send the backup file instead.": "Este servidor ainda não consegue restaurar a partir daí. Envie o arquivo de backup.",
     "A restore is already running on this server.": "Já há uma restauração em andamento neste servidor.",
     "Another restore is being checked on this server. Cancel it first.": "Outra restauração está sendo verificada neste servidor. Cancele-a primeiro.",
@@ -422,7 +435,10 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} é privado",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "Este app Flagship tem acesso restrito. Peça ao anfitrião que convide você e aceite o convite no seu app Flagship.",
     "URL:": "URL:",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor é resistente à computação quântica, então uma restauração precisa de uma assinatura resistente à computação quântica. Use o app Flagship em um celular de administrador com a proteção resistente à computação quântica ativada."
+    "That setting can't be read.": "Não foi possível ler essa configuração.",
+    "That setting is for another server.": "Essa configuração é para outro servidor.",
+    "This server takes this setting only from an admin device of this account.": "Este servidor só aceita essa configuração de um dispositivo de administrador desta conta.",
+    "That setting is older than the last change. Try again.": "Essa configuração é anterior à última alteração. Tente novamente."
   },
   "ja": {
     "That direct access order can't be read.": "この直接アクセスの指示を読み取れません。",
@@ -481,10 +497,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "バックアップから復元中",
     "This app is being restored from a backup": "このアプリはバックアップから復元中です",
     "It will be back in a few seconds. This page checks again on its own.": "数秒で戻ります。このページは自動で再確認します。",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "このサーバーは耐量子化されているため、復元には耐量子署名が必要です。耐量子保護をオンにした管理者のスマートフォンで Flagship アプリを使ってください。",
+    "Only an admin device of this account can restore a backup.": "バックアップを復元できるのは、このアカウントの管理者デバイスだけです。",
     "That restore order can't be read.": "その復元の指示を読み取れません。",
     "That restore order is for another server.": "その復元の指示は別のサーバー向けです。",
     "That restore order is too old. Try again.": "その復元の指示は古すぎます。もう一度お試しください。",
-    "Only an admin device of this account can restore a backup.": "バックアップを復元できるのは、このアカウントの管理者デバイスだけです。",
     "This server can't restore from that place yet. Send the backup file instead.": "このサーバーはまだその場所から復元できません。代わりにバックアップファイルを送ってください。",
     "A restore is already running on this server.": "このサーバーではすでに復元が実行中です。",
     "Another restore is being checked on this server. Cancel it first.": "このサーバーでは別の復元を確認中です。先にそれをキャンセルしてください。",
@@ -528,7 +545,10 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} は非公開です",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "この Flagship アプリは制限されています。ホストに招待を依頼し、Flagship アプリで招待を承諾してください。",
     "URL:": "URL：",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "このサーバーは耐量子化されているため、復元には耐量子署名が必要です。耐量子保護をオンにした管理者のスマートフォンで Flagship アプリを使ってください。"
+    "That setting can't be read.": "その設定を読み取れません。",
+    "That setting is for another server.": "その設定は別のサーバー用です。",
+    "This server takes this setting only from an admin device of this account.": "このサーバーは、このアカウントの管理者デバイスからのみこの設定を受け付けます。",
+    "That setting is older than the last change. Try again.": "その設定は前回の変更より古いものです。もう一度お試しください。"
   },
   "zh-Hans": {
     "That direct access order can't be read.": "无法读取这条直接访问指令。",
@@ -587,10 +607,11 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "Restoring from a backup": "正在从备份恢复",
     "This app is being restored from a backup": "此应用正在从备份恢复",
     "It will be back in a few seconds. This page checks again on its own.": "几秒钟后就会恢复。此页面会自动重新检查。",
+    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "此服务器已启用抗量子保护，因此恢复需要抗量子签名。请在已开启抗量子保护的管理员手机上使用 Flagship 应用。",
+    "Only an admin device of this account can restore a backup.": "只有此账户的管理员设备才能恢复备份。",
     "That restore order can't be read.": "无法读取该恢复指令。",
     "That restore order is for another server.": "该恢复指令属于另一台服务器。",
     "That restore order is too old. Try again.": "该恢复指令已过期。请重试。",
-    "Only an admin device of this account can restore a backup.": "只有此账户的管理员设备才能恢复备份。",
     "This server can't restore from that place yet. Send the backup file instead.": "此服务器暂时无法从那里恢复。请改为发送备份文件。",
     "A restore is already running on this server.": "此服务器上已有恢复正在进行。",
     "Another restore is being checked on this server. Cancel it first.": "此服务器正在检查另一项恢复。请先取消它。",
@@ -634,6 +655,9 @@ export const CATALOGS: Record<string, Record<string, string>> = {
     "{0} is private": "{0} 是私有的",
     "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "此 Flagship 应用已受限。请让主人邀请你，然后在你的 Flagship 应用中接受邀请。",
     "URL:": "URL：",
-    "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "此服务器已启用抗量子保护，因此恢复需要抗量子签名。请在已开启抗量子保护的管理员手机上使用 Flagship 应用。"
+    "That setting can't be read.": "无法读取该设置。",
+    "That setting is for another server.": "该设置是给另一台服务器的。",
+    "This server takes this setting only from an admin device of this account.": "此服务器只接受本账户管理员设备发出的此设置。",
+    "That setting is older than the last change. Try again.": "该设置早于上一次更改。请重试。"
   },
 };

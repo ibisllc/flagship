@@ -55,10 +55,11 @@
   "Restoring from a backup": "Restaurando desde una copia de seguridad",
   "This app is being restored from a backup": "Esta app se está restaurando desde una copia de seguridad",
   "It will be back in a few seconds. This page checks again on its own.": "Volverá en unos segundos. Esta página se vuelve a comprobar sola.",
+  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor es resistente a la computación cuántica, así que una restauración necesita una firma resistente a la computación cuántica. Usa la app Flagship en un teléfono administrador con la protección resistente a la computación cuántica activada.",
+  "Only an admin device of this account can restore a backup.": "Solo un dispositivo administrador de esta cuenta puede restaurar una copia de seguridad.",
   "That restore order can't be read.": "No se puede leer esa orden de restauración.",
   "That restore order is for another server.": "Esa orden de restauración es para otro servidor.",
   "That restore order is too old. Try again.": "Esa orden de restauración es demasiado antigua. Inténtalo de nuevo.",
-  "Only an admin device of this account can restore a backup.": "Solo un dispositivo administrador de esta cuenta puede restaurar una copia de seguridad.",
   "This server can't restore from that place yet. Send the backup file instead.": "Este servidor aún no puede restaurar desde ahí. Envía el archivo de copia de seguridad.",
   "A restore is already running on this server.": "Ya hay una restauración en curso en este servidor.",
   "Another restore is being checked on this server. Cancel it first.": "Se está comprobando otra restauración en este servidor. Cancélala primero.",
@@ -102,5 +103,8 @@
   "{0} is private": "{0} es privada",
   "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "Esta app de Flagship tiene el acceso restringido. Pide al anfitrión que te invite y acepta la invitación en tu app de Flagship.",
   "URL:": "URL:",
-  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "Este servidor es resistente a la computación cuántica, así que una restauración necesita una firma resistente a la computación cuántica. Usa la app Flagship en un teléfono administrador con la protección resistente a la computación cuántica activada."
+  "That setting can't be read.": "No se puede leer ese ajuste.",
+  "That setting is for another server.": "Ese ajuste es para otro servidor.",
+  "This server takes this setting only from an admin device of this account.": "Este servidor solo acepta este ajuste desde un dispositivo de administración de esta cuenta.",
+  "That setting is older than the last change. Try again.": "Ese ajuste es anterior al último cambio. Inténtalo de nuevo."
 }

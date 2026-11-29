@@ -49,6 +49,7 @@ import type { ServerOrderHolder } from "../serverOrderHolder.js";
 import { DEBUG_PATH, DEBUG_REVOKE_PATH, buildDebugAccessHttp, type DebugAccessController } from "../debugAccessGate.js";
 import { BOX_RELEASE_PATH, buildBoxReleaseHttp, type BoxReleaseConsumer } from "../retailClaim/releaseOrder.js";
 import { DIRECT_ACCESS_PATH, DIRECT_ADDRESS_PATH, LAN_HINT_V2_PATH, buildDirectAccessHttp, type buildSignedLanHintV2, type DirectAccessController } from "../directAccess.js";
+import { STRANGER_DIRECT_PATH, buildStrangerDirectHttp, type StrangerDirectController } from "../transport/strangerDirect.js";
 import {
   summarizeAttachment,
   prepareAttachments,
@@ -268,6 +269,11 @@ export interface ScreensHttpDeps {
    * Direct access (`/api/screens/direct-access`, `/lan-hint/v2`; directAccess.ts): the owner's signed order for
    * reaching the box at its public addresses. Its state rides server-detail.
    */
+  /**
+   * The owner's opt-in for showing strangers a direct path (`/api/screens/overlay/stranger-direct`,
+   * transport/strangerDirect.ts). Its state rides server-detail as `overlay.strangerDirect`.
+   */
+  strangerDirect?: StrangerDirectController | null;
   directAccess?: {
     controller: DirectAccessController;
     sign: (msg: Uint8Array) => Uint8Array;
@@ -729,6 +735,14 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     if (deps.boxRelease && path === BOX_RELEASE_PATH) {
       const r = await buildBoxReleaseHttp({
         consumer: deps.boxRelease,
+        denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
+      })(path, method, req);
+      if (r) return r;
+    }
+
+    if (deps.strangerDirect && path === STRANGER_DIRECT_PATH) {
+      const r = await buildStrangerDirectHttp({
+        controller: deps.strangerDirect,
         denyCompanion: (r) => denyCompanionWrite(deps.pairedSessions ?? null, r),
       })(path, method, req);
       if (r) return r;
@@ -1955,6 +1969,7 @@ function serverDetail(deps: ScreensHttpDeps, now: () => number): ServerDetailRes
     ...(deps.debugAccess ? { debugAccess: deps.debugAccess.view() } : {}),
     ...(deps.boxRelease ? { retail: deps.boxRelease.view() } : {}),
     ...(deps.directAccess ? { directAccess: deps.directAccess.controller.view() } : {}),
+    ...(deps.strangerDirect ? { overlay: { strangerDirect: deps.strangerDirect.view() } } : {}),
     appSandbox: appSandboxStatus(),
     ...(deps.outboundProxy ? { outboundProxy: deps.outboundProxy.summary() } : {}),
     startedAt: deps.startedAt,

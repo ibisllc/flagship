@@ -41,6 +41,7 @@ import { buildSignedCertStatus, startDaemonStatusHeartbeat, type DaemonStatusHea
 import { Doorbell, type DoorbellLane } from "./doorbell.js";
 import { buildSignedLanHint, hostAddresses, lanPortFromEnv, leafCertSha256 } from "./lanDirect.js";
 import { buildSignedLanHintV2, DirectAccessController } from "./directAccess.js";
+import { StrangerDirectController } from "./transport/strangerDirect.js";
 import { buildRescue } from "./rescue/rescue.js";
 import { buildRescueAuthorize } from "./rescue/authority.js";
 import { exportNotice } from "./rescue/exportNotice.js";
@@ -2067,6 +2068,24 @@ async function main(): Promise<void> {
           log: (m) => console.log(m),
         })
       : null;
+  // The owner's opt-in for showing strangers a direct path (docs/overlay-network.md §10): off unless an admin device
+  // signed it on. The overlay's picker reads it.
+  const strangerDirect =
+    cfg && env.serverFqdn
+      ? new StrangerDirectController({
+          serverDomain: env.serverFqdn,
+          authority: () => ({
+            ownerIrkPub: cfg!.irkPublicKey,
+            ...(cfg!.adminRootPub ? { adminRootPub: cfg!.adminRootPub } : {}),
+            username: cfg!.userId,
+            activeGrants: accessPrincipals.book?.adminGrants() ?? [],
+          }),
+          statePath: join(dataDir, "overlay-stranger-direct.json"),
+          activity: (kind, detail) => activityLog.note(kind, detail),
+          log: (m) => console.log(m),
+        })
+      : null;
+  void strangerDirect?.start();
   // Device revocations the admin root delivered straight to this box: they apply at once and `.com`
   // cannot bring a revoked device back by listing it again (docs/data-sovereignty.md).
   if (cfg) {
@@ -2760,6 +2779,7 @@ async function main(): Promise<void> {
     // update-pack scheduler. Same order + side effects as before.
     await wireRuntimeSurfaces({
       directAccess,
+      strangerDirect,
       servingStore,
       wildcardGrants,
       publisherPins,
@@ -3848,6 +3868,7 @@ async function archiveKeyCustody(): Promise<KeydArchiveCustody | null> {
 
 async function wireRuntimeSurfaces(deps: {
   directAccess: DirectAccessController | null;
+  strangerDirect: StrangerDirectController | null;
   servingStore: ServingStore | null;
   wildcardGrants: ServerWildcardGrantStore | null;
   frontPage: FrontPageStore;
@@ -5450,6 +5471,7 @@ async function wireRuntimeSurfaces(deps: {
         endpoints: runtime.lan?.endpoints() ?? [],
         sign: (msg) => custodian.signAsBox(msg),
       }),
+    strangerDirect: deps.strangerDirect,
     ...(deps.directAccess
       ? {
           directAccess: {

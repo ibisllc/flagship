@@ -1,31 +1,31 @@
 {
   "That direct access order can't be read.": {
     "en": "That direct access order can't be read.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:304"
+    "ctx": "packages/server-daemon/src/directAccess.ts:328"
   },
   "Direct access takes only public addresses. Private, local and reserved addresses can't be used.": {
     "en": "Direct access takes only public addresses. Private, local and reserved addresses can't be used.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:308"
+    "ctx": "packages/server-daemon/src/directAccess.ts:332"
   },
   "That direct access order isn't valid ({0}).": {
     "en": "That direct access order isn't valid ({0}).",
-    "ctx": "packages/server-daemon/src/directAccess.ts:310"
+    "ctx": "packages/server-daemon/src/directAccess.ts:334"
   },
   "That direct access order is for another server.": {
     "en": "That direct access order is for another server.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:312"
+    "ctx": "packages/server-daemon/src/directAccess.ts:336"
   },
   "This server takes direct access orders only from an admin device of this account.": {
     "en": "This server takes direct access orders only from an admin device of this account.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:316"
+    "ctx": "packages/server-daemon/src/directAccess.ts:340"
   },
   "That direct access order is older than the last change. Try again.": {
     "en": "That direct access order is older than the last change. Try again.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:319"
+    "ctx": "packages/server-daemon/src/directAccess.ts:343"
   },
   "This device's clock is too far from the server's. Check the time and try again.": {
     "en": "This device's clock is too far from the server's. Check the time and try again.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:322"
+    "ctx": "packages/server-daemon/src/directAccess.ts:347"
   },
   "You've been invited · Flagship": {
     "en": "You've been invited · Flagship",
@@ -129,47 +129,47 @@
   },
   "This is a Flagship server.": {
     "en": "This is a Flagship server.",
-    "ctx": "packages/server-daemon/src/runtime.ts:948"
+    "ctx": "packages/server-daemon/src/runtime.ts:955"
   },
   "online": {
     "en": "online",
-    "ctx": "packages/server-daemon/src/runtime.ts:949"
+    "ctx": "packages/server-daemon/src/runtime.ts:956"
   },
   "It runs on private hardware and answers to its owner's keys — not to a cloud.": {
     "en": "It runs on private hardware and answers to its owner's keys — not to a cloud.",
-    "ctx": "packages/server-daemon/src/runtime.ts:950"
+    "ctx": "packages/server-daemon/src/runtime.ts:957"
   },
   "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.": {
     "en": "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.",
-    "ctx": "packages/server-daemon/src/runtime.ts:951"
+    "ctx": "packages/server-daemon/src/runtime.ts:958"
   },
   "TLS terminates on this server. Flagship relays ciphertext it cannot read.": {
     "en": "TLS terminates on this server. Flagship relays ciphertext it cannot read.",
-    "ctx": "packages/server-daemon/src/runtime.ts:954"
+    "ctx": "packages/server-daemon/src/runtime.ts:961"
   },
   "Get yours at": {
     "en": "Get yours at",
-    "ctx": "packages/server-daemon/src/runtime.ts:955"
+    "ctx": "packages/server-daemon/src/runtime.ts:962"
   },
   "No app here · Flagship": {
     "en": "No app here · Flagship",
-    "ctx": "packages/server-daemon/src/runtime.ts:2605"
+    "ctx": "packages/server-daemon/src/runtime.ts:2620"
   },
   "No app here yet.": {
     "en": "No app here yet.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2618"
+    "ctx": "packages/server-daemon/src/runtime.ts:2633"
   },
   "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.": {
     "en": "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2619"
+    "ctx": "packages/server-daemon/src/runtime.ts:2634"
   },
   "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.": {
     "en": "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2620"
+    "ctx": "packages/server-daemon/src/runtime.ts:2635"
   },
   "More on multiplexing →": {
     "en": "More on multiplexing →",
-    "ctx": "packages/server-daemon/src/runtime.ts:2620"
+    "ctx": "packages/server-daemon/src/runtime.ts:2635"
   },
   "Download a server backup — Flagship": {
     "en": "Download a server backup — Flagship",
@@ -223,101 +223,105 @@
     "en": "It will be back in a few seconds. This page checks again on its own.",
     "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:56"
   },
-  "That restore order can't be read.": {
-    "en": "That restore order can't be read.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:181"
-  },
-  "That restore order is for another server.": {
-    "en": "That restore order is for another server.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:182"
-  },
-  "That restore order is too old. Try again.": {
-    "en": "That restore order is too old. Try again.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:183"
+  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": {
+    "en": "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.",
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:131"
   },
   "Only an admin device of this account can restore a backup.": {
     "en": "Only an admin device of this account can restore a backup.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:184"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:133"
+  },
+  "That restore order can't be read.": {
+    "en": "That restore order can't be read.",
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:195"
+  },
+  "That restore order is for another server.": {
+    "en": "That restore order is for another server.",
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:196"
+  },
+  "That restore order is too old. Try again.": {
+    "en": "That restore order is too old. Try again.",
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:197"
   },
   "This server can't restore from that place yet. Send the backup file instead.": {
     "en": "This server can't restore from that place yet. Send the backup file instead.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:185"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:200"
   },
   "A restore is already running on this server.": {
     "en": "A restore is already running on this server.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:188"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:203"
   },
   "Another restore is being checked on this server. Cancel it first.": {
     "en": "Another restore is being checked on this server. Cancel it first.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:189"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:204"
   },
   "That backup isn't saved on this server.": {
     "en": "That backup isn't saved on this server.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:194"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:209"
   },
   "This server doesn't have enough free disk space for that backup.": {
     "en": "This server doesn't have enough free disk space for that backup.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:198"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:213"
   },
   "This server isn't waiting for backup data.": {
     "en": "This server isn't waiting for backup data.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:207"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:222"
   },
   "That part of the backup has the wrong size.": {
     "en": "That part of the backup has the wrong size.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:211"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:226"
   },
   "Send the whole backup file first.": {
     "en": "Send the whole backup file first.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:239"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:254"
   },
   "That backup key can't be read.": {
     "en": "That backup key can't be read.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:241"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:256"
   },
   "The backup is already being checked.": {
     "en": "The backup is already being checked.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:242"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:257"
   },
   "This restore isn't ready to choose from any more. Start again.": {
     "en": "This restore isn't ready to choose from any more. Start again.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:341"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:357"
   },
   "That restore order names a different backup.": {
     "en": "That restore order names a different backup.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:342"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:358"
   },
   "That restore plan can't be read.": {
     "en": "That restore plan can't be read.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:347"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:363"
   },
   "That restore plan isn't the one you signed.": {
     "en": "That restore plan isn't the one you signed.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:349"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:365"
   },
   "An app changed since you chose. Look at the choices again.": {
     "en": "An app changed since you chose. Look at the choices again.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:359"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:375"
   },
   "Choose at least one app to restore.": {
     "en": "Choose at least one app to restore.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:361"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:377"
   },
   "That restore plan doesn't fit this backup or this server any more. Look at the choices again.": {
     "en": "That restore plan doesn't fit this backup or this server any more. Look at the choices again.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:362"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:378"
   },
   "This server doesn't have enough free disk space for that restore.": {
     "en": "This server doesn't have enough free disk space for that restore.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:368"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:384"
   },
   "That restore would go over this server's backup limit.": {
     "en": "That restore would go over this server's backup limit.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:368"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:384"
   },
   "There is no earlier copy of that app to put back.": {
     "en": "There is no earlier copy of that app to put back.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:428"
+    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts:445"
   },
   "Moving to a new server": {
     "en": "Moving to a new server",
@@ -411,8 +415,20 @@
     "en": "URL:",
     "ctx": "packages/server-daemon/src/serviceProxy.ts:157"
   },
-  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": {
-    "en": "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.",
-    "ctx": "packages/server-daemon/src/serverArchive/merge/service.ts"
+  "That setting can't be read.": {
+    "en": "That setting can't be read.",
+    "ctx": "packages/server-daemon/src/transport/strangerDirect.ts:155"
+  },
+  "That setting is for another server.": {
+    "en": "That setting is for another server.",
+    "ctx": "packages/server-daemon/src/transport/strangerDirect.ts:158"
+  },
+  "This server takes this setting only from an admin device of this account.": {
+    "en": "This server takes this setting only from an admin device of this account.",
+    "ctx": "packages/server-daemon/src/transport/strangerDirect.ts:162"
+  },
+  "That setting is older than the last change. Try again.": {
+    "en": "That setting is older than the last change. Try again.",
+    "ctx": "packages/server-daemon/src/transport/strangerDirect.ts:165"
   }
 }

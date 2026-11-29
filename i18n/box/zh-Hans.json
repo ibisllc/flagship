@@ -55,10 +55,11 @@
   "Restoring from a backup": "正在从备份恢复",
   "This app is being restored from a backup": "此应用正在从备份恢复",
   "It will be back in a few seconds. This page checks again on its own.": "几秒钟后就会恢复。此页面会自动重新检查。",
+  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "此服务器已启用抗量子保护，因此恢复需要抗量子签名。请在已开启抗量子保护的管理员手机上使用 Flagship 应用。",
+  "Only an admin device of this account can restore a backup.": "只有此账户的管理员设备才能恢复备份。",
   "That restore order can't be read.": "无法读取该恢复指令。",
   "That restore order is for another server.": "该恢复指令属于另一台服务器。",
   "That restore order is too old. Try again.": "该恢复指令已过期。请重试。",
-  "Only an admin device of this account can restore a backup.": "只有此账户的管理员设备才能恢复备份。",
   "This server can't restore from that place yet. Send the backup file instead.": "此服务器暂时无法从那里恢复。请改为发送备份文件。",
   "A restore is already running on this server.": "此服务器上已有恢复正在进行。",
   "Another restore is being checked on this server. Cancel it first.": "此服务器正在检查另一项恢复。请先取消它。",
@@ -102,5 +103,8 @@
   "{0} is private": "{0} 是私有的",
   "This Flagship app is gated. Ask the host to invite you, then accept the invite in your Flagship app.": "此 Flagship 应用已受限。请让主人邀请你，然后在你的 Flagship 应用中接受邀请。",
   "URL:": "URL：",
-  "This server is quantum-safe, so a restore needs a quantum-safe signature. Use the Flagship app on an admin phone with Quantum-safe protection on.": "此服务器已启用抗量子保护，因此恢复需要抗量子签名。请在已开启抗量子保护的管理员手机上使用 Flagship 应用。"
+  "That setting can't be read.": "无法读取该设置。",
+  "That setting is for another server.": "该设置是给另一台服务器的。",
+  "This server takes this setting only from an admin device of this account.": "此服务器只接受本账户管理员设备发出的此设置。",
+  "That setting is older than the last change. Try again.": "该设置早于上一次更改。请重试。"
 }
