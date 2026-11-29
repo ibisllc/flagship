@@ -59,7 +59,7 @@ async function waitPhase(fqdn: string, want: RegExp, minutes: number, log: (s: s
 }
 
 /** The phone's answer to the box's entitlement request: an admin-root-signed RootEntitlement for (name, STK). */
-async function answerEntitlement(acct: Account, fqdn: string, stkHex: string, minutes: number): Promise<string> {
+export async function answerEntitlement(acct: Account, fqdn: string, stkHex: string, minutes: number): Promise<string> {
   const deadline = Date.now() + minutes * 60_000;
   while (Date.now() < deadline) {
     const list = await postJson(`https://${CONTROL}/api/secret-requests`, mailboxAuth(acct));

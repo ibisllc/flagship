@@ -18,6 +18,7 @@ import { mcpIde } from "./mcpIde.js";
 import { migrate } from "./migrate.js";
 import { namedLinks } from "./namedLinks.js";
 import { chooseName } from "./chooseName.js";
+import { rename } from "./rename.js";
 import { oneList } from "./oneList.js";
 import { orgRead } from "./orgRead.js";
 import { ohttpFailure } from "./ohttpFailure.js";
@@ -68,5 +69,6 @@ export const GROUPS: Group[] = [
   ohttpFailure,
   update,
   lifecycle,
+  rename,
   ...RELEASE_03_GROUPS,
 ];
