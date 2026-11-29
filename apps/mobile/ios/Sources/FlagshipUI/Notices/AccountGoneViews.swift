@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import UIKit
 import Flagship
 import FlagshipCore
@@ -338,12 +339,38 @@ private struct AccountGoneHost: ViewModifier {
             .onChange(of: app.currentUser, initial: true) { _, user in
                 gone?.setOwnNames([user, app.activeProfile?.cloudName, app.activeProfile?.accountId])
             }
-            .onChange(of: name, initial: true) { _, next in present(next) }
+            .onChange(of: name, initial: true) { _, next in presentUnlessRenamed(next) }
             // `.com` told this device's own signed request that the account removed it: erase now, without a prompt.
             .onChange(of: gone?.isDeviceRemoved ?? false, initial: true) { _, removed in
                 guard removed, let name, app.isPaired else { return }
                 DeviceRemovedErase.run(app: app, name: name)
             }
+    }
+
+    /// A renamed account gets the same answer as a deleted one: ask first (AccountRenamed.swift), with the device key
+    /// this device holds for the old name, and show the screen only when it really is gone.
+    private func presentUnlessRenamed(_ name: String?) {
+        guard let name, gone?.isDeviceRemoved != true,
+              let deviceId = app.activeProfile?.deviceId ?? Keystore.accountDeviceId(accountId: name),
+              let key = Keystore.sessionAccountDeviceKey(accountId: name, deviceId: deviceId) else {
+            present(name)
+            return
+        }
+        Task { @MainActor in
+            let moved = await AccountRenamed.follow(old: name, deviceId: deviceId, key: key, ops: LiveAccountRenamedOps(app: app)) { path, headers in
+                let base = Endpoints.controlBaseUrl.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                guard let url = URL(string: base + path) else { throw URLError(.badURL) }
+                var req = URLRequest(url: url, timeoutInterval: 20)
+                for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+                let (body, resp) = try await URLSession.shared.gatedData(for: req)
+                return ((resp as? HTTPURLResponse)?.statusCode ?? 0, body)
+            }
+            if moved {
+                gone?.clear()
+            } else {
+                present(name)
+            }
+        }
     }
 
     private func present(_ name: String?) {
@@ -365,4 +392,23 @@ extension View {
     /// this device's own account no longer exists, and keep the detector told
     /// which account is this device's own.
     public func accountGoneHost() -> some View { modifier(AccountGoneHost()) }
+}
+
+/// The Keychain and the app state for AccountRenamed.swift.
+@MainActor
+struct LiveAccountRenamedOps: AccountRenamed.Ops {
+    let app: AppState
+    func moveSlot(_ old: String, _ new: String) { Keystore.moveProfileSlot(from: old, to: new) }
+    func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? {
+        Keystore.storedAccountDeviceSigningKey(accountId: account, deviceId: deviceId)
+    }
+    func storeKey(_ key: Curve25519.Signing.PrivateKey, account: String, deviceId: String) {
+        try? Keystore.storeAccountDeviceSigningKey(key, accountId: account, deviceId: deviceId)
+        Keystore.storeAccountDeviceId(deviceId, accountId: account)
+    }
+    func renamed(_ old: String, _ new: String) {
+        var tokens = Keystore.loadAccountReadTokens()
+        if tokens.removeValue(forKey: old) != nil { Keystore.saveAccountReadTokens(tokens) }
+        app.renameAccount(from: old, to: new)
+    }
 }

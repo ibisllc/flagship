@@ -615,6 +615,21 @@ public final class AppState {
         saveDeviceId?(profile.cloudName, profile.deviceId)
     }
 
+    /// Another device renamed the account (AccountRenamed.swift): the profile `old` is `new` now, and stays active.
+    public func renameAccount(from old: String, to new: String) {
+        guard let p = profiles.first(where: { $0.cloudName.lowercased() == old.lowercased() }) else { return }
+        let renamed = Profile(
+            cloudName: new, cloudRootPubHex: p.cloudRootPubHex, accountId: new,
+            deviceId: p.deviceId, accountDisplayName: p.accountDisplayName, deviceDisplayName: p.deviceDisplayName,
+            deviceCapability: p.deviceCapability, demoServer: p.demoServer, createdAt: p.createdAt
+        )
+        let wasActive = activeProfileCloudName == p.cloudName
+        profiles.removeAll { $0.cloudName == p.cloudName || $0.cloudName == new }
+        upsertProfile(renamed)
+        rememberDeviceId(renamed)
+        if wasActive { setActiveProfile(new) }
+    }
+
     /// The active profile's ID was lost and [deviceId] is the one `.com` accepted: use and save it.
     public func adoptRegisteredDeviceId(_ deviceId: String) {
         guard let a = activeProfile else { return }

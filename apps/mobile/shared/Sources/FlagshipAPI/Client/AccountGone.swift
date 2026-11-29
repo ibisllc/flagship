@@ -83,6 +83,8 @@ public final class AccountGoneRegistry: @unchecked Sendable {
         guard let url else { return nil }
         let parts = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard parts.count >= 3, parts[0] == "api", parts[1] == "users" || parts[1] == "accounts" else { return nil }
+        // "Was this account renamed?" (AccountRenamed.swift) is asked of the gone name itself.
+        if parts.count == 4, parts[1] == "accounts", parts[3] == "renamed" { return nil }
         let name = parts[2].lowercased()
         return notAccountNames.contains(name) ? nil : name
     }

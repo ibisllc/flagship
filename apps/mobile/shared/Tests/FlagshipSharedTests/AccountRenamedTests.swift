@@ -1,0 +1,72 @@
+import XCTest
+import CryptoKit
+@testable import FlagshipAPI
+@testable import FlagshipCore
+
+/// "My account was renamed" (AccountRenamed.swift): the question signed for the old name, the answer, and the move.
+@MainActor
+final class AccountRenamedTests: XCTestCase {
+    private let device = "0123456789abcdef0123456789abcdef"
+    private let key = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 7, count: 32))
+
+    private final class Recorder: AccountRenamed.Ops {
+        var log: [String] = []
+        var stored: Curve25519.Signing.PrivateKey?
+        init(stored: Curve25519.Signing.PrivateKey? = nil) { self.stored = stored }
+        func moveSlot(_ old: String, _ new: String) { log.append("move \(old) \(new)") }
+        func storedKey(account: String, deviceId: String) -> Curve25519.Signing.PrivateKey? { stored }
+        func storeKey(_ key: Curve25519.Signing.PrivateKey, account: String, deviceId: String) { log.append("keep \(account)") }
+        func renamed(_ old: String, _ new: String) { log.append("renamed \(old) \(new)") }
+    }
+
+    func testTheQuestionIsTheDirectoryRequestSignedForTheOldName() throws {
+        let h = try AccountRenamed.headers(old: "Brave-Otter", deviceId: device, key: key, now: 1_790_000_000_000, requestId: String(repeating: "ab", count: 16))
+        let pub = HexUtil.encode(key.publicKey.rawRepresentation)
+        XCTAssertEqual(h["x-flagship-device-pub"], pub)
+        let bytes = AccountMetadata.canonicalDirectoryRequest(
+            accountId: "brave-otter", deviceId: device, signerPubHex: pub, method: "GET",
+            path: "/api/accounts/brave-otter/renamed", requestId: String(repeating: "ab", count: 16), issuedAt: 1_790_000_000_000)
+        XCTAssertTrue(key.publicKey.isValidSignature(HexUtil.decode(h["x-flagship-signature"]!)!, for: bytes))
+    }
+
+    func testARenamedAccountMovesToItsNewName() async {
+        let ops = Recorder()
+        var asked: String?
+        let moved = await AccountRenamed.follow(old: "brave-otter", deviceId: device, key: key, ops: ops) { path, _ in
+            asked = path
+            return (200, Data(#"{"renamed":true,"oldUsername":"brave-otter","username":"alice","names":["brave-otter","alice"]}"#.utf8))
+        }
+        XCTAssertTrue(moved)
+        XCTAssertEqual(asked, "/api/accounts/brave-otter/renamed")
+        // The key `.com` knows (derived from the old name) is kept under the new profile.
+        XCTAssertEqual(ops.log, ["move brave-otter alice", "keep alice", "renamed brave-otter alice"])
+    }
+
+    func testAStoredKeyMovesWithTheSlot() {
+        let ops = Recorder(stored: key)
+        AccountRenamed.adopt(old: "brave-otter", new: "alice", deviceId: device, key: key, ops: ops)
+        XCTAssertEqual(ops.log, ["move brave-otter alice", "renamed brave-otter alice"])
+    }
+
+    func testADeletedAccountStaysGone() async {
+        for (status, body) in [
+            (404, #"{"error":"account-not-found","code":"account-not-found"}"#),
+            (200, #"{"renamed":true,"username":"brave-otter"}"#),
+            (200, #"{"renamed":true,"username":"Not A Name"}"#),
+            (200, "not json"),
+        ] {
+            let ops = Recorder()
+            let moved = await AccountRenamed.follow(old: "brave-otter", deviceId: device, key: key, ops: ops) { _, _ in (status, Data(body.utf8)) }
+            XCTAssertFalse(moved)
+            XCTAssertEqual(ops.log, [])
+        }
+        let ops = Recorder()
+        let moved = await AccountRenamed.follow(old: "brave-otter", deviceId: device, key: key, ops: ops) { _, _ in throw URLError(.notConnectedToInternet) }
+        XCTAssertFalse(moved)
+    }
+
+    func testTheQuestionIsNeverAnsweredLocallyAsGone() {
+        XCTAssertNil(AccountGoneRegistry.accountName(in: URL(string: "https://flagshipserver.com/api/accounts/brave-otter/renamed")))
+        XCTAssertEqual(AccountGoneRegistry.accountName(in: URL(string: "https://flagshipserver.com/api/accounts/brave-otter/read-token")), "brave-otter")
+    }
+}
