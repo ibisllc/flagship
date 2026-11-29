@@ -187,13 +187,13 @@ async function readMinted(r) {
 }
 
 /** The account-directory request headers for the device path. */
-export async function deviceRequestHeaders({ umk, accountId, deviceId, path }, deps = {}) {
+export async function deviceRequestHeaders({ umk, accountId, deviceId, path, method = "POST" }, deps = {}) {
   const key = await (deps.deriveDeviceKey ?? deriveAccountDeviceKeyFromSeed)(umk, accountId, deviceId);
   const request = {
     accountId,
     deviceId,
     signerPubHex: bytesToHex(key.publicKey),
-    method: "POST",
+    method,
     path,
     requestId: deps.requestId ?? bytesToHex(crypto.getRandomValues(new Uint8Array(16))),
     issuedAt: (deps.now ?? Date.now)(),

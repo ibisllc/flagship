@@ -633,6 +633,8 @@
 //  v271: a joining browser sends no push registration (it had sent a placeholder subscription .com refuses); it
 //       registers from Settings once it has a real one. A browser back through cloud recovery, never registered as a
 //       device, registers itself (a member grant the account key signs) before Trusted devices and a key change.
+//       A browser whose account another device renamed asks `.com` with its device key and moves to the new name
+//       instead of showing "This account was removed" (precaches lib/accountRenamed.js).
 const SHELL_VERSION = "v271";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
@@ -881,6 +883,7 @@ const OPTIONAL_SHELL = [
   "/lib/lockSweep.js",
   "/lib/accountGone.js",
   "/lib/accountGoneUi.js",
+  "/lib/accountRenamed.js",
   "/lib/adminKeyWarning.js",
   "/lib/securityNotice.js",
   "/lib/noticeUi.js",

@@ -26,6 +26,7 @@ export const DEVICE_REMOVED_CODE = "device-removed";
 
 const OWN_ACCOUNT_PATH = /\/api\/(?:users|accounts)\/([^/?#]+)(?:[/?#]|$)/;
 const NOT_OWN_NAMES = new Set(["check"]);
+const RENAMED_PATH = /\/api\/accounts\/[^/?#]+\/renamed(?:[?#]|$)/;
 
 /** @type {string | null} */
 let goneName = null;
@@ -37,6 +38,8 @@ const listeners = new Set();
 
 /** The account a `.com` URL names in its path, lowercased, or null. */
 export function accountNameInUrl(url) {
+  // The question "was this account renamed?" (lib/accountRenamed.js) is asked of the gone name itself.
+  if (RENAMED_PATH.test(String(url))) return null;
   const m = OWN_ACCOUNT_PATH.exec(String(url));
   if (!m) return null;
   let name;

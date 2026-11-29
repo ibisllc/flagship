@@ -29,7 +29,11 @@ import {
   onAccountGone,
   setOwnAccountNames,
 } from "./accountGone.js";
-import { clearAccountReadTokens, mintAccountReadToken } from "./accountRead.js";
+import { clearAccountReadTokens, deviceRequestHeaders, mintAccountReadToken } from "./accountRead.js";
+import { followRenamedAccount } from "./accountRenamed.js";
+import { controlApex } from "./apex.js";
+import { renameProfile } from "./profiles.js";
+import { renameProfileRecord } from "./profilesStore.js";
 import { dismissOverlays } from "./lockSweep.js";
 import { getActiveProfile, loadProfiles, removeProfile } from "./profiles.js";
 import { remove as profileRemove, removeProfileRecord } from "./profilesStore.js";
@@ -45,6 +49,9 @@ import { toast } from "./toast.js";
 import { getSession, lockSession } from "./state.js";
 import {
   activeProfileId,
+  deriveAccountDeviceSeedFromSeed,
+  moveProfileKeys,
+  persistAccountDeviceSeed,
   hasAdminRoot,
   forgetDefaultProfileKeys,
   forgetProfileKeys,
@@ -309,9 +316,65 @@ async function leave(thenCreate) {
   }
 }
 
+/** The gone name whose rename was asked about (once per name); `true` once it was found renamed. */
+let renameAsked = null;
+let renameRunning = false;
+
+/**
+ * A renamed account gets the same answer as a deleted one: ask first (lib/accountRenamed.js). Returns true while the
+ * question runs or once it was found renamed (the page then reloads under the new name), so the screen waits.
+ */
+function followRename(name) {
+  if (isDeviceRemoved()) return false;
+  if (renameAsked === name) return renameRunning;
+  renameAsked = name;
+  let session = null;
+  try { session = getSession(); } catch { /* locked */ }
+  const profile = getActiveProfile();
+  if (!(session?.umk instanceof Uint8Array) || !profile?.deviceId) return false;
+  renameRunning = true;
+  void followRenamedAccount(
+    { oldName: name, deviceId: profile.deviceId },
+    {
+      umk: session.umk,
+      apex: controlApex(),
+      fetch: (...a) => globalThis.fetch(...a),
+      deviceHeaders: (accountId, method, path) =>
+        deviceRequestHeaders({ umk: session.umk, accountId, deviceId: profile.deviceId, path, method }),
+      deriveAccountDeviceSeed: deriveAccountDeviceSeedFromSeed,
+      persistAccountDeviceSeed,
+      async moveLocalAccount(oldName, newName) {
+        await moveProfileKeys(oldName, newName);
+        renameProfile(oldName, newName);
+        renameProfileRecord(oldName, newName);
+        session.username = newName;
+      },
+      async mintReadToken(newName) {
+        clearAccountReadTokens();
+        await mintAccountReadToken(newName).catch(() => null);
+      },
+    },
+  )
+    .catch((e) => {
+      console.error("following the account's rename failed", e);
+      return false;
+    })
+    .then((moved) => {
+      renameRunning = false;
+      if (moved) {
+        clearAccountGone();
+        location.reload();
+      } else {
+        sync();
+      }
+    });
+  return true;
+}
+
 function sync() {
   if (!ensureEl()) return;
   if (isAccountGone()) {
+    if (!shown && followRename(goneAccountName())) return;
     if (!shown) {
       // Nothing of a menu, dialog or sheet may stay open and operable behind it.
       dismissOverlays();
@@ -354,5 +417,7 @@ export function _resetAccountGoneUiForTests() {
   el = null;
   shown = false;
   erasing = null;
+  renameAsked = null;
+  renameRunning = false;
   initAccountGoneUi._done = false;
 }
