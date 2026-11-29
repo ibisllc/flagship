@@ -102,7 +102,7 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     /// goes again over the relay unless it may already have changed something.
     private func sendPreferringLan(_ req: URLRequest, host: String?) async throws -> (Data, URLResponse) {
         #if canImport(Network)
-        if let host, let lan = LanDirectRegistry.shared.session(for: host) {
+        if let host, let lan = PeerTransport.shared.directSession(for: host) {
             do {
                 return try await lan.gatedData(for: req)
             } catch {

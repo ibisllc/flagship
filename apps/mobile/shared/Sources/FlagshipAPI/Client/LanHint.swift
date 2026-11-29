@@ -63,7 +63,8 @@ public enum LanHint {
               address.allSatisfy({ $0 == ":" || $0.isHexDigit }) else { return false }
         let first = address.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         guard (1...4).contains(first.count), let h = Int(first, radix: 16) else { return false }
-        return (h & 0xfe00) == 0xfc00
+        // An overlay address (fd21:4e7e:dae4::/48) is a name, not a place on this network.
+        return (h & 0xfe00) == 0xfc00 && !OverlayAddress.isOverlay(address)
     }
 
     public static func format(_ e: Endpoint) -> String {
