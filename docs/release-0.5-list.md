@@ -55,6 +55,19 @@ over once "let's start 0.5" is said.
      post and sticky from the last choice. No case-by-case moderation (no approval queue). Still needed for the
      stores and the law: the owner can delete a comment on their own post and block its author (Messages' block),
      visitors can report a comment, and `.com` honours takedowns (DMCA, abuse).
+   **Built 2026-11-28 (D1), switched off** (`release/version.json` `voiciComments: false`, `.com` `VOICI_COMMENTS =
+   "off"`, gym on). Design: `docs/voici-and-messages.md` §15. Protocol `packages/protocol/src/voiciComments.ts` + post
+   fields `comments` / `repost` / `quote`; vectors `test-vectors/voici-comments/` (TS, webapp/flagship-web, Swift,
+   Kotlin). `.com`: D1 **0170** (posts, comments, post takedowns, follows, comment reports), the stream, pending /
+   accept / delete, follows (Web Push), comment reports, `takedown-comment` / `takedown-post` (+ restore,
+   `npm run voici-abuse`), `GET /api/voici/pages/<u>/meta` (removed posts, comments on). voi.ci site: comments (read,
+   write, report, follow), Repost / Quote buttons (the `/app/voici-repost` link), repost and quote cards, removed posts.
+   Webapp (shell **v275**), Android and iOS: the owner's device accepts or deletes waiting comments on every inbox
+   refresh, Allow comments (sticky), a post's Comments with Delete and Block author, reposts and quotes from the link.
+   Left before the switch goes on: a live gym run (no gym group yet), D1 0170 in production, store builds, native
+   review of the new strings; not built: the owner commenting on their own posts, direct-to-phone delivery of
+   comments (the `.com` lane only), "quoted by" in the apps' own post list (the site and the comments sheet show it),
+   a page limited to some people (pages are public today).
 
 - **Rename an account that has servers, pages or Messages** (owner, 2026-11-23). In 0.4 a rename (paid, a friend's name
   grant, or choosing a name at sign-up) only works before the account has a server, a voi.ci page, Messages or a
