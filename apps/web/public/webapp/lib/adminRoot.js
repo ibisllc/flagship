@@ -80,6 +80,7 @@ export const SENSITIVE_TAGS = new Set([
   "flagship/app-list-scope/v1", //         a separate access list on each server (Pro, feat/marketplace)
   "flagship/box-proxy/v1", //              a server's outbound proxy
   "flagship/direct-access/v1", //          reach the server at its own public addresses (directAccess.js)
+  "flagship/overlay-stranger-direct/v1", // offer strangers a direct path (overlayStranger.js)
   // `.com`-side (authorizeSensitiveComOp)
   "flagship/server-update/v1", //          in-place server update (2-of-2)
   "flagship/account-self-delete/v1", //    account deletion

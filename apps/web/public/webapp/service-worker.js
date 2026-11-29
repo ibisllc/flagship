@@ -644,7 +644,10 @@
 //  v276: voi.ci comments and reposts finished (docs/voici-and-messages.md §15): "quoted by" and the original's
 //       current name (it follows a rename) in the post list, and the owner's own comments under their posts; the
 //       switch (VOICI_COMMENTS_ENABLED) is on.
-const SHELL_VERSION = "v276";
+//  v277: the overlay's opt-in for strangers (docs/overlay-network.md §10): the server page's "Direct paths for
+//       strangers", an admin-signed setting with the address warning (precaches lib/overlayStranger.js and
+//       views/overlay-stranger.js).
+const SHELL_VERSION = "v277";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -708,6 +711,7 @@ const OPTIONAL_SHELL = [
   "/lib/directAccess.js",
   "/lib/directName.js",
   "/lib/directNames.js",
+  "/lib/overlayStranger.js",
   "/lib/runtimeVerification.js",
   "/lib/freshUnlock.js",
   "/lib/boxProxy.js",
@@ -968,6 +972,7 @@ const OPTIONAL_SHELL = [
   "/views/debug-access.js",
   "/views/release-this-box.js",
   "/views/direct-access.js",
+  "/views/overlay-stranger.js",
   "/views/runtime-verification.js",
   "/views/accelerators.js",
   "/views/stack-switch.js",

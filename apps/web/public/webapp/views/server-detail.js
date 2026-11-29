@@ -147,6 +147,7 @@ import { isAdminDevice } from "../lib/memberRoles.js";
 import { debugAccessBannerHtml, debugAccessCardHtml, wireDebugAccess } from "./debug-access.js";
 import { releaseThisBoxCardHtml, wireReleaseThisBox } from "./release-this-box.js";
 import { directAccessSlotHtml, wireDirectAccess } from "./direct-access.js";
+import { strangerDirectSlotHtml, wireStrangerDirect } from "./overlay-stranger.js";
 import { runtimeSectionHtml, wireRuntimeSection } from "./runtime-verification.js";
 import { localAiEntryHtml, wireLocalAiEntry } from "./local-ai.js";
 import { acceleratorsSlotHtml, wireAccelerators } from "./accelerators.js";
@@ -580,6 +581,7 @@ export async function renderServerDetail() {
       ${debugAccessCardHtml(body.debugAccess, { isAdmin: isAdminDevice(session), fqdn: body.serverFqdn })}
       ${releaseThisBoxCardHtml(body.retail, { isAdmin: isAdminDevice(session) })}
       ${directAccessSlotHtml(body.serverFqdn)}
+      ${strangerDirectSlotHtml(body)}
       ${runtimeSectionHtml(body)}
       ${localAiEntryHtml()}
       ${acceleratorsSlotHtml(body.serverFqdn)}
@@ -637,6 +639,7 @@ export async function renderServerDetail() {
     wireDebugAccess(body);
     wireReleaseThisBox(body);
     void wireDirectAccess(body).catch(() => {});
+    wireStrangerDirect(body);
     wireRuntimeSection(body);
     wireLocalAiEntry(body.serverFqdn);
     void wireAccelerators(body.serverFqdn).catch(() => {});

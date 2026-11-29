@@ -16969,5 +16969,53 @@
   "Author": {
     "en": "Author",
     "ctx": "webapp/views/page-editor.js"
+  },
+  "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.": {
+    "en": "A direct path shows the other side this server's network address, and shows this server theirs. With this on, people outside your account, such as someone calling from your voi.ci page or a visitor you haven't approved, may be offered one. Leave it off to keep them on the relay, so neither side sees the other's address.",
+    "ctx": "webapp/views/overlay-stranger.js:21"
+  },
+  "Only an admin device can change this. This device can see it.": {
+    "en": "Only an admin device can change this. This device can see it.",
+    "ctx": "webapp/views/overlay-stranger.js:22"
+  },
+  "Direct paths for strangers weren't changed.": {
+    "en": "Direct paths for strangers weren't changed.",
+    "ctx": "webapp/views/overlay-stranger.js:23"
+  },
+  "Offer strangers a direct path?": {
+    "en": "Offer strangers a direct path?",
+    "ctx": "webapp/views/overlay-stranger.js:32"
+  },
+  "Keep strangers on the relay?": {
+    "en": "Keep strangers on the relay?",
+    "ctx": "webapp/views/overlay-stranger.js:33"
+  },
+  "People outside your account reach this server only through the relay again.": {
+    "en": "People outside your account reach this server only through the relay again.",
+    "ctx": "webapp/views/overlay-stranger.js:33"
+  },
+  "This setting couldn't be changed. Try again.": {
+    "en": "This setting couldn't be changed. Try again.",
+    "ctx": "webapp/views/overlay-stranger.js:44"
+  },
+  "On. People outside your account may be offered a direct path, which shows them this server's network address.": {
+    "en": "On. People outside your account may be offered a direct path, which shows them this server's network address.",
+    "ctx": "webapp/views/overlay-stranger.js:57"
+  },
+  "Off. People outside your account reach this server only through the relay.": {
+    "en": "Off. People outside your account reach this server only through the relay.",
+    "ctx": "webapp/views/overlay-stranger.js:58"
+  },
+  "Direct paths for strangers": {
+    "en": "Direct paths for strangers",
+    "ctx": "webapp/views/overlay-stranger.js:64"
+  },
+  "Strangers may be offered a direct path.": {
+    "en": "Strangers may be offered a direct path.",
+    "ctx": "webapp/views/overlay-stranger.js:85"
+  },
+  "Strangers stay on the relay.": {
+    "en": "Strangers stay on the relay.",
+    "ctx": "webapp/views/overlay-stranger.js:85"
   }
 }
