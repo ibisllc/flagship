@@ -5685,6 +5685,26 @@ export class D1SuggestThrottleStorage implements SuggestThrottleStorage {
  *   4. rewrite each RENAMED_ACCOUNT_COLUMNS column, old → new;
  *   5. delete the old usernames row, and append to the history.
  */
+interface NameChangeRow {
+  aid_pub_hex: string;
+  old_username: string;
+  new_username: string;
+  changed_at: number;
+  request_json?: string | null;
+  signature_hex?: string | null;
+}
+
+function nameChangeFromRow(x: NameChangeRow): NameChangeRecord {
+  return {
+    aidPubHex: x.aid_pub_hex,
+    oldUsername: x.old_username,
+    newUsername: x.new_username,
+    at: x.changed_at,
+    ...(x.request_json ? { requestJson: x.request_json } : {}),
+    ...(x.signature_hex ? { signatureHex: x.signature_hex } : {}),
+  };
+}
+
 export class D1NameChangeStorage implements NameChangeStorage {
   constructor(private readonly db: D1Database) {}
 
@@ -5750,8 +5770,10 @@ export class D1NameChangeStorage implements NameChangeStorage {
     stmts.push(this.db.prepare("DELETE FROM usernames WHERE username = ?1").bind(oldName));
     stmts.push(
       this.db
-        .prepare("INSERT INTO name_changes (aid_pub_hex, old_username, new_username, changed_at) VALUES (?1, ?2, ?3, ?4)")
-        .bind(rec.aidPubHex.toLowerCase(), oldName, newName, rec.at),
+        .prepare(
+          "INSERT INTO name_changes (aid_pub_hex, old_username, new_username, changed_at, request_json, signature_hex) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(rec.aidPubHex.toLowerCase(), oldName, newName, rec.at, rec.requestJson ?? null, rec.signatureHex ?? null),
     );
     try {
       await this.db.batch(stmts);
@@ -5775,13 +5797,16 @@ export class D1NameChangeStorage implements NameChangeStorage {
     const r = await this.db
       .prepare("SELECT * FROM name_changes WHERE aid_pub_hex = ?1 ORDER BY changed_at ASC")
       .bind(aidPubHex.toLowerCase())
-      .all<{ aid_pub_hex: string; old_username: string; new_username: string; changed_at: number }>();
-    return (r.results ?? []).map((x) => ({
-      aidPubHex: x.aid_pub_hex,
-      oldUsername: x.old_username,
-      newUsername: x.new_username,
-      at: x.changed_at,
-    }));
+      .all<NameChangeRow>();
+    return (r.results ?? []).map(nameChangeFromRow);
+  }
+
+  async fromName(oldUsername: string): Promise<NameChangeRecord[]> {
+    const r = await this.db
+      .prepare("SELECT * FROM name_changes WHERE old_username = ?1 ORDER BY changed_at DESC LIMIT 8")
+      .bind(oldUsername.toLowerCase())
+      .all<NameChangeRow>();
+    return (r.results ?? []).map(nameChangeFromRow);
   }
 }
 

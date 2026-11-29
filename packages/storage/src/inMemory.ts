@@ -3016,6 +3016,10 @@ export class InMemoryNameChangeStorage implements NameChangeStorage {
   async history(aidPubHex: string): Promise<NameChangeRecord[]> {
     return this.rows.filter((r) => r.aidPubHex === aidPubHex.toLowerCase()).map((r) => ({ ...r }));
   }
+  async fromName(oldUsername: string): Promise<NameChangeRecord[]> {
+    const n = oldUsername.toLowerCase();
+    return this.rows.filter((r) => r.oldUsername === n).reverse().slice(0, 8).map((r) => ({ ...r }));
+  }
 }
 
 /** In-memory vouchers (standalone, like D1VoucherStorage). Single-use redeem +

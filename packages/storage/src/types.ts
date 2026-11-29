@@ -2063,6 +2063,10 @@ export interface NameChangeRecord {
   /** How long the names registry holds the old name (redirecting to the new one); 0 releases it at once. Default:
    *  `NAME_HOLD_MS` (30 days). Not stored in the history. */
   oldNameHoldMs?: number;
+  /** The owner's signed order (`flagship/name-change/v1` fields, JSON) and its signature (128 hex), kept so a box
+   *  can verify its move itself (migration 0168). Absent on renames from before it. */
+  requestJson?: string;
+  signatureHex?: string;
 }
 
 export interface NameChangeStorage {
@@ -2074,6 +2078,8 @@ export interface NameChangeStorage {
   countSince(aidPubHex: string, since: number): Promise<number>;
   /** This account's renames, oldest first. */
   history(aidPubHex: string): Promise<NameChangeRecord[]>;
+  /** Every rename away from `oldUsername` (any account that once held it), newest first. */
+  fromName(oldUsername: string): Promise<NameChangeRecord[]>;
 }
 
 export interface Storage {

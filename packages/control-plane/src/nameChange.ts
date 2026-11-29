@@ -346,6 +346,9 @@ export async function handleNameChange(
       newUsername,
       at: now,
       oldNameHoldMs: signupRename ? 0 : undefined,
+      // Kept so the account's servers and its other devices can follow the rename on the owner's own word.
+      requestJson: JSON.stringify(claim),
+      signatureHex: body.signature.toLowerCase(),
     });
   } catch (e) {
     await refund();

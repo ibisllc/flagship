@@ -171,6 +171,8 @@ import {
   handleVoiciNameSet,
   handleListVoiciNames,
   handleNameChange,
+  handleAccountRenamed,
+  handleServerRename,
   handleNameChangeQuote,
   handleNameDibsInitiate,
   handleNameDibsVerify,
@@ -804,6 +806,8 @@ const ROUTE_RE = {
   NAME_DIBS_VERIFY: /^\/api\/name-dibs\/verify$/,
   NAME_CHANGE_QUOTE: /^\/api\/account\/name-change\/quote$/,
   NAME_CHANGE: /^\/api\/account\/name-change$/,
+  ACCOUNT_RENAMED: /^\/api\/accounts\/([^/]+)\/renamed$/,
+  SERVER_RENAME: /^\/api\/server\/([^/]+)\/rename$/,
   USERS_CHECK: /^\/api\/users\/check$/,
   ACCOUNT_RESOLVE: /^\/api\/account\/resolve\/([^/]+)$/,
   USERNAME_LOOKUP: /^\/api\/username\/([^/]+)$/,
@@ -1550,6 +1554,34 @@ export async function tryControlPlane(
       ROUTE_RE.NAME_CHANGE.test(path)
         ? await handleNameChange(nameChangeDeps, body)
         : await handleNameChangeQuote(nameChangeDeps, body),
+    );
+  }
+  // After a rename: the account's other devices and its servers learn the new name, each signed with its own key for
+  // the old name (accountRenamed.ts). Anyone else gets the unknown-name answer.
+  if (method === "GET" && ROUTE_RE.ACCOUNT_RENAMED.test(path)) {
+    const old = decodeURIComponent(path.match(ROUTE_RE.ACCOUNT_RENAMED)![1]!);
+    return finish(
+      await handleAccountRenamed(
+        { usernames: storage.usernames, nameChanges: storage.nameChanges, identities: storage.deviceIdentities },
+        old,
+        directoryAuthorization(request, old, path),
+        path,
+      ),
+    );
+  }
+  if (method === "POST" && ROUTE_RE.SERVER_RENAME.test(path)) {
+    const host = decodeURIComponent(path.match(ROUTE_RE.SERVER_RENAME)![1]!);
+    return finish(
+      await handleServerRename(
+        {
+          usernames: storage.usernames,
+          nameChanges: storage.nameChanges,
+          servers: storage.servers,
+          ...(env.SERVICES_APEX ? { apex: env.SERVICES_APEX } : {}),
+        },
+        host,
+        await readJson(request),
+      ),
     );
   }
   if (method === "POST" && ROUTE_RE.USERNAME_SUGGEST.test(path)) {

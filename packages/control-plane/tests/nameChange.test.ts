@@ -116,6 +116,11 @@ describe("POST /api/account/name-change", () => {
     expect(await storage.usernames.get("acme-tools")).toMatchObject({ irkPubHex: hex(irk.publicKey), aidPubHex: AID });
     const events = await storage.auditEvents.list("acme-tools", 0, 10);
     expect(events.map((e) => e.eventKind)).toContain("account-renamed");
+    // The owner's signed order is kept, so the account's servers and other devices can follow it on the owner's word.
+    const [kept] = await storage.nameChanges.fromName("fresh-poppy");
+    const body = rename("acme-tools", "x");
+    expect(JSON.parse(kept!.requestJson!)).toEqual(body.request);
+    expect(kept!.signatureHex).toBe(body.signature);
   });
 
   it("(1) needs an unused voucher of the right kind; a refusal changes nothing", async () => {
