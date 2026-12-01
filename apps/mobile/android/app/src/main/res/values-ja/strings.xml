@@ -4613,7 +4613,6 @@
     <string name="account_rename_go">理解しました。続ける</string>
     <string name="account_rename_confirm">確認のため %1$s と入力してください。</string>
     <string name="account_rename_change_name">名前を変更</string>
-    <string name="account_rename_use_webapp">このアカウントには、今のところ Web 版の Flagship でしか新しい名前に移せない voi.ci ページ、メッセージ、またはサーバー設定があります。管理者キーを持つデバイスで、Web 版から名前を変更してください。</string>
     <string name="choose_name_cooldown">アカウント名の変更は30日に1回までです。アカウント名は %1$s のままです。</string>
     <string name="choose_name_demo">デモアカウントは名前を変更できません。</string>
     <string name="choose_name_drafts_pending">先に voi.ci ページで待機中の投稿を公開するか破棄してください。アカウントの名前は %1$s のままです。</string>

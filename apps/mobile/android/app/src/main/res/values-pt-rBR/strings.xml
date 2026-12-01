@@ -4614,7 +4614,6 @@
     <string name="account_rename_go">Entendi, continuar</string>
     <string name="account_rename_confirm">Digite %1$s para confirmar.</string>
     <string name="account_rename_change_name">Mudar nome</string>
-    <string name="account_rename_use_webapp">Esta conta tem uma página no voi.ci, Mensagens ou configurações de servidor que, por enquanto, só o Flagship na web consegue levar para um novo nome. Mude o nome lá, em um dispositivo que tenha sua chave de administrador.</string>
     <string name="choose_name_cooldown">Você pode mudar o nome da sua conta uma vez a cada 30 dias. Sua conta mantém o nome %1$s.</string>
     <string name="choose_name_demo">Uma conta de demonstração não pode mudar de nome.</string>
     <string name="choose_name_drafts_pending">Primeiro publique ou descarte as postagens que aguardam sua página voi.ci. Sua conta mantém o nome %1$s.</string>

@@ -42,6 +42,11 @@ data class PendingNameChoice(
     val accountDisplayName: String,
     val deviceDisplayName: String,
     val stage: String = RENAMING,
+    /** Started from Settings on an account in use: a resume runs the whole Settings settle (every grant, the profiles,
+     *  the page, Messages, serving, direct access, the server order), never the sign-up finisher. */
+    val fromSettings: Boolean = false,
+    /** What the Settings settle signs again under the new name, read before the rename. */
+    val carry: AccountRenameCarry? = null,
 ) {
     companion object {
         const val RENAMING = "renaming"
@@ -84,6 +89,9 @@ object AccountNameChoice {
     /** Set by MainActivity: the live side of a choice (null in a gym run on mocks: no choose button there). */
     @Volatile var ops: (() -> NameChoiceOps)? = null
 
+    /** Set by MainActivity: the live side of a Settings rename, for a resume after a crash (ChangeAccountName.kt). */
+    @Volatile var settingsOps: (() -> NameChoiceOps)? = null
+
     /** The account made on the choose screen, before onboarding: payments and read tokens work for it already. */
     data class SignUp(val username: String, val deviceId: String)
     @Volatile var signUp: SignUp? = null
@@ -107,7 +115,8 @@ object AccountNameChoice {
     /** At an unlock: finish or drop a choice a crash left behind. Never throws. */
     suspend fun resumeIfPending() {
         if (!pending() || _finishing.value) return
-        val ops = ops?.invoke() ?: return
+        val fromSettings = runCatching { store.get() }.getOrNull()?.fromSettings == true
+        val ops = (if (fromSettings) settingsOps else ops)?.invoke() ?: return
         _finishing.value = true
         try {
             runCatching { ChooseNameFlow.resume(store, ops) }
@@ -221,12 +230,7 @@ sealed interface NameChoiceNotice {
     data object Demo : NameChoiceNotice
     /** Draft posts for the voi.ci page wait: `.com` refuses the rename until they are sent or discarded. */
     data class DraftsPending(val kept: String) : NameChoiceNotice
-    /** From Settings: the account holds what only the webapp signs again under a new name so far. */
-    data object UseWebapp : NameChoiceNotice
 }
-
-/** From Settings, before anything is paid: why this phone won't rename the account (ChangeAccountName.kt). */
-class AccountRenameRefusal(val notice: NameChoiceNotice) : Exception()
 
 /** The dibs proof's two signed calls, under the account as it is now ([username]: the suggested name). */
 interface DibsProver {
@@ -263,6 +267,8 @@ sealed interface ProofNotice {
 interface NameChoiceOps {
     /** The dibs proof, or null where it can't run (a gym run on mocks): no "Prove you own …" then. */
     val dibs: DibsProver? get() = null
+    /** From Settings: what the settle signs again under the new name, read by [createAccount]; kept in the record. */
+    val renameCarry: AccountRenameCarry? get() = null
     /** Create the account under [suggested] (keys, claim, grant, profiles), not onboarded. Safe to repeat. */
     suspend fun createAccount(suggested: String): CreatedAccount
     /** [grant]: the owner's grant for exactly [newName], when the person came with one. */
@@ -474,9 +480,6 @@ class ChooseNameFlow(
             ops.createAccount(suggested).also { _account.value = it }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: AccountRenameRefusal) {
-            _notice.value = e.notice
-            return
         } catch (t: Throwable) {
             _notice.value = NameChoiceNotice.CreateFailed(t)
             return
@@ -507,6 +510,7 @@ class ChooseNameFlow(
         val pending = PendingNameChoice(
             oldName = kept, newName = wanted, deviceId = account.deviceId, oldGrantId = account.grantId,
             newGrantId = newGrantId(), accountDisplayName = displayName(wanted), deviceDisplayName = account.deviceDisplayName,
+            fromSettings = settings, carry = if (settings) ops.renameCarry else null,
         )
         store.put(pending)
         try {

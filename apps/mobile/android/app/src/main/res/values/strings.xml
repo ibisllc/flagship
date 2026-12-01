@@ -4621,7 +4621,6 @@
     <string name="account_rename_go">I understand, continue</string>
     <string name="account_rename_confirm">Type %1$s to confirm.</string>
     <string name="account_rename_change_name">Change name</string>
-    <string name="account_rename_use_webapp">This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.</string>
     <string name="choose_name_cooldown">You can change your account name once every 30 days. Your account keeps the name %1$s.</string>
     <string name="choose_name_demo">A demo account can\'t change its name.</string>
     <string name="choose_name_drafts_pending">Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %1$s.</string>

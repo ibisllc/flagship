@@ -63,11 +63,11 @@ class ChooseNameFlowTest {
             return precheckAnswer?.invoke(newName, grant)
         }
 
-        /** From Settings: the preflight's refusal (nothing is paid). */
-        var createRefusal: NameChoiceNotice? = null
+        /** From Settings: the preflight's failure (nothing is paid). */
+        var createFailure: Throwable? = null
         override suspend fun createAccount(suggested: String): CreatedAccount {
             calls += "create:$suggested"
-            createRefusal?.let { throw AccountRenameRefusal(it) }
+            createFailure?.let { throw it }
             return CreatedAccount(suggested, "d".repeat(32), "grant-1", "Plucky Avocet", "Pixel")
         }
         override suspend fun quote(oldName: String, newName: String, grant: NameGrant?): NameQuote {
@@ -587,12 +587,13 @@ class ChooseNameFlowTest {
         assertFalse(com.calls.any { it.startsWith("settle") })
     }
 
-    @Test fun settingsPreflightRefusalPaysNothing() = runBlocking {
-        val com = FakeCom(balance = 0).apply { createRefusal = NameChoiceNotice.UseWebapp }
+    @Test fun settingsPreflightFailurePaysNothing() = runBlocking {
+        val failure = HttpException(503, "down")
+        val com = FakeCom(balance = 0).apply { createFailure = failure }
         val f = settingsFlow(com)
         f.acceptWarning()
         f.submit("acme-tools", NameChoicePayment.Card, confirm = "acme-tools")
-        assertEquals(NameChoiceNotice.UseWebapp, f.notice.value)
+        assertEquals(NameChoiceNotice.CreateFailed(failure), f.notice.value)
         assertEquals(listOf("create:acme"), com.calls)
     }
 
@@ -613,11 +614,5 @@ class ChooseNameFlowTest {
         assertFalse(AccountRenameText.canChange(holdsAdminRoot = false, isDemo = false, enabled = true))
         assertFalse(AccountRenameText.canChange(holdsAdminRoot = true, isDemo = true, enabled = true))
         assertFalse(AccountRenameText.canChange(holdsAdminRoot = true, isDemo = false, enabled = false))
-    }
-
-    @Test fun aPageMessagesOrServerSettingsSendThePersonToTheWebapp() {
-        assertFalse(AccountRenameText.needsWebapp(null, null, com.flagshipserver.app.api.AccountServingResponse(), com.flagshipserver.app.api.DirectAccountState()))
-        assertTrue(AccountRenameText.needsWebapp(kotlinx.serialization.json.JsonObject(emptyMap()), null, null, null))
-        assertTrue(AccountRenameText.needsWebapp(null, kotlinx.serialization.json.JsonObject(emptyMap()), null, null))
     }
 }

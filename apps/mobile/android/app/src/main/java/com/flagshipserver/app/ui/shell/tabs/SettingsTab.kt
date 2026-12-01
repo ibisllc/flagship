@@ -177,6 +177,7 @@ fun SettingsTab() {
             val direct = com.flagshipserver.app.core.LocalDirectNamesClient.current
             val voici = com.flagshipserver.app.ui.screens.LocalVoiciCenter.current?.client
             val sessions = com.flagshipserver.app.core.LocalSessionStore.current
+            val podClients = com.flagshipserver.app.core.LocalPodClients.current
             val live = androidx.compose.runtime.remember { com.flagshipserver.app.core.AccountNameChoice.ops?.invoke() as? com.flagshipserver.app.core.LiveNameChoiceOps }
             // The name at the start: the screen keeps it while the app takes the new name after the rename.
             val u = androidx.compose.runtime.remember { user }
@@ -187,7 +188,7 @@ fun SettingsTab() {
             val ops = androidx.compose.runtime.remember(u) {
                 com.flagshipserver.app.core.LiveSettingsRename.ops(
                     live, app, server, com.flagshipserver.app.core.OkHttpJsonTransport(com.flagshipserver.app.AppRuntime.okHttp()),
-                    voici, mailbox, direct, sessions,
+                    voici, mailbox, direct, sessions, podClients,
                 )
             }
             com.flagshipserver.app.ui.screens.ChooseOwnNameScreen(
