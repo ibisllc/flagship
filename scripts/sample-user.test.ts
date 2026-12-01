@@ -65,14 +65,17 @@ describe("sample-user CLI", () => {
       pollUntilReady: poll,
     }, "openai-build", { accountName: "OpenAI Build Week" });
     expect(result).toBe(0);
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    // The creation request, then the example voi.ci page once the server is ready.
+    expect(fetchFn).toHaveBeenCalledTimes(2);
     const init = fetchFn.mock.calls[0]?.[1] as { body: string };
     expect(JSON.parse(init.body)).toEqual({
       username: "openai-build",
       accountName: "OpenAI Build Week",
       idempotencyKey: "sample-user-create:openai-build",
     });
+    expect(String(fetchFn.mock.calls[1]?.[0])).toContain("/api/dev/sample-user/openai-build/voici-example-page");
     expect(poll).toHaveBeenCalledTimes(1);
+    expect(stdout.value().trim().split("\n")).toHaveLength(1);
   });
 
   it("polls honest ready and failed states", async () => {

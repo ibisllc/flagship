@@ -29,6 +29,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use crate::authority::BoxFut;
 use crate::frame::{Decoded, FRAME_CLOSE, FRAME_CLOSE_REMOTE, FRAME_DATA, decode_frame};
 use crate::hub::{HubConfig, Tunnel, now_ms};
+use crate::throttle::{Meter, account_from_canonical};
 
 pub const PHONE_TUNNEL_PATH: &str = "/phone-tunnel";
 pub const LEASE_MS: u64 = 60_000;
@@ -1497,15 +1498,35 @@ enum Job {
     Recheck,
 }
 
+/// Phone→visitor bytes (a call's audio back to the caller, a bare-name page) count toward the phone owner's
+/// allowance, as box→visitor bytes do; the visitor→phone leg is counted in `pipe_counted`. Returns the over-quota wait.
+fn meter_downlink(
+    meter: Option<&dyn Meter>,
+    tunnel: &Tunnel,
+    apex: &str,
+    bytes: usize,
+) -> Duration {
+    let Some(m) = meter else {
+        return Duration::ZERO;
+    };
+    let account = tunnel
+        .pod_canonical()
+        .and_then(|pc| account_from_canonical(&pc, apex));
+    m.add(account.as_deref(), bytes);
+    m.throttle_delay(account.as_deref(), bytes)
+}
+
 /// One `/phone-tunnel` WebSocket until it closes.
 pub async fn run_phone_tunnel<S>(
     ws: WebSocketStream<S>,
     routes: PhoneRoutes,
     cfg: Arc<HubConfig>,
     client: String,
+    meter: Option<Arc<dyn Meter>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let apex = cfg.apex.clone();
     let tunnel = Tunnel::new(cfg);
     let (tx, mut rx) = mpsc::unbounded_channel::<PhoneOut>();
     let session = routes.attach(Arc::clone(&tunnel), tx.clone(), &client);
@@ -1592,7 +1613,13 @@ pub async fn run_phone_tunnel<S>(
                     payload,
                     consumed,
                 } if consumed == b.len() => match frame_type {
-                    FRAME_DATA => tunnel.deliver(stream_id, payload.to_vec()).await,
+                    FRAME_DATA => {
+                        tunnel.deliver(stream_id, payload.to_vec()).await;
+                        let wait = meter_downlink(meter.as_deref(), &tunnel, &apex, payload.len());
+                        if !wait.is_zero() {
+                            tokio::time::sleep(wait).await;
+                        }
+                    }
                     FRAME_CLOSE | FRAME_CLOSE_REMOTE => {
                         tunnel.remote_close(stream_id, false);
                     }
@@ -1666,6 +1693,31 @@ mod tests {
 
     const VECTORS: &str =
         include_str!("../../../../packages/protocol/test-vectors/phone-route/vectors.json");
+
+    #[test]
+    fn phone_to_visitor_bytes_count_for_the_phone_owner() {
+        use crate::throttle::LocalMeter;
+        let m = LocalMeter::new(1_000_000.0).unwrap();
+        let cfg = Arc::new(HubConfig::default());
+        let apex = cfg.apex.clone();
+        let t = Tunnel::new(cfg);
+        assert_eq!(
+            meter_downlink(Some(&m), &t, &apex, 500),
+            Duration::ZERO,
+            "no name held yet"
+        );
+        assert_eq!(m.total("alice"), 0);
+        t.set_pod_canonical(Some(format!("alice.{apex}")));
+        meter_downlink(Some(&m), &t, &apex, 700);
+        meter_downlink(Some(&m), &t, &apex, 300);
+        assert_eq!(m.total("alice"), 1_000);
+        m.set_over_quota("alice", true);
+        assert!(
+            !meter_downlink(Some(&m), &t, &apex, 2_000_000).is_zero(),
+            "over quota: slowed"
+        );
+        assert_eq!(meter_downlink(None, &t, &apex, 700), Duration::ZERO);
+    }
 
     #[test]
     fn relay_limits_agree_with_typescript() {

@@ -543,10 +543,10 @@ CA_ENDORSEMENT_ENFORCE = "true"
 # still route to Hetzner by server-ID shape. See docs/sample-users.md §17.
 DEMO_CLOUD_PROVIDER = "upcloud"
 UPCLOUD_ZONE = "de-fra1"
-UPCLOUD_PLAN = "STARTER-2xCPU-4GB"
+UPCLOUD_PLAN = "STARTER-1xCPU-2GB"
 # Debian 13 (Trixie): 0.3 boxes need OpenSSL 3.5+ to check the artifact's ML-DSA half (Bookworm has 3.0).
 UPCLOUD_TEMPLATE = "01000000-0000-4000-8000-000020080100"
-UPCLOUD_STORAGE_GB = "30"
+UPCLOUD_STORAGE_GB = "20"
 # The DNS broker (apps/dns-broker, 0.4 item F6): with DNS_BROKER_URL here and the DNS_BROKER_SECRET
 # secret, the issuance service writes its _acme-challenge TXT records through the broker (POST /service,
 # challenge records only) and the reap route reads the zone through it. Release step 20 deploys the

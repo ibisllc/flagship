@@ -363,12 +363,13 @@ fn phone_tunnel(app: &Arc<HttpApp>, mut req: Request<Incoming>, client: &str) ->
         .max_frame_size(Some(2 * crate::frame::MAX_FRAME_PAYLOAD + 64));
     let on_upgrade = hyper::upgrade::on(&mut req);
     let client = client.to_owned();
+    let meter = app.hub.meter.clone();
     tokio::spawn(async move {
         let _slot = slot;
         if let Ok(up) = on_upgrade.await {
             let ws = WebSocketStream::from_raw_socket(TokioIo::new(up), Role::Server, Some(ws_cfg))
                 .await;
-            crate::phone::run_phone_tunnel(ws, routes, cfg, client).await;
+            crate::phone::run_phone_tunnel(ws, routes, cfg, client, meter).await;
         }
     });
     let mut r = Response::new(Full::new(Bytes::new()));

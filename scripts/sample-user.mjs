@@ -328,6 +328,10 @@ export async function runCreate(deps, username, flags) {
     stderr.write(`[create] polling timed out: ${pollResult.reason}\n`);
     return 1;
   }
+  // A recreated demo starts with no voi.ci page, so its Social page would read "Not public" until the example is
+  // published again. Publish it here; a failure is reported but doesn't fail the create (`example-page` retries it).
+  const pageCode = await runExamplePage({ ...deps, stdout: stderr }, username);
+  if (pageCode !== 0) stderr.write(`[create] the example page wasn't published; run: example-page ${username}\n`);
   stdout.write(
     JSON.stringify({
       username,

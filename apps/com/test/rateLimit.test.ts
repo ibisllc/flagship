@@ -38,8 +38,12 @@ describe("rateLimit — endpoint detection", () => {
     expect(endpointFor("POST", "/api/server/register")).toBe("server-register");
     expect(endpointFor("POST", "/api/account/name-change")).toBe("name-dibs");
     expect(endpointFor("POST", "/api/account/name-change/quote")).toBe("name-change-quote");
-    expect(endpointFor("GET", "/api/recovery/by-username/abc123")).toBe("recovery-by-username");
+    // The metadata GET has its own budget; the passphrase-gated fetch and the DELETE share the guessing budget.
+    expect(endpointFor("GET", "/api/recovery/by-username/abc123")).toBe("recovery-meta");
     expect(endpointFor("DELETE", "/api/recovery/by-username/abc123")).toBe("recovery-by-username");
+    expect(endpointFor("POST", "/api/recovery/by-username/abc123/fetch")).toBe("recovery-by-username");
+    expect(endpointFor("POST", "/api/recovery/by-username/abc123")).toBeNull();
+    expect(extractUsernameHash("/api/recovery/by-username/abc123")).toBe("abc123");
     // SEC-REPAIR-001: the passkey challenge has its own budget, keyed by the same account.
     expect(endpointFor("POST", "/api/recovery/by-username/abc123/challenge")).toBe("recovery-challenge");
     expect(extractUsernameHash("/api/recovery/by-username/Alice/challenge")).toBe("alice");
@@ -277,6 +281,77 @@ describe("rateLimit — checkRateLimit", () => {
     }
   });
 
+  it("lets the metadata GETs of an app's Home through without spending the recovery attempts", async () => {
+    const c = clock();
+    const { ns } = memoryRateLimits({ now: c.now });
+    const env: RateLimitEnv = { RATE_LIMITS: ns };
+    const ip = "203.0.113.7";
+    for (let i = 0; i < 6; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip, usernameHash: "owner" })).limited).toBe(false);
+      c.advance(60);
+    }
+    expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "owner" })).limited).toBe(false);
+  });
+
+  it("keeps the recovery-meta budget generous but bounded (30 an hour per account)", async () => {
+    const c = clock();
+    const { ns } = memoryRateLimits({ now: c.now });
+    const env: RateLimitEnv = { RATE_LIMITS: ns };
+    for (let i = 0; i < 30; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: `10.9.0.${i}`, usernameHash: "m" })).limited).toBe(false);
+    }
+    const r = await checkRateLimit(env, { endpoint: "recovery-meta", ip: "10.9.1.1", usernameHash: "m" });
+    expect(r.limited).toBe(true);
+    if (r.limited) expect(r.axis).toBe("usernameHash");
+  });
+
+  it("still refuses the 4th recovery fetch for one account in 15 minutes", async () => {
+    const c = clock();
+    const { ns } = memoryRateLimits({ now: c.now });
+    const env: RateLimitEnv = { RATE_LIMITS: ns };
+    for (let i = 0; i < 3; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip: "1.2.3.4", usernameHash: "g" })).limited).toBe(false);
+      c.advance(60);
+    }
+    const fourth = await checkRateLimit(env, { endpoint: "recovery-by-username", ip: "1.2.3.4", usernameHash: "g" });
+    expect(fourth.limited).toBe(true);
+    if (fourth.limited) expect(fourth.axis).toBe("usernameHash");
+  });
+
+  it("a request refused on one axis spends nothing on the others", async () => {
+    const c = clock();
+    const { ns } = memoryRateLimits({ now: c.now });
+    const env: RateLimitEnv = { RATE_LIMITS: ns };
+    const ip = "198.51.100.1";
+    // Fill one account's 3-per-15-minutes window.
+    for (let i = 0; i < 3; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "full" })).limited).toBe(false);
+    }
+    // 20 refused tries at that account from the same network: the network's hourly budget (10) must not drain.
+    for (let i = 0; i < 20; i++) {
+      c.advance(5);
+      const r = await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "full" });
+      expect(r.limited).toBe(true);
+      if (r.limited) expect(r.axis).toBe("usernameHash");
+    }
+    // The network spent only its 3 passes: 7 more accounts still get through within the hour.
+    for (let i = 0; i < 7; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: `other-${i}` })).limited).toBe(false);
+    }
+    const eleventh = await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "other-x" });
+    expect(eleventh.limited).toBe(true);
+    if (eleventh.limited) expect(eleventh.axis).toBe("ip");
+    // ... and the other way round: refused on the network's budget, the fresh account keeps all 3 of its tries.
+    c.advance(3600);
+    for (let i = 0; i < 10; i++) await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: `fill-${i}` });
+    const byIp = await checkRateLimit(env, { endpoint: "recovery-by-username", ip, usernameHash: "fresh" });
+    expect(byIp.limited).toBe(true);
+    if (byIp.limited) expect(byIp.axis).toBe("ip");
+    for (let i = 0; i < 3; i++) {
+      expect((await checkRateLimit(env, { endpoint: "recovery-by-username", ip: `192.0.2.${i}`, usernameHash: "fresh" })).limited).toBe(false);
+    }
+  });
+
   it("refuses secret-guessing endpoints when the counter is unreachable, passes the rest", async () => {
     const { ns } = memoryRateLimits({ fail: true });
     const env: RateLimitEnv = { RATE_LIMITS: ns };
@@ -287,6 +362,8 @@ describe("rateLimit — checkRateLimit", () => {
         expect(r.limited, endpoint).toBe(true);
       }
       expect((await checkRateLimit(env, { endpoint: "username-claim", ip: "1.2.3.4" })).limited).toBe(false);
+      // The metadata GET gates no secret: a counter outage must not lock an owner out of Home.
+      expect((await checkRateLimit(env, { endpoint: "recovery-meta", ip: "1.2.3.4", usernameHash: "u" })).limited).toBe(false);
     } finally {
       err.mockRestore();
     }
@@ -577,12 +654,28 @@ describe("rateLimit — wired into route()", () => {
     expect(calls).toContain("re-pair-veto|ipSubject|1.2.3.4|users:alice");
   });
 
-  it("rate-limits the recovery endpoint (GET, pre-auth path with usernameHash axis)", async () => {
-    const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-by-username|usernameHash|"));
-    const env = makeEnv(ns);
+  it("rate-limits the recovery metadata GET on its own budget", async () => {
+    const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-meta|usernameHash|"));
     const r = await route(
       new Request("https://flagshipserver.com/api/recovery/by-username/abc", {
         headers: { "cf-connecting-ip": "1.2.3.4" },
+      }),
+      makeEnv(ns),
+    );
+    expect(r.status).toBe(429);
+    const body = JSON.parse(await r.text());
+    expect([body.endpoint, body.limit]).toEqual(["recovery-meta", "usernameHash"]);
+    expect(calls.some((k) => k.startsWith("recovery-by-username|"))).toBe(false);
+  });
+
+  it("rate-limits the recovery fetch (POST, pre-auth path with usernameHash axis)", async () => {
+    const { ns, calls } = makeCounters((key) => !key.startsWith("recovery-by-username|usernameHash|"));
+    const env = makeEnv(ns);
+    const r = await route(
+      new Request("https://flagshipserver.com/api/recovery/by-username/abc/fetch", {
+        method: "POST",
+        body: "{}",
+        headers: { "cf-connecting-ip": "1.2.3.4", "content-type": "application/json" },
       }),
       env,
     );

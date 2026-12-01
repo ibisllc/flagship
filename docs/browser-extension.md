@@ -2,8 +2,7 @@
 
 Built in 0.4 (journal F16, owner 2026-11-14), Firefox only. Code: `apps/browser-extension-firefox/` (README there for
 loading, testing and building). The earlier build-decision design, with the full motivation and threat-model argument,
-is on branch `feat/browser-extension` (`git show feat/browser-extension:docs/browser-extension.md`); this page is what
-was built.
+is kept in `docs/archive/browser-extension-design-2026-06.md` (its branch is retired); this page is what was built.
 
 ## As built
 
@@ -68,3 +67,18 @@ drafts, to be reviewed with the rest).
 * Strict (quantum-safe) servers: the extension verifies the classical Ed25519 signature of the report only.
 * The phone pairs one server per scan; pair each server separately.
 * Not run yet against a live box or a real phone.
+
+## Ideas from the original design, not built
+
+From `docs/archive/browser-extension-design-2026-06.md` §3 and §7, for a later version:
+
+* **Chrome / Edge:** no port. Chrome MV3 has no blocking `webRequest` and never had `getSecurityInfo()`, so an
+  extension cannot read a page's leaf certificate there; the only way is a native-messaging helper, which breaks the
+  no-binary, key-light model (w3c/webextensions#882 proposes a `securityInfo` API). A Chrome build could offer knock
+  detection alone and must say "not pinned" plainly.
+* **Maintainer-trust warning:** surface the control-server blessing failure (the webapp's `serverTrust.js` check) in
+  the same warning bar as a pin failure.
+* **Paste a link in the popup** ("Scan a code or enter a link"), for a phone with no scanner at hand.
+* **Toolbar badge** that turns green only while the current tab's pin verified, so the property is visible.
+* Kept out on purpose: a launcher of the owner's servers (belongs in the webapp: no host permissions) and any
+  password or credential autofill (the extension must never hold secrets).

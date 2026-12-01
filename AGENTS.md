@@ -268,12 +268,15 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
   iOS ringing from a TestFlight/App Store build, the photo picker and onboarding on real devices.
 - Switched off on purpose at launch: `STRIPE_BANK_TRANSFER` (Business batches by bank transfer; sandbox test first),
   marketplace (`MARKETPLACE = "off"`, 0.5). Delete the retired prod secret `ADAPTER_REVIEW_ANTHROPIC_KEY`.
-- Owner question: should call traffic count toward the data allowance (today only phone-to-caller bytes are metered)?
+- Call traffic counts toward the data allowance (owner, 2026-11-29): decided and on `main` (the Rust relay now
+  counts the phone→caller leg too, charged to the phone's owner and slowed like box traffic once over quota; it
+  counted only caller→phone, the TS relay both). Waits for a `.services` relay deploy (quiet hours). Open: a throttled
+  account's calls share its 256 kbit/s bucket with its other traffic (a call is ~7 kB/s each way, ~50 MB an hour).
 - Repo convergence (2026-11-29, Chromebook): the 81 `0.4/*` branches and the merged `fix/remote-sas` and
   `fix/egress-companion` are archived under `refs/archive/2026-11-29/` and deleted (their work is on `main`; only
   cloud reports and a Chrome TURN harness (`0.4/ice-fix`) were not). `gym` is the live gym branch (rebased by
-  `gym-refresh.sh`); `gym-0.4` is stale but alone holds the separate Flagship Gym iOS app (3 commits): port them onto
-  `gym`, then retire `gym-0.4`. Left: the Mac's checkouts and worktrees on `main`.
+  `gym-refresh.sh`); the separate Flagship Gym iOS app was ported from `gym-0.4` onto `gym` (2026-11-30;
+  the CA lease pin empty, the release pin the gym's own key), so `gym-0.4` can be retired. Left: the Mac's checkouts and worktrees on `main`.
 - 0.5 scope: `docs/release-0.5-list.md`.
 - 2026-11-24, low-order Ed25519 keys (external report, Low), phase 1 live: `8fd77a2b7`, `.com` deployed with webapp
   shell **v258** (signed). `edSync` refuses small-order and non-canonical keys before any verify, `.com` refuses them
@@ -1746,11 +1749,15 @@ published (not CI) appliance, the Android fixes landed after `eb08dcdc4`.
 switched off until 0.5** (owner, 2026-11-19): `"marketplace": false` in `release/version.json` (carried by
 `check-versions.mjs --write` to the webapp, iOS and Android, which hide every entry point) and `MARKETPLACE = "off"` on
 `.com` (its public routes answer 404 `marketplace-off`); the website has no marketplace page. Turning it on is in
-`docs/release-0.5-list.md`; `feat/browser-extension` (a design doc)
-is superseded by the Firefox extension built on `release/0.4`; `gym-0.4` (= `release/0.4` + the gym seams) replaces
-`gym` now that 0.4 is on `main`. Not rebased, each conflicts with `release/0.4`: `feat/other-os-installers` (18 files, the
-preseed engine and its vectors), `alpine` (31), `feat/retail` (39; mostly superseded by the 0.4 retail build). Rebase
-them onto `main` (0.4 has landed), smallest first, one per session.
+`docs/release-0.5-list.md`.
+
+**Branches on 2026-11-30 (owner):** only `main`, `release/0.5`, `gym` and the two parked installer branches remain.
+`alpine` and `feat/other-os-installers` were rebased onto `main` (0 behind; Debian preseed vectors byte-identical to
+`main`'s; the Mac/Windows Studio code not compiled on Linux). Retired and deleted, every tip kept under
+`refs/archive/2026-11-30/`: `release/0.4`, `feat/dibs-0.5`, `fix/meter-phone-downlink`, `gym-0.4`, the four branches
+folded into 0.4, `feat/retail` (its kept ideas are on `main`, triaged in `docs/retail-box-setup.md` §13.1; the NFC code
+is in the archive), `feat/browser-extension` (design kept in `docs/archive/browser-extension-design-2026-06.md`, unbuilt
+ideas in `docs/browser-extension.md`) and `feat/chromebook-fit` (phone USB burn, all on `main` since 0.3).
 
 All rebased onto `main` 2026-10-16 (the earlier tips are kept as
 `backup/<slug>-pre-rebase-<date>`; `main` has moved since, so they are behind again). `scripts/rebase-features.sh` reports
@@ -1823,8 +1830,7 @@ Not compiled since the rebase: the iOS and Android code on any branch.
   LUKS burn passphrase constant is removed from those paths but they are
   UNTESTED (see `OTHER-OS-INSTALLERS.md` on the branch). Rebase onto `main`
   when it moves; nothing on `main` depends on it.
-- **`feat/retail`** (NFC box), **`feat/browser-extension`**, **`alpine`** (parked
-  installer), **`gym`** (main + the gym trust pin and app adoption seams; kept
+- **`alpine`** (parked installer), **`gym`** (main + the gym trust pin and app adoption seams; kept
   current by `scripts/gym-refresh.sh`; run its live account-recovery spec).
 
 ### Pricing decisions (owner, 2026-10-09)
