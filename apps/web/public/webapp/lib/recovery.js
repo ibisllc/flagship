@@ -243,17 +243,17 @@ export async function recoverFromCloud(username) {
   // profileIdFromCloudName(username) — the SAME profile the recovered UMK lands
   // under in the takeover flow — so the two records stay together.
   // Best-effort: a legacy escrow (UMK alone) simply has no admin root to store.
+  // Never silent: one retry, then the import waits in memory for {@link retryAdminKeyImport} and the caller says so.
+  pendingAdminKeyImport = null;
   if (Array.isArray(result.adminRootSeed) && result.adminRootSeed.length === 32) {
-    await persistRecoveredAdminRoot({
-      umkSeed: seed,
-      adminRootSeed: new Uint8Array(result.adminRootSeed),
-      username,
-    });
+    const args = { umkSeed: seed, adminRootSeed: new Uint8Array(result.adminRootSeed), username };
+    if (!(await importAdminKey(args))) pendingAdminKeyImport = args;
   }
   // On an account that pins an admin root `.com` holds the escrowed copy back: ask for it now, while the recovery
   // proof is fresh; it comes back after the wait (docs/account-key-rotation.md "Lost the device that held the admin
   // key"). Best effort: Trusted devices offers it again.
   lastAdminKeyRecovery = null;
+  adminKeyRecoveryNotStarted = false;
   if (result.adminRootHeldBack === true && Array.isArray(result.adminRootWrapKey) && result.adminRootWrapKey.length === 32 && lastRecoveryProof) {
     try {
       const { beginAdminKeyRecovery } = await import("./adminKeyRecovery.js");
@@ -266,9 +266,57 @@ export async function recoverFromCloud(username) {
       });
     } catch (e) {
       console.warn("[recovery] admin key recovery not started", e?.code ?? e?.message ?? e);
+      adminKeyRecoveryNotStarted = true;
     }
   }
   return seed;
+}
+
+let pendingAdminKeyImport = null;
+let adminKeyRecoveryNotStarted = false;
+
+async function importAdminKey(args, persist = persistRecoveredAdminRoot) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await persist(args);
+      return true;
+    } catch (e) {
+      console.warn("[recovery] admin key import failed", e?.message ?? e);
+    }
+  }
+  return false;
+}
+
+/** True when the last cloud recovery brought the admin key back but this browser could not store it. */
+export function adminKeyImportFailed() {
+  return pendingAdminKeyImport !== null;
+}
+
+/** Store the admin key the last recovery could not. Resolves true once it is stored. */
+export async function retryAdminKeyImport({ persist } = {}) {
+  if (!pendingAdminKeyImport) return true;
+  if (!(await importAdminKey(pendingAdminKeyImport, persist))) return false;
+  pendingAdminKeyImport.adminRootSeed.fill(0);
+  pendingAdminKeyImport = null;
+  return true;
+}
+
+/** Drop a failed import the owner chose not to retry (the key stays in cloud recovery). */
+export function forgetAdminKeyImport() {
+  pendingAdminKeyImport?.adminRootSeed.fill(0);
+  pendingAdminKeyImport = null;
+}
+
+/** True once when the last recovery could not ask for the admin key `.com` holds back. */
+export function takeAdminKeyRecoveryNotStarted() {
+  const v = adminKeyRecoveryNotStarted;
+  adminKeyRecoveryNotStarted = false;
+  return v;
+}
+
+/** Test seam: what the last recovery left. */
+export function setPendingAdminKeyImportForTests(args) {
+  pendingAdminKeyImport = args;
 }
 
 let lastAdminKeyRecovery = null;

@@ -4267,5 +4267,10 @@
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。",
   "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。",
   "Account name or pairing link": "アカウント名またはペアリングリンク",
-  "Settings → Trusted devices → Add a device": "「設定」→「信頼済みデバイス」→「デバイスを追加」"
+  "Settings → Trusted devices → Add a device": "「設定」→「信頼済みデバイス」→「デバイスを追加」",
+  "Your admin key wasn't restored": "管理者キーを復元できませんでした",
+  "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "アカウントは戻りましたが、このブラウザはクラウド復旧から管理者キーを保存できませんでした。保存できるまで、デバイスやサーバーの追加や管理者設定の変更はできません。",
+  "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "管理者キーはクラウド復旧に残っています。このブラウザに取り込むには、もう一度このアカウントを復旧してください。",
+  "Admin key restored.": "管理者キーを復元しました。",
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "管理者キーの要求を開始できませんでした。「信頼済みデバイス」を開いて、もう一度要求してください。"
 }

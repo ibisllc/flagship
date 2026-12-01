@@ -4267,5 +4267,10 @@
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "La récupération nécessite votre phrase secrète de récupération et votre clé d’accès. Si la clé de votre compte a changé depuis sa configuration, il y a 3 jours d’attente.",
   "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "La protection par code ajoute à la récupération un code d’une app d’authentification. Elle est utile si ce compte est utilisé sur des appareils partagés ou d’entreprise.",
   "Account name or pairing link": "Nom du compte ou lien d’association",
-  "Settings → Trusted devices → Add a device": "Réglages → Appareils de confiance → Ajouter un appareil"
+  "Settings → Trusted devices → Add a device": "Réglages → Appareils de confiance → Ajouter un appareil",
+  "Your admin key wasn't restored": "Votre clé d'administration n'a pas été restaurée",
+  "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Votre compte est de retour, mais ce navigateur n'a pas pu enregistrer votre clé d'administration depuis la récupération dans le cloud. Tant que ce n'est pas fait, il ne peut pas ajouter d'appareils ni de serveurs, ni modifier les réglages d'administration.",
+  "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "Votre clé d'administration reste dans la récupération dans le cloud. Récupérez à nouveau ce compte pour l'amener dans ce navigateur.",
+  "Admin key restored.": "Clé d'administration restaurée.",
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "La demande de votre clé d'administration n'a pas démarré. Ouvrez Appareils de confiance pour la redemander."
 }

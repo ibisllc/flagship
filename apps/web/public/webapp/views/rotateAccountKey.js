@@ -13,6 +13,7 @@ import { controlApex } from "../lib/apex.js";
 import { strictInForce } from "../lib/assurancePolicy.js";
 import { isAdminRootKey } from "../lib/keyCustody.js";
 import { hasCloudRecovery } from "../lib/recovery.js";
+import { settleOwnDevice } from "../lib/recoveredDevice.js";
 import { bytesToHex, deriveAccountDeviceSeedFromSeed, persistAccountDeviceSeed } from "../keystore.js";
 import { fetchDecryptedDirectory, updateSelfDisplayName } from "../lib/accountDirectory.js";
 import {
@@ -21,7 +22,6 @@ import {
   fetchServerKeyStatuses,
   migrateDerivedDeviceKey,
   planRotation,
-  registerSelfDevice,
   rotationComplete,
   rotationProgress,
   runRotation,
@@ -145,11 +145,9 @@ export async function directoryWithSelf() {
     if (directory) return directory;
     return fetchDecryptedDirectory();
   }
-  const res = await registerSelfDevice({ session, profile }, {
-    deriveAccountDeviceSeed: deriveAccountDeviceSeedFromSeed,
-    signWithIrk: async (bytes) => new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, session.irk.privateKey, bytes)),
-  }).catch(() => "failed");
-  if (res !== "registered" && directory) return directory;
+  // Settle which device this browser is (keep, adopt its earlier entry, or register once), never a new one each time.
+  const res = await settleOwnDevice({ session, profile }).catch(() => ({ state: "unavailable" }));
+  if ((res.state === "unavailable" || res.state === "confirmed") && directory) return directory;
   return fetchDecryptedDirectory();
 }
 

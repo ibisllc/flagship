@@ -37,6 +37,7 @@ import {
   upkeepAdminRootPin,
 } from "./accountKeyChange.js";
 import { rememberAdminGrant } from "./adminByGrant.js";
+import { settleOwnDevice } from "./recoveredDevice.js";
 import { rolloverProgress, runIdentityRollovers } from "./identityRollover.js";
 import { isAdminRootKey } from "./keyCustody.js";
 import { tr } from "./i18n.js";
@@ -261,11 +262,14 @@ export function runAccountKeyUpkeep({ force = false, deps: overrides = {} } = {}
   lastRun = Date.now();
   running = (async () => {
     const session = getSession();
-    const profile = getActiveProfile();
+    let profile = getActiveProfile();
     if (!(session?.umk instanceof Uint8Array) || !profile?.accountId || profile.demoServer) return "locked";
     const deps = accountKeyDeps(overrides);
     let state = "current";
     try {
+      // Which device of the account this browser is, before anything signs as it (lib/recoveredDevice.js).
+      await (deps.settleDevice ?? settleOwnDevice)({ session, profile }).catch(() => null);
+      profile = getActiveProfile();
       await resumePendingRotation({ session, profile }, deps);
       // Re-keys `.com` has not taken yet (a network failure after a change this browser made).
       await flushServerRekeys(String(profile.accountId).toLowerCase()).catch(() => null);

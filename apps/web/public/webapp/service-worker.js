@@ -662,6 +662,7 @@
 //  v289: Connect to an existing account takes an account name or a pairing link in one field (v288 is taken by
 //        another branch).
 //  v291: The /join and /remote links carry their relay session in the fragment (v290 is taken by another branch).
+//        A recovered browser settles which device of the account it is (precaches lib/recoveredDevice.js).
 const SHELL_VERSION = "v291";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
@@ -832,6 +833,7 @@ const OPTIONAL_SHELL = [
   "/lib/identityRollover.js",
   "/lib/adminKeyRecovery.js",
   "/lib/accountKeyChange.js",
+  "/lib/recoveredDevice.js",
   "/lib/accountKeyRotation.js",
   "/lib/addServerGate.js",
   "/lib/adminRootRotation.js",

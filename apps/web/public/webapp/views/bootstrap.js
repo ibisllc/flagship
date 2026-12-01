@@ -17,7 +17,15 @@ import { $, registerView, currentViewId, show } from "../lib/router.js";
 import { markVoiciIntroPending } from "../lib/voiciIntro.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { inlineConfirm, inlinePrompt, inlineSuggestUsername } from "../lib/modal.js";
-import { recoverFromCloud, takeRecoveryProof } from "../lib/recovery.js";
+import {
+  adminKeyImportFailed,
+  forgetAdminKeyImport,
+  recoverFromCloud,
+  retryAdminKeyImport,
+  takeAdminKeyRecoveryNotStarted,
+  takeRecoveryProof,
+} from "../lib/recovery.js";
+import { rememberFormerDeviceId, settleOwnDevice } from "../lib/recoveredDevice.js";
 import {
   activateDemoAccount,
   classifyResolution,
@@ -27,7 +35,7 @@ import { accessOptions } from "../lib/accountAccess.js";
 import { CONNECT_BAD_LINK, readConnectField } from "../lib/connectAccount.js";
 import { loginRealAccount } from "../lib/loginTakeover.js";
 import { openAccount } from "../lib/openAccount.js";
-import { addProfile } from "../lib/profiles.js";
+import { addProfile, getActiveProfile, loadProfiles } from "../lib/profiles.js";
 import { unlockSession, getSession, lockSession } from "../lib/state.js";
 import { controlApex } from "../lib/apex.js";
 import { toast } from "../lib/toast.js";
@@ -467,6 +475,9 @@ async function recoverRealAccount(resolution) {
           const pub = await fetchRegisteredIrkPub(u, { baseUrl: controlApex() }).catch(() => null);
           return pub ? findRegisteredIrk(seed, pub) : null;
         },
+        // The id this browser held for the account before stays evidence: the device settle adopts it if its
+        // entry is still live, instead of registering another device (docs/multi-device.md "A recovered device").
+        rememberFormerDevice: (u) => rememberFormerDeviceId(u, loadProfiles().profiles.find((p) => p.cloudName === u)?.deviceId),
         addProfile: (profile) => addProfile(profile),
         dispatchInitialView,
         setUsername: (u) => profileSet("username", u),
@@ -474,10 +485,40 @@ async function recoverRealAccount(resolution) {
     });
     if (result.outcome === "takeover") {
       toast(tr("Taking over {0} — you're now the admin device", username), "ok");
+      await settleOwnDevice({ session: getSession(), profile: getActiveProfile() }).catch(() => null);
+      await reportAdminKeyImport();
     }
   } catch (e) {
     toast(failureText(e, tr("Couldn't take over {0}: ", username)), "err");
   }
+}
+
+/** A recovery that brought the admin key back but couldn't store it says so, and offers to try again. */
+export async function reportAdminKeyImport(deps = {}) {
+  const confirm = deps.confirm ?? inlineConfirm;
+  const retry = deps.retry ?? retryAdminKeyImport;
+  while ((deps.failed ?? adminKeyImportFailed)()) {
+    const again = await confirm({
+      title: tr("Your admin key wasn't restored"),
+      message: tr("Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings."),
+      okLabel: tr("Try again"),
+      cancelLabel: tr("Later"),
+    });
+    if (!again) {
+      (deps.forget ?? forgetAdminKeyImport)();
+      toast(tr("Your admin key stays in cloud recovery. Recover this account again to bring it to this browser."), "warn");
+      return "later";
+    }
+    if (await retry()) {
+      toast(tr("Admin key restored."), "ok");
+      return "restored";
+    }
+  }
+  if ((deps.notStarted ?? takeAdminKeyRecoveryNotStarted)()) {
+    toast(tr("Asking for your admin key didn't start. Open Trusted devices to ask again."), "warn");
+    return "not-started";
+  }
+  return "none";
 }
 
 export function initBootstrapView() {

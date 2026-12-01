@@ -443,7 +443,9 @@ export async function runTakeover(resolution, deps) {
     rePair = await initiateRePair({ ...initiateArgs, totpProof: proof });
   }
 
-  // 5 — mint an account-scoped opaque identity for this membership, with a random device key.
+  // 5 — mint an account-scoped opaque identity for this membership, with a random device key. The id this browser
+  //     held before is kept as evidence, so the device settle can adopt its entry instead of adding a device.
+  if (typeof deps.rememberFormerDevice === "function") deps.rememberFormerDevice(username);
   const deviceId = generateDeviceId();
   if (typeof deps.ensureDeviceSeed === "function") await deps.ensureDeviceSeed(seed, username, deviceId);
   else await ensureRandomAccountDeviceSeed(seed, username, deviceId);

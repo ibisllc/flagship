@@ -97,8 +97,9 @@ platform. Tracked as **B7** (iOS) and **C7** (Android).
 
 ## A recovered device
 
-A phone that comes back through cloud recovery holds the account key, but which device of the account it is must be
-settled before it signs anything as one (iOS `RecoveredDeviceAdoption`, Android `core/RecoveredDeviceAdoption`). At
+A phone or browser that comes back through cloud recovery holds the account key, but which device of the account it
+is must be settled before it signs anything as one (iOS `RecoveredDeviceAdoption`, Android
+`core/RecoveredDeviceAdoption`, webapp `lib/recoveredDevice.js`). At
 an unlock whose device id `.com` never confirmed, and right after a recovery, it reads the account's device book
 (`GET /api/users/:u/device-grants`) with a read token the account key mints (an unregistered device can't mint one
 with its own key), then, in order:
@@ -114,6 +115,10 @@ with its own key), then, in order:
 The settled id is saved and marked confirmed, so a cold start never registers another device. A derived key alone
 never adopts another id: a member device that never moved off its derived key would match too, and two phones would
 share one entry. If the device book can't be read, nothing is registered until the next unlock.
+
+The webapp runs steps 1, 2 and 4 (no admin-root re-key of a lost key yet): after a takeover, at each account-key
+upkeep and before a key change lists devices; the id a takeover replaced is its evidence for step 2. On all three, a
+recovery that brings the admin key back but cannot store it retries once, then says so and offers to try again.
 
 **Sign-out** erases the device's stored account key (a key left on a signed-out phone, possibly admin-scoped, could
 still sign as a registered device) and keeps only the opaque device id, which is what step 3 uses.

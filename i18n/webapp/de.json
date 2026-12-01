@@ -4267,5 +4267,10 @@
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "Für die Wiederherstellung brauchst du deine Wiederherstellungs-Passphrase und deinen Passkey. Hat sich dein Kontoschlüssel seit der Einrichtung geändert, gilt eine Wartezeit von 3 Tagen.",
   "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "Der Codeschutz ergänzt die Wiederherstellung um einen Code aus einer Authentifizierungs-App. Das lohnt sich, wenn dieses Konto auf gemeinsam genutzten oder Firmengeräten verwendet wird.",
   "Account name or pairing link": "Kontoname oder Kopplungslink",
-  "Settings → Trusted devices → Add a device": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen"
+  "Settings → Trusted devices → Add a device": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen",
+  "Your admin key wasn't restored": "Dein Admin-Schlüssel wurde nicht wiederhergestellt",
+  "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Dein Konto ist zurück, aber dieser Browser konnte deinen Admin-Schlüssel aus der Cloud-Wiederherstellung nicht speichern. Bis dahin kann er keine Geräte oder Server hinzufügen und keine Admin-Einstellungen ändern.",
+  "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "Dein Admin-Schlüssel bleibt in der Cloud-Wiederherstellung. Stelle dieses Konto erneut wieder her, um ihn in diesen Browser zu holen.",
+  "Admin key restored.": "Admin-Schlüssel wiederhergestellt.",
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "Die Anfrage nach deinem Admin-Schlüssel wurde nicht gestartet. Öffne Vertrauenswürdige Geräte, um erneut zu fragen."
 }

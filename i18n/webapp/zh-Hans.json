@@ -4267,5 +4267,10 @@
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "恢复需要你的恢复密码短语和通行密钥。如果设置之后你的账户密钥变过，需要等待 3 天。",
   "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。",
   "Account name or pairing link": "账户名或配对链接",
-  "Settings → Trusted devices → Add a device": "“设置”→“受信任的设备”→“添加设备”"
+  "Settings → Trusted devices → Add a device": "“设置”→“受信任的设备”→“添加设备”",
+  "Your admin key wasn't restored": "你的管理员密钥未能恢复",
+  "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "你的账户已恢复，但此浏览器无法从云恢复中保存你的管理员密钥。在保存之前，它无法添加设备或服务器，也无法更改管理员设置。",
+  "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "你的管理员密钥仍保存在云恢复中。再次恢复此账户即可将其带到此浏览器。",
+  "Admin key restored.": "管理员密钥已恢复。",
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "未能开始请求你的管理员密钥。打开“受信任的设备”再请求一次。"
 }
