@@ -228,7 +228,7 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > when done. History up to 2026-10-10 is frozen verbatim in
 > `docs/archive/status-log-through-2026-10-10.md`; read it for the why behind
 > anything below. Keep this section short: it loads into every agent session.
-> Last updated **2026-11-27**.
+> Last updated **2026-12-01**.
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
@@ -236,7 +236,15 @@ When the owner says "post 0.4", "pre 0.5", "next release" or "start 0.5", or bot
 `docs/runbooks/post-0.4-store-listing.md` before anything else (API keys for direct upload, the screenshot fixes, the
 listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release preflight and vitest while it is OPEN.
 
-### Release 0.4 (shipped to `.com`, in store review, 2026-11-24)
+### Release 0.5 (in progress on `release/0.5`)
+
+Built on `release/0.5` (worktree `~/flagship-0.5`); scope and state per item in `docs/release-0.5-list.md`, user-facing
+summary in `docs/release-notes/0.5.md`. **Production deploys from `release/0.5` are paused** until the owner confirms
+his account repair. Webapp shell on the branch: v291 (v290 is the marketplace branch's). Gates before 0.5 ships: the store listing runbook below, the
+call matrix on the shipping libwebrtc pin (`docs/runbooks/pre-0.5-call-codec-tests.md`), the live gym round (the
+`rename` group decides the Settings rename).
+
+### Release 0.4 (live on `.com` and in both stores)
 
 **0.4 is on `main`** (`release/0.4` is an ancestor; `main` then gained only store-art commits). Product version
 **0.4 Beta**: iOS **1.3 (12)**, Android versionCode **16** (Wear 1000016), Studio 0.4.0, marketplace off
@@ -247,14 +255,12 @@ off in the China storefront, fixed fail-closed in 1.3 (10)). History, decisions 
 Live since 2026-11-23: `.com` with webapp shell **v257** (signed), D1 up to **0161**, box release `3079462b`
 endorsed (sequence 4) and release catalog v3 (`3079462b` at security version 3, 100% at once, no canary). Gym
 before shipping: gating 21, invites 16, update 9, one-list 6, fleet 12, choose-name 5/5 green. Store builds iOS 1.3 (12)
-and Android 16 submitted 2026-11-23 (owner); the owner releases them by hand after approval (managed publishing on
-Play). Steps and console tasks: `docs/runbooks/0.4-deploy-sheet.md`, `docs/runbooks/0.4-browser-tasks.md`
+and Android 16 are approved and live in both stores. Steps and console tasks: `docs/runbooks/0.4-deploy-sheet.md`, `docs/runbooks/0.4-browser-tasks.md`
 (B6/B7 App Store version + in-app purchases; Play products C2 unlock once versionCode 16 is on a testing track),
 `scripts/release.sh` (32 steps). Release notes `docs/release-notes/0.4.md`, blog `apps/web/public/blog/flagship-0-4.html`.
 
 Open after 0.4 (journal resume point and 2026-11-21/23 entries):
-- Store approval, then the owner releases; then the old-app update notice (signed `security-notice.mjs`), and the
-  0.3 leftovers: runtime manifest re-sign before ~2026-12-20, the demo server (journal P items).
+- The old-app update notice (signed `security-notice.mjs`), and the 0.3 leftovers: runtime manifest re-sign before ~2026-12-20, the demo server (journal P items).
 - Reporter emails for security reports F1, F3, F4 (drafts were in the session; F4's hall-of-fame credit pending).
 - **Boxes stayed on `05905b23` from 2026-11-23 to 2026-11-28 (found 2026-11-27).** The 0.4 endorsement of
   `4272f928` (catalog entry `3079462b`) had no PQ companion (`release.sh` committed only `.maintainers/endorsements`), so
