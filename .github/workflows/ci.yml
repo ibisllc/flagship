@@ -198,7 +198,8 @@ jobs:
   # the same set `npm run gym:locked` runs here.
   web-gym:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The full mock tier alone takes about 55 minutes on release branches.
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5

@@ -157,7 +157,7 @@ test.describe("gym webapp server page and Home leftovers", () => {
     // "Secure my account" goes to recovery, which says what cloud recovery is.
     await banner.locator("[data-ann-cta]").click();
     await expect(page.locator("#view-recovery")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator("#recovery-explainer")).toContainText("A passkey locks it");
+    await expect(page.locator("#recovery-explainer")).toContainText("a passkey, which your browser or password manager keeps, and a recovery passphrase");
 
     // Back on Home it's still there until put off; then the backup file card takes its place.
     await page.click('[data-tab-target="home"]');
