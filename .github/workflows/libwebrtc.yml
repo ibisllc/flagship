@@ -165,6 +165,10 @@ jobs:
           export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
           export CC_armv7_linux_androideabi="$CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER"
           export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+          # ring (quinn's crypto, in the overlay crate) builds C and needs the archiver too; the NDK ships only llvm-ar.
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export AR_armv7_linux_androideabi="$bin/llvm-ar"
+          export AR_x86_64_linux_android="$bin/llvm-ar"
           # 16 KB pages (Android 15+ devices and Play's requirement for new apps).
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           out="$RUNNER_TEMP/turn"
