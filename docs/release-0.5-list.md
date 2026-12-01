@@ -33,8 +33,10 @@ over once "let's start 0.5" is said.
    **Built 2026-11-30 (D6), not deployed** (`docs/plans-and-backup-offer.md` §10): backup policy v2 (`cluster`, vault
    flag), the box's cluster source and holder and vault uploader, `.com` vault routes behind `VAULT = "off"` (D1
    **0171**, S3-compatible bucket by presigned URLs, blocks by voucher, included space by blind tokens, the lapse
-   sweep), the webapp (shell v278). Phones only keep the vault flag and name the cluster policy. Needs D1 0171, a `.com`
-   deploy, an endorsed box release, a bucket and its secrets before `VAULT = "on"`; open items in §10.5.
+   sweep), the webapp (shell v278). D7 (2026-11-30): the webapp's Plan buys vault blocks and claims the included space
+   (shell v279); Android and iOS have the whole client side (cluster and vault choice, status, vault setup, Plan's vault
+   section, restore from a sibling or the vault), parity row `cluster-backup-vault`. Needs D1 0171, a `.com` deploy, an
+   endorsed box release, iOS/Android store builds, a bucket and its secrets before `VAULT = "on"`; open items in §10.5.
 4. **Community OHTTP relays** (owner, 2026-11-17): volunteers run relays, and a request picks one at random. Registered
    and health-checked, with Sybil limits. The rule from `docs/outbound-proxy.md` "Failure handling" still applies: if
    our infrastructure fails, the system keeps working.

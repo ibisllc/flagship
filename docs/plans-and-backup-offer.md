@@ -605,9 +605,23 @@ Not deployed, not run on a real box, phone or bucket.
   (shown only while `.com` names vault keys), cluster and vault status, an admin device setting a server's vault slot up,
   and Restore from backup's "From my other servers" and "From Flagship Vault", which fetch the copy and run the
   ordinary import (the vault copy's padding trimmed to the sizes its metadata names).
-- **Open**: on Android and iOS, choosing cluster or the vault, their status, the vault setup, included space and block
-  purchases, and the restore entry points (they only keep the vault flag and name the cluster policy, so nothing half
-  built shows); the webapp's purchase of vault blocks and its monthly claim of included space (`lib/plan.js`
-  `spendForVault`, `lib/vault.js` `claimIncludedSpace` exist with no screen yet); k-of-n shards; org servers and
-  Business pooling; laptops (restic); a phone alert kind for the cluster and vault warnings; a box-to-box restore that
-  skips the app's download; a live run on a real bucket and two real boxes.
+  Shell v279 (D7): Plan's Flagship Vault section (only while `.com` has the vault open): the vault's space and its
+  paid, included and lapse dates, blocks bought from the prepaid balance (1 to 40 blocks, 1 to 12 months, a fresh
+  unlock first) through the private relay naming only the vault, and Pro / Pro Max's monthly included space claimed as
+  blind tokens.
+- **Android and iOS** (D7): the same client side as the webapp. The policy editor's cluster choice ("Part of Pro" and
+  not selectable on Free) and the vault flag (shown while `.com` names vault keys or the server already has it on);
+  cluster and vault status lines on the server's Backups section; an admin device sets the server's vault slot up
+  (the box's writer key, the vault opened under the UMK's owner key); Plan's vault section (space, dates, blocks from
+  the wallet, the monthly included space); Restore from backup's "From my other servers" (every running server's held
+  copies, fetched in 4 MiB parts) and "From Flagship Vault" (the vault's list, the presigned download straight from the
+  provider), both handed to the ordinary import, a vault copy cut to its metadata's size. Ports: Kotlin
+  `core/vault/FlagshipVault.kt`, Swift `FlagshipCore/FlagshipVault.swift` (vectors `test-vectors/vault`; CryptoKit's
+  signatures are randomized, so iOS checks they verify), the payments config's `vault` block on iOS too. Mock worlds:
+  both mock boxes answer the vault and held-copy routes; iOS has a mock vault `.com` (`MockVaultComClient`). Parity row
+  `cluster-backup-vault`.
+- **Open**: k-of-n shards; org servers and Business pooling; laptops (restic); a phone alert kind for the cluster and
+  vault warnings (they stay Activity entries: a new kind needs the box to raise it, an alert-inbox variant and a
+  notification on each phone, more than this round carried); a box-to-box restore that skips the app's download; a live
+  run on a real bucket, two real boxes and the phones; the vault's object list and deletion from the apps (only the
+  restore list reads it).
