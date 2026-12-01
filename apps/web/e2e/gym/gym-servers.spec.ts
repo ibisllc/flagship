@@ -258,8 +258,15 @@ test.describe("gym webapp servers", () => {
     await clickAddServer(page);
     await menu.locator("[data-choice-restore]").click();
     const chooser = page.locator('dialog[aria-label="Restore from backup"]');
-    await expect(chooser.locator("button.choice-source .choice-source-title")).toHaveText(["From a file", "From other servers"]);
+    // Flagship Vault is listed only while the vault is open (it isn't here).
+    await expect(chooser.locator("button.choice-source:visible .choice-source-title")).toHaveText([
+      "From a file",
+      "From my other servers",
+      "From other servers",
+    ]);
+    await expect(chooser.locator("[data-restore-vault]")).toBeHidden();
     await expect(chooser.locator("[data-restore-file] .choice-source-desc")).toHaveText("Pick a .flagship backup file.");
+    await expect(chooser.locator("[data-restore-cluster] .choice-source-desc")).toHaveText("A copy one of your servers keeps of another.");
     await expect(chooser.locator("[data-restore-peers] .choice-source-desc")).toHaveText("Rebuild a lost server from pieces other servers keep.");
     await shot(page, testInfo, "add-restore-chooser");
     await chooser.locator("[data-restore-cancel]").click();

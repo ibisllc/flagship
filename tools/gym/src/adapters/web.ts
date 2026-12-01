@@ -9,7 +9,7 @@
  * attachments and copied into the run dir.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync, existsSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -57,6 +57,53 @@ function walkSpecs(suite: PwSuite, out: PwSpec[]): void {
   for (const child of suite.suites ?? []) walkSpecs(child, out);
 }
 
+/** Longer than any gym spec's own test.setTimeout (the sweeps take 420 s) plus
+ *  chromium and the static server starting, so a slow spec fails on its own
+ *  timeout with its own error rather than being cut off here. */
+const RUN_CEILING_MS = 600_000;
+
+/**
+ * Run the Playwright CLI in its own process group. If it outlives the ceiling,
+ * the whole group goes (Playwright, chromium and the static webServer): killing
+ * only the top process used to leave the static server holding its port, so
+ * every later scenario failed in under a second (CI sets reuseExistingServer
+ * off).
+ */
+function runPlaywright(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(join(cwd, "node_modules", ".bin", "playwright"), args, { cwd, env, detached: true });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (d: string) => (stdout += d));
+    child.stderr.setEncoding("utf8").on("data", (d: string) => (stderr += d));
+    const killGroup = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    };
+    const timer = setTimeout(() => {
+      stderr += `\n[gym] Playwright ran past ${RUN_CEILING_MS / 1000} s and was stopped.`;
+      killGroup();
+    }, RUN_CEILING_MS);
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ status: null, stdout, stderr: `${stderr}\n${String(e)}` });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      // Anything Playwright left behind in its group (a webServer) goes too.
+      killGroup();
+      resolve({ status: code, stdout, stderr });
+    });
+  });
+}
+
 export class WebAdapter implements SurfaceAdapter {
   readonly surface = "web" as const;
 
@@ -80,23 +127,10 @@ export class WebAdapter implements SurfaceAdapter {
     // found") — escape it to a literal, anchored to end-of-line so one title
     // never prefix-matches another's longer title.
     const grep = escapeRegex(scenario.harness) + "$";
-    const res = spawnSync(
-      "npx",
-      [
-        "playwright",
-        "test",
-        "--config",
-        GYM_CONFIG_REL,
-        "--grep",
-        grep,
-      ],
-      {
-        cwd: ctx.repoRoot,
-        encoding: "utf8",
-        env: { ...process.env, GYM_PW_OUTPUT: pwOutput, GYM_PW_JSON: jsonPath },
-        // Playwright + chromium launch + static server; generous ceiling.
-        timeout: 180_000,
-      },
+    const res = await runPlaywright(
+      ["test", "--config", GYM_CONFIG_REL, "--grep", grep],
+      ctx.repoRoot,
+      { ...process.env, GYM_PW_OUTPUT: pwOutput, GYM_PW_JSON: jsonPath },
     );
 
     const log = [res.stdout ?? "", res.stderr ?? ""].join("\n").trim();

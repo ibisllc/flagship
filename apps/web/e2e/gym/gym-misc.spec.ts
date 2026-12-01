@@ -27,6 +27,7 @@ import {
   createAccount,
   livePod,
   mock,
+  openCodeProtection,
   reachHome,
   sawToast,
   sensitive,
@@ -129,6 +130,7 @@ test.describe("gym webapp misc", () => {
     const content = page.locator("#account-security-content");
 
     // Print: only on the recovery-codes step, and it prints the page.
+    await openCodeProtection(page);
     await page.click("#account-security-enable");
     await page.fill("#account-security-sample-code", "123456", { timeout: 10_000 });
     await page.click("#account-security-verify");
@@ -1016,18 +1018,20 @@ test.describe("gym webapp misc", () => {
       await expect(joiner.locator("#join-status")).toHaveText("joined.");
       await sawToast(page, "Device added (quarantined for review)", 30_000);
       const admit = jm.last("/devices/admit")!;
-      // The admin's vouch: the account IRK signs this device's key.
+      // The admin's vouch: on an account with an admin root only the admin root
+      // signs this device's key (.com takes no account-key vouch there).
       expect(admit.body.admit.username).toBe(USER);
-      expect(await verifies(page, ["/lib/crossDevicePairing.js", "deviceAdmitCanonicalBytes"], admit.body.admit, admit.body.admitSig, keys.irkPubHex)).toBe(true);
+      expect(await signer(page, keys, ["/lib/crossDevicePairing.js", "deviceAdmitCanonicalBytes"], admit.body.admit, admit.body.admitSig)).toBe("admin");
       // What .com now requires (400 "missing device bootstrap" without it): a
-      // member grant for the new device's key, signed by the account key, and
-      // the device's own signed, encrypted name.
+      // member grant for the new device's key, signed by the admin root (.com caps
+      // account-key-signed grants to member scopes), and the device's own signed,
+      // encrypted name.
       const body = admit.body;
       expect(body.grant).toMatchObject({
         username: USER, deviceId: body.admit.deviceId, devicePubHex: body.admit.newDevicePubHex,
-        signerRoot: "membership", scopes: ["browse", "install-service", "vibe-code", "view-directory"],
+        signerRoot: "admin-root", scopes: ["browse", "install-service", "vibe-code", "view-directory"],
       });
-      expect(await verifies(page, ["/lib/crossDevicePairing.js", "deviceGrantCanonicalBytes"], body.grant, body.grantSignature, keys.irkPubHex)).toBe(true);
+      expect(await signer(page, keys, ["/lib/crossDevicePairing.js", "deviceGrantCanonicalBytes"], body.grant, body.grantSignature)).toBe("admin");
       expect(body.profile).toMatchObject({ accountId: USER, deviceId: body.admit.deviceId, signerPubHex: body.admit.newDevicePubHex });
       expect(body.profile.ciphertextHex).toMatch(/^[0-9a-f]+$/);
       await shot(joiner, testInfo, "join-under-review");

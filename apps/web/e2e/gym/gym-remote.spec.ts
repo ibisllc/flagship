@@ -208,12 +208,17 @@ test.describe("gym webapp remote", () => {
     relay.send(JSON.stringify({ kind: "peer-hello", phonePk: sealed.phonePk }));
     await expect(page.locator("#dock-code-step")).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("#dock-code")).toHaveText(`${sealed.sas.slice(0, 3)} ${sealed.sas.slice(3)}`);
-    await expect(page.locator("#dock-status")).toHaveText("Waiting for approval on your phone…");
+    await expect(page.locator("#dock-status")).toHaveText("Compare the code with the one on your phone before you approve there.");
+    await expect(page.locator("#dock-code-yes")).toBeVisible();
     await shot(page, testInfo, "remote-code");
 
-    // The owner approves on the phone: the sealed ticket arrives and the page
-    // redeems it on the server the phone picked — and only there.
+    // The owner approves on the phone before confirming here: the sealed ticket
+    // is held unopened until this page's Yes, then redeemed on the server the
+    // phone picked — and only there.
     relay.send(JSON.stringify({ kind: "peer-deliver", ciphertext: sealed.ciphertext, nonce: sealed.nonce }));
+    await page.waitForTimeout(500);
+    expect(rig.redeems).toEqual([]);
+    await page.click("#dock-code-yes");
     await expect.poll(() => rig.redeems.length, { timeout: 10_000 }).toBe(1);
     expect(rig.redeems[0]).toEqual({ ticketId: "0123456789abcdef0123456789abcdef", ticketSecret: "ab".repeat(32) });
     // It lands on that server's page under the remote session, not the keyless empty Home (W19).
@@ -239,6 +244,8 @@ test.describe("gym webapp remote", () => {
     const relay = rig.sockets[0]!.ws;
     relay.send(JSON.stringify({ kind: "peer-hello", phonePk: sealed.phonePk }));
     await expect(page.locator("#dock-code")).toHaveText(`${sealed.sas.slice(0, 3)} ${sealed.sas.slice(3)}`, { timeout: 10_000 });
+    await page.click("#dock-code-yes");
+    await expect(page.locator("#dock-status")).toHaveText("Waiting for approval on your phone…");
     relay.send(JSON.stringify({ kind: "peer-deliver", ciphertext: sealed.ciphertext, nonce: sealed.nonce }));
     await expect(page.locator("#dock-status")).toHaveText("The phone named a server this page won't connect to", { timeout: 10_000 });
     await expect(page.locator("#dock-status")).toHaveClass(/err-text/);

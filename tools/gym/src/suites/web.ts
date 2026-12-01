@@ -2065,14 +2065,15 @@ const TOTAL: readonly Scenario[] = [
   ),
   webTotal(
     "web-total-remote-code-and-redeem",
-    "Remote: when the phone joins, the page shows the same 6-digit code (iOS companion-dock-match-code ↔ #dock-code); the phone's sealed flagship/remote-ticket/v1 is opened and redeemed only on the server it names, leaving a keyless companion profile.",
+    "Remote: when the phone joins, the page shows the same 6-digit code (iOS companion-dock-match-code ↔ #dock-code) and asks whether the phone shows it; a sealed flagship/remote-ticket/v1 that arrives first is held unopened until Yes, then opened and redeemed only on the server it names, leaving a keyless companion profile.",
     "gym remote shows the phone's code and redeems the sealed ticket on the named server",
     {
       steps: [
         { kind: "launch", describe: "Open the remote page; read the approval link." },
         { kind: "tap", describe: "Simulated phone (real X25519/HKDF/AES-GCM) sends peer-hello through the relay." },
-        { kind: "assert", describe: "Matching 6-digit code + waiting status.", handle: "#dock-code" },
-        { kind: "tap", describe: "Phone delivers the sealed ticket." },
+        { kind: "assert", describe: "Matching 6-digit code + compare prompt.", handle: "#dock-code" },
+        { kind: "tap", describe: "Phone delivers the sealed ticket; nothing is redeemed yet." },
+        { kind: "tap", describe: "Yes, the phone shows this code.", handle: "#dock-code-yes" },
         { kind: "assert", describe: "POST /api/companion/redeem on that server; lands on Home as a companion.", handle: "#view-home" },
       ],
       assertions: [
@@ -2094,6 +2095,7 @@ const TOTAL: readonly Scenario[] = [
     {
       steps: [
         { kind: "launch", describe: "Open the remote page; phone joins." },
+        { kind: "tap", describe: "Yes, the phone shows this code.", handle: "#dock-code-yes" },
         { kind: "tap", describe: "Phone delivers a ticket for https://home.smoketest.example.com." },
         { kind: "assert", describe: "Refusal + Start again; no redeem request.", handle: "#dock-status" },
       ],

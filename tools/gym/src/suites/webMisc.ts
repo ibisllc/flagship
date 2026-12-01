@@ -256,7 +256,7 @@ export const WEB_MISC: readonly Scenario[] = [
   ),
   row(
     "web-total-misc-join-second-browser",
-    "Two browsers through a mocked qr-pipe relay: Add a device's link opens /join in the other, which first asks for the passphrase that locks this browser (a short one refused, then typed twice); both show the same code, each confirms, the admin's IRK-signed admit is verified and posted, the new browser joins under review, and Open <account> leaves the join screen signed in to the account. After a reload the lock screen refuses a wrong passphrase and the chosen one opens the same account key.",
+    "Two browsers through a mocked qr-pipe relay: Add a device's link opens /join in the other, which first asks for the passphrase that locks this browser (a short one refused, then typed twice); both show the same code, each confirms, the admit and member grant signed by the admin root are verified and posted, the new browser joins under review, and Open <account> leaves the join screen signed in to the account. After a reload the lock screen refuses a wrong passphrase and the chosen one opens the same account key.",
     "gym misc a second browser joins the account through Add a device, opens it, and unlocks it after a reload",
     "#join-open",
     [{ describe: "Admin confirm", handle: "#add-device-confirm", expect: "present" }],

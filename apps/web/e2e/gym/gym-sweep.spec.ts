@@ -294,7 +294,11 @@ async function finish(s: Sweep, testInfo: TestInfo, group: string): Promise<void
 
 const tab = (page: Page, name: string) => async () => {
   await closeOverlays(page);
-  await page.click(`[data-tab-target="${name}"]`);
+  // Settings → Profiles → Add a profile leaves for the welcome page, which has
+  // no tab bar: its Cancel is the way back, as for a person.
+  const cancelAdd = page.locator("#bootstrap-cancel-add:visible");
+  if (await cancelAdd.count()) await cancelAdd.click({ timeout: 5_000 });
+  await page.click(`[data-tab-target="${name}"]`, { timeout: 15_000 });
 };
 const viaSettings = (page: Page, row: string) => async () => {
   await tab(page, "settings")();

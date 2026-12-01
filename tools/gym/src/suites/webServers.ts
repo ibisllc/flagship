@@ -48,7 +48,7 @@ export const WEB_SERVERS: readonly Scenario[] = [
   ),
   webTotal(
     "web-total-home-add-import-choices",
-    "Add/Restore server: Cancel closes the menu; Co-manage asks for the owner's share link and refuses anything else; Restore from backup opens the chooser (From a file, From other servers; no From this device in a browser) and From a file opens its picker; Create a server opens the create form.",
+    "Add/Restore server: Cancel closes the menu; Co-manage asks for the owner's share link and refuses anything else; Restore from backup opens the chooser (From a file, From my other servers, From other servers; From Flagship Vault only while the vault is open; no From this device in a browser) and From a file opens its picker; Create a server opens the create form.",
     "gym servers each Add or Restore choice opens its flow and Cancel closes the menu",
     {
       steps: [

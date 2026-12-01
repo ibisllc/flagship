@@ -30,6 +30,15 @@ export const DEVICE_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 /** The account's admin root seed: the admin device holds it; a non-admin device only sees its public key pinned. */
 export const ADMIN_SEED_HEX = "5a".repeat(32);
 
+/** Account security keeps code protection under Advanced on a personal account
+ *  (open only while it is on or being set up): open it before using its controls. */
+export async function openCodeProtection(page: Page): Promise<void> {
+  const advanced = page.locator("#account-security-content [data-account-security-advanced]");
+  await expect(advanced).toBeAttached({ timeout: 10_000 });
+  if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open))) await advanced.locator("summary").click();
+  await expect(page.locator("#account-security-content [data-account-security-advanced-note]")).toBeVisible();
+}
+
 export async function shot(page: Page, testInfo: TestInfo, point: string): Promise<void> {
   const file = testInfo.outputPath(`gym-screenshot-${point}.png`);
   await page.screenshot({ path: file });

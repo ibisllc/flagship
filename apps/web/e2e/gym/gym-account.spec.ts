@@ -20,6 +20,7 @@ import {
   OFFICE,
   livePod,
   mock,
+  openCodeProtection,
   reachHome,
   sawToast,
   sensitive,
@@ -440,12 +441,14 @@ test.describe("gym webapp account", () => {
     await expect(content.locator('[data-account-security-badge="single"]')).toBeVisible({ timeout: 10_000 });
 
     // Begin, then Cancel the staged secret.
+    await openCodeProtection(page);
     await page.click("#account-security-enable");
     await expect(content.locator("[data-account-security-manual-secret]")).toHaveText("JBSWY3DPEHPK3PXP", { timeout: 10_000 });
     await page.click("#account-security-cancel-enroll");
     await expect(content.locator("[data-account-security-staged]")).toHaveCount(0);
 
     // Begin again: an empty code, then a wrong one, then the right one.
+    await openCodeProtection(page);
     await page.click("#account-security-enable");
     await expect(page.locator("#account-security-verify")).toBeVisible({ timeout: 10_000 });
     await page.click("#account-security-verify");
@@ -666,6 +669,7 @@ test.describe("gym webapp account", () => {
     m.post("/api/free-ai/status", () => ({ status: 429, json: { error: "rate-limited", limit: "irk", retryAfterSec: 30 } }));
     await openSettings(page);
     await page.click("#settings-tab-account-security");
+    await openCodeProtection(page);
     await page.click("#account-security-enable");
     await page.fill("#account-security-sample-code", "123456");
     await page.click("#account-security-verify");
