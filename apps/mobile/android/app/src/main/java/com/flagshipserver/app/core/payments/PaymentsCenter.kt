@@ -18,6 +18,7 @@ package com.flagshipserver.app.core.payments
 import com.flagshipserver.app.api.PaymentsClient
 import com.flagshipserver.app.api.PaymentsHttpError
 import com.flagshipserver.app.api.VoiciDeviceSigner
+import com.flagshipserver.app.core.ohttp.OhttpCommunity
 import com.flagshipserver.app.core.ohttp.OhttpPrivacy
 import com.flagshipserver.app.core.ohttp.OhttpPublicConfig
 import com.flagshipserver.app.core.ohttp.PrivateSpendKind
@@ -200,6 +201,11 @@ class PaymentsCenter(
     private val rand: () -> Double = { SecureRandom().nextDouble() },
     /** The control apex (no scheme, no port): relays on it or on Cloudflare are dropped. */
     private val controlApex: () -> String? = { runCatching { com.flagshipserver.app.core.Endpoints.controlHost.substringBefore(':') }.getOrNull() },
+    /**
+     * Community relays (docs/outbound-proxy.md "Community relays"): the CA keys this device checked against the
+     * maintainer chain, and its pick seed. Null, or any failure: only the listed relays are used.
+     */
+    private val communityTrust: (suspend () -> Pair<List<String>, String?>)? = null,
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(PaymentsUi())
@@ -212,6 +218,14 @@ class PaymentsCenter(
     /** Read the config, the plan, the month's bytes and the wallet. */
     suspend fun refresh() = mutex.withLock { refreshLocked() }
 
+    private suspend fun withCommunity(c: OhttpPublicConfig): OhttpPublicConfig {
+        val trust = communityTrust ?: return c
+        if (c.community == null) return c
+        val apex = controlApex() ?: return c
+        val (caKeys, seed) = runCatching { trust() }.getOrNull() ?: return c
+        return c.copy(communityRelays = OhttpCommunity.relayUrls(c, caKeys, seed, now(), apex))
+    }
+
     private suspend fun refreshLocked() {
         val u = user() ?: return
         val cfgJson = runCatching { client.config() }.getOrNull()
@@ -221,7 +235,7 @@ class PaymentsCenter(
             val k = VoucherKey(VoiciJs.str(o["keyId"]) ?: return@mapNotNull null, VoiciJs.str(o["nHex"]) ?: return@mapNotNull null, VoiciJs.str(o["eHex"]) ?: return@mapNotNull null)
             if (Vouchers.rsa(k) == null) null else k to ((o["issuing"] as? JsonPrimitive)?.contentOrNull != "false")
         }
-        val ohttp = if (cfgJson != null) OhttpPrivacy.parsePublicConfig(cfgJson["ohttp"], controlApex()) else _state.value.ohttp
+        val ohttp = if (cfgJson != null) withCommunity(OhttpPrivacy.parsePublicConfig(cfgJson["ohttp"], controlApex())) else _state.value.ohttp
         // `.com` names the vault's included-space keys only while Flagship Vault is open (vaultRoutes.ts).
         val vaultKeys = if (cfgJson == null) _state.value.vaultIncludedKeys else (cfgJson["vault"] as? JsonObject)?.let { v ->
             (v["includedKeys"] as? JsonArray).orEmpty().mapNotNull { e ->

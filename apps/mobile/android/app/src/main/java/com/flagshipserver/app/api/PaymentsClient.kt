@@ -160,7 +160,7 @@ class LivePaymentsClient(
             transport.raw(),
             PrivateRequest("${base()}/api/vouchers/redeem", "POST", listOf("content-type" to "application/json"), body.toString().toByteArray()),
             relay.keyConfig,
-            relay.relays.map { it.url },
+            relay.relayUrls,
             mayGoDirect,
         )
         val parsed = parse(r.body)

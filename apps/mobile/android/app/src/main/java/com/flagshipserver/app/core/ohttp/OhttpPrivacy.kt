@@ -17,8 +17,21 @@ import java.net.URI
 data class OhttpRelayEntry(val url: String, val operator: String, val interim: Boolean)
 
 /** `GET /api/ohttp/config` (also `ohttp` in `GET /api/payments/config`). */
-data class OhttpPublicConfig(val keyConfigHex: String? = null, val relays: List<OhttpRelayEntry> = emptyList()) {
+data class OhttpPublicConfig(
+    val keyConfigHex: String? = null,
+    val relays: List<OhttpRelayEntry> = emptyList(),
+    /** `.com`'s CA-signed community relay list, unverified ([OhttpCommunity.verifyList]); null when none. */
+    val community: JsonElement? = null,
+    /** This device's verified community pick ([OhttpCommunity.relayUrls]), tried before [relays]. */
+    val communityRelays: List<String> = emptyList(),
+) {
     val keyConfig: OhttpKeyConfig? get() = keyConfigHex?.let(Ohttp::keyConfigFromHex)
+
+    /** Every relay URL a request tries, in order: the community pick, then the listed relays. */
+    val relayUrls: List<String> get() {
+        val listed = relays.map { it.url }
+        return communityRelays.filter { it !in listed } + listed
+    }
 
     companion object {
         val EMPTY = OhttpPublicConfig()
@@ -74,7 +87,7 @@ object OhttpPrivacy {
         val keyHex = (o["keyConfigHex"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { KEY_HEX.matches(it) }
         if (keyHex == null || Ohttp.keyConfigFromHex(keyHex) == null) return OhttpPublicConfig.EMPTY
         val relays = (o["relays"] as? JsonArray).orEmpty().mapNotNull { relayEntryOf(it, controlApex) }.take(4)
-        return OhttpPublicConfig(keyHex, relays)
+        return OhttpPublicConfig(keyHex, relays, community = o["community"] as? JsonObject)
     }
 
     /**

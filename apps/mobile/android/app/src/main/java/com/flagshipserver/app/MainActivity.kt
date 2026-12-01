@@ -439,6 +439,10 @@ class MainActivity : FragmentActivity() {
                 override suspend fun confirm(reason: String) = paymentsKeys.confirm(reason)
             },
             local = com.flagshipserver.app.core.payments.PrefsPaymentsLocalStore(applicationContext),
+            communityTrust = if (mocks != null) null else ({
+                TrustChecker(OkHttpJsonTransport(okHttp)).verifiedCaKeys() to
+                    com.flagshipserver.app.core.ohttp.OhttpCommunity.deviceSeed(applicationContext)
+            }),
         )
         // Flagship Vault (docs/plans-and-backup-offer.md §10.4): signed calls to `.com` under keys from the UMK.
         com.flagshipserver.app.core.vault.VaultService.shared = com.flagshipserver.app.core.vault.VaultService(
