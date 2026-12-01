@@ -7,6 +7,8 @@
  * through) per window. A request passes only if every window has room,
  * and only a passing request is recorded, so a client that keeps
  * retrying gets exactly `limit` per window, never a reset at a boundary.
+ * A request refused on another axis of the same budget gives its pass back
+ * (refund), so it costs no axis anything.
  * The largest limit is a few hundred, so the log stays small. An alarm
  * clears the object once its longest window has passed with no traffic.
  *
@@ -30,6 +32,8 @@ export interface HitResult {
   near?: boolean;
   /** The first refusal since this identifier last passed. */
   firstRefusal?: boolean;
+  /** When a pass was logged (the counter's clock), so a caller can give it back exactly (rateLimit.ts). */
+  at?: number;
 }
 
 type Logs = Record<string, number[]>;
@@ -160,7 +164,7 @@ export class RateLimitCounter {
       await this.state.storage.put(LOGS_KEY, out.logs);
       await this.state.storage.put(REFUSING_KEY, false);
       await this.state.storage.setAlarm(now + longest * 1000 + 1000);
-      return out.result;
+      return { ...out.result, at: now };
     }
     if (await this.state.storage.get<boolean>(REFUSING_KEY)) return out.result;
     await this.state.storage.put(REFUSING_KEY, true);

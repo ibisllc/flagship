@@ -306,10 +306,9 @@ describe("Task #74 — rate-limit on the gated fetch", () => {
     expect(endpointFor("POST", "/api/recovery/by-username/abc/fetch")).toBe(
       "recovery-by-username",
     );
-    // GET on the same prefix is also rate-limited (metadata fetch).
-    expect(endpointFor("GET", "/api/recovery/by-username/abc")).toBe(
-      "recovery-by-username",
-    );
+    // The metadata GET is metered on its own budget, so the apps' Home reads never spend the 3 attempts.
+    expect(endpointFor("GET", "/api/recovery/by-username/abc")).toBe("recovery-meta");
+    expect(endpointFor("DELETE", "/api/recovery/by-username/abc")).toBe("recovery-by-username");
     // The bare /api/recovery upload POST is NOT under this endpoint.
     expect(endpointFor("POST", "/api/recovery")).toBeNull();
   });

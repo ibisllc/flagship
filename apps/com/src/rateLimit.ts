@@ -85,7 +85,11 @@ export type RateLimitEndpoint =
   | "org-read-token"
   | "box-claim-mailbox-post"
   | "box-claim-mailbox-read"
+  // The passphrase-gated wrappedUmk fetch and the record's DELETE: the guessing surface (3 per 15 minutes per account).
   | "recovery-by-username"
+  // The record's metadata GET (no secret, no passphrase check): the apps' Home reads it on every open, so it has its
+  // own generous budget and never spends the recovery attempts above.
+  | "recovery-meta"
   // SEC-REPAIR-001: the challenge a recovery passkey signs. Its own budget, so asking for one never
   // spends the 3-per-15-minutes passphrase attempts; tight enough that it is no free oracle.
   | "recovery-challenge"
@@ -392,6 +396,11 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "recovery-by-username": [
     { axis: "ip", limit: 10, windowSec: 3600 },
     { axis: "usernameHash", limit: 3, windowSec: 900 },
+  ],
+  // Fail-open (not in FAIL_CLOSED): it gates no secret, and a counter outage must not lock owners out of Home.
+  "recovery-meta": [
+    { axis: "ip", limit: 60, windowSec: 3600 },
+    { axis: "usernameHash", limit: 30, windowSec: 3600 },
   ],
   "recovery-challenge": [
     { axis: "ip", limit: 20, windowSec: 3600 },
@@ -757,6 +766,16 @@ async function evaluateRateLimit(
     if (!worst || o.hit.retryAfterSec > worst.hit.retryAfterSec) worst = o;
   }
   if (!worst) return { result: { limited: false }, events };
+  // A refused request costs nothing: the axes that let it through give their pass back, so one axis's refusal
+  // (an account's 3 per 15 minutes) never spends another's (the caller's network's hourly budget).
+  const passed = outcomes.filter((o) => o.hit.ok && typeof o.hit.at === "number");
+  if (passed.length > 0) {
+    await Promise.all(passed.map((o) => refundCounter(ns, `${input.endpoint}|${o.axis}|${identifierFor(input, o.axis)}`, o.hit.at!)));
+    const refunded = new Set(passed.map((o) => o.axis));
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i]!.kind === "near" && refunded.has(events[i]!.axis as AxisLimit["axis"])) events.splice(i, 1);
+    }
+  }
   return {
     result: {
       limited: true,
@@ -795,7 +814,19 @@ async function hitCounter(
     retryAfterSec: Number(body.retryAfterSec) || 0,
     ...(body.near === true ? { near: true } : {}),
     ...(body.firstRefusal === true ? { firstRefusal: true } : {}),
+    ...(typeof body.at === "number" && Number.isSafeInteger(body.at) ? { at: body.at } : {}),
   };
+}
+
+/** Gives back the pass logged at `at` in every window of one counter. Best effort: a failure keeps the pass counted. */
+async function refundCounter(ns: RateLimitNamespace, key: string, at: number): Promise<void> {
+  try {
+    await ns.get(ns.idFromName(key) as never).fetch(
+      new Request("https://rate-limits.internal/refund", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "refund", at }) }),
+    );
+  } catch (err) {
+    console.error(`rate limit refund failed for ${key}:`, err);
+  }
 }
 
 /**
@@ -953,19 +984,17 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/users\/[^/]+\/totp\/verify$/.test(pathname)) {
     return "totp-verify";
   }
-  if (
-    (m === "GET" || m === "DELETE") &&
-    /^\/api\/recovery\/by-username\/[^/]+$/.test(pathname)
-  ) {
-    return "recovery-by-username";
+  if (/^\/api\/recovery\/by-username\/[^/]+$/.test(pathname)) {
+    if (m === "GET") return "recovery-meta";
+    if (m === "DELETE") return "recovery-by-username";
   }
   if (m === "POST" && /^\/api\/recovery\/by-username\/[^/]+\/challenge$/.test(pathname)) {
     return "recovery-challenge";
   }
-  // Task #74 — the Argon2id-gated wrappedUmk fetch sits under the same
-  // budget as the metadata GET (3-per-15min per usernameHash). Combining
-  // them keeps a passphrase-guesser from rotating between paths to
-  // double their attempts.
+  // Task #74: the Argon2id-gated wrappedUmk fetch shares its budget (3 per 15 min per usernameHash) with the
+  // record's DELETE, so a guesser can't rotate between them to double their attempts. The metadata GET checks no
+  // passphrase and returns no secret, so it is on `recovery-meta` instead: the apps' Home reads it on every open and
+  // used to empty this budget before the owner ever tried to recover.
   if (
     m === "POST" &&
     /^\/api\/recovery\/by-username\/[^/]+\/fetch$/.test(pathname)
