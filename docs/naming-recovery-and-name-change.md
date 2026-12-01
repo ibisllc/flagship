@@ -387,6 +387,29 @@ which runs the same §5 migration if it already has boxes.
 /api/name-dibs/verify` (checks the record, allocates) + the window config + the
 domain→label normalization (eTLD+1 via a public-suffix list).
 
+**Where it happens (owner, 2026-12-01): only at account creation.** Naming happens when an account is created, so
+there is no "Claim your .com name" in Settings and no dibs notice on Home (webapp shell v280, iOS, Android). On
+"Choose your own account name", a name held by its **own** `.com` (the hold names `<name>.com` and `.com` could
+check it) offers **Prove you own `<name>.com`**:
+
+1. The account opens under the suggested name (as for any chosen name), and the app asks `POST
+   /api/name-dibs/initiate` for the code, signed with the new account's IRK under the suggested name.
+2. The same screen shows the code in its two places (DNS TXT at `_flagship-claim.<name>.com`, or the file at
+   `https://<name>.com/.well-known/flagship-claim`) with Copy, and **Check now** (`POST /api/name-dibs/verify`).
+3. Once proven, the status line reads "You've proven you own `<name>.com`. This name costs $20." and Pay becomes
+   **Pay $20**: the quote (`kind: "dibs-claim"`, `units: 20`) and the rename are the ordinary ones. By card the apps
+   buy ten-voucher packs until the wallet holds the price (two for $20; vouchers already held count); a dibs voucher
+   code or the owner's name grant also pays. Keep `<suggested>` leaves the account at its suggested name.
+
+The refusals carry a `code` the apps turn into their own sentence (`no-proof`: "We couldn't find the code yet…",
+`proven-elsewhere`: "Another account has already proven it owns …", `lookup-failed`, `taken`; also
+`window-closed`, `same-name`, `not-registered`, `expired`, `key-changed`, `rate-limited`). A name held by its
+de-hyphenated `.com` (`clou-dflare` for `cloudflare.com`) can't be proved this way (a claim is for the name as typed):
+only the owner's name grant lifts it, and "Why?" says to email us. If the person leaves before the proof is found,
+the account keeps the suggested name; a claim already proven stays theirs on `.com`, but there is no later path to
+use it from an existing account (naming is at sign-up only). A service's custom voi.ci name keeps its own proof on
+the service page (`kind: "link"`, docs/named-links.md).
+
 ## 8. Recovery — self-custody (mostly REMOVALS)
 
 **Remove:**
@@ -428,7 +451,7 @@ enter your existing name → `resolveAccount` → the **3 credential paths** (re
 / scan / keyfile — grace already removed). Unknown name → "no account by that
 name" (not a create entry).
 
-**Name change (new):** Settings → "Change your name" → type desired name → live
+**Name change (planned, never built in Settings; owner deciding, 2026-12-01):** Settings → "Change your name" → type desired name → live
 availability + reserved/dibs check → (domain-proof if in window) → pay (unlinkable)
 → **confirm sheet warning: re-homes your boxes, old URLs stop working
 IMMEDIATELY, the old name is released, and this does NOT hide that it's the same

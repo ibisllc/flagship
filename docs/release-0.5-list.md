@@ -434,6 +434,18 @@ over once "let's start 0.5" is said.
   recovery until updated; not run on a device, the gym or a real box. Ships with D1 0166 before the `.com` deploy, an
   endorsed box release (nothing new on the box beyond tests) and store builds.
 
+- **`.com` dibs only at sign-up** (owner, 2026-12-01: "naming only happens when creating an account"). **Built on
+  `release/0.5` (2026-12-01)**, naming doc §7 "Where it happens". On "Choose your own account name" a name held by its
+  own `.com` offers Prove you own `<name>.com`: the account opens under the suggested name, the code to publish and
+  Check now show on the same screen, and the name is then the $20 dibs claim (two ten-voucher packs, vouchers held, a
+  dibs code, or the owner's name grant). Settings' "Claim your .com name" and Home's dibs notice are gone on all three
+  apps; a service's custom voi.ci name keeps its own proof. `.com`'s dibs refusals now carry a `code`. The dibs page
+  sends people to create an account (7 languages). Webapp shell **v280**. Needs a `.com` deploy (the codes; older
+  apps keep showing `.com`'s English) and store builds. Left: no paid rename exists in Settings on any platform (the
+  owner is deciding it; the webapp still renames an existing single-device account from a name-grant link); a proof
+  left unfinished can't be used later from the account; the dibs page no longer promises "your servers move with
+  you" (there are none at sign-up); a "pre-filled name" link from the dibs page into sign-up is not built.
+
 ## Carried over from 0.4
 
 - **Turn on bank transfer for Business batches** (owner, 2026-11-22: launch 0.4 with it off). Built in 0.4; steps in
