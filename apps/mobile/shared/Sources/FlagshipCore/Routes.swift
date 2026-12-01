@@ -174,6 +174,8 @@ public enum SettingsRoute: Hashable, Sendable {
     case accountSecurity
     /// Settings → Quantum-safe protection (architecture v2): the strict opt-in per server.
     case quantumSafety
+    /// Settings → "Change your account name" (paid, destructive).
+    case changeAccountName
     case organizations
     case postRecoveryProgress
     /// "Back up your account key" — passphrase-encrypted `.flagshipkey`

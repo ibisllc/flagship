@@ -247,7 +247,7 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
     }
 
     func test_renameRefusedWithCode_saysTheCodeStillWorks() async {
-        client.renameError = NameChangeRefusal(status: 409, code: "cooldown")
+        client.renameError = NameChangeRefusal(status: 409, code: "rename-failed")
         let vm = makeVM()
         vm.name = "harry"
         vm.code = "abc"

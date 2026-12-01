@@ -17304,10 +17304,6 @@
     "en": "That voucher code was already used.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
   },
-  "The name change didn't go through. Your account keeps the name %@, and your $10 stays in your account as vouchers.": {
-    "en": "The name change didn't go through. Your account keeps the name %@, and your $10 stays in your account as vouchers.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
-  },
   "The name change didn't go through. Your account keeps the name %@, and your voucher code still works.": {
     "en": "The name change didn't go through. Your account keeps the name %@, and your voucher code still works.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
@@ -18301,6 +18297,70 @@
   },
   "Pay $20": {
     "en": "Pay $20",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "This can't be undone": {
+    "en": "This can't be undone",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Changing your account name moves everything from %@ to the new name.": {
+    "en": "Changing your account name moves everything from %@ to the new name.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Visitors and members of your apps can't find the new name. They lose their access until you send each of them a new invite.": {
+    "en": "Visitors and members of your apps can't find the new name. They lose their access until you send each of them a new invite.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Links to your servers, apps and invites under %@ stop working.": {
+    "en": "Links to your servers, apps and invites under %@ stop working.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Your voi.ci page moves to the new name, and its old address stops working.": {
+    "en": "Your voi.ci page moves to the new name, and its old address stops working.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Draft posts for your voi.ci page must be sent or discarded first.": {
+    "en": "Draft posts for your voi.ci page must be sent or discarded first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Servers that unlock themselves will ask your phone once at their next start.": {
+    "en": "Servers that unlock themselves will ask your phone once at their next start.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "%@ stays held for you for %@ days, so nobody else can take it.": {
+    "en": "%@ stays held for you for %@ days, so nobody else can take it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "I understand, continue": {
+    "en": "I understand, continue",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Change name": {
+    "en": "Change name",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "You can change your account name once every 30 days. Your account keeps the name %@.": {
+    "en": "You can change your account name once every 30 days. Your account keeps the name %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "A demo account can't change its name.": {
+    "en": "A demo account can't change its name.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "The name change didn't go through. Your account keeps the name %@, and your %@ stays in your account as vouchers.": {
+    "en": "The name change didn't go through. Your account keeps the name %@, and your %@ stays in your account as vouchers.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "Change your account name": {
+    "en": "Change your account name",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.": {
+    "en": "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
+  },
+  "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.": {
+    "en": "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
   }
 }

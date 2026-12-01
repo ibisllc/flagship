@@ -284,6 +284,13 @@ public final class ChooseAccountNameViewModel {
     @ObservationIgnored private let now: () -> Int64
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var checkTask: Task<Void, Never>?
+    /// Settings → "Change your account name" (ChangeAccountName.swift): the warning comes first and the new name is
+    /// typed again before Pay turns on. Nil at sign-up.
+    @ObservationIgnored public let settings: SettingsAccountRename?
+    /// Settings: the person read the warning and chose to go on.
+    public private(set) var warningAccepted = false
+    /// Settings: the new name, typed again.
+    public var confirmName: String = ""
 
     public init(suggested: String,
                 grant: NameGrant? = nil,
@@ -296,7 +303,8 @@ public final class ChooseAccountNameViewModel {
                 local: AccountRenameFinisher.Local = .keystore,
                 bindPq: @escaping (OpenedAccountKeys, String) -> Void = { $0.bindPq(as: $1) },
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-                debounce: Duration = .milliseconds(600)) {
+                debounce: Duration = .milliseconds(600),
+                settings: SettingsAccountRename? = nil) {
         self.suggested = suggested.lowercased()
         self.grant = grant
         if let grant { name = grant.name }
@@ -309,7 +317,16 @@ public final class ChooseAccountNameViewModel {
         self.bindPq = bindPq
         self.now = now
         self.debounce = debounce
+        self.settings = settings
     }
+
+    public var isSettings: Bool { settings != nil }
+
+    /// Settings: go on past the warning (nothing is signed or paid before this).
+    public func acceptWarning() { warningAccepted = true }
+
+    /// Settings: the typed name matches the one in the field.
+    public var confirmMatches: Bool { AccountRenameText.matches(confirmName, chosen) }
 
     public var isWorking: Bool { phase == .working }
 
@@ -321,7 +338,11 @@ public final class ChooseAccountNameViewModel {
     }
 
     private var chosen: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
-    public var canPay: Bool { !isWorking && completedName == nil && !chosen.isEmpty && nameProblem == nil && (!isHeld || isProven) }
+    public var canPay: Bool {
+        guard !isWorking, completedName == nil, !chosen.isEmpty, nameProblem == nil, !isHeld || isProven else { return false }
+        // From Settings: past the warning, and the new name typed again exactly.
+        return settings == nil || (warningAccepted && confirmMatches)
+    }
 
     /// The ten-voucher pack ($10): a dearer name (the $20 dibs claim) takes as many as it needs.
     public static let packUnits = 10
@@ -617,11 +638,24 @@ public final class ChooseAccountNameViewModel {
             message = refusalText(error, method: method, paid: false)
             return
         }
+        lastUnits = quote.units > 0 ? quote.units : Self.packUnits
         guard quote.available else {
             message = refusalText(NameChangeRefusal(status: 409, code: quote.code ?? "taken", heldUntil: quote.heldUntil, problem: quote.problem,
                                                     domain: quote.domain, checked: quote.checked),
                                   method: method, paid: false)
             return
+        }
+
+        // From Settings: what the rename will need is read first; a refusal costs nothing.
+        var oldGrantId = keys.grantId
+        if let settings {
+            switch await settings.preflight(keys) {
+            case .refuse(let sentence):
+                message = sentence
+                return
+            case .go(let own):
+                oldGrantId = own
+            }
         }
 
         let payment: NameChangePayment
@@ -655,7 +689,7 @@ public final class ChooseAccountNameViewModel {
         }
 
         var rec = PendingAccountRename(
-            oldName: suggested, newName: wanted, deviceId: keys.deviceId, oldGrantId: keys.grantId,
+            oldName: suggested, newName: wanted, deviceId: keys.deviceId, oldGrantId: oldGrantId,
             irkPubHex: HexUtil.encode(keys.irk.publicKey.rawRepresentation),
             spentNullifiers: { if case .vouchers(let vs) = payment { return vs.map(Vouchers.nullifier) }; return [] }(),
             accountDisplayName: Self.displayName(for: wanted), deviceDisplayName: keys.deviceDisplayName)
@@ -700,16 +734,30 @@ public final class ChooseAccountNameViewModel {
 
     private func finishRename(_ rec: PendingAccountRename, keys: OpenedAccountKeys) async {
         do {
-            try await finisher.finish(rec, keys: AccountRenameKeys(irk: keys.irk, adminRoot: keys.adminRoot, deviceKey: keys.deviceKey, umk: keys.umk))
+            if let settings {
+                // An account in use: every grant and profile is signed again, then this phone moves its copy (and
+                // binds its keys under the new name) as when another device renamed.
+                try await settings.settle(rec, keys)
+                if !rec.spentNullifiers.isEmpty, let wallet {
+                    await wallet.markSpent(username: rec.newName, deviceId: rec.deviceId, rec.spentNullifiers)
+                }
+                store.clear()
+            } else {
+                try await finisher.finish(rec, keys: AccountRenameKeys(irk: keys.irk, adminRoot: keys.adminRoot, deviceKey: keys.deviceKey, umk: keys.umk))
+            }
         } catch {
             // The rename stands; the next tap (or the next launch) finishes it.
             message = UserErrorText.of(error)
             return
         }
-        bindPq(keys, rec.newName)
+        if settings == nil { bindPq(keys, rec.newName) }
         completedName = rec.newName
         phase = .done(name: rec.newName)
     }
+
+    /// What the last quote cost, in dollars (one $1 voucher each): $10 for a name, $20 for a dibs claim.
+    @ObservationIgnored private var lastUnits = ChooseAccountNameViewModel.packUnits
+    private var paidAmount: String { "$" + String(lastUnits) }
 
     private var paymentFailed: String { String(localized: "The payment didn't go through. Your account keeps the name \(suggested).") }
 
@@ -738,6 +786,12 @@ public final class ChooseAccountNameViewModel {
             return NameGrantText.expired
         case "grant-invalid", "grant-used":
             return NameGrantText.invalid
+        case "voici-drafts-pending":
+            return String(localized: "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name \(suggested).")
+        case "cooldown":
+            return String(localized: "You can change your account name once every 30 days. Your account keeps the name \(suggested).")
+        case "demo":
+            return String(localized: "A demo account can't change its name.")
         default:
             switch method {
             case .grant:
@@ -746,7 +800,7 @@ public final class ChooseAccountNameViewModel {
                 return String(localized: "The name change didn't go through. Your account keeps the name \(suggested), and your voucher code still works.")
             case .vouchers:
                 return paid
-                    ? String(localized: "The name change didn't go through. Your account keeps the name \(suggested), and your $10 stays in your account as vouchers.")
+                    ? String(localized: "The name change didn't go through. Your account keeps the name \(suggested), and your \(paidAmount) stays in your account as vouchers.")
                     : paymentFailed
             }
         }

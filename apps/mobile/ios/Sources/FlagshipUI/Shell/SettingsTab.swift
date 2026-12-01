@@ -15,6 +15,10 @@ public struct SettingsTab: View {
     @Environment(AppState.self) private var app
     @Environment(DeepLinker.self) private var linker
     @Environment(PrivacySettings.self) private var privacy
+    @Environment(\.voiciComClient) private var voiciCom
+    @Environment(\.directNamesClient) private var directNames
+    @Environment(\.secretMailboxClient) private var mailbox
+    @Environment(\.sessionStore) private var sessionStore
 
     @State private var path: [SettingsRoute] = []
     @State private var pqLabels: [String: String] = [:]
@@ -220,6 +224,8 @@ public struct SettingsTab: View {
                     onOpenAbout: { path.append(.about) },
                     onOpenPrivacy: { path.append(.privacy) },
                     onOpenYourPage: MessagesStore.shared.hasAccount || MessagesStore.shared.isSampleReadOnly ? { linker.pending = .pageEditor } : nil,
+                    onChangeAccountName: AccountRenameText.canChange(holdsAdminRoot: Keystore.hasAdminRoot, isDemo: app.isDemoAccount)
+                        ? { path.append(.changeAccountName) } : nil,
                     onRefresh: { await vm.load() },
                     trustedDevicesNeedUnlock: vm.trustedDevicesNeedUnlock,
                     onLoadTrustedDevices: { await vm.loadTrustedDevices() },
@@ -428,6 +434,15 @@ public struct SettingsTab: View {
             AccountSecurityContainer()
         case .quantumSafety:
             QuantumSafetyScreen(viewModel: QuantumSafetyViewModel(app: app, clients: podClients))
+        case .changeAccountName:
+            if let user = app.currentUser {
+                ChooseAccountNameScreen(
+                    changing: user,
+                    settings: LiveAccountRename.settings(app: app, server: server, voici: voiciCom, direct: directNames,
+                                                         mailbox: mailbox, sessions: sessionStore),
+                    openExisting: { try await LiveAccountRename.openKeys(app: app, username: user) },
+                    onRenamed: { _ in path.removeAll() })
+            }
         case .organizations:
             #if DEBUG
             if let gym = OrgPlanModel.gymFixture() { OrgPlanScreen(model: gym) } else { OrgListScreen(vm: OrgViewModel()) }

@@ -28,6 +28,22 @@ public struct ChooseAccountNameScreen: View {
         self.onOpened = onOpened
     }
 
+    /// Settings → "Change your account name" (ChangeAccountName.swift): `current` is the account's name, `openExisting`
+    /// hands over its keys (Face ID), and `onRenamed` runs once the account has its new name.
+    var settings: SettingsAccountRename?
+    var openExisting: (() async throws -> OpenedAccountKeys)?
+    var onRenamed: ((String) -> Void)?
+
+    public init(changing current: String, grant: NameGrant? = nil, settings: SettingsAccountRename,
+                openExisting: @escaping () async throws -> OpenedAccountKeys, onRenamed: @escaping (String) -> Void) {
+        self.suggested = current
+        self.grant = grant
+        self.onOpened = { _, _, _, _ in }
+        self.settings = settings
+        self.openExisting = openExisting
+        self.onRenamed = onRenamed
+    }
+
     private static let statusId = "choose-name-status"
     private static let messageId = "choose-name-message"
 
@@ -45,7 +61,7 @@ public struct ChooseAccountNameScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: FS.space.s6) {
                         Spacer().frame(height: FS.space.s8)
-                        Text("Choose your own account name").font(FS.font.h2())
+                        Text(settings == nil ? String(localized: "Choose your own account name") : AccountRenameText.entry).font(FS.font.h2())
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                         if let vm { content(vm) }
@@ -66,13 +82,27 @@ public struct ChooseAccountNameScreen: View {
                 }
             }
         }
-        .navigationBarBackButtonHidden(vm?.opened != nil || vm?.isWorking == true)
+        .navigationBarBackButtonHidden((settings == nil && vm?.opened != nil) || vm?.isWorking == true)
         .sheet(isPresented: $showsWhy) {
             if let vm, let held = vm.heldDetails {
                 HeldNameWhySheet(name: held.name, domain: held.domain, heldUntil: held.heldUntil)
             }
         }
         .task {
+            if vm == nil, let settings, let openExisting {
+                let model = ChooseAccountNameViewModel(
+                    suggested: suggested,
+                    grant: grant,
+                    openAccount: openExisting,
+                    client: Self.nameChangeClient(),
+                    dibs: nil,
+                    server: server,
+                    wallet: paymentsClient.map { PaymentsCenterNameChangeWallet(client: $0) },
+                    settings: settings
+                )
+                vm = model
+                if grant != nil { model.nameDidChange() }
+            }
             if vm == nil {
                 let open = OpenAccountViewModel(username: suggested, server: server,
                                                 defaultDeviceName: UIDevice.current.name, deferPqBinding: true)
@@ -108,6 +138,41 @@ public struct ChooseAccountNameScreen: View {
                 return
             }
             onOpened(name, accountName, keys.deviceDisplayName, keys.deviceId)
+        }
+    }
+
+    /// Settings: what a new name breaks, before anything else (AccountRenameText).
+    @ViewBuilder
+    private func renameWarning(_ vm: ChooseAccountNameViewModel, _ c: FSColors) -> some View {
+        Text(AccountRenameText.title).font(FS.font.h3()).foregroundColor(c.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("rename-warning-title")
+        Text(AccountRenameText.intro(vm.suggested)).font(FS.font.body()).foregroundColor(c.text)
+            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: FS.space.s3) {
+            ForEach(AccountRenameText.items(vm.suggested), id: \.self) { item in
+                HStack(alignment: .firstTextBaseline, spacing: FS.space.s2) {
+                    Text(verbatim: "•").foregroundColor(c.textMuted).accessibilityHidden(true)
+                    Text(item).font(FS.font.body()).foregroundColor(c.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        FSDangerButton(AccountRenameText.go, block: true) { vm.acceptWarning() }
+            .accessibilityIdentifier("rename-warning-continue")
+    }
+
+    /// Settings: the new name typed again; Pay stays off until it matches.
+    @ViewBuilder
+    private func confirmField(_ vm: ChooseAccountNameViewModel) -> some View {
+        let typed = vm.name.trimmingCharacters(in: .whitespaces).lowercased()
+        if !typed.isEmpty && vm.nameProblem == nil {
+            FSField(value: Binding(get: { vm.confirmName }, set: { vm.confirmName = $0 }),
+                    label: AccountRenameText.confirmPrompt(typed))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .accessibilityIdentifier("rename-confirm-field")
         }
     }
 
@@ -162,9 +227,12 @@ public struct ChooseAccountNameScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("choose-name-done")
                     FSPrimaryButton(String(localized: "Continue"), block: true, large: true) {
+                        if let onRenamed { onRenamed(name); return }
                         guard let keys = vm.opened else { return }
                         onOpened(name, ChooseAccountNameViewModel.displayName(for: name), keys.deviceDisplayName, keys.deviceId)
                     }
+                } else if vm.isSettings && !vm.warningAccepted {
+                    renameWarning(vm, c)
                 } else {
                     if vm.grant != nil {
                         Text(NameGrantText.setAside).font(FS.font.body()).foregroundColor(c.text)
@@ -226,7 +294,8 @@ public struct ChooseAccountNameScreen: View {
                             .accessibilityIdentifier("choose-name-proof-error")
                     }
                     if vm.isFreeGrant {
-                        FSPrimaryButton(String(localized: "Continue"), enabled: vm.canPay, block: true, large: true) {
+                        if vm.isSettings { confirmField(vm) }
+                        FSPrimaryButton(vm.isSettings ? AccountRenameText.changeName : String(localized: "Continue"), enabled: vm.canPay, block: true, large: true) {
                             submit(vm) { await $0.continueWithGrant() }
                         }
                         .accessibilityIdentifier("choose-name-continue")
@@ -235,6 +304,7 @@ public struct ChooseAccountNameScreen: View {
                             Text(vm.priceText).font(FS.font.body()).foregroundColor(c.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if vm.isSettings { confirmField(vm) }
                         FSPrimaryButton(vm.payLabel, enabled: vm.canPay, block: true, large: true) {
                             submit(vm) { await $0.pay() }
                         }
@@ -271,7 +341,7 @@ public struct ChooseAccountNameScreen: View {
                             .id(Self.messageId)
                             .accessibilityIdentifier("choose-name-message")
                     }
-                    if vm.opened != nil {
+                    if vm.opened != nil && !vm.isSettings {
                         FSGhostButton(String(localized: "Keep \(vm.suggested)"), block: true) { vm.keepSuggested() }
                             .disabled(vm.isWorking)
                             .accessibilityIdentifier("choose-name-keep")

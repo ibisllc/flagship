@@ -140,6 +140,9 @@ public struct SettingsScreen: View {
     var onOpenPrivacy: () -> Void = {}
     /// "Your page": opens the page in the Social tab (nil for a sample account, which has none).
     var onOpenYourPage: (() -> Void)?
+    /// Settings → "Change your account name" (paid, destructive; ChangeAccountName.swift). Nil hides the row: not an admin
+    /// device, a demo, or the release switch is off.
+    var onChangeAccountName: (() -> Void)?
     var onRefresh: () async -> Void = {}
     /// The trusted-devices list waits for Face ID (the system could not show the prompt when it loaded).
     var trustedDevicesNeedUnlock: Bool = false
@@ -240,6 +243,7 @@ public struct SettingsScreen: View {
         onOpenAbout: @escaping () -> Void = {},
         onOpenPrivacy: @escaping () -> Void = {},
         onOpenYourPage: (() -> Void)? = nil,
+        onChangeAccountName: (() -> Void)? = nil,
         onRefresh: @escaping () async -> Void = {},
         trustedDevicesNeedUnlock: Bool = false,
         onLoadTrustedDevices: @escaping () async -> Void = {},
@@ -303,6 +307,7 @@ public struct SettingsScreen: View {
         self.onOpenAbout = onOpenAbout
         self.onOpenPrivacy = onOpenPrivacy
         self.onOpenYourPage = onOpenYourPage
+        self.onChangeAccountName = onChangeAccountName
         self.onRefresh = onRefresh
         self.trustedDevicesNeedUnlock = trustedDevicesNeedUnlock
         self.onLoadTrustedDevices = onLoadTrustedDevices
@@ -555,10 +560,14 @@ public struct SettingsScreen: View {
                 accessibilityId: "settings-edit-account-name",
                 action: {
                     guard canManageNames else { return }
-                    nameEditor = NameEditor(kind: .account, title: String(localized: "Edit account name"), initialName: accountDisplayName ?? "")
+                    nameEditor = NameEditor(kind: .account, title: String(localized: "Edit display name"), initialName: accountDisplayName ?? "")
                 }
             ),
         ]
+        if let change = onChangeAccountName {
+            rows.append(FSSettingsRow(icon: "at", title: AccountRenameText.entry, subtitle: username,
+                                      accessibilityId: "settings-change-account-name", action: change))
+        }
         if let open = onOpenYourPage {
             rows.append(FSSettingsRow(icon: "person.crop.circle", title: String(localized: "Your page"), subtitle: "voi.ci/\(username)",
                                       accessibilityId: "settings-your-page", action: open))
