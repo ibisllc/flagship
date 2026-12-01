@@ -25,6 +25,13 @@ pub(crate) fn sign(sk: &SigningKey, msg: &[u8]) -> [u8; 64] {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
 mod low_order_vectors {
     use super::*;
 
@@ -34,7 +41,10 @@ mod low_order_vectors {
     ));
 
     fn unhex(s: &str) -> Vec<u8> {
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     fn arr<const N: usize>(s: &str) -> [u8; N] {
@@ -53,7 +63,10 @@ mod low_order_vectors {
             // Even without the parse step, verify_strict must refuse the forgery.
             if let Ok(vk) = VerifyingKey::from_bytes(&arr(k)) {
                 for m in v["messagesHex"].as_array().unwrap() {
-                    assert!(!verify(&vk, &unhex(m.as_str().unwrap()), &forged), "forged under {k}");
+                    assert!(
+                        !verify(&vk, &unhex(m.as_str().unwrap()), &forged),
+                        "forged under {k}"
+                    );
                 }
             }
         }
