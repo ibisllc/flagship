@@ -113,6 +113,17 @@ describe("webapp code protection errors (F2)", () => {
     expect(e.userMessage).toMatch(/extension, VPN or firewall/);
   });
 
+  it("a rate-limited answer the page's .com guard rejects with keeps its sentence, not 'couldn't reach'", async () => {
+    const { totpEnrollConfirm, totpErrorText } = await loadTotp();
+    const { RateLimitedError } = await import("../public/webapp/lib/rateLimited.js");
+    const f = vi.fn(async () => {
+      throw new RateLimitedError({ error: "rate-limited", limit: "irk", retryAfterSec: 720 });
+    });
+    const e = await totpEnrollConfirm({ username: "alice", umk, code: "123456" }, { fetch: f, sign, navigator: { onLine: true } }).catch((x) => x);
+    expect(e.rateLimited).toBe(true);
+    expect(totpErrorText(e)).toBe("Too many tries from this account. Try again in about 12 minutes.");
+  });
+
   it("a 500 internal-error is a server failure, not a network error", async () => {
     const { totpEnrollBegin, TOTP_COPY } = await loadTotp();
     const e = await totpEnrollBegin(

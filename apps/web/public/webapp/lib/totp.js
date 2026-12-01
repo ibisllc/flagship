@@ -98,6 +98,9 @@ export function totpRefusalText(status, code, reason) {
 
 /** A failed fetch() (it never got an answer), told apart: offline, or something in the way. */
 export function transportError(cause, nav = globalThis.navigator) {
+  // The page's .com guard (lib/comFetch.js) rejects a rate-limited answer from
+  // fetch itself: that is an answer, not a failed connection.
+  if (cause?.rateLimited) return cause;
   const offline = nav?.onLine === false;
   return userError(offline ? TOTP_COPY.offline : TOTP_COPY.unreachable, { code: offline ? "offline" : "network", cause });
 }

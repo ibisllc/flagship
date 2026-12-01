@@ -657,7 +657,9 @@
 //  v282: Welcome keeps its footer (Patent Pending) inside a 720 px window: the art gives up 20 px more there.
 //  v285: Account security: the single-device badge names the recovery passphrase and passkey, and code protection sits
 //        under Advanced unless this browser holds an organisation seat (v284 is taken by another branch).
-const SHELL_VERSION = "v285";
+//  v287: Code protection keeps the rate limiter's sentence instead of saying Flagship couldn't be reached
+//        (v286 is taken by another branch).
+const SHELL_VERSION = "v287";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
