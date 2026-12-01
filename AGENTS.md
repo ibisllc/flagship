@@ -269,8 +269,11 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
 - Switched off on purpose at launch: `STRIPE_BANK_TRANSFER` (Business batches by bank transfer; sandbox test first),
   marketplace (`MARKETPLACE = "off"`, 0.5). Delete the retired prod secret `ADAPTER_REVIEW_ANTHROPIC_KEY`.
 - Owner question: should call traffic count toward the data allowance (today only phone-to-caller bytes are metered)?
-- Repo convergence: every machine's checkout on `main`; retire merged `0.4/*` branches and worktrees; `gym-0.4`
-  replaces `gym`.
+- Repo convergence (2026-11-29, Chromebook): the 81 `0.4/*` branches and the merged `fix/remote-sas` and
+  `fix/egress-companion` are archived under `refs/archive/2026-11-29/` and deleted (their work is on `main`; only
+  cloud reports and a Chrome TURN harness (`0.4/ice-fix`) were not). `gym` is the live gym branch (rebased by
+  `gym-refresh.sh`); `gym-0.4` is stale but alone holds the separate Flagship Gym iOS app (3 commits): port them onto
+  `gym`, then retire `gym-0.4`. Left: the Mac's checkouts and worktrees on `main`.
 - 0.5 scope: `docs/release-0.5-list.md`.
 - 2026-11-24, low-order Ed25519 keys (external report, Low), phase 1 live: `8fd77a2b7`, `.com` deployed with webapp
   shell **v258** (signed). `edSync` refuses small-order and non-canonical keys before any verify, `.com` refuses them
