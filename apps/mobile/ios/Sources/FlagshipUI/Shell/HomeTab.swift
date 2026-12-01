@@ -542,7 +542,33 @@ public struct HomeTab: View {
             RestoreSourceScreen(
                 onFile: { path.append(.importBackup(targetFqdn: nil)) },
                 onPeers: { path.append(.restoreFromPeers) },
-                onPhone: { path.append(.restoreFromPhone) }
+                onPhone: { path.append(.restoreFromPhone) },
+                onCluster: { path.append(.restoreFromCopies(vault: false)) },
+                onVault: PaymentsCenter.shared.vaultOpen ? { path.append(.restoreFromCopies(vault: true)) } : nil
+            )
+        case .restoreFromCopies(let vault):
+            RestoreCopiesScreen(
+                model: RestoreCopiesModel(
+                    vault: vault,
+                    servers: { await MainActor.run { app.pods.map(\.fqdn).filter { !$0.isEmpty } } },
+                    clients: podClients,
+                    service: VaultService.shared,
+                    umk: {
+                        let k = try await Keystore.currentUMK(reason: String(localized: "Find the backup of your lost server"))
+                        return k.withUnsafeBytes { Array($0) }
+                    }
+                ),
+                onFetched: { path.append(.importFetchedCopy(path: $0.path, padded: vault)) }
+            )
+        case .importFetchedCopy(let filePath, let padded):
+            ImportBackupContainer(
+                targetFqdn: nil,
+                preselectedFile: URL(fileURLWithPath: filePath),
+                padded: padded,
+                onServerCreated: { serverDomain, serial, name in
+                    addPendingPod(name: name, description: "", fqdn: serverDomain, serial: serial, navigateHome: false)
+                },
+                onClose: { path.removeAll() }
             )
         case .restoreFromPhone:
             PhoneBackupsScreen(onPick: { path.append(.importPhoneCopy(path: $0.path)) })

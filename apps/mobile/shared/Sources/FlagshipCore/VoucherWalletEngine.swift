@@ -329,6 +329,42 @@ public final class VoucherWalletEngine {
         return await save(VoucherWalletSync.markSpent(w, nullifiers))
     }
 
+    // MARK: Flagship Vault (docs/plans-and-backup-offer.md §10.4)
+
+    /// `units` vouchers for `blocks` 50 GB blocks of the vault `vaultId`, through the private relay, naming only the
+    /// vault (an owner's choice that may not go directly, like the overage). Nil once spent, else the refusal code
+    /// (`not-enough-vouchers`, `relay-waiting`, or `.com`'s).
+    public func spendForVault(vaultId: String, blocks: Int64, units: Int) async -> String? {
+        guard canSpend, let w = wallet else { return "no-device-key" }
+        guard units > 0, w.balance >= units else { return "not-enough-vouchers" }
+        let vs = VoucherWalletSync.take(w, units)
+        guard let route = route(.overage) else { return "relay-waiting" }
+        let body: JSONValue = ["v": 1, "vault": .string(vaultId), "for": "vault", "blocks": .number(Double(blocks)), "vouchers": .array(vs.map(\.json))]
+        do {
+            _ = try await client.redeemVault(body, route: route)
+            await save(VoucherWalletSync.markSpent(w, vs.map(Vouchers.nullifier)))
+            return nil
+        } catch let e as RelayUnavailableError {
+            relayFailures += 1
+            relayReason = e.reason
+            relayRetryAt = now() + OhttpPrivacy.relayRetryAfterMs(relayFailures)
+            return "relay-waiting"
+        } catch let e as PaymentsComError {
+            noteRelay(e.path)
+            if e.code == "voucher-spent" { await save(VoucherWalletSync.markSpent(w, e.spent)) }
+            if e.code == "bad-voucher", let nf = e.nullifier { await save(VoucherWalletSync.markSpent(w, [nf])) }
+            return e.code
+        } catch {
+            return "network"
+        }
+    }
+
+    /// This month's included vault tokens through the private relay (they never touch the wallet).
+    public func redeemVaultIncluded(_ body: JSONValue) async throws {
+        guard let route = route(.overage) else { throw RelayUnavailableError(reason: relayReason ?? "relay-unreachable") }
+        _ = try await client.redeemVault(body, route: route)
+    }
+
     // MARK: vouchers from a link (docs/anonymous-vouchers.md "Voucher links")
 
     /// The keys a voucher link is checked against: the ones served now and every one remembered from earlier answers.

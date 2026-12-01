@@ -41,6 +41,11 @@ public enum ServerBackupBundle {
         public let metaLength: Int64
         public let dataOffset: Int64
         public let dataLength: Int64
+
+        /// The data part cut to `bytes` (a Flagship Vault copy is padded with zeros past it).
+        public func trimmed(to bytes: Int64) -> Layout {
+            Layout(metaOffset: metaOffset, metaLength: metaLength, dataOffset: dataOffset, dataLength: min(dataLength, max(0, bytes)))
+        }
     }
 
     /// The 16-byte header for a metadata part of `metaLength` bytes.

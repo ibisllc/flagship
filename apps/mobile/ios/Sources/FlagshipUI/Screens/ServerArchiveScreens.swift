@@ -157,6 +157,8 @@ struct ImportBackupContainer: View {
     var fromPeers = false
     /// A backup already on this phone (a saved phone copy): opened as if picked.
     var preselectedFile: URL? = nil
+    /// The file is a Flagship Vault copy (padded with zeros past its data part).
+    var padded = false
     /// The create screen made a server (put it on Home like any new server).
     let onServerCreated: (_ serverDomain: String, _ serial: String, _ name: String) -> Void
     let onClose: () -> Void
@@ -233,6 +235,7 @@ struct ImportBackupContainer: View {
                 )
                 // Gym-only: the file a `-smoke-restore-*` launch prepared (the
                 // system file picker can't be driven from a test).
+                vm?.padded = padded
                 if let preselectedFile { await vm?.choose([preselectedFile]) }
                 #if DEBUG
                 if preselectedFile == nil, let file = GymSweepSeams.importFile {

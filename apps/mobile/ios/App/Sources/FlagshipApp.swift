@@ -887,6 +887,15 @@ struct FlagshipApp: App {
         #endif
         return livePayments
     }
+    private var activeVaultCom: any VaultComClient {
+        #if DEBUG
+        if GymLaunch.usesMocks { return mockVaultCom }
+        #endif
+        return LiveVaultComClient(readTokens: readTokens)
+    }
+    #if DEBUG
+    private let mockVaultCom = MockVaultComClient()
+    #endif
     private var activeServerMigration: any ServerMigrationClient {
         #if DEBUG
         if GymLaunch.usesMocks { return mockServerMigration }
@@ -1033,6 +1042,8 @@ struct FlagshipApp: App {
                     // Payments: the phone holds the vouchers and pays a little at a time, ahead of need.
                     PaymentsCenter.shared.configure(client: activePayments, username: appState.isUnlocked ? appState.currentUser : nil,
                                                     deviceId: appState.activeProfile?.deviceId)
+                    // Flagship Vault (docs/plans-and-backup-offer.md §10.4): signed calls to `.com` under keys from the UMK.
+                    if VaultService.shared == nil { VaultService.shared = VaultService(com: activeVaultCom) }
                     if appState.isUnlocked {
                         // A rename interrupted by a restart: finish it (grant, profiles, wallet) before anything else.
                         await AccountRenameResume.shared.finishIfNeeded(

@@ -164,6 +164,31 @@ public final class PaymentsCenter {
     @discardableResult
     public func addTestVouchers() async -> Bool { await run { await $0.addTestVouchers(30) } }
 
+    // MARK: Flagship Vault (docs/plans-and-backup-offer.md §10.4)
+
+    /// `.com` has Flagship Vault open (its config names the included-space keys).
+    public var vaultOpen: Bool { info?.vaultOpen == true }
+
+    /// Pay for vault blocks from the wallet; nil once spent, else the refusal code.
+    public func spendForVault(vaultId: String, blocks: Int64, units: Int) async -> String? {
+        guard let e = fresh() else { return "no-device-key" }
+        isWorking = true
+        let r = await e.spendForVault(vaultId: vaultId, blocks: blocks, units: units)
+        isWorking = false
+        mirror()
+        return r
+    }
+
+    /// This month's included vault tokens, through the private relay.
+    public func redeemVaultIncluded(_ body: JSONValue) async throws {
+        guard let e = fresh() else { throw VaultError("locked") }
+        try await e.redeemVaultIncluded(body)
+    }
+
+    /// The account key when this session holds it (never prompts), and the account.
+    public func umkIfCached() -> [UInt8]? { fresh()?.context.umk() }
+    public var account: String { username }
+
     // MARK: vouchers from a link (docs/anonymous-vouchers.md "Voucher links")
 
     /// What an opened voucher link would do, decided on this device with no network call: the wallet copy and the

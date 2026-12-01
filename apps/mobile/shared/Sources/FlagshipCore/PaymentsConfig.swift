@@ -145,9 +145,14 @@ public struct PaymentsInfo: Equatable, Sendable {
     /// One per pack (served, else derived from `config.packs`).
     public var products: [VoucherProduct]
     public var ohttp: OhttpPublicConfig
+    /// Flagship Vault's numbers (`config.vault`), and its included-space keys while `.com` has the vault open (nil: off).
+    public var vault: VaultNumbers = .defaults
+    public var vaultIncludedKeys: [VoucherPublicKey]?
+    public var vaultOpen: Bool { vaultIncludedKeys != nil }
     public init(config: PaymentsConfig, keys: [PublishedVoucherKey], testIssue: Bool, rails: PaymentRails = .off, products: [VoucherProduct]? = nil,
-                ohttp: OhttpPublicConfig = .empty) {
+                ohttp: OhttpPublicConfig = .empty, vault: VaultNumbers = .defaults, vaultIncludedKeys: [VoucherPublicKey]? = nil) {
         self.config = config; self.keys = keys; self.testIssue = testIssue; self.rails = rails; self.ohttp = ohttp
+        self.vault = vault; self.vaultIncludedKeys = vaultIncludedKeys
         self.products = products ?? config.packs.map { VoucherProduct(units: $0, productId: VoucherProducts.productId(units: $0)) }
     }
 
@@ -168,9 +173,18 @@ public struct PaymentsInfo: Equatable, Sendable {
                 return VoucherProduct(units: units, productId: id)
             }
         }
+        // `.com` names the vault's included-space keys only while Flagship Vault is open (vaultRoutes.ts).
+        let vaultKeys: [VoucherPublicKey]? = v?["vault"]?["includedKeys"]?.array.map { list in
+            list.compactMap { k in
+                guard let id = k["keyId"]?.string, let n = k["nHex"]?.string, let e = k["eHex"]?.string else { return nil }
+                let key = VoucherPublicKey(keyId: id, nHex: n, eHex: e)
+                return Vouchers.isUsableKey(key) ? key : nil
+            }
+        }
         return PaymentsInfo(config: PaymentsConfig.parse(v?["config"]), keys: keys, testIssue: v?["testIssue"] == .bool(true), rails: rails,
                             products: served?.isEmpty == false ? served : nil,
-                            ohttp: OhttpPrivacy.parseConfig(v?["ohttp"], controlApex: controlApex))
+                            ohttp: OhttpPrivacy.parseConfig(v?["ohttp"], controlApex: controlApex),
+                            vault: VaultNumbers.parse(v?["config"]?["vault"]), vaultIncludedKeys: vaultKeys)
     }
 
     /// The key new vouchers are made under.
@@ -178,4 +192,50 @@ public struct PaymentsInfo: Equatable, Sendable {
     public func key(_ id: String) -> VoucherPublicKey? { keys.first(where: { $0.key.keyId == id })?.key }
     /// The pack size of one of our product ids (served list first).
     public func units(productId: String) -> Int64? { products.first(where: { $0.productId == productId })?.units ?? VoucherProducts.units(productId: productId) }
+}
+
+/// Flagship Vault space (packages/protocol/src/paymentsConfig.ts `vault`): 50 GB blocks, included with a plan or bought.
+public struct VaultNumbers: Equatable, Sendable {
+    public var blockGb: Int64 = 50
+    public var blockUnits: Int64 = 1
+    public var tbBlocks: Int64 = 20
+    public var tbBlockUnits: Int64 = 12
+    public var includedPro: Int64 = 1
+    public var includedProMax: Int64 = 4
+    public var maxBlocks: Int64 = 2000
+    public var readOnlyDays: Int64 = 30
+    public var deleteAfterDays: Int64 = 60
+    public static let defaults = VaultNumbers()
+
+    /// Units a month for `blocks` blocks: every full TB at the TB price, the rest per block, capped at the TB price.
+    public func unitsPerMonth(_ blocks: Int64) -> Int64 {
+        guard blocks > 0 else { return 0 }
+        return (blocks / tbBlocks) * tbBlockUnits + min((blocks % tbBlocks) * blockUnits, tbBlockUnits)
+    }
+
+    public func included(_ plan: PaidPlan?) -> Int64 {
+        switch plan {
+        case .pro?: return includedPro
+        case .proMax?: return includedProMax
+        case nil: return 0
+        }
+    }
+
+    /// A served block, trusted only for well-formed numbers (anything else keeps the default).
+    public static func parse(_ v: JSONValue?) -> VaultNumbers {
+        let d = VaultNumbers.defaults
+        func n(_ x: JSONValue?, _ def: Int64, min lo: Int64 = 1, max hi: Int64) -> Int64 {
+            guard let i = x?.safeInt, i >= lo, i <= hi else { return def }
+            return i
+        }
+        var out = VaultNumbers(
+            blockGb: n(v?["blockGb"], d.blockGb, max: 10_000), blockUnits: n(v?["blockUnits"], d.blockUnits, max: 1000),
+            tbBlocks: n(v?["tbBlocks"], d.tbBlocks, max: 10_000), tbBlockUnits: n(v?["tbBlockUnits"], d.tbBlockUnits, max: 100_000),
+            includedPro: n(v?["includedBlocks"]?["pro"], d.includedPro, min: 0, max: 10_000),
+            includedProMax: n(v?["includedBlocks"]?["pro-max"], d.includedProMax, min: 0, max: 10_000),
+            maxBlocks: n(v?["maxBlocks"], d.maxBlocks, max: 1_000_000), readOnlyDays: n(v?["readOnlyDays"], d.readOnlyDays, max: 365),
+            deleteAfterDays: n(v?["deleteAfterDays"], d.deleteAfterDays, max: 3650))
+        if out.deleteAfterDays < out.readOnlyDays { out = d }
+        return out
+    }
 }

@@ -3439,6 +3439,76 @@
       }
     },
     {
+      "id": "cluster-backup-vault",
+      "title": "Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10): the policy's cluster choice (Part of Pro on Free) and vault flag (only while .com has the vault open), their status, an admin device setting a server's vault slot up, Plan's vault space, block purchases and the monthly included space, and Restore from backup's From my other servers / From Flagship Vault",
+      "ref": "web",
+      "surfaces": {
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/vault.js",
+              "flagship/vault-request/v1"
+            ],
+            [
+              "apps/web/public/webapp/lib/backupPolicy.js",
+              "export function clusterLines"
+            ],
+            [
+              "apps/web/public/webapp/views/plan.js",
+              "export function vaultSectionHtml"
+            ],
+            [
+              "apps/web/public/webapp/views/import-backup.js",
+              "openRestoreFromCopies"
+            ]
+          ]
+        },
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/FlagshipVault.swift",
+              "flagship/vault-request/v1"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/VaultText.swift",
+              "static func clusterLines"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/VaultPlanModel.swift",
+              "func claim"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/RestoreCopiesModel.swift",
+              "clusterHeldChunk"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/vault/FlagshipVault.kt",
+              "flagship/vault-request/v1"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/VaultText.kt",
+              "fun clusterLines"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/VaultPlanViewModel.kt",
+              "suspend fun claim"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/RestoreCopiesViewModel.kt",
+              "clusterHeldChunk"
+            ]
+          ]
+        }
+      }
+    },
+    {
       "id": "security-notices",
       "title": "Security notices (docs/security-notices.md): a maintainer-signed notice from one anonymous GET /api/notices: a dismissible maintenance, update or privacy policy change banner (policy-update: each app's own translated sentence and its own link to the policy), and the full-screen Update required lock for a security reason (fails open; the key backup and Sign out stay reachable; nothing is sent while locked)",
       "ref": "web",

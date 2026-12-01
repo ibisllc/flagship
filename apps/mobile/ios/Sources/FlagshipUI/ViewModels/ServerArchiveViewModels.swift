@@ -506,8 +506,12 @@ public final class ImportBackupViewModel {
         }
     }
 
+    /// A Flagship Vault copy: padded with zeros to a 64 MiB step, so the data part is cut to the size its metadata names.
+    public var padded = false
+
     private func checkData() async {
         guard let opened else { return }
+        if padded, let l = layout, l.dataLength > opened.body.data.bytes { layout = l.trimmed(to: opened.body.data.bytes) }
         guard let bundleURL, let layout else {
             phase = .pick
             return

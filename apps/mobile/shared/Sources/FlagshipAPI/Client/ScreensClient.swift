@@ -358,6 +358,14 @@ public protocol ScreensClient: Sendable {
     func backupPolicy() async throws -> BackupPolicyView
     /// A signed `flagship/backup-policy/v1` (409 `code: over-backup-limit` when the server holds more).
     func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView
+    /// `GET /api/screens/vault`: the box's writer key, the vault id and slot it writes, its state.
+    func boxVault() async throws -> VaultBoxStatus
+    /// `POST /api/screens/vault/config`: the box writes its slot from now on.
+    func setBoxVault(_ req: VaultBoxConfigRequest) async throws -> VaultBoxStatus
+    /// The copies of other servers' backups this box keeps (cluster backup).
+    func clusterHeld() async throws -> ClusterHeldCopies
+    /// ≤ 4 MiB of one held copy's `.flagship` file, from `offset`.
+    func clusterHeldChunk(source: String, archiveId: String, offset: Int64) async throws -> Data
 
     func peerBackupStatus() async throws -> PeerBackupStatusResponse
     func peerBackupToggle(participate: Bool) async throws -> PeerBackupStatusResponse
@@ -828,6 +836,18 @@ public extension ScreensClient {
     }
     func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView {
         throw ScreensClientError.notImplemented("backup policy")
+    }
+    func boxVault() async throws -> VaultBoxStatus {
+        throw ScreensClientError.notImplemented("vault")
+    }
+    func setBoxVault(_ req: VaultBoxConfigRequest) async throws -> VaultBoxStatus {
+        throw ScreensClientError.notImplemented("vault")
+    }
+    func clusterHeld() async throws -> ClusterHeldCopies {
+        throw ScreensClientError.notImplemented("cluster backup")
+    }
+    func clusterHeldChunk(source: String, archiveId: String, offset: Int64) async throws -> Data {
+        throw ScreensClientError.notImplemented("cluster backup")
     }
     func buildAdapterFile(buildId: String) async throws -> String {
         throw ScreensClientError.notImplemented("flagship.app.json")

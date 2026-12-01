@@ -59,6 +59,14 @@ public final class ServerBackupsViewModel {
     private let canMintSilently: @Sendable () -> Bool
     private let policySigner: @Sendable (String) async throws -> Curve25519.Signing.PrivateKey
     private let now: () -> Int64
+    /// The account's plan and whether `.com` has Flagship Vault open: `(pro, vaultOpen)`, nil when it can't be read.
+    private let planInfo: @Sendable () async -> (pro: Bool, vaultOpen: Bool)?
+    /// Opens the vault at `.com` for this server's slot and lets the box's writer key write it: the vault id and slot.
+    private let openVault: (@Sendable (_ writerPub: String) async throws -> (vaultId: String, slot: String))?
+    /// Cluster backup is Pro: false while the account reads Free ("Part of Pro", the choice stays off).
+    public private(set) var isPro = true
+    /// `.com` has Flagship Vault open (else the vault choice is hidden, unless this server already has it on).
+    public private(set) var vaultOpen = false
     private let pollNs: UInt64
     private let directory: URL
     private let phoneStore: PhoneBackupStore
@@ -78,6 +86,8 @@ public final class ServerBackupsViewModel {
         canMintSilently: (@Sendable () -> Bool)? = nil,
         policySigner: (@Sendable (String) async throws -> Curve25519.Signing.PrivateKey)? = nil,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+        planInfo: (@Sendable () async -> (pro: Bool, vaultOpen: Bool)?)? = nil,
+        openVault: (@Sendable (_ writerPub: String) async throws -> (vaultId: String, slot: String))? = nil,
         pollNs: UInt64 = 2_000_000_000,
         directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("saved-backups", isDirectory: true),
@@ -93,6 +103,8 @@ public final class ServerBackupsViewModel {
         self.canMintSilently = canMintSilently ?? { Keystore.canMintServerArchiveKeysSilently }
         self.policySigner = policySigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
         self.now = now
+        self.planInfo = planInfo ?? { nil }
+        self.openVault = openVault
         self.pollNs = pollNs
         self.directory = directory
         self.phoneStore = phoneStore
@@ -134,6 +146,11 @@ public final class ServerBackupsViewModel {
         }
         // An older box has no policy route: the section shows "Not chosen yet".
         if let p = try? await c.backupPolicy() { policy = p }
+        if let info = await planInfo() {
+            isPro = info.pro
+            vaultOpen = info.vaultOpen
+        }
+        await setUpVault()
         rememberForPhone()
         refreshPhoneCopy()
         followRun()
@@ -309,20 +326,55 @@ public final class ServerBackupsViewModel {
 
     @discardableResult
     public func changePolicy(to draft: CreateServerDraftStore.BackupPolicy, reserveBytes: Int64) async -> Bool {
+        let kind: String
+        switch draft {
+        case .phoneOnly: kind = "phone"
+        case .peer: kind = "peer"
+        case .none: kind = "none"
+        }
+        // The vault flag set from another app rides along unchanged.
+        return await changePolicy(kind: kind, reserveBytes: reserveBytes, vault: policy?.policy.vault == true)
+    }
+
+    /// The choice shows while `.com` has the vault open or this server already has it on.
+    public var showVault: Bool { vaultOpen || policy?.policy.vault == true }
+
+    /// With the vault flag on, an admin device sets the server up to write its slot (once; the box remembers it).
+    public func setUpVault() async {
+        guard isAdminDevice, let open = openVault, let p = policy, p.policy.vault == true, p.vault?.state == "not-set-up" else { return }
+        let c = await clients.client(forFqdn: serverFqdn)
+        do {
+            guard let writer = try await c.boxVault().writerPub else { return }
+            let (vaultId, slot) = try await open(writer)
+            var next = p
+            next.vault = try await c.setBoxVault(VaultBoxConfigRequest(vaultId: vaultId, slot: slot))
+            policy = next
+        } catch let e as VaultError {
+            policyError = VaultText.error(e.code)
+        } catch is CancellationError {
+        } catch {
+            policyError = message(error)
+        }
+    }
+
+    public var clusterLines: [String] { VaultText.clusterLines(policy?.cluster) }
+    public var vaultLines: [String] { VaultText.vaultLines(policy?.vault) }
+
+    /// Sign and send `kind` (`phone` | `peer` | `cluster` | `none`) with the vault flag.
+    public func changePolicy(kind: String, reserveBytes: Int64, vault: Bool) async -> Bool {
         guard isAdminDevice else { return false }
         savingPolicy = true
         defer { savingPolicy = false }
         policyError = nil
         do {
-            // The vault flag set from another app rides along unchanged.
-            let order = BackupPolicyOrder.make(serverDomain: serverFqdn, draft: draft, reserveBytes: reserveBytes, issuedAt: now(),
-                                               vault: policy?.policy.vault == true)
+            let order = BackupPolicyOrder.make(serverDomain: serverFqdn, policy: kind, reserveBytes: reserveBytes, issuedAt: now(), vault: vault)
             let key = try await policySigner(String(localized: "Change the backup policy of \(serverFqdn)"))
             let sig = try key.signature(for: try order.canonicalBytes())
             let c = await clients.client(forFqdn: serverFqdn)
             policy = try await c.setBackupPolicy(BackupPolicyRequest(order: order, signatureHex: HexUtil.encode(sig)))
             if let v = try? await c.savedBackups() { saved = v }
             rememberForPhone()
+            await setUpVault()
             return true
         } catch is CancellationError {
             return false

@@ -152,7 +152,23 @@ struct ServerBackupsSection: View {
             }
         }
         .task(id: serverDomain) {
-            let m = vm ?? ServerBackupsViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients)
+            let fqdn = serverDomain
+            let m = vm ?? ServerBackupsViewModel(
+                serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients,
+                planInfo: {
+                    await MainActor.run { () -> (pro: Bool, vaultOpen: Bool)? in
+                        let p = PaymentsCenter.shared
+                        guard p.isConfigured else { return nil }
+                        return (p.planState.plan != nil, p.info?.vaultOpen == true)
+                    }
+                },
+                openVault: { writer in
+                    guard let service = VaultService.shared else { throw VaultError("vault-off") }
+                    let umk = try await Keystore.currentUMK(reason: String(localized: "Set up Flagship Vault for this server"))
+                    let keys = try FlagshipVault.keys(umk: umk.withUnsafeBytes { Array($0) }, serverDomain: fqdn)
+                    try await service.openFor(keys, slot: keys.slot ?? "", writerPub: writer)
+                    return (keys.vaultId, keys.slot ?? "")
+                })
             vm = m
             let r = restoreVm ?? RestoreMergeViewModel(serverFqdn: serverDomain, isAdminDevice: AddServerGate.allows(app), clients: clients)
             restoreVm = r
@@ -260,6 +276,20 @@ struct ServerBackupsCard: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("sd-backups-peer")
+            }
+            if !vm.clusterLines.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(vm.clusterLines, id: \.self) { Text($0).font(FS.font.caption()).foregroundColor(c.textMuted) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("sd-backups-cluster")
+            }
+            if !vm.vaultLines.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(vm.vaultLines, id: \.self) { Text($0).font(FS.font.caption()).foregroundColor(c.textMuted) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("sd-backups-vault")
             }
         }
     }
@@ -487,6 +517,9 @@ struct BackupPolicyEditor: View {
     @State private var policy: CreateServerDraftStore.BackupPolicy? = nil
     @State private var reserve: Int64 = PhoneBackupRetention.defaultReserveBytes(freeBytes: DeviceStorage.freeBytes())
     @State private var loaded = false
+    /// Cluster backup is chosen (it has no create-flow draft, so it lives beside `policy`).
+    @State private var cluster = false
+    @State private var vault = false
 
     var body: some View {
         let c = FSColors.scheme(scheme)
@@ -495,16 +528,38 @@ struct BackupPolicyEditor: View {
                 Text("Where should this server's backups go? The choice also sets how much the server's apps may hold.")
                     .font(FS.font.bodySm()).foregroundColor(c.textMuted)
                 BackupPolicyOptions(policy: $policy, reserveBytes: $reserve)
+                    .onChange(of: policy) { _, p in if p != nil { cluster = false } }
+                clusterOption(c)
+                if vm.showVault {
+                    Toggle(isOn: $vault) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(VaultText.vaultOption).font(.subheadline.weight(.medium)).foregroundColor(c.text)
+                            Text(VaultText.vaultOptionBody).font(.caption).foregroundColor(c.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityIdentifier("backup-policy-vault")
+                }
                 if let e = vm.policyError {
                     Text(e).font(FS.font.bodySm()).foregroundColor(c.danger)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("backup-policy-error")
                 }
                 FSPrimaryButton(vm.savingPolicy ? String(localized: "Saving…") : String(localized: "Save"), block: true) {
-                    guard let policy else { return }
-                    Task { if await vm.changePolicy(to: policy, reserveBytes: reserve) { onDone() } }
+                    let kind: String
+                    if cluster {
+                        kind = "cluster"
+                    } else {
+                        switch policy {
+                        case .phoneOnly?: kind = "phone"
+                        case .peer?: kind = "peer"
+                        case .none?: kind = "none"
+                        case nil: return
+                        }
+                    }
+                    Task { if await vm.changePolicy(kind: kind, reserveBytes: reserve, vault: vault) { onDone() } }
                 }
-                .disabled(vm.savingPolicy || policy == nil)
+                .disabled(vm.savingPolicy || (policy == nil && !cluster))
                 .accessibilityIdentifier("backup-policy-save")
             }
             .padding(FS.space.s4)
@@ -516,8 +571,48 @@ struct BackupPolicyEditor: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            policy = vm.policyKind == "unset" ? nil : vm.policyDraft
+            cluster = vm.policyKind == "cluster"
+            policy = vm.policyKind == "unset" || cluster ? nil : vm.policyDraft
+            vault = vm.policy?.policy.vault == true
             if vm.policyKind == "phone", let r = vm.policy?.policy.phoneReserveBytes, r > 0 { reserve = r }
+        }
+    }
+
+    /// Cluster backup: chosen like the other policies; on Free it says "Part of Pro" and can't be picked.
+    private func clusterOption(_ c: FSColors) -> some View {
+        let enabled = vm.isPro || vm.policyKind == "cluster"
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                cluster = true
+                policy = nil
+            } label: {
+                HStack(alignment: .top, spacing: FS.space.s3) {
+                    Image(systemName: cluster ? "largecircle.fill.circle" : "circle")
+                        .font(FS.font.glyph(22))
+                        .foregroundColor(cluster ? c.accent : c.textMuted)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(VaultText.clusterTitle).font(.subheadline.weight(.medium)).foregroundColor(c.text)
+                        Text(VaultText.clusterBody).font(.caption).foregroundColor(c.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(FS.space.s3)
+                .background(
+                    RoundedRectangle(cornerRadius: FS.radius.md, style: .continuous)
+                        .stroke(cluster ? c.accent : c.border, lineWidth: cluster ? 2 : 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.5)
+            .accessibilityIdentifier("backup-policy-cluster")
+            if !enabled {
+                Text(VaultText.clusterNeedsPro).font(.caption).foregroundColor(c.textMuted)
+                    .padding(.horizontal, FS.space.s3)
+                    .accessibilityIdentifier("backup-policy-cluster-pro")
+            }
         }
     }
 }

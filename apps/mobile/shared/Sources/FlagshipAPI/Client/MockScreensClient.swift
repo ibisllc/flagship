@@ -2310,10 +2310,50 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         return data
     }
 
+    // Cluster backup and Flagship Vault (clusterBackup/source.ts, vault/vaultClient.ts): the box's own writer key, the
+    // vault id and slot an admin device hands it, and the copies of other servers it keeps.
+    public var vaultWriterPub = String(repeating: "ab", count: 32)
+    public var vaultConfig: VaultBoxConfigRequest?
+    public var clusterHeldCopies: [ClusterHeldCopy] = []
+    public var clusterHeldBytes: [String: Data] = [:]
+
+    private func vaultView() -> VaultBoxStatus {
+        VaultBoxStatus(writerPub: vaultWriterPub, vaultId: vaultConfig?.vaultId, slot: vaultConfig?.slot,
+                       state: vaultConfig == nil ? "not-set-up" : "waiting-for-backup")
+    }
+
+    public func boxVault() async throws -> VaultBoxStatus {
+        try await tick()
+        return vaultView()
+    }
+
+    public func setBoxVault(_ req: VaultBoxConfigRequest) async throws -> VaultBoxStatus {
+        try await tick()
+        let hex32 = "^[0-9a-f]{32}$"
+        guard req.vaultId.range(of: hex32, options: .regularExpression) != nil, req.slot.range(of: hex32, options: .regularExpression) != nil else {
+            throw Self.refusal(400, "vaultId and slot are 16 bytes of hex")
+        }
+        vaultConfig = req
+        GymProbe.note("set vault slot")
+        return vaultView()
+    }
+
+    public func clusterHeld() async throws -> ClusterHeldCopies {
+        try await tick()
+        return ClusterHeldCopies(copies: clusterHeldCopies)
+    }
+
+    public func clusterHeldChunk(source: String, archiveId: String, offset: Int64) async throws -> Data {
+        try await tick()
+        guard let all = clusterHeldBytes["\(source)/\(archiveId)"] else { throw Self.refusal(404, "no such copy here", code: "no-copy") }
+        let from = Int(max(0, min(offset, Int64(all.count))))
+        return all.subdata(in: from..<min(all.count, from + 4 * 1024 * 1024))
+    }
+
     private func limitBytes(_ p: BackupPolicyCurrent) -> Int64? {
         switch p.policy {
         case "phone": return p.phoneReserveBytes > 0 ? p.phoneReserveBytes : nil
-        case "peer": return policyDiskBytes / 3
+        case "peer", "cluster": return policyDiskBytes / 3
         default: return nil
         }
     }
@@ -2335,7 +2375,9 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                                apps: [BackupCapApp(serviceId: "bright-maple--plants", bytes: policyUsedBytes / 3),
                                       BackupCapApp(serviceId: "bright-maple--wiki", bytes: policyUsedBytes - policyUsedBytes / 3)],
                                overReason: reason),
-            peer: policyCurrent.policy == "peer" ? policyPeer : nil
+            peer: policyCurrent.policy == "peer" ? policyPeer : nil,
+            cluster: policyCurrent.policy == "cluster" ? ClusterBackupStatus(state: "waiting-for-backup") : nil,
+            vault: policyCurrent.vault == true ? vaultView() : nil
         )
     }
 
@@ -2352,7 +2394,7 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
             GymProbe.note("refused backup-policy peer")
             throw Self.refusal(409, "Backups on other servers aren't available yet. Choose another policy.", code: "peer-backup-not-available")
         }
-        let valid = ["phone", "peer", "none"].contains(o.policy) && !o.serverDomain.isEmpty
+        let valid = ["phone", "peer", "cluster", "none"].contains(o.policy) && !o.serverDomain.isEmpty
             && (o.policy == "phone" ? o.phoneReserveBytes > 0 : o.phoneReserveBytes == 0) && o.issuedAt >= 0
         if valid, let limit = limitBytes(BackupPolicyCurrent(policy: o.policy, phoneReserveBytes: o.phoneReserveBytes)),
            policyUsedBytes > limit {
@@ -2373,7 +2415,8 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
             throw Self.refusal(409, "a newer backup policy is already set on this server")
         }
         policyOrders.append(req)
-        policyCurrent = BackupPolicyCurrent(policy: o.policy, phoneReserveBytes: o.phoneReserveBytes, issuedAt: o.issuedAt)
+        policyCurrent = BackupPolicyCurrent(policy: o.policy, phoneReserveBytes: o.phoneReserveBytes, issuedAt: o.issuedAt,
+                                            vault: o.vault == true ? true : nil)
         GymProbe.note("set backup-policy \(o.policy) \(o.phoneReserveBytes)")
         return policyView()
     }

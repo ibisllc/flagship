@@ -18002,5 +18002,281 @@
   "Strangers stay on the relay.": {
     "en": "Strangers stay on the relay.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OverlayStrangerCard.swift"
+  },
+  "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.": {
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.": {
+    "en": "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Also keep a copy in Flagship Vault": {
+    "en": "Also keep a copy in Flagship Vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.": {
+    "en": "An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number.": {
+    "en": "Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Add another server: a server can't keep its own only copy.": {
+    "en": "Add another server: a server can't keep its own only copy.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Waiting for this server's first saved backup.": {
+    "en": "Waiting for this server's first saved backup.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Sending this server's backup to another of your servers": {
+    "en": "Sending this server's backup to another of your servers",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Protected": {
+    "en": "Protected",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The last copy didn't get through": {
+    "en": "The last copy didn't get through",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@: %@.": {
+    "en": "%@: %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Copy kept on %@": {
+    "en": "Copy kept on %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Last copy: %@": {
+    "en": "Last copy: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Setting up the vault for this server…": {
+    "en": "Setting up the vault for this server…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Sending a copy to the vault": {
+    "en": "Sending a copy to the vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Copy in the vault": {
+    "en": "Copy in the vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Your vault is full. Add space or remove old copies.": {
+    "en": "Your vault is full. Add space or remove old copies.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Your vault is not paid, so nothing new goes there.": {
+    "en": "Your vault is not paid, so nothing new goes there.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The last copy to the vault didn't get through": {
+    "en": "The last copy to the vault didn't get through",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Flagship Vault isn't open yet.": {
+    "en": "Flagship Vault isn't open yet.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Vault: %@ of %@ used": {
+    "en": "Vault: %@ of %@ used",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "You can restore from it until %@.": {
+    "en": "You can restore from it until %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Its copies are deleted on %@ unless it is paid.": {
+    "en": "Its copies are deleted on %@ unless it is paid.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@ of %@ used": {
+    "en": "%@ of %@ used",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Not paid: nothing new goes in. You can restore until %@; every copy is deleted on %@.": {
+    "en": "Not paid: nothing new goes in. You can restore until %@; every copy is deleted on %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Not paid: pay for space to restore again. Every copy is deleted on %@.": {
+    "en": "Not paid: pay for space to restore again. Every copy is deleted on %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@ GB paid until %@": {
+    "en": "%@ GB paid until %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@ GB included with your plan until %@": {
+    "en": "%@ GB included with your plan until %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "No space yet: add space below.": {
+    "en": "No space yet: add space below.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Unlock Flagship to use the vault.": {
+    "en": "Unlock Flagship to use the vault.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Your prepaid balance is too small for that.": {
+    "en": "Your prepaid balance is too small for that.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "That would pay too far ahead. Add space nearer the end of what you have.": {
+    "en": "That would pay too far ahead. Add space nearer the end of what you have.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "That is more space than one vault can hold.": {
+    "en": "That is more space than one vault can hold.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Turn the vault on in a server's backup settings first.": {
+    "en": "Turn the vault on in a server's backup settings first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The private relay isn't answering. Nothing was spent; try again later.": {
+    "en": "The private relay isn't answering. Nothing was spent; try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Your vault is not paid. Pay for it to restore from it again.": {
+    "en": "Your vault is not paid. Pay for it to restore from it again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "This vault is already open under another key.": {
+    "en": "This vault is already open under another key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Your plan has no vault space included.": {
+    "en": "Your plan has no vault space included.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "This month's included vault space was already taken.": {
+    "en": "This month's included vault space was already taken.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Too many tries. Try again in a few minutes.": {
+    "en": "Too many tries. Try again in a few minutes.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The vault couldn't do that (%@).": {
+    "en": "The vault couldn't do that (%@).",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "1 month": {
+    "en": "1 month",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@ months": {
+    "en": "%@ months",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Set up Flagship Vault for this server": {
+    "en": "Set up Flagship Vault for this server",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Vault space added.": {
+    "en": "Vault space added.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "This month's included vault space is added.": {
+    "en": "This month's included vault space is added.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "This month's included space is in place.": {
+    "en": "This month's included space is in place.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Add this month's included %@ GB": {
+    "en": "Add this month's included %@ GB",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Vault space": {
+    "en": "Vault space",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Add vault space": {
+    "en": "Add vault space",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Add vault space?": {
+    "en": "Add vault space?",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@ from your prepaid balance": {
+    "en": "%@ from your prepaid balance",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The vault can't be read right now. Try again later.": {
+    "en": "The vault can't be read right now. Try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Flagship Vault": {
+    "en": "Flagship Vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Paid through the private relay, naming only the vault, never your account.": {
+    "en": "Paid through the private relay, naming only the vault, never your account.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The copies couldn't be listed. Try again later.": {
+    "en": "The copies couldn't be listed. Try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "The copy couldn't be fetched. Try again.": {
+    "en": "The copy couldn't be fetched. Try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "A server no longer on this account": {
+    "en": "A server no longer on this account",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "%@, kept on %@": {
+    "en": "%@, kept on %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "From my other servers": {
+    "en": "From my other servers",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "A copy one of your servers keeps of another.": {
+    "en": "A copy one of your servers keeps of another.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "From Flagship Vault": {
+    "en": "From Flagship Vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "A copy kept off-site in your vault.": {
+    "en": "A copy kept off-site in your vault.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "There are no copies in your vault yet.": {
+    "en": "There are no copies in your vault yet.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "None of your servers keeps a copy of another yet.": {
+    "en": "None of your servers keeps a copy of another yet.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "A copy appears once a server's newest backup has been sent.": {
+    "en": "A copy appears once a server's newest backup has been sent.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Fetching the copy…": {
+    "en": "Fetching the copy…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Saved %@ · %@": {
+    "en": "Saved %@ · %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Looking for copies…": {
+    "en": "Looking for copies…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
   }
 }

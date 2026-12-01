@@ -94,6 +94,15 @@ extension BackupPolicyOrder {
 
     /// The order for a choice: the draft's "phone-only" is the wire's "phone". `vault` keeps the server's Flagship
     /// Vault flag (set from another app) when the policy changes here; v1 whenever v1 can say it.
+    /// The order for a policy by its wire name (`phone` | `peer` | `cluster` | `none`): v2 when it is cluster or the vault
+    /// flag is on, else v1 (docs/plans-and-backup-offer.md §10.2).
+    public static func make(serverDomain: String, policy: String, reserveBytes: Int64, issuedAt: Int64, vault: Bool) -> BackupPolicyOrder {
+        let v2 = policy == "cluster" || vault
+        return BackupPolicyOrder(serverDomain: serverDomain.lowercased(), policy: policy,
+                                 phoneReserveBytes: policy == "phone" ? max(1, reserveBytes) : 0, issuedAt: issuedAt,
+                                 v: v2 ? 2 : nil, vault: v2 ? vault : nil)
+    }
+
     public static func make(serverDomain: String, draft: CreateServerDraftStore.BackupPolicy, reserveBytes: Int64,
                             issuedAt: Int64, vault: Bool = false) -> BackupPolicyOrder {
         let policy: String

@@ -47,6 +47,10 @@ public enum HomeRoute: Hashable, Sendable {
     case restoreFromPhone
     /// Import one of those phone copies (the file's path inside the app's storage).
     case importPhoneCopy(path: String)
+    /// The copies the account's servers keep of each other (cluster backup), or those in Flagship Vault.
+    case restoreFromCopies(vault: Bool)
+    /// Import a copy fetched from another server or the vault (a vault copy is padded: `padded`).
+    case importFetchedCopy(path: String, padded: Bool)
 
     public var builderLink: String? {
         if case .provisionServerForBuilder(let link) = self { return link }
@@ -59,7 +63,7 @@ public enum HomeRoute: Hashable, Sendable {
     public var addsServerToAccount: Bool {
         switch self {
         case .provisionServer, .provisionServerForBuilder, .provisionRetailBox, .transferAcquirer, .acceptShare, .importBackup, .restoreFromPeers,
-             .restoreFromBackup, .restoreFromPhone, .importPhoneCopy: return true
+             .restoreFromBackup, .restoreFromPhone, .importPhoneCopy, .restoreFromCopies, .importFetchedCopy: return true
         case .serverDetail, .nameDibs, .installProgress, .sharedServer, .sharedApp: return false
         }
     }

@@ -113,9 +113,16 @@ public protocol PaymentsComClient: Sendable {
     func paidIssue(rail: String, proof: JSONValue, keyId: String, blinded: [String]) async throws -> PaidIssueResult
     func plan(username: String) async throws -> AccountPlanState
     func allowance(username: String) async throws -> AccountAllowance
+    /// `POST /api/vouchers/redeem` with a body that names a vault, never an account (`{v, vault, for: "vault" |
+    /// "vault-included", blocks?, vouchers}`, docs/plans-and-backup-offer.md §10.4), through the private relays in `route`.
+    func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue?
 }
 
 extension PaymentsComClient {
+    public func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue? {
+        throw PaymentsComError(status: 404, code: "vault-off")
+    }
+
     /// A spend with no relay (tests and tools).
     public func redeem(username: String, for what: String, vouchers: [Voucher]) async throws -> VoucherRedeemResult {
         try await redeem(username: username, for: what, vouchers: vouchers, route: .direct)
@@ -207,6 +214,25 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
             throw e
         }
         return Self.redeemResult(res.body.isEmpty ? nil : JSONValue.parse(utf8: res.body), path: res.path)
+    }
+
+    public func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue? {
+        let url = URL(string: base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/vouchers/redeem")!
+        let session = self.session
+        let res = try await OhttpClient.send(
+            url: url, method: "POST", headers: [("content-type", "application/json")],
+            body: Array(try CanonicalJson.canonicalJson(body).utf8),
+            config: route.config, timeout: 15, mayGoDirect: route.mayGoDirect, transport: { r in
+            let (data, response) = try await session.gatedData(for: r)
+            let http = response as? HTTPURLResponse
+            return (http?.statusCode ?? 0, http?.value(forHTTPHeaderField: "content-type"), Array(data))
+        }, skipRelaysReason: route.skipRelaysReason)
+        guard (200..<300).contains(res.status) else {
+            var e = PaymentsComError.from(status: res.status, data: Data(res.body))
+            e.path = res.path
+            throw e
+        }
+        return res.body.isEmpty ? nil : JSONValue.parse(utf8: res.body)
     }
 
     public func testIssue(keyId: String, blinded: [String]) async throws -> [String] {

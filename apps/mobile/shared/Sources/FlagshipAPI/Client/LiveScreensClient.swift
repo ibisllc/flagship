@@ -741,6 +741,18 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func setBackupPolicy(_ req: BackupPolicyRequest) async throws -> BackupPolicyView {
         try await request("/api/screens/backup-policy", method: "POST", body: try JSONEncoder().encode(req), timeout: 30)
     }
+    public func boxVault() async throws -> VaultBoxStatus {
+        try await request("/api/screens/vault")
+    }
+    public func setBoxVault(_ req: VaultBoxConfigRequest) async throws -> VaultBoxStatus {
+        try await request("/api/screens/vault/config", method: "POST", body: try JSONEncoder().encode(req), timeout: 30)
+    }
+    public func clusterHeld() async throws -> ClusterHeldCopies {
+        try await request("/api/screens/cluster-backup/held")
+    }
+    public func clusterHeldChunk(source: String, archiveId: String, offset: Int64) async throws -> Data {
+        try await requestData("/api/screens/cluster-backup/held/\(esc(source))/\(esc(archiveId))/bundle?offset=\(offset)", timeout: 300)
+    }
     public func serverArchiveForget() async throws {
         _ = try await requestData("/api/screens/server-archive", method: "DELETE", timeout: 30)
     }

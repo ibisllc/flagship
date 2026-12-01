@@ -379,9 +379,96 @@ public struct BackupPolicyView: Codable, Equatable, Sendable {
     public let policy: BackupPolicyCurrent
     public let cap: BackupCapView
     public let peer: PeerBackupEngineStatus?
-    public init(policy: BackupPolicyCurrent, cap: BackupCapView, peer: PeerBackupEngineStatus? = nil) {
+    /// Cluster backup's status while the policy is `cluster` (docs/plans-and-backup-offer.md §10.3).
+    public let cluster: ClusterBackupStatus?
+    /// The vault uploader's status while the vault flag is on (§10.4).
+    public var vault: VaultBoxStatus?
+    public init(policy: BackupPolicyCurrent, cap: BackupCapView, peer: PeerBackupEngineStatus? = nil, cluster: ClusterBackupStatus? = nil,
+                vault: VaultBoxStatus? = nil) {
         self.policy = policy
         self.cap = cap
         self.peer = peer
+        self.cluster = cluster
+        self.vault = vault
     }
+
+    enum CodingKeys: String, CodingKey { case policy, cap, peer, cluster, vault }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        policy = try c.decode(BackupPolicyCurrent.self, forKey: .policy)
+        cap = try c.decode(BackupCapView.self, forKey: .cap)
+        peer = try? c.decodeIfPresent(PeerBackupEngineStatus.self, forKey: .peer)
+        // The engines own these shapes: read leniently, never fail the whole view over them.
+        cluster = try? c.decodeIfPresent(ClusterBackupStatus.self, forKey: .cluster)
+        vault = try? c.decodeIfPresent(VaultBoxStatus.self, forKey: .vault)
+    }
+}
+
+/// `cluster` in `GET /api/screens/backup-policy` (clusterBackup/source.ts `status`).
+public struct ClusterBackupStatus: Codable, Equatable, Sendable {
+    /// `off` | `needs-pro` | `outside-plan` | `needs-another-server` | `waiting-for-backup` | `sending` | `ok` | `failing`
+    public let state: String?
+    public let holder: String?
+    public let lastOkAt: Int64?
+    public let lastError: String?
+    public init(state: String?, holder: String? = nil, lastOkAt: Int64? = nil, lastError: String? = nil) {
+        self.state = state; self.holder = holder; self.lastOkAt = lastOkAt; self.lastError = lastError
+    }
+}
+
+/// The vault as `.com` last told the box (`remote` in the box's vault view).
+public struct VaultRemoteStatus: Codable, Equatable, Sendable {
+    public let capacityBytes: Int64?
+    public let usedBytes: Int64?
+    public let state: String?
+    public let restoreUntil: Int64?
+    public let deleteAt: Int64?
+    public init(capacityBytes: Int64? = nil, usedBytes: Int64? = nil, state: String? = nil, restoreUntil: Int64? = nil, deleteAt: Int64? = nil) {
+        self.capacityBytes = capacityBytes; self.usedBytes = usedBytes; self.state = state; self.restoreUntil = restoreUntil; self.deleteAt = deleteAt
+    }
+}
+
+public struct VaultLastUpload: Codable, Equatable, Sendable {
+    public let archiveId: String?
+    public let at: Int64?
+}
+
+/// `GET /api/screens/vault` (and `vault` in the policy view): the box's writer key, the slot it writes, its state.
+public struct VaultBoxStatus: Codable, Equatable, Sendable {
+    public let writerPub: String?
+    public let vaultId: String?
+    public let slot: String?
+    /// `off` | `not-set-up` | `waiting-for-backup` | `uploading` | `ok` | `full` | `read-only` | `failing` | `vault-off`
+    public let state: String?
+    public let remote: VaultRemoteStatus?
+    public let lastUpload: VaultLastUpload?
+    public let lastError: String?
+    public init(writerPub: String? = nil, vaultId: String? = nil, slot: String? = nil, state: String?, remote: VaultRemoteStatus? = nil,
+                lastUpload: VaultLastUpload? = nil, lastError: String? = nil) {
+        self.writerPub = writerPub; self.vaultId = vaultId; self.slot = slot; self.state = state; self.remote = remote
+        self.lastUpload = lastUpload; self.lastError = lastError
+    }
+}
+
+/// One copy of another server's backup this box keeps (`GET /api/screens/cluster-backup/held`).
+public struct ClusterHeldCopy: Codable, Equatable, Sendable {
+    public let source: String
+    public let archiveId: String
+    public let createdAt: Int64
+    public let bytes: Int64
+    public init(source: String, archiveId: String, createdAt: Int64, bytes: Int64) {
+        self.source = source; self.archiveId = archiveId; self.createdAt = createdAt; self.bytes = bytes
+    }
+}
+
+public struct ClusterHeldCopies: Codable, Equatable, Sendable {
+    public let copies: [ClusterHeldCopy]
+    public init(copies: [ClusterHeldCopy]) { self.copies = copies }
+}
+
+public struct VaultBoxConfigRequest: Codable, Equatable, Sendable {
+    public let vaultId: String
+    public let slot: String
+    public init(vaultId: String, slot: String) { self.vaultId = vaultId; self.slot = slot }
 }

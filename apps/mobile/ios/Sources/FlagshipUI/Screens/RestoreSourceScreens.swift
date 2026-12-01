@@ -10,6 +10,10 @@ struct RestoreSourceScreen: View {
     let onFile: () -> Void
     let onPeers: () -> Void
     let onPhone: () -> Void
+    /// From the copies the account's servers keep of each other (cluster backup).
+    var onCluster: (() -> Void)? = nil
+    /// From Flagship Vault; nil while `.com` has the vault off.
+    var onVault: (() -> Void)? = nil
 
     static let fileLine = String(localized: "A .flagship backup file you saved or were sent.")
     static let peersLine = String(localized: "Pieces other Flagship servers keep of a lost server's backup.")
@@ -25,6 +29,14 @@ struct RestoreSourceScreen: View {
                 source(String(localized: "From a file"), Self.fileLine, "doc", id: "restore-source-file", action: onFile)
                 source(String(localized: "From other servers"), Self.peersLine, "server.rack", id: "restore-source-peers", action: onPeers)
                 source(String(localized: "From this phone"), Self.phoneLine, "iphone", id: "restore-source-phone", action: onPhone)
+                if let onCluster {
+                    source(String(localized: "From my other servers"), String(localized: "A copy one of your servers keeps of another."),
+                           "externaldrive.connected.to.line.below", id: "restore-source-cluster", action: onCluster)
+                }
+                if let onVault {
+                    source(String(localized: "From Flagship Vault"), String(localized: "A copy kept off-site in your vault."),
+                           "lock.shield", id: "restore-source-vault", action: onVault)
+                }
             }
             .padding(FS.space.s4)
             .fsReadingColumn()
@@ -113,5 +125,62 @@ struct PhoneBackupsScreen: View {
 
     static func when(_ ms: Int64) -> String {
         Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// The copies of a lost server kept on the account's other servers, or in the vault; picking one fetches it.
+struct RestoreCopiesScreen: View {
+    @Environment(\.colorScheme) private var scheme
+    @State var model: RestoreCopiesModel
+    let onFetched: (URL) -> Void
+
+    var body: some View {
+        let c = FSColors.scheme(scheme)
+        ScrollView {
+            VStack(alignment: .leading, spacing: FS.space.s3) {
+                if let e = model.error {
+                    Text(e).font(FS.font.bodySm()).foregroundColor(c.danger).accessibilityIdentifier("restore-copies-error")
+                }
+                if let list = model.copies {
+                    if list.isEmpty, model.error == nil {
+                        FSCard {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(model.vault ? String(localized: "There are no copies in your vault yet.")
+                                                 : String(localized: "None of your servers keeps a copy of another yet."))
+                                    .font(FS.font.body()).foregroundColor(c.text)
+                                Text("A copy appears once a server's newest backup has been sent.").font(FS.font.bodySm()).foregroundColor(c.textMuted)
+                            }
+                        }
+                        .accessibilityIdentifier("restore-copies-empty")
+                    }
+                    ForEach(list) { copy in
+                        Button {
+                            Task { if let url = await model.fetch(copy) { onFetched(url) } }
+                        } label: {
+                            FSListRow(
+                                leading: .icon("externaldrive", color: c.accent),
+                                title: model.label(copy),
+                                subtitle: model.fetching?.id == copy.id
+                                    ? String(localized: "Fetching the copy…")
+                                    : String(localized: "Saved \(PhoneBackupsScreen.when(copy.createdAt)) · \(ServerArchive.formatBytes(copy.bytes))")
+                            ) {
+                                Image(systemName: "chevron.right").foregroundColor(c.textMuted)
+                            }
+                        }
+                        .buttonStyle(FSPressStyle())
+                        .disabled(model.fetching != nil)
+                        .accessibilityIdentifier("restore-copy-\(copy.id)")
+                    }
+                } else {
+                    HStack(spacing: FS.space.s2) { ProgressView(); Text("Looking for copies…").foregroundColor(c.textMuted) }
+                }
+            }
+            .padding(FS.space.s4)
+            .fsReadingColumn()
+        }
+        .background(c.bg.ignoresSafeArea())
+        .navigationTitle(model.vault ? String(localized: "From Flagship Vault") : String(localized: "From my other servers"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await model.load() }
     }
 }

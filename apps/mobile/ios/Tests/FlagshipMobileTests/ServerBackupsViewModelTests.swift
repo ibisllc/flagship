@@ -286,4 +286,70 @@ final class ServerBackupsViewModelTests: XCTestCase {
             try await Task.sleep(nanoseconds: 2_000_000)
         }
     }
+
+    // MARK: Cluster backup and Flagship Vault
+
+    private func vaultVM(_ c: MockScreensClient, admin isAdmin: Bool = true, pro: Bool, vaultOpen: Bool, opened: OpenLog = OpenLog()) -> ServerBackupsViewModel {
+        let key = admin, t = now
+        let store = PhoneBackupStore(root: dir(), defaults: UserDefaults(suiteName: "sbvm-\(UUID().uuidString)")!)
+        return ServerBackupsViewModel(
+            serverFqdn: fqdn, isAdminDevice: isAdmin, clients: .shared(c),
+            mintKeys: { n, _ in (ArchiveKeys.mint(umkSeed: Data(repeating: 1, count: 32), count: n), key) },
+            canMintSilently: { false },
+            policySigner: { _ in key },
+            now: { t },
+            planInfo: { (pro, vaultOpen) },
+            openVault: { writer in
+                opened.writers.append(writer)
+                return (String(repeating: "11", count: 16), String(repeating: "22", count: 16))
+            },
+            pollNs: 1_000_000, directory: dir(), phoneStore: store)
+    }
+
+    final class OpenLog: @unchecked Sendable { var writers: [String] = [] }
+
+    func testClusterIsPartOfProAndTheVaultShowsOnlyWhileComHasItOpen() async {
+        let c = client()
+        let free = vaultVM(c, pro: false, vaultOpen: false)
+        await free.start()
+        XCTAssertFalse(free.isPro)
+        XCTAssertFalse(free.showVault)
+        let pro = vaultVM(c, pro: true, vaultOpen: true)
+        await pro.start()
+        XCTAssertTrue(pro.isPro)
+        XCTAssertTrue(pro.showVault)
+    }
+
+    func testChoosingClusterAndTheVaultSignsV2AndSetsTheServersSlotUp() async throws {
+        let c = client()
+        let log = OpenLog()
+        let m = vaultVM(c, pro: true, vaultOpen: true, opened: log)
+        await m.start()
+        let ok = await m.changePolicy(kind: "cluster", reserveBytes: 0, vault: true)
+        XCTAssertTrue(ok)
+        let sent = try XCTUnwrap(c.policyOrders.last)
+        XCTAssertEqual(sent.order.v, 2)
+        XCTAssertEqual(sent.order.policy, "cluster")
+        XCTAssertEqual(sent.order.vault, true)
+        XCTAssertTrue(admin.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(sent.signatureHex)), for: try sent.order.canonicalBytes()))
+        XCTAssertEqual(log.writers, [c.vaultWriterPub], "the box's own writer key is what the vault lets write")
+        XCTAssertEqual(c.vaultConfig, VaultBoxConfigRequest(vaultId: String(repeating: "11", count: 16), slot: String(repeating: "22", count: 16)))
+        XCTAssertEqual(m.policy?.vault?.state, "waiting-for-backup")
+        XCTAssertEqual(m.clusterLines.first, "Waiting for this server's first saved backup.")
+        // Turning the vault off with a policy v1 can say signs v1 again.
+        XCTAssertNil(BackupPolicyOrder.make(serverDomain: fqdn, policy: "none", reserveBytes: 0, issuedAt: now, vault: false).v)
+        XCTAssertEqual(log.writers.count, 1)
+    }
+
+    func testANonAdminNeverSetsTheVaultUp() async {
+        let c = client()
+        c.policyCurrent = BackupPolicyCurrent(policy: "phone", phoneReserveBytes: 8 << 30, issuedAt: now - 10, vault: true)
+        let log = OpenLog()
+        let m = vaultVM(c, admin: false, pro: true, vaultOpen: false, opened: log)
+        await m.start()
+        XCTAssertEqual(m.policy?.vault?.state, "not-set-up")
+        XCTAssertTrue(log.writers.isEmpty)
+        XCTAssertTrue(m.showVault, "a server with the vault on keeps showing it")
+        XCTAssertEqual(m.vaultLines.first, "Setting up the vault for this server…")
+    }
 }

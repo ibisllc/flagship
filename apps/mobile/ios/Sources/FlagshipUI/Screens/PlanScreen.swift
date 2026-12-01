@@ -13,6 +13,7 @@ public struct PlanScreen: View {
     @State private var delayStart = false
     @State private var error: String?
     @State private var lists: SeparateListsWarningViewModel?
+    @State private var vault: VaultPlanModel?
     private let gate: (String) async -> Bool
 
     /// `gate` asks for Face ID (or the device passcode) before a spend the owner starts; true to go ahead.
@@ -57,6 +58,7 @@ public struct PlanScreen: View {
                 }
                 .listRowBackground(rowBg)
             }
+            if center.vaultOpen, let vault { vaultSection(vault).listRowBackground(rowBg) }
             buySection.listRowBackground(rowBg)
             OrgPlanLinksSection().listRowBackground(rowBg)
             if let error {
@@ -71,6 +73,11 @@ public struct PlanScreen: View {
         .task {
             async let warning: Void = lists?.load() ?? ()
             await center.refreshAndTick()
+            if center.vaultOpen, let service = VaultService.shared {
+                let m = vault ?? VaultPlanModel(service: service, payments: center)
+                vault = m
+                await m.load()
+            }
             await warning
             delayStart = center.wallet?.settings.delayStart ?? false
             show(center.lastError)
@@ -182,6 +189,67 @@ public struct PlanScreen: View {
         .disabled(center.isWorking)
         .accessibilityIdentifier("plan-choose-\(plan?.rawValue ?? "free")")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: Flagship Vault
+
+    private func vaultSection(_ m: VaultPlanModel) -> some View {
+        let v = center.info?.vault ?? .defaults
+        let editable = center.isAdmin && center.hasKey && !center.isWorking && !m.busy
+        return Section {
+            if m.loadError == "vault-not-found" {
+                Text(VaultText.error("vault-not-found")).accessibilityIdentifier("plan-vault-none")
+            } else if m.loadError == "locked" {
+                Text(VaultText.error("locked")).accessibilityIdentifier("plan-vault-locked")
+            } else if let view = m.view {
+                let lines = VaultText.planLines(view, blockGb: v.blockGb, now: now)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lines, id: \.self) { Text($0).font(.footnote) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("plan-vault-status")
+                let included = v.included(center.planState.plan)
+                if included > 0 {
+                    if view.includedUntil > now {
+                        Text("This month's included space is in place.").font(.footnote).accessibilityIdentifier("plan-vault-included")
+                    } else {
+                        Button("Add this month's included \(String(included * v.blockGb)) GB") {
+                            Task { await m.claim(v, plan: center.planState.plan, includedKeys: center.info?.vaultIncludedKeys ?? []) }
+                        }
+                        .disabled(!editable)
+                        .accessibilityIdentifier("plan-vault-claim")
+                    }
+                }
+                Picker("Vault space", selection: Binding(get: { m.blocks }, set: { m.blocks = $0 })) {
+                    ForEach(VaultPlanModel.blockChoices, id: \.self) { b in Text("\(String(b * v.blockGb)) GB").tag(b) }
+                }
+                .disabled(!editable)
+                .accessibilityIdentifier("plan-vault-blocks")
+                Picker("For", selection: Binding(get: { m.months }, set: { m.months = $0 })) {
+                    ForEach(VaultPlanModel.monthChoices, id: \.self) { n in Text(VaultText.months(n)).tag(n) }
+                }
+                .disabled(!editable)
+                .accessibilityIdentifier("plan-vault-months")
+                Button("Add vault space") {
+                    Task {
+                        guard await gate(String(localized: "Add vault space?")) else { return }
+                        await m.buy(v)
+                    }
+                }
+                .disabled(!editable)
+                .accessibilityIdentifier("plan-vault-pay")
+                Text("\(PlanDisplay.dollars(Int64(m.units(v)), cfg)) from your prepaid balance").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("The vault can't be read right now. Try again later.").accessibilityIdentifier("plan-vault-unavailable")
+            }
+            if let n = m.notice {
+                Text(n).font(.footnote).foregroundStyle(m.noticeOk ? Color.secondary : Color.red).accessibilityIdentifier("plan-vault-notice")
+            }
+        } header: {
+            Text("Flagship Vault")
+        } footer: {
+            Text("Paid through the private relay, naming only the vault, never your account.")
+        }
     }
 
     private func choose(_ plan: PaidPlan?) async {

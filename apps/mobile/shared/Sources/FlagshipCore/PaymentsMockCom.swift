@@ -35,6 +35,10 @@ public final class MockPaymentsComClient: PaymentsComClient, @unchecked Sendable
     /// How each spend travelled.
     public private(set) var paths: [PrivatePath] = []
     public var now: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+    /// `.com` has Flagship Vault open: the config names its included-space key (this mock's own key).
+    public var vaultOpen = false
+    /// Every vault spend's body (`{v, vault, for, blocks?, vouchers}`).
+    public private(set) var vaultRedeems: [JSONValue] = []
 
     private static let signer: (priv: SecKey, key: VoucherPublicKey)? = {
         let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: 2048]
@@ -101,7 +105,10 @@ public final class MockPaymentsComClient: PaymentsComClient, @unchecked Sendable
     public func paymentsInfo() async throws -> PaymentsInfo {
         try failIfAsked()
         let keys = Self.key.map { [PublishedVoucherKey(key: $0, issueUntil: 0, acceptUntil: 0, issuing: true)] } ?? []
-        return locked { PaymentsInfo(config: config, keys: keys, testIssue: testIssueOn, rails: rails, ohttp: ohttp) }
+        return locked {
+            PaymentsInfo(config: config, keys: keys, testIssue: testIssueOn, rails: rails, ohttp: ohttp,
+                         vaultIncludedKeys: vaultOpen ? Self.key.map { [$0] } ?? [] : nil)
+        }
     }
 
     public func wallet(username: String) async throws -> JSONValue? {
@@ -220,6 +227,27 @@ public final class MockPaymentsComClient: PaymentsComClient, @unchecked Sendable
         } catch var e as PaymentsComError {
             e.path = path
             throw e
+        }
+    }
+
+    public func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue? {
+        try failIfAsked()
+        guard vaultOpen else { throw PaymentsComError(status: 404, code: "vault-off") }
+        let vouchers: [Voucher] = (body["vouchers"]?.array ?? []).compactMap { v in
+            guard let k = v["k"]?.string, let p = v["p"]?.string, let n = v["n"]?.string, let s = v["s"]?.string else { return nil }
+            return Voucher(k: k, p: p, n: n, s: s)
+        }
+        return try locked {
+            guard body["username"] == nil, body["vault"]?.string != nil, !vouchers.isEmpty else { throw PaymentsComError(status: 400, code: "malformed") }
+            for v in vouchers {
+                guard let key = Self.key, Vouchers.verify(key: key, voucher: v) else { throw PaymentsComError(status: 400, code: "bad-voucher", nullifier: Vouchers.nullifier(v)) }
+            }
+            let all = vouchers.map(Vouchers.nullifier)
+            let fresh = all.filter { !nullifiers.contains($0) }
+            guard !fresh.isEmpty else { throw PaymentsComError(status: 409, code: "voucher-spent", spent: all) }
+            nullifiers.formUnion(fresh)
+            vaultRedeems.append(body)
+            return ["ok": true, "credited": .number(Double(fresh.count))]
         }
     }
 
