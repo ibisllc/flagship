@@ -4636,4 +4636,5 @@
     <string name="account_name_or_pairing_link">Nom du compte ou lien d’association</string>
     <string name="settings_trusted_devices_add_a_device">Réglages → Appareils de confiance → Ajouter un appareil</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continuer et se connecter avec ce nom de compte, ou rejoindre avec ce lien</string>
+    <string name="sample_account_server_admin_tools">Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire.</string>
 </resources>

@@ -4636,4 +4636,5 @@
     <string name="account_name_or_pairing_link">Nome da conta ou link de pareamento</string>
     <string name="settings_trusted_devices_add_a_device">Ajustes → Dispositivos confiáveis → Adicionar um dispositivo</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continuar e entrar com este nome de conta ou com este link</string>
+    <string name="sample_account_server_admin_tools">Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real.</string>
 </resources>

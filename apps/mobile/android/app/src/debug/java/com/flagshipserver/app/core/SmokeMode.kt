@@ -209,7 +209,10 @@ object SmokeMode {
                 // never render. A fixed, obviously-fake key per box.
                 pod.copy(identityPubKeyHex = "%02x".format(0x51 + i).repeat(32))
             }
-            appState.completeOnboarding(username = user, pods = pods)
+            // "demo": a demo account (the operator runs it; this device holds no account keys).
+            val demo = pods.firstOrNull()?.takeIf { config.podsVariant == "demo" }
+                ?.let { com.flagshipserver.app.api.DemoServerBlock(fqdn = it.fqdn, status = "up") }
+            appState.completeOnboarding(username = user, pods = pods, demoServer = demo)
         }
         // The first online server was made to restore a backup and still waits
         // for it: Home's "Waiting for its backup" and Send the backup.

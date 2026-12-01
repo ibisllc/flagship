@@ -4643,4 +4643,5 @@
     <string name="account_name_or_pairing_link">Account name or pairing link</string>
     <string name="settings_trusted_devices_add_a_device">Settings → Trusted devices → Add a device</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continue, signs in with this account name or joins with this link</string>
+    <string name="sample_account_server_admin_tools">This is a sample account. Its server\'s admin tools are only for the real owner.</string>
 </resources>

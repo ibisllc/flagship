@@ -479,6 +479,8 @@ class MainActivity : FragmentActivity() {
             if (mocks != null) com.flagshipserver.app.core.voici.VoiciIntegrity.NONE
             else com.flagshipserver.app.core.voici.PlayVoiciIntegrity(applicationContext)
         com.flagshipserver.app.keystore.Keystore.onWipe = { voiciCenter.forgetLocal() }
+        // A demo account holds no account keys: the keystore never mints one for it.
+        com.flagshipserver.app.keystore.Keystore.isDemoProfile = { appState.isDemoAccountNow() }
         val voiciSignInFlows = com.flagshipserver.app.ui.screens.VoiciSignInFlows {
             com.flagshipserver.app.core.voici.VoiciSignInFlow(
                 voiciCenter,

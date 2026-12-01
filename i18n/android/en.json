@@ -19010,5 +19010,9 @@
   "continue_signs_in_or_joins_with_this_link": {
     "en": "Continue, signs in with this account name or joins with this link",
     "ctx": "ui/onboarding/ConnectAccountScreen.kt (contentDescription)"
+  },
+  "sample_account_server_admin_tools": {
+    "en": "This is a sample account. Its server's admin tools are only for the real owner.",
+    "ctx": "core/AdminOrderGate.kt (SAMPLE_ACCOUNT_SERVER)"
   }
 }

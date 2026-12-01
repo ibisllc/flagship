@@ -4636,4 +4636,5 @@
     <string name="account_name_or_pairing_link">Kontoname oder Kopplungslink</string>
     <string name="settings_trusted_devices_add_a_device">Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen</string>
     <string name="continue_signs_in_or_joins_with_this_link">Weiter und mit diesem Kontonamen anmelden oder mit diesem Link beitreten</string>
+    <string name="sample_account_server_admin_tools">Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer.</string>
 </resources>

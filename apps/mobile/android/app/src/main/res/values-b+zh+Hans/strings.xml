@@ -4635,4 +4635,5 @@
     <string name="account_name_or_pairing_link">账户名或配对链接</string>
     <string name="settings_trusted_devices_add_a_device">“设置”→“受信任的设备”→“添加设备”</string>
     <string name="continue_signs_in_or_joins_with_this_link">继续，并使用此账户名登录或使用此链接加入</string>
+    <string name="sample_account_server_admin_tools">这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。</string>
 </resources>

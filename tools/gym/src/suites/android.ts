@@ -1376,6 +1376,8 @@ const page = sweep("GymServerPageTest", "D1");
 const SERVER_SWEEP: readonly Scenario[] = [
   page("server-non-admin-read-only", "A non-admin device: every server-page control off with 'Only an admin device can change this server…', the share card read-only, nothing signed.", "nonAdminDeviceSeesThePageReadOnly",
     [], ["sd-server-admin-only", "share-admin-only"], ["non-admin-server-page"]),
+  page("server-demo-account", "A demo account: 'This is a sample account. Its server's admin tools are only for the real owner.' in place of every admin card (journal, power, update, backups, danger zone), nothing signed.", "demoAccountServerPageShowsOneLineInsteadOfAdminCards",
+    [], ["sd-sample-account"], ["demo-server-page"]),
   page("server-update-latest", "Update to latest: signed with the admin root, deposited, shown as sent.", "updateToLatestOrdersTheNewRelease",
     ["sd-update-server", "update-latest-btn"], ["server-update:admin", "sd-update-pending"], ["update-sheet", "update-sent"]),
   page("server-update-go-back", "Advanced: the warning, Go back to an older release (signed).", "updateAdvancedGoesBackToAnOlderRelease",

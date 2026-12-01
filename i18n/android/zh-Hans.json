@@ -4632,5 +4632,6 @@
   "cloud_recovery_holds_older_admin_key": "你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。",
   "account_name_or_pairing_link": "账户名或配对链接",
   "settings_trusted_devices_add_a_device": "“设置”→“受信任的设备”→“添加设备”",
-  "continue_signs_in_or_joins_with_this_link": "继续，并使用此账户名登录或使用此链接加入"
+  "continue_signs_in_or_joins_with_this_link": "继续，并使用此账户名登录或使用此链接加入",
+  "sample_account_server_admin_tools": "这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。"
 }

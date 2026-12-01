@@ -4633,5 +4633,6 @@
   "cloud_recovery_holds_older_admin_key": "Votre récupération dans le cloud contient une ancienne clé d’administrateur. Demandez à un autre appareil administrateur d’ajouter cet appareil comme administrateur.",
   "account_name_or_pairing_link": "Nom du compte ou lien d’association",
   "settings_trusted_devices_add_a_device": "Réglages → Appareils de confiance → Ajouter un appareil",
-  "continue_signs_in_or_joins_with_this_link": "Continuer et se connecter avec ce nom de compte, ou rejoindre avec ce lien"
+  "continue_signs_in_or_joins_with_this_link": "Continuer et se connecter avec ce nom de compte, ou rejoindre avec ce lien",
+  "sample_account_server_admin_tools": "Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire."
 }

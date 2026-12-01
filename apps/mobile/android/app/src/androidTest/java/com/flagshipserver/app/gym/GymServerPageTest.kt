@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.up
 import androidx.test.espresso.Espresso
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,6 +65,29 @@ class GymServerPageTest : GymBase() {
         composeRule.onNodeWithTag("share-server-open").scrollIfNeeded().assertIsNotEnabled()
         assertEquals("no order was signed (only the share world's own seeding)", emptyList<String>(), signedChecks().filterNot { it.startsWith("share-") })
         gymShot("non-admin-server-page")
+    }
+
+    /** A demo account's device holds no account keys: its server page shows
+     *  one line in place of every admin card (journal, power, the stack
+     *  switch, update, backups, the danger zone), and nothing is signed. */
+    @Test
+    fun demoAccountServerPageShowsOneLineInsteadOfAdminCards() {
+        launch(tab = "home", username = "bright-maple", podsVariant = "demo")
+        openServerFromHome(home)
+        waitUntilExists("sd-sample-account", 20_000)
+        assertEquals(
+            "This is a sample account. Its server's admin tools are only for the real owner.",
+            textOfTag("sd-sample-account"),
+        )
+        composeRule.onAllNodesWithTag("sd-server-admin-only").assertCountEquals(0)
+        for (desc in listOf(
+            "sd-journal-fetch", "sd-power-off", "sd-power-restart", "sd-update-server", "sd-backup-server",
+            "sd-migrate-server", "sd-transfer-server", "sd-revoke-server", "sd-delete-server",
+        )) {
+            composeRule.onAllNodes(hasContentDescription(desc)).assertCountEquals(0)
+        }
+        assertEquals("nothing was signed", emptyList<String>(), signedChecks())
+        gymShot("demo-server-page")
     }
 
     // ─── Update ──────────────────────────────────────────────────────────────

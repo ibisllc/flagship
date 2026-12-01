@@ -31,6 +31,17 @@ object Keystore {
     /** Called first on [wipe]: drops what the app keeps for the account outside the keystore (the voi.ci page copy). */
     @Volatile var onWipe: (() -> Unit)? = null
 
+    /** True while the active profile is a demo account. A demo account's device holds no account keys by design (the
+     *  operator runs the account), so nothing here may mint a UMK, an IRK or an admin key for it. */
+    @Volatile var isDemoProfile: () -> Boolean = { false }
+
+    /** A demo account was asked for an account key it never holds. */
+    class DemoAccountHoldsNoKeys : IllegalStateException(com.flagshipserver.app.core.AdminOrderGate.SAMPLE_ACCOUNT_SERVER)
+
+    private fun refuseNewKeyOnDemo() {
+        if (isDemoProfile() && !hasUmkSeed()) throw DemoAccountHoldsNoKeys()
+    }
+
 
     private const val FILE_NAME = "flagship-keystore"
     private const val KEY_UMK_SEED = "umk.seed"
@@ -376,6 +387,7 @@ object Keystore {
     fun loadOrCreateUmkSeed(): ByteArray {
         readSeed(pkey(KEY_UMK_SEED))?.takeIf { it.size == 32 }?.let { return it }
         if (SeedVault.has(requirePrefs(), pkey(KEY_UMK_SEED))) error("corrupt account seed")
+        refuseNewKeyOnDemo()
         val seed = ByteArray(32).also(rng::nextBytes)
         writeSeed(pkey(KEY_UMK_SEED), seed)
         return seed
@@ -551,6 +563,7 @@ object Keystore {
      *  Caches per-version so subsequent calls don't re-HKDF. */
     suspend fun deriveIRK(reason: String, version: Int): Ed25519Sign {
         require(version >= 1) { "IRK version must be >= 1" }
+        refuseNewKeyOnDemo()
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return Ed25519Sign(irkSeed(version))
     }
@@ -1000,6 +1013,7 @@ object Keystore {
      * way (one prompt, within the freshness window).
      */
     suspend fun adminSigningKey(reason: String = FSStrings.get(R.string.authorize_a_sensitive_change)): Ed25519Sign = when {
+        isDemoProfile() && !hasAdminRoot() && !hasAdminGrant() && !hasUmkSeed() -> throw DemoAccountHoldsNoKeys()
         hasAdminRoot() -> adminRootKey(reason)
         hasAdminGrant() -> adminGrantKey(reason)
         else -> deriveIRK(reason)

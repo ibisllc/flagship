@@ -289,7 +289,9 @@ fun ServerDetailScreen(
         ?: stringResource(R.string.server_2)
     // Every order on this page signs under the admin root (`.com` and an
     // admin-pinned box refuse the IRK): another device sees it read-only.
-    val serverReadOnly = !com.flagshipserver.app.core.AdminOrderGate.allows(LocalAppState.current)
+    // A demo account holds no keys: one line replaces the admin cards.
+    val tools = com.flagshipserver.app.core.AdminOrderGate.serverPage(LocalAppState.current)
+    val serverReadOnly = tools != com.flagshipserver.app.core.AdminOrderGate.ServerPageTools.FULL
     val placeholderKind = ServerDetailPlaceholderKind.of(
         loading = detail !is LoadingState.Failed,
         attempted = failures > 0,
@@ -327,12 +329,14 @@ fun ServerDetailScreen(
             }
         },
     ) {
-        if (serverReadOnly) {
+        tools.line?.let { line ->
             Text(
-                com.flagshipserver.app.core.AdminOrderGate.SERVER,
+                line,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = FS.space.s1).testTag("sd-server-admin-only"),
+                modifier = Modifier.padding(horizontal = FS.space.s1).testTag(
+                    if (tools.showsCards) "sd-server-admin-only" else "sd-sample-account",
+                ),
             )
         }
         if (pod != null && pod.isRevoked) {
@@ -428,7 +432,7 @@ fun ServerDetailScreen(
                     box = client,
                     onChanged = { detailVm?.load() },
                 )
-                if (updateRequired != null) {
+                if (updateRequired != null && tools.showsCards) {
                     // The banner's action: the same signed, endorsed update.
                     UpdateServerCard(
                         serverDomain = d.value.serverFqdn,
@@ -480,7 +484,7 @@ fun ServerDetailScreen(
 
         (detail as? LoadingState.Loaded)?.let { d ->
             BootUnlockCard(serverDomain = d.value.serverFqdn)
-            LeaderCard(serverDomain = d.value.serverFqdn)
+            if (tools.showsCards) LeaderCard(serverDomain = d.value.serverFqdn)
             Spacer(Modifier.height(FS.space.s6))
             // Older daemons don't report a proxy: no section (docs/outbound-proxy.md).
             d.value.outboundProxy?.takeIf { !(podsProxyAlert?.state == "failing" && offline) }?.let { summary ->
@@ -492,31 +496,37 @@ fun ServerDetailScreen(
                 )
                 Spacer(Modifier.height(FS.space.s6))
             }
-            ShareServerCard(serverDomain = d.value.serverFqdn, podId = podId)
-            FrontPageCard(serverDomain = d.value.serverFqdn)
-            PowerCard(serverDomain = d.value.serverFqdn)
-            JournalCard(serverDomain = d.value.serverFqdn)
-            debugVm?.let { vm -> DebugAccessCard(vm = vm, onChanged = { detailVm?.load() }) }
-            client?.let { DirectAccessCard(serverDomain = d.value.serverFqdn, box = it) }
-            client?.let { OverlayStrangerCard(serverDomain = d.value.serverFqdn, box = it) }
+            if (tools.showsCards) {
+                ShareServerCard(serverDomain = d.value.serverFqdn, podId = podId)
+                FrontPageCard(serverDomain = d.value.serverFqdn)
+                PowerCard(serverDomain = d.value.serverFqdn)
+                JournalCard(serverDomain = d.value.serverFqdn)
+                debugVm?.let { vm -> DebugAccessCard(vm = vm, onChanged = { detailVm?.load() }) }
+                client?.let { DirectAccessCard(serverDomain = d.value.serverFqdn, box = it) }
+                client?.let { OverlayStrangerCard(serverDomain = d.value.serverFqdn, box = it) }
+            }
             releaseVm?.let { ReleaseThisBoxCard(it) }
             d.value.runtimeView?.let { RuntimeSection(it) }
             onOpenLocalAi?.let { LocalAiCard(onOpen = it) }
-            // The box's GPUs: who holds or waits for each, and Stop (gpu/http.ts).
-            client?.let { AcceleratorsCard(serverDomain = d.value.serverFqdn, client = it) }
+            if (tools.showsCards) {
+                // The box's GPUs: who holds or waits for each, and Stop (gpu/http.ts).
+                client?.let { AcceleratorsCard(serverDomain = d.value.serverFqdn, client = it) }
+            }
             // Classic → new stack (archV2Switch.ts), admin devices only: a signed dry run, then the move.
-            if (com.flagshipserver.app.core.AdminOrderGate.allows(appState)) {
+            if (tools == com.flagshipserver.app.core.AdminOrderGate.ServerPageTools.FULL) {
                 client?.let { StackSwitchCard(serverDomain = d.value.serverFqdn, client = it) }
             }
-            ServerBackupsSection(serverDomain = d.value.serverFqdn)
-            BackupMigrateCard(serverDomain = d.value.serverFqdn)
-            if (updateRequired == null) {
-                UpdateServerCard(
-                    serverDomain = d.value.serverFqdn,
-                    currentCommit = d.value.currentCommit,
-                    lastUpdate = d.value.lastUpdate,
-                    onRefresh = { detailVm?.load() },
-                )
+            if (tools.showsCards) {
+                ServerBackupsSection(serverDomain = d.value.serverFqdn)
+                BackupMigrateCard(serverDomain = d.value.serverFqdn)
+                if (updateRequired == null) {
+                    UpdateServerCard(
+                        serverDomain = d.value.serverFqdn,
+                        currentCommit = d.value.currentCommit,
+                        lastUpdate = d.value.lastUpdate,
+                        onRefresh = { detailVm?.load() },
+                    )
+                }
             }
         }
 
@@ -535,7 +545,7 @@ fun ServerDetailScreen(
 
         // Outside the loaded branch: none of these need the box, so an offline,
         // never-online or revoked server can still be revoked or deleted.
-        if (pod != null) {
+        if (pod != null && tools.showsCards) {
             DangerZoneCard(pod = pod, canTransfer = detail is LoadingState.Loaded, onDeleted = onBack)
         }
     }

@@ -4546,5 +4546,6 @@
   "cloud_recovery_holds_older_admin_key": "751697bff450",
   "account_name_or_pairing_link": "b7760c148dbf",
   "settings_trusted_devices_add_a_device": "4e255d4da3d6",
-  "continue_signs_in_or_joins_with_this_link": "fb2da67430de"
+  "continue_signs_in_or_joins_with_this_link": "fb2da67430de",
+  "sample_account_server_admin_tools": "f4ff9b13e3c5"
 }

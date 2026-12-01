@@ -4632,5 +4632,6 @@
   "cloud_recovery_holds_older_admin_key": "クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。",
   "account_name_or_pairing_link": "アカウント名またはペアリングリンク",
   "settings_trusted_devices_add_a_device": "「設定」→「信頼済みデバイス」→「デバイスを追加」",
-  "continue_signs_in_or_joins_with_this_link": "続行して、このアカウント名でサインインするか、このリンクで参加"
+  "continue_signs_in_or_joins_with_this_link": "続行して、このアカウント名でサインインするか、このリンクで参加",
+  "sample_account_server_admin_tools": "これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。"
 }
