@@ -10925,6 +10925,12 @@ var DELEGATE_SCOPE_INDEX = new Map(
   DELEGATE_SCOPES.map((s, i) => [s, i])
 );
 
+// packages/protocol/src/marketplace.ts
+var MARKETPLACE_BUNDLE_MAX_BYTES = 20 * 1024 * 1024;
+
+// packages/protocol/src/marketplaceBundle.ts
+var MARKETPLACE_BUNDLE_MAX_DECODED_BYTES = 64 * 1024 * 1024;
+
 // packages/protocol/src/planAttestation.ts
 var PLAN_ATTESTATION_TTL_MS = 26 * 60 * 6e4;
 var TAG_ORG_PLAN_ATTESTATION = "flagship/org-plan-attestation/v1";

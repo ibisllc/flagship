@@ -4272,5 +4272,18 @@
   "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "アカウントは戻りましたが、このブラウザはクラウド復旧から管理者キーを保存できませんでした。保存できるまで、デバイスやサーバーの追加や管理者設定の変更はできません。",
   "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "管理者キーはクラウド復旧に残っています。このブラウザに取り込むには、もう一度このアカウントを復旧してください。",
   "Admin key restored.": "管理者キーを復元しました。",
-  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "管理者キーの要求を開始できませんでした。「信頼済みデバイス」を開いて、もう一度要求してください。"
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "管理者キーの要求を開始できませんでした。「信頼済みデバイス」を開いて、もう一度要求してください。",
+  "Your server checks the app's code against the listing and builds it from source.": "サーバーがアプリのコードを掲載内容と照合し、ソースからビルドします。",
+  "{0}/{1} can't be installed": "{0}/{1} はインストールできません",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "このアプリは Flagship のセキュリティスキャンに不合格だったため、サーバーはインストールを拒否します。",
+  "Installed {0}": "{0} をインストールしました",
+  "It is malware or steals data": "マルウェアである、またはデータを盗む",
+  "It is a scam": "詐欺である",
+  "It is illegal": "違法である",
+  "It is abusive or hateful": "嫌がらせや差別的な内容である",
+  "It infringes my rights": "私の権利を侵害している",
+  "Report {0}/{1}": "{0}/{1} を報告",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship はすべての報告を確認します。作成者に報告者は知らされません。",
+  "Couldn't send the report. Try again later.": "報告を送信できませんでした。後でもう一度お試しください。",
+  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。"
 }

@@ -165,18 +165,15 @@ describe("/webapp PWA static surface", () => {
     }
   });
 
-  it("/webapp/lib/installService.js signs canonical install-app + uninstall-app envelopes", async () => {
+  it("/webapp/lib/installService.js signs the marketplace install order and the uninstall envelope", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/lib/installService.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("flagship/install-service/v1");
+    // docs/marketplace.md: the owner signs the bundle they saw; the server installs exactly that.
+    expect(r.body).toContain("flagship/marketplace-install/v1");
+    expect(r.body).toContain("bundleSha256Hex");
+    expect(r.body).toContain("/api/screens/marketplace/install");
     expect(r.body).toContain("flagship/uninstall-service/v1");
-    expect(r.body).toContain("/api/marketplace/");
-    expect(r.body).toContain("/api/services");
-    // Blocker-1: installs the manifest carried on the listing (not a pod
-    // fetch) and rejects one whose hash doesn't match the committed hash.
-    expect(r.body).toContain("manifest_json");
-    expect(r.body).toContain("manifest hash mismatch");
   });
 
   it("service-worker exposes the offline-replay queue (P2.13)", async () => {

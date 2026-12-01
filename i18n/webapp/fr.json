@@ -4272,5 +4272,18 @@
   "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Votre compte est de retour, mais ce navigateur n'a pas pu enregistrer votre clé d'administration depuis la récupération dans le cloud. Tant que ce n'est pas fait, il ne peut pas ajouter d'appareils ni de serveurs, ni modifier les réglages d'administration.",
   "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "Votre clé d'administration reste dans la récupération dans le cloud. Récupérez à nouveau ce compte pour l'amener dans ce navigateur.",
   "Admin key restored.": "Clé d'administration restaurée.",
-  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "La demande de votre clé d'administration n'a pas démarré. Ouvrez Appareils de confiance pour la redemander."
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "La demande de votre clé d'administration n'a pas démarré. Ouvrez Appareils de confiance pour la redemander.",
+  "Your server checks the app's code against the listing and builds it from source.": "Ton serveur vérifie le code de l'app par rapport à la fiche et le compile à partir des sources.",
+  "{0}/{1} can't be installed": "Impossible d'installer {0}/{1}",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Cette app a échoué à l'analyse de sécurité de Flagship, les serveurs refusent donc de l'installer.",
+  "Installed {0}": "{0} installée",
+  "It is malware or steals data": "C'est un logiciel malveillant ou il vole des données",
+  "It is a scam": "C'est une arnaque",
+  "It is illegal": "C'est illégal",
+  "It is abusive or hateful": "C'est abusif ou haineux",
+  "It infringes my rights": "Cela porte atteinte à mes droits",
+  "Report {0}/{1}": "Signaler {0}/{1}",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship examine chaque signalement. Le créateur ne sait pas qui l'a signalé.",
+  "Couldn't send the report. Try again later.": "Impossible d'envoyer le signalement. Réessaie plus tard.",
+  "Thanks. Flagship will look at this app.": "Merci. Flagship va examiner cette app."
 }

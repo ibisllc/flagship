@@ -71,7 +71,7 @@ describe("webapp marketplace + vibe-code — scan-grade pill + publish flow (tas
     expect(r.body).toContain("llmKeyEnvVarFor");
     expect(r.body).toContain("enterServiceEnv");
     // The serviceId handed to the editor mirrors the daemon's `<creator>--<slug>`.
-    expect(r.body).toContain("${creator}--${slug}");
+    expect(r.body).toContain("res?.serviceId");
   });
 
   it("service-env.js accepts a prefill name and seeds the NAME field (never a value)", async () => {
@@ -97,19 +97,19 @@ describe("marketplace install gate — installConfirmParams(listing)", () => {
     // The gate output feeds inlineConfirm, INCLUDING the danger flag (the
     // distinct red "Install anyway" affordance for a failing grade).
     expect(r.body).toContain("installConfirmParams(listing)");
-    expect(r.body).toContain("danger: gate.danger");
-    expect(r.body).toContain("Install anyway");
+    // A failed scan is refused by the server (docs/marketplace.md), so the app only explains it.
+    expect(r.body).toContain("inlineAlert({ title: gate.title, message: gate.message })");
+    expect(r.body).not.toContain("Install anyway");
   });
 
-  it("grade F → BLOCKED with a danger 'Install anyway' override (not the normal tap)", async () => {
+  it("grade F (or the server's block gate) → refused, with no way to install", async () => {
     const mod = await loadMarketplaceModule();
     const p = mod.installConfirmParams({ creator: "eve", slug: "sketchy", scan_grade: "F" });
     expect(p.blocked).toBe(true);
-    expect(p.danger).toBe(true);
-    expect(p.okLabel).toBe("Install anyway");
-    // Distinct security warning, not the ordinary install copy.
-    expect(p.title).toMatch(/Security warning/i);
-    expect(p.message).toMatch(/critical/i);
+    expect(p.okLabel).toBeNull();
+    expect(p.title).toMatch(/can't be installed/i);
+    expect(p.message).toMatch(/security scan failed/i);
+    expect(mod.installConfirmParams({ creator: "eve", slug: "x", scan_grade: "D", installGate: "block" }).blocked).toBe(true);
     // Case-insensitive: lowercase "f" is still a blocking failing grade.
     expect(mod.installConfirmParams({ creator: "eve", slug: "x", scan_grade: "f" }).blocked).toBe(true);
     // Tolerates the camelCase `scanGrade` alias.
@@ -139,7 +139,7 @@ describe("marketplace install gate — installConfirmParams(listing)", () => {
       expect(p.okLabel).toBe("Install");
       expect(p.title).toBe("Install alice/app?");
       // No failing/scan-warning copy on the passing grades.
-      expect(p.message).not.toMatch(/critical|has not been security-scanned/i);
+      expect(p.message).not.toMatch(/failed|has not been security-scanned/i);
     }
   });
 });

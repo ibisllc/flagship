@@ -1,14 +1,9 @@
-// P2.4 — Marketplace browse + install. Calls /api/screens/marketplace-browse
-// (P1.4) for the listings and the daemon's /api/services for install.
-//
-// Task #28 — scan-grade pill (A/B/C/F) per listing with explanatory
-// tooltip. Ungraded listings render an "ungraded" pill since the
-// scanner service is still in flight (see CLAUDE.md "Current status &
-// open work"). The `scan_grade` field on /api/marketplace/search
-// listings is null today; the BFF passes it through verbatim.
+// The marketplace (docs/marketplace.md): browse through the server's /api/screens/marketplace-browse, install with
+// the owner's signed order (lib/installService.js), report a listing to .com. Each listing shows its scan grade.
 
 import { $, registerView, show } from "../lib/router.js";
 import { screensFetch, ScreensError, getPodBaseUrl } from "../lib/api.js";
+import { comFetch } from "../lib/comFetch.js";
 import { installFromMarketplace } from "../lib/installService.js";
 import { llmKeyEnvVarFor } from "../lib/marketplaceLlmKey.js";
 import { toast } from "../lib/toast.js";
@@ -74,9 +69,12 @@ export async function renderMarketplace() {
               <div class="value text-xs">${escapeHtml(l.creator)}/${escapeHtml(l.slug)}</div>
               <div class="faint-sm">${tr("{0} installs", l.installCount)}</div>
             </div>
-            ${l.alreadyInstalled
-              ? `<button class="secondary" disabled>${tr("installed")}</button>`
-              : `<button data-action="install" data-creator="${escapeHtml(l.creator)}" data-slug="${escapeHtml(l.slug)}">${tr("install")}</button>`}
+            <div class="row">
+              ${l.alreadyInstalled
+                ? `<button class="secondary" disabled>${tr("installed")}</button>`
+                : `<button data-action="install" data-creator="${escapeHtml(l.creator)}" data-slug="${escapeHtml(l.slug)}">${tr("install")}</button>`}
+              <button class="ghost" data-action="report" data-creator="${escapeHtml(l.creator)}" data-slug="${escapeHtml(l.slug)}">${tr("Report")}</button>
+            </div>
           </div>
         </div>
       `;
@@ -91,6 +89,11 @@ export async function renderMarketplace() {
         runInstall(byKey.get(`${creator}/${slug}`) ?? { creator, slug }, b);
       });
     });
+    root.querySelectorAll('[data-action="report"]').forEach((b) => {
+      b.addEventListener("click", () => {
+        runReport(b.getAttribute("data-creator"), b.getAttribute("data-slug")).catch((e) => toast(String(e.message ?? e), "err"));
+      });
+    });
   } catch (e) {
     if (e instanceof ScreensError) {
       root.innerHTML = `<div class="card"><p class="err-text">${escapeHtml(e.message)}</p></div>`;
@@ -101,18 +104,10 @@ export async function renderMarketplace() {
 }
 
 /**
- * Task #29 — install-confirm security gate. Branches on the listing's
- * `scan_grade` (A..F or null; also tolerates the camelCase `scanGrade`)
- * and returns the parameters for the confirm modal. Conservative policy:
- *
- *   - F        → BLOCKED. Distinct security warning + a red (danger)
- *                "Install anyway" action that is NOT the normal install
- *                tap. Only that explicit action proceeds.
- *   - null     → allowed, but the confirm clearly cautions that the app
- *                has not been security-scanned yet.
- *   - A/B/C/D  → normal confirm, no extra warning (D is allowed under
- *                current policy).
- *
+ * The install confirm for a listing, from `.com`'s install gate (`installGate`; else derived from `scan_grade`):
+ *   - block   → no install: the server refuses a failed scan, so the app only explains it (okLabel null);
+ *   - caution → allowed, and the confirm says it was never scanned;
+ *   - allow   → the plain confirm.
  * Pure so it can be unit-tested without a DOM.
  */
 export function installConfirmParams(listing) {
@@ -121,27 +116,16 @@ export function installConfirmParams(listing) {
   const slug = l.slug;
   const raw = l.scan_grade ?? l.scanGrade ?? null;
   const grade = typeof raw === "string" ? raw.toUpperCase() : null;
-  const verifyNote =
-    tr("The signed app envelope is verified against your IRK before the daemon starts the container.");
-  if (grade === "F") {
+  const gate = l.installGate ?? (grade === "F" ? "block" : grade ? "allow" : "caution");
+  const builtNote = tr("Your server checks the app's code against the listing and builds it from source.");
+  if (gate === "block") {
     return {
       grade,
       blocked: true,
       danger: true,
-      title: tr("⚠ Security warning — {0}/{1}", creator, slug),
-      message:
-        tr("Flagship's scanner gave this app a failing grade (F) — it found critical security issues, so installing it is strongly discouraged. {0}", verifyNote),
-      okLabel: tr("Install anyway"),
-    };
-  }
-  if (!grade) {
-    return {
-      grade: null,
-      blocked: false,
-      danger: false,
-      title: tr("Install {0}/{1}?", creator, slug),
-      message: tr("This app has not been security-scanned yet. {0}", verifyNote),
-      okLabel: tr("Install"),
+      title: tr("{0}/{1} can't be installed", creator, slug),
+      message: tr("Flagship's security scan failed this app, so servers refuse to install it."),
+      okLabel: null,
     };
   }
   return {
@@ -149,51 +133,74 @@ export function installConfirmParams(listing) {
     blocked: false,
     danger: false,
     title: tr("Install {0}/{1}?", creator, slug),
-    message: verifyNote,
+    message: gate === "caution" ? tr("This app has not been security-scanned yet. {0}", builtNote) : builtNote,
     okLabel: tr("Install"),
   };
 }
 
 async function runInstall(listing, btn) {
   const { creator, slug } = listing;
-  const { inlineConfirm } = await import("../lib/modal.js");
-  // Client-side consent gate: the real install POSTs to the user's pod
-  // daemon (not .com), so a blocked grade is enforced here by refusing to
-  // call installFromMarketplace unless the user takes the distinct
-  // (danger-styled "Install anyway") action.
+  const { inlineConfirm, inlineAlert } = await import("../lib/modal.js");
   const gate = installConfirmParams(listing);
-  const ok = await inlineConfirm({
-    title: gate.title,
-    message: gate.message,
-    okLabel: gate.okLabel,
-    danger: gate.danger,
-  });
+  if (gate.blocked) {
+    await inlineAlert({ title: gate.title, message: gate.message });
+    return;
+  }
+  const ok = await inlineConfirm({ title: gate.title, message: gate.message, okLabel: gate.okLabel, danger: gate.danger });
   if (!ok) return;
   btn.disabled = true;
   btn.textContent = tr("installing…");
   try {
-    await installFromMarketplace({ creator, slug });
-    toast(`installed ${creator}/${slug}`);
-    // An app that needs an LLM key would otherwise install broken with no
-    // visible next step: send the owner straight to "Configure environment"
-    // with the expected env-var name prefilled so they can paste the key.
-    // The value is set on the box (sealed env store); .com never sees it.
+    const res = await installFromMarketplace(listing);
+    toast(tr("Installed {0}", slug));
+    // An app that needs an LLM key would otherwise install broken with no visible next step: send the owner straight
+    // to "Configure environment" with the expected env-var name prefilled. The value stays on the server.
     if (listing.requiresLlmKey) {
       const envVar = llmKeyEnvVarFor(listing);
-      const serverFqdn = (getPodBaseUrl() ?? "")
-        .replace(/^https?:\/\//, "")
-        .replace(/\/+$/, "");
+      const serverFqdn = (getPodBaseUrl() ?? "").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      const serviceId = res?.serviceId ?? `${creator}--${slug}`;
+      const [owner, ...rest] = serviceId.split("--");
       const { enterServiceEnv } = await import("./service-env.js");
-      // serviceId mirrors the daemon's `<creator>--<slug>` (installService).
-      await enterServiceEnv(`${creator}--${slug}`, creator, slug, serverFqdn, envVar);
+      await enterServiceEnv(serviceId, owner, rest.join("--") || slug, serverFqdn, envVar);
       return;
     }
     await renderMarketplace();
   } catch (e) {
     toast(e.message, "err");
     btn.disabled = false;
-    btn.textContent = "install";
+    btn.textContent = tr("install");
   }
+}
+
+/** The reasons `.com` takes (packages/control-plane/src/marketplace.ts MARKETPLACE_REPORT_REASONS). */
+export const REPORT_REASONS = ["malware", "scam", "illegal", "abuse", "copyright", "other"];
+
+export function reportReasonLabel(reason) {
+  return {
+    malware: tr("It is malware or steals data"),
+    scam: tr("It is a scam"),
+    illegal: tr("It is illegal"),
+    abuse: tr("It is abusive or hateful"),
+    copyright: tr("It infringes my rights"),
+    other: tr("Something else"),
+  }[reason];
+}
+
+async function runReport(creator, slug) {
+  const { inlineChoice } = await import("../lib/modal.js");
+  const reason = await inlineChoice({
+    title: tr("Report {0}/{1}", creator, slug),
+    message: tr("Flagship reviews every report. The creator is not told who reported it."),
+    choices: REPORT_REASONS.map((r) => ({ id: r, label: reportReasonLabel(r), secondary: true })),
+  });
+  if (!reason) return;
+  const r = await comFetch(`/api/marketplace/${encodeURIComponent(creator)}/${encodeURIComponent(slug)}/report`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!r.ok) throw new Error(tr("Couldn't send the report. Try again later."));
+  toast(tr("Thanks. Flagship will look at this app."));
 }
 
 export function initMarketplaceView() {
