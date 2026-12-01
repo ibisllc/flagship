@@ -30,6 +30,11 @@ over once "let's start 0.5" is said.
 3. **Cluster backup** (the owner's own servers back each other up, orchestrated by Flagship; a paid feature) and
    **Flagship Vault** (end-to-end encrypted off-site backup space, included in plans plus prepaid blocks). Both are in
    `docs/plans-and-backup-offer.md`.
+   **Built 2026-11-30 (D6), not deployed** (`docs/plans-and-backup-offer.md` §10): backup policy v2 (`cluster`, vault
+   flag), the box's cluster source and holder and vault uploader, `.com` vault routes behind `VAULT = "off"` (D1
+   **0171**, S3-compatible bucket by presigned URLs, blocks by voucher, included space by blind tokens, the lapse
+   sweep), the webapp (shell v278). Phones only keep the vault flag and name the cluster policy. Needs D1 0171, a `.com`
+   deploy, an endorsed box release, a bucket and its secrets before `VAULT = "on"`; open items in §10.5.
 4. **Community OHTTP relays** (owner, 2026-11-17): volunteers run relays, and a request picks one at random. Registered
    and health-checked, with Sybil limits. The rule from `docs/outbound-proxy.md` "Failure handling" still applies: if
    our infrastructure fails, the system keeps working.

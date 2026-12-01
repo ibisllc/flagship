@@ -572,3 +572,42 @@ takes both. `cluster` has the Peer policy's size limit, a third of the disk (the
   through `@ibisllc/billing-metering`); stored bytes and the month's high-water mark on the vault row.
 - **Not built in this pass**: laptops (restic), Business pooling per seat, org servers, the 64 MiB padding of
   cluster copies (the holder is the owner's own box).
+
+### 10.5 As built (release/0.5, 2026-11-30)
+
+Not deployed, not run on a real box, phone or bucket.
+
+- **Protocol** (`backupPolicy.ts` v2, `vault.ts`, `clusterBackup.ts`, `paymentsConfig.ts` `vault`): vectors
+  `test-vectors/backup-policy` (`casesV2`), `test-vectors/vault`, `test-vectors/cluster-backup`; the `vault` block also
+  lands in the `vouchers` and `org-plan` vectors' config. Ports: webapp (policy v2, vault ids and signed bytes, prices),
+  Android and iOS (policy v2 and, Android, the prices).
+- **Box**: `clusterBackup/holder.ts`, `source.ts`, `http.ts`; `vault/vaultClient.ts`; `serverArchive/service.ts`
+  `addSavedHooks` / `newestSavedBundle`; keyd (TS and Rust) signs `flagship/cluster-backup-frame/v1`. The cluster
+  source uses the transport layer's LAN and direct paths the holder offers in its answers, then the relay; the overlay's
+  UDP path needs a punch exchange the frames don't carry yet. Status reaches the server page through
+  `GET /api/screens/backup-policy` (`cluster`, `vault`). Warnings are Activity entries (`server.cluster.stale`,
+  `server.vault.full`, `server.vault.lapse`), not yet a phone alert kind.
+- **`.com`**: D1 **0171** (`vaults`, `vault_writers`, `vault_objects`, `vault_included_issued`), `control-plane/vault.ts`
+  and `vaultObjectStore.ts` (SigV4, checked against AWS's published examples), `apps/com/src/vaultRoutes.ts`, the vault
+  form of `POST /api/vouchers/redeem`, the 00:50 UTC `vault-sweep` cron, rate-limit bucket `vault`. Off by default:
+  `VAULT = "off"` in both wrangler files. To turn it on: a bucket (B2 recommended) with CORS not needed (the webapp reads
+  through `.com`), `VAULT_S3_ENDPOINT`, `VAULT_S3_BUCKET`, `VAULT_S3_REGION`, `VAULT_S3_STYLE`, secrets
+  `VAULT_S3_ACCESS_KEY_ID`, `VAULT_S3_SECRET_ACCESS_KEY` and `VAULT_INCLUDED_KEYS` (`scripts/voucher-key.mjs` format, a
+  key of its own), then `VAULT = "on"`.
+- **Decided while building**: a vault opened and never paid for is active with no space for 30 days, then lapses
+  (so a stranger can't fill the sweep with empty vaults forever); downloads are allowed for `readOnlyDays` (30) after a
+  lapse and refused (`vault-held`) from then until deletion at `deleteAfterDays` (60), which reads §5.5's "30 days
+  read-only, deleted 60 days after the lapse" as two steps; the webapp, held to `.com` by its page policy, reads vault
+  copies through `.com` in 8 MiB ranges (ciphertext, never kept); the phones and boxes use the presigned URLs. The box
+  calls `.com` for the vault directly, so `.com` sees its address at request time (never stored); routing those calls
+  through the private relay is open.
+- **Webapp** (shell v278): the policy editor's cluster choice (disabled with "Part of Pro" on Free) and the vault flag
+  (shown only while `.com` names vault keys), cluster and vault status, an admin device setting a server's vault slot up,
+  and Restore from backup's "From my other servers" and "From Flagship Vault", which fetch the copy and run the
+  ordinary import (the vault copy's padding trimmed to the sizes its metadata names).
+- **Open**: on Android and iOS, choosing cluster or the vault, their status, the vault setup, included space and block
+  purchases, and the restore entry points (they only keep the vault flag and name the cluster policy, so nothing half
+  built shows); the webapp's purchase of vault blocks and its monthly claim of included space (`lib/plan.js`
+  `spendForVault`, `lib/vault.js` `claimIncludedSpace` exist with no screen yet); k-of-n shards; org servers and
+  Business pooling; laptops (restic); a phone alert kind for the cluster and vault warnings; a box-to-box restore that
+  skips the app's download; a live run on a real bucket and two real boxes.
