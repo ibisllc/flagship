@@ -874,9 +874,9 @@ describe("POST /api/adapters/complain", () => {
       expect((await from("2001:db8:1:ffff::2", file)).status).toBe(429);
       // The same address may still report a different adapter.
       expect((await from("198.51.100.1", "d".repeat(64))).status).toBe(202);
-      // Every try counts toward the adapter's hour (the refused ones too):
-      // five more networks fill it, the next is refused.
-      for (let i = 2; i <= 6; i++) expect((await from(`198.51.${i}.1`, file)).status).toBe(202);
+      // Only accepted reports count toward the adapter's hour (a refused try gives its pass back): two are in,
+      // eight more networks fill it, the next is refused.
+      for (let i = 2; i <= 9; i++) expect((await from(`198.51.${i}.1`, file)).status).toBe(202);
       expect((await from("198.51.10.1", file)).status).toBe(429);
     } finally {
       f.close();

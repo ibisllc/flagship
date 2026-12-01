@@ -300,8 +300,8 @@ describe("account-not-found is metered like the public lookup", () => {
       expect(r.status).toBe(429);
       expect(((await r.json()) as { endpoint: string; limit: string }).endpoint).toBe("account-read-token");
       // One account's budget holds across sources: 600 an hour, then refused
-      // (31 are spent above).
-      for (let i = 0; i < 569; i++) {
+      // (30 are spent above: the refused 31st gave its pass back).
+      for (let i = 0; i < 570; i++) {
         const r = await hit("POST", "/api/accounts/alice/read-token", `10.${i >> 8}.${i & 255}.1`);
         if (r.status === 429) throw new Error(`refused too early at ${i}`);
       }
