@@ -892,3 +892,25 @@ both halves for every request.
 - The kit: `infra/ohttp-relay/` in community mode (`OPERATOR_KEY_FILE`
   answers the health challenge), `register.mjs` (keygen, register, status),
   `COMMUNITY.md` and `POLICY.md`.
+
+### As built (0.5, 2026-11-30, `release/0.5`)
+
+- **Tests:** `packages/protocol/tests/ohttpCommunity.test.ts` (vectors, refusals, the pick, the fallback order),
+  `apps/com/test/ohttpCommunity.test.ts` (register, caps, rate limit, checks incl. leaky, Cloudflare and down relays,
+  the signed list, admin pause/ban/unban, Sybil selection), `infra/ohttp-relay/tests/community.test.ts` (the kit
+  end to end through `.com`'s check), `packages/server-daemon/tests/outboundProxyFailure.test.ts` (the lane's
+  pick first, then the listed relay; no trusted CA key, listed only), Swift `OhttpCommunityTests`, Kotlin
+  `OhttpCommunityTest`.
+- **Not built / left:**
+  - The Plan screen still names the listed relay's operator. It has no line saying a volunteer relay carried a
+    payment (new i18n strings on iOS and Android).
+  - Org wallet spends on iOS (`LiveOrgPaymentsComClient` builds its own payments client without the CA keys) use
+    only the listed relays.
+  - No per-relay traffic counts, by design (the gateway sees only a relay's address).
+  - The checks run from `.com` only. Five relays a run, a run every 80 minutes, so with 40 relays each one is
+    checked about every 11 hours. A relay that dies stays listed until its next check, and clients just move on to
+    the next relay.
+  - Box setup before the daemon and the initramfs have no list (unchanged).
+  - No live run against a real volunteer relay, DNS or Team Cymru yet; nothing on a device.
+- **Owner:** apply D1 **0172** before the `.com` deploy. Set `OHTTP_COMMUNITY = "register"` to let volunteers
+  in, then `"on"` once a few relays pass. Store builds carry the phone side and an endorsed box release the lane.

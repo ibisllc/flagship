@@ -40,6 +40,10 @@ over once "let's start 0.5" is said.
 4. **Community OHTTP relays** (owner, 2026-11-17): volunteers run relays, and a request picks one at random. Registered
    and health-checked, with Sybil limits. The rule from `docs/outbound-proxy.md` "Failure handling" still applies: if
    our infrastructure fails, the system keeps working.
+   **Built on `release/0.5` (2026-11-30), off:** design, decisions and what is left in `docs/outbound-proxy.md`
+   "Community relays". `.com` (D1 **0172**, `OHTTP_COMMUNITY = "off"`), the relay kit (`infra/ohttp-relay`
+   COMMUNITY.md), the box lane, iOS and Android. The webapp keeps the listed relays (CSP). Owner: apply 0172, set
+   `OHTTP_COMMUNITY` to `register` and then `on`.
 5. **Turn the marketplace on** (owner, 2026-11-19: hidden in 0.4). It is in the code but switched off
    (`docs/runbooks/results/marketplace-findings-2026-11-19.md`). Before the switch: the listing security scanner
    (`scan_grade` ships NULL today; `MARKETPLACE_SCANNER_PUBKEY_HEX`), moderation and reporting (a report/flag on a
