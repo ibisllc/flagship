@@ -1,6 +1,6 @@
 // Welcome offers "Create your account" + one "Connect to an existing account",
-// whose page holds both ways in: the account name (sign in) and a pairing code
-// (join). A pairing link typed as the name opens the join flow. Mirrors iOS
+// whose page holds one field for an account name (sign in) or a pairing link
+// or code (join), then Scan a code below the "or". Mirrors iOS
 // OnboardingSmokeTests and the web gym's connect scenarios.
 
 package com.flagshipserver.app.ui.onboarding
@@ -8,6 +8,7 @@ package com.flagshipserver.app.ui.onboarding
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -38,22 +39,24 @@ class ConnectAccountComposeTest {
         composeRule.onNodeWithTag("connect-account").assertIsDisplayed()
     }
 
-    @Test fun connectPageHoldsSignInAndPairing() {
+    @Test fun connectPageHoldsOneFieldAndScan() {
         openConnectPage()
-        composeRule.onNodeWithText("Sign in with your account name").assertIsDisplayed()
+        composeRule.onNodeWithText("Account name or pairing link").assertIsDisplayed()
         composeRule.onNodeWithTag("connect-name-field").assertIsDisplayed()
         composeRule.onNodeWithTag("connect-name-continue").assertIsDisplayed()
         composeRule.onNodeWithTag("connect-or").assertIsDisplayed()
-        composeRule.onNodeWithText("Join with a pairing code").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Settings → Trusted devices → Add a device").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("connect-scan").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("connect-pair-field").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag("connect-pair-field").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("connect-pair-continue").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Sign in with your account name").assertCountEquals(0)
 
-        composeRule.onNodeWithTag("connect-pair-field").performTextInput("bright-maple")
-        composeRule.onNodeWithTag("connect-pair-continue").performScrollTo().performClick()
-        composeRule.onNodeWithText(ConnectInput.NAME_IN_CODE).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("connect-name-field").performTextInput("https://${JoinLink.HOST}/share#s=1")
+        composeRule.onNodeWithTag("connect-name-continue").performClick()
+        composeRule.onNodeWithText(ConnectInput.BAD_LINK).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun pairingLinkTypedAsTheNameOpensTheJoinFlow() {
+    @Test fun pairingLinkInTheFieldOpensTheJoinFlow() {
         openConnectPage()
         composeRule.onNodeWithTag("connect-name-field")
             .performTextInput("https://${JoinLink.HOST}/join?sid=gym123&pk=${"A".repeat(43)}")
@@ -62,11 +65,11 @@ class ConnectAccountComposeTest {
         composeRule.onNodeWithContentDescription("join-device").assertIsDisplayed()
     }
 
-    @Test fun pastedCodeInTheCodeFieldOpensTheJoinFlow() {
+    @Test fun pastedBareCodeInTheFieldOpensTheJoinFlow() {
         openConnectPage()
-        composeRule.onNodeWithTag("connect-pair-field").performScrollTo()
+        composeRule.onNodeWithTag("connect-name-field")
             .performTextInput("sid=gym123&pk=${"A".repeat(43)}")
-        composeRule.onNodeWithTag("connect-pair-continue").performScrollTo().performClick()
+        composeRule.onNodeWithTag("connect-name-continue").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("join-device").assertIsDisplayed()
     }

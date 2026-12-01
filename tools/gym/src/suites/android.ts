@@ -41,16 +41,17 @@ const EVERY_MERGE: readonly Scenario[] = [
   ),
   android(
     "android-connect-account-page",
-    "Welcome offers Create your account + one Connect to an existing account; the connect page holds sign-in by account name above an 'or' and the pairing code (scan + paste) below; a name in the code field gets a sentence (flagship.smokeOnboarding).",
+    "Welcome offers Create your account + one Connect to an existing account; the connect page holds one field for an account name or pairing link above an 'or', and Scan a code below; a link that isn't a pairing link gets a sentence (flagship.smokeOnboarding).",
     `${PKG}.GymOnboardingTest#connectPageHoldsSignInAndPairing`,
     {
       steps: [
         { kind: "launch", describe: "Launch with flagship.smokeOnboarding (unpaired, mock clients)." },
         { kind: "tap", describe: "Connect to an existing account.", handle: "welcome-connect" },
-        { kind: "tap", describe: "Join with an account name typed as the code.", handle: "connect-pair-continue" },
+        { kind: "type", describe: "Paste a link that isn't a pairing link.", handle: "connect-name-field" },
+        { kind: "tap", describe: "Continue.", handle: "connect-name-continue" },
       ],
       assertions: [
-        { describe: "Sign-in field", handle: "connect-name-field", expect: "present" },
+        { describe: "Account name or pairing link field", handle: "connect-name-field", expect: "present" },
         { describe: "Scan a code", handle: "connect-scan", expect: "present" },
       ],
       screenshots: [shot("welcome", "Welcome."), shot("connect-account", "The connect page.")],

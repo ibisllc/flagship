@@ -914,25 +914,9 @@
     "ctx": "core/ChatAttachments.kt:71 (prose)",
     "args": 2
   },
-  "thats_a_pairing_link_so_were": {
-    "en": "That's a pairing link, so we're joining with it.",
-    "ctx": "core/ConnectInput.kt:30 (prose)"
-  },
-  "that_isnt_a_pairing_code_paste": {
-    "en": "That isn't a pairing code. Paste the whole link from the other device, or scan its code.",
-    "ctx": "core/ConnectInput.kt:31 (prose)"
-  },
-  "that_looks_like_an_account_name": {
-    "en": "That looks like an account name. Type it under Sign in with your account name.",
-    "ctx": "core/ConnectInput.kt:32 (prose)"
-  },
   "that_link_isnt_a_pairing_link": {
     "en": "That link isn't a pairing link. Ask the other device to show a new code.",
     "ctx": "core/ConnectInput.kt:33 (prose)"
-  },
-  "paste_the_pairing_link_or_scan": {
-    "en": "Paste the pairing link, or scan the code.",
-    "ctx": "core/ConnectInput.kt:34 (prose)"
   },
   "m_ago": {
     "en": "%1$sm ago",
@@ -2489,33 +2473,9 @@
     "en": "Connect to an existing account",
     "ctx": "ui/onboarding/ConnectAccountScreen.kt:214 (text=)"
   },
-  "sign_in_with_your_account_name": {
-    "en": "Sign in with your account name",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:222 (arg of SectionTitle)"
-  },
-  "account_name": {
-    "en": "Account name",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:226 (label=)"
-  },
-  "the_name_you_picked_when_you": {
-    "en": "The name you picked when you made the account.",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:228 (helper=)"
-  },
   "continue_label": {
     "en": "Continue",
     "ctx": "ui/onboarding/ConnectAccountScreen.kt:234 (ui label)"
-  },
-  "continue_signs_in_with_this_account": {
-    "en": "Continue, signs in with this account name",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:241 (contentDescription=)"
-  },
-  "join_with_a_pairing_code": {
-    "en": "Join with a pairing code",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:249 (arg of SectionTitle)"
-  },
-  "on_a_device_of_that_account": {
-    "en": "On a device of that account, open Settings → Trusted devices → Add device.",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:251 (arg of Text)"
   },
   "scan_a_code": {
     "en": "Scan a code",
@@ -2528,14 +2488,6 @@
   "code_or_link": {
     "en": "Code or link",
     "ctx": "ui/onboarding/ConnectAccountScreen.kt:267 (label=)"
-  },
-  "join": {
-    "en": "Join",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:273 (label=)"
-  },
-  "join_with_this_code_or_link": {
-    "en": "Join with this code or link",
-    "ctx": "ui/onboarding/ConnectAccountScreen.kt:279 (contentDescription=)"
   },
   "no_flagship_account_by_that_name": {
     "en": "No Flagship account by that name",
@@ -19046,5 +18998,17 @@
   "cloud_recovery_holds_older_admin_key": {
     "en": "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.",
     "ctx": "keystore/AdminKeyRestore.kt"
+  },
+  "account_name_or_pairing_link": {
+    "en": "Account name or pairing link",
+    "ctx": "ui/onboarding/ConnectAccountScreen.kt (FSField label)"
+  },
+  "settings_trusted_devices_add_a_device": {
+    "en": "Settings → Trusted devices → Add a device",
+    "ctx": "ui/onboarding/ConnectAccountScreen.kt (arg of Text)"
+  },
+  "continue_signs_in_or_joins_with_this_link": {
+    "en": "Continue, signs in with this account name or joins with this link",
+    "ctx": "ui/onboarding/ConnectAccountScreen.kt (contentDescription)"
   }
 }

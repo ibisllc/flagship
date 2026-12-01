@@ -217,11 +217,7 @@
     <string name="you_can_attach_up_to_files">每条消息最多可附加 %1$s 个文件。</string>
     <string name="cant_be_attached_try_an_image">无法附加 %1$s。请尝试图片、文本或代码文件、CSV、JSON 或 PDF。</string>
     <string name="is_over_so_it_wasnt_attached">%1$s 超过 %2$s，因此未被附加。</string>
-    <string name="thats_a_pairing_link_so_were">这是一个配对链接，所以我们用它来加入。</string>
-    <string name="that_isnt_a_pairing_code_paste">这不是配对码。请粘贴另一台设备上的完整链接，或扫描它的二维码。</string>
-    <string name="that_looks_like_an_account_name">这看起来像账户名。请在“使用账户名登录”中输入。</string>
     <string name="that_link_isnt_a_pairing_link">该链接不是配对链接。请让另一台设备显示新的代码。</string>
-    <string name="paste_the_pairing_link_or_scan">粘贴配对链接，或扫描二维码。</string>
     <string name="m_ago">%1$s 分钟前</string>
     <string name="h_ago">%1$s 小时前</string>
     <string name="anyone_with_this_key_can_read">任何持有此密钥的人，在它开启期间都可以读取此服务器上的一切内容。</string>
@@ -591,18 +587,10 @@
     <string name="the_demo_server_is_online_but">演示服务器已上线，但此设备无法创建配对会话。请重试。</string>
     <string name="couldnt_reach_flagship_try_again">无法连接 Flagship。请重试。</string>
     <string name="connect_to_an_existing_account">连接到现有账户</string>
-    <string name="sign_in_with_your_account_name">使用你的账户名登录</string>
-    <string name="account_name">账户名</string>
-    <string name="the_name_you_picked_when_you">你创建账户时选择的名称。</string>
     <string name="continue_label">继续</string>
-    <string name="continue_signs_in_with_this_account">继续，并使用此账户名登录</string>
-    <string name="join_with_a_pairing_code">使用配对码加入</string>
-    <string name="on_a_device_of_that_account">在该账户的某台设备上，打开“设置”→“受信任的设备”→“添加设备”。</string>
     <string name="scan_a_code">扫描代码</string>
     <string name="scan_a_code_with_the_camera">用相机扫描代码</string>
     <string name="code_or_link">代码或链接</string>
-    <string name="join">加入</string>
-    <string name="join_with_this_code_or_link">使用此代码或链接加入</string>
     <string name="no_flagship_account_by_that_name">没有该名称的 Flagship 账户</string>
     <string name="we_couldnt_find_an_account_called">我们找不到名为“%1$s”的账户。请检查拼写，或返回并创建新账户。</string>
     <string name="authenticate_with_your_passkey">使用通行密钥进行验证</string>
@@ -4644,4 +4632,7 @@
     <string name="cloud_recovery_holds_no_admin_key">你的云恢复中没有管理员密钥。</string>
     <string name="admin_key_comes_back_after_wait">等待期结束后，你的管理员密钥会回来。可在“受信任的设备”中查看时间。</string>
     <string name="cloud_recovery_holds_older_admin_key">你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。</string>
+    <string name="account_name_or_pairing_link">账户名或配对链接</string>
+    <string name="settings_trusted_devices_add_a_device">“设置”→“受信任的设备”→“添加设备”</string>
+    <string name="continue_signs_in_or_joins_with_this_link">继续，并使用此账户名登录或使用此链接加入</string>
 </resources>

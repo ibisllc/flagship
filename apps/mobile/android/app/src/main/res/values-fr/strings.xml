@@ -217,11 +217,7 @@
     <string name="you_can_attach_up_to_files">Vous pouvez joindre jusqu’à %1$s fichiers à un message.</string>
     <string name="cant_be_attached_try_an_image">%1$s ne peut pas être joint. Essayez une image, un fichier texte ou de code, CSV, JSON ou PDF.</string>
     <string name="is_over_so_it_wasnt_attached">%1$s dépasse %2$s ; il n’a donc pas été joint.</string>
-    <string name="thats_a_pairing_link_so_were">C’est un lien d’association ; nous l’utilisons donc pour rejoindre.</string>
-    <string name="that_isnt_a_pairing_code_paste">Ce n’est pas un code d’association. Collez le lien complet de l’autre appareil, ou scannez son code.</string>
-    <string name="that_looks_like_an_account_name">On dirait un nom de compte. Saisissez-le sous Se connecter avec le nom de votre compte.</string>
     <string name="that_link_isnt_a_pairing_link">Ce lien n’est pas un lien d’association. Demandez à l’autre appareil d’afficher un nouveau code.</string>
-    <string name="paste_the_pairing_link_or_scan">Collez le lien d’association, ou scannez le code.</string>
     <string name="m_ago">il y a %1$s min</string>
     <string name="h_ago">il y a %1$s h</string>
     <string name="anyone_with_this_key_can_read">Toute personne disposant de cette clé peut lire tout ce qui se trouve sur ce serveur tant qu’elle est active.</string>
@@ -591,18 +587,10 @@
     <string name="the_demo_server_is_online_but">Le serveur de démonstration est en ligne, mais cet appareil n’a pas pu créer de session associée. Réessayez.</string>
     <string name="couldnt_reach_flagship_try_again">Impossible de joindre Flagship. Réessayez.</string>
     <string name="connect_to_an_existing_account">Se connecter à un compte existant</string>
-    <string name="sign_in_with_your_account_name">Connectez-vous avec le nom de votre compte</string>
-    <string name="account_name">Nom du compte</string>
-    <string name="the_name_you_picked_when_you">Le nom que vous avez choisi en créant le compte.</string>
     <string name="continue_label">Continuer</string>
-    <string name="continue_signs_in_with_this_account">Continuer et se connecter avec ce nom de compte</string>
-    <string name="join_with_a_pairing_code">Rejoindre avec un code d’association</string>
-    <string name="on_a_device_of_that_account">Sur un appareil de ce compte, ouvrez Réglages → Appareils de confiance → Ajouter un appareil.</string>
     <string name="scan_a_code">Scanner un code</string>
     <string name="scan_a_code_with_the_camera">Scanner un code avec l’appareil photo</string>
     <string name="code_or_link">Code ou lien</string>
-    <string name="join">Rejoindre</string>
-    <string name="join_with_this_code_or_link">Rejoindre avec ce code ou ce lien</string>
     <string name="no_flagship_account_by_that_name">Aucun compte Flagship portant ce nom</string>
     <string name="we_couldnt_find_an_account_called">Nous n’avons trouvé aucun compte nommé « %1$s ». Vérifiez l’orthographe, ou revenez en arrière et créez un nouveau compte.</string>
     <string name="authenticate_with_your_passkey">Authentifiez-vous avec votre clé d’accès</string>
@@ -4645,4 +4633,7 @@
     <string name="cloud_recovery_holds_no_admin_key">Votre récupération dans le cloud ne contient pas de clé d’administrateur.</string>
     <string name="admin_key_comes_back_after_wait">Votre clé d’administrateur revient après la période d’attente. Appareils de confiance indique quand.</string>
     <string name="cloud_recovery_holds_older_admin_key">Votre récupération dans le cloud contient une ancienne clé d’administrateur. Demandez à un autre appareil administrateur d’ajouter cet appareil comme administrateur.</string>
+    <string name="account_name_or_pairing_link">Nom du compte ou lien d’association</string>
+    <string name="settings_trusted_devices_add_a_device">Réglages → Appareils de confiance → Ajouter un appareil</string>
+    <string name="continue_signs_in_or_joins_with_this_link">Continuer et se connecter avec ce nom de compte, ou rejoindre avec ce lien</string>
 </resources>

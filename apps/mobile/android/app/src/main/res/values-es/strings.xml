@@ -217,11 +217,7 @@
     <string name="you_can_attach_up_to_files">Puedes adjuntar hasta %1$s archivos a un mensaje.</string>
     <string name="cant_be_attached_try_an_image">No se puede adjuntar %1$s. Prueba con una imagen, un archivo de texto o de código, CSV, JSON o PDF.</string>
     <string name="is_over_so_it_wasnt_attached">%1$s supera %2$s, así que no se adjuntó.</string>
-    <string name="thats_a_pairing_link_so_were">Es un enlace de vinculación, así que nos unimos con él.</string>
-    <string name="that_isnt_a_pairing_code_paste">Eso no es un código de vinculación. Pega el enlace completo del otro dispositivo o escanea su código.</string>
-    <string name="that_looks_like_an_account_name">Parece un nombre de cuenta. Escríbelo en Iniciar sesión con el nombre de tu cuenta.</string>
     <string name="that_link_isnt_a_pairing_link">Ese enlace no es de vinculación. Pide al otro dispositivo que muestre un código nuevo.</string>
-    <string name="paste_the_pairing_link_or_scan">Pega el enlace de vinculación o escanea el código.</string>
     <string name="m_ago">hace %1$s min</string>
     <string name="h_ago">hace %1$s h</string>
     <string name="anyone_with_this_key_can_read">Cualquiera con esta clave puede leer todo lo que hay en este servidor mientras esté activa.</string>
@@ -591,18 +587,10 @@
     <string name="the_demo_server_is_online_but">El servidor de demostración está en línea, pero este dispositivo no pudo crear una sesión vinculada. Inténtalo de nuevo.</string>
     <string name="couldnt_reach_flagship_try_again">No se pudo conectar con Flagship. Inténtalo de nuevo.</string>
     <string name="connect_to_an_existing_account">Conectar con una cuenta existente</string>
-    <string name="sign_in_with_your_account_name">Inicia sesión con el nombre de tu cuenta</string>
-    <string name="account_name">Nombre de la cuenta</string>
-    <string name="the_name_you_picked_when_you">El nombre que elegiste al crear la cuenta.</string>
     <string name="continue_label">Continuar</string>
-    <string name="continue_signs_in_with_this_account">Continuar e iniciar sesión con este nombre de cuenta</string>
-    <string name="join_with_a_pairing_code">Unirse con un código de vinculación</string>
-    <string name="on_a_device_of_that_account">En un dispositivo de esa cuenta, abre Ajustes → Dispositivos de confianza → Añadir dispositivo.</string>
     <string name="scan_a_code">Escanear un código</string>
     <string name="scan_a_code_with_the_camera">Escanear un código con la cámara</string>
     <string name="code_or_link">Código o enlace</string>
-    <string name="join">Unirse</string>
-    <string name="join_with_this_code_or_link">Unirse con este código o enlace</string>
     <string name="no_flagship_account_by_that_name">No hay ninguna cuenta de Flagship con ese nombre</string>
     <string name="we_couldnt_find_an_account_called">No encontramos ninguna cuenta llamada «%1$s». Revisa la ortografía o vuelve atrás y crea una cuenta nueva.</string>
     <string name="authenticate_with_your_passkey">Autentícate con tu llave de acceso</string>
@@ -4645,4 +4633,7 @@
     <string name="cloud_recovery_holds_no_admin_key">Tu recuperación en la nube no guarda ninguna clave de administrador.</string>
     <string name="admin_key_comes_back_after_wait">Tu clave de administrador vuelve tras el periodo de espera. Dispositivos de confianza muestra cuándo.</string>
     <string name="cloud_recovery_holds_older_admin_key">Tu recuperación en la nube guarda una clave de administrador antigua. Pide a otro dispositivo administrador que añada este como administrador.</string>
+    <string name="account_name_or_pairing_link">Nombre de la cuenta o enlace de vinculación</string>
+    <string name="settings_trusted_devices_add_a_device">Ajustes → Dispositivos de confianza → Añadir un dispositivo</string>
+    <string name="continue_signs_in_or_joins_with_this_link">Continuar e iniciar sesión con este nombre de cuenta o unirse con este enlace</string>
 </resources>

@@ -217,11 +217,7 @@
     <string name="you_can_attach_up_to_files">Você pode anexar até %1$s arquivos a uma mensagem.</string>
     <string name="cant_be_attached_try_an_image">Não é possível anexar %1$s. Tente uma imagem, um arquivo de texto ou de código, CSV, JSON ou PDF.</string>
     <string name="is_over_so_it_wasnt_attached">%1$s passa de %2$s, então não foi anexado.</string>
-    <string name="thats_a_pairing_link_so_were">É um link de pareamento, então vamos entrar com ele.</string>
-    <string name="that_isnt_a_pairing_code_paste">Isso não é um código de pareamento. Cole o link completo do outro dispositivo ou leia o código dele.</string>
-    <string name="that_looks_like_an_account_name">Parece um nome de conta. Digite-o em Entrar com o nome da sua conta.</string>
     <string name="that_link_isnt_a_pairing_link">Esse link não é de pareamento. Peça ao outro dispositivo para mostrar um código novo.</string>
-    <string name="paste_the_pairing_link_or_scan">Cole o link de pareamento ou leia o código.</string>
     <string name="m_ago">há %1$s min</string>
     <string name="h_ago">há %1$s h</string>
     <string name="anyone_with_this_key_can_read">Qualquer pessoa com esta chave pode ler tudo neste servidor enquanto ela estiver ativa.</string>
@@ -591,18 +587,10 @@
     <string name="the_demo_server_is_online_but">O servidor de demonstração está online, mas este dispositivo não conseguiu criar uma sessão pareada. Tente de novo.</string>
     <string name="couldnt_reach_flagship_try_again">Não foi possível alcançar o Flagship. Tente de novo.</string>
     <string name="connect_to_an_existing_account">Conectar a uma conta existente</string>
-    <string name="sign_in_with_your_account_name">Entre com o nome da sua conta</string>
-    <string name="account_name">Nome da conta</string>
-    <string name="the_name_you_picked_when_you">O nome que você escolheu ao criar a conta.</string>
     <string name="continue_label">Continuar</string>
-    <string name="continue_signs_in_with_this_account">Continuar e entrar com este nome de conta</string>
-    <string name="join_with_a_pairing_code">Entrar com um código de pareamento</string>
-    <string name="on_a_device_of_that_account">Em um dispositivo dessa conta, abra Ajustes → Dispositivos confiáveis → Adicionar dispositivo.</string>
     <string name="scan_a_code">Escanear um código</string>
     <string name="scan_a_code_with_the_camera">Escanear um código com a câmera</string>
     <string name="code_or_link">Código ou link</string>
-    <string name="join">Entrar</string>
-    <string name="join_with_this_code_or_link">Entrar com este código ou link</string>
     <string name="no_flagship_account_by_that_name">Nenhuma conta Flagship com esse nome</string>
     <string name="we_couldnt_find_an_account_called">Não encontramos uma conta chamada “%1$s”. Verifique a grafia ou volte e crie uma conta nova.</string>
     <string name="authenticate_with_your_passkey">Autentique-se com sua passkey</string>
@@ -4645,4 +4633,7 @@
     <string name="cloud_recovery_holds_no_admin_key">Sua recuperação na nuvem não guarda uma chave de administrador.</string>
     <string name="admin_key_comes_back_after_wait">Sua chave de administrador volta depois do período de espera. Dispositivos confiáveis mostra quando.</string>
     <string name="cloud_recovery_holds_older_admin_key">Sua recuperação na nuvem guarda uma chave de administrador antiga. Peça a outro dispositivo administrador para adicionar este como administrador.</string>
+    <string name="account_name_or_pairing_link">Nome da conta ou link de pareamento</string>
+    <string name="settings_trusted_devices_add_a_device">Ajustes → Dispositivos confiáveis → Adicionar um dispositivo</string>
+    <string name="continue_signs_in_or_joins_with_this_link">Continuar e entrar com este nome de conta ou com este link</string>
 </resources>

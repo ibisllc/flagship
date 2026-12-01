@@ -219,11 +219,7 @@
     <string name="you_can_attach_up_to_files">You can attach up to %1$s files to a message.</string>
     <string name="cant_be_attached_try_an_image">%1$s can\'t be attached. Try an image, a text or code file, CSV, JSON or PDF.</string>
     <string name="is_over_so_it_wasnt_attached">%1$s is over %2$s, so it wasn\'t attached.</string>
-    <string name="thats_a_pairing_link_so_were">That\'s a pairing link, so we\'re joining with it.</string>
-    <string name="that_isnt_a_pairing_code_paste">That isn\'t a pairing code. Paste the whole link from the other device, or scan its code.</string>
-    <string name="that_looks_like_an_account_name">That looks like an account name. Type it under Sign in with your account name.</string>
     <string name="that_link_isnt_a_pairing_link">That link isn\'t a pairing link. Ask the other device to show a new code.</string>
-    <string name="paste_the_pairing_link_or_scan">Paste the pairing link, or scan the code.</string>
     <string name="m_ago">%1$sm ago</string>
     <string name="h_ago">%1$sh ago</string>
     <string name="anyone_with_this_key_can_read">Anyone with this key can read everything on this server while it\'s on.</string>
@@ -594,18 +590,10 @@
     <string name="the_demo_server_is_online_but">The demo server is online, but this device couldn\'t create a paired session. Try again.</string>
     <string name="couldnt_reach_flagship_try_again">Couldn\'t reach Flagship. Try again.</string>
     <string name="connect_to_an_existing_account">Connect to an existing account</string>
-    <string name="sign_in_with_your_account_name">Sign in with your account name</string>
-    <string name="account_name">Account name</string>
-    <string name="the_name_you_picked_when_you">The name you picked when you made the account.</string>
     <string name="continue_label">Continue</string>
-    <string name="continue_signs_in_with_this_account">Continue, signs in with this account name</string>
-    <string name="join_with_a_pairing_code">Join with a pairing code</string>
-    <string name="on_a_device_of_that_account">On a device of that account, open Settings → Trusted devices → Add device.</string>
     <string name="scan_a_code">Scan a code</string>
     <string name="scan_a_code_with_the_camera">Scan a code with the camera</string>
     <string name="code_or_link">Code or link</string>
-    <string name="join">Join</string>
-    <string name="join_with_this_code_or_link">Join with this code or link</string>
     <string name="no_flagship_account_by_that_name">No Flagship account by that name</string>
     <string name="we_couldnt_find_an_account_called">We couldn\'t find an account called “%1$s”. Check the spelling, or go back and create a new account.</string>
     <string name="authenticate_with_your_passkey">Authenticate with your passkey</string>
@@ -4652,4 +4640,7 @@
     <string name="cloud_recovery_holds_no_admin_key">Your cloud recovery doesn\'t hold an admin key.</string>
     <string name="admin_key_comes_back_after_wait">Your admin key comes back after the waiting period. Trusted devices shows when.</string>
     <string name="cloud_recovery_holds_older_admin_key">Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.</string>
+    <string name="account_name_or_pairing_link">Account name or pairing link</string>
+    <string name="settings_trusted_devices_add_a_device">Settings → Trusted devices → Add a device</string>
+    <string name="continue_signs_in_or_joins_with_this_link">Continue, signs in with this account name or joins with this link</string>
 </resources>

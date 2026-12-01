@@ -1,19 +1,18 @@
-// "Connect to an existing account" — one page, both ways back in. Mirror of
+// "Connect to an existing account" — one field, both ways back in. Mirror of
 // iOS FlagshipUI/Screens/ConnectAccountScreen.swift.
 //
-//   Sign in with your account name: the username-first Join. On submit we
-//   call `resolveAccount` (GET /api/account/resolve/<u>, 200 ALWAYS) and
-//   branch on `kind`:
+//   An account name: the username-first Join. On submit we call
+//   `resolveAccount` (GET /api/account/resolve/<u>, 200 ALWAYS) and branch on
+//   `kind`:
 //     demo            → attach a fresh device + activate the sandbox via
 //                       DemoAccount.activate(demoServer). The username IS
 //                       the capability.
 //     unknown         → an inline "No Flagship account by that name" state.
 //     single | multi  → the single/multi recovery state machine.
 //
-//   Join with a pairing code: Scan a code (the in-app scanner) or paste the
-//   code or link the other device shows; either opens the incoming join.
+//   A pairing link or code the other device shows opens the incoming join;
+//   Scan a code (below the "or") opens the in-app scanner.
 //
-// A pairing link pasted into the name field goes to join, with a note.
 // See docs/login-and-account-redesign.md.
 
 package com.flagshipserver.app.ui.onboarding
@@ -64,7 +63,6 @@ import com.flagshipserver.app.core.JoinLink
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
 import com.flagshipserver.app.core.LocalSessionStore
-import com.flagshipserver.app.core.LocalToastCenter
 import com.flagshipserver.app.ui.components.FSCard
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.FSGhostButton
@@ -89,15 +87,12 @@ fun ConnectAccountScreen(
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
     val sessionStore = LocalSessionStore.current
-    val toasts = LocalToastCenter.current
     val scope = rememberCoroutineScope()
 
     var username by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var unknownName by remember { mutableStateOf<String?>(null) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var codeError by remember { mutableStateOf<String?>(null) }
 
     fun resolve(handle: String) {
         if (working) return
@@ -149,41 +144,24 @@ fun ConnectAccountScreen(
             nameError = null
             unknownName = null
         },
-        code = code,
-        onCodeChange = {
-            code = it
-            codeError = null
-        },
         working = working,
         unknownName = unknownName,
         nameError = nameError,
-        codeError = codeError,
         onSubmitName = {
-            when (val r = ConnectInput.readNameField(username)) {
-                ConnectInput.NameField.None -> Unit
-                is ConnectInput.NameField.Error -> nameError = r.message
-                is ConnectInput.NameField.Join -> {
+            when (val r = ConnectInput.readField(username)) {
+                ConnectInput.Field.None -> Unit
+                is ConnectInput.Field.Error -> nameError = r.message
+                is ConnectInput.Field.Join -> {
                     nameError = null
-                    toasts.info(r.note)
                     onJoin(r.link)
                 }
-                is ConnectInput.NameField.SignIn -> {
+                is ConnectInput.Field.SignIn -> {
                     username = r.name
                     resolve(r.name)
                 }
             }
         },
         onScan = { onJoin(null) },
-        onSubmitCode = {
-            when (val r = ConnectInput.readPairingField(code)) {
-                ConnectInput.PairingField.None -> codeError = ConnectInput.EMPTY_CODE
-                is ConnectInput.PairingField.Error -> codeError = r.message
-                is ConnectInput.PairingField.Join -> {
-                    codeError = null
-                    onJoin(r.link)
-                }
-            }
-        },
         onBack = onBack,
     )
 }
@@ -193,15 +171,11 @@ fun ConnectAccountScreen(
 fun ConnectAccountContent(
     username: String,
     onUsernameChange: (String) -> Unit,
-    code: String,
-    onCodeChange: (String) -> Unit,
     working: Boolean,
     unknownName: String?,
     nameError: String?,
-    codeError: String?,
     onSubmitName: () -> Unit,
     onScan: () -> Unit,
-    onSubmitCode: () -> Unit,
     onBack: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -221,15 +195,13 @@ fun ConnectAccountContent(
                 modifier = Modifier.semantics { heading() },
             )
 
-            // ── Sign in with your account name ──
+            // ── Account name or pairing link ──
             Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                SectionTitle(stringResource(R.string.sign_in_with_your_account_name))
                 FSField(
                     value = username,
                     onValueChange = onUsernameChange,
-                    label = stringResource(R.string.account_name),
-                    placeholder = "account-name",
-                    helper = stringResource(R.string.the_name_you_picked_when_you),
+                    label = stringResource(R.string.account_name_or_pairing_link),
+                    placeholder = "bright-maple",
                     error = nameError,
                     fieldTag = "connect-name-field",
                 )
@@ -242,17 +214,16 @@ fun ConnectAccountContent(
                     enabled = username.isNotBlank() && !working,
                     modifier = Modifier
                         .testTag("connect-name-continue")
-                        .semantics { contentDescription = FSStrings.get(R.string.continue_signs_in_with_this_account) },
+                        .semantics { contentDescription = FSStrings.get(R.string.continue_signs_in_or_joins_with_this_link) },
                 )
             }
 
             OrDivider()
 
-            // ── Join with a pairing code ──
+            // ── Scan a code ──
             Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                SectionTitle(stringResource(R.string.join_with_a_pairing_code))
                 Text(
-                    stringResource(R.string.on_a_device_of_that_account),
+                    stringResource(R.string.settings_trusted_devices_add_a_device),
                     color = FS.colors.textMuted,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -265,23 +236,6 @@ fun ConnectAccountContent(
                         .testTag("connect-scan")
                         .semantics { contentDescription = FSStrings.get(R.string.scan_a_code_with_the_camera) },
                 )
-                FSField(
-                    value = code,
-                    onValueChange = onCodeChange,
-                    label = stringResource(R.string.code_or_link),
-                    placeholder = "https://flagshipserver.com/join?…",
-                    error = codeError,
-                    fieldTag = "connect-pair-field",
-                )
-                FSSecondaryButton(
-                    label = stringResource(R.string.join),
-                    onClick = onSubmitCode,
-                    block = true,
-                    large = true,
-                    modifier = Modifier
-                        .testTag("connect-pair-continue")
-                        .semantics { contentDescription = FSStrings.get(R.string.join_with_this_code_or_link) },
-                )
             }
 
             FSGhostButton(
@@ -292,16 +246,6 @@ fun ConnectAccountContent(
             )
         }
     }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        color = FS.colors.text,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        modifier = Modifier.semantics { heading() },
-    )
 }
 
 @Composable
