@@ -17,6 +17,7 @@ members = [
     "crates/flagship-turn-lite",
     "crates/flagship-turn-ffi",
     "crates/flagship-overlay",
+    "crates/flagship-overlay-ffi",
 ]
 
 [workspace.package]
