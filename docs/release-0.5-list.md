@@ -493,6 +493,11 @@ over once "let's start 0.5" is said.
   order falls back to the default, as on the webapp when it can't re-sign). A crash between the rename and the
   phone's re-sign resumes through the sign-up finisher (own grant and revision-2 profiles only). No device or gym run
   of the Settings entry yet; the gym `rename` group drives the webapp's library.
+- Live gym groups for the release round (2026-12-01, `tools/live-e2e/groups/release05/`; built and green offline, not
+  run): `strict-pq`, `key-rotation`, `overlay`, `vault-cluster`, `ohttp-community`, `org-trust`. The gym relays answer
+  the STUN echo on UDP 3478/3479 (`fly.gym*.toml`; redeploy the gym relays before the run). What each still needs from
+  the gym (a vault bucket, a public community relay, the 3-day admin-key wait, the harness's PQ channel and re-key
+  client) is written at the top of each group and comes back as a SKIP naming it.
 
 ## Carried over from 0.4
 
