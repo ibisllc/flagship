@@ -6,6 +6,10 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
+  # curve25519-dalek AVX-512 backend bug: 5.x is on the fixed 5.1.0. 4.1.3 has no fixed release; it is affected
+  # only when built on nightly (runtime AVX-512 selection). We build on stable (rust-toolchain.toml) with no
+  # avx512 cfg or target-cpu flags, so its serial/AVX2 backends are used.
+  { id = "RUSTSEC-2026-0620", reason = "4.1.3 is affected only on nightly builds; we build on stable" },
   # crypto-bigint 0.7 is on the fixed 0.7.6; 0.5.5 has no fixed release and is reached only as a
   # dev-dependency (p256 0.13 in flagship-ingress's tests). No shipped binary links it.
   # Marvin attack: a timing side channel in RSA PRIVATE-key operations (decryption, signing). `rsa` is reached only
