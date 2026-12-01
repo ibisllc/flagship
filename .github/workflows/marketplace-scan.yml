@@ -5,7 +5,7 @@ name: Marketplace security scan (nightly)
 # made without running scripts, semgrep OWASP top ten). The grade is signed with the scanner key and posted back; the
 # report goes to R2. Anything that fails grades F (fail closed). docs/marketplace.md "Scanning".
 #
-# Secrets: SERVICES_CONTROL_SECRET (the scan queue), FLAGSHIP_SCANNER_PRIV_HEX (its public half is `.com`'s
+# Secrets: MARKETPLACE_SCAN_QUEUE_SECRET (the scan queue; the same value is a .com secret), FLAGSHIP_SCANNER_PRIV_HEX (its public half is `.com`'s
 # MARKETPLACE_SCANNER_PUBKEY_HEX), FLAGSHIP_R2_BUCKET + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY + R2_ENDPOINT_URL_S3.
 on:
   schedule:
@@ -57,7 +57,7 @@ jobs:
       - name: Scan the queue
         if: steps.gate.outputs.on == 'true'
         env:
-          FLAGSHIP_SCAN_QUEUE_BEARER: ${{ secrets.SERVICES_CONTROL_SECRET }}
+          FLAGSHIP_SCAN_QUEUE_BEARER: ${{ secrets.MARKETPLACE_SCAN_QUEUE_SECRET }}
           FLAGSHIP_SCANNER_PRIV_HEX: ${{ secrets.FLAGSHIP_SCANNER_PRIV_HEX }}
           FLAGSHIP_R2_BUCKET: ${{ secrets.FLAGSHIP_R2_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

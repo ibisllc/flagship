@@ -95,10 +95,16 @@ Off in 0.5 (owner, 2026-11-30): `.com` answers the price, checkout, purchases an
 
 ## Turning it on (release checklist)
 
-1. D1 **0173** (bundles, takedowns, reports), then the `.com` deploy; `npx wrangler r2 bucket create
-   flagship-marketplace` (and `flagship-marketplace-gym`) **before** that deploy, or it fails on the missing binding.
-2. Secrets: `MARKETPLACE_REPORT_SALT` (`openssl rand -hex 32`), `MARKETPLACE_SCANNER_PUBKEY_HEX` on `.com`; the
-   repo secrets in the workflow header.
+Done 2026-12-01: R2 buckets `flagship-marketplace`, `flagship-marketplace-gym`, `flagship-marketplace-scans`; `.com`
+secrets `MARKETPLACE_REPORT_SALT`, `MARKETPLACE_SCANNER_PUBKEY_HEX`, `MARKETPLACE_SCAN_QUEUE_SECRET` (production; salt
+and pubkey on the gym); repo secrets `FLAGSHIP_SCANNER_PRIV_HEX`, `MARKETPLACE_SCAN_QUEUE_SECRET`,
+`FLAGSHIP_R2_BUCKET`. The scanner's private key exists only as that repo secret: if it is lost, make a new pair and set
+both halves again.
+
+Left:
+1. D1 **0173** (bundles, takedowns, reports) before the `.com` deploy that carries it.
+2. An R2 API token limited to `flagship-marketplace-scans`, as repo secrets `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_ENDPOINT_URL_S3` (scan reports; grades still post without them).
 3. An endorsed box release (publish, install, the keyd purposes).
 4. `release/version.json` `"marketplace": true`, `node scripts/check-versions.mjs --write`, `MARKETPLACE = "on"` in both
    wrangler files, the website's marketplace page back (findings doc §1), new store builds.

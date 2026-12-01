@@ -32,7 +32,7 @@ The nightly GitHub job does (`.github/workflows/marketplace-scan.yml`, off while
 
 ```sh
 export FLAGSHIP_SCANNER_PRIV_HEX=…        # Ed25519 private key; its public half is .com's MARKETPLACE_SCANNER_PUBKEY_HEX
-export FLAGSHIP_SCAN_QUEUE_BEARER=…       # .com's SERVICES_CONTROL_SECRET
+export FLAGSHIP_SCAN_QUEUE_BEARER=…       # .com's MARKETPLACE_SCAN_QUEUE_SECRET
 export FLAGSHIP_R2_BUCKET=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… AWS_ENDPOINT_URL_S3=…
 npx tsx services/marketplace-scanner/src/index.ts          # --dry signs but posts and uploads nothing
 ```

@@ -512,6 +512,9 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   MARKETPLACE_PAID?: string;
   /** R2 bucket holding listings' code bundles (docs/marketplace.md); absent ⇒ listing answers 503. */
   MARKETPLACE_BUNDLES?: MarketplaceBundleBucket;
+  /** Secret: the nightly scanner's bearer for the scan queue (its own, so the scan job holds no other control
+   *  secret); absent ⇒ the queue answers 503. */
+  MARKETPLACE_SCAN_QUEUE_SECRET?: string;
   /** Secret: the HMAC key reporters' networks are hashed under; absent ⇒ reports answer 503. */
   MARKETPLACE_REPORT_SALT?: string;
   /** Distinct reporting networks that take a listing down until an admin looks (default 5). */
@@ -3975,7 +3978,7 @@ export async function tryControlPlane(
       await handleMarketplaceScanQueue(
         { marketplace: storage.marketplace },
         bearer(request.headers.get("authorization")),
-        env.SERVICES_CONTROL_SECRET,
+        env.MARKETPLACE_SCAN_QUEUE_SECRET,
         Number.isFinite(sd) ? sd : undefined,
       ),
     );
