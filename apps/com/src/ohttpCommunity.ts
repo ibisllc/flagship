@@ -48,8 +48,9 @@ import {
   type OhttpKeyConfig,
 } from "@flagship/protocol";
 import type { D1Database } from "@flagship/storage";
+import { gymCommunityListRows, type GymSeamEnv } from "./gymSeams05.js";
 
-export interface OhttpCommunityEnv {
+export interface OhttpCommunityEnv extends GymSeamEnv {
   DB?: D1Database;
   OHTTP_COMMUNITY?: string;
   OHTTP_GATEWAY_KEYS?: string;
@@ -139,7 +140,8 @@ export async function communityListForConfig(env: OhttpCommunityEnv, now = Date.
 export async function publishCommunityList(env: OhttpCommunityEnv, now: number): Promise<CommunityRelayList | null> {
   if (communityMode(env) !== "on" || !env.DB) return null;
   const rows = await env.DB.prepare("SELECT * FROM ohttp_community_relays WHERE state = 'active'").all<DbRow>();
-  const relays = selectCommunityList((rows.results ?? []).map(rowOf), now);
+  // GYM BRANCH: gymCommunityListRows lists a relay after one passed check on the gym Worker (gymSeams05.ts).
+  const relays = selectCommunityList(gymCommunityListRows(env, (rows.results ?? []).map(rowOf)), now);
   const ca = caKeypairFromEnv({ FLAGSHIP_CA_PRIV_HEX: env.FLAGSHIP_CA_PRIV_HEX, FLAGSHIP_CA_ISSUER: env.FLAGSHIP_CA_ISSUER });
   const list = signCommunityList({ issuedAt: now, expiresAt: now + COMMUNITY_LIST_TTL_MS, relays }, ca.keypair.privateKey);
   await env.DB.prepare(
