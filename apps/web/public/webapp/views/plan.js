@@ -27,10 +27,14 @@ import {
   relayPrivacyLine,
   relayStateOf,
   saveSettings,
+  redeemVouchers,
+  spendForVault,
   spendTick,
   updateWallet,
 } from "../lib/plan.js";
-import { addVouchers, isPaidPlan, monthsOfPlan } from "../lib/vouchers.js";
+import { addVouchers, isPaidPlan, monthsOfPlan, vaultUnitsPerMonth } from "../lib/vouchers.js";
+import { claimIncludedSpace, VaultError, vaultErrorText, vaultKeys, vaultStatus } from "../lib/vault.js";
+import { getSession } from "../lib/state.js";
 
 registerView("view-plan");
 
@@ -187,8 +191,99 @@ export function planViewHtml(m) {
       <div class="row"><span class="label">${escapeHtml(tr("In the iPhone and Android apps"))}</span><span class="pill">${escapeHtml(rails.apple || rails.google ? tr("Available") : tr("Coming soon"))}</span></div>
     </div>
     ${admin ? `<div class="card mt-3" data-testid="plan-import"><button class="secondary" id="plan-import-files">${escapeHtml(tr("Import voucher files"))}</button><p class="caption">${escapeHtml(tr("A voucher file from your employer or a friend adds its vouchers to your balance."))}</p></div>` : ""}
+    ${vaultSectionHtml(m)}
     ${testIssue && admin ? `<div class="card mt-3" data-testid="plan-test"><button class="secondary" id="plan-add-test">${escapeHtml(tr("Add 30 test vouchers"))}</button><p class="caption">${escapeHtml(tr("Test server only: free vouchers for trying the plans."))}</p></div>` : ""}
   `;
+}
+
+/** Block counts the vault offers at once, and the months one purchase may cover. */
+export const VAULT_BLOCK_CHOICES = [1, 2, 4, 10, 20, 40];
+export const VAULT_MONTH_CHOICES = [1, 3, 6, 12];
+
+/** Vouchers for `blocks` vault blocks over `months` (the protocol's monthly price, times the months). */
+export const vaultPriceUnits = (cfg, blocks, months) => vaultUnitsPerMonth(cfg, blocks) * months;
+
+/** The sentence for a refused vault purchase or claim. */
+export function vaultSpendText(code) {
+  if (code === "not-enough-vouchers") return tr("Your prepaid balance is too small for that.");
+  if (code === "plan-paid-ahead") return tr("That would pay too far ahead. Add space nearer the end of what you have.");
+  if (code === "vault-blocks") return tr("That is more space than one vault can hold.");
+  if (code === "vault-not-found") return tr("Turn the vault on in a server's backup settings first.");
+  if (code === "relay-waiting") return tr("The private relay isn't answering. Nothing was spent; try again later.");
+  if ((typeof code === "string" && code.startsWith("vault-")) || code === "no-included-space" || code === "already-issued") return vaultErrorText({ code });
+  return planErrorText(code);
+}
+
+const shortDate = (t) => new Date(t).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" });
+
+/** The vault's status lines from `.com`'s view (control-plane vault.ts vaultView). */
+export function vaultStatusLines(cfg, v, now) {
+  const lines = [tr("{0} of {1} used", dataAmountText(v.usedBytes), dataAmountText(v.capacityBytes))];
+  if (v.state === "read-only") {
+    lines.push(tr("Not paid: nothing new goes in. You can restore until {0}; every copy is deleted on {1}.", shortDate(v.restoreUntil), shortDate(v.deleteAt)));
+    return lines;
+  }
+  if (v.state === "held") {
+    lines.push(tr("Not paid: pay for space to restore again. Every copy is deleted on {0}.", shortDate(v.deleteAt)));
+    return lines;
+  }
+  if (v.paidBlocks > 0 && v.paidUntil > now) lines.push(tr("{0} GB paid until {1}", v.paidBlocks * cfg.vault.blockGb, shortDate(v.paidUntil)));
+  if (v.includedBlocks > 0 && v.includedUntil > now) lines.push(tr("{0} GB included with your plan until {1}", v.includedBlocks * cfg.vault.blockGb, shortDate(v.includedUntil)));
+  if (v.capacityBytes === 0) lines.push(tr("No space yet: add space below."));
+  return lines;
+}
+
+/** The Flagship Vault section of the Plan page; empty while `.com` has the vault off. */
+export function vaultSectionHtml(m) {
+  if (!m.vault) return "";
+  const cfg = m.config;
+  const dis = m.admin ? "" : " disabled";
+  const head = `<h2 class="mt-4">${escapeHtml(tr("Flagship Vault"))}</h2>`;
+  if (m.vaultError === "vault-not-found" || (!m.vaultView && !m.vaultError)) {
+    return `${head}<div class="card" data-testid="plan-vault-none"><p class="caption">${escapeHtml(tr("Turn the vault on in a server's backup settings first."))}</p></div>`;
+  }
+  if (m.vaultError) {
+    const text = m.vaultError === "locked" ? planErrorText("locked") : tr("The vault can't be read right now. Try again later.");
+    return `${head}<div class="card" data-testid="plan-vault-unavailable"><p class="caption">${escapeHtml(text)}</p></div>`;
+  }
+  const v = m.vaultView;
+  const now = m.now;
+  const blocks = m.vaultBlocks ?? (v.paidBlocks > 0 ? v.paidBlocks : 1);
+  const months = m.vaultMonths ?? 1;
+  const units = vaultPriceUnits(cfg, blocks, months);
+  const plan = isPaidPlan(m.planState?.plan) ? m.planState.plan : null;
+  const included = plan ? cfg.vault.includedBlocks[plan] ?? 0 : 0;
+  const claimed = v.includedUntil > now;
+  const status = vaultStatusLines(cfg, v, now)
+    .map((l, i) => `<p class="${i === 0 ? "label" : "caption"}" data-testid="plan-vault-line">${escapeHtml(l)}</p>`)
+    .join("");
+  const includedHtml =
+    included > 0
+      ? `<div class="card mt-3" data-testid="plan-vault-included">
+      ${
+        claimed
+          ? `<p class="caption">${escapeHtml(tr("This month's included space is in place."))}</p>`
+          : `<button class="secondary" id="plan-vault-claim"${dis}>${escapeHtml(tr("Add this month's included {0} GB", included * cfg.vault.blockGb))}</button>
+      <p class="caption">${escapeHtml(tr("{0} comes with {1} GB of vault space a month. Flagship can't tell which vault it goes to.", planName(plan), included * cfg.vault.blockGb))}</p>`
+      }
+    </div>`
+      : "";
+  return `${head}
+    <div class="card" data-testid="plan-vault-status">${status}</div>
+    ${includedHtml}
+    <div class="card mt-3" data-testid="plan-vault-buy">
+      <label class="caption" for="plan-vault-blocks">${escapeHtml(tr("Vault space"))}</label>
+      <select id="plan-vault-blocks"${dis}>
+        ${VAULT_BLOCK_CHOICES.map((b) => `<option value="${b}"${b === blocks ? " selected" : ""}>${escapeHtml(tr("{0} GB", b * cfg.vault.blockGb))}</option>`).join("")}
+      </select>
+      <label class="caption" for="plan-vault-months">${escapeHtml(tr("For"))}</label>
+      <select id="plan-vault-months"${dis}>
+        ${VAULT_MONTH_CHOICES.map((n) => `<option value="${n}"${n === months ? " selected" : ""}>${escapeHtml(trn(n, "{0} month", "{0} months"))}</option>`).join("")}
+      </select>
+      <p class="caption" id="plan-vault-price">${escapeHtml(tr("{0} from your prepaid balance", usd(units * cfg.unitUsd)))}</p>
+      <button class="secondary" id="plan-vault-pay"${dis}>${escapeHtml(tr("Add vault space"))}</button>
+      <p class="caption">${escapeHtml(tr("Paid through the private relay, naming only the vault, never your account."))}</p>
+    </div>`;
 }
 
 let model = null;
@@ -200,8 +295,10 @@ async function loadModel() {
     loadWallet(pc.config),
     loadAllowance(),
   ]);
+  const vault = pc.vault ? await loadVault() : {};
   return {
     ...pc,
+    ...vault,
     planState,
     cur,
     allowance,
@@ -211,6 +308,17 @@ async function loadModel() {
     pendingOrders: pendingShopOrders().length,
     relay: relayStateOf(),
   };
+}
+
+/** The vault's view from `.com` (signed with the vault's owner key, from this device's UMK). */
+async function loadVault() {
+  const umk = getSession()?.umk;
+  if (!(umk instanceof Uint8Array)) return { vaultView: null, vaultError: "locked" };
+  try {
+    return { vaultView: await vaultStatus({ umk }), vaultError: null };
+  } catch (e) {
+    return { vaultView: null, vaultError: e instanceof VaultError ? e.code : "failed" };
+  }
 }
 
 function paint() {
@@ -225,6 +333,57 @@ function paint() {
   $("plan-add-test")?.addEventListener("click", () => addTest());
   $("plan-import-files")?.addEventListener("click", () => importFiles());
   root.querySelectorAll("[data-buy]").forEach((el) => el.addEventListener("click", () => buy(Number(el.dataset.buy))));
+  const pick = () => {
+    model.vaultBlocks = Number($("plan-vault-blocks")?.value) || 1;
+    model.vaultMonths = Number($("plan-vault-months")?.value) || 1;
+    const price = $("plan-vault-price");
+    if (price) price.textContent = tr("{0} from your prepaid balance", usd(vaultPriceUnits(model.config, model.vaultBlocks, model.vaultMonths) * model.config.unitUsd));
+  };
+  $("plan-vault-blocks")?.addEventListener("change", pick);
+  $("plan-vault-months")?.addEventListener("change", pick);
+  $("plan-vault-pay")?.addEventListener("click", () => buyVault());
+  $("plan-vault-claim")?.addEventListener("click", () => claimVault());
+}
+
+/** Pay for vault blocks from the wallet (a fresh unlock first, as a plan start). */
+async function buyVault() {
+  const umk = getSession()?.umk;
+  if (!(umk instanceof Uint8Array)) return toast(planErrorText("locked"), "err");
+  const blocks = model.vaultBlocks ?? (model.vaultView?.paidBlocks > 0 ? model.vaultView.paidBlocks : 1);
+  const months = model.vaultMonths ?? 1;
+  const units = vaultPriceUnits(model.config, blocks, months);
+  const ok = await confirmFreshUnlock({ title: tr("Add vault space?"), message: tr("This spends {0} from your prepaid balance.", usd(units * model.config.unitUsd)) });
+  if (!ok.ok) return;
+  try {
+    const { vaultId } = await vaultKeys(umk);
+    const r = await spendForVault(model.config, { vault: vaultId, blocks, units }, { ohttp: model.ohttp });
+    if (r.refused) toast(vaultSpendText(r.refused), "err");
+    else toast(tr("Vault space added."), "ok");
+  } catch (e) {
+    toast(vaultSpendText(e?.code ?? "failed"), "err");
+  }
+  await renderPlan();
+}
+
+/** This month's included space: blind tokens from `.com`, redeemed for the vault with no account named. */
+async function claimVault() {
+  const session = getSession();
+  if (!(session?.umk instanceof Uint8Array)) return toast(planErrorText("locked"), "err");
+  const plan = model.planState?.plan;
+  const blocks = isPaidPlan(plan) ? model.config.vault.includedBlocks[plan] ?? 0 : 0;
+  try {
+    await claimIncludedSpace({
+      umk: session.umk,
+      username: session.username,
+      blocks,
+      includedKeys: model.vault.includedKeys,
+      redeem: (b) => redeemVouchers(session.username, b.for, b.vouchers, { vaultSpend: { vault: b.vault }, ohttp: model.ohttp, spendKind: "overage" }),
+    });
+    toast(tr("This month's included vault space is added."), "ok");
+  } catch (e) {
+    toast(vaultSpendText(e?.code ?? "failed"), "err");
+  }
+  await renderPlan();
 }
 
 async function buy(units) {

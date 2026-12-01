@@ -17181,5 +17181,113 @@
   "Fetching the copy…": {
     "en": "Fetching the copy…",
     "ctx": "webapp/views/import-backup.js:253"
+  },
+  "Your prepaid balance is too small for that.": {
+    "en": "Your prepaid balance is too small for that.",
+    "ctx": "webapp/views/plan.js:208"
+  },
+  "That would pay too far ahead. Add space nearer the end of what you have.": {
+    "en": "That would pay too far ahead. Add space nearer the end of what you have.",
+    "ctx": "webapp/views/plan.js:209"
+  },
+  "That is more space than one vault can hold.": {
+    "en": "That is more space than one vault can hold.",
+    "ctx": "webapp/views/plan.js:210"
+  },
+  "Turn the vault on in a server's backup settings first.": {
+    "en": "Turn the vault on in a server's backup settings first.",
+    "ctx": "webapp/views/plan.js:211"
+  },
+  "The private relay isn't answering. Nothing was spent; try again later.": {
+    "en": "The private relay isn't answering. Nothing was spent; try again later.",
+    "ctx": "webapp/views/plan.js:212"
+  },
+  "{0} of {1} used": {
+    "en": "{0} of {1} used",
+    "ctx": "webapp/views/plan.js:221"
+  },
+  "Not paid: nothing new goes in. You can restore until {0}; every copy is deleted on {1}.": {
+    "en": "Not paid: nothing new goes in. You can restore until {0}; every copy is deleted on {1}.",
+    "ctx": "webapp/views/plan.js:223"
+  },
+  "Not paid: pay for space to restore again. Every copy is deleted on {0}.": {
+    "en": "Not paid: pay for space to restore again. Every copy is deleted on {0}.",
+    "ctx": "webapp/views/plan.js:227"
+  },
+  "{0} GB paid until {1}": {
+    "en": "{0} GB paid until {1}",
+    "ctx": "webapp/views/plan.js:230"
+  },
+  "{0} GB included with your plan until {1}": {
+    "en": "{0} GB included with your plan until {1}",
+    "ctx": "webapp/views/plan.js:231"
+  },
+  "No space yet: add space below.": {
+    "en": "No space yet: add space below.",
+    "ctx": "webapp/views/plan.js:232"
+  },
+  "Flagship Vault": {
+    "en": "Flagship Vault",
+    "ctx": "webapp/views/plan.js:241"
+  },
+  "The vault can't be read right now. Try again later.": {
+    "en": "The vault can't be read right now. Try again later.",
+    "ctx": "webapp/views/plan.js:246"
+  },
+  "This month's included space is in place.": {
+    "en": "This month's included space is in place.",
+    "ctx": "webapp/views/plan.js:265"
+  },
+  "Add this month's included {0} GB": {
+    "en": "Add this month's included {0} GB",
+    "ctx": "webapp/views/plan.js:266"
+  },
+  "{0} comes with {1} GB of vault space a month. Flagship can't tell which vault it goes to.": {
+    "en": "{0} comes with {1} GB of vault space a month. Flagship can't tell which vault it goes to.",
+    "ctx": "webapp/views/plan.js:267"
+  },
+  "Vault space": {
+    "en": "Vault space",
+    "ctx": "webapp/views/plan.js:275"
+  },
+  "{0} GB": {
+    "en": "{0} GB",
+    "ctx": "webapp/views/plan.js:277"
+  },
+  "{0} month": {
+    "en": "{0} month",
+    "ctx": "webapp/views/plan.js:281"
+  },
+  "{0} months": {
+    "en": "{0} months",
+    "ctx": "webapp/views/plan.js:281"
+  },
+  "{0} from your prepaid balance": {
+    "en": "{0} from your prepaid balance",
+    "ctx": "webapp/views/plan.js:283"
+  },
+  "Add vault space": {
+    "en": "Add vault space",
+    "ctx": "webapp/views/plan.js:284"
+  },
+  "Paid through the private relay, naming only the vault, never your account.": {
+    "en": "Paid through the private relay, naming only the vault, never your account.",
+    "ctx": "webapp/views/plan.js:285"
+  },
+  "Add vault space?": {
+    "en": "Add vault space?",
+    "ctx": "webapp/views/plan.js:355"
+  },
+  "This spends {0} from your prepaid balance.": {
+    "en": "This spends {0} from your prepaid balance.",
+    "ctx": "webapp/views/plan.js:355"
+  },
+  "Vault space added.": {
+    "en": "Vault space added.",
+    "ctx": "webapp/views/plan.js:361"
+  },
+  "This month's included vault space is added.": {
+    "en": "This month's included vault space is added.",
+    "ctx": "webapp/views/plan.js:382"
   }
 }

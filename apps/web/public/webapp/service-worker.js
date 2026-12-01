@@ -649,7 +649,8 @@
 //       views/overlay-stranger.js).
 //  v278: Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10): the backup policy's cluster choice
 //       and vault flag, their status, and restore from another server's copy or the vault (precaches lib/vault.js).
-const SHELL_VERSION = "v278";
+//  v279: Plan → Flagship Vault: the vault's space, buying blocks from the balance and claiming the plan's included space.
+const SHELL_VERSION = "v279";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

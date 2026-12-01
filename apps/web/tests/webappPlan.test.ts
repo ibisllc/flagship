@@ -373,7 +373,7 @@ describe("webapp plan: wiring", () => {
     expect(read("index.html")).toContain('id="plan-lists-warning"');
     const sw = read("service-worker.js");
     for (const f of ["/lib/vouchers.js", "/lib/plan.js", "/views/plan.js"]) expect(sw).toContain(`"${f}"`);
-    expect(sw).toContain('SHELL_VERSION = "v278"');
+    expect(sw).toContain('SHELL_VERSION = "v279"');
   });
 });
 
@@ -595,5 +595,110 @@ describe("webapp: the voucher shop with no account and the voucher link (docs/an
     const parts = S.readyPurchaseHtml({ sessionId: "cs_test_y", vouchers: [...vouchers, ...vouchers.map((v: { n: string }, i: number) => ({ ...v, n: i.toString(16).padStart(64, "f") }))] }, "flagshipserver.test");
     expect(parts).toContain("Load into Flagship (part 1 of 2)");
     expect(parts).toContain("Load into Flagship (part 2 of 2)");
+  });
+});
+
+describe("webapp plan: Flagship Vault", () => {
+  const cfg = W.DEFAULT_PAYMENTS_CONFIG;
+  const wallet = (n: number) => ({ ...W.emptyVoucherWallet(10), vouchers: Array.from({ length: n }, () => ({})) });
+  const view = (over: Record<string, unknown> = {}) => ({
+    vaultId: "ab".repeat(16),
+    state: "active",
+    capacityBytes: 100 * GB,
+    usedBytes: 12 * GB,
+    paidBlocks: 1,
+    paidUntil: t + 20 * DAY,
+    includedBlocks: 1,
+    includedUntil: t + 10 * DAY,
+    readOnlySince: null,
+    restoreUntil: null,
+    deleteAt: null,
+    ...over,
+  });
+  const model = (over: Record<string, unknown> = {}) => ({
+    config: cfg,
+    wallet: wallet(30),
+    planState: { plan: "pro", paidUntil: t + 12 * DAY },
+    admin: true,
+    testIssue: false,
+    now: t,
+    vault: { includedKeys: [{}] },
+    vaultView: view(),
+    vaultError: null,
+    ...over,
+  });
+
+  it("shows nothing while .com has the vault off", () => {
+    const html = V.planViewHtml(model({ vault: null }));
+    expect(html).not.toContain("Flagship Vault");
+    expect(html).not.toContain("plan-vault");
+  });
+
+  it("asks for a server's vault first, and says when it can't read it", () => {
+    expect(V.vaultSectionHtml(model({ vaultView: null, vaultError: "vault-not-found" }))).toContain("Turn the vault on in a server's backup settings first.");
+    expect(V.vaultSectionHtml(model({ vaultView: null, vaultError: "http-500" }))).toContain('data-testid="plan-vault-unavailable"');
+    expect(V.vaultSectionHtml(model({ vaultView: null, vaultError: "locked" }))).toContain("Unlock this device first.");
+  });
+
+  it("words the vault's space, paid and included time, and the lapse", () => {
+    const html = V.vaultSectionHtml(model());
+    expect(html).toContain("12 GB of 100 GB used");
+    expect(html).toContain("50 GB paid until");
+    expect(html).toContain("50 GB included with your plan until");
+    expect(html).toContain("This month's included space is in place.");
+    expect(html).not.toMatch(/units?\b/i);
+    expect(V.vaultStatusLines(cfg, view({ capacityBytes: 0, paidBlocks: 0, includedBlocks: 0 }), t)).toContain("No space yet: add space below.");
+    const ro = V.vaultStatusLines(cfg, view({ state: "read-only", restoreUntil: t + 20 * DAY, deleteAt: t + 50 * DAY }), t);
+    expect(ro[1]).toMatch(/^Not paid: nothing new goes in\. You can restore until /);
+    expect(V.vaultStatusLines(cfg, view({ state: "held", deleteAt: t + 5 * DAY }), t)[1]).toMatch(/^Not paid: pay for space to restore again\./);
+  });
+
+  it("offers the plan's included space once a month, only on Pro and Pro Max", () => {
+    const open = V.vaultSectionHtml(model({ vaultView: view({ includedUntil: 0 }) }));
+    expect(open).toContain('id="plan-vault-claim"');
+    expect(open).toContain("Add this month's included 50 GB");
+    expect(V.vaultSectionHtml(model({ vaultView: view({ includedUntil: 0 }), planState: { plan: "pro-max", paidUntil: t + DAY } }))).toContain("Add this month's included 200 GB");
+    expect(V.vaultSectionHtml(model({ vaultView: view({ includedUntil: 0 }), planState: { plan: null, paidUntil: 0 } }))).not.toContain("plan-vault-included");
+  });
+
+  it("prices blocks in round dollars and reads only on other devices", () => {
+    expect(V.vaultPriceUnits(cfg, 1, 1)).toBe(1);
+    expect(V.vaultPriceUnits(cfg, 20, 3)).toBe(36);
+    const html = V.vaultSectionHtml(model({ vaultBlocks: 4, vaultMonths: 6 }));
+    expect(html).toContain('<option value="4" selected>200 GB</option>');
+    expect(html).toContain('<option value="6" selected>6 months</option>');
+    expect(html).toContain("$24 from your prepaid balance");
+    expect(V.vaultSectionHtml(model({ admin: false }))).toMatch(/id="plan-vault-pay" disabled/);
+  });
+
+  it("words refusals", () => {
+    expect(V.vaultSpendText("not-enough-vouchers")).toBe("Your prepaid balance is too small for that.");
+    expect(V.vaultSpendText("vault-full")).toBe("Your vault is full. Add space or remove old copies.");
+    expect(V.vaultSpendText("already-issued")).toBe("This month's included vault space was already taken.");
+    expect(V.vaultSpendText("rate-limited")).toBe("Too many tries. Try again in a few minutes.");
+  });
+
+  it("spends vouchers for blocks naming only the vault, and drops them from the wallet", async () => {
+    const com = fakeCom(now);
+    const sent: Array<Record<string, unknown>> = [];
+    const fetch = async (url: string, init?: RequestInit) => {
+      if (new URL(url).pathname === "/api/vouchers/redeem") {
+        const body = JSON.parse(new TextDecoder().decode(init!.body as Uint8Array));
+        if (body.vault) {
+          sent.push(body);
+          return new Response(JSON.stringify({ ok: true, for: "vault", credited: body.vouchers.length, spent: [] }), { status: 200 });
+        }
+      }
+      return com.fetch(url, init);
+    };
+    const d = deps(com, { fetch });
+    await P.addTestVouchers(30, d);
+    const r = await P.spendForVault(DEFAULT_PAYMENTS_CONFIG, { vault: "cd".repeat(16), blocks: 2, units: V.vaultPriceUnits(cfg, 2, 3) }, d);
+    expect(r).toMatchObject({ credited: 6, refused: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ v: 1, vault: "cd".repeat(16), for: "vault", blocks: 2 });
+    expect(JSON.stringify(sent[0])).not.toContain(U);
+    expect((await P.loadWallet(DEFAULT_PAYMENTS_CONFIG, d)).wallet.vouchers).toHaveLength(24);
+    await expect(P.spendForVault(DEFAULT_PAYMENTS_CONFIG, { vault: "cd".repeat(16), blocks: 40, units: 100 }, d)).rejects.toMatchObject({ code: "not-enough-vouchers" });
   });
 });
