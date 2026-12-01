@@ -10184,6 +10184,16 @@ var DEFAULT_PAYMENTS_CONFIG = {
     trialDays: 30,
     batchMinUnits: 100,
     batchMaxUnits: 5e3
+  },
+  vault: {
+    blockGb: 50,
+    blockUnits: 1,
+    tbBlocks: 20,
+    tbBlockUnits: 12,
+    includedBlocks: { pro: 1, "pro-max": 4 },
+    maxBlocks: 2e3,
+    readOnlyDays: 30,
+    deleteAfterDays: 60
   }
 };
 var DAY_MS = 864e5;
@@ -10209,6 +10219,10 @@ function mergePaymentsConfig(raw) {
   const ov = isObj(o.overage) ? o.overage : {};
   const tr = isObj(o.trickle) ? o.trickle : {};
   const bz = isObj(o.business) ? o.business : {};
+  const vz = isObj(o.vault) ? o.vault : {};
+  const dv = d.vault;
+  const vInc = isObj(vz.includedBlocks) ? vz.includedBlocks : {};
+  const nonNeg = (v, fallback, max) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : fallback;
   const db = d.business;
   const packs = Array.isArray(o.packs) && o.packs.length > 0 && o.packs.length <= 6 && o.packs.every((p) => isPosInt(p, 1e3)) ? o.packs : d.packs;
   const out = {
@@ -10239,8 +10253,19 @@ function mergePaymentsConfig(raw) {
       trialDays: num(bz.trialDays, db.trialDays, 365),
       batchMinUnits: num(bz.batchMinUnits, db.batchMinUnits, 1e5),
       batchMaxUnits: num(bz.batchMaxUnits, db.batchMaxUnits, 1e5)
+    },
+    vault: {
+      blockGb: num(vz.blockGb, dv.blockGb, 1e4),
+      blockUnits: num(vz.blockUnits, dv.blockUnits, 1e3),
+      tbBlocks: num(vz.tbBlocks, dv.tbBlocks, 1e4),
+      tbBlockUnits: num(vz.tbBlockUnits, dv.tbBlockUnits, 1e5),
+      includedBlocks: { pro: nonNeg(vInc.pro, dv.includedBlocks.pro, 1e4), "pro-max": nonNeg(vInc["pro-max"], dv.includedBlocks["pro-max"], 1e4) },
+      maxBlocks: num(vz.maxBlocks, dv.maxBlocks, 1e6),
+      readOnlyDays: num(vz.readOnlyDays, dv.readOnlyDays, 365),
+      deleteAfterDays: num(vz.deleteAfterDays, dv.deleteAfterDays, 3650)
     }
   };
+  if (out.vault.deleteAfterDays < out.vault.readOnlyDays) out.vault = dv;
   if (out.business.maxSeats < out.business.minSeats || out.business.batchMaxUnits < out.business.batchMinUnits) out.business = db;
   if (out.trickle.highWaterDays <= out.trickle.lowWaterDays || out.maxAheadDays <= out.trickle.highWaterDays) out.trickle = d.trickle;
   if (out.maxAheadDays <= out.trickle.highWaterDays) out.maxAheadDays = d.maxAheadDays;

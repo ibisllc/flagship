@@ -79,6 +79,9 @@ class FakeStore implements VaultObjectStore {
     this.calls.push(`delete ${key}`);
     this.objects.delete(key);
   }
+  async readRange(_key: string, offset: number, length: number) {
+    return { bytes: new Uint8Array(length).fill(offset % 251), total: 0 };
+  }
 }
 
 function world() {
@@ -156,6 +159,11 @@ describe("vault", () => {
     // The owner lists every slot and downloads; the writer deletes its own copy.
     expect(((await w.req("list", "", "", "", owner)).body as { objects: unknown[] }).objects).toHaveLength(1);
     expect(((await w.req("download", slot, OBJ, "", owner)).body as { url: string }).url).toContain("?get");
+    // The webapp reads through .com in ranges.
+    const range = (await w.req("download", slot, OBJ, "", owner, { range: { offset: 5, length: 3 } })).body as { chunkB64: string; bytes: number };
+    expect(Buffer.from(range.chunkB64, "base64")).toEqual(Buffer.from([5, 5, 5]));
+    expect(range.bytes).toBe(2 * VAULT_PAD_BYTES);
+    expect((await w.req("download", slot, OBJ, "", owner, { range: { offset: 0, length: 9 * 1024 * 1024 } })).status).toBe(400);
     expect((await w.req("delete", slot, OBJ, "")).status).toBe(200);
     expect(((await w.req("status", "", "", "")).body as { usedBytes: number }).usedBytes).toBe(0);
   });

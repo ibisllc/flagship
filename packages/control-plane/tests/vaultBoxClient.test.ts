@@ -58,6 +58,7 @@ describe("box vault client against .com", () => {
       abort: async () => {},
       presignGet: async (key) => `https://store.example/${key}`,
       delete: async (key) => void objects.delete(key),
+      readRange: async () => ({ bytes: new Uint8Array(0), total: 0 }),
     };
     const deps: VaultDeps = { vaults, store, config: cfg, meter: new InMemoryMeterStorage(), tiers: new InMemoryTierStorage(), now: () => clock.now };
     const notes: string[] = [];

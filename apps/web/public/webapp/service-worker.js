@@ -647,7 +647,9 @@
 //  v277: the overlay's opt-in for strangers (docs/overlay-network.md §10): the server page's "Direct paths for
 //       strangers", an admin-signed setting with the address warning (precaches lib/overlayStranger.js and
 //       views/overlay-stranger.js).
-const SHELL_VERSION = "v277";
+//  v278: Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10): the backup policy's cluster choice
+//       and vault flag, their status, and restore from another server's copy or the vault (precaches lib/vault.js).
+const SHELL_VERSION = "v278";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -798,6 +800,7 @@ const OPTIONAL_SHELL = [
   "/lib/migrateArchive.js",
   "/lib/appStorage.js",
   "/lib/backupPolicy.js",
+  "/lib/vault.js",
   "/lib/peerBackup.js",
   "/lib/serverBackupFormat.js",
   "/lib/appBackup.js",

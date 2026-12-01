@@ -43,6 +43,7 @@ import { describePeerRoot, startPeerRestore, waitForPeerData, rootLines } from "
 
 import { tr, dateLocale } from "../lib/i18n.js";
 import { plusIcon } from "../lib/icons.js";
+import { downloadVaultCopy, listVault, vaultErrorText } from "../lib/vault.js";
 export const ADD_IMPORT_LABEL = tr("Add / Restore a server");
 
 /** Home's button: a plus, then the label (iOS and Android lead with a plus too). */
@@ -112,6 +113,8 @@ function openRetailBoxNote() {
 export const RESTORE_SOURCES = Object.freeze({
   file: { title: tr("From a file"), description: tr("Pick a .flagship backup file.") },
   peers: { title: tr("From other servers"), description: tr("Rebuild a lost server from pieces other servers keep.") },
+  cluster: { title: tr("From my other servers"), description: tr("A copy one of your servers keeps of another.") },
+  vault: { title: tr("From Flagship Vault"), description: tr("A copy kept off-site in your vault.") },
 });
 
 /** Restore from backup: where the backup comes from. */
@@ -126,6 +129,8 @@ export function openRestoreChooser() {
     `
     <h3 class="modal-title">${tr("Restore from backup")}</h3>
     ${source("file")}
+    ${source("cluster")}
+    ${source("vault")}
     ${source("peers")}
     <div class="row-2 mt-3"><button class="secondary" data-restore-cancel>${tr("Cancel")}</button></div>
   `,
@@ -142,6 +147,123 @@ export function openRestoreChooser() {
     close();
     openRestoreFromPeers().catch(fail);
   });
+  dlg.querySelector("[data-restore-cluster]").addEventListener("click", () => {
+    close();
+    openRestoreFromCopies("cluster").catch(fail);
+  });
+  dlg.querySelector("[data-restore-vault]").addEventListener("click", () => {
+    close();
+    openRestoreFromCopies("vault").catch(fail);
+  });
+}
+
+/** The copies one of the account's servers keeps of another (cluster backup), from every server that answers. */
+async function clusterCopies(username) {
+  const inv = await loadInventory(username);
+  const out = [];
+  for (const pod of inv.pods) {
+    const fqdn = podFqdn(pod);
+    if (!fqdn || !isPodOnline(pod)) continue;
+    const client = boxClient(fqdn);
+    if (!client.hasSession()) continue;
+    try {
+      const r = await client.fetch("/api/screens/cluster-backup/held");
+      for (const c of r?.copies ?? []) out.push({ ...c, holder: fqdn });
+    } catch {
+      /* a server that doesn't answer keeps its copies for later */
+    }
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function downloadClusterCopy(copy, onProgress) {
+  const client = boxClient(copy.holder);
+  const parts = [];
+  for (let offset = 0; offset < copy.bytes; ) {
+    const res = await fetch(`${client.baseUrl.replace(/\/+$/, "")}/api/screens/cluster-backup/held/${copy.source}/${copy.archiveId}/bundle?offset=${offset}`, {
+      headers: { "x-flagship-session": client.token() },
+      cache: "no-store",
+    });
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length === 0) break;
+    parts.push(buf);
+    offset += buf.length;
+    onProgress(offset, copy.bytes);
+  }
+  return new File(parts, `${podShortName(copy.source) || copy.source}.flagship`, { type: "application/octet-stream" });
+}
+
+/** Restore from a copy kept on another of the account's servers, or in the vault: pick one, fetch it, then import it. */
+export async function openRestoreFromCopies(kind) {
+  const session = getSession();
+  if (!session.umk) {
+    toast(tr("Unlock the webapp first"), "err");
+    return;
+  }
+  if (!canAddServers(session)) return refuseAddServer();
+  const title = kind === "vault" ? RESTORE_SOURCES.vault.title : RESTORE_SOURCES.cluster.title;
+  const { dlg, close } = openDialog(
+    title,
+    `
+    <h3 class="modal-title">${escapeHtml(title)}</h3>
+    <p class="note" data-copies-status>${tr("Looking for copies…")}</p>
+    <ul class="list" data-copies-list></ul>
+    <progress class="full-width hidden" data-copies-bar max="100" value="0"></progress>
+    <div class="row-2 mt-3"><button class="secondary" data-copies-close>${tr("Close")}</button></div>
+  `,
+  );
+  dlg.querySelector("[data-copies-close]").addEventListener("click", close);
+  const statusEl = dlg.querySelector("[data-copies-status]");
+  const listEl = dlg.querySelector("[data-copies-list]");
+  const barEl = dlg.querySelector("[data-copies-bar]");
+  const progress = (n, t) => {
+    barEl.classList.remove("hidden");
+    barEl.value = Math.round((n / Math.max(1, t)) * 100);
+  };
+  let copies = [];
+  try {
+    if (kind === "vault") {
+      const inv = await loadInventory(session.username).catch(() => ({ pods: [] }));
+      const servers = inv.pods.map(podFqdn).filter(Boolean);
+      copies = (await listVault({ umk: session.umk, servers })).map((o) => ({ ...o, label: o.server ? podShortName(o.server) || o.server : tr("A server no longer on this account") }));
+    } else {
+      copies = (await clusterCopies(session.username)).map((c) => ({ ...c, label: tr("{0}, kept on {1}", podShortName(c.source) || c.source, podShortName(c.holder) || c.holder) }));
+    }
+  } catch (e) {
+    statusEl.textContent = e?.code ? vaultErrorText(e) : userError(e);
+    return;
+  }
+  if (copies.length === 0) {
+    statusEl.textContent = kind === "vault" ? tr("There are no copies in your vault yet.") : tr("None of your servers keeps a copy of another yet.");
+    return;
+  }
+  statusEl.textContent = tr("Pick the copy to restore.");
+  listEl.innerHTML = copies
+    .map(
+      (c, i) => `<li class="list-row"><button class="secondary full-width" data-copy="${i}">${escapeHtml(
+        tr("{0} · saved {1} · {2}", c.label, new Date(c.createdAt).toLocaleString(dateLocale()), formatBytes(c.bytes)),
+      )}</button></li>`,
+    )
+    .join("");
+  for (const btn of listEl.querySelectorAll("[data-copy]")) {
+    btn.addEventListener("click", async () => {
+      const c = copies[Number(btn.dataset.copy)];
+      for (const b of listEl.querySelectorAll("button")) b.disabled = true;
+      statusEl.textContent = tr("Fetching the copy…");
+      try {
+        const file =
+          kind === "vault"
+            ? await downloadVaultCopy({ umk: session.umk, slot: c.slot, object: c.object, name: `${c.label}.flagship` }, { onProgress: progress })
+            : await downloadClusterCopy(c, progress);
+        close();
+        await openImportBackup({ file, padded: kind === "vault" });
+      } catch (e) {
+        statusEl.textContent = e?.code ? vaultErrorText(e) : userError(e);
+        for (const b of listEl.querySelectorAll("button")) b.disabled = false;
+      }
+    });
+  }
 }
 
 
@@ -207,7 +329,7 @@ async function loadInventory(username) {
  * Home → Add / Restore a server → Restore from backup → From a file, or a waiting server's "Send
  * the backup" (`targetFqdn`). One dialog that walks the whole restore.
  */
-export async function openImportBackup({ targetFqdn = null } = {}) {
+export async function openImportBackup({ targetFqdn = null, file = null, padded = false } = {}) {
   const session = getSession();
   if (!session.umk) {
     toast(tr("Unlock the webapp first"), "err");
@@ -334,6 +456,8 @@ export async function openImportBackup({ targetFqdn = null } = {}) {
     if (!state.opened || !state.dataFile || state.checked) return;
     status(tr("Checking the backup…"));
     bar(0, state.dataFile.size);
+    // A vault copy is padded with zeros to a 64 MiB step: the metadata names the data part's real size.
+    if (padded && state.dataFile.size > state.opened.body.data.bytes) state.dataFile = state.dataFile.slice(0, state.opened.body.data.bytes);
     await checkDataFile(state.dataFile, state.opened.body.data, { onProgress: (n, t) => bar(n, t), isCancelled });
     state.checked = true;
     bar(0, null);
@@ -467,11 +591,9 @@ export async function openImportBackup({ targetFqdn = null } = {}) {
     }
   }
 
-  ui.fileEl.addEventListener("change", async () => {
+  async function takeFile(f) {
     clearError();
     try {
-      const f = ui.fileEl.files?.[0];
-      if (!f) return;
       // One .flagship file: its header and metadata part are read now; the
       // data part stays a lazy slice of the picked file, streamed by the check
       // and the upload (never held in memory).
@@ -489,7 +611,15 @@ export async function openImportBackup({ targetFqdn = null } = {}) {
       show(ui.barEl, false);
       fail(e);
     }
+  }
+  ui.fileEl.addEventListener("change", () => {
+    const f = ui.fileEl.files?.[0];
+    if (f) void takeFile(f);
   });
+  if (file) {
+    show(ui.pickEl, false);
+    void takeFile(file);
+  }
 
   ui.unlockBtn.addEventListener("click", async () => {
     clearError();

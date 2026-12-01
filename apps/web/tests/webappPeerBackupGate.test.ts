@@ -8,11 +8,11 @@ import { PEER_BACKUP_OFFERED, policiesOffered, policyFromDraft } from "../public
 const root = join(dirname(fileURLToPath(import.meta.url)), "../public/webapp");
 
 describe("backups on other servers are not offered while the feature is off", () => {
-  it("offers phone and none, and Peer only to a server already on it", () => {
+  it("offers phone, cluster and none, and Peer only to a server already on it", () => {
     expect(PEER_BACKUP_OFFERED).toBe(false);
-    expect(policiesOffered(null)).toEqual(["phone", "none"]);
-    expect(policiesOffered("unset")).toEqual(["phone", "none"]);
-    expect(policiesOffered("peer")).toEqual(["phone", "peer", "none"]);
+    expect(policiesOffered(null)).toEqual(["phone", "cluster", "none"]);
+    expect(policiesOffered("unset")).toEqual(["phone", "cluster", "none"]);
+    expect(policiesOffered("peer")).toEqual(["phone", "peer", "cluster", "none"]);
   });
 
   it("turns a saved Peer draft into the default instead of creating a Peer server", () => {

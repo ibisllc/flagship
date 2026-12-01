@@ -17017,5 +17017,169 @@
   "Strangers stay on the relay.": {
     "en": "Strangers stay on the relay.",
     "ctx": "webapp/views/overlay-stranger.js:85"
+  },
+  "My servers back each other up": {
+    "en": "My servers back each other up",
+    "ctx": "webapp/lib/backupPolicy.js:32"
+  },
+  "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.": {
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.",
+    "ctx": "webapp/lib/backupPolicy.js:42"
+  },
+  "Also keep a copy in Flagship Vault": {
+    "en": "Also keep a copy in Flagship Vault",
+    "ctx": "webapp/lib/backupPolicy.js:45"
+  },
+  "An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.": {
+    "en": "An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.",
+    "ctx": "webapp/lib/backupPolicy.js:46"
+  },
+  "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.": {
+    "en": "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.",
+    "ctx": "webapp/lib/backupPolicy.js:47"
+  },
+  "Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number.": {
+    "en": "Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number.",
+    "ctx": "webapp/lib/backupPolicy.js:167"
+  },
+  "Add another server: a server can't keep its own only copy.": {
+    "en": "Add another server: a server can't keep its own only copy.",
+    "ctx": "webapp/lib/backupPolicy.js:168"
+  },
+  "Waiting for this server's first saved backup.": {
+    "en": "Waiting for this server's first saved backup.",
+    "ctx": "webapp/lib/backupPolicy.js:169"
+  },
+  "Sending this server's backup to another of your servers": {
+    "en": "Sending this server's backup to another of your servers",
+    "ctx": "webapp/lib/backupPolicy.js:170"
+  },
+  "The last copy didn't get through": {
+    "en": "The last copy didn't get through",
+    "ctx": "webapp/lib/backupPolicy.js:172"
+  },
+  "Copy kept on {0}": {
+    "en": "Copy kept on {0}",
+    "ctx": "webapp/lib/backupPolicy.js:181"
+  },
+  "Last copy: {0}": {
+    "en": "Last copy: {0}",
+    "ctx": "webapp/lib/backupPolicy.js:182"
+  },
+  "Keeps a copy of {0} other server ({1})": {
+    "en": "Keeps a copy of {0} other server ({1})",
+    "ctx": "webapp/lib/backupPolicy.js:186"
+  },
+  "Keeps copies of {0} other servers ({1})": {
+    "en": "Keeps copies of {0} other servers ({1})",
+    "ctx": "webapp/lib/backupPolicy.js:186"
+  },
+  "Setting up the vault for this server…": {
+    "en": "Setting up the vault for this server…",
+    "ctx": "webapp/lib/backupPolicy.js:193"
+  },
+  "Sending a copy to the vault": {
+    "en": "Sending a copy to the vault",
+    "ctx": "webapp/lib/backupPolicy.js:195"
+  },
+  "Copy in the vault": {
+    "en": "Copy in the vault",
+    "ctx": "webapp/lib/backupPolicy.js:196"
+  },
+  "Your vault is full. Add space or remove old copies.": {
+    "en": "Your vault is full. Add space or remove old copies.",
+    "ctx": "webapp/lib/backupPolicy.js:197"
+  },
+  "Your vault is not paid, so nothing new goes there.": {
+    "en": "Your vault is not paid, so nothing new goes there.",
+    "ctx": "webapp/lib/backupPolicy.js:198"
+  },
+  "The last copy to the vault didn't get through": {
+    "en": "The last copy to the vault didn't get through",
+    "ctx": "webapp/lib/backupPolicy.js:199"
+  },
+  "Flagship Vault isn't open yet.": {
+    "en": "Flagship Vault isn't open yet.",
+    "ctx": "webapp/lib/backupPolicy.js:200"
+  },
+  "Vault: {0} of {1} used": {
+    "en": "Vault: {0} of {1} used",
+    "ctx": "webapp/lib/backupPolicy.js:210"
+  },
+  "You can restore from it until {0}.": {
+    "en": "You can restore from it until {0}.",
+    "ctx": "webapp/lib/backupPolicy.js:211"
+  },
+  "Its copies are deleted on {0} unless it is paid.": {
+    "en": "Its copies are deleted on {0} unless it is paid.",
+    "ctx": "webapp/lib/backupPolicy.js:212"
+  },
+  "Your vault is not paid. Pay for it to restore from it again.": {
+    "en": "Your vault is not paid. Pay for it to restore from it again.",
+    "ctx": "webapp/lib/vault.js:55"
+  },
+  "This vault is already open under another key.": {
+    "en": "This vault is already open under another key.",
+    "ctx": "webapp/lib/vault.js:56"
+  },
+  "Your plan has no vault space included.": {
+    "en": "Your plan has no vault space included.",
+    "ctx": "webapp/lib/vault.js:57"
+  },
+  "This month's included vault space was already taken.": {
+    "en": "This month's included vault space was already taken.",
+    "ctx": "webapp/lib/vault.js:58"
+  },
+  "The vault couldn't do that ({0}).": {
+    "en": "The vault couldn't do that ({0}).",
+    "ctx": "webapp/lib/vault.js:59"
+  },
+  "From my other servers": {
+    "en": "From my other servers",
+    "ctx": "webapp/views/import-backup.js:116"
+  },
+  "A copy one of your servers keeps of another.": {
+    "en": "A copy one of your servers keeps of another.",
+    "ctx": "webapp/views/import-backup.js:116"
+  },
+  "From Flagship Vault": {
+    "en": "From Flagship Vault",
+    "ctx": "webapp/views/import-backup.js:117"
+  },
+  "A copy kept off-site in your vault.": {
+    "en": "A copy kept off-site in your vault.",
+    "ctx": "webapp/views/import-backup.js:117"
+  },
+  "Looking for copies…": {
+    "en": "Looking for copies…",
+    "ctx": "webapp/views/import-backup.js:210"
+  },
+  "A server no longer on this account": {
+    "en": "A server no longer on this account",
+    "ctx": "webapp/views/import-backup.js:229"
+  },
+  "{0}, kept on {1}": {
+    "en": "{0}, kept on {1}",
+    "ctx": "webapp/views/import-backup.js:231"
+  },
+  "There are no copies in your vault yet.": {
+    "en": "There are no copies in your vault yet.",
+    "ctx": "webapp/views/import-backup.js:238"
+  },
+  "None of your servers keeps a copy of another yet.": {
+    "en": "None of your servers keeps a copy of another yet.",
+    "ctx": "webapp/views/import-backup.js:238"
+  },
+  "Pick the copy to restore.": {
+    "en": "Pick the copy to restore.",
+    "ctx": "webapp/views/import-backup.js:241"
+  },
+  "{0} · saved {1} · {2}": {
+    "en": "{0} · saved {1} · {2}",
+    "ctx": "webapp/views/import-backup.js:245"
+  },
+  "Fetching the copy…": {
+    "en": "Fetching the copy…",
+    "ctx": "webapp/views/import-backup.js:253"
   }
 }

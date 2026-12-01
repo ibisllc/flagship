@@ -40,6 +40,14 @@ const HEX64 = /^[0-9a-f]{64}$/;
 /** The largest object a vault takes (5 TB, S3's object limit). */
 const MAX_OBJECT_BYTES = 5 * 1024 ** 4;
 const PRESIGN_TTL_SEC = 3600;
+/** The most a pass-through download range carries. */
+const RANGE_MAX_BYTES = 8 * 1024 * 1024;
+
+function toBase64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 /** An upload not completed in this long is aborted by the sweep. */
 export const VAULT_STALE_UPLOAD_MS = 2 * DAY_MS;
 /** A vault opened and never paid for lapses after this long. */
@@ -228,6 +236,21 @@ export async function handleVaultRequest(deps: VaultDeps, body: unknown): Promis
       if (view.state === "held") return refuse(409, "vault-held", { deleteAt: view.deleteAt });
       const o = await deps.vaults.object(r.vaultId, r.slot, r.object);
       if (!o || o.state !== "stored") return refuse(404, "not-found");
+      // The webapp, whose page policy keeps it to `.com`, reads through here in ranges (ciphertext, never kept).
+      if (isObj(body.range)) {
+        const offset = Number(body.range.offset);
+        const length = Number(body.range.length);
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > o.bytes || !Number.isSafeInteger(length) || length < 1 || length > RANGE_MAX_BYTES) {
+          return refuse(400, "malformed");
+        }
+        if (offset === o.bytes) return ok({ chunkB64: "", offset, bytes: o.bytes }, NO_STORE);
+        try {
+          const got = await deps.store.readRange(key, offset, Math.min(length, o.bytes - offset));
+          return ok({ chunkB64: toBase64(got.bytes), offset, bytes: o.bytes }, NO_STORE);
+        } catch {
+          return refuse(502, "store-refused");
+        }
+      }
       return ok({ url: await deps.store.presignGet(key, PRESIGN_TTL_SEC), bytes: o.bytes }, NO_STORE);
     }
     case "delete": {

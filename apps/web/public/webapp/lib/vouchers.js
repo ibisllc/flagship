@@ -43,6 +43,16 @@ export const DEFAULT_PAYMENTS_CONFIG = {
     batchMinUnits: 100,
     batchMaxUnits: 5000,
   },
+  vault: {
+    blockGb: 50,
+    blockUnits: 1,
+    tbBlocks: 20,
+    tbBlockUnits: 12,
+    includedBlocks: { pro: 1, "pro-max": 4 },
+    maxBlocks: 2000,
+    readOnlyDays: 30,
+    deleteAfterDays: 60,
+  },
 };
 
 const DAY_MS = 86_400_000;
@@ -61,6 +71,10 @@ export function mergePaymentsConfig(raw) {
   const tr = isObj(raw.trickle) ? raw.trickle : {};
   const bz = isObj(raw.business) ? raw.business : {};
   const db = d.business;
+  const vz = isObj(raw.vault) ? raw.vault : {};
+  const dv = d.vault;
+  const vInc = isObj(vz.includedBlocks) ? vz.includedBlocks : {};
+  const nonNeg = (v, fallback, max) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : fallback);
   const packs = Array.isArray(raw.packs) && raw.packs.length > 0 && raw.packs.length <= 6 && raw.packs.every((p) => pos(p, 0, 1000) > 0) ? raw.packs : d.packs;
   const out = {
     v: 1,
@@ -90,11 +104,30 @@ export function mergePaymentsConfig(raw) {
       batchMinUnits: pos(bz.batchMinUnits, db.batchMinUnits, 100_000),
       batchMaxUnits: pos(bz.batchMaxUnits, db.batchMaxUnits, 100_000),
     },
+    vault: {
+      blockGb: pos(vz.blockGb, dv.blockGb, 10_000),
+      blockUnits: pos(vz.blockUnits, dv.blockUnits, 1000),
+      tbBlocks: pos(vz.tbBlocks, dv.tbBlocks, 10_000),
+      tbBlockUnits: pos(vz.tbBlockUnits, dv.tbBlockUnits, 100_000),
+      includedBlocks: { pro: nonNeg(vInc.pro, dv.includedBlocks.pro, 10_000), "pro-max": nonNeg(vInc["pro-max"], dv.includedBlocks["pro-max"], 10_000) },
+      maxBlocks: pos(vz.maxBlocks, dv.maxBlocks, 1_000_000),
+      readOnlyDays: pos(vz.readOnlyDays, dv.readOnlyDays, 365),
+      deleteAfterDays: pos(vz.deleteAfterDays, dv.deleteAfterDays, 3650),
+    },
   };
+  if (out.vault.deleteAfterDays < out.vault.readOnlyDays) out.vault = dv;
   if (out.business.maxSeats < out.business.minSeats || out.business.batchMaxUnits < out.business.batchMinUnits) out.business = db;
   if (out.trickle.highWaterDays <= out.trickle.lowWaterDays || out.maxAheadDays <= out.trickle.highWaterDays) out.trickle = d.trickle;
   if (out.maxAheadDays <= out.trickle.highWaterDays) out.maxAheadDays = d.maxAheadDays;
   return out;
+}
+
+/** Units a month for `blocks` vault blocks (protocol paymentsConfig.ts vaultUnitsPerMonth). */
+export function vaultUnitsPerMonth(cfg, blocks) {
+  const v = cfg.vault;
+  if (!Number.isSafeInteger(blocks) || blocks <= 0) return 0;
+  const tbs = Math.floor(blocks / v.tbBlocks);
+  return tbs * v.tbBlockUnits + Math.min((blocks % v.tbBlocks) * v.blockUnits, v.tbBlockUnits);
 }
 
 export const planUnitMs = (cfg, plan) => Math.floor((cfg.monthDays * DAY_MS) / cfg.plans[plan].unitsPerMonth);

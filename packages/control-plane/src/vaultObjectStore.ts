@@ -10,6 +10,8 @@ export interface VaultObjectStore {
   abort(key: string, uploadId: string): Promise<void>;
   presignGet(key: string, ttlSec: number): Promise<string>;
   delete(key: string): Promise<void>;
+  /** Bytes [offset, offset+length) and the object's size: the webapp's restore, which its page policy keeps to `.com`. */
+  readRange(key: string, offset: number, length: number): Promise<{ bytes: Uint8Array; total: number }>;
 }
 
 export interface S3Config {
@@ -151,6 +153,15 @@ export function s3ObjectStore(cfg: S3Config, fetchImpl: typeof fetch = (u, i) =>
     presignGet: (key, ttl) => presignS3(cfg, "GET", key, {}, ttl),
     async delete(key) {
       await call("DELETE", key, {});
+    },
+    async readRange(key, offset, length) {
+      const url = await presignS3(cfg, "GET", key, {}, 300);
+      const res = await fetchImpl(url, { headers: { range: `bytes=${offset}-${offset + length - 1}` } });
+      if (res.status !== 206 && res.status !== 200) throw new Error(`vault store GET ${res.status}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const total = Number(/\/(\d+)$/.exec(res.headers.get("content-range") ?? "")?.[1] ?? (res.status === 200 ? bytes.length : NaN));
+      if (!Number.isSafeInteger(total)) throw new Error("vault store: no size");
+      return { bytes: res.status === 200 ? bytes.subarray(offset, offset + length) : bytes, total };
     },
   };
 }

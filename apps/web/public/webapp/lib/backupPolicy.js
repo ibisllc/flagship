@@ -4,13 +4,17 @@
 // policy sets a size limit on the server's app data that the box enforces.
 //
 //   flagship/backup-policy/v1|<serverDomain>|<phone|peer|none>|<phoneReserveBytes>|<issuedAt>
+//   flagship/backup-policy/v2|<serverDomain>|<phone|peer|cluster|none>|<phoneReserveBytes>|<vault 0|1>|<issuedAt>
 //
-// Must pass packages/protocol/test-vectors/backup-policy/vectors.json.
+// v2 (docs/plans-and-backup-offer.md §10.2) adds Cluster backup and the Flagship Vault flag; v1 is signed whenever it
+// can say the choice, so older servers keep taking it. Must pass packages/protocol/test-vectors/backup-policy/vectors.json.
 import { tr, trn, dateLocale } from "./i18n.js";
 
 export const TAG_BACKUP_POLICY = "flagship/backup-policy/v1";
+export const TAG_BACKUP_POLICY_V2 = "flagship/backup-policy/v2";
 export const BACKUP_POLICY_PATH = "/api/screens/backup-policy";
-export const POLICIES = ["phone", "peer", "none"];
+export const POLICIES = ["phone", "peer", "cluster", "none"];
+const POLICIES_V1 = ["phone", "peer", "none"];
 /**
  * Backups on other servers stay off until the cross-account proof has run
  * (docs/preview-criteria.md): the box refuses a new Peer policy too, so this only
@@ -25,6 +29,7 @@ export const DEFAULT_WEB_RESERVE_GB = 16;
 export const POLICY_LABEL = {
   phone: tr("On my devices"),
   peer: tr("Peer-distributed backups"),
+  cluster: tr("My servers back each other up"),
   none: tr("No backups"),
   unset: tr("Not chosen yet"),
 };
@@ -34,8 +39,12 @@ export const POLICY_TEXT = {
     tr("Your server makes an encrypted backup every night, and the Flagship app on one of your devices keeps a copy over Wi-Fi while charging. Your server's apps can hold up to the space you keep for it there, so its data can't grow larger than that device's free space."),
   peer:
     tr("Encrypted pieces of your backup are kept on other Flagship servers, and yours keeps theirs. Your apps can use up to a third of this server's disk; the rest holds other servers' pieces."),
+  cluster: tr("Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro."),
   none: tr("Nothing is backed up. If this server's disk fails, its apps and data are gone. You can still use Back up now on the server page."),
 };
+export const VAULT_OPTION = tr("Also keep a copy in Flagship Vault");
+export const VAULT_OPTION_TEXT = tr("An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.");
+export const CLUSTER_NEEDS_PRO = tr("Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.");
 export const WEB_RESERVE_NOTE = tr("Keep this much free on that device for the backup.");
 
 /** The draft store's values ("phone-only" | "peer" | "none") → the wire's. */
@@ -44,23 +53,30 @@ export function policyFromDraft(v) {
   return "phone";
 }
 
-export function backupPolicyCanonicalBytes({ serverDomain, policy, phoneReserveBytes, issuedAt }) {
+export function backupPolicyCanonicalBytes({ serverDomain, policy, phoneReserveBytes, issuedAt, v, vault }) {
   if (!serverDomain || /[|\r\n]/.test(serverDomain)) throw new Error("backup-policy: bad serverDomain");
-  if (!POLICIES.includes(policy)) throw new Error("backup-policy: bad policy");
+  const v2 = v === 2;
+  if (v2 && typeof vault !== "boolean") throw new Error("backup-policy: v2 names the vault flag");
+  if (!v2 && vault) throw new Error("backup-policy: the vault flag needs v2");
+  if (!(v2 ? POLICIES : POLICIES_V1).includes(policy)) throw new Error("backup-policy: bad policy");
   if (!Number.isSafeInteger(phoneReserveBytes) || phoneReserveBytes < 0) throw new Error("backup-policy: bad phoneReserveBytes");
   if (policy === "phone" ? phoneReserveBytes === 0 : phoneReserveBytes !== 0) {
     throw new Error("backup-policy: phoneReserveBytes is set exactly when the policy is phone");
   }
   if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new Error("backup-policy: bad issuedAt");
-  return new TextEncoder().encode([TAG_BACKUP_POLICY, serverDomain, policy, String(phoneReserveBytes), String(issuedAt)].join("|"));
+  const fields = v2
+    ? [TAG_BACKUP_POLICY_V2, serverDomain, policy, String(phoneReserveBytes), vault ? "1" : "0", String(issuedAt)]
+    : [TAG_BACKUP_POLICY, serverDomain, policy, String(phoneReserveBytes), String(issuedAt)];
+  return new TextEncoder().encode(fields.join("|"));
 }
 
 const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 /** The order for `policy` (reserve in GB, used only for "phone"). */
-export function policyOrder({ serverDomain, policy, reserveGb, issuedAt = Date.now() }) {
+export function policyOrder({ serverDomain, policy, reserveGb, vault = false, issuedAt = Date.now() }) {
   const phoneReserveBytes = policy === "phone" ? Math.max(1, Math.round(Number(reserveGb) || DEFAULT_WEB_RESERVE_GB)) * GB : 0;
-  return { serverDomain: String(serverDomain).toLowerCase(), policy, phoneReserveBytes, issuedAt };
+  const base = { serverDomain: String(serverDomain).toLowerCase(), policy, phoneReserveBytes, issuedAt };
+  return policy === "cluster" || vault ? { ...base, v: 2, vault: !!vault } : base;
 }
 
 /** Sign the order with the sensitive-order key: `sign(bytes) → Uint8Array`. */
@@ -80,8 +96,8 @@ export async function fetchPolicy({ client }) {
   return client.fetch(BACKUP_POLICY_PATH);
 }
 
-export async function setPolicy({ client, serverDomain, policy, reserveGb, sign, now = Date.now }) {
-  const body = await signPolicy(policyOrder({ serverDomain, policy, reserveGb, issuedAt: now() }), sign);
+export async function setPolicy({ client, serverDomain, policy, reserveGb, vault = false, sign, now = Date.now }) {
+  const body = await signPolicy(policyOrder({ serverDomain, policy, reserveGb, vault, issuedAt: now() }), sign);
   return client.fetch(BACKUP_POLICY_PATH, { method: "POST", body: JSON.stringify(body) });
 }
 
@@ -96,7 +112,7 @@ export function policyLine(view) {
   const limit = view?.cap?.limitBytes;
   const label = POLICY_LABEL[p] ?? POLICY_LABEL.unset;
   if (p === "phone" && limit) return tr("{0} · up to {1}", label, formatGb(limit));
-  if (p === "peer" && limit) return tr("{0} · up to {1}", label, formatGb(limit));
+  if ((p === "peer" || p === "cluster") && limit) return tr("{0} · up to {1}", label, formatGb(limit));
   return label;
 }
 
@@ -107,7 +123,8 @@ export function usageLine(view) {
   const used = formatGb(cap.usedBytes);
   if (cap.limitBytes == null) return tr("Apps use {0}", used);
   const of = tr("Apps use {0} of {1}", used, formatGb(cap.limitBytes));
-  return view?.policy?.policy === "peer" ? tr("{0} (a third of this server's disk)", of) : of;
+  const third = view?.policy?.policy === "peer" || view?.policy?.policy === "cluster";
+  return third ? tr("{0} (a third of this server's disk)", of) : of;
 }
 
 /** 0..1 for the usage bar, null when there is no limit. */
@@ -141,5 +158,58 @@ export function peerLines(peer, { formatTime = (t) => new Date(t).toLocaleString
   }
   if (Number.isFinite(peer.lastPlacedAt) && peer.lastPlacedAt > 0) out.push(tr("Last placed: {0}", formatTime(peer.lastPlacedAt)));
   if (Number.isFinite(peer.hostingBytes) && peer.hostingBytes > 0) out.push(tr("Holds {0} for other servers", formatGb(peer.hostingBytes)));
+  return out;
+}
+
+const CLUSTER_STATE = {
+  off: "",
+  "needs-pro": CLUSTER_NEEDS_PRO,
+  "outside-plan": tr("Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number."),
+  "needs-another-server": tr("Add another server: a server can't keep its own only copy."),
+  "waiting-for-backup": tr("Waiting for this server's first saved backup."),
+  sending: tr("Sending this server's backup to another of your servers"),
+  ok: tr("Protected"),
+  failing: tr("The last copy didn't get through"),
+};
+
+/** Cluster backup's status, as lines for the page. */
+export function clusterLines(c, { formatTime = (t) => new Date(t).toLocaleString(dateLocale()) } = {}) {
+  if (!c || typeof c !== "object") return [];
+  const out = [];
+  const state = CLUSTER_STATE[c.state] ?? "";
+  if (state) out.push(c.state === "failing" && c.lastError ? tr("{0}: {1}.", state, String(c.lastError).replace(/[.\s]+$/, "")) : state);
+  if (c.holder) out.push(tr("Copy kept on {0}", String(c.holder).split(".")[0]));
+  if (Number.isFinite(c.lastOkAt) && c.lastOkAt > 0) out.push(tr("Last copy: {0}", formatTime(c.lastOkAt)));
+  const held = Array.isArray(c.held) ? c.held : [];
+  if (held.length > 0) {
+    const bytes = held.reduce((a, h) => a + (Number(h.bytes) || 0), 0);
+    out.push(trn(held.length, "Keeps a copy of {0} other server ({1})", "Keeps copies of {0} other servers ({1})", formatGb(bytes)));
+  }
+  return out;
+}
+
+const VAULT_STATE = {
+  off: "",
+  "not-set-up": tr("Setting up the vault for this server…"),
+  "waiting-for-backup": tr("Waiting for this server's first saved backup."),
+  uploading: tr("Sending a copy to the vault"),
+  ok: tr("Copy in the vault"),
+  full: tr("Your vault is full. Add space or remove old copies."),
+  "read-only": tr("Your vault is not paid, so nothing new goes there."),
+  failing: tr("The last copy to the vault didn't get through"),
+  "vault-off": tr("Flagship Vault isn't open yet."),
+};
+
+/** The vault's status from the box, as lines for the page. */
+export function vaultLines(v, { formatTime = (t) => new Date(t).toLocaleString(dateLocale()) } = {}) {
+  if (!v || typeof v !== "object") return [];
+  const out = [];
+  const state = VAULT_STATE[v.state] ?? "";
+  if (state) out.push(state);
+  const r = v.remote;
+  if (r && Number.isFinite(r.capacityBytes)) out.push(tr("Vault: {0} of {1} used", formatGb(r.usedBytes ?? 0), formatGb(r.capacityBytes)));
+  if (r?.state === "read-only" && Number.isFinite(r.restoreUntil)) out.push(tr("You can restore from it until {0}.", formatTime(r.restoreUntil)));
+  if (r?.state && r.state !== "active" && Number.isFinite(r.deleteAt)) out.push(tr("Its copies are deleted on {0} unless it is paid.", formatTime(r.deleteAt)));
+  if (v.lastUpload?.at) out.push(tr("Last copy: {0}", formatTime(v.lastUpload.at)));
   return out;
 }

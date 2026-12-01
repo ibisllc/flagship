@@ -306,9 +306,11 @@ export async function redeemVouchers(username, forWhat, vouchers, deps = {}) {
         headers: [["content-type", "application/json"]],
         body: new TextEncoder().encode(
           JSON.stringify(
-            deps.orgSpend
-              ? { v: 1, org: deps.orgSpend.org, for: forWhat, ...(forWhat === "business" ? { seats: deps.orgSpend.seats } : {}), vouchers }
-              : { v: 1, username, for: forWhat, vouchers },
+            deps.vaultSpend
+              ? { v: 1, vault: deps.vaultSpend.vault, for: forWhat, ...(forWhat === "vault" ? { blocks: deps.vaultSpend.blocks } : {}), vouchers }
+              : deps.orgSpend
+                ? { v: 1, org: deps.orgSpend.org, for: forWhat, ...(forWhat === "business" ? { seats: deps.orgSpend.seats } : {}), vouchers }
+                : { v: 1, username, for: forWhat, vouchers },
           ),
         ),
       },
@@ -376,6 +378,17 @@ async function spendAndRecord(cfg, cur, forWhat, vouchers, deps) {
     { ...deps, current: cur },
   );
   return { credited, refused, saved, paidUntil: res?.paidUntil ?? null };
+}
+
+/**
+ * Flagship Vault space (docs/plans-and-backup-offer.md §10.4): spend `units` vouchers from the wallet for `blocks`
+ * 50 GB blocks of the vault `vault`, through the private relay, naming only the vault. Returns {credited, refused?}.
+ */
+export async function spendForVault(cfg, { vault, blocks, units }, deps = {}) {
+  const cur = await loadWallet(cfg, deps);
+  const vouchers = takeVouchers(cur.wallet, units);
+  if (vouchers.length < units) throw new PlanError("not-enough-vouchers");
+  return spendAndRecord(cfg, cur, "vault", vouchers, { ...deps, vaultSpend: { vault, blocks }, spendKind: "overage" });
 }
 
 /**

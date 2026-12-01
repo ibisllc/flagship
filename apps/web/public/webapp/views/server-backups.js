@@ -14,12 +14,19 @@ import { inlineConfirm } from "../lib/modal.js";
 import { escapeHtml } from "../lib/util.js";
 import { formatBytes } from "../lib/serverArchive.js";
 import { serverStorageNotes } from "../lib/appStorage.js";
+import { setUpServerVault, vaultErrorText } from "../lib/vault.js";
+import { loadPlanState } from "../lib/plan.js";
 import {
+  CLUSTER_NEEDS_PRO,
   DEFAULT_WEB_RESERVE_GB,
   POLICY_LABEL,
   POLICY_TEXT,
+  VAULT_OPTION,
+  VAULT_OPTION_TEXT,
   WEB_RESERVE_NOTE,
+  clusterLines,
   fetchPolicy,
+  vaultLines,
   formatGb,
   peerLines,
   policiesOffered,
@@ -54,7 +61,7 @@ const fmtTime = (t) => new Date(t).toLocaleString(dateLocale(), { month: "short"
 
 export function backupsSectionHtml(body) {
   const admin = canSignAdminOrders();
-  const policies = ["phone", "peer", "none"]
+  const policies = ["phone", "peer", "cluster", "none"]
     .map(
       (p) => `
         <label class="boot-unlock-option${policiesOffered(null).includes(p) ? "" : " hidden"}" data-bk-policy-option="${p}">
@@ -77,9 +84,17 @@ export function backupsSectionHtml(body) {
         <p class="note small err hidden" id="bk-over" role="alert"></p>
         ${serverStorageNotes(body.storage).map((t) => `<p class="note small err" data-bk-storage>${escapeHtml(t)}</p>`).join("")}
         <div class="note small hidden" id="bk-peer"></div>
+        <div class="note small hidden" id="bk-cluster"></div>
+        <div class="note small hidden" id="bk-vault"></div>
         <button id="bk-policy-change" class="secondary full-width mt-2"${admin ? "" : " disabled"}>${tr("Change backup policy")}</button>
         <div id="bk-policy-editor" class="hidden mt-2">
           <div class="boot-unlock-options">${policies}</div>
+          <p class="note small hidden" id="bk-cluster-pro">${escapeHtml(CLUSTER_NEEDS_PRO)}</p>
+          <label class="boot-unlock-option mt-2" id="bk-vault-row">
+            <input type="checkbox" id="bk-vault" />
+            <span class="boot-unlock-title">${escapeHtml(VAULT_OPTION)}</span>
+            <span class="boot-unlock-desc faint-sm">${escapeHtml(VAULT_OPTION_TEXT)}</span>
+          </label>
           <div id="bk-reserve-row" class="mt-2">
             <label class="caption" for="bk-reserve-gb">${tr("Space kept on that device (GB)")}</label>
             <input id="bk-reserve-gb" type="number" min="1" max="4096" step="1" value="${DEFAULT_WEB_RESERVE_GB}" class="full-width" />
@@ -168,6 +183,14 @@ export function wireBackupsSection(body, deps = {}) {
     const lines = peerLines(v?.peer, { formatTime: fmtTime });
     peer.innerHTML = lines.map((l) => `<div>${escapeHtml(l)}</div>`).join("");
     show(peer, lines.length > 0);
+    for (const [id, l] of [
+      ["bk-cluster", clusterLines(v?.cluster, { formatTime: fmtTime })],
+      ["bk-vault", vaultLines(v?.vault, { formatTime: fmtTime })],
+    ]) {
+      const el = $(id);
+      el.innerHTML = l.map((t) => `<div>${escapeHtml(t)}</div>`).join("");
+      show(el, l.length > 0);
+    }
     $("bk-policy-change").textContent = v?.policy?.policy === "unset" ? tr("Choose a backup policy") : tr("Change backup policy");
   };
 
@@ -241,7 +264,34 @@ export function wireBackupsSection(body, deps = {}) {
     renderSaved();
     // An admin device keeps the server's keys topped up without asking (the webapp is already unlocked).
     await topUp().catch((e) => fail(e));
+    await vaultSetUp().catch((e) => fail(e));
     schedulePoll();
+  }
+
+  /** With the vault flag on, an admin device sets the server up to write its slot (once; the box remembers it). */
+  async function vaultSetUp() {
+    const session = getSession();
+    if (!admin || !session?.umk || !policyView?.policy?.vault || policyView?.vault?.state !== "not-set-up") return;
+    try {
+      const v = await setUpServerVault({ client, serverDomain: fqdn, umk: session.umk });
+      policyView = { ...policyView, vault: v };
+      renderPolicy();
+    } catch (e) {
+      if (e?.code) toast(vaultErrorText(e), "err");
+      else throw e;
+    }
+  }
+
+  /** Cluster backup is Pro: say so and keep it unchosen while the plan reads Free. */
+  let isPro = null;
+  async function checkPlan() {
+    if (isPro !== null) return isPro;
+    try {
+      isPro = !!(await loadPlanState()).plan;
+    } catch {
+      isPro = true;
+    }
+    return isPro;
   }
 
   function schedulePoll() {
@@ -272,9 +322,15 @@ export function wireBackupsSection(body, deps = {}) {
     // Peer is offered only to a server that is already on it.
     for (const opt of document.querySelectorAll("[data-bk-policy-option]")) opt.classList.toggle("hidden", !policiesOffered(p).includes(opt.dataset.bkPolicyOption));
     if (policyView?.policy?.phoneReserveBytes) $("bk-reserve-gb").value = String(Math.round(policyView.policy.phoneReserveBytes / GB));
+    $("bk-vault").checked = !!policyView?.policy?.vault;
     show($("bk-policy-error"), false);
     syncReserveRow();
     show($("bk-policy-editor"), true);
+    void checkPlan().then((pro) => {
+      const input = document.querySelector('input[name="bk-policy"][value="cluster"]');
+      if (input && !pro && p !== "cluster") input.disabled = true;
+      show($("bk-cluster-pro"), !pro);
+    });
   });
   for (const el of document.querySelectorAll('input[name="bk-policy"]')) el.addEventListener("change", syncReserveRow);
   $("bk-policy-cancel")?.addEventListener("click", () => show($("bk-policy-editor"), false));
@@ -290,10 +346,12 @@ export function wireBackupsSection(body, deps = {}) {
         serverDomain: fqdn,
         policy,
         reserveGb: Number($("bk-reserve-gb").value),
+        vault: $("bk-vault").checked,
         sign: (bytes) => sensitiveSigner()(session.umk, bytes),
       });
       renderPolicy();
       show($("bk-policy-editor"), false);
+      await vaultSetUp().catch((e) => fail(e));
       saved = await savedView({ client }).catch(() => saved);
       renderSaved();
       toast(tr("Backup policy: {0}", POLICY_LABEL[policy]), "ok");
