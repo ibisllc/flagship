@@ -1,5 +1,6 @@
 // The live groups for what 0.5 adds. Registered in groups/index.ts as `...RELEASE_05_GROUPS`.
 import type { Group } from "../types.js";
+import { keyRotation } from "./keyRotation.js";
 import { ohttpCommunity } from "./ohttpCommunity.js";
 import { orgTrust } from "./orgTrust.js";
 import { overlay } from "./overlay.js";
@@ -7,4 +8,4 @@ import { strictPq } from "./strictPq.js";
 import { vaultCluster } from "./vaultCluster.js";
 import { voiciComments } from "./voiciComments.js";
 
-export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity, overlay, vaultCluster, strictPq];
+export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity, overlay, vaultCluster, strictPq, keyRotation];
