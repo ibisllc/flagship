@@ -58,6 +58,7 @@ let stored: Record<string, unknown> | null = null;
 
 beforeEach(async () => {
   (globalThis as { localStorage?: unknown }).localStorage = new MemStorage();
+  rec.forgetRecoveryRecordState();
   sent = [];
   stored = null;
   irkPubHex = bytesToHex((await deriveIrkVersioned(SEED, 1)).publicKey);
@@ -164,10 +165,48 @@ describe("recovery", () => {
   it("reads a record from before the passkey check as legacy", async () => {
     stored = { credentialId: "aa".repeat(16), passkeyRequired: false };
     expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: true });
+    rec.forgetRecoveryRecordState("alice");
     stored = { credentialId: "aa".repeat(16), passkeyRequired: true };
     expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: true, legacy: false });
+    rec.forgetRecoveryRecordState("alice");
     stored = null;
     expect(await rec.recoveryPasskeyStatus("alice")).toEqual({ exists: false, legacy: false });
+  });
+
+  it("reads the record once per session: Home, Settings and the update prompt share it (2026-12-01)", async () => {
+    stored = { credentialId: "aa".repeat(16), passkeyRequired: true };
+    const reads = () => sent.filter((x) => x.url.endsWith("/api/recovery/by-username/alice")).length;
+    const all = await Promise.all([rec.hasCloudRecovery("alice"), rec.hasCloudRecovery("Alice"), rec.recoveryPasskeyStatus("alice")]);
+    expect(all).toEqual([true, true, { exists: true, legacy: false }]);
+    expect(await rec.hasCloudRecovery("alice")).toBe(true);
+    expect(reads()).toBe(1);
+    // Forgotten (as lib/state.js lockSession does), it is read again.
+    rec.forgetRecoveryRecordState();
+    expect(await rec.hasCloudRecovery("alice")).toBe(true);
+    expect(reads()).toBe(2);
+  });
+
+  it("a failed read is not kept, and no record is kept as no record", async () => {
+    let fail = true;
+    vi.stubGlobal("fetch", async (url: string) => {
+      sent.push({ url });
+      if (fail) return json(503, { error: "down" });
+      return json(404, { error: "no recovery record" });
+    });
+    expect(await rec.hasCloudRecovery("bob")).toBe(false);
+    fail = false;
+    expect(await rec.recoveryPasskeyStatus("bob")).toEqual({ exists: false, legacy: false });
+    expect(await rec.hasCloudRecovery("bob")).toBe(false);
+    expect(sent.filter((x) => x.url.endsWith("/api/recovery/by-username/bob")).length).toBe(2);
+  });
+
+  it("writing a record forgets the read", async () => {
+    stored = null;
+    expect(await rec.hasCloudRecovery("alice")).toBe(false);
+    rec.setRecoveryFlowForTests(async () => ({ type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32), passkeyAttestationObject: ATT }));
+    await rec.setupCloudRecovery("alice");
+    stored = { credentialId: CRED, passkeyRequired: true };
+    expect(await rec.hasCloudRecovery("alice")).toBe(true);
   });
 });
 

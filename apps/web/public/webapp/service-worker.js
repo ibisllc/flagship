@@ -655,7 +655,7 @@
 //  v281: Settings → "Change your account name" on an admin device (behind ACCOUNT_RENAME_ENABLED): the warning first,
 //        the name, the typed confirmation, then the paid rename and re-home (precaches lib/accountRename.js).
 //  v282: Welcome keeps its footer (Patent Pending) inside a 720 px window: the art gives up 20 px more there.
-const SHELL_VERSION = "v282";
+const SHELL_VERSION = "v283";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -772,6 +772,7 @@ const OPTIONAL_SHELL = [
   "/lib/upstreamSync.js",
   "/lib/recoveryUpdate.js",
   "/lib/recoveryUpdateFlag.js",
+  "/lib/recoveryRecordCache.js",
   "/lib/updateReports.js",
   "/lib/aiConsentUi.js",
   "/lib/aiRepairConsent.js",

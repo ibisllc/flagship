@@ -123,10 +123,10 @@ export const WEB_MISC: readonly Scenario[] = [
   ),
   row(
     "web-total-misc-profiles-none",
-    "Profiles with none: 'No profiles yet' and Set one up opens the account cover.",
-    "gym misc profiles with none offers Set one up, which opens the account cover",
-    "#profiles-set-up",
-    [{ describe: "Account cover", handle: "#view-bootstrap", expect: "present" }],
+    "Profiles: 'Add a profile' opens the account cover with Cancel, which comes back to Profiles (nothing signs out).",
+    "gym misc profiles: Add a profile opens the account cover, and Cancel comes back",
+    "#profiles-add",
+    [{ describe: "Account cover", handle: "#view-bootstrap", expect: "present" }, { describe: "Cancel", handle: "#bootstrap-cancel-add", expect: "present" }],
     [["profiles-none", "No profiles."]],
   ),
   row(

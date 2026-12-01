@@ -1,7 +1,7 @@
 // P12 — Profiles view (apps/web/public/webapp/views/profiles.js).
 //
 // Surface contract:
-//   1. Empty state → "Set one up" button routes to view-bootstrap.
+//   1. "Add a profile" is always there (empty or not) and opens the welcome page with a Cancel.
 //   2. Non-empty state → one row per cloud, ACTIVE pill on the selected one.
 //   3. Clicking a non-active row's Switch button:
 //      - swaps the active cloudName in lib/profiles.js (legacy v1 pointer);
@@ -129,12 +129,25 @@ describe("webapp Profiles view (P12)", () => {
     delete (globalThis as any).__shown__;
   });
 
-  it("empty state renders the 'Set one up' card", async () => {
+  it("empty state offers Add a profile", async () => {
     const { profilesView } = await loadModules();
     profilesView.renderProfiles();
     const root = (globalThis as any).document.getElementById("profiles-content");
     expect(root.innerHTML).toContain("No profiles yet");
-    expect(root.innerHTML).toContain("Set one up");
+    expect(root.innerHTML).toContain('data-testid="profiles-add"');
+    expect(root.innerHTML).not.toContain("Set one up");
+  });
+
+  it("with profiles, Add a profile is still offered below them (it never signs out)", async () => {
+    const { profilesView, profilesLib, store } = await loadModules();
+    profilesLib.addProfile({ cloudName: "alice", accountId: "alice", deviceId: "11".repeat(16) }, { storage });
+    store.ensureProfile("alice", storage);
+    store.setActiveCloudName("alice", storage);
+    profilesView.renderProfiles();
+    const html = (globalThis as any).document.getElementById("profiles-content").innerHTML as string;
+    expect(html.indexOf('data-testid="profiles-add"')).toBeGreaterThan(html.indexOf('data-cloud="alice"'));
+    const src = (await import("node:fs")).readFileSync(resolve(__dirname, "..", "public", "webapp", "views", "profiles.js"), "utf8");
+    expect(src).not.toMatch(/signOut|lockSession/);
   });
 
   it("renders one row per profile + ACTIVE pill on the selected one", async () => {

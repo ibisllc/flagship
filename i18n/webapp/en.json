@@ -3139,10 +3139,6 @@
     "en": "Checked too recently — try again in a moment.",
     "ctx": "webapp/lib/serviceInvite.js:1348"
   },
-  "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.": {
-    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.",
-    "ctx": "webapp/lib/sessionTiers.js:160"
-  },
   "Set up recovery first": {
     "en": "Set up recovery first",
     "ctx": "webapp/lib/sessionTiers.js:167"
@@ -4888,10 +4884,6 @@
   "This device was removed from your account": {
     "en": "This device was removed from your account",
     "ctx": "webapp/views/home.js:865"
-  },
-  "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey to get back in.": {
-    "en": "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey to get back in.",
-    "ctx": "webapp/views/home.js:867"
   },
   "Sign in again": {
     "en": "Sign in again",
@@ -7937,10 +7929,6 @@
   "Reset this device?": {
     "en": "Reset this device?",
     "ctx": "webapp/views/unlock.js:76"
-  },
-  "Removes this device's local key. You'll need your cloud recovery passkey or your account key backup file to come back. Continue?": {
-    "en": "Removes this device's local key. You'll need your cloud recovery passkey or your account key backup file to come back. Continue?",
-    "ctx": "webapp/views/unlock.js:77"
   },
   "Reset": {
     "en": "Reset",
@@ -16118,10 +16106,6 @@
     "en": "Not using cloud recovery? Keep an encrypted file of your account key somewhere safe, so a lost device doesn't lose your account.",
     "ctx": "webapp/views/home.js:882"
   },
-  "Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your browser or password manager keeps the passkey, so there is no password to make up. On a new device, the passkey and your recovery passphrase open it together. Flagship can't open it.": {
-    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your browser or password manager keeps the passkey, so there is no password to make up. On a new device, the passkey and your recovery passphrase open it together. Flagship can't open it.",
-    "ctx": "webapp/index.html"
-  },
   "This browser couldn't save the photo. Try again.": {
     "en": "This browser couldn't save the photo. Try again.",
     "ctx": "webapp/lib/voiciPageControl.js:167"
@@ -17364,6 +17348,30 @@
   },
   "Change your account name": {
     "en": "Change your account name",
+    "ctx": "webapp/index.html"
+  },
+  "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.": {
+    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.",
+    "ctx": "webapp/lib/sessionTiers.js:161"
+  },
+  "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey and your recovery passphrase to get back in.": {
+    "en": "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey and your recovery passphrase to get back in.",
+    "ctx": "webapp/views/home.js:1081"
+  },
+  "Add a profile": {
+    "en": "Add a profile",
+    "ctx": "webapp/views/profiles.js:41"
+  },
+  "Sign in to another account, create one, or join one with a code.": {
+    "en": "Sign in to another account, create one, or join one with a code.",
+    "ctx": "webapp/views/profiles.js:42"
+  },
+  "Removes this device's local key. You'll need your cloud recovery passkey and your recovery passphrase, or your account key backup file, to come back. Continue?": {
+    "en": "Removes this device's local key. You'll need your cloud recovery passkey and your recovery passphrase, or your account key backup file, to come back. Continue?",
+    "ctx": "webapp/views/unlock.js:78"
+  },
+  "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.": {
+    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.",
     "ctx": "webapp/index.html"
   }
 }

@@ -1,7 +1,9 @@
 // P12 — Profiles screen. Mirrors apps/mobile/ios/Sources/FlagshipUI/Screens/
 // ProfilesScreen.swift: one row per cloud this browser is bound to, ACTIVE
-// badge on the selected one, tap to switch. Empty state routes back into
-// the onboarding wizard.
+// badge on the selected one, tap to switch. "Add a profile" (always shown)
+// opens the welcome page (sign in, create, or join by code) with a Cancel back
+// here; each of those flows ends by adding the profile and making it active,
+// and this one stays.
 //
 // State source: lib/profiles.js (existing W3 profile list) + lib/profilesStore.js
 // (per-profile slot the rest of the webapp now reads from). Switching the
@@ -33,15 +35,34 @@ export function setProfileSwitchHandler(fn) {
   onProfileSwitch = typeof fn === "function" ? fn : (() => {});
 }
 
+function addProfileMarkup() {
+  return `
+    <div class="card" data-testid="profiles-add-card">
+      <p class="weight-600">${tr("Add a profile")}</p>
+      <p class="note">${tr("Sign in to another account, create one, or join one with a code.")}</p>
+      <button id="profiles-add" class="secondary full-width mt-2" data-testid="profiles-add">${tr("Add a profile")}</button>
+    </div>
+  `;
+}
+
+/** The welcome page, marked as adding a profile so it offers Cancel (views/bootstrap.js). */
+export function startAddProfile(doc = document) {
+  doc.body.dataset.addingProfile = "1";
+  show("view-bootstrap");
+}
+
+function wireAdd() {
+  $("profiles-add")?.addEventListener("click", () => startAddProfile());
+}
+
 function renderEmpty(root) {
   root.innerHTML = `
     <div class="card">
       <h3>${tr("No profiles yet")}</h3>
-      <p class="note">${tr("Set one up to bind this browser to a cloud.")}</p>
-      <button id="profiles-set-up" class="full-width">${tr("Set one up")}</button>
     </div>
+    ${addProfileMarkup()}
   `;
-  $("profiles-set-up")?.addEventListener("click", () => show("view-bootstrap"));
+  wireAdd();
 }
 
 // Rows are keyed by the PUBLIC handle. A chosen account name is ciphertext
@@ -105,7 +126,9 @@ export function renderProfiles() {
       ${tr("One browser, multiple clouds. Each profile is a separate cloud (personal, family, work) with its own root key. Pods don't carry across profiles.")}
     </p>
     ${profiles.map((p) => rowMarkup(p, active)).join("")}
+    ${addProfileMarkup()}
   `;
+  wireAdd();
 
   void decorateActiveRow(root, active);
 

@@ -43,6 +43,7 @@ import {
   profileIdFromCloudName,
 } from "../keystore.js";
 import { getSession } from "./state.js";
+import { forgetRecoveryRecordState, recordStates } from "./recoveryRecordCache.js";
 import { adminKeyFor } from "./adminRoot.js";
 import { buildRecoveryEnvelope, ciphertextMismatch, verifySignedRecord } from "./recoveryRecord.js";
 import { controlApex, recoveryOrigin } from "./apex.js";
@@ -341,6 +342,7 @@ export async function deleteCloudRecovery(username) {
       body: JSON.stringify({ claim: envelope.claim, signature: envelope.signature }),
     },
   );
+  forgetRecoveryRecordState(username);
   if (!del.ok) {
     await throwIfRateLimited(del);
     const txt = await del.text().catch(() => "");
@@ -392,14 +394,11 @@ export async function enrollNewRecoveryPasskey(umk, username) {
  * `legacy` when that record predates the passkey check (`passkeyRequired: false`). Null when `.com`
  * cannot be asked.
  */
-export async function recoveryPasskeyStatus(username, { fetchImpl = fetch } = {}) {
+export async function recoveryPasskeyStatus(username, { fetchImpl } = {}) {
   if (!username) return null;
   try {
-    const r = await fetchImpl(`${APEX}/api/recovery/by-username/${encodeURIComponent(username)}`);
-    if (r.status === 404) return { exists: false, legacy: false };
-    if (!r.ok) return null;
-    const b = await r.json();
-    return { exists: true, legacy: b?.passkeyRequired === false };
+    const b = await recoveryRecordState(username, { fetchImpl });
+    return b ? { exists: true, legacy: b?.passkeyRequired === false } : { exists: false, legacy: false };
   } catch {
     return null;
   }
@@ -409,12 +408,41 @@ export async function recoveryPasskeyStatus(username, { fetchImpl = fetch } = {}
 export async function hasCloudRecovery(username) {
   if (!username) return false;
   try {
-    const r = await fetch(`${APEX}/api/recovery/by-username/${encodeURIComponent(username)}`);
-    return r.ok;
+    return (await recoveryRecordState(username)) !== null;
   } catch {
     return false;
   }
 }
+
+// One read of the record's public metadata per session (2026-12-01): Home, Settings, the unlock screen
+// and the update prompt each asked `.com` again, and `.com` meters that read. A record this browser
+// writes or deletes, and the session locking (lib/state.js), forget it; a failed read is not kept. A
+// caller that passes its own fetch always reads.
+export { forgetRecoveryRecordState };
+
+/** The record's metadata (`GET /api/recovery/by-username/<u>`), null when there is none. Throws when `.com` can't say. */
+export function recoveryRecordState(username, { fetchImpl } = {}) {
+  const read = async (f) => {
+    const r = await f(`${APEX}/api/recovery/by-username/${encodeURIComponent(username)}`);
+    if (r.status === 404) return null;
+    if (!r.ok) {
+      await throwIfRateLimited(r);
+      throw new Error(`recovery lookup failed: ${r.status}`);
+    }
+    return r.json();
+  };
+  if (fetchImpl) return read(fetchImpl);
+  const key = String(username).toLowerCase();
+  let p = recordStates.get(key);
+  if (!p) {
+    p = read(fetch);
+    recordStates.set(key, p);
+    p.catch(() => { if (recordStates.get(key) === p) recordStates.delete(key); });
+  }
+  return p;
+}
+
+
 
 // ---- internals ----
 
@@ -579,6 +607,7 @@ async function uploadRecord({
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  forgetRecoveryRecordState(username);
   if (!r.ok) {
     const txt = await r.text().catch(() => "");
     throw new Error(`upload recovery failed: ${r.status} ${txt}`.trim());

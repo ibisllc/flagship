@@ -516,7 +516,7 @@ test.describe("gym webapp misc", () => {
 
   // ───────────────────────────── profiles + settings rows ─────────────────────────────
 
-  test("gym misc profiles with none offers Set one up, which opens the account cover", async ({ page }, testInfo) => {
+  test("gym misc profiles: Add a profile opens the account cover, and Cancel comes back", async ({ page }, testInfo) => {
     await reachHome(page, { kind: "admin", servers: [HOME] });
     const m = await mock(page);
     basePods(m);
@@ -530,8 +530,11 @@ test.describe("gym webapp misc", () => {
     });
     await expect(page.locator("#view-profiles")).toContainText("No profiles yet", { timeout: 10_000 });
     await shot(page, testInfo, "profiles-none");
-    await page.click("#profiles-set-up");
+    await page.click("#profiles-add");
     await expect(page.locator("#view-bootstrap")).toBeVisible();
+    await expect(page.locator("#bootstrap-cancel-add")).toBeVisible();
+    await page.click("#bootstrap-cancel-add");
+    await expect(page.locator("#view-profiles")).toBeVisible();
   });
 
   test("gym misc companion requests: the Settings badge counts them, Deny and Approve resolve them", async ({ page }, testInfo) => {

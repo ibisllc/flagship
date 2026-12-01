@@ -13,7 +13,7 @@ import {
 } from "../keystore.js";
 import { humanError } from "../lib/humanError.js";
 import { failureText, rateLimitedError } from "../lib/rateLimited.js";
-import { $, registerView, currentViewId } from "../lib/router.js";
+import { $, registerView, currentViewId, show } from "../lib/router.js";
 import { markVoiciIntroPending } from "../lib/voiciIntro.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { inlineConfirm, inlinePrompt, inlineSuggestUsername } from "../lib/modal.js";
@@ -508,5 +508,9 @@ export function initBootstrapView() {
   document.addEventListener("flagship:view-shown", (e) => {
     if (e.detail?.id === "view-bootstrap") showConnectPanel(false);
     else if (currentViewId() !== "view-bootstrap") stopConnectScan();
+    // Settings → Profiles → Add a profile: Cancel goes back while this cover is up; leaving it ends the add.
+    if (e.detail?.id !== "view-bootstrap") delete document.body.dataset.addingProfile;
+    $("bootstrap-cancel-add")?.classList.toggle("hidden", document.body.dataset.addingProfile !== "1");
   });
+  $("bootstrap-cancel-add")?.addEventListener("click", () => show("view-profiles"));
 }

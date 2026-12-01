@@ -75,7 +75,7 @@ export async function handleReset() {
   const { inlineConfirm } = await import("../lib/modal.js");
   const ok = await inlineConfirm({
     title: tr("Reset this device?"),
-    message: tr("Removes this device's local key. You'll need your cloud recovery passkey or your account key backup file to come back. Continue?"),
+    message: tr("Removes this device's local key. You'll need your cloud recovery passkey and your recovery passphrase, or your account key backup file, to come back. Continue?"),
     okLabel: tr("Reset"),
     danger: true,
   });

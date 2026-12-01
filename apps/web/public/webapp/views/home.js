@@ -1078,7 +1078,7 @@ async function detectAccountReset(username) {
     icon: alertCircleIcon,
     title: tr("This device was removed from your account"),
     message:
-      tr("Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey to get back in."),
+      tr("Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey and your recovery passphrase to get back in."),
     ctaLabel: tr("Sign in again"),
     dismissible: false,
     tone: "danger",

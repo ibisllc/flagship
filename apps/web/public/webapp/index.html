@@ -77,6 +77,7 @@
             <button id="bootstrap-create" class="full-width" data-testid="welcome-create">Create your account</button>
             <button id="bootstrap-connect" class="secondary full-width" data-testid="welcome-connect" aria-describedby="welcome-connect-hint">Connect to an existing account</button>
             <span id="welcome-connect-hint" class="visually-hidden">Sign in with your account name, or join with a pairing code.</span>
+            <button id="bootstrap-cancel-add" class="ghost full-width hidden" data-testid="welcome-cancel-add">Cancel</button>
             <p class="action-footer-mark" data-testid="patent-pending">Patent Pending</p>
           </div>
         </div>
@@ -1194,7 +1195,7 @@
         </div>
         <div class="card">
           <p class="note" id="recovery-explainer">
-            Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your browser or password manager keeps the passkey, so there is no password to make up. On a new device, the passkey and your recovery passphrase open it together. Flagship can't open it.
+            Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.
           </p>
           <div class="row"><span class="label">Status</span><span class="pill" id="recovery-cloud-pill">checking…</span></div>
           <button id="recovery-cloud-update" class="secondary full-width mt-2 hidden">Update account recovery</button>

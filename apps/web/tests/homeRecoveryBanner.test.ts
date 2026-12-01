@@ -79,8 +79,9 @@ describe("home recovery reminders wiring", () => {
     expect(BOOTSTRAP_JS).toMatch(/markVoiciIntroPending\(finalName\);\s+try \{\s+const \{ enterHome \} = await import\("\.\/home\.js"\);/);
   });
 
-  it("Recovery says what cloud recovery is: a copy locked by a passkey, so no password", () => {
+  it("Recovery says what cloud recovery is: a copy that takes the passkey and the recovery passphrase to open", () => {
     expect(INDEX_HTML).toContain('id="recovery-explainer"');
-    expect(INDEX_HTML).toContain("so there is no password to make up");
+    expect(INDEX_HTML).toContain("It takes two things to open it: a passkey");
+    expect(INDEX_HTML).not.toContain("no password to make up");
   });
 });

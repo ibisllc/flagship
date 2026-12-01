@@ -17,6 +17,7 @@ import { controlApex } from "./apex.js";
 import { isValidName, nameProblemText, voiciNameProblem } from "./nameRules.js";
 
 import { tr } from "./i18n.js";
+import { forgetRecoveryRecordState } from "./recoveryRecordCache.js";
 const _session = {
   umk: null,
   irk: null,
@@ -77,6 +78,7 @@ export function lockSession() {
   _session.irk = null;
   _session.username = null;
   _session.adminRootSeed = null;
+  forgetRecoveryRecordState();
 }
 
 

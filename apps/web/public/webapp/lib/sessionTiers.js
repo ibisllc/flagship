@@ -158,7 +158,7 @@ export function signOutConfirmCopy(hasCloudRecovery) {
     return {
       title: tr("Sign out?"),
       message:
-        tr("This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair."),
+        tr("This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair."),
       okLabel: tr("Sign out"),
       danger: true,
       blocked: false,
