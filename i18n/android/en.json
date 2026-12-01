@@ -19014,5 +19014,76 @@
   "sample_account_server_admin_tools": {
     "en": "This is a sample account. Its server's admin tools are only for the real owner.",
     "ctx": "core/AdminOrderGate.kt (SAMPLE_ACCOUNT_SERVER)"
+  },
+  "marketplace_cant_be_installed": {
+    "en": "%1$s/%2$s can't be installed",
+    "ctx": "ui/screens/MarketplaceScreens.kt (blocked title)",
+    "args": 2
+  },
+  "marketplace_scan_failed_refused": {
+    "en": "Flagship's security scan failed this app, so servers refuse to install it.",
+    "ctx": "ui/screens/MarketplaceScreens.kt (blocked message)"
+  },
+  "marketplace_not_scanned_yet": {
+    "en": "This app has not been security-scanned yet. %1$s",
+    "ctx": "ui/screens/MarketplaceScreens.kt (install confirm, unscanned; %1$s is the build note)",
+    "args": 1
+  },
+  "marketplace_built_from_source": {
+    "en": "Your server checks the app's code against the listing and builds it from source.",
+    "ctx": "ui/screens/MarketplaceScreens.kt (install confirm)"
+  },
+  "marketplace_report": {
+    "en": "Report",
+    "ctx": "ui/screens/MarketplaceScreens.kt (button: report a listing)"
+  },
+  "marketplace_report_title": {
+    "en": "Report %1$s/%2$s",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report dialog title)",
+    "args": 2
+  },
+  "marketplace_report_message": {
+    "en": "Flagship reviews every report. The creator is not told who reported it.",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report dialog)"
+  },
+  "marketplace_reason_malware": {
+    "en": "It is malware or steals data",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_reason_scam": {
+    "en": "It is a scam",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_reason_illegal": {
+    "en": "It is illegal",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_reason_abuse": {
+    "en": "It is abusive or hateful",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_reason_copyright": {
+    "en": "It infringes my rights",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_reason_other": {
+    "en": "Something else",
+    "ctx": "ui/screens/MarketplaceScreens.kt (report reason)"
+  },
+  "marketplace_report_sent": {
+    "en": "Thanks. Flagship will look at this app.",
+    "ctx": "ui/screens/MarketplaceScreens.kt (toast)"
+  },
+  "marketplace_report_failed": {
+    "en": "Couldn't send the report. Try again later.",
+    "ctx": "ui/screens/MarketplaceScreens.kt (toast)"
+  },
+  "marketplace_ok": {
+    "en": "OK",
+    "ctx": "ui/screens/MarketplaceScreens.kt (dismiss the blocked dialog)"
+  },
+  "marketplace_no_code_bundle": {
+    "en": "This listing has no code bundle to install.",
+    "ctx": "viewmodels/MarketplaceViewModel.kt (install refused locally)"
   }
 }

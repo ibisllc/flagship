@@ -53,6 +53,16 @@ over once "let's start 0.5" is said.
    `node scripts/check-versions.mjs --write`, set `MARKETPLACE = "on"` in both wrangler files, bring back the website's
    `/marketplace/` page and links from git history (removed in the `0.4/marketplace-off` website commit), flip the
    tests that expect its absence (they read the switch or say "0.4"), and ship new store builds.
+   **Rebuilt 2026-11-30/12-01 (Chromebook; owner: code kept in Flagship storage, free apps only in 0.5),
+   `docs/marketplace.md`:** a listing pins its code bundle (R2), installs build that exact bundle from source, the
+   scanner grades the bundle, signed delist, reports + takedowns (`npm run marketplace-abuse`), paid routes off
+   (`MARKETPLACE_PAID`); webapp (shell v292), iOS and Android. **OWNER, before the `.com` deploy that carries it:**
+   (1) `npx wrangler r2 bucket create flagship-marketplace` and `... flagship-marketplace-gym` (a deploy without them
+   fails); (2) D1 **0173**; (3) `.com` secrets `MARKETPLACE_REPORT_SALT` (`openssl rand -hex 32`) and
+   `MARKETPLACE_SCANNER_PUBKEY_HEX`, the scanner key pair made once (private half as repo secret
+   `FLAGSHIP_SCANNER_PRIV_HEX` + the FlagshipKeys volume); (4) repo secrets `SERVICES_CONTROL_SECRET`,
+   `FLAGSHIP_R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT_URL_S3` for the nightly scan; (5) an
+   endorsed box release; (6) then the switch above. Full checklist: `docs/marketplace.md` "Turning it on".
 
 6. ~~**voi.ci posts: a capped server copy, older posts from the phone**~~ pulled into 0.4 (`0.4/posts-cap`, 2026-11-21).
 7. **voi.ci comments and reposts** (owner, 2026-11-20). Roots already in 0.4: every post has a stable 32-hex id and a

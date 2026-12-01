@@ -16,14 +16,6 @@ import kotlinx.serialization.json.JsonObject
 
 // ---------- Shared shapes ----------------------------------------------
 
-/** sha256 hex of a UTF-8 string. Used to verify a carried marketplace manifest
- *  hashes to the listing's committed `manifest_hash` before install (mirror of
- *  the webapp `sha256Hex` + iOS `manifestSha256Hex`). */
-fun manifestSha256Hex(s: String): String =
-    com.flagshipserver.app.core.HexUtil.encode(
-        java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)),
-    )
-
 @Serializable
 data class AppSummary(
     val serviceId: String,
@@ -860,7 +852,39 @@ data class MarketplaceListing(
      *  (the pill renders "ungraded"). MIRRORS the BFF's `scanGrade`. */
     val scanGrade: String? = null,
     val alreadyInstalled: Boolean,
+    /** SHA-256 (64 hex) of the code bundle the listing pins; the owner's
+     *  install order names it, so the server installs exactly that bundle.
+     *  Null on a listing with no bundle (it cannot be installed). */
+    val bundleSha256: String? = null,
+    /** `.com`'s install gate: "allow" | "caution" | "block". Null on an older
+     *  server; [MarketplaceInstallGate.of] then derives it from [scanGrade]. */
+    val installGate: String? = null,
 )
+
+/**
+ * The install confirm for a listing, identical to the webapp's
+ * `installConfirmParams`: `.com`'s `installGate` when present, else derived
+ * from the scan grade (F → block, a grade → allow, none → caution).
+ */
+enum class MarketplaceInstallGate {
+    ALLOW, CAUTION, BLOCK;
+
+    companion object {
+        fun of(listing: MarketplaceListing): MarketplaceInstallGate = when (listing.installGate) {
+            "block" -> BLOCK
+            "caution" -> CAUTION
+            "allow" -> ALLOW
+            else -> {
+                val grade = listing.scanGrade?.uppercase()?.takeIf { it.isNotEmpty() }
+                when {
+                    grade == "F" -> BLOCK
+                    grade != null -> ALLOW
+                    else -> CAUTION
+                }
+            }
+        }
+    }
+}
 
 /**
  * Marketplace install LLM-key UX helpers, byte-identical with the daemon BFF
@@ -900,10 +924,9 @@ enum class ScanGradeBucket {
             else -> "ungraded"
         }
 
-        /** Conservative install-confirm gate: a failing grade (F → ERR) BLOCKS
-         *  the normal Install tap; the client must demand an explicit,
-         *  visually-distinct "Install anyway" override before posting to the
-         *  box. A/B/C/D and ungraded do NOT block. */
+        /** A failing grade (F → ERR) blocks the install: servers refuse a
+         *  failed scan, so the app only explains it. A/B/C/D and ungraded do
+         *  NOT block. */
         fun blocksInstall(grade: String?): Boolean = from(grade) == ERR
 
         /** True when the listing has no usable grade yet (null / empty /
@@ -917,104 +940,76 @@ enum class ScanGradeBucket {
 data class MarketplaceBrowseResponse(val listings: List<MarketplaceListing>)
 
 /**
- * Single-listing fetch (`GET https://flagshipserver.com/api/marketplace/<creator>/<slug>`).
- * MIRRORS the iOS `MarketplaceListingDetail` + the webapp's `fetchListing`
- * in `apps/web/public/webapp/lib/installService.js` — `manifestJson` is the
- * opaque JSON the daemon verifies on install. Extra fields the .com worker
- * returns are tolerated (`ignoreUnknownKeys`).
+ * The owner's order to install a listing's pinned bundle
+ * (`flagship/marketplace-install/v1`, docs/marketplace.md "Installing").
+ * Wire-identical to the webapp's `installFromMarketplace` request and
+ * `packages/protocol/src/marketplace.ts`; vectors in
+ * `packages/protocol/test-vectors/marketplace-install/vectors.json`.
  */
 @Serializable
-data class MarketplaceListingDetail(
-    val creator: String,
-    val slug: String,
-    val title: String,
-    val summary: String,
-    val manifestJson: String,
-    /** The listing's committed `manifest_hash` (sha256 hex of manifestJson).
-     *  The VM re-checks it before install so a swapped manifest is rejected.
-     *  Empty on legacy listings that predate the carried manifest. */
-    val manifestHash: String = "",
-)
-
-/**
- * Wire shape of the `.com` single-listing GET
- * (`GET https://flagshipserver.com/api/marketplace/<creator>/<slug>`): the
- * listing object is wrapped under `listing` and uses snake_case keys. Mapped
- * into [MarketplaceListingDetail] by the Live client. Unknown fields tolerated.
- */
-@Serializable
-internal data class ComListingEnvelope(val listing: ComListingObject)
-
-@Serializable
-internal data class ComListingObject(
-    val creator: String,
-    val slug: String,
-    val name: String = "",
-    val tagline: String = "",
-    @SerialName("manifest_json") val manifestJson: String = "",
-    @SerialName("manifest_hash") val manifestHash: String = "",
-)
-
-/**
- * Install-marketplace-app request. Wire-identical to the iOS
- * `InstallServiceRequest` + the webapp body in
- * `apps/web/public/webapp/lib/installService.js`: same field names, same
- * canonical tag (`flagship/install-service/v1`), same envelope
- * (`{ request, signature }`). The daemon endpoint is `POST <pod>/api/services`
- * (NOT a screens-BFF route — the install pipeline lives on the
- * service-platform handler in `packages/server-daemon/src/servicePlatform.ts`).
- */
-@Serializable
-data class InstallServiceRequest(
+data class MarketplaceInstallOrder(
     val serverId: String,
     val creator: String,
     val slug: String,
-    val manifestJson: String,
-    val addOwnerToMembership: Boolean,
+    val bundleSha256Hex: String,
     val issuedAt: Long,
 )
 
-/**
- * `{request, signature}` envelope expected by `POST <pod>/api/services`.
- * `signature` is the hex-encoded Ed25519 signature of
- * [installServiceCanonicalBytes] produced with the user's IRK.
- */
+/** `{request, signature}` body of `POST /api/screens/marketplace/install`;
+ *  `signature` is the hex Ed25519 signature of [marketplaceInstallCanonicalBytes]. */
 @Serializable
-data class InstallServiceEnvelope(
-    val request: InstallServiceRequest,
+data class MarketplaceInstallEnvelope(
+    val request: MarketplaceInstallOrder,
     val signature: String,
 )
 
-/** Daemon's success body for `POST /api/services`. Mirrors `installService`
- *  in `servicePlatform.ts` (+ the iOS `InstallServiceResponse`). */
+/** The server's answer to a marketplace install. */
 @Serializable
-data class InstallServiceResponse(
+data class MarketplaceInstallResponse(
     val ok: Boolean,
     val serviceId: String,
-    val urlLabel: String,
-    val port: Int? = null,
+    val url: String? = null,
 )
 
+private val MARKETPLACE_ORDER_FORBIDDEN = Regex("[|\\u0000-\\u001f\\u007f]")
+private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+
 /**
- * Canonical-bytes for [InstallServiceRequest], byte-identical with the iOS
- * `installServiceCanonicalBytes`, the webapp's `canonicalInstallService`,
- * and the TS protocol `canonicalInstallService` in
- * `packages/protocol/src/auth.ts`. Format:
+ * Canonical bytes of a [MarketplaceInstallOrder]:
  *
- *     flagship/install-service/v1 | serverId | creator | slug | manifestJson | (1|0) | issuedAt
+ *     flagship/marketplace-install/v1 | serverId | creator | slug | bundleSha256Hex | issuedAt
  *
- * `addOwnerToMembership` is encoded as `"1"` (true) / `"0"` (false);
- * `issuedAt` is a base-10 integer (no padding, no inner separator).
+ * A field holding the separator or a control character, or an `issuedAt`
+ * outside JavaScript's safe integers, throws [IllegalArgumentException]
+ * (the webapp's `canonicalMarketplaceInstall` refuses the same).
  */
-fun installServiceCanonicalBytes(r: InstallServiceRequest): ByteArray = listOf(
-    "flagship/install-service/v1",
-    r.serverId,
-    r.creator,
-    r.slug,
-    r.manifestJson,
-    if (r.addOwnerToMembership) "1" else "0",
-    r.issuedAt.toString(),
-).joinToString("|").toByteArray(Charsets.UTF_8)
+fun marketplaceInstallCanonicalBytes(o: MarketplaceInstallOrder): ByteArray {
+    for ((name, value) in listOf(
+        "serverId" to o.serverId,
+        "creator" to o.creator,
+        "slug" to o.slug,
+        "bundleSha256Hex" to o.bundleSha256Hex,
+    )) {
+        require(!MARKETPLACE_ORDER_FORBIDDEN.containsMatchIn(value)) { "bad $name" }
+    }
+    require(o.issuedAt in -MAX_SAFE_INTEGER..MAX_SAFE_INTEGER) { "bad issuedAt" }
+    return listOf(
+        "flagship/marketplace-install/v1",
+        o.serverId,
+        o.creator,
+        o.slug,
+        o.bundleSha256Hex,
+        o.issuedAt.toString(),
+    ).joinToString("|").toByteArray(Charsets.UTF_8)
+}
+
+/** The reasons `.com` takes for a listing report
+ *  (packages/control-plane/src/marketplace.ts MARKETPLACE_REPORT_REASONS). */
+val MARKETPLACE_REPORT_REASONS: List<String> = listOf("malware", "scam", "illegal", "abuse", "copyright", "other")
+
+/** `POST <control apex>/api/marketplace/<creator>/<slug>/report` body. */
+@Serializable
+data class MarketplaceReportRequest(val reason: String)
 
 // ---------- P1.5 vibe-code/start ---------------------------------------
 

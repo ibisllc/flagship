@@ -250,73 +250,28 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
         try await request("/api/screens/marketplace-browse")
     }
 
-    /// Public-listing fetch from `.com` (no auth). Cross-origin from iOS but
-    /// same field shape as the webapp expects. Returns the full
-    /// `manifestJson` the daemon needs to install.
-    public func marketplaceFetchListing(creator: String, slug: String) async throws -> MarketplaceListingDetail {
-        let encodedCreator = creator.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? creator
-        let encodedSlug = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
-        guard let url = URL(string: "https://flagshipserver.com/api/marketplace/\(encodedCreator)/\(encodedSlug)") else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "bad URL"))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        let (data, resp) = try await urlSession.gatedData(for: req)
-        guard let http = resp as? HTTPURLResponse else {
-            throw ScreensClientError.http(status: 0, message: String(localized: "no response"))
-        }
-        if !(200..<300).contains(http.statusCode) {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            throw ScreensClientError.http(status: http.statusCode, message: text)
-        }
-        do {
-            // .com wraps the listing under `listing` with snake_case keys; map
-            // it into the flat detail the VM consumes.
-            let env = try JSONDecoder().decode(ComListingEnvelope.self, from: data)
-            let l = env.listing
-            return MarketplaceListingDetail(
-                creator: l.creator,
-                slug: l.slug,
-                title: l.name ?? "",
-                summary: l.tagline ?? "",
-                manifestJson: l.manifest_json ?? "",
-                manifestHash: l.manifest_hash ?? ""
-            )
-        } catch {
-            throw ScreensClientError.decoding(String(describing: error))
-        }
+    /// The owner's signed marketplace install order, through the session like every `/api/screens` call.
+    public func installFromMarketplace(_ envelope: MarketplaceInstallEnvelope) async throws -> MarketplaceInstallResponse {
+        try await request("/api/screens/marketplace/install", method: "POST", body: try JSONEncoder().encode(envelope))
     }
 
-    /// POST `<podBaseUrl>/api/services` with the IRK-signed install envelope.
-    /// MIRRORS `installFromMarketplace` in
-    /// `apps/web/public/webapp/lib/installService.js` byte-for-byte: same
-    /// path, same `{request, signature}` shape, same response keys
-    /// (`ok`, `serviceId`, `urlLabel`, `port`).
-    public func installFromMarketplace(_ envelope: InstallServiceEnvelope) async throws -> InstallServiceResponse {
-        guard let base = await store.podBaseUrl else { throw ScreensClientError.notPaired }
-        guard let token = await store.sessionToken else { throw ScreensClientError.noSessionToken }
-        let baseTrimmed = base.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: baseTrimmed + "/api/services") else {
+    /// Report a listing to `.com`. Anonymous; `.com` counts one report per network.
+    public func reportMarketplaceListing(creator: String, slug: String, reason: String) async throws {
+        let c = creator.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? creator
+        let s = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        guard let url = URL(string: "https://flagshipserver.com/api/marketplace/\(c)/\(s)/report") else {
             throw ScreensClientError.http(status: 0, message: String(localized: "bad URL"))
         }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.setValue(token, forHTTPHeaderField: "x-flagship-session")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.httpBody = try JSONEncoder().encode(envelope)
-
+        req.httpBody = try JSONEncoder().encode(["reason": reason])
         let (data, resp) = try await urlSession.gatedData(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw ScreensClientError.http(status: 0, message: String(localized: "no response"))
         }
         if !(200..<300).contains(http.statusCode) {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            throw ScreensClientError.http(status: http.statusCode, message: text)
-        }
-        do {
-            return try JSONDecoder().decode(InstallServiceResponse.self, from: data)
-        } catch {
-            throw ScreensClientError.decoding(String(describing: error))
+            throw ScreensClientError.http(status: http.statusCode, message: String(data: data, encoding: .utf8) ?? "")
         }
     }
     public func vibeCodeStart(_ req: VibeCodeStartRequest) async throws -> VibeCodeStartResponse {

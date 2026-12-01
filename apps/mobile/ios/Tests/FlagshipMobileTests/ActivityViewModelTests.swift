@@ -83,11 +83,11 @@ private final class FailingPostRecoveryClient: ScreensClient, @unchecked Sendabl
     func appsList() async throws -> AppsListResponse { try await real.appsList() }
     func appDetail(serviceId: String) async throws -> AppDetailResponse { try await real.appDetail(serviceId: serviceId) }
     func marketplaceBrowse() async throws -> MarketplaceBrowseResponse { try await real.marketplaceBrowse() }
-    func marketplaceFetchListing(creator: String, slug: String) async throws -> MarketplaceListingDetail {
-        try await real.marketplaceFetchListing(creator: creator, slug: slug)
-    }
-    func installFromMarketplace(_ envelope: InstallServiceEnvelope) async throws -> InstallServiceResponse {
+    func installFromMarketplace(_ envelope: MarketplaceInstallEnvelope) async throws -> MarketplaceInstallResponse {
         try await real.installFromMarketplace(envelope)
+    }
+    func reportMarketplaceListing(creator: String, slug: String, reason: String) async throws {
+        try await real.reportMarketplaceListing(creator: creator, slug: slug, reason: reason)
     }
     func vibeCodeStart(_ req: VibeCodeStartRequest) async throws -> VibeCodeStartResponse {
         try await real.vibeCodeStart(req)

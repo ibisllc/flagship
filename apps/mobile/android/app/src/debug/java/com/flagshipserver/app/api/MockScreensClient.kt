@@ -1105,12 +1105,14 @@ class MockScreensClient(
                     summary = "A markdown notes app with offline-first sync.",
                     screenshots = emptyList(), installCount = 412,
                     requiresLlmKey = false, scanGrade = "A", alreadyInstalled = true,
+                    bundleSha256 = "ab".repeat(32), installGate = "allow",
                 ),
                 MarketplaceListing(
                     creator = "wendy", slug = "wishlist", title = "Family Wishlist",
                     summary = "Shared birthday + holiday lists for the household.",
                     screenshots = emptyList(), installCount = 188,
                     requiresLlmKey = false, scanGrade = null, alreadyInstalled = false,
+                    bundleSha256 = "cd".repeat(32), installGate = "caution",
                 ),
                 MarketplaceListing(
                     creator = "peggy", slug = "feed-reader", title = "Tiny Feed Reader",
@@ -1118,6 +1120,7 @@ class MockScreensClient(
                     screenshots = emptyList(), installCount = 974,
                     requiresLlmKey = true, llmKeyEnvVar = "OPENAI_API_KEY",
                     scanGrade = "C", alreadyInstalled = false,
+                    bundleSha256 = "ef".repeat(32), installGate = "allow",
                 ),
             )
         )
@@ -1128,60 +1131,47 @@ class MockScreensClient(
     /** When set, start refuses with it (e.g. an edit's 409 or 413). */
     var vibeCodeStartError: Throwable? = null
 
-    // P1.4 marketplace install plumbing.
-    //
-    // Tests inspect these recorders to assert the install call shape (request
-    // body + signature presence). The Live client posts the same payload to
-    // `<pod>/api/services`. Mirrors iOS MockScreensClient.
+    // Marketplace install + report plumbing. Tests inspect these recorders to
+    // assert the call shape; the Live client posts the same order to
+    // `/api/screens/marketplace/install`.
 
-    /** Records each `installFromMarketplace` envelope so tests can assert
-     *  the wire shape. Mirrors iOS `installCalls`. */
-    val installCalls: MutableList<InstallServiceEnvelope> = mutableListOf()
+    /** Records each `installFromMarketplace` envelope. */
+    val installCalls: MutableList<MarketplaceInstallEnvelope> = mutableListOf()
 
-    /** Records each `marketplaceFetchListing` call. Mirrors iOS `listingFetches`. */
-    data class ListingFetch(val creator: String, val slug: String)
-    val listingFetches: MutableList<ListingFetch> = mutableListOf()
-
-    /** When true the next `installFromMarketplace` call throws so tests can
-     *  exercise the error path. Mirrors iOS `installShouldFail`. */
+    /** When true the next `installFromMarketplace` call throws a 400 whose
+     *  body carries [installFailureMessage] as the server's `error` sentence. */
     var installShouldFail: Boolean = false
-    var installFailureMessage: String = "simulated daemon error"
+    var installFailureMessage: String = "simulated server error"
 
-    /** When true `marketplaceFetchListing` returns a listing whose
-     *  `manifestHash` does NOT match its `manifestJson`, so the VM's
-     *  install-time hash check can be exercised. Mirrors iOS
-     *  `tamperListingManifest`. */
-    var tamperListingManifest: Boolean = false
+    /** Records each `reportMarketplaceListing` call. */
+    data class ListingReport(val creator: String, val slug: String, val reason: String)
+    val reportCalls: MutableList<ListingReport> = mutableListOf()
 
-    /** Deterministic listing detail. The `manifestJson` is opaque (a real
-     *  daemon validates the inner JSON); the mock returns a small recognizable
-     *  stub so tests can assert it round-trips into the install request. */
-    override suspend fun marketplaceFetchListing(creator: String, slug: String): MarketplaceListingDetail {
+    /** When true `reportMarketplaceListing` throws. */
+    var reportShouldFail: Boolean = false
+
+    override suspend fun installFromMarketplace(envelope: MarketplaceInstallEnvelope): MarketplaceInstallResponse {
         tick()
-        listingFetches.add(ListingFetch(creator, slug))
-        val manifestJson = """{"name":"$slug","version":"1.0.0","creator":"$creator"}"""
-        return MarketplaceListingDetail(
-            creator = creator,
-            slug = slug,
-            title = slug.replaceFirstChar { it.uppercase() },
-            summary = "Marketplace stub for $creator/$slug",
-            manifestJson = manifestJson,
-            manifestHash = if (tamperListingManifest) "00".repeat(32) else manifestSha256Hex(manifestJson),
+        installCalls.add(envelope)
+        if (installShouldFail) {
+            val body = kotlinx.serialization.json.buildJsonObject {
+                put("error", kotlinx.serialization.json.JsonPrimitive(installFailureMessage))
+                put("code", kotlinx.serialization.json.JsonPrimitive("install-refused"))
+            }
+            throw ScreensError.Http(400, body.toString())
+        }
+        val r = envelope.request
+        return MarketplaceInstallResponse(
+            ok = true,
+            serviceId = "${r.creator}--${r.slug}",
+            url = "https://${r.slug}.${r.serverId}/",
         )
     }
 
-    /** Records the install envelope, then returns a deterministic success
-     *  body. Set `installShouldFail = true` to exercise the error path. */
-    override suspend fun installFromMarketplace(envelope: InstallServiceEnvelope): InstallServiceResponse {
+    override suspend fun reportMarketplaceListing(creator: String, slug: String, reason: String) {
         tick()
-        installCalls.add(envelope)
-        if (installShouldFail) throw ScreensError.Http(400, installFailureMessage)
-        return InstallServiceResponse(
-            ok = true,
-            serviceId = "${envelope.request.creator}--${envelope.request.slug}",
-            urlLabel = envelope.request.slug,
-            port = 8080,
-        )
+        reportCalls.add(ListingReport(creator, slug, reason))
+        if (reportShouldFail) throw ScreensError.Http(503, "report down")
     }
 
     override suspend fun vibeCodeStart(req: VibeCodeStartRequest): VibeCodeStartResponse {

@@ -866,6 +866,8 @@ struct MarketplaceDetailContainer: View {
     /// Drives the pre-install confirmation alert (parity with the webapp's
     /// `inlineConfirm`).
     @State private var confirmingInstall = false
+    /// Drives the report sheet (reasons) for this listing.
+    @State private var reporting = false
 
     var body: some View {
         let c = FSColors.scheme(scheme)
@@ -881,7 +883,7 @@ struct MarketplaceDetailContainer: View {
                         if l.requiresLlmKey { FSPill(String(localized: "Needs LLM key"), kind: .provisioning) }
                     }
                     installControls(listing: l, c: c)
-                    FSGhostButton(String(localized: "View source"), block: true) {}
+                    reportControls(c: c)
                 } else {
                     ServerCardSkeleton()
                 }
@@ -896,68 +898,92 @@ struct MarketplaceDetailContainer: View {
             let resp = (try? await client.marketplaceBrowse())?.listings ?? []
             listing = resp.first(where: { $0.creator == creator && $0.slug == slug })
         }
-        // Same assurance the webapp confirm states: the signed envelope is
-        // verified against the IRK before the daemon starts the container.
-        // A scan-grade F BLOCKS the normal Install: the only way through is the
-        // distinct destructive "Install anyway" override (never the plain tap).
+        // A listing whose scan failed never gets an Install button (the server refuses it); the others confirm first.
         .confirmationDialog(
-            confirmTitle,
+            String(localized: "Install \(creator)/\(slug)?"),
             isPresented: $confirmingInstall,
             titleVisibility: .visible
         ) {
-            if listing?.scanGateBucket.blocksInstall == true {
-                Button("Install anyway", role: .destructive) { startInstall() }
-                    .accessibilityIdentifier("marketplace-install-anyway")
-            } else {
-                Button("Install") { startInstall() }
-                    .accessibilityIdentifier("marketplace-install-confirm")
-            }
+            Button("Install") { startInstall() }
+                .accessibilityIdentifier("marketplace-install-confirm")
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(confirmMessage)
         }
-    }
-
-    /// Confirm-dialog title — a security warning for an F verdict, otherwise the
-    /// neutral install prompt.
-    private var confirmTitle: String {
-        if listing?.scanGateBucket.blocksInstall == true {
-            return "⚠️ Security warning — \(creator)/\(slug)"
+        .confirmationDialog(
+            String(localized: "Report \(creator)/\(slug)"),
+            isPresented: $reporting,
+            titleVisibility: .visible
+        ) {
+            ForEach(marketplaceReportReasons, id: \.self) { reason in
+                Button(reportReasonLabel(reason)) {
+                    Task { await vm?.report(creator: creator, slug: slug, reason: reason) }
+                }
+                .accessibilityIdentifier("marketplace-report-\(reason)")
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Flagship reviews every report. The creator is not told who reported it.")
         }
-        return String(localized: "Install \(creator)/\(slug)?")
     }
 
-    /// Confirm-dialog body — escalates for a failed scan, cautions for an
-    /// ungraded listing, else the standard IRK-verification assurance.
+    /// The confirm's body: a caution for a listing never scanned, else how the install works.
     private var confirmMessage: String {
-        switch listing?.scanGateBucket {
-        case .some(let b) where b.blocksInstall:
-            return String(localized: "This app FAILED the marketplace security scan (grade F). Installing it could put your box at risk. Only continue if you fully trust this creator.")
-        case .some(let b) where b.installCaution:
-            return String(localized: "This app hasn't been security-scanned yet. The signed envelope is still verified against your IRK, but its code hasn't been graded — install with caution.")
-        default:
-            return String(localized: "The signed app envelope is verified against your IRK before the daemon starts the container.")
+        let built = String(localized: "Your server checks the app's code against the listing and builds it from source.")
+        if listing?.scanGateBucket.installCaution == true {
+            return String(localized: "This app has not been security-scanned yet. \(built)")
+        }
+        return built
+    }
+
+    private func reportReasonLabel(_ reason: String) -> String {
+        switch reason {
+        case "malware": return String(localized: "It is malware or steals data")
+        case "scam": return String(localized: "It is a scam")
+        case "illegal": return String(localized: "It is illegal")
+        case "abuse": return String(localized: "It is abusive or hateful")
+        case "copyright": return String(localized: "It infringes my rights")
+        default: return String(localized: "Something else")
         }
     }
 
-    /// Sign + POST the install (shared by the normal and override buttons).
+    @ViewBuilder
+    private func reportControls(c: FSColors) -> some View {
+        switch vm?.reportState ?? .idle {
+        case .sent:
+            Text("Thanks. Flagship will look at this app.")
+                .font(FS.font.bodySm())
+                .foregroundColor(c.textMuted)
+                .accessibilityIdentifier("marketplace-report-sent")
+        case .failed:
+            Text("Couldn't send the report. Try again later.")
+                .font(FS.font.bodySm())
+                .foregroundColor(c.danger)
+            FSGhostButton(String(localized: "Report"), block: true) { reporting = true }
+        default:
+            FSGhostButton(String(localized: "Report"), block: true) { reporting = true }
+                .accessibilityIdentifier("marketplace-report-button")
+        }
+    }
+
+    /// Sign + POST the install.
     private func startInstall() {
         // The signed order names the box the screens client talks to (the
         // creation flow's server), not the current pod.
         if let l = listing, let vm {
             let serverFqdn = app.screensFqdn(bound: bound)
-            Task { await vm.install(creator: l.creator, slug: l.slug, serverId: serverFqdn) }
+            Task { await vm.install(listing: l, serverId: serverFqdn) }
         }
     }
 
     @ViewBuilder
     private func installControls(listing l: MarketplaceListing, c: FSColors) -> some View {
         switch vm?.installState ?? .idle {
-        case .idle:
+        case .idle, .blockedByScan:
             scanGateNotice(for: l, c: c)
             FSPrimaryButton(
                 l.alreadyInstalled ? String(localized: "Already installed") : String(localized: "Deploy"),
-                enabled: !l.alreadyInstalled,
+                enabled: !l.alreadyInstalled && !l.installBlocked,
                 block: true,
                 large: true
             ) {
@@ -998,21 +1024,6 @@ struct MarketplaceDetailContainer: View {
                 }
             }
             .accessibilityIdentifier("marketplace-deploy-success")
-        case .paymentRequired(let priceUsdCents):
-            FSCard {
-                VStack(alignment: .leading, spacing: FS.space.s3) {
-                    Text(priceUsdCents > 0
-                        ? String(localized: "This is a paid app (\(formatUsd(priceUsdCents))).")
-                        : "This is a paid app.")
-                        .font(FS.font.bodySm())
-                        .foregroundColor(c.text)
-                    Text("Purchase it to install on your server.")
-                        .font(FS.font.bodySm())
-                        .foregroundColor(c.textMuted)
-                }
-            }
-            .accessibilityIdentifier("marketplace-payment-required")
-            FSGhostButton(String(localized: "Try again"), block: true) { vm?.resetInstall() }
         case .failed(let message):
             ErrorCard(message: String(localized: "Install failed: \(message)"))
                 .accessibilityIdentifier("marketplace-deploy-error")
@@ -1020,24 +1031,22 @@ struct MarketplaceDetailContainer: View {
         }
     }
 
-    /// Inline pre-install security banner mirroring the paymentRequired card:
-    /// a red danger card for an F verdict (the install is gated behind the
-    /// "Install anyway" override), an amber caution for an ungraded listing,
-    /// and nothing for a clean A/B/C/D grade.
+    /// Inline pre-install banner: a listing whose scan failed can't be installed (the server refuses it); an
+    /// ungraded one cautions; a graded A to D shows nothing.
     @ViewBuilder
     private func scanGateNotice(for l: MarketplaceListing, c: FSColors) -> some View {
         let bucket = l.scanGateBucket
-        if bucket.blocksInstall {
+        if l.installBlocked {
             FSCard {
                 VStack(alignment: .leading, spacing: FS.space.s2) {
                     HStack(spacing: FS.space.s2) {
                         Image(systemName: "exclamationmark.octagon.fill")
                             .foregroundColor(c.danger)
-                        Text("Failed the security scan")
+                        Text("\(l.creator)/\(l.slug) can't be installed")
                             .font(FS.font.h4())
                             .foregroundColor(c.text)
                     }
-                    Text("This app was graded F. Deploy is blocked unless you explicitly choose \u{201C}Install anyway.\u{201D}")
+                    Text("Flagship's security scan failed this app, so servers refuse to install it.")
                         .font(FS.font.bodySm())
                         .foregroundColor(c.textMuted)
                 }
@@ -1062,9 +1071,6 @@ struct MarketplaceDetailContainer: View {
         }
     }
 
-    private func formatUsd(_ cents: Int) -> String {
-        String(format: "$%.2f", Double(cents) / 100.0)
-    }
 }
 
 struct VibeCodeDescribeContainer: View {

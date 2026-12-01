@@ -487,6 +487,11 @@ public struct MarketplaceListing: Codable, Equatable, Sendable {
     /// scanned (the pill renders "ungraded"). MIRRORS the BFF's `scanGrade`.
     public let scanGrade: String?
     public let alreadyInstalled: Bool
+    /// SHA-256 of the listing's code bundle; signed into the install order so the server installs exactly what the
+    /// owner looked at (docs/marketplace.md). Nil on a listing without one (it can't be installed).
+    public let bundleSha256: String?
+    /// `.com`'s install gate for the grade: "allow", "caution" (never scanned) or "block" (failed its scan).
+    public let installGate: String?
 
     public init(
         creator: String,
@@ -498,7 +503,9 @@ public struct MarketplaceListing: Codable, Equatable, Sendable {
         requiresLlmKey: Bool,
         llmKeyEnvVar: String? = nil,
         scanGrade: String? = nil,
-        alreadyInstalled: Bool
+        alreadyInstalled: Bool,
+        bundleSha256: String? = nil,
+        installGate: String? = nil
     ) {
         self.creator = creator
         self.slug = slug
@@ -510,6 +517,8 @@ public struct MarketplaceListing: Codable, Equatable, Sendable {
         self.llmKeyEnvVar = llmKeyEnvVar
         self.scanGrade = scanGrade
         self.alreadyInstalled = alreadyInstalled
+        self.bundleSha256 = bundleSha256
+        self.installGate = installGate
     }
 }
 
@@ -541,11 +550,8 @@ public enum ScanGradeBucket: Equatable, Sendable {
         }
     }
 
-    /// Client-side install consent gate. An `F` verdict (`.err`) is the only
-    /// grade conservative enough to BLOCK the normal install: the confirm must
-    /// require a distinct "Install anyway" override before anything reaches the
-    /// box. A/B/C/D install normally. Pure so the gate can be unit-tested
-    /// without a running app and stays identical across surfaces.
+    /// An `F` verdict (`.err`) is refused: the installing server will not build an app that failed its scan, so the
+    /// app only explains it. A/B/C/D install normally.
     public var blocksInstall: Bool { self == .err }
 
     /// An ungraded listing (`nil`/unknown scan_grade) installs, but the confirm
@@ -557,6 +563,9 @@ extension MarketplaceListing {
     /// The install-consent bucket for THIS listing's scan grade — the single
     /// source the confirm surface reads to decide block / caution / normal.
     public var scanGateBucket: ScanGradeBucket { ScanGradeBucket.from(scanGrade) }
+
+    /// The server refuses this listing: its gate says block, or its grade is F.
+    public var installBlocked: Bool { installGate == "block" || scanGateBucket.blocksInstall }
 }
 
 /// Marketplace install LLM-key UX helpers, shared so the prefilled-name flow
@@ -579,143 +588,60 @@ public struct MarketplaceBrowseResponse: Codable, Equatable, Sendable {
     public let listings: [MarketplaceListing]
 }
 
-/// Single-listing fetch (`GET https://flagshipserver.com/api/marketplace/<creator>/<slug>`).
-/// MIRRORS the webapp's `fetchListing` in
-/// `apps/web/public/webapp/lib/installService.js` — same field is required
-/// (`manifestJson` is opaque JSON the daemon verifies on install). Extra
-/// fields the .com worker returns are tolerated by Codable.
-public struct MarketplaceListingDetail: Codable, Equatable, Sendable {
-    public let creator: String
-    public let slug: String
-    public let title: String
-    public let summary: String
-    public let manifestJson: String
-    /// The listing's committed `manifest_hash` (sha256 hex of manifestJson).
-    /// The VM re-checks it before install so a swapped manifest is rejected.
-    /// Empty on legacy listings that predate the carried manifest.
-    public let manifestHash: String
-    public init(
-        creator: String,
-        slug: String,
-        title: String,
-        summary: String,
-        manifestJson: String,
-        manifestHash: String = ""
-    ) {
-        self.creator = creator
-        self.slug = slug
-        self.title = title
-        self.summary = summary
-        self.manifestJson = manifestJson
-        self.manifestHash = manifestHash
-    }
-}
-
-/// Wire shape of the `.com` single-listing GET
-/// (`GET https://flagshipserver.com/api/marketplace/<creator>/<slug>`): the
-/// listing object is wrapped under `listing` with snake_case keys. Decoded by
-/// the Live client and mapped into `MarketplaceListingDetail`.
-struct ComListingEnvelope: Decodable {
-    struct Listing: Decodable {
-        let creator: String
-        let slug: String
-        let name: String?
-        let tagline: String?
-        let manifest_json: String?
-        let manifest_hash: String?
-    }
-    let listing: Listing
-}
-
-/// sha256 hex of a UTF-8 string. Verifies a carried marketplace manifest hashes
-/// to the listing's committed `manifest_hash` before install (mirror of the
-/// webapp `sha256Hex` + Android `manifestSha256Hex`).
-public func manifestSha256Hex(_ s: String) -> String {
-    let digest = SHA256.hash(data: Data(s.utf8))
-    return digest.map { String(format: "%02x", $0) }.joined()
-}
-
-/// Install-marketplace-app request. MIRRORS the webapp wire shape in
-/// `apps/web/public/webapp/lib/installService.js` byte-for-byte: same field
-/// names, same canonical tag (`flagship/install-service/v1`), same envelope
-/// (`{ request, signature }`) — see `installServiceCanonicalBytes` for the
-/// canonical-bytes implementation. The daemon endpoint is
-/// `POST <pod>/api/services` (NOT under `/api/screens/*` — the install
-/// pipeline lives on the service-platform handler in
-/// `packages/server-daemon/src/servicePlatform.ts`).
-public struct InstallServiceRequest: Codable, Equatable, Sendable {
+/// The owner's order to install a marketplace listing on one of their servers
+/// (`POST /api/screens/marketplace/install`; docs/marketplace.md "Installing"). It pins the bundle the owner saw,
+/// so the server installs exactly that code or refuses (`listing-changed`).
+public struct MarketplaceInstallOrder: Codable, Equatable, Sendable {
     public let serverId: String
     public let creator: String
     public let slug: String
-    public let manifestJson: String
-    public let addOwnerToMembership: Bool
+    public let bundleSha256Hex: String
     public let issuedAt: Int64
-    public init(
-        serverId: String,
-        creator: String,
-        slug: String,
-        manifestJson: String,
-        addOwnerToMembership: Bool,
-        issuedAt: Int64
-    ) {
+    public init(serverId: String, creator: String, slug: String, bundleSha256Hex: String, issuedAt: Int64) {
         self.serverId = serverId
         self.creator = creator
         self.slug = slug
-        self.manifestJson = manifestJson
-        self.addOwnerToMembership = addOwnerToMembership
+        self.bundleSha256Hex = bundleSha256Hex
         self.issuedAt = issuedAt
     }
 }
 
-/// `{request, signature}` envelope expected by `POST <pod>/api/services`.
-/// `signature` is the hex-encoded Ed25519 signature of
-/// `installServiceCanonicalBytes(request)` produced with the user's IRK.
-public struct InstallServiceEnvelope: Codable, Equatable, Sendable {
-    public let request: InstallServiceRequest
+public struct MarketplaceInstallEnvelope: Codable, Equatable, Sendable {
+    public let request: MarketplaceInstallOrder
     public let signature: String
-    public init(request: InstallServiceRequest, signature: String) {
+    public init(request: MarketplaceInstallOrder, signature: String) {
         self.request = request
         self.signature = signature
     }
 }
 
-/// Daemon's success body for `POST /api/services`. Mirrors
-/// `installService` in `servicePlatform.ts`.
-public struct InstallServiceResponse: Codable, Equatable, Sendable {
+public struct MarketplaceInstallResponse: Codable, Equatable, Sendable {
     public let ok: Bool
     public let serviceId: String
-    public let urlLabel: String
-    public let port: Int?
-    public init(ok: Bool, serviceId: String, urlLabel: String, port: Int? = nil) {
+    public let url: String?
+    public init(ok: Bool, serviceId: String, url: String? = nil) {
         self.ok = ok
         self.serviceId = serviceId
-        self.urlLabel = urlLabel
-        self.port = port
+        self.url = url
     }
 }
 
-/// Canonical-bytes for `InstallServiceRequest`, byte-identical with
-/// `canonicalInstallService` in
-/// `apps/web/public/webapp/lib/installService.js` and with the TS protocol
-/// in `packages/protocol/src/auth.ts` (`canonicalInstallService`). Format:
-///
-///     flagship/install-service/v1 | serverId | creator | slug | manifestJson | (1|0) | issuedAt
-///
-/// `addOwnerToMembership` is encoded as `"1"` (true) or `"0"` (false) to
-/// match the webapp; `issuedAt` is a base-10 integer (no separator inside
-/// the value, no padding).
-public func installServiceCanonicalBytes(_ r: InstallServiceRequest) -> Data {
-    let parts: [String] = [
-        "flagship/install-service/v1",
-        r.serverId,
-        r.creator,
-        r.slug,
-        r.manifestJson,
-        r.addOwnerToMembership ? "1" : "0",
-        String(r.issuedAt),
-    ]
+public enum MarketplaceCanonicalError: Error, Equatable { case badField(String) }
+
+/// `flagship/marketplace-install/v1 | serverId | creator | slug | bundleSha256Hex | issuedAt`, byte-identical with
+/// `canonicalMarketplaceInstall` in packages/protocol/src/marketplace.ts (vectors: test-vectors/marketplace-install).
+public func marketplaceInstallCanonicalBytes(_ r: MarketplaceInstallOrder) throws -> Data {
+    for (name, value) in [("serverId", r.serverId), ("creator", r.creator), ("slug", r.slug), ("bundleSha256Hex", r.bundleSha256Hex)] {
+        if value.unicodeScalars.contains(where: { $0 == "|" || $0.value < 0x20 || $0.value == 0x7f }) {
+            throw MarketplaceCanonicalError.badField(name)
+        }
+    }
+    let parts = ["flagship/marketplace-install/v1", r.serverId, r.creator, r.slug, r.bundleSha256Hex, String(r.issuedAt)]
     return Data(parts.joined(separator: "|").utf8)
 }
+
+/// The reasons `.com` takes for a listing report (control-plane MARKETPLACE_REPORT_REASONS).
+public let marketplaceReportReasons = ["malware", "scam", "illegal", "abuse", "copyright", "other"]
 
 // MARK: - P1.5 vibe-code/start
 

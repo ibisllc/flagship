@@ -4634,5 +4634,22 @@
   "account_name_or_pairing_link": "Nome da conta ou link de pareamento",
   "settings_trusted_devices_add_a_device": "Ajustes → Dispositivos confiáveis → Adicionar um dispositivo",
   "continue_signs_in_or_joins_with_this_link": "Continuar e entrar com este nome de conta ou com este link",
-  "sample_account_server_admin_tools": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real."
+  "sample_account_server_admin_tools": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real.",
+  "marketplace_cant_be_installed": "Não é possível instalar %1$s/%2$s",
+  "marketplace_scan_failed_refused": "Este app não passou na verificação de segurança do Flagship, então os servidores se recusam a instalá-lo.",
+  "marketplace_not_scanned_yet": "Este app ainda não passou por análise de segurança. %1$s",
+  "marketplace_built_from_source": "Seu servidor confere o código do app com o anúncio e o compila a partir do código-fonte.",
+  "marketplace_report": "Denunciar",
+  "marketplace_report_title": "Denunciar %1$s/%2$s",
+  "marketplace_report_message": "O Flagship analisa cada denúncia. O criador não fica sabendo quem denunciou.",
+  "marketplace_reason_malware": "É malware ou rouba dados",
+  "marketplace_reason_scam": "É um golpe",
+  "marketplace_reason_illegal": "É ilegal",
+  "marketplace_reason_abuse": "É abusivo ou de ódio",
+  "marketplace_reason_copyright": "Viola meus direitos",
+  "marketplace_reason_other": "Outro motivo",
+  "marketplace_report_sent": "Obrigado. O Flagship vai analisar este app.",
+  "marketplace_report_failed": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
+  "marketplace_ok": "OK",
+  "marketplace_no_code_bundle": "Este anúncio não tem um pacote de código para instalar."
 }

@@ -50,103 +50,87 @@ public final class MarketplaceViewModel {
         }
     }
 
-    // MARK: - Install (parity with Android MarketplaceViewModel + the webapp
-    // installFromMarketplace flow)
+    // MARK: - Install (docs/marketplace.md; parity with Android and the webapp's installFromMarketplace)
 
-    /// Per-install lifecycle for the detail screen's CTA.
     public enum InstallState: Equatable, Sendable {
         case idle
         case installing
         case succeeded(serviceId: String)
-        /// The listing is paid and not yet owned (.com install gate → 402). The
-        /// screen routes the owner to checkout for `priceUsdCents`.
-        case paymentRequired(priceUsdCents: Int)
+        /// The listing failed its scan (or `.com` blocks it): servers refuse it, nothing was sent.
+        case blockedByScan
         case failed(String)
     }
 
     public private(set) var installState: InstallState = .idle
     public func resetInstall() { installState = .idle }
 
-    /// Install `creator`/`slug` onto the box at `serverId` (the pod's FQDN).
-    /// Two-step like Android / the webapp: fetch the full listing for its
-    /// carried `manifestJson`, verify the manifest hashes to the listing's
-    /// committed `manifestHash` (reject a swapped manifest), sign the canonical
-    /// bytes with the OWNER IRK (biometric), and POST the envelope to the box.
-    /// A paid app the account doesn't own surfaces as `.paymentRequired`.
-    public func install(creator: String, slug: String, serverId: String) async {
+    /// Sign the owner's order for the bundle `listing` names and send it to the server at `serverId`, which downloads
+    /// that exact bundle, checks it and builds it as the owner's own app.
+    public func install(listing: MarketplaceListing, serverId: String) async {
+        if listing.installBlocked {
+            installState = .blockedByScan
+            return
+        }
+        guard let bundle = listing.bundleSha256, bundle.count == 64 else {
+            installState = .failed(String(localized: "This listing has no code to install."))
+            return
+        }
         installState = .installing
-        let detail: MarketplaceListingDetail
-        do {
-            detail = try await client.marketplaceFetchListing(creator: creator, slug: slug)
-        } catch {
-            installState = .failed(installErrorText(error, fallback: String(localized: "Couldn't fetch the listing.")))
-            return
-        }
-
-        // The manifest is carried on the listing but not in the signed canonical
-        // bytes; bind it by re-checking it hashes to the committed manifestHash.
-        if !detail.manifestHash.isEmpty,
-           detail.manifestHash.lowercased() != manifestSha256Hex(detail.manifestJson) {
-            installState = .failed(String(localized: "Manifest hash mismatch — refusing to install a tampered listing."))
-            return
-        }
-
-        let request = InstallServiceRequest(
+        let order = MarketplaceInstallOrder(
             serverId: serverId,
-            creator: creator,
-            slug: slug,
-            manifestJson: detail.manifestJson,
-            addOwnerToMembership: true,
+            creator: listing.creator,
+            slug: listing.slug,
+            bundleSha256Hex: bundle,
             issuedAt: now()
         )
-
         let key: Curve25519.Signing.PrivateKey
         do {
-            key = try await signer(String(localized: "Install \(creator)/\(slug)"))
+            key = try await signer(String(localized: "Install \(listing.creator)/\(listing.slug)"))
         } catch {
             installState = .failed(String(localized: "Couldn't access your account key: \(error.localizedDescription)"))
             return
         }
-
         let signature: Data
         do {
-            signature = try key.signature(for: installServiceCanonicalBytes(request))
+            signature = try key.signature(for: marketplaceInstallCanonicalBytes(order))
         } catch {
             installState = .failed(String(localized: "Couldn't sign the install order: \(error.localizedDescription)"))
             return
         }
-
         do {
             let resp = try await client.installFromMarketplace(
-                InstallServiceEnvelope(request: request, signature: HexUtil.encode(signature))
+                MarketplaceInstallEnvelope(request: order, signature: HexUtil.encode(signature))
             )
             installState = .succeeded(serviceId: resp.serviceId)
         } catch let e as ScreensClientError {
-            // Paid-app gate: .com returns 402 with a `price_usd_cents` body when
-            // the app must be purchased first. Route the owner to checkout.
-            if case .http(let status, let message) = e, status == 402 {
-                installState = .paymentRequired(priceUsdCents: parsePriceUsdCents(message))
-                return
-            }
-            installState = .failed(e.errorDescription ?? String(localized: "That install didn't take. Try again in a moment."))
+            installState = .failed(boxSentence(e) ?? e.errorDescription ?? String(localized: "That install didn't take. Try again in a moment."))
         } catch {
-            installState = .failed(installErrorText(error, fallback: String(localized: "Couldn't reach the box.")))
+            installState = .failed(String(localized: "Couldn't reach the box."))
         }
     }
 
-    private func installErrorText(_ error: Error, fallback: String) -> String {
-        if let e = error as? ScreensClientError { return e.errorDescription ?? fallback }
-        return fallback
-    }
-
-    /// Best-effort parse of `price_usd_cents` out of a 402 body. Returns 0 when
-    /// the field is absent/unparseable — the screen still shows a purchase CTA.
-    private func parsePriceUsdCents(_ message: String) -> Int {
-        guard let data = message.data(using: .utf8),
+    /// The server's own sentence from an error body (`{"error": "..."}`), when it sent one.
+    private func boxSentence(_ e: ScreensClientError) -> String? {
+        guard case .http(_, let message) = e,
+              let data = message.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let cents = obj["price_usd_cents"] as? Int else {
-            return 0
+              let sentence = obj["error"] as? String, !sentence.isEmpty else { return nil }
+        return sentence
+    }
+
+    // MARK: - Report
+
+    public enum ReportState: Equatable, Sendable { case idle, sending, sent, failed }
+    public private(set) var reportState: ReportState = .idle
+
+    public func report(creator: String, slug: String, reason: String) async {
+        guard marketplaceReportReasons.contains(reason) else { return }
+        reportState = .sending
+        do {
+            try await client.reportMarketplaceListing(creator: creator, slug: slug, reason: reason)
+            reportState = .sent
+        } catch {
+            reportState = .failed
         }
-        return cents
     }
 }

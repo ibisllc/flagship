@@ -4636,4 +4636,21 @@
     <string name="settings_trusted_devices_add_a_device">「設定」→「信頼済みデバイス」→「デバイスを追加」</string>
     <string name="continue_signs_in_or_joins_with_this_link">続行して、このアカウント名でサインインするか、このリンクで参加</string>
     <string name="sample_account_server_admin_tools">これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。</string>
+    <string name="marketplace_cant_be_installed">%1$s/%2$s はインストールできません</string>
+    <string name="marketplace_scan_failed_refused">このアプリは Flagship のセキュリティスキャンに不合格だったため、サーバーはインストールを拒否します。</string>
+    <string name="marketplace_not_scanned_yet">このアプリはまだセキュリティスキャンを受けていません。%1$s</string>
+    <string name="marketplace_built_from_source">サーバーがアプリのコードを掲載内容と照合し、ソースからビルドします。</string>
+    <string name="marketplace_report">報告</string>
+    <string name="marketplace_report_title">%1$s/%2$s を報告</string>
+    <string name="marketplace_report_message">Flagship はすべての報告を確認します。作成者に報告者は知らされません。</string>
+    <string name="marketplace_reason_malware">マルウェアである、またはデータを盗む</string>
+    <string name="marketplace_reason_scam">詐欺である</string>
+    <string name="marketplace_reason_illegal">違法である</string>
+    <string name="marketplace_reason_abuse">嫌がらせや差別的な内容である</string>
+    <string name="marketplace_reason_copyright">私の権利を侵害している</string>
+    <string name="marketplace_reason_other">その他</string>
+    <string name="marketplace_report_sent">ありがとうございます。Flagship がこのアプリを確認します。</string>
+    <string name="marketplace_report_failed">報告を送信できませんでした。後でもう一度お試しください。</string>
+    <string name="marketplace_ok">OK</string>
+    <string name="marketplace_no_code_bundle">この掲載にはインストールするコードバンドルがありません。</string>
 </resources>

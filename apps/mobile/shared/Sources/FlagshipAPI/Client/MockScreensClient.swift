@@ -1331,25 +1331,18 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     // Tests inspect these recorders to assert the install call shape (path,
     // request body, signature presence). The Live client posts the same
     // payload to `<pod>/api/services`.
-    public private(set) var installCalls: [InstallServiceEnvelope] = []
-    public struct ListingFetch: Equatable, Sendable {
+    public private(set) var installCalls: [MarketplaceInstallEnvelope] = []
+    public struct ReportCall: Equatable, Sendable {
         public let creator: String
         public let slug: String
+        public let reason: String
     }
-    public private(set) var listingFetches: [ListingFetch] = []
+    public private(set) var reportCalls: [ReportCall] = []
     /// When true, the next `installFromMarketplace` call throws to let tests
     /// exercise the error path.
     public var installShouldFail: Bool = false
     public var installFailureMessage: String = "simulated daemon error"
-    /// HTTP status the simulated install failure throws. Default 400; set to
-    /// 402 to exercise the paid-app gate.
     public var installFailureStatus: Int = 400
-
-    /// When true, `marketplaceFetchListing` returns a listing whose
-    /// `manifestHash` does NOT match its `manifestJson`, so the VM's
-    /// install-time hash check can be exercised. Mirrors Android
-    /// `tamperListingManifest`.
-    public var tamperListingManifest: Bool = false
 
     // MARK: - P1.4 marketplace-browse
 
@@ -1365,7 +1358,9 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                 installCount: 412,
                 requiresLlmKey: false,
                 scanGrade: "A",
-                alreadyInstalled: true
+                alreadyInstalled: true,
+                bundleSha256: String(repeating: "a1", count: 32),
+                installGate: "allow"
             ),
             MarketplaceListing(
                 creator: "wendy",
@@ -1376,7 +1371,9 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                 installCount: 188,
                 requiresLlmKey: false,
                 scanGrade: nil,   // unscanned → "ungraded" pill
-                alreadyInstalled: false
+                alreadyInstalled: false,
+                bundleSha256: String(repeating: "b2", count: 32),
+                installGate: "caution"
             ),
             MarketplaceListing(
                 creator: "peggy",
@@ -1388,47 +1385,27 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
                 requiresLlmKey: true,
                 llmKeyEnvVar: "OPENAI_API_KEY",
                 scanGrade: "C",
-                alreadyInstalled: false
+                alreadyInstalled: false,
+                bundleSha256: String(repeating: "c3", count: 32),
+                installGate: "allow"
             )
         ])
     }
 
-    /// Deterministic listing detail. The `manifestJson` is opaque (a real
-    /// daemon validates the inner JSON); the mock returns a small, recognizable
-    /// stub so tests can assert it round-trips into the install request.
-    public func marketplaceFetchListing(creator: String, slug: String) async throws -> MarketplaceListingDetail {
-        try await tick()
-        listingFetches.append(ListingFetch(creator: creator, slug: slug))
-        let manifestJson = """
-        {"name":"\(slug)","version":"1.0.0","creator":"\(creator)"}
-        """
-        return MarketplaceListingDetail(
-            creator: creator,
-            slug: slug,
-            title: slug.capitalized,
-            summary: String(localized: "Marketplace stub for \(creator)/\(slug)"),
-            manifestJson: manifestJson,
-            manifestHash: tamperListingManifest
-                ? String(repeating: "00", count: 32)
-                : manifestSha256Hex(manifestJson)
-        )
-    }
-
-    /// Records the install envelope so tests can assert its shape, then
-    /// returns a deterministic success body. Set `installShouldFail = true`
-    /// to exercise the error path.
-    public func installFromMarketplace(_ envelope: InstallServiceEnvelope) async throws -> InstallServiceResponse {
+    /// Records the install order so tests can assert its shape, then returns a deterministic success body (the
+    /// app becomes the owner's own: `<owner>--<slug>`). Set `installShouldFail = true` for the error path.
+    public func installFromMarketplace(_ envelope: MarketplaceInstallEnvelope) async throws -> MarketplaceInstallResponse {
         try await tick()
         installCalls.append(envelope)
         if installShouldFail {
             throw ScreensClientError.http(status: installFailureStatus, message: installFailureMessage)
         }
-        return InstallServiceResponse(
-            ok: true,
-            serviceId: "\(envelope.request.creator)--\(envelope.request.slug)",
-            urlLabel: envelope.request.slug,
-            port: 8080
-        )
+        return MarketplaceInstallResponse(ok: true, serviceId: "owner--\(envelope.request.slug)", url: nil)
+    }
+
+    public func reportMarketplaceListing(creator: String, slug: String, reason: String) async throws {
+        try await tick()
+        reportCalls.append(ReportCall(creator: creator, slug: slug, reason: reason))
     }
 
     // MARK: - P1.5 vibe-code/start

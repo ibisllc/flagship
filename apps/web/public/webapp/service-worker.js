@@ -663,7 +663,9 @@
 //        another branch).
 //  v291: The /join and /remote links carry their relay session in the fragment (v290 is taken by another branch).
 //        A recovered browser settles which device of the account it is (precaches lib/recoveredDevice.js).
-const SHELL_VERSION = "v291";
+//  v292: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
+//        listing can be reported (docs/marketplace.md).
+const SHELL_VERSION = "v292";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
