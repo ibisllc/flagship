@@ -33,11 +33,23 @@ const req = (method: string, body?: unknown): HttpRequest => ({
 });
 
 describe("backup policy store", () => {
+  it("takes a v2 cluster order with the vault flag, with a third of the disk as its limit", async () => {
+    const s = store();
+    await s.load();
+    const c = signed({ policy: "cluster", phoneReserveBytes: 0, issuedAt: 3000, v: 2, vault: true });
+    expect(await s.adopt(c.order, c.signatureHex)).toBeNull();
+    expect(s.current()).toEqual({ policy: "cluster", phoneReserveBytes: 0, issuedAt: 3000, vault: true });
+    expect(limitFor(s.current(), 300 * GB)).toBe(100 * GB);
+    // The vault flag is part of the signature.
+    const forged = { ...c.order, vault: false, issuedAt: 4000 };
+    expect(await s.adopt(forged, c.signatureHex)).toMatch(/admin device/);
+  });
+
   it("is unset until the owner signs one, then keeps the newest across restarts", async () => {
     const dir = mkdtempSync(join(tmpdir(), "backup-policy-"));
     const s = store(dir);
     await s.load();
-    expect(s.current()).toEqual({ policy: "unset", phoneReserveBytes: 0, issuedAt: null });
+    expect(s.current()).toEqual({ policy: "unset", phoneReserveBytes: 0, issuedAt: null, vault: false });
     const seen: string[] = [];
     s.onChange((p) => seen.push(p.policy));
     const a = signed();
@@ -49,7 +61,7 @@ describe("backup policy store", () => {
     expect(seen).toEqual(["phone", "peer"]);
     const again = store(dir);
     await again.load();
-    expect(again.current()).toEqual({ policy: "peer", phoneReserveBytes: 0, issuedAt: 2000 });
+    expect(again.current()).toEqual({ policy: "peer", phoneReserveBytes: 0, issuedAt: 2000, vault: false });
   });
 
   it("refuses a new Peer policy on every path while peer backup is off, create time included", async () => {

@@ -15,7 +15,7 @@ import { fetchPeerRoot, restoreFromPeers, type PeerRestoreResult } from "./resto
 import { FsBlobStore, FsStateFile } from "./stores.js";
 import type { PbComClient, PbMailTransport } from "./types.js";
 
-export type PeerPolicy = "unset" | "phone" | "peer" | "none";
+export type PeerPolicy = "unset" | "phone" | "peer" | "cluster" | "none";
 
 export interface PeerEngineOptions {
   serverId: string;

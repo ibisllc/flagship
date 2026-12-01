@@ -1,6 +1,7 @@
 /**
  * The server's backup policy (docs/server-backup-and-clone.md, "Backup
- * policy"): phone, peer or none, chosen when the server is created (it rides
+ * policy"): phone, peer, cluster or none, and the Vault flag
+ * (docs/plans-and-backup-offer.md §10.2), chosen when the server is created (it rides
  * the pairing order, like a restore order) and changed from the server page.
  * Only an order signed under the box's sensitive-order authority is taken,
  * and only one newer than the policy it holds, so an old order can't be
@@ -18,6 +19,8 @@ export interface CurrentPolicy {
   phoneReserveBytes: number;
   /** When the owner signed it; null while unset. */
   issuedAt: number | null;
+  /** An off-site copy goes to the Flagship Vault too (backup-policy v2). */
+  vault: boolean;
 }
 
 export interface BackupPolicyStoreOptions {
@@ -49,9 +52,9 @@ export class BackupPolicyStore {
   }
 
   current(): CurrentPolicy {
-    if (!this.held) return { policy: "unset", phoneReserveBytes: 0, issuedAt: null };
+    if (!this.held) return { policy: "unset", phoneReserveBytes: 0, issuedAt: null, vault: false };
     const o = this.held.order;
-    return { policy: o.policy, phoneReserveBytes: o.phoneReserveBytes, issuedAt: o.issuedAt };
+    return { policy: o.policy, phoneReserveBytes: o.phoneReserveBytes, issuedAt: o.issuedAt, vault: o.vault === true };
   }
 
   /** Called with the new policy after every change. Returns an unsubscribe. */

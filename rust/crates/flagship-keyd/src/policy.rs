@@ -51,6 +51,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/sibling-sync/v1",
     "flagship/push-relay/v1",
     "flagship/app-copy-fetch/v1",
+    "flagship/cluster-backup-frame/v1",
     "flagship/pb-http/v1",
     "flagship/app-release/v1",
     "flagship/identity-header/v1",

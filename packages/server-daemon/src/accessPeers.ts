@@ -49,6 +49,10 @@ export interface PodsPeers extends AccessPeers {
   /** This box and the app's other live servers, in server order (feat/marketplace: the list picker). */
   inOrder(serviceRef: string): string[];
   servers(): string[];
+  /** This box and every other live server of the account, in server order (cluster backup). */
+  allInOrder(): string[];
+  /** A live, unrevoked server's box key as `/pods` lists it (lowercase hex), null when it isn't one. */
+  keyOf(domain: string): string | null;
   /** Ask every other live server which of `refs` it runs (apps not on this box too: a restore's preview). */
   probeAll(refs: readonly string[]): Promise<Map<string, string[]>>;
   /** Whether this box would lead an app the given servers run (it comes first in the server order). */
@@ -139,6 +143,14 @@ export function buildPodsPeers(opts: PodsPeersOptions): PodsPeers {
       return pods
         .map((p) => p.serverDomain.toLowerCase())
         .filter((d) => d !== self && pods.find((p) => p.serverDomain.toLowerCase() === d)?.liveness !== "never");
+    },
+    allInOrder() {
+      return [self, ...this.servers()].sort(byOrder);
+    },
+    keyOf(domain) {
+      const d = domain.toLowerCase();
+      const p = pods.find((x) => x.serverDomain.toLowerCase() === d);
+      return p && p.liveness !== "never" && /^[0-9a-f]{64}$/i.test(p.identityPubKey) ? p.identityPubKey.toLowerCase() : null;
     },
     async probeAll(refs) {
       const others = pods

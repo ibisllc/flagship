@@ -790,16 +790,20 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
     estimatedBytes?: number;
   } | null = null;
   /** The peer engine's hooks: it builds bricks from saved backups and pins the ones it uses. */
-  let hooks: {
+  type SavedHooks = {
     onArchiveSaved?: (meta: SavedBackupMeta, files: { dataPath: string; backupPath: string }) => void;
     pinnedArchiveIds?: () => Set<string>;
-  } = {};
+  };
+  /** The peer engine's, then cluster backup's and the vault's (each adds its own). */
+  let hookList: SavedHooks[] = [];
   function pinned(): Set<string> {
     const out = new Set<string>();
-    try {
-      for (const id of hooks.pinnedArchiveIds?.() ?? []) out.add(id);
-    } catch {
-      /* the hook never fails a backup */
+    for (const hooks of hookList) {
+      try {
+        for (const id of hooks.pinnedArchiveIds?.() ?? []) out.add(id);
+      } catch {
+        /* the hook never fails a backup */
+      }
     }
     // The backup a move is carrying stays until the move ends.
     const moving = opts.migrate?.pause.pinnedArchiveId();
@@ -941,13 +945,15 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
         s.history.lastOk = true;
         s.lastRun = { at: startedAt, ok: true, trigger, archiveId: k.archiveId };
         await store.saveState(s);
-        try {
-          hooks.onArchiveSaved?.(meta, {
-            dataPath: join(store.entryDir(meta.archiveId), SAVED_DATA_FILE),
-            backupPath: join(store.entryDir(meta.archiveId), SAVED_BACKUP_FILE),
-          });
-        } catch (e) {
-          log(`[server-archive] the saved-backup hook failed: ${(e as Error).message}`);
+        for (const hooks of hookList) {
+          try {
+            hooks.onArchiveSaved?.(meta, {
+              dataPath: join(store.entryDir(meta.archiveId), SAVED_DATA_FILE),
+              backupPath: join(store.entryDir(meta.archiveId), SAVED_BACKUP_FILE),
+            });
+          } catch (e) {
+            log(`[server-archive] the saved-backup hook failed: ${(e as Error).message}`);
+          }
         }
         await applyRetention();
         // A scheduled run has its own kind, so Activity can say a scheduled backup finished (docs/activity-social.md).
@@ -1621,8 +1627,23 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
       otherJob = fn;
     },
     /** The peer engine plugs in here: told of each saved backup, and asked which it still needs. */
-    setSavedHooks(h: typeof hooks): void {
-      hooks = h;
+    setSavedHooks(h: SavedHooks): void {
+      hookList = [h, ...hookList.slice(1)];
+    },
+    /** Another consumer of saved backups (cluster backup, the vault): told of each, asked which to keep. */
+    addSavedHooks(h: SavedHooks): void {
+      hookList = hookList.length === 0 ? [{}, h] : [...hookList, h];
+    },
+    /**
+     * The newest saved backup as the one `.flagship` file, read in ranges (cluster backup and the vault send it
+     * as it is: sealed under the account's keys). Null when there is none.
+     */
+    async newestSavedBundle(): Promise<SavedBundle | null> {
+      if (!store) return null;
+      const m = (await store.list())[0];
+      if (!m || !m.bundleSha256) return null;
+      const d = savedDownloadable(m);
+      return { archiveId: m.archiveId, createdAt: m.createdAt, bytes: d.bundleBytes, sha256: d.bundleSha256, read: (offset, len) => bundleRead(d, offset, len) };
     },
     /** The peer engine plugs in its fetch of a lost server's backup (POST .../server-restore/from-peers). */
     setPeerFetcher(fn: typeof peerFetcher): void {
@@ -1642,3 +1663,12 @@ export function buildServerArchiveService(opts: ServerArchiveServiceOptions) {
 }
 
 export type ServerArchiveService = ReturnType<typeof buildServerArchiveService>;
+
+/** A saved backup's one file, read in ranges. */
+export interface SavedBundle {
+  archiveId: string;
+  createdAt: number;
+  bytes: number;
+  sha256: string;
+  read(offset: number, len: number): Promise<Buffer>;
+}

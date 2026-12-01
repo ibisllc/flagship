@@ -5,6 +5,7 @@
  *   phone → the space the owner's phone keeps for this server's backup;
  *   peer  → a third of the server's own disk (the rest holds other servers'
  *           bricks and its own redundancy);
+ *   cluster → a third too: the rest holds the account's other servers' copies;
  *   none / unset → no limit.
  *
  * "Data" is what a backup would hold: each app's databases, files folder and
@@ -23,9 +24,9 @@ export function formatGb(n: number): string {
 }
 
 /** The limit for a policy on a disk of `diskBytes`; null when there is none. */
-export function limitFor(p: CurrentPolicy, diskBytes: number): number | null {
+export function limitFor(p: Pick<CurrentPolicy, "policy" | "phoneReserveBytes">, diskBytes: number): number | null {
   if (p.policy === "phone") return p.phoneReserveBytes > 0 ? p.phoneReserveBytes : null;
-  if (p.policy === "peer") return Math.floor(diskBytes / 3);
+  if (p.policy === "peer" || p.policy === "cluster") return Math.floor(diskBytes / 3);
   return null;
 }
 
@@ -113,7 +114,8 @@ export class BackupCap {
 
   /** Space a peer-policy server keeps for other servers' bricks and its own redundancy; null otherwise. */
   reservedForPeersBytes(): number | null {
-    return this.opts.policy.current().policy === "peer" ? this.disk - Math.floor(this.disk / 3) : null;
+    const p = this.opts.policy.current().policy;
+    return p === "peer" || p === "cluster" ? this.disk - Math.floor(this.disk / 3) : null;
   }
 
   usedBytes(): number | null {
@@ -139,7 +141,9 @@ export class BackupCap {
     const why =
       p.policy === "phone"
         ? "the space your device keeps for its backup"
-        : "a third of its disk, so other servers can keep their backups on it";
+        : p.policy === "cluster"
+          ? "a third of its disk, so your other servers can keep their copies on it"
+          : "a third of its disk, so other servers can keep their backups on it";
     return `This server holds ${formatGb(this.usedBytes() ?? 0)} of app data, over its backup limit of ${formatGb(limit)} (${why}). Remove apps or data, or change the backup policy on the server page.`;
   }
 

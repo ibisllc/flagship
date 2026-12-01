@@ -345,6 +345,10 @@ import { BackupPolicyStore } from "./backupPolicy/policy.js";
 import { BackupCap } from "./backupPolicy/cap.js";
 import { PeerBackupEngine } from "./peerNet/engine.js";
 import { buildBackupPolicyHttp } from "./backupPolicy/http.js";
+import { buildClusterHolder } from "./clusterBackup/holder.js";
+import { buildClusterSource } from "./clusterBackup/source.js";
+import { buildClusterBackupHttp } from "./clusterBackup/http.js";
+import { buildVaultClient } from "./vault/vaultClient.js";
 import { measureAppArchiveBytes } from "./serverArchive/build.js";
 import {
   buildSelfDeletePoller,
@@ -485,6 +489,9 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
  * reply says is empty never leaves the box.
  */
 const doorbellRef: { current: Doorbell | null } = { current: null };
+/** Cluster backup reads the account's servers and its plan from these (set once each is up). */
+const clusterPeersRef: { current: PodsPeers | null } = { current: null };
+const accountPlanRef: { current: PlanCheck | null } = { current: null };
 /** The owner's connector choices under strict (pqChannel wiring sets it once the policy is replayed). */
 const connectorGateRef: { current: ((connectorId: string) => string | null) | null } = { current: null };
 /**
@@ -3233,6 +3240,7 @@ async function main(): Promise<void> {
     accessPeersRef.current = peers;
     chatPodsRef.current = peers;
     podsPeersRef.current = peers;
+    clusterPeersRef.current = peers;
     peers.start();
   }
 
@@ -5021,6 +5029,76 @@ async function wireRuntimeSurfaces(deps: {
   }
   peerEngine?.start();
 
+  // Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10): the newest saved backup, sealed under the
+  // account's keys, to a sibling of this account and to the vault.
+  if (serverArchiveService && env.serverFqdn && deps.backupPolicy) {
+    const policy = deps.backupPolicy;
+    const self = env.serverFqdn;
+    const note = (kind: string, detail: string, ok?: boolean) => deps.activityLog.note(kind, detail, { ok: ok ?? true });
+    const holder = buildClusterHolder({
+      dir: join(dataDir, "cluster-backup", "held"),
+      self,
+      siblingKey: (d) => clusterPeersRef.current?.keyOf(d) ?? null,
+      freeBytes: () => freeBytesAt(dataDir),
+      diskBytes: async () => {
+        const s = await statfs(dataDir);
+        return Number(s.blocks) * Number(s.bsize);
+      },
+      lanEndpoints: () => runtime.lan?.endpoints() ?? [],
+      directEndpoints: () => deps.directAccess?.endpoints() ?? [],
+      note,
+      log: (m) => console.log(m),
+    });
+    runtime.addHandler(holder.handle);
+    runtime.addHandler(buildClusterBackupHttp({ holder, gate: ownerOnlyGate(pairedSessions, pairedSessions) }));
+    setInterval(() => void holder.sweep().catch(() => {}), 24 * 60 * 60_000).unref();
+    const cluster = buildClusterSource({
+      statePath: join(dataDir, "cluster-backup", "source.json"),
+      self,
+      enabled: () => policy.current().policy === "cluster",
+      plan: () => {
+        const p = accountPlanRef.current;
+        return !p || p.state() === "unknown" ? "unknown" : p.tier();
+      },
+      servers: () => clusterPeersRef.current?.allInOrder() ?? null,
+      newestBundle: () => serverArchiveService.newestSavedBundle(),
+      signAsBox: (m) => custodian.signAsBox(m),
+      relayFetch: (url, init) => fetch(url, init),
+      endpointFetch: strictAwareLanFetch(() => deps.siblingFetchRef.current?.strict() ?? false),
+      ownAddresses: () => (runtime.lan?.endpoints() ?? []).map((e) => e.address),
+      note,
+      log: (m) => console.log(m),
+    });
+    const vault = env.controlPlaneBaseUrl
+      ? buildVaultClient({
+          dir: join(dataDir, "vault"),
+          comBaseUrl: env.controlPlaneBaseUrl,
+          enabled: () => policy.current().vault,
+          newestBundle: () => serverArchiveService.newestSavedBundle(),
+          note,
+          log: (m) => console.log(m),
+        })
+      : null;
+    serverArchiveService.addSavedHooks({
+      onArchiveSaved: () => {
+        void cluster.tick().catch(() => {});
+        void vault?.tick().catch(() => {});
+      },
+      pinnedArchiveIds: () => new Set([...cluster.pinnedArchiveIds(), ...(vault?.pinnedArchiveIds() ?? [])]),
+    });
+    policy.onChange(() => {
+      void cluster.tick().catch(() => {});
+      void vault?.tick().catch(() => {});
+    });
+    backupPolicyHttp?.setClusterStatus(async () => ({ ...(await cluster.status()), held: (await holder.list()).map((c) => ({ source: c.source, archiveId: c.archiveId, createdAt: c.createdAt, bytes: c.bytes })) }));
+    if (vault) {
+      backupPolicyHttp?.setVaultStatus(() => vault.status());
+      runtime.addHandler(vault.http(ownerOnlyGate(pairedSessions, pairedSessions)));
+      vault.start();
+    }
+    cluster.start();
+  }
+
   // Share this server (docs/share-a-server.md): another account's per-share
   // sessions, gated by level on every screens route, and the activity log.
   const sharesBundle = await (async () => {
@@ -6416,6 +6494,7 @@ async function wireOwnerHandlers(deps: {
       log: (m) => console.warn(m),
     });
     await plan.load();
+    accountPlanRef.current = plan;
     // The outbound proxy is Pro (docs/outbound-proxy.md): the same CA-signed attestation gates it.
     outboundProxy?.setPlan({ state: () => plan.state(), refresh: () => plan.refresh() });
     const scopeAuthority = {
