@@ -4335,5 +4335,19 @@
   "Account name or pairing link": "Nom du compte ou lien d’association",
   "Settings → Trusted devices → Add a device": "Réglages → Appareils de confiance → Ajouter un appareil",
   "Signs in to the account with this name, or joins it with this link.": "Connecte au compte portant ce nom, ou le rejoint avec ce lien.",
-  "This is a sample account. Its server's admin tools are only for the real owner.": "Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire."
+  "This is a sample account. Its server's admin tools are only for the real owner.": "Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire.",
+  "Report %@/%@": "Signaler %@/%@",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship examine chaque signalement. Le créateur ne sait pas qui l'a signalé.",
+  "Your server checks the app's code against the listing and builds it from source.": "Ton serveur vérifie le code de l'app par rapport à la fiche et le compile à partir des sources.",
+  "This app has not been security-scanned yet. %@": "Cette app n'a pas encore fait l'objet d'une analyse de sécurité. %@",
+  "It is malware or steals data": "C'est un logiciel malveillant ou il vole des données",
+  "It is a scam": "C'est une arnaque",
+  "It is illegal": "C'est illégal",
+  "It is abusive or hateful": "C'est abusif ou haineux",
+  "It infringes my rights": "Cela porte atteinte à mes droits",
+  "Thanks. Flagship will look at this app.": "Merci. Flagship va examiner cette app.",
+  "Couldn't send the report. Try again later.": "Impossible d'envoyer le signalement. Réessaie plus tard.",
+  "%@/%@ can't be installed": "Impossible d'installer %@/%@",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Cette app a échoué à l'analyse de sécurité de Flagship, les serveurs refusent donc de l'installer.",
+  "This listing has no code to install.": "Cette fiche n'a aucun code à installer."
 }

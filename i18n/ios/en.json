@@ -18410,5 +18410,61 @@
   "This is a sample account. Its server's admin tools are only for the real owner.": {
     "en": "This is a sample account. Its server's admin tools are only for the real owner.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/AddServerGate.swift:78"
+  },
+  "Report %@/%@": {
+    "en": "Report %@/%@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:914"
+  },
+  "Flagship reviews every report. The creator is not told who reported it.": {
+    "en": "Flagship reviews every report. The creator is not told who reported it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:926"
+  },
+  "Your server checks the app's code against the listing and builds it from source.": {
+    "en": "Your server checks the app's code against the listing and builds it from source.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:932"
+  },
+  "This app has not been security-scanned yet. %@": {
+    "en": "This app has not been security-scanned yet. %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:934"
+  },
+  "It is malware or steals data": {
+    "en": "It is malware or steals data",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:941"
+  },
+  "It is a scam": {
+    "en": "It is a scam",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:942"
+  },
+  "It is illegal": {
+    "en": "It is illegal",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:943"
+  },
+  "It is abusive or hateful": {
+    "en": "It is abusive or hateful",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:944"
+  },
+  "It infringes my rights": {
+    "en": "It infringes my rights",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:945"
+  },
+  "Thanks. Flagship will look at this app.": {
+    "en": "Thanks. Flagship will look at this app.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:954"
+  },
+  "Couldn't send the report. Try again later.": {
+    "en": "Couldn't send the report. Try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:959"
+  },
+  "%@/%@ can't be installed": {
+    "en": "%@/%@ can't be installed",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift"
+  },
+  "Flagship's security scan failed this app, so servers refuse to install it.": {
+    "en": "Flagship's security scan failed this app, so servers refuse to install it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/ServicesTab.swift:1049"
+  },
+  "This listing has no code to install.": {
+    "en": "This listing has no code to install.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/MarketplaceViewModel.swift:75"
   }
 }

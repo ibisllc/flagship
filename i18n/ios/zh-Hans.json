@@ -4333,5 +4333,19 @@
   "Account name or pairing link": "账户名或配对链接",
   "Settings → Trusted devices → Add a device": "“设置”→“受信任的设备”→“添加设备”",
   "Signs in to the account with this name, or joins it with this link.": "登录使用此名称的账户，或使用此链接加入账户。",
-  "This is a sample account. Its server's admin tools are only for the real owner.": "这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。"
+  "This is a sample account. Its server's admin tools are only for the real owner.": "这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。",
+  "Report %@/%@": "举报 %@/%@",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship 会审核每一条举报，不会告诉创建者是谁举报的。",
+  "Your server checks the app's code against the listing and builds it from source.": "你的服务器会核对应用代码与上架信息是否一致，并从源代码构建它。",
+  "This app has not been security-scanned yet. %@": "此应用尚未经过安全扫描。%@",
+  "It is malware or steals data": "是恶意软件或会窃取数据",
+  "It is a scam": "是诈骗",
+  "It is illegal": "违法",
+  "It is abusive or hateful": "含有辱骂或仇恨内容",
+  "It infringes my rights": "侵犯了我的权利",
+  "Thanks. Flagship will look at this app.": "谢谢，Flagship 会查看此应用。",
+  "Couldn't send the report. Try again later.": "无法发送举报，请稍后再试。",
+  "%@/%@ can't be installed": "无法安装 %@/%@",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "此应用未通过 Flagship 的安全扫描，因此服务器会拒绝安装。",
+  "This listing has no code to install.": "此上架信息没有可安装的代码。"
 }

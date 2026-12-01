@@ -4333,5 +4333,19 @@
   "Account name or pairing link": "アカウント名またはペアリングリンク",
   "Settings → Trusted devices → Add a device": "「設定」→「信頼済みデバイス」→「デバイスを追加」",
   "Signs in to the account with this name, or joins it with this link.": "この名前のアカウントにサインインするか、このリンクでアカウントに参加します。",
-  "This is a sample account. Its server's admin tools are only for the real owner.": "これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。"
+  "This is a sample account. Its server's admin tools are only for the real owner.": "これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。",
+  "Report %@/%@": "%@/%@ を報告",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship はすべての報告を確認します。作成者に報告者は知らされません。",
+  "Your server checks the app's code against the listing and builds it from source.": "サーバーがアプリのコードを掲載内容と照合し、ソースからビルドします。",
+  "This app has not been security-scanned yet. %@": "このアプリはまだセキュリティスキャンを受けていません。%@",
+  "It is malware or steals data": "マルウェアである、またはデータを盗む",
+  "It is a scam": "詐欺である",
+  "It is illegal": "違法である",
+  "It is abusive or hateful": "嫌がらせや差別的な内容である",
+  "It infringes my rights": "私の権利を侵害している",
+  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。",
+  "Couldn't send the report. Try again later.": "報告を送信できませんでした。後でもう一度お試しください。",
+  "%@/%@ can't be installed": "%@/%@ はインストールできません",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "このアプリは Flagship のセキュリティスキャンに不合格だったため、サーバーはインストールを拒否します。",
+  "This listing has no code to install.": "この掲載にはインストールできるコードがありません。"
 }
