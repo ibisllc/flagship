@@ -143,11 +143,18 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
     private let session: URLSession
     private let base: URL
     private let readTokens: (any AccountReadTokenSource)?
+    /// The CA keys this device checked against the maintainer chain (`TrustChecker.authorizedCaKeys`); with them, the
+    /// community relay list is verified and this device's pick goes first (docs/outbound-proxy.md "Community relays").
+    private let caKeys: (@Sendable () async -> [String])?
+    private let relaySeed: @Sendable () -> String?
 
-    public init(session: URLSession = .shared, base: URL = Endpoints.controlBaseUrl, readTokens: (any AccountReadTokenSource)?) {
+    public init(session: URLSession = .shared, base: URL = Endpoints.controlBaseUrl, readTokens: (any AccountReadTokenSource)?,
+                caKeys: (@Sendable () async -> [String])? = nil, relaySeed: @escaping @Sendable () -> String? = { OhttpCommunity.deviceSeed() }) {
         self.session = session
         self.base = base
         self.readTokens = readTokens
+        self.caKeys = caKeys
+        self.relaySeed = relaySeed
     }
 
     private func request(_ method: String, _ path: String, _ body: JSONValue?, headers: [String: String] = [:]) throws -> URLRequest {
@@ -180,7 +187,13 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
     }
 
     public func paymentsInfo() async throws -> PaymentsInfo {
-        PaymentsInfo.parse(try await call(try request("GET", "/api/payments/config", nil)))
+        var info = PaymentsInfo.parse(try await call(try request("GET", "/api/payments/config", nil)))
+        if info.ohttp.community != nil, let caKeys {
+            info.ohttp.communityRelays = OhttpCommunity.relayUrls(
+                info.ohttp, caKeys: await caKeys(), seedHex: relaySeed(), now: Int64(Date().timeIntervalSince1970 * 1000),
+                controlApex: Endpoints.controlHost)
+        }
+        return info
     }
 
     public func wallet(username: String) async throws -> JSONValue? {

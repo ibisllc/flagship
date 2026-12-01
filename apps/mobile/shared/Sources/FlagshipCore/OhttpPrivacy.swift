@@ -16,8 +16,21 @@ public struct OhttpPublicConfig: Equatable, Sendable, Codable {
     public var v: Int = 1
     public var keyConfigHex: String?
     public var relays: [OhttpRelayEntry]
-    public init(keyConfigHex: String?, relays: [OhttpRelayEntry]) { self.keyConfigHex = keyConfigHex; self.relays = relays }
+    /// `.com`'s CA-signed community relay list, unverified (`OhttpCommunity.verifyList`); nil when none.
+    public var community: JSONValue?
+    /// This device's verified community pick (`OhttpCommunity.relayUrls`), tried before `relays`.
+    public var communityRelays: [String] = []
+    public init(keyConfigHex: String?, relays: [OhttpRelayEntry], community: JSONValue? = nil) {
+        self.keyConfigHex = keyConfigHex; self.relays = relays; self.community = community
+    }
     public static let empty = OhttpPublicConfig(keyConfigHex: nil, relays: [])
+    enum CodingKeys: String, CodingKey { case v, keyConfigHex, relays, communityRelays }
+
+    /// Every relay URL a request tries, in order: the community pick, then the listed relays.
+    public var relayUrls: [String] {
+        let listed = relays.map(\.url)
+        return communityRelays.filter { !listed.contains($0) } + listed
+    }
 
     public var keyConfig: Ohttp.KeyConfig? { keyConfigHex.flatMap(Ohttp.keyConfig(hex:)) }
 }
@@ -59,7 +72,8 @@ public enum OhttpPrivacy {
         guard let o = v?.object, let hex = o["keyConfigHex"]?.string, !hex.isEmpty, hex.count % 2 == 0,
               hex.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }), Ohttp.keyConfig(hex: hex) != nil else { return .empty }
         let relays = (o["relays"]?.array ?? []).compactMap { relayEntry($0, controlApex: controlApex) }
-        return OhttpPublicConfig(keyConfigHex: hex, relays: Array(relays.prefix(4)))
+        let community = o["community"].flatMap { $0.object != nil ? $0 : nil }
+        return OhttpPublicConfig(keyConfigHex: hex, relays: Array(relays.prefix(4)), community: community)
     }
 
     /// After every relay failed: may this spend go directly to `.com`, marked? `lapseInMs` is nil when no plan is paid.
@@ -123,14 +137,14 @@ public enum OhttpClient {
         skipRelaysReason: String? = nil, ephemeralPrivateKey: [UInt8]? = nil
     ) async throws -> PrivateResponse {
         var reason = skipRelaysReason ?? "unconfigured"
-        if skipRelaysReason == nil, let key = config.keyConfig, !config.relays.isEmpty {
+        if skipRelaysReason == nil, let key = config.keyConfig, !config.relayUrls.isEmpty {
             let path = url.path.isEmpty ? "/" : url.path
             let query = url.query.map { "?\($0)" } ?? ""
             let authority = url.port.map { "\(url.host ?? ""):\($0)" } ?? (url.host ?? "")
             let inner = try Bhttp.encode(BhttpRequest(method: method.uppercased(), scheme: "https", authority: authority,
                                                        path: path + query, headers: headers, body: body))
-            for relay in config.relays {
-                guard let relayUrl = URL(string: relay.url) else { reason = "relay-unreachable"; continue }
+            for relay in config.relayUrls {
+                guard let relayUrl = URL(string: relay) else { reason = "relay-unreachable"; continue }
                 let (encapsulated, context) = try Ohttp.encapsulateRequest(key, inner, ephemeralPrivateKey: ephemeralPrivateKey)
                 var r = URLRequest(url: relayUrl, timeoutInterval: timeout)
                 r.httpMethod = "POST"
@@ -152,7 +166,7 @@ public enum OhttpClient {
                 guard let plain = try? Ohttp.decapsulateResponse(context, answer.body), let res = try? Bhttp.decodeResponse(plain) else {
                     reason = "relay-bad-response"; continue
                 }
-                return PrivateResponse(status: res.status, headers: res.headers, body: res.body, path: .relay(url: relay.url))
+                return PrivateResponse(status: res.status, headers: res.headers, body: res.body, path: .relay(url: relay))
             }
         }
         // No relay set up: always direct, and unmarked (`.com` counts the header as a relay failure).
