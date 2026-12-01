@@ -490,7 +490,7 @@ public struct SettingsScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.")
+            Text("This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.")
         }
         .alert(
             AdminKeyWarning.signOut(backedUp: keyBackedUp).title,
@@ -1063,7 +1063,7 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(hasCloudRecovery
-                ? String(localized: "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey to sign in again later.")
+                ? String(localized: "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.")
                 : "You have no cloud recovery on this account. After removal, no other device can take over — your account is gone for good. Set up recovery first if you might want to come back.")
         }
     }

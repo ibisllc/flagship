@@ -931,6 +931,7 @@ public final class AppState {
 
     public func signOut() {
         if let name = currentUser { presentationNames?.clear(name) }
+        RecoveryStatusCache.shared.clear()
         self.isPaired = false
         self.currentUser = nil
         self.recoveryNeedsPasskeyUpdate = false

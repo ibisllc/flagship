@@ -66,7 +66,7 @@ public struct RecoveryScreen: View {
                         switch vm.phase {
                         case .idle:
                             Text("Recovery isn't set up yet.").foregroundColor(c.text)
-                            Text("Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your phone keeps the passkey in iCloud Keychain or your password manager, so there is no password to make up. On a new device, the passkey and the recovery passphrase below open it together. Flagship can't open it.")
+                            Text("Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.")
                                 .font(FS.font.bodySm()).foregroundColor(c.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("recovery-explainer")

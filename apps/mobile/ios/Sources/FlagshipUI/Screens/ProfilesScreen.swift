@@ -3,8 +3,8 @@ import FlagshipCore
 
 /// W3 — list of clouds (profiles) this phone is a member of. Tapping
 /// a row switches the active profile; the rest of the UI re-renders
-/// against the new cloud's session state. Empty list renders a
-/// "no profiles yet" affordance pointing back at onboarding.
+/// against the new cloud's session state. "Add a profile" (always shown)
+/// opens the onboarding flow in a sheet; the current profile stays.
 ///
 /// Phase F demo case is one profile per phone, so the typical user
 /// sees a single row. Multi-profile is the v2 capability that lets
@@ -15,18 +15,18 @@ public struct ProfilesScreen: View {
     public let profiles: [Profile]
     public let activeCloudName: String?
     public let onSelect: (String) -> Void
-    public let onSetUpNew: () -> Void
+    public let onAddProfile: () -> Void
 
     public init(
         profiles: [Profile],
         activeCloudName: String?,
         onSelect: @escaping (String) -> Void,
-        onSetUpNew: @escaping () -> Void = {}
+        onAddProfile: @escaping () -> Void = {}
     ) {
         self.profiles = profiles
         self.activeCloudName = activeCloudName
         self.onSelect = onSelect
-        self.onSetUpNew = onSetUpNew
+        self.onAddProfile = onAddProfile
     }
 
     public var body: some View {
@@ -38,28 +38,46 @@ public struct ProfilesScreen: View {
                     .foregroundColor(c.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if profiles.isEmpty {
-                    FSCard(padding: FS.space.s6) {
-                        VStack(alignment: .leading, spacing: FS.space.s3) {
-                            Text("No profiles yet").font(FS.font.h3()).foregroundColor(c.text)
-                            Text("Set one up to bind this phone to a cloud.")
-                                .font(FS.font.body())
-                                .foregroundColor(c.textMuted)
-                            FSPrimaryButton(String(localized: "Set one up"), action: onSetUpNew)
-                        }
+                VStack(spacing: FS.space.s3) {
+                    ForEach(profiles, id: \.cloudName) { p in
+                        row(p, c: c)
                     }
-                } else {
-                    VStack(spacing: FS.space.s3) {
-                        ForEach(profiles, id: \.cloudName) { p in
-                            row(p, c: c)
-                        }
-                    }
+                    addRow(c: c)
                 }
             }
             .padding(FS.space.s6)
         }
         .navigationTitle("Profiles")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Another account on this phone: sign in to it, create one, or join one with a code.
+    private func addRow(c: FSColors) -> some View {
+        Button(action: onAddProfile) {
+            HStack(alignment: .center, spacing: FS.space.s3) {
+                Image(systemName: "plus.circle").foregroundColor(c.accent)
+                VStack(alignment: .leading, spacing: FS.space.s1) {
+                    Text("Add a profile")
+                        .font(FS.font.body())
+                        .foregroundColor(c.text)
+                    Text("Sign in to another account, create one, or join one with a code.")
+                        .font(FS.font.caption())
+                        .foregroundColor(c.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(c.textMuted)
+            }
+            .padding(FS.space.s4)
+            .background(c.surface)
+            .clipShape(RoundedRectangle(cornerRadius: FS.radius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: FS.radius.md, style: .continuous)
+                    .strokeBorder(c.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profiles-add")
     }
 
     private func row(_ profile: Profile, c: FSColors) -> some View {

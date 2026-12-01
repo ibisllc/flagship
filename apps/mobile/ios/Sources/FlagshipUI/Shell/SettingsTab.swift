@@ -509,21 +509,7 @@ public struct SettingsTab: View {
         case .privacy:
             PrivacyScreen()
         case .profiles:
-            ProfilesScreen(
-                profiles: app.profiles,
-                activeCloudName: app.activeProfileCloudName,
-                onSelect: { name in app.setActiveProfile(name) },
-                onSetUpNew: {
-                    // No active profile + the user wants to set one up:
-                    // sign the session out so the OnboardingFlow takes
-                    // over. Cheaper than threading a dedicated
-                    // "Add cloud" route through this commit; that's the
-                    // v2 follow-up.
-                    Task { @MainActor in
-                        app.signOut()
-                    }
-                }
-            )
+            ProfilesContainer()
         case .peerBackup:
             PeerBackupScreen(vm: PeerBackupViewModel(client: client))
         case .companionDock:
@@ -537,6 +523,38 @@ public struct SettingsTab: View {
             )
         case .securedSessions:
             SecuredSessionsContainer()
+        }
+    }
+}
+
+/// Settings → Profiles. "Add a profile" opens the onboarding flow (sign in, create, or join by code) in a
+/// sheet; it ends by adding the new profile and making it active, never by signing out of this one.
+struct ProfilesContainer: View {
+    @Environment(AppState.self) private var app
+    @State private var adding = false
+    @State private var added = false
+    @State private var keySlotBefore = Keystore.defaultProfileId
+
+    var body: some View {
+        ProfilesScreen(
+            profiles: app.profiles,
+            activeCloudName: app.activeProfileCloudName,
+            onSelect: { name in app.setActiveProfile(name) },
+            onAddProfile: {
+                added = false
+                keySlotBefore = Keystore.activeProfileId
+                adding = true
+            }
+        )
+        .sheet(isPresented: $adding, onDismiss: {
+            // Left part-way: a sign-in may already point the keychain at the other account's slot.
+            guard !added, Keystore.activeProfileId != keySlotBefore else { return }
+            Keystore.setActiveProfile(keySlotBefore == Keystore.defaultProfileId ? nil : keySlotBefore)
+        }) {
+            OnboardingFlow(addingProfile: {
+                added = true
+                adding = false
+            }, onCancel: { adding = false })
         }
     }
 }

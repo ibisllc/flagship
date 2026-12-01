@@ -37,8 +37,22 @@ public struct OnboardingFlow: View {
     @State private var path: [OnboardingRoute] = []
     /// A name-grant link opened before the account exists: kept until "Choose your own account name" takes it.
     @State private var pendingGrant: NameGrant?
+    /// Set when Settings → Profiles opens the flow to add another account: the flow ends by adding that
+    /// profile and making it active (`AppState.addProfile`), never through `completeOnboarding`, which would
+    /// carry this session's device capability over, and never by signing out.
+    private let onProfileAdded: (() -> Void)?
+    private let onCancel: (() -> Void)?
+    private var addingProfile: Bool { onProfileAdded != nil }
 
-    public init() {}
+    public init() {
+        onProfileAdded = nil
+        onCancel = nil
+    }
+
+    public init(addingProfile onAdded: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        onProfileAdded = onAdded
+        self.onCancel = onCancel
+    }
 
     public var body: some View {
         NavigationStack(path: $path) {
@@ -46,8 +60,15 @@ public struct OnboardingFlow: View {
                 onCreate:   { path.append(.chooseUsername) },
                 onExisting: { path.append(.connectAccount) }
             )
-            .onChange(of: linker.pending) { _, link in consumePairingLink(link) }
-            .task(id: linker.pending) { consumePairingLink(linker.pending) }
+            .toolbar {
+                if addingProfile, let onCancel {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", action: onCancel).accessibilityIdentifier("add-profile-cancel")
+                    }
+                }
+            }
+            .onChange(of: linker.pending) { _, link in if !addingProfile { consumePairingLink(link) } }
+            .task(id: linker.pending) { if !addingProfile { consumePairingLink(linker.pending) } }
             .task(id: app.openCreateAccountOnWelcome) {
                 guard app.openCreateAccountOnWelcome else { return }
                 app.openCreateAccountOnWelcome = false
@@ -110,11 +131,14 @@ public struct OnboardingFlow: View {
                     // (nil = its scanner; a link connects at once).
                     ConnectAccountScreen(
                         onDemo: { username, demoServer in
+                            // This session's capability belongs to the other account.
+                            if addingProfile { app.deviceCapability = nil }
                             DemoAccount.activate(
                                 app,
                                 username: username,
                                 demoServer: demoServer
                             )
+                            onProfileAdded?()
                         },
                         onRealAccount: { resolution in
                             path.append(.realAccountLogin(resolution: resolution))
@@ -187,7 +211,12 @@ public struct OnboardingFlow: View {
             deviceCapability: nil,
             demoServer: nil,
             createdAt: Date()
-        ), setActive: false)
+        ), setActive: addingProfile)
+        if let onProfileAdded {
+            VoiciIntro.arm(app, username: username)
+            onProfileAdded()
+            return
+        }
         // completeOnboarding activates the profile and lands on Home. No backup
         // page (owner, 2026-11-21): Home reminds about cloud recovery and a backup
         // file instead. A new account only: the shell offers its voi.ci page once
@@ -213,7 +242,7 @@ public struct OnboardingFlow: View {
     /// account's per-profile slot, and POSTed `/devices/admit`. The host
     /// records the new (quarantined, non-admin) profile + flips paired.
     fileprivate func completePairingJoin(profile: JoinAccountViewModel.AdmittedProfile) {
-        app.completeOnboarding(username: profile.cloudName, pods: [])
+        if !addingProfile { app.completeOnboarding(username: profile.cloudName, pods: []) }
         app.addProfile(
             Profile(
                 cloudName: profile.cloudName,
@@ -223,9 +252,15 @@ public struct OnboardingFlow: View {
             ),
             setActive: true
         )
+        onProfileAdded?()
     }
 
     fileprivate func completeRealAccountLogin(username: String) {
+        if let onProfileAdded {
+            app.addProfile(Self.signedInProfile(app, username: username), setActive: true)
+            onProfileAdded()
+            return
+        }
         // `completeOnboarding` already upserts the profile with this
         // account's opaque deviceId. Nothing further is recorded: a
         // credential-proven takeover confers ADMINISTRATOR CAPABILITY, which
@@ -234,5 +269,24 @@ public struct OnboardingFlow: View {
         // owner writes an encrypted self-profile through the normal rename
         // flow, exactly as on web and Android.
         app.completeOnboarding(username: username, pods: [])
+    }
+
+    /// The profile an account signed into from Settings → Profiles gets: the device ID `.com` registered for
+    /// this device on that account, if one was saved (else a new one), and no capability of the other account's.
+    static func signedInProfile(_ app: AppState, username: String) -> Profile {
+        let existing = app.profiles.first { $0.cloudName == username }
+        let deviceId = existing?.deviceId ?? app.loadDeviceId?(username)
+            ?? (try? AccountMetadata.generateDeviceId()) ?? "00000000000000000000000000000000"
+        return Profile(
+            cloudName: username,
+            cloudRootPubHex: "",
+            accountId: username,
+            deviceId: deviceId,
+            accountDisplayName: existing?.accountDisplayName ?? app.presentationNames?.get(username)?.account,
+            deviceDisplayName: existing?.deviceDisplayName ?? app.presentationNames?.get(username)?.device,
+            deviceCapability: nil,
+            demoServer: nil,
+            createdAt: Date()
+        )
     }
 }

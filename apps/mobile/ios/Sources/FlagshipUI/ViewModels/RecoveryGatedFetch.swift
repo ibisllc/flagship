@@ -22,9 +22,32 @@ public enum RecoveryGatedFetch {
         client: any FlagshipServerClient,
         webAuthn: any WebAuthnProvider,
         username: String,
-        secrets: RecoveryDerivation.Secrets
+        secrets: RecoveryDerivation.Secrets,
+        knownState: RecoveryRecordState? = nil
     ) async throws -> Result {
+        // A state this session already read (Home's check) saves a second GET; the credential check below
+        // still catches a record that changed since.
+        if let known = knownState ?? RecoveryStatusCache.shared.known(username: username) {
+            do {
+                return try await gated(client: client, webAuthn: webAuthn, username: username, secrets: secrets, state: known)
+            } catch {
+                // A wrong passphrase or a rate limit says nothing about the record; anything else may be a stale read.
+                if case ScreensClientError.http(let status, _) = error, status == 403 || status == 429 { throw error }
+                RecoveryStatusCache.shared.invalidate(username: username)
+                throw error
+            }
+        }
         guard let state = try await client.recoveryRecordState(username: username) else { throw Failure.noRecord }
+        return try await gated(client: client, webAuthn: webAuthn, username: username, secrets: secrets, state: state)
+    }
+
+    private static func gated(
+        client: any FlagshipServerClient,
+        webAuthn: any WebAuthnProvider,
+        username: String,
+        secrets: RecoveryDerivation.Secrets,
+        state: RecoveryRecordState
+    ) async throws -> Result {
         var challenge: String?
         do {
             challenge = try await client.recoveryChallenge(username: username).challenge
@@ -42,6 +65,7 @@ public enum RecoveryGatedFetch {
         )
         // The stored credential changed between the two reads: the PRF came from the wrong passkey.
         guard fetched.credentialId.lowercased() == state.credentialId.lowercased() else {
+            RecoveryStatusCache.shared.invalidate(username: username)
             throw ScreensClientError.http(status: 409, message: String(localized: "Your account recovery changed while this ran. Try again."))
         }
         return Result(fetched: fetched, prfSecret: asserted.prfSecret)

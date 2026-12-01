@@ -37,55 +37,59 @@ public struct OpenAccountScreen: View {
     public var body: some View {
         let c = FSColors.scheme(scheme)
         FSScreen {
-            VStack(alignment: .leading, spacing: FS.space.s6) {
-                Spacer().frame(height: FS.space.s12)
-                Text("Open your account.").font(FS.font.h2())
-                Text("We'll create your account keys for \(username) and name this device. You can add a server afterwards — or run with none.")
-                    .font(FS.font.body())
-                    .foregroundColor(c.textMuted)
+            // Scrolls, so the keyboard never squeezes the error under the name field.
+            ScrollView {
+                VStack(alignment: .leading, spacing: FS.space.s6) {
+                    Spacer().frame(height: FS.space.s12)
+                    Text("Open your account.").font(FS.font.h2())
+                    Text("We'll create your account keys for \(username) and name this device. You can add a server afterwards — or run with none.")
+                        .font(FS.font.body())
+                        .foregroundColor(c.textMuted)
 
-                if let vm {
-                    FSField(
-                        value: Binding(
-                            get: { vm.accountName },
-                            set: { vm.accountName = $0 }
-                        ),
-                        label: String(localized: "Account display name"),
-                        placeholder: String(localized: "Johnson Family"),
-                        helper: String(localized: "Encrypted and shown above @\(username). It is never used in links.")
-                    )
-                    .textInputAutocapitalization(.words)
-                    .accessibilityIdentifier("open-account-account-name")
+                    if let vm {
+                        FSField(
+                            value: Binding(
+                                get: { vm.accountName },
+                                set: { vm.accountName = $0 }
+                            ),
+                            label: String(localized: "Account display name"),
+                            placeholder: String(localized: "Johnson Family"),
+                            helper: String(localized: "Encrypted and shown above @\(username). It is never used in links.")
+                        )
+                        .textInputAutocapitalization(.words)
+                        .accessibilityIdentifier("open-account-account-name")
 
-                    FSField(
-                        value: Binding(
-                            get: { vm.deviceName },
-                            set: { vm.deviceName = $0 }
-                        ),
-                        label: String(localized: "Name this device"),
-                        placeholder: String(localized: "\(username)'s iPhone"),
-                        helper: String(localized: "Shown wherever your devices are listed. You can change it later."),
-                        error: errorText
-                    )
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled(false)
-                    .accessibilityIdentifier("open-account-device-name")
+                        FSField(
+                            value: Binding(
+                                get: { vm.deviceName },
+                                set: { vm.deviceName = $0 }
+                            ),
+                            label: String(localized: "Name this device"),
+                            placeholder: String(localized: "\(username)'s iPhone"),
+                            helper: String(localized: "Shown wherever your devices are listed. You can change it later."),
+                            error: errorText
+                        )
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled(false)
+                        .accessibilityIdentifier("open-account-device-name")
+                    }
+
+                    Spacer()
+
+                    FSPrimaryButton(
+                        ctaLabel,
+                        enabled: (vm?.canOpen ?? false),
+                        block: true,
+                        large: true
+                    ) {
+                        Task { await open() }
+                    }
+                    .accessibilityIdentifier("open-account-continue")
                 }
-
-                Spacer()
-
-                FSPrimaryButton(
-                    ctaLabel,
-                    enabled: (vm?.canOpen ?? false),
-                    block: true,
-                    large: true
-                ) {
-                    Task { await open() }
-                }
-                .accessibilityIdentifier("open-account-continue")
+                .padding(.horizontal, FS.space.s6)
+                .padding(.bottom, FS.space.s8)
             }
-            .padding(.horizontal, FS.space.s6)
-            .padding(.bottom, FS.space.s8)
+            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("Open account")
         .navigationBarTitleDisplayMode(.inline)

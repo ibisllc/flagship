@@ -2234,10 +2234,6 @@
     "en": "Sign out anyway",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/BiometricLockScreen.swift:100"
   },
-  "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey to restore it — your account and servers stay put.": {
-    "en": "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey to restore it — your account and servers stay put.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/BiometricLockScreen.swift:115"
-  },
   "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in — your account access is lost for good.": {
     "en": "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in — your account access is lost for good.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/BiometricLockScreen.swift:116"
@@ -6013,10 +6009,6 @@
     "en": "Advisory %@ · %@",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Notices/NoticeViews.swift:32"
   },
-  "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey to restore it. Your account and servers stay put.": {
-    "en": "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey to restore it. Your account and servers stay put.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Notices/NoticeViews.swift:230"
-  },
   "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in. Back up your account key first.": {
     "en": "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in. Back up your account key first.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Notices/NoticeViews.swift:231"
@@ -9782,10 +9774,6 @@
     "en": "Your account keeps the same username and your servers keep their data. Every device currently on this account will be disconnected — including this phone, which becomes the new root of trust. You'll re-pair each one fresh.\n\nThis can't be undone from another device.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:485"
   },
-  "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.": {
-    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:500"
-  },
   "Couldn't disconnect — check your connection and try again.": {
     "en": "Couldn't disconnect — check your connection and try again.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:533"
@@ -9906,10 +9894,6 @@
   "Remove this device": {
     "en": "Remove this device",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:1076"
-  },
-  "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey to sign in again later.": {
-    "en": "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey to sign in again later.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:1082"
   },
   "Light": {
     "en": "Light",
@@ -17116,10 +17100,6 @@
     "en": "Not using cloud recovery? Keep an encrypted file of your account key somewhere safe, so a lost phone doesn't lose your account.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift"
   },
-  "Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your phone keeps the passkey in iCloud Keychain or your password manager, so there is no password to make up. On a new device, the passkey and the recovery passphrase below open it together. Flagship can't open it.": {
-    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your phone keeps the passkey in iCloud Keychain or your password manager, so there is no password to make up. On a new device, the passkey and the recovery passphrase below open it together. Flagship can't open it.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/RecoveryScreen.swift"
-  },
   "Set up cloud recovery": {
     "en": "Set up cloud recovery",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/SettingsTab.swift"
@@ -17416,11 +17396,6 @@
   "You can reset the account keys once an hour. Try again later.": {
     "en": "You can reset the account keys once an hour. Try again later.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/WipeRestartViewModel.swift rate limit",
-    "manual": true
-  },
-  "Another device on this account changed the account's keys. Sign in again with your recovery passkey to get back in.": {
-    "en": "Another device on this account changed the account's keys. Sign in again with your recovery passkey to get back in.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift account-reset banner",
     "manual": true
   },
   "This device was removed from your Flagship account.": {
@@ -18362,5 +18337,42 @@
   "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.": {
     "en": "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.": {
+    "en": "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/BiometricLockScreen.swift:115"
+  },
+  "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it. Your account and servers stay put.": {
+    "en": "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it. Your account and servers stay put.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Notices/NoticeViews.swift:230"
+  },
+  "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.": {
+    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:500"
+  },
+  "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.": {
+    "en": "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:1082"
+  },
+  "Another device on this account changed the account's keys. Sign in again with your recovery passkey and your recovery passphrase to get back in.": {
+    "en": "Another device on this account changed the account's keys. Sign in again with your recovery passkey and your recovery passphrase to get back in.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift account-reset banner",
+    "manual": true
+  },
+  "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.": {
+    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/RecoveryScreen.swift"
+  },
+  "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.": {
+    "en": "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/RealAccountLoginScreen.swift:176"
+  },
+  "Add a profile": {
+    "en": "Add a profile",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ProfilesScreen.swift"
+  },
+  "Sign in to another account, create one, or join one with a code.": {
+    "en": "Sign in to another account, create one, or join one with a code.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ProfilesScreen.swift"
   }
 }

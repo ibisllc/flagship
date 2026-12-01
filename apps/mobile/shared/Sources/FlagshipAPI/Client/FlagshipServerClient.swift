@@ -2922,6 +2922,7 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         try await tick()
         let claim = req.claim
         let u = claim.username.lowercased()
+        RecoveryStatusCache.shared.invalidate(username: u)
         let existing = recoveryRowsByUser[u]
         // Mirror the Worker's chain rule: the record must name the stored digest and the next
         // generation, and each escrow is keep (must match what is held) / replace / remove / none.
@@ -2985,7 +2986,12 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
 
     public func recoveryRecordState(username: String) async throws -> RecoveryRecordState? {
         try await tick()
-        guard let row = recoveryRowsByUser[username.lowercased()] else { return nil }
+        recoveryRecordStateCalls += 1
+        guard let row = recoveryRowsByUser[username.lowercased()] else {
+            // A world that only flags the account as enrolled (no seeded record) still reads as enrolled.
+            guard cloudRecoveryByUser[username.lowercased()] == true else { return nil }
+            return RecoveryRecordState(credentialId: "mock-credential", wrappedUmkHash: "", legacy: true)
+        }
         func digest(_ b64: String?) -> String? { b64.flatMap { RecoveryRecordV2.sha256Hex(ofBase64: $0) } }
         return RecoveryRecordState(
             credentialId: row.credentialId,
@@ -3334,6 +3340,8 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
     /// hasn't enrolled yet" baseline. Set to `true` to suppress the
     /// nudge in tests that aren't exercising the B9 path.
     public var cloudRecoveryByUser: [String: Bool] = [:]
+    /// How many times `recoveryRecordState` reached the mock (tests of the one-read-per-session cache).
+    public private(set) var recoveryRecordStateCalls = 0
     /// Whether the gated fetch mints a `recoveryProof` (current Workers do).
     /// Tests turn it off to exercise the prompt-for-a-code fallback.
     public var mintsRecoveryProofOnFetch = true
@@ -4154,6 +4162,7 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
 
     public func registerRecoveryEnvelope(_ req: RecoveryUploadRequest) async throws -> RecoveryEnvelopeResponse {
         let body = try JSONEncoder().encode(req)
+        defer { RecoveryStatusCache.shared.invalidate(username: req.claim.username) }
         return try await postJsonReturning("/api/recovery", body: body)
     }
 

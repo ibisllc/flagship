@@ -112,7 +112,7 @@ struct BiometricLockScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(app.hasCloudRecovery
-                ? String(localized: "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey to restore it — your account and servers stay put.")
+                ? String(localized: "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.")
                 : String(localized: "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in — your account access is lost for good."))
         }
         // Auto-prompt once the app is in front — pattern most password-manager

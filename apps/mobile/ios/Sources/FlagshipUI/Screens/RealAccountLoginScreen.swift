@@ -44,15 +44,18 @@ public struct RealAccountLoginScreen: View {
     public var body: some View {
         let c = FSColors.scheme(scheme)
         FSScreen {
-            VStack(alignment: .leading, spacing: FS.space.s4) {
-                Spacer().frame(height: FS.space.s10)
-                if let vm {
-                    content(vm: vm, c: c)
+            // Scrolls, so the keyboard never squeezes an error line into "…" (FSScreen is a ZStack).
+            ScrollView {
+                VStack(alignment: .leading, spacing: FS.space.s4) {
+                    Spacer().frame(height: FS.space.s10)
+                    if let vm {
+                        content(vm: vm, c: c)
+                    }
                 }
-                Spacer()
+                .padding(.horizontal, FS.space.s6)
+                .padding(.bottom, FS.space.s8)
             }
-            .padding(.horizontal, FS.space.s6)
-            .padding(.bottom, FS.space.s8)
+            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("Sign in")
         .navigationBarTitleDisplayMode(.inline)
@@ -170,10 +173,17 @@ public struct RealAccountLoginScreen: View {
                 .fsInputBox()
                 .accessibilityIdentifier("login-recovery-passphrase")
 
+            Text("Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.")
+                .font(FS.font.caption())
+                .foregroundColor(c.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("login-recovery-passphrase-hint")
+
             if case .failed(let msg) = vm.phase {
                 Text(msg)
                     .font(FS.font.bodySm())
                     .foregroundColor(c.danger)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("login-takeover-error")
             }
 
@@ -221,6 +231,7 @@ public struct RealAccountLoginScreen: View {
             Text(error)
                 .font(FS.font.bodySm())
                 .foregroundColor(c.danger)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("login-takeover-error")
         }
 
@@ -296,6 +307,12 @@ public struct RealAccountLoginScreen: View {
                     .autocorrectionDisabled(true)
                     .fsInputBox()
                     .accessibilityIdentifier("login-takeover-passphrase")
+
+                Text("Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.")
+                    .font(FS.font.caption())
+                    .foregroundColor(c.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("login-takeover-passphrase-hint")
                 FSField(
                     value: $vm.secondFactorInput,
                     label: String(localized: "Recovery code or authenticator code"),
@@ -310,6 +327,7 @@ public struct RealAccountLoginScreen: View {
                 Text(msg)
                     .font(FS.font.bodySm())
                     .foregroundColor(c.danger)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("login-takeover-error")
             }
 

@@ -257,7 +257,7 @@ struct UpdateLockScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(app.hasCloudRecovery || app.isDemoAccount
-                ? String(localized: "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey to restore it. Your account and servers stay put.")
+                ? String(localized: "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it. Your account and servers stay put.")
                 : String(localized: "You have no cloud recovery set up. Erasing this device's key with no backup means there's no way to sign back in. Back up your account key first."))
         }
     }

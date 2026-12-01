@@ -405,10 +405,11 @@ public struct HomeTab: View {
     /// state correctly.
     private func refreshRecoveryStatus() async {
         guard let user = app.currentUser, !user.isEmpty else { return }
-        let recovery: Bool? = try? await server.hasCloudRecovery(username: user)
-        if let recovery { app.hasCloudRecovery = recovery }
-        guard recovery == true, !app.isDemoAccount,
-              let state = try? await server.recoveryRecordState(username: user) else { return }
+        // One read per session (RecoveryStatusCache): nil = no cloud recovery; a failed read changes nothing.
+        let read: RecoveryRecordState?
+        do { read = try await RecoveryStatusCache.shared.state(username: user, client: server) } catch { return }
+        app.hasCloudRecovery = read != nil
+        guard let state = read, !app.isDemoAccount else { return }
         app.recoveryNeedsPasskeyUpdate = state.needsPasskeyUpdate
         if recoveryUpdate == nil, RecoveryUpdatePrompt.shouldAsk(state: state, username: user) {
             let vm = RecoveryUpdateViewModel(username: user, client: server,
