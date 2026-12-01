@@ -36,7 +36,6 @@ import type { NameDibsClaimStorage, UsernameStorage } from "@flagship/storage";
 import { HEX64, HEX128, equalHex, hexToBytes } from "./hex.js";
 import { validateUserLabel, type LabelValidation } from "./labels.js";
 import {
-  conflict,
   forbidden,
   malformed,
   notFound,
@@ -228,6 +227,15 @@ async function proofOverHttps(fetchImpl: DibsFetch, name: string, expected: stri
 
 // ── handlers ───────────────────────────────────────────────────────────────
 
+/**
+ * A 409 with a machine `code` the apps turn into their own sentence (`error` stays the English for logs and old
+ * builds): `window-closed`, `same-name`, `taken`, `proven-elsewhere`, `not-registered`, `no-proof`, `expired`,
+ * `key-changed`.
+ */
+function refused(error: string, code: string): HandlerResponseWithHeaders {
+  return { status: 409, body: { error, code } };
+}
+
 /** `GET /api/name-dibs/window` — PUBLIC; drives the site page + in-app notice. */
 export function handleNameDibsWindow(
   deps: Pick<NameDibsDeps, "window" | "now">,
@@ -291,7 +299,7 @@ export async function handleNameDibsInitiate(
   }
   if (Math.abs(now - r.issuedAt) > (deps.freshnessMs ?? 5 * 60_000)) return forbidden("stale request");
   if (!dibsWindowState(deps.window, now).open) {
-    return conflict("the dibs window is not open — every free name is open to everyone");
+    return refused("the dibs window is not open — every free name is open to everyone", "window-closed");
   }
   const label = labelFor(body.kind, r.name);
   if (!label.ok) return malformed(label.reason);
@@ -305,20 +313,20 @@ export async function handleNameDibsInitiate(
   if (!equalHex(r.irkPubHex, auth.irkPubHex)) return forbidden("irkPubHex is not the account's registered IRK");
 
   if (body.kind !== "link") {
-    if (username === name) return conflict("that is already your name");
-    if (await deps.usernames.get(name)) return conflict("that name is already taken");
+    if (username === name) return refused("that is already your name", "same-name");
+    if (await deps.usernames.get(name)) return refused("that name is already taken", "taken");
   }
   const winner = await deps.claims.winner(name);
-  if (winner && winner.username !== username) return conflict("another account has already proven that .com");
+  if (winner && winner.username !== username) return refused("another account has already proven that .com", "proven-elsewhere");
 
   let registered: boolean;
   try {
     registered = await dotComRegistered(name, deps.fetch);
   } catch {
-    return { status: 503, body: { error: "couldn't check the .com registration — try again shortly" } };
+    return { status: 503, body: { error: "couldn't check the .com registration — try again shortly", code: "lookup-failed" } };
   }
   if (!registered) {
-    return conflict(`${name}.com isn't registered, so the name isn't reserved — buy it as an ordinary name change`);
+    return refused(`${name}.com isn't registered, so the name isn't reserved — buy it as an ordinary name change`, "not-registered");
   }
 
   // A pending claim keeps its nonce: the user may already have published the
@@ -333,7 +341,7 @@ export async function handleNameDibsInitiate(
       (now - pending.createdAt <= DIBS_NONCE_TTL_MS && equalHex(pending.irkPubHex, auth.irkPubHex)));
   if (!reusable) {
     if ((await deps.claims.countStartsSince(username, now - 60 * 60_000)) >= DIBS_STARTS_PER_HOUR) {
-      return { status: 429, body: { error: "too many claim attempts — try again in an hour" } };
+      return { status: 429, body: { error: "too many claim attempts — try again in an hour", code: "rate-limited" } };
     }
     const nonce = (deps.newNonce ?? defaultNonce)();
     row = await deps.claims.start({ name, username, irkPubHex: auth.irkPubHex, nonce, createdAt: now });
@@ -374,7 +382,7 @@ export async function handleNameDibsVerify(
   }
   if (Math.abs(now - r.issuedAt) > (deps.freshnessMs ?? 5 * 60_000)) return forbidden("stale request");
   if (!dibsWindowState(deps.window, now).open) {
-    return conflict("the dibs window is not open — every free name is open to everyone");
+    return refused("the dibs window is not open — every free name is open to everyone", "window-closed");
   }
   const label = labelFor(body.kind, r.name);
   if (!label.ok) return malformed(label.reason);
@@ -389,23 +397,23 @@ export async function handleNameDibsVerify(
   const row = await deps.claims.get(name, username);
   if (!row || row.nonce !== r.nonce.toLowerCase()) return notFound("no matching claim — start one first");
   if (row.verifiedAt !== undefined) return ok({ name, verified: true, method: row.method ?? null });
-  if (now - row.createdAt > DIBS_NONCE_TTL_MS) return conflict("this claim expired — start a new one");
+  if (now - row.createdAt > DIBS_NONCE_TTL_MS) return refused("this claim expired — start a new one", "expired");
   // The claim was started under the account's key at that time; a key rotation
   // since then would make the published challenge name the wrong key.
-  if (!equalHex(row.irkPubHex, auth.irkPubHex)) return conflict("your account key changed — start a new claim");
+  if (!equalHex(row.irkPubHex, auth.irkPubHex)) return refused("your account key changed — start a new claim", "key-changed");
 
   const expected = `${NAME_DIBS_RECORD_PREFIX}${nameDibsChallenge(name, row.irkPubHex, row.nonce)}`;
   let method: "dns" | "http" | null = null;
   if (await proofInDns(deps.fetch, name, expected)) method = "dns";
   else if (await proofOverHttps(deps.fetch, name, expected)) method = "http";
   if (!method) {
-    return conflict(`no proof found yet — publish it at ${claimTarget(name).dns.name} or ${claimTarget(name).https.url}`);
+    return refused(`no proof found yet — publish it at ${claimTarget(name).dns.name} or ${claimTarget(name).https.url}`, "no-proof");
   }
 
   const marked = await deps.claims.markVerified(name, username, method, now);
   if (!marked.ok) {
     return marked.reason === "taken"
-      ? conflict("another account proved that .com first")
+      ? refused("another account proved that .com first", "proven-elsewhere")
       : notFound("no matching claim — start one first");
   }
   return ok({ name, verified: true, method, priceUsd: DIBS_CLAIM_PRICE_USD });

@@ -159,7 +159,7 @@ async function assessName(
         ok: false,
         status: 409,
         reason: hold.checked
-          ? `${name} is held for whoever controls ${hold.domain} until the dibs window closes — prove you own it in "Claim your .com name"`
+          ? `${name} is held for whoever controls ${hold.domain} until the dibs window closes — prove you own it when you create your account`
           : `couldn't check ${hold.domain} just now, so ${name} is held — try again in a minute`,
         code: "dibs-held",
         extra: { heldUntil: dibsWindowState(deps.window, nowOf(deps)).end, domain: hold.domain, ...(hold.checked ? {} : { checked: false }) },

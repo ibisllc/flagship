@@ -288,9 +288,28 @@ describe("POST /api/name-dibs/verify", () => {
       txt: { "_flagship-claim.acme.com": [`"${record("acme", alice, na)}"`, `"${record("acme", bob, nb)}"`] },
     }).fetch;
     expect((await handleNameDibsVerify(s.deps, verify("fresh-poppy", "acme", na, alice))).status).toBe(200);
-    expect((await handleNameDibsVerify(s.deps, verify("rapid-bison", "acme", nb, bob))).status).toBe(409);
+    const lost = await handleNameDibsVerify(s.deps, verify("rapid-bison", "acme", nb, bob));
+    expect(lost.status).toBe(409);
+    expect((lost.body as { code: string }).code).toBe("proven-elsewhere");
     // …and a later initiate by the loser is refused outright.
-    expect((await handleNameDibsInitiate(s.deps, initiate("rapid-bison", "acme", bob))).status).toBe(409);
+    const again = await handleNameDibsInitiate(s.deps, initiate("rapid-bison", "acme", bob));
+    expect(again.status).toBe(409);
+    expect((again.body as { code: string }).code).toBe("proven-elsewhere");
+  });
+
+  it("names each refusal with a code the apps turn into their own sentence", async () => {
+    const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
+    const closed = await setup({ registered: ["acme.com"] }, {});
+    expect(code(await handleNameDibsInitiate(closed.deps, initiate("fresh-poppy", "acme", alice)))).toBe("window-closed");
+    const { deps } = await setup({ registered: ["acme.com", "rapid-bison.com"] });
+    expect(code(await handleNameDibsInitiate(deps, initiate("fresh-poppy", "unregistered-name", alice)))).toBe("not-registered");
+    expect(code(await handleNameDibsInitiate(deps, initiate("fresh-poppy", "rapid-bison", alice)))).toBe("taken");
+    const failing = await setup({ failDns: true });
+    expect(code(await handleNameDibsInitiate(failing.deps, initiate("fresh-poppy", "acme", alice)))).toBe("lookup-failed");
+    const none = await started({});
+    const r = await handleNameDibsVerify(none.deps, verify("fresh-poppy", "acme", none.nonce, alice));
+    expect(r.status).toBe(409);
+    expect(code(r)).toBe("no-proof");
   });
 
   it("refuses an unknown nonce and an expired claim", async () => {
