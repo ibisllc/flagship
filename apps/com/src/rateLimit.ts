@@ -292,6 +292,7 @@ export type RateLimitEndpoint =
   // Blind vouchers: spending (RSA verifies + a D1 batch; direct callers only,
   // the OHTTP gateway dispatches inside), the sealed wallet, the gym's free issue.
   | "vouchers-redeem"
+  | "vault"
   // The outbound proxy's lane (boxProxyLane.ts): an app leaves an order, a box reports or polls (STK-signed).
   | "box-proxy-lane"
   | "voucher-wallet"
@@ -663,6 +664,11 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
     { axis: "ip", limit: 300, windowSec: 3600 },
   ],
   "voucher-wallet": [{ axis: "ip", limit: 120, windowSec: 3600 }],
+  // Flagship Vault (vaultRoutes.ts): a box asks for one presigned part per 64 MiB, so a 100 GB upload is ~1,600 calls.
+  vault: [
+    { axis: "ip", limit: 120, windowSec: 60 },
+    { axis: "ip", limit: 4000, windowSec: 3600 },
+  ],
   // A box polls every ~2 min while its proxy fails; relayed calls are keyed by the server they name.
   "box-proxy-lane": [{ axis: "ip", limit: 60, windowSec: 600 }],
   "vouchers-test-issue": [{ axis: "ip", limit: 10, windowSec: 3600 }],
@@ -1142,6 +1148,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
     return "voucher-redeem";
   }
   if (m === "POST" && pathname === "/api/vouchers/redeem") return "vouchers-redeem";
+  if (m === "POST" && (/^\/api\/vault\/(open|writers|request)$/.test(pathname) || /^\/api\/accounts\/[^/]+\/vault-included$/.test(pathname))) return "vault";
   if (/^\/api\/server\/[^/]+\/proxy-(?:order|alert)$/.test(pathname)) return "box-proxy-lane";
   if (m === "POST" && pathname === "/api/vouchers/test-issue") return "vouchers-test-issue";
   if (m === "POST" && pathname === "/api/vouchers/paid-issue") return "vouchers-paid-issue";

@@ -81,7 +81,8 @@ export type MeterResource =
   | "ai-promo-output"
   | "ai-service-day"
   | "ai-service-input"
-  | "ai-service-output";
+  | "ai-service-output"
+  | "vault-upload";
 
 /** Every tier gets the same plan (the promotion isn't tiered). */
 export function sameForEveryTier(allowance: number, over: OverAllowancePolicy): Record<TierName, MeterPlan> {
@@ -129,6 +130,9 @@ export const METER_RESOURCES: Readonly<MeterCatalog<MeterResource, TierName>> = 
   "ai-service-day": { unit: "tokens", period: "day", plans: sameForEveryTier(5_000_000, "stop") },
   "ai-service-input": { unit: "tokens", period: "month", plans: sameForEveryTier(RECORD_ONLY, "allow") },
   "ai-service-output": { unit: "tokens", period: "month", plans: sameForEveryTier(RECORD_ONLY, "allow") },
+  // Bytes uploaded to Flagship Vault (vault.ts), on a "vault:<vaultId>" account no username can take: record only
+  // (the space itself is judged against the vault's blocks).
+  "vault-upload": { unit: "bytes", period: "month", plans: sameForEveryTier(RECORD_ONLY, "allow") },
 };
 
 export interface MeterDeps {

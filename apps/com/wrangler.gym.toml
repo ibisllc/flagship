@@ -192,6 +192,11 @@ VOICI_ENABLED = "on"
 VOICI_COMMENTS = "on"
 # The marketplace: off, as in production (0.4). No gym group or gym spec uses it; 0.5 turns both on.
 MARKETPLACE = "off"
+# Flagship Vault (docs/plans-and-backup-offer.md §10.4; src/vaultRoutes.ts): "on" with every VAULT_S3_* set opens the
+# vault routes; anything else answers them 404 `vault-off`. Bucket: VAULT_S3_ENDPOINT, VAULT_S3_BUCKET, VAULT_S3_REGION,
+# VAULT_S3_STYLE here; secrets VAULT_S3_ACCESS_KEY_ID, VAULT_S3_SECRET_ACCESS_KEY and VAULT_INCLUDED_KEYS (the
+# included-space token keys, scripts/voucher-key.mjs format, never a voucher key).
+VAULT = "off"
 # Vouchers (docs/payments-privacy-and-rails.md "As built"): the gym hands out free test vouchers (30 at a time) so the
 # apps' Plan screens can be driven end to end. Production never sets this. Needs the VOUCHER_SIGNING_KEYS secret
 # (node scripts/voucher-key.mjs new <file>).

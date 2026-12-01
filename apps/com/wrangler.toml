@@ -378,6 +378,11 @@ VOICI_PROMO_UNTIL = ""
 # answers every public /api/marketplace/* and /api/developer/sales/* route 404 `marketplace-off`, so no box can
 # publish and no old client can browse or install. The apps carry their own switch (release/version.json).
 MARKETPLACE = "off"
+# Flagship Vault (docs/plans-and-backup-offer.md §10.4; src/vaultRoutes.ts): "on" with every VAULT_S3_* set opens the
+# vault routes; anything else answers them 404 `vault-off`. Bucket: VAULT_S3_ENDPOINT, VAULT_S3_BUCKET, VAULT_S3_REGION,
+# VAULT_S3_STYLE here; secrets VAULT_S3_ACCESS_KEY_ID, VAULT_S3_SECRET_ACCESS_KEY and VAULT_INCLUDED_KEYS (the
+# included-space token keys, scripts/voucher-key.mjs format, never a voucher key).
+VAULT = "off"
 # Vulnerability reports from the website form (src/securityReports.ts): who is emailed when one arrives (comma-separated)
 # and the sender, a Resend-verified address. The email carries only the report's id, severity and time. With either
 # empty, or no RESEND_API_KEY secret, reports are still stored (encrypted) and no email is sent. The sender domain

@@ -15,6 +15,8 @@
  *     33 ms): .github/workflows/model-capabilities.yml.
  */
 
+import { paymentsConfigFromEnv } from "@flagship/control-plane";
+import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
 import { D1Storage } from "@flagship/storage";
 import {
@@ -57,7 +59,8 @@ import { pruneUpdateReceipts } from "./updateReceipts.js";
 import { runDirectNamesCron, type DirectNamesEnv } from "./directNames.js";
 import type { VoiciBucket } from "@flagship/control-plane";
 
-export interface ScheduledEnv extends IssuanceEnv, OhttpEnv, DirectNamesEnv, ServiceInferenceEnv {
+export interface ScheduledEnv extends IssuanceEnv, OhttpEnv, DirectNamesEnv, ServiceInferenceEnv, VaultEnv {
+  PAYMENTS_CONFIG?: string;
   CONTROL_APEX?: string;
   DB?: D1Database;
   /** .services :8443 base (wrangler.toml) — custom-domain verifier
@@ -189,6 +192,8 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return runRelayProbeCron(env, now, { apex: env.CONTROL_APEX ?? "flagshipserver.com" });
     case "direct-names":
       return env.DB ? runDirectNamesCron(env, new D1Storage(env.DB)) : null;
+    case "vault-sweep":
+      return runVaultSweepCron(env, env.DB, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), now);
   }
 }
 

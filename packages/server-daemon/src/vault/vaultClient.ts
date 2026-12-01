@@ -32,8 +32,10 @@ export type VaultBoxState = "off" | "not-set-up" | "waiting-for-backup" | "uploa
 export interface VaultRemoteStatus {
   capacityBytes: number;
   usedBytes: number;
-  state: "active" | "read-only";
+  state: "active" | "read-only" | "held";
   readOnlySince: number | null;
+  /** Downloads work until then. */
+  restoreUntil: number | null;
   deleteAt: number | null;
 }
 
@@ -68,7 +70,6 @@ export function buildVaultClient(opts: VaultClientOptions) {
   let seed: Uint8Array | null = null;
   let saved: Saved | null = null;
   let state: VaultBoxState = "off";
-  let running = false;
   let uploading: string | null = null;
 
   const statePath = join(opts.dir, "state.json");
@@ -141,8 +142,9 @@ export function buildVaultClient(opts: VaultClientOptions) {
       const remote: VaultRemoteStatus = {
         capacityBytes: Number(r.capacityBytes ?? 0),
         usedBytes: Number(r.usedBytes ?? 0),
-        state: r.state === "read-only" ? "read-only" : "active",
+        state: r.state === "read-only" || r.state === "held" ? r.state : "active",
         readOnlySince: typeof r.readOnlySince === "number" ? r.readOnlySince : null,
+        restoreUntil: typeof r.restoreUntil === "number" ? r.restoreUntil : null,
         deleteAt: typeof r.deleteAt === "number" ? r.deleteAt : null,
       };
       s.remote = remote;
@@ -155,7 +157,7 @@ export function buildVaultClient(opts: VaultClientOptions) {
   }
 
   function warnLapse(s: Saved, r: VaultRemoteStatus): void {
-    if (r.state !== "read-only" || r.deleteAt === null) {
+    if (r.state === "active" || r.deleteAt === null) {
       s.warned = [];
       return;
     }
@@ -165,7 +167,9 @@ export function buildVaultClient(opts: VaultClientOptions) {
         s.warned.push(d);
         opts.note?.(
           "server.vault.lapse",
-          `Your vault is not paid. You can restore from it until ${new Date(r.deleteAt).toISOString().slice(0, 10)}; after that its copies are deleted.`,
+          r.state === "read-only" && r.restoreUntil !== null
+            ? `Your vault is not paid. You can restore from it until ${new Date(r.restoreUntil).toISOString().slice(0, 10)}; its copies are deleted on ${new Date(r.deleteAt).toISOString().slice(0, 10)}.`
+            : `Your vault is not paid. Its copies are deleted on ${new Date(r.deleteAt).toISOString().slice(0, 10)} unless it is paid before then.`,
           false,
         );
         break;
@@ -206,55 +210,58 @@ export function buildVaultClient(opts: VaultClientOptions) {
     for (const o of old) await call("delete", s.slot!, o.object, "").catch((e: Error) => log(`[vault] couldn't delete an old copy: ${e.message}`));
   }
 
-  async function tick(): Promise<VaultBoxState> {
-    if (running) return state;
-    running = true;
-    try {
-      const s = await load();
-      if (!opts.enabled()) return (state = "off");
-      if (!s.vaultId || !s.slot) return (state = "not-set-up");
-      const remote = await refreshRemote(s);
-      if (state === "vault-off") return state;
-      if (remote?.state === "read-only") {
-        await save();
-        return (state = "read-only");
-      }
-      const b = await opts.newestBundle();
-      if (!b) return (state = "waiting-for-backup");
-      if (s.last?.archiveId === b.archiveId || (s.last && now() - s.last.at < VAULT_EVERY_MS)) {
-        await save();
-        return (state = s.lastError && now() - s.lastAttemptAt < DAY ? "failing" : "ok");
-      }
-      if (s.lastError && now() - s.lastAttemptAt < 60 * 60_000) return state;
-      state = "uploading";
-      uploading = b.archiveId;
-      s.lastAttemptAt = now();
-      try {
-        await upload(s, b);
-        s.last = { archiveId: b.archiveId, at: now() };
-        s.lastError = null;
-        state = "ok";
-        await refreshRemote(s);
-      } catch (e) {
-        const code = e instanceof VaultRefusal ? e.code : null;
-        s.lastError = code ?? (e as Error).message;
-        if (code === "vault-full") {
-          state = "full";
-          opts.note?.("server.vault.full", "Your vault is full, so this server's newest backup didn't go there. Add space or remove old copies.", false);
-        } else if (code === "vault-read-only") {
-          state = "read-only";
-        } else {
-          state = "failing";
-          log(`[vault] upload failed: ${s.lastError}`);
-        }
-      } finally {
-        uploading = null;
-      }
+  let inflight: Promise<VaultBoxState> | null = null;
+  /** One look at a time; a caller during a run gets that run's answer. */
+  function tick(): Promise<VaultBoxState> {
+    inflight ??= run().finally(() => {
+      inflight = null;
+    });
+    return inflight;
+  }
+
+  async function run(): Promise<VaultBoxState> {
+    const s = await load();
+    if (!opts.enabled()) return (state = "off");
+    if (!s.vaultId || !s.slot) return (state = "not-set-up");
+    const remote = await refreshRemote(s);
+    if (state === "vault-off") return state;
+    if (remote && remote.state !== "active") {
       await save();
-      return state;
-    } finally {
-      running = false;
+      return (state = "read-only");
     }
+    const b = await opts.newestBundle();
+    if (!b) return (state = "waiting-for-backup");
+    if (s.last?.archiveId === b.archiveId || (s.last && now() - s.last.at < VAULT_EVERY_MS)) {
+      await save();
+      return (state = s.lastError && now() - s.lastAttemptAt < DAY ? "failing" : "ok");
+    }
+    if (s.lastError && now() - s.lastAttemptAt < 60 * 60_000) return state;
+    state = "uploading";
+    uploading = b.archiveId;
+    s.lastAttemptAt = now();
+    try {
+      await upload(s, b);
+      s.last = { archiveId: b.archiveId, at: now() };
+      s.lastError = null;
+      state = "ok";
+      await refreshRemote(s);
+    } catch (e) {
+      const code = e instanceof VaultRefusal ? e.code : null;
+      s.lastError = code ?? (e as Error).message;
+      if (code === "vault-full") {
+        state = "full";
+        opts.note?.("server.vault.full", "Your vault is full, so this server's newest backup didn't go there. Add space or remove old copies.", false);
+      } else if (code === "vault-read-only") {
+        state = "read-only";
+      } else {
+        state = "failing";
+        log(`[vault] upload failed: ${s.lastError}`);
+      }
+    } finally {
+      uploading = null;
+    }
+    await save();
+    return state;
   }
 
   async function view() {

@@ -139,3 +139,5 @@ export * from "./orgServers.js";
 export * from "./boxProxyLane.js";
 export * from "./accountKeyRotation.js";
 export * from "./overlayDiscovery.js";
+export * from "./vault.js";
+export * from "./vaultObjectStore.js";

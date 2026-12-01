@@ -34,6 +34,7 @@ import { egressTopUpBytes, meterRecord } from "./meter.js";
 import { checkOrgSpend, creditOrgSeats } from "./orgPlan.js";
 import type { OrgDeps } from "./orgs.js";
 import { grantTier } from "./tierGrant.js";
+import { handleVaultVoucherRedeem, type VaultRedeemDeps } from "./vault.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 
 const DAY_MS = 86_400_000;
@@ -68,7 +69,8 @@ export type VoucherRefusal =
   | "org-not-found"
   | "org-seats"
   | "org-seats-below-live"
-  | "wrong-amount";
+  | "wrong-amount"
+  | "vault-off";
 
 function refuse(status: number, code: VoucherRefusal, extra: Record<string, unknown> = {}): HandlerResponseWithHeaders {
   return { status, body: { error: code, code, ...extra }, headers: { "cache-control": "no-store" } };
@@ -114,6 +116,8 @@ export interface PaymentsConfigDeps {
   rails?: { rails: { stripe: boolean; apple: boolean; google: boolean }; products: { units: number; productId: string }[] };
   /** The private relay the apps send spends through (docs/outbound-proxy.md "Failure handling"). */
   ohttp?: unknown;
+  /** Flagship Vault's included-space keys the apps blind against (vault.ts); absent while the vault is off. */
+  vaultKeys?: VoucherPublicKey[];
   now?: () => number;
 }
 
@@ -124,7 +128,14 @@ export function handlePaymentsConfig(deps: PaymentsConfigDeps): HandlerResponseW
     .filter((k) => k.acceptUntil === 0 || now < k.acceptUntil)
     .map((k) => ({ ...k.pub, issueUntil: k.issueUntil, acceptUntil: k.acceptUntil, issuing: k.issueUntil === 0 || now < k.issueUntil }));
   return ok(
-    { config: deps.config, keys, testIssue: deps.testIssue, ...(deps.rails ?? {}), ...(deps.ohttp !== undefined ? { ohttp: deps.ohttp } : {}) },
+    {
+      config: deps.config,
+      keys,
+      testIssue: deps.testIssue,
+      ...(deps.rails ?? {}),
+      ...(deps.ohttp !== undefined ? { ohttp: deps.ohttp } : {}),
+      ...(deps.vaultKeys ? { vault: { includedKeys: deps.vaultKeys } } : {}),
+    },
     { "cache-control": "public, max-age=300" },
   );
 }
@@ -170,6 +181,8 @@ export interface VoucherRedeemDeps {
   meter: MeterStorage;
   /** Orgs: a spend may name an org (`org`) instead of an account; Business seats or an overage block for its egress. */
   orgs?: OrgDeps;
+  /** Flagship Vault: a spend may name a vault (`vault`) instead; absent while the vault is off. */
+  vault?: VaultRedeemDeps;
   now?: () => number;
 }
 
@@ -210,6 +223,9 @@ export function planEndAfterSpend(
  */
 export async function handleVoucherRedeem(deps: VoucherRedeemDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
   if (isObj(body) && "org" in body) return handleOrgVoucherRedeem(deps, body);
+  if (isObj(body) && "vault" in body) {
+    return deps.vault ? handleVaultVoucherRedeem({ ...deps.vault, ...(deps.now ? { now: deps.now } : {}) }, body) : refuse(404, "vault-off");
+  }
   const now = (deps.now ?? Date.now)();
   const cfg = deps.config;
   if (!isObj(body) || body.v !== 1 || typeof body.username !== "string" || !Array.isArray(body.vouchers)) return refuse(400, "malformed");

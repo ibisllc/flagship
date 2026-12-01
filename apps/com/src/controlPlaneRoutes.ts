@@ -8,6 +8,7 @@
  * @flagship/control-plane and are runtime-agnostic.
  */
 
+import { handleVaultRoute, isVaultPath, vaultIncludedKeys, vaultOn, vaultRedeemDeps, type VaultEnv } from "./vaultRoutes.js";
 import { appRunningCheck } from "./voiciNamesCron.js";
 import { ohttpPublicConfig } from "./ohttpRoutes.js";
 import {
@@ -254,6 +255,7 @@ import {
   handleRedeemVoucher,
   handleIssueVoucher,
   handlePaymentsConfig,
+  vaultIncludedPublicKeys,
   handleVoucherIssue,
   handleVoucherRedeem,
   handleIssueNameGrant,
@@ -405,7 +407,7 @@ import { tryIssuanceRoute } from "./certificateIssuance.js";
 import { outcomeOf, recordTotpOutcome, type TotpOutcomeEndpoint } from "./totpOutcomeLog.js";
 import { directAccessDeps, fetchProber, publishPendingNow, type DirectNamesEnv } from "./directNames.js";
 
-export interface ControlPlaneEnv extends DirectNamesEnv {
+export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   /** The private relay (apps/com/src/ohttpRoutes.ts): gateway keys and the relays the apps are told about. */
   OHTTP_GATEWAY_KEYS?: string;
   OHTTP_RELAY_URL?: string;
@@ -4080,6 +4082,12 @@ export async function tryControlPlane(
     );
   }
 
+  // ── Flagship Vault (docs/plans-and-backup-offer.md §10.4; vaultRoutes.ts) ──
+  if (isVaultPath(path)) {
+    const r = await handleVaultRoute(env, env.DB, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), method, path, request, accountReadTokenDeps(storage, env));
+    if (r) return finish(r);
+  }
+
   // ── Blind-signed $1 vouchers (docs/payments-privacy-and-rails.md "As built") ──
   if (
     ROUTE_RE.PAYMENTS_CONFIG.test(path) ||
@@ -4099,7 +4107,16 @@ export async function tryControlPlane(
     const testIssue = env.VOUCHER_TEST_ISSUE === "1";
     const rails = voucherRailsDeps(env, voucherKeys, paymentsConfig);
     if (method === "GET" && ROUTE_RE.PAYMENTS_CONFIG.test(path)) {
-      return finish(handlePaymentsConfig({ config: paymentsConfig, keys: voucherKeys, testIssue, rails: railsSummary(rails), ohttp: ohttpPublicConfig(env, env.CONTROL_APEX ?? "flagshipserver.com") }));
+      return finish(
+        handlePaymentsConfig({
+          config: paymentsConfig,
+          keys: voucherKeys,
+          testIssue,
+          rails: railsSummary(rails),
+          ohttp: ohttpPublicConfig(env, env.CONTROL_APEX ?? "flagshipserver.com"),
+          ...(vaultOn(env) ? { vaultKeys: vaultIncludedPublicKeys(vaultIncludedKeys(env), Date.now()) } : {}),
+        }),
+      );
     }
     // The rails (§11): a proof of payment buys blind signatures; no credential, nothing about the caller kept.
     if (method === "POST" && ROUTE_RE.VOUCHERS_PAID_ISSUE.test(path)) {
@@ -4144,6 +4161,10 @@ export async function tryControlPlane(
             usernames: storage.usernames,
             meter: new D1MeterStorage(env.DB),
             orgs: { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfig },
+            ...(() => {
+              const vault = vaultRedeemDeps(env, env.DB, paymentsConfig, voucherKeys);
+              return vault ? { vault } : {};
+            })(),
           },
           await readJson(request),
         ),

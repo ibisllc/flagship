@@ -21,6 +21,7 @@
  *                    odd ticks       one of three small groups, each every hour
  *                    00:30 UTC       the daily adapter publish (alone)
  *                    00:40 UTC       the daily private-relay probe (alone; feat/outbound-proxy)
+ *                    00:50 UTC       the daily vault sweep (alone; vaultRoutes.ts: lapses, deletions, stale uploads)
  *                    Monday 01:30    the weekly adapter insight (alone)
  *
  * Cadence changes against the single big invocation this replaced: the CT scan
@@ -57,7 +58,8 @@ export type CronJobId =
   | "prune-update-receipts"
   | "prune-box-claim-mailbox"
   | "relay-probe"
-  | "direct-names";
+  | "direct-names"
+  | "vault-sweep";
 
 export interface CronPlan {
   jobs: CronJobId[];
@@ -104,6 +106,7 @@ export function cronPlan(cron: string, scheduledTime: number): CronPlan {
     const minute = d.getUTCMinutes();
     if (hour === 0 && minute >= 30 && minute < 40) return { jobs: ["adapter-publish"] };
     if (hour === 0 && minute >= 40 && minute < 50) return { jobs: ["relay-probe"] };
+    if (hour === 0 && minute >= 50) return { jobs: ["vault-sweep"] };
     if (hour === 1 && minute >= 30 && minute < 40 && d.getUTCDay() === 1) return { jobs: ["adapter-insights"] };
     const tick = Math.floor(scheduledTime / TEN_MIN_MS);
     const pair = Math.floor(tick / 2);

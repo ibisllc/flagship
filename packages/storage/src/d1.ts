@@ -40,6 +40,7 @@ import {
 } from "./accountRename.js";
 import { D1RelayHealthStorage, type RelayHealthStorage } from "./relayHealth.js";
 import { D1BoxProxyLaneStorage, type BoxProxyLaneStorage } from "./boxProxyLane.js";
+import { D1VaultStorage, type VaultStorage } from "./vault.js";
 import type {
   AccountType,
   AuditEventRecord,
@@ -5461,6 +5462,8 @@ export class D1Storage implements Storage {
   voiciComments: VoiciCommentsStorage;
   relayHealth: RelayHealthStorage;
   boxProxyLane: BoxProxyLaneStorage;
+  /** Flagship Vault (migration 0171). */
+  vault: VaultStorage;
   directAccess: DirectAccessStorage;
   /** Retail box claims (migration 0134). */
   boxClaims: BoxClaimStorage;
@@ -5536,6 +5539,7 @@ export class D1Storage implements Storage {
     this.voiciComments = new D1VoiciCommentsStorage(db);
     this.relayHealth = new D1RelayHealthStorage(db);
     this.boxProxyLane = new D1BoxProxyLaneStorage(db);
+    this.vault = new D1VaultStorage(db);
     this.directAccess = new D1DirectAccessStorage(db);
     this.boxClaims = new D1BoxClaimStorage(db);
     this.orgs = new D1OrgStorage(db);
