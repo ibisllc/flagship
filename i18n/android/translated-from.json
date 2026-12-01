@@ -665,7 +665,6 @@
   "code_protection_is_on": "c080f69cf0f7",
   "single_device_account": "6b70743460ac",
   "recovery_needs_your_6_digit_code": "270b39248feb",
-  "recovery_needs_a_recovery_credential_and": "51b33fd94559",
   "currently_enabled": "b276021b38eb",
   "why_enable_this": "c8601816e025",
   "your_totp_secret_was_generated_on": "cc60dcb71ea9",
@@ -4545,5 +4544,16 @@
   "edit_display_name": "6a5d34c7d187",
   "recovery_passphrase_is_the_one_from_setup": "9f4ba27ca8c7",
   "add_a_profile": "095f4c81f649",
-  "add_a_profile_detail": "cbcc581ca787"
+  "add_a_profile_detail": "cbcc581ca787",
+  "recovery_needs_passphrase_and_passkey": "a64dc2c07335",
+  "code_protection_advanced_note": "ea6f9478869a",
+  "admin_key_not_restored": "f4ec244a0499",
+  "admin_key_not_backed_up": "8ca6a6aac6d4",
+  "admin_key_not_restored_detail": "bbb1fa907bcb",
+  "admin_key_not_backed_up_detail": "e8d2c61d62ce",
+  "restore_admin_key_from_cloud_recovery": "46b8af475e5b",
+  "back_up_admin_key": "64d37a855c47",
+  "cloud_recovery_holds_no_admin_key": "08995d5e22ca",
+  "admin_key_comes_back_after_wait": "084ca782c985",
+  "cloud_recovery_holds_older_admin_key": "751697bff450"
 }

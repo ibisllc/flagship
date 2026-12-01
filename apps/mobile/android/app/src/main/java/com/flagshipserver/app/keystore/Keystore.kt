@@ -455,6 +455,37 @@ object Keystore {
     fun accountDeviceId(): String? =
         requirePrefs().getString(pkey(KEY_ACCOUNT_DEVICE_ID), null)?.takeIf { it.matches(Regex("^[0-9a-f]{32}$")) }
 
+    /** A device-wide flag kept outside every account's key slots (signing out keeps it). */
+    fun deviceFlag(key: String): Boolean = requirePrefs().getBoolean("flag.$key", false)
+
+    fun setDeviceFlag(key: String, on: Boolean) {
+        val e = requirePrefs().edit()
+        if (on) e.putBoolean("flag.$key", true) else e.remove("flag.$key")
+        e.apply()
+    }
+
+    /** The device id this phone had on the active profile's account before it signed out (its key is gone). */
+    fun formerAccountDeviceId(): String? =
+        requirePrefs().getString(pkey(KEY_FORMER_DEVICE_ID), null)?.takeIf { it.matches(Regex("^[0-9a-f]{32}$")) }
+
+    /** The device id `.com` confirmed for this phone on the active profile's account (RecoveredDeviceAdoption). */
+    fun confirmedAccountDeviceId(): String? =
+        requirePrefs().getString(pkey(KEY_CONFIRMED_DEVICE_ID), null)?.takeIf { it.matches(Regex("^[0-9a-f]{32}$")) }
+
+    fun setConfirmedAccountDeviceId(deviceId: String) {
+        require(deviceId.matches(Regex("^[0-9a-f]{32}$")))
+        requirePrefs().edit().putString(pkey(KEY_CONFIRMED_DEVICE_ID), deviceId).apply()
+    }
+
+    fun clearFormerAccountDeviceId() {
+        requirePrefs().edit().remove(pkey(KEY_FORMER_DEVICE_ID)).apply()
+    }
+
+    /** Drop the stored account device key for [deviceId] (a re-key `.com` never took). */
+    fun deleteAccountDeviceSeed(deviceId: String) {
+        requirePrefs().edit().remove(pkey("account.device.seed.$deviceId")).apply()
+    }
+
     /** Device IDs the active profile holds a kept account device key for: candidates when the
      *  registered ID was lost (builds before the ID was saved invented one on each cold start). */
     fun keptAccountDeviceIds(): List<String> {
@@ -1290,6 +1321,8 @@ object Keystore {
 
     private const val KEY_READ_TOKEN = "account.read.token"
     private const val KEY_ACCOUNT_DEVICE_ID = "account.device.id"
+    private const val KEY_FORMER_DEVICE_ID = "account.device.former-id"
+    private const val KEY_CONFIRMED_DEVICE_ID = "account.device.confirmed-id"
 
     private fun readTokenKey(username: String) = "${pkey(KEY_READ_TOKEN)}.u.${username.lowercase()}"
 
@@ -1354,7 +1387,11 @@ object Keystore {
         // device-local + revoked with the device).
         SeedVault.remove(editor, adminRootSeedKey())
         editor.remove(adminRootPubKey())
+        // Signing out erases this device's account key (below) and keeps only its opaque id, so a recovery on this
+        // phone can find its own entry again (docs/multi-device.md "A recovered device").
+        accountDeviceId()?.let { editor.putString(pkey(KEY_FORMER_DEVICE_ID), it) }
         editor.remove(pkey(KEY_ACCOUNT_DEVICE_ID))
+        editor.remove(pkey(KEY_CONFIRMED_DEVICE_ID))
         for (slot in listOf(SeedVault.UMK_PENDING, SeedVault.ADMIN_ROOT_PENDING, SeedVault.RECEIVE_KEY)) SeedVault.remove(editor, pkey(slot))
         for (epoch in retiredUmkEpochs()) SeedVault.remove(editor, retiredSlot(epoch))
         for (k in listOf(KEY_ACCOUNT_KEY_EPOCH, KEY_ADMIN_ROOT_PIN, KEY_RECEIVE_PUB, KEY_RECEIVE_PUBLISHED, KEY_PENDING_ROTATION, KEY_DEVICE_KEY_MIGRATED)) editor.remove(pkey(k))
@@ -1415,7 +1452,7 @@ object Keystore {
         val bases = listOf(
             KEY_UMK_SEED, KEY_IRK_SEED, KEY_PUSH_X25519_PRIV,
             KEY_PUSH_TOKEN_ID, KEY_IRK_VERSION, KEY_IRK_PENDING_VERSION, KEY_IRK_SCHEME,
-            KEY_ACME_ACCOUNT_SCALAR, SeedVault.ADMIN_ROOT, KEY_READ_TOKEN, KEY_IRK_PUB, "admin.root.pub", "account.device.seed", KEY_ACCOUNT_DEVICE_ID,
+            KEY_ACME_ACCOUNT_SCALAR, SeedVault.ADMIN_ROOT, KEY_READ_TOKEN, KEY_IRK_PUB, "admin.root.pub", "account.device.seed", KEY_ACCOUNT_DEVICE_ID, KEY_FORMER_DEVICE_ID, KEY_CONFIRMED_DEVICE_ID,
             SeedVault.sealedKey(KEY_UMK_SEED), SeedVault.sealedKey(SeedVault.ADMIN_ROOT),
             SeedVault.UMK_PENDING, SeedVault.ADMIN_ROOT_PENDING, SeedVault.RECEIVE_KEY,
             SeedVault.sealedKey(SeedVault.UMK_PENDING), SeedVault.sealedKey(SeedVault.ADMIN_ROOT_PENDING), SeedVault.sealedKey(SeedVault.RECEIVE_KEY),

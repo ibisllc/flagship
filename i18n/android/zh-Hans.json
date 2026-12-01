@@ -665,7 +665,6 @@
   "code_protection_is_on": "代码保护已开启",
   "single_device_account": "单设备账户",
   "recovery_needs_your_6_digit_code": "恢复需要验证器的 6 位代码（或恢复代码），并等待 24 小时。",
-  "recovery_needs_a_recovery_credential_and": "恢复需要恢复凭证，然后等待 3 天。你的其他设备会收到提醒，但无法取消。",
   "currently_enabled": "当前已开启",
   "why_enable_this": "为什么要开启？",
   "your_totp_secret_was_generated_on": "已于 %1$s 在此设备上设置。请妥善保管恢复代码：如果你丢失了验证器应用，它们是重新登录的唯一途径。",
@@ -4631,5 +4630,16 @@
   "edit_display_name": "编辑显示名称",
   "recovery_passphrase_is_the_one_from_setup": "恢复密码短语是你设置云恢复时选的那个，不是备份文件的密码。",
   "add_a_profile": "添加配置文件",
-  "add_a_profile_detail": "登录另一个账户、创建一个，或用代码加入一个。"
+  "add_a_profile_detail": "登录另一个账户、创建一个，或用代码加入一个。",
+  "recovery_needs_passphrase_and_passkey": "恢复需要你的恢复密码短语和通行密钥。如果设置之后你的账户密钥变过，需要等待 3 天。",
+  "code_protection_advanced_note": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。",
+  "admin_key_not_restored": "你的管理员密钥没有恢复",
+  "admin_key_not_backed_up": "你的管理员密钥没有备份",
+  "admin_key_not_restored_detail": "你的账户已经回来了，但这台设备没能从云恢复中取回你的管理员密钥。在取回之前，它不能添加设备或服务器，也不能更改管理员设置。",
+  "admin_key_not_backed_up_detail": "云恢复中有你的账户密钥，但没有你的管理员密钥。如果你丢了这台设备，恢复后无法让另一台设备成为管理员。",
+  "restore_admin_key_from_cloud_recovery": "从云恢复中恢复管理员密钥",
+  "back_up_admin_key": "备份管理员密钥",
+  "cloud_recovery_holds_no_admin_key": "你的云恢复中没有管理员密钥。",
+  "admin_key_comes_back_after_wait": "等待期结束后，你的管理员密钥会回来。可在“受信任的设备”中查看时间。",
+  "cloud_recovery_holds_older_admin_key": "你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。"
 }

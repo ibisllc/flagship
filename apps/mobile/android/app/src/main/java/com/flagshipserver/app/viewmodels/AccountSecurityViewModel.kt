@@ -64,7 +64,23 @@ class AccountSecurityViewModel(
     private val sign: suspend (reason: String, bytes: ByteArray) -> ByteArray = { reason, bytes ->
         Keystore.adminSigningKey(reason).sign(bytes)
     },
+    /** Whether this phone holds a seat in an organisation (docs/enterprise-accounts.md): code protection is then
+     *  shown up front, otherwise under Advanced. */
+    val isOrganization: () -> Boolean = { false },
 ) : ViewModel() {
+
+    enum class CodeProtectionPlacement { VISIBLE, ADVANCED }
+
+    /** Personal accounts keep code protection under Advanced (worth it on shared or company devices). */
+    val codeProtectionPlacement: CodeProtectionPlacement
+        get() = if (isOrganization()) CodeProtectionPlacement.VISIBLE else CodeProtectionPlacement.ADVANCED
+
+    /** Whether Turn on / Turn off is enabled (the caption says why not). */
+    val codeProtectionButtonEnabled: Boolean get() = canChange()
+
+    /** The badge's two lines for the loaded account type. */
+    val badgeTitleRes: Int get() = if (isMultiDevice) R.string.code_protection_is_on else R.string.single_device_account
+    val badgeDetailRes: Int get() = if (isMultiDevice) R.string.recovery_needs_your_6_digit_code else R.string.recovery_needs_passphrase_and_passkey
 
     private val _phase = MutableStateFlow<AccountSecurityPhase>(AccountSecurityPhase.Idle)
     val phase: StateFlow<AccountSecurityPhase> = _phase.asStateFlow()

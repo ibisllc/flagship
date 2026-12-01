@@ -667,7 +667,6 @@
     <string name="code_protection_is_on">コード保護はオンです</string>
     <string name="single_device_account">単一デバイスのアカウント</string>
     <string name="recovery_needs_your_6_digit_code">リカバリーには、認証アプリの 6 桁コード（またはリカバリーコード）と 24 時間の待機が必要です。</string>
-    <string name="recovery_needs_a_recovery_credential_and">リカバリーにはリカバリー用の認証情報と、その後 3 日間の待機が必要です。他のデバイスに通知されますが、キャンセルはできません。</string>
     <string name="currently_enabled">現在オン</string>
     <string name="why_enable_this">オンにする理由</string>
     <string name="your_totp_secret_was_generated_on">%1$s にこのデバイスで設定しました。リカバリーコードは安全に保管してください。認証アプリを失ったとき、再びサインインできる唯一の手段です。</string>
@@ -4634,4 +4633,15 @@
     <string name="recovery_passphrase_is_the_one_from_setup">リカバリーパスフレーズは、クラウドリカバリーを設定したときに決めたものです。バックアップファイルのパスコードではありません。</string>
     <string name="add_a_profile">プロフィールを追加</string>
     <string name="add_a_profile_detail">別のアカウントにサインインするか、新しく作成するか、コードで参加します。</string>
+    <string name="recovery_needs_passphrase_and_passkey">リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。</string>
+    <string name="code_protection_advanced_note">コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。</string>
+    <string name="admin_key_not_restored">管理者キーは復元されませんでした</string>
+    <string name="admin_key_not_backed_up">管理者キーはバックアップされていません</string>
+    <string name="admin_key_not_restored_detail">アカウントは戻りましたが、このデバイスはクラウドリカバリーから管理者キーを受け取れませんでした。受け取るまでは、デバイスやサーバーの追加や管理者設定の変更はできません。</string>
+    <string name="admin_key_not_backed_up_detail">クラウドリカバリーにはアカウントキーがありますが、管理者キーはありません。このデバイスをなくすと、リカバリーで別のデバイスを管理者にすることはできません。</string>
+    <string name="restore_admin_key_from_cloud_recovery">クラウドリカバリーから管理者キーを復元</string>
+    <string name="back_up_admin_key">管理者キーをバックアップ</string>
+    <string name="cloud_recovery_holds_no_admin_key">クラウドリカバリーに管理者キーはありません。</string>
+    <string name="admin_key_comes_back_after_wait">管理者キーは待機期間のあとに戻ります。時期は「信頼済みデバイス」で確認できます。</string>
+    <string name="cloud_recovery_holds_older_admin_key">クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。</string>
 </resources>

@@ -158,6 +158,8 @@ interface FlagshipServerClient {
     /** `POST /api/users/:u/device-grants`: a grant (signed inside the body) that also registers its device. False when
      *  the device already holds a live grant (409). */
     suspend fun mintDeviceGrant(username: String, body: JsonObject): Boolean = error("account key rotation unavailable")
+    /** `GET /api/users/:u/device-grants` with a read token: the account's live device book. */
+    suspend fun deviceGrants(username: String, readToken: String): JsonObject = error("device grants unavailable")
     /** GET /api/username/:u: the IRK, admin root and key epoch `.com` holds. */
     suspend fun accountKeyState(username: String): AccountKeyStateRecord = error("account key state unavailable")
     /** `/api/users/:u/admin-root-recovery[/veto|cancel|release]` (docs/account-key-rotation.md): the status and body. */
@@ -1893,6 +1895,14 @@ class LiveFlagshipServerClient(
             "POST", "$base/api/accounts/${java.net.URLEncoder.encode(accountId.lowercase(), "UTF-8")}/devices/${deviceId.lowercase()}/key",
             body.toString().toByteArray(), "application/json; charset=utf-8", accept = setOf(200),
         )
+    }
+
+    override suspend fun deviceGrants(username: String, readToken: String): JsonObject {
+        val r = transport.execute(
+            "GET", "$base/api/users/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/device-grants",
+            extraHeaders = mapOf("authorization" to "Bearer $readToken"), accept = setOf(200),
+        )
+        return transport.json.parseToJsonElement(r.body.decodeToString()) as? JsonObject ?: JsonObject(emptyMap())
     }
 
     override suspend fun mintDeviceGrant(username: String, body: JsonObject): Boolean {

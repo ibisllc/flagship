@@ -76,6 +76,8 @@ object CloudRecoveryEnrollment {
         val wrappedUmk: String,
         /** The record went up with the passkey's attestation, so `.com` checks the passkey. */
         val passkeyChecked: Boolean = false,
+        /** An admin key was given and the record holds it (false: given but not backed up). */
+        val adminRootEscrowed: Boolean = false,
     )
 
     /**
@@ -143,7 +145,8 @@ object CloudRecoveryEnrollment {
             RecoveryDerivation.sha256Hex(secrets.fetchToken), RecoveryDerivation.sha256Hex(secrets.prfSalt), now,
             passkeyAttestationObject = created.attestationObject,
         )
-        return EnrollResult(credentialId = credentialId, wrappedUmk = wrappedUmk, passkeyChecked = created.attestationObject != null)
+        return EnrollResult(credentialId = credentialId, wrappedUmk = wrappedUmk, passkeyChecked = created.attestationObject != null,
+            adminRootEscrowed = wrappedAdminRoot != null)
     }
 
     /** Recovered material from a gated restore: the UMK seed + the optional
@@ -169,6 +172,8 @@ object CloudRecoveryEnrollment {
         /** SEC-REPAIR-001: `.com` released it on the passphrase alone (a record from before the
          *  passkey check); the app offers once to update it. */
         val passkeyLegacy: Boolean = false,
+        /** The record holds an admin key (whether or not it unwrapped into [adminRootSeed]). */
+        val adminRootEscrowed: Boolean = false,
     )
 
     /**
@@ -257,6 +262,7 @@ object CloudRecoveryEnrollment {
             recoveryProofToken = fetched.recoveryProof?.token,
             recordWasLegacy = fetched.signed == null,
             passkeyLegacy = fetched.passkeyLegacy == true,
+            adminRootEscrowed = fetched.wrappedAdminRoot != null,
         )
     }
 

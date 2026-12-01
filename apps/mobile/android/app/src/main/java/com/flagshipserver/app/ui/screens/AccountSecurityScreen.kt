@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -82,6 +84,7 @@ import com.flagshipserver.app.core.FlagshipDateFormat
 fun AccountSecurityScreen(nav: NavController) {
     val app = LocalAppState.current
     val server = LocalFlagshipServerClient.current
+    val ctx = LocalContext.current
     val vm: AccountSecurityViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -89,6 +92,7 @@ fun AccountSecurityScreen(nav: NavController) {
                     server = server,
                     username = { app.currentUser.value },
                     canChange = { com.flagshipserver.app.core.AddServerGate.allows(app) },
+                    isOrganization = { runCatching { com.flagshipserver.app.keystore.KeystoreOrgSeatKeys(ctx.applicationContext).seats().isNotEmpty() }.getOrDefault(false) },
                 )
             }
         },
@@ -105,7 +109,13 @@ fun AccountSecurityScreen(nav: NavController) {
     var disableCode by remember { mutableStateOf("") }
     var showEnableSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { vm.load() }
+    val adminKey = rememberAdminKeyBackupController(server, app.currentUser.value)
+    var advancedOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        adminKey.refresh()
+        vm.load()
+        if (vm.isMultiDevice) advancedOpen = true
+    }
 
     val multi = accountType == "multi"
     FSScreen(
@@ -122,15 +132,12 @@ fun AccountSecurityScreen(nav: NavController) {
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (multi) stringResource(R.string.code_protection_is_on) else stringResource(R.string.single_device_account),
+                        stringResource(vm.badgeTitleRes),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { contentDescription = "account-security-badge" },
                     )
                     Text(
-                        if (multi)
-                            stringResource(R.string.recovery_needs_your_6_digit_code)
-                        else
-                            stringResource(R.string.recovery_needs_a_recovery_credential_and),
+                        stringResource(vm.badgeDetailRes),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -138,52 +145,83 @@ fun AccountSecurityScreen(nav: NavController) {
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-            FSSectionHeader(if (multi) stringResource(R.string.currently_enabled) else stringResource(R.string.why_enable_this))
-            Text(
-                if (multi)
-                    fsString(R.string.your_totp_secret_was_generated_on, formatDate(totpEnrolledAt))
-                else
-                    stringResource(R.string.a_second_factor_outside_googles_account),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = FS.space.s4),
-            )
-        }
+        AdminKeyBackupCard(adminKey)
 
-        Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-            if (multi) {
-                FSDangerButton(
-                    label = stringResource(R.string.turn_off_code_protection),
-                    onClick = { showDisableDialog = true },
-                    enabled = canChange,
-                    block = true,
-                    modifier = Modifier.semantics { contentDescription = "account-security-disable-btn" },
-                )
-            } else {
-                FSPrimaryButton(
-                    label = stringResource(R.string.turn_on_code_protection),
-                    onClick = { showEnableSheet = true },
-                    enabled = canChange,
-                    block = true,
-                    large = true,
-                    modifier = Modifier.semantics { contentDescription = "account-security-enable-btn" },
-                )
-            }
-            if (!canChange) {
+        val codeProtection: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                FSSectionHeader(if (multi) stringResource(R.string.currently_enabled) else stringResource(R.string.why_enable_this))
                 Text(
-                    stringResource(R.string.only_an_admin_device_can_change_code_protection),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.semantics { contentDescription = "account-security-admin-only" },
-                )
-            }
-            if (phase is AccountSecurityPhase.Failed) {
-                Text(
-                    phase.message,
-                    color = MaterialTheme.colorScheme.error,
+                    if (multi)
+                        fsString(R.string.your_totp_secret_was_generated_on, formatDate(totpEnrolledAt))
+                    else
+                        stringResource(R.string.a_second_factor_outside_googles_account),
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.semantics { contentDescription = "account-security-failed-msg" },
+                    modifier = Modifier.padding(horizontal = FS.space.s4),
                 )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
+                if (multi) {
+                    FSDangerButton(
+                        label = stringResource(R.string.turn_off_code_protection),
+                        onClick = { showDisableDialog = true },
+                        enabled = canChange,
+                        block = true,
+                        modifier = Modifier.semantics { contentDescription = "account-security-disable-btn" },
+                    )
+                } else {
+                    FSPrimaryButton(
+                        label = stringResource(R.string.turn_on_code_protection),
+                        onClick = { showEnableSheet = true },
+                        enabled = canChange,
+                        block = true,
+                        large = true,
+                        modifier = Modifier.semantics { contentDescription = "account-security-enable-btn" },
+                    )
+                }
+                if (!canChange) {
+                    Text(
+                        stringResource(R.string.only_an_admin_device_can_change_code_protection),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { contentDescription = "account-security-admin-only" },
+                    )
+                }
+                if (phase is AccountSecurityPhase.Failed) {
+                    Text(
+                        phase.message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { contentDescription = "account-security-failed-msg" },
+                    )
+                }
+            }
+        }
+        when (vm.codeProtectionPlacement) {
+            AccountSecurityViewModel.CodeProtectionPlacement.VISIBLE -> codeProtection()
+            AccountSecurityViewModel.CodeProtectionPlacement.ADVANCED -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = advancedOpen, onValueChange = { advancedOpen = it })
+                        .semantics { contentDescription = "account-security-advanced" },
+                ) {
+                    Text(stringResource(R.string.advanced), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Icon(
+                        if (advancedOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                    )
+                }
+                if (advancedOpen) {
+                    Text(
+                        stringResource(R.string.code_protection_advanced_note),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { contentDescription = "account-security-advanced-note" },
+                    )
+                    codeProtection()
+                }
             }
         }
 

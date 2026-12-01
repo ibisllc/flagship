@@ -665,7 +665,6 @@
   "code_protection_is_on": "La protección con código está activada",
   "single_device_account": "Cuenta de un solo dispositivo",
   "recovery_needs_your_6_digit_code": "La recuperación requiere un código de 6 dígitos del autenticador (o un código de recuperación) y una espera de 24 horas.",
-  "recovery_needs_a_recovery_credential_and": "La recuperación requiere una credencial de recuperación y luego una espera de 3 días. Tus otros dispositivos reciben un aviso, pero no pueden cancelarla.",
   "currently_enabled": "Activado actualmente",
   "why_enable_this": "¿Por qué activarlo?",
   "your_totp_secret_was_generated_on": "Configurado en este dispositivo el %1$s. Guarda bien tus códigos de recuperación: son la única forma de volver a entrar si pierdes tu app de autenticación.",
@@ -4632,5 +4631,16 @@
   "edit_display_name": "Editar nombre visible",
   "recovery_passphrase_is_the_one_from_setup": "Tu frase de contraseña de recuperación es la que elegiste al configurar la recuperación en la nube, no el código de un archivo de copia de seguridad.",
   "add_a_profile": "Añadir un perfil",
-  "add_a_profile_detail": "Inicia sesión en otra cuenta, crea una o únete a una con un código."
+  "add_a_profile_detail": "Inicia sesión en otra cuenta, crea una o únete a una con un código.",
+  "recovery_needs_passphrase_and_passkey": "La recuperación requiere tu frase de contraseña de recuperación y tu llave de acceso. Si la clave de tu cuenta cambió desde que la configuraste, hay una espera de 3 días.",
+  "code_protection_advanced_note": "La protección con código añade a la recuperación un código de una app de autenticación. Merece la pena si esta cuenta se usa en dispositivos compartidos o de empresa.",
+  "admin_key_not_restored": "Tu clave de administrador no se restauró",
+  "admin_key_not_backed_up": "Tu clave de administrador no tiene copia de seguridad",
+  "admin_key_not_restored_detail": "Tu cuenta ha vuelto, pero este dispositivo no pudo tomar tu clave de administrador de la recuperación en la nube. Hasta que lo haga, no puede añadir dispositivos ni servidores ni cambiar ajustes de administrador.",
+  "admin_key_not_backed_up_detail": "La recuperación en la nube guarda la clave de tu cuenta, pero no tu clave de administrador. Si pierdes este dispositivo, la recuperación no puede hacer administrador a otro.",
+  "restore_admin_key_from_cloud_recovery": "Restaurar la clave de administrador desde la recuperación en la nube",
+  "back_up_admin_key": "Hacer copia de la clave de administrador",
+  "cloud_recovery_holds_no_admin_key": "Tu recuperación en la nube no guarda ninguna clave de administrador.",
+  "admin_key_comes_back_after_wait": "Tu clave de administrador vuelve tras el periodo de espera. Dispositivos de confianza muestra cuándo.",
+  "cloud_recovery_holds_older_admin_key": "Tu recuperación en la nube guarda una clave de administrador antigua. Pide a otro dispositivo administrador que añada este como administrador."
 }

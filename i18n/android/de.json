@@ -665,7 +665,6 @@
   "code_protection_is_on": "Der Codeschutz ist aktiviert",
   "single_device_account": "Konto mit einem Gerät",
   "recovery_needs_your_6_digit_code": "Für die Wiederherstellung brauchst du einen 6-stelligen Authenticator-Code (oder einen Wiederherstellungscode) und 24 Stunden Wartezeit.",
-  "recovery_needs_a_recovery_credential_and": "Für die Wiederherstellung brauchst du einen Wiederherstellungsnachweis, danach 3 Tage Wartezeit. Deine anderen Geräte werden benachrichtigt, können sie aber nicht abbrechen.",
   "currently_enabled": "Derzeit aktiviert",
   "why_enable_this": "Warum einschalten?",
   "your_totp_secret_was_generated_on": "Auf diesem Gerät eingerichtet am %1$s. Bewahre deine Wiederherstellungscodes sicher auf: Sie sind der einzige Weg zurück, wenn du deine Authenticator-App verlierst.",
@@ -4632,5 +4631,16 @@
   "edit_display_name": "Anzeigenamen bearbeiten",
   "recovery_passphrase_is_the_one_from_setup": "Deine Wiederherstellungs-Passphrase ist die, die du beim Einrichten der Cloud-Wiederherstellung gewählt hast, nicht der Code einer Sicherungsdatei.",
   "add_a_profile": "Profil hinzufügen",
-  "add_a_profile_detail": "Melde dich bei einem anderen Konto an, erstelle eines oder tritt einem mit einem Code bei."
+  "add_a_profile_detail": "Melde dich bei einem anderen Konto an, erstelle eines oder tritt einem mit einem Code bei.",
+  "recovery_needs_passphrase_and_passkey": "Für die Wiederherstellung brauchst du deine Wiederherstellungs-Passphrase und deinen Passkey. Hat sich dein Kontoschlüssel seit der Einrichtung geändert, gilt eine Wartezeit von 3 Tagen.",
+  "code_protection_advanced_note": "Der Codeschutz ergänzt die Wiederherstellung um einen Code aus einer Authentifizierungs-App. Das lohnt sich, wenn dieses Konto auf gemeinsam genutzten oder Firmengeräten verwendet wird.",
+  "admin_key_not_restored": "Dein Admin-Schlüssel wurde nicht wiederhergestellt",
+  "admin_key_not_backed_up": "Dein Admin-Schlüssel ist nicht gesichert",
+  "admin_key_not_restored_detail": "Dein Konto ist zurück, aber dieses Gerät konnte deinen Admin-Schlüssel nicht aus der Cloud-Wiederherstellung übernehmen. Bis dahin kann es keine Geräte oder Server hinzufügen und keine Admin-Einstellungen ändern.",
+  "admin_key_not_backed_up_detail": "Die Cloud-Wiederherstellung enthält deinen Kontoschlüssel, aber nicht deinen Admin-Schlüssel. Verlierst du dieses Gerät, kann die Wiederherstellung kein anderes zum Admin machen.",
+  "restore_admin_key_from_cloud_recovery": "Admin-Schlüssel aus der Cloud-Wiederherstellung wiederherstellen",
+  "back_up_admin_key": "Admin-Schlüssel sichern",
+  "cloud_recovery_holds_no_admin_key": "Deine Cloud-Wiederherstellung enthält keinen Admin-Schlüssel.",
+  "admin_key_comes_back_after_wait": "Dein Admin-Schlüssel kommt nach der Wartezeit zurück. Unter Vertrauenswürdige Geräte siehst du, wann.",
+  "cloud_recovery_holds_older_admin_key": "Deine Cloud-Wiederherstellung enthält einen älteren Admin-Schlüssel. Bitte ein anderes Admin-Gerät, dieses Gerät als Admin hinzuzufügen."
 }

@@ -593,6 +593,13 @@ class MainActivity : FragmentActivity() {
         // docs/account-key-rotation.md "Other owners' servers": shares and joined apps move to the new keys.
         if (useLive) com.flagshipserver.app.keystore.AccountKeyService.rolloverDeps =
             com.flagshipserver.app.keystore.AccountKeyService.RolloverDeps(liveShares.client, { com.flagshipserver.app.core.InviteOwners.book }, { com.flagshipserver.app.core.Endpoints.dataApex })
+        com.flagshipserver.app.core.AdminKeyBackupState.shared = com.flagshipserver.app.core.AdminKeyBackupState(
+            { Keystore.deviceFlag(it) }, { k, v -> Keystore.setDeviceFlag(k, v) },
+        )
+        if (useLive) com.flagshipserver.app.keystore.AccountKeyService.adoptDeviceId = { id ->
+            appState.adoptRegisteredDeviceId(id)
+            com.flagshipserver.app.keystore.QuantumSafetyService.activate(appState.currentUser.value, id)
+        }
         if (useLive) com.flagshipserver.app.keystore.AccountKeyService.wake = {
             if (!appState.isDemoAccountNow()) com.flagshipserver.app.keystore.AccountKeyService.onUnlockOrWake(
                 liveFlagshipServer, appState.currentUser.value, appState.activeProfile?.deviceId?.lowercase(), appState.activeProfile?.deviceDisplayName,
@@ -616,7 +623,6 @@ class MainActivity : FragmentActivity() {
                 lifecycleScope.launch { com.flagshipserver.app.core.AccountNameChoice.resumeIfPending() }
             }
             com.flagshipserver.app.keystore.QuantumSafetyService.activate(appState.currentUser.value, appState.activeProfile?.deviceId)
-            if (mocks == null) lifecycleScope.launch { repairDeviceId(liveFlagshipServer) }
             com.flagshipserver.app.keystore.AccountKeyService.request(lifecycleScope)
         }
 
@@ -1253,53 +1259,6 @@ class MainActivity : FragmentActivity() {
         val uri = intent.data ?: return
         val link = com.flagshipserver.app.core.AppLink.resolve(uri) ?: return
         deepLinker.enqueue(link)
-    }
-
-    /** Builds before the device ID was saved invented one per cold start: find the registered one
-     *  again (once per account; saved IDs skip this). Runs after an unlock, never prompts. */
-    private suspend fun repairDeviceId(server: com.flagshipserver.app.api.FlagshipServerClient) {
-        val user = appState.currentUser.value ?: return
-        val profile = appState.activeProfile ?: return
-        if (appState.isDemoAccountNow() || profile.deviceCapability != null) return
-        if (runCatching { Keystore.accountDeviceId() }.getOrNull() != null) return
-        val umk = Keystore.umkSeedIfOpen() ?: return
-        try {
-            val pq = com.flagshipserver.app.keystore.QuantumSafetyService.pqKeys?.entries("device").orEmpty()
-            val bound = com.flagshipserver.app.keystore.PqKeyStore.BindingState.BOUND
-            val candidates = com.flagshipserver.app.core.DeviceIdRepair.candidates(
-                current = profile.deviceId,
-                boundPq = pq.filter { it.bindingState == bound }.map { it.subjectId },
-                otherPq = pq.filter { it.bindingState != bound }.map { it.subjectId },
-                kept = Keystore.keptAccountDeviceIds(),
-            )
-            val found = com.flagshipserver.app.core.DeviceIdRepair.find(candidates) { id ->
-                try {
-                    val signer = Keystore.accountDeviceSigner(umk, user, id)
-                    val pub = HexUtil.encode(Keystore.accountDevicePublicKey(umk, user, id))
-                    val requestId = com.flagshipserver.app.core.AccountMetadata.generateDeviceId()
-                    val issuedAt = System.currentTimeMillis()
-                    val canonical = com.flagshipserver.app.core.AccountMetadata.canonicalDirectoryRequest(
-                        user, id, pub, "GET", "/api/accounts/${user.lowercase()}/directory", requestId, issuedAt,
-                    )
-                    server.accountDirectory(user, com.flagshipserver.app.api.AccountDirectoryAuthorization(
-                        deviceId = id, signerPubHex = pub, requestId = requestId, issuedAt = issuedAt,
-                        signatureHex = HexUtil.encode(signer.sign(canonical)),
-                    ))
-                    com.flagshipserver.app.core.DeviceIdRepair.Verdict.ACCEPTED
-                } catch (e: com.flagshipserver.app.core.HttpException) {
-                    if (e.status == 401 || e.status == 403) com.flagshipserver.app.core.DeviceIdRepair.Verdict.REFUSED
-                    else com.flagshipserver.app.core.DeviceIdRepair.Verdict.UNREACHABLE
-                } catch (e: Exception) {
-                    com.flagshipserver.app.core.DeviceIdRepair.Verdict.UNREACHABLE
-                }
-            } ?: return
-            if (appState.currentUser.value != user) return
-            appState.adoptRegisteredDeviceId(found)
-            runCatching { Keystore.sessionAccountDeviceKey(user, found) }
-            com.flagshipserver.app.keystore.QuantumSafetyService.activate(user, found)
-        } finally {
-            umk.fill(0)
-        }
     }
 
     private fun mapWidth(w: MaterialWindowWidthSizeClass): WindowWidthSizeClass = when (w) {

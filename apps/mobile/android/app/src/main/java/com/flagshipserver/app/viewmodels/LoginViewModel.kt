@@ -138,7 +138,16 @@ class LoginViewModel(
     private val webauthn: WebAuthnProvider,
     /** Wall-clock injectable for deterministic canonical-bytes tests. */
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val importAdminRoot: (ByteArray) -> Unit = { Keystore.importAdminRoot(it) },
+    private val adminKeyState: () -> com.flagshipserver.app.core.AdminKeyBackupState = { com.flagshipserver.app.core.AdminKeyBackupState.shared },
+    private val retryPauseMs: Long = 700,
 ) : ViewModel() {
+
+    /** Recovery brought the account key back but couldn't put the admin key the record holds on this device:
+     *  Home and Account security offer "Restore admin key from cloud recovery". */
+    private val _adminRootRestoreFailed = MutableStateFlow(false)
+    val adminRootRestoreFailed: StateFlow<Boolean> = _adminRootRestoreFailed.asStateFlow()
+    private var recoveredAdminRootEscrowed = false
 
     private val _phase = MutableStateFlow<LoginPhase>(LoginPhase.Idle)
     val phase: StateFlow<LoginPhase> = _phase.asStateFlow()
@@ -237,6 +246,7 @@ class LoginViewModel(
             recoveredSeed = result.umkSeed
             recoveredAcmeScalar = result.acmeScalar
             recoveredAdminRootSeed = result.adminRootSeed
+            recoveredAdminRootEscrowed = result.adminRootEscrowed
             adminRootWrapKey = result.adminRootWrapKey
             adminRootDigestHex = result.adminRootDigestHex
             // The credential for the re-pair this may lead to: `.com`'s
@@ -314,6 +324,7 @@ class LoginViewModel(
             }
         }
         // Slice D (D-3) — same treatment for the escrowed admin master root.
+        recoveredAdminRootEscrowed = envelope.wrappedAdminRoot != null
         recoveredAdminRootSeed = envelope.wrappedAdminRoot?.let { wrapped ->
             try {
                 AdminRootEscrow.unwrapFromEscrow(wrapped, prfSecret)
@@ -405,10 +416,19 @@ class LoginViewModel(
             //     losing every admin device). Non-fatal. The rotation-proof
             //     re-pinning of boxes (old-root-signs-new-root) is a deferred
             //     follow-up; this restores the root itself.
-            recoveredAdminRootSeed?.let { seed ->
-                try {
-                    Keystore.importAdminRoot(seed)
-                } catch (_: Throwable) { /* recoverable via a surviving admin device */ }
+            //     Tried once more (the key store can refuse while the passkey sheet closes), then said plainly:
+            //     never silent.
+            if (recoveredAdminRootEscrowed) {
+                var imported = false
+                recoveredAdminRootSeed?.let { seed ->
+                    for (attempt in 0 until 2) {
+                        if (imported) break
+                        if (attempt > 0) kotlinx.coroutines.delay(retryPauseMs)
+                        imported = runCatching { importAdminRoot(seed) }.isSuccess
+                    }
+                }
+                _adminRootRestoreFailed.value = !imported
+                adminKeyState().setRestoreNeeded(username, !imported)
             }
             // 1d. The admin root `.com` held back: ask for it now, while the recovery proof is fresh. It comes back after
             //     a wait any admin device can stop (Trusted devices shows it). Best effort.
@@ -464,6 +484,8 @@ class LoginViewModel(
                 // signed grant, not a display name, and any name it shows is
                 // an encrypted self-profile its owner writes later.
                 app.completeOnboarding(username = username, pods = emptyList())
+                // Which device of the account this phone is now (its own former entry, or registered once).
+                com.flagshipserver.app.keystore.AccountKeyService.request()
                 legacyPassphrase?.let { com.flagshipserver.app.core.RecoveryUpdateOffer.offer(username, it) }
                 legacyPassphrase = null
                 _phase.value = LoginPhase.Opened

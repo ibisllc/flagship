@@ -319,6 +319,8 @@ fun HomeScreen(
         // An operator's notice about one of this account's apps or pages (admin devices only;
         // docs/abuse-handling.md §4).
         com.flagshipserver.app.ui.components.AbuseNoticeHomeBanners()
+        // The admin key and cloud recovery out of step: never silent (Account security holds the fix).
+        AdminKeyNoticeHomeBanner()
 
         // One announcement at a time, highest priority first: an account-reset
         // (danger) suppresses everything; otherwise the backup banner, then the

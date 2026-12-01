@@ -86,9 +86,13 @@ object AccountKeyService {
      * Everything an unlock (or a foreground, or an `account-key-rotated` push) checks, in order. Never prompts;
      * each step that needs the open session waits for the next one.
      */
-    suspend fun onUnlockOrWake(server: FlagshipServerClient, user: String?, deviceId: String?, deviceName: String?) {
-        if (user.isNullOrEmpty() || deviceId.isNullOrEmpty() || !Regex("^[0-9a-f]{32}$").matches(deviceId)) return
+    suspend fun onUnlockOrWake(server: FlagshipServerClient, user: String?, deviceIdIn: String?, deviceName: String?) {
+        if (user.isNullOrEmpty() || deviceIdIn.isNullOrEmpty() || !Regex("^[0-9a-f]{32}$").matches(deviceIdIn)) return
         mutex.withLock {
+            // Which device of the account this phone is comes first: the steps below sign as it.
+            val deviceId = if (Keystore.sensitiveSigningNeedsPrompt()) deviceIdIn
+            else runCatching { settleDeviceId(server, user, deviceIdIn) }.onFailure { ErrorLog.step("account-key", "device id: ${it.javaClass.simpleName}") }
+                .getOrNull() ?: deviceIdIn
             runCatching { resumePending(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "resume: ${it.javaClass.simpleName}") }
             runCatching { flushServerRekeys() }.onFailure { ErrorLog.step("account-key", "re-keys: ${it.javaClass.simpleName}") }
             runCatching { retryDiskReseal(user) }.onFailure { ErrorLog.step("account-key", "disk key: ${it.javaClass.simpleName}") }
@@ -98,9 +102,6 @@ object AccountKeyService {
             runCatching { receive(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "receive: ${it.javaClass.simpleName}") }
             // Shares and joined apps on other people's servers that have not moved yet (a server that was off).
             runCatching { moveOtherPeoplesPlaces(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "rollovers: ${it.javaClass.simpleName}") }
-            if (!Keystore.sensitiveSigningNeedsPrompt()) {
-                runCatching { registerSelfIfMissing(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "register: ${it.javaClass.simpleName}") }
-            }
             runCatching { migrateDeviceKey(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "device key: ${it.javaClass.simpleName}") }
             runCatching { publishReceiveKey(server, user, deviceId) }.onFailure { ErrorLog.step("account-key", "receive key: ${it.javaClass.simpleName}") }
             runCatching { pinAdminRootLater(server, user) }.onFailure { ErrorLog.step("account-key", "admin-root pin: ${it.javaClass.simpleName}") }
@@ -631,6 +632,76 @@ object AccountKeyService {
         return if (server.mintDeviceGrant(u, body)) "registered" else "present"
     }
 
+    /** Makes an id this profile's device id and saves it; set by MainActivity (AppState.adoptRegisteredDeviceId). */
+    @Volatile var adoptDeviceId: ((String) -> Unit)? = null
+
+    /**
+     * Which device of the account this phone is ([com.flagshipserver.app.core.RecoveredDeviceAdoption]): once per
+     * account and device id, at an unlock or right after a recovery. Never prompts; the admin root is used only when
+     * the open session can read it. Returns the settled id, or null when nothing was settled.
+     */
+    suspend fun settleDeviceId(server: FlagshipServerClient, user: String, deviceId: String): String? {
+        val u = user.lowercase()
+        val umk = Keystore.umkSeedIfOpen() ?: return null
+        try {
+            val deps = com.flagshipserver.app.core.RecoveredDeviceAdoption.Deps(
+                confirmedId = { Keystore.confirmedAccountDeviceId() },
+                formerId = { Keystore.formerAccountDeviceId() },
+                localIds = { QuantumSafetyService.pqKeys?.entries("device").orEmpty().map { it.subjectId } },
+                grants = { deviceGrantsWithAccountKey(server, u) },
+                storedKeyPub = { id -> Keystore.storedAccountDeviceSeed(id)?.let { HexUtil.encode(Ed25519Sign.KeyPair.newKeyPairFromSeed(it).publicKey) } },
+                derivedKeyPub = { id -> HexUtil.encode(AccountMetadata.deriveAccountDevicePub(umk, u, id)) },
+                reclaim = { id, oldPub, scopes -> reclaimFormerDevice(server, u, id, oldPub, scopes) },
+                register = { id -> registerSelfIfMissing(server, u, id) },
+                adopt = { id -> adoptDeviceId?.invoke(id) },
+                confirm = { id -> Keystore.setConfirmedAccountDeviceId(id); Keystore.clearFormerAccountDeviceId() },
+            )
+            return when (val o = com.flagshipserver.app.core.RecoveredDeviceAdoption.run(u, deviceId, deps)) {
+                is com.flagshipserver.app.core.RecoveredDeviceAdoption.Outcome.Kept -> o.deviceId
+                is com.flagshipserver.app.core.RecoveredDeviceAdoption.Outcome.Adopted -> o.deviceId
+                is com.flagshipserver.app.core.RecoveredDeviceAdoption.Outcome.Reclaimed -> o.deviceId
+                is com.flagshipserver.app.core.RecoveredDeviceAdoption.Outcome.Registered -> o.deviceId
+                else -> null
+            }
+        } finally {
+            umk.fill(0)
+        }
+    }
+
+    private suspend fun deviceGrantsWithAccountKey(server: FlagshipServerClient, u: String): JsonObject? {
+        val tokens = com.flagshipserver.app.core.AccountReadTokens.shared ?: return null
+        val irk = runCatching { KeystoreIrkAccess().resolve(com.flagshipserver.app.core.FSStrings.get(com.flagshipserver.app.R.string.authorize_flagship)) }.getOrNull() ?: return null
+        val token = tokens.mintWithAccountKey(u, com.flagshipserver.app.core.ReadTokenSigner.Irk(irk.signer, irk.pubHex)) ?: return null
+        return runCatching { server.deviceGrants(u, token) }.getOrNull()
+    }
+
+    /**
+     * This phone's own former entry (the id kept at sign-out), whose key sign-out erased: the admin root gives it a new
+     * random key under the same scopes (`flagship/device-key-rotate/v1`), so the phone comes back as the same device.
+     */
+    private suspend fun reclaimFormerDevice(server: FlagshipServerClient, u: String, deviceId: String, oldPubHex: String, scopes: List<String>): Boolean {
+        if (!Keystore.hasAdminRoot()) return false
+        val rootSeed = runCatching { Keystore.adminRootSeed() }.getOrNull() ?: return false
+        val body = try {
+            deviceKeyRotateBody(u, deviceId, oldPubHex.lowercase(), scopes.ifEmpty { listOf("view-directory") }, rootSeed, System.currentTimeMillis())
+        } finally {
+            rootSeed.fill(0)
+        }
+        Keystore.storeAccountDeviceSeed(deviceId, body.newSeed)
+        return try {
+            server.rotateDeviceKey(u, deviceId, body.body)
+            Keystore.markAccountDeviceKeyRandom()
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            val auth = deviceAuth(u, deviceId, "GET", "/api/accounts/$u/directory")
+            val applied = auth != null && runCatching { server.accountDirectory(u, auth) }.isSuccess
+            if (applied) Keystore.markAccountDeviceKeyRandom() else Keystore.deleteAccountDeviceSeed(deviceId)
+            applied
+        }
+    }
+
     suspend fun migrateDeviceKey(server: FlagshipServerClient, user: String, deviceId: String, deviceName: String?) {
         if (Keystore.accountDeviceKeyIsRandom()) return
         val u = user.lowercase()
@@ -662,11 +733,18 @@ object AccountKeyService {
         u: String, deviceId: String, oldPubHex: String, directory: com.flagshipserver.app.api.AccountDirectoryResponse,
         rootSeed: ByteArray, now: Long, newSeed: ByteArray = ByteArray(32).also(java.security.SecureRandom()::nextBytes),
     ): DeviceKeyRotateBody {
-        val newPub = PqHex.encode(PqHybrid.ed25519PublicKey(newSeed))
-        val msg = AccountKeyRotation.canonicalDeviceKeyRotate(u, deviceId, oldPubHex, newPub, now)
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         val scopes = directory.grants.filter { it.revokedAt == null && it.deviceId.lowercase() == deviceId && it.expiresAt > now }
             .flatMap { it.scopes(json) }.distinct().ifEmpty { listOf("view-directory") }
+        return deviceKeyRotateBody(u, deviceId, oldPubHex, scopes, rootSeed, now, newSeed)
+    }
+
+    fun deviceKeyRotateBody(
+        u: String, deviceId: String, oldPubHex: String, scopes: List<String>,
+        rootSeed: ByteArray, now: Long, newSeed: ByteArray = ByteArray(32).also(java.security.SecureRandom()::nextBytes),
+    ): DeviceKeyRotateBody {
+        val newPub = PqHex.encode(PqHybrid.ed25519PublicKey(newSeed))
+        val msg = AccountKeyRotation.canonicalDeviceKeyRotate(u, deviceId, oldPubHex, newPub, now)
         val grantId = java.util.UUID.randomUUID().toString().lowercase()
         val expiresAt = now + 90L * 24 * 3_600_000
         val grantBytes = com.flagshipserver.app.core.DeviceCapabilityGrant.canonicalBytes(grantId, u, deviceId, newPub, scopes, now, expiresAt)

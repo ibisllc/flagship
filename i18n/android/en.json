@@ -2803,10 +2803,6 @@
     "en": "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.",
     "ctx": "ui/screens/AccountSecurityScreen.kt:124 (prose)"
   },
-  "recovery_needs_a_recovery_credential_and": {
-    "en": "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.",
-    "ctx": "ui/screens/AccountSecurityScreen.kt:126 (prose)"
-  },
   "currently_enabled": {
     "en": "Currently enabled",
     "ctx": "ui/screens/AccountSecurityScreen.kt:135 (prose)"
@@ -19006,5 +19002,49 @@
   "add_a_profile_detail": {
     "en": "Sign in to another account, create one, or join one with a code.",
     "ctx": "ui/screens/ProfilesScreen.kt (label)"
+  },
+  "recovery_needs_passphrase_and_passkey": {
+    "en": "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.",
+    "ctx": "ui/screens/AccountSecurityScreen.kt (prose)"
+  },
+  "code_protection_advanced_note": {
+    "en": "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.",
+    "ctx": "ui/screens/AccountSecurityScreen.kt (prose)"
+  },
+  "admin_key_not_restored": {
+    "en": "Your admin key wasn't restored",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "admin_key_not_backed_up": {
+    "en": "Your admin key isn't backed up",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "admin_key_not_restored_detail": {
+    "en": "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "admin_key_not_backed_up_detail": {
+    "en": "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "restore_admin_key_from_cloud_recovery": {
+    "en": "Restore admin key from cloud recovery",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "back_up_admin_key": {
+    "en": "Back up admin key",
+    "ctx": "core/AdminKeyBackup.kt"
+  },
+  "cloud_recovery_holds_no_admin_key": {
+    "en": "Your cloud recovery doesn't hold an admin key.",
+    "ctx": "keystore/AdminKeyRestore.kt"
+  },
+  "admin_key_comes_back_after_wait": {
+    "en": "Your admin key comes back after the waiting period. Trusted devices shows when.",
+    "ctx": "keystore/AdminKeyRestore.kt"
+  },
+  "cloud_recovery_holds_older_admin_key": {
+    "en": "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.",
+    "ctx": "keystore/AdminKeyRestore.kt"
   }
 }

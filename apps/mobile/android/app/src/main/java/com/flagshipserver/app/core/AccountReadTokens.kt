@@ -208,6 +208,10 @@ class AccountReadTokens(
         return transport.json.decodeFromString(AccountReadTokenResponse.serializer(), resp.body.decodeToString())
     }
 
+    /** A token minted with the account key alone (a device not registered yet can't mint one with its own key). */
+    suspend fun mintWithAccountKey(username: String, k: ReadTokenSigner.Irk): String? =
+        runCatching { mintWithIrk(username.lowercase(), k).token }.getOrNull()
+
     private suspend fun mintWithIrk(username: String, k: ReadTokenSigner.Irk): AccountReadTokenResponse {
         val issuedAt = now()
         val expiresAt = issuedAt + 120_000

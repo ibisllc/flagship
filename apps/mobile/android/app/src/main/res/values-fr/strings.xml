@@ -667,7 +667,6 @@
     <string name="code_protection_is_on">La protection par code est activée</string>
     <string name="single_device_account">Compte à un seul appareil</string>
     <string name="recovery_needs_your_6_digit_code">La récupération nécessite un code à 6 chiffres de l’authentificateur (ou un code de récupération) et 24 heures d’attente.</string>
-    <string name="recovery_needs_a_recovery_credential_and">La récupération nécessite un justificatif de récupération, puis 3 jours d’attente. Vos autres appareils sont alertés, mais ne peuvent pas l’annuler.</string>
     <string name="currently_enabled">Actuellement activée</string>
     <string name="why_enable_this">Pourquoi l’activer ?</string>
     <string name="your_totp_secret_was_generated_on">Configuré sur cet appareil le %1$s. Gardez vos codes de récupération en lieu sûr : c’est le seul moyen de revenir si vous perdez votre application d’authentification.</string>
@@ -4635,4 +4634,15 @@
     <string name="recovery_passphrase_is_the_one_from_setup">Votre phrase secrète de récupération est celle que vous avez choisie en configurant la récupération dans le cloud, pas le code d’un fichier de sauvegarde.</string>
     <string name="add_a_profile">Ajouter un profil</string>
     <string name="add_a_profile_detail">Connectez-vous à un autre compte, créez-en un ou rejoignez-en un avec un code.</string>
+    <string name="recovery_needs_passphrase_and_passkey">La récupération nécessite votre phrase secrète de récupération et votre clé d’accès. Si la clé de votre compte a changé depuis sa configuration, il y a 3 jours d’attente.</string>
+    <string name="code_protection_advanced_note">La protection par code ajoute à la récupération un code d’une app d’authentification. Elle est utile si ce compte est utilisé sur des appareils partagés ou d’entreprise.</string>
+    <string name="admin_key_not_restored">Votre clé d’administrateur n’a pas été restaurée</string>
+    <string name="admin_key_not_backed_up">Votre clé d’administrateur n’est pas sauvegardée</string>
+    <string name="admin_key_not_restored_detail">Votre compte est de retour, mais cet appareil n’a pas pu reprendre votre clé d’administrateur depuis la récupération dans le cloud. D’ici là, il ne peut ni ajouter d’appareils ou de serveurs, ni modifier les réglages d’administration.</string>
+    <string name="admin_key_not_backed_up_detail">La récupération dans le cloud contient la clé de votre compte, mais pas votre clé d’administrateur. Si vous perdez cet appareil, la récupération ne peut pas faire d’un autre un administrateur.</string>
+    <string name="restore_admin_key_from_cloud_recovery">Restaurer la clé d’administrateur depuis la récupération dans le cloud</string>
+    <string name="back_up_admin_key">Sauvegarder la clé d’administrateur</string>
+    <string name="cloud_recovery_holds_no_admin_key">Votre récupération dans le cloud ne contient pas de clé d’administrateur.</string>
+    <string name="admin_key_comes_back_after_wait">Votre clé d’administrateur revient après la période d’attente. Appareils de confiance indique quand.</string>
+    <string name="cloud_recovery_holds_older_admin_key">Votre récupération dans le cloud contient une ancienne clé d’administrateur. Demandez à un autre appareil administrateur d’ajouter cet appareil comme administrateur.</string>
 </resources>

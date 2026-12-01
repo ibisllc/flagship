@@ -102,6 +102,8 @@ object CloudRecoverySetup {
             BlockStoreUmkStore(ctx).save(WrappedUmk(credentialId = result.credentialId, wrappedUmkBase64 = result.wrappedUmk))
         }.onFailure { ErrorLog.caught("cloud-recovery-blockstore", it, NetworkErrorHumanizer.errorCode(it)) }
         app.setHasCloudRecovery(true)
+        // Never silent: an admin key this device holds but the record doesn't is shown with "Back up admin key".
+        com.flagshipserver.app.core.AdminKeyBackupState.shared.setBackupMissing(username, Keystore.hasAdminRoot() && !result.adminRootEscrowed)
         RecoveryProviderStore.write(ctx, ceremony.lastProvider)
         return Done(ceremony.lastProvider)
     }
