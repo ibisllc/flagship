@@ -275,8 +275,8 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
 - Repo convergence (2026-11-29, Chromebook): the 81 `0.4/*` branches and the merged `fix/remote-sas` and
   `fix/egress-companion` are archived under `refs/archive/2026-11-29/` and deleted (their work is on `main`; only
   cloud reports and a Chrome TURN harness (`0.4/ice-fix`) were not). `gym` is the live gym branch (rebased by
-  `gym-refresh.sh`); `gym-0.4` is stale but alone holds the separate Flagship Gym iOS app (3 commits): port them onto
-  `gym`, then retire `gym-0.4`. Left: the Mac's checkouts and worktrees on `main`.
+  `gym-refresh.sh`); the separate Flagship Gym iOS app was ported from `gym-0.4` onto `gym` (2026-11-30;
+  the CA lease pin empty, the release pin the gym's own key), so `gym-0.4` can be retired. Left: the Mac's checkouts and worktrees on `main`.
 - 0.5 scope: `docs/release-0.5-list.md`.
 - 2026-11-24, low-order Ed25519 keys (external report, Low), phase 1 live: `8fd77a2b7`, `.com` deployed with webapp
   shell **v258** (signed). `edSync` refuses small-order and non-canonical keys before any verify, `.com` refuses them
