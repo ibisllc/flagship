@@ -80,3 +80,6 @@
 -keepclasseswithmembernames class com.flagshipserver.app.calls.TurnResponder { native <methods>; }
 # flagship-overlay-ffi's exports are named after QuinnQuic and its natives (the overlay's udp-direct QUIC).
 -keepclasseswithmembernames class com.flagshipserver.app.core.overlay.QuinnQuic { native <methods>; }
+
+# DataStore's shared counter binds its native methods by name (libdatastore_shared_counter.so).
+-keep class androidx.datastore.core.NativeSharedCounter { *; }

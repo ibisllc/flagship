@@ -74,7 +74,8 @@ check_jni() {
   fi
   # Plus the class of every statically bound native method: Java_com_x_Foo_bar (JNI name mangling: _1 is "_",
   # _0xxxx a code point, an overload's signature after "__").
-  names=$({ cat "$tmp"/lib/*/*.so | LC_ALL=C grep -aoE "$JNI_NAME_RE" | tr . /
+  # A protobuf type URL (type.googleapis.com/util.ErrorSpacePayload) names no class.
+  names=$({ cat "$tmp"/lib/*/*.so | LC_ALL=C grep -aoE "(type\.googleapis\.)?$JNI_NAME_RE" | grep -v '^type\.googleapis\.' | tr . /
             cat "$tmp"/lib/*/*.so | LC_ALL=C grep -aoE 'Java_[A-Za-z0-9_]+' | python3 -c '
 import re, sys
 for s in sys.stdin:
