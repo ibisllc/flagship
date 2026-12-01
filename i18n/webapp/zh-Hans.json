@@ -2651,7 +2651,6 @@
   "Process URL": "处理 URL",
   "Makes a new admin key and removes admin from every other device. They stay signed in as members but can't wipe, transfer or decommission your servers until they recover. Use it if a device is lost or stolen, or to cut off another admin. Servers switch on their next check-in.": "生成新的管理员密钥，并移除其他所有设备的管理员权限。它们仍以成员身份保持登录，但在恢复之前无法擦除、转移或停用你的服务器。设备丢失或被盗，或要撤下另一位管理员时使用。服务器会在下次签到时切换。",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "恢复需要验证器的 6 位代码（或恢复代码），并等待 24 小时。",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "恢复需要恢复凭证，然后等待 3 天。你的其他设备会收到提醒，但无法取消。",
   "Set up on {0}. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "已于 {0} 设置。请妥善保管恢复代码：如果你丢失了验证器应用，它们是重新登录的唯一途径。",
   "A check outside your browser's password manager: anyone who breaks into it still needs a live code from your authenticator app to take over your account.": "一道独立于浏览器密码管理器之外的检查：即使有人入侵了它，仍需要验证器应用中的实时代码才能接管你的账户。",
   "Print them or keep them in a password manager. Each works once. If you lose your authenticator, they're the only way back in.": "请打印它们，或存放在密码管理器中。每个代码只能使用一次。如果你丢失了验证器，它们是重新登录的唯一途径。",
@@ -4268,5 +4267,7 @@
   "Removes this device's local key. You'll need your cloud recovery passkey and your recovery passphrase, or your account key backup file, to come back. Continue?": "这会删除此设备的本地密钥。要重新进入，你需要云端恢复通行密钥和恢复密码短语，或账户密钥备份文件。继续？",
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.": "云恢复会把账户密钥的加密副本保存在 Flagship。打开它需要两样东西：浏览器或密码管理器保存的通行密钥，以及你在设置时选的恢复密码短语。在新设备上两者缺一不可。Flagship 无法打开它。",
   "Add a profile": "添加配置文件",
-  "Sign in to another account, create one, or join one with a code.": "登录另一个账户、创建一个，或用代码加入一个。"
+  "Sign in to another account, create one, or join one with a code.": "登录另一个账户、创建一个，或用代码加入一个。",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "恢复需要你的恢复密码短语和通行密钥。如果设置之后你的账户密钥变过，需要等待 3 天。",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。"
 }

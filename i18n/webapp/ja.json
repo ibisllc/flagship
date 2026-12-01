@@ -2651,7 +2651,6 @@
   "Process URL": "URL を処理",
   "Makes a new admin key and removes admin from every other device. They stay signed in as members but can't wipe, transfer or decommission your servers until they recover. Use it if a device is lost or stolen, or to cut off another admin. Servers switch on their next check-in.": "新しい管理者キーを作成し、他のすべてのデバイスから管理者権限を外します。それらはメンバーとしてサインインしたままですが、リカバリーするまでサーバーの消去・移管・廃止はできません。デバイスの紛失・盗難時や、他の管理者を外したいときに使います。サーバーは次回のチェックインで切り替わります。",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "リカバリーには、認証アプリの 6 桁コード（またはリカバリーコード）と 24 時間の待機が必要です。",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "リカバリーにはリカバリー用の認証情報と、その後 3 日間の待機が必要です。他のデバイスに通知されますが、キャンセルはできません。",
   "Set up on {0}. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "{0} に設定しました。リカバリーコードは安全に保管してください。認証アプリを失ったとき、再びサインインできる唯一の手段です。",
   "A check outside your browser's password manager: anyone who breaks into it still needs a live code from your authenticator app to take over your account.": "ブラウザーのパスワードマネージャーの外にある確認です。そこに侵入されても、アカウントを乗っ取るには認証アプリの有効なコードが必要です。",
   "Print them or keep them in a password manager. Each works once. If you lose your authenticator, they're the only way back in.": "印刷するか、パスワードマネージャーに保管してください。各コードは 1 回だけ使えます。認証アプリを失ったとき、再びサインインできる唯一の手段です。",
@@ -4268,5 +4267,7 @@
   "Removes this device's local key. You'll need your cloud recovery passkey and your recovery passphrase, or your account key backup file, to come back. Continue?": "このデバイスのローカルキーを削除します。元に戻るには、クラウドのリカバリーパスキーとリカバリーパスフレーズ、またはアカウントキーのバックアップファイルが必要です。続行しますか？",
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.": "クラウドリカバリーは、アカウントキーの暗号化コピーを Flagship に保存します。開くには 2 つが必要です。ブラウザーまたはパスワード マネージャーが保管するパスキーと、設定時に決めるリカバリーパスフレーズです。新しいデバイスでは両方が必要です。Flagship が開くことはできません。",
   "Add a profile": "プロフィールを追加",
-  "Sign in to another account, create one, or join one with a code.": "別のアカウントにサインインするか、新しく作成するか、コードで参加します。"
+  "Sign in to another account, create one, or join one with a code.": "別のアカウントにサインインするか、新しく作成するか、コードで参加します。",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。"
 }

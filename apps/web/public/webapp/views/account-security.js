@@ -36,6 +36,7 @@ import { setupCloudRecovery, hasCloudRecovery } from "../lib/recovery.js";
 import { RESET_KEYS_COPY, runResetAccountKeys } from "../lib/resetAccountKeysUi.js";
 
 import { tr } from "../lib/i18n.js";
+import { listSeats } from "../lib/orgSeat.js";
 import { adminKeyCustody, custodyErrorText, isLockedKey, withAdminRoot } from "../lib/keyCustody.js";
 registerView("view-account-security");
 
@@ -114,7 +115,7 @@ function renderBadge() {
   const titleText = isMulti ? tr("Code protection is on") : tr("Single-device account");
   const explainer = isMulti
     ? tr("Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.")
-    : tr("Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.");
+    : tr("Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.");
   return `
     <div class="card" data-account-security-badge="${escapeHtml(state.accountType ?? "unknown")}">
       <div class="row">
@@ -237,6 +238,28 @@ function renderActions() {
   `;
 }
 
+/** Whether this browser holds a seat in an organisation: code protection is then shown up front. */
+function holdsOrgSeat() {
+  try {
+    return listSeats().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Code protection where it belongs (docs/multi-device.md "Code protection"): up front on an organisation, under
+ *  Advanced on a personal account, open while it is on. Exported for tests. */
+export function renderCodeProtection(inner, { org = holdsOrgSeat(), on = state.accountType === "multi", staged = !!(state.staged || state.recoveryCodes) } = {}) {
+  if (org) return inner;
+  return `
+    <details class="mt-3" data-account-security-advanced ${on || staged ? "open" : ""}>
+      <summary class="weight-600">${tr("Advanced")}</summary>
+      <p class="note small" data-account-security-advanced-note>${tr("Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.")}</p>
+      ${inner}
+    </details>
+  `;
+}
+
 /** Slice D — the owner-facing "Rotate admin key" control. Shown only when THIS
  *  device holds the admin master root (a non-admin device can't rotate); a
  *  non-admin device sees an explanatory note instead. */
@@ -322,10 +345,7 @@ async function renderAccountSecurity() {
     state.custody = getSession().adminRootSeed ? await adminKeyCustody().catch(() => null) : null;
     root.innerHTML = [
       renderBadge(),
-      renderExplainer(),
-      renderStagedSecret(),
-      renderRecoveryCodes(),
-      renderActions(),
+      renderCodeProtection([renderExplainer(), renderStagedSecret(), renderRecoveryCodes(), renderActions()].join("")),
       renderAdminKeyCustody(),
       renderRotateAdminRoot(),
       renderResetAccountKeys(),

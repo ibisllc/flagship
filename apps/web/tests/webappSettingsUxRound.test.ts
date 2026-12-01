@@ -79,7 +79,13 @@ describe("Account security", () => {
   it("keeps every fact in fewer words", () => {
     const src = read("views/account-security.js");
     expect(src).toContain("Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.");
-    expect(src).toContain("Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.");
+    expect(src).toContain("Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.");
+    expect(src).not.toContain("Recovery needs a recovery credential");
+    // Code protection: under Advanced on a personal account (open while it is on), up front with an org seat.
+    expect(src).toMatch(/export function renderCodeProtection\(inner, \{ org = holdsOrgSeat\(\)[\s\S]*if \(org\) return inner;[\s\S]*<details class="mt-3" data-account-security-advanced \$\{on \|\| staged \? "open" : ""\}>/);
+    expect(src).toContain("It's worth it if this account is used on shared or company devices.");
+    // The Turn on / Turn off buttons are disabled (dimmed) on a device that isn't an admin.
+    expect(src).toMatch(/data-account-security-enable-btn\s*\n\s*\$\{state\.busy \|\| !admin \? "disabled" : ""\}/);
     expect(src).toContain(
       "Makes a new admin key and removes admin from every other device. They stay signed in as members but can't wipe, transfer or decommission your servers until they recover.",
     );

@@ -10902,10 +10902,6 @@
     "en": "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.",
     "ctx": "webapp/views/account-security.js:98"
   },
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": {
-    "en": "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.",
-    "ctx": "webapp/views/account-security.js:99"
-  },
   "Set up on {0}. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": {
     "en": "Set up on {0}. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.",
     "ctx": "webapp/views/account-security.js:118"
@@ -17373,5 +17369,13 @@
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.": {
     "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your browser or password manager keeps, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.",
     "ctx": "webapp/index.html"
+  },
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": {
+    "en": "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.",
+    "ctx": "webapp/views/account-security.js:118"
+  },
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": {
+    "en": "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.",
+    "ctx": "webapp/views/account-security.js:257"
   }
 }
