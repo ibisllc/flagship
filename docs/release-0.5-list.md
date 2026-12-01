@@ -569,4 +569,5 @@ over once "let's start 0.5" is said.
   `./gradlew -Pflagship.releaseSmoke=true :app:connectedReleaseAndroidTest`: the R8 release APK (shipped rules, debug
   key, pinned libwebrtc) with only `WebRtcLibraryTest` (peer connection + frame crypto) and `ReleaseNativeSmokeTest`
   (CallSupport Ready, TURN responder open and answer, overlay QUIC library refusals); AGP minifies the test APK with
-  the app's mapping, and `proguard-release-smoke.pro` keeps only the entry points the test calls by name.
+  the app's mapping, and `proguard-release-smoke.pro` keeps only the entry points the test calls by name and the
+  libraries the test runner shares with the app (Kotlin, androidx.tracing: R8 drops what the app never calls).
