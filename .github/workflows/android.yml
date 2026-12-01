@@ -116,7 +116,7 @@ jobs:
           # org.jni_zero to R8 and every answered call crashed; the debug gym above cannot see that.
           script: |
             ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.flagshipserver.app.gym.GymEveryMergeTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/logcat.txt; grep -E "GYMTREE|AndroidRuntime" app/build/gym-logcat/logcat.txt | head -400; exit 1)
-            adb logcat -c && timeout 1200 ./gradlew --no-daemon -Pflagship.releaseSmoke=true :app:connectedReleaseAndroidTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/release-smoke-logcat.txt; grep -E "TestRunner|AndroidRuntime|DEBUG|libc|jni|webrtc|WebRtc|flagship|Quinn|Turn|ActivityManager: (Start|Force|Process)" app/build/gym-logcat/release-smoke-logcat.txt | tail -300; exit 1)
+            adb logcat -c && timeout 1200 ./gradlew --no-daemon -Pflagship.releaseSmoke=true -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000 :app:connectedReleaseAndroidTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/release-smoke-logcat.txt; grep -E "TestRunner|AndroidRuntime|DEBUG|libc|jni|webrtc|WebRtc|flagship|Quinn|Turn|ActivityManager: (Start|Force|Process)" app/build/gym-logcat/release-smoke-logcat.txt | tail -300; exit 1)
 
       - name: Upload the gym report
         if: failure()
