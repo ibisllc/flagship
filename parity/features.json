@@ -1326,7 +1326,7 @@
             ],
             [
               "apps/web/public/webapp/lib/connectAccount.js",
-              "export function readNameField"
+              "export function readConnectField"
             ]
           ]
         }
