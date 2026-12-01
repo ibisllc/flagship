@@ -12,7 +12,32 @@
 //
 // Env: PORT (8080), GATEWAY_URL (https://flagshipserver.com/api/ohttp/gateway),
 // ALLOWED_ORIGINS (comma list for browser CORS), PER_IP_PER_MINUTE (60).
+//
+// Community mode (docs/outbound-proxy.md "Community relays"; COMMUNITY.md): a
+// volunteer's relay also sets RELAY_URL (the URL it registered) and
+// OPERATOR_KEY_FILE (the operator key from `node register.mjs keygen`). It then
+// answers `.com`'s health challenge at /.well-known/flagship-ohttp-relay,
+// signed with that key, naming its gateway and the operator policy.
+import { createPrivateKey, sign as edSign } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+
+export const HEALTH_PATH = "/.well-known/flagship-ohttp-relay";
+export const RELAY_POLICY = "flagship/ohttp-relay-policy/v1";
+const PKCS8_ED25519_PREFIX = "302e020100300506032b657004220420";
+
+/** An Ed25519 private key from a 64-hex seed (the operator key file's one line). */
+export function operatorKeyFromSeedHex(seedHex) {
+  const hex = String(seedHex).trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error("the operator key file must hold 64 hex characters");
+  return createPrivateKey({ key: Buffer.from(PKCS8_ED25519_PREFIX + hex, "hex"), format: "der", type: "pkcs8" });
+}
+
+/** The signed health answer (`flagship/ohttp-relay-health/v1`). */
+export function healthAnswer({ url, challenge, gateway, at }, key) {
+  const bytes = Buffer.from(`flagship/ohttp-relay-health/v1|${url}|${challenge}|${gateway}|${RELAY_POLICY}|${at}`, "utf8");
+  return { v: 1, url, gateway, policy: RELAY_POLICY, at, sig: edSign(null, bytes, key).toString("hex") };
+}
 
 export const MAX_BODY = 64 * 1024;
 const REQ_TYPE = "message/ohttp-req";
@@ -30,6 +55,8 @@ export function relayConfigFromEnv(env = process.env) {
     ),
     perIpPerMinute: Number(env.PER_IP_PER_MINUTE ?? 60),
     timeoutMs: Number(env.TIMEOUT_MS ?? 20_000),
+    relayUrl: env.RELAY_URL ?? null,
+    operatorKey: env.OPERATOR_KEY_FILE ? operatorKeyFromSeedHex(readFileSync(env.OPERATOR_KEY_FILE, "utf8")) : null,
   };
 }
 
@@ -72,6 +99,14 @@ export function createRelay(cfg = relayConfigFromEnv(), deps = {}) {
   return createServer(async (req, res) => {
     res.setHeader("referrer-policy", "no-referrer");
     if (req.method === "GET" && req.url === "/healthz") return plain(res, 200, "ok");
+    if (req.method === "GET" && (req.url ?? "").split("?")[0] === HEALTH_PATH) {
+      if (!cfg.operatorKey || !cfg.relayUrl) return plain(res, 404, "not a community relay");
+      const challenge = new URL(req.url, "http://relay").searchParams.get("c") ?? "";
+      if (!/^[0-9a-f]{16,64}$/.test(challenge)) return plain(res, 400, "bad challenge");
+      const answer = healthAnswer({ url: cfg.relayUrl, challenge, gateway: cfg.gatewayUrl, at: (deps.now ?? Date.now)() }, cfg.operatorKey);
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify(answer));
+    }
     cors(req, res);
     if (req.method === "OPTIONS") {
       res.writeHead(req.headers.origin && cfg.allowedOrigins.has(req.headers.origin) ? 204 : 403);
@@ -114,5 +149,6 @@ export function createRelay(cfg = relayConfigFromEnv(), deps = {}) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const cfg = relayConfigFromEnv();
-  createRelay(cfg).listen(cfg.port, () => console.log(`ohttp relay (interim) on :${cfg.port} → ${cfg.gatewayUrl}`));
+  const kind = cfg.operatorKey && cfg.relayUrl ? `community, ${cfg.relayUrl}` : "interim";
+  createRelay(cfg).listen(cfg.port, () => console.log(`ohttp relay (${kind}) on :${cfg.port} → ${cfg.gatewayUrl}`));
 }
