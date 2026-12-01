@@ -13,6 +13,11 @@
 # And native debug symbols in the phone AAB (Play's crash reports): AGP
 # extracts them only when an Android NDK is installed (it needs objcopy);
 # without one it builds the AAB anyway, with no symbols and only a warning.
+# And JNI reach: every Java class the APK's native libraries name (libwebrtc,
+# the TURN responder, the overlay dialer) must still be in the release dex.
+# R8 cannot see a name a .so looks up (FindClass "org/webrtc/...", or the
+# class loader's "org.jni_zero.JniZero"); 0.4's first release build stripped
+# org.jni_zero and every answered call crashed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -54,6 +59,41 @@ check_reach() {
   fi
 }
 
+# A class a .so names, in either form: org/webrtc/PeerConnection or org.jni_zero.JniZero. Framework classes are not in
+# the app's dex.
+JNI_NAME_RE='\b(org|com|net|io|androidx)([./][a-z_][a-z0-9_]*)+[./][A-Z][A-Za-z0-9_$]*'
+JNI_FRAMEWORK_RE='^(java|javax|android|dalvik|sun|kotlin)/'
+
+check_jni() {
+  local module=$1 apk=$2 tmp names n missing=""
+  [ -f "$apk" ] || return 0
+  tmp=$(mktemp -d)
+  unzip -q -o "$apk" 'lib/*' 'classes*.dex' -d "$tmp" 2>/dev/null || true
+  if ! ls "$tmp"/lib/*/*.so >/dev/null 2>&1; then
+    rm -rf "$tmp"; echo "ok $module: no native libraries"; return 0
+  fi
+  # Plus the class of every statically bound native method: Java_com_x_Foo_bar (JNI name mangling: _1 is "_",
+  # _0xxxx a code point, an overload's signature after "__").
+  names=$({ cat "$tmp"/lib/*/*.so | LC_ALL=C grep -aoE "$JNI_NAME_RE" | tr . /
+            cat "$tmp"/lib/*/*.so | LC_ALL=C grep -aoE 'Java_[A-Za-z0-9_]+' | python3 -c '
+import re, sys
+for s in sys.stdin:
+    parts = re.split(r"_(?![0-3])", re.sub(r"__.*$", "", s.strip())[5:])
+    dec = lambda t: re.sub(r"_0([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), t).replace("_1", "_")
+    if len(parts) > 1: print("/".join(dec(p) for p in parts[:-1]))'
+          } | grep -vE "$JNI_FRAMEWORK_RE" | sort -u || true)
+  for n in $names; do
+    LC_ALL=C grep -aqF "L$n;" "$tmp"/classes*.dex || missing+="$n"$'\n'
+  done
+  rm -rf "$tmp"
+  if [ -n "$missing" ]; then
+    echo "FAIL $module: native code looks up classes R8 removed or renamed (add -keep rules in $module/proguard-rules.pro):"
+    printf '%s' "$missing" | sed 's/^/  /'; fail=1
+  else
+    echo "ok $module: every class the native libraries name is in the release dex ($(printf '%s\n' $names | grep -c .) names)"
+  fi
+}
+
 check_symbols() {
   local aab=$1
   [ -f "$aab" ] || return 0
@@ -67,6 +107,7 @@ check_symbols() {
 
 check_module app app/build/tmp/kotlin-classes/release app/build/outputs/apk/release/app-release.apk
 check_reach app/build/outputs/apk/release/app-release.apk
+check_jni app app/build/outputs/apk/release/app-release.apk
 check_symbols app/build/outputs/bundle/release/app-release.aab
 check_module wear wear/build/tmp/kotlin-classes/release wear/build/outputs/apk/release/wear-release.apk
 exit $fail
