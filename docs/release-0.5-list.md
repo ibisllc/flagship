@@ -245,9 +245,12 @@ over once "let's start 0.5" is said.
   title on iPhone and iPad in every language, and its chat has no credits line for that reason.
 
 - **Store art: an iPhone Duo set** (asked 2026-11-27 by the store session). App Store 1.4 still carries five
-  English 0.3-era `APP_IPHONE_DUO` shots, and the pack has no Duo class. Add `appstore/iphone-duo/<locale>/` at the
-  Duo's screenshot size, in all 7 languages, to the capture plan and `render.mjs`; the uploader maps it to
-  `APP_IPHONE_DUO` (03c91d730). Render it with the 0.5 build, together with slide 08's title.
+  English 0.3-era `APP_IPHONE_DUO` shots. Pipeline done 2026-12-01 on `release/0.5`: class `iphone-duo` (2853 × 2007
+  landscape, the open Duo's inner display, the size App Store Connect took for the 0.3 set) in `store/store.json`,
+  the capture plan, `capture-ios.sh` (`--device iphone-duo`; open the Duo in Device Hub when asked) and
+  `StoreCaptureTests` (wide layout), and the uploader maps it to `APP_IPHONE_DUO` (so an upload refuses a pack
+  without it). `render.mjs check --release` names a missing set in one line. Left: capture and render it with the 0.5
+  build, together with slide 08's title. `main`'s uploader (the store session's) has no Duo mapping yet.
 
 - **SHIP BLOCKER: a real-device call matrix on the VP8/Opus-only libwebrtc.** release/0.5 pins
   `libwebrtc-157-46563525458` (`d0d6f47b3`: the app-shrink build plus Android's overlay QUIC library), and the full

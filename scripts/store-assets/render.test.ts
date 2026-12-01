@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { plan, pngSize, shipped, strings } from "./render.mjs";
+import { checkOutputs, plan, pngSize, shipped, strings } from "./render.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const config = JSON.parse(fs.readFileSync(path.join(ROOT, "store/store.json"), "utf8"));
@@ -53,6 +53,31 @@ describe("store art plan", () => {
     for (const j of de) expect(!!j.inset, `${j.cls} ${j.id}`).toBe(j.id === "01" && !["wear", "watch-ultra"].includes(j.cls));
     expect(de.find((j: { id: string }) => j.id === "01")?.inset?.wanted).toMatch(/store\/captures\/voici\/de\/browser\/01\.png$/);
     expect(de.find((j: { id: string }) => j.id === "feature")?.capture?.wanted).toMatch(/store\/captures\/android\/de\/phone\/01\.png$/);
+  });
+
+  it("plans the open iPhone Duo set (App Store APP_IPHONE_DUO) in every shipped language, landscape", () => {
+    for (const l of shipped()) {
+      const duo = plan(l.code).filter((j: { cls: string }) => j.cls === "iphone-duo");
+      expect(duo.map((j: { id: string }) => j.id)).toEqual(["01", "02", "03", "04", "05", "06", "08"]);
+      for (const j of duo) {
+        expect([j.w, j.h, j.store, j.device, j.template]).toEqual([2853, 2007, "appstore", "iphone-duo", "tablet"]);
+        expect(j.file).toContain(path.join("store/out/appstore", l.code, "iphone-duo"));
+        if (j.capture) expect(j.capture.wanted).toContain(path.join("store/captures/ios", l.code, "iphone-duo"));
+      }
+    }
+    expect(config.captureSize["ios/iphone-duo"]).toEqual([2853, 2007]);
+    const slide = fs.readFileSync(path.join(ROOT, "store/templates/slide.js"), "utf8");
+    expect(slide).toMatch(/"iphone-duo": \{ bezel/);
+  });
+
+  it("the release check names a missing class as one line with its size, not one line per image", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "store-"));
+    const manifestFile = path.join(dir, "manifest.json");
+    fs.writeFileSync(manifestFile, JSON.stringify({ files: [] }));
+    const { problems } = checkOutputs({ release: true, manifestFile });
+    const duo = problems.filter((p: string) => p.includes("iphone-duo"));
+    expect(duo).toEqual(["appstore/iphone-duo (2853 x 2007): not rendered, the whole set is missing: node scripts/store-assets/render.mjs --class iphone-duo"]);
+    expect(problems).toHaveLength(config.classes.length);
   });
 
   it("reads a PNG's size from its header", () => {
