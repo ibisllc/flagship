@@ -87,6 +87,8 @@ import type {
   LlmPromoUsageRecord,
   LuksKeyStorage,
   MarketplaceListingRecord,
+  MarketplaceReportReason,
+  MarketplaceReportRecord,
   MarketplaceSearchQuery,
   MarketplaceStorage,
   PushTokenRecord,
@@ -3493,6 +3495,8 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
   constructor(private readonly db: D1Database) {}
 
   async upsert(rec: MarketplaceListingRecord): Promise<void> {
+    // The handler decides the scan columns (kept for the same bundle, cleared for a new one); a takedown is never
+    // written here, so a republish cannot undo it.
     await this.db
       .prepare(
         `INSERT INTO marketplace_listings (
@@ -3500,8 +3504,8 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
            canonical_url, manifest_hash_hex, manifest_json, screenshot_keys_json, status,
            scan_grade, scan_report_key, scan_completed_at, featured_until,
            rank_score, install_count, public_distribution, listed_at, updated_at,
-           irk_signature_hex
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           irk_signature_hex, bundle_sha256_hex, bundle_tree_digest, bundle_bytes
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(creator, slug) DO UPDATE SET
            name=excluded.name,
            tagline=excluded.tagline,
@@ -3513,9 +3517,15 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
            manifest_json=excluded.manifest_json,
            screenshot_keys_json=excluded.screenshot_keys_json,
            status=excluded.status,
+           scan_grade=excluded.scan_grade,
+           scan_report_key=excluded.scan_report_key,
+           scan_completed_at=excluded.scan_completed_at,
            public_distribution=excluded.public_distribution,
            updated_at=excluded.updated_at,
-           irk_signature_hex=excluded.irk_signature_hex`,
+           irk_signature_hex=excluded.irk_signature_hex,
+           bundle_sha256_hex=excluded.bundle_sha256_hex,
+           bundle_tree_digest=excluded.bundle_tree_digest,
+           bundle_bytes=excluded.bundle_bytes`,
       )
       .bind(
         rec.creator, rec.slug, rec.name, rec.tagline, rec.descriptionMd,
@@ -3526,6 +3536,7 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
         rec.featuredUntil ?? null,
         rec.rankScore, rec.installCount, rec.publicDistribution ? 1 : 0,
         rec.listedAt, rec.updatedAt, rec.irkSignatureHex,
+        rec.bundleSha256Hex ?? null, rec.bundleTreeDigest ?? null, rec.bundleBytes ?? null,
       )
       .run();
   }
@@ -3541,14 +3552,15 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
   async search(q: MarketplaceSearchQuery): Promise<MarketplaceListingRecord[]> {
     const limit = Math.min(q.limit ?? 30, 100);
     const offset = q.offset ?? 0;
-    const wheres: string[] = [`status = 'listed'`];
+    const wheres: string[] = [`status = 'listed'`, `taken_down_at IS NULL`, `bundle_sha256_hex IS NOT NULL`];
     const args: unknown[] = [];
     if (q.category) {
       wheres.push(`category = ?`);
       args.push(q.category);
     }
     if (q.verifiedOnly) {
-      wheres.push(`scan_grade IS NOT NULL`);
+      // "Verified" means scanned and passed well, not merely scanned (an F is scanned too).
+      wheres.push(`scan_grade IN ('A', 'B')`);
     }
     if (q.text) {
       wheres.push(`(name LIKE ? OR tagline LIKE ? OR tags_csv LIKE ?)`);
@@ -3592,14 +3604,15 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
     grade: "A" | "B" | "C" | "D" | "F",
     reportKey: string,
     completedAt: number,
+    bundleSha256Hex: string,
   ): Promise<boolean> {
     const r = await this.db
       .prepare(
         `UPDATE marketplace_listings
            SET scan_grade = ?, scan_report_key = ?, scan_completed_at = ?, updated_at = ?
-         WHERE creator = ? AND slug = ?`,
+         WHERE creator = ? AND slug = ? AND bundle_sha256_hex = ?`,
       )
-      .bind(grade, reportKey, completedAt, Date.now(), creator, slug)
+      .bind(grade, reportKey, completedAt, Date.now(), creator, slug, bundleSha256Hex)
       .run();
     const meta = (r as { meta?: { changes?: number } }).meta;
     return meta?.changes === undefined ? true : meta.changes > 0;
@@ -3608,7 +3621,7 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
     const result = await this.db
       .prepare(
         `SELECT * FROM marketplace_listings
-           WHERE status = 'listed'
+           WHERE status = 'listed' AND taken_down_at IS NULL AND bundle_sha256_hex IS NOT NULL
              AND (scan_completed_at IS NULL OR scan_completed_at < ?)
          ORDER BY scan_completed_at ASC NULLS FIRST, listed_at ASC`,
       )
@@ -3628,6 +3641,73 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
       .all<RawMarketplaceRow>();
     return (result.results ?? []).map(rowToRecord);
   }
+  async setTakedown(creator: string, slug: string, at: number | null, reason: string | null): Promise<boolean> {
+    const r = await this.db
+      .prepare(`UPDATE marketplace_listings SET taken_down_at = ?, takedown_reason = ?, updated_at = ? WHERE creator = ? AND slug = ?`)
+      .bind(at, reason, Date.now(), creator, slug)
+      .run();
+    return (r.meta?.changes ?? 0) > 0;
+  }
+
+  async addReport(rec: MarketplaceReportRecord): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO marketplace_reports (report_id, creator, slug, bundle_sha256_hex, reason, note, reporter_hash, created_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .bind(rec.reportId, rec.creator, rec.slug, rec.bundleSha256Hex ?? null, rec.reason, rec.note, rec.reporterHash, rec.createdAt)
+      .run();
+  }
+
+  async countOpenReporters(creator: string, slug: string, bundleSha256Hex: string | null): Promise<number> {
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(DISTINCT reporter_hash) AS n FROM marketplace_reports
+           WHERE creator = ? AND slug = ? AND resolved_at IS NULL AND (bundle_sha256_hex IS ? OR bundle_sha256_hex = ?)`,
+      )
+      .bind(creator, slug, bundleSha256Hex, bundleSha256Hex)
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  async listReports(q: { creator?: string; slug?: string; openOnly?: boolean; limit?: number }): Promise<MarketplaceReportRecord[]> {
+    const wheres: string[] = [];
+    const args: unknown[] = [];
+    if (q.creator) { wheres.push(`creator = ?`); args.push(q.creator); }
+    if (q.slug) { wheres.push(`slug = ?`); args.push(q.slug); }
+    if (q.openOnly) wheres.push(`resolved_at IS NULL`);
+    const where = wheres.length ? `WHERE ${wheres.join(" AND ")}` : "";
+    args.push(Math.min(q.limit ?? 100, 500));
+    const result = await this.db
+      .prepare(`SELECT * FROM marketplace_reports ${where} ORDER BY created_at ASC LIMIT ?`)
+      .bind(...args)
+      .all<RawMarketplaceReportRow>();
+    return (result.results ?? []).map((r) => ({
+      reportId: r.report_id,
+      creator: r.creator,
+      slug: r.slug,
+      ...(r.bundle_sha256_hex ? { bundleSha256Hex: r.bundle_sha256_hex } : {}),
+      reason: r.reason as MarketplaceReportReason,
+      note: r.note,
+      reporterHash: r.reporter_hash,
+      createdAt: r.created_at,
+      ...(r.resolved_at != null ? { resolvedAt: r.resolved_at } : {}),
+      ...(r.resolution ? { resolution: r.resolution as "dismissed" | "taken-down" } : {}),
+    }));
+  }
+
+  async resolveReports(creator: string, slug: string, resolution: "dismissed" | "taken-down", at: number): Promise<number> {
+    const r = await this.db
+      .prepare(`UPDATE marketplace_reports SET resolved_at = ?, resolution = ? WHERE creator = ? AND slug = ? AND resolved_at IS NULL`)
+      .bind(at, resolution, creator, slug)
+      .run();
+    return r.meta?.changes ?? 0;
+  }
+}
+
+interface RawMarketplaceReportRow {
+  report_id: string; creator: string; slug: string; bundle_sha256_hex: string | null; reason: string; note: string;
+  reporter_hash: string; created_at: number; resolved_at: number | null; resolution: string | null;
 }
 
 interface RawMarketplaceRow {
@@ -3640,6 +3720,8 @@ interface RawMarketplaceRow {
   rank_score: number; install_count: number; public_distribution: number;
   listed_at: number; updated_at: number; irk_signature_hex: string;
   price_usd_cents: number | null;
+  bundle_sha256_hex?: string | null; bundle_tree_digest?: string | null; bundle_bytes?: number | null;
+  taken_down_at?: number | null; takedown_reason?: string | null;
 }
 
 function rowToRecord(r: RawMarketplaceRow): MarketplaceListingRecord {
@@ -3667,6 +3749,11 @@ function rowToRecord(r: RawMarketplaceRow): MarketplaceListingRecord {
     listedAt: r.listed_at,
     updatedAt: r.updated_at,
     irkSignatureHex: r.irk_signature_hex,
+    ...(r.bundle_sha256_hex ? { bundleSha256Hex: r.bundle_sha256_hex } : {}),
+    ...(r.bundle_tree_digest ? { bundleTreeDigest: r.bundle_tree_digest } : {}),
+    ...(r.bundle_bytes != null ? { bundleBytes: r.bundle_bytes } : {}),
+    ...(r.taken_down_at != null ? { takenDownAt: r.taken_down_at } : {}),
+    ...(r.takedown_reason ? { takedownReason: r.takedown_reason } : {}),
   };
 }
 

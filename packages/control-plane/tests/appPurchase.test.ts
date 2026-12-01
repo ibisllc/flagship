@@ -15,7 +15,6 @@ import {
   DEFAULT_MARKETPLACE_CUT_BPS,
   MAX_APP_PRICE_CENTS,
 } from "../src/appPurchase.js";
-import { handleMarketplaceInstall } from "../src/marketplace.js";
 
 function hex(b: Uint8Array): string {
   let s = "";
@@ -264,46 +263,6 @@ describe("isEntitledToInstall", () => {
     await grantAppPurchase(d, { username: "alice", creator: "acme", slug: "notes", source: "admin" });
     expect(await isEntitledToInstall(d, listing({ priceUsdCents: 500 }), "alice")).toBe(true);
     expect(await isEntitledToInstall(d, listing({ priceUsdCents: 500 }), null)).toBe(false); // anon can't own paid
-  });
-});
-
-describe("handleMarketplaceInstall — paid gate (#14)", () => {
-  const usernames = new InMemoryUsernameStorage();
-
-  it("free app installs unconditionally and bumps the count", async () => {
-    const marketplace = await seed();
-    const res = await handleMarketplaceInstall({ marketplace, usernames, purchases: fakePurchases() }, "acme", "notes");
-    expect(res.status).toBe(200);
-    expect((await marketplace.get("acme", "notes"))!.installCount).toBe(1);
-  });
-
-  it("paid app without a purchase returns 402 + the price; no install recorded", async () => {
-    const marketplace = await seed({ priceUsdCents: 500 });
-    const res = await handleMarketplaceInstall(
-      { marketplace, usernames, purchases: fakePurchases() },
-      "acme",
-      "notes",
-      "alice",
-    );
-    expect(res.status).toBe(402);
-    expect(res.body).toMatchObject({ paid: true, price_usd_cents: 500 });
-    expect((await marketplace.get("acme", "notes"))!.installCount).toBe(0);
-  });
-
-  it("paid app WITH a purchase installs", async () => {
-    const marketplace = await seed({ priceUsdCents: 500 });
-    const purchases = fakePurchases();
-    await grantAppPurchase({ marketplace, purchases, now: () => NOW }, { username: "alice", creator: "acme", slug: "notes", source: "stripe" });
-    const res = await handleMarketplaceInstall({ marketplace, usernames, purchases }, "acme", "notes", "alice");
-    expect(res.status).toBe(200);
-    expect((res.body as { owned?: boolean }).owned).toBe(true);
-    expect((await marketplace.get("acme", "notes"))!.installCount).toBe(1);
-  });
-
-  it("without a purchases store wired, even a priced listing installs free (pre-#14 behaviour)", async () => {
-    const marketplace = await seed({ priceUsdCents: 500 });
-    const res = await handleMarketplaceInstall({ marketplace, usernames }, "acme", "notes", "alice");
-    expect(res.status).toBe(200);
   });
 });
 

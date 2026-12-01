@@ -53,3 +53,4 @@ export * from "./certRevocation.js";
 export * from "./customDomainCert.js";
 export * from "./podBinding.js";
 export * from "./marketplace.js";
+export * from "./marketplaceBundle.js";

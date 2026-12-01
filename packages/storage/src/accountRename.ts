@@ -137,6 +137,7 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   // An app's id is `<creator>--<slug>` and immutable; payouts follow it.
   ["marketplace_listings", "creator", "app ids embed the creator and are immutable"],
   ["marketplace_installs", "creator", "app ids embed the creator and are immutable"],
+  ["marketplace_reports", "creator", "reports name a listing, whose creator is immutable"],
   ["app_purchases", "creator", "app ids embed the creator and are immutable"],
   ["app_sales", "creator_account", "app ids embed the creator and are immutable"],
 ];

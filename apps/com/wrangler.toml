@@ -282,6 +282,13 @@ bucket_name = "flagship-relay-feed"
 binding = "VOICI"
 bucket_name = "flagship-voici"
 
+# Marketplace app bundles (docs/marketplace.md; apps/com/src/controlPlaneRoutes.ts): each listing's code, under
+# bundles/<creator>/<slug>/<sha256>.json.gz; deleted on a delist or takedown. Private (no public domain). Create once:
+#   npx wrangler r2 bucket create flagship-marketplace
+[[r2_buckets]]
+binding = "MARKETPLACE_BUNDLES"
+bucket_name = "flagship-marketplace"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "flagship-state"
