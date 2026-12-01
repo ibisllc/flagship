@@ -208,13 +208,20 @@ MARKETPLACE = "off"
 # vault routes; anything else answers them 404 `vault-off`. Bucket: VAULT_S3_ENDPOINT, VAULT_S3_BUCKET, VAULT_S3_REGION,
 # VAULT_S3_STYLE here; secrets VAULT_S3_ACCESS_KEY_ID, VAULT_S3_SECRET_ACCESS_KEY and VAULT_INCLUDED_KEYS (the
 # included-space token keys, scripts/voucher-key.mjs format, never a voucher key).
-VAULT = "off"
+VAULT = "on"
 # The bucket: Cloudflare R2 (created 2026-12-01). Backblaze B2 costs less per TB at scale; moving later is a bucket copy
-# and these four lines. The access key (an R2 API token scoped to this bucket) is the only thing left before "on".
+# and these four lines. GYM BRANCH (gym-0.5): on for the vault-cluster group; the access key pair and
+# VAULT_INCLUDED_KEYS are secrets (VAULT_S3_ENDPOINT stays a plain var, never a secret).
 VAULT_S3_ENDPOINT = "https://c6f37910728c3e14fee8c81af35c1d98.r2.cloudflarestorage.com"
 VAULT_S3_BUCKET = "flagship-vault-gym"
 VAULT_S3_REGION = "auto"
 VAULT_S3_STYLE = "path"
+# GYM BRANCH (gym-0.5): community OHTTP relays on (the ohttp-community group), a relay listed after one passed check
+# instead of a day, and the admin key's recovery wait a minute instead of 3 days (key-rotation). gymSeams05.ts reads
+# the two GYM_* values only under the gym apex.
+OHTTP_COMMUNITY = "on"
+GYM_OHTTP_COMMUNITY_LIST_AFTER_ONE_PASS = "1"
+GYM_ADMIN_ROOT_RECOVERY_WAIT_MS = "60000"
 # Vouchers (docs/payments-privacy-and-rails.md "As built"): the gym hands out free test vouchers (30 at a time) so the
 # apps' Plan screens can be driven end to end. Production never sets this. Needs the VOUCHER_SIGNING_KEYS secret
 # (node scripts/voucher-key.mjs new <file>).

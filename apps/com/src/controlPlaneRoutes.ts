@@ -8,6 +8,7 @@
  * @flagship/control-plane and are runtime-agnostic.
  */
 
+import { gymAdminRootRecoveryWaitMs } from "./gymSeams05.js";
 import { handleVaultRoute, isVaultPath, vaultIncludedKeys, vaultOn, vaultRedeemDeps, type VaultEnv } from "./vaultRoutes.js";
 import { appRunningCheck } from "./voiciNamesCron.js";
 import { ohttpPublicConfigWithCommunity } from "./ohttpRoutes.js";
@@ -3142,6 +3143,8 @@ export async function tryControlPlane(
       auditEvents: storage.auditEvents,
       ...(fanout ? { pushFanout: fanout } : {}),
       ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+      // GYM BRANCH: the gym Worker's shortened wait (gymSeams05.ts; undefined off the gym apex).
+      ...(gymAdminRootRecoveryWaitMs(env) ? { waitMs: gymAdminRootRecoveryWaitMs(env) } : {}),
     };
     const u = decodeURIComponent(m[1]!);
     const act = m[2];
