@@ -28,6 +28,88 @@
       "signature": "8cb78f3bf9f6fa34929471262fce8cfa8842832c0d85192823425f72d0ffb10fdf111342ddaf8b99feaa97d1c911791d258a06a09b8a7860285bbcb55b7e4202"
     }
   ],
+  "casesV2": [
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "cluster",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1800000000000,
+      "v": 2,
+      "vault": false,
+      "canonical": "flagship/backup-policy/v2|home.harry.flagship.services|cluster|0|0|1800000000000",
+      "signature": "261c32888d4d51dea623cf10a3c2fd4538ecc5890f9e8ae1e3f9f69c5a6c997df40848375438add65aeb6b99aaae8a3548b652f7faa8e6d061d048462c347e06"
+    },
+    {
+      "serverDomain": "home2.harry.flagship.services",
+      "policy": "cluster",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1800000000001,
+      "v": 2,
+      "vault": true,
+      "canonical": "flagship/backup-policy/v2|home2.harry.flagship.services|cluster|0|1|1800000000001",
+      "signature": "9b45792b1fd6291b3db1e564b5c55fe6cd6148daf669c34f39602297624b176d1d0fd6ce8239f59713d86343e608a01ae9fec85f9671ebcc1a7d139600d27809"
+    },
+    {
+      "serverDomain": "lab.harry.flagship.services",
+      "policy": "phone",
+      "phoneReserveBytes": 8589934592,
+      "issuedAt": 1800000000002,
+      "v": 2,
+      "vault": true,
+      "canonical": "flagship/backup-policy/v2|lab.harry.flagship.services|phone|8589934592|1|1800000000002",
+      "signature": "aaed39aa044628ef90470cb48c8d9b83a96fcab24df6a57a52f60ba10fa83c6bf7c84523dbaaaad3d7d853e0c9823ebb05db970e8a5c97e2956e3da3cc597807"
+    },
+    {
+      "serverDomain": "lab.harry.flagship.services",
+      "policy": "none",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1800000000003,
+      "v": 2,
+      "vault": true,
+      "canonical": "flagship/backup-policy/v2|lab.harry.flagship.services|none|0|1|1800000000003",
+      "signature": "704ae6c12ace60ab1ad4c2abbe71830d9408c407a6d1452c2efd6f517013caa4c967ab4ed30fde0f03dc832312ef72500803843238c1b69436c6ffd9ab3fe901"
+    }
+  ],
+  "aboutV2": "flagship/backup-policy/v2 (docs/plans-and-backup-offer.md §10.2): tag|serverDomain|policy|phoneReserveBytes|vault (0 or 1)|issuedAt; policy also cluster. The apps sign v1 unless the policy is cluster or the vault is on.",
+  "invalidV2": [
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "cluster",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1
+    },
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "none",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1,
+      "vault": true
+    },
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "cluster",
+      "phoneReserveBytes": 5,
+      "issuedAt": 1,
+      "v": 2,
+      "vault": false
+    },
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "cloud",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1,
+      "v": 2,
+      "vault": false
+    },
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "policy": "none",
+      "phoneReserveBytes": 0,
+      "issuedAt": 1,
+      "v": 3,
+      "vault": false
+    }
+  ],
   "invalid": [
     {
       "serverDomain": "",

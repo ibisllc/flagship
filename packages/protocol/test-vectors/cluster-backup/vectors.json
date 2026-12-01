@@ -1,0 +1,153 @@
+{
+  "about": "Cluster backup (docs/plans-and-backup-offer.md §10.3; protocol clusterBackup.ts). Placement score = SHA-256 hex of flagship/cluster-placement/v1|<source>|<holder> (both lowercased), highest first, the source never a holder. Frames are signed by the source's box key.",
+  "boxSeedHex": "0909090909090909090909090909090909090909090909090909090909090909",
+  "boxPub": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+  "frames": [
+    {
+      "op": "offer",
+      "from": "home.harry.flagship.services",
+      "to": "home2.harry.flagship.services",
+      "archiveId": "0123456789abcdef0123456789abcdef",
+      "offset": 0,
+      "bodySha256": "81114ea2fe2be38706cf76992602f5b9694b21ce59afdccc08c9636703745c55",
+      "issuedAt": 1800000000000,
+      "canonical": "flagship/cluster-backup-frame/v1|offer|home.harry.flagship.services|home2.harry.flagship.services|0123456789abcdef0123456789abcdef|0|81114ea2fe2be38706cf76992602f5b9694b21ce59afdccc08c9636703745c55|1800000000000",
+      "signature": "cda96d220ef9bac8f4027efbabe0b79d9eae2419019017cf14bcf1d28939fa3bed145aa399a92be874bcbce48b0cf9eb5b4dfd83069c5576699ad003cc43360c"
+    },
+    {
+      "op": "put",
+      "from": "home.harry.flagship.services",
+      "to": "home2.harry.flagship.services",
+      "archiveId": "0123456789abcdef0123456789abcdef",
+      "offset": 8388608,
+      "bodySha256": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      "issuedAt": 1800000000001,
+      "canonical": "flagship/cluster-backup-frame/v1|put|home.harry.flagship.services|home2.harry.flagship.services|0123456789abcdef0123456789abcdef|8388608|039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81|1800000000001",
+      "signature": "9f81474e8cded8f687afba28cf1242bcbbcfc970c6f9dfff076fc58e61cdf770b9b0fd2cc621c84c7ba0a3b333d1e3e5890fa7ce17085c844056db52351bc102"
+    },
+    {
+      "op": "release",
+      "from": "home.harry.flagship.services",
+      "to": "home2.harry.flagship.services",
+      "archiveId": "",
+      "offset": 0,
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "issuedAt": 1800000000002,
+      "canonical": "flagship/cluster-backup-frame/v1|release|home.harry.flagship.services|home2.harry.flagship.services||0|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|1800000000002",
+      "signature": "3588cb842fbcf784bfbb5a3da6e177ddf7fbc1cd7b51feb288a2299cf57a20d0ac4df0501afc054a0a49a36641f2b3cd1ca97cbc727b5b0dd14dcf9a8e822f0e"
+    }
+  ],
+  "placement": [
+    {
+      "source": "home.harry.flagship.services",
+      "scores": [
+        {
+          "holder": "home2.harry.flagship.services",
+          "score": "670691d79d22bbe113b6c09206e51abeeacdab7d2ec362bc724b26e38040b82f"
+        },
+        {
+          "holder": "lab.harry.flagship.services",
+          "score": "30e448abb977353515006fdccb89ccd6cb87a174a14365c069afdde54278e943"
+        },
+        {
+          "holder": "cabin.harry.flagship.services",
+          "score": "7c292d03e9eb394b05db59b41e0dfaff2b20a4e773d3d673f2d402c7f8382b6a"
+        }
+      ],
+      "holders": [
+        "cabin.harry.flagship.services",
+        "home2.harry.flagship.services",
+        "lab.harry.flagship.services"
+      ]
+    },
+    {
+      "source": "home2.harry.flagship.services",
+      "scores": [
+        {
+          "holder": "home.harry.flagship.services",
+          "score": "dd180c07d1f172f672439360beffd43f72ff7812da443bf69ad347c16eb54c12"
+        },
+        {
+          "holder": "lab.harry.flagship.services",
+          "score": "2a59472ba74722749290925630b5398f958c20cbcaab0fc343f8eb2fbf2d5c58"
+        },
+        {
+          "holder": "cabin.harry.flagship.services",
+          "score": "15190f046973aabf24b4bb4dfd3111c53d62315e627fc990100b7b1cfb85e7e1"
+        }
+      ],
+      "holders": [
+        "home.harry.flagship.services",
+        "lab.harry.flagship.services",
+        "cabin.harry.flagship.services"
+      ]
+    },
+    {
+      "source": "lab.harry.flagship.services",
+      "scores": [
+        {
+          "holder": "home.harry.flagship.services",
+          "score": "f31d611b116d5d2d06b30a91e88db7d3f11ab1ca177f45ccb90d23acee7765b4"
+        },
+        {
+          "holder": "home2.harry.flagship.services",
+          "score": "c7c60de05c10a10546240fe337ad74f4859b271138772a2e8b2920f918d61806"
+        },
+        {
+          "holder": "cabin.harry.flagship.services",
+          "score": "e1c61671287614c65462cd283a7441c23354111e58a74990729780a796bed643"
+        }
+      ],
+      "holders": [
+        "home.harry.flagship.services",
+        "cabin.harry.flagship.services",
+        "home2.harry.flagship.services"
+      ]
+    },
+    {
+      "source": "cabin.harry.flagship.services",
+      "scores": [
+        {
+          "holder": "home.harry.flagship.services",
+          "score": "8316e23022ce4fdac70d3e888abad95757644776ff21c0a098a7e24c6d703d82"
+        },
+        {
+          "holder": "home2.harry.flagship.services",
+          "score": "67bed11af96e42c867aa8f354f6c2e30f398ae740e3b3a3f4965933cd4b11ab0"
+        },
+        {
+          "holder": "lab.harry.flagship.services",
+          "score": "098131cf310e4dc55999daca101fe7d79e7b02b9ec28f97aa0503c3e07b7c76c"
+        }
+      ],
+      "holders": [
+        "home.harry.flagship.services",
+        "home2.harry.flagship.services",
+        "lab.harry.flagship.services"
+      ]
+    }
+  ],
+  "members": [
+    {
+      "tier": "free",
+      "members": []
+    },
+    {
+      "tier": "hobby",
+      "members": [
+        "home.harry.flagship.services",
+        "home2.harry.flagship.services",
+        "lab.harry.flagship.services"
+      ]
+    },
+    {
+      "tier": "maker",
+      "members": [
+        "home.harry.flagship.services",
+        "home2.harry.flagship.services",
+        "lab.harry.flagship.services",
+        "cabin.harry.flagship.services"
+      ]
+    }
+  ]
+}

@@ -48,6 +48,19 @@
       "trialDays": 30,
       "batchMinUnits": 100,
       "batchMaxUnits": 5000
+    },
+    "vault": {
+      "blockGb": 50,
+      "blockUnits": 1,
+      "tbBlocks": 20,
+      "tbBlockUnits": 12,
+      "includedBlocks": {
+        "pro": 1,
+        "pro-max": 4
+      },
+      "maxBlocks": 2000,
+      "readOnlyDays": 30,
+      "deleteAfterDays": 60
     }
   },
   "unitMs": {

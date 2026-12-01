@@ -1,0 +1,228 @@
+{
+  "about": "Flagship Vault (docs/plans-and-backup-offer.md §10.4; protocol vault.ts). vaultId = first 16 bytes of HKDF-SHA256(UMK seed, salt empty, info flagship/vault-id/v1); owner key = Ed25519 seed HKDF(UMK, flagship/vault-owner-key/v1); slot = first 16 bytes of HKDF(UMK, flagship/vault-slot/v1|<lowercased serverDomain>). Regenerate: npx tsx packages/protocol/tests/genVaultVectors.ts",
+  "umkSeedHex": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+  "vaultId": "eb4329e80d3dded11c910e0f97100437",
+  "ownerPub": "f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687",
+  "slots": [
+    {
+      "serverDomain": "home.harry.flagship.services",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd"
+    },
+    {
+      "serverDomain": "Home2.Harry.flagship.services",
+      "slot": "608a50b7d2881c031f8aa281c6c0fca3"
+    }
+  ],
+  "writerSeedHex": "0707070707070707070707070707070707070707070707070707070707070707",
+  "writerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "open": {
+    "vaultId": "eb4329e80d3dded11c910e0f97100437",
+    "ownerPub": "f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687",
+    "issuedAt": 1800000000000,
+    "canonical": "flagship/vault-open/v1|eb4329e80d3dded11c910e0f97100437|f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687|1800000000000",
+    "signature": "bc760f5016664de58a46eed6b0b54afd06f6712799d31a96114dbcf9bb0cf1904d9608d3ee0ebb92ddb746ccf48b6bd2a3387d9e25369a775ef97717efe00400"
+  },
+  "writer": {
+    "vaultId": "eb4329e80d3dded11c910e0f97100437",
+    "slot": "2b6f044345ee6bafe80f09b0437332dd",
+    "writerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "issuedAt": 1800000000001,
+    "canonical": "flagship/vault-writer/v1|eb4329e80d3dded11c910e0f97100437|2b6f044345ee6bafe80f09b0437332dd|ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|1800000000001",
+    "signature": "f88ed9077a2f884a8c35900d8777c699c14ee380fb57099203563b657c6b2f390454f9a7becc9d22f486ddb9d143ccb78c2d45f555154a678ec71933eb536a0d"
+  },
+  "requests": [
+    {
+      "by": "writer",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "status",
+      "slot": "",
+      "object": "",
+      "arg": "",
+      "issuedAt": 1800000000002,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|status||||1800000000002",
+      "signature": "08b92494f0f9c93fadfb11b096e3faf8486062d1648b31a8b6f655a9fad7eeff2781d6a08f91b4f84d84e0df8fde03c36db3ebb861ec0346a5ecfb6ef718d506"
+    },
+    {
+      "by": "writer",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "upload-start",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "134217728",
+      "issuedAt": 1800000000003,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|upload-start|2b6f044345ee6bafe80f09b0437332dd|0123456789abcdef0123456789abcdef|134217728|1800000000003",
+      "signature": "7196754814954f9209ae47741bc4767b3e16621e08047f36f47e1a9b02e396338c712dd981006dc8767494ac4109b70a609071b30f3fd628ec0adf5cae672205"
+    },
+    {
+      "by": "writer",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "upload-part",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "2",
+      "issuedAt": 1800000000004,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|upload-part|2b6f044345ee6bafe80f09b0437332dd|0123456789abcdef0123456789abcdef|2|1800000000004",
+      "signature": "3f36e4cf5db9bc1e8dd9a8d8b270e9699f563f33fd04cadbce7b135adf2c5103d170c4e53abf379a918171f56b32aa6e56c0d15cf16d5e407415cac55a21d908"
+    },
+    {
+      "by": "writer",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "upload-complete",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "cd9ad5f6318a4cbf0b932076ac3bb7d879dfe49627d4e49601eede12e1a03115",
+      "issuedAt": 1800000000005,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|upload-complete|2b6f044345ee6bafe80f09b0437332dd|0123456789abcdef0123456789abcdef|cd9ad5f6318a4cbf0b932076ac3bb7d879dfe49627d4e49601eede12e1a03115|1800000000005",
+      "signature": "d98d15cfe8d3694d73d8b9848051285f3e9603d0fa44abec64c1bfa6418c61a35644d72b40ec6106af12776a37d88ce734f67e9f13f5ad65afdc6b907184b005"
+    },
+    {
+      "by": "owner",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687",
+      "op": "list",
+      "slot": "",
+      "object": "",
+      "arg": "",
+      "issuedAt": 1800000000006,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687|list||||1800000000006",
+      "signature": "f79d5ac3cfb4a8d38ad61216a6f109c3990bef47fad27608b18273764ea33c70bd19d21363fb69a9b655e6a65c504b6c41f8497e80ce8a5fe396044662065105"
+    },
+    {
+      "by": "owner",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687",
+      "op": "download",
+      "slot": "608a50b7d2881c031f8aa281c6c0fca3",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "",
+      "issuedAt": 1800000000007,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687|download|608a50b7d2881c031f8aa281c6c0fca3|0123456789abcdef0123456789abcdef||1800000000007",
+      "signature": "8dcb6a121331b45fe82a7db2723ff637934d0b5b9a2f8fcf6bc1673d0b940a859db0098e3741ac1bb14075ec9def9ae48b76d0c35aae28811bde31e8528e4007"
+    },
+    {
+      "by": "owner",
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687",
+      "op": "writer-revoke",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "",
+      "arg": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "issuedAt": 1800000000008,
+      "canonical": "flagship/vault-request/v1|eb4329e80d3dded11c910e0f97100437|f79243c61ab572ed70e55f7377d95aa0ff1ecae51f1a4fafde0c924a6c088687|writer-revoke|2b6f044345ee6bafe80f09b0437332dd||ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c|1800000000008",
+      "signature": "8029287f9f2063fa3eedc4238fd48768456eee2ba1ea05cb1477f0f71d0028f331cb8f43409722812d002e773caa6702a720aa32fad3baf3612a8b6d34bf1604"
+    }
+  ],
+  "invalidRequests": [
+    {
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "upload-start",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "",
+      "arg": "1",
+      "issuedAt": 1
+    },
+    {
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "status",
+      "slot": "",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "",
+      "issuedAt": 1
+    },
+    {
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "delete",
+      "slot": "",
+      "object": "0123456789abcdef0123456789abcdef",
+      "arg": "",
+      "issuedAt": 1
+    },
+    {
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "erase",
+      "slot": "2b6f044345ee6bafe80f09b0437332dd",
+      "object": "",
+      "arg": "",
+      "issuedAt": 1
+    },
+    {
+      "vaultId": "eb4329e80d3dded11c910e0f97100437",
+      "signerPub": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "op": "list",
+      "slot": "",
+      "object": "",
+      "arg": "a|b",
+      "issuedAt": 1
+    }
+  ],
+  "padded": [
+    {
+      "bytes": 0,
+      "padded": 67108864
+    },
+    {
+      "bytes": 1,
+      "padded": 67108864
+    },
+    {
+      "bytes": 67108864,
+      "padded": 67108864
+    },
+    {
+      "bytes": 67108865,
+      "padded": 134217728
+    }
+  ],
+  "partsDigest": {
+    "etags": [
+      "\"a1\"",
+      "\"b2\""
+    ],
+    "digest": "cd9ad5f6318a4cbf0b932076ac3bb7d879dfe49627d4e49601eede12e1a03115"
+  },
+  "pricing": [
+    {
+      "blocks": 1,
+      "unitsPerMonth": 1,
+      "unitMs": 2592000000
+    },
+    {
+      "blocks": 4,
+      "unitsPerMonth": 4,
+      "unitMs": 648000000
+    },
+    {
+      "blocks": 19,
+      "unitsPerMonth": 12,
+      "unitMs": 216000000
+    },
+    {
+      "blocks": 20,
+      "unitsPerMonth": 12,
+      "unitMs": 216000000
+    },
+    {
+      "blocks": 21,
+      "unitsPerMonth": 13,
+      "unitMs": 199384615
+    },
+    {
+      "blocks": 32,
+      "unitsPerMonth": 24,
+      "unitMs": 108000000
+    },
+    {
+      "blocks": 40,
+      "unitsPerMonth": 24,
+      "unitMs": 108000000
+    }
+  ]
+}

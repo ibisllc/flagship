@@ -38,6 +38,23 @@ export interface PaymentsConfig {
   maxPerRequest: number;
   /** The Business plan for orgs (docs/plans-and-backup-offer.md §3; provisional, owner 2026-11-17). */
   business: BusinessConfig;
+  /** Flagship Vault (docs/plans-and-backup-offer.md §5.6, §10.4; provisional). */
+  vault: VaultConfig;
+}
+
+/**
+ * Vault space comes in `blockGb` blocks: included with a plan (`includedBlocks`) and bought as block-months. One
+ * block costs `blockUnits` a month; every full `tbBlocks` blocks cost `tbBlockUnits` instead (1 TB for 12, not 20).
+ */
+export interface VaultConfig {
+  blockGb: number;
+  blockUnits: number;
+  tbBlocks: number;
+  tbBlockUnits: number;
+  includedBlocks: Record<PaidPlan, number>;
+  maxBlocks: number;
+  readOnlyDays: number;
+  deleteAfterDays: number;
 }
 
 /**
@@ -79,6 +96,16 @@ export const DEFAULT_PAYMENTS_CONFIG: PaymentsConfig = {
     batchMinUnits: 100,
     batchMaxUnits: 5000,
   },
+  vault: {
+    blockGb: 50,
+    blockUnits: 1,
+    tbBlocks: 20,
+    tbBlockUnits: 12,
+    includedBlocks: { pro: 1, "pro-max": 4 },
+    maxBlocks: 2000,
+    readOnlyDays: 30,
+    deleteAfterDays: 60,
+  },
 };
 
 const DAY_MS = 86_400_000;
@@ -107,6 +134,10 @@ export function mergePaymentsConfig(raw: unknown): PaymentsConfig {
   const ov = isObj(o.overage) ? o.overage : {};
   const tr = isObj(o.trickle) ? o.trickle : {};
   const bz = isObj(o.business) ? o.business : {};
+  const vz = isObj(o.vault) ? o.vault : {};
+  const dv = d.vault;
+  const vInc = isObj(vz.includedBlocks) ? vz.includedBlocks : {};
+  const nonNeg = (v: unknown, fallback: number, max: number) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : fallback);
   const db = d.business;
   const packs = Array.isArray(o.packs) && o.packs.length > 0 && o.packs.length <= 6 && o.packs.every((p) => isPosInt(p, 1000)) ? (o.packs as number[]) : d.packs;
   const out: PaymentsConfig = {
@@ -138,7 +169,18 @@ export function mergePaymentsConfig(raw: unknown): PaymentsConfig {
       batchMinUnits: num(bz.batchMinUnits, db.batchMinUnits, 100_000),
       batchMaxUnits: num(bz.batchMaxUnits, db.batchMaxUnits, 100_000),
     },
+    vault: {
+      blockGb: num(vz.blockGb, dv.blockGb, 10_000),
+      blockUnits: num(vz.blockUnits, dv.blockUnits, 1000),
+      tbBlocks: num(vz.tbBlocks, dv.tbBlocks, 10_000),
+      tbBlockUnits: num(vz.tbBlockUnits, dv.tbBlockUnits, 100_000),
+      includedBlocks: { pro: nonNeg(vInc.pro, dv.includedBlocks.pro, 10_000), "pro-max": nonNeg(vInc["pro-max"], dv.includedBlocks["pro-max"], 10_000) },
+      maxBlocks: num(vz.maxBlocks, dv.maxBlocks, 1_000_000),
+      readOnlyDays: num(vz.readOnlyDays, dv.readOnlyDays, 365),
+      deleteAfterDays: num(vz.deleteAfterDays, dv.deleteAfterDays, 3650),
+    },
   };
+  if (out.vault.deleteAfterDays < out.vault.readOnlyDays) out.vault = dv;
   if (out.business.maxSeats < out.business.minSeats || out.business.batchMaxUnits < out.business.batchMinUnits) out.business = db;
   if (out.trickle.highWaterDays <= out.trickle.lowWaterDays || out.maxAheadDays <= out.trickle.highWaterDays) out.trickle = d.trickle;
   if (out.maxAheadDays <= out.trickle.highWaterDays) out.maxAheadDays = d.maxAheadDays;
@@ -172,4 +214,20 @@ export function isPaidPlan(v: unknown): v is PaidPlan {
 /** The plan name for a `.com` tier (hobby = Pro, maker = Pro Max), or null for free. */
 export function planOfTier(tier: string): PaidPlan | null {
   return tier === "hobby" ? "pro" : tier === "maker" ? "pro-max" : null;
+}
+
+/** Units a month for `blocks` vault blocks: every full `tbBlocks` at the TB price, the rest per block (capped at the
+ *  TB price, so more space never costs less). */
+export function vaultUnitsPerMonth(cfg: PaymentsConfig, blocks: number): number {
+  const v = cfg.vault;
+  if (!Number.isSafeInteger(blocks) || blocks <= 0) return 0;
+  const tbs = Math.floor(blocks / v.tbBlocks);
+  return tbs * v.tbBlockUnits + Math.min((blocks % v.tbBlocks) * v.blockUnits, v.tbBlockUnits);
+}
+
+/** How long one voucher keeps `blocks` vault blocks paid. */
+export function vaultUnitMs(cfg: PaymentsConfig, blocks: number): number {
+  const units = vaultUnitsPerMonth(cfg, blocks);
+  if (units <= 0) throw new Error("vault: no blocks");
+  return Math.floor((cfg.monthDays * DAY_MS) / units);
 }

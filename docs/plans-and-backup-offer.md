@@ -485,3 +485,90 @@ with no Flagship account can't yet buy a batch (the webapp's batch shop sits in 
 file lets an admin finish it anywhere); the store texts' Business bullets ship only if orgs launch in 0.4; Stripe's
 yes for invoiced prepaid vouchers and bank transfers; the numbers on `pro.html` are written in the page and must be
 edited by hand if `PAYMENTS_CONFIG` changes them.
+
+## 10. Cluster backup and the Vault, as decided for 0.5 (2026-11-30)
+
+§4 and §5 left these open; each choice below is the one most consistent with the backup design that exists
+(`server-backup-and-clone.md`). Every one is provisional until the owner reviews it.
+
+### 10.1 What both reuse
+
+Both copy the **scheduled archive** the box already makes (`serverArchive/schedule.ts`): the one `.flagship` file,
+whose data part is sealed under a random content key wrapped only in the account slot
+(`deriveServerArchiveKey(UMK, archiveId)`). The box can't open it, so a sibling or the vault holding it holds
+ciphertext only, and a restore is the existing "Import a backup" flow fed from another place. No new archive format,
+no new key on the box that opens anything.
+
+### 10.2 The policy order
+
+`flagship/backup-policy/v2|<serverDomain>|<policy>|<phoneReserveBytes>|<vault 0|1>|<issuedAt>`, policy `phone`, `peer`,
+`cluster` or `none`. The vault is a flag beside the policy (an off-site second copy combines with any of them, §8).
+The apps sign v1 whenever v1 can say it (no cluster, vault off), so a 0.4 box keeps taking the orders it knows; the box
+takes both. `cluster` has the Peer policy's size limit, a third of the disk (the rest holds the siblings' copies).
+
+### 10.3 Cluster backup
+
+- **Who**: the account's own live, unrevoked servers in `.com`'s `/pods` list (read token), in the held server order.
+  Pro (`hobby`): the first 3 servers of the order take part; a server past the third shows "Pro covers 3 servers in a
+  cluster; Pro Max covers any number". Pro Max (`maker`): every server. Org servers are not covered yet (open).
+- **Gate**: the box adopts a `cluster` order on any plan (it is the owner's choice) but sends only while its
+  CA-signed plan attestation says Pro or Pro Max. Verified Free: it stops sending and says so; copies already held are
+  never deleted for a lapse. Plan unknown (no attestation yet, `.com` unreachable): it keeps the last answer.
+- **Placement**: full copies, one holder per source (decided: replicas first, k-of-n shards later; with one copy any
+  one server can die). The holder is the sibling with the highest `SHA-256("flagship/cluster-placement/v1|<source>|<holder>")`
+  among the eligible ones (rendezvous hashing: a server joining or leaving moves only the copies it must). A server
+  never holds its own copy: the source is never a candidate. When the holder leaves the list (revoked, deleted) or
+  refuses three times in a row, the next one in hash order takes over and the old one is told to release.
+- **Transfer**: the source pushes to `POST /api/cluster-backup/frame` on the holder, over the transport layer (LAN,
+  overlay UDP, direct, then the relay; `transport/peerTransport.ts`). Each frame is signed by the source's box key,
+  `flagship/cluster-backup-frame/v1|<op>|<from>|<to>|<archiveId>|<offset>|<bodySha256>|<issuedAt>`, op `offer`,
+  `put`, `commit`, `release`, and checked by the holder against the key `/pods` lists for `from`, which must be a
+  live server of the same account; 5 minutes of skew. 8 MiB chunks, resumable from the holder's offset. The holder
+  checks the file's size and SHA-256 at commit and then drops the previous generation (newest one kept).
+- **When**: a new generation only when the newest saved archive changed; at most once a day when the route's first
+  path is LAN or direct, at most once a week over the relay (§4.2).
+- **Holder side**: `<dataDir>/cluster-backup/held/<source>/`, refused when the copy would leave less than a tenth of
+  the disk free. Kept until the source releases it, or 90 days after the source last refreshed it: a dead server's copy
+  must outlive the server, since that is when it is needed.
+- **Health**: the source reports per holder `{holder, archiveId, sentAt, state, reason}`. No good copy for 8 days (or
+  15 over the relay) is an Activity warning `server.cluster.stale` and a phone alert; a holder moving is Activity
+  `server.cluster.moved`.
+- **Restore**: every server lists the copies it holds (`GET /api/screens/cluster-backup/held`, owner sessions) and
+  serves one as the `.flagship` file (`.../held/<source>/<archiveId>/bundle?offset=N`, the saved-backup download
+  shape). The apps' "Restore from your other servers" downloads it and runs the existing import.
+
+### 10.4 Flagship Vault
+
+- **Store**: any S3-compatible bucket, by presigned URLs that `.com` signs (SigV4) and the box uses directly, so the
+  bytes never pass through `.com` or Fly. B2 is still the recommendation (§5.4); R2 works unchanged for the gym. Unset
+  bucket settings or `VAULT = "off"`: every vault route answers 404 `vault-off` and the apps hide the vault.
+- **Ids, all from the UMK** (`protocol/src/vault.ts`): `vaultId` = the first 16 bytes of
+  `HKDF(UMK, "flagship/vault-id/v1")`; the vault owner key, Ed25519 from `HKDF(UMK, "flagship/vault-owner-key/v1")`;
+  each server's `slot` = the first 16 bytes of `HKDF(UMK, "flagship/vault-slot/v1|<serverDomain>")`. `.com` sees
+  random ids only, never an account or a server name.
+- **Opening and writers**: an admin device opens the vault (`flagship/vault-open/v1|<vaultId>|<ownerPub>|<issuedAt>`,
+  first key wins) and lets a box write one slot: the box makes its own random writer key (never its STK, which `.com`
+  could link to the account) and the device signs `flagship/vault-writer/v1|<vaultId>|<slot>|<writerPub>|<issuedAt>`.
+  Every later call is `flagship/vault-request/v1|<vaultId>|<signerPub>|<op>|<slot>|<object>|<arg>|<issuedAt>`,
+  signed by a writer (its own slot) or the owner key (any slot), 5 minutes of skew.
+- **Objects**: one per generation, `<slot>/<archiveId>`, the `.flagship` file padded with zeros to a 64 MiB step
+  (the metadata part names the real sizes, so a restore drops the padding). Multipart upload in 64 MiB parts.
+  The box uploads the newest saved archive when it is a day newer than the last upload, keeps the newest 2
+  generations per slot and deletes the older ones itself.
+- **Space**: capacity in 50 GB blocks = paid blocks (voucher spends, `{v:1, vault, for:"vault", blocks, vouchers}`)
+  plus included blocks (Pro 1, Pro Max 4). A spend buys block-months: the time a voucher buys is the month over the
+  units a month for that many blocks (20 blocks = 1 TB cost 12 units a month, §5.3); a different block count converts
+  the time left, as org seats do. Upload starts that would pass the capacity are refused (`vault-full`).
+- **Included space without naming the account**: once a month an account on Pro or Pro Max asks
+  `POST /api/accounts/<u>/vault-included` (read token) for that month's blind tokens, signed by a separate RSA key
+  (`VAULT_INCLUDED_KEYS`, never a voucher key), one batch per account and month; the device redeems them against the
+  vault through the private relay (`for: "vault-included"`), which sets the vault's included blocks until the month
+  ends plus the grace. `.com` learns "account X took its tokens" and, separately, "vault V redeemed N"; only timing
+  joins them.
+- **Lapse** (§5.5): paid and included both past their end plus 72 hours: read-only (no upload starts; list,
+  download and delete work); 60 days after the lapse, a daily cron deletes every object and the row. The vault's
+  status carries `readOnlySince` and `deleteAt`, and the box puts the 30, 7 and 1-day warnings in Activity.
+- **Metering**: uploaded bytes on the meter as `vault-upload` under the account id `vault:<vaultId>` (record only,
+  through `@ibisllc/billing-metering`); stored bytes and the month's high-water mark on the vault row.
+- **Not built in this pass**: laptops (restic), Business pooling per seat, org servers, the 64 MiB padding of
+  cluster copies (the holder is the owner's own box).

@@ -159,3 +159,5 @@ export * from "./orgDirectory.js";
 export * from "./orgConnector.js";
 export * from "./overlay.js";
 export * from "./overlayPunch.js";
+export * from "./vault.js";
+export * from "./clusterBackup.js";
