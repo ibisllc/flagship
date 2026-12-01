@@ -10,6 +10,9 @@ import { KeydError } from "./wire.js";
  */
 export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/install-service/v1",
+  // A marketplace listing and the upload of its code bundle (server-daemon marketplace/routes.ts).
+  "flagship/marketplace-list/v2",
+  "flagship/marketplace-bundle-upload/v1",
   "flagship/update-pull/v1",
   "flagship/secret-request/v1",
   "flagship/tunnel-hello/v2",

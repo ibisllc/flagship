@@ -203,6 +203,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0171",
   // Community OHTTP relays, their checks and the signed list (docs/outbound-proxy.md "Community relays").
   "0172",
+  // Marketplace bundles, takedowns and reports (docs/marketplace.md).
+  "0173",
 ];
 
 export interface SchemaStatusDeps {

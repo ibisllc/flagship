@@ -7,6 +7,9 @@ use crate::wire::{ErrorCode, KeydError, KeydResult, js_is_space};
 /// `BOX_SIGN_PURPOSES`. A conformance test compares this list with the TS source.
 pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/install-service/v1",
+    // A marketplace listing and the upload of its code bundle (server-daemon marketplace/routes.ts).
+    "flagship/marketplace-list/v2",
+    "flagship/marketplace-bundle-upload/v1",
     "flagship/update-pull/v1",
     "flagship/secret-request/v1",
     "flagship/tunnel-hello/v2",

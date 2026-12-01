@@ -2,6 +2,7 @@ package com.flagshipserver.app.ui.screens
 
 import androidx.compose.ui.res.stringResource
 import com.flagshipserver.app.core.fsString
+import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
@@ -35,13 +37,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.navigation.NavController
 import com.flagshipserver.app.api.DeviceScope
+import com.flagshipserver.app.api.MARKETPLACE_REPORT_REASONS
+import com.flagshipserver.app.api.MarketplaceInstallGate
 import com.flagshipserver.app.api.MarketplaceListing
 import com.flagshipserver.app.api.MarketplaceLlmKey
 import com.flagshipserver.app.api.ScanGradeBucket
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalScreensClient
 import com.flagshipserver.app.ui.components.FSCard
-import com.flagshipserver.app.ui.components.FSDangerButton
 import com.flagshipserver.app.ui.components.FSField
 import com.flagshipserver.app.ui.components.FSGhostButton
 import com.flagshipserver.app.ui.components.FSPill
@@ -50,6 +53,7 @@ import com.flagshipserver.app.ui.components.FSPrimaryButton
 import com.flagshipserver.app.ui.theme.FS
 import com.flagshipserver.app.viewmodels.LoadingState
 import com.flagshipserver.app.viewmodels.MarketplaceViewModel
+import android.widget.Toast
 import java.net.URLEncoder
 import kotlinx.coroutines.launch
 
@@ -176,8 +180,9 @@ private fun ScanGradePill(grade: String?) {
 
 /**
  * Marketplace detail — the install destination. The owner picks one of their
- * REAL boxes; the phone signs the install order with the owner IRK and POSTs
- * it straight to that box. Mirror of iOS MarketplaceDetailContainer.
+ * servers; the phone signs `flagship/marketplace-install/v1` for the listing's
+ * bundle with the owner IRK and POSTs it to that server, which builds exactly
+ * that bundle. A listing can be reported to `.com` from here.
  */
 @Composable
 fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
@@ -187,9 +192,11 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
     val vm = remember { MarketplaceViewModel(client) }
     val pods by app.pods.collectAsState()
     val installState by vm.installState.collectAsState()
+    val reportState by vm.reportState.collectAsState()
+    val context = LocalContext.current
 
-    // Resolve the listing's display fields from the catalog (browse returns
-    // metadata; the manifest is fetched lazily inside install()).
+    // Resolve the listing from the catalog: it carries the bundle SHA-256 the
+    // owner's install order names and `.com`'s install gate.
     var listing by remember { mutableStateOf<MarketplaceListing?>(null) }
     LaunchedEffect(creator, slug) {
         listing = vm.let {
@@ -201,6 +208,21 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
     var selectedPod by remember { mutableStateOf<String?>(null) }
     // Pre-install confirmation (parity with the webapp's `inlineConfirm`).
     var confirmingInstall by remember { mutableStateOf(false) }
+    // The report dialog (parity with the webapp's `runReport`).
+    var reporting by remember { mutableStateOf(false) }
+    LaunchedEffect(reportState) {
+        when (reportState) {
+            MarketplaceViewModel.ReportState.Sent -> {
+                Toast.makeText(context, FSStrings.get(R.string.marketplace_report_sent), Toast.LENGTH_LONG).show()
+                vm.resetReport()
+            }
+            MarketplaceViewModel.ReportState.Failed -> {
+                Toast.makeText(context, FSStrings.get(R.string.marketplace_report_failed), Toast.LENGTH_LONG).show()
+                vm.resetReport()
+            }
+            else -> Unit
+        }
+    }
     // v2 device-addressing — a restricted sub-identity without `install-service`
     // can't install; the CTA is disabled with an explanation. A null capability
     // (legacy single-IRK) implicitly holds every scope.
@@ -301,8 +323,12 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
                                 label = stringResource(R.string.add_ai_key),
                                 onClick = {
                                     val p = URLEncoder.encode(envVar, "UTF-8")
+                                    // The server names the installed app; it
+                                    // is the owner's own, `<owner>--<slug>`.
+                                    val owner = st.serviceId.substringBefore("--")
+                                    val appSlug = st.serviceId.substringAfter("--", "").ifEmpty { l.slug }
                                     nav.navigate(
-                                        "service-env/${st.serviceId}/${l.creator}/${l.slug}?prefill=$p",
+                                        "service-env/${st.serviceId}/$owner/$appSlug?prefill=$p",
                                     )
                                 },
                                 block = true,
@@ -315,36 +341,14 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
             is MarketplaceViewModel.InstallState.Failed -> {
                 ErrorCard(fsString(R.string.install_failed, st.message), onRetry = { vm.resetInstall() })
             }
-            is MarketplaceViewModel.InstallState.BlockedByScan -> {
-                // Defensive backstop: the VM refused an F-graded install that
-                // arrived without an explicit override. Surface the same danger
-                // gate + the distinct "Install anyway" override.
-                val selectedFqdn = pods.firstOrNull { it.podId == selectedPod }?.fqdn
-                ScanBlockedNotice(
-                    onInstallAnyway = {
-                        val fqdn = selectedFqdn ?: return@ScanBlockedNotice
-                        scope.launch {
-                            vm.install(
-                                creator = creator, slug = slug, serverId = fqdn,
-                                scanGrade = listing?.scanGrade, overrideScanBlock = true,
-                            )
-                        }
-                    },
-                    enabled = selectedPod != null && canInstall,
-                )
-            }
             else -> {
                 val installing = st is MarketplaceViewModel.InstallState.Installing
                 val selectedFqdn = pods.firstOrNull { it.podId == selectedPod }?.fqdn
-                // Grade F fails the scan → the normal Install is BLOCKED: show a
-                // distinct danger warning + require the explicit "Install anyway"
-                // action (never the plain Install tap).
-                val blocked = ScanGradeBucket.blocksInstall(listing?.scanGrade)
-                if (blocked) {
-                    ScanBlockedNotice(
-                        onInstallAnyway = { if (selectedFqdn != null) confirmingInstall = true },
-                        enabled = selectedPod != null && canInstall && !installing,
-                    )
+                val l = listing
+                if (l != null && MarketplaceInstallGate.of(l) == MarketplaceInstallGate.BLOCK) {
+                    // Servers refuse a listing that failed its scan, so the app
+                    // only explains why: there is no way to install it anyway.
+                    ScanBlockedNotice(creator, slug)
                 } else {
                     FSPrimaryButton(
                         label = if (installing) stringResource(R.string.installing) else stringResource(R.string.install),
@@ -352,7 +356,7 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
                             if (selectedFqdn != null) confirmingInstall = true
                         },
                         block = true,
-                        enabled = selectedPod != null && canInstall && !installing,
+                        enabled = l != null && selectedPod != null && canInstall && !installing,
                     )
                 }
             }
@@ -366,95 +370,134 @@ fun MarketplaceDetailScreen(nav: NavController, creator: String, slug: String) {
             onClick = { },
             block = true,
         )
+        Spacer(Modifier.height(FS.space.s2))
+        FSGhostButton(
+            label = stringResource(R.string.marketplace_report),
+            onClick = { reporting = true },
+            block = true,
+            enabled = reportState !is MarketplaceViewModel.ReportState.Sending,
+            modifier = Modifier.semantics { testTag = "marketplace-report" },
+        )
         Spacer(Modifier.height(FS.space.s12))
     }
 
-    // Same assurance the webapp confirm states: the signed envelope is verified
-    // against the IRK before the daemon starts the container.
+    // The webapp's install confirm: the server checks the code against the
+    // listing and builds it from source; an unscanned listing says so first.
     if (confirmingInstall) {
         val selectedFqdn = pods.firstOrNull { it.podId == selectedPod }?.fqdn
-        val grade = listing?.scanGrade
-        val blocked = ScanGradeBucket.blocksInstall(grade)
-        val ungraded = ScanGradeBucket.isUngraded(grade)
+        val l = listing
+        val builtNote = stringResource(R.string.marketplace_built_from_source)
+        val message = if (l != null && MarketplaceInstallGate.of(l) == MarketplaceInstallGate.CAUTION) {
+            fsString(R.string.marketplace_not_scanned_yet, builtNote)
+        } else {
+            builtNote
+        }
         AlertDialog(
             onDismissRequest = { confirmingInstall = false },
-            title = { Text(if (blocked) fsString(R.string.install_anyway, creator, slug) else fsString(R.string.install_2, creator, slug)) },
+            title = { Text(fsString(R.string.install_2, creator, slug)) },
             text = {
-                Column {
-                    if (blocked) {
-                        Text(
-                            text = stringResource(R.string.this_app_failed_the_security_scan),
-                            color = FS.colors.danger,
-                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-                        )
-                        Spacer(Modifier.height(FS.space.s2))
-                    } else if (ungraded) {
-                        Text(
-                            text = stringResource(R.string.this_app_has_not_yet_been),
-                            color = FS.colors.warning,
-                            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-                        )
-                        Spacer(Modifier.height(FS.space.s2))
-                    }
-                    Text(
-                        text = stringResource(R.string.the_signed_app_envelope_is_verified),
-                        color = FS.colors.textMuted,
-                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-                    )
-                }
+                Text(
+                    text = message,
+                    color = FS.colors.textMuted,
+                    style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmingInstall = false
                         val fqdn = selectedFqdn ?: return@TextButton
-                        scope.launch {
-                            vm.install(
-                                creator = creator, slug = slug, serverId = fqdn,
-                                scanGrade = grade, overrideScanBlock = blocked,
-                            )
-                        }
+                        val target = l ?: return@TextButton
+                        scope.launch { vm.install(target, fqdn) }
                     },
-                    modifier = Modifier.semantics {
-                        testTag = if (blocked) "marketplace-install-anyway-confirm" else "marketplace-install-confirm"
-                    },
-                ) { Text(if (blocked) stringResource(R.string.install_anyway_2) else stringResource(R.string.install)) }
+                    modifier = Modifier.semantics { testTag = "marketplace-install-confirm" },
+                ) { Text(stringResource(R.string.install)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmingInstall = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
+
+    // A failed scan: the server would refuse it, so only explain and dismiss.
+    if (installState is MarketplaceViewModel.InstallState.BlockedByScan) {
+        AlertDialog(
+            onDismissRequest = { vm.resetInstall() },
+            title = { Text(fsString(R.string.marketplace_cant_be_installed, creator, slug)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.marketplace_scan_failed_refused),
+                    color = FS.colors.textMuted,
+                    style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.resetInstall() },
+                    modifier = Modifier.semantics { testTag = "marketplace-blocked-ok" },
+                ) { Text(stringResource(R.string.marketplace_ok)) }
+            },
+        )
+    }
+
+    if (reporting) {
+        AlertDialog(
+            onDismissRequest = { reporting = false },
+            title = { Text(fsString(R.string.marketplace_report_title, creator, slug)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.marketplace_report_message),
+                        color = FS.colors.textMuted,
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                    )
+                    Spacer(Modifier.height(FS.space.s2))
+                    MARKETPLACE_REPORT_REASONS.forEach { reason ->
+                        TextButton(
+                            onClick = {
+                                reporting = false
+                                scope.launch { vm.report(creator, slug, reason) }
+                            },
+                            modifier = Modifier.fillMaxWidth().semantics { testTag = "marketplace-report-$reason" },
+                        ) { Text(reportReasonLabel(reason)) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { reporting = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
 }
 
-/**
- * Distinct danger gate shown in place of the normal Install button when a
- * listing has failed the marketplace scan (grade F). The only path forward is
- * the visually-distinct "Install anyway" override — never the plain Install tap.
- */
+/** The label for a report reason, worded as the webapp's `reportReasonLabel`. */
 @Composable
-private fun ScanBlockedNotice(onInstallAnyway: () -> Unit, enabled: Boolean) {
+private fun reportReasonLabel(reason: String): String = when (reason) {
+    "malware" -> stringResource(R.string.marketplace_reason_malware)
+    "scam" -> stringResource(R.string.marketplace_reason_scam)
+    "illegal" -> stringResource(R.string.marketplace_reason_illegal)
+    "abuse" -> stringResource(R.string.marketplace_reason_abuse)
+    "copyright" -> stringResource(R.string.marketplace_reason_copyright)
+    else -> stringResource(R.string.marketplace_reason_other)
+}
+
+/** Shown in place of Install when a listing failed its security scan. */
+@Composable
+private fun ScanBlockedNotice(creator: String, slug: String) {
     FSCard(padding = PaddingValues(FS.space.s4)) {
         Column {
             Text(
-                text = stringResource(R.string.security_scan_failed_grade_f),
+                text = fsString(R.string.marketplace_cant_be_installed, creator, slug),
                 color = FS.colors.danger,
                 style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
             )
             Spacer(Modifier.height(FS.space.s1))
             Text(
-                text = stringResource(R.string.the_marketplace_scanner_flagged_this_app),
+                text = stringResource(R.string.marketplace_scan_failed_refused),
                 color = FS.colors.textMuted,
                 style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
             )
         }
     }
-    Spacer(Modifier.height(FS.space.s3))
-    FSDangerButton(
-        label = stringResource(R.string.install_anyway_2),
-        onClick = onInstallAnyway,
-        block = true,
-        enabled = enabled,
-        modifier = Modifier.semantics { testTag = "marketplace-install-anyway" },
-    )
 }

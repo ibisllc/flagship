@@ -42,7 +42,7 @@ describe("GET /api/users/<u>/allowance and /purchases", () => {
     try {
       const storage = new D1Storage(sqlite as unknown as D1Database);
       await storage.usernames.put({ username: "alice", irkPubHex: hex(irk.publicKey), claimedAt: 1 });
-      const env: ControlPlaneEnv = { DB: sqlite as unknown as D1Database, ACCOUNT_READ_TOKEN_SECRET: "route-secret" };
+      const env: ControlPlaneEnv = { DB: sqlite as unknown as D1Database, ACCOUNT_READ_TOKEN_SECRET: "route-secret", MARKETPLACE_PAID: "on" };
 
       const bare = await tryControlPlane(new Request(`${ORIGIN}/api/users/alice/allowance`), env);
       expect(bare!.status).toBe(401);

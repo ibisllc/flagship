@@ -2512,6 +2512,31 @@ export interface MarketplaceListingRecord {
   listedAt: number;
   updatedAt: number;
   irkSignatureHex: string;
+  /** The listing's code bundle (docs/marketplace.md): SHA-256 of the stored bytes, the tree digest of its files, its
+   *  length. Absent only on rows from before 0.5, which never opened. */
+  bundleSha256Hex?: string;
+  bundleTreeDigest?: string;
+  bundleBytes?: number;
+  /** Set by a takedown (admin, or the report threshold): the listing is gone from search and installs, and a
+   *  republish cannot bring it back. Only an admin restore clears it. */
+  takenDownAt?: number;
+  takedownReason?: string;
+}
+
+export type MarketplaceReportReason = "malware" | "scam" | "illegal" | "abuse" | "copyright" | "other";
+
+export interface MarketplaceReportRecord {
+  reportId: string;
+  creator: string;
+  slug: string;
+  bundleSha256Hex?: string;
+  reason: MarketplaceReportReason;
+  note: string;
+  /** Keyed hash of the reporter's network, never the address. */
+  reporterHash: string;
+  createdAt: number;
+  resolvedAt?: number;
+  resolution?: "dismissed" | "taken-down";
 }
 
 export interface MarketplaceSearchQuery {
@@ -2534,10 +2559,8 @@ export interface MarketplaceStorage {
    *  ripple). Returns false if the listing doesn't exist. */
   setPrice(creator: string, slug: string, priceUsdCents: number): Promise<boolean>;
   /**
-   * Update scan_grade + scan_report_key + scan_completed_at on an
-   * existing listing. Called by the scanner service after it
-   * pulls the listing's docker image and runs Trivy + custom checks.
-   * Returns false if the listing doesn't exist.
+   * Update scan_grade + scan_report_key + scan_completed_at on an existing listing, only while it still points at
+   * `bundleSha256Hex` (the bundle the scanner graded). Returns false if no such listing.
    */
   setScanResult(
     creator: string,
@@ -2545,6 +2568,7 @@ export interface MarketplaceStorage {
     grade: "A" | "B" | "C" | "D" | "F",
     reportKey: string,
     completedAt: number,
+    bundleSha256Hex: string,
   ): Promise<boolean>;
   /**
    * Listings that need a (re)scan (#14 auto-trigger): status='listed'
@@ -2556,6 +2580,15 @@ export interface MarketplaceStorage {
   /** All of a creator's non-removed listings, newest first (the developer
    *  console's per-listing rollup: install counts + price + grade). */
   listByCreator(creator: string): Promise<MarketplaceListingRecord[]>;
+  /** Take a listing down (`at` set) or restore it (`at` null). Returns false if the listing doesn't exist. */
+  setTakedown(creator: string, slug: string, at: number | null, reason: string | null): Promise<boolean>;
+  addReport(rec: MarketplaceReportRecord): Promise<void>;
+  /** Distinct reporter networks with an open report on this listing's current bundle. */
+  countOpenReporters(creator: string, slug: string, bundleSha256Hex: string | null): Promise<number>;
+  /** Open reports, oldest first (or every report of one listing). */
+  listReports(q: { creator?: string; slug?: string; openOnly?: boolean; limit?: number }): Promise<MarketplaceReportRecord[]>;
+  /** Close every open report of a listing. */
+  resolveReports(creator: string, slug: string, resolution: "dismissed" | "taken-down", at: number): Promise<number>;
 }
 
 // ──────────────────────────────────────────────────────────────────────

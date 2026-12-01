@@ -18,8 +18,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ExecTrivyRunner } from "../src/adapters.js";
-import { resolveImageRef } from "../src/imageRef.js";
+import { gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { encodeMarketplaceBundle, marketplaceTreeDigest } from "@flagship/protocol";
+import { ExecScanRunner, ExecTrivyRunner } from "../src/adapters.js";
 
 const LIVE = process.env["FLAGSHIP_SCANNER_INTEGRATION"] === "1";
 // A deliberately old image is a good smoke target — it should surface
@@ -27,12 +29,25 @@ const LIVE = process.env["FLAGSHIP_SCANNER_INTEGRATION"] === "1";
 const TEST_IMAGE = process.env["FLAGSHIP_SCANNER_TEST_IMAGE"] ?? "node:18";
 
 describe.skipIf(!LIVE)("marketplace-scanner real adapters (integration)", () => {
-  it("resolves the configured smoke image out of a manifest shape", () => {
-    // Pure — always meaningful, even as documentation of the wiring the
-    // live run depends on: the drain hands the runner an image ref
-    // resolved from `runtime.image`.
-    const ref = resolveImageRef({ runtime: { image: TEST_IMAGE, port: 8080 } });
-    expect(ref).toBe(TEST_IMAGE);
+  it("ExecScanRunner unpacks a pinned bundle and runs the tool chain on it", { timeout: 10 * 60_000 }, async () => {
+    const tree = {
+      files: {
+        "flagship.app.json": JSON.stringify({ name: "smoke", runtime: { base: "node-24" } }),
+        "package.json": JSON.stringify({ name: "smoke", version: "1.0.0", dependencies: { "left-pad": "1.3.0" } }),
+        "index.js": "console.log('hi');\n",
+      },
+      binaries: {},
+    };
+    const gz = new Uint8Array(gzipSync(encodeMarketplaceBundle(tree)));
+    const target = {
+      creator: "smoke",
+      slug: "smoke",
+      bundleSha256Hex: createHash("sha256").update(gz).digest("hex"),
+      bundleTreeDigest: marketplaceTreeDigest(tree),
+      manifestHashHex: "",
+    };
+    const artifacts = await new ExecScanRunner(async () => gz).run(target);
+    expect(artifacts.treeDigest).toBe(target.bundleTreeDigest);
   });
 
   it(

@@ -4272,5 +4272,18 @@
   "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "你的账户已恢复，但此浏览器无法从云恢复中保存你的管理员密钥。在保存之前，它无法添加设备或服务器，也无法更改管理员设置。",
   "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "你的管理员密钥仍保存在云恢复中。再次恢复此账户即可将其带到此浏览器。",
   "Admin key restored.": "管理员密钥已恢复。",
-  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "未能开始请求你的管理员密钥。打开“受信任的设备”再请求一次。"
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "未能开始请求你的管理员密钥。打开“受信任的设备”再请求一次。",
+  "Your server checks the app's code against the listing and builds it from source.": "你的服务器会核对应用代码与上架信息是否一致，并从源代码构建它。",
+  "{0}/{1} can't be installed": "无法安装 {0}/{1}",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "此应用未通过 Flagship 的安全扫描，因此服务器会拒绝安装。",
+  "Installed {0}": "已安装 {0}",
+  "It is malware or steals data": "是恶意软件或会窃取数据",
+  "It is a scam": "是诈骗",
+  "It is illegal": "违法",
+  "It is abusive or hateful": "含有辱骂或仇恨内容",
+  "It infringes my rights": "侵犯了我的权利",
+  "Report {0}/{1}": "举报 {0}/{1}",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship 会审核每一条举报，不会告诉创建者是谁举报的。",
+  "Couldn't send the report. Try again later.": "无法发送举报，请稍后再试。",
+  "Thanks. Flagship will look at this app.": "谢谢，Flagship 会查看此应用。"
 }

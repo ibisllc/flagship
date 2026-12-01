@@ -119,6 +119,13 @@ bucket_name = "flagship-relay-feed-gym"
 binding = "VOICI"
 bucket_name = "flagship-voici-gym"
 
+# Marketplace app bundles (docs/marketplace.md; apps/com/src/controlPlaneRoutes.ts): each listing's code, under
+# bundles/<creator>/<slug>/<sha256>.json.gz; deleted on a delist or takedown. Private (no public domain). Create once:
+#   npx wrangler r2 bucket create flagship-marketplace-gym
+[[r2_buckets]]
+binding = "MARKETPLACE_BUNDLES"
+bucket_name = "flagship-marketplace-gym"
+
 # --- D1: the gym's OWN database (never wiped; runs use unique names) ---------------------------
 # PLACEHOLDER database_id — create the real DB once and paste its id here:
 #   cd apps/com && npx wrangler d1 create flagship-state-gym

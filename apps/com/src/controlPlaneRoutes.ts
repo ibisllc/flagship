@@ -11,6 +11,8 @@
 import { handleVaultRoute, isVaultPath, vaultIncludedKeys, vaultOn, vaultRedeemDeps, type VaultEnv } from "./vaultRoutes.js";
 import { appRunningCheck } from "./voiciNamesCron.js";
 import { ohttpPublicConfigWithCommunity } from "./ohttpRoutes.js";
+import { clientIp } from "./rateLimit.js";
+import { MARKETPLACE_BUNDLE_MAX_BYTES } from "@flagship/protocol";
 import {
   authorizeAdmin,
   handleSchemaStatus,
@@ -220,7 +222,11 @@ import {
   handleMarketplaceGet,
   handleMarketplaceSearch,
   handleMarketplaceRemove,
-  handleMarketplaceInstall,
+  handleMarketplaceBundleUpload,
+  resolveMarketplaceBundle,
+  handleMarketplaceReport,
+  handleMarketplaceAdmin,
+  handleMarketplaceAdminReports,
   parseBlockedInstallGrades,
   handleMarketplaceScanResult,
   handleMarketplaceScanQueue,
@@ -501,6 +507,18 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   MARKETPLACE_INSTALL_BLOCKED_GRADES?: string;
   /** Platform revenue cut in basis points (#15). Absent ⇒ 1500 (15%). */
   MARKETPLACE_CUT_BPS?: string;
+  /** "on" opens paid apps (prices, checkout, purchases, the developer sales console). 0.5 opens the marketplace with
+   *  free apps only (owner, 2026-11-30): anything else answers those routes 404 `marketplace-paid-off`. */
+  MARKETPLACE_PAID?: string;
+  /** R2 bucket holding listings' code bundles (docs/marketplace.md); absent ⇒ listing answers 503. */
+  MARKETPLACE_BUNDLES?: MarketplaceBundleBucket;
+  /** Secret: the nightly scanner's bearer for the scan queue (its own, so the scan job holds no other control
+   *  secret); absent ⇒ the queue answers 503. */
+  MARKETPLACE_SCAN_QUEUE_SECRET?: string;
+  /** Secret: the HMAC key reporters' networks are hashed under; absent ⇒ reports answer 503. */
+  MARKETPLACE_REPORT_SALT?: string;
+  /** Distinct reporting networks that take a listing down until an admin looks (default 5). */
+  MARKETPLACE_REPORT_THRESHOLD?: string;
   /** Shared secret gating /api/admin/* operational endpoints. */
   FLAGSHIP_ADMIN_SECRET?: string;
   /** Secret: the voucher signing keys, a JSON array of `{jwk, issueUntil?, acceptUntil?}` (scripts/voucher-key.mjs). */
@@ -1081,7 +1099,10 @@ const ROUTE_RE = {
   MARKETPLACE_LIST: /^\/api\/marketplace\/list$/,
   MARKETPLACE_SEARCH: /^\/api\/marketplace\/search$/,
   MARKETPLACE_GET: /^\/api\/marketplace\/([^/]+)\/([^/]+)$/,
-  MARKETPLACE_INSTALL: /^\/api\/marketplace\/([^/]+)\/([^/]+)\/install$/,
+  MARKETPLACE_BUNDLE: /^\/api\/marketplace\/([^/]+)\/([^/]+)\/bundle$/,
+  MARKETPLACE_REPORT: /^\/api\/marketplace\/([^/]+)\/([^/]+)\/report$/,
+  ADMIN_MARKETPLACE_REPORTS: /^\/api\/admin\/marketplace\/reports$/,
+  ADMIN_MARKETPLACE_ACTION: /^\/api\/admin\/marketplace\/(takedown|restore|dismiss)$/,
   MARKETPLACE_SCAN_RESULT: /^\/api\/marketplace\/([^/]+)\/([^/]+)\/scan$/,
   MARKETPLACE_SET_PRICE: /^\/api\/marketplace\/([^/]+)\/([^/]+)\/price$/,
   DEVELOPER_SALES: /^\/api\/developer\/sales\/([^/]+)$/,
@@ -1365,6 +1386,36 @@ export function isMarketplaceRoute(method: string, path: string): boolean {
   return method === "POST" && ROUTE_RE.STRIPE_APP_CHECKOUT.test(path);
 }
 
+/** Paid apps' routes: closed unless MARKETPLACE_PAID is "on" (0.5 opens with free apps only). */
+export function isPaidMarketplaceRoute(method: string, path: string): boolean {
+  if (path.startsWith("/api/developer/sales/")) return true;
+  if (method === "POST" && (ROUTE_RE.STRIPE_APP_CHECKOUT.test(path) || ROUTE_RE.MARKETPLACE_SET_PRICE.test(path))) return true;
+  if (method === "GET" && ROUTE_RE.USER_PURCHASES.test(path)) return true;
+  return method === "POST" && (ROUTE_RE.ADMIN_APP_PRICE.test(path) || ROUTE_RE.ADMIN_APP_GRANT_PURCHASE.test(path));
+}
+
+/** The R2 surface the bundle routes use. */
+export interface MarketplaceBundleBucket {
+  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  head(key: string): Promise<{ size: number } | null>;
+  get(key: string): Promise<{ body: ReadableStream<Uint8Array> | null; size: number } | null>;
+  delete(key: string): Promise<void>;
+}
+
+function bundleStore(bucket: MarketplaceBundleBucket | undefined) {
+  if (!bucket) return undefined;
+  return {
+    put: async (key: string, bytes: Uint8Array) => {
+      await bucket.put(key, bytes, { httpMetadata: { contentType: "application/gzip" } });
+    },
+    head: async (key: string) => {
+      const h = await bucket.head(key);
+      return h ? { size: h.size } : null;
+    },
+    delete: (key: string) => bucket.delete(key),
+  };
+}
+
 export async function tryControlPlane(
   request: Request,
   env: ControlPlaneEnv,
@@ -1402,6 +1453,9 @@ export async function tryControlPlane(
 
   if (!marketplaceOn(env) && isMarketplaceRoute(method, path)) {
     return finishPlain({ status: 404, body: { error: "not found", code: "marketplace-off" } });
+  }
+  if (env.MARKETPLACE_PAID !== "on" && isPaidMarketplaceRoute(method, path)) {
+    return finishPlain({ status: 404, body: { error: "not found", code: "marketplace-paid-off" } });
   }
 
   if (path.startsWith("/api/users/") || path.startsWith("/api/accounts/")) {
@@ -3924,7 +3978,7 @@ export async function tryControlPlane(
       await handleMarketplaceScanQueue(
         { marketplace: storage.marketplace },
         bearer(request.headers.get("authorization")),
-        env.SERVICES_CONTROL_SECRET,
+        env.MARKETPLACE_SCAN_QUEUE_SECRET,
         Number.isFinite(sd) ? sd : undefined,
       ),
     );
@@ -4372,6 +4426,8 @@ export async function tryControlPlane(
           marketplace: storage.marketplace,
           usernames: storage.usernames,
           servers: storage.servers,
+          bundles: bundleStore(env.MARKETPLACE_BUNDLES),
+          blockedInstallGrades: parseBlockedInstallGrades(env.MARKETPLACE_INSTALL_BLOCKED_GRADES),
         },
         await readJson(request),
       ),
@@ -4384,7 +4440,11 @@ export async function tryControlPlane(
     const sort = sortRaw === "newest" || sortRaw === "name" || sortRaw === "popular" ? sortRaw : undefined;
     return finish(
       await handleMarketplaceSearch(
-        { marketplace: storage.marketplace, usernames: storage.usernames },
+        {
+          marketplace: storage.marketplace,
+          usernames: storage.usernames,
+          blockedInstallGrades: parseBlockedInstallGrades(env.MARKETPLACE_INSTALL_BLOCKED_GRADES),
+        },
         {
           text: url.searchParams.get("q") ?? undefined,
           category: url.searchParams.get("cat") ?? undefined,
@@ -4399,7 +4459,11 @@ export async function tryControlPlane(
   if (method === "GET" && (m = path.match(ROUTE_RE.MARKETPLACE_GET))) {
     return finish(
       await handleMarketplaceGet(
-        { marketplace: storage.marketplace, usernames: storage.usernames },
+        {
+          marketplace: storage.marketplace,
+          usernames: storage.usernames,
+          blockedInstallGrades: parseBlockedInstallGrades(env.MARKETPLACE_INSTALL_BLOCKED_GRADES),
+        },
         decodeURIComponent(m[1]!),
         decodeURIComponent(m[2]!),
       ),
@@ -4408,33 +4472,87 @@ export async function tryControlPlane(
   if (method === "DELETE" && (m = path.match(ROUTE_RE.MARKETPLACE_GET))) {
     return finish(
       await handleMarketplaceRemove(
-        { marketplace: storage.marketplace, usernames: storage.usernames },
+        {
+          marketplace: storage.marketplace,
+          usernames: storage.usernames,
+          servers: storage.servers,
+          bundles: bundleStore(env.MARKETPLACE_BUNDLES),
+        },
         decodeURIComponent(m[1]!),
         decodeURIComponent(m[2]!),
         await readJson(request),
       ),
     );
   }
-  if (method === "POST" && (m = path.match(ROUTE_RE.MARKETPLACE_INSTALL))) {
-    // #14 — paid apps gate on ownership. The installer identifies the account
-    // via ?username=; a free app ignores it.
-    const override =
-      url.searchParams.get("override") === "1" ||
-      url.searchParams.get("installAnyway") === "1";
-    return finish(
-      await handleMarketplaceInstall(
+  if (method === "PUT" && (m = path.match(ROUTE_RE.MARKETPLACE_BUNDLE))) {
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (declared > MARKETPLACE_BUNDLE_MAX_BYTES) {
+      return finishPlain({ status: 413, body: { error: "bundle too large", code: "bundle-too-large" } });
+    }
+    return finishPlain(
+      await handleMarketplaceBundleUpload(
+        { marketplace: storage.marketplace, usernames: storage.usernames, servers: storage.servers, bundles: bundleStore(env.MARKETPLACE_BUNDLES) },
+        decodeURIComponent(m[1]!),
+        decodeURIComponent(m[2]!),
+        request.headers.get("x-flagship-request"),
+        request.headers.get("x-flagship-signature"),
+        new Uint8Array(await request.arrayBuffer()),
+      ),
+    );
+  }
+  if (method === "GET" && (m = path.match(ROUTE_RE.MARKETPLACE_BUNDLE))) {
+    if (!env.MARKETPLACE_BUNDLES) return finishPlain({ status: 503, body: { error: "marketplace bundles not configured" } });
+    const found = await resolveMarketplaceBundle(
+      { marketplace: storage.marketplace, usernames: storage.usernames },
+      decodeURIComponent(m[1]!),
+      decodeURIComponent(m[2]!),
+    );
+    if (!found.ok) return finishPlain(found.res);
+    const obj = await env.MARKETPLACE_BUNDLES.get(found.key);
+    if (!obj?.body) return finishPlain({ status: 404, body: { error: "bundle not found" } });
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        "content-type": "application/gzip",
+        "content-length": String(obj.size),
+        "x-flagship-bundle-sha256": found.sha256Hex,
+        "cache-control": "no-store",
+      },
+    });
+  }
+  if (method === "POST" && (m = path.match(ROUTE_RE.MARKETPLACE_REPORT))) {
+    return finishPlain(
+      await handleMarketplaceReport(
         {
           marketplace: storage.marketplace,
-          usernames: storage.usernames,
-          purchases: new D1AppPurchaseStorage(env.DB),
-          blockedInstallGrades: parseBlockedInstallGrades(env.MARKETPLACE_INSTALL_BLOCKED_GRADES),
+          ...(env.MARKETPLACE_REPORT_SALT ? { reporterSalt: env.MARKETPLACE_REPORT_SALT } : {}),
+          ...(env.MARKETPLACE_REPORT_THRESHOLD ? { threshold: Math.max(1, parseInt(env.MARKETPLACE_REPORT_THRESHOLD, 10) || 5) } : {}),
         },
         decodeURIComponent(m[1]!),
         decodeURIComponent(m[2]!),
-        url.searchParams.get("username"),
-        override,
+        (await readJson(request)) as { reason?: unknown; note?: unknown } | undefined,
+        clientIp(request),
       ),
     );
+  }
+  if (path.startsWith("/api/admin/marketplace/") && (ROUTE_RE.ADMIN_MARKETPLACE_REPORTS.test(path) || ROUTE_RE.ADMIN_MARKETPLACE_ACTION.test(path))) {
+    const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
+    if (auth) return finishPlain(auth);
+    const adminDeps = { marketplace: storage.marketplace, bundles: bundleStore(env.MARKETPLACE_BUNDLES) };
+    if (method === "GET" && ROUTE_RE.ADMIN_MARKETPLACE_REPORTS.test(path)) {
+      return finishPlain(
+        await handleMarketplaceAdminReports(adminDeps, {
+          ...(url.searchParams.get("creator") ? { creator: url.searchParams.get("creator")! } : {}),
+          ...(url.searchParams.get("slug") ? { slug: url.searchParams.get("slug")! } : {}),
+          all: url.searchParams.get("all") === "1",
+        }),
+      );
+    }
+    if (method === "POST" && (m = path.match(ROUTE_RE.ADMIN_MARKETPLACE_ACTION))) {
+      return finishPlain(
+        await handleMarketplaceAdmin(adminDeps, m[1] as "takedown" | "restore" | "dismiss", (await readJson(request)) as Record<string, unknown> | undefined),
+      );
+    }
   }
   if (method === "POST" && (m = path.match(ROUTE_RE.MARKETPLACE_SCAN_RESULT))) {
     if (!env.MARKETPLACE_SCANNER_PUBKEY_HEX) {

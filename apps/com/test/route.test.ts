@@ -657,7 +657,9 @@ describe(".com control-plane routes (Worker + D1)", () => {
       ["search", new Request("https://flagshipserver.com/api/marketplace/search?q=notes")],
       ["get", new Request("https://flagshipserver.com/api/marketplace/alice/notes")],
       ["list (box publish)", new Request("https://flagshipserver.com/api/marketplace/list", { method: "POST", body: "{}", headers: json })],
-      ["install", new Request("https://flagshipserver.com/api/marketplace/alice/notes/install", { method: "POST", body: "{}", headers: json })],
+      ["bundle", new Request("https://flagshipserver.com/api/marketplace/alice/notes/bundle")],
+      ["bundle upload", new Request("https://flagshipserver.com/api/marketplace/alice/notes/bundle", { method: "PUT", body: "x" })],
+      ["report", new Request("https://flagshipserver.com/api/marketplace/alice/notes/report", { method: "POST", body: "{}", headers: json })],
       ["remove", new Request("https://flagshipserver.com/api/marketplace/alice/notes", { method: "DELETE", body: "{}", headers: json })],
       ["price", new Request("https://flagshipserver.com/api/marketplace/alice/notes/price", { method: "POST", body: "{}", headers: json })],
       ["scan", new Request("https://flagshipserver.com/api/marketplace/alice/notes/scan", { method: "POST", body: "{}", headers: json })],
@@ -686,6 +688,17 @@ describe(".com control-plane routes (Worker + D1)", () => {
         const body = JSON.parse(await r.text());
         expect(body.code, what).not.toBe("marketplace-off");
       }
+    });
+
+    it("MARKETPLACE=on opens free apps only: paid routes answer 404 marketplace-paid-off until MARKETPLACE_PAID=on", async () => {
+      const paid = new Set(["price", "developer sales", "paid app checkout"]);
+      for (const [what, req] of requests().filter(([w]) => paid.has(w))) {
+        const r = await route(req, makeEnv({ DB: emptyD1(), MARKETPLACE: "on" }));
+        expect(r.status, what).toBe(404);
+        expect(JSON.parse(await r.text()).code, what).toBe("marketplace-paid-off");
+      }
+      const priced = await route(requests().find(([w]) => w === "price")![1], makeEnv({ DB: emptyD1(), MARKETPLACE: "on", MARKETPLACE_PAID: "on" }));
+      expect(JSON.parse(await priced.text()).code).not.toBe("marketplace-paid-off");
     });
 
     it("leaves the rest of the API alone while off", async () => {

@@ -1,0 +1,51 @@
+{
+  "about": "flagship/marketplace-install/v1: the owner's order to install a listing's pinned bundle (docs/marketplace.md). Canonical bytes are the UTF-8 of canonicalUtf8; the Ed25519 key is the seed below. Generated from packages/protocol/src/marketplace.ts.",
+  "seedHex": "4242424242424242424242424242424242424242424242424242424242424242",
+  "publicKeyHex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+  "vectors": [
+    {
+      "order": {
+        "serverId": "home.alice.flagship.services",
+        "creator": "bob",
+        "slug": "habits",
+        "bundleSha256Hex": "abababababababababababababababababababababababababababababababab",
+        "issuedAt": 1764547200000
+      },
+      "canonicalUtf8": "flagship/marketplace-install/v1|home.alice.flagship.services|bob|habits|abababababababababababababababababababababababababababababababab|1764547200000",
+      "signatureHex": "5cd6f40ed928968a547a8a8d83455a12600a81945d9fbb42c1820c80f36630c8dfea5647ec615d4299b79d3c215ebd1f71f6ae0a47a1be2856dd29f683df7402"
+    },
+    {
+      "order": {
+        "serverId": "lab.carol-ann.flagship.services",
+        "creator": "dave",
+        "slug": "kitchen-display",
+        "bundleSha256Hex": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "issuedAt": 1764547299999
+      },
+      "canonicalUtf8": "flagship/marketplace-install/v1|lab.carol-ann.flagship.services|dave|kitchen-display|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|1764547299999",
+      "signatureHex": "62e036ad2a99953edfd4450fd2d5fbcdb3b95ab6d2cf1defdc9064d2628f485ba7a2719e042c2802e46ab05a04d14aa361143964a1bf2429cc3860d0074d700b"
+    }
+  ],
+  "refused": [
+    {
+      "why": "a field holds the separator",
+      "order": {
+        "serverId": "home.alice.flagship.services",
+        "creator": "bob",
+        "slug": "a|b",
+        "bundleSha256Hex": "abababababababababababababababababababababababababababababababab",
+        "issuedAt": 1764547200000
+      }
+    },
+    {
+      "why": "issuedAt is not an integer",
+      "order": {
+        "serverId": "home.alice.flagship.services",
+        "creator": "bob",
+        "slug": "habits",
+        "bundleSha256Hex": "abababababababababababababababababababababababababababababababab",
+        "issuedAt": 1.5
+      }
+    }
+  ]
+}

@@ -4643,4 +4643,21 @@
     <string name="settings_trusted_devices_add_a_device">Settings → Trusted devices → Add a device</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continue, signs in with this account name or joins with this link</string>
     <string name="sample_account_server_admin_tools">This is a sample account. Its server\'s admin tools are only for the real owner.</string>
+    <string name="marketplace_cant_be_installed">%1$s/%2$s can\'t be installed</string>
+    <string name="marketplace_scan_failed_refused">Flagship\'s security scan failed this app, so servers refuse to install it.</string>
+    <string name="marketplace_not_scanned_yet">This app has not been security-scanned yet. %1$s</string>
+    <string name="marketplace_built_from_source">Your server checks the app\'s code against the listing and builds it from source.</string>
+    <string name="marketplace_report">Report</string>
+    <string name="marketplace_report_title">Report %1$s/%2$s</string>
+    <string name="marketplace_report_message">Flagship reviews every report. The creator is not told who reported it.</string>
+    <string name="marketplace_reason_malware">It is malware or steals data</string>
+    <string name="marketplace_reason_scam">It is a scam</string>
+    <string name="marketplace_reason_illegal">It is illegal</string>
+    <string name="marketplace_reason_abuse">It is abusive or hateful</string>
+    <string name="marketplace_reason_copyright">It infringes my rights</string>
+    <string name="marketplace_reason_other">Something else</string>
+    <string name="marketplace_report_sent">Thanks. Flagship will look at this app.</string>
+    <string name="marketplace_report_failed">Couldn\'t send the report. Try again later.</string>
+    <string name="marketplace_ok">OK</string>
+    <string name="marketplace_no_code_bundle">This listing has no code bundle to install.</string>
 </resources>

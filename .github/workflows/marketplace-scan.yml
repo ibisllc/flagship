@@ -1,25 +1,12 @@
-name: Marketplace security scan (nightly auto-trigger)
-
-# The auto-trigger half of the marketplace security-scan service
-# (#14, §L). The scanner itself (services/marketplace-scanner +
-# scripts/scan-marketplace-listing.sh) and the .com result webhook
-# (POST /api/marketplace/:c/:s/scan, scanner-Ed25519-verified) already
-# exist. The missing piece was that nothing DRAINS the work: listings
-# shipped scan_grade=NULL forever. This job fixes that — nightly it
-# pulls the authed scan queue (listed listings never-scanned or whose
-# last scan is older than STALE_DAYS) and runs the scanner per entry.
+name: Marketplace security scan (nightly)
+# Drains `.com`'s scan queue (listings never scanned, or scanned more than STALE_DAYS ago) with
+# services/marketplace-scanner: each listing's pinned code bundle is downloaded from `.com`, checked against the
+# listing's SHA-256 and tree digest, unpacked in a throwaway folder and scanned (trivy fs, npm audit with a lockfile
+# made without running scripts, semgrep OWASP top ten). The grade is signed with the scanner key and posted back; the
+# report goes to R2. Anything that fails grades F (fail closed). docs/marketplace.md "Scanning".
 #
-# Auth: the same constant-time bearer (SERVICES_CONTROL_SECRET) the
-# other /api/internal/* endpoints use — set as a repo secret.
-#
-# Image resolution caveat (the one remaining operator detail, stated
-# honestly like build-iso.yml's runner-pinning note): the listing
-# record stores creator/slug/canonicalUrl/manifestHashHex, NOT the
-# docker image ref. scan-marketplace-listing.sh takes the image as $3;
-# the resolution convention (read it from the app manifest served at
-# canonicalUrl) is the documented operator step — the queue + drain
-# loop is what this workflow guarantees.
-
+# Secrets: MARKETPLACE_SCAN_QUEUE_SECRET (the scan queue; the same value is a .com secret), FLAGSHIP_SCANNER_PRIV_HEX (its public half is `.com`'s
+# MARKETPLACE_SCANNER_PUBKEY_HEX), FLAGSHIP_R2_BUCKET + R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY + R2_ENDPOINT_URL_S3.
 on:
   schedule:
     - cron: "17 4 * * *" # 04:17 UTC nightly
@@ -35,16 +22,15 @@ permissions:
 
 jobs:
   scan:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     env:
-      COM_BASE: https://flagshipserver.com
-      STALE_DAYS: ${{ github.event.inputs.stale_days || '30' }}
+      FLAGSHIP_API_BASE: https://flagshipserver.com
+      FLAGSHIP_SCAN_STALE_DAYS: ${{ github.event.inputs.stale_days || '30' }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      # The marketplace ships switched off (release/version.json "marketplace": false; `.com` MARKETPLACE = "off")
-      # until 0.5: there is nothing to scan and nowhere to post a result, so the nightly does nothing.
+      # The marketplace ships switched off until release/version.json says "marketplace": true.
       - name: Skip while the marketplace is off
         id: gate
         run: |
@@ -52,55 +38,30 @@ jobs:
           echo "on=$on" >> "$GITHUB_OUTPUT"
           [ "$on" = "true" ] || echo "The marketplace is off in release/version.json; nothing to scan."
 
-      - name: Fetch the authed scan queue
-        id: queue
+      - uses: actions/setup-node@v5
+        if: steps.gate.outputs.on == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install the scanner and its tools
         if: steps.gate.outputs.on == 'true'
         run: |
-          set -euo pipefail
-          resp=$(curl -fsS \
-            -H "authorization: Bearer ${{ secrets.SERVICES_CONTROL_SECRET }}" \
-            "$COM_BASE/api/internal/marketplace-scan-queue?staleDays=$STALE_DAYS")
-          echo "$resp" | jq -c '.queue' > queue.json
-          n=$(jq 'length' queue.json)
-          echo "count=$n" >> "$GITHUB_OUTPUT"
-          echo "Scan queue: $n listing(s) need a (re)scan."
-          jq -r '.[] | "  - \(.creator)/\(.slug)  (last: \(.scanCompletedAt // "never"))"' queue.json
-
-      - name: Install scanner deps (Trivy + docker)
-        if: steps.gate.outputs.on == 'true' && steps.queue.outputs.count != '0'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -yqq --no-install-recommends jq
-          curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          npm ci
+          npx tsc -b packages/protocol services/marketplace-scanner
+          curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/v0.57.1/contrib/install.sh | sudo sh -s -- -b /usr/local/bin v0.57.1
+          pipx install semgrep==1.97.0
           trivy --version | head -1
+          semgrep --version
 
-      - name: Drain the queue — scan each listing + post the signed result
-        if: steps.gate.outputs.on == 'true' && steps.queue.outputs.count != '0'
+      - name: Scan the queue
+        if: steps.gate.outputs.on == 'true'
         env:
+          FLAGSHIP_SCAN_QUEUE_BEARER: ${{ secrets.MARKETPLACE_SCAN_QUEUE_SECRET }}
           FLAGSHIP_SCANNER_PRIV_HEX: ${{ secrets.FLAGSHIP_SCANNER_PRIV_HEX }}
           FLAGSHIP_R2_BUCKET: ${{ secrets.FLAGSHIP_R2_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_ENDPOINT_URL_S3: ${{ secrets.R2_ENDPOINT_URL_S3 }}
-        run: |
-          set -uo pipefail
-          fail=0
-          jq -c '.[]' queue.json | while read -r row; do
-            creator=$(echo "$row" | jq -r '.creator')
-            slug=$(echo "$row" | jq -r '.slug')
-            canonical=$(echo "$row" | jq -r '.canonicalUrl')
-            # Image-resolution convention (operator step): the app's
-            # manifest at the canonical URL pins its image. We pass the
-            # canonical so the script resolves it; a listing that can't
-            # be resolved is logged + skipped (not fatal — the next
-            # nightly retries; it just stays NULL meanwhile).
-            echo "::group::scan $creator/$slug"
-            if ! bash scripts/scan-marketplace-listing.sh "$creator" "$slug" "$canonical"; then
-              echo "::warning::scan failed for $creator/$slug — will retry next run"
-              fail=1
-            fi
-            echo "::endgroup::"
-          done
-          # A per-listing failure must not fail the whole nightly (the
-          # queue self-heals next run); only an infra error should.
-          exit 0
+          AWS_DEFAULT_REGION: auto
+        run: npx tsx services/marketplace-scanner/src/index.ts

@@ -4636,4 +4636,21 @@
     <string name="settings_trusted_devices_add_a_device">Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen</string>
     <string name="continue_signs_in_or_joins_with_this_link">Weiter und mit diesem Kontonamen anmelden oder mit diesem Link beitreten</string>
     <string name="sample_account_server_admin_tools">Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer.</string>
+    <string name="marketplace_cant_be_installed">%1$s/%2$s kann nicht installiert werden</string>
+    <string name="marketplace_scan_failed_refused">Diese App hat die Sicherheitsprüfung von Flagship nicht bestanden, daher installieren Server sie nicht.</string>
+    <string name="marketplace_not_scanned_yet">Diese App wurde noch nicht auf Sicherheit geprüft. %1$s</string>
+    <string name="marketplace_built_from_source">Dein Server prüft den Code der App anhand des Eintrags und baut ihn aus dem Quellcode.</string>
+    <string name="marketplace_report">Melden</string>
+    <string name="marketplace_report_title">%1$s/%2$s melden</string>
+    <string name="marketplace_report_message">Flagship prüft jede Meldung. Der Ersteller erfährt nicht, wer sie gemeldet hat.</string>
+    <string name="marketplace_reason_malware">Es ist Schadsoftware oder stiehlt Daten</string>
+    <string name="marketplace_reason_scam">Es ist Betrug</string>
+    <string name="marketplace_reason_illegal">Es ist illegal</string>
+    <string name="marketplace_reason_abuse">Es ist beleidigend oder hasserfüllt</string>
+    <string name="marketplace_reason_copyright">Es verletzt meine Rechte</string>
+    <string name="marketplace_reason_other">Etwas anderes</string>
+    <string name="marketplace_report_sent">Danke. Flagship sieht sich diese App an.</string>
+    <string name="marketplace_report_failed">Die Meldung konnte nicht gesendet werden. Versuche es später erneut.</string>
+    <string name="marketplace_ok">OK</string>
+    <string name="marketplace_no_code_bundle">Dieser Eintrag hat kein Code-Paket zum Installieren.</string>
 </resources>

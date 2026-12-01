@@ -4636,4 +4636,21 @@
     <string name="settings_trusted_devices_add_a_device">Réglages → Appareils de confiance → Ajouter un appareil</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continuer et se connecter avec ce nom de compte, ou rejoindre avec ce lien</string>
     <string name="sample_account_server_admin_tools">Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire.</string>
+    <string name="marketplace_cant_be_installed">Impossible d\'installer %1$s/%2$s</string>
+    <string name="marketplace_scan_failed_refused">Cette app a échoué à l\'analyse de sécurité de Flagship, les serveurs refusent donc de l\'installer.</string>
+    <string name="marketplace_not_scanned_yet">Cette app n\'a pas encore fait l\'objet d\'une analyse de sécurité. %1$s</string>
+    <string name="marketplace_built_from_source">Ton serveur vérifie le code de l\'app par rapport à la fiche et le compile à partir des sources.</string>
+    <string name="marketplace_report">Signaler</string>
+    <string name="marketplace_report_title">Signaler %1$s/%2$s</string>
+    <string name="marketplace_report_message">Flagship examine chaque signalement. Le créateur ne sait pas qui l\'a signalé.</string>
+    <string name="marketplace_reason_malware">C\'est un logiciel malveillant ou il vole des données</string>
+    <string name="marketplace_reason_scam">C\'est une arnaque</string>
+    <string name="marketplace_reason_illegal">C\'est illégal</string>
+    <string name="marketplace_reason_abuse">C\'est abusif ou haineux</string>
+    <string name="marketplace_reason_copyright">Cela porte atteinte à mes droits</string>
+    <string name="marketplace_reason_other">Autre chose</string>
+    <string name="marketplace_report_sent">Merci. Flagship va examiner cette app.</string>
+    <string name="marketplace_report_failed">Impossible d\'envoyer le signalement. Réessaie plus tard.</string>
+    <string name="marketplace_ok">OK</string>
+    <string name="marketplace_no_code_bundle">Cette fiche n\'a pas de paquet de code à installer.</string>
 </resources>

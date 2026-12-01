@@ -79,6 +79,7 @@ import type {
   LlmPromoUsageRecord,
   LuksKeyStorage,
   MarketplaceListingRecord,
+  MarketplaceReportRecord,
   MarketplaceSearchQuery,
   MarketplaceStorage,
   AppSalesStorage,
@@ -684,9 +685,17 @@ export class InMemoryLuksKeyStorage implements LuksKeyStorage {
 
 export class InMemoryMarketplaceStorage implements MarketplaceStorage {
   private listings = new Map<string, MarketplaceListingRecord>();
+  private reports: MarketplaceReportRecord[] = [];
   private key(c: string, s: string) { return `${c.toLowerCase()}/${s.toLowerCase()}`; }
   async upsert(rec: MarketplaceListingRecord): Promise<void> {
-    this.listings.set(this.key(rec.creator, rec.slug), { ...rec });
+    // As D1: a takedown is never written by an upsert, so a republish keeps it.
+    const prev = this.listings.get(this.key(rec.creator, rec.slug));
+    const { takenDownAt: _t, takedownReason: _r, ...rest } = rec;
+    this.listings.set(this.key(rec.creator, rec.slug), {
+      ...rest,
+      ...(prev?.takenDownAt !== undefined ? { takenDownAt: prev.takenDownAt } : {}),
+      ...(prev?.takedownReason !== undefined ? { takedownReason: prev.takedownReason } : {}),
+    });
   }
   async get(creator: string, slug: string): Promise<MarketplaceListingRecord | undefined> {
     const r = this.listings.get(this.key(creator, slug));
@@ -695,9 +704,9 @@ export class InMemoryMarketplaceStorage implements MarketplaceStorage {
   async search(q: MarketplaceSearchQuery): Promise<MarketplaceListingRecord[]> {
     const limit = q.limit ?? 30;
     const offset = q.offset ?? 0;
-    let all = [...this.listings.values()].filter((l) => l.status === "listed");
+    let all = [...this.listings.values()].filter((l) => l.status === "listed" && l.takenDownAt === undefined && !!l.bundleSha256Hex);
     if (q.category) all = all.filter((l) => l.category === q.category);
-    if (q.verifiedOnly) all = all.filter((l) => !!l.scanGrade);
+    if (q.verifiedOnly) all = all.filter((l) => l.scanGrade === "A" || l.scanGrade === "B");
     if (q.text) {
       const needle = q.text.toLowerCase();
       all = all.filter((l) =>
@@ -743,9 +752,10 @@ export class InMemoryMarketplaceStorage implements MarketplaceStorage {
     grade: "A" | "B" | "C" | "D" | "F",
     reportKey: string,
     completedAt: number,
+    bundleSha256Hex: string,
   ): Promise<boolean> {
     const r = this.listings.get(this.key(creator, slug));
-    if (!r) return false;
+    if (!r || r.bundleSha256Hex !== bundleSha256Hex) return false;
     r.scanGrade = grade;
     r.scanReportKey = reportKey;
     r.scanCompletedAt = completedAt;
@@ -756,7 +766,7 @@ export class InMemoryMarketplaceStorage implements MarketplaceStorage {
     return [...this.listings.values()]
       .filter(
         (l) =>
-          l.status === "listed" &&
+          l.status === "listed" && l.takenDownAt === undefined && !!l.bundleSha256Hex &&
           (l.scanCompletedAt === undefined || l.scanCompletedAt < staleBeforeMs),
       )
       .map((l) => ({ ...l }));
@@ -767,6 +777,46 @@ export class InMemoryMarketplaceStorage implements MarketplaceStorage {
       .filter((l) => l.creator.toLowerCase() === c && l.status !== "removed")
       .sort((a, b) => b.listedAt - a.listedAt)
       .map((l) => ({ ...l }));
+  }
+  async setTakedown(creator: string, slug: string, at: number | null, reason: string | null): Promise<boolean> {
+    const r = this.listings.get(this.key(creator, slug));
+    if (!r) return false;
+    if (at === null) {
+      delete r.takenDownAt;
+      delete r.takedownReason;
+    } else {
+      r.takenDownAt = at;
+      if (reason !== null) r.takedownReason = reason;
+    }
+    return true;
+  }
+  async addReport(rec: MarketplaceReportRecord): Promise<void> {
+    this.reports.push({ ...rec });
+  }
+  async countOpenReporters(creator: string, slug: string, bundleSha256Hex: string | null): Promise<number> {
+    const open = this.reports.filter(
+      (r) => r.creator === creator && r.slug === slug && r.resolvedAt === undefined &&
+        (r.bundleSha256Hex ?? null) === bundleSha256Hex,
+    );
+    return new Set(open.map((r) => r.reporterHash)).size;
+  }
+  async listReports(q: { creator?: string; slug?: string; openOnly?: boolean; limit?: number }): Promise<MarketplaceReportRecord[]> {
+    return this.reports
+      .filter((r) => (!q.creator || r.creator === q.creator) && (!q.slug || r.slug === q.slug) && (!q.openOnly || r.resolvedAt === undefined))
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .slice(0, Math.min(q.limit ?? 100, 500))
+      .map((r) => ({ ...r }));
+  }
+  async resolveReports(creator: string, slug: string, resolution: "dismissed" | "taken-down", at: number): Promise<number> {
+    let n = 0;
+    for (const r of this.reports) {
+      if (r.creator === creator && r.slug === slug && r.resolvedAt === undefined) {
+        r.resolvedAt = at;
+        r.resolution = resolution;
+        n++;
+      }
+    }
+    return n;
   }
 }
 

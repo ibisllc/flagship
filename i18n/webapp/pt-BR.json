@@ -4272,5 +4272,18 @@
   "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Sua conta voltou, mas este navegador não conseguiu guardar sua chave de administrador da recuperação na nuvem. Até conseguir, ele não pode adicionar dispositivos ou servidores nem mudar as configurações de administrador.",
   "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "Sua chave de administrador continua na recuperação na nuvem. Recupere esta conta de novo para trazê-la a este navegador.",
   "Admin key restored.": "Chave de administrador restaurada.",
-  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "O pedido da sua chave de administrador não começou. Abra Dispositivos confiáveis para pedir de novo."
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "O pedido da sua chave de administrador não começou. Abra Dispositivos confiáveis para pedir de novo.",
+  "Your server checks the app's code against the listing and builds it from source.": "Seu servidor confere o código do app com o anúncio e o compila a partir do código-fonte.",
+  "{0}/{1} can't be installed": "Não é possível instalar {0}/{1}",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Este app não passou na verificação de segurança do Flagship, então os servidores se recusam a instalá-lo.",
+  "Installed {0}": "{0} instalado",
+  "It is malware or steals data": "É malware ou rouba dados",
+  "It is a scam": "É um golpe",
+  "It is illegal": "É ilegal",
+  "It is abusive or hateful": "É abusivo ou de ódio",
+  "It infringes my rights": "Viola meus direitos",
+  "Report {0}/{1}": "Denunciar {0}/{1}",
+  "Flagship reviews every report. The creator is not told who reported it.": "O Flagship analisa cada denúncia. O criador não fica sabendo quem denunciou.",
+  "Couldn't send the report. Try again later.": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
+  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app."
 }

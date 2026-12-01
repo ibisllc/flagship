@@ -1,61 +1,42 @@
 /**
- * Marketplace domain — the scanner's signed grade and the phone-signed
- * listing request.
- *
- * Split out of the original monolithic `auth.ts` (it lives on
- * `feat/marketplace`, which carries the marketplace feature on top of the
- * by-domain `auth.ts` refactor); tags, field order, and the canonical-bytes
- * construction are unchanged, so canonical bytes and signatures remain
- * byte-identical.
+ * Marketplace domain: the signed listing and its code bundle, the creator's delist, the owner's install order and
+ * the scanner's signed grade (docs/marketplace.md). The listing, scan and delist formats moved to v2 / were added in
+ * 0.5, before the marketplace first opened; nothing signed the v1 forms in production.
  */
 import { ed } from "./edSync.js";
 import { integerFieldGuard, validateNoSepCtrl } from "./canonicalBase.js";
 import type { Bytes, Keypair } from "./types.js";
 
-const TAG_MARKETPLACE_SCAN_RESULT = "flagship/marketplace-scan-result/v1";
+const TAG_MARKETPLACE_SCAN_RESULT = "flagship/marketplace-scan-result/v2";
 
 /**
- * Result of the marketplace security scan, posted by the scanner
- * service to .com. Signed by a SCANNER_SIGNING_PUBKEY held by the
- * Flagship-operated scanner — `.com` env carries the corresponding
- * pubkey so the verify gate is centralized. Listings stay
- * scan_grade=NULL until a verifying scan result lands.
+ * Result of the marketplace security scan, posted by the scanner service to .com. Signed by the Flagship-operated
+ * scanner's key (`.com` holds its public half as MARKETPLACE_SCANNER_PUBKEY_HEX). A grade names the exact bundle it
+ * graded: `.com` keeps it only while the listing still points at that bundle, so a republish is ungraded until scanned.
  */
 export interface MarketplaceScanResult {
   creator: string;
   slug: string;
   grade: "A" | "B" | "C" | "D" | "F";
-  /** R2 object key for the full Trivy + custom-checks report. */
+  /** R2 object key for the full report. */
   reportKey: string;
-  /** sha256 of the docker image scanned, hex. Pins WHICH image got the grade. */
-  imageDigestHex: string;
+  /** SHA-256 (hex) of the bundle bytes scanned (`MarketplaceListRequest.bundleSha256Hex`). */
+  bundleSha256Hex: string;
   scannedAt: number;
 }
 
-function canonicalMarketplaceScanResult(r: MarketplaceScanResult): Bytes {
-  for (const k of ["creator", "slug", "grade", "reportKey", "imageDigestHex"] as const) validateNoSepCtrl(k, r[k]);
+export function canonicalMarketplaceScanResult(r: MarketplaceScanResult): Bytes {
+  for (const k of ["creator", "slug", "grade", "reportKey", "bundleSha256Hex"] as const) validateNoSepCtrl(k, r[k]);
   integerFieldGuard("scannedAt", r.scannedAt);
   return new TextEncoder().encode(
-    [
-      TAG_MARKETPLACE_SCAN_RESULT,
-      r.creator,
-      r.slug,
-      r.grade,
-      r.reportKey,
-      r.imageDigestHex,
-      r.scannedAt,
-    ].join("|"),
+    [TAG_MARKETPLACE_SCAN_RESULT, r.creator, r.slug, r.grade, r.reportKey, r.bundleSha256Hex, r.scannedAt].join("|"),
   );
 }
 
 export function signMarketplaceScanResult(r: MarketplaceScanResult, scanner: Keypair): Bytes {
   return ed.sign(canonicalMarketplaceScanResult(r), scanner.privateKey);
 }
-export function verifyMarketplaceScanResult(
-  r: MarketplaceScanResult,
-  sig: Bytes,
-  scannerPub: Bytes,
-): boolean {
+export function verifyMarketplaceScanResult(r: MarketplaceScanResult, sig: Bytes, scannerPub: Bytes): boolean {
   try {
     return ed.verify(sig, canonicalMarketplaceScanResult(r), scannerPub);
   } catch {
@@ -64,53 +45,49 @@ export function verifyMarketplaceScanResult(
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// Marketplace listing
+// Marketplace listing (v2: the app's code travels as a pinned bundle)
 // ──────────────────────────────────────────────────────────────────────
 
+/** Largest bundle `.com` stores (bytes of the gzipped bundle). */
+export const MARKETPLACE_BUNDLE_MAX_BYTES = 20 * 1024 * 1024;
+
 /**
- * Phone-signed marketplace listing request. .com stores the listing
- * metadata AND the public app manifest here — never code or user data.
- * `manifestHashHex` commits to the manifest the listing claims; clients
- * re-check `sha256(manifestJson) == manifestHashHex` before installing.
+ * A listing, signed by the creator's server (its box key) or the creator's account key. The app's code is a bundle
+ * (`flagship/marketplace-bundle/v1`, see marketplaceBundle.ts) the creator's server uploaded to `.com` first; the
+ * listing pins it twice: `bundleSha256Hex` (the stored bytes) and `bundleTreeDigest` (the files inside, the same
+ * digest a box records for an app it built). Installs, the scanner and takedowns all act on that one bundle.
  *
- * `manifestJson` is the app's public manifest (config, not a secret). It is
- * deliberately NOT part of the canonical bytes: the signature covers
- * `manifestHashHex`, and .com verifies `manifestHashHex == sha256(manifestJson)`
- * at listing-write time, so a tampered manifest is rejected without rippling
- * the canonical-bytes / signature construction across every platform.
- *
- * `descriptionMd` is markdown, capped at 10_000 chars on the .com side.
- * `screenshotKeys` is a list of R2 keys uploaded via a separate route;
- * the listing references them.
+ * `manifestJson` is the bundle's `flagship.app.json`, carried for display; it is not in the canonical bytes but bound
+ * through `manifestHashHex`, which `.com` checks against it.
  */
 export interface MarketplaceListRequest {
-  creator: string;        // username
+  creator: string;
   slug: string;
-  name: string;           // display name
-  tagline: string;        // ≤ 80 chars
+  name: string;
+  tagline: string;
   descriptionMd: string;
-  category: string;       // free text on .com side; UI offers a curated set
-  tagsCsv: string;        // comma-separated lowercase tags
-  canonicalUrl: string;   // <slug>.<creator>.flagship.services
+  category: string;
+  tagsCsv: string;
   manifestHashHex: string;
-  /** The app's public manifest JSON. NOT in the canonical bytes — bound to
-   *  the signature transitively via `manifestHashHex` (see above). */
   manifestJson: string;
+  bundleSha256Hex: string;
+  bundleTreeDigest: string;
+  bundleBytes: number;
   screenshotKeys: string[];
-  publicDistribution: boolean;
   status: "listed" | "private";
   issuedAt: number;
 }
 
-const TAG_MARKETPLACE_LIST = "flagship/marketplace-list/v1";
+const TAG_MARKETPLACE_LIST = "flagship/marketplace-list/v2";
 
-function canonicalMarketplaceList(r: MarketplaceListRequest): Bytes {
+export function canonicalMarketplaceList(r: MarketplaceListRequest): Bytes {
   // descriptionMd is markdown (tables use '|', paragraphs newlines); every other field refuses the separator, so
   // the one free field between them still splits one way only.
-  for (const k of ["creator", "slug", "name", "tagline", "category", "tagsCsv", "canonicalUrl", "manifestHashHex", "status"] as const) {
+  for (const k of ["creator", "slug", "name", "tagline", "category", "tagsCsv", "manifestHashHex", "bundleSha256Hex", "bundleTreeDigest", "status"] as const) {
     validateNoSepCtrl(k, r[k]);
   }
   for (const key of r.screenshotKeys) validateNoSepCtrl("screenshotKeys", key);
+  integerFieldGuard("bundleBytes", r.bundleBytes);
   integerFieldGuard("issuedAt", r.issuedAt);
   return new TextEncoder().encode(
     [
@@ -122,23 +99,114 @@ function canonicalMarketplaceList(r: MarketplaceListRequest): Bytes {
       r.descriptionMd,
       r.category,
       r.tagsCsv,
-      r.canonicalUrl,
       r.manifestHashHex,
+      r.bundleSha256Hex,
+      r.bundleTreeDigest,
+      r.bundleBytes,
       r.screenshotKeys.join(","),
-      r.publicDistribution ? "1" : "0",
       r.status,
       r.issuedAt,
     ].join("|"),
   );
 }
 
-export function signMarketplaceList(r: MarketplaceListRequest, irk: Keypair): Bytes {
-  return ed.sign(canonicalMarketplaceList(r), irk.privateKey);
+export function signMarketplaceList(r: MarketplaceListRequest, signer: Keypair): Bytes {
+  return ed.sign(canonicalMarketplaceList(r), signer.privateKey);
 }
 
-export function verifyMarketplaceList(r: MarketplaceListRequest, sig: Bytes, irkPub: Bytes): boolean {
+export function verifyMarketplaceList(r: MarketplaceListRequest, sig: Bytes, signerPub: Bytes): boolean {
   try {
-    return ed.verify(sig, canonicalMarketplaceList(r), irkPub);
+    return ed.verify(sig, canonicalMarketplaceList(r), signerPub);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The creator's server uploading a bundle (`PUT /api/marketplace/<creator>/<slug>/bundle`): signed by the same signer
+ * set as a listing, over the bundle's SHA-256 and length, so `.com` stores only bytes a creator's server vouched for.
+ */
+export interface MarketplaceBundleUpload {
+  creator: string;
+  slug: string;
+  bundleSha256Hex: string;
+  bundleBytes: number;
+  issuedAt: number;
+}
+
+const TAG_MARKETPLACE_BUNDLE = "flagship/marketplace-bundle-upload/v1";
+
+export function canonicalMarketplaceBundleUpload(r: MarketplaceBundleUpload): Bytes {
+  for (const k of ["creator", "slug", "bundleSha256Hex"] as const) validateNoSepCtrl(k, r[k]);
+  integerFieldGuard("bundleBytes", r.bundleBytes);
+  integerFieldGuard("issuedAt", r.issuedAt);
+  return new TextEncoder().encode(
+    [TAG_MARKETPLACE_BUNDLE, r.creator, r.slug, r.bundleSha256Hex, r.bundleBytes, r.issuedAt].join("|"),
+  );
+}
+
+export function verifyMarketplaceBundleUpload(r: MarketplaceBundleUpload, sig: Bytes, signerPub: Bytes): boolean {
+  try {
+    return ed.verify(sig, canonicalMarketplaceBundleUpload(r), signerPub);
+  } catch {
+    return false;
+  }
+}
+
+/** The creator taking their own listing down (`DELETE /api/marketplace/<creator>/<slug>`), same signer set. */
+export interface MarketplaceDelistRequest {
+  creator: string;
+  slug: string;
+  issuedAt: number;
+}
+
+const TAG_MARKETPLACE_DELIST = "flagship/marketplace-delist/v1";
+
+export function canonicalMarketplaceDelist(r: MarketplaceDelistRequest): Bytes {
+  validateNoSepCtrl("creator", r.creator);
+  validateNoSepCtrl("slug", r.slug);
+  integerFieldGuard("issuedAt", r.issuedAt);
+  return new TextEncoder().encode([TAG_MARKETPLACE_DELIST, r.creator, r.slug, r.issuedAt].join("|"));
+}
+
+export function verifyMarketplaceDelist(r: MarketplaceDelistRequest, sig: Bytes, signerPub: Bytes): boolean {
+  try {
+    return ed.verify(sig, canonicalMarketplaceDelist(r), signerPub);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The owner ordering their own server to install a listing (`POST /api/screens/marketplace/install` on that server).
+ * Signed by the owner's account key, the same authority as any app install. It pins the bundle the owner saw, so the
+ * server installs exactly that code or nothing: a listing changed since is refused, never installed silently.
+ */
+export interface MarketplaceInstallOrder {
+  serverId: string;
+  creator: string;
+  slug: string;
+  bundleSha256Hex: string;
+  issuedAt: number;
+}
+
+const TAG_MARKETPLACE_INSTALL = "flagship/marketplace-install/v1";
+
+export function canonicalMarketplaceInstall(r: MarketplaceInstallOrder): Bytes {
+  for (const k of ["serverId", "creator", "slug", "bundleSha256Hex"] as const) validateNoSepCtrl(k, r[k]);
+  integerFieldGuard("issuedAt", r.issuedAt);
+  return new TextEncoder().encode(
+    [TAG_MARKETPLACE_INSTALL, r.serverId, r.creator, r.slug, r.bundleSha256Hex, r.issuedAt].join("|"),
+  );
+}
+
+export function signMarketplaceInstall(r: MarketplaceInstallOrder, owner: Keypair): Bytes {
+  return ed.sign(canonicalMarketplaceInstall(r), owner.privateKey);
+}
+
+export function verifyMarketplaceInstall(r: MarketplaceInstallOrder, sig: Bytes, ownerPub: Bytes): boolean {
+  try {
+    return ed.verify(sig, canonicalMarketplaceInstall(r), ownerPub);
   } catch {
     return false;
   }

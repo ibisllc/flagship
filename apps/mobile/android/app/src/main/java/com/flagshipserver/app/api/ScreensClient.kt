@@ -45,16 +45,16 @@ interface ScreensClient {
     // P1.4 marketplace-browse
     suspend fun marketplaceBrowse(): MarketplaceBrowseResponse
 
-    // P1.4 marketplace single-listing fetch — pulls the full listing
-    // (incl. `manifestJson`) from `.com` (`GET /api/marketplace/<creator>/<slug>`,
-    // unauthenticated). `marketplaceBrowse` returns metadata only.
-    suspend fun marketplaceFetchListing(creator: String, slug: String): MarketplaceListingDetail
+    // Marketplace install (docs/marketplace.md "Installing"): POST the owner's
+    // signed `flagship/marketplace-install/v1` order to the server
+    // (`POST /api/screens/marketplace/install`). The server downloads exactly
+    // the bundle the order names from `.com`, checks it and builds it. A
+    // refusal throws [ScreensError.Http]; [boxError] reads its sentence.
+    suspend fun installFromMarketplace(envelope: MarketplaceInstallEnvelope): MarketplaceInstallResponse
 
-    // P1.4 marketplace install — POST the IRK-signed envelope straight to the
-    // paired pod (`POST <pod>/api/services`). Mirrors the iOS
-    // `installFromMarketplace`; the daemon verifies the signature against the
-    // host's IRK pubkey before provisioning.
-    suspend fun installFromMarketplace(envelope: InstallServiceEnvelope): InstallServiceResponse
+    // Report a listing to `.com` (`POST /api/marketplace/<creator>/<slug>/report`,
+    // no account). [reason] is one of [MARKETPLACE_REPORT_REASONS].
+    suspend fun reportMarketplaceListing(creator: String, slug: String, reason: String)
 
     // P1.5 vibe-code/start
     suspend fun vibeCodeStart(req: VibeCodeStartRequest): VibeCodeStartResponse

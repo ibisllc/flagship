@@ -17384,5 +17384,57 @@
   "Asking for your admin key didn't start. Open Trusted devices to ask again.": {
     "en": "Asking for your admin key didn't start. Open Trusted devices to ask again.",
     "ctx": "webapp/views/bootstrap.js:518"
+  },
+  "Your server checks the app's code against the listing and builds it from source.": {
+    "en": "Your server checks the app's code against the listing and builds it from source.",
+    "ctx": "webapp/views/marketplace.js:120"
+  },
+  "{0}/{1} can't be installed": {
+    "en": "{0}/{1} can't be installed",
+    "ctx": "webapp/views/marketplace.js:126"
+  },
+  "Flagship's security scan failed this app, so servers refuse to install it.": {
+    "en": "Flagship's security scan failed this app, so servers refuse to install it.",
+    "ctx": "webapp/views/marketplace.js:127"
+  },
+  "Installed {0}": {
+    "en": "Installed {0}",
+    "ctx": "webapp/views/marketplace.js:155"
+  },
+  "It is malware or steals data": {
+    "en": "It is malware or steals data",
+    "ctx": "webapp/views/marketplace.js:180"
+  },
+  "It is a scam": {
+    "en": "It is a scam",
+    "ctx": "webapp/views/marketplace.js:181"
+  },
+  "It is illegal": {
+    "en": "It is illegal",
+    "ctx": "webapp/views/marketplace.js:182"
+  },
+  "It is abusive or hateful": {
+    "en": "It is abusive or hateful",
+    "ctx": "webapp/views/marketplace.js:183"
+  },
+  "It infringes my rights": {
+    "en": "It infringes my rights",
+    "ctx": "webapp/views/marketplace.js:184"
+  },
+  "Report {0}/{1}": {
+    "en": "Report {0}/{1}",
+    "ctx": "webapp/views/marketplace.js:192"
+  },
+  "Flagship reviews every report. The creator is not told who reported it.": {
+    "en": "Flagship reviews every report. The creator is not told who reported it.",
+    "ctx": "webapp/views/marketplace.js:193"
+  },
+  "Couldn't send the report. Try again later.": {
+    "en": "Couldn't send the report. Try again later.",
+    "ctx": "webapp/views/marketplace.js:202"
+  },
+  "Thanks. Flagship will look at this app.": {
+    "en": "Thanks. Flagship will look at this app.",
+    "ctx": "webapp/views/marketplace.js:203"
   }
 }

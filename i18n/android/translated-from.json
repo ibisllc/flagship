@@ -4546,5 +4546,22 @@
   "account_name_or_pairing_link": "b7760c148dbf",
   "settings_trusted_devices_add_a_device": "4e255d4da3d6",
   "continue_signs_in_or_joins_with_this_link": "fb2da67430de",
-  "sample_account_server_admin_tools": "f4ff9b13e3c5"
+  "sample_account_server_admin_tools": "f4ff9b13e3c5",
+  "marketplace_cant_be_installed": "9e9fa7384ed2",
+  "marketplace_scan_failed_refused": "8c8a55d4f83c",
+  "marketplace_not_scanned_yet": "00feedd4ed79",
+  "marketplace_built_from_source": "7ff4d592a8da",
+  "marketplace_report": "85d640066187",
+  "marketplace_report_title": "fb59bdd52f1b",
+  "marketplace_report_message": "835378905541",
+  "marketplace_reason_malware": "758bc86b49a9",
+  "marketplace_reason_scam": "033d9e6b9e45",
+  "marketplace_reason_illegal": "2541feb764cd",
+  "marketplace_reason_abuse": "39bdb16b0358",
+  "marketplace_reason_copyright": "78a06cd1f95a",
+  "marketplace_reason_other": "aa44308356e4",
+  "marketplace_report_sent": "4b09a1cc99a0",
+  "marketplace_report_failed": "baf2366818c8",
+  "marketplace_ok": "98c4922bb641",
+  "marketplace_no_code_bundle": "514dfc462bca"
 }

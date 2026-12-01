@@ -4636,4 +4636,21 @@
     <string name="settings_trusted_devices_add_a_device">Ajustes → Dispositivos de confianza → Añadir un dispositivo</string>
     <string name="continue_signs_in_or_joins_with_this_link">Continuar e iniciar sesión con este nombre de cuenta o unirse con este enlace</string>
     <string name="sample_account_server_admin_tools">Esta es una cuenta de ejemplo. Las herramientas de administración de su servidor son solo para el propietario real.</string>
+    <string name="marketplace_cant_be_installed">No se puede instalar %1$s/%2$s</string>
+    <string name="marketplace_scan_failed_refused">Esta app no superó el análisis de seguridad de Flagship, así que los servidores se niegan a instalarla.</string>
+    <string name="marketplace_not_scanned_yet">Esta app aún no se ha analizado en busca de problemas de seguridad. %1$s</string>
+    <string name="marketplace_built_from_source">Tu servidor comprueba el código de la app con el anuncio y lo compila desde el código fuente.</string>
+    <string name="marketplace_report">Denunciar</string>
+    <string name="marketplace_report_title">Denunciar %1$s/%2$s</string>
+    <string name="marketplace_report_message">Flagship revisa cada denuncia. No se le dice al creador quién la hizo.</string>
+    <string name="marketplace_reason_malware">Es malware o roba datos</string>
+    <string name="marketplace_reason_scam">Es una estafa</string>
+    <string name="marketplace_reason_illegal">Es ilegal</string>
+    <string name="marketplace_reason_abuse">Es abusivo u odioso</string>
+    <string name="marketplace_reason_copyright">Infringe mis derechos</string>
+    <string name="marketplace_reason_other">Otra cosa</string>
+    <string name="marketplace_report_sent">Gracias. Flagship revisará esta app.</string>
+    <string name="marketplace_report_failed">No se pudo enviar la denuncia. Inténtalo más tarde.</string>
+    <string name="marketplace_ok">OK</string>
+    <string name="marketplace_no_code_bundle">Este anuncio no tiene un paquete de código para instalar.</string>
 </resources>

@@ -57,11 +57,11 @@ import {
   type PdfText,
 } from "../llm/vibeCodeAttachments.js";
 import type { Attachment, FetchLike } from "@flagship/llm-providers";
-import { parseServiceEnvChange, parseServiceId, signMarketplaceList } from "@flagship/protocol";
+import { parseServiceEnvChange, parseServiceId } from "@flagship/protocol";
+import { installFromMarketplace, publishFromBox, readOrigins, type MarketplaceBoxDeps } from "../marketplace/routes.js";
 import { checkServiceName, type NameHolders, type ServiceNameDeps } from "../llm/serviceName.js";
 import type { EditableService } from "../buildmodes/buildOrchestrator.js";
 import { EDIT_SOURCE_MAX_BYTES } from "../llm/vibeCodeStartStreaming.js";
-import type { MarketplaceListRequest } from "@flagship/protocol";
 import { sha256 } from "@noble/hashes/sha256";
 import type {
   AppBackupStartRequest,
@@ -392,20 +392,11 @@ export interface ScreensHttpDeps {
   /** .com control plane URL for proxy endpoints (marketplace, tier, install-events). */
   controlPlaneBaseUrl?: string | null;
   /**
-   * Task #28 — box-originated marketplace publish. When wired, POST
-   * /api/screens/marketplace/publish takes a running service, builds a signed
-   * `MarketplaceListRequest` from its manifest, and submits it to .com's
-   * listing-upsert. Signed with the box's daemon IDENTITY key (the owner IRK is
-   * phone-held); .com accepts it because the box is a registered server of the
-   * creator's account (see control-plane handleMarketplaceList's server-signer
-   * path). When null, the endpoint returns 503.
+   * The marketplace (docs/marketplace.md): POST /api/screens/marketplace/publish packs an app built here into a
+   * bundle and lists it (signed with the box key through keyd); POST /api/screens/marketplace/install builds a
+   * listing's pinned bundle on the owner's signed order. When null, both answer 503.
    */
-  marketplacePublish?: {
-    /** The box's daemon identity keypair (the additive host-authority signer). */
-    signingKey: { privateKey: Uint8Array; publicKey: Uint8Array };
-    /** The account username — the listing's `creator` (and the box's owner). */
-    creatorUsername: string;
-  } | null;
+  marketplace?: MarketplaceBoxDeps | null;
   /** Override fetch for .com proxies (tests inject; production uses globalThis.fetch). */
   fetchImpl?: FetchLike;
   /** Test seam — derives the calling client's session token from the request. */
@@ -1270,9 +1261,12 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
       );
       if (!r.ok) return jerr(502, `marketplace fetch failed: ${r.status}`);
       const upstream = (await r.json()) as { listings?: unknown[] };
-      const installed = new Set(
-        (deps.servicePlatform?.list() ?? []).map((a) => `${a.creator}/${a.slug}`),
-      );
+      // Installed: a listing this server installed from the marketplace, or the account's own app it lists.
+      const origins = deps.marketplace ? await readOrigins(deps.marketplace.originsFile) : {};
+      const installed = new Set([
+        ...Object.values(origins).map((o) => `${o.creator}/${o.slug}`),
+        ...(deps.servicePlatform?.list() ?? []).filter((a) => !origins[a.serviceId]).map((a) => `${a.creator}/${a.slug}`),
+      ]);
       const listings = (upstream.listings ?? []).map((raw) =>
         parseListing(raw, installed),
       );
@@ -1288,7 +1282,14 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     // because the box is a registered server of the creator's account (the
     // control-plane server-signer path).
     if (path === "/api/screens/marketplace/publish" && method === "POST") {
-      return await handleMarketplacePublish(deps, req, now);
+      if (!deps.marketplace) return jerr(503, "marketplace not configured");
+      const res = await publishFromBox(deps.marketplace, parseJson(req.body) as Parameters<typeof publishFromBox>[1]);
+      return { status: res.status, headers: J, body: JSON.stringify(res.body) };
+    }
+    if (path === "/api/screens/marketplace/install" && method === "POST") {
+      if (!deps.marketplace) return jerr(503, "marketplace not configured");
+      const res = await installFromMarketplace(deps.marketplace, parseJson(req.body) as Parameters<typeof installFromMarketplace>[1]);
+      return { status: res.status, headers: J, body: JSON.stringify(res.body) };
     }
 
     // ---- P1.16 GET /api/screens/tier-status (proxied to .com)
@@ -1945,12 +1946,12 @@ function parseListing(
   return {
     creator,
     slug,
-    title: typeof r.title === "string" ? r.title : slug,
-    summary: typeof r.summary === "string" ? r.summary : "",
+    title: pickString(r.name) ?? pickString(r.title) ?? slug,
+    summary: pickString(r.tagline) ?? pickString(r.summary) ?? "",
     screenshots: Array.isArray(r.screenshots)
       ? (r.screenshots as unknown[]).filter((s): s is string => typeof s === "string")
       : [],
-    installCount: typeof r.installCount === "number" ? r.installCount : 0,
+    installCount: typeof r.install_count === "number" ? r.install_count : typeof r.installCount === "number" ? r.installCount : 0,
     requiresLlmKey: !!r.requiresLlmKey,
     // `.com` exposes the scan verdict as `scan_grade` (snake_case) and the
     // LLM env-var name as `llm_key_env_var`; accept either casing so a future
@@ -1959,6 +1960,9 @@ function parseListing(
     scanGrade: pickString(r.scanGrade) ?? pickString(r.scan_grade),
     llmKeyEnvVar: pickString(r.llmKeyEnvVar) ?? pickString(r.llm_key_env_var),
     alreadyInstalled: installed.has(`${creator}/${slug}`),
+    ...(pickString(r.bundle_sha256) ? { bundleSha256: pickString(r.bundle_sha256)! } : {}),
+    ...(r.install_gate === "allow" || r.install_gate === "caution" || r.install_gate === "block" ? { installGate: r.install_gate } : {}),
+    ...(pickString(r.description_md) ? { descriptionMd: pickString(r.description_md)! } : {}),
   };
 }
 
@@ -2144,99 +2148,6 @@ function parseJson(buf: Buffer): unknown {
   }
 }
 
-/**
- * Task #28 — build + submit a marketplace listing for a running service.
- *
- * Takes `{ serviceCanonical }` (the vibe-code deploy's canonical app name) OR
- * an explicit `{ creator, slug }`, resolves the installed service, derives the
- * listing metadata from its manifest, signs a `MarketplaceListRequest` with the
- * box's daemon identity key, and POSTs it to `.com`'s listing-upsert. The
- * manifest itself is carried on the listing (Blocker 1) so install clients can
- * verify it — the daemon commits to it via `manifestHashHex = sha256(json)`.
- */
-async function handleMarketplacePublish(
-  deps: ScreensHttpDeps,
-  req: HttpRequest,
-  now: () => number,
-): Promise<HttpResponse> {
-  const pub = deps.marketplacePublish;
-  if (!pub) return jerr(503, "marketplace publish not configured");
-  if (!deps.controlPlaneBaseUrl) return jerr(503, "control plane not configured");
-  const platform = deps.servicePlatform;
-  if (!platform) return jerr(503, "service platform not configured");
-
-  const body = parseJson(req.body) as
-    | { serviceCanonical?: unknown; creator?: unknown; slug?: unknown }
-    | null;
-  const serviceCanonical =
-    typeof body?.serviceCanonical === "string" ? body.serviceCanonical : null;
-  const wantCreator = typeof body?.creator === "string" ? body.creator : null;
-  const wantSlug = typeof body?.slug === "string" ? body.slug : null;
-  if (!serviceCanonical && !(wantCreator && wantSlug)) {
-    return jerr(400, "serviceCanonical (or creator+slug) required");
-  }
-
-  // Resolve the installed service by any of its addressing forms.
-  const installed = platform.list();
-  const match = installed.find((s) => {
-    if (wantCreator && wantSlug) return s.creator === wantCreator && s.slug === wantSlug;
-    return (
-      s.serviceId === serviceCanonical ||
-      `${s.creator}--${s.slug}` === serviceCanonical ||
-      `${s.creator}-${s.slug}` === serviceCanonical ||
-      s.slug === serviceCanonical
-    );
-  });
-  if (!match) return jerr(404, "service not found on this box");
-
-  // The box only publishes apps IT authored — its identity key is a registered
-  // server of `creatorUsername`, and .com's server-signer check pins the
-  // listing's `creator` to a server owned by that account.
-  if (match.creator !== pub.creatorUsername) {
-    return jerr(403, "can only publish apps authored by this account");
-  }
-
-  const manifestJson = JSON.stringify(match.manifest);
-  const manifestHashHex = Buffer.from(
-    sha256(new TextEncoder().encode(manifestJson)),
-  ).toString("hex");
-  const description =
-    typeof match.manifest.description === "string" ? match.manifest.description : "";
-  const request: MarketplaceListRequest = {
-    creator: match.creator,
-    slug: match.slug,
-    name: match.manifest.name || match.slug,
-    tagline: description.slice(0, 30),
-    descriptionMd: description,
-    category: "other",
-    tagsCsv: "",
-    canonicalUrl: `${match.slug}.${match.creator}.flagship.services`,
-    manifestHashHex,
-    manifestJson,
-    screenshotKeys: [],
-    publicDistribution: match.manifest.distribution?.public ?? false,
-    status: "listed",
-    issuedAt: now(),
-  };
-  const signature = Buffer.from(signMarketplaceList(request, pub.signingKey)).toString("hex");
-
-  const f = deps.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
-  let r: Awaited<ReturnType<FetchLike>>;
-  try {
-    r = await f(`${trimSlash(deps.controlPlaneBaseUrl)}/api/marketplace/list`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request, signature }),
-    });
-  } catch {
-    return jerr(502, "couldn't reach the marketplace");
-  }
-  if (!r.ok) {
-    const text = await r.text().catch(() => "");
-    return jerr(502, `marketplace rejected the listing: ${r.status} ${text}`.trim());
-  }
-  return jok({ ok: true, slug: match.slug, creator: match.creator });
-}
 
 /**
  * Validate an optional BYOK credential off a request body.
@@ -2305,6 +2216,8 @@ function isWriteScopedPath(path: string): boolean {
   if (path === "/api/screens/services/copy") return true;
   // marketplace publish — owner action; companions may not list apps.
   if (path === "/api/screens/marketplace/publish") return true;
+  // marketplace install — owner action (the order is owner-signed too).
+  if (path === "/api/screens/marketplace/install") return true;
   // url-controller claim
   if (path === "/api/screens/url-controller/claim") return true;
   // url-controller verify (POST, but it's a read-shaped network probe)

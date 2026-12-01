@@ -14,6 +14,12 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  // ---- marketplace (docs/marketplace.md)
+  "flagship/marketplace-list/v2": "vectors: control-plane tests/marketplace.test.ts (stranger's key, revoked server, manifest not the hashed one, bundle never uploaded); keyd box purpose",
+  "flagship/marketplace-bundle-upload/v1": "vectors: control-plane tests/marketplace.test.ts (bytes not the signed ones, stranger's key, stale); keyd box purpose",
+  "flagship/marketplace-delist/v1": "vectors: control-plane tests/marketplace.test.ts (a forged delist leaves the listing up)",
+  "flagship/marketplace-bundle/v1": "hash: the bundle document's kind field (marketplaceBundle.ts), not signed; the listing signs its SHA-256",
+  "flagship/app-tree/v1": "hash: the tree digest domain of a bundle's files (marketplaceTreeDigest, appLineage treeDigest; server-daemon tests/marketplace/routes.test.ts checks both agree)",
   // ---- account key rotation (test-vectors/account-key-rotation, accountKeyRotation.test.ts; not object envelopes, see NOT_DRIVEN in seeds.ts)
   "flagship/account-key-rotation/v1": "vectors: test-vectors/account-key-rotation hopCases + chainCases (wrong account, IRK as admin root, wrong admin root, stale epoch, gap, bad step, wrong old IRK/AID, weak key, reused key, each of the three signatures)",
   "flagship/account-key-rotation/v2": "vectors: test-vectors/account-key-rotation pqCases (the admin root's hybrid companion: wrong purpose, wrong key id, stripped, flipped)",

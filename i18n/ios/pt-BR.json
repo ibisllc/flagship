@@ -4334,5 +4334,19 @@
   "Account name or pairing link": "Nome da conta ou link de pareamento",
   "Settings → Trusted devices → Add a device": "Ajustes → Dispositivos confiáveis → Adicionar um dispositivo",
   "Signs in to the account with this name, or joins it with this link.": "Entra na conta com este nome ou entra nela com este link.",
-  "This is a sample account. Its server's admin tools are only for the real owner.": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real."
+  "This is a sample account. Its server's admin tools are only for the real owner.": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real.",
+  "Report %@/%@": "Denunciar %@/%@",
+  "Flagship reviews every report. The creator is not told who reported it.": "O Flagship analisa cada denúncia. O criador não fica sabendo quem denunciou.",
+  "Your server checks the app's code against the listing and builds it from source.": "Seu servidor confere o código do app com o anúncio e o compila a partir do código-fonte.",
+  "This app has not been security-scanned yet. %@": "Este app ainda não passou por análise de segurança. %@",
+  "It is malware or steals data": "É malware ou rouba dados",
+  "It is a scam": "É um golpe",
+  "It is illegal": "É ilegal",
+  "It is abusive or hateful": "É abusivo ou de ódio",
+  "It infringes my rights": "Viola meus direitos",
+  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app.",
+  "Couldn't send the report. Try again later.": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
+  "%@/%@ can't be installed": "Não é possível instalar %@/%@",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Este app não passou na verificação de segurança do Flagship, então os servidores se recusam a instalá-lo.",
+  "This listing has no code to install.": "Este anúncio não tem código para instalar."
 }

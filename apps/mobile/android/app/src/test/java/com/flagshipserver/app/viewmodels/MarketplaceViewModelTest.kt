@@ -1,14 +1,14 @@
 // MarketplaceViewModel — browse loads the catalog into LoadingState; install
-// fetches the listing, signs the canonical bytes with the OWNER IRK, wraps an
-// envelope, and POSTs it to the box. The recorded signature must verify
-// against the canonical bytes the daemon recomputes. Mirror of
-// FrontPageViewModelTest's sign-and-verify discipline + the iOS
-// MarketplaceInstallTests call-site assertions.
+// signs the owner's `flagship/marketplace-install/v1` order for the bundle the
+// listing pins with the OWNER IRK and POSTs it; a failed scan posts nothing;
+// report sends one of `.com`'s reasons. Mirror of the webapp's
+// lib/installService.js + views/marketplace.js.
 
 package com.flagshipserver.app.viewmodels
 
+import com.flagshipserver.app.api.MarketplaceListing
 import com.flagshipserver.app.api.MockScreensClient
-import com.flagshipserver.app.api.installServiceCanonicalBytes
+import com.flagshipserver.app.api.marketplaceInstallCanonicalBytes
 import com.flagshipserver.app.core.HexUtil
 import com.google.crypto.tink.subtle.Ed25519Sign
 import com.google.crypto.tink.subtle.Ed25519Verify
@@ -21,6 +21,21 @@ import org.junit.Test
 class MarketplaceViewModelTest {
 
     private fun client() = MockScreensClient(simulatedLatencyMs = 0)
+
+    private val server = "home.harry.flagship.services"
+
+    private fun listing(
+        scanGrade: String? = "A",
+        installGate: String? = "allow",
+        bundleSha256: String? = "ab".repeat(32),
+    ) = MarketplaceListing(
+        creator = "trent", slug = "scratchpad", title = "Scratchpad", summary = "Notes",
+        screenshots = emptyList(), installCount = 1, requiresLlmKey = false,
+        scanGrade = scanGrade, alreadyInstalled = false,
+        bundleSha256 = bundleSha256, installGate = installGate,
+    )
+
+    private fun anySigner(): suspend (String) -> Ed25519Sign = { Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) }
 
     @Test fun load_populatesListings() = runTest {
         val vm = MarketplaceViewModel(client = client())
@@ -38,125 +53,119 @@ class MarketplaceViewModelTest {
         assertEquals(3, vm.filtered.size)
     }
 
-    @Test fun install_signsCanonicalBytes_andRecordsEnvelope() = runTest {
+    @Test fun install_signsTheOrder_andPostsIt() = runTest {
         val kp = Ed25519Sign.KeyPair.newKeyPair()
         val mock = client()
+        var reason: String? = null
         val vm = MarketplaceViewModel(
             client = mock,
-            signer = { Ed25519Sign(kp.privateKey) },
+            signer = { r -> reason = r; Ed25519Sign(kp.privateKey) },
             now = { 1_700_000_000_000L },
         )
-        vm.install(creator = "trent", slug = "scratchpad", serverId = "home.harry.flagship.services")
+        vm.install(listing(), server)
 
         val state = vm.installState.value as MarketplaceViewModel.InstallState.Succeeded
         assertEquals("trent--scratchpad", state.serviceId)
+        assertNotNull(reason)
 
-        // The listing was fetched (manifest source) before the install POST.
-        assertEquals(1, mock.listingFetches.size)
         assertEquals(1, mock.installCalls.size)
         val recorded = mock.installCalls[0]
-        assertEquals("home.harry.flagship.services", recorded.request.serverId)
+        assertEquals(server, recorded.request.serverId)
         assertEquals("trent", recorded.request.creator)
         assertEquals("scratchpad", recorded.request.slug)
+        assertEquals("ab".repeat(32), recorded.request.bundleSha256Hex)
         assertEquals(1_700_000_000_000L, recorded.request.issuedAt)
-        assertTrue(recorded.request.addOwnerToMembership)
-        // manifestJson came from the fetched listing, not invented locally.
-        assertTrue(recorded.request.manifestJson.contains("scratchpad"))
 
-        // The recorded signature is over the canonical bytes — not the request
-        // JSON — so the daemon's recomputed bytes verify.
+        // The signature is over the canonical bytes, which the server recomputes.
         val sig = HexUtil.decode(recorded.signature)
         assertNotNull(sig)
-        Ed25519Verify(kp.publicKey).verify(sig!!, installServiceCanonicalBytes(recorded.request))
+        Ed25519Verify(kp.publicKey).verify(sig!!, marketplaceInstallCanonicalBytes(recorded.request))
+        assertTrue(
+            String(marketplaceInstallCanonicalBytes(recorded.request), Charsets.UTF_8)
+                .startsWith("flagship/marketplace-install/v1|$server|trent|scratchpad|"),
+        )
     }
 
-    @Test fun install_surfacesDaemonError() = runTest {
+    @Test fun install_surfacesTheServersSentence() = runTest {
         val mock = client().apply {
             installShouldFail = true
-            installFailureMessage = "manifest signature invalid"
+            installFailureMessage = "This listing changed since you looked at it."
         }
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) },
-        )
-        vm.install(creator = "trent", slug = "scratchpad", serverId = "home.harry.flagship.services")
-        val state = vm.installState.value
-        assertTrue(state is MarketplaceViewModel.InstallState.Failed)
-        assertTrue((state as MarketplaceViewModel.InstallState.Failed).message.contains("manifest signature invalid"))
+        val vm = MarketplaceViewModel(client = mock, signer = anySigner())
+        vm.install(listing(), server)
+        val state = vm.installState.value as MarketplaceViewModel.InstallState.Failed
+        assertEquals("This listing changed since you looked at it.", state.message)
     }
 
-    @Test fun install_rejectsManifestHashMismatch_withoutPosting() = runTest {
-        val mock = client().apply { tamperListingManifest = true }
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) },
-        )
-        vm.install(creator = "trent", slug = "scratchpad", serverId = "home.harry.flagship.services")
-        val state = vm.installState.value
-        assertTrue(state is MarketplaceViewModel.InstallState.Failed)
-        assertTrue((state as MarketplaceViewModel.InstallState.Failed).message.contains("hash mismatch"))
-        // A tampered manifest must never reach the box.
-        assertEquals(0, mock.installCalls.size)
-    }
-
-    @Test fun install_gradeF_withoutOverride_isBlocked_andPostsNothing() = runTest {
+    @Test fun install_blockedGate_postsNothing() = runTest {
         val mock = client()
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) },
-        )
-        vm.install(
-            creator = "trent", slug = "scratchpad",
-            serverId = "home.harry.flagship.services", scanGrade = "F",
-        )
+        var signed = false
+        val vm = MarketplaceViewModel(client = mock, signer = { signed = true; Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) })
+        vm.install(listing(scanGrade = "A", installGate = "block"), server)
         assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.BlockedByScan)
-        // A failing-scan app must not touch the box without an explicit override —
-        // not even the listing fetch or a signature request.
         assertEquals(0, mock.installCalls.size)
-        assertEquals(0, mock.listingFetches.size)
+        assertTrue(!signed)
     }
 
-    @Test fun install_gradeF_withOverride_proceeds() = runTest {
-        val kp = Ed25519Sign.KeyPair.newKeyPair()
+    @Test fun install_gradeF_withoutGate_isBlocked() = runTest {
         val mock = client()
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { Ed25519Sign(kp.privateKey) },
-            now = { 1_700_000_000_000L },
-        )
-        vm.install(
-            creator = "trent", slug = "scratchpad",
-            serverId = "home.harry.flagship.services",
-            scanGrade = "F", overrideScanBlock = true,
-        )
-        assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.Succeeded)
-        assertEquals(1, mock.installCalls.size)
+        val vm = MarketplaceViewModel(client = mock, signer = anySigner())
+        vm.install(listing(scanGrade = "F", installGate = null), server)
+        assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.BlockedByScan)
+        assertEquals(0, mock.installCalls.size)
     }
 
-    @Test fun install_ungraded_proceedsWithoutOverride() = runTest {
+    @Test fun install_missingBundle_failsWithoutPosting() = runTest {
         val mock = client()
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) },
-        )
-        // null grade → cautioned but allowed; the normal path posts.
-        vm.install(
-            creator = "trent", slug = "scratchpad",
-            serverId = "home.harry.flagship.services", scanGrade = null,
-        )
+        var signed = false
+        val vm = MarketplaceViewModel(client = mock, signer = { signed = true; Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey) })
+        vm.install(listing(bundleSha256 = null), server)
+        assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.Failed)
+        assertEquals(0, mock.installCalls.size)
+        assertTrue(!signed)
+
+        vm.install(listing(bundleSha256 = "not-a-hash"), server)
+        assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.Failed)
+        assertEquals(0, mock.installCalls.size)
+    }
+
+    @Test fun install_unscanned_proceeds() = runTest {
+        val mock = client()
+        val vm = MarketplaceViewModel(client = mock, signer = anySigner())
+        vm.install(listing(scanGrade = null, installGate = "caution"), server)
         assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.Succeeded)
         assertEquals(1, mock.installCalls.size)
     }
 
     @Test fun install_signerFailure_failsWithoutPosting() = runTest {
         val mock = client()
-        val vm = MarketplaceViewModel(
-            client = mock,
-            signer = { error("biometric cancelled") },
-        )
-        vm.install(creator = "trent", slug = "scratchpad", serverId = "home.harry.flagship.services")
+        val vm = MarketplaceViewModel(client = mock, signer = { error("biometric cancelled") })
+        vm.install(listing(), server)
         assertTrue(vm.installState.value is MarketplaceViewModel.InstallState.Failed)
-        // The listing fetch happens before signing; the install POST must NOT.
         assertEquals(0, mock.installCalls.size)
+    }
+
+    @Test fun report_postsTheReason() = runTest {
+        val mock = client()
+        val vm = MarketplaceViewModel(client = mock)
+        vm.report("trent", "scratchpad", "scam")
+        assertEquals(listOf(MockScreensClient.ListingReport("trent", "scratchpad", "scam")), mock.reportCalls)
+        assertEquals(MarketplaceViewModel.ReportState.Sent, vm.reportState.value)
+    }
+
+    @Test fun report_unknownReason_postsNothing() = runTest {
+        val mock = client()
+        val vm = MarketplaceViewModel(client = mock)
+        vm.report("trent", "scratchpad", "boring")
+        assertEquals(0, mock.reportCalls.size)
+        assertEquals(MarketplaceViewModel.ReportState.Failed, vm.reportState.value)
+    }
+
+    @Test fun report_failure_isFailed() = runTest {
+        val mock = client().apply { reportShouldFail = true }
+        val vm = MarketplaceViewModel(client = mock)
+        vm.report("trent", "scratchpad", "malware")
+        assertEquals(1, mock.reportCalls.size)
+        assertEquals(MarketplaceViewModel.ReportState.Failed, vm.reportState.value)
     }
 }

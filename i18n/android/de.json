@@ -4633,5 +4633,22 @@
   "account_name_or_pairing_link": "Kontoname oder Kopplungslink",
   "settings_trusted_devices_add_a_device": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen",
   "continue_signs_in_or_joins_with_this_link": "Weiter und mit diesem Kontonamen anmelden oder mit diesem Link beitreten",
-  "sample_account_server_admin_tools": "Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer."
+  "sample_account_server_admin_tools": "Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer.",
+  "marketplace_cant_be_installed": "%1$s/%2$s kann nicht installiert werden",
+  "marketplace_scan_failed_refused": "Diese App hat die Sicherheitsprüfung von Flagship nicht bestanden, daher installieren Server sie nicht.",
+  "marketplace_not_scanned_yet": "Diese App wurde noch nicht auf Sicherheit geprüft. %1$s",
+  "marketplace_built_from_source": "Dein Server prüft den Code der App anhand des Eintrags und baut ihn aus dem Quellcode.",
+  "marketplace_report": "Melden",
+  "marketplace_report_title": "%1$s/%2$s melden",
+  "marketplace_report_message": "Flagship prüft jede Meldung. Der Ersteller erfährt nicht, wer sie gemeldet hat.",
+  "marketplace_reason_malware": "Es ist Schadsoftware oder stiehlt Daten",
+  "marketplace_reason_scam": "Es ist Betrug",
+  "marketplace_reason_illegal": "Es ist illegal",
+  "marketplace_reason_abuse": "Es ist beleidigend oder hasserfüllt",
+  "marketplace_reason_copyright": "Es verletzt meine Rechte",
+  "marketplace_reason_other": "Etwas anderes",
+  "marketplace_report_sent": "Danke. Flagship sieht sich diese App an.",
+  "marketplace_report_failed": "Die Meldung konnte nicht gesendet werden. Versuche es später erneut.",
+  "marketplace_ok": "OK",
+  "marketplace_no_code_bundle": "Dieser Eintrag hat kein Code-Paket zum Installieren."
 }

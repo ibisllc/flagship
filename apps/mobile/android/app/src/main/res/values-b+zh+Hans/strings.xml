@@ -4635,4 +4635,21 @@
     <string name="settings_trusted_devices_add_a_device">“设置”→“受信任的设备”→“添加设备”</string>
     <string name="continue_signs_in_or_joins_with_this_link">继续，并使用此账户名登录或使用此链接加入</string>
     <string name="sample_account_server_admin_tools">这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。</string>
+    <string name="marketplace_cant_be_installed">无法安装 %1$s/%2$s</string>
+    <string name="marketplace_scan_failed_refused">此应用未通过 Flagship 的安全扫描，因此服务器会拒绝安装。</string>
+    <string name="marketplace_not_scanned_yet">此应用尚未经过安全扫描。%1$s</string>
+    <string name="marketplace_built_from_source">你的服务器会核对应用代码与上架信息是否一致，并从源代码构建它。</string>
+    <string name="marketplace_report">举报</string>
+    <string name="marketplace_report_title">举报 %1$s/%2$s</string>
+    <string name="marketplace_report_message">Flagship 会审核每一条举报，不会告诉创建者是谁举报的。</string>
+    <string name="marketplace_reason_malware">是恶意软件或会窃取数据</string>
+    <string name="marketplace_reason_scam">是诈骗</string>
+    <string name="marketplace_reason_illegal">违法</string>
+    <string name="marketplace_reason_abuse">含有辱骂或仇恨内容</string>
+    <string name="marketplace_reason_copyright">侵犯了我的权利</string>
+    <string name="marketplace_reason_other">其他</string>
+    <string name="marketplace_report_sent">谢谢，Flagship 会查看此应用。</string>
+    <string name="marketplace_report_failed">无法发送举报，请稍后再试。</string>
+    <string name="marketplace_ok">好</string>
+    <string name="marketplace_no_code_bundle">此上架信息没有可安装的代码包。</string>
 </resources>

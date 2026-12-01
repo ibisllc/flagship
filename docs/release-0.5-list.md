@@ -53,6 +53,16 @@ over once "let's start 0.5" is said.
    `node scripts/check-versions.mjs --write`, set `MARKETPLACE = "on"` in both wrangler files, bring back the website's
    `/marketplace/` page and links from git history (removed in the `0.4/marketplace-off` website commit), flip the
    tests that expect its absence (they read the switch or say "0.4"), and ship new store builds.
+   **Rebuilt 2026-11-30/12-01 (Chromebook; owner: code kept in Flagship storage, free apps only in 0.5),
+   `docs/marketplace.md`:** a listing pins its code bundle (R2), installs build that exact bundle from source, the
+   scanner grades the bundle, signed delist, reports + takedowns (`npm run marketplace-abuse`), paid routes off
+   (`MARKETPLACE_PAID`); webapp (shell v294), iOS and Android. **Done 2026-12-01 (Chromebook):** R2 buckets `flagship-marketplace`, `-gym` and `-scans`; `.com` secrets
+   `MARKETPLACE_REPORT_SALT`, `MARKETPLACE_SCANNER_PUBKEY_HEX`, `MARKETPLACE_SCAN_QUEUE_SECRET` (prod; salt + pubkey on
+   the gym); repo secrets `FLAGSHIP_SCANNER_PRIV_HEX` (only copy: lost means make a new pair and update the pubkey),
+   `MARKETPLACE_SCAN_QUEUE_SECRET`, `FLAGSHIP_R2_BUCKET`. **Left:** D1 **0173** with the 0.5 `.com` deploy; an R2 API
+   token for `flagship-marketplace-scans` as repo secrets `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_ENDPOINT_URL_S3` (scan reports; grades post without them); an endorsed box release; then the switch.
+   Checklist: `docs/marketplace.md` "Turning it on".
 
 6. ~~**voi.ci posts: a capped server copy, older posts from the phone**~~ pulled into 0.4 (`0.4/posts-cap`, 2026-11-21).
 7. **voi.ci comments and reposts** (owner, 2026-11-20). Roots already in 0.4: every post has a stable 32-hex id and a
@@ -562,7 +572,7 @@ over once "let's start 0.5" is said.
   pushes and, while it is Google, offers "Keep Google out of your notifications: install a UnifiedPush app such as
   ntfy" with a link and a short why (Google sees that a push arrived and when, never what it says or which account).
   Every string through i18n; same idea on the webapp's notification settings if it applies.
-- **Marketplace scan secrets before turning the marketplace on:** `SERVICES_CONTROL_SECRET`,
+- **Marketplace scan secrets before turning the marketplace on:** (set 2026-12-01 except the R2 report keys; see item 5)
   `FLAGSHIP_SCANNER_PRIV_HEX` and the R2 secrets in the repo (the nightly scan skips while `marketplace` is false).
 - ~~Android device reach guard~~ done in 0.4 (`2bb369b65`: `DeviceReachTest`, `check-release-clean.sh` reach and symbols checks, the x86 notice). Android device reach guard: a test that fails when the merged release manifest has a permission whose implied hardware feature (camera.autofocus, microphone, bluetooth, location.gps, …) is not declared `required="false"` (0.4's phone 12 lost ~1,577 devices this way; fixed in 13). Also build libwebrtc and the TURN FFI for 32-bit x86, or say "calls aren't available on this device" there, and upload native debug symbols to Play.
 - Onboarding design pass (owner, 2026-11-21): the overall design looks AI-generated, starting with the logo on the cover (first) screen: plan a real design pass on onboarding, the logo and Home (needs owner direction). The flow itself moved into 0.4 (branch `0.4/onboarding`): no "Lock it to your device." or backup page after creating an account (the voi.ci intro is the one step), Home reminders for cloud recovery, then a backup file, and the voi.ci page, and Cloud recovery says it is a copy locked by a passkey.

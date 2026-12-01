@@ -5,14 +5,14 @@
  * concrete adapters in `adapters.ts` are the live/operator edge.
  *
  * Flow per listing:
- *   1. runner.run(target)   — clone @ manifest_hash + tool chain (sandboxed)
+ *   1. runner.run(target)   — download the pinned bundle + tool chain (sandboxed)
  *   2. fold npm-audit/semgrep into the Trivy tallies + custom checks
  *   3. computeGrade()       — deterministic A–F policy (worst-dominates)
  *   4. assemble a deterministic JSON report
  *   5. reportStore.put()    — upload to R2 → reportKey
  *   6. sign + poster.post() — scanner-signed MarketplaceScanResult
  *
- * FAIL-CLOSED: if step 1 throws (clone/tool/timeout/hash-mismatch/
+ * FAIL-CLOSED: if step 1 throws (download/tool/timeout/hash-mismatch/
  * sandbox), we DO NOT skip and we DO NOT pass. We grade the listing
  * `SCAN_ERROR_GRADE` (= "F"), still upload an error report, and still
  * post the *signed* result so `.com` records the failure. There is no
@@ -44,9 +44,9 @@ export interface ScanReport {
   schema: "flagship.marketplace-scan-report/v1";
   creator: string;
   slug: string;
-  canonicalUrl: string;
+  bundleSha256Hex: string;
   manifestHashHex: string;
-  treeDigestHex: string;
+  treeDigest: string;
   grade: GradeBreakdown["grade"];
   reasons: string[];
   scanError: string | null;
@@ -78,19 +78,9 @@ export interface ScanOutcome {
   posted: boolean;
 }
 
-/**
- * Deterministic report key. Stable for a given (creator, slug, tree
- * digest) so re-scanning the same tree overwrites rather than
- * littering R2, and so the public report URL
- * `flagshipserver.com/marketplace/<creator>/<slug>/scan/<hash>.pdf`
- * (§L.7) maps 1:1 to the tree digest.
- */
-export function reportKeyFor(
-  creator: string,
-  slug: string,
-  treeDigestHex: string,
-): string {
-  return `${creator}/${slug}/${treeDigestHex}.json`;
+/** Deterministic report key: one per (creator, slug, bundle), so a rescan of the same bundle overwrites it. */
+export function reportKeyFor(creator: string, slug: string, bundleSha256Hex: string): string {
+  return `${creator}/${slug}/${bundleSha256Hex}.json`;
 }
 
 /**
@@ -103,73 +93,43 @@ export function assess(
   target: ScanTarget,
   artifactsOrError: ScanArtifacts | ScanRunnerError,
   scannedAt: number,
-): { breakdown: GradeBreakdown; report: ScanReport; treeDigestHex: string } {
-  if (artifactsOrError instanceof ScanRunnerError) {
-    const breakdown = gradeScanError(
-      `${artifactsOrError.reason}: ${artifactsOrError.message}`,
-    );
+): { breakdown: GradeBreakdown; report: ScanReport } {
+  const failed = (reason: string, detail: string) => {
+    const breakdown = gradeScanError(`${reason}: ${detail}`);
     const report: ScanReport = {
       schema: "flagship.marketplace-scan-report/v1",
       creator: target.creator,
       slug: target.slug,
-      canonicalUrl: target.canonicalUrl,
+      bundleSha256Hex: target.bundleSha256Hex,
       manifestHashHex: target.manifestHashHex,
-      // No verified tree → pin the *intended* manifest hash so the
-      // envelope still names what was supposed to be scanned. Never
-      // an empty/forged digest.
-      treeDigestHex: target.manifestHashHex,
+      // No verified tree: name the one the listing pins, never an empty or forged digest.
+      treeDigest: target.bundleTreeDigest,
       grade: breakdown.grade,
       reasons: breakdown.reasons,
-      scanError: artifactsOrError.reason,
+      scanError: reason,
       trivy: breakdown.trivy,
       customChecks: breakdown.customChecks,
       tools: { npmAudit: null, semgrep: null, raw: null },
       scannedAt,
     };
-    return { breakdown, report, treeDigestHex: target.manifestHashHex };
-  }
-
+    return { breakdown, report };
+  };
+  if (artifactsOrError instanceof ScanRunnerError) return failed(artifactsOrError.reason, artifactsOrError.message);
   const a = artifactsOrError;
-  // Defence in depth: even if a runner returned without throwing, a
-  // tree-hash that does not match the pinned manifest hash is a
-  // fail-closed condition — never grade a tree we cannot pin.
-  if (a.treeDigestHex !== target.manifestHashHex) {
-    const breakdown = gradeScanError(
-      `clone-hash-mismatch: scanned ${a.treeDigestHex} but listing pinned ${target.manifestHashHex}`,
-    );
-    const report: ScanReport = {
-      schema: "flagship.marketplace-scan-report/v1",
-      creator: target.creator,
-      slug: target.slug,
-      canonicalUrl: target.canonicalUrl,
-      manifestHashHex: target.manifestHashHex,
-      treeDigestHex: target.manifestHashHex,
-      grade: breakdown.grade,
-      reasons: breakdown.reasons,
-      scanError: "clone-hash-mismatch",
-      trivy: breakdown.trivy,
-      customChecks: breakdown.customChecks,
-      tools: { npmAudit: null, semgrep: null, raw: null },
-      scannedAt,
-    };
-    return { breakdown, report, treeDigestHex: target.manifestHashHex };
+  // Defence in depth: never grade files other than the ones the listing pins.
+  if (a.treeDigest !== target.bundleTreeDigest) {
+    return failed("bundle-tree-mismatch", `scanned ${a.treeDigest} but the listing pins ${target.bundleTreeDigest}`);
   }
-
   const baseChecks = runCustomChecks(a.manifest);
-  const folded = foldSourceFindings(
-    summarizeTrivy(a.trivy),
-    a.npmAudit,
-    a.semgrep,
-    baseChecks,
-  );
+  const folded = foldSourceFindings(summarizeTrivy(a.trivy), a.npmAudit, a.semgrep, baseChecks);
   const breakdown = computeGrade(folded.trivy, folded.customChecks);
   const report: ScanReport = {
     schema: "flagship.marketplace-scan-report/v1",
     creator: target.creator,
     slug: target.slug,
-    canonicalUrl: target.canonicalUrl,
+    bundleSha256Hex: target.bundleSha256Hex,
     manifestHashHex: target.manifestHashHex,
-    treeDigestHex: a.treeDigestHex,
+    treeDigest: a.treeDigest,
     grade: breakdown.grade,
     reasons: breakdown.reasons,
     scanError: null,
@@ -178,7 +138,7 @@ export function assess(
     tools: { npmAudit: a.npmAudit, semgrep: a.semgrep, raw: a.raw },
     scannedAt,
   };
-  return { breakdown, report, treeDigestHex: a.treeDigestHex };
+  return { breakdown, report };
 }
 
 /** Deterministic, stable JSON serialization of a report. */
@@ -210,20 +170,16 @@ export async function scanTarget(
           );
   }
 
-  const { breakdown, report, treeDigestHex } = assess(
-    target,
-    artifactsOrError,
-    now,
-  );
+  const { breakdown, report } = assess(target, artifactsOrError, now);
   const json = serializeReport(report);
-  const key = reportKeyFor(target.creator, target.slug, treeDigestHex);
+  const key = reportKeyFor(target.creator, target.slug, target.bundleSha256Hex);
 
   const result: ScanResult = {
     creator: target.creator,
     slug: target.slug,
     grade: breakdown.grade,
     reportKey: key,
-    imageDigestHex: treeDigestHex,
+    bundleSha256Hex: target.bundleSha256Hex,
     scannedAt: now,
   };
 

@@ -1,38 +1,49 @@
 /**
- * Marketplace listing handlers.
+ * Marketplace listing handlers (docs/marketplace.md).
  *
- * .com stores ONLY metadata (description, screenshots, canonical URL).
- * Never code, never user data. Listings are IRK-signed by the creator;
- * the username's registered IRK pubkey is the source of authorship truth.
+ * A listing is metadata plus the app's code as one bundle (`flagship/marketplace-bundle/v1`) the creator's server
+ * uploads first; the signed listing pins the bundle's SHA-256 and tree digest. `.com` keeps the bundle in R2 under the
+ * listing, serves exactly those bytes to installing servers and to the scanner, and drops it on a delist or takedown.
+ * Never user data. Signers: the creator's account key or a non-revoked server key of the creator's account.
  *
  * Routes:
- *   POST   /api/marketplace/list                          → upsert listing
+ *   PUT    /api/marketplace/<creator>/<slug>/bundle       → store a bundle (signed upload, headers)
+ *   POST   /api/marketplace/list                          → upsert listing (pins an uploaded bundle)
  *   GET    /api/marketplace/<creator>/<slug>              → single listing
- *   DELETE /api/marketplace/<creator>/<slug>              → soft-remove
- *   POST   /api/marketplace/<creator>/<slug>/install      → bump install count
+ *   GET    /api/marketplace/<creator>/<slug>/bundle       → the pinned bundle bytes
+ *   DELETE /api/marketplace/<creator>/<slug>              → signed delist
+ *   POST   /api/marketplace/<creator>/<slug>/report       → anyone reports a listing
+ *   POST   /api/marketplace/<creator>/<slug>/scan         → the scanner's signed grade
  *   GET    /api/marketplace/search?q=&cat=&sort=&...      → list
+ *   /api/admin/marketplace/...                            → reports, takedown, restore, dismiss
  */
 
 import {
   verifyMarketplaceList,
   verifyMarketplaceScanResult,
+  verifyMarketplaceBundleUpload,
+  verifyMarketplaceDelist,
   APP_ONELINER_MAX_LEN,
+  MARKETPLACE_BUNDLE_MAX_BYTES,
   type MarketplaceListRequest,
   type MarketplaceScanResult,
+  type MarketplaceBundleUpload,
+  type MarketplaceDelistRequest,
 } from "@flagship/protocol";
 import { computeMarketplaceRank } from "@flagship/storage";
 import type {
   MarketplaceListingRecord,
+  MarketplaceReportReason,
   MarketplaceSearchQuery,
   MarketplaceStorage,
   ServerStorage,
   UsernameStorage,
 } from "@flagship/storage";
 import { sha256 } from "@noble/hashes/sha256";
+import { hmac } from "@noble/hashes/hmac";
 import { bytesToHex, equalHex, hexToBytes } from "./hex.js";
 import { constantTimeEqual } from "./customDomainRedirections.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
-import { isPaidListing, isEntitledToInstall, type AppPurchaseDeps } from "./appPurchase.js";
 
 export type ScanGrade = "A" | "B" | "C" | "D" | "F";
 
@@ -81,23 +92,27 @@ export function installGateDecision(
   return blocked.includes(grade) ? "block" : "allow";
 }
 
+
+/** Where `.com` keeps a listing's bundle; per listing, so a delist or takedown can delete it outright. */
+export function marketplaceBundleKey(creator: string, slug: string, sha256Hex: string): string {
+  return `bundles/${creator}/${slug}/${sha256Hex}.json.gz`;
+}
+
+/** The bundle store (`MARKETPLACE_BUNDLES` R2 bucket in the Worker; a map in tests). */
+export interface MarketplaceBundleStore {
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  head(key: string): Promise<{ size: number } | null>;
+  delete(key: string): Promise<void>;
+}
+
 export interface MarketplaceDeps {
   marketplace: MarketplaceStorage;
   usernames: UsernameStorage;
-  /** Registered servers, keyed by FQDN → {username, identityPubKeyHex}. When
-   *  present, `handleMarketplaceList` ALSO accepts a listing signed by a
-   *  non-revoked server identity key belonging to the creator's account — the
-   *  box-originated publish path (a creator publishing from their running box,
-   *  which holds its daemon identity key but NOT the phone-held owner IRK).
-   *  Absent ⇒ owner-IRK-only (unchanged). */
+  /** Registered servers; a listing signed by a non-revoked server key of the creator's account is accepted. */
   servers?: ServerStorage;
-  /** Paid-app entitlement store (#14). When present, the install endpoint
-   *  gates paid listings on ownership; absent ⇒ everything installs free
-   *  (pre-#14 behaviour). */
-  purchases?: AppPurchaseDeps["purchases"];
-  /** Grades that block install (require an explicit override). Defaults to
-   *  DEFAULT_BLOCKED_INSTALL_GRADES (["F"]); the route layer supplies the
-   *  parsed MARKETPLACE_INSTALL_BLOCKED_GRADES env override. */
+  /** The bundle store. Absent ⇒ listing and bundle routes answer 503 (not configured). */
+  bundles?: MarketplaceBundleStore;
+  /** Grades that block an install (the clients mirror this for their confirm). Defaults to ["F"]. */
   blockedInstallGrades?: readonly ScanGrade[];
   freshnessMs?: number;
   now?: () => number;
@@ -109,31 +124,116 @@ export interface MarketplaceDeps {
   maxScreenshots?: number;
 }
 
-interface ListBody {
-  request?: Partial<MarketplaceListRequest> & { irkPub?: string };
-  signature?: string;
-}
-
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TAG_RE = /^[a-z0-9-]{1,32}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const TREE_RE = /^tree:[0-9a-f]{64}$/;
+
+const takenDown = (): HandlerResponse => ({
+  status: 410,
+  body: { error: "This app was taken down from the marketplace.", code: "taken-down" },
+});
+
+/** True when `verify(pub)` holds for the creator's account key or a non-revoked server key of the account. */
+async function creatorSigned(
+  deps: Pick<MarketplaceDeps, "usernames" | "servers">,
+  creator: string,
+  verify: (pub: Uint8Array) => boolean,
+): Promise<boolean | "unknown-creator"> {
+  const userRec = await deps.usernames.get(creator);
+  if (!userRec) return "unknown-creator";
+  try {
+    if (verify(hexToBytes(userRec.irkPubHex))) return true;
+  } catch {
+    // fall through to the servers
+  }
+  if (!deps.servers) return false;
+  for (const s of await deps.servers.listForUser(creator)) {
+    if (s.revokedAt) continue;
+    try {
+      if (verify(hexToBytes(s.identityPubKeyHex))) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+function fresh(deps: Pick<MarketplaceDeps, "freshnessMs" | "now">, issuedAt: number): boolean {
+  const now = (deps.now ?? (() => Date.now()))();
+  return Math.abs(now - issuedAt) <= (deps.freshnessMs ?? 5 * 60_000);
+}
+
+/**
+ * `PUT /api/marketplace/<creator>/<slug>/bundle`: the body is the gzipped bundle; the signed
+ * `MarketplaceBundleUpload` rides in the `x-flagship-request` header (JSON) and `x-flagship-signature` (hex).
+ */
+export async function handleMarketplaceBundleUpload(
+  deps: MarketplaceDeps,
+  creator: string,
+  slug: string,
+  requestHeader: string | null,
+  signatureHex: string | null,
+  bytes: Uint8Array,
+): Promise<HandlerResponse> {
+  if (!deps.bundles) return { status: 503, body: { error: "marketplace bundles not configured" } };
+  if (!SLUG_RE.test(creator) || !SLUG_RE.test(slug)) return malformed("invalid creator or slug");
+  let r: Partial<MarketplaceBundleUpload>;
+  try {
+    r = JSON.parse(requestHeader ?? "") as Partial<MarketplaceBundleUpload>;
+  } catch {
+    return malformed("malformed x-flagship-request");
+  }
+  if (
+    r.creator !== creator || r.slug !== slug ||
+    typeof r.bundleSha256Hex !== "string" || !SHA256_RE.test(r.bundleSha256Hex) ||
+    typeof r.bundleBytes !== "number" || typeof r.issuedAt !== "number" || typeof signatureHex !== "string"
+  ) {
+    return malformed("malformed bundle upload");
+  }
+  if (bytes.length > MARKETPLACE_BUNDLE_MAX_BYTES) return { status: 413, body: { error: "bundle too large", code: "bundle-too-large" } };
+  if (bytes.length !== r.bundleBytes) return malformed("bundle length does not match the signed length");
+  if (!equalHex(bytesToHex(sha256(bytes)), r.bundleSha256Hex)) return malformed("bundle does not match the signed SHA-256");
+  if (!fresh(deps, r.issuedAt)) return forbidden("stale request");
+  const claim = r as MarketplaceBundleUpload;
+  let sig: Uint8Array;
+  try {
+    sig = hexToBytes(signatureHex);
+  } catch {
+    return malformed("invalid hex");
+  }
+  const signed = await creatorSigned(deps, creator, (pub) => verifyMarketplaceBundleUpload(claim, sig, pub));
+  if (signed === "unknown-creator") return notFound("creator username not registered");
+  if (!signed) return forbidden("invalid signature");
+  const existing = await deps.marketplace.get(creator, slug);
+  if (existing?.takenDownAt !== undefined) return takenDown();
+  await deps.bundles.put(marketplaceBundleKey(creator, slug, claim.bundleSha256Hex), bytes);
+  return ok({ ok: true, bundleSha256Hex: claim.bundleSha256Hex });
+}
+
+interface ListBody {
+  request?: Partial<MarketplaceListRequest>;
+  signature?: string;
+}
 
 export async function handleMarketplaceList(
   deps: MarketplaceDeps,
   body: ListBody | undefined,
 ): Promise<HandlerResponse> {
+  if (!deps.bundles) return { status: 503, body: { error: "marketplace bundles not configured" } };
   const r = body?.request;
   if (!r || typeof body?.signature !== "string") return malformed("malformed body");
   const required = [
-    r.creator, r.slug, r.name, r.tagline, r.descriptionMd, r.category,
-    r.tagsCsv, r.canonicalUrl, r.manifestHashHex, r.manifestJson, r.status,
+    r.creator, r.slug, r.name, r.tagline, r.descriptionMd, r.category, r.tagsCsv,
+    r.manifestHashHex, r.manifestJson, r.bundleSha256Hex, r.bundleTreeDigest, r.status,
   ];
   if (required.some((x) => typeof x !== "string")) return malformed("missing required string field");
-  if (typeof r.publicDistribution !== "boolean") return malformed("publicDistribution must be boolean");
-  if (typeof r.issuedAt !== "number") return malformed("issuedAt must be number");
+  if (typeof r.issuedAt !== "number" || typeof r.bundleBytes !== "number") return malformed("issuedAt and bundleBytes must be numbers");
   if (!Array.isArray(r.screenshotKeys)) return malformed("screenshotKeys must be an array");
 
   if (!SLUG_RE.test(r.slug!)) return malformed("invalid slug");
   if (!SLUG_RE.test(r.creator!)) return malformed("invalid creator");
+  if (!SHA256_RE.test(r.bundleSha256Hex!) || !TREE_RE.test(r.bundleTreeDigest!)) return malformed("invalid bundle digest");
   if (r.tagline!.length > (deps.maxTaglineLength ?? APP_ONELINER_MAX_LEN)) return malformed("tagline too long");
   if (r.descriptionMd!.length > (deps.maxDescriptionLength ?? 10_000)) return malformed("description too long");
   if (r.screenshotKeys.length > (deps.maxScreenshots ?? 5)) return malformed("too many screenshots");
@@ -142,12 +242,6 @@ export async function handleMarketplaceList(
   }
   if (r.status !== "listed" && r.status !== "private") return malformed("status must be listed|private");
 
-  // Authorship: the creator must be a registered username; IRK pubkey
-  // resolved from .com's username store.
-  const userRec = await deps.usernames.get(r.creator!);
-  if (!userRec) return notFound("creator username not registered");
-
-  // Verify signature against the registered IRK.
   const claim: MarketplaceListRequest = {
     creator: r.creator!,
     slug: r.slug!,
@@ -156,90 +250,78 @@ export async function handleMarketplaceList(
     descriptionMd: r.descriptionMd!,
     category: r.category!,
     tagsCsv: r.tagsCsv!,
-    canonicalUrl: r.canonicalUrl!,
     manifestHashHex: r.manifestHashHex!,
     manifestJson: r.manifestJson!,
+    bundleSha256Hex: r.bundleSha256Hex!,
+    bundleTreeDigest: r.bundleTreeDigest!,
+    bundleBytes: r.bundleBytes,
     screenshotKeys: r.screenshotKeys,
-    publicDistribution: r.publicDistribution,
     status: r.status as "listed" | "private",
     issuedAt: r.issuedAt,
   };
   let sig: Uint8Array;
-  let irkPub: Uint8Array;
   try {
     sig = hexToBytes(body.signature);
-    irkPub = hexToBytes(userRec.irkPubHex);
   } catch {
     return malformed("invalid hex");
   }
-  // Accept EITHER the account's owner IRK (phone-signed) OR — when the servers
-  // store is wired — a non-revoked server identity key belonging to the
-  // creator's account (box-originated publish; the box holds its daemon
-  // identity key but not the phone-held IRK).
-  let signerOk = verifyMarketplaceList(claim, sig, irkPub);
-  if (!signerOk && deps.servers) {
-    const owned = await deps.servers.listForUser(r.creator!);
-    for (const s of owned) {
-      if (s.revokedAt) continue;
-      let idPub: Uint8Array;
-      try {
-        idPub = hexToBytes(s.identityPubKeyHex);
-      } catch {
-        continue;
-      }
-      if (verifyMarketplaceList(claim, sig, idPub)) {
-        signerOk = true;
-        break;
-      }
-    }
-  }
-  if (!signerOk) return forbidden("invalid signature");
+  const signed = await creatorSigned(deps, claim.creator, (pub) => verifyMarketplaceList(claim, sig, pub));
+  if (signed === "unknown-creator") return notFound("creator username not registered");
+  if (!signed) return forbidden("invalid signature");
 
-  // The manifest is carried on the listing but NOT in the canonical bytes; bind
-  // it to the (verified) signature transitively by checking its hash equals the
-  // signed `manifestHashHex`. Rejects a manifest swapped after signing.
-  const manifestHash = bytesToHex(sha256(new TextEncoder().encode(r.manifestJson!)));
-  if (!equalHex(manifestHash, r.manifestHashHex!)) {
-    return malformed("manifest_json does not match manifest_hash_hex");
+  // The manifest rides beside the signature, bound through its hash.
+  const manifestHash = bytesToHex(sha256(new TextEncoder().encode(claim.manifestJson)));
+  if (!equalHex(manifestHash, claim.manifestHashHex)) return malformed("manifest_json does not match manifest_hash_hex");
+  if (!fresh(deps, claim.issuedAt)) return forbidden("stale request");
+
+  const existing = await deps.marketplace.get(claim.creator, claim.slug);
+  if (existing?.takenDownAt !== undefined) return takenDown();
+  const stored = await deps.bundles.head(marketplaceBundleKey(claim.creator, claim.slug, claim.bundleSha256Hex));
+  if (!stored || stored.size !== claim.bundleBytes) {
+    return { status: 409, body: { error: "upload the bundle before listing it", code: "bundle-missing" } };
   }
 
-  const freshness = deps.freshnessMs ?? 5 * 60_000;
   const now = (deps.now ?? (() => Date.now()))();
-  if (Math.abs(now - r.issuedAt) > freshness) return forbidden("stale request");
-
-  // Look up existing for install_count + scanGrade preservation.
-  const existing = await deps.marketplace.get(r.creator!, r.slug!);
+  // A grade belongs to the bundle it graded: a new bundle is ungraded until the scanner sees it.
+  const sameBundle = existing?.bundleSha256Hex === claim.bundleSha256Hex;
   const next: MarketplaceListingRecord = {
-    creator: r.creator!,
-    slug: r.slug!,
-    name: r.name!,
-    tagline: r.tagline!,
-    descriptionMd: r.descriptionMd!,
-    category: r.category!,
-    tagsCsv: r.tagsCsv!,
-    canonicalUrl: r.canonicalUrl!,
-    manifestHashHex: r.manifestHashHex!,
-    manifestJson: r.manifestJson!,
+    creator: claim.creator,
+    slug: claim.slug,
+    name: claim.name,
+    tagline: claim.tagline,
+    descriptionMd: claim.descriptionMd,
+    category: claim.category,
+    tagsCsv: claim.tagsCsv,
+    canonicalUrl: "",
+    manifestHashHex: claim.manifestHashHex,
+    manifestJson: claim.manifestJson,
     screenshotKeysJson: JSON.stringify(claim.screenshotKeys),
     status: claim.status,
-    scanGrade: existing?.scanGrade,
-    scanReportKey: existing?.scanReportKey,
-    scanCompletedAt: existing?.scanCompletedAt,
-    featuredUntil: existing?.featuredUntil,
+    ...(sameBundle && existing?.scanGrade ? { scanGrade: existing.scanGrade } : {}),
+    ...(sameBundle && existing?.scanReportKey ? { scanReportKey: existing.scanReportKey } : {}),
+    ...(sameBundle && existing?.scanCompletedAt !== undefined ? { scanCompletedAt: existing.scanCompletedAt } : {}),
+    ...(existing?.featuredUntil !== undefined ? { featuredUntil: existing.featuredUntil } : {}),
     rankScore: 0,
     installCount: existing?.installCount ?? 0,
-    publicDistribution: claim.publicDistribution,
+    publicDistribution: false,
     listedAt: existing?.listedAt ?? now,
     updatedAt: now,
     irkSignatureHex: body.signature,
+    bundleSha256Hex: claim.bundleSha256Hex,
+    bundleTreeDigest: claim.bundleTreeDigest,
+    bundleBytes: claim.bundleBytes,
   };
   next.rankScore = computeMarketplaceRank(next);
-
   await deps.marketplace.upsert(next);
-  return ok({
-    ok: true,
-    listing: serializeListing(next),
-  });
+  if (existing?.bundleSha256Hex && !sameBundle) {
+    await deps.bundles.delete(marketplaceBundleKey(claim.creator, claim.slug, existing.bundleSha256Hex)).catch(() => {});
+  }
+  return ok({ ok: true, listing: serializeListing(next, deps.blockedInstallGrades) });
+}
+
+/** A listing a visitor may see: listed, with a bundle, not taken down. */
+function visible(rec: MarketplaceListingRecord | undefined): rec is MarketplaceListingRecord {
+  return !!rec && rec.status === "listed" && !!rec.bundleSha256Hex;
 }
 
 export async function handleMarketplaceGet(
@@ -248,8 +330,30 @@ export async function handleMarketplaceGet(
   slug: string,
 ): Promise<HandlerResponse> {
   const rec = await deps.marketplace.get(creator, slug);
-  if (!rec || rec.status === "removed") return notFound("listing not found");
-  return ok({ listing: serializeListing(rec) });
+  if (rec?.takenDownAt !== undefined) return takenDown();
+  if (!visible(rec)) return notFound("listing not found");
+  return ok({ listing: serializeListing(rec, deps.blockedInstallGrades) });
+}
+
+/**
+ * The pinned bundle a `GET .../bundle` streams: the listing's current bundle key, or an error. Counts an install
+ * (best effort: a download is the only install signal `.com` sees, and it names no account).
+ */
+export async function resolveMarketplaceBundle(
+  deps: MarketplaceDeps,
+  creator: string,
+  slug: string,
+): Promise<{ ok: true; key: string; sha256Hex: string; size: number } | { ok: false; res: HandlerResponse }> {
+  const rec = await deps.marketplace.get(creator, slug);
+  if (rec?.takenDownAt !== undefined) return { ok: false, res: takenDown() };
+  if (!visible(rec)) return { ok: false, res: notFound("listing not found") };
+  await deps.marketplace.recordInstall(creator, slug);
+  return {
+    ok: true,
+    key: marketplaceBundleKey(creator, slug, rec.bundleSha256Hex!),
+    sha256Hex: rec.bundleSha256Hex!,
+    size: rec.bundleBytes ?? 0,
+  };
 }
 
 export async function handleMarketplaceSearch(
@@ -258,123 +362,162 @@ export async function handleMarketplaceSearch(
 ): Promise<HandlerResponse> {
   const results = await deps.marketplace.search(query);
   return ok({
-    listings: results.map(serializeListing),
-    pagination: {
-      limit: query.limit ?? 30,
-      offset: query.offset ?? 0,
-      count: results.length,
-    },
+    listings: results.map((l) => serializeListing(l, deps.blockedInstallGrades)),
+    pagination: { limit: query.limit ?? 30, offset: query.offset ?? 0, count: results.length },
   });
 }
 
+/** `DELETE /api/marketplace/<creator>/<slug>` with a signed `MarketplaceDelistRequest`. */
 export async function handleMarketplaceRemove(
   deps: MarketplaceDeps,
   creator: string,
   slug: string,
-  body: { request?: { issuedAt?: number }; signature?: string } | undefined,
+  body: { request?: Partial<MarketplaceDelistRequest>; signature?: string } | undefined,
 ): Promise<HandlerResponse> {
-  const userRec = await deps.usernames.get(creator);
-  if (!userRec) return notFound("creator not found");
   const r = body?.request;
-  if (!r || typeof r.issuedAt !== "number" || typeof body?.signature !== "string") {
+  if (!r || r.creator !== creator || r.slug !== slug || typeof r.issuedAt !== "number" || typeof body?.signature !== "string") {
     return malformed("malformed body");
   }
-  // We don't define a separate remove canonical-bytes type; reuse the
-  // list signature semantics by re-fetching the existing record and
-  // running the listing's stored sig against the new request envelope.
-  // For v1 we accept the simpler scheme: signed list with status='removed'.
-  // (The handler won't catch a stale-removal-replay across slugs because
-  // canonical-bytes don't include "remove" verb. Acceptable for v1; v2
-  // adds a dedicated `MarketplaceRemoveRequest` type.)
-  const freshness = deps.freshnessMs ?? 5 * 60_000;
-  const now = (deps.now ?? (() => Date.now()))();
-  if (Math.abs(now - r.issuedAt) > freshness) return forbidden("stale request");
-
+  if (!fresh(deps, r.issuedAt)) return forbidden("stale request");
+  let sig: Uint8Array;
+  try {
+    sig = hexToBytes(body.signature);
+  } catch {
+    return malformed("invalid hex");
+  }
+  const claim = r as MarketplaceDelistRequest;
+  const signed = await creatorSigned(deps, creator, (pub) => verifyMarketplaceDelist(claim, sig, pub));
+  if (signed === "unknown-creator") return notFound("creator not found");
+  if (!signed) return forbidden("invalid signature");
+  const rec = await deps.marketplace.get(creator, slug);
+  if (!rec) return notFound("listing not found");
   await deps.marketplace.remove(creator, slug);
+  if (rec.bundleSha256Hex && deps.bundles) {
+    await deps.bundles.delete(marketplaceBundleKey(creator, slug, rec.bundleSha256Hex)).catch(() => {});
+  }
   return ok({ ok: true });
 }
 
-export async function handleMarketplaceInstall(
-  deps: MarketplaceDeps,
-  creator: string,
-  slug: string,
-  username?: string | null,
-  /** An explicit "install anyway" override for a blocked (F-grade) listing.
-   *  Threaded from the client's distinct override action — NOT the normal
-   *  install tap. Ignored for allow/caution grades. */
-  overrideBlockedInstall?: boolean,
-): Promise<HandlerResponse> {
-  const rec = await deps.marketplace.get(creator, slug);
-  if (!rec || rec.status !== "listed") return notFound("listing not found");
+// ──────────────────────────────────────────────────────────────────────
+// Reports and takedowns
+// ──────────────────────────────────────────────────────────────────────
 
-  // Security-scan gate (#L GA). Grade F (which the scanner also assigns to a
-  // hard-failed scan) is BLOCKED unless the caller passes an explicit
-  // override; NULL/ungraded is ALLOWED but flagged so the client cautions;
-  // A–D install normally. Enforced ahead of the paid gate so a dangerous app
-  // is refused even to someone who already owns it.
-  const blocked = deps.blockedInstallGrades ?? DEFAULT_BLOCKED_INSTALL_GRADES;
-  const gate = installGateDecision(rec.scanGrade ?? null, blocked);
-  if (gate === "block" && !overrideBlockedInstall) {
-    return {
-      status: 403,
-      body: {
-        ok: false,
-        blocked: true,
-        reason: "security-scan-failed",
-        scan_grade: rec.scanGrade ?? null,
-        override_required: true,
-        error:
-          "this app failed its security scan (grade F); installing is blocked — an explicit override is required to install anyway",
-      },
-    };
-  }
+export const MARKETPLACE_REPORT_REASONS: readonly MarketplaceReportReason[] = ["malware", "scam", "illegal", "abuse", "copyright", "other"];
+/** Distinct reporting networks that take a listing down until an admin looks (`MARKETPLACE_REPORT_THRESHOLD`). */
+export const DEFAULT_MARKETPLACE_REPORT_THRESHOLD = 5;
 
-  // Paid-app gate (#14): a paid listing needs a purchase. Free apps (or a
-  // deployment without the purchases store wired) install unconditionally.
-  const paid = isPaidListing(rec);
-  if (paid && deps.purchases) {
-    const entitled = await isEntitledToInstall(
-      { purchases: deps.purchases, marketplace: deps.marketplace },
-      rec,
-      username,
-    );
-    if (!entitled) {
-      // 402 Payment Required — the client routes the user to checkout.
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          paid: true,
-          price_usd_cents: rec.priceUsdCents ?? 0,
-          creator: rec.creator,
-          slug: rec.slug,
-          error: "this app must be purchased before it can be installed",
-        },
-      };
-    }
-  }
-
-  await deps.marketplace.recordInstall(creator, slug);
-  return ok({
-    ok: true,
-    paid,
-    owned: paid ? true : undefined,
-    scan_grade: rec.scanGrade ?? null,
-    // Surface the advisory state so a client that calls this endpoint can
-    // reflect it: "caution" ⇒ never-scanned; "overridden" ⇒ a blocked app
-    // installed via the explicit override.
-    scan_gate: gate === "caution" ? "caution" : gate === "block" ? "overridden" : "ok",
-  });
+export interface MarketplaceReportDeps {
+  marketplace: MarketplaceStorage;
+  bundles?: MarketplaceBundleStore;
+  /** HMAC key for reporter networks (`MARKETPLACE_REPORT_SALT`); absent ⇒ reports answer 503. */
+  reporterSalt?: string;
+  threshold?: number;
+  now?: () => number;
+  randomId?: () => string;
 }
 
+/** The reporting network: an IPv4 address's /24 or an IPv6 address's /48, so one network counts once. */
+export function reporterNetwork(ip: string): string {
+  if (ip.includes(":")) return ip.toLowerCase().split(":").slice(0, 3).join(":");
+  return ip.split(".").slice(0, 3).join(".");
+}
+
+export async function handleMarketplaceReport(
+  deps: MarketplaceReportDeps,
+  creator: string,
+  slug: string,
+  body: { reason?: unknown; note?: unknown } | undefined,
+  clientIp: string | null,
+): Promise<HandlerResponse> {
+  if (!deps.reporterSalt) return { status: 503, body: { error: "reports not configured" } };
+  const reason = body?.reason;
+  if (typeof reason !== "string" || !MARKETPLACE_REPORT_REASONS.includes(reason as MarketplaceReportReason)) {
+    return malformed(`reason must be one of ${MARKETPLACE_REPORT_REASONS.join("|")}`);
+  }
+  const note = typeof body?.note === "string" ? body.note.slice(0, 1000) : "";
+  const rec = await deps.marketplace.get(creator, slug);
+  if (rec?.takenDownAt !== undefined) return ok({ ok: true }); // already down: nothing more to do
+  if (!visible(rec)) return notFound("listing not found");
+  const now = (deps.now ?? (() => Date.now()))();
+  const reporterHash = bytesToHex(
+    hmac(sha256, new TextEncoder().encode(deps.reporterSalt), new TextEncoder().encode(reporterNetwork(clientIp ?? "unknown"))),
+  );
+  await deps.marketplace.addReport({
+    reportId: (deps.randomId ?? (() => bytesToHex(crypto.getRandomValues(new Uint8Array(16)))))(),
+    creator,
+    slug,
+    bundleSha256Hex: rec.bundleSha256Hex!,
+    reason: reason as MarketplaceReportReason,
+    note,
+    reporterHash,
+    createdAt: now,
+  });
+  const n = await deps.marketplace.countOpenReporters(creator, slug, rec.bundleSha256Hex!);
+  if (n >= (deps.threshold ?? DEFAULT_MARKETPLACE_REPORT_THRESHOLD)) {
+    // Down until an admin looks; the bundle stays so a restore needs no republish.
+    await deps.marketplace.setTakedown(creator, slug, now, "reports");
+  }
+  return ok({ ok: true });
+}
+
+export interface MarketplaceAdminBody {
+  creator?: unknown;
+  slug?: unknown;
+  reason?: unknown;
+}
+
+/** Admin: take a listing down (deletes its bundle), restore it, or dismiss its open reports. */
+export async function handleMarketplaceAdmin(
+  deps: MarketplaceReportDeps,
+  action: "takedown" | "restore" | "dismiss",
+  body: MarketplaceAdminBody | undefined,
+): Promise<HandlerResponse> {
+  const creator = body?.creator;
+  const slug = body?.slug;
+  if (typeof creator !== "string" || typeof slug !== "string") return malformed("creator and slug required");
+  const rec = await deps.marketplace.get(creator, slug);
+  if (!rec) return notFound("listing not found");
+  const now = (deps.now ?? (() => Date.now()))();
+  if (action === "takedown") {
+    const reason = typeof body?.reason === "string" && body.reason ? body.reason.slice(0, 200) : "admin";
+    await deps.marketplace.setTakedown(creator, slug, now, reason);
+    const resolved = await deps.marketplace.resolveReports(creator, slug, "taken-down", now);
+    if (rec.bundleSha256Hex && deps.bundles) {
+      await deps.bundles.delete(marketplaceBundleKey(creator, slug, rec.bundleSha256Hex)).catch(() => {});
+    }
+    return ok({ ok: true, resolvedReports: resolved });
+  }
+  if (action === "restore") {
+    await deps.marketplace.setTakedown(creator, slug, null, null);
+    const resolved = await deps.marketplace.resolveReports(creator, slug, "dismissed", now);
+    const bundleKept = !!(rec.bundleSha256Hex && deps.bundles &&
+      (await deps.bundles.head(marketplaceBundleKey(creator, slug, rec.bundleSha256Hex))));
+    // A listing taken down by an admin lost its bundle: it stays out of search until the creator publishes again.
+    return ok({ ok: true, resolvedReports: resolved, bundleKept });
+  }
+  const resolved = await deps.marketplace.resolveReports(creator, slug, "dismissed", now);
+  return ok({ ok: true, resolvedReports: resolved });
+}
+
+export async function handleMarketplaceAdminReports(
+  deps: MarketplaceReportDeps,
+  q: { creator?: string; slug?: string; all?: boolean },
+): Promise<HandlerResponse> {
+  const reports = await deps.marketplace.listReports({
+    ...(q.creator ? { creator: q.creator } : {}),
+    ...(q.slug ? { slug: q.slug } : {}),
+    openOnly: !q.all,
+  });
+  return ok({ reports });
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Scanning
+// ──────────────────────────────────────────────────────────────────────
+
 /**
- * Receive a scanner-signed scan result. .com verifies the signature
- * against a fixed `scannerPubkey` (env-loaded; the Flagship-operated
- * scanner holds the corresponding private key). Updates scan_grade +
- * scan_report_key on the listing.
- *
- * Listings ship scan_grade=NULL until a verifying scan posts. The
- * search endpoint's `verifiedOnly` filter gates on this field.
+ * Receive a scanner-signed scan result. `.com` verifies it against the scanner's key and stores the grade only while
+ * the listing still points at the bundle the scanner graded.
  */
 export interface MarketplaceScanDeps {
   marketplace: MarketplaceStorage;
@@ -389,8 +532,7 @@ export async function handleMarketplaceScanResult(
   body: unknown,
 ): Promise<HandlerResponse> {
   const now = deps.now ?? (() => Date.now());
-  const freshnessMs = deps.freshnessMs ?? 60 * 60_000; // 1 hour — scans run async
-
+  const freshnessMs = deps.freshnessMs ?? 60 * 60_000; // scans run async
   const b = body as { request?: Record<string, unknown>; signature?: unknown };
   const r = b?.request ?? {};
   if (
@@ -398,19 +540,14 @@ export async function handleMarketplaceScanResult(
     typeof r.slug !== "string" ||
     typeof r.grade !== "string" ||
     typeof r.reportKey !== "string" ||
-    typeof r.imageDigestHex !== "string" ||
+    typeof r.bundleSha256Hex !== "string" ||
     typeof r.scannedAt !== "number" ||
     typeof b?.signature !== "string"
   ) {
     return malformed("malformed body");
   }
-  if (!["A", "B", "C", "D", "F"].includes(r.grade)) {
-    return malformed("grade must be A|B|C|D|F");
-  }
-  if (Math.abs(now() - r.scannedAt) > freshnessMs) {
-    return forbidden("stale scan result");
-  }
-
+  if (!["A", "B", "C", "D", "F"].includes(r.grade)) return malformed("grade must be A|B|C|D|F");
+  if (Math.abs(now() - r.scannedAt) > freshnessMs) return forbidden("stale scan result");
   let sig: Uint8Array;
   try {
     sig = hexToBytes(b.signature);
@@ -420,34 +557,20 @@ export async function handleMarketplaceScanResult(
   const claim: MarketplaceScanResult = {
     creator: r.creator,
     slug: r.slug,
-    grade: r.grade as "A" | "B" | "C" | "D" | "F",
+    grade: r.grade as ScanGrade,
     reportKey: r.reportKey,
-    imageDigestHex: r.imageDigestHex,
+    bundleSha256Hex: r.bundleSha256Hex,
     scannedAt: r.scannedAt,
   };
-  if (!verifyMarketplaceScanResult(claim, sig, deps.scannerPubkey)) {
-    return forbidden("invalid scanner signature");
-  }
-  const updated = await deps.marketplace.setScanResult(
-    r.creator,
-    r.slug,
-    r.grade as "A" | "B" | "C" | "D" | "F",
-    r.reportKey,
-    r.scannedAt,
-  );
-  if (!updated) return notFound("listing not found");
+  if (!verifyMarketplaceScanResult(claim, sig, deps.scannerPubkey)) return forbidden("invalid scanner signature");
+  const updated = await deps.marketplace.setScanResult(r.creator, r.slug, claim.grade, r.reportKey, r.scannedAt, r.bundleSha256Hex);
+  if (!updated) return notFound("listing not found, or it has a newer bundle");
   return ok({ ok: true, grade: r.grade });
 }
 
 /**
- * GET /api/internal/marketplace-scan-queue?staleDays=N — the
- * auto-trigger (#14). Same fail-closed constant-time bearer as the
- * other /api/internal/* endpoints. Returns listed listings that are
- * never-scanned OR whose last scan is older than `staleDays` (default
- * 30) so the nightly CI runner drains them with
- * scripts/scan-marketplace-listing.sh — closing the
- * "scan_grade=NULL forever" gap. Returns only the identity needed to
- * scan (no enumeration of private fields).
+ * GET /api/internal/marketplace-scan-queue?staleDays=N: listings never scanned or scanned more than N days ago (30),
+ * for the nightly scanner. Constant-time bearer like the other internal routes.
  */
 export interface MarketplaceScanQueueDeps {
   marketplace: MarketplaceStorage;
@@ -460,33 +583,28 @@ export async function handleMarketplaceScanQueue(
   expectedSecret: string | undefined,
   staleDays: number | undefined,
 ): Promise<HandlerResponse> {
-  if (!expectedSecret) {
-    return { status: 503, body: { error: "scan-queue not configured" } };
-  }
+  if (!expectedSecret) return { status: 503, body: { error: "scan-queue not configured" } };
   if (!presentedSecret || !constantTimeEqual(presentedSecret, expectedSecret)) {
     return { status: 401, body: { error: "unauthorized" } };
   }
   const now = (deps.now ?? (() => Date.now()))();
   const days = Number.isFinite(staleDays) && (staleDays as number) > 0 ? (staleDays as number) : 30;
-  const staleBefore = now - days * 24 * 60 * 60_000;
-  const listings = await deps.marketplace.listNeedingScan(staleBefore);
+  const listings = await deps.marketplace.listNeedingScan(now - days * 24 * 60 * 60_000);
   return ok({
     staleDays: days,
     queue: listings.map((l) => ({
       creator: l.creator,
       slug: l.slug,
-      canonicalUrl: l.canonicalUrl,
+      bundleSha256Hex: l.bundleSha256Hex,
+      bundleTreeDigest: l.bundleTreeDigest,
+      bundleBytes: l.bundleBytes,
       manifestHashHex: l.manifestHashHex,
-      // The scanner resolves `runtime.image` from this to pick the
-      // container-scan target and to skip a listing with no pullable
-      // image (see services/marketplace-scanner resolveImageRefFromJson).
-      manifestJson: l.manifestJson ?? "",
       scanCompletedAt: l.scanCompletedAt ?? null,
     })),
   });
 }
 
-function serializeListing(r: MarketplaceListingRecord) {
+export function serializeListing(r: MarketplaceListingRecord, blocked: readonly ScanGrade[] = DEFAULT_BLOCKED_INSTALL_GRADES) {
   return {
     creator: r.creator,
     slug: r.slug,
@@ -495,21 +613,20 @@ function serializeListing(r: MarketplaceListingRecord) {
     description_md: r.descriptionMd,
     category: r.category,
     tags: r.tagsCsv.split(",").filter(Boolean),
-    canonical_url: r.canonicalUrl,
     manifest_hash: r.manifestHashHex,
     manifest_json: r.manifestJson ?? "",
+    bundle_sha256: r.bundleSha256Hex ?? null,
+    bundle_tree_digest: r.bundleTreeDigest ?? null,
+    bundle_bytes: r.bundleBytes ?? null,
     screenshots: JSON.parse(r.screenshotKeysJson) as string[],
     status: r.status,
-    price_usd_cents: r.priceUsdCents ?? 0,
-    is_paid: (r.priceUsdCents ?? 0) > 0,
     scan_grade: r.scanGrade ?? null,
+    /** allow | caution (never scanned) | block (a blocked grade): what the install confirm shows. */
+    install_gate: installGateDecision(r.scanGrade ?? null, blocked),
     install_count: r.installCount,
-    public_distribution: r.publicDistribution,
     featured: r.featuredUntil != null && r.featuredUntil > Date.now(),
     rank_score: Math.round(r.rankScore * 100) / 100,
     listed_at: r.listedAt,
     updated_at: r.updatedAt,
   };
 }
-
-void notFound;

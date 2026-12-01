@@ -4334,5 +4334,19 @@
   "Account name or pairing link": "Kontoname oder Kopplungslink",
   "Settings → Trusted devices → Add a device": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen",
   "Signs in to the account with this name, or joins it with this link.": "Meldet beim Konto mit diesem Namen an oder tritt ihm mit diesem Link bei.",
-  "This is a sample account. Its server's admin tools are only for the real owner.": "Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer."
+  "This is a sample account. Its server's admin tools are only for the real owner.": "Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer.",
+  "Report %@/%@": "%@/%@ melden",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship prüft jede Meldung. Der Ersteller erfährt nicht, wer sie gemeldet hat.",
+  "Your server checks the app's code against the listing and builds it from source.": "Dein Server prüft den Code der App anhand des Eintrags und baut ihn aus dem Quellcode.",
+  "This app has not been security-scanned yet. %@": "Diese App wurde noch nicht auf Sicherheit geprüft. %@",
+  "It is malware or steals data": "Es ist Schadsoftware oder stiehlt Daten",
+  "It is a scam": "Es ist Betrug",
+  "It is illegal": "Es ist illegal",
+  "It is abusive or hateful": "Es ist beleidigend oder hasserfüllt",
+  "It infringes my rights": "Es verletzt meine Rechte",
+  "Thanks. Flagship will look at this app.": "Danke. Flagship sieht sich diese App an.",
+  "Couldn't send the report. Try again later.": "Die Meldung konnte nicht gesendet werden. Versuche es später erneut.",
+  "%@/%@ can't be installed": "%@/%@ kann nicht installiert werden",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Diese App hat die Sicherheitsprüfung von Flagship nicht bestanden, daher installieren Server sie nicht.",
+  "This listing has no code to install.": "Dieser Eintrag enthält keinen Code zum Installieren."
 }

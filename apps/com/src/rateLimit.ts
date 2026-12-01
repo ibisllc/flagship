@@ -254,6 +254,11 @@ export type RateLimitEndpoint =
   // Abuse reports of links and apps (abuseCases.ts, docs/abuse-handling.md): anonymous, the address counted here and
   // never stored; an account's notices read; an admin's signed "done".
   | "abuse-report"
+  // Marketplace (docs/marketplace.md): anonymous listing reports; a creator's server uploading bundles; servers and
+  // the scanner downloading them.
+  | "marketplace-report"
+  | "marketplace-bundle-upload"
+  | "marketplace-bundle"
   | "abuse-notices"
   | "abuse-notice-done"
   // Vulnerability reports from the website form (securityReports.ts): anonymous, the address counted here and never
@@ -659,6 +664,9 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "voici-page-read": [{ axis: "ip", limit: 300, windowSec: 60 }],
   "voici-piece-cache": [{ axis: "ip", limit: 120, windowSec: 3600 }],
   "abuse-report": [{ axis: "ip", limit: 10, windowSec: 3600 }],
+  "marketplace-report": [{ axis: "ip", limit: 10, windowSec: 3600 }],
+  "marketplace-bundle-upload": [{ axis: "ip", limit: 30, windowSec: 3600 }],
+  "marketplace-bundle": [{ axis: "ip", limit: 120, windowSec: 3600 }],
   "abuse-notices": [{ axis: "ip", limit: 600, windowSec: 3600 }],
   "abuse-notice-done": [{ axis: "ip", limit: 30, windowSec: 3600 }],
   "ohttp-relay-register": [
@@ -1012,6 +1020,9 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/messages-attestation$/.test(pathname)) return "messages-attest";
   if (m === "POST" && pathname === "/api/voici/reports") return "voici-report";
   if (m === "POST" && pathname === "/api/abuse/reports") return "abuse-report";
+  if (m === "POST" && /^\/api\/marketplace\/[^/]+\/[^/]+\/report$/.test(pathname)) return "marketplace-report";
+  if (m === "PUT" && /^\/api\/marketplace\/[^/]+\/[^/]+\/bundle$/.test(pathname)) return "marketplace-bundle-upload";
+  if (m === "GET" && /^\/api\/marketplace\/[^/]+\/[^/]+\/bundle$/.test(pathname)) return "marketplace-bundle";
   if (m === "POST" && pathname === "/api/security/report") return "security-report";
   if (m === "POST" && pathname === "/api/ohttp/relays/register") return "ohttp-relay-register";
   if (m === "GET" && /^\/api\/users\/[^/]+\/abuse-notices$/.test(pathname)) return "abuse-notices";

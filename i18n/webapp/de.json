@@ -4272,5 +4272,18 @@
   "Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Dein Konto ist zurück, aber dieser Browser konnte deinen Admin-Schlüssel aus der Cloud-Wiederherstellung nicht speichern. Bis dahin kann er keine Geräte oder Server hinzufügen und keine Admin-Einstellungen ändern.",
   "Your admin key stays in cloud recovery. Recover this account again to bring it to this browser.": "Dein Admin-Schlüssel bleibt in der Cloud-Wiederherstellung. Stelle dieses Konto erneut wieder her, um ihn in diesen Browser zu holen.",
   "Admin key restored.": "Admin-Schlüssel wiederhergestellt.",
-  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "Die Anfrage nach deinem Admin-Schlüssel wurde nicht gestartet. Öffne Vertrauenswürdige Geräte, um erneut zu fragen."
+  "Asking for your admin key didn't start. Open Trusted devices to ask again.": "Die Anfrage nach deinem Admin-Schlüssel wurde nicht gestartet. Öffne Vertrauenswürdige Geräte, um erneut zu fragen.",
+  "Your server checks the app's code against the listing and builds it from source.": "Dein Server prüft den Code der App anhand des Eintrags und baut ihn aus dem Quellcode.",
+  "{0}/{1} can't be installed": "{0}/{1} kann nicht installiert werden",
+  "Flagship's security scan failed this app, so servers refuse to install it.": "Diese App hat die Sicherheitsprüfung von Flagship nicht bestanden, daher installieren Server sie nicht.",
+  "Installed {0}": "{0} installiert",
+  "It is malware or steals data": "Es ist Schadsoftware oder stiehlt Daten",
+  "It is a scam": "Es ist Betrug",
+  "It is illegal": "Es ist illegal",
+  "It is abusive or hateful": "Es ist beleidigend oder hasserfüllt",
+  "It infringes my rights": "Es verletzt meine Rechte",
+  "Report {0}/{1}": "{0}/{1} melden",
+  "Flagship reviews every report. The creator is not told who reported it.": "Flagship prüft jede Meldung. Der Ersteller erfährt nicht, wer sie gemeldet hat.",
+  "Couldn't send the report. Try again later.": "Die Meldung konnte nicht gesendet werden. Versuche es später erneut.",
+  "Thanks. Flagship will look at this app.": "Danke. Flagship sieht sich diese App an."
 }
