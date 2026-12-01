@@ -1119,13 +1119,13 @@
     <string name="restore_from_backup">Restaurar desde una copia de seguridad</string>
     <string name="bring_a_server_back_from_a">Recupera un servidor desde un archivo, desde otros servidores o desde este teléfono.</string>
     <string name="this_device_was_removed_from_your">Este dispositivo se quitó de tu cuenta</string>
-    <string name="another_device_on_this_account_ran">Otro dispositivo de esta cuenta ejecutó Desconectar, Reemplazar o Borrar. Vuelve a iniciar sesión con tu llave de acceso de recuperación para volver a entrar.</string>
+    <string name="another_device_on_this_account_ran">Otro dispositivo de esta cuenta ejecutó Desconectar, Reemplazar o Borrar. Vuelve a iniciar sesión con tu llave de acceso de recuperación y tu frase de contraseña de recuperación para volver a entrar.</string>
     <string name="sign_in_again">Iniciar sesión de nuevo</string>
     <string name="your_account_isnt_backed_up_yet">Tu cuenta aún no tiene copia de seguridad</string>
     <string name="home_backup_file_title">Guarda un archivo de copia de seguridad</string>
     <string name="home_backup_file_message">¿No usas la recuperación en la nube? Guarda un archivo cifrado de la clave de tu cuenta en un lugar seguro, para que perder el teléfono no signifique perder tu cuenta.</string>
     <string name="home_backup_file_cta">Guardar un archivo de copia de seguridad</string>
-    <string name="cloud_recovery_explainer">La recuperación en la nube guarda una copia cifrada de la clave de tu cuenta en Flagship. Una llave de acceso la protege: tu teléfono guarda la llave de acceso en el Gestor de contraseñas de Google o en tu gestor de contraseñas, así que no tienes que inventar ninguna contraseña. En un dispositivo nuevo, la llave de acceso y tu frase de contraseña de recuperación la abren juntas. Flagship no puede abrirla.</string>
+    <string name="cloud_recovery_explainer">La recuperación en la nube guarda una copia cifrada de la clave de tu cuenta en Flagship. Para abrirla hacen falta dos cosas: una llave de acceso, que tu teléfono guarda en el Gestor de contraseñas de Google o en tu gestor de contraseñas, y una frase de contraseña de recuperación que eliges al configurarla. En un dispositivo nuevo necesitas ambas. Flagship no puede abrirla.</string>
     <string name="if_you_lose_access_to_this">Si pierdes el acceso a este dispositivo, podrías perder el acceso a tu nube de Flagship.</string>
     <string name="secure_my_account">Proteger mi cuenta</string>
     <string name="set_up_recovery">Configurar la recuperación</string>
@@ -1756,9 +1756,9 @@
     <string name="remove_this_device">Quitar este dispositivo</string>
     <string name="remove_this_device_from_your_account">¿Quitar este dispositivo de tu cuenta?</string>
     <string name="permanently_remove_this_device">¿Quitar este dispositivo de forma permanente?</string>
-    <string name="well_revoke_this_devices_notification_access">Revocaremos el acceso de este dispositivo a las notificaciones y borraremos sus claves locales. Usa tu llave de acceso de recuperación para volver a iniciar sesión más adelante.</string>
+    <string name="well_revoke_this_devices_notification_access">Revocaremos el acceso de este dispositivo a las notificaciones y borraremos sus claves locales. Usa tu llave de acceso de recuperación y tu frase de contraseña de recuperación para volver a iniciar sesión más adelante.</string>
     <string name="you_have_no_cloud_recovery_on">Esta cuenta no tiene recuperación en la nube. Tras quitarlo, ningún otro dispositivo podrá tomar el control: tu cuenta se pierde para siempre. Configura antes la recuperación si crees que querrás volver.</string>
-    <string name="this_erases_this_devices_account_key">Esto borra la clave de cuenta y los datos de este dispositivo para que no quede nada sensible almacenado. Tu cuenta y tus servidores no se tocan: vuelve a iniciar sesión con tu llave de acceso de recuperación y se restaura la misma clave, sin volver a vincular.</string>
+    <string name="this_erases_this_devices_account_key">Esto borra la clave de cuenta y los datos de este dispositivo para que no quede nada sensible almacenado. Tu cuenta y tus servidores no se tocan: vuelve a iniciar sesión con tu llave de acceso de recuperación y tu frase de contraseña de recuperación y se restaura la misma clave, sin volver a vincular.</string>
     <string name="approve_writes_from_remote_browsers">Aprueba escrituras de navegadores remotos.</string>
     <string name="pending_writes_from_remote_browsers">%1$s escrituras pendientes de navegadores remotos.</string>
     <string name="notifications">Notificaciones</string>
@@ -1983,13 +1983,13 @@
     <string name="sign_out_erases_this_devices_account">Cerrar sesión. Borra la clave de cuenta de este dispositivo y vuelve al inicio.</string>
     <string name="sign_out_of_this_device">¿Cerrar sesión en este dispositivo?</string>
     <string name="sign_out_without_recovery">¿Cerrar sesión sin recuperación?</string>
-    <string name="this_erases_this_devices_account_key_2">Esto borra del Keystore la clave de cuenta de este dispositivo y te devuelve al inicio. Vuelve a iniciar sesión con tu llave de acceso de recuperación para restaurarla: tu cuenta y tus servidores no cambian.</string>
+    <string name="this_erases_this_devices_account_key_2">Esto borra del Keystore la clave de cuenta de este dispositivo y te devuelve al inicio. Vuelve a iniciar sesión con tu llave de acceso de recuperación y tu frase de contraseña de recuperación para restaurarla: tu cuenta y tus servidores no cambian.</string>
     <string name="you_have_no_cloud_recovery_set">No tienes configurada la recuperación en la nube. Borrar la clave de este dispositivo sin copia de seguridad significa que no hay forma de volver a iniciar sesión: perderás el acceso a tu cuenta para siempre.</string>
     <string name="unlock_flagship">Desbloquear Flagship</string>
     <string name="use_biometrics_to_continue">Usa la biometría para continuar</string>
     <string name="cancelled_tap_below_to_try_again">Cancelado. Toca abajo para intentarlo de nuevo.</string>
     <string name="tap_below_to_unlock">Toca abajo para desbloquear.</string>
-    <string name="this_erases_this_devices_account_key_3">Esto borra la clave de cuenta y los datos de este dispositivo para que no quede nada sensible almacenado. Tu cuenta y tus servidores no se tocan; vuelve a iniciar sesión con tu llave de acceso de recuperación y se restaura la misma clave, sin volver a vincular.</string>
+    <string name="this_erases_this_devices_account_key_3">Esto borra la clave de cuenta y los datos de este dispositivo para que no quede nada sensible almacenado. Tu cuenta y tus servidores no se tocan; vuelve a iniciar sesión con tu llave de acceso de recuperación y tu frase de contraseña de recuperación y se restaura la misma clave, sin volver a vincular.</string>
     <string name="let_your_watch_approve">Deja que tu reloj apruebe</string>
     <string name="unlock_flagship_once_so_quick_approve">Desbloquea Flagship una vez para que Aprobar desde el reloj pueda firmar</string>
     <string name="show_your_servers">Mostrar tus servidores</string>
@@ -3400,7 +3400,7 @@
     <string name="account_key_unreadable_short">Este teléfono ya no puede abrir la clave de tu cuenta. Restaura tu cuenta para seguir usándola aquí.</string>
     <string name="account_key_lost_title">Este teléfono no puede abrir la clave de tu cuenta</string>
     <string name="account_key_lost_body">El bloqueo de pantalla de este teléfono se quitó o se restableció, así que Android borró la clave que protegía aquí la clave de tu cuenta de Flagship. Tu cuenta y tus servidores no se ven afectados.</string>
-    <string name="account_key_lost_hint">Para volver a usar tu cuenta aquí, restáurala: elige «Conectar con una cuenta existente» e inicia sesión con tu llave de acceso de recuperación o con un archivo de clave de cuenta guardado, o únete desde otro dispositivo que tenga la sesión iniciada.</string>
+    <string name="account_key_lost_hint">Para volver a usar tu cuenta aquí, restáurala: elige «Conectar con una cuenta existente» e inicia sesión con tu llave de acceso de recuperación y tu frase de contraseña de recuperación o con un archivo de clave de cuenta guardado, o únete desde otro dispositivo que tenga la sesión iniciada.</string>
     <string name="account_key_lost_restore">Restaurar mi cuenta</string>
     <string name="burn_target_disk_label">Disco donde instalar (opcional)</string>
     <string name="burn_target_disk_help">Solo hace falta si el ordenador tiene más de un disco. Sin esto, el instalador se detiene en ese ordenador, no borra nada y muestra sus discos en la pantalla. Escribe by-id: y un nombre de esa lista, serial: y el número de serie del disco, o size: y su tamaño exacto en bytes.</string>
@@ -4632,4 +4632,7 @@
     <string name="choose_name_demo">Una cuenta de demostración no puede cambiar de nombre.</string>
     <string name="choose_name_drafts_pending">Primero publica o descarta las publicaciones que esperan en tu página de voi.ci. Tu cuenta conserva el nombre %1$s.</string>
     <string name="edit_display_name">Editar nombre visible</string>
+    <string name="recovery_passphrase_is_the_one_from_setup">Tu frase de contraseña de recuperación es la que elegiste al configurar la recuperación en la nube, no el código de un archivo de copia de seguridad.</string>
+    <string name="add_a_profile">Añadir un perfil</string>
+    <string name="add_a_profile_detail">Inicia sesión en otra cuenta, crea una o únete a una con un código.</string>
 </resources>

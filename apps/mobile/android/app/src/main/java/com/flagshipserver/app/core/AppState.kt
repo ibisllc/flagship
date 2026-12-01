@@ -415,6 +415,13 @@ class AppState(
         pods: List<PodInfo>,
         demoServer: DemoServerBlock? = null,
     ) {
+        // Settings → Profiles → Add a profile: another account is signed in. Its capability, key slot and read
+        // token stay with it; the profile added here becomes the active one.
+        val switching = _isPaired.value && _currentUser.value?.equals(username, ignoreCase = true) == false
+        if (switching) {
+            _deviceCapability.value = null
+            clearServerOrder()
+        }
         _currentUser.value = username
         setPods(pods)
         _currentPodId.value = _leaderPodId.value
@@ -437,6 +444,10 @@ class AppState(
             ),
         )
         _activeCloudName.value = username
+        if (switching) {
+            Keystore.setActiveProfile(username)
+            AccountReadTokens.shared?.profileChanged()
+        }
     }
 
     /** Restore a previously paired session on cold launch. The shell
@@ -820,6 +831,7 @@ class AppState(
         _isUnlocked.value = true
         AccountReadTokens.shared?.clear()
         AccountGone.clear()
+        RecoveryStatusCache.clear()
         onSignedOut?.invoke()
     }
 

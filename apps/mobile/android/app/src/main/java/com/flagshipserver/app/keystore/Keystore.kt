@@ -148,6 +148,9 @@ object Keystore {
         editor.apply()
     }
 
+    /** The key slot every per-profile operation uses now (null = the legacy default slot). */
+    val currentProfileSlot: String? get() = activeProfileId
+
     /** Switch the profile for this process only, leaving the persisted choice
      *  alone (a debug gym run uses its own key slot without making the device
      *  look paired at the next launch). */

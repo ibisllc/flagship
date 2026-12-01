@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.flagshipserver.app.core.Base64URL
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,12 +50,19 @@ import kotlinx.serialization.json.Json
 import java.net.URLDecoder
 import java.net.URLEncoder
 
+/**
+ * [onCancel] set: Settings → Profiles → Add a profile opened this flow while another account is signed in.
+ * Each way in ends with the new profile added and active (AppState.completeOnboarding / addProfile), never
+ * with a sign-out; links meant for the signed-out welcome are left to the shell.
+ */
 @Composable
-fun OnboardingFlow(onFinished: () -> Unit) {
+fun OnboardingFlow(onFinished: () -> Unit, onCancel: (() -> Unit)? = null) {
     val nav = rememberNavController()
     val deepLinker = LocalDeepLinker.current
+    val addingProfile = onCancel != null
     // "Create a new account" on the account-removed screen lands on the create step.
     LaunchedEffect(Unit) {
+        if (addingProfile) return@LaunchedEffect
         if (com.flagshipserver.app.core.AccountGone.consumeCreateNext()) nav.navigate("username")
         // "Join an account" on the device-removed screen lands on "Connect to an existing account".
         else if (com.flagshipserver.app.core.AccountGone.consumeJoinNext()) nav.navigate("connect")
@@ -63,6 +72,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
     // admin's https://flagshipserver.com/join App Link via their native camera).
     // Carry the raw sid + pk into the join screen route.
     LaunchedEffect(pending) {
+        if (addingProfile) return@LaunchedEffect
         val link = pending
         if (link is DeepLink.ChooseName) {
             // A name set aside for this person: kept in memory until the account exists, then the choose screen.
@@ -94,7 +104,20 @@ fun OnboardingFlow(onFinished: () -> Unit) {
         popEnterTransition = com.flagshipserver.app.ui.theme.FSMotion.popEnter,
         popExitTransition = com.flagshipserver.app.ui.theme.FSMotion.popExit,
     ) {
-        composable("welcome") { WelcomeScreen(nav) }
+        composable("welcome") {
+            Box(Modifier.fillMaxSize()) {
+                WelcomeScreen(nav)
+                if (onCancel != null) {
+                    androidx.compose.material3.TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .align(androidx.compose.ui.Alignment.TopEnd)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                            .semantics { contentDescription = "add-profile-cancel" },
+                    ) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(com.flagshipserver.app.R.string.cancel)) }
+                }
+            }
+        }
         composable("username") {
             // CREATE path. Picking a username opens the ACCOUNT, not a
             // server. No separate "lock it to your device" step (owner,

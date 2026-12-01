@@ -1119,13 +1119,13 @@
     <string name="restore_from_backup">バックアップから復元</string>
     <string name="bring_a_server_back_from_a">ファイル、他のサーバー、またはこのスマートフォンからサーバーを復元します。</string>
     <string name="this_device_was_removed_from_your">このデバイスはアカウントから削除されました</string>
-    <string name="another_device_on_this_account_ran">このアカウントの別のデバイスで「切断」「置き換え」「消去」が実行されました。リカバリーパスキーで再度サインインして戻ってください。</string>
+    <string name="another_device_on_this_account_ran">このアカウントの別のデバイスで「切断」「置き換え」「消去」が実行されました。リカバリーパスキーとリカバリーパスフレーズで再度サインインして戻ってください。</string>
     <string name="sign_in_again">もう一度サインイン</string>
     <string name="your_account_isnt_backed_up_yet">アカウントはまだバックアップされていません</string>
     <string name="home_backup_file_title">バックアップファイルを保存</string>
     <string name="home_backup_file_message">クラウドリカバリーを使っていませんか？アカウントキーの暗号化ファイルを安全な場所に保管すれば、スマートフォンをなくしてもアカウントを失いません。</string>
     <string name="home_backup_file_cta">バックアップファイルを保存</string>
-    <string name="cloud_recovery_explainer">クラウドリカバリーは、アカウントキーの暗号化コピーを Flagship に保存します。コピーはパスキーで保護されます。パスキーはスマートフォンが Google パスワード マネージャーまたはお使いのパスワード マネージャーに保管するので、パスワードを考える必要はありません。新しいデバイスでは、パスキーとリカバリー用のパスフレーズの両方でコピーを開きます。Flagship が開くことはできません。</string>
+    <string name="cloud_recovery_explainer">クラウドリカバリーは、アカウントキーの暗号化コピーを Flagship に保存します。開くには 2 つが必要です。スマートフォンが Google パスワード マネージャーまたはお使いのパスワード マネージャーに保管するパスキーと、設定時に決めるリカバリーパスフレーズです。新しいデバイスでは両方が必要です。Flagship が開くことはできません。</string>
     <string name="if_you_lose_access_to_this">このデバイスにアクセスできなくなると、Flagship クラウドにもアクセスできなくなる可能性があります。</string>
     <string name="secure_my_account">アカウントを保護</string>
     <string name="set_up_recovery">リカバリーを設定</string>
@@ -1756,9 +1756,9 @@
     <string name="remove_this_device">このデバイスを削除</string>
     <string name="remove_this_device_from_your_account">このデバイスをアカウントから削除しますか？</string>
     <string name="permanently_remove_this_device">このデバイスを完全に削除しますか？</string>
-    <string name="well_revoke_this_devices_notification_access">このデバイスの通知アクセスを取り消し、ローカルの鍵を消去します。後でサインインし直すには、リカバリーパスキーを使ってください。</string>
+    <string name="well_revoke_this_devices_notification_access">このデバイスの通知アクセスを取り消し、ローカルの鍵を消去します。後でサインインし直すには、リカバリーパスキーとリカバリーパスフレーズを使ってください。</string>
     <string name="you_have_no_cloud_recovery_on">このアカウントにはクラウドリカバリーがありません。削除すると他のデバイスが引き継ぐこともできず、アカウントは完全に失われます。戻りたくなる可能性があるなら、先にリカバリーを設定してください。</string>
-    <string name="this_erases_this_devices_account_key">このデバイスのアカウントキーとデータを消去し、機密情報が保存されたまま残らないようにします。アカウントとサーバーには影響しません。リカバリーパスキーでサインインし直せば同じキーが復元され、再ペアリングは不要です。</string>
+    <string name="this_erases_this_devices_account_key">このデバイスのアカウントキーとデータを消去し、機密情報が保存されたまま残らないようにします。アカウントとサーバーには影響しません。リカバリーパスキーとリカバリーパスフレーズでサインインし直せば同じキーが復元され、再ペアリングは不要です。</string>
     <string name="approve_writes_from_remote_browsers">リモートブラウザーからの書き込みを承認します。</string>
     <string name="pending_writes_from_remote_browsers">リモートブラウザーからの保留中の書き込みが %1$s 件あります。</string>
     <string name="notifications">通知</string>
@@ -1983,13 +1983,13 @@
     <string name="sign_out_erases_this_devices_account">サインアウトします。このデバイスのアカウントキーを消去して、最初の画面に戻ります。</string>
     <string name="sign_out_of_this_device">このデバイスからサインアウトしますか？</string>
     <string name="sign_out_without_recovery">リカバリーなしでサインアウトしますか？</string>
-    <string name="this_erases_this_devices_account_key_2">このデバイスのアカウントキーを Keystore から消去し、最初の画面に戻ります。リカバリーパスキーでサインインし直すと復元されます。アカウントとサーバーはそのままです。</string>
+    <string name="this_erases_this_devices_account_key_2">このデバイスのアカウントキーを Keystore から消去し、最初の画面に戻ります。リカバリーパスキーとリカバリーパスフレーズでサインインし直すと復元されます。アカウントとサーバーはそのままです。</string>
     <string name="you_have_no_cloud_recovery_set">クラウドリカバリーが設定されていません。バックアップなしでこのデバイスのキーを消去すると、再びサインインする手段がなくなり、アカウントへのアクセスは完全に失われます。</string>
     <string name="unlock_flagship">Flagship のロックを解除</string>
     <string name="use_biometrics_to_continue">続行するには生体認証を使用してください</string>
     <string name="cancelled_tap_below_to_try_again">キャンセルされました。下をタップしてもう一度お試しください。</string>
     <string name="tap_below_to_unlock">下をタップしてロックを解除します。</string>
-    <string name="this_erases_this_devices_account_key_3">このデバイスのアカウントキーとデータを消去し、機密情報が保存されたまま残らないようにします。アカウントとサーバーには影響しません。リカバリーパスキーでサインインし直せば同じキーが復元され、再ペアリングは不要です。</string>
+    <string name="this_erases_this_devices_account_key_3">このデバイスのアカウントキーとデータを消去し、機密情報が保存されたまま残らないようにします。アカウントとサーバーには影響しません。リカバリーパスキーとリカバリーパスフレーズでサインインし直せば同じキーが復元され、再ペアリングは不要です。</string>
     <string name="let_your_watch_approve">ウォッチに承認させる</string>
     <string name="unlock_flagship_once_so_quick_approve">「ウォッチで承認」が署名できるよう、Flagship のロックを一度解除してください</string>
     <string name="show_your_servers">サーバーを表示</string>
@@ -3400,7 +3400,7 @@
     <string name="account_key_unreadable_short">このスマートフォンではアカウントキーを開けなくなりました。ここで引き続き使うには、アカウントを復元してください。</string>
     <string name="account_key_lost_title">このスマートフォンではアカウントキーを開けません</string>
     <string name="account_key_lost_body">このスマートフォンの画面ロックが解除またはリセットされたため、Android はここで Flagship のアカウントキーを保護していた鍵を削除しました。アカウントとサーバーには影響ありません。</string>
-    <string name="account_key_lost_hint">ここでアカウントを再び使うには復元してください。「既存のアカウントに接続」を選び、復元用のパスキーまたは保存したアカウントキーファイルでサインインするか、サインイン済みの別のデバイスから参加してください。</string>
+    <string name="account_key_lost_hint">ここでアカウントを再び使うには復元してください。「既存のアカウントに接続」を選び、復元用のパスキーとリカバリーパスフレーズ、または保存したアカウントキーファイルでサインインするか、サインイン済みの別のデバイスから参加してください。</string>
     <string name="account_key_lost_restore">アカウントを復元</string>
     <string name="burn_target_disk_label">インストール先のディスク(任意)</string>
     <string name="burn_target_disk_help">コンピューターにディスクが2台以上ある場合にだけ必要です。指定しないと、インストーラーはそのコンピューターで停止し、何も消去せずにディスクの一覧を画面に表示します。by-id: とその一覧の名前、serial: とディスクのシリアル番号、または size: と正確なサイズ(バイト)を入力してください。</string>
@@ -4631,4 +4631,7 @@
     <string name="choose_name_demo">デモアカウントは名前を変更できません。</string>
     <string name="choose_name_drafts_pending">先に voi.ci ページで待機中の投稿を公開するか破棄してください。アカウントの名前は %1$s のままです。</string>
     <string name="edit_display_name">表示名を編集</string>
+    <string name="recovery_passphrase_is_the_one_from_setup">リカバリーパスフレーズは、クラウドリカバリーを設定したときに決めたものです。バックアップファイルのパスコードではありません。</string>
+    <string name="add_a_profile">プロフィールを追加</string>
+    <string name="add_a_profile_detail">別のアカウントにサインインするか、新しく作成するか、コードで参加します。</string>
 </resources>

@@ -99,7 +99,7 @@ fun RecoveryScreen(nav: NavController) {
     val currentUser by app.currentUser.collectAsState()
     LaunchedEffect(currentUser) {
         val u = currentUser ?: return@LaunchedEffect
-        passkeyLegacy = runCatching { flagshipServer.recoveryRecordState(u) }.getOrNull()?.let { !it.passkeyRequired } ?: false
+        passkeyLegacy = runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, flagshipServer) }.getOrNull()?.let { !it.passkeyRequired } ?: false
     }
     if (showUpdate) {
         RecoveryUpdateDialog(

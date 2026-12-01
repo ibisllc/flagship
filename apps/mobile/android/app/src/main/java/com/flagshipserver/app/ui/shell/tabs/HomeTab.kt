@@ -223,8 +223,9 @@ fun HomeTab() {
     LaunchedEffect(hasOnlinePod, currentUser) {
         val u = currentUser
         if (!u.isNullOrEmpty()) {
-            runCatching { server.hasCloudRecovery(u) }
-                .onSuccess { app.setHasCloudRecovery(it) }
+            // One read per session (RecoveryStatusCache): null = no cloud recovery.
+            runCatching { com.flagshipserver.app.core.RecoveryStatusCache.state(u, server) }
+                .onSuccess { app.setHasCloudRecovery(it != null) }
         }
     }
 

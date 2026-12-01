@@ -1122,13 +1122,13 @@
     <string name="restore_from_backup">Restore from backup</string>
     <string name="bring_a_server_back_from_a">Bring a server back from a file, other servers or this phone.</string>
     <string name="this_device_was_removed_from_your">This device was removed from your account</string>
-    <string name="another_device_on_this_account_ran">Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey to get back in.</string>
+    <string name="another_device_on_this_account_ran">Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey and your recovery passphrase to get back in.</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="your_account_isnt_backed_up_yet">Your account isn\'t backed up yet</string>
     <string name="home_backup_file_title">Save a backup file</string>
     <string name="home_backup_file_message">Not using cloud recovery? Keep an encrypted file of your account key somewhere safe, so a lost phone doesn\'t lose your account.</string>
     <string name="home_backup_file_cta">Save a backup file</string>
-    <string name="cloud_recovery_explainer">Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your phone keeps the passkey in Google Password Manager or your password manager, so there is no password to make up. On a new device, the passkey and your recovery passphrase open it together. Flagship can\'t open it.</string>
+    <string name="cloud_recovery_explainer">Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in Google Password Manager or your password manager, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can\'t open it.</string>
     <string name="if_you_lose_access_to_this">If you lose access to this device, you may lose access to your Flagship cloud.</string>
     <string name="secure_my_account">Secure my account</string>
     <string name="set_up_recovery">Set up recovery</string>
@@ -1759,9 +1759,9 @@
     <string name="remove_this_device">Remove this device</string>
     <string name="remove_this_device_from_your_account">Remove this device from your account?</string>
     <string name="permanently_remove_this_device">Permanently remove this device?</string>
-    <string name="well_revoke_this_devices_notification_access">We\'ll revoke this device\'s notification access and erase its local keys. Use your recovery passkey to sign in again later.</string>
+    <string name="well_revoke_this_devices_notification_access">We\'ll revoke this device\'s notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.</string>
     <string name="you_have_no_cloud_recovery_on">You have no cloud recovery on this account. After removal, no other device can take over — your account is gone for good. Set up recovery first if you might want to come back.</string>
-    <string name="this_erases_this_devices_account_key">This erases this device\'s account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.</string>
+    <string name="this_erases_this_devices_account_key">This erases this device\'s account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.</string>
     <string name="approve_writes_from_remote_browsers">Approve writes from remote browsers.</string>
     <string name="pending_writes_from_remote_browsers">%1$s pending writes from remote browsers.</string>
     <string name="notifications">Notifications</string>
@@ -1986,13 +1986,13 @@
     <string name="sign_out_erases_this_devices_account">Sign out. Erases this device\'s account key and returns to the start.</string>
     <string name="sign_out_of_this_device">Sign out of this device?</string>
     <string name="sign_out_without_recovery">Sign out without recovery?</string>
-    <string name="this_erases_this_devices_account_key_2">This erases this device\'s account key from the Keystore and returns you to the start. Sign back in with your recovery passkey to restore it — your account and servers stay put.</string>
+    <string name="this_erases_this_devices_account_key_2">This erases this device\'s account key from the Keystore and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.</string>
     <string name="you_have_no_cloud_recovery_set">You have no cloud recovery set up. Erasing this device\'s key with no backup means there\'s no way to sign back in — your account access is lost for good.</string>
     <string name="unlock_flagship">Unlock Flagship</string>
     <string name="use_biometrics_to_continue">Use biometrics to continue</string>
     <string name="cancelled_tap_below_to_try_again">Cancelled. Tap below to try again.</string>
     <string name="tap_below_to_unlock">Tap below to unlock.</string>
-    <string name="this_erases_this_devices_account_key_3">This erases this device\'s account key and data so nothing sensitive is left at rest. Your account and your servers are untouched; sign back in with your recovery passkey and the same key is restored, no re-pair.</string>
+    <string name="this_erases_this_devices_account_key_3">This erases this device\'s account key and data so nothing sensitive is left at rest. Your account and your servers are untouched; sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.</string>
     <string name="let_your_watch_approve">Let your watch approve</string>
     <string name="unlock_flagship_once_so_quick_approve">Unlock Flagship once so Approve from watch can sign</string>
     <string name="show_your_servers">Show your servers</string>
@@ -3404,7 +3404,7 @@
     <string name="account_key_unreadable_short">This phone can no longer open your account key. Restore your account to keep using it here.</string>
     <string name="account_key_lost_title">This phone can\'t open your account key</string>
     <string name="account_key_lost_body">The screen lock on this phone was removed or reset, so Android deleted the key that protected your Flagship account key here. Your account and your servers are not affected.</string>
-    <string name="account_key_lost_hint">To use your account here again, restore it: choose \"Connect to an existing account\", then sign in with your recovery passkey or a saved account key file, or join from another device that is signed in.</string>
+    <string name="account_key_lost_hint">To use your account here again, restore it: choose \"Connect to an existing account\", then sign in with your recovery passkey and your recovery passphrase, or with a saved account key file, or join from another device that is signed in.</string>
     <string name="account_key_lost_restore">Restore my account</string>
     <string name="burn_target_disk_label">Disk to install on (optional)</string>
     <string name="burn_target_disk_placeholder" translatable="false">serial:S64ANS0T123456</string>
@@ -4639,4 +4639,7 @@
     <string name="choose_name_demo">A demo account can\'t change its name.</string>
     <string name="choose_name_drafts_pending">Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %1$s.</string>
     <string name="edit_display_name">Edit display name</string>
+    <string name="recovery_passphrase_is_the_one_from_setup">Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.</string>
+    <string name="add_a_profile">Add a profile</string>
+    <string name="add_a_profile_detail">Sign in to another account, create one, or join one with a code.</string>
 </resources>

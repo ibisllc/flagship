@@ -264,7 +264,12 @@ private fun PassphraseView(
             value = passphrase,
             onValueChange = { passphrase = it },
             label = stringResource(R.string.recovery_passphrase),
-            helper = if (passphrase.isNotEmpty() && passphrase.length < CloudRecoveryEnrollment.MIN_PASSPHRASE) stringResource(R.string.recovery_passphrase_min) else null,
+            // Not a backup file's passcode: the one chosen when cloud recovery was set up.
+            helper = if (passphrase.isNotEmpty() && passphrase.length < CloudRecoveryEnrollment.MIN_PASSPHRASE) {
+                stringResource(R.string.recovery_passphrase_min)
+            } else {
+                stringResource(R.string.recovery_passphrase_is_the_one_from_setup)
+            },
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.semantics { contentDescription = "login-passphrase-field" },
         )

@@ -239,7 +239,7 @@ fun RecoveryUpdateHost() {
             return@LaunchedEffect
         }
         val meta = try {
-            server.recoveryRecordState(u)
+            com.flagshipserver.app.core.RecoveryStatusCache.state(u, server)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Throwable) {

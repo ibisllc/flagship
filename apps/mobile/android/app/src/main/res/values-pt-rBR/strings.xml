@@ -1119,13 +1119,13 @@
     <string name="restore_from_backup">Restaurar de um backup</string>
     <string name="bring_a_server_back_from_a">Traga um servidor de volta a partir de um arquivo, de outros servidores ou deste celular.</string>
     <string name="this_device_was_removed_from_your">Este dispositivo foi removido da sua conta</string>
-    <string name="another_device_on_this_account_ran">Outro dispositivo desta conta executou Desconectar, Substituir ou Apagar. Entre de novo com sua passkey de recuperação para voltar.</string>
+    <string name="another_device_on_this_account_ran">Outro dispositivo desta conta executou Desconectar, Substituir ou Apagar. Entre de novo com sua passkey de recuperação e sua frase secreta de recuperação para voltar.</string>
     <string name="sign_in_again">Entrar de novo</string>
     <string name="your_account_isnt_backed_up_yet">Sua conta ainda não tem backup</string>
     <string name="home_backup_file_title">Salve um arquivo de backup</string>
     <string name="home_backup_file_message">Não usa a recuperação na nuvem? Guarde um arquivo criptografado da chave da sua conta em um lugar seguro, para que perder o celular não faça você perder a conta.</string>
     <string name="home_backup_file_cta">Salvar um arquivo de backup</string>
-    <string name="cloud_recovery_explainer">A recuperação na nuvem guarda uma cópia criptografada da chave da sua conta no Flagship. Uma passkey a protege: seu celular guarda a passkey no Gerenciador de senhas do Google ou no seu gerenciador de senhas, então não há senha para inventar. Em um dispositivo novo, a passkey e sua frase secreta de recuperação a abrem juntas. O Flagship não consegue abri-la.</string>
+    <string name="cloud_recovery_explainer">A recuperação na nuvem guarda uma cópia criptografada da chave da sua conta no Flagship. Para abri-la são necessárias duas coisas: uma passkey, que seu celular guarda no Gerenciador de senhas do Google ou no seu gerenciador de senhas, e uma frase secreta de recuperação que você escolhe ao configurá-la. Em um dispositivo novo você precisa das duas. O Flagship não consegue abri-la.</string>
     <string name="if_you_lose_access_to_this">Se você perder o acesso a este dispositivo, pode perder o acesso à sua nuvem Flagship.</string>
     <string name="secure_my_account">Proteger minha conta</string>
     <string name="set_up_recovery">Configurar a recuperação</string>
@@ -1756,9 +1756,9 @@
     <string name="remove_this_device">Remover este dispositivo</string>
     <string name="remove_this_device_from_your_account">Remover este dispositivo da sua conta?</string>
     <string name="permanently_remove_this_device">Remover este dispositivo permanentemente?</string>
-    <string name="well_revoke_this_devices_notification_access">Vamos revogar o acesso deste dispositivo às notificações e apagar as chaves locais dele. Use sua passkey de recuperação para entrar de novo mais tarde.</string>
+    <string name="well_revoke_this_devices_notification_access">Vamos revogar o acesso deste dispositivo às notificações e apagar as chaves locais dele. Use sua passkey de recuperação e sua frase secreta de recuperação para entrar de novo mais tarde.</string>
     <string name="you_have_no_cloud_recovery_on">Esta conta não tem recuperação na nuvem. Após a remoção, nenhum outro dispositivo poderá assumir — sua conta será perdida para sempre. Configure a recuperação antes, se você puder querer voltar.</string>
-    <string name="this_erases_this_devices_account_key">Isso apaga a chave da conta e os dados deste dispositivo para que nada sensível fique armazenado. Sua conta e seus servidores não são afetados — entre de novo com sua passkey de recuperação e a mesma chave é restaurada, sem novo pareamento.</string>
+    <string name="this_erases_this_devices_account_key">Isso apaga a chave da conta e os dados deste dispositivo para que nada sensível fique armazenado. Sua conta e seus servidores não são afetados — entre de novo com sua passkey de recuperação e sua frase secreta de recuperação e a mesma chave é restaurada, sem novo pareamento.</string>
     <string name="approve_writes_from_remote_browsers">Aprove gravações de navegadores remotos.</string>
     <string name="pending_writes_from_remote_browsers">%1$s gravações pendentes de navegadores remotos.</string>
     <string name="notifications">Notificações</string>
@@ -1983,13 +1983,13 @@
     <string name="sign_out_erases_this_devices_account">Sair. Apaga a chave da conta deste dispositivo e volta ao início.</string>
     <string name="sign_out_of_this_device">Sair deste dispositivo?</string>
     <string name="sign_out_without_recovery">Sair sem recuperação?</string>
-    <string name="this_erases_this_devices_account_key_2">Isso apaga do Keystore a chave da conta deste dispositivo e leva você de volta ao início. Entre de novo com sua passkey de recuperação para restaurá-la — sua conta e seus servidores continuam como estão.</string>
+    <string name="this_erases_this_devices_account_key_2">Isso apaga do Keystore a chave da conta deste dispositivo e leva você de volta ao início. Entre de novo com sua passkey de recuperação e sua frase secreta de recuperação para restaurá-la — sua conta e seus servidores continuam como estão.</string>
     <string name="you_have_no_cloud_recovery_set">Você não configurou a recuperação na nuvem. Apagar a chave deste dispositivo sem backup significa que não há como entrar de novo — o acesso à sua conta será perdido para sempre.</string>
     <string name="unlock_flagship">Desbloquear o Flagship</string>
     <string name="use_biometrics_to_continue">Use a biometria para continuar</string>
     <string name="cancelled_tap_below_to_try_again">Cancelado. Toque abaixo para tentar de novo.</string>
     <string name="tap_below_to_unlock">Toque abaixo para desbloquear.</string>
-    <string name="this_erases_this_devices_account_key_3">Isso apaga a chave da conta e os dados deste dispositivo para que nada sensível fique armazenado. Sua conta e seus servidores não são afetados; entre de novo com sua passkey de recuperação e a mesma chave é restaurada, sem novo pareamento.</string>
+    <string name="this_erases_this_devices_account_key_3">Isso apaga a chave da conta e os dados deste dispositivo para que nada sensível fique armazenado. Sua conta e seus servidores não são afetados; entre de novo com sua passkey de recuperação e sua frase secreta de recuperação e a mesma chave é restaurada, sem novo pareamento.</string>
     <string name="let_your_watch_approve">Deixe seu relógio aprovar</string>
     <string name="unlock_flagship_once_so_quick_approve">Desbloqueie o Flagship uma vez para que Aprovar pelo relógio possa assinar</string>
     <string name="show_your_servers">Mostrar seus servidores</string>
@@ -3400,7 +3400,7 @@
     <string name="account_key_unreadable_short">Este celular não consegue mais abrir a chave da sua conta. Restaure sua conta para continuar usando-a aqui.</string>
     <string name="account_key_lost_title">Este celular não consegue abrir a chave da sua conta</string>
     <string name="account_key_lost_body">O bloqueio de tela deste celular foi removido ou redefinido, então o Android apagou a chave que protegia aqui a chave da sua conta do Flagship. Sua conta e seus servidores não foram afetados.</string>
-    <string name="account_key_lost_hint">Para usar sua conta aqui de novo, restaure-a: escolha “Conectar a uma conta existente” e entre com sua chave de acesso de recuperação ou um arquivo de chave da conta salvo, ou entre a partir de outro dispositivo conectado.</string>
+    <string name="account_key_lost_hint">Para usar sua conta aqui de novo, restaure-a: escolha “Conectar a uma conta existente” e entre com sua chave de acesso de recuperação e sua frase secreta de recuperação, ou com um arquivo de chave da conta salvo, ou entre a partir de outro dispositivo conectado.</string>
     <string name="account_key_lost_restore">Restaurar minha conta</string>
     <string name="burn_target_disk_label">Disco onde instalar (opcional)</string>
     <string name="burn_target_disk_help">Só é necessário quando o computador tem mais de um disco. Sem isso, o instalador para nesse computador, não apaga nada e lista os discos na tela. Digite by-id: e um nome dessa lista, serial: e o número de série do disco, ou size: e o tamanho exato em bytes.</string>
@@ -4632,4 +4632,7 @@
     <string name="choose_name_demo">Uma conta de demonstração não pode mudar de nome.</string>
     <string name="choose_name_drafts_pending">Primeiro publique ou descarte as postagens que aguardam sua página voi.ci. Sua conta mantém o nome %1$s.</string>
     <string name="edit_display_name">Editar nome de exibição</string>
+    <string name="recovery_passphrase_is_the_one_from_setup">Sua frase secreta de recuperação é a que você escolheu ao configurar a recuperação na nuvem, não o código de um arquivo de backup.</string>
+    <string name="add_a_profile">Adicionar um perfil</string>
+    <string name="add_a_profile_detail">Entre em outra conta, crie uma ou entre em uma com um código.</string>
 </resources>

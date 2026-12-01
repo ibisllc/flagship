@@ -277,7 +277,10 @@ object CloudRecoveryEnrollment {
         now: Long,
     ): Pair<com.flagshipserver.app.api.GatedRecoveryEnvelope, ByteArray?> {
         val tokenHex = HexUtil.encode(secrets.fetchToken)
-        val meta = try {
+        // A state this session already read (Home's check) saves a second GET; the credential check below
+        // still catches a record that changed since.
+        val known = com.flagshipserver.app.core.RecoveryStatusCache.known(username)
+        val meta = known ?: try {
             server.recoveryRecordState(username)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -307,10 +310,14 @@ object CloudRecoveryEnrollment {
                 server.fetchWrappedUmkWithToken(username, tokenHex, now)
             }
             if (!fetched.credentialId.equals(meta.credentialId, ignoreCase = true)) {
+                com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
                 throw ValidationError(FSStrings.get(R.string.the_recovery_record_changed_while_it))
             }
             return fetched to prf
         } catch (t: Throwable) {
+            // A wrong passphrase or a rate limit says nothing about the record; anything else may be a stale read.
+            val status = (t as? com.flagshipserver.app.core.HttpException)?.status
+            if (known != null && status != 403 && status != 429) com.flagshipserver.app.core.RecoveryStatusCache.invalidate(username)
             throw RecoveryPasskeyText.translate(t)
         }
     }

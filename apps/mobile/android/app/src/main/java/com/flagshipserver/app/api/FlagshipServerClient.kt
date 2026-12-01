@@ -1707,11 +1707,15 @@ class LiveFlagshipServerClient(
     }
 
     override suspend fun registerRecoveryEnvelope(req: RecoveryEnvelopeRequest): RecoveryEnvelopeResponse =
-        transport.postJsonForResponse(
-            "$base/api/recovery", req,
-            serializer = RecoveryEnvelopeRequest.serializer(),
-            responseSerializer = RecoveryEnvelopeResponse.serializer(),
-        )
+        try {
+            transport.postJsonForResponse(
+                "$base/api/recovery", req,
+                serializer = RecoveryEnvelopeRequest.serializer(),
+                responseSerializer = RecoveryEnvelopeResponse.serializer(),
+            )
+        } finally {
+            com.flagshipserver.app.core.RecoveryStatusCache.invalidate(req.claim.username)
+        }
 
     override suspend fun fetchRecoveryEnvelope(credentialId: String): RecoveryEnvelope {
         val encoded = java.net.URLEncoder.encode(credentialId, "UTF-8")

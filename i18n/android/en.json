@@ -4661,7 +4661,7 @@
     "ctx": "ui/screens/HomeScreen.kt:461 (title=)"
   },
   "another_device_on_this_account_ran": {
-    "en": "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey to get back in.",
+    "en": "Another device on this account ran Disconnect, Replace, or Wipe. Sign in again with your recovery passkey and your recovery passphrase to get back in.",
     "ctx": "ui/screens/HomeScreen.kt:462 (message=)"
   },
   "sign_in_again": {
@@ -4685,7 +4685,7 @@
     "ctx": "ui/screens/HomeScreen.kt (Home reminder button)"
   },
   "cloud_recovery_explainer": {
-    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. A passkey locks it: your phone keeps the passkey in Google Password Manager or your password manager, so there is no password to make up. On a new device, the passkey and your recovery passphrase open it together. Flagship can't open it.",
+    "en": "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in Google Password Manager or your password manager, and a recovery passphrase you choose when you set it up. On a new device you need both. Flagship can't open it.",
     "ctx": "ui/screens/RecoveryScreen.kt (what cloud recovery is, before setting it up)"
   },
   "if_you_lose_access_to_this": {
@@ -7303,7 +7303,7 @@
     "ctx": "ui/screens/SettingsScreen.kt:585 (prose)"
   },
   "well_revoke_this_devices_notification_access": {
-    "en": "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey to sign in again later.",
+    "en": "We'll revoke this device's notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.",
     "ctx": "ui/screens/SettingsScreen.kt:592 (prose)"
   },
   "you_have_no_cloud_recovery_on": {
@@ -7311,7 +7311,7 @@
     "ctx": "ui/screens/SettingsScreen.kt:595 (prose)"
   },
   "this_erases_this_devices_account_key": {
-    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and the same key is restored, no re-pair.",
+    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched — sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.",
     "ctx": "ui/screens/SettingsScreen.kt:668 (arg of Text)"
   },
   "approve_writes_from_remote_browsers": {
@@ -8255,7 +8255,7 @@
     "ctx": "ui/shell/BiometricLockScreen.kt:199 (prose)"
   },
   "this_erases_this_devices_account_key_2": {
-    "en": "This erases this device's account key from the Keystore and returns you to the start. Sign back in with your recovery passkey to restore it — your account and servers stay put.",
+    "en": "This erases this device's account key from the Keystore and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.",
     "ctx": "ui/shell/BiometricLockScreen.kt:205 (prose)"
   },
   "you_have_no_cloud_recovery_set": {
@@ -8279,7 +8279,7 @@
     "ctx": "ui/shell/BiometricLockScreen.kt:250 (prose)"
   },
   "this_erases_this_devices_account_key_3": {
-    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched; sign back in with your recovery passkey and the same key is restored, no re-pair.",
+    "en": "This erases this device's account key and data so nothing sensitive is left at rest. Your account and your servers are untouched; sign back in with your recovery passkey and your recovery passphrase, and the same key is restored, no re-pair.",
     "ctx": "ui/shell/UpdateLockScreen.kt:220 (arg of Text)"
   },
   "let_your_watch_approve": {
@@ -14036,7 +14036,7 @@
     "ctx": "ui/shell/AccountKeyLostScreen.kt (prose)"
   },
   "account_key_lost_hint": {
-    "en": "To use your account here again, restore it: choose \"Connect to an existing account\", then sign in with your recovery passkey or a saved account key file, or join from another device that is signed in.",
+    "en": "To use your account here again, restore it: choose \"Connect to an existing account\", then sign in with your recovery passkey and your recovery passphrase, or with a saved account key file, or join from another device that is signed in.",
     "ctx": "ui/shell/AccountKeyLostScreen.kt (prose; quotes the welcome screen button connect_to_an_existing_account)"
   },
   "account_key_lost_restore": {
@@ -18994,5 +18994,17 @@
   "edit_display_name": {
     "en": "Edit display name",
     "ctx": "ui/screens/TrustedDevicesScreen.kt (the account's private display name)"
+  },
+  "recovery_passphrase_is_the_one_from_setup": {
+    "en": "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.",
+    "ctx": "ui/onboarding/RealAccountLoginContainer.kt (prose)"
+  },
+  "add_a_profile": {
+    "en": "Add a profile",
+    "ctx": "ui/screens/ProfilesScreen.kt (label)"
+  },
+  "add_a_profile_detail": {
+    "en": "Sign in to another account, create one, or join one with a code.",
+    "ctx": "ui/screens/ProfilesScreen.kt (label)"
   }
 }

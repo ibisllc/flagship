@@ -1119,13 +1119,13 @@
     <string name="restore_from_backup">Aus einem Backup wiederherstellen</string>
     <string name="bring_a_server_back_from_a">Hole einen Server aus einer Datei, von anderen Servern oder von diesem Telefon zurück.</string>
     <string name="this_device_was_removed_from_your">Dieses Gerät wurde aus deinem Konto entfernt</string>
-    <string name="another_device_on_this_account_ran">Ein anderes Gerät dieses Kontos hat Trennen, Ersetzen oder Löschen ausgeführt. Melde dich mit deinem Wiederherstellungs-Passkey erneut an, um wieder hineinzukommen.</string>
+    <string name="another_device_on_this_account_ran">Ein anderes Gerät dieses Kontos hat Trennen, Ersetzen oder Löschen ausgeführt. Melde dich mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase erneut an, um wieder hineinzukommen.</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="your_account_isnt_backed_up_yet">Dein Konto ist noch nicht gesichert</string>
     <string name="home_backup_file_title">Backup-Datei speichern</string>
     <string name="home_backup_file_message">Du nutzt keine Cloud-Wiederherstellung? Bewahre eine verschlüsselte Datei deines Kontoschlüssels sicher auf, damit ein verlorenes Telefon nicht dein Konto kostet.</string>
     <string name="home_backup_file_cta">Backup-Datei speichern</string>
-    <string name="cloud_recovery_explainer">Die Cloud-Wiederherstellung speichert eine verschlüsselte Kopie deines Kontoschlüssels bei Flagship. Ein Passkey sperrt sie: Dein Telefon bewahrt den Passkey im Google Passwortmanager oder deinem Passwortmanager auf, du musst dir also kein Passwort ausdenken. Auf einem neuen Gerät öffnen der Passkey und deine Wiederherstellungs-Passphrase sie gemeinsam. Flagship kann sie nicht öffnen.</string>
+    <string name="cloud_recovery_explainer">Die Cloud-Wiederherstellung speichert eine verschlüsselte Kopie deines Kontoschlüssels bei Flagship. Zum Öffnen braucht es zwei Dinge: einen Passkey, den dein Telefon im Google Passwortmanager oder deinem Passwortmanager aufbewahrt, und eine Wiederherstellungs-Passphrase, die du beim Einrichten wählst. Auf einem neuen Gerät brauchst du beides. Flagship kann sie nicht öffnen.</string>
     <string name="if_you_lose_access_to_this">Wenn du den Zugriff auf dieses Gerät verlierst, kannst du den Zugriff auf deine Flagship-Cloud verlieren.</string>
     <string name="secure_my_account">Mein Konto absichern</string>
     <string name="set_up_recovery">Wiederherstellung einrichten</string>
@@ -1756,9 +1756,9 @@
     <string name="remove_this_device">Dieses Gerät entfernen</string>
     <string name="remove_this_device_from_your_account">Dieses Gerät aus deinem Konto entfernen?</string>
     <string name="permanently_remove_this_device">Dieses Gerät dauerhaft entfernen?</string>
-    <string name="well_revoke_this_devices_notification_access">Wir widerrufen den Benachrichtigungszugriff dieses Geräts und löschen seine lokalen Schlüssel. Melde dich später mit deinem Wiederherstellungs-Passkey wieder an.</string>
+    <string name="well_revoke_this_devices_notification_access">Wir widerrufen den Benachrichtigungszugriff dieses Geräts und löschen seine lokalen Schlüssel. Melde dich später mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase wieder an.</string>
     <string name="you_have_no_cloud_recovery_on">Dieses Konto hat keine Cloud-Wiederherstellung. Nach dem Entfernen kann kein anderes Gerät übernehmen – dein Konto ist endgültig weg. Richte zuerst die Wiederherstellung ein, falls du eventuell zurückkehren willst.</string>
-    <string name="this_erases_this_devices_account_key">Dadurch werden der Kontoschlüssel und die Daten dieses Geräts gelöscht, sodass nichts Sensibles gespeichert bleibt. Dein Konto und deine Server bleiben unberührt – melde dich mit deinem Wiederherstellungs-Passkey wieder an, und derselbe Schlüssel wird wiederhergestellt, ohne erneutes Koppeln.</string>
+    <string name="this_erases_this_devices_account_key">Dadurch werden der Kontoschlüssel und die Daten dieses Geräts gelöscht, sodass nichts Sensibles gespeichert bleibt. Dein Konto und deine Server bleiben unberührt – melde dich mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase wieder an, und derselbe Schlüssel wird wiederhergestellt, ohne erneutes Koppeln.</string>
     <string name="approve_writes_from_remote_browsers">Genehmige Schreibvorgänge von Remote-Browsern.</string>
     <string name="pending_writes_from_remote_browsers">%1$s ausstehende Schreibvorgänge von Remote-Browsern.</string>
     <string name="notifications">Benachrichtigungen</string>
@@ -1983,13 +1983,13 @@
     <string name="sign_out_erases_this_devices_account">Abmelden. Löscht den Kontoschlüssel dieses Geräts und kehrt zum Start zurück.</string>
     <string name="sign_out_of_this_device">Von diesem Gerät abmelden?</string>
     <string name="sign_out_without_recovery">Ohne Wiederherstellung abmelden?</string>
-    <string name="this_erases_this_devices_account_key_2">Dadurch wird der Kontoschlüssel dieses Geräts aus dem Keystore gelöscht und du kehrst zum Start zurück. Melde dich mit deinem Wiederherstellungs-Passkey wieder an, um ihn wiederherzustellen – dein Konto und deine Server bleiben bestehen.</string>
+    <string name="this_erases_this_devices_account_key_2">Dadurch wird der Kontoschlüssel dieses Geräts aus dem Keystore gelöscht und du kehrst zum Start zurück. Melde dich mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase wieder an, um ihn wiederherzustellen – dein Konto und deine Server bleiben bestehen.</string>
     <string name="you_have_no_cloud_recovery_set">Du hast keine Cloud-Wiederherstellung eingerichtet. Das Löschen des Schlüssels dieses Geräts ohne Backup bedeutet, dass es keinen Weg zurück gibt – dein Kontozugriff ist endgültig verloren.</string>
     <string name="unlock_flagship">Flagship entsperren</string>
     <string name="use_biometrics_to_continue">Verwende Biometrie, um fortzufahren</string>
     <string name="cancelled_tap_below_to_try_again">Abgebrochen. Tippe unten, um es erneut zu versuchen.</string>
     <string name="tap_below_to_unlock">Tippe unten zum Entsperren.</string>
-    <string name="this_erases_this_devices_account_key_3">Dadurch werden der Kontoschlüssel und die Daten dieses Geräts gelöscht, sodass nichts Sensibles gespeichert bleibt. Dein Konto und deine Server bleiben unberührt; melde dich mit deinem Wiederherstellungs-Passkey wieder an, und derselbe Schlüssel wird ohne erneutes Koppeln wiederhergestellt.</string>
+    <string name="this_erases_this_devices_account_key_3">Dadurch werden der Kontoschlüssel und die Daten dieses Geräts gelöscht, sodass nichts Sensibles gespeichert bleibt. Dein Konto und deine Server bleiben unberührt; melde dich mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase wieder an, und derselbe Schlüssel wird ohne erneutes Koppeln wiederhergestellt.</string>
     <string name="let_your_watch_approve">Lass deine Uhr genehmigen</string>
     <string name="unlock_flagship_once_so_quick_approve">Entsperre Flagship einmal, damit „Per Uhr genehmigen“ signieren kann</string>
     <string name="show_your_servers">Deine Server anzeigen</string>
@@ -3400,7 +3400,7 @@
     <string name="account_key_unreadable_short">Dieses Telefon kann deinen Kontoschlüssel nicht mehr öffnen. Stelle dein Konto wieder her, um es hier weiter zu nutzen.</string>
     <string name="account_key_lost_title">Dieses Telefon kann deinen Kontoschlüssel nicht öffnen</string>
     <string name="account_key_lost_body">Die Bildschirmsperre dieses Telefons wurde entfernt oder zurückgesetzt, deshalb hat Android den Schlüssel gelöscht, der hier deinen Flagship-Kontoschlüssel geschützt hat. Dein Konto und deine Server sind nicht betroffen.</string>
-    <string name="account_key_lost_hint">Um dein Konto hier wieder zu nutzen, stelle es wieder her: Wähle „Mit einem bestehenden Konto verbinden“ und melde dich mit deinem Wiederherstellungs-Passkey oder einer gespeicherten Kontoschlüssel-Datei an, oder tritt von einem anderen angemeldeten Gerät aus bei.</string>
+    <string name="account_key_lost_hint">Um dein Konto hier wieder zu nutzen, stelle es wieder her: Wähle „Mit einem bestehenden Konto verbinden“ und melde dich mit deinem Wiederherstellungs-Passkey und deiner Wiederherstellungs-Passphrase oder mit einer gespeicherten Kontoschlüssel-Datei an, oder tritt von einem anderen angemeldeten Gerät aus bei.</string>
     <string name="account_key_lost_restore">Mein Konto wiederherstellen</string>
     <string name="burn_target_disk_label">Datenträger für die Installation (optional)</string>
     <string name="burn_target_disk_help">Nur nötig, wenn der Computer mehr als einen Datenträger hat. Ohne diese Angabe hält der Installer auf so einem Computer an, löscht nichts und listet seine Datenträger auf dem Bildschirm auf. Gib by-id: und einen Namen aus dieser Liste ein, serial: und die Seriennummer des Datenträgers oder size: und seine genaue Größe in Byte.</string>
@@ -4632,4 +4632,7 @@
     <string name="choose_name_demo">Ein Demokonto kann seinen Namen nicht ändern.</string>
     <string name="choose_name_drafts_pending">Veröffentliche oder verwirf zuerst die Beiträge, die auf deine voi.ci-Seite warten. Dein Konto behält den Namen %1$s.</string>
     <string name="edit_display_name">Anzeigenamen bearbeiten</string>
+    <string name="recovery_passphrase_is_the_one_from_setup">Deine Wiederherstellungs-Passphrase ist die, die du beim Einrichten der Cloud-Wiederherstellung gewählt hast, nicht der Code einer Sicherungsdatei.</string>
+    <string name="add_a_profile">Profil hinzufügen</string>
+    <string name="add_a_profile_detail">Melde dich bei einem anderen Konto an, erstelle eines oder tritt einem mit einem Code bei.</string>
 </resources>
