@@ -4302,5 +4302,9 @@
   "A copy appears once a server's newest backup has been sent.": "Eine Kopie erscheint, sobald die neueste Sicherung eines Servers gesendet wurde.",
   "Fetching the copy…": "Kopie wird abgerufen…",
   "Saved %@ · %@": "Gespeichert %1$@ · %2$@",
-  "Looking for copies…": "Kopien werden gesucht…"
+  "Looking for copies…": "Kopien werden gesucht…",
+  "Import a voucher file": "Gutscheindatei importieren",
+  "This isn't a Flagship voucher file, or it was changed.": "Das ist keine Flagship-Gutscheindatei, oder sie wurde verändert.",
+  "These vouchers aren't signed by a key Flagship accepts now.": "Diese Gutscheine sind nicht mit einem Schlüssel signiert, den Flagship derzeit annimmt.",
+  "This organization's balance can't hold that many vouchers.": "So viele Gutscheine passen nicht in das Guthaben der Organisation."
 }

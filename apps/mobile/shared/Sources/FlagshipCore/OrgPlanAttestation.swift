@@ -69,7 +69,7 @@ public struct OrgPlanAttestation: Equatable, Sendable {
 }
 
 /// Voucher files (packages/protocol/src/voucherBatch.ts): a bearer secret holding vouchers, nothing about the buyer.
-/// iOS only writes them; it never imports one (App Review 3.1.1).
+/// An org admin imports one into the org wallet (vouchers bought outside the app; App Review 3.1.3(b)).
 public enum VoucherFiles {
     public static let kind = "flagship-vouchers"
     public static let maxVouchers = 5000
@@ -87,6 +87,23 @@ public enum VoucherFiles {
         }
         out.sort(by: VoucherWalletSync.less)
         return try CanonicalJson.canonicalJson(["kind": .string(kind), "v": 1, "vouchers": .array(out.map(\.json))])
+    }
+
+    /// The vouchers of an untrusted file (shape only: the importer checks every signature), or nil.
+    public static func parse(_ text: String) -> [Voucher]? {
+        guard text.utf8.count <= maxVouchers * 600, let v = JSONValue.parse(text) else { return nil }
+        return parse(v)
+    }
+
+    public static func parse(_ v: JSONValue?) -> [Voucher]? {
+        guard let o = v?.object, o.count == 3, o["kind"]?.string == kind, o["v"]?.isOne == true,
+              let list = o["vouchers"]?.array, (1...maxVouchers).contains(list.count) else { return nil }
+        var out: [Voucher] = []
+        for e in list {
+            guard let p = Vouchers.parse(e) else { return nil }
+            out.append(p)
+        }
+        return out
     }
 
     /// Files of `perFile` vouchers each; the last holds the rest.

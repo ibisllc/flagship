@@ -195,6 +195,14 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.flagshipserver.app.deeplink
             CFBundleURLSchemes: [flagship]
+        # Voucher files (flagship-vouchers-*.json, docs/anonymous-vouchers.md) open in Flagship from Files or Mail;
+        # Alternate: Flagship is offered, never the default for JSON. iOS copies the file in, the app deletes the copy.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: JSON
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+        LSSupportsOpeningDocumentsInPlace: false
         UIBackgroundModes: [remote-notification, fetch, processing]
         # The phone's copy of phone-side servers' backups (PhoneBackupTask).
         BGTaskSchedulerPermittedIdentifiers: [com.flagshipserver.app.backup-fetch]

@@ -4300,5 +4300,9 @@
   "A copy appears once a server's newest backup has been sent.": "服务器的最新备份发送后，副本就会出现。",
   "Fetching the copy…": "正在获取副本…",
   "Saved %@ · %@": "保存于 %1$@ · %2$@",
-  "Looking for copies…": "正在查找副本…"
+  "Looking for copies…": "正在查找副本…",
+  "Import a voucher file": "导入代金券文件",
+  "This isn't a Flagship voucher file, or it was changed.": "这不是 Flagship 代金券文件，或已被修改。",
+  "These vouchers aren't signed by a key Flagship accepts now.": "这些代金券不是用 Flagship 目前接受的密钥签名的。",
+  "This organization's balance can't hold that many vouchers.": "组织余额无法容纳这么多代金券。"
 }

@@ -18278,5 +18278,21 @@
   "Looking for copies…": {
     "en": "Looking for copies…",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI (cluster backup and Flagship Vault)"
+  },
+  "Import a voucher file": {
+    "en": "Import a voucher file",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift:178"
+  },
+  "This isn't a Flagship voucher file, or it was changed.": {
+    "en": "This isn't a Flagship voucher file, or it was changed.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift:288"
+  },
+  "These vouchers aren't signed by a key Flagship accepts now.": {
+    "en": "These vouchers aren't signed by a key Flagship accepts now.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift:289"
+  },
+  "This organization's balance can't hold that many vouchers.": {
+    "en": "This organization's balance can't hold that many vouchers.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift:290"
   }
 }

@@ -4296,5 +4296,9 @@
   "A copy appears once a server's newest backup has been sent.": "4d5a804c0468",
   "Fetching the copy…": "9c4421ff0613",
   "Saved %@ · %@": "b535a497c688",
-  "Looking for copies…": "6f4f4b5db664"
+  "Looking for copies…": "6f4f4b5db664",
+  "Import a voucher file": "4a89a8d3fcb0",
+  "This isn't a Flagship voucher file, or it was changed.": "34603ce7f29f",
+  "These vouchers aren't signed by a key Flagship accepts now.": "4645483855ef",
+  "This organization's balance can't hold that many vouchers.": "20b86d72cbaa"
 }

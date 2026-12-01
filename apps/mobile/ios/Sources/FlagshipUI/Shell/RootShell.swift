@@ -61,6 +61,9 @@ public struct RootShell: View {
     @State private var pendingOrgJoin: OrgJoinTarget?
     /// A "Load into Flagship" voucher link (docs/anonymous-vouchers.md "Voucher links").
     @State private var pendingVoucherLink: VoucherLinkTarget?
+    /// A voucher file opened in Flagship from Files or Mail (an org admin imports it on the org's Plan).
+    @State private var pendingVoucherFile: VoucherFileTarget?
+    @State private var openedVoucherFile = OpenedVoucherFile.shared
     /// A name-grant link opened on a phone that already has an account: it is for a new account only.
     @State private var nameGrantRefused = false
     @Environment(\.voiciComClient) private var voiciCom
@@ -74,6 +77,11 @@ public struct RootShell: View {
     private struct VoucherLinkTarget: Identifiable, Equatable {
         let link: String
         var id: String { link }
+    }
+
+    private struct VoucherFileTarget: Identifiable {
+        let id = UUID()
+        let text: String?
     }
 
     private struct VoiciSignInTarget: Identifiable, Equatable {
@@ -264,6 +272,12 @@ public struct RootShell: View {
                 })
             }
         }
+        .sheet(item: $pendingVoucherFile) { t in
+            NavigationStack {
+                VoucherFileImportScreen(text: t.text, onDone: { pendingVoucherFile = nil })
+            }
+        }
+        .onChange(of: openedVoucherFile.pending == nil) { _, _ in takeVoucherFile() }
         .fullScreenCover(item: $pendingVoiciSignIn) { target in
             NavigationStack {
                 if let link = VoiciSignInLink.parse(target.link), let voiciCom {
@@ -319,6 +333,7 @@ public struct RootShell: View {
         .onChange(of: app.isUnlocked) { _, unlocked in
             if unlocked {
                 if let link = linker.pending { route(link) }
+                takeVoucherFile()
                 runAutoPair()
             } else {
                 autoPair?.resetForNewUnlock()
@@ -329,6 +344,7 @@ public struct RootShell: View {
                 pendingBackupApproval = nil
                 pendingVoiciSignIn = nil
                 pendingVoucherLink = nil
+                pendingVoucherFile = nil
                 voiciIntroFor = nil
                 MessagesStore.shared.lock()
                 lockGeneration += 1
@@ -395,6 +411,12 @@ public struct RootShell: View {
     /// Route a freshly-arrived deep link. The friend-redeem invite is consumed
     /// here into a full-screen cover (account-agnostic); every other link
     /// selects the owning tab and is consumed by that tab's own router.
+    /// An opened voucher file is imported with an org admin's approval (this account's keys): wait for unlock.
+    private func takeVoucherFile() {
+        guard app.isUnlocked, openedVoucherFile.pending != nil, let t = openedVoucherFile.take() else { return }
+        pendingVoucherFile = VoucherFileTarget(text: t)
+    }
+
     private func route(_ link: DeepLink) {
         if case let .inviteRedeem(serverDomain, secretHex, authorAidHex, inviteId, serviceRef) = link {
             // Hold the link behind the lock screen until the friend is

@@ -95,6 +95,25 @@ final class OrgPlanVectorTests: XCTestCase {
         XCTAssertThrowsError(try VoucherFiles.text([]))
     }
 
+    /// The import path: a file's text back to the vouchers, each verifying under the vectors' key; anything else refused.
+    func testVoucherFileParse() throws {
+        let v = try vectors()
+        let text = S.s(v["voucherFile"]?["text"])
+        let parsed = try XCTUnwrap(VoucherFiles.parse(text))
+        XCTAssertEqual(parsed.count, 3)
+        XCTAssertEqual(try VoucherFiles.text(parsed), text)
+        let k = v["key"]
+        let key = VoucherPublicKey(keyId: S.s(k?["keyId"]), nHex: S.s(k?["nHex"]), eHex: S.s(k?["eHex"]))
+        XCTAssertTrue(parsed.allSatisfy { Vouchers.verify(key: key, voucher: $0) })
+        for split in S.a(v["voucherFile"]?["split2"]).map({ S.s($0) }) { XCTAssertNotNil(VoucherFiles.parse(split)) }
+        XCTAssertNil(VoucherFiles.parse(#"{"kind":"flagship-vouchers","v":1,"vouchers":[]}"#))
+        XCTAssertNil(VoucherFiles.parse(#"{"kind":"other","v":1,"vouchers":[]}"#))
+        XCTAssertNil(VoucherFiles.parse(#"{"kind":"flagship-vouchers","v":2,"vouchers":[]}"#))
+        XCTAssertNil(VoucherFiles.parse("not json"))
+        XCTAssertNil(VoucherFiles.parse(String(text.dropLast(20))), "A cut-off file is refused.")
+        XCTAssertNil(VoucherFiles.parse("{\"extra\":1," + text.dropFirst()), "An extra field is refused.")
+    }
+
     func testWalletSealOpenWriteMerge() throws {
         let w = try vectors()["wallet"]!
         let orgId = S.s(w["orgId"])

@@ -1085,6 +1085,8 @@ struct FlagshipApp: App {
                     }
                 }
                 .onOpenURL { url in
+                    // A voucher file opened in Flagship from Files, Mail or a share sheet (the document type in Info.plist).
+                    if url.isFileURL { OpenedVoucherFile.shared.open(url); return }
                     if let link = DeepLink.parse(url) { linker.enqueue(link) }
                 }
                 // Universal links (AASA) — the native Camera opening a

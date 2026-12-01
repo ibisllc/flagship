@@ -85,6 +85,81 @@ final class OrgPlanTests: XCTestCase {
         XCTAssertEqual(com.redeems.first?.seats, 4)
     }
 
+    // MARK: voucher file import (Android's OrgPaymentsCenter.importFile)
+
+    func testImportAVoucherFileIntoTheOrgWallet() async throws {
+        let (m, com) = await orgModel(.trial)
+        let vs = try com.payments.makeVouchers(3)
+        let ok = await m.importFile(try VoucherFiles.text(vs))
+        XCTAssertTrue(ok)
+        XCTAssertEqual(m.importNotice, .added(units: 3))
+        XCTAssertEqual(OrgPlanDisplay.added(3, m.config), "Added $3 to this organization's balance.")
+        XCTAssertEqual(com.writes.count, 1)
+        XCTAssertEqual(Set(m.wallet?.vouchers.map(Vouchers.nullifier) ?? []).intersection(vs.map(Vouchers.nullifier)).count, 3)
+    }
+
+    func testADamagedFileAddsNothing() async throws {
+        let (m, com) = await orgModel(.trial)
+        let vs = try com.payments.makeVouchers(2)
+        let text = try VoucherFiles.text(vs)
+        for bad in [String(text.dropLast(30)), "not json", #"{"kind":"flagship-vouchers","v":1,"vouchers":[]}"#] {
+            let ok = await m.importFile(bad)
+            XCTAssertFalse(ok)
+            XCTAssertEqual(m.importNotice, .refused("file-bad"))
+        }
+        let unreadable = await m.importFile(nil)
+        XCTAssertFalse(unreadable)
+        XCTAssertEqual(m.importNotice, .refused("file-bad"))
+        var forged = vs[0]
+        forged.n = String(repeating: "ab", count: 32)
+        let forgedOk = await m.importFile(try VoucherFiles.text([forged, vs[1]]))
+        XCTAssertFalse(forgedOk)
+        XCTAssertEqual(m.importNotice, .refused("file-bad"), "One voucher that doesn't verify refuses the whole file.")
+        var unknown = vs[0]
+        unknown.k = String(repeating: "1", count: unknown.k.count)
+        let unknownOk = await m.importFile(try VoucherFiles.text([unknown]))
+        XCTAssertFalse(unknownOk)
+        XCTAssertEqual(m.importNotice, .refused("file-unknown-key"))
+        XCTAssertEqual(com.writes.count, 0, "Nothing was written.")
+        XCTAssertEqual(OrgPlanDisplay.importError("file-bad"), "This isn't a Flagship voucher file, or it was changed.")
+        XCTAssertEqual(OrgPlanDisplay.importError("file-unknown-key"), "These vouchers aren't signed by a key Flagship accepts now.")
+        XCTAssertEqual(OrgPlanDisplay.importError("file-too-many"), "This organization's balance can't hold that many vouchers.")
+    }
+
+    func testTheSameFileTwiceAddsNothingTheSecondTime() async throws {
+        let (m, com) = await orgModel(.trial)
+        let text = try VoucherFiles.text(try com.payments.makeVouchers(2))
+        let first = await m.importFile(text)
+        XCTAssertTrue(first)
+        let held = m.wallet?.vouchers.count
+        let again = await m.importFile(text)
+        XCTAssertFalse(again)
+        XCTAssertEqual(m.importNotice, .refused("file-already"))
+        XCTAssertEqual(OrgPlanDisplay.importError("file-already"), "These vouchers are already in this wallet. Nothing was added.")
+        XCTAssertEqual(m.wallet?.vouchers.count, held)
+        XCTAssertEqual(com.writes.count, 1)
+    }
+
+    func testAMemberCantImport() async throws {
+        let (m, com) = await orgModel(.paid, admin: false)
+        let ok = await m.importFile(try VoucherFiles.text(try com.payments.makeVouchers(1)))
+        XCTAssertFalse(ok)
+        XCTAssertEqual(com.writes.count, 0)
+    }
+
+    func testReadingAPickedFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let ok = dir.appendingPathComponent("flagship-vouchers-1-abcd1234.json")
+        try Data("{\"kind\":\"flagship-vouchers\"}".utf8).write(to: ok)
+        XCTAssertEqual(VoucherFileReader.read(ok), "{\"kind\":\"flagship-vouchers\"}")
+        let big = dir.appendingPathComponent("big.json")
+        try Data(repeating: 0x20, count: VoucherFileReader.maxBytes + 1).write(to: big)
+        XCTAssertNil(VoucherFileReader.read(big), "Never more than a valid file can be.")
+        XCTAssertNil(VoucherFileReader.read(dir.appendingPathComponent("missing.json")))
+    }
+
     func testSeatStepperFloor() async throws {
         let (m, _) = await orgModel(.trial)
         XCTAssertEqual(m.seats, 4)

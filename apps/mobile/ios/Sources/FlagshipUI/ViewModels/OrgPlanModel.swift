@@ -22,6 +22,15 @@ public final class OrgPlanModel {
     public private(set) var isLoading = false
     public private(set) var isWorking = false
     public private(set) var lastError: String?
+    /// What the last voucher-file import did, for the screen to say.
+    public private(set) var importNotice: ImportNotice?
+
+    public enum ImportNotice: Equatable {
+        /// `units` new vouchers went into the org wallet.
+        case added(units: Int64)
+        /// `file-bad`, `file-unknown-key`, `file-too-many`, `file-already`, or a save failure's code.
+        case refused(String)
+    }
 
     @ObservationIgnored private let seat: OrgSeatKeys.Seat?
     @ObservationIgnored private let orgClient: OrgClient?
@@ -200,6 +209,37 @@ public final class OrgPlanModel {
 
     @discardableResult
     public func setAutoPay(_ on: Bool) async -> Bool { await run { await engine.setAutoPay(on) } }
+
+    /// A voucher file (vouchers bought outside the app, e.g. an invoiced batch on the web) into the org wallet, the
+    /// Android twin of `OrgPaymentsCenter.importFile`. Every voucher must verify here under a key `.com` serves;
+    /// vouchers already in (or spent from) this wallet add nothing. `text` nil: the file couldn't be read.
+    @discardableResult
+    public func importFile(_ text: String?) async -> Bool {
+        importNotice = nil
+        let keys = Dictionary((engine.info?.keys ?? []).map { ($0.key.keyId, $0.key) }, uniquingKeysWith: { a, _ in a })
+        let held = Set((wallet?.vouchers ?? []).map(Vouchers.nullifier) + (wallet?.spent ?? []))
+        let vs = text.flatMap(VoucherFiles.parse)
+        var seen = Set<String>()
+        let fresh = (vs ?? []).filter { v in let n = Vouchers.nullifier(v); return !held.contains(n) && seen.insert(n).inserted }
+        let code: String? = {
+            guard let vs else { return "file-bad" }
+            if vs.contains(where: { keys[$0.k] == nil }) { return "file-unknown-key" }
+            if vs.contains(where: { !Vouchers.verify(key: keys[$0.k]!, voucher: $0) }) { return "file-bad" }
+            if fresh.isEmpty { return "file-already" }
+            if (wallet?.vouchers.count ?? 0) + fresh.count > OrgWalletSync.maxVouchers { return "file-too-many" }
+            return nil
+        }()
+        if let code { importNotice = .refused(code); return false }
+        let ok = await run {
+            guard await engine.addBought(fresh) else { return false }
+            await engine.tick(interactive: true)
+            return true
+        }
+        importNotice = ok ? .added(units: Int64(fresh.count)) : .refused(engine.lastError ?? "unavailable")
+        return ok
+    }
+
+    public func clearImportNotice() { importNotice = nil }
 
     #if DEBUG
     /// The gym: vouchers straight into the org wallet, as a store purchase would add them.

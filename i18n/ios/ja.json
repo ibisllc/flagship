@@ -4300,5 +4300,9 @@
   "A copy appears once a server's newest backup has been sent.": "サーバーの最新のバックアップが送られると、コピーが表示されます。",
   "Fetching the copy…": "コピーを取得しています…",
   "Saved %@ · %@": "保存 %1$@ · %2$@",
-  "Looking for copies…": "コピーを探しています…"
+  "Looking for copies…": "コピーを探しています…",
+  "Import a voucher file": "バウチャーファイルを読み込む",
+  "This isn't a Flagship voucher file, or it was changed.": "Flagship のバウチャーファイルではないか、変更されています。",
+  "These vouchers aren't signed by a key Flagship accepts now.": "これらのバウチャーは、Flagship が現在受け付ける鍵で署名されていません。",
+  "This organization's balance can't hold that many vouchers.": "組織の残高にはそれほど多くのバウチャーを入れられません。"
 }

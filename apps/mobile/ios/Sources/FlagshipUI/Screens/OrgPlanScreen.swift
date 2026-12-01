@@ -1,20 +1,25 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import Flagship
 import FlagshipAPI
 import FlagshipCore
 
 /// An org's Plan (docs/plans-and-backup-offer.md §3, §6): Business status, seats, and for org admins the org wallet's
-/// balance, auto-pay, the seat count it pays for, and App Store packs bought into it. Every seat sees the status.
-///
-/// App Store 3.1.1: no voucher import and no batch buying here; one line says companies buy batches on the web.
+/// balance, auto-pay, the seat count it pays for, App Store packs bought into it, and a voucher file imported into it
+/// (vouchers bought outside the app; App Review 3.1.3(b), the same packs are sold in the app). Every seat sees the status.
+/// No batch buying here; one line says companies buy batches on the web.
 public struct OrgPlanScreen: View {
     @State private var model: OrgPlanModel
     @State private var payments: PaymentsCenter
     @State private var error: String?
+    @State private var pickingFile = false
+    /// A voucher file opened from Files or Mail, imported once the wallet is open.
+    @State private var openedFile: String??
 
-    public init(model: OrgPlanModel, payments: PaymentsCenter = .shared) {
+    public init(model: OrgPlanModel, payments: PaymentsCenter = .shared, openedFile: String?? = nil) {
         _model = State(initialValue: model)
         _payments = State(initialValue: payments)
+        _openedFile = State(initialValue: openedFile)
     }
 
     private var cfg: PaymentsConfig { model.config }
@@ -51,7 +56,17 @@ public struct OrgPlanScreen: View {
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await reload() }
-        .task { await reload() }
+        .task {
+            await reload()
+            if let file = openedFile {
+                openedFile = nil
+                await model.importFile(file)
+            }
+        }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: VoucherFileReader.types) { result in
+            guard case let .success(url) = result else { return }
+            Task { await model.importFile(VoucherFileReader.read(url)) }
+        }
         .overlay { if model.isLoading && model.plan == nil { ProgressView() } }
     }
 
@@ -160,6 +175,21 @@ public struct OrgPlanScreen: View {
                     .foregroundStyle(o.code == "added" || o.code == "purchase-pending" ? Color.secondary : Color.red)
                     .accessibilityIdentifier(o.code == "added" ? "org-plan-shop-added" : "org-plan-shop-error")
             }
+            Button("Import a voucher file") {
+                error = nil
+                model.clearImportNotice()
+                pickingFile = true
+            }
+            .disabled(model.isWorking || !model.canSpend)
+            .accessibilityIdentifier("org-plan-import")
+            if let n = model.importNotice {
+                switch n {
+                case let .added(units):
+                    Text(OrgPlanDisplay.added(units, cfg)).foregroundStyle(.secondary).accessibilityIdentifier("org-plan-import-added")
+                case let .refused(code):
+                    Text(OrgPlanDisplay.importError(code)).foregroundStyle(.red).accessibilityIdentifier("org-plan-import-error")
+                }
+            }
             #if DEBUG
             if GymLaunch.usesMocks, model.canSpend {
                 Button("Add $30 of test credit") {
@@ -252,6 +282,88 @@ public enum OrgPlanDisplay {
         }
     }
 
+    /// Why a voucher file added nothing.
+    public static func importError(_ code: String) -> String {
+        switch code {
+        case "file-bad": return String(localized: "This isn't a Flagship voucher file, or it was changed.")
+        case "file-unknown-key": return String(localized: "These vouchers aren't signed by a key Flagship accepts now.")
+        case "file-too-many": return String(localized: "This organization's balance can't hold that many vouchers.")
+        case "file-already": return String(localized: "These vouchers are already in this wallet. Nothing was added.")
+        default: return error(code)
+        }
+    }
+
     /// The sentence for `org-plan-lapsed` on Invite, add a server and add a connector.
     public static var lapsedRefusal: String { String(localized: "This org's plan has lapsed. Pay for seats on the Plan to add people.") }
+}
+
+/// Reading a voucher file the person picked or opened: security-scoped, and never more than a valid file can be.
+public enum VoucherFileReader {
+    /// Voucher files are JSON (`flagship-vouchers-1-<id>.json`); a mail app may have renamed or retyped one.
+    public static let types: [UTType] = [.json, .plainText, .data]
+    /// Never more than the largest valid file (5,000 vouchers, about 2.3 MB).
+    public static let maxBytes = VoucherFiles.maxVouchers * 600
+
+    /// The file's text, or nil when it can't be read, is too big, or isn't UTF-8.
+    public static func read(_ url: URL) -> String? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let data = try? h.read(upToCount: maxBytes + 1), data.count <= maxBytes else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// A voucher file opened in Flagship from Files, Mail or a share sheet, waiting for the shell to show it once unlocked.
+@MainActor
+@Observable
+public final class OpenedVoucherFile {
+    public static let shared = OpenedVoucherFile()
+    /// The file's text (nil inside: it couldn't be read), until the shell takes it.
+    public var pending: String??
+
+    public init() {}
+
+    /// Reads the file and deletes the copy iOS put in this app's inbox: a voucher file is a bearer secret.
+    public func open(_ url: URL) {
+        pending = .some(VoucherFileReader.read(url))
+        if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
+    }
+
+    public func take() -> String?? {
+        defer { pending = nil }
+        return pending
+    }
+}
+
+/// Where an opened voucher file goes: the Plan of the org this phone pays for (a choice when there are several).
+/// Personal wallets take web-bought vouchers only through the "Load into Flagship" link, as on Android.
+struct VoucherFileImportScreen: View {
+    let text: String?
+    let onDone: () -> Void
+    private let seats = OrgSeatKeys.shared.seats().filter { $0.memberOnly != true }
+
+    var body: some View {
+        Group {
+            if seats.count == 1, let s = seats.first {
+                OrgPlanScreen(model: OrgPlanModel(seat: s), openedFile: .some(text))
+            } else if seats.isEmpty {
+                List {
+                    Text("Only an organization admin can change the organization's balance.")
+                        .accessibilityIdentifier("voucher-file-no-org")
+                }
+                .navigationTitle("Import a voucher file")
+            } else {
+                List(seats) { s in
+                    NavigationLink(s.orgName) { OrgPlanScreen(model: OrgPlanModel(seat: s), openedFile: .some(text)) }
+                        .accessibilityIdentifier("voucher-file-org-\(s.orgName)")
+                }
+                .navigationTitle("Import a voucher file")
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Done", action: onDone) }
+        }
+    }
 }

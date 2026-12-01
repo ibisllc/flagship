@@ -6774,7 +6774,7 @@
     },
     {
       "id": "org-plan",
-      "title": "Business plan for orgs (docs/plans-and-backup-offer.md \"As built\"): the org's Plan (trial, paid, lapsed; seats in use; the price from the served numbers), the org wallet sealed under the org key ring's `wallet` key (flagship/org-voucher-wallet/v1, one org admin's approval per write), the org trickle paying seats through POST /api/vouchers/redeem with `org`, and the shared org-plan vectors; the web shop's invoiced batch and voucher-file import are web (and Android import) only",
+      "title": "Business plan for orgs (docs/plans-and-backup-offer.md \"As built\"): the org's Plan (trial, paid, lapsed; seats in use; the price from the served numbers), the org wallet sealed under the org key ring's `wallet` key (flagship/org-voucher-wallet/v1, one org admin's approval per write), the org trickle paying seats through POST /api/vouchers/redeem with `org`, and the shared org-plan vectors; voucher-file import into the org wallet (web, Android, and iOS from 0.5); the web shop's invoiced batch is web only",
       "ref": "ios",
       "surfaces": {
         "ios": {
@@ -6787,6 +6787,10 @@
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift",
               "org-plan-status"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift",
+              "org-plan-import"
             ],
             [
               "apps/mobile/shared/Tests/FlagshipSharedTests/OrgPlanVectorTests.swift",
