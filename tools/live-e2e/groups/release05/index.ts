@@ -2,6 +2,7 @@
 import type { Group } from "../types.js";
 import { ohttpCommunity } from "./ohttpCommunity.js";
 import { orgTrust } from "./orgTrust.js";
+import { overlay } from "./overlay.js";
 import { voiciComments } from "./voiciComments.js";
 
-export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity];
+export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity, overlay];

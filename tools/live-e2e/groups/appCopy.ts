@@ -73,7 +73,7 @@ export const appCopy: Group = {
         const c = (r.json?.copies ?? []).find((x: { copyId: string }) => x.copyId === copyId);
         last = short(c, 200);
         if (c?.state === "done") {
-          assert(c.route === "lan" || c.route === "relay", `route=${c.route}`);
+          assert(["lan", "udp-direct", "direct", "relay"].includes(c.route), `route=${c.route}`);
           // Both boxes sit on the provider's private network: the copy should take it.
           assert(!lanOffered || c.route === "lan", `the source offered a LAN endpoint but the copy went via ${c.route}`);
           return `done via ${c.route}`;

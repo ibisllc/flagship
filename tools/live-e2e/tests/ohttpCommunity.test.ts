@@ -53,7 +53,7 @@ describe("community relay flow (the ohttp-community gym group)", () => {
     const keyFile = join(dir, "operator.key");
     writeFileSync(keyFile, `${SEED}\n`, { mode: 0o600 });
     const server = createRelay(relayConfigFromEnv({ PORT: "0", GATEWAY_URL: GATEWAY, RELAY_URL: PUBLIC, OPERATOR_KEY_FILE: keyFile, ALLOWED_ORIGINS: "" }), {
-      fetch: (async (u: string, init: RequestInit) => route(new Request(u, { method: "POST", headers: init.headers, body: init.body as BodyInit }), env)) as never,
+      fetch: (async (u: string, init: RequestInit) => route(new Request(u, { method: "POST", headers: init.headers, body: init.body as never }), env)) as never,
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     closers.push(() => server.close());
