@@ -91,15 +91,18 @@ export const WEB_UX: readonly Scenario[] = [
   ),
   web(
     "web-ux-dibs-closed",
-    "With the dibs window closed Home shows no Claim your .com name notice.",
-    "gym ux dibs Home shows no dibs notice while the window is closed",
+    "Names are chosen at sign-up: Home shows no Claim your .com name notice and Settings no dibs tab, even while the window is open.",
+    "gym ux dibs Home has no Claim your .com name notice, even while the window is open (names are chosen at sign-up)",
     {
       steps: [
-        { kind: "launch", describe: "Reach Home; .com's name-dibs window answers closed." },
+        { kind: "launch", describe: "Reach Home; .com's name-dibs window answers open." },
         { kind: "assert", describe: "No notice.", handle: "#home-dibs-banner" },
       ],
-      assertions: [{ describe: "No notice", handle: "#home-dibs-banner", expect: "absent" }],
-      screenshots: [shot("dibs-closed", "Home with no dibs notice.")],
+      assertions: [
+        { describe: "No notice", handle: "#home-dibs-banner", expect: "absent" },
+        { describe: "No Settings dibs tab", handle: "#settings-tab-name-dibs", expect: "absent" },
+      ],
+      screenshots: [shot("dibs-none", "Home with no dibs notice.")],
       dimension: "D3",
     },
   ),
@@ -221,23 +224,6 @@ export const WEB_UX: readonly Scenario[] = [
       assertions: [{ describe: "Field", handle: "[data-lf=input]", expect: "present" }],
       screenshots: [shot("named-link-cleared", "The field back on the random code.")],
       dimension: "D4",
-    },
-  ),
-  webTotal(
-    "web-ux-dibs-open",
-    "While .com's dibs window is open Home shows Own a .com? with the closing date and Claim your .com name, which opens the claim screen.",
-    "gym ux dibs Home shows Claim your .com name while the window is open and the claim screen opens",
-    {
-      steps: [
-        { kind: "launch", describe: "Reach Home; name-dibs/window answers open until 2027-11-05." },
-        { kind: "tap", describe: "Claim your .com name.", handle: "#home-dibs-banner [data-ann-cta]" },
-      ],
-      assertions: [
-        { describe: "Notice", handle: "#home-dibs-banner", expect: "present" },
-        { describe: "Claim dialog", handle: "dialog[aria-label=\"Claim your .com name\"]", expect: "present" },
-      ],
-      screenshots: [shot("dibs-banner", "Home with the dibs notice.")],
-      dimension: "D3",
     },
   ),
   webTotal(

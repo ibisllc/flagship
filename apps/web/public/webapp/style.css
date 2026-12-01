@@ -3017,7 +3017,7 @@ section h2.fs-hero-title::before { content: none; }
 /* Short windows (a laptop's 720 px): a smaller picture and headline, so the footer stays on screen. */
 @media (max-height: 780px) {
   .welcome-art { margin-bottom: var(--space-4); }
-  .welcome-art img { max-height: max(80px, min(40dvh, calc(100dvh - 580px))); }
+  .welcome-art img { max-height: max(80px, min(40dvh, calc(100dvh - 600px))); }
   .welcome-title { font-size: 28px; margin-bottom: var(--space-2); }
   .welcome-lede { font-size: 15px; margin-bottom: var(--space-4); }
 }
