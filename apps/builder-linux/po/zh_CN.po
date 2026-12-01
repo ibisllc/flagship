@@ -232,12 +232,12 @@ msgid "Drop the ISO"
 msgstr "拖放 ISO"
 
 #: wizard.py:1557 (subtitle=)
-msgid "Debian netinst stock image. Run `flagship-build distros` for accepted SHAs."
-msgstr "标准 Debian netinst 镜像。运行 `flagship-build distros` 可查看接受的 SHA。"
+msgid "Ubuntu Server or Debian netinst stock image. Run `flagship-build distros` for accepted SHAs."
+msgstr "原版 Ubuntu Server 或 Debian netinst 镜像。运行 `flagship-build distros` 查看可接受的 SHA。"
 
 #: wizard.py:1562 (prose)
-msgid "Drop debian-*-netinst.iso here"
-msgstr "将 debian-*-netinst.iso 拖放到此处"
+msgid "Drop ubuntu-*-live-server.iso or debian-*-netinst.iso here"
+msgstr "将 ubuntu-*-live-server.iso 或 debian-*-netinst.iso 拖到这里"
 
 #: wizard.py:1570 (prose)
 msgid "Pick ISO"

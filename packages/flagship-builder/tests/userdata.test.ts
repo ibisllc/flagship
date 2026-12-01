@@ -123,8 +123,7 @@ describe("debug SSH key threading — a debug grant with a real key bakes the SS
   it("Debian path bakes the same debug SSH stub", () => {
     const { blob, blobSignatureHex } = signedBlob();
     const cfg = buildDebianPreseed({ blob, blobSignatureHex, debugSshAuthorizedKey: KEY });
-    const m = cfg.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > \/target\/usr\/local\/sbin\/flagship-bootstrap\.sh/);
-    const b = Buffer.from(m![1]!, "base64").toString("utf8");
+    const b = extractBootstrap(cfg);
     expect(b).toContain("Flagship DEBUG bootstrap");
     expect(b).toContain(KEY);
   });
@@ -1370,6 +1369,8 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
     expect(s).toContain("flagship-unlock.log");
     expect(s).toContain("net state before unlock:");
     expect(createHash("sha256").update(s).digest("hex")).toBe(
+      // Re-pinned 2026-11-30: rebased onto main, whose shared bootstrap moved on (artifact install,
+      // keyd, premount); the Ubuntu family adds nothing of its own here.
       // Re-pinned 2026-10-10: the box installs and compiles only the daemon's
       // workspace closure instead of the whole monorepo.
       // Re-pinned 2026-07-20: (1) initramfs hook stages virtio_net/virtio_pci/
@@ -1388,7 +1389,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // Re-pinned 2026-10-25 on the rebase onto release/0.3: the Ubuntu family of
       // the release's artifact-install bootstrap (exact commit, signed box
       // artifact, generated premount); the bootstrap no longer clones git.
-      "ffc77cdba66dc2d9f37eb10e2a545d52638624dc4e272695388929124a689a6a",
+      "a27c4ab4e3e7eb7a18141fdd99e1e5d01083c7ce5b6e2789442e1cd040b97b73",
     );
   });
 

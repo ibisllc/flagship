@@ -370,6 +370,59 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
       bootUnlockMode: opts.blob.bootUnlockMode === "approve" ? "approve" : "auto"
     };
   }
+  function buildAutoinstallUserData(opts) {
+    var _a, _b;
+    var _resolveBootstrapInpu = resolveBootstrapInputs(opts),
+      blobB64 = _resolveBootstrapInpu.blobB64,
+      ref = _resolveBootstrapInpu.ref,
+      repo = _resolveBootstrapInpu.repo,
+      bootHost = _resolveBootstrapInpu.bootHost,
+      approvedBootHosts = _resolveBootstrapInpu.approvedBootHosts,
+      encryptRoot = _resolveBootstrapInpu.encryptRoot,
+      bootUnlockMode = _resolveBootstrapInpu.bootUnlockMode;
+    var bootstrap = buildBootstrapScript({
+      ref: ref,
+      repoUrl: repo,
+      encryptRoot: encryptRoot,
+      bootUnlockMode: bootUnlockMode,
+      bootHost: bootHost,
+      approvedBootHosts: approvedBootHosts,
+      wifiSSID: opts.wifiSSID,
+      wifiPassword: opts.wifiPassword,
+      // Thread the debug SSH key so the Ubuntu path honors a debug grant too (the
+      // Debian preseed already passes it). Absent ⇒ undefined ⇒ the normal
+      // provisioning bootstrap, byte-identical to before.
+      debugSshAuthorizedKey: opts.debugSshAuthorizedKey,
+      family: "ubuntu"
+    });
+    var bootstrapB64 = utf8ToBase64(bootstrap);
+    var storageBlock = encryptRoot ? luksStorageBlock() : "";
+    var efiFallbackBlock = encryptRoot ? "    - curtin in-target --target=/target -- bash -c 'D=/boot/efi/EFI; mkdir -p \"$D/BOOT\"; cp \"$D/ubuntu/shimx64.efi\" \"$D/BOOT/BOOTX64.EFI\"; cp \"$D/ubuntu/grubx64.efi\" \"$D/BOOT/grubx64.efi\"; cp \"$D/ubuntu/mmx64.efi\" \"$D/BOOT/\" 2>/dev/null; true'\n" : "";
+    var ssid = ((_a = opts.wifiSSID) != null ? _a : "").trim();
+    var hasWifi = ssid.length > 0;
+    var wifiScript64 = hasWifi ? utf8ToBase64(wifiSetupScript(ssid, (_b = opts.wifiPassword) != null ? _b : "")) : "";
+    var networkBlock = hasWifi ? wifiEthernetBlock() : "";
+    var earlyCommands = [];
+    if (encryptRoot) {
+      earlyCommands.push("umask 077; tr -dc A-Za-z0-9 </dev/urandom | head -c ".concat(LUKS_BURN_PASSPHRASE_LENGTH, " > ").concat(LUKS_BURN_STAGING_PATH));
+    }
+    if (hasWifi) {
+      earlyCommands.push("echo ".concat(wifiScript64, " | base64 -d > /tmp/flagship-wifi.sh && bash /tmp/flagship-wifi.sh"));
+    }
+    var earlyCommandsBlock = earlyCommands.length ? "  early-commands:\n".concat(earlyCommands.map(function (c) {
+      return "    - \"".concat(c, "\"\n");
+    }).join("")) : "";
+    var burnKeyLateCommand = encryptRoot ? "    - install -D -m 600 ".concat(LUKS_BURN_STAGING_PATH, " /target").concat(LUKS_BURN_KEYFILE, "\n") : "";
+    var wifiLateCommandBlock = hasWifi ? "    - \"echo ".concat(wifiScript64, " | base64 -d > /tmp/flagship-wifi.sh && bash /tmp/flagship-wifi.sh /target\"\n") : "";
+    var wifiPackagesBlock = hasWifi ? "    - wpasupplicant\n" : "";
+    return "#cloud-config\n# Flagship Studio \u2014 autoinstall user-data\n# Generated at burn time. Don't edit by hand.\nautoinstall:\n  version: 1\n  debconf-selections: |\n    grub-pc grub2/update_nvram boolean false\n    grub-efi-amd64 grub2/update_nvram boolean false\n".concat(networkBlock).concat(earlyCommandsBlock, "  identity:\n    hostname: flagship-pod\n    username: flagship\n    # LOCKED password (no committed crypt). \"*\" is the conventional /etc/shadow\n    # \"no valid password \u2014 login disabled\" marker (no hashed input can match it),\n    # so the flagship admin account exists (for its sudo membership + the dev SSH\n    # stub) but CANNOT be logged into by password. Production installs no\n    # authorized_keys for it either \u21D2 no interactive login by any path. The\n    # sanctioned debug path is 100% runtime + owner-grant-gated (the daemon's\n    # debugAccessGate creates + passwords its OWN 'debug' user on a verified\n    # owner-IRK grant); it is unaffected by this lock.\n    password: \"*\"\n  ssh:\n    install-server: true\n    allow-pw: false\n  packages:\n    - git\n    - curl\n    - jq\n    - ca-certificates\n    - xxd\n    - cryptsetup\n    - lvm2\n    - gnupg\n").concat(wifiPackagesBlock).concat(storageBlock, "  late-commands:\n").concat(efiFallbackBlock).concat(wifiLateCommandBlock).concat(burnKeyLateCommand, "    - curtin in-target --target=/target -- bash -c 'mkdir -p /var/flagship && echo \"").concat(blobB64, "\" | base64 -d > /var/flagship/install-blob.json && chmod 600 /var/flagship/install-blob.json'\n    - curtin in-target --target=/target -- bash -c 'echo \"").concat(bootstrapB64, "\" | base64 -d > /usr/local/sbin/flagship-bootstrap.sh && chmod +x /usr/local/sbin/flagship-bootstrap.sh'\n    - curtin in-target --target=/target -- /usr/local/sbin/flagship-bootstrap.sh\n");
+  }
+  function luksStorageBlock() {
+    return "  # EXPERIMENTAL LUKS-on-root (opt-in; default OFF). Needs live validation.\n  # UEFI GPT layout (the common case): a FAT32 ESP flagged `boot` carries\n  # grub_device so curtin does a UEFI install \u2014 the SIGNED shim + grub chain\n  # Secure Boot trusts. grub_device is OFF on the disk on purpose: setting it\n  # makes curtin install BIOS grub-pc, leaving an UNSIGNED EFI grub that Secure\n  # Boot rejects (\"Secure Boot Violation: invalid signature\"). A reserved 1M\n  # bios_grub partition is kept for a future BIOS variant. subiquity also\n  # rejects a UEFI layout with no ESP (\"did not create needed bootloader\n  # partition\").\n  # grub.update_nvram:false \u2014 many boxes' firmware reject EFI NVRAM writes\n  # (\"failed to register the EFI boot entry: Invalid argument\"), which ABORTS\n  # the install; skip the NVRAM write (a late-command then copies the signed\n  # shim+grub to the removable /EFI/BOOT path, which firmware boots with no\n  # NVRAM entry). Unencrypted /boot + LUKS root. Byte-identical to the Swift\n  # port (UserData.luksStorageBlock).\n  storage:\n    grub:\n      update_nvram: false\n    config:\n      - {id: disk0, type: disk, ptable: gpt, match: {size: largest}, wipe: superblock-recursive, grub_device: false, preserve: false}\n      - {id: bios_grub, type: partition, device: disk0, size: 1M, flag: bios_grub, preserve: false}\n      - {id: esp_part, type: partition, device: disk0, size: 512M, flag: boot, grub_device: true, preserve: false}\n      - {id: esp_fs, type: format, fstype: fat32, volume: esp_part, preserve: false}\n      - {id: boot_part, type: partition, device: disk0, size: 512M, preserve: false}\n      - {id: root_part, type: partition, device: disk0, size: -1, preserve: false}\n      - {id: boot_fs, type: format, fstype: ext4, volume: boot_part, label: FLAGSHIP_BOOT, preserve: false}\n      - {id: root_crypt, type: dm_crypt, volume: root_part, dm_name: flagship_root, keyfile: ".concat(LUKS_BURN_STAGING_PATH, ", preserve: false}\n      - {id: root_fs, type: format, fstype: ext4, volume: root_crypt, label: FLAGSHIP_ROOT, preserve: false}\n      - {id: root_mount, type: mount, device: root_fs, path: /}\n      - {id: boot_mount, type: mount, device: boot_fs, path: /boot}\n      - {id: esp_mount, type: mount, device: esp_fs, path: /boot/efi}\n");
+  }
+  function wifiEthernetBlock() {
+    return "  network:\n    version: 2\n    ethernets:\n      flagship-eth:\n        match: {name: \"en*\"}\n        dhcp4: true\n        optional: true\n";
+  }
   function wifiSetupScript(ssid, password) {
     if (/[\u0000-\u001f\u007f]/.test(ssid) || /[\u0000-\u001f\u007f]/.test(password)) {
       throw new Error("the Wi-Fi name and password can't contain control characters or line breaks");
@@ -427,19 +480,19 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
     }, "WIFIPREMOUNT"), "echo \"[flagship-bootstrap] initramfs Wi-Fi hook + premount installed (runs before the unlock relay)\"\n");
   }
   function buildBootstrapScriptEncrypted(args) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     var plain = buildBootstrapScriptPlain(args);
     var tail = "# Reached the end cleanly \u2014 disarm the error trap so the EXIT handler doesn't\n# misfire a terminal error phase on a 0 exit. On the encrypted path the LUKS\n# block is spliced in just ABOVE this line, so the trap still covers the re-key.\ntrap - EXIT\ndate > /var/flagship/installed.flag\necho \"[flagship-bootstrap] done\"\n";
-    var luks = buildLuksBootstrapBlock(args.bootUnlockMode, args.bootHost, (_a = args.wifiSSID) != null ? _a : "", (_b = args.wifiPassword) != null ? _b : "", (_c = args.approvedBootHosts) != null ? _c : APPROVED_BOOT_HOSTS);
+    var luks = buildLuksBootstrapBlock(args.bootUnlockMode, args.bootHost, (_a = args.family) != null ? _a : "debian", (_b = args.wifiSSID) != null ? _b : "", (_c = args.wifiPassword) != null ? _c : "", (_d = args.approvedBootHosts) != null ? _d : APPROVED_BOOT_HOSTS);
     if (!plain.endsWith(tail)) {
       throw new Error("plain bootstrap tail drifted; encrypted splice would be wrong");
     }
     return plain.slice(0, plain.length - tail.length) + luks + tail;
   }
-  function buildLuksBootstrapBlock(mode, bootHost) {
-    var wifiSSID = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : "";
-    var wifiPassword = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : "";
-    var approvedHosts = arguments.length > 4 && arguments[4] !== undefined ? arguments[4] : APPROVED_BOOT_HOSTS;
+  function buildLuksBootstrapBlock(mode, bootHost, family) {
+    var wifiSSID = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : "";
+    var wifiPassword = arguments.length > 4 && arguments[4] !== undefined ? arguments[4] : "";
+    var approvedHosts = arguments.length > 5 && arguments[5] !== undefined ? arguments[5] : APPROVED_BOOT_HOSTS;
     if (!approvedBootHostName(bootHost, approvedHosts)) {
       throw new Error("the boot host ".concat(JSON.stringify(bootHost), " is not https on an approved host"));
     }
@@ -731,15 +784,18 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
   function buildPreseedFromRecipe(recipeJson, burnOptsJson) {
     return buildDebianPreseed(optionsFromRecipeJson(recipeJson, parseBurn(burnOptsJson)));
   }
+  function buildUserDataFromRecipe(recipeJson, burnOptsJson) {
+    return buildAutoinstallUserData(optionsFromRecipeJson(recipeJson, parseBurn(burnOptsJson)));
+  }
   function buildBootstrapFromRecipe(recipeJson, burnOptsJson) {
     var opts = optionsFromRecipeJson(recipeJson, parseBurn(burnOptsJson));
-    var _resolveBootstrapInpu = resolveBootstrapInputs(opts),
-      ref = _resolveBootstrapInpu.ref,
-      repo = _resolveBootstrapInpu.repo,
-      bootHost = _resolveBootstrapInpu.bootHost,
-      approvedBootHosts = _resolveBootstrapInpu.approvedBootHosts,
-      encryptRoot = _resolveBootstrapInpu.encryptRoot,
-      bootUnlockMode = _resolveBootstrapInpu.bootUnlockMode;
+    var _resolveBootstrapInpu2 = resolveBootstrapInputs(opts),
+      ref = _resolveBootstrapInpu2.ref,
+      repo = _resolveBootstrapInpu2.repo,
+      bootHost = _resolveBootstrapInpu2.bootHost,
+      approvedBootHosts = _resolveBootstrapInpu2.approvedBootHosts,
+      encryptRoot = _resolveBootstrapInpu2.encryptRoot,
+      bootUnlockMode = _resolveBootstrapInpu2.bootUnlockMode;
     return buildBootstrapScript({
       ref: ref,
       repoUrl: repo,
@@ -747,6 +803,7 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
       bootUnlockMode: bootUnlockMode,
       bootHost: bootHost,
       approvedBootHosts: approvedBootHosts,
+      family: "debian",
       wifiSSID: opts.wifiSSID,
       wifiPassword: opts.wifiPassword,
       debugSshAuthorizedKey: opts.debugSshAuthorizedKey
@@ -769,9 +826,10 @@ function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length)
     var g = globalThis;
     g.FlagshipPreseed = {
       buildPreseedFromRecipe: buildPreseedFromRecipe,
+      buildUserDataFromRecipe: buildUserDataFromRecipe,
       buildBootstrapFromRecipe: buildBootstrapFromRecipe,
       buildInstallBlobJsonFromRecipe: buildInstallBlobJsonFromRecipe,
-      version: 4
+      version: 3
     };
   }
   installAsEngineGlobal();
