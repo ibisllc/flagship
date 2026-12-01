@@ -62,6 +62,13 @@ const HEALTH_BOX_PURPOSES = new Set(["flagship/box-health/v1"]);
  */
 const ORG_BOX_PURPOSES = new Set(["flagship/org-box-kem/v1", "flagship/org-box-log-head/v1"]);
 
+/**
+ * Canonical bytes the box only hashes into a message it signs under another tag, never signs on their own: the
+ * punch offer's SHA-256 is the last field of the app-copy fetch envelope (appCopy/wire.ts), so keyd sees
+ * flagship/app-copy-fetch/v1. The scan follows the digest helper into the offer's builder and reads its tag.
+ */
+const HASHED_ONLY_TAGS = new Set(["flagship/overlay-punch-offer/v1"]);
+
 /** Signed by the owner, an admin or the account key, never by the box: keyd must refuse them. */
 const NOT_BOX_PURPOSES = [
   "flagship/membership/v1",
@@ -88,8 +95,10 @@ describe("box signing purposes", () => {
   });
 
   it("keyd signs every tag the daemon signs with the box key", () => {
-    const missing = sites.filter((s) => s.tags.some((t) => !BOX_SIGN_PURPOSES.has(t)));
-    expect(missing.map((s) => `${s.file}:${s.line} ${s.tags.filter((t) => !BOX_SIGN_PURPOSES.has(t)).join(",")}`)).toEqual([]);
+    const refused = (t: string) => !BOX_SIGN_PURPOSES.has(t) && !HASHED_ONLY_TAGS.has(t);
+    const missing = sites.filter((s) => s.tags.some(refused));
+    expect(missing.map((s) => `${s.file}:${s.line} ${s.tags.filter(refused).join(",")}`)).toEqual([]);
+    for (const t of HASHED_ONLY_TAGS) expect(BOX_SIGN_PURPOSES.has(t), t).toBe(false);
   });
 
   it("lists nothing the box does not sign", () => {
