@@ -18,6 +18,7 @@ them, and the next render picks the files up with no other change.
   |---|---|---|
   | `ios/iphone-6.9` | iPhone 17 Pro Max (or 16 Pro Max) | 1320 × 2868 portrait |
   | `ios/ipad-13` | iPad Pro 13-inch (M4 or later) | 2752 × 2064 **landscape** (the iPad app is landscape-only; the art shows the iPad on its side) |
+  | `ios/iphone-duo` | iPhone Duo (Xcode 27.1+), **open** (Device Hub posture; simctl has none) | 2853 × 2007 **landscape** (the inner display, 951 × 669 pt at 3x; the app runs landscape-only there, like the iPad). App Store `APP_IPHONE_DUO`; the 0.3 set App Store Connect accepted was this size |
   | `ios/watch-ultra` | Apple Watch Ultra 3 (49 mm) | 422 × 514 |
   | `android/phone` | Pixel 9 (API 35/36 image) | 1080 × 2400 |
   | `android/tablet-7` | the phone AVD resized to 1920 × 1200 at 320 dpi | 1920 × 1200 **landscape** (the app's wide layout: navigation rail) |
@@ -90,7 +91,7 @@ emulator can't hold the watch build) and `StoreTileCaptureTest` (the tile, `07c`
 and cleans up after itself:
 
 ```sh
-bash scripts/store-assets/capture-ios.sh       # iPhone 6.9", iPad 13", Apple Watch Ultra; [--lang ja,de] [--device ipad-13]
+bash scripts/store-assets/capture-ios.sh       # iPhone 6.9", iPad 13", open iPhone Duo, Apple Watch Ultra; [--lang ja,de] [--device iphone-duo]
 bash scripts/store-assets/capture-android.sh   # phone, 7" and 10" tablets (one AVD, resized), Wear OS; [--lang ...] [--device ...]
 npm run store-assets:render
 ```

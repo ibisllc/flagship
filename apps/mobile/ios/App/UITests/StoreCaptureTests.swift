@@ -18,7 +18,11 @@ final class StoreCaptureTests: XCTestCase {
     private var world = ""
     /// `TEST_RUNNER_STORE_ONLY=03,08`: only these slides (a retake after a change to one screen).
     private var only: Set<String>?
-    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// The wide (landscape, two-pane) layout: the iPad, and the open iPhone Duo, whose idiom is phone but whose inner
+    /// display runs the app like a tablet (capture-ios.sh passes `TEST_RUNNER_STORE_DEVICE=iphone-duo`).
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || ProcessInfo.processInfo.environment["STORE_DEVICE"] == "iphone-duo"
+    }
 
     override func setUpWithError() throws {
         continueAfterFailure = false

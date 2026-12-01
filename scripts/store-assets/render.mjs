@@ -321,19 +321,25 @@ function writeReviewIndex(files) {
 // ---- check -----------------------------------------------------------------------------------------------------
 
 /** Problems with the rendered set (empty: complete, exact sizes, hashes match, nothing stale). */
-export function checkOutputs({ release = false } = {}) {
+export function checkOutputs({ release = false, manifestFile = path.join(OUT, "manifest.json") } = {}) {
   const problems = [];
   const notes = [];
-  const manifestFile = path.join(OUT, "manifest.json");
   if (!fs.existsSync(manifestFile)) return { problems: [`${rel(manifestFile)} is missing: run npm run store-assets`], notes };
   const files = new Map(JSON.parse(fs.readFileSync(manifestFile, "utf8")).files.map((f) => [f.path, f]));
   const missingCaptures = new Set();
   const standIns = new Set();
+  const unrendered = new Map(); // "appstore/iphone-duo" -> { w, h, langs: Map<lang, slide ids> }
   for (const l of shipped()) {
     for (const job of plan(l.code)) {
       const p = rel(job.file);
       const f = files.get(p);
-      if (!f) { problems.push(`${p}: not rendered`); continue; }
+      if (!f) {
+        const k = `${job.store}/${job.cls}`;
+        if (!unrendered.has(k)) unrendered.set(k, { w: job.w, h: job.h, langs: new Map() });
+        const langs = unrendered.get(k).langs;
+        langs.set(job.lang, [...(langs.get(job.lang) ?? []), job.id]);
+        continue;
+      }
       if (!fs.existsSync(job.file)) { problems.push(`${p}: in the manifest but not on disk`); continue; }
       const [w, h] = pngSize(job.file);
       if (w !== job.w || h !== job.h) problems.push(`${p}: ${w} x ${h}, the store wants ${job.w} x ${job.h}`);
@@ -355,6 +361,14 @@ export function checkOutputs({ release = false } = {}) {
         if (c.kind === "native" && c.nominal && (c.size[0] !== c.nominal[0] || c.size[1] !== c.nominal[1])) notes.push(`${rel(c.file)} is ${c.size.join(" x ")}, expected ${c.nominal.join(" x ")} (scaled to fit)`);
       }
     }
+  }
+  // One line per class, so a whole missing set (a class new to the pack, such as the iPhone Duo) reads as such.
+  const all = (cls) => config.classes.find((c) => `${c.store}/${c.class}` === cls)?.slides ?? [];
+  for (const [cls, { w, h, langs }] of unrendered) {
+    const whole = [...langs].filter(([, ids]) => ids.length === all(cls).length).map(([lang]) => lang);
+    const some = [...langs].filter(([, ids]) => ids.length !== all(cls).length).map(([lang, ids]) => `${lang} (${ids.join(" ")})`);
+    const set = whole.length === shipped().length ? "the whole set is missing" : [whole.length ? `no set in ${whole.join(", ")}` : "", some.length ? `slides missing in ${some.join(", ")}` : ""].filter(Boolean).join("; ");
+    problems.push(`${cls} (${w} x ${h}): not rendered, ${set}: node scripts/store-assets/render.mjs --class ${cls.split("/")[1]}`);
   }
   if (missingCaptures.size) {
     // one line per capture folder: "store/captures/ios/ja/iphone-6.9/ 01 02 03 04 05"

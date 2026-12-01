@@ -4,7 +4,7 @@
 //
 // spec: { w, h, lang, tone: "light"|"dark", eyebrow: { num, theme } | null, caption, foot: { left, standIn },
 //         capture: { src, w, h, kind: "native"|"stand-in" } | null, missing: { path, state, screen } | null,
-//         device: "iphone"|"ipad"|"android-phone"|"android-tablet"|"apple-watch"|"wear-os", watch: bool, first: bool }
+//         device: "iphone"|"ipad"|"iphone-duo"|"android-phone"|"android-tablet"|"apple-watch"|"wear-os", watch: bool, first: bool }
 
 const el = (tag, cls, parent, style) => {
   const e = document.createElement(tag);
@@ -20,6 +20,8 @@ const DEVICES = {
   iphone: { bezel: 0.03, radius: 0.15, island: { w: 0.29, h: 0.085, top: 0.027 }, statusBar: 0.125, maxW: 0.86 },
   "android-phone": { bezel: 0.03, radius: 0.1, hole: { d: 0.034, top: 0.02 }, statusBar: 0.06, maxW: 0.86 },
   ipad: { bezel: 0.04, radius: 0.055, statusBar: 0.03, maxW: 0.9 },
+  // the open iPhone Duo, on its side (its inner display runs the app landscape-only, like the iPad)
+  "iphone-duo": { bezel: 0.035, radius: 0.07, statusBar: 0.03, maxW: 0.9 },
   "android-tablet": { bezel: 0.045, radius: 0.05, statusBar: 0.03, maxW: 0.9 },
 };
 
