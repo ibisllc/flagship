@@ -463,11 +463,13 @@ over once "let's start 0.5" is said.
 
 ## Reassess at the start of 0.5
 
-- **Voucher-file import on iPhone** (owner, 2026-11-18). 0.4 ships it on Android only. iOS 1.3 takes only the "Load
-  into Flagship" link, because a visible file import risks App Review guideline 3.1.1 ("license keys") on the first
-  in-app purchase review. Once Apple has approved the in-app purchases, decide whether to add the file import to iOS,
-  citing 3.1.3(b) in the review notes. If Apple ever objects to the link, check whether it can be switched off
-  without a new build (not verified).
+- ~~**Voucher-file import on iPhone**~~ (owner, 2026-11-18). **Done on `release/0.5` (2026-12-01, after Apple
+  approved the in-app purchases):** the org Plan's "Import a voucher file" (`.fileImporter`, the Android twin of
+  `OrgPaymentsCenter.importFile`: every voucher verified under `.com`'s served keys, vouchers already held add nothing),
+  and a `.json` file opened in Flagship from Files or Mail goes to the org Plan (document type `public.json`, rank
+  Alternate; the inbox copy is deleted). Review notes cite 3.1.3(b) (`docs/runbooks/store-review-notes.md`, Payments).
+  Shared `VoucherFiles.parse` replays the org-plan vectors. Not yet run on a device. If Apple ever objects to the link
+  or the file, check whether either can be switched off without a new build (not verified).
 - **Community adapters, turned on together** (2026-11-19). Three pieces must arrive together, or none does anything:
   - the review model: built in 0.4 on Flagship Inference (`apps/com/src/serviceInference.ts`), needs only the
     `FLAGSHIP_INFERENCE_*` settings free AI already uses;

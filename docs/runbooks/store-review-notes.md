@@ -48,7 +48,13 @@ DeviceCheck and App Attest are used only to cap Messages sign-ups per device and
 Face ID is used only to confirm sensitive actions (for example approving a server's start). The camera is used only to scan a pairing QR code. Local network access lets the app reach the user's own server on the same Wi-Fi.
 
 Account deletion: Settings > Delete account permanently deletes an account created in the app. The demo account is managed by us, so for it the same button explains this and removes it from the device.
+
+Payments: Flagship sells prepaid credit for its hosting service as consumable in-app purchases (10, 30 or 120 vouchers, each worth $1 of credit). In the iOS app they are bought only through in-app purchase (Settings > Plan). The same 10, 30 and 120 packs are also sold on our website. Vouchers bought there can be redeemed in the app in two ways: a "Load into Flagship" link the website shows after the purchase, and a voucher file (the website's download, used for invoiced company batches), which an organization admin imports on the organization's Plan (Settings > Plan > Buy for an organization > the organization > Import a voucher file) or opens in Flagship from Files or Mail. This follows Guideline 3.1.3(b), Multiplatform Services: the vouchers are bought outside the app and only redeemed in it, and the same packs are offered in the app as in-app purchases. The app has no link or button to the website shop and no code field or code scanner for credit. To test: in the demo account open Settings > Plan and buy the 10-voucher pack with a sandbox account; the balance shows $10.
 ```
+
+From 0.5 (owner, 2026-12-01, after Apple approved the in-app purchases): the iOS app also imports a voucher file,
+as Android has since 0.4. The Payments paragraph above says so under 3.1.3(b); use it in place of the 0.4 text in
+`0.4-store-submission-browser.md`, whose "no file import" line is no longer true for either app.
 
 ## Google Play Console
 

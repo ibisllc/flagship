@@ -55,12 +55,15 @@ only show the balance ("11 months left").
 - **Apple still knows who paid** (an Apple ID bought Flagship vouchers), just
   not which Flagship account used them. Users who need Apple out of it use
   Monero.
-- Vouchers bought outside the store reach the phone apps only one way: a
+- Vouchers bought outside the store reach the phone apps two ways: a
   "Load into Flagship" voucher link opened from the web shop (owner decision
-  for 0.4, see "Voucher links" below). No code field, no QR scan, no file
-  picker in the iOS app, and neither phone app links or steers to the web
-  shop. Apple allows this under 3.1.3(b) (Multiplatform Services) because the
-  same packs are sold as in-app purchases.
+  for 0.4, see "Voucher links" below), into the account's wallet; and a
+  `flagship-vouchers` file an org admin imports into the org wallet on the
+  org's Plan (Android since 0.4, iOS since 0.5 once Apple had approved the
+  in-app purchases; on iOS a file opened in Flagship from Files or Mail goes
+  there too). No code field and no QR scan, and neither phone app links or
+  steers to the web shop. Apple allows this under 3.1.3(b) (Multiplatform
+  Services) because the same packs are sold as in-app purchases.
 - Refunds can't be clawed back (we can't tell which vouchers a refund
   produced). Accepted loss at these prices; answer Apple's refund
   consumption requests with "delivered".
@@ -146,10 +149,11 @@ signed by Flagship, signed with a key this device doesn't know yet). Add puts th
 later through the normal trickle over the OHTTP relay, so the moment the vouchers arrive says nothing to `.com`.
 
 **Store rules.** The phone apps accept vouchers acquired elsewhere only through this incoming link; they never link,
-point or steer to the web shop, and the iOS app has no code field, QR scan or voucher file import. Apple 3.1.3(b)
+point or steer to the web shop, and have no code field or QR scan; a voucher file is imported only into an org wallet
+(iOS from 0.5). Apple 3.1.3(b)
 (Multiplatform Services) allows using items bought on the web when the same items are sold as in-app purchases,
 which the 10, 30 and 120 packs are. Google Play: the same posture (no steering; Play Billing sells the same packs).
-Review notes: `docs/runbooks/0.4-browser-tasks.md` B6 and C5.
+Review notes: `docs/runbooks/0.4-browser-tasks.md` B6 and C5; from 0.5 `docs/runbooks/store-review-notes.md` (Payments).
 
 **Anti-abuse.** Per-device store-purchase caps (240 vouchers in 30 days) still apply to store purchases; a link adds
 nothing new to buy. A link is idempotent per wallet: opening it again adds nothing ("These vouchers are already in
