@@ -28,7 +28,7 @@ describe("cronPlan — who runs when", () => {
       expect(jobs.length).toBeGreaterThan(0);
       const heavy = jobs.filter((j) => j === "ct-scan" || j === "adapter-publish" || j === "adapter-insights");
       expect(heavy.length).toBeLessThanOrEqual(1);
-      if (!(jobs.length === 1 && (jobs[0] === "adapter-publish" || jobs[0] === "adapter-insights" || jobs[0] === "relay-probe" || jobs[0] === "vault-sweep"))) expect(jobs).toContain("demo");
+      if (!(jobs.length === 1 && (jobs[0] === "adapter-publish" || jobs[0] === "adapter-insights" || jobs[0] === "relay-probe" || jobs[0] === "vault-sweep" || jobs[0] === "ohttp-community"))) expect(jobs).toContain("demo");
     }
   });
 
@@ -42,7 +42,8 @@ describe("cronPlan — who runs when", () => {
     }
     expect(counts.get("adapter-publish")).toBe(1);
     expect(counts.get("adapter-insights")).toBe(1); // 2026-10-19 is a Monday
-    expect(counts.get("demo")).toBeGreaterThanOrEqual(140);
+    expect(counts.get("demo")).toBeGreaterThanOrEqual(128); // less the odd-hour community relay ticks
+    expect(counts.get("ohttp-community")).toBe(12);
   });
 
   it("adapter publish is at 00:30 UTC daily; the insight only on Monday 01:30", () => {
@@ -57,9 +58,9 @@ describe("cronPlan — who runs when", () => {
       const w = cronPlan(TEN_MINUTE_CRON, t).ctWindow;
       if (w) starts.push(w.start);
     }
-    expect(starts.length).toBeGreaterThan(60);
+    expect(starts.length).toBeGreaterThanOrEqual(59);
     for (let i = 1; i < starts.length; i++) {
-      // a skipped tick (the daily publish) leaves a gap of one window, never an overlap
+      // a skipped tick (the daily publish, a community relay tick) leaves a gap of one window, never an overlap
       expect((starts[i]! - starts[i - 1]!) % CT_USERS_PER_TICK).toBe(0);
       expect(starts[i]!).toBeGreaterThan(starts[i - 1]!);
     }

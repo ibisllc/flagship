@@ -321,4 +321,28 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/org-voucher-wallet/v1": "kdf + aad: the org's sealed voucher wallet (HKDF info from the ring's wallet key; AES-GCM aad with org, key version and version); another org, version or key version refused in orgPlanVectors.test.ts",
   "flagship/org-voucher-wallet-write/v1": "vectors: test-vectors/org-plan write (orgPlanVectors.test.ts); the order one org admin's org-approval signs (handleOrgWalletPut via authorizeOrgOrder): a non-admin, no approval or a write that doesn't describe the blob refused in orgPlan.test.ts",
   "flagship/org-plan-attestation/v1": "vectors orgPlanVectors.test.ts + test-vectors/org-plan attestation (CA-signed like plan-attestation; fails closed without a CA chain); box orgPlanCheck.test.ts refuses another org's or another key's",
+  // ---- cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10; test-vectors/backup-policy, cluster-backup, vault)
+  "flagship/backup-policy/v2": "vectors: test-vectors/backup-policy invalidV2 (backupPolicy.test.ts: every malformed v2 order refused; v1 is signed when v1 can say it, so the vault flag can't be dropped silently)",
+  "flagship/cluster-backup-frame/v1": "vectors: test-vectors/cluster-backup (vault.test.ts frames); the holder refuses a frame not signed by a live server of the account (server-daemon clusterBackup/cluster.test.ts)",
+  "flagship/cluster-placement/v1": "hash: rendezvous-hashing domain that places a copy on a sibling (no key; vault.test.ts places, never the source)",
+  "flagship/vault-id/v1": "kdf: HKDF info for the vault id from the UMK (test-vectors/vault)",
+  "flagship/vault-owner-key/v1": "kdf: HKDF info for the vault owner's Ed25519 key from the UMK (test-vectors/vault)",
+  "flagship/vault-slot/v1": "kdf: HKDF info for a server's vault slot id from the UMK (test-vectors/vault)",
+  "flagship/vault-request/v1": "vectors: test-vectors/vault requests + invalidRequests (vault.test.ts: an altered issuedAt fails the signature, malformed requests refused by parseVaultRequest)",
+  // ---- community OHTTP relays (docs/outbound-proxy.md; ohttpCommunity.ts)
+  "flagship/ohttp-relay-register/v1": "vectors: packages/protocol ohttpCommunity.test.ts (refuses bad registrations); .com ohttpCommunity.test.ts refuses forged registrations",
+  "flagship/ohttp-relay-health/v1": "vectors: packages/protocol ohttpCommunity.test.ts (health bytes and answer: wrong url, gateway, policy, stale, bad signature)",
+  "flagship/ohttp-relay-list/v1": "vectors: packages/protocol ohttpCommunity.test.ts (list bytes and every check); .com ohttpCommunity.test.ts verifies the list under the CA key and serves no expired one",
+  "flagship/ohttp-relay-pick/v1": "hash: the weekly weighted relay pick's seed domain (no key; ohttpCommunity.test.ts picks)",
+  "flagship/ohttp-relay-policy/v1": "prose: the published operator policy's name, a constant registrations and health answers must quote (refused bad-policy / wrong-policy); not a signature itself",
+  // ---- the overlay's direct paths (docs/overlay-network.md; test-vectors/overlay)
+  "flagship/overlay-address/v1": "hash: the overlay address from a node's public key (test-vectors/overlay addresses; overlay.test.ts)",
+  "flagship/overlay-punch-offer/v1": "hash: the punch offer's bytes, whose SHA-256 a signed envelope names (test-vectors/overlay punch offerCanonical; invalid offers throw, overlayPunch.test.ts)",
+  "flagship/overlay-quic-key/v1": "vectors: test-vectors/overlay punch quicKey.checks (overlayPunch.test.ts: refused for a certificate the binding does not name, another address, an untrusted key, the wrong role, a signature over other bytes, outside its lifetime)",
+  // ---- voi.ci comments (docs/voici-and-messages.md §15; test-vectors/voici-comments)
+  "flagship/voici-comments/v1": "hash: a post's comment stream id (no key; voiciCommentsVectors.test.ts streams)",
+  "flagship/voici-comment-accept/v1": "vectors: test-vectors/voici-comments readerChecks (voiciCommentsVectors.test.ts: an accept by another key or over another envelope refused)",
+  "flagship/voici-owner-comment/v1": "vectors: test-vectors/voici-comments ownerChecks (voiciCommentsVectors.test.ts)",
+  "flagship/voici-comment-delete/v1": "vectors: test-vectors/voici-comments deleteChecks (voiciCommentsVectors.test.ts)",
+  "flagship/voici-comment-follow/v1": "vectors: test-vectors/voici-comments follow (voiciCommentsVectors.test.ts, valid case only); .com handleVoiciCommentFollow checks it under the delegated browser key (bad-signature), exercised in control-plane voiciComments.test.ts follows",
 };
