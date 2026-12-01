@@ -259,6 +259,7 @@ import { httpAdapterIndex } from "./buildmodes/adapterIndex.js";
 import { FileAdapterOrigins } from "./buildmodes/adapterOrigins.js";
 import { combineNameHolders, type NameHolders } from "./llm/serviceName.js";
 import { buildAppImage, buildArtifactPipeline } from "./buildmodes/deployArtifact.js";
+import type { MarketplaceBoxDeps } from "./marketplace/routes.js";
 import { StagingRunner } from "./buildmodes/staging.js";
 import type { AgentRunner } from "./buildmodes/buildAgent.js";
 import { BuildOrchestrator } from "./buildmodes/buildOrchestrator.js";
@@ -4263,6 +4264,7 @@ async function wireRuntimeSurfaces(deps: {
         });
   const adapterOrigins = new FileAdapterOrigins(join(dataDir, "data", "adapter-origins.json"));
   await adapterOrigins.load().catch((e) => console.warn(`[adapters] origins unreadable: ${(e as Error).message}`));
+  let marketplaceDeploy: ReturnType<typeof buildArtifactPipeline>["deploy"] | null = null;
   if (runtime.servicePlatform) {
     const mcpSwk = swkHex ? custodian.asSwkOps() : new Uint8Array(32);
     const mcpKeys = new FileMcpKeyStore(join(dataDir, "mcp-keys"), mcpSwk);
@@ -4285,6 +4287,7 @@ async function wireRuntimeSurfaces(deps: {
       registry: nameHolders,
       activity: runtime.serviceActivity,
     });
+    marketplaceDeploy = artifacts.deploy;
     const buildOrchestratorRef: { current: BuildOrchestrator | null } = { current: null };
     const importProvenance = new ImportProvenanceStore(join(dataDir, "data", "app-provenance"));
     const buildOrchestrator = new BuildOrchestrator({
@@ -5632,10 +5635,23 @@ async function wireRuntimeSurfaces(deps: {
         }
       : null,
     controlPlaneBaseUrl: env.controlPlaneBaseUrl ?? null,
-    // Task #28 — box-originated marketplace publish. The box signs the listing
-    // with its daemon identity key (the owner IRK is phone-held); .com accepts
-    // it because this box is a registered server of the account.
-    marketplacePublish: { signingKey: identityKeypair, creatorUsername: username },
+    // The marketplace (docs/marketplace.md): publish signs with the box key through keyd; an install takes the
+    // owner's order signed by the account key (or the admin root), as any install does.
+    marketplace: env.controlPlaneBaseUrl && env.serverFqdn
+      ? {
+          controlPlaneBaseUrl: env.controlPlaneBaseUrl,
+          username,
+          serverFqdn: env.serverFqdn,
+          workingDir: vibeAppDir,
+          signAsBox: (m: Uint8Array) => custodian.signAsBox(m),
+          ownerAuthorityPubs: () => (cfg ? [cfg.irkPublicKey, ...(cfg.adminRootPub ? [cfg.adminRootPub] : [])] : []),
+          deploy: () => marketplaceDeploy,
+          installed: () => runtime.servicePlatform?.list() ?? [],
+          originsFile: join(dataDir, "data", "marketplace-installs.json"),
+          fetchImpl: globalThis.fetch as unknown as MarketplaceBoxDeps["fetchImpl"],
+          now: () => Date.now(),
+        }
+      : null,
     lineageResolver,
     updateMode: {
       get: (id) => deps.updateClient.policyOf(id),

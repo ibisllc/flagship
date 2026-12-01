@@ -266,6 +266,12 @@ export interface MarketplaceListing {
    */
   scanGrade?: string;
   alreadyInstalled: boolean;
+  /** SHA-256 of the listing's code bundle: the client signs it into the install order, so the server installs
+   *  exactly what the owner looked at (docs/marketplace.md). */
+  bundleSha256?: string;
+  /** `.com`'s install gate for the grade: allow | caution (never scanned) | block (failed its scan). */
+  installGate?: "allow" | "caution" | "block";
+  descriptionMd?: string;
 }
 
 /**
