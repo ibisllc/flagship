@@ -26,9 +26,8 @@ import { clusterFrameCanonicalBytes, clusterHolders, clusterMembers, clusterPlac
 import { DEFAULT_PAYMENTS_CONFIG, mergePaymentsConfig, vaultUnitMs, vaultUnitsPerMonth } from "../src/paymentsConfig.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const read = (n: string) => JSON.parse(readFileSync(join(here, `../test-vectors/${n}/vectors.json`), "utf8"));
-const V = read("vault");
-const C = read("cluster-backup");
+const V = JSON.parse(readFileSync(join(here, "../test-vectors/vault/vectors.json"), "utf8"));
+const C = JSON.parse(readFileSync(join(here, "../test-vectors/cluster-backup/vectors.json"), "utf8"));
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g)!.map((b) => parseInt(b, 16)));
 const td = new TextDecoder();
 const umk = { seed: fromHex(V.umkSeedHex) };
