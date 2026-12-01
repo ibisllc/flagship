@@ -1033,10 +1033,15 @@ struct FlagshipApp: App {
                     // Flagship Vault (docs/plans-and-backup-offer.md §10.4): signed calls to `.com` under keys from the UMK.
                     if VaultService.shared == nil { VaultService.shared = VaultService(com: activeVaultCom) }
                     if appState.isUnlocked {
-                        // A rename interrupted by a restart: finish it (grant, profiles, wallet) before anything else.
+                        // A rename interrupted by a restart: finish it (grant, profiles, wallet; from Settings the whole
+                        // settle) before anything else.
                         await AccountRenameResume.shared.finishIfNeeded(
                             client: LiveAccountNameChangeClient(), server: activeServerClient,
-                            wallet: PaymentsCenterNameChangeWallet(client: activePayments))
+                            wallet: PaymentsCenterNameChangeWallet(client: activePayments),
+                            settings: LiveAccountRename.settings(app: appState, server: activeServerClient, voici: activeVoiciCom,
+                                                                 direct: activeDirectNames, mailbox: activeMailbox,
+                                                                 clients: activePodClients, sessions: sessionStore),
+                            keys: { rec, reason in try await LiveAccountRename.resumeKeys(rec, reason: reason) })
                         // A call waiting for this unlock joins first (when Messages already holds the page); the
                         // second call below covers a page that loads with the refresh. Only one joins.
                         VoiciCallCenter.shared.unlocked()

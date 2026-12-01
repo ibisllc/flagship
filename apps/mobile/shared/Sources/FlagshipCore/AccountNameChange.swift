@@ -246,12 +246,19 @@ public struct PendingAccountRename: Codable, Equatable, Sendable {
     public var spentNullifiers: [String]
     public var accountDisplayName: String
     public var deviceDisplayName: String
+    /// Started from Settings on an account in use: a resume runs the whole settle (every grant, the profiles, the
+    /// page, Messages, serving, direct access, the server order), not the sign-up finisher. Nil in older records.
+    public var fromSettings: Bool?
+    /// What the settle signs again under the new name, read before the rename (Settings only).
+    public var carry: AccountRenameCarry?
 
     public init(oldName: String, newName: String, deviceId: String, oldGrantId: String, newGrantId: String = UUID().uuidString.lowercased(),
-                irkPubHex: String, stage: Stage = .renaming, spentNullifiers: [String] = [], accountDisplayName: String, deviceDisplayName: String) {
+                irkPubHex: String, stage: Stage = .renaming, spentNullifiers: [String] = [], accountDisplayName: String, deviceDisplayName: String,
+                fromSettings: Bool? = nil, carry: AccountRenameCarry? = nil) {
         self.oldName = oldName.lowercased(); self.newName = newName.lowercased(); self.deviceId = deviceId; self.oldGrantId = oldGrantId
         self.newGrantId = newGrantId; self.irkPubHex = irkPubHex.lowercased(); self.stage = stage; self.spentNullifiers = spentNullifiers
         self.accountDisplayName = accountDisplayName; self.deviceDisplayName = deviceDisplayName
+        self.fromSettings = fromSettings; self.carry = carry
     }
 
     /// True when this record is about `name` (either side of the rename).

@@ -16,7 +16,7 @@ final class ChangeAccountNameTests: XCTestCase {
     private var store = Base.MemoryStore()
     private var settled: [PendingAccountRename] = []
     private var preflights = 0
-    private var preflightAnswer: SettingsAccountRename.Preflight = .go(ownGrantId: "own-grant")
+    private var preflightAnswer: SettingsAccountRename.Preflight = .go(ownGrantId: "own-grant", carry: AccountRenameCarry())
     private let keys = OpenedAccountKeys(
         username: "acme", deviceId: String(repeating: "a", count: 32), grantId: "",
         scopes: OpenAccountViewModel.foundingScopes, irk: .init(), adminRoot: .init(), deviceKey: .init(),
@@ -105,13 +105,13 @@ final class ChangeAccountNameTests: XCTestCase {
     }
 
     func test_preflightRefusal_paysNothing() async {
-        preflightAnswer = .refuse(AccountRenameText.useWebapp)
+        preflightAnswer = .refuse("Couldn't reach flagshipserver.com.")
         let vm = makeVM()
         vm.name = "acme-tools"
         vm.acceptWarning()
         vm.confirmName = "acme-tools"
         await vm.pay()
-        XCTAssertEqual(vm.message, AccountRenameText.useWebapp)
+        XCTAssertEqual(vm.message, "Couldn't reach flagshipserver.com.")
         XCTAssertEqual(wallet.buys, 0)
         XCTAssertFalse(client.log.contains { $0.hasPrefix("rename") })
     }
@@ -139,12 +139,6 @@ final class ChangeAccountNameTests: XCTestCase {
         XCTAssertEqual(items.count, 6)
         XCTAssertEqual(items[1], "Links to your servers, apps and invites under acme stop working.")
         XCTAssertEqual(items[5], "acme stays held for you for 30 days, so nobody else can take it.")
-    }
-
-    func test_needsWebapp_forAPageMessagesServingOrDirect() {
-        XCTAssertFalse(LiveAccountRename.needsWebapp(page: nil, messages: nil, serving: AccountServingResponse(servers: []), direct: DirectAccountState()))
-        XCTAssertTrue(LiveAccountRename.needsWebapp(page: .object([:]), messages: nil, serving: nil, direct: nil))
-        XCTAssertTrue(LiveAccountRename.needsWebapp(page: nil, messages: .object([:]), serving: nil, direct: nil))
     }
 }
 
