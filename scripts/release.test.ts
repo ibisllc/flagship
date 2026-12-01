@@ -638,7 +638,7 @@ describe("release.sh parsers against captured tool output", () => {
     expect(have.split("\n")).toEqual(["flagship-adapters", "flagship-d1-backups", "flagship-iso", "flagship-iso-temp"]);
     expect(sh("r2_bucket_names", JSON.stringify([{ name: "flagship-iso" }, { name: "flagship-voici" }])).out).toBe("flagship-iso\nflagship-voici");
     const missing = sh(`names_missing "$(printf '%s\n' ${have.split("\n").join(" ")})"`, want.join("\n") + "\n").out.split("\n");
-    expect(missing).toEqual(["flagship-relay-feed", "flagship-voici"]);
+    expect([...missing].sort()).toEqual(["flagship-marketplace", "flagship-relay-feed", "flagship-voici"]);
   });
 
   it("relay mesh: admission state, the directory, a relay's health, the tunnel-count rule", () => {
