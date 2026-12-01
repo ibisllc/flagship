@@ -15,9 +15,8 @@ unsigned or bypass path.
 
 ## What is scanned
 
-The scanner clones the listing's canonical repo at the **pinned
-`manifest_hash`**, verifies the checked-out tree hash matches that
-pin, then runs three tools inside a sandbox against the source tree:
+The scanner downloads the listing's **pinned bundle** from `.com`, checks its SHA-256 and, once unpacked, its tree
+digest against the listing, then runs three tools against those files in a throwaway folder:
 
 | Tool | Command | Looks for |
 |---|---|---|
@@ -62,9 +61,8 @@ and F do not.
 
 ## FAIL-CLOSED (non-negotiable)
 
-A scan that did **not** actually complete — clone failure, a tool
-error or timeout, the cloned tree's hash not matching the pinned
-`manifest_hash`, a sandbox failure — yields the explicit failure grade
+A scan that did **not** actually complete (a download or unpack failure, a bundle that doesn't match the listing, a
+tool error or timeout, a sandbox failure) yields the explicit failure grade
 **F** (`SCAN_ERROR_GRADE`), never a passing grade and never a silent
 skip. The scanner still uploads an error report and still posts a
 **signed** F result so `.com` records the outcome. There is no input
@@ -73,15 +71,14 @@ to `gradeScanError()` that can return better than F.
 ## Envelope (wire contract — do not fork)
 
 The signed result is the protocol package's `MarketplaceScanResult`,
-canonical-tagged `flagship/marketplace-scan-result/v1`:
+canonical-tagged `flagship/marketplace-scan-result/v2`:
 
 ```
-{ creator, slug, grade, reportKey, imageDigestHex, scannedAt }
+{ creator, slug, grade, reportKey, bundleSha256Hex, scannedAt }
 ```
 
-`imageDigestHex` is the sha256 (hex) of the **scanned source tree at
-the pinned manifest hash** — it pins exactly which artifact got the
-grade. The scanner signs with `@flagship/protocol`'s
+`bundleSha256Hex` is the SHA-256 of the bundle bytes scanned: it pins exactly which code got the grade, and `.com`
+keeps the grade only while the listing still points at that bundle. The scanner signs with `@flagship/protocol`'s
 `signMarketplaceScanResult`; `.com` verifies with the matching
 `verifyMarketplaceScanResult`. The bytes are produced by the protocol
 package on both sides — the scanner never hand-rolls canonical bytes.

@@ -37,18 +37,20 @@ function bytesToHex(b: Uint8Array): string {
   return s;
 }
 
-const TREE = "ab".repeat(32);
+const TREE = `tree:${"ab".repeat(32)}`;
+const BUNDLE = "ef".repeat(32);
 
 const TARGET: ScanTarget = {
   creator: "alice",
   slug: "habit-tracker",
-  canonicalUrl: "https://github.com/alice/habit-tracker",
-  manifestHashHex: TREE,
+  bundleSha256Hex: BUNDLE,
+  bundleTreeDigest: TREE,
+  manifestHashHex: "cd".repeat(32),
 };
 
 function cleanArtifacts(overrides: Partial<ScanArtifacts> = {}): ScanArtifacts {
   return {
-    treeDigestHex: TREE,
+    treeDigest: TREE,
     manifest: { canonical: "habit-tracker@alice", data: { network: { allowedHosts: ["api.example.com"] } }, runtime: {} },
     trivy: [],
     npmAudit: { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 },
@@ -103,7 +105,7 @@ describe("signed postback round-trips through the LANDED verifyMarketplaceScanRe
       slug: "habit-tracker",
       grade: "A" as const,
       reportKey: "alice/habit-tracker/abc.json",
-      imageDigestHex: TREE,
+      bundleSha256Hex: BUNDLE,
       scannedAt: 1_700_000_000_000,
     };
     const body = signScanResult(result, scanner);
@@ -122,7 +124,7 @@ describe("signed postback round-trips through the LANDED verifyMarketplaceScanRe
       slug: "notes",
       grade: "B" as const,
       reportKey: "bob/notes/x.json",
-      imageDigestHex: TREE,
+      bundleSha256Hex: BUNDLE,
       scannedAt: 1_700_000_000_000,
     };
     const body = signScanResult(result, scanner);
@@ -132,7 +134,7 @@ describe("signed postback round-trips through the LANDED verifyMarketplaceScanRe
       { ...result, creator: "mallory" },
       { ...result, slug: "other" },
       { ...result, reportKey: "evil.json" },
-      { ...result, imageDigestHex: "00".repeat(32) },
+      { ...result, bundleSha256Hex: "00".repeat(32) },
       { ...result, scannedAt: result.scannedAt + 1 },
     ]) {
       expect(verifyMarketplaceScanResult(tampered, sig, scanner.publicKey)).toBe(false);
@@ -147,7 +149,7 @@ describe("signed postback round-trips through the LANDED verifyMarketplaceScanRe
       slug: "habit-tracker",
       grade: "A" as const,
       reportKey: "k.json",
-      imageDigestHex: TREE,
+      bundleSha256Hex: BUNDLE,
       scannedAt: 1_700_000_000_000,
     };
     const forged = signScanResult(result, attacker);
@@ -174,14 +176,14 @@ describe("scanTarget end-to-end with fakes (no git/trivy/semgrep/npm/network)", 
     expect(out.result.grade).toBe("A");
     expect(out.posted).toBe(true);
     expect(store.puts).toHaveLength(1);
-    expect(store.puts[0]!.key).toBe(reportKeyFor("alice", "habit-tracker", TREE));
+    expect(store.puts[0]!.key).toBe(reportKeyFor("alice", "habit-tracker", BUNDLE));
     expect(poster.posted).toHaveLength(1);
 
     const body = poster.posted[0]!.body as { request: typeof out.result; signature: string };
     expect(
       verifyMarketplaceScanResult(body.request, hexToBytes(body.signature), scanner.publicKey),
     ).toBe(true);
-    expect(body.request.imageDigestHex).toBe(TREE);
+    expect(body.request.bundleSha256Hex).toBe(BUNDLE);
   });
 
   it("dirty findings still produce a verifiable signed post", async () => {
@@ -235,22 +237,22 @@ describe("FAIL-CLOSED end-to-end — runner error never skips, never passes", ()
     expect(out.report.scanError).toBe("runner-threw");
   });
 
-  it("clone-hash-mismatch (runner returned a tree != pinned hash) ⇒ F, not the clean grade", async () => {
+  it("bundle-tree-mismatch (runner returned a tree != the pinned one) ⇒ F, not the clean grade", async () => {
     const scanner = keypair(7);
     const out = await scanTarget(
       deps(
-        new FakeRunner(cleanArtifacts({ treeDigestHex: "ff".repeat(32) })),
+        new FakeRunner(cleanArtifacts({ treeDigest: `tree:${"ff".repeat(32)}` })),
         new FakeStore(),
         new FakePoster(),
         scanner,
       ),
       TARGET,
     );
-    // Tree was "clean" but its hash != the pinned manifest hash:
+    // Tree was "clean" but not the one the listing pins:
     // MUST fail closed to F, never inherit the clean A.
     expect(out.result.grade).toBe("F");
-    expect(out.report.scanError).toBe("clone-hash-mismatch");
-    expect(out.result.imageDigestHex).toBe(TARGET.manifestHashHex);
+    expect(out.report.scanError).toBe("bundle-tree-mismatch");
+    expect(out.result.bundleSha256Hex).toBe(TARGET.bundleSha256Hex);
   });
 
   it("an R2 upload failure does NOT upgrade the grade and still posts the signed result", async () => {
@@ -302,7 +304,7 @@ describe("report assembly determinism", () => {
     );
     expect(report.grade).toBe("F");
     expect(report.scanError).toBe("tool-timeout");
-    expect(report.treeDigestHex).toBe(TARGET.manifestHashHex);
+    expect(report.treeDigest).toBe(TARGET.bundleTreeDigest);
   });
 
   it("reportKeyFor is stable + collision-free per tree digest", () => {

@@ -1,7 +1,7 @@
 /**
  * THIN REAL ADAPTERS — the live/operator edge.
  *
- * These shell out to git / npm / trivy / semgrep and talk to R2 and
+ * These download bundles from `.com`, shell out to npm / trivy / semgrep and talk to R2 and
  * `.com`. They are deliberately NOT exercised by the vitest gate
  * (those binaries + network are not in CI); the pure core in
  * `scanner.ts` is the unit-tested deliverable. Every adapter
@@ -9,16 +9,20 @@
  * turns that into the F grade) — none of them ever returns a clean
  * result on error.
  *
- * Operate from a Docker-equipped Flagship host (see README). The git
- * clone + tool runs happen inside a throwaway temp dir that is always
- * removed; harden further (rootless container, seccomp, no-net for
- * the scan step) in the deployment unit.
+ * The bundle is unpacked and scanned inside a throwaway temp dir that is always removed; the nightly runs on a
+ * GitHub-hosted runner (.github/workflows/marketplace-scan.yml), never on a box that holds anyone's data.
  */
 
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import {
+  decodeMarketplaceBundle,
+  marketplaceTreeDigest,
+  MARKETPLACE_BUNDLE_MAX_DECODED_BYTES,
+} from "@flagship/protocol";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import {
@@ -31,7 +35,6 @@ import {
   type ScanTarget,
 } from "./ports.js";
 import type { NpmAuditResult, SemgrepResult } from "./grade.js";
-import { resolveImageRef } from "./imageRef.js";
 import {
   findingsToVulnerabilities,
   parseTrivyJson,
@@ -104,63 +107,80 @@ export class ExecTrivyRunner implements TrivyRunner {
   }
 }
 
+/** Downloads a listing's pinned bundle from `.com`; throws on anything but the exact bytes. */
+export type BundleFetcher = (target: ScanTarget) => Promise<Uint8Array>;
+
+export function httpBundleFetcher(apiBase: string): BundleFetcher {
+  return async (t) => {
+    const res = await fetch(`${apiBase}/api/marketplace/${encodeURIComponent(t.creator)}/${encodeURIComponent(t.slug)}/bundle`);
+    if (!res.ok) throw new ScanRunnerError(`bundle download returned ${res.status}`, "bundle-download-failed");
+    return new Uint8Array(await res.arrayBuffer());
+  };
+}
+
 /**
- * Real ScanRunner: git clone @ manifest_hash → verify tree hash →
- * (injected Trivy) + `npm audit` + `semgrep p/owasp-top-ten`. Throws
- * `ScanRunnerError` on ANY failure (the core fail-closes to F).
- *
- * The container-vuln scan is the injected `TrivyRunner` (defaulting to
- * `ExecTrivyRunner`) — so the whole pipeline is unit-testable with a
- * fake, and a caller can swap in a `trivy image <ref>` runner without
- * touching this orchestration.
+ * Real ScanRunner: download the pinned bundle → check its SHA-256 → unpack it into a temp folder → check its tree
+ * digest → `trivy fs` + `npm audit` (a lockfile is made first when the app has none, scripts never run) +
+ * `semgrep p/owasp-top-ten`. Throws `ScanRunnerError` on ANY failure (the core fail-closes to F).
  */
 export class ExecScanRunner implements ScanRunner {
-  constructor(private readonly trivy: TrivyRunner = new ExecTrivyRunner()) {}
+  constructor(
+    private readonly fetchBundle: BundleFetcher,
+    private readonly trivy: TrivyRunner = new ExecTrivyRunner(),
+  ) {}
 
   async run(target: ScanTarget): Promise<ScanArtifacts> {
-    const work = await mkdtemp(join(tmpdir(), "flagship-scan-"));
-    const repo = join(work, "repo");
+    const gz = await this.fetchBundle(target);
+    if (sha256Hex(gz) !== target.bundleSha256Hex) {
+      throw new ScanRunnerError("the download did not match the listing's SHA-256", "bundle-sha-mismatch");
+    }
+    let raw: Buffer;
     try {
-      // Shallow-clone then check out the EXACT pinned revision.
-      await run("git", ["clone", "--no-checkout", target.canonicalUrl, repo], work, "clone-failed");
-      await run("git", ["-C", repo, "checkout", target.manifestHashHex], repo, "clone-checkout-failed");
+      raw = gunzipSync(gz, { maxOutputLength: MARKETPLACE_BUNDLE_MAX_DECODED_BYTES });
+    } catch {
+      throw new ScanRunnerError("the bundle is not a readable gzip file, or too large", "bundle-unreadable");
+    }
+    const decoded = decodeMarketplaceBundle(new Uint8Array(raw));
+    if (!decoded.ok) throw new ScanRunnerError(decoded.reason, "bundle-invalid");
+    const treeDigest = marketplaceTreeDigest(decoded.tree);
+    if (treeDigest !== target.bundleTreeDigest) {
+      throw new ScanRunnerError(`unpacked ${treeDigest}, the listing pins ${target.bundleTreeDigest}`, "bundle-tree-mismatch");
+    }
 
-      // Verify the checked-out tree hash equals the pinned manifest
-      // hash. `git rev-parse HEAD^{tree}` is the canonical tree id.
-      const treeOut = (
-        await run("git", ["-C", repo, "rev-parse", "HEAD^{tree}"], repo, "tree-hash-failed")
-      ).trim();
-      const treeDigestHex = treeOut;
-      if (!treeDigestHex || treeDigestHex.length < 16) {
-        throw new ScanRunnerError("could not resolve tree hash", "tree-hash-failed");
+    const work = await mkdtemp(join(tmpdir(), "flagship-scan-"));
+    const app = join(work, "app");
+    try {
+      const entries: Array<[string, string | Uint8Array]> = [
+        ...Object.entries(decoded.tree.files),
+        ...Object.entries(decoded.tree.binaries),
+      ];
+      for (const [p, content] of entries) {
+        const dest = join(app, p);
+        await mkdir(dirname(dest), { recursive: true });
+        await writeFile(dest, content);
       }
-
       let manifest: unknown;
       try {
-        manifest = JSON.parse(await readFile(join(repo, "flagship.app.json"), "utf8"));
+        manifest = JSON.parse(decoded.tree.files["flagship.app.json"]!);
       } catch {
         manifest = undefined; // runCustomChecks fail-closes on this
       }
 
-      // Container vuln scan via the injected Trivy seam. Resolve the
-      // OCI image ref from the manifest (`runtime.image`) — that named
-      // image is the artifact the daemon actually runs, so it is the
-      // grade target (`trivy image docker://<ref>`). A manifest with no
-      // resolvable image falls back to a source-tree scan of the clone
-      // (`trivy fs <path>`) so a repo-only listing still gets graded.
-      const imageRef = resolveImageRef(manifest);
-      const findings = await this.trivy.scan(
-        imageRef ? `docker://${imageRef}` : repo,
-      );
-      const npmAudit = parseNpmAudit(
-        await run("npm", ["audit", "--json", "--audit-level=low"], repo, "npm-audit-failed"),
-      );
+      const findings = await this.trivy.scan(app);
+      const hasPackageJson = await access(join(app, "package.json")).then(() => true, () => false);
+      let npmAudit: NpmAuditResult = { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 };
+      if (hasPackageJson) {
+        const hasLock = await access(join(app, "package-lock.json")).then(() => true, () => false);
+        if (!hasLock) {
+          await run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], app, "npm-lock-failed");
+        }
+        npmAudit = parseNpmAudit(await run("npm", ["audit", "--json", "--audit-level=low"], app, "npm-audit-failed"));
+      }
       const semgrep = parseSemgrep(
-        await run("semgrep", ["--config=p/owasp-top-ten", "--json", "--quiet", "."], repo, "semgrep-failed"),
+        await run("semgrep", ["--config=p/owasp-top-ten", "--json", "--quiet", "."], app, "semgrep-failed"),
       );
-
       return {
-        treeDigestHex,
+        treeDigest,
         manifest,
         trivy: findingsToVulnerabilities(findings),
         npmAudit,
@@ -228,6 +248,31 @@ export class HttpReportStore implements ReportStore {
   }
 }
 
+/**
+ * R2 through the S3 API with the AWS CLI (credentials and endpoint from the standard AWS_* variables), as the nightly
+ * GitHub job runs it. The report is private; `.com` stores only its key.
+ */
+export class AwsCliReportStore implements ReportStore {
+  constructor(private readonly bucket: string) {}
+  async put(key: string, json: string): Promise<string> {
+    const work = await mkdtemp(join(tmpdir(), "flagship-report-"));
+    try {
+      const file = join(work, "report.json");
+      await writeFile(file, json);
+      const endpoint = process.env["AWS_ENDPOINT_URL_S3"];
+      await run(
+        "aws",
+        ["s3", "cp", file, `s3://${this.bucket}/${key}`, "--content-type", "application/json", ...(endpoint ? ["--endpoint-url", endpoint] : [])],
+        work,
+        "report-upload-failed",
+      );
+      return key;
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+}
+
 /** Posts the signed envelope to `.com`. Throws on non-2xx. */
 export class HttpResultPoster implements ResultPoster {
   constructor(private readonly apiBase: string) {}
@@ -265,21 +310,17 @@ export class HttpQueueSource implements QueueSource {
     const res = await fetch(u, { headers: { authorization: `Bearer ${this.bearer}` } });
     if (!res.ok) throw new Error(`scan-queue returned ${res.status}`);
     const body = (await res.json()) as {
-      queue?: Array<{
-        creator: string;
-        slug: string;
-        canonicalUrl: string;
-        manifestHashHex: string;
-        manifestJson?: string;
-      }>;
+      queue?: Array<{ creator: string; slug: string; bundleSha256Hex?: string; bundleTreeDigest?: string; manifestHashHex: string }>;
     };
-    return (body.queue ?? []).map((q) => ({
-      creator: q.creator,
-      slug: q.slug,
-      canonicalUrl: q.canonicalUrl,
-      manifestHashHex: q.manifestHashHex,
-      ...(typeof q.manifestJson === "string" ? { manifestJson: q.manifestJson } : {}),
-    }));
+    return (body.queue ?? [])
+      .filter((q) => typeof q.bundleSha256Hex === "string" && typeof q.bundleTreeDigest === "string")
+      .map((q) => ({
+        creator: q.creator,
+        slug: q.slug,
+        bundleSha256Hex: q.bundleSha256Hex!,
+        bundleTreeDigest: q.bundleTreeDigest!,
+        manifestHashHex: q.manifestHashHex,
+      }));
   }
 }
 

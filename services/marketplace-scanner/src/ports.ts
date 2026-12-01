@@ -14,27 +14,15 @@ import type {
   TrivyVulnerability,
 } from "./grade.js";
 
-/** What the scanner is asked to scan. */
+/** What the scanner is asked to scan: a listing's pinned code bundle (docs/marketplace.md). */
 export interface ScanTarget {
   creator: string;
   slug: string;
-  /** Git/source URL of the canonical pod's repo (the listing's canonical_url). */
-  canonicalUrl: string;
-  /**
-   * The pinned manifest hash from the listing. The runner MUST check
-   * out the repo at exactly this revision/tree and verify the
-   * resulting tree hash matches; a mismatch is fail-closed.
-   */
+  /** SHA-256 of the bundle bytes the listing pins; the runner downloads them and checks this first. */
+  bundleSha256Hex: string;
+  /** The listing's tree digest of the files inside (`tree:<hex>`); the runner checks it after unpacking. */
+  bundleTreeDigest: string;
   manifestHashHex: string;
-  /**
-   * The listing's public `flagship.app.json` manifest, verbatim (the
-   * `manifestJson` the scan-queue carries). Optional: when present the
-   * drain resolves `runtime.image` from it to decide the container-scan
-   * target and to SKIP a listing with no resolvable image (see
-   * `resolveImageRefFromJson`). Absent ⇒ the runner falls back to the
-   * clone's on-disk `flagship.app.json`.
-   */
-  manifestJson?: string;
 }
 
 /**
@@ -44,15 +32,10 @@ export interface ScanTarget {
  * return a partial/clean result) so the core fails closed.
  */
 export interface ScanArtifacts {
-  /**
-   * sha256 (hex, no `sha256:` prefix) of the checked-out source tree
-   * at the pinned manifest hash. Goes into the envelope's
-   * `imageDigestHex` — it pins WHICH artifact got the grade. The
-   * runner MUST have verified this equals the listing's
-   * `manifestHashHex` before returning (else throw).
-   */
-  treeDigestHex: string;
-  /** Parsed flagship.app.json from the checked-out tree (or undefined). */
+  /** The tree digest of the files the runner unpacked and scanned (`tree:<hex>`); the core checks it against the
+   *  listing's, so a grade never names files it didn't see. */
+  treeDigest: string;
+  /** Parsed flagship.app.json from the bundle (or undefined). */
   manifest: unknown;
   /** `trivy fs` findings, severity-tagged. */
   trivy: TrivyVulnerability[];
@@ -69,9 +52,8 @@ export interface ScanArtifacts {
 }
 
 /**
- * Thrown by a `ScanRunner` when scanning could not complete: clone
- * failed, a tool errored/timed out, the cloned tree hash did not
- * match `manifestHashHex`, the sandbox broke. The core turns this
+ * Thrown by a `ScanRunner` when scanning could not complete: the download failed or did not match the listing, a tool
+ * errored or timed out, the sandbox broke. The core turns this
  * into the fail-closed `SCAN_ERROR_GRADE` — it is NEVER a silent
  * pass.
  */
@@ -87,10 +69,8 @@ export class ScanRunnerError extends Error {
 }
 
 /**
- * Clones the repo at the pinned hash inside a sandbox and runs the
- * §L.2 tool chain. The ONLY contract: resolve with `ScanArtifacts`
- * iff everything completed and the tree hash matched; otherwise
- * reject with `ScanRunnerError`. It must NOT swallow errors into a
+ * Downloads the pinned bundle, unpacks it into a throwaway folder and runs the tool chain. The ONLY contract: resolve
+ * with `ScanArtifacts` iff everything completed and the bundle matched; otherwise reject with `ScanRunnerError`. It must NOT swallow errors into a
  * clean result.
  */
 export interface ScanRunner {

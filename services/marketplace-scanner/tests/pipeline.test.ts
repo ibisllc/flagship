@@ -31,12 +31,14 @@ import {
 } from "../src/trivy.js";
 import { hexToBytes } from "../src/scanResult.js";
 
-const TREE = "cd".repeat(32);
+const TREE = `tree:${"cd".repeat(32)}`;
+const BUNDLE = "ef".repeat(32);
 const TARGET: ScanTarget = {
   creator: "carol",
   slug: "ledger",
-  canonicalUrl: "https://github.com/carol/ledger",
-  manifestHashHex: TREE,
+  bundleSha256Hex: BUNDLE,
+  bundleTreeDigest: TREE,
+  manifestHashHex: "cd".repeat(32),
 };
 
 function keypair(seed: number): Keypair {
@@ -60,12 +62,12 @@ class TrivyBackedRunner implements ScanRunner {
   constructor(
     private readonly trivy: TrivyRunner,
     private readonly manifest: unknown = CLEAN_MANIFEST,
-    private readonly treeDigestHex: string = TREE,
+    private readonly treeDigest: string = TREE,
   ) {}
   async run(_t: ScanTarget): Promise<ScanArtifacts> {
     const findings = await this.trivy.scan(`docker://${_t.creator}/${_t.slug}`);
     return {
-      treeDigestHex: this.treeDigestHex,
+      treeDigest: this.treeDigest,
       manifest: this.manifest,
       trivy: findingsToVulnerabilities(findings),
       npmAudit: { CRITICAL: 0, HIGH: 0, MODERATE: 0, LOW: 0 },
