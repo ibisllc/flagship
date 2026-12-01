@@ -296,6 +296,20 @@ authorizes these alone:
 The re-pair completion stays signed by the recovering device's new key. Accounts with no admin root keep the
 account-key form.
 
+### Admin key in cloud recovery
+
+The recovery record escrows the admin root under the passkey's PRF output. Neither side may fail silently:
+
+- **Setup.** When the device holds the admin root but the escrow can't be made (on iOS the unlock right after the
+  passkey sheet can be refused while the sheet closes), it is tried once more; if it still fails the record goes up
+  with the account key only, and the device says "Your admin key isn't backed up" (Cloud recovery, Home, Account
+  security) with **Back up admin key**: the recovery passphrase and the existing passkey re-wrap the root
+  (`AdminRootReEscrow` / `reEscrowAdminRoot`). A new passkey is never made for it, since that would orphan the escrow.
+- **Recovery.** When the record holds the admin root but it can't be put on the device, the import is tried once
+  more, then the device says "Your admin key wasn't restored" with **Restore admin key from cloud recovery**: the
+  passphrase, the existing passkey (the gated fetch), and the import, refused if the escrowed key is not the one `.com`
+  pins (an older key after a rotation). The flags live on the device per account and clear once fixed.
+
 ### Pinning the admin root later
 
 `flagship/admin-root-attestation/v1|<username>|<keyEpoch>|<irkPubHex>|<adminRootPubHex>|<issuedAt>`, signed by the

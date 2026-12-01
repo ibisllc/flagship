@@ -95,6 +95,36 @@ underneath the If-Match flow; the ETag is the user-visible projection.
 Steps 6–9 require Keystore primitives that don't exist yet on either
 platform. Tracked as **B7** (iOS) and **C7** (Android).
 
+## A recovered device
+
+A phone that comes back through cloud recovery holds the account key, but which device of the account it is must be
+settled before it signs anything as one (iOS `RecoveredDeviceAdoption`, Android `core/RecoveredDeviceAdoption`). At
+an unlock whose device id `.com` never confirmed, and right after a recovery, it reads the account's device book
+(`GET /api/users/:u/device-grants`) with a read token the account key mints (an unregistered device can't mint one
+with its own key), then, in order:
+
+1. the current id is a live device whose key this phone holds: keep it;
+2. a live device whose key this phone holds (stored here), or derives from the account key for an id it has evidence
+   for (the id it kept at sign-out, or one its PQ device keys name): adopt that id;
+3. the id kept at sign-out is still live but its key is gone: with the admin root, give that entry a new random key
+   under the same scopes (`flagship/device-key-rotate/v1`, the old key named by its public half);
+4. otherwise register the current id as a member device (`POST /api/users/:u/device-grants`, signed by the account
+   key) and let the admin root promote it later.
+
+The settled id is saved and marked confirmed, so a cold start never registers another device. A derived key alone
+never adopts another id: a member device that never moved off its derived key would match too, and two phones would
+share one entry. If the device book can't be read, nothing is registered until the next unlock.
+
+**Sign-out** erases the device's stored account key (a key left on a signed-out phone, possibly admin-scoped, could
+still sign as a registered device) and keeps only the opaque device id, which is what step 3 uses.
+
+## Code protection
+
+Code protection (an authenticator code, or a recovery code, on top of recovery) sits under Advanced in Account
+security on a personal account, with one line on when it is worth it (shared or company devices); on a phone or
+browser holding an organisation seat it is shown up front. Requiring it for an org's members is not built (it needs
+an org policy and `.com` checking each member account; see the 0.5 list).
+
 ## Why we don't just delete the old device's row
 
 Because we can't reach the old device to confirm it's the one we mean

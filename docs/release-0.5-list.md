@@ -434,6 +434,31 @@ over once "let's start 0.5" is said.
   recovery until updated; not run on a device, the gym or a real box. Ships with D1 0166 before the `.com` deploy, an
   endorsed box release (nothing new on the box beyond tests) and store builds.
 
+- **A recovered phone comes back as its own device; the admin key's recovery is never silent** (production incident,
+  owner, 2026-12-01: no 0.4.x, these go into 0.5). A single-device owner signed out and recovered on the same iPhone
+  and came back with the account key but no admin key (the record escrowed one; its import after the passkey sheet
+  failed silently) and as no device of the account (sign-out had dropped the saved id; onboarding made a new, unsaved
+  one), so Trusted devices refused him, pushes stopped and the app thought he wasn't an admin. **Built on
+  `release/0.5` (2026-12-01)**, `docs/multi-device.md` "A recovered device" and `docs/account-key-rotation.md` "Admin
+  key in cloud recovery". iOS and Android: at an unlock (before the account-key steps sign as the device) and right
+  after a recovery the phone reads `GET /api/users/:u/device-grants` with a read token the account key mints, then
+  keeps its entry, adopts one whose key it holds (or derives, only for an id it has evidence for), re-keys its own
+  former entry under the admin root, or registers once; the settled id is saved and confirmed, so a cold start never
+  registers another device. **Sign-out decision:** sign-out erases the stored device key (an admin-scoped key left on
+  a signed-out phone could still sign as a registered device) and keeps only the opaque device id; the admin root
+  then takes the entry back with `flagship/device-key-rotate/v1`. The admin key's import at recovery and its backup
+  at setup retry once, then say so: Home and Account security offer "Restore admin key from cloud recovery" or "Back
+  up admin key", both on the existing passkey (never a new one). Account security: the button dims on a non-admin
+  device, the single-device badge names the recovery passphrase and passkey, code protection sits under Advanced
+  unless the phone or browser holds an organisation seat (webapp shell **v285**). No `.com`, D1 or box change; needs
+  store builds. Left: the webapp's recovery page doesn't yet report a failed admin-key import or settle the device
+  (it registers as before, f186ba2f4); a recovery whose admin key could not be restored registers a new member device
+  and leaves the old entry in Trusted devices until removed (it is not taken back later); the owner's own phone,
+  whose old key slot an older build left behind, adopts its entry by that key on the next unlock. Not run on a
+  device. **Follow-up (needs new protocol):** let an org admin require code protection for members. Code protection
+  is per account and orgs are separate records, so it needs an org policy field in the authority record (bylaws),
+  `.com` checking a member account's TOTP state at seat admit, and a way to show and enforce it on existing seats.
+
 - **`.com` dibs only at sign-up** (owner, 2026-12-01: "naming only happens when creating an account"). **Built on
   `release/0.5` (2026-12-01)**, naming doc §7 "Where it happens". On "Choose your own account name" a name held by its
   own `.com` offers Prove you own `<name>.com`: the account opens under the suggested name, the code to publish and
