@@ -239,6 +239,19 @@ struct FlagshipApp: App {
         }
         appState.loadDeviceId = { cloudName in Keystore.accountDeviceId(accountId: cloudName) }
         appState.saveDeviceId = { cloudName, deviceId in Keystore.storeAccountDeviceId(deviceId, accountId: cloudName) }
+        // Right after a recovery the session already holds the account key: settle which device this phone is now
+        // (the unlock observer ran before the profile existed). The admin root is asked for only to take back this
+        // phone's own former entry.
+        appState.onRealAccountLogin = { _ in
+            Task { @MainActor in
+                guard let umk = Keystore.sessionUMKIfCached() else { return }
+                _ = await Self.settleDeviceId(state: state, umk: umk, server: serverClient, adminRoot: {
+                    guard Keystore.hasAdminRoot else { return nil }
+                    if let held = Keystore.sessionAdminRoot() { return held }
+                    return try? await Keystore.adminRootKey(reason: String(localized: "Bring this device back on your account"))
+                })
+            }
+        }
         appState.onSignedOut = {
             Task {
                 await store.setDemoSession(nil)
@@ -252,8 +265,9 @@ struct FlagshipApp: App {
             Task { @MainActor in
                 guard !state.isDemoAccount, let user = state.currentUser,
                       var deviceId = state.activeProfile?.deviceId else { return }
-                if let found = await Self.repairDeviceId(state: state, umk: umk, server: serverClient), state.currentUser == user {
-                    deviceId = found
+                if let settled = await Self.settleDeviceId(state: state, umk: umk, server: serverClient,
+                                                            adminRoot: { Keystore.sessionAdminRoot() }), state.currentUser == user {
+                    deviceId = settled
                 }
                 AccountReadCredentials.keystore.keepDeviceKey(umk: umk, username: user, deviceId: deviceId)
                 // Architecture v2: bind this session's identities' ML-DSA keys on `.com`
@@ -271,8 +285,6 @@ struct FlagshipApp: App {
                 mocked = GymLaunch.usesMocks
                 #endif
                 if !mocked, !AccountRenameResume.isRenaming(user) {
-                    // Back through cloud recovery: register this phone as a device of the account first.
-                    _ = await AccountKeyRotationService.registerSelfIfMissing(server: serverClient, username: user, deviceId: deviceId, umk: umk)
                     _ = await AccountKeyRotationService.migrateDerivedDeviceKey(
                         server: serverClient, username: user, deviceId: deviceId, umk: umk, adminRoot: Keystore.sessionAdminRoot())
                     await AccountKeyRotationService.publishReceiveKey(server: serverClient, username: user, deviceId: deviceId)
@@ -291,47 +303,23 @@ struct FlagshipApp: App {
         }
     }
 
-    /// Builds before the device ID was saved invented one per cold start: find the registered one
-    /// again (once per account; a saved ID skips this). Runs at an unlock, never prompts.
+    /// Which device of the account this phone is (`RecoveredDeviceAdoption`): once per account and device id, at an
+    /// unlock or right after a recovery. Never prompts; the admin root is used only when the session holds it.
     @MainActor
-    private static func repairDeviceId(state: AppState, umk: Data, server: any FlagshipServerClient) async -> String? {
+    static func settleDeviceId(state: AppState, umk: Data, server: any FlagshipServerClient,
+                               adminRoot: @escaping () async -> Curve25519.Signing.PrivateKey?) async -> String? {
         #if DEBUG
         if GymLaunch.usesMocks { return nil }
         #endif
-        guard let user = state.currentUser, let profile = state.activeProfile,
-              profile.deviceCapability == nil,
-              Keystore.accountDeviceId(accountId: user) == nil else { return nil }
-        let pq = PqKeyStore.shared.deviceSubjects()
-        let candidates = DeviceIdRepair.candidates(
-            current: profile.deviceId,
-            boundPq: pq.filter { $0.bound }.map { $0.id },
-            otherPq: pq.filter { !$0.bound }.map { $0.id },
-            kept: []
-        )
-        let found = await DeviceIdRepair.find(candidates) { id in
-            do {
-                let key = try Keystore.accountDeviceSigningKey(umk: umk, accountId: user, deviceId: id)
-                let pub = HexUtil.encode(key.publicKey.rawRepresentation)
-                let requestId = try AccountMetadata.generateDeviceId()
-                let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
-                let canonical = AccountMetadata.canonicalDirectoryRequest(
-                    accountId: user, deviceId: id, signerPubHex: pub, method: "GET",
-                    path: "/api/accounts/\(user.lowercased())/directory", requestId: requestId, issuedAt: issuedAt
-                )
-                _ = try await server.accountDirectory(accountId: user, authorization: AccountDirectoryAuthorization(
-                    deviceId: id, signerPubHex: pub, requestId: requestId, issuedAt: issuedAt,
-                    signatureHex: HexUtil.encode(try key.signature(for: canonical))
-                ))
-                return .accepted
-            } catch ScreensClientError.http(let status, _) where status == 401 || status == 403 {
-                return .refused
-            } catch {
-                return .unreachable
-            }
+        guard !state.isDemoAccount, let user = state.currentUser, let profile = state.activeProfile,
+              profile.deviceCapability == nil, !AccountRenameResume.isRenaming(user) else { return nil }
+        let outcome = await RecoveredDeviceAdoption.run(
+            account: user, currentId: profile.deviceId,
+            deps: RecoveredDeviceAdoption.live(server: server, state: state, username: user, umk: umk, adminRoot: adminRoot))
+        switch outcome {
+        case .kept(let id), .adopted(let id), .reclaimed(let id), .registered(let id): return id
+        case .alreadyConfirmed, .unavailable: return nil
         }
-        guard let found, state.currentUser == user else { return nil }
-        state.adoptRegisteredDeviceId(found)
-        return found
     }
 
     /// The notice center: the real poller against `flagshipserver.com`. The

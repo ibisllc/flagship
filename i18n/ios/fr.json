@@ -124,7 +124,6 @@
   "Code protection is on": "La protection par code est activée",
   "Single-device account": "Compte à un seul appareil",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "La récupération nécessite un code à 6 chiffres de l’authentificateur (ou un code de récupération) et 24 heures d’attente.",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "La récupération nécessite un justificatif de récupération, puis 3 jours d’attente. Vos autres appareils sont alertés, mais ne peuvent pas l’annuler.",
   "Currently enabled": "Actuellement activée",
   "Why turn it on?": "Pourquoi l’activer ?",
   "Set up on this device on %@. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "Configuré sur cet appareil le %@. Gardez vos codes de récupération en lieu sûr : c’est le seul moyen de revenir si vous perdez votre application d’authentification.",
@@ -4326,5 +4325,17 @@
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.": "La récupération dans le cloud enregistre une copie chiffrée de la clé de votre compte chez Flagship. Il faut deux choses pour l’ouvrir : une clé d’accès, que votre téléphone garde dans le trousseau iCloud ou votre gestionnaire de mots de passe, et la phrase secrète de récupération que vous choisissez ci-dessous. Sur un nouvel appareil, il vous faut les deux. Flagship ne peut pas l’ouvrir.",
   "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.": "Votre phrase secrète de récupération est celle que vous avez choisie en configurant la récupération dans le cloud, pas le code d’un fichier de sauvegarde.",
   "Add a profile": "Ajouter un profil",
-  "Sign in to another account, create one, or join one with a code.": "Connectez-vous à un autre compte, créez-en un ou rejoignez-en un avec un code."
+  "Sign in to another account, create one, or join one with a code.": "Connectez-vous à un autre compte, créez-en un ou rejoignez-en un avec un code.",
+  "Bring this device back on your account": "Réintégrer cet appareil à votre compte",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "La protection par code ajoute à la récupération un code d’une app d’authentification. Elle est utile si ce compte est utilisé sur des appareils partagés ou d’entreprise.",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "La récupération nécessite votre phrase secrète de récupération et votre clé d’accès. Si la clé de votre compte a changé depuis sa configuration, il y a 3 jours d’attente.",
+  "Your admin key wasn't restored": "Votre clé d’administrateur n’a pas été restaurée",
+  "Your admin key isn't backed up": "Votre clé d’administrateur n’est pas sauvegardée",
+  "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Votre compte est de retour, mais cet appareil n’a pas pu reprendre votre clé d’administrateur depuis la récupération dans le cloud. D’ici là, il ne peut ni ajouter d’appareils ou de serveurs, ni modifier les réglages d’administration.",
+  "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": "La récupération dans le cloud contient la clé de votre compte, mais pas votre clé d’administrateur. Si vous perdez cet appareil, la récupération ne peut pas faire d’un autre un administrateur.",
+  "Restore admin key from cloud recovery": "Restaurer la clé d’administrateur depuis la récupération dans le cloud",
+  "Back up admin key": "Sauvegarder la clé d’administrateur",
+  "Your cloud recovery doesn't hold an admin key.": "Votre récupération dans le cloud ne contient pas de clé d’administrateur.",
+  "Your admin key comes back after the waiting period. Trusted devices shows when.": "Votre clé d’administrateur revient après la période d’attente. Appareils de confiance indique quand.",
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Votre récupération dans le cloud contient une ancienne clé d’administrateur. Demandez à un autre appareil administrateur d’ajouter cet appareil comme administrateur."
 }

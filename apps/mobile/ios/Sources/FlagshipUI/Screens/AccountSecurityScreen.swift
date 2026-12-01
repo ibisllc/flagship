@@ -19,6 +19,9 @@ public struct AccountSecurityScreen: View {
     @State private var rotateVM: RotateAdminRootViewModel?
     @State private var showRotateConfirm = false
     @State private var reEscrowPassphrase = ""
+    @State private var advancedOpen = false
+    @State private var adminKeyVM: AdminKeyBackupViewModel?
+    @Environment(\.flagshipServerClient) private var server
     @Bindable var viewModel: AccountSecurityViewModel
     /// The Watch delegate grant and code protection are admin-only orders
     /// (`.com` checks them under the admin root); a non-admin device sees
@@ -44,8 +47,32 @@ public struct AccountSecurityScreen: View {
             VStack(alignment: .leading, spacing: FS.space.s6) {
                 badge(c: c)
                     .padding(.top, FS.space.s4)
-                explainer(c: c)
-                actions(c: c)
+                if let adminKeyVM {
+                    AdminKeyBackupCard(vm: adminKeyVM)
+                }
+                switch viewModel.codeProtectionPlacement {
+                case .visible:
+                    explainer(c: c)
+                    actions(c: c)
+                case .advanced:
+                    DisclosureGroup(isExpanded: $advancedOpen) {
+                        VStack(alignment: .leading, spacing: FS.space.s4) {
+                            Text("Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.")
+                                .font(FS.font.caption())
+                                .foregroundColor(c.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("account-security-advanced-note")
+                            explainer(c: c)
+                            actions(c: c)
+                        }
+                        .padding(.top, FS.space.s3)
+                    } label: {
+                        Text("Advanced")
+                            .font(FS.font.scaled(16, weight: .semibold))
+                            .foregroundColor(c.text)
+                    }
+                    .accessibilityIdentifier("account-security-advanced")
+                }
 
                 if let watchVM {
                     watchSection(c: c, vm: watchVM)
@@ -69,7 +96,10 @@ public struct AccountSecurityScreen: View {
         .task {
             if watchVM == nil { watchVM = viewModel.makeWatchDelegateViewModel(mailbox: mailbox) }
             if rotateVM == nil { rotateVM = viewModel.makeRotateAdminRootViewModel() }
+            if adminKeyVM == nil { adminKeyVM = .live(server: server, username: { [viewModel] in viewModel.currentUsername }) }
+            adminKeyVM?.refresh()
             await viewModel.load()
+            if viewModel.isMultiDevice { advancedOpen = true }
             await watchVM?.load()
         }
         .alert(
@@ -171,13 +201,11 @@ public struct AccountSecurityScreen: View {
                     .imageScale(.large)
                     .foregroundColor(viewModel.isMultiDevice ? c.success : c.primary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(viewModel.isMultiDevice ? String(localized: "Code protection is on") : String(localized: "Single-device account"))
+                    Text(viewModel.badgeTitle)
                         .font(FS.font.scaled(16, weight: .semibold))
                         .foregroundColor(c.text)
                         .accessibilityIdentifier("account-security-badge")
-                    Text(viewModel.isMultiDevice
-                         ? String(localized: "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.")
-                         : String(localized: "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it."))
+                    Text(viewModel.badgeDetail)
                         .font(FS.font.caption())
                         .foregroundColor(c.textMuted)
                 }
@@ -202,16 +230,15 @@ public struct AccountSecurityScreen: View {
     private func actions(c: FSColors) -> some View {
         VStack(spacing: FS.space.s3) {
             if viewModel.isMultiDevice {
-                FSDangerButton(String(localized: "Turn off code protection"), block: true) {
+                FSDangerButton(String(localized: "Turn off code protection"), muted: !canSignAdminOrders, block: true) {
                     showDisableSheet = true
                 }
                 .disabled(!canSignAdminOrders)
                 .accessibilityIdentifier("account-security-disable-btn")
             } else {
-                FSPrimaryButton(String(localized: "Turn on code protection"), block: true, large: true) {
+                FSPrimaryButton(String(localized: "Turn on code protection"), enabled: canSignAdminOrders, block: true, large: true) {
                     showEnableSheet = true
                 }
-                .disabled(!canSignAdminOrders)
                 .accessibilityIdentifier("account-security-enable-btn")
             }
             if !canSignAdminOrders {

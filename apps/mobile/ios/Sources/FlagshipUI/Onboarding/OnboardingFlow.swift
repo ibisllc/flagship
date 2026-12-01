@@ -258,6 +258,7 @@ public struct OnboardingFlow: View {
     fileprivate func completeRealAccountLogin(username: String) {
         if let onProfileAdded {
             app.addProfile(Self.signedInProfile(app, username: username), setActive: true)
+            app.onRealAccountLogin?(username)
             onProfileAdded()
             return
         }
@@ -269,6 +270,7 @@ public struct OnboardingFlow: View {
         // owner writes an encrypted self-profile through the normal rename
         // flow, exactly as on web and Android.
         app.completeOnboarding(username: username, pods: [])
+        app.onRealAccountLogin?(username)
     }
 
     /// The profile an account signed into from Settings → Profiles gets: the device ID `.com` registered for

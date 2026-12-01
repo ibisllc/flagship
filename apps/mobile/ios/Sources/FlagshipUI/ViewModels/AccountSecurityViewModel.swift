@@ -78,17 +78,43 @@ public final class AccountSecurityViewModel {
     /// Whether this device may turn code protection on or off: an admin
     /// device (or a demo account's), `AdminOrderGate.allows`.
     public let canChange: @MainActor () -> Bool
+    /// Whether this phone holds a seat in an organisation (docs/enterprise-accounts.md): code protection is then
+    /// shown up front, otherwise under Advanced.
+    public let isOrganization: @MainActor () -> Bool
 
     public init(
         server: FlagshipServerClient,
         username: @MainActor @escaping () -> String?,
         canChange: @MainActor @escaping () -> Bool = { Keystore.hasAdminRoot },
+        isOrganization: @MainActor @escaping () -> Bool = { !OrgSeatKeys.shared.seats().isEmpty },
         signer: (@MainActor (String) async throws -> Curve25519.Signing.PrivateKey)? = nil
     ) {
         self.server = server
         self.username = username
         self.canChange = canChange
+        self.isOrganization = isOrganization
         self.signer = signer ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
+    }
+
+    public enum CodeProtectionPlacement: Equatable, Sendable { case visible, advanced }
+
+    /// Personal accounts keep code protection under Advanced (it is worth it on shared or company devices);
+    /// organisations see it up front.
+    public var currentUsername: String? { username() }
+
+    public var codeProtectionPlacement: CodeProtectionPlacement { isOrganization() ? .visible : .advanced }
+
+    /// Whether this device may press Turn on / Turn off (the caption says why not).
+    public var codeProtectionButtonEnabled: Bool { canChange() }
+
+    public var badgeTitle: String {
+        isMultiDevice ? String(localized: "Code protection is on") : String(localized: "Single-device account")
+    }
+
+    public var badgeDetail: String {
+        isMultiDevice
+            ? String(localized: "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.")
+            : String(localized: "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.")
     }
 
     /// Build the watch-delegate ("Approve from watch") toggle VM

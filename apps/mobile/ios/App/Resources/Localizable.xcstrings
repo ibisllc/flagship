@@ -5126,47 +5126,6 @@
         }
       }
     },
-    "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La recuperación requiere una credencial de recuperación y luego una espera de 3 días. Tus otros dispositivos reciben un aviso, pero no pueden cancelarla."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La récupération nécessite un justificatif de récupération, puis 3 jours d’attente. Vos autres appareils sont alertés, mais ne peuvent pas l’annuler."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Für die Wiederherstellung brauchst du einen Wiederherstellungsnachweis, danach 3 Tage Wartezeit. Deine anderen Geräte werden benachrichtigt, können sie aber nicht abbrechen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A recuperação exige uma credencial de recuperação e depois uma espera de 3 dias. Seus outros dispositivos são alertados, mas não podem cancelá-la."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "リカバリーにはリカバリー用の認証情報と、その後 3 日間の待機が必要です。他のデバイスに通知されますが、キャンセルはできません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "恢复需要恢复凭证，然后等待 3 天。你的其他设备会收到提醒，但无法取消。"
-          }
-        }
-      }
-    },
     "Currently enabled": {
       "extractionState": "manual",
       "localizations": {
@@ -177350,6 +177309,498 @@
           "stringUnit": {
             "state": "translated",
             "value": "登录另一个账户、创建一个，或用代码加入一个。"
+          }
+        }
+      }
+    },
+    "Bring this device back on your account": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a añadir este dispositivo a tu cuenta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réintégrer cet appareil à votre compte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät wieder in dein Konto aufnehmen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traga este dispositivo de volta à sua conta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスをアカウントに戻す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让这台设备回到你的账户"
+          }
+        }
+      }
+    },
+    "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La protección con código añade a la recuperación un código de una app de autenticación. Merece la pena si esta cuenta se usa en dispositivos compartidos o de empresa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La protection par code ajoute à la récupération un code d’une app d’authentification. Elle est utile si ce compte est utilisé sur des appareils partagés ou d’entreprise."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Codeschutz ergänzt die Wiederherstellung um einen Code aus einer Authentifizierungs-App. Das lohnt sich, wenn dieses Konto auf gemeinsam genutzten oder Firmengeräten verwendet wird."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A proteção por código acrescenta à recuperação um código de um app autenticador. Vale a pena se esta conta é usada em dispositivos compartilhados ou da empresa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。"
+          }
+        }
+      }
+    },
+    "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recuperación requiere tu frase de contraseña de recuperación y tu llave de acceso. Si la clave de tu cuenta cambió desde que la configuraste, hay una espera de 3 días."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La récupération nécessite votre phrase secrète de récupération et votre clé d’accès. Si la clé de votre compte a changé depuis sa configuration, il y a 3 jours d’attente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für die Wiederherstellung brauchst du deine Wiederherstellungs-Passphrase und deinen Passkey. Hat sich dein Kontoschlüssel seit der Einrichtung geändert, gilt eine Wartezeit von 3 Tagen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A recuperação exige sua frase secreta de recuperação e sua chave de acesso. Se a chave da sua conta mudou desde a configuração, há uma espera de 3 dias."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复需要你的恢复密码短语和通行密钥。如果设置之后你的账户密钥变过，需要等待 3 天。"
+          }
+        }
+      }
+    },
+    "Your admin key wasn't restored": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu clave de administrador no se restauró"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre clé d’administrateur n’a pas été restaurée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Admin-Schlüssel wurde nicht wiederhergestellt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua chave de administrador não foi restaurada"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーは復元されませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的管理员密钥没有恢复"
+          }
+        }
+      }
+    },
+    "Your admin key isn't backed up": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu clave de administrador no tiene copia de seguridad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre clé d’administrateur n’est pas sauvegardée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Admin-Schlüssel ist nicht gesichert"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua chave de administrador não tem backup"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーはバックアップされていません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的管理员密钥没有备份"
+          }
+        }
+      }
+    },
+    "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta ha vuelto, pero este dispositivo no pudo tomar tu clave de administrador de la recuperación en la nube. Hasta que lo haga, no puede añadir dispositivos ni servidores ni cambiar ajustes de administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte est de retour, mais cet appareil n’a pas pu reprendre votre clé d’administrateur depuis la récupération dans le cloud. D’ici là, il ne peut ni ajouter d’appareils ou de serveurs, ni modifier les réglages d’administration."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto ist zurück, aber dieses Gerät konnte deinen Admin-Schlüssel nicht aus der Cloud-Wiederherstellung übernehmen. Bis dahin kann es keine Geräte oder Server hinzufügen und keine Admin-Einstellungen ändern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta voltou, mas este dispositivo não conseguiu pegar sua chave de administrador da recuperação na nuvem. Até conseguir, ele não pode adicionar dispositivos ou servidores nem mudar configurações de administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントは戻りましたが、このデバイスはクラウドリカバリーから管理者キーを受け取れませんでした。受け取るまでは、デバイスやサーバーの追加や管理者設定の変更はできません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户已经回来了，但这台设备没能从云恢复中取回你的管理员密钥。在取回之前，它不能添加设备或服务器，也不能更改管理员设置。"
+          }
+        }
+      }
+    },
+    "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recuperación en la nube guarda la clave de tu cuenta, pero no tu clave de administrador. Si pierdes este dispositivo, la recuperación no puede hacer administrador a otro."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La récupération dans le cloud contient la clé de votre compte, mais pas votre clé d’administrateur. Si vous perdez cet appareil, la récupération ne peut pas faire d’un autre un administrateur."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Cloud-Wiederherstellung enthält deinen Kontoschlüssel, aber nicht deinen Admin-Schlüssel. Verlierst du dieses Gerät, kann die Wiederherstellung kein anderes zum Admin machen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A recuperação na nuvem guarda a chave da sua conta, mas não sua chave de administrador. Se você perder este dispositivo, a recuperação não consegue tornar outro um administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーにはアカウントキーがありますが、管理者キーはありません。このデバイスをなくすと、リカバリーで別のデバイスを管理者にすることはできません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云恢复中有你的账户密钥，但没有你的管理员密钥。如果你丢了这台设备，恢复后无法让另一台设备成为管理员。"
+          }
+        }
+      }
+    },
+    "Restore admin key from cloud recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar la clave de administrador desde la recuperación en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer la clé d’administrateur depuis la récupération dans le cloud"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin-Schlüssel aus der Cloud-Wiederherstellung wiederherstellen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar a chave de administrador da recuperação na nuvem"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーから管理者キーを復元"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从云恢复中恢复管理员密钥"
+          }
+        }
+      }
+    },
+    "Back up admin key": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer copia de la clave de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegarder la clé d’administrateur"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin-Schlüssel sichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer backup da chave de administrador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーをバックアップ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份管理员密钥"
+          }
+        }
+      }
+    },
+    "Your cloud recovery doesn't hold an admin key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu recuperación en la nube no guarda ninguna clave de administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre récupération dans le cloud ne contient pas de clé d’administrateur."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Cloud-Wiederherstellung enthält keinen Admin-Schlüssel."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua recuperação na nuvem não guarda uma chave de administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーに管理者キーはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的云恢复中没有管理员密钥。"
+          }
+        }
+      }
+    },
+    "Your admin key comes back after the waiting period. Trusted devices shows when.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu clave de administrador vuelve tras el periodo de espera. Dispositivos de confianza muestra cuándo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre clé d’administrateur revient après la période d’attente. Appareils de confiance indique quand."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Admin-Schlüssel kommt nach der Wartezeit zurück. Unter Vertrauenswürdige Geräte siehst du, wann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua chave de administrador volta depois do período de espera. Dispositivos confiáveis mostra quando."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者キーは待機期間のあとに戻ります。時期は「信頼済みデバイス」で確認できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待期结束后，你的管理员密钥会回来。可在“受信任的设备”中查看时间。"
+          }
+        }
+      }
+    },
+    "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu recuperación en la nube guarda una clave de administrador antigua. Pide a otro dispositivo administrador que añada este como administrador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre récupération dans le cloud contient une ancienne clé d’administrateur. Demandez à un autre appareil administrateur d’ajouter cet appareil comme administrateur."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Cloud-Wiederherstellung enthält einen älteren Admin-Schlüssel. Bitte ein anderes Admin-Gerät, dieses Gerät als Admin hinzuzufügen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua recuperação na nuvem guarda uma chave de administrador antiga. Peça a outro dispositivo administrador para adicionar este como administrador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。"
           }
         }
       }

@@ -519,10 +519,6 @@
     "en": "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AccountSecurityScreen.swift:115"
   },
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": {
-    "en": "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AccountSecurityScreen.swift:116"
-  },
   "Currently enabled": {
     "en": "Currently enabled",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AccountSecurityScreen.swift:128"
@@ -18374,5 +18370,53 @@
   "Sign in to another account, create one, or join one with a code.": {
     "en": "Sign in to another account, create one, or join one with a code.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ProfilesScreen.swift"
+  },
+  "Bring this device back on your account": {
+    "en": "Bring this device back on your account",
+    "ctx": "apps/mobile/ios/App/Sources/FlagshipApp.swift:251"
+  },
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": {
+    "en": "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AccountSecurityScreen.swift:60"
+  },
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": {
+    "en": "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AccountSecurityViewModel.swift:117"
+  },
+  "Your admin key wasn't restored": {
+    "en": "Your admin key wasn't restored",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:44"
+  },
+  "Your admin key isn't backed up": {
+    "en": "Your admin key isn't backed up",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:45"
+  },
+  "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": {
+    "en": "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:52"
+  },
+  "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": {
+    "en": "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:54"
+  },
+  "Restore admin key from cloud recovery": {
+    "en": "Restore admin key from cloud recovery",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:60"
+  },
+  "Back up admin key": {
+    "en": "Back up admin key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:61"
+  },
+  "Your cloud recovery doesn't hold an admin key.": {
+    "en": "Your cloud recovery doesn't hold an admin key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:80"
+  },
+  "Your admin key comes back after the waiting period. Trusted devices shows when.": {
+    "en": "Your admin key comes back after the waiting period. Trusted devices shows when.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:81"
+  },
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": {
+    "en": "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:82"
   }
 }

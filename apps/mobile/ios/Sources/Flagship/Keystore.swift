@@ -321,6 +321,24 @@ public struct Keystore {
         return id
     }
 
+    /// The device id this phone had on `accountId`'s account before it signed out (sign-out erases the device key
+    /// but keeps this opaque id), so a recovery finds its own entry again and never takes another device's.
+    public static func formerAccountDeviceId(accountId: String) -> String? {
+        guard let raw = keychainRead(account: account(formerAccountDeviceIdSlot, profile: accountId)),
+              let id = String(data: raw, encoding: .utf8), AccountMetadata.isDeviceId(id) else { return nil }
+        return id
+    }
+
+    public static func clearFormerAccountDeviceId(accountId: String) {
+        keychainDelete(account: account(formerAccountDeviceIdSlot, profile: accountId))
+    }
+
+    private static let formerAccountDeviceIdSlot = "com.flagship.account-device-former"
+
+    public static func deleteAccountDeviceSigningKey(accountId: String, deviceId: String) {
+        keychainDelete(account: account("com.flagship.account-device.\(deviceId)", profile: accountId))
+    }
+
     /// Forget this device's account device id and stored account device key for `accountId` (the account removed
     /// this device: docs/revocation-ui.md). `wipe()` clears the active profile's slots; these two are filed under
     /// the account id.
@@ -1275,6 +1293,13 @@ public struct Keystore {
                         account(KCKey.adminRootPub, profile: id),
                         account(KCKey.accountDeviceId, profile: id)]
         accounts += AccountKeyRotationSlots.all.map { account($0, profile: id) }
+        // Signing out erases this device's account key (a key left here could still sign as a registered device)
+        // and keeps only its opaque id, so a recovery on this phone can find its entry again.
+        if let raw = keychainRead(account: account(KCKey.accountDeviceId, profile: id)),
+           let deviceId = String(data: raw, encoding: .utf8), AccountMetadata.isDeviceId(deviceId) {
+            accounts.append(account("com.flagship.account-device.\(deviceId)", profile: id))
+            try? keychainWrite(account: account(formerAccountDeviceIdSlot, profile: id), data: raw, sync: .deviceLocal)
+        }
         if id == defaultProfileId {
             // Legacy parity: the default install owned the device push channel.
             accounts.append(KCKey.pushX25519Priv)
@@ -1307,6 +1332,11 @@ public struct Keystore {
         // the device-global push channel + active pointer.
         let known = Set([activeProfileId, defaultProfileId])
         for id in known {
+            if let raw = keychainRead(account: account(KCKey.accountDeviceId, profile: id)),
+               let deviceId = String(data: raw, encoding: .utf8), AccountMetadata.isDeviceId(deviceId) {
+                keychainDelete(account: account("com.flagship.account-device.\(deviceId)", profile: id))
+            }
+            keychainDelete(account: account(formerAccountDeviceIdSlot, profile: id))
             for base in [KCKey.wrappedUmk, KCKey.ephemeralPub, KCKey.simWrapPriv,
                          KCKey.irkVersion, KCKey.irkPendingVersion, KCKey.irkScheme,
                          KCKey.watchDelegateSeed, KCKey.watchDelegateGrantId, KCKey.watchBootSeed,

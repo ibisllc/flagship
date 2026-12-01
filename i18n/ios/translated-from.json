@@ -124,7 +124,6 @@
   "Code protection is on": "c080f69cf0f7",
   "Single-device account": "6b70743460ac",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "270b39248feb",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "51b33fd94559",
   "Currently enabled": "b276021b38eb",
   "Why turn it on?": "c8601816e025",
   "Set up on this device on %@. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "4f7286a96d3b",
@@ -4320,5 +4319,17 @@
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.": "3b2ecbf56484",
   "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.": "9f4ba27ca8c7",
   "Add a profile": "095f4c81f649",
-  "Sign in to another account, create one, or join one with a code.": "cbcc581ca787"
+  "Sign in to another account, create one, or join one with a code.": "cbcc581ca787",
+  "Bring this device back on your account": "ba4897e86ec9",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "ea6f9478869a",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "a64dc2c07335",
+  "Your admin key wasn't restored": "f4ec244a0499",
+  "Your admin key isn't backed up": "8ca6a6aac6d4",
+  "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "bbb1fa907bcb",
+  "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": "e8d2c61d62ce",
+  "Restore admin key from cloud recovery": "46b8af475e5b",
+  "Back up admin key": "64d37a855c47",
+  "Your cloud recovery doesn't hold an admin key.": "08995d5e22ca",
+  "Your admin key comes back after the waiting period. Trusted devices shows when.": "084ca782c985",
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "751697bff450"
 }

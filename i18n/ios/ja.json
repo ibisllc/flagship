@@ -124,7 +124,6 @@
   "Code protection is on": "コード保護はオンです",
   "Single-device account": "単一デバイスのアカウント",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "リカバリーには、認証アプリの 6 桁コード（またはリカバリーコード）と 24 時間の待機が必要です。",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "リカバリーにはリカバリー用の認証情報と、その後 3 日間の待機が必要です。他のデバイスに通知されますが、キャンセルはできません。",
   "Currently enabled": "現在オン",
   "Why turn it on?": "オンにする理由",
   "Set up on this device on %@. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "%@ にこのデバイスで設定しました。リカバリーコードは安全に保管してください。認証アプリを失ったとき、再びサインインできる唯一の手段です。",
@@ -4324,5 +4323,17 @@
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.": "クラウドリカバリーは、アカウントキーの暗号化コピーを Flagship に保存します。開くには 2 つが必要です。スマートフォンが iCloud キーチェーンまたはお使いのパスワード マネージャーに保管するパスキーと、下で決めるリカバリー用パスフレーズです。新しいデバイスでは両方が必要です。Flagship が開くことはできません。",
   "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.": "リカバリー用パスフレーズは、クラウドリカバリーを設定したときに決めたものです。バックアップファイルのパスコードではありません。",
   "Add a profile": "プロフィールを追加",
-  "Sign in to another account, create one, or join one with a code.": "別のアカウントにサインインするか、新しく作成するか、コードで参加します。"
+  "Sign in to another account, create one, or join one with a code.": "別のアカウントにサインインするか、新しく作成するか、コードで参加します。",
+  "Bring this device back on your account": "このデバイスをアカウントに戻す",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。",
+  "Your admin key wasn't restored": "管理者キーは復元されませんでした",
+  "Your admin key isn't backed up": "管理者キーはバックアップされていません",
+  "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "アカウントは戻りましたが、このデバイスはクラウドリカバリーから管理者キーを受け取れませんでした。受け取るまでは、デバイスやサーバーの追加や管理者設定の変更はできません。",
+  "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": "クラウドリカバリーにはアカウントキーがありますが、管理者キーはありません。このデバイスをなくすと、リカバリーで別のデバイスを管理者にすることはできません。",
+  "Restore admin key from cloud recovery": "クラウドリカバリーから管理者キーを復元",
+  "Back up admin key": "管理者キーをバックアップ",
+  "Your cloud recovery doesn't hold an admin key.": "クラウドリカバリーに管理者キーはありません。",
+  "Your admin key comes back after the waiting period. Trusted devices shows when.": "管理者キーは待機期間のあとに戻ります。時期は「信頼済みデバイス」で確認できます。",
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。"
 }

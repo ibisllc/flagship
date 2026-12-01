@@ -53,11 +53,17 @@ public final class RecoveryViewModel {
     public init(
         client: any FlagshipServerClient,
         webAuthn: WebAuthnProvider? = nil,
-        username: @escaping () -> String? = { nil }
+        username: @escaping () -> String? = { nil },
+        importAdminRoot: ((Data) async throws -> String)? = nil,
+        adminKeyState: AdminKeyBackupState = .shared
     ) {
         self.client = client
         self.webAuthn = webAuthn ?? DefaultClients.webAuthn()
         self.username = username
+        self.importAdminRoot = importAdminRoot ?? { seed in
+            try await Keystore.importAdminRoot(seed: seed, reason: String(localized: "Restore your admin key"))
+        }
+        self.adminKeyState = adminKeyState
     }
 
     /// Register the user's authenticator + ship a recovery envelope for
@@ -135,16 +141,17 @@ public final class RecoveryViewModel {
             // NEVER fail recovery setup. (The recovery-rotation SIGNING that
             // consumes this is a later phase; here we only include it.)
             var wrappedAdminRoot: String? = nil
+            adminRootBackupFailed = false
             if Keystore.hasAdminRoot {
-                do {
-                    let adminKey = try await Keystore.adminRootKey(reason: String(localized: "Back up your admin key"))
-                    wrappedAdminRoot = try AdminRootEscrow.wrapForEscrow(
-                        seed: adminKey.rawRepresentation,
-                        prfSecret: prfSecret
-                    )
-                } catch {
-                    // Non-fatal: continue without the escrowed admin root.
+                // The unlock right after the passkey sheet can be refused by the system (the sheet is still closing):
+                // try once more before saying the admin key isn't backed up. Never silent.
+                for attempt in 0..<2 where wrappedAdminRoot == nil {
+                    if attempt > 0 { try? await Task.sleep(nanoseconds: 700_000_000) }
+                    if let adminKey = try? await Keystore.adminRootKey(reason: String(localized: "Back up your admin key")) {
+                        wrappedAdminRoot = try? AdminRootEscrow.wrapForEscrow(seed: adminKey.rawRepresentation, prfSecret: prfSecret)
+                    }
                 }
+                adminRootBackupFailed = wrappedAdminRoot == nil
             }
 
             // N03 — sign the COMPLETE record under the account IRK: every ciphertext digest, the
@@ -183,6 +190,7 @@ public final class RecoveryViewModel {
                 adminSignature: adminSignature
             ))
             recoveredRecordNeedsPasskeyUpdate = false
+            adminKeyState.setBackupMissing(user, adminRootBackupFailed)
             phase = .registered(credentialId: credentialIdHex)
         } catch {
             phase = .failed(UserErrorText.of(error))
@@ -289,20 +297,20 @@ public final class RecoveryViewModel {
             // this escrow can re-establish it. Non-fatal + mirrors the ACME
             // path exactly: UMK recovery is primary, and accounts with no
             // escrowed admin root simply won't carry the field.
+            adminRootRestoreFailed = false
             if let wrappedAdmin = fetched.wrappedAdminRoot {
-                do {
-                    let adminSeed = try AdminRootEscrow.unwrapFromEscrow(
-                        base64: wrappedAdmin,
-                        prfSecret: prfSecret
-                    )
-                    _ = try await Keystore.importAdminRoot(
-                        seed: adminSeed,
-                        reason: String(localized: "Restore your admin key")
-                    )
-                } catch {
-                    // Non-fatal: the UMK is recovered; the admin root can be
-                    // re-established via a rotation later.
+                // The unlock that seals the admin key here comes right after the passkey sheet and can be refused
+                // by the system while that sheet closes: try once more, then say so (Account security and Home offer
+                // "Restore admin key from cloud recovery"). Never silent.
+                var imported = false
+                if let adminSeed = try? AdminRootEscrow.unwrapFromEscrow(base64: wrappedAdmin, prfSecret: prfSecret) {
+                    for attempt in 0..<2 where !imported {
+                        if attempt > 0 { try? await Task.sleep(nanoseconds: 700_000_000) }
+                        imported = (try? await importAdminRoot(adminSeed)) != nil
+                    }
                 }
+                adminRootRestoreFailed = !imported
+                adminKeyState.setRestoreNeeded(normalizedUser, !imported)
             }
             // `.com` held the admin-root escrow back for its wait (docs/account-key-rotation.md "Lost the device that
             // held the admin key"): keep this passkey's wrap key for it, so the request goes out once the account is in.
@@ -324,6 +332,15 @@ public final class RecoveryViewModel {
             return nil
         }
     }
+
+    /// The account this view model backs up.
+    public var currentUsername: String? { username() }
+    /// Setup backed up the account key but couldn't back up the admin key (the unlock was refused).
+    public private(set) var adminRootBackupFailed = false
+    /// Recovery brought the account key back but couldn't put the admin key the record holds on this device.
+    public private(set) var adminRootRestoreFailed = false
+    private let importAdminRoot: (Data) async throws -> String
+    private let adminKeyState: AdminKeyBackupState
 
     /// The passkey's wrap key for the admin-root escrow `.com` held back, and the digest the record names.
     public private(set) var adminRootWrapKey: Data?

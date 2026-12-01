@@ -124,7 +124,6 @@
   "Code protection is on": "A proteção por código está ativada",
   "Single-device account": "Conta de um único dispositivo",
   "Recovery needs a 6-digit authenticator code (or a recovery code) and a 24-hour wait.": "A recuperação exige um código de 6 dígitos do autenticador (ou um código de recuperação) e uma espera de 24 horas.",
-  "Recovery needs a recovery credential, then a 3-day wait. Your other devices are alerted but can't cancel it.": "A recuperação exige uma credencial de recuperação e depois uma espera de 3 dias. Seus outros dispositivos são alertados, mas não podem cancelá-la.",
   "Currently enabled": "Atualmente ativada",
   "Why turn it on?": "Por que ativar?",
   "Set up on this device on %@. Keep your recovery codes safe: they're the only way back in if you lose your authenticator app.": "Configurado neste dispositivo em %@. Guarde seus códigos de recuperação em local seguro: eles são a única forma de voltar se você perder seu app autenticador.",
@@ -4326,5 +4325,17 @@
   "Cloud recovery saves an encrypted copy of your account key with Flagship. It takes two things to open it: a passkey, which your phone keeps in iCloud Keychain or your password manager, and the recovery passphrase you choose below. On a new device you need both. Flagship can't open it.": "A recuperação na nuvem guarda uma cópia criptografada da chave da sua conta no Flagship. Para abri-la são necessárias duas coisas: uma passkey, que seu celular guarda nas Chaves do iCloud ou no seu gerenciador de senhas, e a frase secreta de recuperação que você escolhe abaixo. Em um dispositivo novo você precisa das duas. O Flagship não consegue abri-la.",
   "Your recovery passphrase is the one you chose when you set up cloud recovery, not the passcode of a backup file.": "Sua frase secreta de recuperação é a que você escolheu ao configurar a recuperação na nuvem, não o código de um arquivo de backup.",
   "Add a profile": "Adicionar um perfil",
-  "Sign in to another account, create one, or join one with a code.": "Entre em outra conta, crie uma ou entre em uma com um código."
+  "Sign in to another account, create one, or join one with a code.": "Entre em outra conta, crie uma ou entre em uma com um código.",
+  "Bring this device back on your account": "Traga este dispositivo de volta à sua conta",
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "A proteção por código acrescenta à recuperação um código de um app autenticador. Vale a pena se esta conta é usada em dispositivos compartilhados ou da empresa.",
+  "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "A recuperação exige sua frase secreta de recuperação e sua chave de acesso. Se a chave da sua conta mudou desde a configuração, há uma espera de 3 dias.",
+  "Your admin key wasn't restored": "Sua chave de administrador não foi restaurada",
+  "Your admin key isn't backed up": "Sua chave de administrador não tem backup",
+  "Your account is back, but this device couldn't take your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings.": "Sua conta voltou, mas este dispositivo não conseguiu pegar sua chave de administrador da recuperação na nuvem. Até conseguir, ele não pode adicionar dispositivos ou servidores nem mudar configurações de administrador.",
+  "Cloud recovery holds your account key but not your admin key. If you lose this device, recovery can't make another one an admin.": "A recuperação na nuvem guarda a chave da sua conta, mas não sua chave de administrador. Se você perder este dispositivo, a recuperação não consegue tornar outro um administrador.",
+  "Restore admin key from cloud recovery": "Restaurar a chave de administrador da recuperação na nuvem",
+  "Back up admin key": "Fazer backup da chave de administrador",
+  "Your cloud recovery doesn't hold an admin key.": "Sua recuperação na nuvem não guarda uma chave de administrador.",
+  "Your admin key comes back after the waiting period. Trusted devices shows when.": "Sua chave de administrador volta depois do período de espera. Dispositivos confiáveis mostra quando.",
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Sua recuperação na nuvem guarda uma chave de administrador antiga. Peça a outro dispositivo administrador para adicionar este como administrador."
 }

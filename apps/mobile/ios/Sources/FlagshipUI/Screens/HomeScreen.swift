@@ -284,6 +284,9 @@ public struct HomeScreen: View {
                 subheader(c: c)
                 // An operator's notice about a report (admin devices) or the suspended line (docs/abuse-handling.md).
                 AbuseNoticeHomeSection()
+                // The admin key and cloud recovery out of step (a recovery that couldn't restore it, a setup that
+                // couldn't back it up): never silent.
+                AdminKeyNoticeHomeSection()
                 // One announcement at a time, highest priority first: an
                 // account-reset (danger) suppresses everything; otherwise the
                 // cloud recovery card, the backup file card, the recovery nudge, then the page welcome.

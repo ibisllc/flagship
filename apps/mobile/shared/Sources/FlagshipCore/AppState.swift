@@ -606,6 +606,9 @@ public final class AppState {
     /// Where the ID `.com` registered for this device on each account survives a restart (the
     /// Keychain, wired by the iOS shell). Profiles are rebuilt on every cold start, so without it
     /// `completeOnboarding` invented a new ID and every device-signed request was refused.
+    /// After a recovery or takeover finished signing this device into `username` (the iOS shell settles which
+    /// device of the account it is).
+    public var onRealAccountLogin: ((String) -> Void)?
     public var loadDeviceId: ((String) -> String?)?
     public var saveDeviceId: ((String, String) -> Void)?
 

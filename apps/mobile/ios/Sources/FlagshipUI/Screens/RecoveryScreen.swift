@@ -8,6 +8,7 @@ import FlagshipCore
 /// passkey on flagshipserver.com + uploading a wrapped UMK envelope.
 public struct RecoveryScreen: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.flagshipServerClient) private var server
     @Bindable var vm: RecoveryViewModel
     /// Receives the recovery PASSPHRASE the user typed (Task #4 — entered
     /// twice + validated here before enroll).
@@ -22,6 +23,7 @@ public struct RecoveryScreen: View {
     @State private var recoverPassphrase = ""
     @State private var localError: String?
     @State private var showHowItWorks = false
+    @State private var adminKeyVM: AdminKeyBackupViewModel?
 
     public init(
         vm: RecoveryViewModel,
@@ -106,6 +108,9 @@ public struct RecoveryScreen: View {
                             }
                             Text("Passkey: \(credId)").font(FS.font.mono()).foregroundColor(c.textMuted).lineLimit(1).truncationMode(.middle)
                             Text("If you lose this device, install Flagship on a new one, choose \"Connect to an existing account,\" and recover with your passphrase.").font(FS.font.bodySm()).foregroundColor(c.textMuted)
+                            if vm.adminRootBackupFailed, let adminKeyVM {
+                                AdminKeyBackupCard(vm: adminKeyVM, prefilledPassphrase: enrollPassphrase)
+                            }
                         case .recovering:
                             HStack { ProgressView(); Text("Verifying passkey…").foregroundColor(c.textMuted) }
                         case .recovered:
@@ -123,6 +128,10 @@ public struct RecoveryScreen: View {
             .padding(FS.space.s6)
         }
         .background(c.bg.ignoresSafeArea())
+        .task {
+            if adminKeyVM == nil { adminKeyVM = .live(server: server, username: { [vm] in vm.currentUsername }) }
+        }
+        .onChange(of: vm.adminRootBackupFailed) { adminKeyVM?.refresh() }
         .navigationTitle("Cloud recovery")
         .navigationBarTitleDisplayMode(.inline)
         // "How this works" sits behind the (?) at the top right.

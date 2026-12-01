@@ -113,6 +113,52 @@ public enum AccountKeyRotationService {
         }
     }
 
+    /// This phone's own former entry (the id it kept at sign-out), whose key sign-out erased: the admin root gives
+    /// it a new random key under the same scopes (`flagship/device-key-rotate/v1`, the old key named by its public
+    /// half), so a recovered phone comes back as the same device instead of a second one.
+    public static func reclaimFormerDevice(server: any FlagshipServerClient, username: String, deviceId: String, oldPubHex: String,
+                                           scopes: [String], adminRoot: Curve25519.Signing.PrivateKey) async -> Bool {
+        let u = username.lowercased()
+        guard AccountMetadata.isDeviceId(deviceId) else { return false }
+        let ordered = DeviceCapabilityGrantEnvelope.deviceScopeOrder.filter { scopes.contains($0) }
+        let newKey = Curve25519.Signing.PrivateKey()
+        let newPub = HexUtil.encode(newKey.publicKey.rawRepresentation)
+        let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        do {
+            let msg = Data(try AccountKeyRotation.canonicalDeviceKeyRotate(username: u, deviceId: deviceId, oldDevicePubHex: oldPubHex.lowercased(),
+                                                                          newDevicePubHex: newPub, issuedAt: issuedAt))
+            var body: [String: Any] = [
+                "rotate": ["username": u, "deviceId": deviceId, "oldDevicePubHex": oldPubHex.lowercased(), "newDevicePubHex": newPub, "issuedAt": issuedAt],
+                "newKeySignatureHex": HexUtil.encode(try newKey.signature(for: msg)),
+                "adminRootSignatureHex": HexUtil.encode(try adminRoot.signature(for: msg)),
+            ]
+            if !ordered.isEmpty {
+                let env = DeviceCapabilityGrantEnvelope(grantId: UUID().uuidString.lowercased(), username: u, deviceId: deviceId,
+                                                        devicePubKeyHex: newPub, scopes: ordered, issuedAt: issuedAt,
+                                                        expiresAt: issuedAt + 90 * 24 * 3_600_000)
+                body["grant"] = [
+                    "grant": ["grantId": env.grantId, "username": u, "deviceId": deviceId, "devicePubKey": newPub, "scopes": ordered,
+                              "issuedAt": issuedAt, "expiresAt": env.expiresAt],
+                    "signature": HexUtil.encode(try adminRoot.signature(for: env.canonicalBytes())), "signerRoot": "admin-root",
+                ]
+            }
+            try Keystore.storeAccountDeviceSigningKey(newKey, accountId: u, deviceId: deviceId)
+            do {
+                _ = try await server.accountKeyJson(method: "POST", path: "/api/accounts/\(u)/devices/\(deviceId)/key", body: body)
+            } catch {
+                // A lost answer may still have been applied.
+                if (try? await directory(server: server, username: u, deviceId: deviceId, key: newKey)) == nil {
+                    Keystore.deleteAccountDeviceSigningKey(accountId: u, deviceId: deviceId)
+                    return false
+                }
+            }
+            PqIdentityBindingService.bindInBackground(username: u, identities: [PqIdentity(role: .device, subjectId: deviceId, edKey: newKey)])
+            return true
+        } catch {
+            return false
+        }
+    }
+
     // MARK: - Phase 0: off a device key derived from the account key
 
     public enum DeviceKeyMigration: Equatable, Sendable { case notNeeded, migrated, needsAdmin, failed }
