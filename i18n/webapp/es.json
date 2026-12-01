@@ -2559,8 +2559,6 @@
   "Free one up": "Liberar uno",
   "Use default": "Usar el predeterminado",
   "Replace voi.ci/{0}? It stops working now and can't be taken back.": "¿Reemplazar voi.ci/{0}? Deja de funcionar ahora y no se puede recuperar.",
-  "Own a .com? Claim the matching name": "¿Tienes un .com? Reclama el nombre equivalente",
-  "Until {0}, a name that matches a registered .com is held for whoever controls that domain.": "Hasta el {0}, un nombre que coincide con un .com registrado queda reservado para quien controla ese dominio.",
   "Claim your .com name": "Reclama tu nombre .com",
   "The dibs window opens on {0}.": "La ventana de reserva se abre el {0}.",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be taken as usual.": "La ventana de reserva no está abierta, así que no hay nombres reservados para quienes tienen un .com: cualquier nombre libre se puede usar como siempre.",
@@ -4247,5 +4245,11 @@
   "Add vault space?": "¿Añadir espacio al vault?",
   "This spends {0} from your prepaid balance.": "Esto gasta {0} de tu saldo prepago.",
   "Vault space added.": "Espacio del vault añadido.",
-  "This month's included vault space is added.": "Se añadió el espacio de vault incluido este mes."
+  "This month's included vault space is added.": "Se añadió el espacio de vault incluido este mes.",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "Todavía no encontramos el código. Los cambios de DNS pueden tardar unos minutos; luego toca Comprobar ahora otra vez.",
+  "Another account has already proven it owns {0}.": "Otra cuenta ya demostró que es dueña de {0}.",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "Publica este código en uno de estos dos lugares y luego toca Comprobar ahora. Está vinculado a la clave de tu cuenta, así que nadie más puede usarlo. Los cambios de DNS pueden tardar unos minutos.",
+  "You've proven you own {0}. This name costs $20.": "Demostraste que eres dueño de {0}. Este nombre cuesta $20.",
+  "Prove you own {0}": "Demuestra que eres dueño de {0}",
+  "Pay $20": "Pagar $20"
 }

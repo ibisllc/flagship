@@ -13,6 +13,11 @@
 // Only after that may the admin root's quantum-safe binding run (adminSigning.js waits while a choice is pending:
 // a binding under the suggested name would make `.com` refuse the rename) and the voi.ci intro show.
 //
+// A name held for a `.com` holder (nameDibs.ts) is claimed the same way, at sign-up only: once the account is open
+// under the suggested name, the person proves they control `<name>.com` (the dibs challenge, signed with this
+// account's key, published as a DNS TXT record or a file on the site), and the rename is then the $20 dibs claim
+// (twenty vouchers, a dibs voucher code, or the owner's name grant).
+//
 // A small record (`flagship.nameChoice.v1`) survives a reload, a crash and the trip to Stripe's page, so the choice
 // is finished (or dropped, keeping the suggested name) at the next unlock. Nothing paid is lost: `.com` puts a code
 // or the vouchers back when the rename fails, and bought vouchers stay in the account's wallet.
@@ -25,6 +30,7 @@ import { canonicalNameChangeBytes } from "./nameChange.js";
 import { nameProblemText, nameTakenText, voiciNameProblem } from "./nameRules.js";
 import { currentLanguage, dateLocale, tr } from "./i18n.js";
 
+/** The smallest voucher pack ($10). A dearer name (the $20 dibs claim) takes as many packs as it needs. */
 export const NAME_PACK_UNITS = 10;
 export const NAME_CHOICE_KEY = "flagship.nameChoice.v1";
 const SCOPES = ["browse", "install-service", "vibe-code", "add-device", "manage-services", "revoke-others", "admin", "view-directory"];
@@ -246,6 +252,32 @@ export function heldMailto(name) {
 }
 
 const SITE_PATHS = { es: "es", fr: "fr", de: "de", "pt-BR": "pt-br", ja: "ja", "zh-Hans": "zh-hans" };
+
+/**
+ * True when the person can prove the hold away at sign-up: `.com` could check it and it is held by `<name>.com`
+ * itself (a dibs claim is for the name as typed; a hold by the de-hyphenated `.com` is lifted only by a name grant).
+ */
+export function canProveHold(name, body) {
+  const n = String(name ?? "").toLowerCase();
+  return !!n && body?.checked !== false && heldDomain(n, body) === `${n}.com`;
+}
+
+/** The sentence for a refused dibs start or check (`.com`'s `code`, nameDibs.ts), or null for the generic one. */
+export function dibsRefusalText(err, name) {
+  const domain = `${String(name ?? "").toLowerCase()}.com`;
+  switch (err?.code) {
+    case "no-proof":
+      return tr("We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.");
+    case "proven-elsewhere":
+      return tr("Another account has already proven it owns {0}.", domain);
+    case "lookup-failed":
+      return tr("Couldn't check {0} just now. Try again in a minute.", domain);
+    case "taken":
+      return nameTakenText();
+    default:
+      return null;
+  }
+}
 
 /** The site's ".com dibs" page in the person's language (English at the root). */
 export function dibsPageUrl(lang = currentLanguage()) {
@@ -532,6 +564,18 @@ export async function remintOtherDeviceGrants({ newName, deviceId, before }, io)
  */
 export async function claimChosenName(rec, io) {
   const kept = rec.suggested;
+  const buyPack = async (next) => {
+    saveNameChoice({ ...next, stage: "paying" }, io.storage);
+    let url;
+    try {
+      ({ url } = await io.buyPack(NAME_PACK_UNITS));
+    } catch {
+      clearNameChoice(io.storage);
+      return { ok: false, code: "pay-failed", fixable: false, refusal: nameChoiceRefusalText({ code: "pay-failed" }, { kept }) };
+    }
+    io.navigate(url);
+    return { redirected: true };
+  };
   const fail = (body, paidWith = null) => {
     const code = body?.code ?? "rename-failed";
     const fixable = isFixableRefusal(code);
@@ -543,7 +587,11 @@ export async function claimChosenName(rec, io) {
   if (rec.stage !== "paying") {
     const q = await quoteName(kept, rec.wanted, io, grantFor(rec));
     if (!q.available) return fail(q);
+    // A held name the person proved is the $20 dibs claim: `.com` says how many vouchers it takes.
+    rec = { ...rec, units: Number.isSafeInteger(q.units) && q.units > 0 ? q.units : NAME_PACK_UNITS };
   }
+  const units = rec.units ?? NAME_PACK_UNITS;
+  const packs = rec.packs ?? 1;
 
   let payment;
   let vouchers = null;
@@ -558,24 +606,17 @@ export async function claimChosenName(rec, io) {
       return { ok: false, code: "cancelled", fixable: false, refusal: nameChoiceRefusalText({ code: "cancelled" }, { kept }) };
     }
     await io.finishShopOrders();
-    vouchers = await io.takeVouchers(NAME_PACK_UNITS);
-    if (vouchers.length < NAME_PACK_UNITS) {
+    vouchers = await io.takeVouchers(units);
+    if (vouchers.length < units) {
+      // A dearer name takes another pack once the one bought has landed (all of it is in the wallet now).
+      if (packs * NAME_PACK_UNITS < units && vouchers.length >= packs * NAME_PACK_UNITS) return buyPack({ ...rec, packs: packs + 1 });
       // Not paid (yet): Stripe can take a moment. The choice waits for the next unlock (a day at most, as the order).
       return { ok: false, code: "payment-pending", fixable: false, pending: true, refusal: null };
     }
     payment = { vouchers };
   } else {
-    // Pay $10: the ten-voucher pack by card; the choice resumes when Stripe sends the person back.
-    saveNameChoice({ ...rec, stage: "paying" }, io.storage);
-    let url;
-    try {
-      ({ url } = await io.buyPack(NAME_PACK_UNITS));
-    } catch {
-      clearNameChoice(io.storage);
-      return { ok: false, code: "pay-failed", fixable: false, refusal: nameChoiceRefusalText({ code: "pay-failed" }, { kept }) };
-    }
-    io.navigate(url);
-    return { redirected: true };
+    // Pay: the ten-voucher pack by card; the choice resumes when Stripe sends the person back.
+    return buyPack({ ...rec, packs: 1 });
   }
 
   // What `.com` drops or leaves under the old names, read while the old name still opens them (settle step 7).

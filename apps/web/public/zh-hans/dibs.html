@@ -3,7 +3,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#F4F1E8" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#14120D" media="(prefers-color-scheme: dark)">
-    <meta name="description" content="拥有这个 .com 吗？先认领对应的 Flagship 名称：一年之内，.com 持有者享有优先权。">
+    <meta name="description" content="拥有这个 .com 吗？在创建账户时认领对应的 Flagship 名称：一年之内，.com 持有者享有优先权。">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="stylesheet" href="/site.css">
@@ -28,7 +28,7 @@
 
     <main>
       <h1>拥有这个 .com？先认领你的名称。</h1>
-      <p class="lede">每个 Flagship 账户一开始都是一个随机名称，任何人都可以换成自己的名称。在第一年里，与已注册 <code>.com</code> 域名相同的名称会为控制该域名的人保留。</p>
+      <p class="lede">你在创建账户时选择 Flagship 名称：可以使用我们建议的名称，也可以自选。第一年内，与已注册 <code>.com</code> 相同的名称会保留给控制该域名的人。</p>
       <p id="dibs-status" class="lede" aria-live="polite">正在检查优先认领期是否开放…</p>
       <div id="dibs-messages" hidden="">
         <p data-dibs="open">优先认领期开放至 <time data-date=""></time>。</p>
@@ -40,16 +40,18 @@
       <h2>运作方式</h2>
       <ul class="bullets">
         <li><strong>仅限 .com。</strong>如果你控制 <code>acme.com</code>，就可以认领 Flagship 名称 <code>acme</code>。其他后缀（.net、.org、国家域名）没有特殊认领权。</li>
-        <li><strong>证明一次即可。</strong>在应用中前往 <em>设置 → 认领你的 .com 名称</em>。你会得到一个简短的代码，把它发布在以下两处之一：<ul class="bullets">
+        <li><strong>在注册时证明。</strong>创建账户时，选择 <em>自选账户名</em> 并输入 <code>acme</code>。它会显示为为 <code>acme.com</code> 保留：轻点 <em>证明你拥有 acme.com</em>。你会得到一个简短的代码，把它发布在以下两处之一：<ul class="bullets">
             <li>在 <code>_flagship-claim.acme.com</code> 添加一条 DNS <code>TXT</code> 记录，或</li>
             <li>在 <code>https://acme.com/.well-known/flagship-claim</code> 放置一个文本文件。</li>
-          </ul>该代码与你账户的密钥绑定，其他人无法重复使用。</li>
+          </ul>然后轻点 <em>立即检查</em>。该代码与你新账户的密钥绑定，其他人无法重复使用。</li>
         <li><strong>先证明者得。</strong>如果两个账户证明了同一个域名，名称归最先通过验证的证明。有特殊情况？请发邮件至 <a href="mailto:support@flagshipserver.com">support@flagshipserver.com</a>。</li>
-        <li><strong>一次性 20 美元。</strong>认领一个保留名称需支付 20 美元（普通改名为 10 美元）。你的服务器会随你一起换到新名称。</li>
+        <li><strong>一次性 20 美元。</strong>认领保留的名称需 20 美元（其他自选名称为 10 美元），可用银行卡、代金券或代金券代码支付。</li>
+        <li><strong>仅限注册时。</strong>账户名称在创建账户时选择。如果你已有账户，请用这个名称创建一个新账户。</li>
       </ul>
+      <p><a href="https://webapp.flagshipserver.com/">在 Web 应用中创建账户</a>，或在适用于 iPhone、iPad 或 Android 的 Flagship 应用中创建。</p>
 
       <h2>其他所有人</h2>
-      <p>任何空闲且未为 <code>.com</code> 持有者保留的名称，你都可以随时购买，优先认领期内也一样。一年期满后，保留的名称向所有人开放，先到先得。</p>
+      <p>创建账户时，你可以选用任何未被占用、且未为 <code>.com</code> 持有者保留的名称，包括在优先期内。一年结束后，保留的名称向所有人开放，先到先得。</p>
 
       <h2>为什么</h2>
       <p>Flagship 上的名称永久归你所有，我们从不收回。让域名持有者先行一步，就没有人能在某个品牌听说我们之前抢走它的名称，而我们也永远不必去判断谁配得上某个名称。</p>

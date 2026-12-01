@@ -10534,14 +10534,6 @@
     "en": "Replace voi.ci/{0}? It stops working now and can't be taken back.",
     "ctx": "webapp/lib/linkField.js:179"
   },
-  "Own a .com? Claim the matching name": {
-    "en": "Own a .com? Claim the matching name",
-    "ctx": "webapp/lib/nameDibs.js:152"
-  },
-  "Until {0}, a name that matches a registered .com is held for whoever controls that domain.": {
-    "en": "Until {0}, a name that matches a registered .com is held for whoever controls that domain.",
-    "ctx": "webapp/lib/nameDibs.js:153"
-  },
   "Claim your .com name": {
     "en": "Claim your .com name",
     "ctx": "webapp/index.html"
@@ -17289,5 +17281,29 @@
   "This month's included vault space is added.": {
     "en": "This month's included vault space is added.",
     "ctx": "webapp/views/plan.js:382"
+  },
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": {
+    "en": "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.",
+    "ctx": "webapp/lib/chooseName.js:270"
+  },
+  "Another account has already proven it owns {0}.": {
+    "en": "Another account has already proven it owns {0}.",
+    "ctx": "webapp/lib/chooseName.js:272"
+  },
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": {
+    "en": "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.",
+    "ctx": "webapp/views/choose-name.js:137"
+  },
+  "You've proven you own {0}. This name costs $20.": {
+    "en": "You've proven you own {0}. This name costs $20.",
+    "ctx": "webapp/views/choose-name.js:217"
+  },
+  "Prove you own {0}": {
+    "en": "Prove you own {0}",
+    "ctx": "webapp/views/choose-name.js:223"
+  },
+  "Pay $20": {
+    "en": "Pay $20",
+    "ctx": "webapp/views/choose-name.js:232"
   }
 }

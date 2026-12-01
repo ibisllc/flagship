@@ -445,38 +445,19 @@ test.describe("gym ux named links", () => {
   });
 });
 
-// ───────────────────────────── .com name dibs on Home ─────────────────────────────
+// ───────────────────────────── no .com name claim on Home ─────────────────────────────
 
 test.describe("gym ux dibs", () => {
-  test("gym ux dibs Home shows Claim your .com name while the window is open and the claim screen opens", async ({ page }, testInfo) => {
+  test("gym ux dibs Home has no Claim your .com name notice, even while the window is open (names are chosen at sign-up)", async ({ page }, testInfo) => {
     await reachHome(page, { kind: "admin", servers: [HOME] });
     const m = await mock(page);
     world(m, [livePod(HOME)]);
-    const end = Date.UTC(2027, 3, 25);
-    m.first("GET", "/api/name-dibs/window", { configured: true, open: true, start: Date.UTC(2026, 9, 25), end, scope: ".com", priceUsd: 20 });
-    await renderHome(page);
-    const banner = page.locator("#home-dibs-banner");
-    await expect(banner).toBeVisible({ timeout: 10_000 });
-    await expect(banner).toContainText("Own a .com? Claim the matching name");
-    const endText = await page.evaluate(async (t) => (await import("/lib/nameDibs.js")).formatDibsDate(t), end);
-    await expect(banner).toContainText(endText);
-    await shot(page, testInfo, "dibs-banner");
-    await banner.locator("[data-ann-cta]").click();
-    const dlg = page.locator('dialog[aria-label="Claim your .com name"]');
-    await expect(dlg).toBeVisible({ timeout: 10_000 });
-    await expect(dlg.locator('[data-stage="name"]')).toBeVisible();
-    await expect(dlg.locator("[data-dibs-name]")).toBeVisible();
-  });
-
-  test("gym ux dibs Home shows no dibs notice while the window is closed", async ({ page }, testInfo) => {
-    await reachHome(page, { kind: "admin", servers: [HOME] });
-    const m = await mock(page);
-    world(m, [livePod(HOME)]);
+    m.first("GET", "/api/name-dibs/window", { configured: true, open: true, start: Date.UTC(2026, 9, 25), end: Date.UTC(2027, 3, 25), scope: ".com", priceUsd: 20 });
     await renderHome(page);
     await expect(page.locator("#home-add-server")).toBeVisible({ timeout: 10_000 });
-    await m.waitFor("/api/name-dibs/window", "GET");
     await expect(page.locator("#home-dibs-banner")).toHaveCount(0);
-    await shot(page, testInfo, "dibs-closed");
+    await expect(page.locator("#settings-tab-name-dibs")).toHaveCount(0);
+    await shot(page, testInfo, "dibs-none");
   });
 });
 

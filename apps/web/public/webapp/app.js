@@ -119,8 +119,6 @@ import {
   enterCompanionRequests,
   refreshBadgeOnce as refreshCompanionRequestsBadge,
 } from "./views/companion-requests.js";
-import { enterNameDibs } from "./views/name-dibs.js";
-import { fetchDibsWindow } from "./lib/nameDibs.js";
 import { initPlanView, enterPlan } from "./views/plan.js";
 import { takeShopReturn } from "./lib/plan.js";
 import { stashVoucherLinkFromLocation } from "./lib/voucherLink.js";
@@ -258,7 +256,6 @@ const SETTINGS_ROW_ICONS = {
   requests: usersIcon,
   profiles: userIcon,
   page: userIcon,
-  dibs: flagIcon,
   appearance: monitorIcon,
   privacy: shieldIcon,
   about: alertCircleIcon,
@@ -290,11 +287,6 @@ async function enterSettingsTab() {
   decorateSettingsTab();
   applyDemoSettingsRestrictions(isDemoProfile(getActiveProfile()));
   void refreshSessionGates();
-  // The dibs row shows only while the window is open (and never for a demo,
-  // which can't change its operator-managed name).
-  fetchDibsWindow()
-    .then((w) => $("settings-tab-name-dibs")?.classList.toggle("hidden", !w.open || isDemoProfile(getActiveProfile())))
-    .catch(() => $("settings-tab-name-dibs")?.classList.add("hidden"));
   // P14 Phase 2 — refresh the companion-requests badge on Settings entry.
   // Best-effort; an older daemon (503) leaves the badge at 0.
   refreshCompanionRequestsBadge().catch(() => { /* swallow */ });
@@ -344,7 +336,6 @@ function wireSettingsTabEntries() {
     await renderProviders();
     document.querySelector("#push-switch")?.scrollIntoView({ behavior: "smooth", block: "center" });
   });
-  wire("settings-tab-name-dibs", enterNameDibs);
   // Plan: the account's data usage, the plan, the prepaid voucher balance and the shop (docs/payments-privacy-and-rails.md).
   wire("settings-tab-plan", enterPlan);
   wire("settings-tab-recovery", enterRecovery);

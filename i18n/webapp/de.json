@@ -2559,8 +2559,6 @@
   "Free one up": "Einen freigeben",
   "Use default": "Standard verwenden",
   "Replace voi.ci/{0}? It stops working now and can't be taken back.": "voi.ci/{0} ersetzen? Er funktioniert sofort nicht mehr und kann nicht zurückgeholt werden.",
-  "Own a .com? Claim the matching name": "Besitzt du eine .com? Sichere dir den passenden Namen",
-  "Until {0}, a name that matches a registered .com is held for whoever controls that domain.": "Bis zum {0} ist ein Name, der zu einer registrierten .com passt, für die Person reserviert, die diese Domain kontrolliert.",
   "Claim your .com name": "Deinen .com-Namen sichern",
   "The dibs window opens on {0}.": "Das Vorrangfenster öffnet am {0}.",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be taken as usual.": "Das Vorrangfenster ist nicht geöffnet, daher sind keine Namen für .com-Inhaber reserviert – jeder freie Name kann wie gewohnt genommen werden.",
@@ -4247,5 +4245,11 @@
   "Add vault space?": "Vault-Speicher hinzufügen?",
   "This spends {0} from your prepaid balance.": "Das kostet {0} von deinem Prepaid-Guthaben.",
   "Vault space added.": "Vault-Speicher hinzugefügt.",
-  "This month's included vault space is added.": "Der in diesem Monat enthaltene Vault-Speicher ist hinzugefügt."
+  "This month's included vault space is added.": "Der in diesem Monat enthaltene Vault-Speicher ist hinzugefügt.",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "Wir haben den Code noch nicht gefunden. DNS-Änderungen können ein paar Minuten dauern. Tippe dann erneut auf Jetzt prüfen.",
+  "Another account has already proven it owns {0}.": "Ein anderes Konto hat bereits nachgewiesen, dass ihm {0} gehört.",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "Veröffentliche diesen Code an einer dieser beiden Stellen und tippe dann auf Jetzt prüfen. Er ist an den Schlüssel deines Kontos gebunden, niemand sonst kann ihn verwenden. DNS-Änderungen können ein paar Minuten dauern.",
+  "You've proven you own {0}. This name costs $20.": "Du hast nachgewiesen, dass dir {0} gehört. Dieser Name kostet $20.",
+  "Prove you own {0}": "Nachweisen, dass dir {0} gehört",
+  "Pay $20": "$20 bezahlen"
 }

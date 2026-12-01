@@ -24,9 +24,7 @@ import { escapeHtml } from "../lib/util.js";
 import { formatDuration as formatAge, formatDays } from "../lib/dateFormat.js";
 import { toast } from "../lib/toast.js";
 import { releaseServerName } from "../lib/releaseServer.js";
-import { renderDibsBanner } from "../lib/nameDibs.js";
 import { isDemoProfile } from "../lib/demoAccount.js";
-import { enterNameDibs } from "./name-dibs.js";
 import { renderProBanner } from "../lib/proBanner.js";
 import { getActiveProfile } from "../lib/profiles.js";
 import { demoLifecycle, ensureDemoServerPairing } from "../lib/usersCheck.js";
@@ -1722,12 +1720,6 @@ export async function renderHome() {
   void refreshAbuseNotices();
 
   void renderSharedWithMe();
-  // Name dibs — while the window is open, tell .com holders they can claim the
-  // matching name. Dismissible; fetches the window itself. Not for a demo,
-  // whose operator-managed name can't change.
-  if (!isDemoProfile(getActiveProfile())) {
-    renderDibsBanner({ onClaim: () => enterNameDibs() }).catch(() => {});
-  }
   // Always-available "Become a Pro member" support CTA — a gentle, on-brand
   // membership nudge (distinct from the cap-hit upgrade alert) for the ~95%
   // who never hit the bandwidth cap but would happily back the project.

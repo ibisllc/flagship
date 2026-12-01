@@ -2559,8 +2559,6 @@
   "Free one up": "释放一个",
   "Use default": "使用默认链接",
   "Replace voi.ci/{0}? It stops working now and can't be taken back.": "要替换 voi.ci/{0} 吗？它会立即失效，且无法恢复。",
-  "Own a .com? Claim the matching name": "拥有 .com 域名？认领同名名称",
-  "Until {0}, a name that matches a registered .com is held for whoever controls that domain.": "在 {0} 之前，与已注册 .com 匹配的名称将保留给该域名的控制者。",
   "Claim your .com name": "认领你的 .com 名称",
   "The dibs window opens on {0}.": "优先认领期将于 {0} 开始。",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be taken as usual.": "优先认领期尚未开放，因此没有为 .com 持有者保留的名称，任何空闲名称都可照常使用。",
@@ -4247,5 +4245,11 @@
   "Add vault space?": "增加保险库空间？",
   "This spends {0} from your prepaid balance.": "这将从你的预付余额中扣除 {0}。",
   "Vault space added.": "已增加保险库空间。",
-  "This month's included vault space is added.": "已添加本月包含的保险库空间。"
+  "This month's included vault space is added.": "已添加本月包含的保险库空间。",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "还没有找到这段代码。DNS 更改可能需要几分钟，之后请再次轻点“立即检查”。",
+  "Another account has already proven it owns {0}.": "另一个账户已证明它拥有 {0}。",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "请将此代码发布到以下两个位置之一，然后轻点“立即检查”。它与你账户的密钥绑定，其他人无法使用。DNS 更改可能需要几分钟。",
+  "You've proven you own {0}. This name costs $20.": "你已证明你拥有 {0}。这个名称需 $20。",
+  "Prove you own {0}": "证明你拥有 {0}",
+  "Pay $20": "支付 $20"
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { deriveIRK, ed, verifyNameDibsInitiate, verifyNameDibsVerify } from "@flagship/protocol";
 import {
   fetchDibsWindow,
-  shouldShowDibsBanner,
   startDibsClaim,
   verifyDibsClaim,
 } from "../public/webapp/lib/nameDibs.js";
@@ -46,26 +45,19 @@ describe("webapp name dibs", () => {
     expect(verifyNameDibsVerify(request, fromHex(signature), irk.publicKey)).toBe(true);
   });
 
-  it("surfaces the server's refusal message", async () => {
-    const { fetch } = capture({ error: "no proof found yet" }, 409);
-    await expect(
-      verifyDibsClaim(
-        { username: "a", name: "acme", nonce: "00".repeat(32), umk: new Uint8Array(32), signWithIrk },
-        { fetch, origin: "https://x" },
-      ),
-    ).rejects.toThrow("no proof found yet");
+  it("surfaces the server's refusal, with its code for the app's own sentence", async () => {
+    const { fetch } = capture({ error: "no proof found yet", code: "no-proof" }, 409);
+    const p = verifyDibsClaim(
+      { username: "a", name: "acme", nonce: "00".repeat(32), umk: new Uint8Array(32), signWithIrk },
+      { fetch, origin: "https://x" },
+    );
+    await expect(p).rejects.toThrow("no proof found yet");
+    await expect(p).rejects.toMatchObject({ code: "no-proof", status: 409 });
   });
 
   it("fetchDibsWindow reads the public window", async () => {
     const { calls, fetch } = capture({ open: true, end: 5 });
     expect(await fetchDibsWindow({ fetch, origin: "https://flagshipserver.com" })).toEqual({ open: true, end: 5 });
     expect(calls[0]!.url).toBe("https://flagshipserver.com/api/name-dibs/window");
-  });
-
-  it("the Home notice shows only while the window is open and not dismissed", () => {
-    expect(shouldShowDibsBanner({ window: { open: true }, dismissed: null })).toBe(true);
-    expect(shouldShowDibsBanner({ window: { open: true }, dismissed: "true" })).toBe(false);
-    expect(shouldShowDibsBanner({ window: { open: false }, dismissed: null })).toBe(false);
-    expect(shouldShowDibsBanner({ window: null, dismissed: null } as never)).toBe(false);
   });
 });

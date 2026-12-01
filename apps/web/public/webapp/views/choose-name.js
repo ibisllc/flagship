@@ -27,7 +27,9 @@ import { carryQuantumSafeToNewName } from "../lib/renameQuantumSafe.js";
 import {
   carryOf,
   renamedServerName,
+  canProveHold,
   claimChosenName,
+  dibsRefusalText,
   clearNameChoice,
   dibsPageUrl,
   forgetNameGrant,
@@ -53,6 +55,8 @@ import { getSession } from "../lib/state.js";
 import { escapeHtml } from "../lib/util.js";
 import { markVouchersSpent, takeVouchers, voucherNullifier } from "../lib/vouchers.js";
 import { tr } from "../lib/i18n.js";
+import { startDibsClaim, verifyDibsClaim } from "../lib/nameDibs.js";
+import { humanError } from "../lib/humanError.js";
 
 const PRECHECK_DEBOUNCE_MS = 600;
 
@@ -97,16 +101,22 @@ function openHeldWhy(name, body, back) {
 }
 
 /**
- * The screen. Resolves to `{name, method: "pay"}`, `{name, method: "code", code}`, `{keep: true}` (only when
- * `keepName` is given: the account exists already) or null (Back).
+ * The screen. Resolves to `{name, method: "pay"}`, `{name, method: "code", code}`, `{name, method: "dibs"}` (Prove
+ * you own … before the account exists: the proof follows once it is open), `{keep: true}` (only when `keepName` is
+ * given: the account exists already) or null (Back).
  *
  * As the person types, a name that passes the local check is asked of `.com` (lib/chooseName.js precheckName). A
  * name held for a `.com` holder shows one status line under the field, with "Why?", and Pay / Use voucher stay off
  * until another name is typed: nothing is opened or charged for it. When `.com` can't answer the precheck, the name is
  * checked at Pay as before (claimChosenName). `grant` (a name set aside by the owner) goes with the precheck of its
  * own name, so that name shows as free.
+ *
+ * A name held by its own `.com` (canProveHold) also offers "Prove you own {name}.com". Once the account exists
+ * (`prover` given: its `start(name)` and `check(claim)` are the signed dibs calls), the proof runs on this screen: the
+ * code to publish (DNS or a file on the site), Check now, and once proven the name is the $20 dibs claim, paid like any
+ * other. `proveName` starts it at once (the person chose Prove before the account was opened).
  */
-export function inlineChooseOwnName({ initialName = "", error = "", keepName = "", setAside = false, free = false, grant = null, precheck = null } = {}) {
+export function inlineChooseOwnName({ initialName = "", error = "", keepName = "", setAside = false, free = false, grant = null, precheck = null, prover = null, proveName = "" } = {}) {
   return new Promise((resolve) => {
     const host = ensureHost();
     const overlay = buildOverlay();
@@ -122,12 +132,20 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
           <p class="note choose-status-text" data-choose-status role="status" aria-live="polite"></p>
           <button type="button" class="linklike choose-why" data-choose-why hidden>${tr("Why?")}</button>
         </div>
+        <button type="button" class="secondary full-width mt-2" data-choose-prove hidden></button>
+        <div class="mt-2" data-choose-proof hidden>
+          <p class="note">${tr("Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.")}</p>
+          <div class="card mt-2" data-choose-proof-dns></div>
+          <div class="card mt-2" data-choose-proof-http></div>
+          <p class="warn-text mt-2" data-choose-proof-error role="alert" hidden></p>
+          <button class="full-width mt-2" data-choose-check>${tr("Check now")}</button>
+        </div>
         <p class="note mt-2" data-choose-held-hint hidden>${tr("Pick another name, or go back for a new suggestion.")}</p>
         ${setAside ? `<p class="note mt-2">${tr("This name has been set aside for you.")}</p>` : ""}
         <p class="warn-text mt-2" data-choose-problem role="alert" ${error ? "" : "hidden"}>${escapeHtml(error)}</p>
         ${free
           ? `<div class="row-2 mt-3"><button data-choose-free>${tr("Continue")}</button></div>`
-          : `<p class="note mt-2">${tr("Your own account name costs $10.")}</p>
+          : `<p class="note mt-2" data-choose-price>${tr("Your own account name costs $10.")}</p>
         <div class="row-2 mt-3">
           <button data-choose-pay>${tr("Pay $10")}</button>
           <button class="secondary" data-choose-voucher>${tr("Use a voucher")}</button>
@@ -155,6 +173,12 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
     const codeRow = overlay.querySelector("[data-choose-code-row]");
     const codeEl = overlay.querySelector("[data-choose-code]");
     const payButtons = [...overlay.querySelectorAll("[data-choose-pay], [data-choose-voucher], [data-choose-use], [data-choose-free]")];
+    const proveEl = overlay.querySelector("[data-choose-prove]");
+    const proofEl = overlay.querySelector("[data-choose-proof]");
+    const proofErrorEl = overlay.querySelector("[data-choose-proof-error]");
+    const checkEl = overlay.querySelector("[data-choose-check]");
+    const priceEl = overlay.querySelector("[data-choose-price]");
+    const payEl = overlay.querySelector("[data-choose-pay]");
     const ask = precheck ?? ((n) => precheckName(n, { fetch: (...a) => globalThis.fetch(...a) }, grant));
     // The answer for one name (name → promise), so Pay right after typing waits for the check already under way.
     const answers = new Map();
@@ -162,6 +186,10 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
     let held = null;
     let timer = null;
     let whyOpen = null;
+    // The dibs proof on this screen: the claim `.com` gave for `proving`, and the name proven.
+    let proving = null;
+    let claim = null;
+    let proven = null;
     // A refusal handed in (after a failed rename) stays until the name it is about changes.
     let errorFor = error ? String(initialName).trim().toLowerCase() : null;
     const close = (v) => {
@@ -176,14 +204,74 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
       if (ev.key === "Escape" && !whyOpen?.isConnected) { ev.preventDefault(); close(keepName ? { keep: true } : null); }
     };
     const name = () => String(nameEl.value ?? "").trim().toLowerCase();
+    const isProven = (n) => proven !== null && proven === n;
+    const showProofError = (text) => {
+      proofErrorEl.textContent = text ?? "";
+      proofErrorEl.hidden = !text;
+    };
     const setHeld = (n, body) => {
       held = body ? { name: n, body } : null;
+      const ok = !!held && isProven(n);
       statusRow.hidden = !held;
-      hintEl.hidden = !held || !!keepName;
-      statusEl.textContent = held ? heldStatusText(n, body) : "";
-      whyEl.hidden = !held || body.checked === false;
+      hintEl.hidden = !held || !!keepName || ok || canProveHold(n, body);
+      statusEl.textContent = !held ? "" : ok ? tr("You've proven you own {0}. This name costs $20.", `${n}.com`) : heldStatusText(n, body);
+      whyEl.hidden = !held || ok || body.checked === false;
       if (held) whyEl.setAttribute("aria-label", tr("Why is {0} held?", n));
-      for (const b of payButtons) b.disabled = !!held;
+      // Only at sign-up: before the account exists, or right after it opened (`prover`). Never for an older account.
+      const provable = !!held && !ok && (!!prover || !keepName) && canProveHold(n, body);
+      proveEl.hidden = !provable || proving === n;
+      if (provable) proveEl.textContent = tr("Prove you own {0}", `${n}.com`);
+      if (proving !== null && proving !== n) {
+        proving = null;
+        claim = null;
+        proofEl.hidden = true;
+        showProofError(null);
+      }
+      if (priceEl) priceEl.textContent = ok ? tr("You've proven you own {0}. This name costs $20.", `${n}.com`) : tr("Your own account name costs $10.");
+      if (priceEl) priceEl.hidden = ok;
+      if (payEl) payEl.textContent = ok ? tr("Pay $20") : tr("Pay $10");
+      for (const b of payButtons) b.disabled = !!held && !ok;
+    };
+    /** The code `.com` gave, in the two places it may go. */
+    const showClaim = (c) => {
+      const copy = (value, label) => `<button class="secondary" data-copy="${escapeHtml(value)}">${escapeHtml(label)}</button>`;
+      overlay.querySelector("[data-choose-proof-dns]").innerHTML = `
+        <p>${tr("<strong>Option 1 — DNS.</strong> Add a <code>TXT</code> record:")}</p>
+        <p class="mono">${tr("Name: {0}", escapeHtml(c.publishAt.dns.name))}</p>
+        <p class="mono" style="word-break:break-all">${tr("Value: {0}", escapeHtml(c.record))}</p>
+        <div class="row-2">${copy(c.publishAt.dns.name, tr("Copy name"))}${copy(c.record, tr("Copy value"))}</div>`;
+      overlay.querySelector("[data-choose-proof-http]").innerHTML = `
+        <p>${tr("<strong>Option 2 — a file on your website.</strong> Serve this text at")}</p>
+        <p class="mono" style="word-break:break-all">${escapeHtml(c.publishAt.https.url)}</p>
+        <div class="row-2">${copy(c.record, tr("Copy text"))}</div>`;
+      proofEl.hidden = false;
+    };
+    const markProven = (n) => {
+      proven = n;
+      proving = null;
+      claim = null;
+      proofEl.hidden = true;
+      showProofError(null);
+      if (held?.name === n) setHeld(n, held.body);
+    };
+    /** Prove you own <name>.com: before the account exists the screen closes for it; after, the proof runs here. */
+    const prove = async (n) => {
+      if (!prover) return close({ name: n, method: "dibs" });
+      proving = n;
+      proveEl.hidden = true;
+      showProofError(null);
+      try {
+        const c = await prover.start(n);
+        if (proving !== n) return;
+        if (c.verified) return markProven(n);
+        claim = c;
+        showClaim(c);
+      } catch (e) {
+        if (proving !== n) return;
+        proving = null;
+        if (held?.name === n) setHeld(n, held.body);
+        showProblem(dibsRefusalText(e, n) ?? humanError(e));
+      }
     };
     const showProblem = (text) => {
       problemEl.textContent = text ?? "";
@@ -233,7 +321,7 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
       const n = name();
       const a = await show(n);
       if (n !== name()) return;
-      if (a.state === "held" || a.state === "refused") return;
+      if (a.state === "refused" || (a.state === "held" && !isProven(n))) return;
       close(result(n));
     };
     // A pasted address keeps only the name (the prefix is shown, never typed). maxlength would cut a long paste
@@ -274,10 +362,33 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
       nameEl.blur();
       whyOpen = openHeldWhy(held.name, held.body, whyEl);
     });
+    proveEl.addEventListener("click", () => {
+      if (!held) return;
+      nameEl.blur();
+      void prove(held.name);
+    });
+    checkEl.addEventListener("click", async () => {
+      if (!claim || !prover) return;
+      const c = claim;
+      checkEl.disabled = true;
+      showProofError(null);
+      try {
+        const r = await prover.check(c);
+        if (claim === c && r?.verified) markProven(proving);
+      } catch (e) {
+        if (claim === c) showProofError(dibsRefusalText(e, proving) ?? humanError(e));
+      } finally {
+        checkEl.disabled = false;
+      }
+    });
+    overlay.addEventListener("click", (e) => {
+      const value = e.target?.getAttribute?.("data-copy");
+      if (value !== null && value !== undefined) navigator.clipboard?.writeText(value).then(() => toast(tr("Copied")), () => {});
+    });
     overlay.querySelector("[data-choose-free]")?.addEventListener("click", () => void submit((n) => ({ name: n, method: "grant" })));
     overlay.querySelector("[data-choose-pay]")?.addEventListener("click", () => void submit((n) => ({ name: n, method: "pay" })));
     overlay.querySelector("[data-choose-voucher]")?.addEventListener("click", () => {
-      if (held) return;
+      if (held && !isProven(held.name)) return;
       codeRow.hidden = false;
       codeEl.focus();
     });
@@ -291,7 +402,12 @@ export function inlineChooseOwnName({ initialName = "", error = "", keepName = "
     // Only an empty field takes focus (and so the keyboard): a name handed in is checked at once instead, so a
     // returned refusal or a hold stays in view.
     if (name()) {
-      if (check()) void show(name());
+      if (check()) {
+        void show(name()).then((a) => {
+          // Chosen before the account existed: the proof starts as soon as the screen shows the hold.
+          if (proveName && a?.state === "held" && name() === proveName && canProveHold(proveName, a.body)) void prove(proveName);
+        });
+      }
     } else {
       queueMicrotask(() => nameEl.focus({ preventScroll: true }));
     }
@@ -443,6 +559,15 @@ export async function liveChooseNameIo(session = getSession()) {
   };
 }
 
+/** The dibs calls for the account this browser just opened (signed with its key, under the name it has now). */
+export function liveDibsProver(session = getSession()) {
+  const irkPubHex = bytesToHex(session.irk.publicKey);
+  return {
+    start: (name) => startDibsClaim({ username: session.username, name, umk: session.umk, irkPubHex, signWithIrk }),
+    check: (claim) => verifyDibsClaim({ username: session.username, name: claim.name, nonce: claim.nonce, umk: session.umk, signWithIrk }),
+  };
+}
+
 /** Runs the choice with the live wiring; the admin root is closed again whatever happens. */
 export async function runChosenName(rec) {
   const io = await liveChooseNameIo();
@@ -470,9 +595,21 @@ export async function resumeChosenName() {
  * (`keepName` offers to keep the current name instead). Resolves to `{name}` (the account's name now) or
  * `{redirected: true}` (off to the card payment; the choice resumes after the unlock).
  */
-export async function finishChosenName(rec) {
+export async function finishChosenName(rec, { prover = null } = {}) {
   const kept = rec.suggested;
+  const dibs = () => prover ?? liveDibsProver();
   for (;;) {
+    if (rec.method === "dibs") {
+      // Prove you own <name>.com, chosen before the account existed: the proof runs now, on the same screen.
+      const proved = await inlineChooseOwnName({ initialName: rec.wanted, keepName: kept, proveName: rec.wanted, prover: dibs(), grant: rec.grant ?? null });
+      if (!proved || proved.keep) {
+        clearNameChoice();
+        if (!rec.existing) toast(tr("Account created — {0}", kept), "ok");
+        return { name: kept };
+      }
+      rec = { ...rec, wanted: proved.name, method: proved.method, code: proved.code, stage: "quote" };
+      saveNameChoice(rec);
+    }
     toast(tr("Setting up your account name…"));
     let out;
     try {
@@ -504,7 +641,7 @@ export async function finishChosenName(rec) {
     }
     if (out.fixable) {
       const free = !!rec.grant?.paid && rec.grant.name === rec.wanted;
-      const again = await inlineChooseOwnName({ initialName: rec.wanted, error: out.refusal, keepName: kept, setAside: !!rec.grant, free, grant: rec.grant ?? null });
+      const again = await inlineChooseOwnName({ initialName: rec.wanted, error: out.refusal, keepName: kept, setAside: !!rec.grant, free, grant: rec.grant ?? null, prover: rec.existing ? null : dibs() });
       if (again && !again.keep) {
         rec = { ...rec, wanted: again.name, method: again.method, code: again.code, stage: "quote" };
         saveNameChoice(rec);

@@ -3,7 +3,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#F4F1E8" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#14120D" media="(prefers-color-scheme: dark)">
-    <meta name="description" content="¿Tienes el .com? Reclama primero el nombre de Flagship que coincide: durante un año, quienes tienen el .com tienen prioridad.">
+    <meta name="description" content="¿Tienes el .com? Reclama el nombre de Flagship que coincide al crear tu cuenta: durante un año, quienes tienen el .com tienen prioridad.">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="stylesheet" href="/site.css">
@@ -28,7 +28,7 @@
 
     <main>
       <h1>¿Tienes el .com? Reclama tu nombre primero.</h1>
-      <p class="lede">Cada cuenta de Flagship empieza con un nombre aleatorio, y cualquiera puede cambiarlo por uno propio. Durante el primer año, un nombre que coincide con un dominio <code>.com</code> registrado queda reservado para quien controla ese dominio.</p>
+      <p class="lede">Eliges tu nombre de Flagship al crear tu cuenta: acepta el que te sugerimos o elige uno propio. Durante el primer año, un nombre que coincide con un <code>.com</code> registrado se reserva para quien controla ese dominio.</p>
       <p id="dibs-status" class="lede" aria-live="polite">Comprobando si la ventana de reserva está abierta…</p>
       <div id="dibs-messages" hidden="">
         <p data-dibs="open">La ventana de reserva está abierta hasta el <time data-date=""></time>.</p>
@@ -40,16 +40,18 @@
       <h2>Cómo funciona</h2>
       <ul class="bullets">
         <li><strong>Solo .com.</strong> Si controlas <code>acme.com</code>, puedes reclamar el nombre de Flagship <code>acme</code>. Otras terminaciones (.net, .org, dominios de país) no tienen ningún derecho especial.</li>
-        <li><strong>Demuéstralo una vez.</strong> En la app, ve a <em>Ajustes → Reclama tu nombre .com</em>. Recibirás un código corto para publicar en uno de estos dos lugares:<ul class="bullets">
+        <li><strong>Demuéstralo al registrarte.</strong> Al crear tu cuenta, elige <em>Elige tu propio nombre de cuenta</em> y escribe <code>acme</code>. Aparece como reservado para <code>acme.com</code>: toca <em>Demuestra que eres dueño de acme.com</em>. Recibirás un código corto para publicar en uno de estos dos lugares:<ul class="bullets">
             <li>un registro DNS <code>TXT</code> en <code>_flagship-claim.acme.com</code>, o</li>
             <li>un archivo de texto en <code>https://acme.com/.well-known/flagship-claim</code>.</li>
-          </ul>El código está ligado a la clave de tu cuenta, así que nadie más puede reutilizarlo.</li>
+          </ul>Luego toca <em>Comprobar ahora</em>. El código está ligado a la clave de tu nueva cuenta, así que nadie más puede reutilizarlo.</li>
         <li><strong>Gana la primera prueba.</strong> Si dos cuentas demuestran el mismo dominio, el nombre es para la primera prueba verificada. ¿Un caso especial? Escribe a <a href="mailto:support@flagshipserver.com">support@flagshipserver.com</a>.</li>
-        <li><strong>20 $, una sola vez.</strong> Reclamar un nombre reservado cuesta 20 $ (un cambio de nombre normal cuesta 10 $). Tus servidores pasan al nuevo nombre contigo.</li>
+        <li><strong>$20, una vez.</strong> Reclamar un nombre reservado cuesta $20 (cualquier otro nombre propio cuesta $10); se paga con tarjeta, con vales o con un código de vale.</li>
+        <li><strong>Solo al registrarte.</strong> El nombre de una cuenta se elige al crearla. Si ya tienes una cuenta, crea una nueva con ese nombre.</li>
       </ul>
+      <p><a href="https://webapp.flagshipserver.com/">Crea tu cuenta en la webapp</a>, o en la app de Flagship para iPhone, iPad o Android.</p>
 
       <h2>Para todos los demás</h2>
-      <p>Puedes comprar cualquier nombre que esté libre y no esté reservado para quien tiene un <code>.com</code>, en cualquier momento, también durante la ventana. Cuando termine el año, los nombres reservados quedan abiertos a todos, por orden de llegada.</p>
+      <p>Al crear tu cuenta, puedes tomar cualquier nombre libre que no esté reservado para quien tiene un <code>.com</code>, también durante el periodo de prioridad. Cuando termina el año, los nombres reservados quedan abiertos a todos: el primero que llega se lo queda.</p>
 
       <h2>Por qué</h2>
       <p>Los nombres en Flagship son tuyos para siempre: nunca recuperamos uno. Dar ventaja a quienes tienen el dominio significa que nadie puede quedarse con el nombre de una marca antes de que la marca haya oído hablar de nosotros, sin que tengamos que juzgar quién merece un nombre.</p>

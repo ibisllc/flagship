@@ -14,6 +14,8 @@ import {
   saveNameChoice,
   stripAddressPrefix,
   dibsPageUrl,
+  canProveHold,
+  dibsRefusalText,
   heldDomain,
   heldMailto,
   heldStatusText,
@@ -447,5 +449,67 @@ describe("the held-name precheck", () => {
     expect(dibsPageUrl("en")).toBe("https://flagshipserver.com/dibs");
     expect(dibsPageUrl("pt-BR")).toBe("https://flagshipserver.com/pt-br/dibs");
     expect(dibsPageUrl("zh-Hans")).toBe("https://flagshipserver.com/zh-hans/dibs");
+  });
+});
+
+describe("a held name proved at sign-up (.com dibs)", () => {
+  const dibsQuote = { available: true, kind: "dibs-claim", priceUsd: 20, units: 20 };
+
+  it("offers the proof only for a hold by the name's own .com that .com could check", () => {
+    expect(canProveHold("acme", { code: "dibs-held", domain: "acme.com" })).toBe(true);
+    expect(canProveHold("acme", { code: "dibs-held" })).toBe(true);
+    // Held by the de-hyphenated .com: a dibs claim is for the name as typed, so only a name grant lifts it.
+    expect(canProveHold("clou-dflare", { code: "dibs-held", domain: "cloudflare.com" })).toBe(false);
+    expect(canProveHold("acme", { code: "dibs-held", domain: "acme.com", checked: false })).toBe(false);
+    expect(canProveHold("", { code: "dibs-held" })).toBe(false);
+  });
+
+  it("a proof .com can't find yet, or one another account made first, reads as the app's own sentence", () => {
+    expect(dibsRefusalText({ code: "no-proof" }, "acme")).toBe("We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.");
+    expect(dibsRefusalText({ code: "proven-elsewhere" }, "acme")).toBe("Another account has already proven it owns acme.com.");
+    expect(dibsRefusalText({ code: "lookup-failed" }, "acme")).toBe("Couldn't check acme.com just now. Try again in a minute.");
+    expect(dibsRefusalText(new Error("network"), "acme")).toBeNull();
+  });
+
+  it("proved, a dibs voucher code pays the $20 claim and the account takes the name", async () => {
+    const h = harness({ quote: dibsQuote });
+    const out = await claimChosenName({ ...base, wanted: "acme", method: "code", code: "DIBS-CODE" }, h.io);
+    expect(out).toEqual({ ok: true, name: "acme" });
+    expect(h.bodies["/api/account/name-change"]).toMatchObject({ voucherCode: "DIBS-CODE", request: { oldUsername: "fresh-poppy", newUsername: "acme" } });
+    expect(h.io.buyPack).not.toHaveBeenCalled();
+  });
+
+  it("proved, Pay $20 buys two ten-voucher packs (one after the other lands) and twenty vouchers pay", async () => {
+    let wallet = 10;
+    const h = harness({ quote: dibsQuote });
+    h.io.takeVouchers = vi.fn(async (n: number) => Array.from({ length: Math.min(n, wallet) }, (_, i) => ({ k: "k", p: "p", n: `n${i}`, s: "s" })));
+    expect(await claimChosenName({ ...base, wanted: "acme", method: "pay" }, h.io)).toEqual({ redirected: true });
+    expect(loadNameChoice(h.storage)).toMatchObject({ stage: "paying", units: 20, packs: 1 });
+    // Back from the first pack: ten vouchers are not enough, so the second pack.
+    expect(await resumeNameChoice(h.io)).toEqual({ redirected: true });
+    expect(h.io.buyPack).toHaveBeenCalledTimes(2);
+    expect(h.io.buyPack).toHaveBeenLastCalledWith(10);
+    expect(loadNameChoice(h.storage)).toMatchObject({ stage: "paying", packs: 2 });
+    wallet = 20;
+    expect(await resumeNameChoice(h.io)).toEqual({ ok: true, name: "acme" });
+    expect(h.bodies["/api/account/name-change"].vouchers).toHaveLength(20);
+    expect(h.io.dropSpentVouchers).toHaveBeenCalledWith(Array.from({ length: 20 }, (_, i) => `nf-n${i}`));
+  });
+
+  it("without the proof the hold stays: refused before paying, fixable on the screen", async () => {
+    const h = harness({ quote: { available: false, code: "dibs-held", heldUntil: 5, domain: "acme.com" } });
+    const out = await claimChosenName({ ...base, wanted: "acme", method: "pay" }, h.io);
+    expect(out).toMatchObject({ ok: false, code: "dibs-held", fixable: true });
+    expect(h.io.buyPack).not.toHaveBeenCalled();
+  });
+
+  it("the owner's name grant lifts the hold on its own name and pays, with no proof", async () => {
+    const h = harness({ quote: { available: true, kind: "name-change", priceUsd: 0, paid: true } });
+    const grant = { name: "acme", code: "g".repeat(20), expiresAt: 9e15, paid: true };
+    const out = await claimChosenName({ ...base, wanted: "acme", method: "grant", grant }, h.io);
+    expect(out).toEqual({ ok: true, name: "acme" });
+    expect(h.bodies["/api/account/name-change/quote"].nameGrant).toEqual({ code: grant.code, expiresAt: grant.expiresAt });
+    expect(h.bodies["/api/account/name-change"].nameGrant).toEqual({ code: grant.code, expiresAt: grant.expiresAt });
+    expect(h.io.buyPack).not.toHaveBeenCalled();
   });
 });

@@ -6160,8 +6160,8 @@
       "blog/flagship-0-4.html"
     ]
   },
-  "s65e3d8599d": {
-    "en": "Own the .com? Claim the matching Flagship name first — for one year, .com holders have dibs.",
+  "sa7d17ddbce": {
+    "en": "Own the .com? Claim the matching Flagship name when you create your account — for one year, .com holders have dibs.",
     "kind": "attr",
     "ctx": "meta[content]",
     "pages": [
@@ -6184,8 +6184,8 @@
       "dibs.html"
     ]
   },
-  "se7be3faa30": {
-    "en": "Every Flagship account gets a random name to start with, and anyone can switch to a name of their own. For the first year, a name that matches a registered <1>.com</1> is held for whoever controls that domain.",
+  "s7f6b64d1ae": {
+    "en": "You choose your Flagship name when you create your account: take the one we suggest, or pick a name of your own. For the first year, a name that matches a registered <1>.com</1> is held for whoever controls that domain.",
     "kind": "text",
     "ctx": "p",
     "verbatim": [
@@ -6255,16 +6255,20 @@
       "dibs.html"
     ]
   },
-  "s3a15418c4e": {
-    "en": "<1>Prove it, once.</1> In the app, go to <2>Settings → Claim your .com name</2>. You'll get a short code to publish in one of two places:",
+  "s8b68651452": {
+    "en": "<1>Prove it when you sign up.</1> When you create your account, choose <2>Choose your own account name</2> and type <3>acme</3>. It shows as held for <4>acme.com</4>: tap <5>Prove you own acme.com</5>. You'll get a short code to publish in one of two places:",
     "kind": "text",
     "ctx": "li",
+    "verbatim": [
+      "acme",
+      "acme.com"
+    ],
     "pages": [
       "dibs.html"
     ]
   },
-  "s823882162e": {
-    "en": "The code is tied to your account's key, so nobody else can reuse it.",
+  "se9daf92635": {
+    "en": "Then tap <1>Check now</1>. The code is tied to your new account's key, so nobody else can reuse it.",
     "kind": "text",
     "ctx": "li",
     "pages": [
@@ -6302,10 +6306,26 @@
       "dibs.html"
     ]
   },
-  "s70cf8933b6": {
-    "en": "<1>$20, once.</1> Claiming a held name costs $20 (an ordinary name change is $10). Your servers move to the new name with you.",
+  "s799cf94f74": {
+    "en": "<1>$20, once.</1> Claiming a held name costs $20 (any other name of your own is $10), paid by card, with vouchers or with a voucher code.",
     "kind": "text",
     "ctx": "li",
+    "pages": [
+      "dibs.html"
+    ]
+  },
+  "sb079a5e83c": {
+    "en": "<1>Only at sign-up.</1> An account's name is chosen when it is created. If you already have an account, create a new one with the name.",
+    "kind": "text",
+    "ctx": "li",
+    "pages": [
+      "dibs.html"
+    ]
+  },
+  "see1ad5c96d": {
+    "en": "<1>Create your account in the webapp</1>, or in the Flagship app for iPhone, iPad or Android.",
+    "kind": "text",
+    "ctx": "p",
     "pages": [
       "dibs.html"
     ]
@@ -6318,8 +6338,8 @@
       "dibs.html"
     ]
   },
-  "sc5b4238d69": {
-    "en": "You can buy any name that's free and isn't held for a <1>.com</1> holder, any time — including during the window. When the year ends, held names open up to everyone, first come, first served.",
+  "s947c88635d": {
+    "en": "When you create your account, you can take any name that's free and isn't held for a <1>.com</1> holder, including during the window. When the year ends, held names open up to everyone, first come, first served.",
     "kind": "text",
     "ctx": "p",
     "verbatim": [

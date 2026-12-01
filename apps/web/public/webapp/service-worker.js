@@ -650,7 +650,9 @@
 //  v278: Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10): the backup policy's cluster choice
 //       and vault flag, their status, and restore from another server's copy or the vault (precaches lib/vault.js).
 //  v279: Plan → Flagship Vault: the vault's space, buying blocks from the balance and claiming the plan's included space.
-const SHELL_VERSION = "v279";
+//  v280: a name held for a .com holder is proved at sign-up, on the choose-name screen (Prove you own …, the code to
+//        publish, Check now, then the $20 claim); Settings' "Claim your .com name" row and Home's dibs notice are gone.
+const SHELL_VERSION = "v280";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -2559,8 +2559,6 @@
   "Free one up": "1つ解放",
   "Use default": "デフォルトを使う",
   "Replace voi.ci/{0}? It stops working now and can't be taken back.": "voi.ci/{0} を置き換えますか？すぐに使えなくなり、元に戻せません。",
-  "Own a .com? Claim the matching name": "「.com」をお持ちですか？同じ名前を確保しましょう",
-  "Until {0}, a name that matches a registered .com is held for whoever controls that domain.": "{0}まで、登録済みの .com と一致する名前は、そのドメインを管理する人のために確保されます。",
   "Claim your .com name": "「.com」の名前を確保",
   "The dibs window opens on {0}.": "優先期間は {0} に始まります。",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be taken as usual.": "優先期間は開いていないため、.com の所有者向けに確保されている名前はありません。空いている名前は通常どおり使えます。",
@@ -4247,5 +4245,11 @@
   "Add vault space?": "Vault の容量を追加しますか？",
   "This spends {0} from your prepaid balance.": "前払い残高から {0} が支払われます。",
   "Vault space added.": "Vault の容量を追加しました。",
-  "This month's included vault space is added.": "今月の付属 Vault 容量を追加しました。"
+  "This month's included vault space is added.": "今月の付属 Vault 容量を追加しました。",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "まだコードが見つかりません。DNS の変更には数分かかることがあります。少し待ってからもう一度「今すぐ確認」をタップしてください。",
+  "Another account has already proven it owns {0}.": "別のアカウントがすでに {0} の所有を証明しています。",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "このコードを次の 2 か所のどちらかに公開してから、「今すぐ確認」をタップしてください。コードはアカウントの鍵に結び付いているため、ほかの人は使えません。DNS の変更には数分かかることがあります。",
+  "You've proven you own {0}. This name costs $20.": "{0} の所有を証明しました。この名前は $20 です。",
+  "Prove you own {0}": "{0} の所有を証明する",
+  "Pay $20": "$20 を支払う"
 }

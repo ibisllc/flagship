@@ -1,5 +1,5 @@
-// Name dibs — claim the account name matching a .com you control
-// (docs/naming-recovery-and-name-change.md §7).
+// Name dibs — prove control of a .com (docs/naming-recovery-and-name-change.md §7). An account name is proved at
+// sign-up only (views/choose-name.js); a service's custom voi.ci name from its page (views/name-dibs.js).
 //
 // While the one-year window is open (GET /api/name-dibs/window), a name whose
 // `<name>.com` is registered is held for that domain's holder. The holder
@@ -13,17 +13,11 @@
 // pinned by the shared vectors (apps/web/tests/canonicalBytesVectors.test.ts).
 
 import { controlApex } from "./apex.js";
-import { announcementCard } from "./uikit.js";
-import { flagIcon } from "./icons.js";
-import { get as profileGet, set as profileSet } from "./profilesStore.js";
 
-import { tr } from "./i18n.js";
 const TAG_INITIATE = "flagship/name-dibs-initiate/v1";
 const TAG_VERIFY = "flagship/name-dibs-verify/v1";
 const enc = (s) => new TextEncoder().encode(s);
 
-export const DIBS_BANNER_ID = "home-dibs-banner";
-export const DIBS_PAGE_URL = "https://flagshipserver.com/dibs";
 
 /** @param {{username:string,name:string,irkPubHex:string,issuedAt:number}} r */
 export function canonicalDibsInitiateBytes({ username, name, irkPubHex, issuedAt }) {
@@ -68,7 +62,11 @@ async function post(path, payload, deps) {
     throw err(`network error: ${(e && e.message) || e}`);
   }
   const body = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw err((body && body.error) || `HTTP ${resp.status}`, resp.status);
+  if (!resp.ok) {
+    const e = err((body && body.error) || `HTTP ${resp.status}`, resp.status);
+    if (body && typeof body.code === "string") e.code = body.code;
+    throw e;
+  }
   return body;
 }
 
@@ -106,67 +104,6 @@ export async function verifyDibsClaim(args, deps = {}) {
   return post("/api/name-dibs/verify", { request, signature: toHex(sig), ...(args.kind === "link" ? { kind: "link" } : {}) }, deps);
 }
 
-/** Pure: show the Home dibs notice iff the window is open and this device
- *  hasn't dismissed it. */
-export function shouldShowDibsBanner({ window: w, dismissed } = {}) {
-  return !!(w && w.open) && dismissed !== "true";
-}
-
 export function formatDibsDate(ms) {
   return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-}
-
-/**
- * Render (or remove) the dismissible "Own a .com?" notice above the server
- * list. Fetches the window once per call; renders nothing when the window is
- * closed or the lookup fails. `onClaim` opens the in-app claim flow.
- */
-export async function renderDibsBanner({ onClaim, deps } = {}) {
-  let dismissed = null;
-  try {
-    dismissed = profileGet("dibsBannerDismissed");
-  } catch {
-    /* localStorage disabled — treat as not dismissed */
-  }
-  if (dismissed === "true") {
-    document.getElementById(DIBS_BANNER_ID)?.remove();
-    return;
-  }
-  let w = null;
-  try {
-    w = await fetchDibsWindow(deps);
-  } catch {
-    return;
-  }
-  const existing = document.getElementById(DIBS_BANNER_ID);
-  if (!shouldShowDibsBanner({ window: w, dismissed })) {
-    existing?.remove();
-    return;
-  }
-  if (existing) return;
-
-  const host = document.createElement("div");
-  host.id = DIBS_BANNER_ID;
-  host.innerHTML = announcementCard({
-    icon: flagIcon,
-    title: tr("Own a .com? Claim the matching name"),
-    message: tr("Until {0}, a name that matches a registered .com is held for whoever controls that domain.", formatDibsDate(w.end)),
-    ctaLabel: tr("Claim your .com name"),
-    dismissible: true,
-    tone: "teal",
-  });
-  const list = document.getElementById("servers-list");
-  list?.parentNode?.insertBefore(host, list);
-  host.querySelector("[data-ann-cta]")?.addEventListener("click", () => {
-    if (typeof onClaim === "function") onClaim();
-    else window.open(DIBS_PAGE_URL, "_blank", "noopener");
-  });
-  host.querySelector("[data-ann-dismiss]")?.addEventListener("click", () => {
-    try {
-      profileSet("dibsBannerDismissed", "true");
-    } catch {
-      /* worst case the notice shows again next time */
-    }
-    document.getElementById(DIBS_BANNER_ID)?.remove();
-  });
 }
