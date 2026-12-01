@@ -3600,29 +3600,9 @@
     "en": "or",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:126"
   },
-  "Sign in with your account name": {
-    "en": "Sign in with your account name",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:76"
-  },
   "Account name": {
     "en": "Account name",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:81"
-  },
-  "Signs in to the account with this name.": {
-    "en": "Signs in to the account with this name.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:111"
-  },
-  "The name you picked when you made the account.": {
-    "en": "The name you picked when you made the account.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:251"
-  },
-  "Join with a pairing code": {
-    "en": "Join with a pairing code",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:135"
-  },
-  "On a device of that account, open Settings → Trusted devices → Add a device.": {
-    "en": "On a device of that account, open Settings → Trusted devices → Add a device.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:138"
   },
   "Code or link": {
     "en": "Code or link",
@@ -3635,10 +3615,6 @@
   "Opens the camera to scan the other device's code.": {
     "en": "Opens the camera to scan the other device's code.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:154"
-  },
-  "Joins the account with this code or link.": {
-    "en": "Joins the account with this code or link.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:168"
   },
   "Scan a code": {
     "en": "Scan a code",
@@ -3656,25 +3632,9 @@
     "en": "Check the spelling, or go back and create a new account.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:266"
   },
-  "That's a pairing link, so we're joining with it.": {
-    "en": "That's a pairing link, so we're joining with it.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ConnectInput.swift:17"
-  },
-  "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": {
-    "en": "That isn't a pairing code. Paste the whole link from the other device, or scan its code.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ConnectInput.swift:18"
-  },
-  "That looks like an account name. Type it under Sign in with your account name.": {
-    "en": "That looks like an account name. Type it under Sign in with your account name.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ConnectInput.swift:19"
-  },
   "That link isn't a pairing link. Ask the other device to show a new code.": {
     "en": "That link isn't a pairing link. Ask the other device to show a new code.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ConnectInput.swift:20"
-  },
-  "Paste the pairing link, or scan the code.": {
-    "en": "Paste the pairing link, or scan the code.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ConnectInput.swift:21"
   },
   "Opening the secure channel…": {
     "en": "Opening the secure channel…",
@@ -18434,5 +18394,17 @@
   "The admin key went to the device that recovered it": {
     "en": "The admin key went to the device that recovered it",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift"
+  },
+  "Account name or pairing link": {
+    "en": "Account name or pairing link",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:67"
+  },
+  "Settings → Trusted devices → Add a device": {
+    "en": "Settings → Trusted devices → Add a device",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:128"
+  },
+  "Signs in to the account with this name, or joins it with this link.": {
+    "en": "Signs in to the account with this name, or joins it with this link.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:104"
   }
 }

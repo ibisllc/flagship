@@ -107,27 +107,28 @@ final class OnboardingSmokeTests: XCTestCase {
         add(shot)
     }
 
-    /// One page holds both halves: the account name above the "or", the
-    /// pairing code (scan + paste) below.
+    /// One field takes an account name or a pairing link; Scan a code sits
+    /// below the "or". There is no second code field.
     func test_connectPageHoldsSignInAndPairing() throws {
         let app = launchToConnectPage()
         XCTAssertTrue(app.textFields.matching(identifier: "connect-name-field").firstMatch.exists)
         XCTAssertTrue(app.buttons["connect-name-continue"].exists)
         XCTAssertTrue(app.otherElements["connect-or"].exists || app.staticTexts["connect-or"].exists)
+        XCTAssertTrue(app.staticTexts["Settings → Trusted devices → Add a device"].exists)
         XCTAssertTrue(app.buttons["connect-scan"].exists)
-        XCTAssertTrue(app.textFields.matching(identifier: "connect-pair-field").firstMatch.exists)
-        XCTAssertTrue(app.buttons["connect-pair-continue"].exists)
+        XCTAssertFalse(app.textFields.matching(identifier: "connect-pair-field").firstMatch.exists)
+        XCTAssertFalse(app.buttons["connect-pair-continue"].exists)
         gymShot(app, "connect-account")
 
-        // An account name in the code field gets a sentence, and no join.
-        let code = app.textFields.matching(identifier: "connect-pair-field").firstMatch
-        code.tap()
-        code.typeText("bright-maple")
-        app.buttons["connect-pair-continue"].tap()
-        XCTAssertTrue(app.staticTexts["That looks like an account name. Type it under Sign in with your account name."].waitForExistence(timeout: 5))
+        // A link that isn't a pairing link gets a sentence, and no join.
+        let field = app.textFields.matching(identifier: "connect-name-field").firstMatch
+        field.tap()
+        field.typeText("https://flagshipserver.com/share#s=1")
+        app.buttons["connect-name-continue"].tap()
+        XCTAssertTrue(app.staticTexts["That link isn't a pairing link. Ask the other device to show a new code."].waitForExistence(timeout: 5))
     }
 
-    /// The sign-in half: the mock directory's demo account opens the sandbox.
+    /// An account name: the mock directory's demo account opens the sandbox.
     func test_connectSignInWithAccountName() throws {
         let app = launchToConnectPage()
         let name = app.textFields.matching(identifier: "connect-name-field").firstMatch
@@ -142,7 +143,7 @@ final class OnboardingSmokeTests: XCTestCase {
         gymShot(app, "connect-demo-home")
     }
 
-    /// A pairing link pasted where the account name goes opens the join flow.
+    /// A pairing link pasted into the field opens the join flow.
     func test_connectPairingLinkInNameFieldOpensJoin() throws {
         let app = launchToConnectPage()
         let name = app.textFields.matching(identifier: "connect-name-field").firstMatch

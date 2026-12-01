@@ -36136,47 +36136,6 @@
         }
       }
     },
-    "Sign in with your account name": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inicia sesión con el nombre de tu cuenta"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connectez-vous avec le nom de votre compte"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit deinem Kontonamen anmelden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entre com o nome da sua conta"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウント名でサインイン"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用你的账户名登录"
-          }
-        }
-      }
-    },
     "Account name": {
       "extractionState": "manual",
       "localizations": {
@@ -36214,170 +36173,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "账户名"
-          }
-        }
-      }
-    },
-    "Signs in to the account with this name.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inicia sesión en la cuenta con este nombre."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connecte au compte portant ce nom."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meldet beim Konto mit diesem Namen an."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entra na conta com este nome."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この名前のアカウントにサインインします。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "登录使用此名称的账户。"
-          }
-        }
-      }
-    },
-    "The name you picked when you made the account.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El nombre que elegiste al crear la cuenta."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le nom que vous avez choisi en créant le compte."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Name, den du beim Erstellen des Kontos gewählt hast."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O nome que você escolheu ao criar a conta."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウント作成時に選んだ名前です。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你创建账户时选择的名称。"
-          }
-        }
-      }
-    },
-    "Join with a pairing code": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unirse con un código de vinculación"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rejoindre avec un code d’association"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit einem Kopplungscode beitreten"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entrar com um código de pareamento"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ペアリングコードで参加"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用配对码加入"
-          }
-        }
-      }
-    },
-    "On a device of that account, open Settings → Trusted devices → Add a device.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En un dispositivo de esa cuenta, abre Ajustes → Dispositivos de confianza → Añadir un dispositivo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sur un appareil de ce compte, ouvrez Réglages → Appareils de confiance → Ajouter un appareil."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffne auf einem Gerät dieses Kontos Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em um dispositivo dessa conta, abra Ajustes → Dispositivos confiáveis → Adicionar um dispositivo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "そのアカウントのデバイスで「設定」→「信頼済みデバイス」→「デバイスを追加」を開きます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在该账户的某台设备上，打开“设置”→“受信任的设备”→“添加设备”。"
           }
         }
       }
@@ -36501,47 +36296,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开相机以扫描另一台设备的代码。"
-          }
-        }
-      }
-    },
-    "Joins the account with this code or link.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se une a la cuenta con este código o enlace."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rejoint le compte avec ce code ou ce lien."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tritt dem Konto mit diesem Code oder Link bei."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entra na conta com este código ou link."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このコードまたはリンクでアカウントに参加します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用此代码或链接加入账户。"
           }
         }
       }
@@ -36710,129 +36464,6 @@
         }
       }
     },
-    "That's a pairing link, so we're joining with it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es un enlace de vinculación, así que nos unimos con él."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "C’est un lien d’association ; nous l’utilisons donc pour rejoindre."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das ist ein Kopplungslink, daher treten wir damit bei."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "É um link de pareamento, então vamos entrar com ele."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これはペアリングリンクなので、これを使って参加します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这是一个配对链接，所以我们用它来加入。"
-          }
-        }
-      }
-    },
-    "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eso no es un código de vinculación. Pega el enlace completo del otro dispositivo o escanea su código."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce n’est pas un code d’association. Collez le lien complet de l’autre appareil, ou scannez son code."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das ist kein Kopplungscode. Füge den ganzen Link vom anderen Gerät ein oder scanne dessen Code."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isso não é um código de pareamento. Cole o link completo do outro dispositivo ou leia o código dele."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これはペアリングコードではありません。もう一方のデバイスのリンク全体を貼り付けるか、そのコードをスキャンしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这不是配对码。请粘贴另一台设备上的完整链接，或扫描它的二维码。"
-          }
-        }
-      }
-    },
-    "That looks like an account name. Type it under Sign in with your account name.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parece un nombre de cuenta. Escríbelo en Iniciar sesión con el nombre de tu cuenta."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On dirait un nom de compte. Saisissez-le sous Se connecter avec le nom de votre compte."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das sieht nach einem Kontonamen aus. Gib ihn unter „Mit deinem Kontonamen anmelden“ ein."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parece um nome de conta. Digite-o em Entrar com o nome da sua conta."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウント名のようです。「アカウント名でサインイン」に入力してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这看起来像账户名。请在“使用账户名登录”中输入。"
-          }
-        }
-      }
-    },
     "That link isn't a pairing link. Ask the other device to show a new code.": {
       "extractionState": "manual",
       "localizations": {
@@ -36870,47 +36501,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "该链接不是配对链接。请让另一台设备显示新的代码。"
-          }
-        }
-      }
-    },
-    "Paste the pairing link, or scan the code.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pega el enlace de vinculación o escanea el código."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collez le lien d’association, ou scannez le code."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Füge den Kopplungslink ein oder scanne den Code."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cole o link de pareamento ou leia o código."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ペアリングリンクを貼り付けるか、コードをスキャンしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴配对链接，或扫描二维码。"
           }
         }
       }
@@ -177965,6 +177555,129 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理员密钥已交给恢复它的设备"
+          }
+        }
+      }
+    },
+    "Account name or pairing link": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre de la cuenta o enlace de vinculación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom du compte ou lien d’association"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontoname oder Kopplungslink"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome da conta ou link de pareamento"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウント名またはペアリングリンク"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账户名或配对链接"
+          }
+        }
+      }
+    },
+    "Settings → Trusted devices → Add a device": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes → Dispositivos de confianza → Añadir un dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages → Appareils de confiance → Ajouter un appareil"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes → Dispositivos confiáveis → Adicionar um dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」→「信頼済みデバイス」→「デバイスを追加」"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“设置”→“受信任的设备”→“添加设备”"
+          }
+        }
+      }
+    },
+    "Signs in to the account with this name, or joins it with this link.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión en la cuenta con este nombre o se une a ella con este enlace."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecte au compte portant ce nom, ou le rejoint avec ce lien."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meldet beim Konto mit diesem Namen an oder tritt ihm mit diesem Link bei."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra na conta com este nome ou entra nela com este link."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この名前のアカウントにサインインするか、このリンクでアカウントに参加します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录使用此名称的账户，或使用此链接加入账户。"
           }
         }
       }

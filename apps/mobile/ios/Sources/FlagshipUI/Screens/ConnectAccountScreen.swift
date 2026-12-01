@@ -2,28 +2,24 @@ import SwiftUI
 import FlagshipAPI
 import FlagshipCore
 
-/// "Connect to an existing account" — one page, both ways back in.
+/// "Connect to an existing account" — one field, both ways back in.
 ///
-///   - Sign in with your account name: the username-first Join. On submit a
-///     single preflight (`/api/account/resolve`, 200 always) branches:
+///   - An account name: the username-first Join. On submit a single
+///     preflight (`/api/account/resolve`, 200 always) branches:
 ///       demo         → the host attaches a new device + opens the sandbox;
 ///       unknown      → an inline "No Flagship account by that name" state;
 ///       single/multi → the host pushes the real login state machine.
-///   - Join with a pairing code: Scan a code (the in-app scanner) or paste the
-///     code or link the other device shows; either opens the incoming join.
+///   - A pairing link or code the other device shows opens the incoming join;
+///     Scan a code (below the "or") opens the in-app scanner.
 ///
-/// A pairing link pasted into the name field goes to join, with a note.
 /// See docs/login-and-account-redesign.md.
 public struct ConnectAccountScreen: View {
     @Environment(\.flagshipServerClient) private var server
     @Environment(\.sessionStore) private var sessionStore
-    @Environment(ToastCenter.self) private var toasts
     @Environment(\.colorScheme) private var scheme
     @State private var username: String = ""
-    @State private var code: String = ""
     @State private var vm: LoginViewModel?
     @State private var nameError: String?
-    @State private var codeError: String?
     @State private var demoPairError: String?
 
     var onDemo: (_ username: String, _ demoServer: DemoServerBlock?) -> Void
@@ -51,9 +47,9 @@ public struct ConnectAccountScreen: View {
                         .accessibilityAddTraits(.isHeader)
                         .padding(.top, FS.space.s4)
                         .accessibilityIdentifier("connect-account")
-                    signInSection(c)
+                    fieldSection(c)
                     orDivider(c)
-                    pairingSection(c)
+                    scanSection(c)
                 }
                 .padding(.horizontal, FS.space.s6)
                 .padding(.bottom, FS.space.s8)
@@ -68,17 +64,14 @@ public struct ConnectAccountScreen: View {
         }
     }
 
-    // MARK: - Sign in with your account name
+    // MARK: - Account name or pairing link
 
     @ViewBuilder
-    private func signInSection(_ c: FSColors) -> some View {
+    private func fieldSection(_ c: FSColors) -> some View {
         VStack(alignment: .leading, spacing: FS.space.s3) {
-            Text("Sign in with your account name")
-                .font(FS.font.h4())
-                .accessibilityAddTraits(.isHeader)
             FSField(
                 value: $username,
-                label: String(localized: "Account name"),
+                label: String(localized: "Account name or pairing link"),
                 placeholder: "bright-maple",
                 helper: nameHelper,
                 error: nameError,
@@ -108,7 +101,7 @@ public struct ConnectAccountScreen: View {
                 Task { await submitName() }
             }
             .accessibilityIdentifier("connect-name-continue")
-            .accessibilityHint("Signs in to the account with this name.")
+            .accessibilityHint("Signs in to the account with this name, or joins it with this link.")
         }
     }
 
@@ -127,15 +120,12 @@ public struct ConnectAccountScreen: View {
         .accessibilityIdentifier("connect-or")
     }
 
-    // MARK: - Join with a pairing code
+    // MARK: - Scan a code
 
     @ViewBuilder
-    private func pairingSection(_ c: FSColors) -> some View {
+    private func scanSection(_ c: FSColors) -> some View {
         VStack(alignment: .leading, spacing: FS.space.s3) {
-            Text("Join with a pairing code")
-                .font(FS.font.h4())
-                .accessibilityAddTraits(.isHeader)
-            Text("On a device of that account, open Settings → Trusted devices → Add a device.")
+            Text("Settings → Trusted devices → Add a device")
                 .font(FS.font.bodySm())
                 .foregroundColor(c.textMuted)
             Button {
@@ -152,44 +142,19 @@ public struct ConnectAccountScreen: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("connect-scan")
             .accessibilityHint("Opens the camera to scan the other device's code.")
-            FSField(
-                value: $code,
-                label: String(localized: "Code or link"),
-                placeholder: "https://flagshipserver.com/join?…",
-                error: codeError,
-                keyboard: .URL
-            )
-            .submitLabel(.join)
-            .onSubmit { submitCode() }
-            .accessibilityIdentifier("connect-pair-field")
-            .onChange(of: code) { _, _ in codeError = nil }
-            FSSecondaryButton(String(localized: "Join"), block: true, large: true) { submitCode() }
-                .accessibilityIdentifier("connect-pair-continue")
-                .accessibilityHint("Joins the account with this code or link.")
         }
     }
 
     // MARK: - Actions
 
-    private func submitCode() {
-        switch ConnectInput.readPairingField(code) {
-        case .none: codeError = ConnectInput.emptyCode
-        case .error(let msg): codeError = msg
-        case .join(let link):
-            codeError = nil
-            onJoin(link)
-        }
-    }
-
     private func submitName() async {
-        switch ConnectInput.readNameField(username) {
+        switch ConnectInput.readField(username) {
         case .none: return
         case .error(let msg):
             nameError = msg
             return
-        case .join(let link, let note):
+        case .join(let link):
             nameError = nil
-            toasts.info(note)
             onJoin(link)
             return
         case .signIn(let name):
@@ -248,7 +213,7 @@ public struct ConnectAccountScreen: View {
         switch vm?.phase {
         case .resolving: return "Checking…"
         case .failed(let msg): return msg
-        default: return String(localized: "The name you picked when you made the account.")
+        default: return nil
         }
     }
 

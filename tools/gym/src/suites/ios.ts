@@ -884,13 +884,13 @@ const OCTOBER: readonly Scenario[] = [
   ),
   iosTotal(
     "ios-connect-account-page",
-    "Welcome offers Create your account + one Connect to an existing account; the connect page holds sign-in by account name above an 'or' and the pairing code (scan + paste) below; a name in the code field gets a sentence (-smoke-onboarding).",
+    "Welcome offers Create your account + one Connect to an existing account; the connect page holds one field for an account name or pairing link above an 'or', and Scan a code below; a link that isn't a pairing link gets a sentence (-smoke-onboarding).",
     "FlagshipAppUITests/OnboardingSmokeTests/test_connectPageHoldsSignInAndPairing",
     {
       steps: [
         { kind: "tap", describe: "Connect to an existing account.", handle: "welcome-connect" },
-        { kind: "assert", describe: "Both halves.", handle: "connect-pair-field" },
-        { kind: "tap", describe: "Join with an account name typed as the code.", handle: "connect-pair-continue" },
+        { kind: "type", describe: "Paste a link that isn't a pairing link.", handle: "connect-name-field" },
+        { kind: "tap", describe: "Continue.", handle: "connect-name-continue" },
       ],
       assertions: [
         { describe: "Sign-in field", handle: "connect-name-field", expect: "present" },
@@ -916,7 +916,7 @@ const OCTOBER: readonly Scenario[] = [
   ),
   iosTotal(
     "ios-connect-link-to-join",
-    "A pairing link typed into the account-name field opens the join flow (-smoke-onboarding).",
+    "A pairing link pasted into the one field opens the join flow (-smoke-onboarding).",
     "FlagshipAppUITests/OnboardingSmokeTests/test_connectPairingLinkInNameFieldOpensJoin",
     {
       steps: [

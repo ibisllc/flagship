@@ -2,10 +2,11 @@ import Foundation
 import FlagshipAPI
 import FlagshipCore
 
-/// "Connect to an existing account": one page, two ways in. The account-name
-/// field signs in (resolve → recovery / demo); the code field joins through
-/// the pairing relay. Same rules as the webapp's `lib/connectAccount.js` and
-/// Android's `ConnectInput`. Pure: no UI, no network.
+/// "Connect to an existing account": one field takes an account name or a
+/// pairing link. A name signs in (resolve → recovery / demo); a pairing link
+/// or bare `sid=…&pk=…` code joins through the pairing relay. Same rules as
+/// the webapp's `lib/connectAccount.js` and Android's `ConnectInput`. Pure: no
+/// UI, no network.
 public enum ConnectInput: Equatable, Sendable {
     case empty
     /// A `/join` link (https or legacy `flagship://`) or a bare `sid=…&pk=…` code.
@@ -14,11 +15,7 @@ public enum ConnectInput: Equatable, Sendable {
     /// A link, but not a pairing link (or one missing its session).
     case badLink
 
-    public static let routedToJoin = String(localized: "That's a pairing link, so we're joining with it.")
-    public static let notACode = String(localized: "That isn't a pairing code. Paste the whole link from the other device, or scan its code.")
-    public static let nameInCode = String(localized: "That looks like an account name. Type it under Sign in with your account name.")
     public static let badLinkMessage = String(localized: "That link isn't a pairing link. Ask the other device to show a new code.")
-    public static let emptyCode = String(localized: "Paste the pairing link, or scan the code.")
 
     public static func classify(_ text: String) -> ConnectInput {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,42 +27,23 @@ public enum ConnectInput: Equatable, Sendable {
         return .name(name)
     }
 
-    public enum NameField: Equatable, Sendable {
+    public enum Field: Equatable, Sendable {
         case none
         case signIn(String)
-        case join(link: String, note: String)
-        case error(String)
-    }
-
-    /// The account-name field: a pasted pairing link goes to join, with a note.
-    public static func readNameField(_ text: String) -> NameField {
-        switch classify(text) {
-        case .empty: return .none
-        case .pairing(let link): return .join(link: link, note: routedToJoin)
-        case .badLink: return .error(badLinkMessage)
-        case .name(let n):
-            // The account-name format (D12): the specific line for what is wrong with it.
-            if let p = VoiciName.problem(n) { return .error(NameRuleText.problem(p)) }
-            return .signIn(n)
-        }
-    }
-
-    public enum PairingField: Equatable, Sendable {
-        case none
         case join(String)
         case error(String)
     }
 
-    /// The pairing field: only a pairing link or bare code joins.
-    public static func readPairingField(_ text: String) -> PairingField {
+    /// The one field: a name signs in, a pairing link or code joins.
+    public static func readField(_ text: String) -> Field {
         switch classify(text) {
         case .empty: return .none
         case .pairing(let link): return .join(link)
         case .badLink: return .error(badLinkMessage)
         case .name(let n):
-            return VoiciName.isValid(n)
-                ? .error(nameInCode)
-                : .error(notACode)
+            // The account-name format (D12): the specific line for what is wrong with it.
+            if let p = VoiciName.problem(n) { return .error(NameRuleText.problem(p)) }
+            return .signIn(n)
         }
     }
 
