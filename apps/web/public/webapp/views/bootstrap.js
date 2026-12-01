@@ -24,7 +24,7 @@ import {
   resolveAccount,
 } from "../lib/accountResolve.js";
 import { accessOptions } from "../lib/accountAccess.js";
-import { readNameField, readPairingField } from "../lib/connectAccount.js";
+import { CONNECT_BAD_LINK, readConnectField } from "../lib/connectAccount.js";
 import { loginRealAccount } from "../lib/loginTakeover.js";
 import { openAccount } from "../lib/openAccount.js";
 import { addProfile } from "../lib/profiles.js";
@@ -64,7 +64,7 @@ function showConnectPanel(open) {
   $("bootstrap-welcome")?.classList.toggle("hidden", open);
   $("bootstrap-connect-panel")?.classList.toggle("hidden", !open);
   setFieldError("connect-name-error", "");
-  setFieldError("connect-pair-error", "");
+  setFieldError("connect-scan-error", "");
   if (open) {
     void import("../qrScanner.js")
       .then(({ hasBarcodeDetector }) => $("connect-scan")?.classList.toggle("hidden", !hasBarcodeDetector()))
@@ -76,12 +76,11 @@ function showConnectPanel(open) {
   }
 }
 
-/** The pairing half: a pasted or scanned link (or bare `sid=…&pk=…`) joins. */
-async function handlePairing(text) {
-  const r = readPairingField(text ?? $("connect-pair-input")?.value);
-  if (r.action === "none") return setFieldError("connect-pair-error", tr("Paste the pairing link, or scan the code."));
-  if (r.action === "error") return setFieldError("connect-pair-error", r.error);
-  setFieldError("connect-pair-error", "");
+/** A scanned code joins when it is a pairing link (or bare `sid=…&pk=…`). */
+async function handleScanned(text) {
+  const r = readConnectField(text);
+  if (r.action !== "join") return setFieldError("connect-scan-error", r.action === "error" ? r.error : CONNECT_BAD_LINK);
+  setFieldError("connect-scan-error", "");
   stopConnectScan();
   const { enterJoin } = await import("./join.js");
   return enterJoin(r.link);
@@ -104,13 +103,13 @@ async function scanPairingCode() {
   btn.disabled = true;
   btn.textContent = tr("Scanning…");
   video.classList.remove("hidden");
-  setFieldError("connect-pair-error", "");
+  setFieldError("connect-scan-error", "");
   try {
     const { scanWithCamera } = await import("../qrScanner.js");
     const raw = String(await scanWithCamera(video, { timeoutMs: 30_000 }));
-    await handlePairing(raw);
+    await handleScanned(raw);
   } catch {
-    setFieldError("connect-pair-error", tr("Couldn't scan. Paste the pairing link instead."));
+    setFieldError("connect-scan-error", tr("Couldn't scan. Paste the pairing link instead."));
   } finally {
     stopConnectScan();
     btn.disabled = false;
@@ -121,12 +120,11 @@ async function scanPairingCode() {
 /** SIGN IN: resolve the typed username and branch on what the account IS —
  *  never a dead 404/"taken". Unknown → "no account by that name" (NOT sign-up;
  *  sign-up is the separate random path). Taken → the credential access options.
- *  A pairing link pasted here goes to join instead, with a note. */
+ *  A pairing link (or bare code) in the same field joins instead. */
 async function handleContinue() {
-  const field = readNameField($("bootstrap-username")?.value);
+  const field = readConnectField($("bootstrap-username")?.value);
   if (field.action === "join") {
     setFieldError("connect-name-error", "");
-    toast(field.note, "ok");
     const { enterJoin } = await import("./join.js");
     return enterJoin(field.link);
   }
@@ -390,8 +388,8 @@ async function dispatchAccess(id, resolution) {
       return enterRecovery();
     }
     case "scan": {
-      // The pairing half is on this same page.
-      const input = $("connect-pair-input");
+      // Joining by code is on this same page: the field takes the link, Scan a code reads it.
+      const input = $("bootstrap-username");
       input?.scrollIntoView?.({ block: "center", behavior: "smooth" });
       input?.focus();
       return;
@@ -494,14 +492,6 @@ export function initBootstrapView() {
     }
   });
   $("bootstrap-username")?.addEventListener("input", () => setFieldError("connect-name-error", ""));
-  $("connect-pair-continue")?.addEventListener("click", () => handlePairing());
-  $("connect-pair-input")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      handlePairing();
-    }
-  });
-  $("connect-pair-input")?.addEventListener("input", () => setFieldError("connect-pair-error", ""));
   $("connect-scan")?.addEventListener("click", scanPairingCode);
   // Every arrival on the cover (boot, sign-out, a new profile) starts at the
   // two choices; leaving it stops the camera.

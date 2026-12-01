@@ -304,10 +304,7 @@
   "Request failed: {0}": "Anfrage fehlgeschlagen: {0}",
   "The server named another server this page won't connect to": "Der Server hat einen anderen Server genannt, mit dem sich diese Seite nicht verbindet",
   "Connect to an existing account": "Mit einem bestehenden Konto verbinden",
-  "Sign in with your account name": "Mit deinem Kontonamen anmelden",
-  "The name you picked when you made the account.": "Der Name, den du beim Erstellen des Kontos gewählt hast.",
   "Join with a pairing code": "Mit einem Kopplungscode beitreten",
-  "On a device of that account, open Settings → Trusted devices → Add device.": "Öffne auf einem Gerät dieses Kontos Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen.",
   "That's a pairing link, so we're joining with it.": "Das ist ein Kopplungslink, daher treten wir damit bei.",
   "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": "Das ist kein Kopplungscode. Füge den ganzen Link vom anderen Gerät ein oder scanne dessen Code.",
   "That looks like an account name. Type it under Sign in with your account name.": "Das sieht nach einem Kontonamen aus. Gib ihn unter „Mit deinem Kontonamen anmelden“ ein.",
@@ -2036,7 +2033,6 @@
   "or": "oder",
   "Camera preview for the pairing code": "Kameravorschau für den Kopplungscode",
   "Code or link": "Code oder Link",
-  "Join": "Beitreten",
   "Flagship is locked": "Flagship ist gesperrt",
   "Unlock with passphrase instead": "Stattdessen mit Passphrase entsperren",
   "Choose a 4–6 digit PIN to quickly re-lock and unlock this browser. Your passphrase still works and is the real key — unlocking with it clears the PIN.": "Wähle eine 4–6-stellige PIN, um diesen Browser schnell zu sperren und zu entsperren. Deine Passphrase funktioniert weiterhin und ist der eigentliche Schlüssel – das Entsperren damit löscht die PIN.",
@@ -4269,5 +4265,7 @@
   "Add a profile": "Profil hinzufügen",
   "Sign in to another account, create one, or join one with a code.": "Melde dich bei einem anderen Konto an, erstelle eines oder tritt einem mit einem Code bei.",
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "Für die Wiederherstellung brauchst du deine Wiederherstellungs-Passphrase und deinen Passkey. Hat sich dein Kontoschlüssel seit der Einrichtung geändert, gilt eine Wartezeit von 3 Tagen.",
-  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "Der Codeschutz ergänzt die Wiederherstellung um einen Code aus einer Authentifizierungs-App. Das lohnt sich, wenn dieses Konto auf gemeinsam genutzten oder Firmengeräten verwendet wird."
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "Der Codeschutz ergänzt die Wiederherstellung um einen Code aus einer Authentifizierungs-App. Das lohnt sich, wenn dieses Konto auf gemeinsam genutzten oder Firmengeräten verwendet wird.",
+  "Account name or pairing link": "Kontoname oder Kopplungslink",
+  "Settings → Trusted devices → Add a device": "Einstellungen → Vertrauenswürdige Geräte → Gerät hinzufügen"
 }

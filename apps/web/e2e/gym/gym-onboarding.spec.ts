@@ -559,13 +559,13 @@ test.describe("gym webapp onboarding", () => {
     await expect(access).toContainText("No cloud recovery is set up on this account.");
     await shot(page, testInfo, "signin-access-options");
 
-    // The same page's pairing code: an account name there is refused in a
+    // The same field takes a pairing link: another link is refused in a
     // sentence; a pairing link opens the join screen.
-    await page.fill("#connect-pair-input", "harry");
-    await page.click("#connect-pair-continue");
-    await expect(page.locator("#connect-pair-error")).toContainText("looks like an account name");
-    await page.fill("#connect-pair-input", `https://flagshipserver.com/join?sid=${"ab".repeat(16)}&pk=${"cd".repeat(32)}`);
-    await page.click("#connect-pair-continue");
+    await page.fill("#bootstrap-username", "https://flagshipserver.com/share#s=1");
+    await page.click("#bootstrap-continue");
+    await expect(page.locator("#connect-name-error")).toContainText("isn't a pairing link");
+    await page.fill("#bootstrap-username", `https://flagshipserver.com/join?sid=${"ab".repeat(16)}&pk=${"cd".repeat(32)}`);
+    await page.click("#bootstrap-continue");
     await expect(page.locator("#view-join")).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("#join-confirm")).toBeDisabled();
 

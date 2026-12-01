@@ -166,22 +166,24 @@ test.describe("gym webapp", () => {
     await shot(page, testInfo, "lock-footer");
   });
 
-  test("gym webapp connect page holds sign-in and join with a pairing code", async ({
+  test("gym webapp connect page holds one field for an account name or pairing link", async ({
     page,
   }, testInfo) => {
     await coldLaunch(page);
     await page.getByTestId("welcome-connect").click();
     await expect(page.getByTestId("connect-account")).toBeVisible();
     await expect(page.getByTestId("connect-name-field")).toBeVisible();
+    await expect(page.getByTestId("connect-name-field")).toHaveAttribute("placeholder", "bright-maple");
     await expect(page.getByTestId("connect-name-continue")).toBeEnabled();
-    await expect(page.getByTestId("connect-pair-field")).toBeVisible();
-    await expect(page.getByTestId("connect-pair-continue")).toBeEnabled();
+    await expect(page.getByTestId("connect-pair-field")).toHaveCount(0);
+    await expect(page.getByTestId("connect-pair-continue")).toHaveCount(0);
     await expect(page.locator(".connect-or")).toBeVisible();
+    await expect(page.getByText("Settings → Trusted devices → Add a device", { exact: true })).toBeVisible();
     await shot(page, testInfo, "connect-account");
-    // Something that isn't a code, in the code field: a sentence, no join.
-    await page.getByTestId("connect-pair-field").fill("bright-maple");
-    await page.getByTestId("connect-pair-continue").click();
-    await expect(page.getByTestId("connect-pair-error")).toContainText("looks like an account name");
+    // A link that isn't a pairing link: a sentence, no join.
+    await page.getByTestId("connect-name-field").fill("https://flagshipserver.com/share#s=1");
+    await page.getByTestId("connect-name-continue").click();
+    await expect(page.getByTestId("connect-name-error")).toContainText("isn't a pairing link");
     await expect(page.locator("#view-bootstrap")).toBeVisible();
     // Back returns to the two choices.
     await page.getByTestId("connect-back").click();
@@ -195,7 +197,6 @@ test.describe("gym webapp", () => {
     await page.getByTestId("welcome-connect").click();
     await page.getByTestId("connect-name-field").fill(`https://flagshipserver.com/join?sid=gym123&pk=${"A".repeat(43)}`);
     await page.getByTestId("connect-name-continue").click();
-    await expect(page.locator("#toast")).toContainText("That's a pairing link", { timeout: 6_000 });
     await expect(page.locator("#view-join")).toBeVisible({ timeout: 10_000 });
     await shot(page, testInfo, "connect-link-to-join");
   });

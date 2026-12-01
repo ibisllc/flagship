@@ -60,21 +60,20 @@ const EVERY_MERGE: readonly Scenario[] = [
   ),
   web(
     "web-connect-account",
-    "Connect to an existing account is one page: sign in with the account name above an 'or', join with a pairing code (scan or paste) below; a name in the code field gets a sentence, Back returns to the two choices.",
-    "gym webapp connect page holds sign-in and join with a pairing code",
+    "Connect to an existing account is one page: one field for an account name or pairing link above an 'or', then Scan a code; a link that isn't a pairing link gets a sentence, Back returns to the two choices.",
+    "gym webapp connect page holds one field for an account name or pairing link",
     {
       steps: [
         { kind: "launch", describe: "Cold launch." },
         { kind: "tap", describe: "Connect to an existing account.", handle: "[data-testid=welcome-connect]" },
-        { kind: "assert", describe: "Both halves render.", handle: "[data-testid=connect-account]" },
-        { kind: "type", describe: "Type an account name in the code field.", handle: "[data-testid=connect-pair-field]" },
-        { kind: "tap", describe: "Join.", handle: "[data-testid=connect-pair-continue]" },
+        { kind: "assert", describe: "The page renders.", handle: "[data-testid=connect-account]" },
+        { kind: "type", describe: "Paste a link that isn't a pairing link.", handle: "[data-testid=connect-name-field]" },
+        { kind: "tap", describe: "Continue.", handle: "[data-testid=connect-name-continue]" },
         { kind: "tap", describe: "Back.", handle: "[data-testid=connect-back]" },
       ],
       assertions: [
-        { describe: "Account-name field", handle: "[data-testid=connect-name-field]", expect: "present" },
-        { describe: "Pairing field", handle: "[data-testid=connect-pair-field]", expect: "present" },
-        { describe: "Name-in-code sentence", handle: "[data-testid=connect-pair-error]", expect: "text", text: "looks like an account name" },
+        { describe: "Account name or pairing link field", handle: "[data-testid=connect-name-field]", expect: "present" },
+        { describe: "Not-a-pairing-link sentence", handle: "[data-testid=connect-name-error]", expect: "text", text: "isn't a pairing link" },
       ],
       screenshots: [shot("connect-account", "The connect page with both ways in.")],
       dimension: "D1",
@@ -101,7 +100,7 @@ const EVERY_MERGE: readonly Scenario[] = [
   ),
   web(
     "web-connect-link-to-join",
-    "A pairing link typed into the account-name field opens the join flow, with a one-line note.",
+    "A pairing link pasted into the one field opens the join flow.",
     "gym webapp pairing link typed as the account name opens the join flow",
     {
       steps: [
@@ -112,7 +111,6 @@ const EVERY_MERGE: readonly Scenario[] = [
         { kind: "assert", describe: "The join view opens.", handle: "#view-join" },
       ],
       assertions: [
-        { describe: "Routed-to-join note", handle: "#toast", expect: "text", text: "That's a pairing link" },
         { describe: "Join view present", handle: "#view-join", expect: "present" },
       ],
       screenshots: [shot("connect-link-to-join", "The join flow opened from the name field.")],

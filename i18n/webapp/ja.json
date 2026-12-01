@@ -304,10 +304,7 @@
   "Request failed: {0}": "リクエストに失敗しました：{0}",
   "The server named another server this page won't connect to": "サーバーが、このページが接続しない別のサーバーを指定しました",
   "Connect to an existing account": "既存のアカウントに接続",
-  "Sign in with your account name": "アカウント名でサインイン",
-  "The name you picked when you made the account.": "アカウント作成時に選んだ名前です。",
   "Join with a pairing code": "ペアリングコードで参加",
-  "On a device of that account, open Settings → Trusted devices → Add device.": "そのアカウントのデバイスで「設定」→「信頼済みデバイス」→「デバイスを追加」を開きます。",
   "That's a pairing link, so we're joining with it.": "これはペアリングリンクなので、これを使って参加します。",
   "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": "これはペアリングコードではありません。もう一方のデバイスのリンク全体を貼り付けるか、そのコードをスキャンしてください。",
   "That looks like an account name. Type it under Sign in with your account name.": "アカウント名のようです。「アカウント名でサインイン」に入力してください。",
@@ -2036,7 +2033,6 @@
   "or": "または",
   "Camera preview for the pairing code": "ペアリングコード用のカメラプレビュー",
   "Code or link": "コードまたはリンク",
-  "Join": "参加",
   "Flagship is locked": "Flagship はロックされています",
   "Unlock with passphrase instead": "代わりにパスフレーズでロック解除",
   "Choose a 4–6 digit PIN to quickly re-lock and unlock this browser. Your passphrase still works and is the real key — unlocking with it clears the PIN.": "このブラウザーをすばやくロック・ロック解除するための 4～6 桁の PIN を選んでください。パスフレーズも引き続き使え、そちらが本来のキーです。パスフレーズでロック解除すると PIN は消去されます。",
@@ -4269,5 +4265,7 @@
   "Add a profile": "プロフィールを追加",
   "Sign in to another account, create one, or join one with a code.": "別のアカウントにサインインするか、新しく作成するか、コードで参加します。",
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "リカバリーには、リカバリーパスフレーズとパスキーが必要です。設定後にアカウントキーが変わっている場合は、3 日間の待機があります。",
-  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。"
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "コード保護は、リカバリーに認証アプリのコードを加えます。このアカウントを共用のデバイスや会社のデバイスで使う場合に役立ちます。",
+  "Account name or pairing link": "アカウント名またはペアリングリンク",
+  "Settings → Trusted devices → Add a device": "「設定」→「信頼済みデバイス」→「デバイスを追加」"
 }

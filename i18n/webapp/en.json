@@ -1269,20 +1269,8 @@
     "en": "Connect to an existing account",
     "ctx": "webapp/index.html"
   },
-  "Sign in with your account name": {
-    "en": "Sign in with your account name",
-    "ctx": "webapp/index.html"
-  },
-  "The name you picked when you made the account.": {
-    "en": "The name you picked when you made the account.",
-    "ctx": "webapp/index.html"
-  },
   "Join with a pairing code": {
     "en": "Join with a pairing code",
-    "ctx": "webapp/index.html"
-  },
-  "On a device of that account, open Settings → Trusted devices → Add device.": {
-    "en": "On a device of that account, open Settings → Trusted devices → Add device.",
     "ctx": "webapp/index.html"
   },
   "That's a pairing link, so we're joining with it.": {
@@ -8310,15 +8298,6 @@
   },
   "Code or link": {
     "en": "Code or link",
-    "ctx": "webapp/index.html"
-  },
-  "https://flagshipserver.com/join?…": {
-    "en": "https://flagshipserver.com/join?…",
-    "ctx": "webapp/index.html",
-    "translatable": false
-  },
-  "Join": {
-    "en": "Join",
     "ctx": "webapp/index.html"
   },
   "Flagship is locked": {
@@ -17377,5 +17356,13 @@
   "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": {
     "en": "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.",
     "ctx": "webapp/views/account-security.js:257"
+  },
+  "Account name or pairing link": {
+    "en": "Account name or pairing link",
+    "ctx": "webapp/index.html"
+  },
+  "Settings → Trusted devices → Add a device": {
+    "en": "Settings → Trusted devices → Add a device",
+    "ctx": "webapp/index.html"
   }
 }

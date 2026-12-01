@@ -659,7 +659,9 @@
 //        under Advanced unless this browser holds an organisation seat (v284 is taken by another branch).
 //  v287: Code protection keeps the rate limiter's sentence instead of saying Flagship couldn't be reached
 //        (v286 is taken by another branch).
-const SHELL_VERSION = "v287";
+//  v289: Connect to an existing account takes an account name or a pairing link in one field (v288 is taken by
+//        another branch).
+const SHELL_VERSION = "v289";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

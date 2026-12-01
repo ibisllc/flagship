@@ -304,10 +304,7 @@
   "Request failed: {0}": "A solicitação falhou: {0}",
   "The server named another server this page won't connect to": "O servidor indicou outro servidor ao qual esta página não se conectará",
   "Connect to an existing account": "Conectar a uma conta existente",
-  "Sign in with your account name": "Entre com o nome da sua conta",
-  "The name you picked when you made the account.": "O nome que você escolheu ao criar a conta.",
   "Join with a pairing code": "Entrar com um código de pareamento",
-  "On a device of that account, open Settings → Trusted devices → Add device.": "Em um dispositivo dessa conta, abra Ajustes → Dispositivos confiáveis → Adicionar dispositivo.",
   "That's a pairing link, so we're joining with it.": "É um link de pareamento, então vamos entrar com ele.",
   "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": "Isso não é um código de pareamento. Cole o link completo do outro dispositivo ou leia o código dele.",
   "That looks like an account name. Type it under Sign in with your account name.": "Parece um nome de conta. Digite-o em Entrar com o nome da sua conta.",
@@ -2036,7 +2033,6 @@
   "or": "ou",
   "Camera preview for the pairing code": "Prévia da câmera para o código de pareamento",
   "Code or link": "Código ou link",
-  "Join": "Entrar",
   "Flagship is locked": "O Flagship está bloqueado",
   "Unlock with passphrase instead": "Desbloquear com a frase secreta",
   "Choose a 4–6 digit PIN to quickly re-lock and unlock this browser. Your passphrase still works and is the real key — unlocking with it clears the PIN.": "Escolha um PIN de 4 a 6 dígitos para bloquear e desbloquear este navegador rapidamente. Sua frase secreta continua funcionando e é a chave de verdade — desbloquear com ela apaga o PIN.",
@@ -4269,5 +4265,7 @@
   "Add a profile": "Adicionar um perfil",
   "Sign in to another account, create one, or join one with a code.": "Entre em outra conta, crie uma ou entre em uma com um código.",
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "A recuperação exige sua frase secreta de recuperação e sua chave de acesso. Se a chave da sua conta mudou desde a configuração, há uma espera de 3 dias.",
-  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "A proteção por código acrescenta à recuperação um código de um app autenticador. Vale a pena se esta conta é usada em dispositivos compartilhados ou da empresa."
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "A proteção por código acrescenta à recuperação um código de um app autenticador. Vale a pena se esta conta é usada em dispositivos compartilhados ou da empresa.",
+  "Account name or pairing link": "Nome da conta ou link de pareamento",
+  "Settings → Trusted devices → Add a device": "Ajustes → Dispositivos confiáveis → Adicionar um dispositivo"
 }

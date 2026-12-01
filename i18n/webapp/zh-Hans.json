@@ -304,10 +304,7 @@
   "Request failed: {0}": "请求失败：{0}",
   "The server named another server this page won't connect to": "服务器指定了此页面不会连接的另一台服务器",
   "Connect to an existing account": "连接到现有账户",
-  "Sign in with your account name": "使用你的账户名登录",
-  "The name you picked when you made the account.": "你创建账户时选择的名称。",
   "Join with a pairing code": "使用配对码加入",
-  "On a device of that account, open Settings → Trusted devices → Add device.": "在该账户的某台设备上，打开“设置”→“受信任的设备”→“添加设备”。",
   "That's a pairing link, so we're joining with it.": "这是一个配对链接，所以我们用它来加入。",
   "That isn't a pairing code. Paste the whole link from the other device, or scan its code.": "这不是配对码。请粘贴另一台设备上的完整链接，或扫描它的二维码。",
   "That looks like an account name. Type it under Sign in with your account name.": "这看起来像账户名。请在“使用账户名登录”中输入。",
@@ -2036,7 +2033,6 @@
   "or": "或",
   "Camera preview for the pairing code": "用于配对码的相机预览",
   "Code or link": "代码或链接",
-  "Join": "加入",
   "Flagship is locked": "Flagship 已锁定",
   "Unlock with passphrase instead": "改用密码短语解锁",
   "Choose a 4–6 digit PIN to quickly re-lock and unlock this browser. Your passphrase still works and is the real key — unlocking with it clears the PIN.": "选择一个 4–6 位的 PIN，用于快速锁定和解锁此浏览器。你的密码短语仍然有效，并且才是真正的密钥 — 用它解锁会清除 PIN。",
@@ -4269,5 +4265,7 @@
   "Add a profile": "添加配置文件",
   "Sign in to another account, create one, or join one with a code.": "登录另一个账户、创建一个，或用代码加入一个。",
   "Recovery needs your recovery passphrase and passkey. If your account key changed since you set it up, there's a 3-day wait.": "恢复需要你的恢复密码短语和通行密钥。如果设置之后你的账户密钥变过，需要等待 3 天。",
-  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。"
+  "Code protection adds a code from an authenticator app to recovery. It's worth it if this account is used on shared or company devices.": "代码保护会在恢复时额外要求验证器应用中的代码。如果这个账户在共用设备或公司设备上使用，就值得开启。",
+  "Account name or pairing link": "账户名或配对链接",
+  "Settings → Trusted devices → Add a device": "“设置”→“受信任的设备”→“添加设备”"
 }

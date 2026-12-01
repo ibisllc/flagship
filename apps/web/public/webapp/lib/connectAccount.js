@@ -1,23 +1,14 @@
-// "Connect to an existing account": one page, two ways in. The account-name
-// field signs in (resolve → recovery / demo); the code field joins through the
-// pairing relay. Same rules as iOS ConnectInput and Android ConnectInput.
-// Pure: no DOM, no network.
+// "Connect to an existing account": one field takes an account name or a
+// pairing link. A name signs in (resolve → recovery / demo); a pairing link or
+// bare `sid=…&pk=…` code joins through the pairing relay. Same rules as iOS
+// ConnectInput and Android ConnectInput. Pure: no DOM, no network.
 
 import { parseJoinLink } from "./crossDevicePairing.js";
 
 import { tr } from "./i18n.js";
-import { isValidName } from "./nameRules.js";
 export const CONNECT_TITLE = tr("Connect to an existing account");
-export const CONNECT_NAME_HEADING = tr("Sign in with your account name");
-export const CONNECT_NAME_HELPER = tr("The name you picked when you made the account.");
-export const CONNECT_PAIR_HEADING = tr("Join with a pairing code");
-export const CONNECT_PAIR_HELPER =
-  tr("On a device of that account, open Settings → Trusted devices → Add device.");
-export const CONNECT_ROUTED_TO_JOIN = tr("That's a pairing link, so we're joining with it.");
-export const CONNECT_NOT_A_CODE =
-  tr("That isn't a pairing code. Paste the whole link from the other device, or scan its code.");
-export const CONNECT_NAME_IN_CODE =
-  tr("That looks like an account name. Type it under Sign in with your account name.");
+export const CONNECT_FIELD_LABEL = tr("Account name or pairing link");
+export const CONNECT_PAIR_HELPER = tr("Settings → Trusted devices → Add a device");
 export const CONNECT_BAD_LINK =
   tr("That link isn't a pairing link. Ask the other device to show a new code.");
 
@@ -33,25 +24,13 @@ export function classifyConnectInput(text) {
   return { kind: "name", name: raw.replace(/^@/, "").toLowerCase() };
 }
 
-/** The account-name field: a pasted pairing link goes to join with a note. */
-export function readNameField(text) {
+/** The one field: a name signs in, a pairing link or code joins. */
+export function readConnectField(text) {
   const c = classifyConnectInput(text);
-  if (c.kind === "pairing") return { action: "join", link: c.link, note: CONNECT_ROUTED_TO_JOIN };
+  if (c.kind === "pairing") return { action: "join", link: c.link };
   if (c.kind === "bad-link") return { action: "error", error: CONNECT_BAD_LINK };
   if (c.kind === "empty") return { action: "none" };
   return { action: "sign-in", name: c.name };
-}
-
-/** The pairing field: only a pairing link or bare `sid=…&pk=…` code joins. */
-export function readPairingField(text) {
-  const c = classifyConnectInput(text);
-  if (c.kind === "pairing") return { action: "join", link: c.link };
-  if (c.kind === "empty") return { action: "none" };
-  if (c.kind === "name" && isValidName(c.name)) {
-    return { action: "error", error: CONNECT_NAME_IN_CODE };
-  }
-  if (c.kind === "bad-link") return { action: "error", error: CONNECT_BAD_LINK };
-  return { action: "error", error: CONNECT_NOT_A_CODE };
 }
 
 function looksLikeLink(raw) {
