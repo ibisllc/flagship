@@ -18286,10 +18286,6 @@
     "en": "Change your account name",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
   },
-  "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.": {
-    "en": "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChangeAccountName.swift"
-  },
   "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.": {
     "en": "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"

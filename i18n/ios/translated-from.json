@@ -4299,7 +4299,6 @@
   "A demo account can't change its name.": "0142f7c6e899",
   "The name change didn't go through. Your account keeps the name %@, and your %@ stays in your account as vouchers.": "fde630e75da4",
   "Change your account name": "42fb3e9d1b61",
-  "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.": "7369ab1eb21f",
   "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.": "50bf8c0bfd52",
   "This erases this device's account key from the Keychain and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it — your account and servers stay put.": "24b444b922ad",
   "This erases this device's account key and returns you to the start. Sign back in with your recovery passkey and your recovery passphrase to restore it. Your account and servers stay put.": "e0f0cfeb814b",

@@ -176452,47 +176452,6 @@
         }
       }
     },
-    "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta cuenta tiene una página de voi.ci, Mensajes o ajustes de servidor que, por ahora, solo Flagship en la web puede pasar a un nombre nuevo. Cambia el nombre allí, en un dispositivo que tenga tu clave de administrador."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce compte a une page voi.ci, des Messages ou des réglages de serveur que seul Flagship sur le web peut pour l’instant passer à un nouveau nom. Changez le nom là-bas, sur un appareil qui détient votre clé d’administrateur."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Konto hat eine voi.ci-Seite, Nachrichten oder Servereinstellungen, die vorerst nur Flagship im Web zu einem neuen Namen mitnehmen kann. Ändere den Namen dort, auf einem Gerät mit deinem Admin-Schlüssel."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta conta tem uma página no voi.ci, Mensagens ou configurações de servidor que, por enquanto, só o Flagship na web consegue levar para um novo nome. Mude o nome lá, em um dispositivo que tenha sua chave de administrador."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このアカウントには、今のところ Web 版の Flagship でしか新しい名前に移せない voi.ci ページ、メッセージ、またはサーバー設定があります。管理者キーを持つデバイスで、Web 版から名前を変更してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此账户有 voi.ci 页面、消息或服务器设置，目前只有网页版 Flagship 能把它们移到新名称。请在持有你的管理员密钥的设备上，通过网页版更改名称。"
-          }
-        }
-      }
-    },
     "Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %@.": {
       "extractionState": "manual",
       "localizations": {
