@@ -4337,5 +4337,9 @@
   "Back up admin key": "Fazer backup da chave de administrador",
   "Your cloud recovery doesn't hold an admin key.": "Sua recuperação na nuvem não guarda uma chave de administrador.",
   "Your admin key comes back after the waiting period. Trusted devices shows when.": "Sua chave de administrador volta depois do período de espera. Dispositivos confiáveis mostra quando.",
-  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Sua recuperação na nuvem guarda uma chave de administrador antiga. Peça a outro dispositivo administrador para adicionar este como administrador."
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Sua recuperação na nuvem guarda uma chave de administrador antiga. Peça a outro dispositivo administrador para adicionar este como administrador.",
+  "Changed the account key": "Trocou a chave da conta",
+  "An admin rejected a recovery of the admin key": "Um administrador recusou uma recuperação da chave de administrador",
+  "A recovery of the admin key was stopped": "Uma recuperação da chave de administrador foi interrompida",
+  "The admin key went to the device that recovered it": "A chave de administrador foi para o dispositivo que a recuperou"
 }

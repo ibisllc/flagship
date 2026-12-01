@@ -4337,5 +4337,9 @@
   "Back up admin key": "Admin-Schlüssel sichern",
   "Your cloud recovery doesn't hold an admin key.": "Deine Cloud-Wiederherstellung enthält keinen Admin-Schlüssel.",
   "Your admin key comes back after the waiting period. Trusted devices shows when.": "Dein Admin-Schlüssel kommt nach der Wartezeit zurück. Unter Vertrauenswürdige Geräte siehst du, wann.",
-  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Deine Cloud-Wiederherstellung enthält einen älteren Admin-Schlüssel. Bitte ein anderes Admin-Gerät, dieses Gerät als Admin hinzuzufügen."
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "Deine Cloud-Wiederherstellung enthält einen älteren Admin-Schlüssel. Bitte ein anderes Admin-Gerät, dieses Gerät als Admin hinzuzufügen.",
+  "Changed the account key": "Kontoschlüssel geändert",
+  "An admin rejected a recovery of the admin key": "Ein Admin hat eine Wiederherstellung des Admin-Schlüssels abgelehnt",
+  "A recovery of the admin key was stopped": "Eine Wiederherstellung des Admin-Schlüssels wurde gestoppt",
+  "The admin key went to the device that recovered it": "Der Admin-Schlüssel ging an das Gerät, das ihn wiederhergestellt hat"
 }

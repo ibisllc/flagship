@@ -4335,5 +4335,9 @@
   "Back up admin key": "备份管理员密钥",
   "Your cloud recovery doesn't hold an admin key.": "你的云恢复中没有管理员密钥。",
   "Your admin key comes back after the waiting period. Trusted devices shows when.": "等待期结束后，你的管理员密钥会回来。可在“受信任的设备”中查看时间。",
-  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。"
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "你的云恢复中是较旧的管理员密钥。请让另一台管理员设备把这台设备添加为管理员。",
+  "Changed the account key": "更改了账户密钥",
+  "An admin rejected a recovery of the admin key": "管理员拒绝了一次管理员密钥恢复",
+  "A recovery of the admin key was stopped": "一次管理员密钥恢复已停止",
+  "The admin key went to the device that recovered it": "管理员密钥已交给恢复它的设备"
 }

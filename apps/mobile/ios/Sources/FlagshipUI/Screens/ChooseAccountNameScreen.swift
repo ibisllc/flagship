@@ -193,7 +193,7 @@ public struct ChooseAccountNameScreen: View {
             codeFocused = false
             showsWhy = true
         } label: {
-            Text(HeldNameText.why).font(FS.font.bodySm().weight(.medium)).underline().foregroundColor(c.accent)
+            Text(HeldNameText.why).font(FS.font.bodySm().weight(.medium)).underline().foregroundColor(c.primary)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

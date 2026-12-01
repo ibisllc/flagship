@@ -4335,5 +4335,9 @@
   "Back up admin key": "管理者キーをバックアップ",
   "Your cloud recovery doesn't hold an admin key.": "クラウドリカバリーに管理者キーはありません。",
   "Your admin key comes back after the waiting period. Trusted devices shows when.": "管理者キーは待機期間のあとに戻ります。時期は「信頼済みデバイス」で確認できます。",
-  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。"
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "クラウドリカバリーにあるのは古い管理者キーです。別の管理者デバイスで、このデバイスを管理者として追加してください。",
+  "Changed the account key": "アカウントのキーを変更",
+  "An admin rejected a recovery of the admin key": "管理者が管理者キーのリカバリーを拒否しました",
+  "A recovery of the admin key was stopped": "管理者キーのリカバリーが中止されました",
+  "The admin key went to the device that recovered it": "管理者キーは取り戻したデバイスに渡りました"
 }

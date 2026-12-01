@@ -4331,5 +4331,9 @@
   "Back up admin key": "64d37a855c47",
   "Your cloud recovery doesn't hold an admin key.": "08995d5e22ca",
   "Your admin key comes back after the waiting period. Trusted devices shows when.": "084ca782c985",
-  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "751697bff450"
+  "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": "751697bff450",
+  "Changed the account key": "98fa3537b91e",
+  "An admin rejected a recovery of the admin key": "201f4f4ba02e",
+  "A recovery of the admin key was stopped": "a29b4c8fbfdf",
+  "The admin key went to the device that recovered it": "b77e4295e7b5"
 }

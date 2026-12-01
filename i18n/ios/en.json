@@ -18418,5 +18418,21 @@
   "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.": {
     "en": "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AdminKeyBackup.swift:82"
+  },
+  "Changed the account key": {
+    "en": "Changed the account key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift"
+  },
+  "An admin rejected a recovery of the admin key": {
+    "en": "An admin rejected a recovery of the admin key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift"
+  },
+  "A recovery of the admin key was stopped": {
+    "en": "A recovery of the admin key was stopped",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift"
+  },
+  "The admin key went to the device that recovered it": {
+    "en": "The admin key went to the device that recovered it",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift"
   }
 }
