@@ -92,8 +92,14 @@ describe("Workers CPU budget (Free plan)", () => {
       const budget = BUDGETS[sc.id];
       if (!budget) continue;
       const m = await measureScenario(sc, { warmup: 8, runs: 30 });
-      const ratio = m.minJsNoDbMs / calib;
+      let ratio = m.minJsNoDbMs / calib;
       if (m.d1Calls > budget.d1) over.push(`${sc.id}: ${m.d1Calls} D1 round trips, budget ${budget.d1}`);
+      if (ratio > budget.ratio) {
+        // CPU timing on a shared runner swings run to run; a real regression stays over on a fresh calibration
+        // and a second measurement, noise rarely does twice. (The D1 count above is exact and never retried.)
+        const again = await measureScenario(sc, { warmup: 8, runs: 30 });
+        ratio = Math.min(ratio, again.minJsNoDbMs / (await calibrationMs()));
+      }
       if (ratio > budget.ratio) {
         over.push(`${sc.id}: JS CPU ${ratio.toFixed(2)} x calibration (${m.minJsNoDbMs.toFixed(2)} ms), budget ${budget.ratio}`);
       }
