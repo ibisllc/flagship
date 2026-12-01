@@ -201,8 +201,9 @@ over once "let's start 0.5" is said.
      with Android; audio-only then camera on mid-call, camera flip, an app-placed call and a ring-back; stats show
      VP8 + Opus. Android: `check-aar` passes, no crash at `PeerConnectionFactory` init or reading the codec lists.
   3. All green: `tools/libwebrtc/pin-release.sh <run>`, merge the branch with the new pin, store builds with 0.5.
-  4. Webapp: `/welcome-day.png` and `/welcome-night.png` (1.5 MB precached per install; `index.html` `<picture>` and
-     the service worker's list) as WebP, PNG fallback optional, in the next signed shell.
+  4. ~~Webapp welcome art as WebP~~ done 2026-12-01 (shell v293, unsigned): `/welcome-day.webp` and
+     `/welcome-night.webp` at cwebp q95 like Android, no PNG fallback (every supported browser decodes WebP); 1.40 MB
+     to 0.23 MB precached per install. `scripts/welcome-art.test.ts` checks the WebP copies (CI installs dwebp).
   5. Later (not 0.5): VP9 compresses ~30-40 % better than VP8. Using it is a protocol change (the SDP check on three
      platforms, a VP9 clear-header rule in the frame crypto, vectors, VP8 kept for old apps) plus the build flag.
 

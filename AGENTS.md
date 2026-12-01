@@ -240,7 +240,7 @@ listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release 
 
 Built on `release/0.5` (worktree `~/flagship-0.5`); scope and state per item in `docs/release-0.5-list.md`, user-facing
 summary in `docs/release-notes/0.5.md`. **Production deploys from `release/0.5` are paused** until the owner confirms
-his account repair. Webapp shell on the branch: v291 (v290 is the marketplace branch's). Gates before 0.5 ships: the store listing runbook below, the
+his account repair. Webapp shell on the branch: v293 (v290 is the marketplace branch's, v292 the Chromebook PR's). Gates before 0.5 ships: the store listing runbook below, the
 call matrix on the shipping libwebrtc pin (`docs/runbooks/pre-0.5-call-codec-tests.md`), the live gym round (the
 `rename` group decides the Settings rename).
 
