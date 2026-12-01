@@ -167,7 +167,7 @@ describe("crossDevicePairing — /join link build + parse", () => {
   it("buildJoinLink emits the universal /join link with sid + pk", async () => {
     const { buildJoinLink } = await loadPairing();
     const link = buildJoinLink({ sid: "abc", pkB64u: "PK_b64u" });
-    expect(link).toBe("https://flagshipserver.com/join?sid=abc&pk=PK_b64u");
+    expect(link).toBe("https://flagshipserver.com/join#sid=abc&pk=PK_b64u");
   });
 
   it("parseJoinLink reads a full /join URL", async () => {
@@ -201,6 +201,16 @@ describe("crossDevicePairing — /join link build + parse", () => {
     // A stray ?sid= on some OTHER path must NOT hijack the boot.
     expect(joinLinkFromLocation({ pathname: "/", search: "?sid=S6&pk=K6" })).toBeNull();
     expect(joinLinkFromLocation({ pathname: "/join", search: "" })).toBeNull();
+    expect(joinLinkFromLocation({ pathname: "/join", search: "", hash: "#sid=S7&pk=K7" }))
+      .toEqual({ sid: "S7", pk: "K7" });
+  });
+
+  it("reads the shared relay-link vectors: the fragment form and the older query form", async () => {
+    const { buildJoinLink, parseJoinLink } = await loadPairing();
+    const v = JSON.parse(readFileSync(resolve(__dirname, "../../../test-vectors/relay-app-links.json"), "utf8"));
+    expect(buildJoinLink({ sid: v.sid, pkB64u: v.pk })).toBe(v.join.build);
+    for (const link of v.join.valid) expect(parseJoinLink(link), link).toEqual({ sid: v.sid, pk: v.pk });
+    for (const link of v.join.invalid) expect(parseJoinLink(link), link).toBeNull();
   });
 });
 
@@ -334,7 +344,7 @@ describe("crossDevicePairing — runAdminAddDevice (vouch + seal)", () => {
     });
 
     expect(out.outcome).toBe("sealed");
-    expect(joinLink).toBe("https://flagshipserver.com/join?sid=SID1&pk=ADMINPK");
+    expect(joinLink).toBe("https://flagshipserver.com/join#sid=SID1&pk=ADMINPK");
     expect(out.admit).toEqual({ username: "harry", deviceId: DEVICE_ID, newDevicePubHex: "ab".repeat(32), issuedAt: 7000 });
 
     // The sealed plaintext is { umkSeedHex, admit, admitSig } and the seed

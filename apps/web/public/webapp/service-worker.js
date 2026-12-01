@@ -661,7 +661,8 @@
 //        (v286 is taken by another branch).
 //  v289: Connect to an existing account takes an account name or a pairing link in one field (v288 is taken by
 //        another branch).
-const SHELL_VERSION = "v289";
+//  v291: The /join and /remote links carry their relay session in the fragment (v290 is taken by another branch).
+const SHELL_VERSION = "v291";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

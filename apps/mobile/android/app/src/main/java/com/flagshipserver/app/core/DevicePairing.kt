@@ -5,7 +5,7 @@
 // out-of-band: the admin shows a pairing QR; the collaborator scans it.
 // The QR carries a universal/app link
 //
-//     https://flagshipserver.com/join?sid=<relaySid>&pk=<adminX25519EphemeralPubB64u>
+//     https://flagshipserver.com/join#sid=<relaySid>&pk=<adminX25519EphemeralPubB64u>
 //
 // so the collaborator's NATIVE camera can open it straight into the app
 // (App Links), or they use the in-app scanner. The link alone is NOT
@@ -51,13 +51,15 @@ data class JoinLink(val sid: String, val adminPubKey: ByteArray) {
         fun build(sid: String, adminPubKey: ByteArray): String {
             require(adminPubKey.size == 32) { "admin pubkey must be 32 raw X25519 bytes" }
             val pk = Base64URL.encode(adminPubKey)
-            return "https://$HOST$PATH?sid=$sid&pk=$pk"
+            // The fragment: a browser never sends it to the control host.
+            return "https://$HOST$PATH#sid=$sid&pk=$pk"
         }
 
         /**
          * Parse a scanned QR / deeplink string into a [JoinLink].
          * Accepts:
-         *   https://flagshipserver.com/join?sid=<sid>&pk=<pkB64u>
+         *   https://flagshipserver.com/join#sid=<sid>&pk=<pkB64u>
+         *   https://flagshipserver.com/join?sid=<sid>&pk=<pkB64u> (before 0.5)
          *   flagship://join?sid=<sid>&pk=<pkB64u>
          *   sid=<sid>&pk=<pkB64u>
          *
@@ -72,8 +74,13 @@ data class JoinLink(val sid: String, val adminPubKey: ByteArray) {
             // so an unrelated URL with sid=/pk= query params can't be
             // mistaken for an invite.
             val query: String = when {
-                text.startsWith("https://$HOST$PATH") || text.startsWith("http://$HOST$PATH") ->
-                    text.substringAfter('?', "")
+                text.startsWith("https://$HOST$PATH") || text.startsWith("http://$HOST$PATH") ||
+                    text.startsWith("https://www.$HOST$PATH") -> {
+                    val rest = text.substring(text.indexOf(PATH) + PATH.length).removePrefix("/")
+                    if (rest.isNotEmpty() && rest[0] != '?' && rest[0] != '#') return null
+                    val fragment = rest.substringAfter('#', "")
+                    if ("sid=" in fragment) fragment else rest.substringBefore('#').substringAfter('?', "")
+                }
                 text.startsWith("flagship://join") ->
                     text.substringAfter('?', "")
                 "?" !in text && "=" in text && "sid=" in text ->

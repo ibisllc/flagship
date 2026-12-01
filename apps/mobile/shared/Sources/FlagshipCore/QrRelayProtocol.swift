@@ -66,14 +66,17 @@ public enum QrRelay {
         guard !text.isEmpty else { throw RelayError.malformedQrUrl("empty") }
         var s: String? = nil
         var k: String? = nil
-        if text.contains("?") {
+        if text.contains("?") || text.contains("#") {
             let normalized = text.hasPrefix("flagship://")
                 ? text.replacingOccurrences(of: "flagship://", with: "https://_/")
                 : text
             guard let comps = URLComponents(string: normalized) else {
                 throw RelayError.malformedQrUrl("could not parse")
             }
-            for q in comps.queryItems ?? [] {
+            // The fragment (the /remote link from 0.5 on) wins over the query.
+            var fragment = URLComponents()
+            fragment.percentEncodedQuery = comps.percentEncodedFragment
+            for q in (comps.queryItems ?? []) + (fragment.queryItems ?? []) {
                 if q.name == "s" { s = q.value }
                 if q.name == "k" { k = q.value }
             }

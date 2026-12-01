@@ -5,8 +5,8 @@ package com.flagshipserver.app.core
 
 import kotlinx.serialization.Serializable
 
-/** The remote page's QR (remote.<apex>): `https://flagshipserver.com/remote?s=<sid>&k=<pk>`
- *  (older pages: `flagship://remote?s=…&k=…`), a QR-relay session and the
+/** The remote page's QR (remote.<apex>): `https://flagshipserver.com/remote#s=<sid>&k=<pk>`
+ *  (older pages: `/remote?s=…&k=…` or `flagship://remote?s=…&k=…`), a QR-relay session and the
  *  browser's ephemeral X25519 key. Nothing in it names an account or a server;
  *  the phone picks the server. */
 object RemoteApprovalLink {

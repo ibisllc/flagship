@@ -18,7 +18,7 @@ class DevicePairingTest {
     @Test fun build_thenParse_roundTrips() {
         val pub = ByteArray(32) { (it + 1).toByte() }
         val url = JoinLink.build("sess-123", pub)
-        assertTrue(url.startsWith("https://flagshipserver.com/join?sid=sess-123&pk="))
+        assertTrue(url.startsWith("https://flagshipserver.com/join#sid=sess-123&pk="))
         val parsed = JoinLink.parse(url)
         assertEquals("sess-123", parsed?.sid)
         assertArrayEquals(pub, parsed?.adminPubKey)

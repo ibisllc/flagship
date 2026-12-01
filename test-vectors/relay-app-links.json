@@ -1,0 +1,35 @@
+{
+  "note": "The /join and /remote app links. Their relay session and key ride in the fragment, which a browser never sends to the control host; links minted before 0.5 carry them in the query and still parse. Read by the webapp, iOS and Android tests.",
+  "sid": "AQEBAQEBAQEBAQEBAQEBAQ",
+  "pk": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+  "join": {
+    "build": "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+    "valid": [
+      "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://flagshipserver.com/join?sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://www.flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "flagship://join?sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+    ],
+    "invalid": [
+      "https://flagshipserver.com/join#sid=AQEBAQEBAQEBAQEBAQEBAQ",
+      "https://flagshipserver.com/join?sid=AQEBAQEBAQEBAQEBAQEBAQ",
+      "https://flagshipserver.com/join",
+      "https://flagshipserver.com/share#sid=AQEBAQEBAQEBAQEBAQEBAQ&pk=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+    ]
+  },
+  "remote": {
+    "build": "https://flagshipserver.com/remote#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+    "valid": [
+      "https://flagshipserver.com/remote#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://flagshipserver.com/remote?s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://www.flagshipserver.com/remote#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "flagship://remote?s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+    ],
+    "invalid": [
+      "https://flagshipserver.com/remote#s=AQEBAQEBAQEBAQEBAQEBAQ",
+      "https://flagshipserver.com/remote#s=short&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://evil.example/remote#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "https://flagshipserver.com/pair-extension#s=AQEBAQEBAQEBAQEBAQEBAQ&k=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+    ]
+  }
+}

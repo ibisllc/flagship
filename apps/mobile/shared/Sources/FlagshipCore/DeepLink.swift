@@ -52,11 +52,11 @@ public enum DeepLink: Equatable, Sendable {
     /// scanned/deep-linked pairing QR. Routes into the add-profile
     /// pairing flow (the incoming/collaborator side). Reachable two
     /// ways: the in-app scanner, OR the native camera opening the
-    /// UNIVERSAL LINK `https://flagshipserver.com/join?sid=…&pk=…`
+    /// UNIVERSAL LINK `https://flagshipserver.com/join#sid=…&pk=…` (before 0.5: `?sid=…&pk=…`)
     /// (also the `flagship://join?…` custom-scheme form).
     case joinAccount(sid: String, pk: String)
 
-    /// The remote page's QR, `https://flagshipserver.com/remote?s=<sid>&k=<browser key>`
+    /// The remote page's QR, `https://flagshipserver.com/remote#s=<sid>&k=<browser key>` (before 0.5: the query)
     /// (older pages: `flagship://remote?s=&k=`): a QR-relay session the phone
     /// joins to seal a ticket to that browser. The browser extension's
     /// `https://flagshipserver.com/pair-extension?s=&k=` (`flagship://pair-extension?s=&k=`)
@@ -254,11 +254,8 @@ public enum DeepLink: Equatable, Sendable {
         if url.scheme == "https",
            (url.host == Endpoints.controlHost || url.host == "www.\(Endpoints.controlHost)"),
            url.path == "/join" {
-            let params = (URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems ?? [])
-                .reduce(into: [String: String]()) { acc, item in
-                    if let v = item.value { acc[item.name] = v }
-                }
+            // The fragment from 0.5 on; older links carry the query.
+            let params = fragmentOrQueryParams(url)
             if let sid = params["sid"], !sid.isEmpty,
                let pk = params["pk"], !pk.isEmpty {
                 return .joinAccount(sid: sid, pk: pk)

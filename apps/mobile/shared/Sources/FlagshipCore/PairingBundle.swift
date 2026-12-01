@@ -121,9 +121,9 @@ public struct PairingBundle: Codable, Equatable, Sendable {
 /// derivation. The pairing QR is a UNIVERSAL LINK so the incoming
 /// phone's native camera opens it straight into the app:
 ///
-///   https://flagshipserver.com/join?sid=<relaySid>&pk=<adminX25519PubB64u>
+///   https://flagshipserver.com/join#sid=<relaySid>&pk=<adminX25519PubB64u>
 ///
-/// The relay session id + the admin's EPHEMERAL X25519 public key ride
+/// (links from before 0.5 carry the same params in the query). The relay session id + the admin's EPHEMERAL X25519 public key ride
 /// the URL; the incoming device generates its own ephemeral X25519 key,
 /// computes the same shared secret, and both derive the SAS + AEAD key
 /// via the audited `QrRelay.deriveMaterial`.
@@ -135,15 +135,13 @@ public enum PairingQr {
     /// Build the universal-link QR string the admin renders.
     public static func joinUrl(sid: String, adminEphemeralPub: Data) -> String {
         let pk = Base64URL.encode(adminEphemeralPub)
-        var comps = URLComponents()
-        comps.scheme = "https"
-        comps.host = joinHost
-        comps.path = joinPath
-        comps.queryItems = [
+        // The fragment: a browser never sends it to the control host.
+        var form = URLComponents()
+        form.queryItems = [
             URLQueryItem(name: "sid", value: sid),
             URLQueryItem(name: "pk", value: pk),
         ]
-        return comps.url?.absoluteString ?? "https://\(joinHost)\(joinPath)?sid=\(sid)&pk=\(pk)"
+        return "https://\(joinHost)\(joinPath)#\(form.percentEncodedQuery ?? "sid=\(sid)&pk=\(pk)")"
     }
 
     /// Parsed contents of a `/join` pairing link.
@@ -167,7 +165,8 @@ public enum PairingQr {
     }
 
     /// Parse a scanned / deep-linked `/join` pairing URL. Accepts:
-    ///   - https://flagshipserver.com/join?sid=<sid>&pk=<pk>
+    ///   - https://flagshipserver.com/join#sid=<sid>&pk=<pk>
+    ///   - https://flagshipserver.com/join?sid=<sid>&pk=<pk> (before 0.5)
     ///   - flagship://join?sid=<sid>&pk=<pk>
     ///   - sid=<sid>&pk=<pk>
     public static func parseJoinUrl(_ raw: String) throws -> JoinSession {
@@ -175,14 +174,20 @@ public enum PairingQr {
         guard !text.isEmpty else { throw ParseError.malformed("empty") }
         var sid: String?
         var pk: String?
-        if text.contains("?") || text.lowercased().hasPrefix("http") || text.hasPrefix("flagship://") {
+        if text.contains("?") || text.contains("#") || text.lowercased().hasPrefix("http") || text.hasPrefix("flagship://") {
             let normalized = text.hasPrefix("flagship://")
                 ? text.replacingOccurrences(of: "flagship://", with: "https://_/")
                 : text
             guard let comps = URLComponents(string: normalized) else {
                 throw ParseError.malformed("could not parse")
             }
-            for q in comps.queryItems ?? [] {
+            if text.lowercased().hasPrefix("http"),
+               comps.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) != "join" {
+                throw ParseError.malformed("not a /join link")
+            }
+            var fragment = URLComponents()
+            fragment.percentEncodedQuery = comps.percentEncodedFragment
+            for q in (comps.queryItems ?? []) + (fragment.queryItems ?? []) {
                 if q.name == "sid" { sid = q.value }
                 if q.name == "pk" { pk = q.value }
             }

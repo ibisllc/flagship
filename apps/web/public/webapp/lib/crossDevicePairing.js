@@ -13,7 +13,7 @@
 //
 //   ADMIN (desktop, the QR generator + sender):
 //     - shows a pairing QR = the universal link
-//         https://flagshipserver.com/join?sid=<relaySid>&pk=<adminEphemeralPubB64u>
+//         https://flagshipserver.com/join#sid=<relaySid>&pk=<adminEphemeralPubB64u>
 //     - opens the relay as the sender, derives the SAS on peer connect,
 //       shows it; the admin confirms the codes match.
 //     - receives the incoming device's FRESH device pubkey, builds +
@@ -131,7 +131,7 @@ function defaultHexToBytes(hex) {
  * ───────────────────────────────────────────────────────────────────── */
 
 /** Build the pairing universal link the admin's QR encodes. The phone's
- *  native camera opens `https://flagshipserver.com/join?…` straight into
+ *  native camera opens `https://flagshipserver.com/join#…` straight into
  *  the app; the webapp router parses the same query (see {@link
  *  parseJoinLink}). `pk` is the admin's ephemeral X25519 pubkey
  *  (base64url) — the relay session's other endpoint.
@@ -140,7 +140,7 @@ function defaultHexToBytes(hex) {
  */
 export function buildJoinLink({ sid, pkB64u, baseUrl = APEX }) {
   if (!sid || !pkB64u) throw new Error("buildJoinLink: sid + pkB64u required");
-  return `${baseUrl}/join?sid=${encodeURIComponent(sid)}&pk=${encodeURIComponent(pkB64u)}`;
+  return `${baseUrl}/join#sid=${encodeURIComponent(sid)}&pk=${encodeURIComponent(pkB64u)}`;
 }
 
 /** Parse a /join link (or a raw `sid=…&pk=…` query, or the current
@@ -156,7 +156,7 @@ export function parseJoinLink(raw) {
   if (!text) return null;
   let sid, pk;
   try {
-    if (text.includes("?")) {
+    if (text.includes("?") || text.includes("#")) {
       const normalized = text.startsWith("flagship://")
         ? text.replace("flagship://", "https://_/")
         : text;
@@ -169,8 +169,10 @@ export function parseJoinLink(raw) {
         // below to still catch a pasted "sid=…&pk=…".
         return parseJoinQueryOnly(text);
       }
-      sid = u.searchParams.get("sid");
-      pk = u.searchParams.get("pk");
+      // The fragment (0.5 on); links minted before carry the query.
+      const hash = new URLSearchParams(u.hash.replace(/^#/, ""));
+      sid = hash.get("sid") || u.searchParams.get("sid");
+      pk = hash.get("pk") || u.searchParams.get("pk");
     } else {
       return parseJoinQueryOnly(text);
     }
@@ -184,7 +186,7 @@ export function parseJoinLink(raw) {
 function parseJoinQueryOnly(text) {
   if (!text.includes("=")) return null;
   try {
-    const sp = new URLSearchParams(text.replace(/^\?/, ""));
+    const sp = new URLSearchParams(text.replace(/^[?#]/, ""));
     const sid = sp.get("sid");
     const pk = sp.get("pk");
     if (!sid || !pk) return null;
@@ -207,9 +209,8 @@ export function joinLinkFromLocation(loc) {
   // query carries the session.
   const path = l.pathname ?? "";
   if (!/\/join\/?$/.test(path)) return null;
-  const search = l.search ?? "";
-  if (!search) return null;
-  return parseJoinQueryOnly(search);
+  const hash = (l.hash ?? "").replace(/^#/, "");
+  return (hash && parseJoinQueryOnly(hash)) || (l.search ? parseJoinQueryOnly(l.search) : null);
 }
 
 /* ─────────────────────────────────────────────────────────────────────

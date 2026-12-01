@@ -48,11 +48,10 @@ object QrRelay {
         if (text.isEmpty()) throw RelayError.MalformedQrUrl("empty")
         var s: String? = null
         var k: String? = null
-        if ("?" in text) {
-            val normalized = if (text.startsWith("flagship://"))
-                text.replace("flagship://", "https://_/")
-            else text
-            val query = normalized.substringAfter('?', "")
+        if ("?" in text || "#" in text) {
+            // The fragment (the /remote link from 0.5 on) wins over the query.
+            val fragment = text.substringAfter('#', "")
+            val query = if ("k=" in fragment) fragment else text.substringBefore('#').substringAfter('?', "")
             query.split('&').forEach { pair ->
                 val (key, value) = pair.split('=', limit = 2).let {
                     if (it.size == 2) it[0] to it[1] else it[0] to ""

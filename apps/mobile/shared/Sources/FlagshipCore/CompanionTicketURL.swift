@@ -75,8 +75,8 @@ public enum CompanionTicketURL {
 }
 
 /// The QR the remote page (`remote.flagshipserver.com`) shows:
-/// `https://flagshipserver.com/remote?s=<sid>&k=<browser X25519 key>` (older
-/// pages: `flagship://remote?s=&k=`). It names only a QR-relay session and the
+/// `https://flagshipserver.com/remote#s=<sid>&k=<browser X25519 key>` (older
+/// pages: `/remote?s=&k=` or `flagship://remote?s=&k=`). It names only a QR-relay session and the
 /// browser's ephemeral key, never an account or a server; the phone picks the
 /// server and seals a single-use ticket to the browser.
 public enum RemoteApprovalLink {

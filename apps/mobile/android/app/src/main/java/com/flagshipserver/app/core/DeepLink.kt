@@ -57,7 +57,7 @@ sealed interface DeepLink {
 
     /** Phase 3b — cross-device pairing. Opened when the collaborator's
      *  NATIVE camera (or the in-app scanner) follows the admin's pairing
-     *  QR / App-Links URL (https://flagshipserver.com/join?sid=…&pk=…).
+     *  QR / App-Links URL (https://flagshipserver.com/join#sid=…&pk=…; before 0.5 the query).
      *  Routes into the incoming add-profile join flow. Carries the raw
      *  join params; the host re-parses them into a [JoinLink]. */
     data class JoinDevice(val sid: String, val pk: String) : DeepLink
@@ -304,7 +304,9 @@ sealed interface DeepLink {
         }
 
         private fun parseHost(host: String, uri: Uri): DeepLink? {
-            if (host == "access" || host == "invite" || host == "backup-download") fragmentAsQuery(uri)?.let { return parseHost(host, it) }
+            if (host == "access" || host == "invite" || host == "backup-download" || host == "join") {
+                fragmentAsQuery(uri)?.let { return parseHost(host, it) }
+            }
             val params = uri.queryParameterNames.associateWith { uri.getQueryParameter(it) ?: "" }
             return when (host) {
                 // Back-compat: legacy `unlock-approve(s)` links (old pushes /

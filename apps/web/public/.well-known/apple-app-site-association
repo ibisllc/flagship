@@ -8,18 +8,10 @@
         "components": [
           {
             "/": "/join",
-            "?": {
-              "sid": "?*",
-              "pk": "?*"
-            },
-            "comment": "Add-a-device pairing. /join?sid=...&pk=... is the QR another device of the account shows; the camera opens it in the app (DeepLink.joinAccount) instead of the browser's open-in-app page."
+            "comment": "Add-a-device pairing. /join#sid=...&pk=... is the QR another device of the account shows (links from before 0.5 carry the same params in the query); the camera opens it in the app (DeepLink.joinAccount) instead of the browser's open-in-app page."
           },
           {
             "/": "/join/",
-            "?": {
-              "sid": "?*",
-              "pk": "?*"
-            },
             "comment": "Trailing-slash variant of the same add-a-device link."
           },
           {
@@ -27,7 +19,7 @@
             "?": {
               "o": "?*"
             },
-            "comment": "Transfer-a-box take-over offer. /transfer?o=<b64url> is the acquirer universal link — a phone Camera opening the giver's offer (or an in-app deep link). The OS routes it into the installed Flagship app so the take-over claim flow opens natively before Safari loads the webapp fallback."
+            "comment": "Transfer-a-box take-over offer. /transfer?o=<b64url> is the acquirer universal link \u2014 a phone Camera opening the giver's offer (or an in-app deep link). The OS routes it into the installed Flagship app so the take-over claim flow opens natively before Safari loads the webapp fallback."
           },
           {
             "/": "/transfer/",
@@ -54,18 +46,10 @@
           },
           {
             "/": "/remote",
-            "?": {
-              "s": "?*",
-              "k": "?*"
-            },
-            "comment": "Remote sign-in. remote.flagshipserver.com shows /remote?s=<sid>&k=<browser key> as a QR; the phone approves the browser."
+            "comment": "Remote sign-in. remote.flagshipserver.com shows /remote#s=<sid>&k=<browser key> as a QR (older pages: the query); the phone approves the browser."
           },
           {
             "/": "/remote/",
-            "?": {
-              "s": "?*",
-              "k": "?*"
-            },
             "comment": "Trailing-slash variant of the same remote sign-in link."
           },
           {
@@ -126,7 +110,7 @@
           },
           {
             "/": "/org-join",
-            "comment": "An organization's seat invitation, /org-join#o=<orgId>&s=<seatId>&k=<link key>; the key rides in the fragment and never reaches a server (docs/enterprise-accounts.md §7). The app opens OrgJoinScreen."
+            "comment": "An organization's seat invitation, /org-join#o=<orgId>&s=<seatId>&k=<link key>; the key rides in the fragment and never reaches a server (docs/enterprise-accounts.md \u00a77). The app opens OrgJoinScreen."
           },
           {
             "/": "/org-join/",

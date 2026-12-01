@@ -430,7 +430,7 @@ final class Phase3bPairingTests: XCTestCase {
     func test_pairingQr_joinUrl_buildParseRoundTrip() throws {
         let pub = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
         let url = PairingQr.joinUrl(sid: "sess-77", adminEphemeralPub: pub)
-        XCTAssertTrue(url.hasPrefix("https://flagshipserver.com/join?"))
+        XCTAssertTrue(url.hasPrefix("https://flagshipserver.com/join#"))
         let parsed = try PairingQr.parseJoinUrl(url)
         XCTAssertEqual(parsed.sid, "sess-77")
         XCTAssertEqual(parsed.adminPublicKey, pub)

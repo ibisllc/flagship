@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import {
   REMOTE_TICKET_KIND,
+  buildRemoteApprovalUrl,
   openRemoteRequest,
   parseRemoteTicket,
   remoteLandingFqdn,
@@ -84,14 +85,21 @@ async function open(opts: { confirmTimeoutMs?: number } = {}) {
     apex: APEX,
   });
   const ws = FakeSocket.last!;
-  const params = new URL(request.approvalUrl.replace("flagship://", "https://x/")).searchParams;
+  const params = new URLSearchParams(new URL(request.approvalUrl).hash.slice(1));
   return { request, ws, codes, sid: params.get("s")!, pk: params.get("k")! };
 }
+
+describe("remote: the QR link", () => {
+  it("carries the relay session in the fragment (shared vectors)", () => {
+    const v = JSON.parse(readFileSync(resolve(__dirname, "../../../test-vectors/relay-app-links.json"), "utf8"));
+    expect(buildRemoteApprovalUrl({ sid: v.sid, pkB64u: v.pk })).toBe(v.remote.build);
+  });
+});
 
 describe("remote: QR first", () => {
   it("shows a QR naming only a relay session and a browser key", async () => {
     const { request, ws, sid, pk } = await open();
-    expect(request.approvalUrl).toMatch(/^https:\/\/flagshipserver\.com\/remote\?s=[\w-]+&k=[\w-]+$/);
+    expect(request.approvalUrl).toMatch(/^https:\/\/flagshipserver\.com\/remote#s=[\w-]+&k=[\w-]+$/);
     expect(ws.url).toBe(`wss://flagshipserver.com/qr-pipe/${sid}?role=browser`);
     expect(Buffer.from(pk, "base64url")).toHaveLength(32);
     request.close();
