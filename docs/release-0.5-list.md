@@ -23,8 +23,8 @@ over once "let's start 0.5" is said.
    and the owner's opt-in for strangers on all three apps. Android's QUIC stack is the box's quinn through the NDK
    (owner, 2026-11-30; built 2026-11-30, doc §9.7: `rust/crates/flagship-overlay-ffi`, `QuinnQuicDialer`, kwik
    removed; about +1 MB download per phone). Needs a relay deploy, a `.com` deploy, an endorsed box release (with
-   `flagship-overlay` pinned), a `libwebrtc.yml` run recorded and pinned (`use-artifacts.sh --record`,
-   `pin-release.sh`) so the store build carries `libflagship_overlay_ffi.so`, and store builds; punched only in
+   `flagship-overlay` pinned), ~~a `libwebrtc.yml` run recorded and pinned so the store build carries
+   `libflagship_overlay_ffi.so`~~ (done 2026-11-30: `libwebrtc-157-46563525458`, `d0d6f47b3`), and store builds; punched only in
    user-space NAT tests and on the host JVM so far.
 2. ~~Business / Enterprise plan~~: moved into 0.4 (owner, 2026-11-17: "I meant putting the enterprise features in 0.4").
 3. **Cluster backup** (the owner's own servers back each other up, orchestrated by Flagship; a paid feature) and
@@ -47,21 +47,14 @@ over once "let's start 0.5" is said.
 5. **Turn the marketplace on** (owner, 2026-11-19: hidden in 0.4). It is in the code but switched off
    (`docs/runbooks/results/marketplace-findings-2026-11-19.md`). Before the switch: the listing security scanner
    (`scan_grade` ships NULL today; `MARKETPLACE_SCANNER_PUBKEY_HEX`), moderation and reporting (a report/flag on a
-   listing, a takedown path, App Review guideline 1.2 for user-generated content), and paid apps (in-app purchase on
-   iOS, guideline 3.1.1; Payments step 7 below). Then flip `"marketplace": true` in `release/version.json`, run
+   listing, a takedown path, App Review guideline 1.2 for user-generated content). **0.5 opens with free apps only**
+   (owner, 2026-11-30): paid apps are not a condition; their routes stay off behind `MARKETPLACE_PAID` (in-app purchase
+   on iOS, guideline 3.1.1, and creator payouts come later; Payments step 7 below). Then flip `"marketplace": true` in `release/version.json`, run
    `node scripts/check-versions.mjs --write`, set `MARKETPLACE = "on"` in both wrangler files, bring back the website's
    `/marketplace/` page and links from git history (removed in the `0.4/marketplace-off` website commit), flip the
    tests that expect its absence (they read the switch or say "0.4"), and ship new store builds.
 
-6. ~~**voi.ci posts: a capped server copy, older posts from the phone**~~ pulled into 0.4 (`0.4/posts-cap`, 2026-11-21). (owner, 2026-11-20). `.com` keeps only the
-   newest chunks of a page (a cap to choose, e.g. the newest 10 chunks = 200 posts). Chunks stay numbered 0..N, so a
-   visitor's browser sees which ones `.com` doesn't hold and asks the owner's phone for them: a signed request over the
-   same phone route calls use (`voi.ci/<user>` → the phone's bare name), answered with the chunk exactly as signed in
-   the index, so the browser checks it against the index as today. `.com` caches a fetched chunk by its SHA-256 (the
-   index pins it, so the cache can never serve a wrong one). Offline phone: "Older posts are on <name>'s phone, which
-   is offline right now." Needs a new index version (`chunk-<n>` stops being contiguous on `.com`, or the index lists
-   which chunks `.com` holds), phone code on all three apps, and the cap enforced by `.com` at publish with a
-   localized refusal. Not in 0.4: it needs a phone update, and 0.4's store builds are being made.
+6. ~~**voi.ci posts: a capped server copy, older posts from the phone**~~ pulled into 0.4 (`0.4/posts-cap`, 2026-11-21).
 7. **voi.ci comments and reposts** (owner, 2026-11-20). Roots already in 0.4: every post has a stable 32-hex id and a
    permalink (`voi.ci/<user>#p-<id>`). 0.5 design to write:
    - **Comments**: a post's comment stream is keyed by (owner, post id). Followers of a post subscribe to it (a
@@ -143,22 +136,23 @@ over once "let's start 0.5" is said.
   browser already re-mints every other device's grant under the new name, admin grants under the admin root, since
   C4 step 4 (`remintOtherDeviceGrants`); phones rename only at sign-up, alone on the account. So an admin phone that
   did not rename already carries as its admin device.)
-  1. `.com`: move the servers in the rename batch (every `server_domain` column, `routing.subdomain`, the
+  Steps 1-7 below are done (C4-C7); only the live gym run of `rename` is left, and it gates the Settings entry.
+  1. ~~`.com`: move the servers in the rename batch~~ (every `server_domain` column, `routing.subdomain`, the
      server-scoped `username` columns now listed as refused in `packages/storage/src/accountRename.ts`), with a
      schema-coverage test; a `server_renames` alias so the boot routes still find a box whose `/boot/server-domain`
      names the old host (or the box rewrites `/boot/server-domain` through privd); DNS needs nothing (root wildcard).
-  2. Records signed over a server name: boot-key bindings (the box re-signs under its STK), the server order (the
+  2. ~~Records signed over a server name~~: boot-key bindings (the box re-signs under its STK), the server order (the
      phone re-signs), serving policies and leases, direct names (fshp.app: new derived names), service aliases and
      app links (`appHome`), voi.ci named links' targets.
-  3. Phones: carry each box's key pin and session to `<server>.<new>`, answer the box's entitlement request for the
+  3. ~~Phones~~: carry each box's key pin and session to `<server>.<new>`, answer the box's entitlement request for the
      new canonical without a first-contact prompt when the STK matches the pinned one.
-  4. The renaming admin device: re-mint every other device's grant under the new name (today it re-mints only its
+  4. ~~The renaming admin device~~: re-mint every other device's grant under the new name (today it re-mints only its
      own, `settleRenamedAccount` / `LiveNameChoiceOps.settle` / `AccountRenameFinisher`).
-  5. Pages and Messages: re-sign the voi.ci index and Messages records under the new name, then drop those refusals;
+  5. ~~Pages and Messages~~: re-sign the voi.ci index and Messages records under the new name, then drop those refusals;
      quantum-safe: bind the account-irk / admin-root keys again under the new name and carry the policy chain.
-  6. Members: the box marks members who joined before the rename, the member list says "link changed", the apps
+  6. ~~Members~~: the box marks members who joined before the rename, the member list says "link changed", the apps
      offer "Send a new invite" (per member and all), copy through `i18n/`.
-  7. Lift `has-servers`, a gym group (rename with two boxes, one off), then the dibs page promise in all 7 languages.
+  7. ~~Lift `has-servers`, a gym group~~ (rename with two boxes, one off), then the dibs page promise in all 7 languages.
 
 - **Low-order Ed25519 keys, phase 2** (owner, 2026-11-24; external report, severity Low, defence in depth). Phase 1
   (backend, non-breaking) is on `main`: `edSync` refuses any key that is not canonical or is of small order
@@ -182,8 +176,8 @@ over once "let's start 0.5" is said.
      cofactorless equation (noble's `zip215: false` is still cofactored, so `edSync` checks it itself; WebCrypto stays
      the fast path). Vector `test-vectors/ed25519-strict/` (`tools/ed25519-strict-vectors.ts`): a mixed-order R that
      ZIP-215 accepts and the strict rule refuses; iOS (CryptoKit), Android (Tink) and the webapp's WebCrypto
-     `verifyEd25519` refuse it too (tests). Open: the webapp's noble sync path (`verifyEd25519Sync`, used by
-     `accountKeyRotation.js`, `accountKeyChange.js`, `rescue.js`, `voiciCore.js`) still accepts it. Proof of possession for the share-key attestation: skipped (low
+     `verifyEd25519` refuse it too (tests). ~~Open: the webapp's noble sync path (`verifyEd25519Sync`) still
+     accepts it~~ done (`2756cb34f`: the sync path is strict too). Proof of possession for the share-key attestation: skipped (low
      value: the request already needs the account's admin signature and the attestation names no account).
   7. ~~v2 `ClaimUsername`~~ done: `flagship/claim-username/v2|<username>|<irkPub>|<aidPub or empty>|<adminRootPub or
      empty>|<issuedAt>` (`usernameClaim.ts`, the claim in `POST /api/accounts`). `.com` takes v2 only (every 0.5
@@ -198,7 +192,8 @@ over once "let's start 0.5" is said.
   clear-header rule is VP8's), so VP9 and AV1 are dead weight. Branch `claude/friendly-goldberg-f0jbky` (`e7be6196e`):
   `tools/libwebrtc/gn-args.txt` drops VP9, libaom and dav1d (H.264 hardware stays); `apply-overlay.py` gains a
   NO_AV1 path for Android's AV1 JNI/jar targets; Android welcome art as WebP (1.49 to 0.14 MB); iOS `WelcomeArt`
-  lossy compression. CI run `45414303796`: webrtc-android green, webrtc-ios cancelled (re-dispatch).
+  lossy compression. Shipping pin: **`libwebrtc-157-46563525458`** (2026-11-30, `d0d6f47b3`): the same VP8/Opus-only
+  build plus Android's overlay QUIC library; it replaced the first shrink pin `libwebrtc-157-45414303796`.
   1. Size: `tools/libwebrtc/use-artifacts.sh <green run>`, release builds of both apps, per-ABI `.so` / framework
      size installed and download (App Thinning report, `bundletool get-size`) against 0.4. Under ~1.5 MB of download
      saved per platform: ask the owner whether to keep VP9.
@@ -254,10 +249,15 @@ over once "let's start 0.5" is said.
   `APP_IPHONE_DUO` (03c91d730). Render it with the 0.5 build, together with slide 08's title.
 
 - **SHIP BLOCKER: a real-device call matrix on the VP8/Opus-only libwebrtc.** release/0.5 pins
-  `libwebrtc-157-45414303796` (`d1f7bbbbdc`, the app-shrink build), but no device call has run on it. Before 0.5 ships:
-  iPhone ↔ Android, each ↔ a browser (voi.ci), over Wi-Fi and cellular, audio both ways, plus video offered and
-  declined. If any fails, re-pin `libwebrtc-157-44099203173` for 0.5.
-- **`/remote` and `/join` carry their relay parameters in the fragment** (external report, 2026-11-28; main makes the
+  `libwebrtc-157-46563525458` (`d0d6f47b3`: the app-shrink build plus Android's overlay QUIC library), and the full
+  matrix has not run on it (row 1 passed on the earlier shrink build). Before 0.5 ships: iPhone ↔ Android, each ↔ a
+  browser (voi.ci), over Wi-Fi and cellular, audio both ways, plus video offered and declined
+  (`docs/runbooks/pre-0.5-call-codec-tests.md`). If any fails, the fallback `libwebrtc-157-44099203173` (0.4's) would
+  also drop Android's `libflagship_overlay_ffi.so`, so Android's direct UDP path goes with it unless a new run carries
+  both.
+- ~~**`/remote` and `/join` carry their relay parameters in the fragment**~~ done 2026-12-01 (webapp shell v291, iOS,
+  Android; the AASA claims both paths without a query; vectors `test-vectors/relay-app-links.json`, TS, webapp,
+  Swift, Kotlin; the query form still parses). (external report, 2026-11-28; main makes the
   remote browser confirm the 6-digit code before it takes a ticket). `buildRemoteApprovalUrl` and the `/join` link
   (`crossDevicePairing.js`) still put `s`/`k` and `sid`/`pk` in the query, while `/share`, `/invite-accept` and
   `/access` use `appLinkFragmentUrl`. Move both to the fragment; the webapp, iOS (`DeepLink.swift`, which reads `/join`
@@ -304,16 +304,15 @@ over once "let's start 0.5" is said.
   webapp). Order: the endorsed box release that sends it, then the enforcing `.com`, with the store builds. Open: a
   phone member seat whose session holds no UMK reads nothing until unlocked; the webapp keeps tokens in memory only
   (a reload mints again).
-  - **Org invite: link-key proof for read + accept, and withdraw** (found 2026-11-27). Today only the offer is
-    encrypted under the link key `k`, so an accept needs no proof that the joiner holds the link. Derive
-    `offerKey = HKDF(k, "flagship/org-invite-offer/v1")` and an invite key from `HKDF(k, "flagship/org-invite-key/v1")`
-    (Ed25519 plus an ML-DSA half, as accepts are hybrid); `inviteKeyPub` joins `OrgSeatInvite`'s canonical bytes.
-    `GET invites/<seat>` needs a fresh invite-key signature over `flagship/org-invite-read/v1|orgId|seatId|issuedAt`
-    (±5 min; missing or wrong → 404, as for no invite). The accept carries an invite-key signature over
-    `canonicalOrgSeatAccept`, stored and shown in `/seats` so admin clients and connector boxes verify it too. Keep
-    the SAS code. New admin-signed withdraw (deletes the invite and any unadmitted accept, logged). Vectors TS, Swift,
-    Kotlin, webapp (derivation, read proof, accept proof, negatives); clients webapp `orgJoin`/`orgSeat`, iOS and
-    Android `OrgClient`/join/org view models. Pending invites are re-sent after 0.5.
+- **Org invite: link-key proof for read + accept, and withdraw** (found 2026-11-27). **Built on `release/0.5`.** The
+  link key `k` derives `offerKey = HKDF(k, "flagship/org-invite-offer/v1")` and a hybrid invite key from
+  `HKDF(k, "flagship/org-invite-key/v1")`; `inviteKeyPub` is in `OrgSeatInvite`'s canonical bytes. `GET invites/<seat>`
+  needs a fresh invite-key signature (`flagship/org-invite-read/v1`, ±5 min; else 404 as for no invite); the accept
+  carries an invite-key signature over `canonicalOrgSeatAccept`, stored and served in `/seats`, checked by `.com`
+  (accept and grant), admin clients and the connector box. SAS kept; a mismatch says someone else accepted. New
+  admin-signed withdraw (`flagship/org-invite-withdraw/v1`, deletes the invite and any unadmitted accept, logged).
+  Vectors `test-vectors/org-invite-key` (TS, Swift, Kotlin, webapp). Pending invites from before 0.5 stop working:
+  re-send after 0.5 (release notes).
 - **Org founder-removal and recovery notices are observed by `.com`** (external report, 2026-11-27; main refuses
   those entries until then, `6dd5a89b0`). The notice is a ceremony keyed by its body hash, opened at least `wait`
   before the append by `.com`'s `openedAt`; the veto window is `[openedAt, openedAt + wait)`; a new `OrgChainOptions`
@@ -341,7 +340,7 @@ over once "let's start 0.5" is said.
   box name the client signs for and posts to (`appAccountZone`; TLS proves it, never a link parameter): knock and
   invite links always name the box's `flagship.services` name, so fshp.app, voi.ci and custom domains land on one zone
   and an org app scopes to the org; a name off the data apex gets no id. A stable key isn't possible (the AID rotates
-  in 0.5); a rename with servers (not built) must re-invite. Decision and rationale: `docs/service-access-gating.md`
+  in 0.5); a rename with servers (built in 0.5, step 6 of the rename item) marks members and re-invites them. Decision and rationale: `docs/service-access-gating.md`
   "Per-app identity"; vectors `test-vectors/app-account-id` (TS, webapp, Swift, Kotlin). Box unchanged. Members
   re-join through a fresh invite (release notes). Ships with the store builds and the webapp.
 
@@ -451,8 +450,8 @@ over once "let's start 0.5" is said.
   up admin key", both on the existing passkey (never a new one). Account security: the button dims on a non-admin
   device, the single-device badge names the recovery passphrase and passkey, code protection sits under Advanced
   unless the phone or browser holds an organisation seat (webapp shell **v285**). No `.com`, D1 or box change; needs
-  store builds. Left: the webapp's recovery page doesn't yet report a failed admin-key import or settle the device
-  (it registers as before, f186ba2f4); a recovery whose admin key could not be restored registers a new member device
+  store builds. The webapp does the same since 2026-12-01 (`lib/recoveredDevice.js`: keep, adopt, or register once, no
+  admin-root re-key yet; a failed admin-key import retries once, then says so with Try again). Left: a recovery whose admin key could not be restored registers a new member device
   and leaves the old entry in Trusted devices until removed (it is not taken back later); the owner's own phone,
   whose old key slot an older build left behind, adopts its entry by that key on the next unlock. Not run on a
   device. **Follow-up (needs new protocol):** let an org admin require code protection for members. Code protection
@@ -557,12 +556,3 @@ over once "let's start 0.5" is said.
 - ~~Push registration race~~ done in 0.4 (`473e674e7`, D1 **0157**: one row per account, device, platform and token; `put` lands on the existing row). Push registration race: two rows for the same device and token, 13 ms apart (FCM onNewToken and the Settings switch registering together). Dedupe on (device, platform, token) in `.com` (`handlePushRegister`) or serialise in the app.
 - From the Play session (2026-11-21): restrict the Gemini API keys Google Cloud flagged; decide whether to exclude Android TV again; look at Play's bundle size warning. (New screenshots and the store name: `docs/runbooks/post-0.4-store-listing.md`.)
 - Release testing gap: no test answered a call on a RELEASE build (R8 stripped org.jni_zero: every answer crashed). Add a release-build call smoke to the native gym, and a check that the dex keeps every class the AAR's native code looks up. **Dex check done (2026-11-30, Chromebook):** `check-release-clean.sh` `check_jni` fails when a class a release `.so` names (FindClass or class-loader names, and every `Java_…` native binding) is missing from the release dex; it catches the 0.4 `org.jni_zero` strip. Left: the release-build call smoke on an emulator (CI builds release APKs but the emulator gym runs debug).
-- **Org invite: link-key proof for read + accept, and withdraw** (found 2026-11-27). **Built on `release/0.5`.** The
-  link key `k` derives `offerKey = HKDF(k, "flagship/org-invite-offer/v1")` and a hybrid invite key from
-  `HKDF(k, "flagship/org-invite-key/v1")`; `inviteKeyPub` is in `OrgSeatInvite`'s canonical bytes. `GET invites/<seat>`
-  needs a fresh invite-key signature (`flagship/org-invite-read/v1`, ±5 min; else 404 as for no invite); the accept
-  carries an invite-key signature over `canonicalOrgSeatAccept`, stored and served in `/seats`, checked by `.com`
-  (accept and grant), admin clients and the connector box. SAS kept; a mismatch says someone else accepted. New
-  admin-signed withdraw (`flagship/org-invite-withdraw/v1`, deletes the invite and any unadmitted accept, logged).
-  Vectors `test-vectors/org-invite-key` (TS, Swift, Kotlin, webapp). Pending invites from before 0.5 stop working:
-  re-send after 0.5 (release notes).
