@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import com.flagshipserver.app.core.fsString
 import com.flagshipserver.app.R
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
@@ -122,6 +123,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(nav: NavController) {
     val app = LocalAppState.current
+    val renameUser by app.currentUser.collectAsState()
     val privacy = LocalPrivacySettings.current
     val themeMode = privacy?.themeMode?.collectAsState()?.value ?: ThemeMode.AUTO
     val server = LocalFlagshipServerClient.current
@@ -246,6 +248,19 @@ fun SettingsScreen(nav: NavController) {
                     onClick = { nav.navigate("account-security") },
                     testTag = "settings-open-account-security",
                 ),
+            ) + (
+                // Paid and destructive (core/ChangeAccountName.kt): an admin device only, behind the release switch.
+                if (com.flagshipserver.app.core.AccountNameChoice.ops != null &&
+                    com.flagshipserver.app.core.AccountRenameText.canChange(Keystore.hasAdminRoot(), isDemoAccount)
+                ) listOf(
+                    FSSettingsRowData(
+                        icon = Icons.Outlined.Edit,
+                        title = stringResource(R.string.account_rename_entry),
+                        subtitle = renameUser.orEmpty(),
+                        onClick = { nav.navigate("change-account-name") },
+                        testTag = "settings-change-account-name",
+                    ),
+                ) else emptyList()
             ) + (if (voiciPage.username.isNotEmpty()) listOf(
                 FSSettingsRowData(
                     icon = Icons.Outlined.Public,

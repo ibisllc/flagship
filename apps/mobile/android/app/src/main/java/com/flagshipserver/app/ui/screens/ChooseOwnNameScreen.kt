@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -62,6 +63,7 @@ import com.flagshipserver.app.core.UserErrorText
 import com.flagshipserver.app.core.VoiciName
 import com.flagshipserver.app.core.fsString
 import com.flagshipserver.app.ui.components.FSField
+import com.flagshipserver.app.ui.components.FSDangerButton
 import com.flagshipserver.app.ui.components.FSGhostButton
 import com.flagshipserver.app.ui.components.FSPrimaryButton
 import com.flagshipserver.app.ui.components.FSSecondaryButton
@@ -78,11 +80,15 @@ object NameChoiceCopy {
         NameChoiceNotice.CodeUsed -> FSStrings.get(R.string.choose_name_code_used)
         is NameChoiceNotice.PaymentCancelled -> FSStrings.get(R.string.choose_name_payment_cancelled, n.kept)
         is NameChoiceNotice.PaymentFailed -> FSStrings.get(R.string.choose_name_payment_failed, n.kept)
-        is NameChoiceNotice.FailedVouchers -> FSStrings.get(R.string.choose_name_failed_vouchers, n.kept)
+        is NameChoiceNotice.FailedVouchers -> FSStrings.get(R.string.choose_name_failed_vouchers, n.kept, "$" + n.units)
         is NameChoiceNotice.FailedCode -> FSStrings.get(R.string.choose_name_failed_code, n.kept)
         NameChoiceNotice.GrantExpired -> FSStrings.get(R.string.choose_name_grant_expired)
         NameChoiceNotice.GrantInvalid -> FSStrings.get(R.string.choose_name_grant_invalid)
         is NameChoiceNotice.CreateFailed -> UserErrorText.of(n.error, FSStrings.get(R.string.couldnt_open_your_account_try_again))
+        is NameChoiceNotice.Cooldown -> FSStrings.get(R.string.choose_name_cooldown, n.kept)
+        NameChoiceNotice.Demo -> FSStrings.get(R.string.choose_name_demo)
+        is NameChoiceNotice.DraftsPending -> FSStrings.get(R.string.choose_name_drafts_pending, n.kept)
+        NameChoiceNotice.UseWebapp -> FSStrings.get(R.string.account_rename_use_webapp)
     }
 
     /** Why a start or check of the dibs proof failed. */
@@ -138,9 +144,13 @@ fun ChooseOwnNameScreen(
     onBack: () -> Unit,
     /** The pause after typing before `.com` is asked about the name. */
     precheckDelayMs: Long = 600,
+    /** Settings → "Change your account name" ([suggested] is the account's name; core/ChangeAccountName.kt). */
+    settings: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val flow = remember(suggested) { ChooseNameFlow(suggested, ops, grant = grant) }
+    val flow = remember(suggested) { ChooseNameFlow(suggested, ops, grant = grant, settings = settings) }
+    val warningAccepted by flow.warningAccepted.collectAsState()
+    var confirm by remember { mutableStateOf("") }
     val phase by flow.phase.collectAsState()
     val notice by flow.notice.collectAsState()
     val account by flow.account.collectAsState()
@@ -189,7 +199,7 @@ fun ChooseOwnNameScreen(
             .semantics { contentDescription = "choose-own-name" },
         verticalArrangement = Arrangement.spacedBy(FS.space.s5),
     ) {
-        Text(stringResource(R.string.choose_name_action), color = FS.colors.text, style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(if (settings) R.string.account_rename_entry else R.string.choose_name_action), color = FS.colors.text, style = MaterialTheme.typography.headlineMedium)
         val done = phase as? ChooseNameFlow.Phase.Done
         if (done != null) {
             Text(fsString(R.string.choose_name_done, done.name), color = FS.colors.text, style = MaterialTheme.typography.bodyLarge)
@@ -199,6 +209,26 @@ fun ChooseOwnNameScreen(
                 block = true,
                 large = true,
             )
+            return@Column
+        }
+        if (!warningAccepted) {
+            // Settings: what a new name breaks, before anything else.
+            Text(stringResource(R.string.account_rename_title), color = FS.colors.danger, style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.testTag("rename-warning-title"))
+            Text(fsString(R.string.account_rename_intro, suggested), color = FS.colors.text, style = MaterialTheme.typography.bodyLarge)
+            for (item in com.flagshipserver.app.core.AccountRenameText.items(suggested)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+                    Text("\u2022", color = FS.colors.textMuted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics { })
+                    Text(item, color = FS.colors.text, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            FSDangerButton(
+                label = stringResource(R.string.account_rename_go),
+                onClick = { flow.acceptWarning() },
+                block = true,
+                modifier = Modifier.testTag("rename-warning-continue"),
+            )
+            FSGhostButton(label = stringResource(R.string.back), onClick = onBack, block = true)
             return@Column
         }
         if (grant != null) {
@@ -274,11 +304,20 @@ fun ChooseOwnNameScreen(
                 modifier = Modifier.testTag("choose-name-proof-error").semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
-        val canSubmit = !working && name.isNotBlank() && flow.problem(name) == null && (held == null || proven)
+        if (settings && name.isNotBlank() && flow.problem(name) == null) {
+            FSField(
+                value = confirm,
+                onValueChange = { confirm = it },
+                label = fsString(R.string.account_rename_confirm, name.trim().lowercase()),
+                enabled = !working,
+                fieldTag = "rename-confirm-field",
+            )
+        }
+        val canSubmit = !working && name.isNotBlank() && flow.problem(name) == null && (held == null || proven) && flow.canSubmit(name, confirm)
         if (freeGrant) {
             FSPrimaryButton(
-                label = stringResource(R.string.continue_label),
-                onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Granted) } },
+                label = stringResource(if (settings) R.string.account_rename_change_name else R.string.continue_label),
+                onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Granted, confirm) } },
                 block = true,
                 large = true,
                 enabled = canSubmit,
@@ -289,7 +328,7 @@ fun ChooseOwnNameScreen(
             }
             FSPrimaryButton(
                 label = stringResource(if (proven) R.string.choose_name_pay_20 else R.string.choose_name_pay),
-                onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Card) } },
+                onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Card, confirm) } },
                 block = true,
                 large = true,
                 enabled = canSubmit,
@@ -313,12 +352,12 @@ fun ChooseOwnNameScreen(
                     imeAction = ImeAction.Done,
                     onImeAction = {
                         closeKeyboard()
-                        if (canSubmit && code.isNotBlank()) scope.launch { flow.submit(name, NameChoicePayment.Code(code)) }
+                        if (canSubmit && code.isNotBlank()) scope.launch { flow.submit(name, NameChoicePayment.Code(code), confirm) }
                     },
                 )
                 FSSecondaryButton(
                     label = stringResource(R.string.choose_name_use_voucher_button),
-                    onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Code(code)) } },
+                    onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Code(code), confirm) } },
                     block = true,
                     enabled = canSubmit && code.isNotBlank(),
                 )
@@ -337,7 +376,7 @@ fun ChooseOwnNameScreen(
         }
         // Once the account exists it can't go back to another suggestion: it keeps this name or gets the chosen one.
         val existing = account
-        if (existing != null) {
+        if (existing != null && !settings) {
             FSGhostButton(
                 label = fsString(R.string.choose_name_keep, existing.username),
                 onClick = { scope.launch { flow.open() } },

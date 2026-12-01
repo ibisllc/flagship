@@ -162,7 +162,7 @@ fun TrustedDevicesScreen(nav: NavController) {
                     nameLocked = false
                 }) else null,
                 trailing = if (canManageNames) ({
-                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit_account_name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit_display_name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }) else null,
             )
         }
@@ -352,7 +352,7 @@ fun TrustedDevicesScreen(nav: NavController) {
             onDismissRequest = { nameEditMode = null },
             title = {
                 Text(when (mode) {
-                    "account" -> stringResource(R.string.edit_account_name)
+                    "account" -> stringResource(R.string.edit_display_name)
                     "self" -> stringResource(R.string.rename_this_device)
                     else -> stringResource(R.string.managed_device_name)
                 })

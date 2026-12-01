@@ -1875,7 +1875,6 @@
     <string name="this_server_2">ce serveur</string>
     <string name="you_now_own_it_will_come">Vous possédez désormais %1$s. Il va bientôt se mettre en ligne sous votre compte.</string>
     <string name="scan_again">Scanner à nouveau</string>
-    <string name="edit_account_name">Modifier le nom du compte</string>
     <string name="phones_and_tablets_that_hold_your">Téléphones et tablettes qui détiennent les clés de votre compte.</string>
     <string name="for_your_own_phones_and_tablets">Pour vos propres téléphones et tablettes. Pour donner l’accès à une autre personne, utilisez Partager ce serveur sur la page du serveur.</string>
     <string name="device">%1$s · Appareil %2$s</string>
@@ -4391,7 +4390,7 @@
     <string name="choose_name_payment_failed">Le paiement n’a pas abouti. Votre compte garde le nom %1$s.</string>
     <string name="choose_name_code_invalid">Ce code de bon n’est pas valable pour un nom de compte.</string>
     <string name="choose_name_code_used">Ce code de bon a déjà été utilisé.</string>
-    <string name="choose_name_failed_vouchers">Le changement de nom n’a pas abouti. Votre compte garde le nom %1$s, et vos 10 $ restent sur votre compte sous forme de bons.</string>
+    <string name="choose_name_failed_vouchers">Le changement de nom n’a pas abouti. Votre compte garde le nom %1$s, et vos %2$s restent sur votre compte sous forme de bons.</string>
     <string name="choose_name_failed_code">Le changement de nom n’a pas abouti. Votre compte garde le nom %1$s, et votre code de bon reste valable.</string>
     <string name="choose_name_finishing">Finalisation de votre nom de compte…</string>
     <string name="choose_name_set_aside">Ce nom a été réservé pour vous.</string>
@@ -4616,4 +4615,21 @@
     <string name="choose_name_proof_elsewhere">Un autre compte a déjà prouvé qu\'il possède %1$s.</string>
     <string name="choose_name_pay_20">Payer 20 $</string>
     <string name="dibs_code_text">Texte</string>
+    <string name="account_rename_entry">Changer le nom du compte</string>
+    <string name="account_rename_title">Cette action est irréversible</string>
+    <string name="account_rename_intro">Changer le nom de votre compte déplace tout de %1$s vers le nouveau nom.</string>
+    <string name="account_rename_item_members">Les visiteurs et les membres de vos apps ne peuvent pas trouver le nouveau nom. Ils perdent leur accès jusqu’à ce que vous envoyiez à chacun une nouvelle invitation.</string>
+    <string name="account_rename_item_links">Les liens vers vos serveurs, apps et invitations sous %1$s cessent de fonctionner.</string>
+    <string name="account_rename_item_page">Votre page voi.ci passe au nouveau nom, et son ancienne adresse cesse de fonctionner.</string>
+    <string name="account_rename_item_drafts">Les brouillons de votre page voi.ci doivent d’abord être envoyés ou supprimés.</string>
+    <string name="account_rename_item_unlock">Les serveurs qui se déverrouillent seuls demanderont une fois l’accord de votre téléphone à leur prochain démarrage.</string>
+    <string name="account_rename_item_held">%1$s reste réservé pour vous pendant %2$s jours, afin que personne d’autre ne puisse le prendre.</string>
+    <string name="account_rename_go">Je comprends, continuer</string>
+    <string name="account_rename_confirm">Saisissez %1$s pour confirmer.</string>
+    <string name="account_rename_change_name">Changer de nom</string>
+    <string name="account_rename_use_webapp">Ce compte a une page voi.ci, des Messages ou des réglages de serveur que seul Flagship sur le web peut pour l’instant passer à un nouveau nom. Changez le nom là-bas, sur un appareil qui détient votre clé d’administrateur.</string>
+    <string name="choose_name_cooldown">Vous pouvez changer le nom de votre compte une fois tous les 30 jours. Votre compte garde le nom %1$s.</string>
+    <string name="choose_name_demo">Un compte de démonstration ne peut pas changer de nom.</string>
+    <string name="choose_name_drafts_pending">Publiez ou supprimez d\'abord les publications en attente pour votre page voi.ci. Votre compte garde le nom %1$s.</string>
+    <string name="edit_display_name">Modifier le nom affiché</string>
 </resources>

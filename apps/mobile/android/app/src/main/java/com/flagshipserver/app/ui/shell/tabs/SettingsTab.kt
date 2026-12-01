@@ -168,6 +168,37 @@ fun SettingsTab() {
             com.flagshipserver.app.ui.screens.OfflineControlScreen(username = user.orEmpty(), onBack = { nav.popBackStack() })
         }
         composable("quantum-safety") { com.flagshipserver.app.ui.screens.QuantumSafetyScreen(nav) }
+        // Settings → "Change your account name" (core/ChangeAccountName.kt): the sign-up name screen in its settings mode.
+        composable("change-account-name") {
+            val app = com.flagshipserver.app.core.LocalAppState.current
+            val user by app.currentUser.collectAsState()
+            val server = com.flagshipserver.app.core.LocalFlagshipServerClient.current
+            val mailbox = com.flagshipserver.app.core.LocalSecretMailboxClient.current
+            val direct = com.flagshipserver.app.core.LocalDirectNamesClient.current
+            val voici = com.flagshipserver.app.ui.screens.LocalVoiciCenter.current?.client
+            val sessions = com.flagshipserver.app.core.LocalSessionStore.current
+            val live = androidx.compose.runtime.remember { com.flagshipserver.app.core.AccountNameChoice.ops?.invoke() as? com.flagshipserver.app.core.LiveNameChoiceOps }
+            // The name at the start: the screen keeps it while the app takes the new name after the rename.
+            val u = androidx.compose.runtime.remember { user }
+            if (u == null || live == null) {
+                androidx.compose.runtime.LaunchedEffect(Unit) { nav.popBackStack() }
+                return@composable
+            }
+            val ops = androidx.compose.runtime.remember(u) {
+                com.flagshipserver.app.core.LiveSettingsRename.ops(
+                    live, app, server, com.flagshipserver.app.core.OkHttpJsonTransport(com.flagshipserver.app.AppRuntime.okHttp()),
+                    voici, mailbox, direct, sessions,
+                )
+            }
+            com.flagshipserver.app.ui.screens.ChooseOwnNameScreen(
+                suggested = u,
+                ops = ops,
+                grant = null,
+                onOpened = { nav.popBackStack("settings-root", inclusive = false) },
+                onBack = { nav.popBackStack() },
+                settings = true,
+            )
+        }
         composable("paired-sessions") { PairedSessionsScreen(nav) }
         composable("recovery") { RecoveryScreen(nav) }
         composable("post-recovery") { PostRecoveryScreen(nav) }

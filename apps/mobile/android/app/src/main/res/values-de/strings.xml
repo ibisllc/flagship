@@ -1875,7 +1875,6 @@
     <string name="this_server_2">diesen Server</string>
     <string name="you_now_own_it_will_come">Du besitzt jetzt %1$s. Er geht in Kürze unter deinem Konto online.</string>
     <string name="scan_again">Erneut scannen</string>
-    <string name="edit_account_name">Kontonamen bearbeiten</string>
     <string name="phones_and_tablets_that_hold_your">Telefone und Tablets, die die Schlüssel deines Kontos halten.</string>
     <string name="for_your_own_phones_and_tablets">Für deine eigenen Telefone und Tablets. Um einer anderen Person Zugriff zu geben, nutze „Diesen Server teilen“ auf der Seite des Servers.</string>
     <string name="device">%1$s · Gerät %2$s</string>
@@ -4391,7 +4390,7 @@
     <string name="choose_name_payment_failed">Die Zahlung ist nicht durchgegangen. Dein Konto behält den Namen %1$s.</string>
     <string name="choose_name_code_invalid">Dieser Gutscheincode gilt nicht für einen Kontonamen.</string>
     <string name="choose_name_code_used">Dieser Gutscheincode wurde bereits verwendet.</string>
-    <string name="choose_name_failed_vouchers">Die Namensänderung ist nicht durchgegangen. Dein Konto behält den Namen %1$s, und deine 10 $ bleiben als Gutscheine in deinem Konto.</string>
+    <string name="choose_name_failed_vouchers">Die Namensänderung ist nicht durchgegangen. Dein Konto behält den Namen %1$s, und deine %2$s bleiben als Gutscheine in deinem Konto.</string>
     <string name="choose_name_failed_code">Die Namensänderung ist nicht durchgegangen. Dein Konto behält den Namen %1$s, und dein Gutscheincode gilt weiterhin.</string>
     <string name="choose_name_finishing">Dein Kontoname wird fertiggestellt …</string>
     <string name="choose_name_set_aside">Dieser Name wurde für dich reserviert.</string>
@@ -4616,4 +4615,21 @@
     <string name="choose_name_proof_elsewhere">Ein anderes Konto hat bereits nachgewiesen, dass ihm %1$s gehört.</string>
     <string name="choose_name_pay_20">20 $ bezahlen</string>
     <string name="dibs_code_text">Text</string>
+    <string name="account_rename_entry">Kontonamen ändern</string>
+    <string name="account_rename_title">Das lässt sich nicht rückgängig machen</string>
+    <string name="account_rename_intro">Wenn du deinen Kontonamen änderst, zieht alles von %1$s zum neuen Namen um.</string>
+    <string name="account_rename_item_members">Besucher und Mitglieder deiner Apps finden den neuen Namen nicht. Sie verlieren ihren Zugang, bis du jedem von ihnen eine neue Einladung schickst.</string>
+    <string name="account_rename_item_links">Links zu deinen Servern, Apps und Einladungen unter %1$s funktionieren nicht mehr.</string>
+    <string name="account_rename_item_page">Deine voi.ci-Seite zieht zum neuen Namen um, und ihre alte Adresse funktioniert nicht mehr.</string>
+    <string name="account_rename_item_drafts">Entwürfe für deine voi.ci-Seite müssen vorher gesendet oder verworfen werden.</string>
+    <string name="account_rename_item_unlock">Server, die sich selbst entsperren, fragen beim nächsten Start einmal dein Telefon.</string>
+    <string name="account_rename_item_held">%1$s bleibt %2$s Tage lang für dich reserviert, damit niemand sonst ihn nehmen kann.</string>
+    <string name="account_rename_go">Verstanden, weiter</string>
+    <string name="account_rename_confirm">Gib %1$s ein, um zu bestätigen.</string>
+    <string name="account_rename_change_name">Namen ändern</string>
+    <string name="account_rename_use_webapp">Dieses Konto hat eine voi.ci-Seite, Nachrichten oder Servereinstellungen, die vorerst nur Flagship im Web zu einem neuen Namen mitnehmen kann. Ändere den Namen dort, auf einem Gerät mit deinem Admin-Schlüssel.</string>
+    <string name="choose_name_cooldown">Du kannst deinen Kontonamen einmal alle 30 Tage ändern. Dein Konto behält den Namen %1$s.</string>
+    <string name="choose_name_demo">Ein Demokonto kann seinen Namen nicht ändern.</string>
+    <string name="choose_name_drafts_pending">Veröffentliche oder verwirf zuerst die Beiträge, die auf deine voi.ci-Seite warten. Dein Konto behält den Namen %1$s.</string>
+    <string name="edit_display_name">Anzeigenamen bearbeiten</string>
 </resources>

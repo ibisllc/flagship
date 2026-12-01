@@ -1878,7 +1878,6 @@
     <string name="this_server_2">this server</string>
     <string name="you_now_own_it_will_come">You now own %1$s. It will come online under your account shortly.</string>
     <string name="scan_again">Scan again</string>
-    <string name="edit_account_name">Edit account name</string>
     <string name="phones_and_tablets_that_hold_your">Phones and tablets that hold your account keys.</string>
     <string name="for_your_own_phones_and_tablets">For your own phones and tablets. To give another person access, use Share this server on the server\'s page.</string>
     <string name="device">%1$s · Device %2$s</string>
@@ -4398,7 +4397,7 @@
     <string name="choose_name_payment_failed">The payment didn\'t go through. Your account keeps the name %1$s.</string>
     <string name="choose_name_code_invalid">That voucher code isn\'t valid for an account name.</string>
     <string name="choose_name_code_used">That voucher code was already used.</string>
-    <string name="choose_name_failed_vouchers">The name change didn\'t go through. Your account keeps the name %1$s, and your $10 stays in your account as vouchers.</string>
+    <string name="choose_name_failed_vouchers">The name change didn\'t go through. Your account keeps the name %1$s, and your %2$s stays in your account as vouchers.</string>
     <string name="choose_name_failed_code">The name change didn\'t go through. Your account keeps the name %1$s, and your voucher code still works.</string>
     <string name="choose_name_finishing">Finishing your account name…</string>
     <string name="choose_name_set_aside">This name has been set aside for you.</string>
@@ -4623,4 +4622,21 @@
     <string name="choose_name_proof_elsewhere">Another account has already proven it owns %1$s.</string>
     <string name="choose_name_pay_20">Pay $20</string>
     <string name="dibs_code_text">Text</string>
+    <string name="account_rename_entry">Change your account name</string>
+    <string name="account_rename_title">This can\'t be undone</string>
+    <string name="account_rename_intro">Changing your account name moves everything from %1$s to the new name.</string>
+    <string name="account_rename_item_members">Visitors and members of your apps can\'t find the new name. They lose their access until you send each of them a new invite.</string>
+    <string name="account_rename_item_links">Links to your servers, apps and invites under %1$s stop working.</string>
+    <string name="account_rename_item_page">Your voi.ci page moves to the new name, and its old address stops working.</string>
+    <string name="account_rename_item_drafts">Draft posts for your voi.ci page must be sent or discarded first.</string>
+    <string name="account_rename_item_unlock">Servers that unlock themselves will ask your phone once at their next start.</string>
+    <string name="account_rename_item_held">%1$s stays held for you for %2$s days, so nobody else can take it.</string>
+    <string name="account_rename_go">I understand, continue</string>
+    <string name="account_rename_confirm">Type %1$s to confirm.</string>
+    <string name="account_rename_change_name">Change name</string>
+    <string name="account_rename_use_webapp">This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.</string>
+    <string name="choose_name_cooldown">You can change your account name once every 30 days. Your account keeps the name %1$s.</string>
+    <string name="choose_name_demo">A demo account can\'t change its name.</string>
+    <string name="choose_name_drafts_pending">Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name %1$s.</string>
+    <string name="edit_display_name">Edit display name</string>
 </resources>

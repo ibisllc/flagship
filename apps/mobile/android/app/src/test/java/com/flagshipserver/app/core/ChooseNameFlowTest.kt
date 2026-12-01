@@ -63,8 +63,11 @@ class ChooseNameFlowTest {
             return precheckAnswer?.invoke(newName, grant)
         }
 
+        /** From Settings: the preflight's refusal (nothing is paid). */
+        var createRefusal: NameChoiceNotice? = null
         override suspend fun createAccount(suggested: String): CreatedAccount {
             calls += "create:$suggested"
+            createRefusal?.let { throw AccountRenameRefusal(it) }
             return CreatedAccount(suggested, "d".repeat(32), "grant-1", "Plucky Avocet", "Pixel")
         }
         override suspend fun quote(oldName: String, newName: String, grant: NameGrant?): NameQuote {
@@ -525,5 +528,96 @@ class ChooseNameFlowTest {
         assertEquals(grant, com.lastGrant)
         assertTrue(com.proofCalls.isEmpty())
         assertFalse(com.calls.any { it.startsWith("buy") })
+    }
+
+    // ── Settings → "Change your account name" (core/ChangeAccountName.kt) ──────────────────────────────────────────
+
+    private fun settingsFlow(com: FakeCom, grant: NameGrant? = null): ChooseNameFlow {
+        com.store = MemoryPendingNameChoiceStore()
+        return ChooseNameFlow("acme", com, grant, com.store, settings = true) { "grant-2" }
+    }
+
+    @Test fun settingsShowsTheWarningFirstAndNeedsTheNameTyped() = runBlocking {
+        val com = FakeCom(balance = 10)
+        val f = settingsFlow(com)
+        assertFalse(f.warningAccepted.value)
+        f.submit("acme-tools", NameChoicePayment.Card, confirm = "acme-tools")
+        assertTrue("nothing runs before the warning", com.calls.isEmpty())
+        f.acceptWarning()
+        assertFalse(f.canSubmit("acme-tools", "acme-tool"))
+        assertFalse(f.canSubmit("acme-tools", "Acme-tools"))
+        assertTrue(f.canSubmit("acme-tools", " acme-tools "))
+    }
+
+    @Test fun settingsTypedNameMismatchRunsNothing() = runBlocking {
+        val com = FakeCom(balance = 10)
+        val f = settingsFlow(com)
+        f.acceptWarning()
+        f.submit("acme-tools", NameChoicePayment.Card, confirm = "acme-tool")
+        assertTrue(com.calls.isEmpty())
+        assertNull(com.renamed)
+    }
+
+    @Test fun settingsGrantPaidRenameSettlesUnderTheNewName() = runBlocking {
+        val com = FakeCom().apply { quotePaid = true }
+        val grant = NameGrant("acme-tools", "abc", Long.MAX_VALUE, free = true)
+        val f = settingsFlow(com, grant)
+        f.acceptWarning()
+        f.submit("acme-tools", NameChoicePayment.Granted, confirm = "acme-tools")
+        assertEquals(ChooseNameFlow.Phase.Done("acme-tools"), f.phase.value)
+        assertEquals(listOf("create:acme", "quote:acme-tools", "rename:acme-tools:Granted", "settle:acme>acme-tools"), com.calls)
+    }
+
+    @Test fun settingsCardPaidRenameBuysAPackThenSettles() = runBlocking {
+        val com = FakeCom(balance = 0)
+        val f = settingsFlow(com)
+        f.acceptWarning()
+        f.submit("acme-tools", NameChoicePayment.Card, confirm = "acme-tools")
+        assertEquals(ChooseNameFlow.Phase.Done("acme-tools"), f.phase.value)
+        assertEquals(10, com.vouchersSpent)
+        assertEquals(listOf("create:acme", "quote:acme-tools", "buy:10", "rename:acme-tools:Card", "settle:acme>acme-tools"), com.calls)
+    }
+
+    @Test fun settingsDraftsPendingIsRefusedAndKeepsTheName() = runBlocking {
+        val com = FakeCom().apply { renameRefusal = "voici-drafts-pending" }
+        val f = settingsFlow(com)
+        f.acceptWarning()
+        f.submit("acme-tools", NameChoicePayment.Code("FLAG-1"), confirm = "acme-tools")
+        assertEquals(NameChoiceNotice.DraftsPending("acme"), f.notice.value)
+        assertFalse(com.calls.any { it.startsWith("settle") })
+    }
+
+    @Test fun settingsPreflightRefusalPaysNothing() = runBlocking {
+        val com = FakeCom(balance = 0).apply { createRefusal = NameChoiceNotice.UseWebapp }
+        val f = settingsFlow(com)
+        f.acceptWarning()
+        f.submit("acme-tools", NameChoicePayment.Card, confirm = "acme-tools")
+        assertEquals(NameChoiceNotice.UseWebapp, f.notice.value)
+        assertEquals(listOf("create:acme"), com.calls)
+    }
+
+    @Test fun aFailedTwentyDollarVoucherPaymentSaysTwenty() = runBlocking {
+        val com = FakeCom(balance = 20).apply { quoteUnits = 20; renameRefusal = "rename-failed" }
+        val f = flow(com)
+        f.submit("acme-tools", NameChoicePayment.Card)
+        assertEquals(NameChoiceNotice.FailedVouchers("plucky-avocet", 20), f.notice.value)
+    }
+
+    @Test fun cooldownAndDemoHaveTheirOwnSentences() {
+        assertEquals(NameChoiceNotice.Cooldown("acme"), ChooseNameFlow.refusal("cooldown", null, null, "x", "acme", NameChoicePayment.Card))
+        assertEquals(NameChoiceNotice.Demo, ChooseNameFlow.refusal("demo", null, null, "x", "acme", NameChoicePayment.Card))
+    }
+
+    @Test fun theEntryShowsOnlyOnAnAdminDevice() {
+        assertTrue(AccountRenameText.canChange(holdsAdminRoot = true, isDemo = false, enabled = true))
+        assertFalse(AccountRenameText.canChange(holdsAdminRoot = false, isDemo = false, enabled = true))
+        assertFalse(AccountRenameText.canChange(holdsAdminRoot = true, isDemo = true, enabled = true))
+        assertFalse(AccountRenameText.canChange(holdsAdminRoot = true, isDemo = false, enabled = false))
+    }
+
+    @Test fun aPageMessagesOrServerSettingsSendThePersonToTheWebapp() {
+        assertFalse(AccountRenameText.needsWebapp(null, null, com.flagshipserver.app.api.AccountServingResponse(), com.flagshipserver.app.api.DirectAccountState()))
+        assertTrue(AccountRenameText.needsWebapp(kotlinx.serialization.json.JsonObject(emptyMap()), null, null, null))
+        assertTrue(AccountRenameText.needsWebapp(null, kotlinx.serialization.json.JsonObject(emptyMap()), null, null))
     }
 }

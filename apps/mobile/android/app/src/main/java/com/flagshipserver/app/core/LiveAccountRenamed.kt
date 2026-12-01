@@ -60,6 +60,10 @@ object LiveAccountRenamed {
         }
     }
 
+    /** This phone renamed the account from Settings: its copy moves exactly as when another device renamed it. */
+    fun adopt(old: String, new: String, deviceId: String, app: AppState, sessions: com.flagshipserver.app.api.SessionStoring?) =
+        AccountRenamed.adopt(old, new, deviceId, Ops(app, sessions))
+
     /** For the account [old] that `.com` just called gone. True when the app now holds it under its new name. */
     suspend fun follow(old: String, app: AppState, http: OkHttpClient, sessions: com.flagshipserver.app.api.SessionStoring? = null): Boolean = withContext(Dispatchers.IO) {
         val deviceId = app.activeProfile?.deviceId?.takeIf { it.isNotEmpty() } ?: return@withContext false

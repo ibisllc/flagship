@@ -209,13 +209,24 @@ sealed interface NameChoiceNotice {
     data object CodeUsed : NameChoiceNotice
     data class PaymentCancelled(val kept: String) : NameChoiceNotice
     data class PaymentFailed(val kept: String) : NameChoiceNotice
-    data class FailedVouchers(val kept: String) : NameChoiceNotice
+    /** The rename failed after [units] $1 vouchers were spent ($10 for a name, $20 for a dibs claim); they stay. */
+    data class FailedVouchers(val kept: String, val units: Int = AccountNameChoice.PACK_UNITS) : NameChoiceNotice
     data class FailedCode(val kept: String) : NameChoiceNotice
     data object GrantExpired : NameChoiceNotice
     data object GrantInvalid : NameChoiceNotice
     /** Creating the account itself failed: the usual sign-up sentence for [error]. */
     data class CreateFailed(val error: Throwable) : NameChoiceNotice
+    /** `.com` takes one rename every 30 days. */
+    data class Cooldown(val kept: String) : NameChoiceNotice
+    data object Demo : NameChoiceNotice
+    /** Draft posts for the voi.ci page wait: `.com` refuses the rename until they are sent or discarded. */
+    data class DraftsPending(val kept: String) : NameChoiceNotice
+    /** From Settings: the account holds what only the webapp signs again under a new name so far. */
+    data object UseWebapp : NameChoiceNotice
 }
+
+/** From Settings, before anything is paid: why this phone won't rename the account (ChangeAccountName.kt). */
+class AccountRenameRefusal(val notice: NameChoiceNotice) : Exception()
 
 /** The dibs proof's two signed calls, under the account as it is now ([username]: the suggested name). */
 interface DibsProver {
@@ -288,8 +299,21 @@ class ChooseNameFlow(
     /** A name-grant link's grant: the name is filled in, and a free one needs no payment. */
     val grant: NameGrant? = null,
     private val store: PendingNameChoiceStore = AccountNameChoice.store,
+    /** Settings → "Change your account name": [suggested] is the account's name, the warning comes first and the new
+     *  name is typed again before anything is paid; [ops] opens the existing account instead of creating one. */
+    val settings: Boolean = false,
     private val newGrantId: () -> String = { java.util.UUID.randomUUID().toString().lowercase() },
 ) {
+    private val _warningAccepted = MutableStateFlow(!settings)
+    /** Settings: the person read the warning and chose to go on (always true at sign-up). */
+    val warningAccepted: StateFlow<Boolean> = _warningAccepted.asStateFlow()
+
+    fun acceptWarning() { _warningAccepted.value = true }
+
+    /** Pay / Use voucher may run: past the warning and, from Settings, the new name typed again exactly. */
+    fun canSubmit(typed: String, confirm: String): Boolean =
+        _warningAccepted.value && (!settings || AccountRenameText.matches(confirm, typed.trim().lowercase()))
+
     sealed interface Phase {
         data object Editing : Phase
         /** "Setting up your account name…" */
@@ -412,8 +436,12 @@ class ChooseNameFlow(
 
     private var asking: String? = null
 
-    suspend fun submit(typed: String, payment: NameChoicePayment) {
+    /** What the last quote cost in $1 vouchers ($10 for a name, $20 for a dibs claim), for the sentence after a failed payment. */
+    private var quotedUnits = AccountNameChoice.PACK_UNITS
+
+    suspend fun submit(typed: String, payment: NameChoicePayment, confirm: String = "") {
         if (_phase.value != Phase.Editing) return
+        if (!canSubmit(typed, confirm)) return
         val wanted = typed.trim().lowercase()
         VoiciName.problem(wanted)?.let { _notice.value = NameChoiceNotice.Problem(it); return }
         if (payment is NameChoicePayment.Code && payment.code.isBlank()) return
@@ -428,7 +456,7 @@ class ChooseNameFlow(
             // A quote, a purchase or this device's half failing to reach `.com`: nothing is lost, the choice is
             // kept (when the rename went through) for the next unlock.
             val kept = _account.value?.username ?: suggested
-            _notice.value = if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept) else NameChoiceNotice.FailedCode(kept)
+            _notice.value = if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept, quotedUnits) else NameChoiceNotice.FailedCode(kept)
         } finally {
             if (_phase.value == Phase.Working) _phase.value = Phase.Editing
         }
@@ -446,16 +474,20 @@ class ChooseNameFlow(
             ops.createAccount(suggested).also { _account.value = it }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: AccountRenameRefusal) {
+            _notice.value = e.notice
+            return
         } catch (t: Throwable) {
             _notice.value = NameChoiceNotice.CreateFailed(t)
             return
         }
         val kept = account.username
-        if (wanted == kept) return settled(account, null)
+        if (wanted == kept && !settings) return settled(account, null)
         val g = grant?.takeIf { it.name == wanted }
         val q = ops.quote(kept, wanted, g)
         if (q is NameQuote.Refused) { _notice.value = refused(q.code, q.problem, q.heldUntil, q.domain, q.checked, wanted, kept, payment); return }
         q as NameQuote.Available
+        quotedUnits = q.units
         // A free grant pays (and only it): the screen then offers only Continue.
         val pay = if (q.paid) NameChoicePayment.Granted else payment
         if (pay == NameChoicePayment.Granted && !q.paid) { _notice.value = refusal("payment-required", null, null, wanted, kept, pay); return }
@@ -491,7 +523,7 @@ class ChooseNameFlow(
             val owner = ops.ownsName(wanted)
             if (owner != true) {
                 if (owner == false) store.clear()
-                _notice.value = if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept) else NameChoiceNotice.FailedCode(kept)
+                _notice.value = if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept, quotedUnits) else NameChoiceNotice.FailedCode(kept)
                 return
             }
         }
@@ -513,7 +545,7 @@ class ChooseNameFlow(
         code: String, problem: String?, heldUntil: Long?, domain: String?, checked: Boolean,
         wanted: String, kept: String, payment: NameChoicePayment,
     ): NameChoiceNotice? {
-        val n = refusal(code, problem, heldUntil, wanted, kept, payment, domain, checked)
+        val n = refusal(code, problem, heldUntil, wanted, kept, payment, domain, checked, quotedUnits)
         if (n is NameChoiceNotice.Held) {
             _check.value = NameCheck.Held(wanted, n.domain, n.until, n.checked)
             return null
@@ -583,7 +615,7 @@ class ChooseNameFlow(
 
         fun refusal(
             code: String, problem: String?, heldUntil: Long?, wanted: String, kept: String, payment: NameChoicePayment,
-            domain: String? = null, checked: Boolean = true,
+            domain: String? = null, checked: Boolean = true, units: Int = AccountNameChoice.PACK_UNITS,
         ): NameChoiceNotice =
             when (code) {
                 "invalid" -> VoiciName.Problem.of(problem)?.let { NameChoiceNotice.Problem(it) } ?: NameChoiceNotice.Taken
@@ -593,7 +625,10 @@ class ChooseNameFlow(
                 "code-used" -> NameChoiceNotice.CodeUsed
                 "grant-expired" -> NameChoiceNotice.GrantExpired
                 "grant-invalid", "grant-used" -> NameChoiceNotice.GrantInvalid
-                else -> if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept) else NameChoiceNotice.FailedCode(kept)
+                "voici-drafts-pending" -> NameChoiceNotice.DraftsPending(kept)
+                "cooldown" -> NameChoiceNotice.Cooldown(kept)
+                "demo" -> NameChoiceNotice.Demo
+                else -> if (payment is NameChoicePayment.Card) NameChoiceNotice.FailedVouchers(kept, units) else NameChoiceNotice.FailedCode(kept)
             }
 
         /**

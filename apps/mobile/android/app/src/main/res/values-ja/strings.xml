@@ -1875,7 +1875,6 @@
     <string name="this_server_2">このサーバー</string>
     <string name="you_now_own_it_will_come">%1$s はあなたのものになりました。まもなくあなたのアカウントでオンラインになります。</string>
     <string name="scan_again">もう一度スキャン</string>
-    <string name="edit_account_name">アカウント名を編集</string>
     <string name="phones_and_tablets_that_hold_your">アカウントの鍵を保持するスマートフォンとタブレット。</string>
     <string name="for_your_own_phones_and_tablets">ご自身のスマートフォンとタブレット用です。他の人にアクセスを許可するには、サーバーのページで「このサーバーを共有」を使ってください。</string>
     <string name="device">%1$s · デバイス %2$s</string>
@@ -4390,7 +4389,7 @@
     <string name="choose_name_payment_failed">支払いが完了しませんでした。アカウント名は %1$s のままです。</string>
     <string name="choose_name_code_invalid">このバウチャーコードはアカウント名には使えません。</string>
     <string name="choose_name_code_used">このバウチャーコードはすでに使われています。</string>
-    <string name="choose_name_failed_vouchers">名前の変更は完了しませんでした。アカウント名は %1$s のままで、10 ドルはバウチャーとしてアカウントに残ります。</string>
+    <string name="choose_name_failed_vouchers">名前の変更は完了しませんでした。アカウント名は %1$s のままで、%2$s はバウチャーとしてアカウントに残ります。</string>
     <string name="choose_name_failed_code">名前の変更は完了しませんでした。アカウント名は %1$s のままで、バウチャーコードは引き続き使えます。</string>
     <string name="choose_name_finishing">アカウント名の設定を完了しています…</string>
     <string name="choose_name_set_aside">この名前はあなたのために確保されています。</string>
@@ -4615,4 +4614,21 @@
     <string name="choose_name_proof_elsewhere">別のアカウントがすでに %1$s の所有を証明しています。</string>
     <string name="choose_name_pay_20">20ドルを支払う</string>
     <string name="dibs_code_text">テキスト</string>
+    <string name="account_rename_entry">アカウント名を変更</string>
+    <string name="account_rename_title">この操作は取り消せません</string>
+    <string name="account_rename_intro">アカウント名を変更すると、%1$s のすべてが新しい名前に移ります。</string>
+    <string name="account_rename_item_members">アプリの訪問者とメンバーは新しい名前を見つけられません。それぞれに新しい招待を送るまで、アクセスできなくなります。</string>
+    <string name="account_rename_item_links">%1$s のサーバー、アプリ、招待へのリンクは使えなくなります。</string>
+    <string name="account_rename_item_page">voi.ci のページは新しい名前に移り、以前のアドレスは使えなくなります。</string>
+    <string name="account_rename_item_drafts">voi.ci ページの下書きは、先に送信するか破棄してください。</string>
+    <string name="account_rename_item_unlock">自動でロック解除するサーバーは、次回の起動時に一度だけスマートフォンに確認を求めます。</string>
+    <string name="account_rename_item_held">%1$s は %2$s 日間あなたのために確保され、他の人は使えません。</string>
+    <string name="account_rename_go">理解しました。続ける</string>
+    <string name="account_rename_confirm">確認のため %1$s と入力してください。</string>
+    <string name="account_rename_change_name">名前を変更</string>
+    <string name="account_rename_use_webapp">このアカウントには、今のところ Web 版の Flagship でしか新しい名前に移せない voi.ci ページ、メッセージ、またはサーバー設定があります。管理者キーを持つデバイスで、Web 版から名前を変更してください。</string>
+    <string name="choose_name_cooldown">アカウント名の変更は30日に1回までです。アカウント名は %1$s のままです。</string>
+    <string name="choose_name_demo">デモアカウントは名前を変更できません。</string>
+    <string name="choose_name_drafts_pending">先に voi.ci ページで待機中の投稿を公開するか破棄してください。アカウントの名前は %1$s のままです。</string>
+    <string name="edit_display_name">表示名を編集</string>
 </resources>

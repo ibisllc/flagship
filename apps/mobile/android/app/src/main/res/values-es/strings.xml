@@ -1875,7 +1875,6 @@
     <string name="this_server_2">este servidor</string>
     <string name="you_now_own_it_will_come">Ahora eres propietario de %1$s. Se conectará a tu cuenta en breve.</string>
     <string name="scan_again">Escanear de nuevo</string>
-    <string name="edit_account_name">Editar nombre de la cuenta</string>
     <string name="phones_and_tablets_that_hold_your">Teléfonos y tabletas que guardan las claves de tu cuenta.</string>
     <string name="for_your_own_phones_and_tablets">Para tus propios teléfonos y tabletas. Para dar acceso a otra persona, usa Compartir este servidor en la página del servidor.</string>
     <string name="device">%1$s · Dispositivo %2$s</string>
@@ -4391,7 +4390,7 @@
     <string name="choose_name_payment_failed">El pago no se completó. Tu cuenta mantiene el nombre %1$s.</string>
     <string name="choose_name_code_invalid">Ese código de vale no sirve para un nombre de cuenta.</string>
     <string name="choose_name_code_used">Ese código de vale ya se ha usado.</string>
-    <string name="choose_name_failed_vouchers">El cambio de nombre no se completó. Tu cuenta mantiene el nombre %1$s y tus 10 $ quedan en tu cuenta como vales.</string>
+    <string name="choose_name_failed_vouchers">El cambio de nombre no se completó. Tu cuenta conserva el nombre %1$s y tus %2$s quedan en tu cuenta como vales.</string>
     <string name="choose_name_failed_code">El cambio de nombre no se completó. Tu cuenta mantiene el nombre %1$s y tu código de vale sigue sirviendo.</string>
     <string name="choose_name_finishing">Terminando tu nombre de cuenta…</string>
     <string name="choose_name_set_aside">Este nombre se ha reservado para ti.</string>
@@ -4616,4 +4615,21 @@
     <string name="choose_name_proof_elsewhere">Otra cuenta ya demostró que es dueña de %1$s.</string>
     <string name="choose_name_pay_20">Pagar 20 $</string>
     <string name="dibs_code_text">Texto</string>
+    <string name="account_rename_entry">Cambiar el nombre de la cuenta</string>
+    <string name="account_rename_title">Esto no se puede deshacer</string>
+    <string name="account_rename_intro">Cambiar el nombre de tu cuenta mueve todo de %1$s al nombre nuevo.</string>
+    <string name="account_rename_item_members">Los visitantes y miembros de tus apps no pueden encontrar el nombre nuevo. Pierden el acceso hasta que envíes a cada uno una invitación nueva.</string>
+    <string name="account_rename_item_links">Los enlaces a tus servidores, apps e invitaciones con %1$s dejan de funcionar.</string>
+    <string name="account_rename_item_page">Tu página de voi.ci pasa al nombre nuevo y su dirección anterior deja de funcionar.</string>
+    <string name="account_rename_item_drafts">Antes debes enviar o descartar los borradores de tu página de voi.ci.</string>
+    <string name="account_rename_item_unlock">Los servidores que se desbloquean solos pedirán permiso a tu teléfono una vez en su próximo arranque.</string>
+    <string name="account_rename_item_held">%1$s queda reservado para ti durante %2$s días, para que nadie más pueda tomarlo.</string>
+    <string name="account_rename_go">Lo entiendo, continuar</string>
+    <string name="account_rename_confirm">Escribe %1$s para confirmar.</string>
+    <string name="account_rename_change_name">Cambiar nombre</string>
+    <string name="account_rename_use_webapp">Esta cuenta tiene una página de voi.ci, Mensajes o ajustes de servidor que, por ahora, solo Flagship en la web puede pasar a un nombre nuevo. Cambia el nombre allí, en un dispositivo que tenga tu clave de administrador.</string>
+    <string name="choose_name_cooldown">Puedes cambiar el nombre de tu cuenta una vez cada 30 días. Tu cuenta conserva el nombre %1$s.</string>
+    <string name="choose_name_demo">Una cuenta de demostración no puede cambiar de nombre.</string>
+    <string name="choose_name_drafts_pending">Primero publica o descarta las publicaciones que esperan en tu página de voi.ci. Tu cuenta conserva el nombre %1$s.</string>
+    <string name="edit_display_name">Editar nombre visible</string>
 </resources>
