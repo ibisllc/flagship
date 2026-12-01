@@ -78,3 +78,5 @@
 -keep class org.jni_zero.** { *; }
 -dontwarn org.jni_zero.**
 -keepclasseswithmembernames class com.flagshipserver.app.calls.TurnResponder { native <methods>; }
+# flagship-overlay-ffi's exports are named after QuinnQuic and its natives (the overlay's udp-direct QUIC).
+-keepclasseswithmembernames class com.flagshipserver.app.core.overlay.QuinnQuic { native <methods>; }

@@ -78,8 +78,10 @@ class UdpDirectTest {
 
     private class FakeDialer(val certDer: ByteArray, val session: EchoSession = EchoSession()) : QuicDialer {
         var dialed: List<InetSocketAddress>? = null
-        override fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, windowMs: Long): Dialed? {
+        var pinned: String? = null
+        override fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, spkiSha256: String, windowMs: Long): Dialed? {
             assertEquals(OverlayPunch.ALPN, alpn)
+            pinned = spkiSha256
             dialed = targets
             return Dialed(session, certDer)
         }
@@ -95,7 +97,7 @@ class UdpDirectTest {
         assertEquals(0, posted)
         assertNull(r.overlayAddressFor("home.alice.flagship.services"))
         // A build without a QUIC stack never offers anything either.
-        val none = UdpDirectRegistry()
+        val none = UdpDirectRegistry(UnavailableQuicDialer)
         assertFalse(none.available)
         none.refresh("home.alice.flagship.services", stk, PeerTrust.OWN, post = { posted++; null }, echo = { emptyList() })
         Thread.sleep(50)
@@ -112,6 +114,7 @@ class UdpDirectTest {
         val cands = offer!!.jsonObject["candidates"]!!.jsonArray
         assertEquals("192.168.1.30", cands.single().jsonObject["address"]!!.jsonPrimitive.content)
         assertEquals(listOf(InetSocketAddress(InetAddress.getByName("93.184.216.34"), 4433)), dialer.dialed)
+        assertEquals(spkiHex, dialer.pinned)
         // The registry offers the box's overlay address; the socket factory maps it to the bridge.
         val reg = UdpDirectRegistry(dialer)
         val field = UdpDirectRegistry::class.java.getDeclaredField("live").apply { isAccessible = true }

@@ -6,10 +6,9 @@
 // which LanAwareSocketFactory turns into a loopback bridge: each TCP connection becomes one QUIC stream carrying the
 // same TLS the relay carries, so the box's certificate pin and pq-session are unchanged.
 //
-// The QUIC stack is behind [QuicDialer]. Android ships [UnavailableQuicDialer] until one is approved: kwik (pure Java,
-// takes our socket through its DatagramSocketFactory, punches in the JVM test against the box's binary) is LGPL-3.0,
-// and quiche or the box's own quinn need an NDK build in the vendored-libraries pipeline. With it, the provider never
-// offers a path and every request keeps the routes it had.
+// The QUIC stack is behind [QuicDialer]: the box's own quinn through the NDK ([QuinnQuicDialer], owner 2026-11-30).
+// A build without its library gets [UnavailableQuicDialer]: the provider never offers a path and every request keeps
+// the routes it had.
 
 package com.flagshipserver.app.core.overlay
 
@@ -41,25 +40,29 @@ interface QuicSession {
     fun close()
 }
 
-/** What a QUIC stack gives back: the session and the certificate (DER) its handshake showed. */
-class Dialed(val session: QuicSession, val certDer: ByteArray)
+/**
+ * What a QUIC stack gives back: the session and the certificate (DER) its handshake showed. [keepsSocket]: the stack
+ * reads the caller's socket itself, so the caller must leave it open; otherwise the caller closes it.
+ */
+class Dialed(val session: QuicSession, val certDer: ByteArray, val keepsSocket: Boolean = true)
 
 fun interface QuicDialer {
     /**
      * Dial every target from [socket] (the socket the echo answers came from, so the punched mapping is the one used)
-     * with ALPN [alpn]; the first handshake within [windowMs] wins. Any certificate is taken here: the caller checks it
-     * against the STK-signed binding before it opens a stream.
+     * with ALPN [alpn]; the first handshake within [windowMs] wins. The certificate's SubjectPublicKeyInfo must hash to
+     * [spkiSha256], the key the STK-signed binding names (checked by the caller before it dials): a stack that can pin
+     * fails the handshake on any other key, and the caller checks [Dialed.certDer] again before it opens a stream.
      */
-    fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, windowMs: Long): Dialed?
+    fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, spkiSha256: String, windowMs: Long): Dialed?
 }
 
 /** No QUIC stack on this build: the provider offers no path (the reason is in the class comment above). */
 object UnavailableQuicDialer : QuicDialer {
-    override fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, windowMs: Long): Dialed? = null
+    override fun dial(socket: DatagramSocket, targets: List<InetSocketAddress>, alpn: String, spkiSha256: String, windowMs: Long): Dialed? = null
 }
 
 class UdpDirectRegistry(
-    private val dialer: QuicDialer = UnavailableQuicDialer,
+    private val dialer: QuicDialer = QuinnQuicDialer.orUnavailable(),
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** The phone's interface addresses that may be host candidates. */
@@ -163,8 +166,8 @@ class UdpDirectRegistry(
             if (OverlayPunch.checkQuicPeer(answer.quicKey, answer.signatureHex, overlay, "box-stk", keyHex, answer.spkiSha256, clock()) != null) return null
             val plan = OverlayPunch.plan(local, answer.side) as? OverlayPunch.Plan.Try ?: return null
             val targets = plan.targets.map { InetSocketAddress(InetAddress.getByName(it.address), it.port) }
-            val dialed = dialer.dial(socket, targets, OverlayPunch.ALPN, minOf(answer.windowMs, OverlayPunch.WINDOW_MS)) ?: return null
-            handedOver = true
+            val dialed = dialer.dial(socket, targets, OverlayPunch.ALPN, answer.spkiSha256, minOf(answer.windowMs, OverlayPunch.WINDOW_MS)) ?: return null
+            handedOver = dialed.keepsSocket
             // The outer handshake showed a certificate: it must be the one the box's STK vouched for, before a stream
             // (and with it the inner TLS) opens.
             if (OverlayPunch.spkiSha256(dialed.certDer) != answer.spkiSha256) {
@@ -237,6 +240,7 @@ class UdpDirectRegistry(
         runCatching { inp.copyTo(client.getOutputStream()) }
         runCatching { client.shutdownOutput() }
         up.join(30_000)
+        runCatching { inp.close() }
         runCatching { client.close() }
     }
 }

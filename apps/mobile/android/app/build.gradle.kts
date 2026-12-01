@@ -192,6 +192,8 @@ android {
         unitTests.all { test ->
             // Plain-JVM tests resolve English text from the source strings.xml (see core/FSStrings.kt).
             test.systemProperty("fs.test.strings", file("src/main/res/values/strings.xml").absolutePath)
+            // QuinnPunchTest hands the overlay library a host DatagramSocket's descriptor, which the JDK keeps private.
+            test.jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED", "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
             if (test.name == "testReleaseUnitTest") {
                 // ui-test-manifest only ships in the debug variant, so
                 // every Compose UI test that calls createComposeRule
@@ -355,9 +357,6 @@ dependencies {
 
     // Tests
     testImplementation("junit:junit:4.13.2")
-    // Test only, never in the app: proves a pure-Java QUIC stack punches through a DatagramSocket we own against the
-    // box's overlay binary (docs/overlay-network.md §9.3). kwik is LGPL-3.0, so shipping it waits for the owner.
-    testImplementation("tech.kwik:kwik:0.10.3")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.13")

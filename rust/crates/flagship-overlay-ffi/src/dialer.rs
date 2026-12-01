@@ -372,6 +372,17 @@ mod tests {
         assert_eq!(open_stream(id), i64::from(ERR_HANDLE));
     }
 
+    /// Android's `DatagramSocket(0)` is an IPv6 socket on the wildcard address; quinn maps IPv4 targets onto it.
+    #[test]
+    fn a_dual_stack_socket_dials_an_ipv4_box() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (addr, spki) = the_box(&rt);
+        let s = std::net::UdpSocket::bind("[::]:0").unwrap();
+        let id = dial(s, &addr.to_string(), "flagship-overlay/1", &spki, 2000);
+        assert!(id > 0, "dial failed with {id}");
+        close(id);
+    }
+
     #[test]
     fn another_key_fails_the_handshake() {
         let rt = tokio::runtime::Runtime::new().unwrap();
