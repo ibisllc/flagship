@@ -47,6 +47,7 @@ describe("release/version.json", () => {
     expect(v.studio).toBe("0.4.0");
     expect(v.marketplace).toBe(false);
     expect(v.voiciComments).toBe(true);
+    expect(typeof v.accountRename).toBe("boolean");
   });
 
   it("carries the marketplace switch to the webapp, iOS and Android", () => {
@@ -62,6 +63,12 @@ describe("release/version.json", () => {
     for (const f of ["apps/com/wrangler.toml", "apps/com/wrangler.gym.toml"]) {
       expect(readFileSync(join(ROOT, f), "utf8"), f).toMatch(new RegExp(`^VOICI_COMMENTS = "${V.voiciComments ? "on" : "off"}"$`, "m"));
     }
+  });
+
+  it("carries the account rename switch to the webapp, iOS and Android", () => {
+    expect(readFileSync(join(ROOT, "apps/web/public/webapp/lib/buildInfo.js"), "utf8")).toContain(`export const ACCOUNT_RENAME_ENABLED = ${V.accountRename};`);
+    expect(readFileSync(join(ROOT, "apps/mobile/shared/Sources/FlagshipCore/ProductFeatures.swift"), "utf8")).toContain(`public static let accountRename = ${V.accountRename}`);
+    expect(readFileSync(join(ROOT, "apps/mobile/android/app/build.gradle.kts"), "utf8")).toContain('buildConfigField("boolean", "ACCOUNT_RENAME", releaseVersion["accountRename"].toString())');
   });
 
   it("puts the Wear OS app one million above the phone's version code", () => {
@@ -144,7 +151,7 @@ describe("drift is caught", () => {
     const next = `${V.product.slice(0, dot)}.${Number(V.product.slice(dot + 1)) + 1}`;
     writeFileSync(
       join(dir, "release/version.json"),
-      JSON.stringify({ product: next, label: "Beta", iosVersion: V.iosVersion, iosBuild: V.iosBuild + 1, androidVersionCode: V.androidVersionCode + 1, studio: `${next}.0`, marketplace: V.marketplace, voiciComments: V.voiciComments }),
+      JSON.stringify({ product: next, label: "Beta", iosVersion: V.iosVersion, iosBuild: V.iosBuild + 1, androidVersionCode: V.androidVersionCode + 1, studio: `${next}.0`, marketplace: V.marketplace, voiciComments: V.voiciComments, accountRename: V.accountRename }),
     );
     expect(checkVersions(repoAt(dir)).findings.length).toBeGreaterThan(0);
     const changed = writeVersions(dir);
