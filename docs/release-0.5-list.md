@@ -56,7 +56,7 @@ over once "let's start 0.5" is said.
    **Rebuilt 2026-11-30/12-01 (Chromebook; owner: code kept in Flagship storage, free apps only in 0.5),
    `docs/marketplace.md`:** a listing pins its code bundle (R2), installs build that exact bundle from source, the
    scanner grades the bundle, signed delist, reports + takedowns (`npm run marketplace-abuse`), paid routes off
-   (`MARKETPLACE_PAID`); webapp (shell v292), iOS and Android. **Done 2026-12-01 (Chromebook):** R2 buckets `flagship-marketplace`, `-gym` and `-scans`; `.com` secrets
+   (`MARKETPLACE_PAID`); webapp (shell v294), iOS and Android. **Done 2026-12-01 (Chromebook):** R2 buckets `flagship-marketplace`, `-gym` and `-scans`; `.com` secrets
    `MARKETPLACE_REPORT_SALT`, `MARKETPLACE_SCANNER_PUBKEY_HEX`, `MARKETPLACE_SCAN_QUEUE_SECRET` (prod; salt + pubkey on
    the gym); repo secrets `FLAGSHIP_SCANNER_PRIV_HEX` (only copy: lost means make a new pair and update the pubkey),
    `MARKETPLACE_SCAN_QUEUE_SECRET`, `FLAGSHIP_R2_BUCKET`. **Left:** D1 **0173** with the 0.5 `.com` deploy; an R2 API
@@ -211,8 +211,9 @@ over once "let's start 0.5" is said.
      with Android; audio-only then camera on mid-call, camera flip, an app-placed call and a ring-back; stats show
      VP8 + Opus. Android: `check-aar` passes, no crash at `PeerConnectionFactory` init or reading the codec lists.
   3. All green: `tools/libwebrtc/pin-release.sh <run>`, merge the branch with the new pin, store builds with 0.5.
-  4. Webapp: `/welcome-day.png` and `/welcome-night.png` (1.5 MB precached per install; `index.html` `<picture>` and
-     the service worker's list) as WebP, PNG fallback optional, in the next signed shell.
+  4. ~~Webapp welcome art as WebP~~ done 2026-12-01 (shell v293, unsigned): `/welcome-day.webp` and
+     `/welcome-night.webp` at cwebp q95 like Android, no PNG fallback (every supported browser decodes WebP); 1.40 MB
+     to 0.23 MB precached per install. `scripts/welcome-art.test.ts` checks the WebP copies (CI installs dwebp).
   5. Later (not 0.5): VP9 compresses ~30-40 % better than VP8. Using it is a protocol change (the SDP check on three
      platforms, a VP9 clear-header rule in the frame crypto, vectors, VP8 kept for old apps) plus the build flag.
 
@@ -254,9 +255,12 @@ over once "let's start 0.5" is said.
   title on iPhone and iPad in every language, and its chat has no credits line for that reason.
 
 - **Store art: an iPhone Duo set** (asked 2026-11-27 by the store session). App Store 1.4 still carries five
-  English 0.3-era `APP_IPHONE_DUO` shots, and the pack has no Duo class. Add `appstore/iphone-duo/<locale>/` at the
-  Duo's screenshot size, in all 7 languages, to the capture plan and `render.mjs`; the uploader maps it to
-  `APP_IPHONE_DUO` (03c91d730). Render it with the 0.5 build, together with slide 08's title.
+  English 0.3-era `APP_IPHONE_DUO` shots. Pipeline done 2026-12-01 on `release/0.5`: class `iphone-duo` (2853 × 2007
+  landscape, the open Duo's inner display, the size App Store Connect took for the 0.3 set) in `store/store.json`,
+  the capture plan, `capture-ios.sh` (`--device iphone-duo`; open the Duo in Device Hub when asked) and
+  `StoreCaptureTests` (wide layout), and the uploader maps it to `APP_IPHONE_DUO` (so an upload refuses a pack
+  without it). `render.mjs check --release` names a missing set in one line. Left: capture and render it with the 0.5
+  build, together with slide 08's title. `main`'s uploader (the store session's) has no Duo mapping yet.
 
 - **SHIP BLOCKER: a real-device call matrix on the VP8/Opus-only libwebrtc.** release/0.5 pins
   `libwebrtc-157-46563525458` (`d0d6f47b3`: the app-shrink build plus Android's overlay QUIC library), and the full
@@ -496,13 +500,22 @@ over once "let's start 0.5" is said.
   the same screens; the phone signs its own and every other device's grant and both profiles again (from the directory
   it read under the old name), then moves its copy as a following device does (`AccountRenamed.adopt`: key pins, box
   sessions, quantum-safe keys bound again, the policy-chain carry). The display-name editor is now "Edit display name"
-  on both. A failed $20 voucher payment now says $20 (was always $10). **Left:** the phones do not yet sign again what
-  only the webapp carries (the voi.ci page index, the sealed Messages state and call hours, serving policies,
-  direct-access and direct-name orders, the server order): an account with a page, Messages, a serving policy or
-  direct access is told before paying to change its name from the webapp on a device with the admin key (the server
-  order falls back to the default, as on the webapp when it can't re-sign). A crash between the rename and the
-  phone's re-sign resumes through the sign-up finisher (own grant and revision-2 profiles only). No device or gym run
-  of the Settings entry yet; the gym `rename` group drives the webapp's library.
+  on both. A failed $20 voucher payment now says $20 (was always $10). Since S3 (2026-12-01) the phones also sign
+  again what the webapp carries (`AccountRenameCarrier`, iOS and Android): the server order, each serving policy and
+  its first lease, direct-access and derived direct-name orders, the voi.ci page index and the sealed Messages state
+  and call hours, from a carry read before paying and kept in the pending record; no account is sent to the webapp
+  any more. A crash between the rename and the re-sign resumes with the same Settings settle (not the sign-up
+  finisher). Tested with the mock worlds on both phones (a rename with a page, Messages, a serving policy and direct
+  access, and the crash resume). **Left:** no device or gym run of the Settings entry yet; the gym `rename` group
+  drives the webapp's library.
+- Live gym groups for the release round (2026-12-01, `tools/live-e2e/groups/release05/`; built and green offline, not
+  run): `strict-pq`, `key-rotation`, `overlay`, `vault-cluster`, `ohttp-community`, `org-trust`. The gym relays answer
+  the STUN echo on UDP 3478/3479 (`fly.gym*.toml`; redeploy the gym relays before the run). 2026-12-01 (S2b): the
+  harness now plays the phone's PQ channel and hybrid deposits (strict-pq, which also takes `home3` and retires it with
+  a hybrid decommission), the per-server re-keys and the share/app-id rollovers (key-rotation); the gym-only seams
+  (vault on, community relay checked on demand and listed after one pass, a one-minute admin-key wait) are on
+  `gym-0.5`. Owner steps before the round (vault bucket and secrets, the standing community relay on Fly):
+  `docs/runbooks/gym-test-env.md` "0.5 gym groups: one-time setup".
 
 ## Carried over from 0.4
 
@@ -565,4 +578,9 @@ over once "let's start 0.5" is said.
 - Onboarding design pass (owner, 2026-11-21): the overall design looks AI-generated, starting with the logo on the cover (first) screen: plan a real design pass on onboarding, the logo and Home (needs owner direction). The flow itself moved into 0.4 (branch `0.4/onboarding`): no "Lock it to your device." or backup page after creating an account (the voi.ci intro is the one step), Home reminders for cloud recovery, then a backup file, and the voi.ci page, and Cloud recovery says it is a copy locked by a passkey.
 - ~~Push registration race~~ done in 0.4 (`473e674e7`, D1 **0157**: one row per account, device, platform and token; `put` lands on the existing row). Push registration race: two rows for the same device and token, 13 ms apart (FCM onNewToken and the Settings switch registering together). Dedupe on (device, platform, token) in `.com` (`handlePushRegister`) or serialise in the app.
 - From the Play session (2026-11-21): restrict the Gemini API keys Google Cloud flagged; decide whether to exclude Android TV again; look at Play's bundle size warning. (New screenshots and the store name: `docs/runbooks/post-0.4-store-listing.md`.)
-- Release testing gap: no test answered a call on a RELEASE build (R8 stripped org.jni_zero: every answer crashed). Add a release-build call smoke to the native gym, and a check that the dex keeps every class the AAR's native code looks up. **Dex check done (2026-11-30, Chromebook):** `check-release-clean.sh` `check_jni` fails when a class a release `.so` names (FindClass or class-loader names, and every `Java_…` native binding) is missing from the release dex; it catches the 0.4 `org.jni_zero` strip. Left: the release-build call smoke on an emulator (CI builds release APKs but the emulator gym runs debug).
+- Release testing gap: no test answered a call on a RELEASE build (R8 stripped org.jni_zero: every answer crashed). Add a release-build call smoke to the native gym, and a check that the dex keeps every class the AAR's native code looks up. **Dex check done (2026-11-30, Chromebook):** `check-release-clean.sh` `check_jni` fails when a class a release `.so` names (FindClass or class-loader names, and every `Java_…` native binding) is missing from the release dex; it catches the 0.4 `org.jni_zero` strip. **Release-build call smoke done (2026-12-01):** the emulator job in `android.yml` runs, after the debug gym,
+  `./gradlew -Pflagship.releaseSmoke=true :app:connectedReleaseAndroidTest`: the R8 release APK (shipped rules, debug
+  key, pinned libwebrtc) with only `WebRtcLibraryTest` (peer connection + frame crypto) and `ReleaseNativeSmokeTest`
+  (CallSupport Ready, TURN responder open and answer, overlay QUIC library refusals); AGP minifies the test APK with
+  the app's mapping, and `proguard-release-smoke.pro` keeps only the entry points the test calls by name and the
+  libraries the test runner shares with the app (Kotlin, androidx.tracing: R8 drops what the app never calls).

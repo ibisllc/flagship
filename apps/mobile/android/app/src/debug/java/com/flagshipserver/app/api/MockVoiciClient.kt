@@ -60,6 +60,9 @@ class MockVoiciClient(
 
     @Synchronized fun storedIndex(username: String): JsonObject? = pages[username]
 
+    /** A page as `.com` holds it, as is (a rename moves the page row without signing it again). */
+    @Synchronized fun putStoredIndex(username: String, index: JsonObject) { pages[username] = index }
+
     override suspend fun accountKeys(username: String) = accounts[username]
 
     override suspend fun page(username: String): JsonObject? = synchronized(this) { if (username in removed) null else pages[username] }

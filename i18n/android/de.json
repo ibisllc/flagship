@@ -4612,7 +4612,6 @@
   "account_rename_go": "Verstanden, weiter",
   "account_rename_confirm": "Gib %1$s ein, um zu bestätigen.",
   "account_rename_change_name": "Namen ändern",
-  "account_rename_use_webapp": "Dieses Konto hat eine voi.ci-Seite, Nachrichten oder Servereinstellungen, die vorerst nur Flagship im Web zu einem neuen Namen mitnehmen kann. Ändere den Namen dort, auf einem Gerät mit deinem Admin-Schlüssel.",
   "choose_name_cooldown": "Du kannst deinen Kontonamen einmal alle 30 Tage ändern. Dein Konto behält den Namen %1$s.",
   "choose_name_demo": "Ein Demokonto kann seinen Namen nicht ändern.",
   "choose_name_drafts_pending": "Veröffentliche oder verwirf zuerst die Beiträge, die auf deine voi.ci-Seite warten. Dein Konto behält den Namen %1$s.",

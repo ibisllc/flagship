@@ -1,0 +1,42 @@
+# The gym's standing COMMUNITY relay (docs/outbound-proxy.md "Community relays"; the ohttp-community gym group): the
+# kit in community mode, with its own operator key, pointed at the gym Worker's gateway, so the gym's `.com` can check
+# it over a public HTTPS name. Fly is not on Cloudflare's network, so the check's placement rule lets it through.
+# One-time setup (docs/runbooks/gym-test-env.md "0.5 gym groups: one-time setup"), from infra/ohttp-relay:
+#   node register.mjs keygen --out ~/.config/flagship/gym-ohttp-community.key
+#   flyctl apps create flagship-services-gym-ohttp-community
+#   flyctl secrets set -a flagship-services-gym-ohttp-community --stage OPERATOR_KEY="$(base64 < ~/.config/flagship/gym-ohttp-community.key)"
+#   flyctl deploy -c fly.gym-community.toml -a flagship-services-gym-ohttp-community --remote-only --ha=false --yes
+# scripts/gym-relays.sh starts and stops its machine with the gym relays (autostart off, as theirs).
+app = "flagship-services-gym-ohttp-community"
+primary_region = "fra"
+
+[env]
+  GATEWAY_URL = "https://gym.flagshipserver.com/api/ohttp/gateway"
+  RELAY_URL = "https://flagship-services-gym-ohttp-community.fly.dev/"
+  OPERATOR_KEY_FILE = "/run/operator.key"
+  # A community relay serves no browser origin.
+  ALLOWED_ORIGINS = ""
+  PER_IP_PER_MINUTE = "120"
+
+# The operator key, from the base64 secret OPERATOR_KEY, as the file the kit reads.
+[[files]]
+  guest_path = "/run/operator.key"
+  secret_name = "OPERATOR_KEY"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "3s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

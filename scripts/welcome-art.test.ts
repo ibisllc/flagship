@@ -17,8 +17,8 @@ const NIGHT_BG = [0x0a, 0x0a, 0x09]; // the dark canvas on all three
 const PICTURES = [
   { file: "apps/mobile/ios/App/Resources/Assets.xcassets/WelcomeArt.imageset/welcome-day.png", bg: DAY_BG },
   { file: "apps/mobile/ios/App/Resources/Assets.xcassets/WelcomeArt.imageset/welcome-night.png", bg: NIGHT_BG },
-  { file: "apps/web/public/webapp/welcome-day.png", bg: DAY_BG },
-  { file: "apps/web/public/webapp/welcome-night.png", bg: NIGHT_BG },
+  { file: "apps/web/public/webapp/welcome-day.webp", bg: DAY_BG },
+  { file: "apps/web/public/webapp/welcome-night.webp", bg: NIGHT_BG },
   { file: "apps/mobile/android/app/src/main/res/drawable-nodpi/welcome_day.webp", bg: DAY_BG },
   { file: "apps/mobile/android/app/src/main/res/drawable-nodpi/welcome_night.webp", bg: NIGHT_BG },
 ];
@@ -73,7 +73,8 @@ export function edgeProfile(png: PNG, bg: number[]): { name: string; medians: nu
 describe("welcome art blends into the welcome screen", () => {
   const dwebp = hasDwebp();
   for (const p of PICTURES) {
-    const run = p.file.endsWith(".webp") && !dwebp ? it.skip : it;
+    // CI installs dwebp (ci.yml), so a WebP copy is never left unchecked there.
+    const run = p.file.endsWith(".webp") && !dwebp && !process.env.CI ? it.skip : it;
     run(`${p.file.split("/").pop()} (${p.file.split("/")[2]}): no border, no square`, () => {
       expect(existsSync(join(ROOT, p.file))).toBe(true);
       const png = decode(p.file);

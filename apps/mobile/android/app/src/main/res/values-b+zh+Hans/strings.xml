@@ -4613,7 +4613,6 @@
     <string name="account_rename_go">我已了解，继续</string>
     <string name="account_rename_confirm">输入 %1$s 以确认。</string>
     <string name="account_rename_change_name">更改名称</string>
-    <string name="account_rename_use_webapp">此账户有 voi.ci 页面、消息或服务器设置，目前只有网页版 Flagship 能把它们移到新名称。请在持有你的管理员密钥的设备上，通过网页版更改名称。</string>
     <string name="choose_name_cooldown">账户名称每 30 天只能更改一次。你的账户保留名称 %1$s。</string>
     <string name="choose_name_demo">演示账户无法更改名称。</string>
     <string name="choose_name_drafts_pending">请先发布或舍弃等待发布到你的 voi.ci 页面的帖子。你的账户保留名称 %1$s。</string>

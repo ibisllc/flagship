@@ -22,7 +22,7 @@ const BUNDLE_ID = "com.flagshipserver.app";
 const API = "https://api.appstoreconnect.apple.com";
 const LOCALES = { en: ["en-US"], es: ["es-ES", "es-MX"], fr: ["fr-FR"], de: ["de-DE"], "pt-BR": ["pt-BR"], ja: ["ja"], "zh-Hans": ["zh-Hans"] };
 const PACK_DIR_FOR = { "es-MX": "es-ES" };
-const DISPLAY_TYPE = { "iphone-6.9": "APP_IPHONE_67", "ipad-13": "APP_IPAD_PRO_3GEN_129", "watch-ultra": "APP_WATCH_ULTRA" };
+const DISPLAY_TYPE = { "iphone-6.9": "APP_IPHONE_67", "ipad-13": "APP_IPAD_PRO_3GEN_129", "iphone-duo": "APP_IPHONE_DUO", "watch-ultra": "APP_WATCH_ULTRA" };
 const EDITABLE = new Set(["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"]);
 
 function privateKey() {

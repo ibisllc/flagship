@@ -225,22 +225,28 @@ Built on `release/0.5` (2026-11-28):
   start-up asks the phone once. The pending-request mailbox keeps the name the box asked under (the phone checks the
   box's signature over it).
 
-- **What the renaming device signs again (webapp, `lib/chooseName.js` `settleRenamedAccount`):** before the rename it
-  reads, under the old name, each server's serving policy and the direct-access and direct-name orders (`carryOf`,
-  kept with the pending choice so a resume has them); afterwards it signs each policy again for the server's new name
-  (one `policyGen` up, scope hash of the new name list: `boxScopeSha256`; the first lease with it, later leases and
-  the renewal delegation follow by themselves), each direct-access order for the new server name, and each derived
-  direct name `<slug>--<old>` as `<slug>--<new>`. A box drops a held policy signed for the old account at load, so it
-  serves with no time limit until the new policy arrives.
+- **What the renaming device signs again (webapp `lib/chooseName.js` `settleRenamedAccount`; iOS and Android
+  `AccountRenameReHome` + `AccountRenameCarrier`, the same steps):** before the rename it reads, under the old name,
+  each server's serving policy and the direct-access and direct-name orders, and the server order it holds (`carryOf`;
+  `AccountRenameCarry` on the phones), kept with the pending choice so a resume has them; afterwards it signs each
+  policy again for the server's new name (one `policyGen` up, scope hash of the new name list: `boxScopeSha256`; the
+  first lease with it, later leases and the renewal delegation follow by themselves), each direct-access order for the
+  new server name, each derived direct name `<slug>--<old>` as `<slug>--<new>`, and the server order under the new
+  name. A box drops a held policy signed for the old account at load, so it serves with no time limit until the new
+  policy arrives. The phones re-sign everything the webapp does, so Settings, "Change your account name" sends no
+  account to the webapp. A rename the app was interrupted in after `.com` applied it resumes with the same settle
+  (from Settings: grants read again under the new name, profiles already under it left alone, then the carry), never
+  the sign-up finisher.
 - **Pins and sessions (all three apps):** a device that renames or follows a rename copies its pin of every
   `<server>.<old>` to `<server>.<new>` (the old name keeps it, for a start-up request the box sent under its old name)
   and moves its box session; an untrusted server stays untrusted. The re-homed box's entitlement request under its new
   name is then judged against the same pin, so no first-contact prompt (`AccountRenamed.carryServers`, iOS/Android;
   `carryServerPins`, webapp; vectors `renamedDomains`).
 - **voi.ci page and Messages:** `.com` moves `voici_pages`, `voici_pieces` and `messages_state` and deletes the old
-  name's R2 index at once (`afterRename`). The renaming browser signs the index again for the new name, one seq up
+  name's R2 index at once (`afterRename`). The renaming device signs the index again for the new name, one seq up
   (same pageId, keys and pieces; the share card, which shows the old name, waits for the next edit), and seals the
-  Messages state and call hours again under the new name (`carryVoiciToNewName`, `lib/voiciOwner.js`). Draft posts are
+  Messages state and call hours again under the new name (`carryVoiciToNewName`, `lib/voiciOwner.js`; the phones'
+  `AccountRenameCarrier`). Draft posts are
   signed and sealed for the old name by the device that sent them, so `.com` refuses a rename while any wait
   (`voici-drafts-pending`, with its own sentence).
 - **Members:** built as below (`renamedMembers.ts`; `linkChanged` on the member list; Link changed / Send a new invite

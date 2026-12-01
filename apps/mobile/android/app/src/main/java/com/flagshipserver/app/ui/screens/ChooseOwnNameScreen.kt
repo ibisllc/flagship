@@ -88,7 +88,6 @@ object NameChoiceCopy {
         is NameChoiceNotice.Cooldown -> FSStrings.get(R.string.choose_name_cooldown, n.kept)
         NameChoiceNotice.Demo -> FSStrings.get(R.string.choose_name_demo)
         is NameChoiceNotice.DraftsPending -> FSStrings.get(R.string.choose_name_drafts_pending, n.kept)
-        NameChoiceNotice.UseWebapp -> FSStrings.get(R.string.account_rename_use_webapp)
     }
 
     /** Why a start or check of the dibs proof failed. */

@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# Native iOS store captures (docs/store-assets/capture-plan.md): StoreCaptureTests on the iPhone 6.9" and iPad 13"
-# simulators, and the Watch app's 07/07b on an Apple Watch Ultra 3 (launched straight into the store world: there is
+# Native iOS store captures (docs/store-assets/capture-plan.md): StoreCaptureTests on the iPhone 6.9", iPad 13" and
+# open iPhone Duo simulators, and the Watch app's 07/07b on an Apple Watch Ultra 3 (launched straight into the store world: there is
 # no watch UI-test target), every ga language, into store/captures/ios/<lang>/<device>/<id>.png.
 #
-#   bash scripts/store-assets/capture-ios.sh [--lang ja,de] [--device iphone-6.9,ipad-13,watch-ultra] [--only 03,08] [--keep-build]
+#   bash scripts/store-assets/capture-ios.sh [--lang ja,de] [--device iphone-6.9,ipad-13,iphone-duo,watch-ultra] [--only 03,08] [--keep-build]
 #   (--keep-build also keeps the simulators; --only retakes just those slides and keeps the others)
 #
 # Builds once (build-for-testing into a throwaway DerivedData that is deleted at the end unless --keep-build), then
-# runs the one test per device and language. Simulators: an iPhone 17 Pro Max and an iPad Pro 13-inch are created
-# for the run and deleted after it. One simulator runs at a time.
+# runs the one test per device and language. Simulators: an iPhone 17 Pro Max, an iPad Pro 13-inch and an iPhone Duo
+# are created for the run and deleted after it. One simulator runs at a time. The Duo must be OPEN (its inner display,
+# 2853 x 2007 landscape: App Store APP_IPHONE_DUO): simctl has no posture switch, so open it in Device Hub when the
+# script asks; a capture of any other size fails the run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-27.1.0-Release.Candidate.app/Contents/Developer}"
 DD="${STORE_DERIVED_DATA:-$ROOT/../flagship-store-dd}"
 LANGS="$(node -e 'const l=require(process.argv[1]);console.log(l.locales.filter(x=>x.status==="ga").map(x=>x.code).join(","))' "$ROOT/i18n/locales.json")"
-DEVICES="iphone-6.9,ipad-13,watch-ultra"
+DEVICES="iphone-6.9,ipad-13,iphone-duo,watch-ultra"
 KEEP=0
 ONLY=""
 while [ $# -gt 0 ]; do
@@ -44,11 +46,12 @@ sim() { # <name> <device type> <iOS|watchOS> -> udid (created on the newest runt
 }
 
 # macOS ships bash 3.2: no associative arrays.
-simname() { case "$1" in iphone-6.9) echo "Store iPhone 17 Pro Max" ;; ipad-13) echo "Store iPad Pro 13-inch" ;; watch-ultra) echo "Store Apple Watch Ultra 3" ;; esac; }
+simname() { case "$1" in iphone-6.9) echo "Store iPhone 17 Pro Max" ;; ipad-13) echo "Store iPad Pro 13-inch" ;; iphone-duo) echo "Store iPhone Duo" ;; watch-ultra) echo "Store Apple Watch Ultra 3" ;; esac; }
 simtype() {
   case "$1" in
     iphone-6.9) echo "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max" ;;
     ipad-13) echo "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB" ;;
+    iphone-duo) echo "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo" ;;
     watch-ultra) echo "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Ultra-3-49mm" ;;
   esac
 }
@@ -97,7 +100,7 @@ sim_language() { # <udid> <lang>
 }
 status_time() { # <device> <lang>: the clock as the status bar shows it
   case "$1" in
-    ipad-13) case "$2" in en|ja|zh-Hans) echo "9:41" ;; *) echo "09:41" ;; esac ;;
+    ipad-13|iphone-duo) case "$2" in en|ja|zh-Hans) echo "9:41" ;; *) echo "09:41" ;; esac ;;
     *) echo "$STATUS_TIME" ;;
   esac
 }
@@ -121,7 +124,12 @@ for dev in "${devs[@]}"; do
     # (capture day's) date in the simulator's language.
     xcrun simctl status_bar "$udid" override --time "$(status_time "$dev" "$lang")" --batteryState charged --batteryLevel 100 \
       --cellularMode active --cellularBars 4 --wifiBars 3 --operatorName ""
-    TEST_RUNNER_STORE_LANG="$lang" TEST_RUNNER_STORE_OUT="$out" TEST_RUNNER_STORE_WORLD="$ROOT/store/demo-world.json" TEST_RUNNER_STORE_ONLY="$ONLY" \
+    if [ "$dev" = iphone-duo ] && [ -z "${duo_open:-}" ]; then
+      echo "  open the Store iPhone Duo in Device Hub (posture: Open), then press Return" >&2
+      read -r _ < /dev/tty
+      duo_open=1
+    fi
+    TEST_RUNNER_STORE_DEVICE="$dev" TEST_RUNNER_STORE_LANG="$lang" TEST_RUNNER_STORE_OUT="$out" TEST_RUNNER_STORE_WORLD="$ROOT/store/demo-world.json" TEST_RUNNER_STORE_ONLY="$ONLY" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "platform=iOS Simulator,id=$udid" \
       -only-testing:FlagshipAppUITests/StoreCaptureTests -quiet > "$DD/test-$dev-$lang.log" 2>&1 &
     pid=$!
@@ -133,6 +141,10 @@ for dev in "${devs[@]}"; do
     wait "$pid" 2>/dev/null || true
     n=$(ls "$out"/0*.png 2>/dev/null | wc -l | tr -d ' ')
     if [ "$n" != 7 ]; then echo "  only $n of 7 captures; log: $DD/test-$dev-$lang.log" >&2; failed=1; fi
+    if [ "$dev" = iphone-duo ] && [ -f "$out/02.png" ]; then
+      size="$(sips -g pixelWidth -g pixelHeight "$out/02.png" | awk '/pixel/ {printf "%s ", $2}')"
+      if [ "$size" != "2853 2007 " ]; then echo "  the Duo captures are ${size% }, not 2853 2007: was the Duo open?" >&2; failed=1; fi
+    fi
   done
   xcrun simctl status_bar "$udid" clear 2>/dev/null || true
   xcrun simctl shutdown "$udid"

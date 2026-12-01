@@ -18921,10 +18921,6 @@
     "en": "Change name",
     "ctx": "ui/screens/ChooseOwnNameScreen.kt (Settings, \"Change your account name\")"
   },
-  "account_rename_use_webapp": {
-    "en": "This account has a voi.ci page, Messages or server settings that only Flagship on the web can move to a new name for now. Change the name there, on a device that holds your admin key.",
-    "ctx": "ui/screens/ChooseOwnNameScreen.kt (Settings, \"Change your account name\")"
-  },
   "choose_name_cooldown": {
     "en": "You can change your account name once every 30 days. Your account keeps the name %1$s.",
     "ctx": "ui/screens/ChooseOwnNameScreen.kt (Settings, \"Change your account name\")",

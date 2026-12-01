@@ -648,13 +648,15 @@ public final class ChooseAccountNameViewModel {
 
         // From Settings: what the rename will need is read first; a refusal costs nothing.
         var oldGrantId = keys.grantId
+        var carry: AccountRenameCarry?
         if let settings {
             switch await settings.preflight(keys) {
             case .refuse(let sentence):
                 message = sentence
                 return
-            case .go(let own):
+            case .go(let own, let carried):
                 oldGrantId = own
+                carry = carried
             }
         }
 
@@ -692,7 +694,8 @@ public final class ChooseAccountNameViewModel {
             oldName: suggested, newName: wanted, deviceId: keys.deviceId, oldGrantId: oldGrantId,
             irkPubHex: HexUtil.encode(keys.irk.publicKey.rawRepresentation),
             spentNullifiers: { if case .vouchers(let vs) = payment { return vs.map(Vouchers.nullifier) }; return [] }(),
-            accountDisplayName: Self.displayName(for: wanted), deviceDisplayName: keys.deviceDisplayName)
+            accountDisplayName: Self.displayName(for: wanted), deviceDisplayName: keys.deviceDisplayName,
+            fromSettings: settings == nil ? nil : true, carry: carry)
         store.save(rec)
 
         do {
@@ -912,13 +915,30 @@ public final class AccountRenameResume {
     }
 
     /// After the unlock: the grant, the profiles and the wallet, then the PQ binding. Asks for the account keys
-    /// (Face ID unless the session holds them).
-    public func finishIfNeeded(client: any AccountNameChangeClient, server: any FlagshipServerClient, wallet: (any NameChangeWallet)?) async {
+    /// (Face ID unless the session holds them). A rename started from Settings runs the Settings settle instead
+    /// (`settings`): every grant, the profiles, this phone's copy and everything carried, as if it had not stopped.
+    public func finishIfNeeded(client: any AccountNameChangeClient, server: any FlagshipServerClient, wallet: (any NameChangeWallet)?,
+                               settings: SettingsAccountRename? = nil,
+                               keys: (@MainActor (PendingAccountRename, String) async throws -> OpenedAccountKeys)? = nil) async {
         guard needsFinish, !isFinishing, let rec = store.load(), rec.stage != .renaming else { return }
         isFinishing = true
         defer { isFinishing = false }
+        let reason = String(localized: "Finishing your account name…")
+        if rec.fromSettings == true {
+            guard let settings, let keys else { return }
+            do {
+                try await settings.settle(rec, try await keys(rec, reason))
+                if !rec.spentNullifiers.isEmpty, let wallet {
+                    await wallet.markSpent(username: rec.newName, deviceId: rec.deviceId, rec.spentNullifiers)
+                }
+                store.clear()
+                needsFinish = false
+            } catch {
+                // Tried again at the next unlock.
+            }
+            return
+        }
         do {
-            let reason = String(localized: "Finishing your account name…")
             let umkKey = try await Keystore.currentUMK(reason: reason)
             let umk = umkKey.withUnsafeBytes { Data($0) }
             let irk = try await Keystore.deriveIRK(reason: reason)

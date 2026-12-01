@@ -36,7 +36,7 @@ const rand = (n: number): string => randomBytes(n).toString("hex");
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-interface OrgKey {
+export interface OrgKey {
   seatId: string;
   secret: Uint8Array;
   edSeed: Uint8Array;
@@ -45,11 +45,11 @@ interface OrgKey {
   keyId: string;
 }
 
-function orgKey(orgId: string, issuedAt: number): OrgKey {
+export function orgKey(orgId: string, issuedAt: number, role: "org-seat-admin" | "org-seat-member" = "org-seat-admin"): OrgKey {
   const seatId = rand(16);
   const edSeed = new Uint8Array(randomBytes(32));
   const { publicKey, secretKey } = hybridSigKeygen(edSeed, new Uint8Array(randomBytes(32)));
-  const st = { role: "org-seat-admin" as const, subjectId: orgSeatSubject(orgId, seatId), ed25519PubHex: hex(publicKey.subarray(0, 32)), mldsaPubHex: hex(publicKey.subarray(32)), issuedAt };
+  const st = { role, subjectId: orgSeatSubject(orgId, seatId), ed25519PubHex: hex(publicKey.subarray(0, 32)), mldsaPubHex: hex(publicKey.subarray(32)), issuedAt };
   const binding = { v: 1 as const, ...st, signature: hex(hybridSign(secretKey, "flagship/pq-key-binding/v1", canonicalPqKeyBinding(st))) };
   return { seatId, secret: secretKey, edSeed, ed25519PubHex: st.ed25519PubHex, binding, keyId: orgKeyIdHex(binding) };
 }

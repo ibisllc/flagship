@@ -17,6 +17,7 @@
   "classes": [
     { "store": "appstore",  "class": "iphone-6.9",  "w": 1320, "h": 2868, "deviceW": 0.86, "template": "phone",   "device": "iphone", "captures": { "platform": "ios", "device": "iphone-6.9" }, "standIn": "phone", "slides": ["01", "02", "03", "04", "05", "06", "08"] },
     { "store": "appstore",  "class": "ipad-13",     "w": 2752, "h": 2064, "deviceW": 0.88, "template": "tablet",  "device": "ipad",   "captures": { "platform": "ios", "device": "ipad-13" }, "standIn": "tablet", "slides": ["01", "02", "03", "04", "05", "06", "08"] },
+    { "store": "appstore",  "class": "iphone-duo",  "w": 2853, "h": 2007, "deviceW": 0.88, "template": "tablet",  "device": "iphone-duo", "captures": { "platform": "ios", "device": "iphone-duo" }, "standIn": "tablet", "slides": ["01", "02", "03", "04", "05", "06", "08"] },
     { "store": "appstore",  "class": "watch-ultra", "w": 422,  "h": 514,  "template": "watch",   "device": "apple-watch", "captures": { "platform": "ios", "device": "watch-ultra" }, "slides": ["07", "07b"] },
     { "store": "playstore", "class": "phone",       "w": 1080, "h": 1920, "deviceW": 0.8, "template": "phone",   "device": "android-phone", "captures": { "platform": "android", "device": "phone" }, "watchCaptures": { "platform": "android", "device": "wear" }, "standIn": "phone", "fit": { "05": "whole" }, "slides": ["01", "02", "03", "04", "05", "06", "07", "08"] },
     { "store": "playstore", "class": "tablet-7",    "w": 1920, "h": 1200, "deviceW": 0.88, "template": "tablet",  "device": "android-tablet", "captures": { "platform": "android", "device": "tablet-7" }, "watchCaptures": { "platform": "android", "device": "wear" }, "standIn": "tablet", "slides": ["01", "02", "03", "04", "05", "06", "07", "08"] },
@@ -26,9 +27,10 @@
     { "store": "playstore", "class": "icon",        "w": 512,  "h": 512,  "template": "icon",    "slides": ["icon"], "neutral": true }
   ],
   "captureSize": {
-    "_about": "The pixel size each capture device writes (the iPad and the Android tablets in landscape, for their wide two-pane layouts). A capture of another size is scaled to fit the frame and reported by the check.",
+    "_about": "The pixel size each capture device writes (the iPad, the open iPhone Duo and the Android tablets in landscape, for their wide two-pane layouts). A capture of another size is scaled to fit the frame and reported by the check.",
     "ios/iphone-6.9": [1320, 2868],
     "ios/ipad-13": [2752, 2064],
+    "ios/iphone-duo": [2853, 2007],
     "ios/watch-ultra": [422, 514],
     "android/phone": [1080, 2400],
     "android/tablet-7": [1920, 1200],

@@ -17,6 +17,9 @@
 #
 # Env: GYM_RELAY_APPS     the apps (default "flagship-services-gym flagship-services-gym-b"); only names
 #                         starting with flagship-services-gym are accepted, so production can never be hit
+#      GYM_RELAY_OPTIONAL_APPS  apps handled the same way when they exist, skipped quietly when not (default
+#                         "flagship-services-gym-ohttp-community": the standing community OHTTP relay of the
+#                         ohttp-community group, infra/ohttp-relay/fly.gym-community.toml)
 #      GYM_RELAYS_DRY_RUN=1  print the flyctl calls instead of making them (also --dry-run)
 #      GYM_LOCK_HELD=1    `off` from inside the run that holds the gym lock
 #      GYM_RELAYS_SETTLE_SEC  seconds `off` waits before its second look after changing autostart (default 60)
@@ -26,6 +29,7 @@ set -euo pipefail
 export PATH="$HOME/.fly/bin:$PATH"
 
 APPS="${GYM_RELAY_APPS:-flagship-services-gym flagship-services-gym-b}"
+OPTIONAL="${GYM_RELAY_OPTIONAL_APPS-flagship-services-gym-ohttp-community}"
 LOCK="${FLAGSHIP_GYM_LOCK:-/private/tmp/claude-501/flagship-locks/gym.lock}"
 DRY="${GYM_RELAYS_DRY_RUN:-0}"
 CMD=""
@@ -39,7 +43,7 @@ for arg in "$@"; do
 done
 [ -n "$CMD" ] || { echo "usage: gym-relays.sh on|off|status [--dry-run]" >&2; exit 2; }
 
-for app in $APPS; do
+for app in $APPS $OPTIONAL; do
   case "$app" in
     flagship-services-gym|flagship-services-gym-*) ;;
     *) echo "✗ gym-relays: $app is not a gym relay app (names start with flagship-services-gym)" >&2; exit 2 ;;
@@ -63,17 +67,22 @@ machines() {
     }'
 }
 
+optional() { case " $OPTIONAL " in *" $1 "*) return 0 ;; esac; return 1; }
+
 rc=0 changed=0
 pass() {
-for app in $APPS; do
+for app in $APPS $OPTIONAL; do
   if [ "$DRY" = 1 ]; then
     echo "▸ $app: DRY-RUN would list machines, turn autostart off and $([ "$CMD" = on ] && echo start || echo stop) each machine"
     continue
   fi
-  list="$(machines "$app")" || { echo "✗ gym-relays: could not list $app's machines" >&2; rc=1; continue; }
+  if ! list="$(machines "$app" 2>/dev/null)"; then
+    if optional "$app"; then echo "▸ $app: not deployed (optional; skipped)"; continue; fi
+    echo "✗ gym-relays: could not list $app's machines" >&2; rc=1; continue
+  fi
   if [ -z "$list" ]; then
     echo "▸ $app: no machines"
-    [ "$CMD" = on ] && { echo "✗ gym-relays: $app has no machine to start (deploy it first)" >&2; rc=1; }
+    [ "$CMD" = on ] && ! optional "$app" && { echo "✗ gym-relays: $app has no machine to start (deploy it first)" >&2; rc=1; }
     continue
   fi
   while read -r id state autostart; do

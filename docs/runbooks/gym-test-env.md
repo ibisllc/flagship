@@ -107,6 +107,59 @@ bash scripts/gym-relays.sh off                                # after a hand run
 - **Costs**: STARTER-4xCPU-8GB in de-fra1 is about €0.036/h per box (plus
   storage); a full run is three boxes for under an hour.
 
+## 0.5 gym groups: one-time setup (2026-12-01)
+
+The 0.5 groups (`tools/live-e2e/groups/release05/`) need a few gym-only seams and resources. The seams touch files
+`main` does not have yet, so they live on **`gym-0.5`** (= `release/0.5` + the `gym` commits + the 0.5 seams), not on
+`gym`. Refresh the gym for the round from it:
+
+```sh
+GYM_START_REF=origin/gym-0.5 GYM_BASE_REF=origin/release/0.5 bash scripts/gym-refresh.sh
+```
+
+Once 0.5 is on `main`, carry `gym-0.5`'s last commits onto `gym` (they then apply) and retire `gym-0.5`.
+
+What `gym-0.5` adds (gym Worker only; production never reads any of it):
+
+- `wrangler.gym.toml`: `VAULT = "on"` with the R2 bucket `flagship-vault-gym` over R2's S3 API (`VAULT_S3_BUCKET`,
+  `VAULT_S3_REGION = "auto"`, `VAULT_S3_STYLE = "path"`); `OHTTP_COMMUNITY = "on"`;
+  `GYM_OHTTP_COMMUNITY_LIST_AFTER_ONE_PASS = "1"` (the signed list takes a relay after one passed check, not a day);
+  `GYM_ADMIN_ROOT_RECOVERY_WAIT_MS = "60000"` (the admin key's recovery waits a minute, not 3 days). The two `GYM_*`
+  values are read only when `CONTROL_APEX` is the gym's.
+- `POST /api/gym/ohttp-community/check` (admin secret, gym apex only): runs the `ohttp-community` cron job now (check
+  the relays, re-sign the list) instead of at the next odd hour.
+
+Owner steps, once, before the round (an agent does not create buckets or set secrets):
+
+1. **Vault bucket** (vault-cluster). Create the bucket: `cd apps/com && npx wrangler r2 bucket create flagship-vault-gym`.
+   In the Cloudflare dashboard, R2 → Manage API tokens → create a token with Object Read & Write on that bucket only;
+   note its Access Key ID and Secret Access Key. Then on `flagship-com-gym` (each `npx wrangler secret put <NAME>
+   --config wrangler.gym.toml`, from `apps/com`):
+   - `VAULT_S3_ENDPOINT` = `https://<account id>.r2.cloudflarestorage.com` (kept out of the public repo);
+   - `VAULT_S3_ACCESS_KEY_ID` and `VAULT_S3_SECRET_ACCESS_KEY` = the token's pair;
+   - `VAULT_INCLUDED_KEYS`: `node scripts/voucher-key.mjs new ~/.config/flagship/gym-vault-included.json`, then
+     `jq -s . ~/.config/flagship/gym-vault-included.json | npx wrangler secret put VAULT_INCLUDED_KEYS --config wrangler.gym.toml`
+     (its own key, never a voucher key).
+   Without them the group's vault half answers `vault-off` and SKIPs naming them; the cluster half runs regardless.
+2. **The standing community relay** (ohttp-community). From `infra/ohttp-relay`:
+   ```sh
+   node register.mjs keygen --out ~/.config/flagship/gym-ohttp-community.key
+   flyctl apps create flagship-services-gym-ohttp-community
+   flyctl secrets set -a flagship-services-gym-ohttp-community --stage OPERATOR_KEY="$(base64 < ~/.config/flagship/gym-ohttp-community.key)"
+   flyctl deploy -c fly.gym-community.toml -a flagship-services-gym-ohttp-community --remote-only --ha=false --yes
+   ```
+   `scripts/gym-relays.sh` starts and stops its machine with the gym relays (autostart off). The group finds the key
+   in that file (or `GYM_COMMUNITY_RELAY_KEY`), registers `https://flagship-services-gym-ohttp-community.fly.dev/`,
+   lifts the ban the previous run left, has `.com` check it on demand, reads the list under the CA key the gym Worker
+   serves at `/api/ca/cert` (`GYM_CA_KEYS` overrides), and bans the operator again at the end. Without the key file
+   the kit runs in the harness process and the check, list and pick SKIP.
+3. Nothing else: strict-pq (now also on `home3`, which its hybrid decommission retires at the end, phase 12.5) and
+   key-rotation (R1 and A's `home`, phase 12.7) build their PQ channel, re-keys and rollovers in the harness
+   (`lib/pqPhone.ts`, `lib/rekeyClient.ts`, `lib/shareWith.ts`) and need no setup beyond `gym-0.5`.
+
+After the round: `bash scripts/gym-relays.sh off` (also stops the community relay). To retire the relay:
+`flyctl apps destroy flagship-services-gym-ohttp-community --yes`.
+
 ## First-time stand-up
 
 ## Prerequisites (operator hand — agent cannot do these)

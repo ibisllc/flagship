@@ -439,7 +439,7 @@ public struct SettingsTab: View {
                 ChooseAccountNameScreen(
                     changing: user,
                     settings: LiveAccountRename.settings(app: app, server: server, voici: voiciCom, direct: directNames,
-                                                         mailbox: mailbox, sessions: sessionStore),
+                                                         mailbox: mailbox, clients: podClients, sessions: sessionStore),
                     openExisting: { try await LiveAccountRename.openKeys(app: app, username: user) },
                     onRenamed: { _ in path.removeAll() })
             }

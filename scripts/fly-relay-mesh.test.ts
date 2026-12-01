@@ -85,6 +85,22 @@ describe("production relay mesh Fly profiles", () => {
   });
 });
 
+describe("gym relay Fly profiles", () => {
+  const prodUdp = services(read("fly.relay.mesh.toml")).filter((s) => s.internal === 3478 || s.internal === 3479);
+  for (const f of ["fly.gym.toml", "fly.gym.relay.toml", "fly.gym.mesh.toml", "fly.gym.relay.mesh.toml"]) {
+    it(`${f}: the overlay's STUN echo on UDP 3478 and 3479 as in production, and no autostart`, () => {
+      const t = read(f);
+      expect(strip(t).match(/protocol = "udp"/g)?.length).toBe(2);
+      expect(env(t, "RELAY_UDP_ECHO_PORTS")).toBe("3478,3479");
+      expect(env(t, "RELAY_UDP_HOST")).toBe("fly-global-services");
+      const udp = services(t).filter((s) => s.internal === 3478 || s.internal === 3479);
+      expect(udp.map((s) => ({ internal: s.internal, ports: s.ports, min: s.min }))).toEqual(prodUdp.map((s) => ({ internal: s.internal, ports: s.ports, min: s.min })));
+      // scripts/gym-relays.sh keeps the gym relays stopped between runs: no service may wake them.
+      expect(strip(t)).not.toMatch(/auto_start_machines = true/);
+    });
+  }
+});
+
 describe("test-only relay switches stay out of production", () => {
   it("no production Fly profile keys mesh visitors by port (a gym-only switch)", () => {
     for (const f of ["fly.toml", "fly.relay.toml", "fly.relay.mesh.toml", "fly.mesh.toml"]) {

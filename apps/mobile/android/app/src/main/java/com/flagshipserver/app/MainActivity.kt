@@ -491,6 +491,23 @@ class MainActivity : FragmentActivity() {
             )
         }
 
+        // A Settings rename a crash left behind resumes with the whole Settings settle (ChangeAccountName.kt).
+        com.flagshipserver.app.core.AccountNameChoice.settingsOps = if (!useLive) null else {
+            {
+                com.flagshipserver.app.core.LiveSettingsRename.ops(
+                    live = requireNotNull(com.flagshipserver.app.core.AccountNameChoice.ops).invoke(),
+                    app = appState,
+                    server = liveFlagshipServer,
+                    transport = OkHttpJsonTransport(okHttp),
+                    voici = voiciCenter.client,
+                    mailbox = liveMailbox,
+                    direct = liveDirectNames,
+                    sessions = sessionStore,
+                    podClients = com.flagshipserver.app.core.LivePodClients(okHttp, sessionStore),
+                )
+            }
+        }
+
         // Architecture v2: bind this phone's identities to ML-DSA-65 keys ("PQ, hardware-wrapped")
         // at account creation, after a join or admin-root change, and after each unlock. Never
         // prompts; anything unfinished waits for the next unlock.

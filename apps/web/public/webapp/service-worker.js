@@ -663,9 +663,11 @@
 //        another branch).
 //  v291: The /join and /remote links carry their relay session in the fragment (v290 is taken by another branch).
 //        A recovered browser settles which device of the account it is (precaches lib/recoveredDevice.js).
-//  v292: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
+//  v293: the welcome art is WebP (/welcome-day.webp, /welcome-night.webp at q95, as on Android): 1.4 MB less to
+//        precache (v292 is taken by another branch).
+//  v294: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
 //        listing can be reported (docs/marketplace.md).
-const SHELL_VERSION = "v292";
+const SHELL_VERSION = "v294";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -695,8 +697,8 @@ const ESSENTIAL_PATHS = [
 // network (and then cache whatever it gets). Keeps the webapp's
 // offline launch path resilient while a deploy rolls forward.
 const OPTIONAL_SHELL = [
-  "/welcome-day.png",
-  "/welcome-night.png",
+  "/welcome-day.webp",
+  "/welcome-night.webp",
   "/lib/nameChange.js",
   "/lib/i18n.js",
   "/lib/i18nLocales.js",
