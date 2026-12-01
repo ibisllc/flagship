@@ -361,10 +361,24 @@ EOF
   GATE="gym-release-run.sh exits 0 (or 3 and you type accept-skips), then you type verified"
   ROLLBACK="No-go blocks the prod deploys: fix on main, run this step again."
 }
+# The last migration the previous release applied: this release's are every file after it.
+PREV_RELEASE_LAST_MIGRATION="0162"
+migration_range() { if [ "$1" = "$2" ]; then echo "$1"; else echo "$1-$2"; fi; }
+release_migrations() { # $1 = migrations dir; prints e.g. "0163-0172", or "0163, 0165" with gaps
+  local n prev="" start="" out=""
+  for n in $(ls "$1" 2>/dev/null | sed -n 's/^\([0-9]\{4\}\)_.*\.sql$/\1/p' | sort -u); do
+    if [ "$((10#$n))" -le "$((10#$PREV_RELEASE_LAST_MIGRATION))" ]; then continue; fi
+    if [ -n "$prev" ] && [ "$((10#$n))" -eq "$((10#$prev + 1))" ]; then prev=$n; continue; fi
+    if [ -n "$start" ]; then out="$out${out:+, }$(migration_range "$start" "$prev")"; fi
+    start=$n; prev=$n
+  done
+  if [ -n "$start" ]; then out="$out${out:+, }$(migration_range "$start" "$prev")"; fi
+  echo "${out:-none}"
+}
 meta_migrations() {
   TITLE="Pending D1 migrations (check, apply, stamp the ledger)"
   RUNBOOK="4. Pending D1 migrations"
-  WHAT="Compares packages/storage/migrations with the prod schema_version ledger (read-only) and applies each pending file after its own confirm, in file order. For 0.4 that is 0090, 0091, 0093, 0094 (the folded marketplace and name-change tables), 0133, 0134, 0136-0138, 0141, 0146-0158 (and 0132 if the ledger lacks it): all before the .com deploy (npm run deploy refuses while one is missing). The setup check (step 4) proved the daily backup is fresh."
+  WHAT="Compares packages/storage/migrations with the prod schema_version ledger (read-only) and applies each pending file after its own confirm, in file order. New since the last release ($PREV_RELEASE_LAST_MIGRATION): $(release_migrations "$REPO/packages/storage/migrations"), all before the .com deploy (npm run deploy refuses while one is missing). The setup check (step 4) proved the daily backup is fresh."
   read -r -d '' CMDS <<'EOF' || true
 (cd apps/com && wrangler d1 execute flagship-state --remote --json --command "SELECT version FROM schema_version")
 for each pending file, in order:

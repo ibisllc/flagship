@@ -583,6 +583,21 @@ describe("release.sh parsers against captured tool output", () => {
     expect(sh(`pending_migrations ${dir}`, all).out).toBe("");
   });
 
+  it("this release's migrations: every file after the previous release's last, as ranges", () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-migrations-"));
+    for (const f of ["0162_a.sql", "0163_b.sql", "0165_c.sql", "0166_d.sql", "0168_e.sql", "README.md"]) writeFileSync(join(dir, f), "");
+    expect(sh(`release_migrations ${dir}`, "").out).toBe("0163, 0165-0166, 0168");
+    expect(sh(`release_migrations ${mkdtempSync(join(tmpdir(), "release-migrations-none-"))}`, "").out).toBe("none");
+    const real = readdirSync(join(ROOT, "packages/storage/migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > "0163").map((f) => f.slice(0, 4)).sort();
+    expect(sh(`release_migrations ${join(ROOT, "packages/storage/migrations")}`, "").out).toBe(`0163-${real[real.length - 1]}`);
+  });
+
+  it("the migrations step names this release's migrations, not an older release's", () => {
+    const r = run(sandbox(), ["--list"]);
+    expect(r.out).toMatch(/New since the last release \(0162\): 0163-\d{4}/);
+    expect(r.out).not.toContain("For 0.4 that is");
+  });
+
   it("gh run list -> green runs after the endorsement, newest first", () => {
     expect(sh("runs_after", fx("gh-run-list.json")).out.split("\n")).toEqual(["39160505562", "39158345483", "39153553427", "39142014433"]);
     expect(sh("runs_after 2026-10-18T19:00:00Z", fx("gh-run-list.json")).out.split("\n")).toEqual(["39160505562", "39158345483"]);
