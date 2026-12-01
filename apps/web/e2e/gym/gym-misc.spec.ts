@@ -975,7 +975,7 @@ test.describe("gym webapp misc", () => {
     await page.click("#settings-tab-trusted-devices");
     await page.click("#trusted-devices-add");
     const link = page.locator("#add-device-link");
-    await expect(link).toHaveValue(/\/join\?sid=/, { timeout: 15_000 });
+    await expect(link).toHaveValue(/\/join#sid=/, { timeout: 15_000 });
     const joinUrl = new URL(await link.inputValue());
 
     // The other browser: its own storage, no account yet.
@@ -986,7 +986,7 @@ test.describe("gym webapp misc", () => {
       const jm = await mock(joiner);
       jm.get("/api/users/smoketest/pubkey-cert", { binding: { pubKey: keys.irkPubHex } });
       jm.post("/api/users/smoketest/devices/admit", { ok: true, tokenId: "tok-gym", quarantineUntil: Date.now() + 14 * 86_400_000 });
-      await joiner.goto(`${joinUrl.pathname}${joinUrl.search}`);
+      await joiner.goto(`${joinUrl.pathname}${joinUrl.hash}`);
       await expect(joiner.locator("#view-join")).toBeVisible({ timeout: 15_000 });
 
       // First the passphrase that will lock the account in this browser.

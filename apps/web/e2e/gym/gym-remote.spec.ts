@@ -154,7 +154,12 @@ async function approvalLink(page: Page): Promise<URL> {
   await expect(page.locator("#dock-qr svg")).toBeVisible({ timeout: 10_000 });
   await page.click("#dock-copy");
   await expect(page.locator("#toast")).toContainText("Link copied");
-  return new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  const url = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  // The relay session rides the fragment, never the query; the tests read it as params.
+  expect(url.search).toBe("");
+  url.search = url.hash.slice(1);
+  url.hash = "";
+  return url;
 }
 
 const readsPods = (rig: Rig) => rig.requests.filter((u) => /\/pods\b|\/api\/username\//.test(u));

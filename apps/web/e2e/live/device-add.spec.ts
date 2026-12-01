@@ -16,7 +16,7 @@
  *     the QrRelay v2 session, renders the /join QR + link, and on peer-connect
  *     derives + DISPLAYS a 6-digit SAS in #add-device-sas.
  *   - device-2 (a SEPARATE context = a second physical device, its OWN
- *     storage) opens the /join?sid=…&pk=… link (views/join.js → runIncomingJoin):
+ *     storage) opens the /join#sid=…&pk=… link (views/join.js → runIncomingJoin):
  *     mints a FRESH device key, connects the relay, derives + DISPLAYS the SAS
  *     in #join-sas.
  *   - SAS-COMPARE (the human step, played here): we READ both displayed codes
@@ -210,18 +210,18 @@ test("full device-add: a second device joins the SAME cloud, quarantined, after 
     let joinLink = "";
     for (let i = 0; i < 20; i++) {
       joinLink = await d1.locator("#add-device-link").inputValue().catch(() => "");
-      if (joinLink.includes("/join?sid=")) break;
+      if (joinLink.includes("/join#sid=")) break;
       await d1.waitForTimeout(500);
     }
     record({
       step: "device-1 'Add device' opens + renders the /join QR + link",
-      grade: joinLink.includes("/join?sid=") && joinLink.includes("&pk=") ? "A" : "FAIL",
-      detail: joinLink.includes("/join?sid=")
+      grade: joinLink.includes("/join#sid=") && joinLink.includes("&pk=") ? "A" : "FAIL",
+      detail: joinLink.includes("/join#sid=")
         ? `join link = ${joinLink.slice(0, 90)}…`
         : `no /join link rendered (got "${joinLink.slice(0, 80)}")`,
     });
     await shot(d1, "d1-add-device-qr");
-    expect(joinLink, "device-1 must render a /join pairing link").toContain("/join?sid=");
+    expect(joinLink, "device-1 must render a /join pairing link").toContain("/join#sid=");
 
     // ── DEVICE 2 — a SEPARATE context (its OWN storage). ──────────────────────
     ctx2 = await browser.newContext({ baseURL: ORIGIN });
