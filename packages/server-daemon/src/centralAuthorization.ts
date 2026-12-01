@@ -88,6 +88,7 @@ export const ROUTE_FAMILIES: Readonly<Record<string, { owner: "session" | "signe
   "/api/backups": { owner: "session", note: "app backups; owner only" },
   "/api/peer-backup": { owner: "signed-order", note: "box to box" },
   "/api/app-copy": { owner: "signed-order", note: "box to box" },
+  "/api/cluster-backup": { owner: "signed-order", note: "box to box cluster backup frames, each signed by the source's box key as .com's /pods lists it (clusterBackup/holder.ts)" },
   "/api/alerts": { owner: "session", note: "alert inbox" },
   "/api/identity": { owner: "session", note: "identity rotate; owner only" },
   "/api/journal": { owner: "signed-order", note: "signed journal reads" },
