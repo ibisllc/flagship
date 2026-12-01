@@ -195,15 +195,6 @@ fun HomeTab() {
     // from "Not now" recomposes Home and the banner disappears.
     val recoveryBannerStore = remember { RecoveryBannerStore.fromContext(ctx) }
     val pageWelcomeStore = remember { com.flagshipserver.app.core.PageWelcomeCardStore.fromContext(ctx) }
-    // Name dibs notice — shown while the window is open, until dismissed on
-    // this device (a UI preference, so plain SharedPreferences).
-    val nameDibsClient = com.flagshipserver.app.core.LocalNameDibsClient.current
-    var dibsWindow by remember { mutableStateOf<com.flagshipserver.app.api.DibsWindow?>(null) }
-    val dibsPrefs = remember { ctx.getSharedPreferences("flagship.ui", android.content.Context.MODE_PRIVATE) }
-    var dibsDismissed by remember {
-        mutableStateOf(dibsPrefs.getBoolean(com.flagshipserver.app.viewmodels.NameDibsViewModel.BANNER_DISMISS_KEY, false))
-    }
-    LaunchedEffect(nameDibsClient) { dibsWindow = runCatching { nameDibsClient.window() }.getOrNull() }
 
     LaunchedEffect(currentPodId, vm) { vm.load() }
 
@@ -432,14 +423,6 @@ fun HomeTab() {
                 pageRowPublic = (pagePointer as? com.flagshipserver.app.core.PagePointer.Row)?.isPublic,
                 onSetUpPage = { deepLinker.enqueue(DeepLink.PageEditor) },
                 onDismissPageWelcome = { pageWelcomeStore.dismiss(voiciPage.username) },
-                dibsNoticeClosesAt = dibsWindow?.end?.takeIf {
-                    !isDemoAccount && com.flagshipserver.app.viewmodels.NameDibsViewModel.shouldShowBanner(dibsWindow, dibsDismissed)
-                },
-                onClaimDibs = { nav.navigate("name-dibs") },
-                onDismissDibs = {
-                    dibsPrefs.edit().putBoolean(com.flagshipserver.app.viewmodels.NameDibsViewModel.BANNER_DISMISS_KEY, true).apply()
-                    dibsDismissed = true
-                },
                 accountWasReset = reset,
                 onSignInAgain = { app.signOut() },
                 deviceCapability = capability,
@@ -605,7 +588,6 @@ fun HomeTab() {
             val serviceId = entry.arguments?.getString("serviceId") ?: return@composable
             com.flagshipserver.app.ui.screens.SharedAppScreen(shareId = shareId, serviceId = serviceId, onBack = { nav.popBackStack() })
         }
-        composable("name-dibs") { com.flagshipserver.app.ui.screens.NameDibsScreen() }
         composable("local-ai/{podId}") { entry ->
             val podId = entry.arguments?.getString("podId") ?: return@composable
             com.flagshipserver.app.ui.screens.LocalAiRouteScreen(podId = podId, onBack = { nav.popBackStack() })

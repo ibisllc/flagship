@@ -2506,8 +2506,6 @@
     "other": "已重新关联 %1$s 行 · %2$s 未更改"
   },
   "http_2": "HTTP %1$s",
-  "own_a_com_claim_the_matching": "拥有 .com 域名？认领同名名称",
-  "until_a_name_that_matches_a": "在 %1$s 之前，与已注册 .com 匹配的名称将保留给该域名的控制者。",
   "claim_your_com_name": "认领你的 .com 名称",
   "the_dibs_window_opens_on": "优先认领期将于 %1$s 开始。",
   "the_dibs_window_isnt_open_so": "优先认领期尚未开放，因此没有为 .com 持有者保留的名称——任何空闲名称都可以作为普通名称变更购买。",
@@ -2516,13 +2514,11 @@
   "com": ".com",
   "get_my_code": "获取我的代码",
   "youve_proven_you_control_com_so": "你已证明自己控制 %1$s.com，因此名称 %2$s 已为你保留。",
-  "youve_proven_you_control_com_so_2": "你已证明自己控制 %1$s.com，因此名称 %2$s 已为你保留。将账户切换为该名称需支付一次性 20 美元的名称变更费用，你的服务器会随之迁移。",
   "publish_this_code_in_one_of": "请把这段代码发布到以下两处之一，然后点击检查。它与你账户的密钥绑定，其他人无法使用。DNS 更改可能需要一段时间，你可以先离开，稍后再回来。",
   "option_1_dns_txt_record": "方式 1：DNS TXT 记录",
   "option_2_a_file_on_your": "方式 2：你网站上的文件",
   "check_now": "立即检查",
   "use_a_different_name": "使用其他名称",
-  "own_the_com_the_matching_name": "拥有该 .com？同名名称已为你保留。",
   "changed_account_name": "更改了账户名称",
   "couldnt_load_the_dibs_window": "无法加载优先认领期",
   "enter_a_name": "请输入名称。",
@@ -4609,5 +4605,12 @@
   "vault_months": {
     "one": "%1$s 个月",
     "other": "%1$s 个月"
-  }
+  },
+  "choose_name_prove": "证明你拥有 %1$s",
+  "choose_name_proven": "你已证明你拥有 %1$s。这个名称需 20 美元。",
+  "choose_name_proof_publish": "请将此代码发布到以下两个位置之一，然后轻点“立即检查”。它与你账户的密钥绑定，其他人无法使用。DNS 更改可能需要几分钟。",
+  "choose_name_proof_not_found": "还没有找到这段代码。DNS 更改可能需要几分钟，之后请再次轻点“立即检查”。",
+  "choose_name_proof_elsewhere": "另一个账户已证明它拥有 %1$s。",
+  "choose_name_pay_20": "支付 20 美元",
+  "dibs_code_text": "文本"
 }

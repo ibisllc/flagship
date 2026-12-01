@@ -19,6 +19,32 @@ class ChooseNameFlowTest {
         var owner = mutableMapOf<String, Boolean?>()
         var quoteRefusal: NameQuote.Refused? = null
         var quotePaid = false
+        var quoteUnits = 10
+        /** The dibs proof: what `.com` answers to a start and a check, and what it was asked. */
+        var proofStartError: Throwable? = null
+        var proofCheckError: Throwable? = null
+        var proofFound = true
+        var alreadyProven = false
+        val proofCalls = mutableListOf<String>()
+        override val dibs: DibsProver = object : DibsProver {
+            override suspend fun start(username: String, name: String): com.flagshipserver.app.api.DibsClaim {
+                proofCalls += "start:$username:$name"
+                proofStartError?.let { throw it }
+                return com.flagshipserver.app.api.DibsClaim(
+                    name, "0".repeat(63) + "1", "challenge", "flagship-claim:challenge",
+                    com.flagshipserver.app.api.DibsPublishAt(
+                        com.flagshipserver.app.api.DibsPublishDns("_flagship-claim.$name.com"),
+                        com.flagshipserver.app.api.DibsPublishHttps("https://$name.com/.well-known/flagship-claim"),
+                    ),
+                    verified = alreadyProven,
+                )
+            }
+            override suspend fun check(username: String, claim: com.flagshipserver.app.api.DibsClaim): Boolean {
+                proofCalls += "check:$username:${claim.name}"
+                proofCheckError?.let { throw it }
+                return proofFound
+            }
+        }
         var renameRefusal: String? = null
         var renameTimesOut = false
         var renamed: String? = null
@@ -44,7 +70,7 @@ class ChooseNameFlowTest {
         override suspend fun quote(oldName: String, newName: String, grant: NameGrant?): NameQuote {
             calls += "quote:$newName"
             lastGrant = grant
-            return quoteRefusal ?: NameQuote.Available(10, paid = quotePaid)
+            return quoteRefusal ?: NameQuote.Available(quoteUnits, paid = quotePaid)
         }
         override suspend fun walletBalance() = balance
         override suspend fun buyPack(units: Int): PackOutcome {
@@ -393,5 +419,111 @@ class ChooseNameFlowTest {
         assertEquals("john", VoiciName.stripAddressPrefix("john"))
         assertEquals("https://example.com/john", VoiciName.stripAddressPrefix("https://example.com/john"))
         assertEquals("voici", VoiciName.stripAddressPrefix("voici"))
+    }
+
+    // ── a held name proved at sign-up (.com dibs) ──
+
+    private fun heldAcme(com: FakeCom) {
+        com.precheckAnswer = { n, g ->
+            if (n == "acme" && g == null) NameQuote.Refused("dibs-held", heldUntil = 1_800_000_000_000, domain = "acme.com")
+            else NameQuote.Available(10)
+        }
+    }
+
+    @Test fun aHeldNameWithAValidProofIsTheTwentyDollarClaimPaidWithTwoPacks() = runBlocking {
+        val com = FakeCom().apply { heldAcme(this) }
+        val f = flow(com)
+        f.check("acme")
+        assertTrue(f.canProve("acme"))
+        f.submit("acme", NameChoicePayment.Card)
+        assertTrue("nothing is opened or paid for a held name before the proof", com.calls.isEmpty())
+
+        f.prove("acme")
+        // The account opened under the suggested name, and the claim was started under it.
+        assertEquals(listOf("create:plucky-avocet"), com.calls)
+        assertEquals(listOf("start:plucky-avocet:acme"), com.proofCalls)
+        val publish = f.proof.value as NameProof.Publish
+        assertEquals("_flagship-claim.acme.com", publish.claim.publishAt.dns.name)
+        assertFalse(f.isProven("acme"))
+
+        f.checkProof()
+        assertEquals(NameProof.Proven("acme"), f.proof.value)
+        assertTrue(f.isProven("acme"))
+        assertFalse(f.canProve("acme"))
+
+        com.quoteUnits = 20
+        f.submit("acme", NameChoicePayment.Card)
+        assertEquals(ChooseNameFlow.Phase.Done("acme"), f.phase.value)
+        assertEquals(20, com.vouchersSpent)
+        assertEquals(
+            listOf("create:plucky-avocet", "quote:acme", "buy:10", "buy:10", "rename:acme:Card", "settle:plucky-avocet>acme"),
+            com.calls,
+        )
+    }
+
+    @Test fun aProofNotFoundYetSaysSoAndNothingIsPaid() = runBlocking {
+        val com = FakeCom().apply {
+            heldAcme(this)
+            proofCheckError = com.flagshipserver.app.api.DibsClientException(409, "no proof found yet", "no-proof")
+        }
+        val f = flow(com)
+        f.check("acme")
+        f.prove("acme")
+        f.checkProof()
+        assertTrue(f.proof.value is NameProof.Publish)
+        assertEquals(ProofNotice.NotFound, f.proofNotice.value)
+        f.submit("acme", NameChoicePayment.Card)
+        assertFalse(com.calls.any { it.startsWith("quote") || it.startsWith("buy") || it.startsWith("rename") })
+        // The account exists under the suggested name, which the person may keep.
+        f.open()
+        assertEquals(listOf("onboard:plucky-avocet", "pq"), com.calls.takeLast(2))
+    }
+
+    @Test fun aDomainAnotherAccountProvedFirstSaysSo() = runBlocking {
+        val com = FakeCom().apply {
+            heldAcme(this)
+            proofStartError = com.flagshipserver.app.api.DibsClientException(409, "another account has already proven that .com", "proven-elsewhere")
+        }
+        val f = flow(com)
+        f.check("acme")
+        f.prove("acme")
+        assertEquals(NameProof.None, f.proof.value)
+        assertEquals(ProofNotice.ProvenElsewhere("acme.com"), f.proofNotice.value)
+    }
+
+    @Test fun aProvenNameTakesADibsVoucherCode() = runBlocking {
+        val com = FakeCom().apply { heldAcme(this); alreadyProven = true; quoteUnits = 20 }
+        val f = flow(com)
+        f.check("acme")
+        f.prove("acme")
+        assertTrue(f.isProven("acme"))
+        f.submit("acme", NameChoicePayment.Code("DIBS-CODE"))
+        assertEquals(ChooseNameFlow.Phase.Done("acme"), f.phase.value)
+        assertEquals("DIBS-CODE", com.codeUsed)
+        assertFalse(com.calls.any { it.startsWith("buy") })
+    }
+
+    @Test fun aHoldByTheDehyphenatedDotComOffersNoProof() = runBlocking {
+        val com = FakeCom().apply {
+            precheckAnswer = { _, _ -> NameQuote.Refused("dibs-held", heldUntil = 1_800_000_000_000, domain = "cloudflare.com") }
+        }
+        val f = flow(com)
+        f.check("clou-dflare")
+        assertNotNull(f.heldFor("clou-dflare"))
+        assertFalse(f.canProve("clou-dflare"))
+    }
+
+    @Test fun aGrantLinkLiftsTheHoldAndPaysWithoutAProof() = runBlocking {
+        val grant = NameGrant("acme", "GRANTCODE", 1_900_000_000_000, free = true)
+        val com = FakeCom().apply { heldAcme(this); quotePaid = true }
+        val f = flow(com, grant = grant)
+        f.check("acme")
+        assertNull(f.heldFor("acme"))
+        assertFalse(f.canProve("acme"))
+        f.submit("acme", NameChoicePayment.Granted)
+        assertEquals(ChooseNameFlow.Phase.Done("acme"), f.phase.value)
+        assertEquals(grant, com.lastGrant)
+        assertTrue(com.proofCalls.isEmpty())
+        assertFalse(com.calls.any { it.startsWith("buy") })
     }
 }

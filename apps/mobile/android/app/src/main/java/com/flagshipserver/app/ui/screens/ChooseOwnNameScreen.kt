@@ -56,6 +56,8 @@ import com.flagshipserver.app.core.NameChoiceNotice
 import com.flagshipserver.app.core.NameChoiceOps
 import com.flagshipserver.app.core.NameChoicePayment
 import com.flagshipserver.app.core.NameGrant
+import com.flagshipserver.app.core.NameProof
+import com.flagshipserver.app.core.ProofNotice
 import com.flagshipserver.app.core.UserErrorText
 import com.flagshipserver.app.core.VoiciName
 import com.flagshipserver.app.core.fsString
@@ -81,6 +83,15 @@ object NameChoiceCopy {
         NameChoiceNotice.GrantExpired -> FSStrings.get(R.string.choose_name_grant_expired)
         NameChoiceNotice.GrantInvalid -> FSStrings.get(R.string.choose_name_grant_invalid)
         is NameChoiceNotice.CreateFailed -> UserErrorText.of(n.error, FSStrings.get(R.string.couldnt_open_your_account_try_again))
+    }
+
+    /** Why a start or check of the dibs proof failed. */
+    fun proof(n: ProofNotice): String = when (n) {
+        ProofNotice.NotFound -> FSStrings.get(R.string.choose_name_proof_not_found)
+        is ProofNotice.ProvenElsewhere -> FSStrings.get(R.string.choose_name_proof_elsewhere, n.domain)
+        is ProofNotice.LookupFailed -> FSStrings.get(R.string.choose_name_held_unchecked, n.domain)
+        ProofNotice.Taken -> VoiciName.takenText()
+        is ProofNotice.Other -> UserErrorText.of(n.error, FSStrings.get(R.string.couldnt_check_the_claim))
     }
 
     /** The status line under the field for a held name. */
@@ -134,6 +145,8 @@ fun ChooseOwnNameScreen(
     val notice by flow.notice.collectAsState()
     val account by flow.account.collectAsState()
     val check by flow.check.collectAsState()
+    val proof by flow.proof.collectAsState()
+    val proofNotice by flow.proofNotice.collectAsState()
     var name by remember { mutableStateOf(grant?.name ?: "") }
     var showCode by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -144,6 +157,13 @@ fun ChooseOwnNameScreen(
     val focus = LocalFocusManager.current
     val statusInView = remember { BringIntoViewRequester() }
     val held = (check as? com.flagshipserver.app.core.NameCheck.Held)?.takeIf { it.name == name.trim().lowercase() }
+    // Proved at sign-up: the hold is this account's, and the name is the $20 claim.
+    val proven = held != null && (proof as? NameProof.Proven)?.name == held.name
+    val proofClaim = when (val p = proof) {
+        is NameProof.Publish -> p.claim.takeIf { p.name == name.trim().lowercase() }
+        is NameProof.Checking -> p.claim.takeIf { p.name == name.trim().lowercase() }
+        else -> null
+    }
     val checkRefusal = flow.refusedFor(name)
     // Close the keyboard first, so the answer under the field has room.
     val closeKeyboard = {
@@ -199,7 +219,15 @@ fun ChooseOwnNameScreen(
                     scope.launch { flow.check(name) }
                 },
             )
-            if (held != null) {
+            if (held != null && proven) {
+                Text(
+                    fsString(R.string.choose_name_proven, held.domain),
+                    color = FS.colors.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.bringIntoViewRequester(statusInView).testTag("choose-name-status")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            } else if (held != null) {
                 HeldStatusLine(
                     held = held,
                     modifier = Modifier.bringIntoViewRequester(statusInView),
@@ -210,7 +238,8 @@ fun ChooseOwnNameScreen(
                 )
             }
         }
-        if (held != null) {
+        val canProve = held != null && !proven && flow.canProve(name)
+        if (held != null && !proven && !canProve && proof.name != held.name) {
             Text(
                 stringResource(R.string.choose_name_held_pick_another),
                 color = FS.colors.textMuted,
@@ -218,7 +247,34 @@ fun ChooseOwnNameScreen(
                 modifier = Modifier.testTag("choose-name-pick-another"),
             )
         }
-        val canSubmit = !working && name.isNotBlank() && flow.problem(name) == null && held == null
+        if (canProve) {
+            FSSecondaryButton(
+                label = fsString(R.string.choose_name_prove, held!!.domain),
+                onClick = { closeKeyboard(); scope.launch { flow.prove(name) } },
+                block = true,
+                modifier = Modifier.testTag("choose-name-prove"),
+            )
+        }
+        if (proofClaim != null) {
+            Text(stringResource(R.string.choose_name_proof_publish), color = FS.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+            DibsCodeCards(proofClaim)
+            FSPrimaryButton(
+                label = stringResource(R.string.check_now),
+                onClick = { scope.launch { flow.checkProof() } },
+                block = true,
+                enabled = proof is NameProof.Publish,
+                modifier = Modifier.testTag("choose-name-check-proof"),
+            )
+        }
+        proofNotice?.let {
+            Text(
+                NameChoiceCopy.proof(it),
+                color = FS.colors.danger,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("choose-name-proof-error").semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        val canSubmit = !working && name.isNotBlank() && flow.problem(name) == null && (held == null || proven)
         if (freeGrant) {
             FSPrimaryButton(
                 label = stringResource(R.string.continue_label),
@@ -228,9 +284,11 @@ fun ChooseOwnNameScreen(
                 enabled = canSubmit,
             )
         } else {
-            Text(stringResource(R.string.choose_name_price), color = FS.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+            if (!proven) {
+                Text(stringResource(R.string.choose_name_price), color = FS.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+            }
             FSPrimaryButton(
-                label = stringResource(R.string.choose_name_pay),
+                label = stringResource(if (proven) R.string.choose_name_pay_20 else R.string.choose_name_pay),
                 onClick = { closeKeyboard(); scope.launch { flow.submit(name, NameChoicePayment.Card) } },
                 block = true,
                 large = true,
@@ -242,7 +300,7 @@ fun ChooseOwnNameScreen(
                     label = stringResource(R.string.choose_name_use_voucher),
                     onClick = { showCode = true },
                     block = true,
-                    enabled = !working && held == null,
+                    enabled = !working && (held == null || proven),
                     modifier = Modifier.testTag("choose-name-show-code"),
                 )
             } else {

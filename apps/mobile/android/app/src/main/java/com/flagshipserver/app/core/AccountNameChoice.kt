@@ -12,8 +12,16 @@
 // account's, or dropped (the account keeps the suggested name). While it exists nothing binds the account's keys
 // and a 404 for the old name is not "This account was removed". Nothing paid is lost: `.com` puts a code or the
 // vouchers back when the rename fails, and bought vouchers stay in the account's wallet.
+//
+// A name held for the holder of its own `.com` (control-plane nameDibs.ts) is claimed here too, and only here: once the
+// account exists under the suggested name, "Prove you own <name>.com" asks `.com` for the dibs code (signed with the
+// account key), the person publishes it (DNS TXT or a file on the site) and taps Check now, and the name is then the
+// $20 dibs claim, paid like any other name (ten-voucher packs until the wallet holds the price, or a dibs code).
 
 package com.flagshipserver.app.core
+
+import com.flagshipserver.app.api.DibsClaim
+import com.flagshipserver.app.api.DibsClientException
 
 import android.content.Context
 import com.flagshipserver.app.viewmodels.CreatedAccount
@@ -68,7 +76,7 @@ class PrefsPendingNameChoiceStore(context: Context) : PendingNameChoiceStore {
 }
 
 object AccountNameChoice {
-    /** The ten-voucher pack: $10, the price of a name. */
+    /** The ten-voucher pack: $10, the price of a name (the $20 dibs claim takes two). */
     const val PACK_UNITS = 10
 
     @Volatile var store: PendingNameChoiceStore = MemoryPendingNameChoiceStore()
@@ -209,8 +217,41 @@ sealed interface NameChoiceNotice {
     data class CreateFailed(val error: Throwable) : NameChoiceNotice
 }
 
+/** The dibs proof's two signed calls, under the account as it is now ([username]: the suggested name). */
+interface DibsProver {
+    /** `.com`'s code for [name] (a claim this account already proved comes back `verified`). */
+    suspend fun start(username: String, name: String): DibsClaim
+    /** True once `.com` finds the published code. */
+    suspend fun check(username: String, claim: DibsClaim): Boolean
+}
+
+/** The dibs proof on the choose screen (sign-up only), for the name it names. */
+sealed interface NameProof {
+    val name: String?
+
+    data object None : NameProof { override val name: String? = null }
+    /** Opening the account, or asking `.com` for the code. */
+    data class Starting(override val name: String) : NameProof
+    /** The code to publish; Check now asks `.com` to look for it. */
+    data class Publish(override val name: String, val claim: DibsClaim) : NameProof
+    data class Checking(override val name: String, val claim: DibsClaim) : NameProof
+    /** `.com` found the code: the name is this account's to claim ($20). */
+    data class Proven(override val name: String) : NameProof
+}
+
+/** Why a start or check of the proof failed (NameChoiceCopy turns it into a sentence). */
+sealed interface ProofNotice {
+    data object NotFound : ProofNotice
+    data class ProvenElsewhere(val domain: String) : ProofNotice
+    data class LookupFailed(val domain: String) : ProofNotice
+    data object Taken : ProofNotice
+    data class Other(val error: Throwable) : ProofNotice
+}
+
 /** Everything the flow does outside itself; LiveNameChoiceOps in the app, a fake in the tests. */
 interface NameChoiceOps {
+    /** The dibs proof, or null where it can't run (a gym run on mocks): no "Prove you own …" then. */
+    val dibs: DibsProver? get() = null
     /** Create the account under [suggested] (keys, claim, grant, profiles), not onboarded. Safe to repeat. */
     suspend fun createAccount(suggested: String): CreatedAccount
     /** [grant]: the owner's grant for exactly [newName], when the person came with one. */
@@ -268,6 +309,74 @@ class ChooseNameFlow(
     private val _account = MutableStateFlow<CreatedAccount?>(null)
     /** The account once it exists (under the suggested name until a rename goes through). */
     val account: StateFlow<CreatedAccount?> = _account.asStateFlow()
+    private val _proof = MutableStateFlow<NameProof>(NameProof.None)
+    /** The dibs proof for a held name. */
+    val proof: StateFlow<NameProof> = _proof.asStateFlow()
+    private val _proofNotice = MutableStateFlow<ProofNotice?>(null)
+    /** Why the last start or check of the proof failed. */
+    val proofNotice: StateFlow<ProofNotice?> = _proofNotice.asStateFlow()
+
+    /** The person proved they own `<typed>.com`. */
+    fun isProven(typed: String): Boolean = (_proof.value as? NameProof.Proven)?.name == typed.trim().lowercase()
+
+    /**
+     * "Prove you own <name>.com" is offered: the hold is by the name's own `.com` and `.com` could check it (a hold by
+     * the de-hyphenated `.com` is lifted only by a name grant), and no proof for this name is under way.
+     */
+    fun canProve(typed: String): Boolean {
+        val n = typed.trim().lowercase()
+        val h = heldFor(n) ?: return false
+        return ops.dibs != null && h.checked && h.domain == "$n.com" && _phase.value == Phase.Editing && _proof.value.name != n
+    }
+
+    /** Open the account (under the suggested name) if it isn't yet, then ask `.com` for the code to publish. */
+    suspend fun prove(typed: String) {
+        val n = typed.trim().lowercase()
+        if (!canProve(n)) return
+        val prover = ops.dibs ?: return
+        _proofNotice.value = null
+        _notice.value = null
+        _proof.value = NameProof.Starting(n)
+        _phase.value = Phase.Working
+        try {
+            val account = _account.value ?: try {
+                ops.createAccount(suggested).also { _account.value = it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _proof.value = NameProof.None
+                _notice.value = NameChoiceNotice.CreateFailed(t)
+                return
+            }
+            val c = prover.start(account.username, n)
+            if (_proof.value != NameProof.Starting(n)) return
+            _proof.value = if (c.verified) NameProof.Proven(n) else NameProof.Publish(n, c)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            _proof.value = NameProof.None
+            _proofNotice.value = proofNotice(t, n)
+        } finally {
+            if (_phase.value == Phase.Working) _phase.value = Phase.Editing
+        }
+    }
+
+    /** Check now: ask `.com` to look for the published code. */
+    suspend fun checkProof() {
+        val p = _proof.value as? NameProof.Publish ?: return
+        val account = _account.value ?: return
+        val prover = ops.dibs ?: return
+        _proofNotice.value = null
+        _proof.value = NameProof.Checking(p.name, p.claim)
+        try {
+            _proof.value = if (prover.check(account.username, p.claim)) NameProof.Proven(p.name) else p
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            _proof.value = p
+            _proofNotice.value = proofNotice(t, p.name)
+        }
+    }
 
     /** The local check while typing (`.com` has the last word on submit). */
     fun problem(typed: String): VoiciName.Problem? = typed.trim().takeIf { it.isNotEmpty() }?.let { VoiciName.problem(it) }
@@ -308,7 +417,7 @@ class ChooseNameFlow(
         val wanted = typed.trim().lowercase()
         VoiciName.problem(wanted)?.let { _notice.value = NameChoiceNotice.Problem(it); return }
         if (payment is NameChoicePayment.Code && payment.code.isBlank()) return
-        if (heldFor(wanted) != null) return
+        if (heldFor(wanted) != null && !isProven(wanted)) return
         _notice.value = null
         _phase.value = Phase.Working
         try {
@@ -329,7 +438,8 @@ class ChooseNameFlow(
         // Nothing is opened or charged for a name `.com` already refuses.
         check(wanted)
         when (_check.value.takeIf { it.name == wanted }) {
-            is NameCheck.Held, is NameCheck.Refused -> return
+            is NameCheck.Held -> if (!isProven(wanted)) return
+            is NameCheck.Refused -> return
             else -> Unit
         }
         val account = _account.value ?: try {
@@ -351,11 +461,16 @@ class ChooseNameFlow(
         if (pay == NameChoicePayment.Granted && !q.paid) { _notice.value = refusal("payment-required", null, null, wanted, kept, pay); return }
         val units = q.units
         if (pay is NameChoicePayment.Card && ops.walletBalance() < units) {
-            when (ops.buyPack(units)) {
-                PackOutcome.Cancelled -> { _notice.value = NameChoiceNotice.PaymentCancelled(kept); return }
-                PackOutcome.Failed -> { _notice.value = NameChoiceNotice.PaymentFailed(kept); return }
-                PackOutcome.Bought -> if (ops.walletBalance() < units) { _notice.value = NameChoiceNotice.PaymentFailed(kept); return }
+            // Ten-voucher packs until the wallet holds the price: one for a $10 name, two for the $20 dibs claim.
+            var packs = 0
+            while (ops.walletBalance() < units && packs * AccountNameChoice.PACK_UNITS < units) {
+                when (ops.buyPack(AccountNameChoice.PACK_UNITS)) {
+                    PackOutcome.Cancelled -> { _notice.value = NameChoiceNotice.PaymentCancelled(kept); return }
+                    PackOutcome.Failed -> { _notice.value = NameChoiceNotice.PaymentFailed(kept); return }
+                    PackOutcome.Bought -> packs++
+                }
             }
+            if (ops.walletBalance() < units) { _notice.value = NameChoiceNotice.PaymentFailed(kept); return }
         }
         val pending = PendingNameChoice(
             oldName = kept, newName = wanted, deviceId = account.deviceId, oldGrantId = account.grantId,
@@ -444,6 +559,15 @@ class ChooseNameFlow(
     }
 
     companion object {
+        /** A refused start or check of the proof, by `.com`'s `code`. */
+        fun proofNotice(t: Throwable, name: String): ProofNotice = when ((t as? DibsClientException)?.code) {
+            "no-proof" -> ProofNotice.NotFound
+            "proven-elsewhere" -> ProofNotice.ProvenElsewhere("$name.com")
+            "lookup-failed" -> ProofNotice.LookupFailed("$name.com")
+            "taken" -> ProofNotice.Taken
+            else -> ProofNotice.Other(t)
+        }
+
         /** "Bob" for bob, "Mary Ann" for mary-ann: the account's display name until the owner changes it. */
         fun displayName(name: String) = name.split("-").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 

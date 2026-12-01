@@ -90,11 +90,4 @@ class NameDibsViewModelTest {
         assertEquals(null, forAccount.initiates.single().kind)
         assertEquals(null, forAccount.verifies.single().kind)
     }
-
-    @Test fun banner_showsOnlyWhileOpen_andUntilDismissed() {
-        val open = DibsWindow(true, true, 0, 1)
-        assertTrue(NameDibsViewModel.shouldShowBanner(open, dismissed = false))
-        assertFalse(NameDibsViewModel.shouldShowBanner(open, dismissed = true))
-        assertFalse(NameDibsViewModel.shouldShowBanner(null, dismissed = false))
-    }
 }

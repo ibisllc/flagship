@@ -63,7 +63,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -183,10 +182,6 @@ fun HomeScreen(
     /** The compact "Your page" row that replaces the welcome card once the page was public or the card dismissed:
      *  null hides it, else whether the page is public now. Tapping it opens the page at the top of Messages. */
     pageRowPublic: Boolean? = null,
-    /** Name dibs notice: the window's end (ms) while it should show, else null. */
-    dibsNoticeClosesAt: Long? = null,
-    onClaimDibs: () -> Unit = {},
-    onDismissDibs: () -> Unit = {},
     /** E7 — renders the account-was-reset danger banner above
      *  everything else. Suppresses the recovery nudge while shown so
      *  the two banners don't stack. */
@@ -343,9 +338,6 @@ fun HomeScreen(
             username = username,
             onSetUpPage = onSetUpPage,
             onDismissPageWelcome = onDismissPageWelcome,
-            dibsNoticeClosesAt = dibsNoticeClosesAt,
-            onClaimDibs = onClaimDibs,
-            onDismissDibs = onDismissDibs,
         )
         if (pageRowPublic != null) PageHomeRow(pageRowPublic, onSetUpPage)
 
@@ -500,7 +492,7 @@ private fun AddOrImportSheet(
 }
 
 /// The single highest-priority announcement card. Folds the stacked
-/// banners (account-reset / backup / recovery-nudge / page welcome / dibs) into one
+/// banners (account-reset / backup / recovery-nudge / page welcome) into one
 /// FSAnnouncementCard, danger-tinted for the account-reset case. Each path
 /// keeps its own CTA + dismiss callbacks verbatim.
 @Composable
@@ -519,9 +511,6 @@ private fun TopAnnouncement(
     username: String = "",
     onSetUpPage: () -> Unit = {},
     onDismissPageWelcome: () -> Unit = {},
-    dibsNoticeClosesAt: Long? = null,
-    onClaimDibs: () -> Unit = {},
-    onDismissDibs: () -> Unit = {},
 ) {
     when {
         accountWasReset -> {
@@ -577,18 +566,6 @@ private fun TopAnnouncement(
                 onCta = onSetUpPage,
                 onDismiss = onDismissPageWelcome,
                 modifier = Modifier.testTag("page-welcome-card"),
-            )
-        }
-        dibsNoticeClosesAt != null -> {
-            Spacer(Modifier.height(FS.space.s4))
-            FSAnnouncementCard(
-                icon = Icons.Outlined.Flag,
-                title = stringResource(R.string.own_a_com_claim_the_matching),
-                message = fsString(R.string.until_a_name_that_matches_a, formatDibsDate(dibsNoticeClosesAt)),
-                ctaLabel = stringResource(R.string.claim_your_com_name),
-                onCta = onClaimDibs,
-                onDismiss = onDismissDibs,
-                modifier = Modifier.testTag("dibs-notice"),
             )
         }
     }

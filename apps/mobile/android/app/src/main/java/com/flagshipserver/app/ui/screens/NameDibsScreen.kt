@@ -1,4 +1,5 @@
-// Settings → "Claim your .com name" (name dibs). Mirrors iOS NameDibsScreen.swift.
+// A service's custom voi.ci name: prove the matching .com (name dibs, kind "link"). Mirrors iOS NameDibsScreen.swift.
+// An account's own name is proved only at sign-up, on the choose-name screen (ChooseOwnNameScreen.kt).
 
 package com.flagshipserver.app.ui.screens
 
@@ -113,7 +114,7 @@ fun NameDibsScreen(kind: String? = null, presetName: String = "", onDone: (() ->
                 onCheck = { scope.launch { vm.check() } },
                 onRestart = { vm.restart() },
             )
-            is NameDibsPhase.Proven -> if (kind == NameDibsViewModel.KIND_LINK) {
+            is NameDibsPhase.Proven -> {
                 Text(
                     fsString(R.string.youve_proven_you_control_com_so, p.name, p.name),
                     color = FS.colors.text,
@@ -121,12 +122,6 @@ fun NameDibsScreen(kind: String? = null, presetName: String = "", onDone: (() ->
                 )
                 Spacer(Modifier.height(FS.space.s3))
                 FSPrimaryButton(stringResource(R.string.done), onClick = { onDone?.invoke() }, block = true, modifier = Modifier.testTag("dibs-done"))
-            } else {
-                Text(
-                    fsString(R.string.youve_proven_you_control_com_so_2, p.name, p.name),
-                    color = FS.colors.text,
-                    modifier = Modifier.testTag("dibs-proven"),
-                )
             }
             is NameDibsPhase.Failed -> Text(p.message, color = FS.colors.danger)
         }
@@ -147,13 +142,25 @@ private fun Publish(claim: DibsClaim, onCheck: () -> Unit, onRestart: () -> Unit
         stringResource(R.string.publish_this_code_in_one_of),
     )
     Spacer(Modifier.height(FS.space.s3))
-    Place(stringResource(R.string.option_1_dns_txt_record), listOf("Name" to claim.publishAt.dns.name, "Value" to claim.record))
-    Spacer(Modifier.height(FS.space.s2))
-    Place(stringResource(R.string.option_2_a_file_on_your), listOf("URL" to claim.publishAt.https.url, "Text" to claim.record))
+    DibsCodeCards(claim)
     Spacer(Modifier.height(FS.space.s3))
     FSPrimaryButton(stringResource(R.string.check_now), onClick = onCheck, block = true, modifier = Modifier.testTag("dibs-check"))
     Spacer(Modifier.height(FS.space.s2))
     FSSecondaryButton(stringResource(R.string.use_a_different_name), onClick = onRestart, block = true)
+}
+
+/** The two places the dibs code may go (DNS, or a file on the site), each value with Copy. */
+@Composable
+fun DibsCodeCards(claim: DibsClaim) {
+    Place(
+        stringResource(R.string.option_1_dns_txt_record),
+        listOf(stringResource(R.string.name) to claim.publishAt.dns.name, stringResource(R.string.value) to claim.record),
+    )
+    Spacer(Modifier.height(FS.space.s2))
+    Place(
+        stringResource(R.string.option_2_a_file_on_your),
+        listOf("URL" to claim.publishAt.https.url, stringResource(R.string.dibs_code_text) to claim.record),
+    )
 }
 
 @Composable

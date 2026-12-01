@@ -297,6 +297,7 @@ class MainActivity : FragmentActivity() {
                     server = liveFlagshipServer,
                     transport = OkHttpJsonTransport(okHttp),
                     deviceModel = { com.flagshipserver.app.core.DeviceDisplayName.suggested(applicationContext) },
+                    nameDibs = com.flagshipserver.app.api.LiveNameDibsClient(OkHttpJsonTransport(okHttp)),
                 )
             }
         }

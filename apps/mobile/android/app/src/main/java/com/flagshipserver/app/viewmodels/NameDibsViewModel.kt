@@ -1,5 +1,6 @@
-// "Claim your .com name" — the dibs flow (docs/naming-recovery-and-name-change.md §7).
-// Kotlin mirror of iOS NameDibsViewModel.swift.
+// "Claim your .com name" for a service's custom voi.ci name — the dibs flow (docs/named-links.md,
+// docs/naming-recovery-and-name-change.md §7). Kotlin mirror of iOS NameDibsViewModel.swift. An account's own name is
+// proved only at sign-up (core/AccountNameChoice.kt ChooseNameFlow.prove).
 //
 // While the one-year window is open, a name matching a registered .com is held
 // for whoever controls that domain. Load the window, start a claim (IRK-signed),
@@ -118,13 +119,8 @@ class NameDibsViewModel(
 
     companion object {
         const val KIND_LINK = "link"
-        const val BANNER_DISMISS_KEY = "flagship.dibs.banner.dismissed.v1"
 
         /** "Acme.com " → "acme". */
         fun normalize(raw: String): String = raw.trim().lowercase().removeSuffix(".com")
-
-        /** Show the Home notice iff the window is open and this device hasn't dismissed it. */
-        fun shouldShowBanner(window: DibsWindow?, dismissed: Boolean): Boolean =
-            (window?.open ?: false) && !dismissed
     }
 }

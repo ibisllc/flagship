@@ -2506,8 +2506,6 @@
     "other": "%1$s linhas reassociadas · %2$s sem alteração"
   },
   "http_2": "HTTP %1$s",
-  "own_a_com_claim_the_matching": "Tem um .com? Reivindique o nome correspondente",
-  "until_a_name_that_matches_a": "Até %1$s, um nome que corresponde a um .com registrado fica reservado a quem controla esse domínio.",
   "claim_your_com_name": "Reivindique seu nome .com",
   "the_dibs_window_opens_on": "A janela de prioridade abre em %1$s.",
   "the_dibs_window_isnt_open_so": "A janela de prioridade não está aberta, então nenhum nome é reservado para quem tem um .com: qualquer nome livre pode ser comprado como uma alteração de nome comum.",
@@ -2516,13 +2514,11 @@
   "com": ".com",
   "get_my_code": "Obter meu código",
   "youve_proven_you_control_com_so": "Você provou que controla %1$s.com, então o nome %2$s está reservado para você.",
-  "youve_proven_you_control_com_so_2": "Você provou que controla %1$s.com, então o nome %2$s está reservado para você. Mudar sua conta para ele é uma alteração de nome única de US$ 20; seus servidores vão junto.",
   "publish_this_code_in_one_of": "Publique este código em um destes dois lugares e depois verifique. Ele está vinculado à chave da sua conta, então ninguém mais pode usá-lo. Alterações de DNS podem demorar; você pode sair e voltar depois.",
   "option_1_dns_txt_record": "Opção 1: registro TXT de DNS",
   "option_2_a_file_on_your": "Opção 2: um arquivo no seu site",
   "check_now": "Verificar agora",
   "use_a_different_name": "Usar outro nome",
-  "own_the_com_the_matching_name": "É dono do .com? O nome correspondente fica reservado para você.",
   "changed_account_name": "Nome da conta alterado",
   "couldnt_load_the_dibs_window": "Não foi possível carregar a janela de prioridade",
   "enter_a_name": "Digite um nome.",
@@ -4610,5 +4606,12 @@
   "vault_months": {
     "one": "%1$s mês",
     "other": "%1$s meses"
-  }
+  },
+  "choose_name_prove": "Provar que você é dono de %1$s",
+  "choose_name_proven": "Você provou que é dono de %1$s. Este nome custa US$ 20.",
+  "choose_name_proof_publish": "Publique este código em um destes dois lugares e depois toque em Verificar agora. Ele está vinculado à chave da sua conta, então ninguém mais pode usá-lo. Alterações de DNS podem levar alguns minutos.",
+  "choose_name_proof_not_found": "Ainda não encontramos o código. Alterações de DNS podem levar alguns minutos; depois toque em Verificar agora de novo.",
+  "choose_name_proof_elsewhere": "Outra conta já provou que é dona de %1$s.",
+  "choose_name_pay_20": "Pagar US$ 20",
+  "dibs_code_text": "Texto"
 }

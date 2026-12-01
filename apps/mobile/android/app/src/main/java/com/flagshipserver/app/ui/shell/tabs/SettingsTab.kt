@@ -176,7 +176,6 @@ fun SettingsTab() {
         composable("ai-keys") { AiKeysManagerScreen(nav) }
         composable("privacy") { PrivacyScreen(nav) }
         composable("profiles") { ProfilesScreen(nav) }
-        composable("name-dibs") { com.flagshipserver.app.ui.screens.NameDibsScreen() }
         // Plan and payments (docs/payments-privacy-and-rails.md "As built").
         composable("plan") { com.flagshipserver.app.ui.screens.PlanScreen(nav) }
         // Web-experience gating — the browser QR-logins this phone authorized.

@@ -79,8 +79,9 @@ data class DibsClaim(
 @Serializable
 data class DibsVerifyResult(val name: String, val verified: Boolean, val method: String? = null)
 
-/** A `.com` refusal, carrying its `{ error }` text as the message. */
-class DibsClientException(val status: Int, override val message: String) : RuntimeException(message)
+/** A `.com` refusal: `{ error }` as the message, and its `code` (`no-proof`, `proven-elsewhere`, `lookup-failed` …),
+ *  which picks the app's own sentence. */
+class DibsClientException(val status: Int, override val message: String, val code: String? = null) : RuntimeException(message)
 
 class LiveNameDibsClient(
     private val transport: JsonHttpTransport,
@@ -115,9 +116,9 @@ class LiveNameDibsClient(
     private inline fun <T> wrap(block: () -> T): T = try {
         block()
     } catch (e: HttpException) {
-        val message = runCatching {
-            Json.parseToJsonElement(e.body).jsonObject["error"]?.jsonPrimitive?.content
-        }.getOrNull()
-        throw DibsClientException(e.status, message ?: FSStrings.get(R.string.http_2, e.status))
+        val body = runCatching { Json.parseToJsonElement(e.body).jsonObject }.getOrNull()
+        val message = runCatching { body?.get("error")?.jsonPrimitive?.content }.getOrNull()
+        val code = runCatching { body?.get("code")?.jsonPrimitive?.content }.getOrNull()
+        throw DibsClientException(e.status, message ?: FSStrings.get(R.string.http_2, e.status), code)
     }
 }

@@ -10373,15 +10373,6 @@
     "ctx": "api/NameDibsClient.kt:119 (prose)",
     "args": 1
   },
-  "own_a_com_claim_the_matching": {
-    "en": "Own a .com? Claim the matching name",
-    "ctx": "ui/screens/HomeScreen.kt:511 (title=)"
-  },
-  "until_a_name_that_matches_a": {
-    "en": "Until %1$s, a name that matches a registered .com is held for whoever controls that domain.",
-    "ctx": "ui/screens/HomeScreen.kt:512 (message=)",
-    "args": 1
-  },
   "claim_your_com_name": {
     "en": "Claim your .com name",
     "ctx": "ui/screens/HomeScreen.kt:514 (prose)"
@@ -10417,11 +10408,6 @@
     "ctx": "ui/screens/NameDibsScreen.kt:116 (arg of Text)",
     "args": 2
   },
-  "youve_proven_you_control_com_so_2": {
-    "en": "You've proven you control %1$s.com, so the name %2$s is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.",
-    "ctx": "ui/screens/NameDibsScreen.kt:124 (arg of Text)",
-    "args": 2
-  },
   "publish_this_code_in_one_of": {
     "en": "Publish this code in one of these two places, then check. It's tied to your account's key, so nobody else can use it. DNS changes can take a while — you can leave and come back.",
     "ctx": "ui/screens/NameDibsScreen.kt:146 (prose)"
@@ -10441,10 +10427,6 @@
   "use_a_different_name": {
     "en": "Use a different name",
     "ctx": "ui/screens/NameDibsScreen.kt:156 (arg of FSSecondaryButton)"
-  },
-  "own_the_com_the_matching_name": {
-    "en": "Own the .com? The matching name is held for you.",
-    "ctx": "ui/screens/SettingsScreen.kt:250 (subtitle=)"
   },
   "changed_account_name": {
     "en": "Changed account name",
@@ -18911,5 +18893,36 @@
     },
     "ctx": "Plan: vault, months",
     "plural": true
+  },
+  "choose_name_prove": {
+    "en": "Prove you own %1$s",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)",
+    "args": 1
+  },
+  "choose_name_proven": {
+    "en": "You've proven you own %1$s. This name costs $20.",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)",
+    "args": 1
+  },
+  "choose_name_proof_publish": {
+    "en": "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)"
+  },
+  "choose_name_proof_not_found": {
+    "en": "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)"
+  },
+  "choose_name_proof_elsewhere": {
+    "en": "Another account has already proven it owns %1$s.",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)",
+    "args": 1
+  },
+  "choose_name_pay_20": {
+    "en": "Pay $20",
+    "ctx": "ui/screens/ChooseOwnNameScreen.kt (\"Choose your own account name\" at sign-up: a held .com name proved there)"
+  },
+  "dibs_code_text": {
+    "en": "Text",
+    "ctx": "ui/screens/NameDibsScreen.kt (label of the text a site serves to prove a .com)"
   }
 }

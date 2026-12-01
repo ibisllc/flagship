@@ -6,6 +6,7 @@
 //   POST /api/users/<u>/device-grants            none (admin-signed)  → the grant
 //   POST /api/users/<u>/device-grants/revoke     none (IRK-signed)    → {ok}
 //   PUT  /api/accounts/<u>/profile, /devices/<id>/profile   device headers
+//   POST /api/name-dibs/initiate, /verify        none (IRK-signed)    → the dibs code to publish, then whether it is found
 
 package com.flagshipserver.app.core
 
@@ -37,7 +38,26 @@ class LiveNameChoiceOps(
     private val deviceModel: () -> String?,
     private val base: () -> String = { Endpoints.controlBaseUrl.trimEnd('/') },
     private val now: () -> Long = System::currentTimeMillis,
+    /** `.com`'s dibs calls, for a held name proved at sign-up. */
+    nameDibs: com.flagshipserver.app.api.NameDibsClient? = null,
 ) : NameChoiceOps {
+    override val dibs: DibsProver? = nameDibs?.let { client ->
+        object : DibsProver {
+            override suspend fun start(username: String, name: String): com.flagshipserver.app.api.DibsClaim {
+                val irk = KeystoreIrkAccess().resolve(reason())
+                val request = com.flagshipserver.app.api.DibsInitiateRequest(username.lowercase(), name, irk.pubHex.lowercase(), now())
+                val sig = irk.signer.sign(NameDibsInitiate.canonicalBytes(request.username, request.name, request.irkPubHex, request.issuedAt))
+                return client.initiate(com.flagshipserver.app.api.DibsInitiateBody(request, HexUtil.encode(sig)))
+            }
+
+            override suspend fun check(username: String, claim: com.flagshipserver.app.api.DibsClaim): Boolean {
+                val irk = KeystoreIrkAccess().resolve(reason())
+                val request = com.flagshipserver.app.api.DibsVerifyRequest(username.lowercase(), claim.name, claim.nonce, now())
+                val sig = irk.signer.sign(NameDibsVerify.canonicalBytes(request.username, request.name, request.nonce, request.issuedAt))
+                return client.verify(com.flagshipserver.app.api.DibsVerifyBody(request, HexUtil.encode(sig))).verified
+            }
+        }
+    }
     private var opener: OpenAccountViewModel? = null
     private fun enc(s: String) = java.net.URLEncoder.encode(s.lowercase(), "UTF-8")
     private fun parse(b: ByteArray): JsonObject? = runCatching { transport.json.parseToJsonElement(b.decodeToString()) as? JsonObject }.getOrNull()

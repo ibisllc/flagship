@@ -2506,8 +2506,6 @@
     "other": "%1$s lignes rattachées · %2$s inchangées"
   },
   "http_2": "HTTP %1$s",
-  "own_a_com_claim_the_matching": "Vous possédez un .com ? Réclamez le nom correspondant",
-  "until_a_name_that_matches_a": "Jusqu'au %1$s, un nom correspondant à un .com enregistré est réservé à la personne qui contrôle ce domaine.",
   "claim_your_com_name": "Réclamer votre nom .com",
   "the_dibs_window_opens_on": "La période de réservation ouvre le %1$s.",
   "the_dibs_window_isnt_open_so": "La période de réservation n'est pas ouverte : aucun nom n'est réservé aux titulaires d'un .com, et tout nom libre peut être acheté comme un changement de nom ordinaire.",
@@ -2516,13 +2514,11 @@
   "com": ".com",
   "get_my_code": "Obtenir mon code",
   "youve_proven_you_control_com_so": "Vous avez prouvé que vous contrôlez %1$s.com ; le nom %2$s vous est donc réservé.",
-  "youve_proven_you_control_com_so_2": "Vous avez prouvé que vous contrôlez %1$s.com ; le nom %2$s vous est donc réservé. Passer votre compte à ce nom est un changement de nom unique à 20 $ : vos serveurs vous suivent.",
   "publish_this_code_in_one_of": "Publiez ce code à l'un de ces deux endroits, puis vérifiez. Il est lié à la clé de votre compte, personne d'autre ne peut donc l'utiliser. Les modifications DNS peuvent prendre du temps : vous pouvez quitter l'écran et revenir.",
   "option_1_dns_txt_record": "Option 1 : enregistrement TXT DNS",
   "option_2_a_file_on_your": "Option 2 : un fichier sur votre site web",
   "check_now": "Vérifier maintenant",
   "use_a_different_name": "Utiliser un autre nom",
-  "own_the_com_the_matching_name": "Vous possédez le .com ? Le nom correspondant vous est réservé.",
   "changed_account_name": "Nom du compte modifié",
   "couldnt_load_the_dibs_window": "Impossible de charger la période de réservation",
   "enter_a_name": "Saisissez un nom.",
@@ -4610,5 +4606,12 @@
   "vault_months": {
     "one": "%1$s mois",
     "other": "%1$s mois"
-  }
+  },
+  "choose_name_prove": "Prouver que %1$s vous appartient",
+  "choose_name_proven": "Vous avez prouvé que %1$s vous appartient. Ce nom coûte 20 $.",
+  "choose_name_proof_publish": "Publiez ce code à l'un de ces deux endroits, puis touchez Vérifier maintenant. Il est lié à la clé de votre compte : personne d'autre ne peut l'utiliser. Les modifications DNS peuvent prendre quelques minutes.",
+  "choose_name_proof_not_found": "Nous ne trouvons pas encore le code. Les modifications DNS peuvent prendre quelques minutes ; touchez ensuite à nouveau Vérifier maintenant.",
+  "choose_name_proof_elsewhere": "Un autre compte a déjà prouvé qu'il possède %1$s.",
+  "choose_name_pay_20": "Payer 20 $",
+  "dibs_code_text": "Texte"
 }
