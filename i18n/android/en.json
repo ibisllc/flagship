@@ -18605,5 +18605,311 @@
   "ov_stranger_off_notice": {
     "en": "Strangers stay on the relay.",
     "ctx": "viewmodels/OverlayStrangerViewModel.kt"
+  },
+  "vault_title": {
+    "en": "Flagship Vault",
+    "ctx": "Plan: the vault section header (a product name)"
+  },
+  "vault_locked": {
+    "en": "Unlock Flagship to use the vault.",
+    "ctx": "Plan: vault, the account key isn't open"
+  },
+  "vault_unavailable": {
+    "en": "The vault can't be read right now. Try again later.",
+    "ctx": "Plan: vault status couldn't load"
+  },
+  "vault_turn_on_first": {
+    "en": "Turn the vault on in a server's backup settings first.",
+    "ctx": "Plan: no vault opened yet"
+  },
+  "vault_included_in_place": {
+    "en": "This month's included space is in place.",
+    "ctx": "Plan: vault"
+  },
+  "vault_claim_included": {
+    "en": "Add this month's included %1$s GB",
+    "ctx": "Plan: vault, button; {0} = GB",
+    "args": 1
+  },
+  "vault_claim_included_note": {
+    "en": "%1$s comes with %2$s GB of vault space a month. Flagship can't tell which vault it goes to.",
+    "ctx": "Plan: vault; {0} = plan name, {1} = GB",
+    "args": 2
+  },
+  "vault_space": {
+    "en": "Vault space",
+    "ctx": "Plan: vault, how much space to buy"
+  },
+  "vault_for": {
+    "en": "For",
+    "ctx": "Plan: vault, how many months to buy"
+  },
+  "vault_add_space": {
+    "en": "Add vault space",
+    "ctx": "Plan: vault, button"
+  },
+  "vault_price_from_balance": {
+    "en": "%1$s from your prepaid balance",
+    "ctx": "Plan: vault price; {0} = amount",
+    "args": 1
+  },
+  "vault_pay_privacy": {
+    "en": "Paid through the private relay, naming only the vault, never your account.",
+    "ctx": "Plan: vault"
+  },
+  "vault_buy_confirm_reason": {
+    "en": "Add vault space?",
+    "ctx": "biometric prompt reason"
+  },
+  "vault_space_added": {
+    "en": "Vault space added.",
+    "ctx": "Plan: vault, after a purchase"
+  },
+  "vault_included_added": {
+    "en": "This month's included vault space is added.",
+    "ctx": "Plan: vault, after the claim"
+  },
+  "vault_error_not_enough": {
+    "en": "Your prepaid balance is too small for that.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_paid_ahead": {
+    "en": "That would pay too far ahead. Add space nearer the end of what you have.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_too_many_blocks": {
+    "en": "That is more space than one vault can hold.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_relay_waiting": {
+    "en": "The private relay isn't answering. Nothing was spent; try again later.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_off": {
+    "en": "Flagship Vault isn't open yet.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_full": {
+    "en": "Your vault is full. Add space or remove old copies.",
+    "ctx": "vault refusal / status"
+  },
+  "vault_error_read_only": {
+    "en": "Your vault is not paid, so nothing new goes there.",
+    "ctx": "vault refusal / status"
+  },
+  "vault_error_held": {
+    "en": "Your vault is not paid. Pay for it to restore from it again.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_taken": {
+    "en": "This vault is already open under another key.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_no_included": {
+    "en": "Your plan has no vault space included.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_already_issued": {
+    "en": "This month's included vault space was already taken.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_rate_limited": {
+    "en": "Too many tries. Try again in a few minutes.",
+    "ctx": "vault refusal"
+  },
+  "vault_error_generic": {
+    "en": "The vault couldn't do that (%1$s).",
+    "ctx": "vault refusal; {0} = machine code",
+    "args": 1
+  },
+  "vault_used_of": {
+    "en": "%1$s of %2$s used",
+    "ctx": "Plan: vault space; {0}/{1} = sizes",
+    "args": 2
+  },
+  "vault_not_paid_read_only": {
+    "en": "Not paid: nothing new goes in. You can restore until %1$s; every copy is deleted on %2$s.",
+    "ctx": "Plan: vault lapse; dates",
+    "args": 2
+  },
+  "vault_not_paid_held": {
+    "en": "Not paid: pay for space to restore again. Every copy is deleted on %1$s.",
+    "ctx": "Plan: vault lapse; date",
+    "args": 1
+  },
+  "vault_paid_until": {
+    "en": "%1$s GB paid until %2$s",
+    "ctx": "Plan: vault; {0} = GB, {1} = date",
+    "args": 2
+  },
+  "vault_included_until": {
+    "en": "%1$s GB included with your plan until %2$s",
+    "ctx": "Plan: vault; {0} = GB, {1} = date",
+    "args": 2
+  },
+  "vault_no_space_yet": {
+    "en": "No space yet: add space below.",
+    "ctx": "Plan: vault"
+  },
+  "cluster_backup_body": {
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.",
+    "ctx": "backup policy: cluster"
+  },
+  "cluster_needs_pro": {
+    "en": "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.",
+    "ctx": "backup policy: cluster on Free"
+  },
+  "vault_option": {
+    "en": "Also keep a copy in Flagship Vault",
+    "ctx": "backup policy: the vault flag"
+  },
+  "vault_option_body": {
+    "en": "An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.",
+    "ctx": "backup policy: the vault flag"
+  },
+  "cluster_outside_plan": {
+    "en": "Pro covers 3 servers backing each other up; this one is past the third in your server order. Pro Max covers any number.",
+    "ctx": "cluster status"
+  },
+  "cluster_needs_another_server": {
+    "en": "Add another server: a server can't keep its own only copy.",
+    "ctx": "cluster status"
+  },
+  "cluster_waiting_for_backup": {
+    "en": "Waiting for this server's first saved backup.",
+    "ctx": "cluster / vault status"
+  },
+  "cluster_sending": {
+    "en": "Sending this server's backup to another of your servers",
+    "ctx": "cluster status"
+  },
+  "cluster_ok": {
+    "en": "Protected",
+    "ctx": "cluster status"
+  },
+  "cluster_failing": {
+    "en": "The last copy didn't get through",
+    "ctx": "cluster status"
+  },
+  "cluster_failing_why": {
+    "en": "%1$s: %2$s.",
+    "ctx": "cluster status; {0} = state, {1} = the box's reason",
+    "args": 2
+  },
+  "cluster_copy_kept_on": {
+    "en": "Copy kept on %1$s",
+    "ctx": "cluster status; {0} = server",
+    "args": 1
+  },
+  "vault_last_copy": {
+    "en": "Last copy: %1$s",
+    "ctx": "cluster / vault status; {0} = time",
+    "args": 1
+  },
+  "vault_setting_up": {
+    "en": "Setting up the vault for this server…",
+    "ctx": "vault status"
+  },
+  "vault_uploading": {
+    "en": "Sending a copy to the vault",
+    "ctx": "vault status"
+  },
+  "vault_ok": {
+    "en": "Copy in the vault",
+    "ctx": "vault status"
+  },
+  "vault_failing": {
+    "en": "The last copy to the vault didn't get through",
+    "ctx": "vault status"
+  },
+  "vault_box_used": {
+    "en": "Vault: %1$s of %2$s used",
+    "ctx": "vault status; sizes",
+    "args": 2
+  },
+  "vault_restore_until": {
+    "en": "You can restore from it until %1$s.",
+    "ctx": "vault status; date",
+    "args": 1
+  },
+  "vault_deleted_on_unless_paid": {
+    "en": "Its copies are deleted on %1$s unless it is paid.",
+    "ctx": "vault status; date",
+    "args": 1
+  },
+  "restore_from_my_other_servers": {
+    "en": "From my other servers",
+    "ctx": "Restore from backup: source"
+  },
+  "restore_from_my_other_servers_note": {
+    "en": "A copy one of your servers keeps of another.",
+    "ctx": "Restore from backup: source"
+  },
+  "restore_from_vault": {
+    "en": "From Flagship Vault",
+    "ctx": "Restore from backup: source"
+  },
+  "restore_from_vault_note": {
+    "en": "A copy kept off-site in your vault.",
+    "ctx": "Restore from backup: source"
+  },
+  "restore_copies_looking": {
+    "en": "Looking for copies…",
+    "ctx": "Restore from copies"
+  },
+  "restore_copies_none_vault": {
+    "en": "There are no copies in your vault yet.",
+    "ctx": "Restore from copies"
+  },
+  "restore_copies_none_cluster": {
+    "en": "None of your servers keeps a copy of another yet.",
+    "ctx": "Restore from copies"
+  },
+  "restore_copies_none_note": {
+    "en": "A copy appears once a server's newest backup has been sent.",
+    "ctx": "Restore from copies: empty"
+  },
+  "restore_copies_unavailable": {
+    "en": "The copies couldn't be listed. Try again later.",
+    "ctx": "Restore from copies: error"
+  },
+  "restore_copy_fetch_failed": {
+    "en": "The copy couldn't be fetched. Try again.",
+    "ctx": "Restore from copies: error"
+  },
+  "restore_copy_gone_server": {
+    "en": "A server no longer on this account",
+    "ctx": "Restore from copies: a vault slot of a removed server"
+  },
+  "restore_copy_kept_on": {
+    "en": "%1$s, kept on %2$s",
+    "ctx": "Restore from copies; {0} = server, {1} = server keeping it",
+    "args": 2
+  },
+  "restore_copy_fetching": {
+    "en": "Fetching the copy… %1$s%%",
+    "ctx": "Restore from copies; {0} = percent",
+    "args": 1
+  },
+  "restore_copy_line": {
+    "en": "Saved %1$s · %2$s",
+    "ctx": "Restore from copies; {0} = time, {1} = size",
+    "args": 2
+  },
+  "cluster_keeps_copies": {
+    "en": {
+      "one": "Keeps a copy of %1$s other server (%2$s)",
+      "other": "Keeps copies of %1$s other servers (%2$s)"
+    },
+    "ctx": "cluster status; {0} = count, {1} = size",
+    "plural": true
+  },
+  "vault_months": {
+    "en": {
+      "one": "%1$s month",
+      "other": "%1$s months"
+    },
+    "ctx": "Plan: vault, months",
+    "plural": true
   }
 }

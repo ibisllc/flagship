@@ -168,9 +168,28 @@ data class BackupPolicyView(
     val policy: BackupPolicyState = BackupPolicyState(),
     val cap: BackupCap = BackupCap(),
     @kotlinx.serialization.SerialName("peer") val peerJson: JsonObject? = null,
+    /** Cluster backup's status while the policy is `cluster` (VaultText.clusterLines reads it leniently). */
+    @kotlinx.serialization.SerialName("cluster") val clusterJson: JsonObject? = null,
+    /** The vault uploader's status while the vault flag is on (VaultText.vaultLines). */
+    @kotlinx.serialization.SerialName("vault") val vaultJson: JsonObject? = null,
 ) {
     val peer: PeerBackupStatus? get() = PeerBackupStatus.from(peerJson)
+    /** The box's vault state (`not-set-up` until an admin device hands it the vault id and slot). */
+    val vaultState: String? get() = (vaultJson?.get("state") as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
+
+/** One copy of another server's backup this box keeps (`GET /api/screens/cluster-backup/held`). */
+@Serializable
+data class ClusterHeldCopy(
+    val source: String,
+    val archiveId: String,
+    val createdAt: Long = 0,
+    val bytes: Long = 0,
+    val sha256: String = "",
+)
+
+@Serializable
+data class ClusterHeldCopies(val copies: List<ClusterHeldCopy> = emptyList())
 
 @Serializable
 data class BackupPolicyRequest(val order: BackupPolicyOrder, val signatureHex: String)

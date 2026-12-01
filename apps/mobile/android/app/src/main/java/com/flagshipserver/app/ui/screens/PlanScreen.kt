@@ -300,6 +300,8 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
         )
     }
 
+    if (s.vaultOpen) VaultPlanGroup(center, s)
+
     // The shop: Google Play packs, on an admin device only (like every spend control).
     if (s.canSpend) {
         FSGroup(header = stringResource(R.string.payments_buy_title)) {
@@ -347,4 +349,96 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
         Text(stringResource(R.string.payments_read_only), style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted, modifier = Modifier.testTag("plan-read-only"))
     }
     s.error?.let { Text(PaymentsCopy.error(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("plan-error")) }
+}
+
+/** Flagship Vault on the Plan page (only while `.com` has it open): its space, the plan's included space, more blocks. */
+@Composable
+private fun VaultPlanGroup(center: PaymentsCenter, s: PaymentsUi) {
+    val service = com.flagshipserver.app.core.vault.VaultService.shared ?: return
+    val scope = rememberCoroutineScope()
+    val vm = remember(center, service) {
+        com.flagshipserver.app.viewmodels.VaultPlanViewModel(
+            service,
+            object : com.flagshipserver.app.viewmodels.VaultPayments {
+                override fun umk() = center.umk()
+                override fun username() = center.username()
+                override suspend fun confirm(reason: String) = center.confirm(reason)
+                override suspend fun spendForVault(vaultId: String, blocks: Long, units: Int) = center.spendForVault(vaultId, blocks, units)
+                override suspend fun redeemVaultIncluded(body: kotlinx.serialization.json.JsonObject) = center.redeemVaultIncluded(body)
+            },
+        )
+    }
+    LaunchedEffect(vm, s.canOpen) { vm.load() }
+    val cfg = s.config
+    val now = System.currentTimeMillis()
+    val editable = s.canSpend && !s.busy && !vm.busy
+    FSGroup(header = stringResource(R.string.vault_title), modifier = Modifier.testTag("plan-vault")) {
+        val v = vm.view
+        when {
+            vm.loadError == "vault-not-found" -> FSRow(title = stringResource(R.string.vault_turn_on_first), modifier = Modifier.testTag("plan-vault-none"))
+            vm.loadError == "locked" -> FSRow(title = stringResource(R.string.vault_locked), modifier = Modifier.testTag("plan-vault-locked"))
+            vm.loadError != null || v == null -> FSRow(title = stringResource(R.string.vault_unavailable), modifier = Modifier.testTag("plan-vault-unavailable"))
+            else -> {
+                val lines = com.flagshipserver.app.core.VaultText.planLines(v, cfg.vault.blockGb, now)
+                FSRow(title = lines.first(), subtitle = lines.drop(1).joinToString("\n").ifEmpty { null }, modifier = Modifier.testTag("plan-vault-status"))
+                val included = com.flagshipserver.app.viewmodels.VaultPlanViewModel.includedBlocks(cfg, s.plan)
+                if (included > 0) {
+                    FSDivider(0.dp)
+                    if (v.includedUntil > now) {
+                        FSRow(title = stringResource(R.string.vault_included_in_place), modifier = Modifier.testTag("plan-vault-included"))
+                    } else {
+                        FSRow(
+                            title = fsString(R.string.vault_claim_included, included * cfg.vault.blockGb),
+                            subtitle = fsString(R.string.vault_claim_included_note, PaymentsCopy.planName(s.plan), included * cfg.vault.blockGb),
+                            enabled = editable,
+                            onClick = { scope.launch { vm.claim(cfg, s.plan, s.vaultIncludedKeys.orEmpty()) } },
+                            modifier = Modifier.testTag("plan-vault-claim"),
+                        )
+                    }
+                }
+                FSDivider(0.dp)
+                val bi = com.flagshipserver.app.viewmodels.VaultPlanViewModel.BLOCK_CHOICES.indexOf(vm.blocks).let { if (it < 0) 0 else it }
+                val mi = com.flagshipserver.app.viewmodels.VaultPlanViewModel.MONTH_CHOICES.indexOf(vm.months).let { if (it < 0) 0 else it }
+                FSRow(
+                    title = stringResource(R.string.vault_space),
+                    subtitle = fsString(R.string.gb, (vm.blocks * cfg.vault.blockGb).toString()),
+                    enabled = editable,
+                    modifier = Modifier.testTag("plan-vault-blocks"),
+                    trailing = { Stepper(editable, bi, com.flagshipserver.app.viewmodels.VaultPlanViewModel.BLOCK_CHOICES.size, "plan-vault-blocks") { vm.blocks = com.flagshipserver.app.viewmodels.VaultPlanViewModel.BLOCK_CHOICES[it] } },
+                )
+                FSDivider(0.dp)
+                FSRow(
+                    title = stringResource(R.string.vault_for),
+                    subtitle = FSStrings.plural(R.plurals.vault_months, vm.months, vm.months),
+                    enabled = editable,
+                    modifier = Modifier.testTag("plan-vault-months"),
+                    trailing = { Stepper(editable, mi, com.flagshipserver.app.viewmodels.VaultPlanViewModel.MONTH_CHOICES.size, "plan-vault-months") { vm.months = com.flagshipserver.app.viewmodels.VaultPlanViewModel.MONTH_CHOICES[it] } },
+                )
+                FSDivider(0.dp)
+                FSRow(
+                    title = stringResource(R.string.vault_add_space),
+                    subtitle = fsString(R.string.vault_price_from_balance, PlanFormat.usd(vm.units(cfg).toLong(), cfg)),
+                    enabled = editable,
+                    onClick = { scope.launch { vm.buy(cfg) } },
+                    modifier = Modifier.testTag("plan-vault-pay"),
+                )
+            }
+        }
+    }
+    Text(stringResource(R.string.vault_pay_privacy), style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted, modifier = Modifier.padding(horizontal = FS.space.s4))
+    vm.notice?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.noticeOk) FS.colors.textMuted else MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = FS.space.s4).testTag("plan-vault-notice"))
+    }
+}
+
+@Composable
+private fun Stepper(enabled: Boolean, index: Int, count: Int, tag: String, onIndex: (Int) -> Unit) {
+    androidx.compose.foundation.layout.Row {
+        androidx.compose.material3.TextButton(onClick = { onIndex(index - 1) }, enabled = enabled && index > 0, modifier = Modifier.testTag("$tag-less")) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Remove, contentDescription = stringResource(R.string.less))
+        }
+        androidx.compose.material3.TextButton(onClick = { onIndex(index + 1) }, enabled = enabled && index < count - 1, modifier = Modifier.testTag("$tag-more")) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Add, contentDescription = stringResource(R.string.more))
+        }
+    }
 }

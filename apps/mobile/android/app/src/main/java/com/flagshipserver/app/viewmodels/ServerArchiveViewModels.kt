@@ -437,6 +437,8 @@ class ImportBackupViewModel(
     private var picked: PickedFile? = null
     /** The data part of [picked]. */
     private var dataPicked: PickedFile? = null
+    /** A vault copy: padded with zeros to a 64 MiB step, so the data part is trimmed to the size the metadata names. */
+    var padded = false
     private var sendJob: Job? = null
     private var sendingTo: String? = null
     /** Send progress while the create screen is up: shown once the user leaves it. */
@@ -598,6 +600,7 @@ class ImportBackupViewModel(
 
     private suspend fun checkData() {
         val o = opened ?: return
+        dataPicked?.let { d -> if (padded && d.size > o.body.data.bytes) dataPicked = PartOfPickedFile(d, 0, o.body.data.bytes) }
         val data = dataPicked
         if (data == null) {
             _phase.value = Phase.Pick

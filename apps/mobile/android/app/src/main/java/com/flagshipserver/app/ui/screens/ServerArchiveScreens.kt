@@ -335,6 +335,8 @@ internal fun ImportBackupRoute(
     fromPeers: Boolean = false,
     /** A copy this phone kept (the phone backup policy): opened at once, no file picking. */
     phoneCopyPath: String? = null,
+    /** The copy came from the vault: zero padding past the data part's real size is trimmed. */
+    paddedCopy: Boolean = false,
     /** The create screen made a server (put it on Home like any new server). */
     onServerCreated: (serverDomain: String, serial: String, name: String) -> Unit,
     onClose: () -> Unit,
@@ -373,6 +375,7 @@ internal fun ImportBackupRoute(
     }
     DisposableEffect(vm) { onDispose { vm.stop() } }
     androidx.compose.runtime.LaunchedEffect(vm, phoneCopyPath) {
+        vm.padded = paddedCopy
         if (phoneCopyPath != null) vm.choose(com.flagshipserver.app.viewmodels.LocalPickedFile(java.io.File(phoneCopyPath)))
     }
     val phase by vm.phase.collectAsState()

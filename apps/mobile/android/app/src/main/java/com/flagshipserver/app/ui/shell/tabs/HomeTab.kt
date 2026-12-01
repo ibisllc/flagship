@@ -478,11 +478,14 @@ fun HomeTab() {
                 AddServerAdminOnlyScreen(onBack = { nav.popBackStack() })
                 return@composable
             }
+            val paymentsState = com.flagshipserver.app.core.payments.PaymentsCenter.shared?.state?.collectAsState()
             com.flagshipserver.app.ui.screens.RestoreFromBackupScreen(
                 onFile = { nav.navigate("import-backup") },
                 onPeers = { nav.navigate("restore-peers") },
                 onPhone = { nav.navigate("restore-phone") },
                 onBack = { nav.popBackStack() },
+                onCluster = { nav.navigate("restore-copies/cluster") },
+                onVault = if (paymentsState?.value?.vaultOpen == true) ({ nav.navigate("restore-copies/vault") }) else null,
             )
         }
         composable("restore-phone") {
@@ -495,11 +498,36 @@ fun HomeTab() {
                 onBack = { nav.popBackStack() },
             )
         }
+        composable("restore-copies/{kind}") { entry ->
+            if (!AddServerGate.allows(app)) {
+                AddServerAdminOnlyScreen(onBack = { nav.popBackStack() })
+                return@composable
+            }
+            val vault = entry.arguments?.getString("kind") == "vault"
+            val podClients = com.flagshipserver.app.core.LocalPodClients.current
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val vm = androidx.compose.runtime.remember(vault) {
+                com.flagshipserver.app.viewmodels.RestoreCopiesViewModel(
+                    kind = if (vault) com.flagshipserver.app.viewmodels.RestoreCopiesViewModel.Kind.VAULT else com.flagshipserver.app.viewmodels.RestoreCopiesViewModel.Kind.CLUSTER,
+                    servers = { app.pods.value.filter { it.fqdn.isNotEmpty() }.map { it.fqdn to runCatching { podClients.screens(it) }.getOrNull() } },
+                    vault = com.flagshipserver.app.core.vault.VaultService.shared,
+                    umk = { runCatching { com.flagshipserver.app.keystore.Keystore.currentUmkSeed() }.getOrNull() },
+                    fetchUrl = com.flagshipserver.app.core.vault.VaultDownload::fetch,
+                    dir = { java.io.File(context.cacheDir, "restore-copies") },
+                )
+            }
+            com.flagshipserver.app.ui.screens.RestoreFromCopiesScreen(
+                vm = vm,
+                onFetched = { file -> nav.navigate("import-backup?copy=${URLEncoder.encode(file.absolutePath, "UTF-8")}&padded=${if (vault) "1" else "0"}") },
+                onBack = { nav.popBackStack() },
+            )
+        }
         composable(
-            "import-backup?target={target}&copy={copy}",
+            "import-backup?target={target}&copy={copy}&padded={padded}",
             arguments = listOf(
                 navArgument("target") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("copy") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("padded") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
         ) { entry ->
             if (!AddServerGate.allows(app)) {
@@ -513,6 +541,7 @@ fun HomeTab() {
             com.flagshipserver.app.ui.screens.ImportBackupRoute(
                 targetFqdn = target,
                 phoneCopyPath = copy,
+                paddedCopy = entry.arguments?.getString("padded") == "1",
                 onServerCreated = { serverDomain, serial, name ->
                     // Like any new server: on Home at once, cancellable.
                     app.upsertPendingPod(name = name, fqdn = serverDomain, serial = serial)

@@ -8,7 +8,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -2287,9 +2291,47 @@ class MockScreensClient(
 
     private fun gbText(n: Long) = com.flagshipserver.app.core.BackupsText.gb(n)
 
+    // Cluster backup and Flagship Vault (clusterBackup/source.ts, vault/vaultClient.ts): the box's own writer key, the
+    // vault id and slot an admin device hands it, and the copies of other servers it keeps.
+    var vaultWriterPub = "ab".repeat(32)
+    var vaultConfig: Pair<String, String>? = null
+    val clusterHeldCopies: MutableList<ClusterHeldCopy> = mutableListOf()
+    val clusterHeldBytes: MutableMap<String, ByteArray> = mutableMapOf()
+
+    private fun vaultView(): JsonObject = buildJsonObject {
+        put("writerPub", vaultWriterPub)
+        put("vaultId", vaultConfig?.first?.let(::JsonPrimitive) ?: JsonNull)
+        put("slot", vaultConfig?.second?.let(::JsonPrimitive) ?: JsonNull)
+        put("state", if (vaultConfig == null) "not-set-up" else "waiting-for-backup")
+    }
+
+    override suspend fun boxVault(): JsonObject {
+        tick()
+        return vaultView()
+    }
+
+    override suspend fun setBoxVault(vaultId: String, slot: String): JsonObject {
+        tick()
+        if (!Regex("^[0-9a-f]{32}$").matches(vaultId) || !Regex("^[0-9a-f]{32}$").matches(slot)) throw boxRefusal(400, "vaultId and slot are 16 bytes of hex")
+        vaultConfig = vaultId to slot
+        return vaultView()
+    }
+
+    override suspend fun clusterHeld(): ClusterHeldCopies {
+        tick()
+        return ClusterHeldCopies(clusterHeldCopies.toList())
+    }
+
+    override suspend fun clusterHeldChunk(source: String, archiveId: String, offset: Long): ByteArray {
+        tick()
+        val all = clusterHeldBytes["$source/$archiveId"] ?: throw boxRefusal(404, "no such copy here", "no-copy")
+        val from = offset.toInt().coerceIn(0, all.size)
+        return all.copyOfRange(from, minOf(all.size, from + 4 * 1024 * 1024))
+    }
+
     private fun backupLimit(p: BackupPolicyState): Long? = when (p.policy) {
         "phone" -> p.phoneReserveBytes.takeIf { it > 0 }
-        "peer" -> backupDiskBytes / 3
+        "peer", "cluster" -> backupDiskBytes / 3
         else -> null
     }
 
@@ -2316,6 +2358,8 @@ class MockScreensClient(
                 },
             ),
             peerJson = if (p.policy == "peer") backupPeerStatus else null,
+            clusterJson = if (p.policy == "cluster") buildJsonObject { put("state", "waiting-for-backup") } else null,
+            vaultJson = if (p.vault) vaultView() else null,
         )
     }
 
@@ -2348,7 +2392,7 @@ class MockScreensClient(
         val held = backupPolicyState.issuedAt
         if (held != null && o.issuedAt < held) throw boxRefusal(409, "a newer backup policy is already set on this server")
         backupPolicyPosts += req
-        backupPolicyState = BackupPolicyState(o.policy, o.phoneReserveBytes, o.issuedAt)
+        backupPolicyState = BackupPolicyState(o.policy, o.phoneReserveBytes, o.issuedAt, vault = o.vault == true)
         return policyView()
     }
 

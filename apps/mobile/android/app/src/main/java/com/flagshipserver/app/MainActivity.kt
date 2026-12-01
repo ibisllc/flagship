@@ -440,6 +440,10 @@ class MainActivity : FragmentActivity() {
             },
             local = com.flagshipserver.app.core.payments.PrefsPaymentsLocalStore(applicationContext),
         )
+        // Flagship Vault (docs/plans-and-backup-offer.md §10.4): signed calls to `.com` under keys from the UMK.
+        com.flagshipserver.app.core.vault.VaultService.shared = com.flagshipserver.app.core.vault.VaultService(
+            mocks?.vault ?: com.flagshipserver.app.core.vault.LiveVaultTransport(OkHttpJsonTransport(okHttp)),
+        )
         // The Business plan for orgs (docs/plans-and-backup-offer.md §3): each org's wallet, opened by its org admins.
         val orgsForPlan = mocks?.orgs ?: liveOrgs
         com.flagshipserver.app.viewmodels.OrgPlanCenters.installLive(

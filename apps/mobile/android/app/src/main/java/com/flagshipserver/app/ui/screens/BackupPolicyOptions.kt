@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.sp
 import com.flagshipserver.app.core.BackupFeatures
 import com.flagshipserver.app.core.BackupsText
 import com.flagshipserver.app.core.ServerArchive
+import com.flagshipserver.app.core.VaultText
 import com.flagshipserver.app.ui.theme.FS
+
+/** Cluster backup in the options: [enabled] is false on Free ("Part of Pro"). */
+data class ClusterChoice(val enabled: Boolean)
 
 /** [policy]: `phone` | `peer` | `none`; [reserveGb] is the phone's reserve (phone only). */
 @Composable
@@ -48,6 +52,8 @@ internal fun BackupPolicyOptions(
     tagPrefix: String,
     /** Create-server's step: nothing preselected, No backup first, one short sentence each. */
     forCreate: Boolean = false,
+    /** Cluster backup (docs/plans-and-backup-offer.md §10.3), offered on the server page; null hides it. */
+    cluster: ClusterChoice? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
         if (forCreate) {
@@ -83,6 +89,12 @@ internal fun BackupPolicyOptions(
             )
         }
         if (BackupFeatures.PEER_BACKUP || policy == "peer") PolicyOption(policy == "peer", if (forCreate) BackupsText.CREATE_PEER_TITLE else BackupsText.PEER_TITLE, if (forCreate) BackupsText.CREATE_PEER_BODY else BackupsText.PEER_BODY, warn = false, tag = "$tagPrefix-peer") { onPolicy("peer") }
+        if (cluster != null) {
+            PolicyOption(policy == "cluster", VaultText.CLUSTER_TITLE, VaultText.CLUSTER_BODY, warn = false, tag = "$tagPrefix-cluster", enabled = cluster.enabled) { onPolicy("cluster") }
+            if (!cluster.enabled) {
+                Text(VaultText.CLUSTER_NEEDS_PRO, color = FS.colors.textMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = FS.space.s4).testTag("$tagPrefix-cluster-pro"))
+            }
+        }
         if (!forCreate) {
             PolicyOption(policy == "none", BackupsText.NONE_TITLE, BackupsText.NONE_BODY, warn = true, tag = "$tagPrefix-none") { onPolicy("none") }
         }
@@ -93,7 +105,7 @@ internal fun BackupPolicyOptions(
 }
 
 @Composable
-private fun PolicyOption(selected: Boolean, title: String, body: String, warn: Boolean, tag: String, onClick: () -> Unit) {
+private fun PolicyOption(selected: Boolean, title: String, body: String, warn: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     val border = when {
         selected && warn -> FS.colors.warning
         selected -> FS.colors.primary
@@ -104,12 +116,12 @@ private fun PolicyOption(selected: Boolean, title: String, body: String, warn: B
             .fillMaxWidth()
             .border(if (selected) 2.dp else 1.dp, border, androidx.compose.foundation.shape.RoundedCornerShape(FS.radius.md))
             .fsFocusRing(FS.radius.md)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(FS.space.s3)
             .testTag(tag),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = selected, onClick = onClick)
+            RadioButton(selected = selected, onClick = onClick, enabled = enabled)
             Spacer(Modifier.width(FS.space.s2))
             Text(title, color = FS.colors.text, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
         }

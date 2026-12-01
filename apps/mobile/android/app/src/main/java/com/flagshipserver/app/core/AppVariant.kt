@@ -154,6 +154,8 @@ class GymMocks(
     val voiciSignInPipe: (() -> com.flagshipserver.app.core.voici.VoiciSignInPipe)? = null,
     /** Vouchers and the plan: the mock `.com` (docs/payments-privacy-and-rails.md). */
     val payments: com.flagshipserver.app.api.PaymentsClient? = null,
+    /** Flagship Vault's `.com` routes: the mock world's vault (docs/plans-and-backup-offer.md §10.4). */
+    val vault: com.flagshipserver.app.core.vault.VaultTransport? = null,
     /** Google Play Billing: a scripted store (the gym buys packs without Play). */
     val billing: com.flagshipserver.app.core.payments.PlayBilling? = null,
     /** Organizations: a scripted seat store and `.com` (the org Plan scenarios). */

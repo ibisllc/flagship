@@ -774,6 +774,23 @@ class LiveScreensClient(
         return request("/api/screens/backup-policy", BackupPolicyView.serializer(), "POST", body, readTimeoutSeconds = 30)
     }
 
+    override suspend fun boxVault(): kotlinx.serialization.json.JsonObject =
+        request("/api/screens/vault", kotlinx.serialization.json.JsonObject.serializer())
+
+    override suspend fun setBoxVault(vaultId: String, slot: String): kotlinx.serialization.json.JsonObject {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("vaultId", kotlinx.serialization.json.JsonPrimitive(vaultId))
+            put("slot", kotlinx.serialization.json.JsonPrimitive(slot))
+        }.toString().toByteArray()
+        return request("/api/screens/vault/config", kotlinx.serialization.json.JsonObject.serializer(), "POST", body, readTimeoutSeconds = 30)
+    }
+
+    override suspend fun clusterHeld(): ClusterHeldCopies =
+        request("/api/screens/cluster-backup/held", ClusterHeldCopies.serializer())
+
+    override suspend fun clusterHeldChunk(source: String, archiveId: String, offset: Long): ByteArray =
+        requestBytes("/api/screens/cluster-backup/held/${segment(source)}/${segment(archiveId)}/bundle?offset=$offset", readTimeoutSeconds = 300)
+
     override suspend fun boxActivity(limit: Int, before: Int?): List<BoxActivityEntry> {
         val q = if (before != null) "&before=$before" else ""
         return request("/api/screens/activity?limit=$limit$q", BoxActivityResponse.serializer()).entries

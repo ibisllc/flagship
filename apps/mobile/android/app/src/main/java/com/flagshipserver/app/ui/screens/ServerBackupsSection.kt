@@ -90,6 +90,20 @@ internal fun ServerBackupsSection(serverDomain: String) {
             mintKeys = { n -> Keystore.mintServerArchiveKeys(n, FSStrings.get(R.string.approve_backups_for, serverDomain)) },
             signingNeedsPrompt = { Keystore.sensitiveSigningNeedsPrompt() },
             downloadDir = { File(context.cacheDir, "saved-backups") },
+            planInfo = {
+                com.flagshipserver.app.core.payments.PaymentsCenter.shared?.let { c ->
+                    c.refresh()
+                    val s = c.state.value
+                    (s.plan != null) to s.vaultOpen
+                }
+            },
+            openVault = { writerPub ->
+                val umk = Keystore.currentUmkSeed()
+                val keys = com.flagshipserver.app.core.vault.FlagshipVault.keys(umk, serverDomain)
+                val service = com.flagshipserver.app.core.vault.VaultService.shared ?: throw com.flagshipserver.app.core.vault.VaultError("vault-off")
+                service.openFor(keys, keys.slot!!, writerPub)
+                keys.vaultId to keys.slot!!
+            },
         )
     }
     val restoreVm = remember(serverDomain, isAdmin) { restoreMergeViewModel(serverDomain, client, isAdmin) }
@@ -200,6 +214,12 @@ internal fun ServerBackupsContent(
                 }
                 if (p.cap.overLimit) {
                     p.cap.overReason?.let { Text(it, color = FS.colors.danger, style = caption, modifier = Modifier.testTag("sd-backups-over")) }
+                }
+                com.flagshipserver.app.core.VaultText.clusterLines(p.clusterJson).takeIf { it.isNotEmpty() }?.let { lines ->
+                    Column(Modifier.testTag("sd-backups-cluster")) { lines.forEach { Text(it, color = FS.colors.textMuted, style = caption) } }
+                }
+                com.flagshipserver.app.core.VaultText.vaultLines(p.vaultJson).takeIf { it.isNotEmpty() }?.let { lines ->
+                    Column(Modifier.testTag("sd-backups-vault")) { lines.forEach { Text(it, color = FS.colors.textMuted, style = caption) } }
                 }
                 if (p.policy.policy == "peer") {
                     p.peer?.let { peer ->
@@ -487,7 +507,8 @@ private fun Stepper(label: String, value: Int, range: IntRange, tag: String, onV
 @Composable
 private fun PolicyEditor(vm: ServerBackupsViewModel, current: com.flagshipserver.app.api.BackupPolicyState, phoneFreeBytes: Long, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var policy by remember { mutableStateOf(current.policy.takeIf { it in setOf("phone", "peer", "none") } ?: "phone") }
+    var policy by remember { mutableStateOf(current.policy.takeIf { it in setOf("phone", "peer", "cluster", "none") } ?: "phone") }
+    var vault by remember { mutableStateOf(current.vault) }
     var reserveGb by remember {
         mutableIntStateOf(
             if (current.policy == "phone" && current.phoneReserveBytes > 0) maxOf(1, (current.phoneReserveBytes / BackupsText.GB).toInt())
@@ -507,7 +528,17 @@ private fun PolicyEditor(vm: ServerBackupsViewModel, current: com.flagshipserver
                     onReserveGb = { reserveGb = it },
                     phoneFreeBytes = phoneFreeBytes,
                     tagPrefix = "sd-backups-policy",
+                    cluster = ClusterChoice(enabled = vm.isPro || current.policy == "cluster"),
                 )
+                if (vm.showVault) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("sd-backups-policy-vault-row")) {
+                        Column(Modifier.weight(1f)) {
+                            Text(com.flagshipserver.app.core.VaultText.VAULT_OPTION, color = FS.colors.text, style = body)
+                            Text(com.flagshipserver.app.core.VaultText.VAULT_OPTION_BODY, color = FS.colors.textMuted, style = caption)
+                        }
+                        androidx.compose.material3.Checkbox(checked = vault, onCheckedChange = { vault = it }, modifier = Modifier.testTag("sd-backups-policy-vault"))
+                    }
+                }
                 vm.policyError?.let { Text(it, color = FS.colors.danger, style = caption, modifier = Modifier.testTag("sd-backups-policy-error")) }
             }
         },
@@ -516,7 +547,7 @@ private fun PolicyEditor(vm: ServerBackupsViewModel, current: com.flagshipserver
                 onClick = {
                     scope.launch {
                         saving = true
-                        val ok = vm.changePolicy(policy, reserveGb.toLong() * BackupsText.GB)
+                        val ok = vm.changePolicy(policy, reserveGb.toLong() * BackupsText.GB, vault)
                         saving = false
                         if (ok) onDismiss()
                     }

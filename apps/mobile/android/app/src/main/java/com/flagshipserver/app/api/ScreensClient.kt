@@ -533,6 +533,20 @@ interface ScreensClient {
     suspend fun setBackupPolicy(req: BackupPolicyRequest): BackupPolicyView =
         throw ScreensError.NotImplemented("backup policy")
 
+    // Cluster backup and Flagship Vault (docs/plans-and-backup-offer.md §10), owner sessions only.
+    /** `GET /api/screens/vault`: `{writerPub, vaultId, slot, state, remote, lastUpload, lastError}`. */
+    suspend fun boxVault(): JsonObject =
+        throw ScreensError.NotImplemented("vault")
+    /** `POST /api/screens/vault/config` `{vaultId, slot}`: the box writes its slot from now on. */
+    suspend fun setBoxVault(vaultId: String, slot: String): JsonObject =
+        throw ScreensError.NotImplemented("vault")
+    /** The copies of other servers' backups this box keeps. */
+    suspend fun clusterHeld(): ClusterHeldCopies =
+        throw ScreensError.NotImplemented("cluster backup")
+    /** ≤ 4 MiB of one held copy's `.flagship` file, from [offset]. */
+    suspend fun clusterHeldChunk(source: String, archiveId: String, offset: Long): ByteArray =
+        throw ScreensError.NotImplemented("cluster backup")
+
     /** What this box did, newest first (`before` is the `seq` cursor). */
     suspend fun boxActivity(limit: Int = 100, before: Int? = null): List<BoxActivityEntry> = emptyList()
 

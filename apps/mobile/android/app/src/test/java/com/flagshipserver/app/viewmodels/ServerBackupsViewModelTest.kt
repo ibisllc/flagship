@@ -224,4 +224,52 @@ class ServerBackupsViewModelTest {
         assertFalse(vm.view!!.scheduleActive)
         assertNull(vm.view!!.nextRunAt)
     }
+
+    @Test fun clusterIsPartOfProAndTheVaultShowsOnlyWhileComHasItOpen() = runBlocking {
+        val c = MockScreensClient(simulatedLatencyMs = 0)
+        val free = ServerBackupsViewModel(fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { false to false })
+        free.load()
+        assertFalse(free.isPro)
+        assertFalse(free.showVault)
+        val pro = ServerBackupsViewModel(fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { true to true })
+        pro.load()
+        assertTrue(pro.isPro)
+        assertTrue(pro.showVault)
+    }
+
+    @Test fun choosingClusterAndTheVaultSignsV2AndSetsTheServersSlotUp() = runBlocking {
+        val c = MockScreensClient(simulatedLatencyMs = 0)
+        val opened = mutableListOf<String>()
+        val vm = ServerBackupsViewModel(
+            fqdn, c, true, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) },
+            downloadDir = { File("/tmp") }, pollMs = 1, planInfo = { true to true },
+            openVault = { writer -> opened += writer; "11".repeat(16) to "22".repeat(16) },
+        )
+        vm.load()
+        assertTrue(vm.changePolicy("cluster", 0, vault = true))
+        val o = c.backupPolicyPosts.last().order
+        assertEquals(2, o.v)
+        assertEquals("cluster", o.policy)
+        assertEquals(true, o.vault)
+        Ed25519Verify(kp.publicKey).verify(HexUtil.decode(c.backupPolicyPosts.last().signatureHex)!!, o.canonicalBytes())
+        assertEquals("the box's own writer key is what the vault lets write", listOf(c.vaultWriterPub), opened)
+        assertEquals("11".repeat(16) to "22".repeat(16), c.vaultConfig)
+        assertEquals("waiting-for-backup", vm.policy!!.vaultState)
+        assertTrue(com.flagshipserver.app.core.VaultText.clusterLines(vm.policy!!.clusterJson).isNotEmpty())
+        // Changing the policy here keeps the vault flag; turning it off signs v1 again when v1 can say it.
+        assertTrue(vm.changePolicy("none", 0, vault = false))
+        assertNull(c.backupPolicyPosts.last().order.v)
+        assertEquals(1, opened.size)
+    }
+
+    @Test fun aNonAdminNeverSetsTheVaultUp() = runBlocking {
+        val c = MockScreensClient(simulatedLatencyMs = 0)
+        c.backupPolicyState = c.backupPolicyState.copy(vault = true)
+        var asked = 0
+        val vm = ServerBackupsViewModel(fqdn, c, false, { Ed25519Sign(kp.privateKey).sign(it) }, { ArchiveKeys.mint(umk, it) }, downloadDir = { File("/tmp") }, pollMs = 1, openVault = { asked++; "11".repeat(16) to "22".repeat(16) })
+        vm.load()
+        assertEquals("not-set-up", vm.policy!!.vaultState)
+        assertEquals(0, asked)
+        assertTrue("a server with the vault on keeps showing it", vm.showVault)
+    }
 }

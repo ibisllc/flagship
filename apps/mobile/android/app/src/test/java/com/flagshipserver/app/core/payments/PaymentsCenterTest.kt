@@ -50,6 +50,8 @@ class PaymentsCenterTest {
         var remaining = 200 * 1024L * 1024 * 1024
         var topUp = 0L
         val redeems = mutableListOf<JsonObject>()
+        /** `.com` has Flagship Vault open (the config names its included-space keys). */
+        var vaultOpen = false
 
         private fun refuse(status: Int, code: String, extra: Map<String, JsonElement> = emptyMap()): Nothing =
             throw PaymentsHttpError(status, code, JsonObject(mapOf("code" to JsonPrimitive(code)) + extra))
@@ -59,7 +61,7 @@ class PaymentsCenterTest {
                 "config" to PaymentsConfig.DEFAULT.toJson(),
                 "keys" to JsonArray(listOf(JsonObject(mapOf("keyId" to JsonPrimitive(key.keyId), "nHex" to JsonPrimitive(key.nHex), "eHex" to JsonPrimitive(key.eHex), "issuing" to JsonPrimitive(true))))),
                 "testIssue" to JsonPrimitive(true),
-            ),
+            ) + (if (vaultOpen) mapOf("vault" to JsonObject(mapOf("includedKeys" to JsonArray(listOf(JsonObject(mapOf("keyId" to JsonPrimitive(key.keyId), "nHex" to JsonPrimitive(key.nHex), "eHex" to JsonPrimitive(key.eHex)))))))) else emptyMap()),
         )
 
         override suspend fun wallet(username: String) = blob
@@ -77,6 +79,11 @@ class PaymentsCenterTest {
             val what = body["for"]!!.jsonPrimitive.content
             val vs = (body["vouchers"] as JsonArray).map { Vouchers.parse(it)!! }
             for (v in vs) if (!Vouchers.verify(key, v)) refuse(400, "bad-voucher", mapOf("nullifier" to JsonPrimitive(v.nullifier)))
+            if (body["vault"] != null) {
+                val fresh = vs.filter { spent.add(it.nullifier) }
+                if (fresh.isEmpty()) refuse(409, "voucher-spent", mapOf("spent" to JsonArray(vs.map { JsonPrimitive(it.nullifier) })))
+                return JsonObject(mapOf("ok" to JsonPrimitive(true), "for" to JsonPrimitive(what), "credited" to JsonPrimitive(fresh.size)))
+            }
             if (what == "overage") {
                 if (plan == null) refuse(409, "overage-needs-plan")
                 val already = vs.map { it.nullifier }.filter { it in spent }
@@ -252,5 +259,27 @@ class PaymentsCenterTest {
         assertTrue(PlanFormat.inGrace(clock - DAY, clock, cfg))
         assertFalse(PlanFormat.inGrace(clock - 4 * DAY, clock, cfg))
         assertNotNull(PlanFormat.overageThisMonth(null, clock))
+    }
+
+    @Test fun vaultBlocksSpendNamingOnlyTheVault() = runBlocking {
+        val com = FakeCom { clock }
+        val c = center(com)
+        c.refresh()
+        assertFalse("the vault is hidden while .com has it off", c.state.value.vaultOpen)
+        com.vaultOpen = true
+        c.refresh()
+        assertTrue(c.state.value.vaultOpen)
+        assertEquals(listOf(com.key), c.state.value.vaultIncludedKeys)
+        c.addTestVouchers()
+        val r = c.spendForVault("cd".repeat(16), blocks = 2, units = 6)
+        assertNotNull(r)
+        val body = com.redeems.single()
+        assertEquals("cd".repeat(16), body["vault"]!!.jsonPrimitive.content)
+        assertEquals("vault", body["for"]!!.jsonPrimitive.content)
+        assertEquals("2", body["blocks"]!!.jsonPrimitive.content)
+        assertTrue("a vault spend names no account", body["username"] == null)
+        assertEquals(24, c.state.value.balance)
+        assertEquals("not enough vouchers: nothing is sent", null, c.spendForVault("cd".repeat(16), blocks = 40, units = 100))
+        assertEquals(1, com.redeems.size)
     }
 }

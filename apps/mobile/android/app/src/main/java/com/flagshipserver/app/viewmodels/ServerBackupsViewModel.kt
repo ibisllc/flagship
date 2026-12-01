@@ -54,6 +54,16 @@ class ServerBackupsViewModel(
     private val downloadDir: () -> File,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val pollMs: Long = 2_000,
+    /**
+     * The account's plan and whether `.com` has Flagship Vault open: `(pro, vaultOpen)`, null when it can't be read
+     * (cluster backup then stays offered, and the box has the last word).
+     */
+    private val planInfo: suspend () -> Pair<Boolean, Boolean>? = { null },
+    /**
+     * Opens the vault at `.com` for this server's slot and lets the box's [writerPub] write it; the vault id and slot.
+     * Null on a device that can't (no account key).
+     */
+    private val openVault: (suspend (writerPub: String) -> Pair<String, String>)? = null,
 ) {
     var view by mutableStateOf<SavedBackupsView?>(null)
         private set
@@ -75,6 +85,12 @@ class ServerBackupsViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
+    /** Cluster backup is Pro: false while the account reads Free (the choice shows "Part of Pro" and stays off). */
+    var isPro by mutableStateOf(true)
+        private set
+    /** `.com` has Flagship Vault open (else the vault choice is hidden, unless this server already has it on). */
+    var vaultOpen by mutableStateOf(false)
+        private set
     /** Download progress (0..1) per archive id while one runs. */
     val downloading = mutableStateMapOf<String, Double>()
 
@@ -91,6 +107,10 @@ class ServerBackupsViewModel(
                 }
             }
             p.await().onSuccess { policy = it }
+            runCatching { planInfo() }.getOrNull()?.let { (pro, open) ->
+                isPro = pro
+                vaultOpen = open
+            }
             s.await()
                 .onSuccess {
                     view = it
@@ -99,7 +119,28 @@ class ServerBackupsViewModel(
                 .onFailure { if (it is CancellationException) throw it else loadError = message(it, FSStrings.get(R.string.the_backups_couldnt_be_loaded)) }
         }
         maybeDeposit(auto = true)
+        setUpVault()
         follow()
+    }
+
+    /** The vault choice shows while `.com` has the vault open or this server already has it on. */
+    val showVault: Boolean get() = vaultOpen || policy?.policy?.vault == true
+
+    /** With the vault flag on, an admin device sets the server up to write its slot (once; the box remembers it). */
+    suspend fun setUpVault() {
+        val open = openVault ?: return
+        val p = policy ?: return
+        if (!isAdmin || !p.policy.vault || p.vaultState != "not-set-up") return
+        try {
+            val writer = (client.boxVault()["writerPub"] as? JsonPrimitive)?.content ?: return
+            val (vaultId, slot) = open(writer)
+            val v = client.setBoxVault(vaultId, slot)
+            policy = p.copy(vaultJson = v)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            policyError = if (t is com.flagshipserver.app.core.vault.VaultError) VaultPlanViewModel.text(t.code) else message(t, FSStrings.get(R.string.vault_error_generic, "setup"))
+        }
     }
 
     /** Hand the box more keys when it asks: silently while the session is
@@ -210,16 +251,16 @@ class ServerBackupsViewModel(
     // ── Policy ─────────────────────────────────────────────────────
 
     /** Sign and send a new policy; the box's sentence on refusal. */
-    suspend fun changePolicy(kind: String, phoneReserveBytes: Long): Boolean {
+    suspend fun changePolicy(kind: String, phoneReserveBytes: Long, vault: Boolean = policy?.policy?.vault == true): Boolean {
         if (!isAdmin) return false
         policyError = null
         return try {
-            // The vault flag set from another app rides along unchanged.
-            val order = BackupPolicyOrder.make(serverFqdn, kind, phoneReserveBytes, now(), vault = policy?.policy?.vault == true)
+            val order = BackupPolicyOrder.make(serverFqdn, kind, phoneReserveBytes, now(), vault = vault)
             val sig = sign(order.canonicalBytes())
             policy = client.setBackupPolicy(BackupPolicyRequest(order, HexUtil.encode(sig)))
             runCatching { client.savedBackups() }.onSuccess { view = it }
             maybeDeposit(auto = true)
+            setUpVault()
             true
         } catch (e: CancellationException) {
             throw e

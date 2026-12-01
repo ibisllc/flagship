@@ -183,7 +183,10 @@ data class PaymentsUi(
     /** The private relays spends go through (`ohttp` in the payments config). */
     val ohttp: OhttpPublicConfig = OhttpPublicConfig.EMPTY,
     val relay: RelayState = RelayState(),
+    /** Flagship Vault's included-space keys while `.com` has the vault open; null while it is off (the apps hide it). */
+    val vaultIncludedKeys: List<VoucherKey>? = null,
 ) {
+    val vaultOpen: Boolean get() = vaultIncludedKeys != null
     val balance: Int get() = wallet?.balance ?: 0
     val chosenPlan: String? get() = wallet?.settings?.plan
     val canSpend: Boolean get() = isAdmin && canOpen && wallet != null
@@ -219,6 +222,14 @@ class PaymentsCenter(
             if (Vouchers.rsa(k) == null) null else k to ((o["issuing"] as? JsonPrimitive)?.contentOrNull != "false")
         }
         val ohttp = if (cfgJson != null) OhttpPrivacy.parsePublicConfig(cfgJson["ohttp"], controlApex()) else _state.value.ohttp
+        // `.com` names the vault's included-space keys only while Flagship Vault is open (vaultRoutes.ts).
+        val vaultKeys = if (cfgJson == null) _state.value.vaultIncludedKeys else (cfgJson["vault"] as? JsonObject)?.let { v ->
+            (v["includedKeys"] as? JsonArray).orEmpty().mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                val k = VoucherKey(VoiciJs.str(o["keyId"]) ?: return@mapNotNull null, VoiciJs.str(o["nHex"]) ?: return@mapNotNull null, VoiciJs.str(o["eHex"]) ?: return@mapNotNull null)
+                k.takeIf { Vouchers.rsa(it) != null }
+            }
+        }
         val plan = runCatching { client.plan(u) }.getOrNull()
         val allowance = client.allowance(u)
         val umk = keyring.umk()
@@ -266,6 +277,7 @@ class PaymentsCenter(
                 quotaBytes = allowance?.quotaBytes ?: it.quotaBytes,
                 ohttp = ohttp,
                 relay = local.relay(u),
+                vaultIncludedKeys = vaultKeys,
             )
         }
         walletUser = u
@@ -538,6 +550,35 @@ class PaymentsCenter(
         write { VoucherWallets.markSpent(it, vouchers.map { v -> v.nullifier }) }
         out
     }
+
+    /** The account key (null when locked), for the vault's ids; and the account's name. */
+    fun umk(): ByteArray? = keyring.umk()
+    fun username(): String? = user()
+
+    /** Asks for the biometric before a spend the owner starts (the vault's blocks). */
+    suspend fun confirm(reason: String) = keyring.confirm(reason)
+
+    /**
+     * Flagship Vault space (docs/plans-and-backup-offer.md §10.4): [units] vouchers for [blocks] 50 GB blocks of the vault
+     * [vaultId], through the private relay, naming only the vault. Null when the wallet can't pay that many; refusals
+     * are [PaymentsHttpError] after the wallet learned from them.
+     */
+    suspend fun spendForVault(vaultId: String, blocks: Long, units: Int): JsonObject? = spendExactly(units) { vouchers ->
+        val body = JsonObject(
+            linkedMapOf(
+                "v" to JsonPrimitive(1),
+                "vault" to JsonPrimitive(vaultId),
+                "for" to JsonPrimitive("vault"),
+                "blocks" to JsonPrimitive(blocks),
+                "vouchers" to JsonArray(vouchers),
+            ),
+        )
+        client.redeemPrivately(body, _state.value.ohttp) { OhttpPrivacy.spendMayGoDirect(PrivateSpendKind.OVERAGE, null) }.answer
+    }
+
+    /** This month's included vault tokens, redeemed through the private relay like a spend (they never touch the wallet). */
+    suspend fun redeemVaultIncluded(body: JsonObject): JsonObject =
+        client.redeemPrivately(body, _state.value.ohttp) { OhttpPrivacy.spendMayGoDirect(PrivateSpendKind.OVERAGE, null) }.answer
 
     /**
      * A voucher link opened on this phone (docs/anonymous-vouchers.md "Voucher links"): parsed and checked here alone,
