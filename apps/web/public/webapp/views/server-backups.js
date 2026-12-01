@@ -15,7 +15,7 @@ import { escapeHtml } from "../lib/util.js";
 import { formatBytes } from "../lib/serverArchive.js";
 import { serverStorageNotes } from "../lib/appStorage.js";
 import { setUpServerVault, vaultErrorText } from "../lib/vault.js";
-import { loadPlanState } from "../lib/plan.js";
+import { loadPaymentsConfig, loadPlanState } from "../lib/plan.js";
 import {
   CLUSTER_NEEDS_PRO,
   DEFAULT_WEB_RESERVE_GB,
@@ -90,7 +90,7 @@ export function backupsSectionHtml(body) {
         <div id="bk-policy-editor" class="hidden mt-2">
           <div class="boot-unlock-options">${policies}</div>
           <p class="note small hidden" id="bk-cluster-pro">${escapeHtml(CLUSTER_NEEDS_PRO)}</p>
-          <label class="boot-unlock-option mt-2" id="bk-vault-row">
+          <label class="boot-unlock-option mt-2 hidden" id="bk-vault-row">
             <input type="checkbox" id="bk-vault" />
             <span class="boot-unlock-title">${escapeHtml(VAULT_OPTION)}</span>
             <span class="boot-unlock-desc faint-sm">${escapeHtml(VAULT_OPTION_TEXT)}</span>
@@ -326,6 +326,8 @@ export function wireBackupsSection(body, deps = {}) {
     show($("bk-policy-error"), false);
     syncReserveRow();
     show($("bk-policy-editor"), true);
+    // The vault choice shows only while Flagship Vault is open (or this server already has it on).
+    void loadPaymentsConfig().then((pc) => show($("bk-vault-row"), !!pc.vault || !!policyView?.policy?.vault));
     void checkPlan().then((pro) => {
       const input = document.querySelector('input[name="bk-policy"][value="cluster"]');
       if (input && !pro && p !== "cluster") input.disabled = true;

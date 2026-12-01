@@ -130,7 +130,7 @@ export function openRestoreChooser() {
     <h3 class="modal-title">${tr("Restore from backup")}</h3>
     ${source("file")}
     ${source("cluster")}
-    ${source("vault")}
+    <div class="hidden" data-restore-vault-wrap>${source("vault")}</div>
     ${source("peers")}
     <div class="row-2 mt-3"><button class="secondary" data-restore-cancel>${tr("Cancel")}</button></div>
   `,
@@ -151,6 +151,10 @@ export function openRestoreChooser() {
     close();
     openRestoreFromCopies("cluster").catch(fail);
   });
+  // Shown only while Flagship Vault is open.
+  void import("../lib/plan.js").then(({ loadPaymentsConfig }) =>
+    loadPaymentsConfig().then((pc) => dlg.querySelector("[data-restore-vault-wrap]")?.classList.toggle("hidden", !pc.vault)),
+  );
   dlg.querySelector("[data-restore-vault]").addEventListener("click", () => {
     close();
     openRestoreFromCopies("vault").catch(fail);

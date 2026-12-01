@@ -206,7 +206,9 @@ export async function loadPaymentsConfig(deps = {}) {
       apple: body?.rails?.apple === true,
       google: body?.rails?.google === true,
     };
-    return { config: mergePaymentsConfig(body?.config), keys, testIssue: body?.testIssue === true, rails, ohttp };
+    // `.com` names the vault's included-space keys only while Flagship Vault is open (vaultRoutes.ts).
+    const vault = Array.isArray(body?.vault?.includedKeys) ? { includedKeys: body.vault.includedKeys.filter((k) => rsaFromVoucherKey(k) !== null) } : null;
+    return { config: mergePaymentsConfig(body?.config), keys, testIssue: body?.testIssue === true, rails, ohttp, vault };
   } catch {
     return {
       config: mergePaymentsConfig(null),
@@ -214,6 +216,7 @@ export async function loadPaymentsConfig(deps = {}) {
       testIssue: false,
       rails: { stripe: false, stripeBank: false, apple: false, google: false },
       ohttp: parseOhttpPublicConfig(null),
+      vault: null,
     };
   }
 }
