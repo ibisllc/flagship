@@ -314,7 +314,9 @@ public final class ServerBackupsViewModel {
         defer { savingPolicy = false }
         policyError = nil
         do {
-            let order = BackupPolicyOrder.make(serverDomain: serverFqdn, draft: draft, reserveBytes: reserveBytes, issuedAt: now())
+            // The vault flag set from another app rides along unchanged.
+            let order = BackupPolicyOrder.make(serverDomain: serverFqdn, draft: draft, reserveBytes: reserveBytes, issuedAt: now(),
+                                               vault: policy?.policy.vault == true)
             let key = try await policySigner(String(localized: "Change the backup policy of \(serverFqdn)"))
             let sig = try key.signature(for: try order.canonicalBytes())
             let c = await clients.client(forFqdn: serverFqdn)
@@ -340,6 +342,7 @@ public final class ServerBackupsViewModel {
         switch p {
         case "phone": return String(localized: "On my devices")
         case "peer": return String(localized: "On other servers")
+        case "cluster": return String(localized: "My servers back each other up")
         case "none": return String(localized: "No backup")
         default: return String(localized: "Not chosen yet")
         }
@@ -359,7 +362,8 @@ public final class ServerBackupsViewModel {
         let u = ServerArchive.formatBytes(used)
         guard let limit = p.cap.limitBytes else { return String(localized: "Apps use \(u)") }
         let l = ServerArchive.formatBytes(limit)
-        return p.policy.policy == "peer" ? String(localized: "Apps use \(u) of \(l) (a third of this server's disk)") : String(localized: "Apps use \(u) of \(l)")
+        let third = p.policy.policy == "peer" || p.policy.policy == "cluster"
+        return third ? String(localized: "Apps use \(u) of \(l) (a third of this server's disk)") : String(localized: "Apps use \(u) of \(l)")
     }
 
     public var usageFraction: Double? {

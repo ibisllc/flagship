@@ -94,6 +94,24 @@ final class ScheduledBackupVectorTests: XCTestCase {
         }
     }
 
+    func testBackupPolicyV2MatchesTheVectors() throws {
+        let v = try vectors("backup-policy")
+        let (key, _) = try key(v)
+        for c in try XCTUnwrap(v["casesV2"] as? [[String: Any]]) {
+            let o = BackupPolicyOrder(serverDomain: c["serverDomain"] as! String, policy: c["policy"] as! String,
+                                      phoneReserveBytes: int64(c["phoneReserveBytes"]), issuedAt: int64(c["issuedAt"]),
+                                      v: 2, vault: c["vault"] as? Bool)
+            XCTAssertEqual(String(data: try o.canonicalBytes(), encoding: .utf8), c["canonical"] as? String)
+            let pinned = try XCTUnwrap(HexUtil.decode(c["signature"] as! String))
+            XCTAssertTrue(key.publicKey.isValidSignature(pinned, for: try o.canonicalBytes()))
+        }
+        // v1 whenever v1 can say it; cluster alone and the vault flag without v2 are refused.
+        XCTAssertNil(BackupPolicyOrder.make(serverDomain: "a.b", draft: .none, reserveBytes: 0, issuedAt: 1).v)
+        XCTAssertEqual(BackupPolicyOrder.make(serverDomain: "a.b", draft: .none, reserveBytes: 0, issuedAt: 1, vault: true).v, 2)
+        XCTAssertThrowsError(try BackupPolicyOrder(serverDomain: "a.b", policy: "cluster", phoneReserveBytes: 0, issuedAt: 1).canonicalBytes())
+        XCTAssertThrowsError(try BackupPolicyOrder(serverDomain: "a.b", policy: "none", phoneReserveBytes: 0, issuedAt: 1, vault: true).canonicalBytes())
+    }
+
     func testBackupPolicyRefusesEveryInvalidOrder() throws {
         let v = try vectors("backup-policy")
         for c in try XCTUnwrap(v["invalid"] as? [[String: Any]]) {

@@ -8015,6 +8015,10 @@
     "en": "On other servers",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift:41"
   },
+  "My servers back each other up": {
+    "en": "My servers back each other up",
+    "ctx": "FlagshipUI/ViewModels/ServerBackupsViewModel.swift"
+  },
   "This phone has %@ free.": {
     "en": "This phone has %@ free.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ServerBackupsSection.swift:58"

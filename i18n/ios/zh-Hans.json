@@ -1970,6 +1970,7 @@
   "No backup": "无备份",
   "On my devices": "在我的设备上",
   "On other servers": "保存在其他服务器上",
+  "My servers back each other up": "我的服务器互相备份",
   "This phone has %@ free.": "这部手机有 %@ 可用。",
   "Keep %lld GB on this phone": "在这部手机上保留 %lld GB",
   "Delete this backup from the server?": "从服务器删除此备份？",

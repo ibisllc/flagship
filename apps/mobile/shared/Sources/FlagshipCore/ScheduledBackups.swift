@@ -60,11 +60,12 @@ extension ArchiveKeysDeposit {
     }
 }
 
-/// `flagship/backup-policy/v1` (packages/protocol/src/backupPolicy.ts): the
+/// `flagship/backup-policy/v1` and v2 (packages/protocol/src/backupPolicy.ts): the
 /// server's backup policy, signed with the sensitive-order key. Must pass
-/// packages/protocol/test-vectors/backup-policy/vectors.json.
+/// packages/protocol/test-vectors/backup-policy/vectors.json (`cases` and `casesV2`).
 extension BackupPolicyOrder {
     public static let policies = ["phone", "peer", "none"]
+    public static let policiesV2 = ["phone", "peer", "cluster", "none"]
 
     public struct Invalid: Error, Equatable {}
 
@@ -72,20 +73,29 @@ extension BackupPolicyOrder {
         !s.isEmpty && !s.unicodeScalars.contains(where: { $0 == "|" || $0.value <= 0x1f || $0.value == 0x7f })
     }
 
+    private var isV2: Bool { v == 2 }
+
     public var isValid: Bool {
-        Self.isCanonicalField(serverDomain) && Self.policies.contains(policy) && phoneReserveBytes >= 0
+        let versionOk = v == nil || v == 1 || v == 2
+        let policyOk = isV2 ? (vault != nil && Self.policiesV2.contains(policy)) : (vault != true && Self.policies.contains(policy))
+        return Self.isCanonicalField(serverDomain) && versionOk && policyOk && phoneReserveBytes >= 0
             && (policy == "phone" ? phoneReserveBytes > 0 : phoneReserveBytes == 0) && issuedAt >= 0
     }
 
-    /// `flagship/backup-policy/v1|<serverDomain>|<policy>|<phoneReserveBytes>|<issuedAt>`
+    /// `flagship/backup-policy/v1|<serverDomain>|<policy>|<phoneReserveBytes>|<issuedAt>`, or
+    /// `flagship/backup-policy/v2|<serverDomain>|<policy>|<phoneReserveBytes>|<vault 0|1>|<issuedAt>`
     public func canonicalBytes() throws -> Data {
         guard isValid else { throw Invalid() }
-        return Data([Self.canonicalTag, serverDomain, policy, String(phoneReserveBytes), String(issuedAt)].joined(separator: "|").utf8)
+        let fields = isV2
+            ? [Self.canonicalTagV2, serverDomain, policy, String(phoneReserveBytes), vault == true ? "1" : "0", String(issuedAt)]
+            : [Self.canonicalTag, serverDomain, policy, String(phoneReserveBytes), String(issuedAt)]
+        return Data(fields.joined(separator: "|").utf8)
     }
 
-    /// The order for a choice: the draft's "phone-only" is the wire's "phone".
+    /// The order for a choice: the draft's "phone-only" is the wire's "phone". `vault` keeps the server's Flagship
+    /// Vault flag (set from another app) when the policy changes here; v1 whenever v1 can say it.
     public static func make(serverDomain: String, draft: CreateServerDraftStore.BackupPolicy, reserveBytes: Int64,
-                            issuedAt: Int64) -> BackupPolicyOrder {
+                            issuedAt: Int64, vault: Bool = false) -> BackupPolicyOrder {
         let policy: String
         switch draft {
         case .phoneOnly: policy = "phone"
@@ -93,7 +103,8 @@ extension BackupPolicyOrder {
         case .none: policy = "none"
         }
         return BackupPolicyOrder(serverDomain: serverDomain.lowercased(), policy: policy,
-                                 phoneReserveBytes: policy == "phone" ? max(1, reserveBytes) : 0, issuedAt: issuedAt)
+                                 phoneReserveBytes: policy == "phone" ? max(1, reserveBytes) : 0, issuedAt: issuedAt,
+                                 v: vault ? 2 : nil, vault: vault ? true : nil)
     }
 }
 

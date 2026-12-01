@@ -1971,6 +1971,7 @@
   "No backup": "Pas de sauvegarde",
   "On my devices": "Sur mes appareils",
   "On other servers": "Sur d’autres serveurs",
+  "My servers back each other up": "Mes serveurs se sauvegardent entre eux",
   "This phone has %@ free.": "Ce téléphone dispose de %@ libres.",
   "Keep %lld GB on this phone": "Conserver %lld Go sur ce téléphone",
   "Delete this backup from the server?": "Supprimer cette sauvegarde du serveur ?",

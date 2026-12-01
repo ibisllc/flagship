@@ -230,20 +230,28 @@ public enum ServerArchiveRoute: Equatable, Sendable {
 
 // MARK: - Backup policy
 
-/// `flagship/backup-policy/v1` (canonical bytes in FlagshipCore, `BackupPolicyOrder.canonicalBytes`).
+/// `flagship/backup-policy/v1`, or v2 with the cluster policy and the Flagship Vault flag
+/// (canonical bytes in FlagshipCore, `BackupPolicyOrder.canonicalBytes`; docs/plans-and-backup-offer.md §10.2).
 public struct BackupPolicyOrder: Codable, Equatable, Sendable {
     public static let canonicalTag = "flagship/backup-policy/v1"
+    public static let canonicalTagV2 = "flagship/backup-policy/v2"
     public let serverDomain: String
-    /// `phone` | `peer` | `none`
+    /// `phone` | `peer` | `cluster` (v2) | `none`
     public let policy: String
     /// > 0 exactly when the policy is `phone`.
     public let phoneReserveBytes: Int64
     public let issuedAt: Int64
-    public init(serverDomain: String, policy: String, phoneReserveBytes: Int64, issuedAt: Int64) {
+    /// 2 for a v2 order; nil for v1.
+    public let v: Int?
+    /// v2 only: an off-site copy goes to Flagship Vault too.
+    public let vault: Bool?
+    public init(serverDomain: String, policy: String, phoneReserveBytes: Int64, issuedAt: Int64, v: Int? = nil, vault: Bool? = nil) {
         self.serverDomain = serverDomain
         self.policy = policy
         self.phoneReserveBytes = phoneReserveBytes
         self.issuedAt = issuedAt
+        self.v = v
+        self.vault = vault
     }
 }
 
@@ -258,14 +266,17 @@ public struct BackupPolicyRequest: Codable, Equatable, Sendable {
 }
 
 public struct BackupPolicyCurrent: Codable, Equatable, Sendable {
-    /// `unset` | `phone` | `peer` | `none`
+    /// `unset` | `phone` | `peer` | `cluster` | `none`
     public let policy: String
     public let phoneReserveBytes: Int64
     public let issuedAt: Int64?
-    public init(policy: String, phoneReserveBytes: Int64 = 0, issuedAt: Int64? = nil) {
+    /// A copy also goes to Flagship Vault (absent from older servers).
+    public let vault: Bool?
+    public init(policy: String, phoneReserveBytes: Int64 = 0, issuedAt: Int64? = nil, vault: Bool? = nil) {
         self.policy = policy
         self.phoneReserveBytes = phoneReserveBytes
         self.issuedAt = issuedAt
+        self.vault = vault
     }
 }
 

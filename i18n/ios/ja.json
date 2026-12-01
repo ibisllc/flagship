@@ -1970,6 +1970,7 @@
   "No backup": "バックアップなし",
   "On my devices": "自分のデバイス上",
   "On other servers": "他のサーバー上",
+  "My servers back each other up": "サーバー同士でバックアップ",
   "This phone has %@ free.": "このスマートフォンの空き容量は %@ です。",
   "Keep %lld GB on this phone": "このスマートフォンに %lld GB を保持",
   "Delete this backup from the server?": "このバックアップをサーバーから削除しますか？",

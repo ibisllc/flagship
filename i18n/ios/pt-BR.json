@@ -1971,6 +1971,7 @@
   "No backup": "Sem backup",
   "On my devices": "Nos meus dispositivos",
   "On other servers": "Em outros servidores",
+  "My servers back each other up": "Meus servidores fazem backup uns dos outros",
   "This phone has %@ free.": "Este celular tem %@ livres.",
   "Keep %lld GB on this phone": "Manter %lld GB neste celular",
   "Delete this backup from the server?": "Excluir este backup do servidor?",

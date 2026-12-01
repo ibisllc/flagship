@@ -80826,6 +80826,47 @@
         }
       }
     },
+    "My servers back each other up": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mis servidores se respaldan entre sí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mes serveurs se sauvegardent entre eux"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine Server sichern sich gegenseitig"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meus servidores fazem backup uns dos outros"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバー同士でバックアップ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的服务器互相备份"
+          }
+        }
+      }
+    },
     "This phone has %@ free.": {
       "extractionState": "manual",
       "localizations": {
