@@ -4334,5 +4334,6 @@
   "The admin key went to the device that recovered it": "A chave de administrador foi para o dispositivo que a recuperou",
   "Account name or pairing link": "Nome da conta ou link de pareamento",
   "Settings → Trusted devices → Add a device": "Ajustes → Dispositivos confiáveis → Adicionar um dispositivo",
-  "Signs in to the account with this name, or joins it with this link.": "Entra na conta com este nome ou entra nela com este link."
+  "Signs in to the account with this name, or joins it with this link.": "Entra na conta com este nome ou entra nela com este link.",
+  "This is a sample account. Its server's admin tools are only for the real owner.": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real."
 }

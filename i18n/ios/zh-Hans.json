@@ -4332,5 +4332,6 @@
   "The admin key went to the device that recovered it": "管理员密钥已交给恢复它的设备",
   "Account name or pairing link": "账户名或配对链接",
   "Settings → Trusted devices → Add a device": "“设置”→“受信任的设备”→“添加设备”",
-  "Signs in to the account with this name, or joins it with this link.": "登录使用此名称的账户，或使用此链接加入账户。"
+  "Signs in to the account with this name, or joins it with this link.": "登录使用此名称的账户，或使用此链接加入账户。",
+  "This is a sample account. Its server's admin tools are only for the real owner.": "这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。"
 }

@@ -203,6 +203,9 @@ public struct ServerDetailScreen: View {
         return proxyAlert.map { ($0.state, $0.code) }
     }
 
+    /// The admin tools this device gets on the page (a demo account: none).
+    private var tools: AdminOrderGate.ServerPageTools { AdminOrderGate.serverPage(app) }
+
     public var body: some View {
         let c = FSColors.scheme(scheme)
         ScrollView {
@@ -299,21 +302,22 @@ public struct ServerDetailScreen: View {
                         DebugAccessBanner(expiresAt: until)
                     }
                     overview(d: d, c: c)
-                    if updateRequired != nil, !revoked {
+                    if updateRequired != nil, !revoked, tools.showsCards {
                         // The banner's action: the same signed, endorsed update.
                         UpdateServerCard(serverDomain: d.serverFqdn, currentCommit: d.currentCommit, lastUpdate: d.lastUpdate, onRefreshDetail: onRefreshDetail)
                     }
                     ServingLineCard(serverDomain: d.serverFqdn, serverName: serverName ?? d.serverFqdn,
                                     serving: d.serving, identityPubKeyHex: identityPubKeyHex,
                                     onChanged: onRefreshDetail)
-                    if !AdminOrderGate.allows(app) {
+                    if let line = tools.line {
                         // The box takes this page's orders only under the
                         // admin root: say so once instead of offering them.
-                        Text(AdminOrderGate.server)
+                        // A demo account holds no keys, so its admin cards go.
+                        Text(line)
                             .font(FS.font.bodySm())
                             .foregroundColor(c.textMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("sd-admin-only")
+                            .accessibilityIdentifier(tools == .sampleAccount ? "sd-sample-account" : "sd-admin-only")
                     }
                     if let apps {
                         if let n = d.appSandbox?.notice {
@@ -328,41 +332,51 @@ public struct ServerDetailScreen: View {
                     if !offline {
                         MonitoringPane(health: health, metrics: metrics, cert: certificate(d))
                     }
-                    if AdminOrderGate.allows(app) {
+                    if tools == .full {
                         ChatRequestsCard(serverDomain: d.serverFqdn)
                     }
                     BootUnlockCard(serverDomain: d.serverFqdn)
-                    if AdminOrderGate.allows(app) {
+                    if tools == .full {
                         WatchBootKeyCard(serverDomain: d.serverFqdn)
                     }
-                    ServerOrderCard(serverDomain: d.serverFqdn)
-                    ShareServerCard(serverDomain: d.serverFqdn)
+                    if tools.showsCards {
+                        ServerOrderCard(serverDomain: d.serverFqdn)
+                        ShareServerCard(serverDomain: d.serverFqdn)
+                    }
                     if let proxy = d.outboundProxy {
                         OutboundProxyCard(serverDomain: d.serverFqdn, summary: proxy, onRefreshDetail: onRefreshDetail)
                     }
-                    FrontPageCard(serverDomain: d.serverFqdn)
-                    if AdminOrderGate.allows(app) {
+                    if tools.showsCards {
+                        FrontPageCard(serverDomain: d.serverFqdn)
+                    }
+                    if tools == .full {
                         LockPowerCard(serverDomain: d.serverFqdn)
                     }
-                    JournalCard(serverDomain: d.serverFqdn)
-                    ServerBackupsSection(serverDomain: d.serverFqdn)
+                    if tools.showsCards {
+                        JournalCard(serverDomain: d.serverFqdn)
+                        ServerBackupsSection(serverDomain: d.serverFqdn)
+                    }
                     // AI02: models, the job queue and fine-tuning on this server only.
                     LocalAiCard(serverDomain: d.serverFqdn)
-                    // The box's GPUs: who holds or waits for each, and Stop (gpu/http.ts).
-                    AcceleratorsCard(serverDomain: d.serverFqdn)
-                    if AdminOrderGate.allows(app) {
+                    if tools.showsCards {
+                        // The box's GPUs: who holds or waits for each, and Stop (gpu/http.ts).
+                        AcceleratorsCard(serverDomain: d.serverFqdn)
+                    }
+                    if tools == .full {
                         // Classic → new stack (archV2Switch.ts): a signed dry run, then the move.
                         StackSwitchCard(serverDomain: d.serverFqdn)
                     }
-                    if updateRequired == nil || revoked {
-                        UpdateServerCard(serverDomain: d.serverFqdn, currentCommit: d.currentCommit, lastUpdate: d.lastUpdate, onRefreshDetail: onRefreshDetail)
+                    if tools.showsCards {
+                        if updateRequired == nil || revoked {
+                            UpdateServerCard(serverDomain: d.serverFqdn, currentCommit: d.currentCommit, lastUpdate: d.lastUpdate, onRefreshDetail: onRefreshDetail)
+                        }
+                        // An older box doesn't report debug access and can't take a grant.
+                        if d.debugAccess != nil {
+                            DebugAccessCard(serverDomain: d.serverFqdn, view: d.debugAccess, onChanged: onRefreshDetail)
+                        }
+                        DirectAccessCard(serverDomain: d.serverFqdn)
+                        OverlayStrangerCard(serverDomain: d.serverFqdn)
                     }
-                    // An older box doesn't report debug access and can't take a grant.
-                    if d.debugAccess != nil {
-                        DebugAccessCard(serverDomain: d.serverFqdn, view: d.debugAccess, onChanged: onRefreshDetail)
-                    }
-                    DirectAccessCard(serverDomain: d.serverFqdn)
-                    OverlayStrangerCard(serverDomain: d.serverFqdn)
                     if let retail = d.retail {
                         ReleaseThisBoxCard(serverDomain: d.serverFqdn, username: d.username, retail: retail)
                     }
@@ -378,7 +392,7 @@ public struct ServerDetailScreen: View {
                 // Outside the state switch: none of these need the box, so an
                 // offline, never-online or revoked server can still be revoked,
                 // un-revoked or deleted.
-                if let fqdn = approvalFqdn, !fqdn.isEmpty {
+                if let fqdn = approvalFqdn, !fqdn.isEmpty, tools.showsCards {
                     DangerZoneCard(
                         serverDomain: fqdn,
                         displayName: serverName,

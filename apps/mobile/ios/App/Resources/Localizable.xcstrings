@@ -177681,6 +177681,47 @@
           }
         }
       }
+    },
+    "This is a sample account. Its server's admin tools are only for the real owner.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una cuenta de ejemplo. Las herramientas de administración de su servidor son solo para el propietario real."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ceci est un compte de démonstration. Les outils d’administration de son serveur sont réservés au vrai propriétaire."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist ein Beispielkonto. Die Admin-Werkzeuge seines Servers sind nur für den echten Eigentümer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma conta de exemplo. As ferramentas de administração do servidor são só para o dono real."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是一个示例账户。其服务器的管理工具仅供真正的所有者使用。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

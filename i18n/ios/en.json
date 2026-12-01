@@ -18406,5 +18406,9 @@
   "Signs in to the account with this name, or joins it with this link.": {
     "en": "Signs in to the account with this name, or joins it with this link.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/ConnectAccountScreen.swift:104"
+  },
+  "This is a sample account. Its server's admin tools are only for the real owner.": {
+    "en": "This is a sample account. Its server's admin tools are only for the real owner.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Shell/AddServerGate.swift:78"
   }
 }

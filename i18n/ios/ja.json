@@ -4332,5 +4332,6 @@
   "The admin key went to the device that recovered it": "管理者キーは取り戻したデバイスに渡りました",
   "Account name or pairing link": "アカウント名またはペアリングリンク",
   "Settings → Trusted devices → Add a device": "「設定」→「信頼済みデバイス」→「デバイスを追加」",
-  "Signs in to the account with this name, or joins it with this link.": "この名前のアカウントにサインインするか、このリンクでアカウントに参加します。"
+  "Signs in to the account with this name, or joins it with this link.": "この名前のアカウントにサインインするか、このリンクでアカウントに参加します。",
+  "This is a sample account. Its server's admin tools are only for the real owner.": "これはサンプルアカウントです。このサーバーの管理ツールは実際の所有者専用です。"
 }

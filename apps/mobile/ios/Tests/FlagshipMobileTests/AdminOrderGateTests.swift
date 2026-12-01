@@ -28,6 +28,22 @@ final class AdminOrderGateTests: XCTestCase {
         XCTAssertFalse(AddServerGate.allows(holdsAdminRoot: false, isDemoAccount: false))
     }
 
+    /// The server page: full tools on an admin device, read-only cards with
+    /// the reason elsewhere, and on a demo account (no keys) one line instead
+    /// of the admin cards, whether or not the device looks like an admin.
+    func test_serverPage_demoAccountGetsOneLineInsteadOfAdminCards() {
+        XCTAssertEqual(AdminOrderGate.serverPage(holdsAdminRoot: true, isDemoAccount: false), .full)
+        XCTAssertEqual(AdminOrderGate.serverPage(holdsAdminRoot: false, isDemoAccount: false), .readOnly)
+        XCTAssertEqual(AdminOrderGate.serverPage(holdsAdminRoot: false, isDemoAccount: true), .sampleAccount)
+        XCTAssertEqual(AdminOrderGate.serverPage(holdsAdminRoot: true, isDemoAccount: true), .sampleAccount)
+        XCTAssertNil(AdminOrderGate.ServerPageTools.full.line)
+        XCTAssertEqual(AdminOrderGate.ServerPageTools.readOnly.line, AdminOrderGate.server)
+        XCTAssertEqual(AdminOrderGate.ServerPageTools.sampleAccount.line,
+                       "This is a sample account. Its server's admin tools are only for the real owner.")
+        XCTAssertTrue(AdminOrderGate.ServerPageTools.readOnly.showsCards)
+        XCTAssertFalse(AdminOrderGate.ServerPageTools.sampleAccount.showsCards)
+    }
+
     func test_nonAdminDevice_seesTheServicePageReadOnly_withReasons() async {
         let client = makeClient()
         let pods = [PodInfo(podId: PodInfo.podId(forFqdn: home), name: "Home", fqdn: home, status: .online)]

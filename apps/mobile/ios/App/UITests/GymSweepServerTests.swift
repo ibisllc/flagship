@@ -550,6 +550,27 @@ final class GymSweepServerTests: GymSweepCase {
         shot(app, "non-admin-server-page")
     }
 
+    /// A demo account's device holds no account keys: its server page shows
+    /// one line in place of every admin card (journal, lock and power, the
+    /// watch start-up key, chat requests, the stack switch and the rest).
+    func test_demoAccountServerPageShowsOneLineInsteadOfAdminCards() throws {
+        let app = launchServer(admin: false, ["-smoke-demo-account"])
+        openServerPage(app, named: "Home")
+        let note = app.staticTexts["sd-sample-account"]
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        XCTAssertEqual(note.label, "This is a sample account. Its server's admin tools are only for the real owner.")
+        XCTAssertFalse(app.staticTexts["sd-admin-only"].exists)
+        XCTAssertFalse(reveal(app, app.buttons["sd-journal-fetch"]), "No journal on a demo account.")
+        for id in ["sd-power-off", "sd-power-restart", "sd-front-page-save", "sd-update-server",
+                   "sd-backup-server", "sd-migrate-server", "sd-make-leader", "sd-transfer-server",
+                   "sd-revoke-server", "sd-delete-server", "sd-journal-fetch"] {
+            XCTAssertFalse(app.buttons[id].exists, "\(id) needs the account's keys.")
+        }
+        XCTAssertFalse(any(app, "sd-danger-admin-only").exists)
+        XCTAssertFalse(probe(app).contains("signed"), "Nothing was sent: \(probe(app))")
+        shot(app, "demo-server-page")
+    }
+
     /// A revoked server on a non-admin device: no Un-revoke, the same line.
     func test_nonAdminRevokedServerOffersNoUnrevoke() throws {
         let app = launchServer(admin: false, ["-smoke-revoked"])

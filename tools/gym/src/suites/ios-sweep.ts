@@ -1101,6 +1101,13 @@ const SERVER: readonly Scenario[] = [
     ["sd-admin-only", "sd-danger-admin-only", "sd-backup-admin-only"],
   ),
   sweep(
+    "ios-sweep-server-demo-account",
+    "Demo account: the server page shows 'This is a sample account. Its server's admin tools are only for the real owner.' in place of every admin card (journal, lock and power, watch start-up key, chat requests, stack switch, update, backups, danger zone); nothing is signed.",
+    SV + "test_demoAccountServerPageShowsOneLineInsteadOfAdminCards",
+    [],
+    ["sd-sample-account"],
+  ),
+  sweep(
     "ios-sweep-server-non-admin-revoked",
     "Non-admin device on a revoked server: no Un-revoke or Delete, the admin-only line instead.",
     SV + "test_nonAdminRevokedServerOffersNoUnrevoke",

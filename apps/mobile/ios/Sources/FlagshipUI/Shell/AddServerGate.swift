@@ -73,6 +73,41 @@ public enum AdminOrderGate {
     /// backup, migrate, Make leader, transfer, revoke, un-revoke, delete):
     /// the page is read-only on any other device. Same line as the webapp.
     public static let server = String(localized: "Only an admin device can change this server. This device can see it.")
+    /// A demo account's server page: the device holds no account keys (the
+    /// operator runs the account), so the admin tools give way to this line.
+    public static let sampleAccountServer = String(localized: "This is a sample account. Its server's admin tools are only for the real owner.")
+
+    /// What the server page offers: every admin tool on an admin device,
+    /// read-only cards on any other device of the account, and on a demo
+    /// account one line instead of the cards that need the account's keys
+    /// (journal, lock and power, the watch start-up key, chat requests, the
+    /// stack switch and every other admin order).
+    public enum ServerPageTools: Equatable, Sendable {
+        case full
+        case readOnly
+        case sampleAccount
+
+        public var line: String? {
+            switch self {
+            case .full: return nil
+            case .readOnly: return AdminOrderGate.server
+            case .sampleAccount: return AdminOrderGate.sampleAccountServer
+            }
+        }
+
+        /// The admin cards show at all (read-only on a non-admin device).
+        public var showsCards: Bool { self != .sampleAccount }
+    }
+
+    public static func serverPage(holdsAdminRoot: Bool, isDemoAccount: Bool) -> ServerPageTools {
+        if isDemoAccount { return .sampleAccount }
+        return holdsAdminRoot ? .full : .readOnly
+    }
+
+    @MainActor
+    public static func serverPage(_ app: AppState) -> ServerPageTools {
+        serverPage(holdsAdminRoot: Keystore.isAdminDevice, isDemoAccount: app.isDemoAccount)
+    }
 }
 
 /// A device without the admin root was asked to sign an admin-only order.

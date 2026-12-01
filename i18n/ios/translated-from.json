@@ -4328,5 +4328,6 @@
   "The admin key went to the device that recovered it": "b77e4295e7b5",
   "Account name or pairing link": "b7760c148dbf",
   "Settings → Trusted devices → Add a device": "4e255d4da3d6",
-  "Signs in to the account with this name, or joins it with this link.": "f484ab9e55e8"
+  "Signs in to the account with this name, or joins it with this link.": "f484ab9e55e8",
+  "This is a sample account. Its server's admin tools are only for the real owner.": "f4ff9b13e3c5"
 }
