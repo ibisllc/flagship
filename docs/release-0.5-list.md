@@ -457,7 +457,18 @@ over once "let's start 0.5" is said.
   or a name-grant link held in the browser), then the new name typed exactly before Pay / Use voucher / Change name
   turns on; a retry after a fixable refusal is typed again. The rename and re-home are the sign-up choice's
   (`claimChosenName` / `settleRenamedAccount`). Webapp: `lib/accountRename.js`, `views/choose-name.js`
-  `enterChangeAccountName`, shell **v281**. A failed $20 voucher payment now says $20 (was always $10).
+  `enterChangeAccountName`, shell **v281**. iOS (`ChangeAccountName.swift`, `Services/LiveAccountRename.swift`, the
+  choose-name view model's settings mode) and Android (`core/ChangeAccountName.kt`, `ChooseNameFlow(settings = true)`):
+  the same screens; the phone signs its own and every other device's grant and both profiles again (from the directory
+  it read under the old name), then moves its copy as a following device does (`AccountRenamed.adopt`: key pins, box
+  sessions, quantum-safe keys bound again, the policy-chain carry). The display-name editor is now "Edit display name"
+  on both. A failed $20 voucher payment now says $20 (was always $10). **Left:** the phones do not yet sign again what
+  only the webapp carries (the voi.ci page index, the sealed Messages state and call hours, serving policies,
+  direct-access and direct-name orders, the server order): an account with a page, Messages, a serving policy or
+  direct access is told before paying to change its name from the webapp on a device with the admin key (the server
+  order falls back to the default, as on the webapp when it can't re-sign). A crash between the rename and the
+  phone's re-sign resumes through the sign-up finisher (own grant and revision-2 profiles only). No device or gym run
+  of the Settings entry yet; the gym `rename` group drives the webapp's library.
 
 ## Carried over from 0.4
 
