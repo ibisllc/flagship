@@ -1720,11 +1720,15 @@ published (not CI) appliance, the Android fixes landed after `eb08dcdc4`.
 switched off until 0.5** (owner, 2026-11-19): `"marketplace": false` in `release/version.json` (carried by
 `check-versions.mjs --write` to the webapp, iOS and Android, which hide every entry point) and `MARKETPLACE = "off"` on
 `.com` (its public routes answer 404 `marketplace-off`); the website has no marketplace page. Turning it on is in
-`docs/release-0.5-list.md`; `feat/browser-extension` (a design doc)
-is superseded by the Firefox extension built on `release/0.4`; `gym-0.4` (= `release/0.4` + the gym seams) replaces
-`gym` now that 0.4 is on `main`. Not rebased, each conflicts with `release/0.4`: `feat/other-os-installers` (18 files, the
-preseed engine and its vectors), `alpine` (31), `feat/retail` (39; mostly superseded by the 0.4 retail build). Rebase
-them onto `main` (0.4 has landed), smallest first, one per session.
+`docs/release-0.5-list.md`.
+
+**Branches on 2026-11-30 (owner):** only `main`, `release/0.5`, `gym` and the two parked installer branches remain.
+`alpine` and `feat/other-os-installers` were rebased onto `main` (0 behind; Debian preseed vectors byte-identical to
+`main`'s; the Mac/Windows Studio code not compiled on Linux). Retired and deleted, every tip kept under
+`refs/archive/2026-11-30/`: `release/0.4`, `feat/dibs-0.5`, `fix/meter-phone-downlink`, `gym-0.4`, the four branches
+folded into 0.4, `feat/retail` (its kept ideas are on `main`, triaged in `docs/retail-box-setup.md` §13.1; the NFC code
+is in the archive), `feat/browser-extension` (design kept in `docs/archive/browser-extension-design-2026-06.md`, unbuilt
+ideas in `docs/browser-extension.md`) and `feat/chromebook-fit` (phone USB burn, all on `main` since 0.3).
 
 All rebased onto `main` 2026-10-16 (the earlier tips are kept as
 `backup/<slug>-pre-rebase-<date>`; `main` has moved since, so they are behind again). `scripts/rebase-features.sh` reports
@@ -1797,8 +1801,7 @@ Not compiled since the rebase: the iOS and Android code on any branch.
   LUKS burn passphrase constant is removed from those paths but they are
   UNTESTED (see `OTHER-OS-INSTALLERS.md` on the branch). Rebase onto `main`
   when it moves; nothing on `main` depends on it.
-- **`feat/retail`** (NFC box), **`feat/browser-extension`**, **`alpine`** (parked
-  installer), **`gym`** (main + the gym trust pin and app adoption seams; kept
+- **`alpine`** (parked installer), **`gym`** (main + the gym trust pin and app adoption seams; kept
   current by `scripts/gym-refresh.sh`; run its live account-recovery spec).
 
 ### Pricing decisions (owner, 2026-10-09)
