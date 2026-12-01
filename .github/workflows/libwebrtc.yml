@@ -2,7 +2,8 @@ name: libwebrtc (voi.ci call media, artifacts only)
 
 # Our own build of Google's libwebrtc for the phone apps (owner, 2026-11-15: option A in
 # docs/voici-calls-webrtc-options.md, no vendor prebuilt), with the Flagship frame-crypto overlay
-# (tools/libwebrtc/overlay), plus the TURN responder (rust/crates/flagship-turn-ffi) for iOS and Android.
+# (tools/libwebrtc/overlay), plus the TURN responder (rust/crates/flagship-turn-ffi) for iOS and Android, and the
+# overlay's QUIC dialer (rust/crates/flagship-overlay-ffi, the box's quinn) for Android's udp-direct path.
 # Pins: tools/libwebrtc/pins.env. The output is one workflow artifact, `libwebrtc`, with SHA256SUMS and a
 # manifest naming the pins; nothing is published or hosted from here (where the binary lives is the owner's
 # decision). tools/libwebrtc/use-artifacts.sh takes a run's artifact into a local build, checked against
@@ -19,6 +20,9 @@ on:
       - "tools/libwebrtc/**"
       - "rust/crates/flagship-turn-lite/**"
       - "rust/crates/flagship-turn-ffi/**"
+      - "rust/crates/flagship-overlay/**"
+      - "rust/crates/flagship-overlay-ffi/**"
+      - "rust/crates/flagship-protocol/**"
       - ".github/workflows/libwebrtc.yml"
 
 permissions:
@@ -148,9 +152,9 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-      - name: TURN responder tests (host)
-        run: cargo test --locked -p flagship-turn-lite -p flagship-turn-ffi
-      - name: Build libflagship_turn_ffi.so per ABI (minSdk 29)
+      - name: TURN responder and overlay dialer tests (host)
+        run: cargo test --locked -p flagship-turn-lite -p flagship-turn-ffi -p flagship-overlay-ffi
+      - name: Build libflagship_turn_ffi.so and libflagship_overlay_ffi.so per ABI (minSdk 29)
         run: |
           set -eu
           ndk="${ANDROID_NDK_LATEST_HOME:?no NDK on the runner}"
@@ -166,9 +170,9 @@ jobs:
           out="$RUNNER_TEMP/turn"
           for pair in aarch64-linux-android:arm64-v8a armv7-linux-androideabi:armeabi-v7a x86_64-linux-android:x86_64; do
             t="${pair%%:*}"; abi="${pair##*:}"
-            cargo build --locked --release -p flagship-turn-ffi --target "$t"
+            cargo build --locked --release -p flagship-turn-ffi -p flagship-overlay-ffi --target "$t"
             mkdir -p "$out/$abi"
-            cp "target/$t/release/libflagship_turn_ffi.so" "$out/$abi/"
+            cp "target/$t/release/libflagship_turn_ffi.so" "target/$t/release/libflagship_overlay_ffi.so" "$out/$abi/"
           done
           cd "$out"
           find . -exec touch -h -t 202001010000 {} +
@@ -246,6 +250,9 @@ jobs:
           unzip -l "$apk" | grep -q 'lib/arm64-v8a/libjingle_peerconnection_so.so'
           unzip -l "$apk" | grep -q 'lib/arm64-v8a/libflagship_turn_ffi.so'
           unzip -l "$apk" | grep -q 'lib/x86_64/libflagship_turn_ffi.so'
+          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libflagship_overlay_ffi.so'
+          unzip -l "$apk" | grep -q 'lib/armeabi-v7a/libflagship_overlay_ffi.so'
+          unzip -l "$apk" | grep -q 'lib/x86_64/libflagship_overlay_ffi.so'
       - name: Unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*calls*' --tests '*phoneroute*'
 
