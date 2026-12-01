@@ -486,13 +486,14 @@ over once "let's start 0.5" is said.
   the same screens; the phone signs its own and every other device's grant and both profiles again (from the directory
   it read under the old name), then moves its copy as a following device does (`AccountRenamed.adopt`: key pins, box
   sessions, quantum-safe keys bound again, the policy-chain carry). The display-name editor is now "Edit display name"
-  on both. A failed $20 voucher payment now says $20 (was always $10). **Left:** the phones do not yet sign again what
-  only the webapp carries (the voi.ci page index, the sealed Messages state and call hours, serving policies,
-  direct-access and direct-name orders, the server order): an account with a page, Messages, a serving policy or
-  direct access is told before paying to change its name from the webapp on a device with the admin key (the server
-  order falls back to the default, as on the webapp when it can't re-sign). A crash between the rename and the
-  phone's re-sign resumes through the sign-up finisher (own grant and revision-2 profiles only). No device or gym run
-  of the Settings entry yet; the gym `rename` group drives the webapp's library.
+  on both. A failed $20 voucher payment now says $20 (was always $10). Since S3 (2026-12-01) the phones also sign
+  again what the webapp carries (`AccountRenameCarrier`, iOS and Android): the server order, each serving policy and
+  its first lease, direct-access and derived direct-name orders, the voi.ci page index and the sealed Messages state
+  and call hours, from a carry read before paying and kept in the pending record; no account is sent to the webapp
+  any more. A crash between the rename and the re-sign resumes with the same Settings settle (not the sign-up
+  finisher). Tested with the mock worlds on both phones (a rename with a page, Messages, a serving policy and direct
+  access, and the crash resume). **Left:** no device or gym run of the Settings entry yet; the gym `rename` group
+  drives the webapp's library.
 - Live gym groups for the release round (2026-12-01, `tools/live-e2e/groups/release05/`; built and green offline, not
   run): `strict-pq`, `key-rotation`, `overlay`, `vault-cluster`, `ohttp-community`, `org-trust`. The gym relays answer
   the STUN echo on UDP 3478/3479 (`fly.gym*.toml`; redeploy the gym relays before the run). What each still needs from
