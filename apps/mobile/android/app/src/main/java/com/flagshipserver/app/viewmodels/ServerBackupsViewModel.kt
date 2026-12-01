@@ -214,7 +214,8 @@ class ServerBackupsViewModel(
         if (!isAdmin) return false
         policyError = null
         return try {
-            val order = BackupPolicyOrder.make(serverFqdn, kind, phoneReserveBytes, now())
+            // The vault flag set from another app rides along unchanged.
+            val order = BackupPolicyOrder.make(serverFqdn, kind, phoneReserveBytes, now(), vault = policy?.policy?.vault == true)
             val sig = sign(order.canonicalBytes())
             policy = client.setBackupPolicy(BackupPolicyRequest(order, HexUtil.encode(sig)))
             runCatching { client.savedBackups() }.onSuccess { view = it }

@@ -129,6 +129,7 @@
   "delete_this_backup_from_the_server": "このバックアップをサーバーから削除しますか？",
   "each_backup_is_one_flagship_file": "各バックアップは 1 つの .flagship ファイルです。ホームで「バックアップを読み込む」を使うと復元できます。ご自身のデバイスなら、パスコードなしで開けます。",
   "not_chosen_yet": "未選択",
+  "my_servers_back_each_other_up": "サーバー同士でバックアップ",
   "youll_need_this_passcode_to_import": "自分のものではないアカウントにバックアップを読み込むには、このパスコードが必要です。ご自身のアカウントなら、パスコードなしで開けます。",
   "backup_policy": "バックアップポリシー：%1$s",
   "up_to": "%1$s · 最大 %2$s",

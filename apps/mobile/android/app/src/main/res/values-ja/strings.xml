@@ -131,6 +131,7 @@
     <string name="delete_this_backup_from_the_server">このバックアップをサーバーから削除しますか？</string>
     <string name="each_backup_is_one_flagship_file">各バックアップは 1 つの .flagship ファイルです。ホームで「バックアップを読み込む」を使うと復元できます。ご自身のデバイスなら、パスコードなしで開けます。</string>
     <string name="not_chosen_yet">未選択</string>
+    <string name="my_servers_back_each_other_up">サーバー同士でバックアップ</string>
     <string name="youll_need_this_passcode_to_import">自分のものではないアカウントにバックアップを読み込むには、このパスコードが必要です。ご自身のアカウントなら、パスコードなしで開けます。</string>
     <string name="backup_policy">バックアップポリシー：%1$s</string>
     <string name="up_to">%1$s · 最大 %2$s</string>

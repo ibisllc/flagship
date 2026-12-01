@@ -129,6 +129,7 @@
   "delete_this_backup_from_the_server": "Dieses Backup vom Server löschen?",
   "each_backup_is_one_flagship_file": "Jedes Backup ist eine .flagship-Datei. „Backup importieren“ auf der Startseite stellt es wieder her. Auf deinen eigenen Geräten öffnet es sich ohne Passcode.",
   "not_chosen_yet": "Noch nicht gewählt",
+  "my_servers_back_each_other_up": "Meine Server sichern sich gegenseitig",
   "youll_need_this_passcode_to_import": "Du brauchst diesen Passcode, um das Backup in ein fremdes Konto zu importieren. Dein eigenes Konto öffnet es ohne Passcode.",
   "backup_policy": "Backup-Richtlinie: %1$s",
   "up_to": "%1$s · bis zu %2$s",

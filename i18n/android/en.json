@@ -549,6 +549,10 @@
     "en": "Not chosen yet",
     "ctx": "core/BackupsText.kt:68 (prose)"
   },
+  "my_servers_back_each_other_up": {
+    "en": "My servers back each other up",
+    "ctx": "core/BackupsText.kt (cluster backup policy title)"
+  },
   "youll_need_this_passcode_to_import": {
     "en": "You'll need this passcode to import the backup into an account that isn't yours. Your own account opens it without the passcode.",
     "ctx": "core/BackupsText.kt:71 (prose)"

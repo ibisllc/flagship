@@ -131,6 +131,7 @@
     <string name="delete_this_backup_from_the_server">Supprimer cette sauvegarde du serveur ?</string>
     <string name="each_backup_is_one_flagship_file">Chaque sauvegarde est un fichier .flagship. Importer une sauvegarde depuis l’accueil la restaure. Elle s’ouvre sur vos propres appareils sans code d’accès.</string>
     <string name="not_chosen_yet">Pas encore choisi</string>
+    <string name="my_servers_back_each_other_up">Mes serveurs se sauvegardent entre eux</string>
     <string name="youll_need_this_passcode_to_import">Vous aurez besoin de ce code d’accès pour importer la sauvegarde dans un compte qui n’est pas le vôtre. Votre propre compte l’ouvre sans code.</string>
     <string name="backup_policy">Politique de sauvegarde : %1$s</string>
     <string name="up_to">%1$s · jusqu’à %2$s</string>

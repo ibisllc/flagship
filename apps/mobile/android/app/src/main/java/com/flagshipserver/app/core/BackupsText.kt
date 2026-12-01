@@ -83,6 +83,7 @@ object BackupsText {
     fun policyTitle(policy: String): String = when (policy) {
         "phone" -> PHONE_TITLE
         "peer" -> PEER_TITLE
+        "cluster" -> FSStrings.get(R.string.my_servers_back_each_other_up)
         "none" -> NONE_TITLE
         else -> NOT_CHOSEN
     }
@@ -99,7 +100,7 @@ object BackupsText {
         val limit = cap.limitBytes
         return when {
             limit == null -> FSStrings.get(R.string.apps_use, gb(used))
-            policy == "peer" -> FSStrings.get(R.string.apps_use_of_a_third_of, gb(used), gb(limit))
+            policy == "peer" || policy == "cluster" -> FSStrings.get(R.string.apps_use_of_a_third_of, gb(used), gb(limit))
             else -> FSStrings.get(R.string.apps_use_of, gb(used), gb(limit))
         }
     }

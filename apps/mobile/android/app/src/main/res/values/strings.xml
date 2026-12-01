@@ -133,6 +133,7 @@
     <string name="delete_this_backup_from_the_server">Delete this backup from the server?</string>
     <string name="each_backup_is_one_flagship_file">Each backup is one .flagship file. Import a backup on Home restores it. It opens on your own devices without a passcode.</string>
     <string name="not_chosen_yet">Not chosen yet</string>
+    <string name="my_servers_back_each_other_up">My servers back each other up</string>
     <string name="youll_need_this_passcode_to_import">You\'ll need this passcode to import the backup into an account that isn\'t yours. Your own account opens it without the passcode.</string>
     <string name="backup_policy">Backup policy: %1$s</string>
     <string name="up_to">%1$s · up to %2$s</string>

@@ -131,6 +131,7 @@
     <string name="delete_this_backup_from_the_server">Excluir este backup do servidor?</string>
     <string name="each_backup_is_one_flagship_file">Cada backup é um arquivo .flagship. Importar um backup no Início o restaura. Ele abre nos seus próprios dispositivos sem código de acesso.</string>
     <string name="not_chosen_yet">Ainda não escolhido</string>
+    <string name="my_servers_back_each_other_up">Meus servidores fazem backup uns dos outros</string>
     <string name="youll_need_this_passcode_to_import">Você vai precisar deste código para importar o backup em uma conta que não é sua. A sua própria conta o abre sem o código.</string>
     <string name="backup_policy">Política de backup: %1$s</string>
     <string name="up_to">%1$s · até %2$s</string>

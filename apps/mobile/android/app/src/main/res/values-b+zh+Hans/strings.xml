@@ -131,6 +131,7 @@
     <string name="delete_this_backup_from_the_server">从服务器删除此备份？</string>
     <string name="each_backup_is_one_flagship_file">每份备份是一个 .flagship 文件。在首页导入备份即可恢复。在你自己的设备上无需密码即可打开。</string>
     <string name="not_chosen_yet">尚未选择</string>
+    <string name="my_servers_back_each_other_up">我的服务器互相备份</string>
     <string name="youll_need_this_passcode_to_import">要把备份导入不属于你的账户，需要此密码。你自己的账户无需密码即可打开。</string>
     <string name="backup_policy">备份策略：%1$s</string>
     <string name="up_to">%1$s · 最多 %2$s</string>

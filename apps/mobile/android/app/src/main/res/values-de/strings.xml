@@ -131,6 +131,7 @@
     <string name="delete_this_backup_from_the_server">Dieses Backup vom Server löschen?</string>
     <string name="each_backup_is_one_flagship_file">Jedes Backup ist eine .flagship-Datei. „Backup importieren“ auf der Startseite stellt es wieder her. Auf deinen eigenen Geräten öffnet es sich ohne Passcode.</string>
     <string name="not_chosen_yet">Noch nicht gewählt</string>
+    <string name="my_servers_back_each_other_up">Meine Server sichern sich gegenseitig</string>
     <string name="youll_need_this_passcode_to_import">Du brauchst diesen Passcode, um das Backup in ein fremdes Konto zu importieren. Dein eigenes Konto öffnet es ohne Passcode.</string>
     <string name="backup_policy">Backup-Richtlinie: %1$s</string>
     <string name="up_to">%1$s · bis zu %2$s</string>

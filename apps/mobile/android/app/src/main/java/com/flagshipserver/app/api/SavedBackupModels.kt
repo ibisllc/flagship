@@ -100,12 +100,13 @@ data class SavedBackupLink(
     val expiresAt: Long? = null,
 )
 
-/** `policy`: `unset` | `phone` | `peer` | `none`. */
+/** `policy`: `unset` | `phone` | `peer` | `cluster` | `none`; `vault`: a copy also goes to Flagship Vault. */
 @Serializable
 data class BackupPolicyState(
     val policy: String = "unset",
     val phoneReserveBytes: Long = 0,
     val issuedAt: Long? = null,
+    val vault: Boolean = false,
 )
 
 @Serializable

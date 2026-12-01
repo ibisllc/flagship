@@ -26,6 +26,25 @@ data class BusinessNumbers(
     val batchMaxUnits: Long = 5000,
 )
 
+/** Flagship Vault space (packages/protocol/src/paymentsConfig.ts `vault`): 50 GB blocks, included with a plan or bought. */
+data class VaultNumbers(
+    val blockGb: Long = 50,
+    val blockUnits: Long = 1,
+    val tbBlocks: Long = 20,
+    val tbBlockUnits: Long = 12,
+    val includedPro: Long = 1,
+    val includedProMax: Long = 4,
+    val maxBlocks: Long = 2000,
+    val readOnlyDays: Long = 30,
+    val deleteAfterDays: Long = 60,
+) {
+    /** Units a month for [blocks] blocks: every full TB at the TB price, the rest per block, capped at the TB price. */
+    fun unitsPerMonth(blocks: Long): Long {
+        if (blocks <= 0) return 0
+        return (blocks / tbBlocks) * tbBlockUnits + minOf((blocks % tbBlocks) * blockUnits, tbBlockUnits)
+    }
+}
+
 data class PaymentsConfig(
     val unitUsd: Long = 1,
     val monthDays: Long = 30,
@@ -39,6 +58,7 @@ data class PaymentsConfig(
     val packs: List<Long> = listOf(10, 30, 120),
     val maxPerRequest: Long = 30,
     val business: BusinessNumbers = BusinessNumbers(),
+    val vault: VaultNumbers = VaultNumbers(),
 ) {
     fun plan(p: String): PlanNumbers = plans[p] ?: plans.getValue(PRO)
 
@@ -81,6 +101,14 @@ data class PaymentsConfig(
                         "batchMinUnits" to n(business.batchMinUnits), "batchMaxUnits" to n(business.batchMaxUnits),
                     ),
                 ),
+                "vault" to JsonObject(
+                    mapOf(
+                        "blockGb" to n(vault.blockGb), "blockUnits" to n(vault.blockUnits), "tbBlocks" to n(vault.tbBlocks),
+                        "tbBlockUnits" to n(vault.tbBlockUnits),
+                        "includedBlocks" to JsonObject(mapOf(PRO to n(vault.includedPro), PRO_MAX to n(vault.includedProMax))),
+                        "maxBlocks" to n(vault.maxBlocks), "readOnlyDays" to n(vault.readOnlyDays), "deleteAfterDays" to n(vault.deleteAfterDays),
+                    ),
+                ),
             ),
         )
     }
@@ -111,6 +139,10 @@ data class PaymentsConfig(
             val tr = VoiciJs.obj(o["trickle"])
             val bz = VoiciJs.obj(o["business"])
             val db = d.business
+            val vz = VoiciJs.obj(o["vault"])
+            val dv = d.vault
+            val vInc = VoiciJs.obj(vz?.get("includedBlocks"))
+            fun nonNeg(v: JsonElement?, fallback: Long, max: Long): Long = VoiciJs.safeInt(v)?.takeIf { it in 0..max } ?: fallback
             val packsArr = VoiciJs.arr(o["packs"])
             val packs = packsArr?.takeIf { a -> a.size in 1..6 && a.all { VoiciJs.safeInt(it)?.let { n -> n in 1..1000 } == true } }
                 ?.map { VoiciJs.safeInt(it)!! } ?: d.packs
@@ -142,7 +174,19 @@ data class PaymentsConfig(
                     batchMinUnits = num(bz?.get("batchMinUnits"), db.batchMinUnits, 100_000),
                     batchMaxUnits = num(bz?.get("batchMaxUnits"), db.batchMaxUnits, 100_000),
                 ),
+                vault = VaultNumbers(
+                    blockGb = num(vz?.get("blockGb"), dv.blockGb, 10_000),
+                    blockUnits = num(vz?.get("blockUnits"), dv.blockUnits, 1000),
+                    tbBlocks = num(vz?.get("tbBlocks"), dv.tbBlocks, 10_000),
+                    tbBlockUnits = num(vz?.get("tbBlockUnits"), dv.tbBlockUnits, 100_000),
+                    includedPro = nonNeg(vInc?.get(PRO), dv.includedPro, 10_000),
+                    includedProMax = nonNeg(vInc?.get(PRO_MAX), dv.includedProMax, 10_000),
+                    maxBlocks = num(vz?.get("maxBlocks"), dv.maxBlocks, 1_000_000),
+                    readOnlyDays = num(vz?.get("readOnlyDays"), dv.readOnlyDays, 365),
+                    deleteAfterDays = num(vz?.get("deleteAfterDays"), dv.deleteAfterDays, 3650),
+                ),
             )
+            if (out.vault.deleteAfterDays < out.vault.readOnlyDays) out = out.copy(vault = dv)
             if (out.business.maxSeats < out.business.minSeats || out.business.batchMaxUnits < out.business.batchMinUnits) out = out.copy(business = db)
             if (out.highWaterDays <= out.lowWaterDays || out.maxAheadDays <= out.highWaterDays) out = out.copy(lowWaterDays = d.lowWaterDays, highWaterDays = d.highWaterDays)
             if (out.maxAheadDays <= out.highWaterDays) out = out.copy(maxAheadDays = d.maxAheadDays)

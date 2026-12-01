@@ -96,9 +96,9 @@ export function parseBackupPolicy(v: unknown): BackupPolicyOrder | null {
     if (typeof r.vault !== "boolean") return null;
     o.v = 2;
     o.vault = r.vault;
-  } else if (r.v !== undefined && r.v !== 1) {
+  } else if (r.v != null && r.v !== 1) {
     return null;
-  } else if (r.vault !== undefined && r.vault !== false) {
+  } else if (r.vault != null && r.vault !== false) {
     return null;
   }
   try {
