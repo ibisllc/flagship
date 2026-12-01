@@ -20,9 +20,12 @@ over once "let's start 0.5" is said.
    run on a real box or phone. **Milestone 2 built (2026-11-29, §9 of the doc):** the `udp-direct` provider (QUIC v1
    after hole punching; quinn in a pinned Rust binary on the box, Network.framework on iOS), the relays' STUN echo
    (Rust and TS relays, UDP 3478/3479), candidates only over authenticated channels, the outer key bound to the STK,
-   and the owner's opt-in for strangers on all three apps. Android's QUIC stack waits for the owner (kwik is
-   LGPL-3.0); Android ships the provider as "not available". Needs a relay deploy, a `.com` deploy, an endorsed box
-   release (with `flagship-overlay` pinned) and store builds; punched only in user-space NAT tests so far.
+   and the owner's opt-in for strangers on all three apps. Android's QUIC stack is the box's quinn through the NDK
+   (owner, 2026-11-30; built 2026-11-30, doc §9.7: `rust/crates/flagship-overlay-ffi`, `QuinnQuicDialer`, kwik
+   removed; about +1 MB download per phone). Needs a relay deploy, a `.com` deploy, an endorsed box release (with
+   `flagship-overlay` pinned), a `libwebrtc.yml` run recorded and pinned (`use-artifacts.sh --record`,
+   `pin-release.sh`) so the store build carries `libflagship_overlay_ffi.so`, and store builds; punched only in
+   user-space NAT tests and on the host JVM so far.
 2. ~~Business / Enterprise plan~~: moved into 0.4 (owner, 2026-11-17: "I meant putting the enterprise features in 0.4").
 3. **Cluster backup** (the owner's own servers back each other up, orchestrated by Flagship; a paid feature) and
    **Flagship Vault** (end-to-end encrypted off-site backup space, included in plans plus prepaid blocks). Both are in

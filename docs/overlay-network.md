@@ -4,8 +4,8 @@ Status: milestone 1 built on `release/0.5` (2026-11-28): this design, the addres
 (TS, Swift, Kotlin, shared vectors), the path picker with the privacy rule (same three ports, shared vectors),
 the transport layer on the box and both phones with today's relay, direct (IPv6, or a forwarded IPv4) and
 LAN-direct as its providers, and `.com` discovery. Milestone 2 (QUIC over UDP with hole punching) built on
-`release/0.5` (2026-11-29), as §9 describes, with the owner's opt-in for strangers (§10); Android's QUIC stack waits
-for an owner decision (§9.7). Owner's direction: `docs/networking-vision.md`, "The overlay" (2026-11-16).
+`release/0.5` (2026-11-29), as §9 describes, with the owner's opt-in for strangers (§10); Android's QUIC stack is the
+box's own quinn through the NDK (owner, 2026-11-30; §9.7). Owner's direction: `docs/networking-vision.md`, "The overlay" (2026-11-16).
 
 Read with: `docs/lan-direct.md` (the first provider), `docs/relay-addresses.md` (how a phone reaches the relay
 when DNS fails), `docs/architecture-v2/relay-mesh.md` (the relays), `docs/architecture-v2/pq-suites.md` §13
@@ -295,8 +295,9 @@ to box (vectors in `paths.json`). On the phones the path's id is the box's overl
   the box's STK through keyd (a new box purpose), at most a day. The dialer checks, before any stream: the binding
   names the key it already trusts for the peer, that key derives the overlay address it dialed, the signature, the
   lifetime, and that the certificate the handshake showed hashes to the binding's SPKI (`checkOverlayQuicPeer`,
-  vectors in `punch.json`). The Rust client and iOS's verify block refuse any other certificate inside the
-  handshake; Android checks the stack's certificate before it opens a stream. ALPN `flagship-overlay/1`.
+  vectors in `punch.json`). The Rust client (the box's and Android's) and iOS's verify block refuse any other
+  certificate inside the handshake; Android also checks the certificate again before it opens a stream. ALPN
+  `flagship-overlay/1`.
 - **Inner layer, unchanged**: each bidirectional stream carries one TCP connection's bytes into the box's loopback
   forwarder (`startLanListener` on 127.0.0.1, `ingress: "public"`, only the box's zone at the TLS gate, CONNECT or a
   bare ClientHello), which feeds the TLS server the tunnel feeds. The box's own TLS and `pq-session` still end on the
@@ -315,7 +316,7 @@ to box (vectors in `paths.json`). On the phones the path's id is the box's overl
     punched mapping is the one used. URLSession reaches the box through a loopback forwarder used as its CONNECT proxy
     (`QuicBridge`); the box's forwarder takes the CONNECT. Network.framework opens one more, empty stream alongside
     the first (the box drops it);
-  - Android: see §9.7.
+  - Android: **the box's quinn through JNI** (owner, 2026-11-30), §9.7.
 
 ### 9.4 Relay fallback over UDP
 
@@ -346,25 +347,40 @@ between trusted parties that may go direct uses these checks when it is built.
   route refuses companions; the real binary speaks the line protocol, refuses an unnamed caller and a wrong key, and
   carries the box's TLS end to end into the zone gate. Opt-in: `strangerDirect.test.ts`.
 - Phones: vectors on Kotlin and Swift; Android `UdpDirectTest` (no offer to a stranger, nothing dialed without the
-  STK's binding, the certificate check before any stream, the bridge OkHttp connects to) and `KwikPunchTest`; iOS
+  STK's binding, the binding's SPKI passed as the pin, the certificate check before any stream, the bridge OkHttp
+  connects to) and `QuinnPunchTest` (the real library built for the host, through its JNI surface, against the box's
+  binary: refused before an offer, refused for another key, a stream end to end from the port first used for STUN);
+  `flagship-overlay-ffi`'s Rust tests (pinned dial and stream, wrong key, bad arguments, a dual-stack socket); iOS
   `OverlayPunchTests` on macOS against the box's binary (refused before an offer, refused for the wrong key, a stream
   end to end from the port first used for STUN).
 - Not run: two real NATs (gym or lab), any real phone, box or relay; the box's UDP port through a real home router;
   the Fly UDP services (never deployed).
 
-### 9.7 Android's QUIC stack (waiting for the owner)
+### 9.7 Android's QUIC stack: quinn through the NDK (decided 2026-11-30)
 
-The provider is built (`core/overlay/UdpDirect.kt`: STUN from a socket it owns, the offer, the checks, the bridge) and
-ships with `UnavailableQuicDialer`, so it offers no path. Candidates:
+The owner chose the box's own QUIC for Android: **quinn 0.11.12** (MIT/Apache), the code the box runs, over JNI. kwik
+(LGPL-3.0) and quiche were ruled out; kwik is gone from the tree.
 
-- **kwik 0.10.3** (pure Java; takes our `DatagramSocket` through its `DatagramSocketFactory`; client key share
-  secp256r1, so no XDH): punches against the box's binary in a JVM test (`KwikPunchTest`, test dependency only).
-  It is **LGPL-3.0**, which the app has no dependency under today. Owner decision. If approved, move `KwikQuicDialer`
-  from the test sources to main, and check Android 10-13 for the newer Java APIs it calls (`Stream.toList`,
-  `InputStream.readAllBytes`) or turn on core library desugaring. kwik dials one target at a time (it reads the socket
-  it is given), so simultaneous open across candidates becomes sequential within the window;
-- **quiche** (BSD-2) or the box's own **quinn** through JNI (MIT/Apache, the same code as the box): an NDK build in
-  the vendored-libraries pipeline (`tools/libwebrtc`, as `libflagship_turn_ffi.so` is built), not run here.
+- **Library**: `rust/crates/flagship-overlay-ffi`, `libflagship_overlay_ffi.so`. Its dial is `flagship-overlay`'s own
+  `Overlay::dial` (every target at once, first handshake wins, at most 8 targets, window at most 10 s) with the
+  `PinnedSpki` verifier, so a key other than the one the binding names fails the handshake. It takes a duplicate of
+  the descriptor of the `DatagramSocket` the provider used for STUN (the punched mapping), and the endpoint owns the
+  duplicate; the phone's copy is closed. One tokio runtime (two workers) is owned by the library; handles are registry
+  numbers, never pointers, so a stale one is refused. JNI: `QuinnQuic` (dial, certificate, is-open, open stream,
+  read, write, finish, close stream, close; negative codes for refusals).
+- **Kotlin**: `QuinnQuicDialer` (`core/overlay/QuinnQuic.kt`; the descriptor from
+  `ParcelFileDescriptor.fromDatagramSocket`) is the registry's dialer whenever the library loads; a build without it
+  keeps `UnavailableQuicDialer` and offers no path. The provider checks the STK's binding against the overlay address
+  before it dials and passes the binding's SPKI hash as the pin.
+- **Build and ship**: exactly as `libflagship_turn_ffi.so`. `.github/workflows/libwebrtc.yml` (`turn-android`) builds
+  both libraries per ABI the app ships (arm64-v8a, armeabi-v7a, x86_64; NDK API 29, 16 KB pages, the workspace's
+  release profile) into the same `flagship-turn-android.zip`, which the app takes only by its checksum in
+  `tools/libwebrtc/artifacts.sha256` (`use-artifacts.sh --record`, then `pin-release.sh`); the media lane checks the
+  APK carries it. Until a run is pinned, a release build gets the old zip and udp-direct stays not available.
+- **Size**: stripped, per ABI: arm64-v8a 1.98 MB (about 1.0 MB compressed), armeabi-v7a 1.28 MB (0.78), x86_64
+  2.30 MB (1.08). A phone installing from Play gets its own ABI only: about +2 MB installed, +1 MB download.
+- **Dependencies**: nothing new to the workspace beyond the crate itself (quinn, rustls with ring, tokio, jni-sys
+  0.3.0, all already pinned); cargo-deny licenses, bans and sources ok for it.
 
 ## 10. Open
 
@@ -376,6 +392,7 @@ ships with `UnavailableQuicDialer`, so it offers no path. Candidates:
   `GET|POST /api/screens/overlay/stranger-direct`, `overlay.strangerDirect` in server-detail), off by default and off
   on a damaged file. The box's punch answer reads it. No stranger reaches the punch route today (it is behind the
   paired-session gate), so it changes nothing until a stranger-facing UDP feature uses it.
-- Android's QUIC stack (§9.7).
+- Android's udp-direct on a real phone and through two real NATs; the 32-bit (armeabi-v7a) and x86_64 libraries are
+  built but run only on the host and in CI's compile checks (§9.7).
 - An address book for overlay addresses typed by people (a box's address shown on its page) is UI work for when
   an address is something a person uses.
