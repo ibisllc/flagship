@@ -399,6 +399,7 @@ import { ConnectorRuntime } from "./directory/connector.js";
 import { startDirectoryConnectors } from "./directory/wiring.js";
 import { buildServerOrderHolder, type ServerOrderHolder } from "./serverOrderHolder.js";
 import { setUpOutboundProxy, type OutboundProxyRuntime } from "./outboundProxy/index.js";
+import { communityRelaySeed } from "./outboundProxy/lane.js";
 import {
   readAuthCodeBirthDate,
   wireGossip,
@@ -2429,6 +2430,10 @@ async function main(): Promise<void> {
         note: (kind, detail, o) => activityLog.note(kind, detail, o),
         ohttpConfigPath: `${dataDir}/ohttp-config.json`,
         probeTarget: () => hostPortOf(resolvedTunnelHub),
+        communityTrust: () => ({
+          caKeys: caTrustChainFromFolder({ gitRepoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship" }).authorizedCaKeys(Date.now()),
+          seedHex: communityRelaySeed(dataDir),
+        }),
       })
       .catch((e: Error) => console.warn(`[outbound-proxy] lane didn't start: ${e.message}`));
   }

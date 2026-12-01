@@ -18,6 +18,8 @@
  * strands a box. While the proxy works (or the box fell back) they use the
  * normal path. Each call is signed with the box's STK.
  */
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Agent as UndiciAgent, fetch as undiciFetch } from "undici";
 import {
@@ -26,6 +28,7 @@ import {
   DEFAULT_OHTTP_RELAY,
   ohttpKeyConfigFromHex,
   parseOhttpPublicConfig,
+  relayUrlsWithCommunity,
   sendThroughRelays,
   type OhttpPublicConfig,
 } from "@flagship/protocol";
@@ -48,6 +51,11 @@ export interface ProxyLaneDeps {
   /** Where the last relay config from `.com` is kept. */
   ohttpConfigPath: string;
   probeTarget: () => { host: string; port: number };
+  /**
+   * Community relays (docs/outbound-proxy.md "Community relays"): the CA keys the box checked against its maintainer
+   * chain, and this box's pick seed (32 bytes hex, never sent). Absent or failing: only the listed relays are used.
+   */
+  communityTrust?: () => { caKeys: string[]; seedHex: string | null };
   /** The Pro gate (http.ts): a lane order that sets a proxy is refused on a verified Free plan. */
   plan?: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> };
   log?: (m: string) => void;
@@ -67,6 +75,24 @@ export interface ProxyLane {
   /** Refresh the relay config from `.com` over the normal path. */
   refreshConfig(): Promise<void>;
   relayConfig(): OhttpPublicConfig;
+}
+
+/** This box's community relay pick seed (docs "Community relays" 5): made once, kept 0600, never sent. */
+export function communityRelaySeed(dataDir: string): string | null {
+  const path = `${dataDir}/ohttp-relay-seed`;
+  try {
+    const v = readFileSync(path, "utf8").trim();
+    if (/^[0-9a-f]{64}$/.test(v)) return v;
+  } catch {
+    /* none yet */
+  }
+  try {
+    const v = randomBytes(32).toString("hex");
+    writeFileSync(path, `${v}\n`, { mode: 0o600 });
+    return v;
+  } catch {
+    return null;
+  }
 }
 
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -103,6 +129,18 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
   let stopped = false;
   let lastReported: string | null = null;
 
+  let trust: { at: number; t: { caKeys: string[]; seedHex: string | null } } | null = null;
+  const relayOrder = (): string[] => {
+    try {
+      if (deps.communityTrust && (!trust || now() - trust.at > 3_600_000)) trust = { at: now(), t: deps.communityTrust() };
+      const t = trust?.t;
+      if (!t) return cfg.relays.map((x) => x.url);
+      return relayUrlsWithCommunity(cfg, { caKeys: t.caKeys, seedHex: t.seedHex, now: now(), controlApex: apex });
+    } catch {
+      return cfg.relays.map((x) => x.url);
+    }
+  };
+
   const auth = async (method: string, path: string, body: Uint8Array) => {
     const ts = now();
     const sig = await deps.signAsBox(boxProxyLaneBytes(domain, method, path, ts, body));
@@ -125,7 +163,7 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
         { url, method, headers, ...(body !== undefined ? { body: bytes } : {}) },
         {
           keyConfig: key,
-          relays: cfg.relays.map((x) => x.url),
+          relays: relayOrder(),
           // Our relay failing must never strand the box: the lane goes direct, marked.
           mayGoDirect: () => true,
           timeoutMs: 15_000,

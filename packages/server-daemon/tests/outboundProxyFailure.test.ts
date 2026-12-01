@@ -17,6 +17,7 @@ import {
   encodeOhttpKeyConfig,
   ohttpGatewayKey,
   signBoxProxy,
+  signCommunityList,
   type BoxProxy,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
@@ -147,7 +148,10 @@ const gw = ohttpGatewayKey(3, new Uint8Array(32).fill(0x31));
 const keyHex = Buffer.from(encodeOhttpKeyConfig(gw)).toString("hex");
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
-async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> }) {
+async function world(
+  plan?: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> },
+  community?: { list: unknown; trust: () => { caKeys: string[]; seedHex: string | null } },
+) {
   const storage = new InMemoryStorage();
   await storage.usernames.put({ username: U, irkPubHex: hex(irk.publicKey), claimedAt: 1 });
   await storage.servers.put({ serverDomain: D, username: U, identityPubKeyHex: hex(stkPub), registeredAt: 1 });
@@ -159,7 +163,7 @@ async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Pr
     pushTokens: { listByUser: async () => [{ tokenId: "t", platform: "apns", providerToken: "x" }] } as never,
     pushFanout: async (a: { payload: unknown }) => void pushes.push(a.payload),
   };
-  const relay = { down: false, gatewayDown: false, used: 0 };
+  const relay = { down: false, gatewayDown: false, used: 0, volunteerDown: false, volunteerUsed: 0 };
   const direct: string[] = [];
   /** `.com` itself. */
   const com = async (url: string, method: string, headers: Record<string, string>, body: Uint8Array): Promise<Response> => {
@@ -175,10 +179,12 @@ async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Pr
   type Init = { method: string; headers: Record<string, string>; body?: Uint8Array };
   /** Connections that don't use the proxy: to the relay, or directly to .com. */
   const directFetch = async (url: string, init: Init): Promise<Response> => {
-    if (url.startsWith("https://relay.test")) {
-      if (relay.down) throw new Error("ECONNREFUSED");
+    if (url.startsWith("https://relay.test") || url.startsWith("https://volunteer.test")) {
+      const volunteer = url.startsWith("https://volunteer.test");
+      if (volunteer ? relay.volunteerDown : relay.down) throw new Error("ECONNREFUSED");
       if (relay.gatewayDown) return new Response("bad gateway", { status: 502 });
-      relay.used++;
+      if (volunteer) relay.volunteerUsed++;
+      else relay.used++;
       const g = decapsulateOhttpRequest([gw], init.body!);
       const inner = decodeBhttpRequest(g.request);
       const res = await com(`https://${inner.authority}${inner.path}`, inner.method, Object.fromEntries(inner.headers), inner.body);
@@ -196,7 +202,7 @@ async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Pr
   };
 
   const d = mkdtempSync(join(tmpdir(), "proxy-lane-"));
-  writeConfig(d);
+  writeConfig(d, community?.list);
   const authority = { serverDomain: D, username: U, ownerIrkPub: irk.publicKey };
   const store = new OutboundProxyStore(join(d, "outbound-proxy.json"), authority);
   const net = new OutboundNet({ connectTimeoutMs: 2000 });
@@ -220,6 +226,7 @@ async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Pr
     pollEveryMs: 60_000_000,
     log: () => {},
     ...(plan ? { plan } : {}),
+    ...(community ? { communityTrust: community.trust } : {}),
   });
   await lane.start();
   const pods = async () =>
@@ -229,10 +236,10 @@ async function world(plan?: { state(): "pro" | "free" | "unknown"; refresh(): Pr
   return { storage, store, net, lane, relay, direct, normal, notes, activated, pushes, pods, d };
 }
 
-function writeConfig(dir: string) {
+function writeConfig(dir: string, community?: unknown) {
   writeFileSync(
     join(dir, "ohttp-config.json"),
-    JSON.stringify({ v: 1, keyConfigHex: keyHex, relays: [{ url: "https://relay.test/ohttp", operator: "Test relay", interim: false }] }),
+    JSON.stringify({ v: 1, keyConfigHex: keyHex, relays: [{ url: "https://relay.test/ohttp", operator: "Test relay", interim: false }], ...(community ? { community } : {}) }),
   );
 }
 
@@ -276,6 +283,28 @@ describe("the lane: reports and fixes while the proxy fails", () => {
     expect(w.direct.some((x) => x.endsWith("/proxy-alert#relay-unreachable"))).toBe(true);
     expect(await w.pods()).toContain('"state":"failing"');
     expect(await w.lane.pollOnce()).toBe("none");
+  });
+
+  it("community relays: the box's pick goes first; down, the listed relay carries it; no trusted CA key, only the listed one", async () => {
+    const caPriv = new Uint8Array(32).fill(0x44);
+    const caPub = hex(ed.getPublicKey(caPriv));
+    const list = signCommunityList(
+      { issuedAt: NOW - 60_000, expiresAt: NOW + 3_600_000, relays: [{ url: "https://volunteer.test/", operatorKey: "ab".repeat(32), weight: 1 }] },
+      caPriv,
+    );
+    const w = await world(undefined, { list, trust: () => ({ caKeys: [caPub], seedHex: "00".repeat(32) }) });
+    await failProxy(w);
+    expect(w.relay.volunteerUsed).toBeGreaterThan(0);
+    expect(w.relay.used).toBe(0);
+    w.relay.volunteerDown = true;
+    expect(await w.lane.pollOnce()).toBe("none");
+    expect(w.relay.used).toBe(1);
+    expect(w.direct.filter((x) => x.includes("proxy-"))).toEqual([]);
+
+    const untrusted = await world(undefined, { list, trust: () => ({ caKeys: ["cd".repeat(32)], seedHex: "00".repeat(32) }) });
+    await failProxy(untrusted);
+    expect(untrusted.relay.volunteerUsed).toBe(0);
+    expect(untrusted.relay.used).toBeGreaterThan(0);
   });
 
   it("gateway down (relay answers 502): direct, marked relay-502; recovers through the relay when it's back", async () => {
