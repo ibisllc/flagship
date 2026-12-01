@@ -93,9 +93,6 @@ const MINOR_GROUPS: CronJobId[][] = [
   // pieces no index has listed for 30 days, mail past 180 days, old drafts and revocations, abuse counters, and the
   // calls' expired rows (voiciRoutes.ts; the calls' seven deletes are one batch).
   ["voici-names", "voici-gc"],
-  // Community OHTTP relays (ohttpCommunity.ts): COMMUNITY_CHECKS_PER_RUN relays checked (two fetches, a D1 write and,
-  // once a day each, three DNS lookups), then the list re-signed. Nothing while OHTTP_COMMUNITY is off.
-  ["ohttp-community"],
 ];
 
 export function cronPlan(cron: string, scheduledTime: number): CronPlan {
@@ -112,6 +109,10 @@ export function cronPlan(cron: string, scheduledTime: number): CronPlan {
     if (hour === 0 && minute >= 40 && minute < 50) return { jobs: ["relay-probe"] };
     if (hour === 0 && minute >= 50) return { jobs: ["vault-sweep"] };
     if (hour === 1 && minute >= 30 && minute < 40 && d.getUTCDay() === 1) return { jobs: ["adapter-insights"] };
+    // Community OHTTP relays (ohttpCommunity.ts), every odd hour alone in its tick: COMMUNITY_CHECKS_PER_RUN relays
+    // checked (two fetches, a D1 write and, once a day each, three DNS lookups), then the list re-signed. It takes one
+    // CT-scan tick in those hours. Nothing while OHTTP_COMMUNITY is off.
+    if (hour % 2 === 1 && minute >= 40 && minute < 50) return { jobs: ["ohttp-community"] };
     const tick = Math.floor(scheduledTime / TEN_MIN_MS);
     const pair = Math.floor(tick / 2);
     if (tick % 2 === 0) {

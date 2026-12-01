@@ -65,6 +65,10 @@ export const COMMUNITY_ADMIN_PATH = "/api/admin/ohttp-relays";
 /** Relays one cron run checks (each: two fetches, a D1 write, and three DNS lookups once a day). */
 export const COMMUNITY_CHECKS_PER_RUN = 5;
 const CHECK_TIMEOUT_MS = 10_000;
+/** An active relay is checked again before any pending one once its last check is this old. */
+export const ACTIVE_RECHECK_MS = 12 * 3_600_000;
+/** New registrations are refused while this many relays wait for their first pass. */
+export const PENDING_MAX = 100;
 const DOH = "https://cloudflare-dns.com/dns-query";
 
 export type CommunityMode = "off" | "register" | "on";
@@ -177,6 +181,10 @@ export async function tryOhttpCommunity(request: Request, url: URL, env: OhttpCo
       if (existing.state === "banned") return json({ error: "This relay is banned.", code: "relay-banned" }, 403);
       await db.prepare("UPDATE ohttp_community_relays SET contact = ?2, policy = ?3 WHERE relay_id = ?1").bind(relayId, reg.contact, reg.policy).run();
       return json({ relayId, state: existing.state });
+    }
+    const pending = await db.prepare("SELECT COUNT(*) AS n FROM ohttp_community_relays WHERE state = 'pending'").first<{ n: number }>();
+    if (Number(pending?.n ?? 0) >= PENDING_MAX) {
+      return json({ error: "Too many relays are waiting for their first check. Try again tomorrow.", code: "registrations-full" }, 503);
     }
     const count = await db
       .prepare("SELECT COUNT(*) AS n FROM ohttp_community_relays WHERE operator_key = ?1 AND state != 'banned'")
@@ -329,9 +337,11 @@ export async function runOhttpCommunityCron(
     const due = await db
       .prepare(
         `SELECT * FROM ohttp_community_relays WHERE state IN ('pending', 'active')
-         ORDER BY COALESCE(last_check_at, 0) ASC LIMIT ?1`,
+         ORDER BY CASE WHEN state = 'active' AND COALESCE(last_check_at, 0) < ?2 THEN 0 ELSE 1 END, COALESCE(last_check_at, 0) ASC
+         LIMIT ?1`,
       )
-      .bind(COMMUNITY_CHECKS_PER_RUN)
+      // Active relays due a check go first, so a pile of new registrations can't starve the listed ones.
+      .bind(COMMUNITY_CHECKS_PER_RUN, t - ACTIVE_RECHECK_MS)
       .all<DbRow>();
     for (const d of due.results ?? []) {
       const res = await checkCommunityRelay(

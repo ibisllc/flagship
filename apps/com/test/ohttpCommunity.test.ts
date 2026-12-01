@@ -197,6 +197,33 @@ describe("community relay checks and the signed list", () => {
   });
 });
 
+describe("community relay checker limits", () => {
+  it("checks due active relays before pending ones, and refuses registrations while 100 wait", async () => {
+    const t = Date.now();
+    const env = makeEnv();
+    const db = env.DB as unknown as { prepare(q: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
+    const insert = (i: number, state: string, lastCheck: number | null) =>
+      db
+        .prepare(
+          `INSERT INTO ohttp_community_relays (relay_id, url, operator_key, policy, registered_at, state, last_check_at, healthy_since)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+        )
+        .bind(i.toString(16).padStart(32, "0"), `https://x${i}.example.org/`, i.toString(16).padStart(64, "0"), OHTTP_RELAY_POLICY, t, state, lastCheck, state === "active" ? t - 40 * DAY : null)
+        .run();
+    for (let i = 1; i <= 100; i++) await insert(i, "pending", null);
+    for (let i = 101; i <= 105; i++) await insert(i, "active", t - 13 * 3_600_000);
+    const full = await route(post("/api/ohttp/relays/register", registration("https://late.example.org/")), env);
+    expect(await full.json()).toMatchObject({ code: "registrations-full" });
+    await runOhttpCommunityCron(env, new Date(t), world(env, [], () => t));
+    const admin = (await (await route(post("/api/admin/ohttp-relays", { op: "list" }, { "x-admin-secret": ADMIN }), env)).json()) as {
+      relays: Array<{ state: string; lastCheck: { at: number } | null }>;
+    };
+    const checkedNow = admin.relays.filter((r) => r.lastCheck?.at === t);
+    expect(checkedNow).toHaveLength(5);
+    expect(new Set(checkedNow.map((r) => r.state))).toEqual(new Set(["active"]));
+  });
+});
+
 describe("community relay admin", () => {
   it("lists, pauses, bans an operator (and its new registrations), and unbans", async () => {
     const start = Date.now();

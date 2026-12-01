@@ -817,7 +817,10 @@ both halves for every request.
    - In the signed list, at most **2 per IP prefix** (/24 IPv4, /48 IPv6) and
      at most **3 per ASN** (the hosting provider). When a cap bites, the longer
      healthy streak wins.
-   - At most **40 relays** listed in total.
+   - At most **40 relays** listed in total, and at most 100 waiting for a
+     first pass (new registrations are refused beyond that). Active relays
+     due a check (12 h) are checked before pending ones, so a pile of new
+     registrations can't starve the listed relays.
    - **New relays weigh little:** a relay is listed after 1 day healthy, at
      weight 1. It reaches weight 3 after 7 days and weight 10 after 30 days.
    - Registration has its own rate limit (`ohttp-relay-register`: 2 a minute
@@ -907,8 +910,8 @@ both halves for every request.
   - Org wallet spends on iOS (`LiveOrgPaymentsComClient` builds its own payments client without the CA keys) use
     only the listed relays.
   - No per-relay traffic counts, by design (the gateway sees only a relay's address).
-  - The checks run from `.com` only. Five relays a run, a run every 80 minutes, so with 40 relays each one is
-    checked about every 11 hours. A relay that dies stays listed until its next check, and clients just move on to
+  - The checks run from `.com` only: five relays a run, one run every two hours (odd hours at :40, cron job
+    `ohttp-community`). With 40 relays, each one is checked about every 16 hours. A relay that dies stays listed until its next check, and clients just move on to
     the next relay.
   - Box setup before the daemon and the initramfs have no list (unchanged).
   - No live run against a real volunteer relay, DNS or Team Cymru yet; nothing on a device.
