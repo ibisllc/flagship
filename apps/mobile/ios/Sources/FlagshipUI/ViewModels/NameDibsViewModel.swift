@@ -5,7 +5,9 @@ import Flagship
 import FlagshipAPI
 import FlagshipCore
 
-/// "Claim your .com name" — the dibs flow (docs/naming-recovery-and-name-change.md §7).
+/// "Claim your .com name" for a service's custom voi.ci name — the dibs flow (docs/named-links.md,
+/// docs/naming-recovery-and-name-change.md §7). An account's own name is proved only at sign-up
+/// (`ChooseAccountNameViewModel.prove()`).
 ///
 /// While the one-year window is open, a name matching a registered `.com` is
 /// held for whoever controls that domain. The flow:
@@ -141,14 +143,5 @@ public final class NameDibsViewModel {
         claim = nil
         inlineError = nil
         phase = .enterName(closesAt: lastWindow?.end)
-    }
-
-    // MARK: - Home notice
-
-    public static let bannerDismissKey = "flagship.dibs.banner.dismissed.v1"
-
-    /// Show the Home notice iff the window is open and this device hasn't dismissed it.
-    public static func shouldShowBanner(window: DibsWindow?, dismissed: Bool) -> Bool {
-        (window?.open ?? false) && !dismissed
     }
 }

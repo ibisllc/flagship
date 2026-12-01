@@ -10,6 +10,11 @@ import FlagshipCore
 // through the App Store, or a voucher code) and renamed on `.com`, and then the device catches up with the rename
 // (`AccountRenameFinisher`). Only then are the identities PQ-bound and onboarding continues, as the chosen name.
 // Anything that fails leaves the account at the suggested name and keeps what was paid.
+//
+// A name held for the holder of its own `.com` (control-plane nameDibs.ts) is claimed here too, and only here: once the
+// account is open under the suggested name, "Prove you own <name>.com" asks `.com` for the dibs code (signed with the
+// account key), the person publishes it (DNS TXT or a file on the site) and taps Check now, and the name is then the
+// $20 dibs claim, paid like any other name (two ten-voucher packs, vouchers already held, or a dibs voucher code).
 
 /// The account's keys a rename's follow-up work signs with.
 public struct AccountRenameKeys: Sendable {
@@ -243,11 +248,35 @@ public final class ChooseAccountNameViewModel {
     /// The precheck's answer for the name in the field.
     public private(set) var check: NameCheck = .idle
 
+    /// The dibs proof on this screen (sign-up only), for the name it names.
+    public enum Proof: Equatable {
+        case none
+        /// Opening the account, or asking `.com` for the code.
+        case starting(name: String)
+        /// The code to publish; Check now asks `.com` to look for it.
+        case publish(name: String, claim: DibsClaim)
+        case checking(name: String, claim: DibsClaim)
+        /// `.com` found the code: the name is this account's to claim ($20).
+        case proven(name: String)
+
+        var name: String? {
+            switch self {
+            case .none: return nil
+            case .starting(let n), .publish(let n, _), .checking(let n, _), .proven(let n): return n
+            }
+        }
+    }
+
+    public private(set) var proof: Proof = .none
+    /// Why the last start or check of the proof failed.
+    public private(set) var proofError: String?
+
     public let suggested: String
     /// A name the owner set aside for this person (a name-grant link), if any.
     public let grant: NameGrant?
     @ObservationIgnored private let openAccount: () async throws -> OpenedAccountKeys
     @ObservationIgnored private let client: any AccountNameChangeClient
+    @ObservationIgnored private let dibs: (any NameDibsClient)?
     @ObservationIgnored private let wallet: (any NameChangeWallet)?
     @ObservationIgnored private let store: any PendingAccountRenameStore
     @ObservationIgnored private let finisher: AccountRenameFinisher
@@ -260,6 +289,7 @@ public final class ChooseAccountNameViewModel {
                 grant: NameGrant? = nil,
                 openAccount: @escaping () async throws -> OpenedAccountKeys,
                 client: any AccountNameChangeClient,
+                dibs: (any NameDibsClient)? = nil,
                 server: any FlagshipServerClient,
                 wallet: (any NameChangeWallet)?,
                 store: any PendingAccountRenameStore = DefaultsPendingAccountRenameStore.shared,
@@ -272,6 +302,7 @@ public final class ChooseAccountNameViewModel {
         if let grant { name = grant.name }
         self.openAccount = openAccount
         self.client = client
+        self.dibs = dibs
         self.wallet = wallet
         self.store = store
         self.finisher = AccountRenameFinisher(client: client, server: server, store: store, wallet: wallet, local: local, now: now)
@@ -290,7 +321,44 @@ public final class ChooseAccountNameViewModel {
     }
 
     private var chosen: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
-    public var canPay: Bool { !isWorking && completedName == nil && !chosen.isEmpty && nameProblem == nil && !isHeld }
+    public var canPay: Bool { !isWorking && completedName == nil && !chosen.isEmpty && nameProblem == nil && (!isHeld || isProven) }
+
+    /// The ten-voucher pack ($10): a dearer name (the $20 dibs claim) takes as many as it needs.
+    public static let packUnits = 10
+
+    /// The person proved they own `<name>.com` for the name in the field.
+    public var isProven: Bool {
+        if case .proven(let n) = proof, n == chosen { return true }
+        return false
+    }
+
+    /// "Prove you own <name>.com" is offered: the hold is by the name's own `.com` and `.com` could check it (a hold by
+    /// the de-hyphenated `.com` is lifted only by a name grant), and no proof for this name is under way.
+    public var canProve: Bool {
+        guard dibs != nil, completedName == nil, !isWorking,
+              case .held(let n, let domain, _, true) = check, n == chosen, domain == "\(n).com" else { return false }
+        return proof.name != n
+    }
+
+    /// The code to publish for the name in the field, while the proof waits for it.
+    public var proofClaim: DibsClaim? {
+        switch proof {
+        case .publish(let n, let c), .checking(let n, let c): return n == chosen ? c : nil
+        default: return nil
+        }
+    }
+
+    public var isCheckingProof: Bool {
+        if case .checking(let n, _) = proof, n == chosen { return true }
+        return false
+    }
+
+    /// The price line: $20 for a proven held name, else $10.
+    public var priceText: String {
+        isProven ? HeldNameText.proven(domain: "\(chosen).com") : String(localized: "Your own account name costs $10.")
+    }
+
+    public var payLabel: String { isProven ? String(localized: "Pay $20") : String(localized: "Pay $10") }
 
     /// The name in the field is held for a `.com` holder: nothing is opened or charged for it.
     public var isHeld: Bool {
@@ -301,14 +369,18 @@ public final class ChooseAccountNameViewModel {
     /// The status line under the field while the name is held.
     public var heldStatus: String? {
         guard case .held(let n, let domain, let until, let checked) = check, n == chosen else { return nil }
+        if isProven { return HeldNameText.proven(domain: domain) }
         return HeldNameText.status(domain: domain, heldUntil: until, checked: checked)
     }
 
-    /// "Why?" shows only for a hold `.com` could check.
+    /// "Why?" shows only for a hold `.com` could check, and not once it is proven.
     public var showsWhy: Bool {
-        if case .held(let n, _, _, true) = check, n == chosen { return true }
+        if case .held(let n, _, _, true) = check, n == chosen { return !isProven }
         return false
     }
+
+    /// "Pick another name…" under a hold the person can't prove here.
+    public var showsPickAnother: Bool { isHeld && !isProven && !canProve && proof.name != chosen }
 
     /// The domain and end date of the hold on the name in the field, for the "Why?" sheet.
     public var heldDetails: (name: String, domain: String, heldUntil: Int64?)? {
@@ -389,6 +461,80 @@ public final class ChooseAccountNameViewModel {
     /// A free grant's "Continue".
     public func continueWithGrant() async { await run(.grant) }
 
+    /// "Prove you own <name>.com": open the account (under the suggested name) if it isn't yet, then ask `.com` for
+    /// the code to publish. A claim this account already proved comes back proven.
+    public func prove() async {
+        guard canProve, let dibs, case .held(let n, _, _, _) = check else { return }
+        proofError = nil
+        message = nil
+        proof = .starting(name: n)
+        phase = .working
+        defer { if case .working = phase { phase = .editing } }
+        let keys: OpenedAccountKeys
+        if let opened {
+            keys = opened
+        } else {
+            do {
+                keys = try await openAccount()
+                opened = keys
+            } catch let e as ChooseNameOpenError {
+                proof = .none
+                message = e.message
+                return
+            } catch {
+                proof = .none
+                message = NameRuleText.refusal(error) ?? UserErrorText.of(error)
+                return
+            }
+        }
+        do {
+            let request = DibsInitiateRequest(username: suggested, name: n,
+                                              irkPubHex: HexUtil.encode(keys.irk.publicKey.rawRepresentation), issuedAt: now())
+            let sig = try keys.irk.signature(for: NameDibsInitiate.canonicalBytes(
+                username: request.username, name: request.name, irkPubHex: request.irkPubHex, issuedAt: request.issuedAt))
+            let c = try await dibs.initiate(DibsInitiateBody(request: request, signature: HexUtil.encode(sig)))
+            guard proof == .starting(name: n) else { return }
+            proof = c.verified ? .proven(name: n) : .publish(name: n, claim: c)
+        } catch {
+            proof = .none
+            proofError = Self.dibsRefusal(error, name: n)
+        }
+    }
+
+    /// Check now: ask `.com` to look for the published code.
+    public func checkProof() async {
+        guard let dibs, let keys = opened, case .publish(let n, let c) = proof else { return }
+        proofError = nil
+        proof = .checking(name: n, claim: c)
+        do {
+            let request = DibsVerifyRequest(username: suggested, name: c.name, nonce: c.nonce, issuedAt: now())
+            let sig = try keys.irk.signature(for: NameDibsVerify.canonicalBytes(
+                username: request.username, name: request.name, nonce: request.nonce, issuedAt: request.issuedAt))
+            let r = try await dibs.verify(DibsVerifyBody(request: request, signature: HexUtil.encode(sig)))
+            proof = r.verified ? .proven(name: n) : .publish(name: n, claim: c)
+        } catch {
+            proof = .publish(name: n, claim: c)
+            proofError = Self.dibsRefusal(error, name: n)
+        }
+    }
+
+    /// The sentence for a refused start or check of the proof (`.com`'s `code`), else the usual one.
+    static func dibsRefusal(_ error: Error, name: String) -> String {
+        let domain = "\(name).com"
+        switch (error as? DibsClientError)?.code {
+        case "no-proof":
+            return String(localized: "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.")
+        case "proven-elsewhere":
+            return String(localized: "Another account has already proven it owns \(domain).")
+        case "lookup-failed":
+            return HeldNameText.status(domain: domain, heldUntil: nil, checked: false)
+        case "taken":
+            return NameRuleText.taken
+        default:
+            return UserErrorText.of(error)
+        }
+    }
+
     /// Go on with the suggested name (the account already exists under it).
     public func keepSuggested() {
         guard let keys = opened, !isWorking else { return }
@@ -443,7 +589,8 @@ public final class ChooseAccountNameViewModel {
         await checkNow()
         guard chosen == wanted else { return }
         switch check {
-        case .held, .refused: return
+        case .held: if !isProven { return }
+        case .refused: return
         default: break
         }
 
@@ -488,8 +635,10 @@ public final class ChooseAccountNameViewModel {
             guard let wallet else { message = paymentFailed; return }
             await wallet.prepare(username: suggested, deviceId: keys.deviceId)
             var vs = wallet.vouchers(quote.units)
-            if vs == nil {
-                switch await wallet.buy(units: Int64(quote.units)) {
+            // Ten-voucher packs until the wallet holds the price: one for a $10 name, two for the $20 dibs claim.
+            var packs = 0
+            while vs == nil && packs * Self.packUnits < quote.units {
+                switch await wallet.buy(units: Int64(Self.packUnits)) {
                 case .cancelled:
                     message = String(localized: "Payment cancelled. Your account keeps the name \(suggested).")
                     return
@@ -497,6 +646,7 @@ public final class ChooseAccountNameViewModel {
                     message = paymentFailed
                     return
                 case .added:
+                    packs += 1
                     vs = wallet.vouchers(quote.units)
                 }
             }
@@ -622,6 +772,11 @@ public enum HeldNameText {
     }
 
     public static var why: String { String(localized: "Why?") }
+    public static func prove(domain: String) -> String { String(localized: "Prove you own \(domain)") }
+    public static func proven(domain: String) -> String { String(localized: "You've proven you own \(domain). This name costs $20.") }
+    public static var publish: String {
+        String(localized: "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.")
+    }
     public static func whyLabel(name: String) -> String { String(localized: "Why is \(name) held?") }
     public static var pickAnother: String { String(localized: "Pick another name, or go back for a new suggestion.") }
 

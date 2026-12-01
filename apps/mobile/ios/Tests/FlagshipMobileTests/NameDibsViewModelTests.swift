@@ -63,11 +63,4 @@ final class NameDibsViewModelTests: XCTestCase {
         guard case .publish = model.phase else { return XCTFail("expected .publish") }
         XCTAssertEqual(model.inlineError, "no proof found yet")
     }
-
-    func test_bannerShowsOnlyWhileOpen_andUntilDismissed() {
-        let open = DibsWindow(configured: true, open: true, start: 0, end: 1)
-        XCTAssertTrue(NameDibsViewModel.shouldShowBanner(window: open, dismissed: false))
-        XCTAssertFalse(NameDibsViewModel.shouldShowBanner(window: open, dismissed: true))
-        XCTAssertFalse(NameDibsViewModel.shouldShowBanner(window: nil, dismissed: false))
-    }
 }

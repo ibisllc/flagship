@@ -6,8 +6,6 @@ import FlagshipAPI
 /// type-safe deep-linking and zero stringly-typed navigation.
 public enum HomeRoute: Hashable, Sendable {
     case serverDetail(podId: String)
-    /// The Home "Own a .com?" notice → the name-dibs claim screen.
-    case nameDibs
     /// "Add a server" — provisions a new box. Goes straight into the CreateServer
     /// flow: there's no chooser. Pairing is automatic (every control device sees
     /// every server), and taking over a transferred box is a link/QR ingestion
@@ -64,7 +62,7 @@ public enum HomeRoute: Hashable, Sendable {
         switch self {
         case .provisionServer, .provisionServerForBuilder, .provisionRetailBox, .transferAcquirer, .acceptShare, .importBackup, .restoreFromPeers,
              .restoreFromBackup, .restoreFromPhone, .importPhoneCopy, .restoreFromCopies, .importFetchedCopy: return true
-        case .serverDetail, .nameDibs, .installProgress, .sharedServer, .sharedApp: return false
+        case .serverDetail, .installProgress, .sharedServer, .sharedApp: return false
         }
     }
 }
@@ -165,8 +163,6 @@ public enum SettingsRoute: Hashable, Sendable {
     /// Settings → AI keys. View saved BYOK keys (masked slugs), add, delete.
     /// Device-local; never shows a full key.
     case aiKeys
-    /// Settings → "Claim your .com name" (name dibs; only while the window is open).
-    case nameDibs
     /// Settings → Plan: data usage, the plan, the voucher balance, auto-pay and the overage limit (docs/payments-privacy-and-rails.md).
     case plan
     case recovery

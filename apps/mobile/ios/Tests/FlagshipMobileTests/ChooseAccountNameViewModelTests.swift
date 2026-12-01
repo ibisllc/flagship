@@ -101,6 +101,8 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
         scopes: OpenAccountViewModel.foundingScopes, irk: .init(), adminRoot: .init(), deviceKey: .init(),
         umk: Data(repeating: 7, count: 32), accountDisplayName: "Plucky Avocet", deviceDisplayName: "Test iPhone")
 
+    private var dibs = MockNameDibsClient()
+
     private func makeVM(grant: NameGrant? = nil, now: Int64 = 1_800_000_000_000, debounce: Duration = .milliseconds(600)) -> ChooseAccountNameViewModel {
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
@@ -112,7 +114,7 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
                 bound.append("(opened)")
                 return keys
             },
-            client: client, server: server, wallet: wallet, store: store,
+            client: client, dibs: dibs, server: server, wallet: wallet, store: store,
             local: .init(moveSlot: { [unowned self] in moves.append(($0, $1)) },
                          keepDeviceKey: { [unowned self] old, new, _, _ in keptKeys.append((old, new)) }),
             bindPq: { [unowned self] _, name in bound.append(name) },
@@ -592,5 +594,131 @@ final class ChooseAccountNameViewModelTests: XCTestCase {
         vm.name = "clou-dflare"
         await vm.pay()
         XCTAssertEqual(vm.message, "Held for the owner of cloudflare.com.")
+    }
+
+    // MARK: a held name proved at sign-up (.com dibs)
+
+    private func heldAcme() {
+        client.precheckAnswer = { n, _ in
+            n == "acme" ? NameChangeQuote(available: false, code: "dibs-held", heldUntil: self.heldUntil, domain: "acme.com")
+                        : NameChangeQuote(available: true, kind: "name-change", units: 10)
+        }
+    }
+
+    func test_proveHeldName_validProof_thenPay20_buysTwoPacksAndRenames() async throws {
+        heldAcme()
+        let vm = makeVM()
+        vm.name = "acme"
+        await vm.checkNow()
+        XCTAssertTrue(vm.isHeld)
+        XCTAssertTrue(vm.canProve)
+        XCTAssertFalse(vm.showsPickAnother)
+        XCTAssertFalse(vm.canPay)
+
+        await vm.prove()
+        // The account opened under the suggested name, and the claim is signed with its key, under that name.
+        XCTAssertEqual(opens, 1)
+        let initiate = try XCTUnwrap(dibs.initiates.first)
+        XCTAssertEqual(initiate.request.username, "plucky-avocet")
+        XCTAssertEqual(initiate.request.name, "acme")
+        XCTAssertNil(initiate.kind)
+        XCTAssertEqual(initiate.request.irkPubHex, HexUtil.encode(keys.irk.publicKey.rawRepresentation))
+        let bytes = NameDibsInitiate.canonicalBytes(username: initiate.request.username, name: initiate.request.name,
+                                                    irkPubHex: initiate.request.irkPubHex, issuedAt: initiate.request.issuedAt)
+        XCTAssertTrue(keys.irk.publicKey.isValidSignature(HexUtil.decode(initiate.signature)!, for: bytes))
+        let claim = try XCTUnwrap(vm.proofClaim)
+        XCTAssertEqual(claim.publishAt.dns.name, "_flagship-claim.acme.com")
+        XCTAssertFalse(vm.canPay)
+
+        await vm.checkProof()
+        XCTAssertEqual(dibs.verifies.first?.request.username, "plucky-avocet")
+        XCTAssertTrue(vm.isProven)
+        XCTAssertTrue(vm.canPay)
+        XCTAssertFalse(vm.showsWhy)
+        XCTAssertEqual(vm.heldStatus, "You've proven you own acme.com. This name costs $20.")
+        XCTAssertEqual(vm.payLabel, "Pay $20")
+
+        client.quote = NameChangeQuote(available: true, kind: "dibs-claim", units: 20)
+        await vm.pay()
+        XCTAssertEqual(vm.phase, .done(name: "acme"))
+        XCTAssertEqual(opens, 1)
+        XCTAssertEqual(wallet.buys, 2)
+        guard case .vouchers(let vs)? = client.payments.first else { return XCTFail("paid with vouchers") }
+        XCTAssertEqual(vs.count, 20)
+        XCTAssertEqual(client.log.first, "quote plucky-avocet->acme")
+    }
+
+    func test_proveHeldName_proofNotFound_saysSo_andNothingIsPaid() async {
+        heldAcme()
+        dibs.verifyError = DibsClientError(status: 409, message: "no proof found yet — publish it at …", code: "no-proof")
+        let vm = makeVM()
+        vm.name = "acme"
+        await vm.checkNow()
+        await vm.prove()
+        await vm.checkProof()
+        XCTAssertFalse(vm.isProven)
+        XCTAssertNotNil(vm.proofClaim)
+        XCTAssertEqual(vm.proofError, "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.")
+        XCTAssertFalse(vm.canPay)
+        await vm.pay()
+        XCTAssertTrue(client.payments.isEmpty)
+        XCTAssertEqual(wallet.buys, 0)
+        // The account exists under the suggested name, which the person may keep.
+        vm.keepSuggested()
+        XCTAssertEqual(vm.completedName, "plucky-avocet")
+    }
+
+    func test_proveHeldName_anotherAccountProvedFirst() async {
+        heldAcme()
+        dibs.initiateError = DibsClientError(status: 409, message: "another account has already proven that .com", code: "proven-elsewhere")
+        let vm = makeVM()
+        vm.name = "acme"
+        await vm.checkNow()
+        await vm.prove()
+        XCTAssertEqual(vm.proof, ChooseAccountNameViewModel.Proof.none)
+        XCTAssertEqual(vm.proofError, "Another account has already proven it owns acme.com.")
+        XCTAssertFalse(vm.canPay)
+    }
+
+    func test_proveHeldName_thenADibsVoucherCodePays() async {
+        heldAcme()
+        dibs.initiateVerified = true
+        let vm = makeVM()
+        vm.name = "acme"
+        await vm.checkNow()
+        await vm.prove()
+        XCTAssertTrue(vm.isProven)
+        client.quote = NameChangeQuote(available: true, kind: "dibs-claim", units: 20)
+        vm.code = "DIBS-CODE"
+        await vm.useCode()
+        XCTAssertEqual(vm.phase, .done(name: "acme"))
+        XCTAssertEqual(client.payments, [.code("DIBS-CODE")])
+        XCTAssertEqual(wallet.buys, 0)
+    }
+
+    func test_holdByTheDehyphenatedDotCom_offersNoProof_onlyTheGrantPath() async {
+        client.precheckAnswer = { _, _ in NameChangeQuote(available: false, code: "dibs-held", heldUntil: self.heldUntil, domain: "cloudflare.com") }
+        let vm = makeVM()
+        vm.name = "clou-dflare"
+        await vm.checkNow()
+        XCTAssertFalse(vm.canProve)
+        XCTAssertTrue(vm.showsPickAnother)
+        XCTAssertTrue(vm.showsWhy)
+    }
+
+    func test_grantLink_liftsTheHold_andPaysWithoutAProof() async {
+        client.precheckAnswer = { _, g in
+            g == nil ? NameChangeQuote(available: false, code: "dibs-held", heldUntil: self.heldUntil, domain: "acme.com")
+                     : NameChangeQuote(available: true, kind: "name-change", units: 10, paid: true)
+        }
+        client.quote = NameChangeQuote(available: true, kind: "name-change", units: 10, paid: true)
+        let vm = makeVM(grant: NameGrant(name: "acme", code: "GRANTCODE", expiresAt: 1_900_000_000_000, free: true))
+        await vm.checkNow()
+        XCTAssertFalse(vm.isHeld)
+        XCTAssertFalse(vm.canProve)
+        await vm.continueWithGrant()
+        XCTAssertEqual(vm.phase, .done(name: "acme"))
+        XCTAssertTrue(dibs.initiates.isEmpty)
+        XCTAssertEqual(wallet.buys, 0)
     }
 }

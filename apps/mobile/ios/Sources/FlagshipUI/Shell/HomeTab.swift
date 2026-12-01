@@ -38,9 +38,6 @@ public struct HomeTab: View {
     @State private var showBackupFileExport = false
     /// The voi.ci page welcome card's dismissal, per account on this device.
     @State private var pageWelcome = PageWelcomeCardStore()
-    @Environment(\.nameDibsClient) private var nameDibs
-    @State private var dibsWindow: DibsWindow?
-    @State private var dibsDismissed = UserDefaults.standard.bool(forKey: NameDibsViewModel.bannerDismissKey)
     /// The registered pod awaiting a delete confirmation (set by the Home
     /// list's "Delete server" context action). Non-nil ⇒ the typed-name
     /// delete sheet is shown.
@@ -59,7 +56,6 @@ public struct HomeTab: View {
                     destination(for: route)
                 }
         }
-        .task { dibsWindow = try? await nameDibs.window() }
         .onChange(of: linker.pending) { _, link in consume(link) }
         .task(id: linker.pending) { consume(linker.pending) }
         // An install link that arrived before the server list did.
@@ -294,13 +290,6 @@ public struct HomeTab: View {
                     onSetUpPage: { linker.pending = .pageEditor },
                     onDismissPageWelcome: { pageWelcome.dismiss(username: app.currentUser) },
                     pageRowPublic: { if case .row(let on) = pagePointer { return on } else { return nil } }(),
-                    dibsNoticeClosesAt: (!app.isDemoAccount && NameDibsViewModel.shouldShowBanner(window: dibsWindow, dismissed: dibsDismissed))
-                        ? dibsWindow?.end : nil,
-                    onClaimDibs: { path.append(.nameDibs) },
-                    onDismissDibs: {
-                        UserDefaults.standard.set(true, forKey: NameDibsViewModel.bannerDismissKey)
-                        dibsDismissed = true
-                    },
                     onSignInAgain: {
                         // E7 — drop everything and head back to Welcome.
                         // signOut() clears AppState; the recovery flow
@@ -460,8 +449,6 @@ public struct HomeTab: View {
     @ViewBuilder
     private func flowDestination(for route: HomeRoute) -> some View {
         switch route {
-        case .nameDibs:
-            NameDibsScreen(vm: NameDibsViewModel(client: nameDibs, username: app.currentUser ?? ""))
         case .serverDetail(let podId):
             // Pending pods get the placeholder detail page; online pods
             // get the full ServerDetail with monitoring + access. A demo

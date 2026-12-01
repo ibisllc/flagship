@@ -42942,88 +42942,6 @@
         }
       }
     },
-    "Own a .com? Claim the matching name": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Tienes un .com? Reclama el nombre equivalente"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous possédez un .com ? Réclamez le nom correspondant"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Besitzt du eine .com? Sichere dir den passenden Namen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tem um .com? Reivindique o nome correspondente"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「.com」をお持ちですか？同じ名前を確保しましょう"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拥有 .com 域名？认领同名名称"
-          }
-        }
-      }
-    },
-    "Until %@, a name that matches a registered .com is held for whoever controls that domain.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hasta el %@, un nombre que coincide con un .com registrado queda reservado para quien controla ese dominio."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jusqu'au %@, un nom correspondant à un .com enregistré est réservé à la personne qui contrôle ce domaine."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bis zum %@ ist ein Name, der zu einer registrierten .com passt, für die Person reserviert, die diese Domain kontrolliert."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Até %@, um nome que corresponde a um .com registrado fica reservado a quem controla esse domínio."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@まで、登録済みの .com と一致する名前は、そのドメインを管理する人のために確保されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 %@ 之前，与已注册 .com 匹配的名称将保留给该域名的控制者。"
-          }
-        }
-      }
-    },
     "Claim your .com name": {
       "extractionState": "manual",
       "localizations": {
@@ -59420,47 +59338,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "你已证明自己控制 %@.com，因此名称 %@ 已为你保留。"
-          }
-        }
-      }
-    },
-    "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Has demostrado que controlas %@.com, así que el nombre %@ queda reservado para ti. Cambiar tu cuenta a ese nombre es un cambio de nombre único de $20; tus servidores se mudan contigo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez prouvé que vous contrôlez %@.com ; le nom %@ vous est donc réservé. Passer votre compte à ce nom est un changement de nom unique à 20 $ : vos serveurs vous suivent."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Du hast nachgewiesen, dass du %@.com kontrollierst, daher ist der Name %@ für dich reserviert. Dein Konto darauf umzustellen ist eine einmalige Namensänderung für 20 $ – deine Server ziehen mit um."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você provou que controla %@.com, então o nome %@ está reservado para você. Mudar sua conta para ele é uma alteração de nome única de US$ 20; seus servidores vão junto."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@.com を管理していることが確認できたため、名前 %@ はあなたのために確保されました。アカウントをこの名前に切り替えるには、一度きりの名前変更料金 20 ドルがかかります。サーバーも一緒に移ります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你已证明自己控制 %@.com，因此名称 %@ 已为你保留。将账户切换为该名称需支付一次性 20 美元的名称变更费用，你的服务器会随之迁移。"
           }
         }
       }
@@ -97222,47 +97099,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存加密的密钥文件"
-          }
-        }
-      }
-    },
-    "Own the .com? The matching name is held for you": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Tienes el .com? El nombre que coincide está reservado para ti"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous possédez le .com ? Le nom correspondant vous est réservé"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gehört dir die .com-Domain? Der passende Name ist für dich reserviert"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tem o .com? O nome correspondente fica reservado para você"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".com をお持ちですか？一致する名前があなたのために確保されています"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拥有该 .com？与之匹配的名称已为你保留"
           }
         }
       }
@@ -176530,6 +176366,252 @@
           "stringUnit": {
             "state": "translated",
             "value": "组织余额无法容纳这么多代金券。"
+          }
+        }
+      }
+    },
+    "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no encontramos el código. Los cambios de DNS pueden tardar unos minutos; luego toca Comprobar ahora otra vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nous ne trouvons pas encore le code. Les modifications DNS peuvent prendre quelques minutes ; touchez ensuite à nouveau Vérifier maintenant."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wir haben den Code noch nicht gefunden. DNS-Änderungen können ein paar Minuten dauern. Tippe dann erneut auf Jetzt prüfen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não encontramos o código. Alterações de DNS podem levar alguns minutos; depois toque em Verificar agora de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだコードが見つかりません。DNS の変更には数分かかることがあります。少し待ってからもう一度「今すぐ確認」をタップしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有找到这段代码。DNS 更改可能需要几分钟，之后请再次轻点“立即检查”。"
+          }
+        }
+      }
+    },
+    "Another account has already proven it owns %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra cuenta ya demostró que es dueña de %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre compte a déjà prouvé qu'il possède %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Konto hat bereits nachgewiesen, dass ihm %@ gehört."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra conta já provou que é dona de %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のアカウントがすでに %@ の所有を証明しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个账户已证明它拥有 %@。"
+          }
+        }
+      }
+    },
+    "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publica este código en uno de estos dos lugares y luego toca Comprobar ahora. Está vinculado a la clave de tu cuenta, así que nadie más puede usarlo. Los cambios de DNS pueden tardar unos minutos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publiez ce code à l'un de ces deux endroits, puis touchez Vérifier maintenant. Il est lié à la clé de votre compte : personne d'autre ne peut l'utiliser. Les modifications DNS peuvent prendre quelques minutes."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veröffentliche diesen Code an einer dieser beiden Stellen und tippe dann auf Jetzt prüfen. Er ist an den Schlüssel deines Kontos gebunden, niemand sonst kann ihn verwenden. DNS-Änderungen können ein paar Minuten dauern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publique este código em um destes dois lugares e depois toque em Verificar agora. Ele está vinculado à chave da sua conta, então ninguém mais pode usá-lo. Alterações de DNS podem levar alguns minutos."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコードを次の 2 か所のどちらかに公開してから、「今すぐ確認」をタップしてください。コードはアカウントの鍵に結び付いているため、ほかの人は使えません。DNS の変更には数分かかることがあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将此代码发布到以下两个位置之一，然后轻点“立即检查”。它与你账户的密钥绑定，其他人无法使用。DNS 更改可能需要几分钟。"
+          }
+        }
+      }
+    },
+    "You've proven you own %@. This name costs $20.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demostraste que eres dueño de %@. Este nombre cuesta 20 $."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez prouvé que %@ vous appartient. Ce nom coûte 20 $."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast nachgewiesen, dass dir %@ gehört. Dieser Name kostet 20 $."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você provou que é dono de %@. Este nome custa US$ 20."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の所有を証明しました。この名前は20ドルです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你已证明你拥有 %@。这个名称需 20 美元。"
+          }
+        }
+      }
+    },
+    "Prove you own %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demuestra que eres dueño de %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prouver que %@ vous appartient"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachweisen, dass dir %@ gehört"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provar que você é dono de %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の所有を証明する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证明你拥有 %@"
+          }
+        }
+      }
+    },
+    "Pay $20": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagar 20 $"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Payer 20 $"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20 $ bezahlen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagar US$ 20"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20ドルを支払う"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支付 20 美元"
           }
         }
       }

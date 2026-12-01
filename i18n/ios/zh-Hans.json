@@ -1046,8 +1046,6 @@
   "Your public page": "你的公开页面",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "在 voi.ci/%@ 分享一张照片、几句自我介绍、你的链接和帖子。如果你愿意，访客还可以在那里给你发消息。",
   "Set up your page": "设置你的页面",
-  "Own a .com? Claim the matching name": "拥有 .com 域名？认领同名名称",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "在 %@ 之前，与已注册 .com 匹配的名称将保留给该域名的控制者。",
   "Claim your .com name": "认领你的 .com 名称",
   "Unlocking…": "正在解锁…",
   "Status paused": "状态已暂停",
@@ -1448,7 +1446,6 @@
   "Issuer": "签发者",
   "Names covered": "涵盖的名称",
   "You've proven you control %@.com, so the name %@ is held for you.": "你已证明自己控制 %@.com，因此名称 %@ 已为你保留。",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "你已证明自己控制 %@.com，因此名称 %@ 已为你保留。将账户切换为该名称需支付一次性 20 美元的名称变更费用，你的服务器会随之迁移。",
   "The dibs window opens on %@.": "优先认领期将于 %@ 开始。",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "优先认领期尚未开放，因此没有为 .com 持有者保留的名称——任何空闲名称都可以作为普通名称变更购买。",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "在 %@ 之前，与已注册 .com 匹配的名称将保留给该域名的控制者。请输入你所控制的 .com 的名称。",
@@ -2370,7 +2367,6 @@
   "Have your passkey checked too": "也验证你的通行密钥",
   "Back up account key": "备份账户密钥",
   "Save an encrypted key file": "保存加密的密钥文件",
-  "Own the .com? The matching name is held for you": "拥有该 .com？与之匹配的名称已为你保留",
   "Switch between your clouds": "在你的云之间切换",
   "Account": "账户",
   "Trusted devices": "受信任的设备",
@@ -4304,5 +4300,11 @@
   "Import a voucher file": "导入代金券文件",
   "This isn't a Flagship voucher file, or it was changed.": "这不是 Flagship 代金券文件，或已被修改。",
   "These vouchers aren't signed by a key Flagship accepts now.": "这些代金券不是用 Flagship 目前接受的密钥签名的。",
-  "This organization's balance can't hold that many vouchers.": "组织余额无法容纳这么多代金券。"
+  "This organization's balance can't hold that many vouchers.": "组织余额无法容纳这么多代金券。",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "还没有找到这段代码。DNS 更改可能需要几分钟，之后请再次轻点“立即检查”。",
+  "Another account has already proven it owns %@.": "另一个账户已证明它拥有 %@。",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "请将此代码发布到以下两个位置之一，然后轻点“立即检查”。它与你账户的密钥绑定，其他人无法使用。DNS 更改可能需要几分钟。",
+  "You've proven you own %@. This name costs $20.": "你已证明你拥有 %@。这个名称需 20 美元。",
+  "Prove you own %@": "证明你拥有 %@",
+  "Pay $20": "支付 20 美元"
 }

@@ -123,9 +123,6 @@ public struct SettingsScreen: View {
     var pqLabels: [String: String] = [:]
     /// W3 — open the Profiles picker (multi-cloud).
     var onOpenProfiles: () -> Void = {}
-    /// Name dibs — shown only while the one-year window is open.
-    var nameDibsOpen: Bool = false
-    var onOpenNameDibs: () -> Void = {}
     /// P9 — open the peer-backup management screen.
     var onOpenPeerBackup: () -> Void = {}
     /// P14 — open the "Remote" browser-pairing screen.
@@ -235,8 +232,6 @@ public struct SettingsScreen: View {
         onOpenOrganizations: @escaping () -> Void = {},
         pqLabels: [String: String] = [:],
         onOpenProfiles: @escaping () -> Void = {},
-        nameDibsOpen: Bool = false,
-        onOpenNameDibs: @escaping () -> Void = {},
         onOpenPeerBackup: @escaping () -> Void = {},
         onOpenCompanionDock: @escaping () -> Void = {},
         onOpenSecuredSessions: @escaping () -> Void = {},
@@ -300,8 +295,6 @@ public struct SettingsScreen: View {
         self.onOpenOrganizations = onOpenOrganizations
         self.pqLabels = pqLabels
         self.onOpenProfiles = onOpenProfiles
-        self.nameDibsOpen = nameDibsOpen
-        self.onOpenNameDibs = onOpenNameDibs
         self.onOpenPeerBackup = onOpenPeerBackup
         self.onOpenCompanionDock = onOpenCompanionDock
         self.onOpenSecuredSessions = onOpenSecuredSessions
@@ -597,10 +590,6 @@ public struct SettingsScreen: View {
                                           accessibilityId: "settings-update-recovery", action: onUpdateRecovery))
             }
             rows.append(FSSettingsRow(icon: "doc.badge.arrow.up.fill", title: String(localized: "Back up account key"), subtitle: String(localized: "Save an encrypted key file"), action: onOpenKeyfileBackup))
-            if nameDibsOpen {
-                rows.append(FSSettingsRow(icon: "flag.fill", title: String(localized: "Claim your .com name"), subtitle: String(localized: "Own the .com? The matching name is held for you"),
-                                          accessibilityId: "settings-open-name-dibs", action: onOpenNameDibs))
-            }
         }
         rows.append(FSSettingsRow(icon: "person.2.circle.fill", title: String(localized: "Profiles"), subtitle: String(localized: "Switch between your clouds"), action: onOpenProfiles))
         return FSSettingsListSection(String(localized: "Account"), rows: rows)

@@ -8,6 +8,7 @@ import FlagshipCore
 public struct ChooseAccountNameScreen: View {
     @Environment(\.flagshipServerClient) private var server
     @Environment(\.paymentsComClient) private var paymentsClient
+    @Environment(\.nameDibsClient) private var nameDibs
     @Environment(\.openURL) private var openURL
     @State private var vm: ChooseAccountNameViewModel?
     @State private var showsWhy = false
@@ -85,6 +86,7 @@ public struct ChooseAccountNameScreen: View {
                         return keys
                     },
                     client: Self.nameChangeClient(),
+                    dibs: nameDibs,
                     server: server,
                     wallet: paymentsClient.map { PaymentsCenterNameChangeWallet(client: $0) }
                 )
@@ -195,10 +197,33 @@ public struct ChooseAccountNameScreen: View {
                             statusLine(vm, status, c)
                         }
                     }
-                    if vm.isHeld {
+                    if vm.showsPickAnother {
                         Text(HeldNameText.pickAnother).font(FS.font.bodySm()).foregroundColor(c.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("choose-name-pick-another")
+                    }
+                    if vm.canProve {
+                        FSSecondaryButton(HeldNameText.prove(domain: "\(vm.name.trimmingCharacters(in: .whitespaces).lowercased()).com"), block: true) {
+                            submit(vm) { await $0.prove() }
+                        }
+                        .accessibilityIdentifier("choose-name-prove")
+                    }
+                    if let claim = vm.proofClaim {
+                        Text(HeldNameText.publish).font(FS.font.bodySm()).foregroundColor(c.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        DibsCodeCard(title: String(localized: "Option 1 — DNS TXT record"),
+                                     lines: [(String(localized: "Name"), claim.publishAt.dns.name), (String(localized: "Value"), claim.record)])
+                        DibsCodeCard(title: String(localized: "Option 2 — a file on your website"),
+                                     lines: [("URL", claim.publishAt.https.url), (String(localized: "Text"), claim.record)])
+                        FSPrimaryButton(String(localized: "Check now"), enabled: !vm.isCheckingProof, block: true) {
+                            Task { await vm.checkProof() }
+                        }
+                        .accessibilityIdentifier("choose-name-check-proof")
+                    }
+                    if let err = vm.proofError {
+                        Text(err).font(FS.font.caption()).foregroundColor(c.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("choose-name-proof-error")
                     }
                     if vm.isFreeGrant {
                         FSPrimaryButton(String(localized: "Continue"), enabled: vm.canPay, block: true, large: true) {
@@ -206,9 +231,11 @@ public struct ChooseAccountNameScreen: View {
                         }
                         .accessibilityIdentifier("choose-name-continue")
                     } else {
-                        Text("Your own account name costs $10.").font(FS.font.body()).foregroundColor(c.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        FSPrimaryButton(String(localized: "Pay $10"), enabled: vm.canPay, block: true, large: true) {
+                        if !vm.isProven {
+                            Text(vm.priceText).font(FS.font.body()).foregroundColor(c.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        FSPrimaryButton(vm.payLabel, enabled: vm.canPay, block: true, large: true) {
                             submit(vm) { await $0.pay() }
                         }
                         .accessibilityIdentifier("choose-name-pay")
@@ -230,7 +257,7 @@ public struct ChooseAccountNameScreen: View {
                                 nameFocused = false
                                 vm.showsCode = true
                             }
-                            .disabled(vm.isWorking || vm.isHeld)
+                            .disabled(vm.isWorking || (vm.isHeld && !vm.isProven))
                             .accessibilityIdentifier("choose-name-show-code")
                         }
                     }

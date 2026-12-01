@@ -1046,8 +1046,6 @@
   "Your public page": "あなたの公開ページ",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "voi.ci/%@ で、写真、ひとことの自己紹介、リンク、投稿を公開できます。希望すれば、訪問者からメッセージを受け取ることもできます。",
   "Set up your page": "ページを設定",
-  "Own a .com? Claim the matching name": "「.com」をお持ちですか？同じ名前を確保しましょう",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "%@まで、登録済みの .com と一致する名前は、そのドメインを管理する人のために確保されます。",
   "Claim your .com name": "「.com」の名前を確保",
   "Unlocking…": "ロック解除中…",
   "Status paused": "ステータス一時停止中",
@@ -1448,7 +1446,6 @@
   "Issuer": "発行者",
   "Names covered": "対象の名前",
   "You've proven you control %@.com, so the name %@ is held for you.": "%@.com を管理していることが確認できたため、名前 %@ はあなたのために確保されています。",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "%@.com を管理していることが確認できたため、名前 %@ はあなたのために確保されました。アカウントをこの名前に切り替えるには、一度きりの名前変更料金 20 ドルがかかります。サーバーも一緒に移ります。",
   "The dibs window opens on %@.": "優先期間は %@ に始まります。",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "優先期間は開いていないため、.com の保有者向けに確保されている名前はありません。空いている名前は通常の名前変更として購入できます。",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "%@まで、登録済みの .com と一致する名前は、そのドメインを管理する人のために確保されます。管理している .com の名前を入力してください。",
@@ -2370,7 +2367,6 @@
   "Have your passkey checked too": "パスキーも確認する",
   "Back up account key": "アカウントキーをバックアップ",
   "Save an encrypted key file": "暗号化されたキーファイルを保存",
-  "Own the .com? The matching name is held for you": ".com をお持ちですか？一致する名前があなたのために確保されています",
   "Switch between your clouds": "クラウドを切り替える",
   "Account": "アカウント",
   "Trusted devices": "信頼済みデバイス",
@@ -4304,5 +4300,11 @@
   "Import a voucher file": "バウチャーファイルを読み込む",
   "This isn't a Flagship voucher file, or it was changed.": "Flagship のバウチャーファイルではないか、変更されています。",
   "These vouchers aren't signed by a key Flagship accepts now.": "これらのバウチャーは、Flagship が現在受け付ける鍵で署名されていません。",
-  "This organization's balance can't hold that many vouchers.": "組織の残高にはそれほど多くのバウチャーを入れられません。"
+  "This organization's balance can't hold that many vouchers.": "組織の残高にはそれほど多くのバウチャーを入れられません。",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "まだコードが見つかりません。DNS の変更には数分かかることがあります。少し待ってからもう一度「今すぐ確認」をタップしてください。",
+  "Another account has already proven it owns %@.": "別のアカウントがすでに %@ の所有を証明しています。",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "このコードを次の 2 か所のどちらかに公開してから、「今すぐ確認」をタップしてください。コードはアカウントの鍵に結び付いているため、ほかの人は使えません。DNS の変更には数分かかることがあります。",
+  "You've proven you own %@. This name costs $20.": "%@ の所有を証明しました。この名前は20ドルです。",
+  "Prove you own %@": "%@ の所有を証明する",
+  "Pay $20": "20ドルを支払う"
 }

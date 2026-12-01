@@ -4269,14 +4269,6 @@
     "en": "Set up your page",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift:428"
   },
-  "Own a .com? Claim the matching name": {
-    "en": "Own a .com? Claim the matching name",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift:436"
-  },
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": {
-    "en": "Until %@, a name that matches a registered .com is held for whoever controls that domain.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift:437"
-  },
   "Claim your .com name": {
     "en": "Claim your .com name",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/HomeScreen.swift:438"
@@ -5896,10 +5888,6 @@
   "You've proven you control %@.com, so the name %@ is held for you.": {
     "en": "You've proven you control %@.com, so the name %@ is held for you.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/NameDibsScreen.swift:37"
-  },
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": {
-    "en": "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/NameDibsScreen.swift:43"
   },
   "The dibs window opens on %@.": {
     "en": "The dibs window opens on %@.",
@@ -9689,10 +9677,6 @@
   "Save an encrypted key file": {
     "en": "Save an encrypted key file",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:613"
-  },
-  "Own the .com? The matching name is held for you": {
-    "en": "Own the .com? The matching name is held for you",
-    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:615"
   },
   "Switch between your clouds": {
     "en": "Switch between your clouds",
@@ -18294,5 +18278,29 @@
   "This organization's balance can't hold that many vouchers.": {
     "en": "This organization's balance can't hold that many vouchers.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/OrgPlanScreen.swift:290"
+  },
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": {
+    "en": "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "Another account has already proven it owns %@.": {
+    "en": "Another account has already proven it owns %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": {
+    "en": "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "You've proven you own %@. This name costs $20.": {
+    "en": "You've proven you own %@. This name costs $20.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "Prove you own %@": {
+    "en": "Prove you own %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
+  },
+  "Pay $20": {
+    "en": "Pay $20",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ChooseAccountNameViewModel.swift"
   }
 }

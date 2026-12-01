@@ -123,10 +123,6 @@ public struct HomeScreen: View {
     /// The compact "Your page" row that replaces the welcome card once the page was public or the card dismissed: nil
     /// hides it, else whether the page is public now. Tapping it opens the page at the top of the Messages tab.
     var pageRowPublic: Bool? = nil
-    /// Name dibs notice: the window's end (ms) while it should show, else nil.
-    var dibsNoticeClosesAt: Int64? = nil
-    var onClaimDibs: () -> Void = {}
-    var onDismissDibs: () -> Void = {}
     var onSignInAgain: () -> Void = {}
     /// Servers other accounts shared with this one (docs/share-a-server.md §8).
     var sharedServers: [SharedServerRow] = []
@@ -192,9 +188,6 @@ public struct HomeScreen: View {
         onSetUpPage: @escaping () -> Void = {},
         onDismissPageWelcome: @escaping () -> Void = {},
         pageRowPublic: Bool? = nil,
-        dibsNoticeClosesAt: Int64? = nil,
-        onClaimDibs: @escaping () -> Void = {},
-        onDismissDibs: @escaping () -> Void = {},
         onSignInAgain: @escaping () -> Void = {},
         sharedServers: [SharedServerRow] = [],
         onOpenShared: @escaping (String) -> Void = { _ in }
@@ -240,9 +233,6 @@ public struct HomeScreen: View {
         self.onSetUpPage = onSetUpPage
         self.onDismissPageWelcome = onDismissPageWelcome
         self.pageRowPublic = pageRowPublic
-        self.dibsNoticeClosesAt = dibsNoticeClosesAt
-        self.onClaimDibs = onClaimDibs
-        self.onDismissDibs = onDismissDibs
         self.onSignInAgain = onSignInAgain
         self.sharedServers = sharedServers
         self.onOpenShared = onOpenShared
@@ -458,16 +448,6 @@ public struct HomeScreen: View {
                 onDismiss: onDismissPageWelcome
             )
             .accessibilityIdentifier("page-welcome-card")
-        } else if let closesAt = dibsNoticeClosesAt {
-            FSAnnouncementCard(
-                icon: "flag.fill",
-                title: String(localized: "Own a .com? Claim the matching name"),
-                message: String(localized: "Until \(NameDibsScreen.date(closesAt)), a name that matches a registered .com is held for whoever controls that domain."),
-                ctaLabel: String(localized: "Claim your .com name"),
-                onCta: onClaimDibs,
-                onDismiss: onDismissDibs
-            )
-            .accessibilityIdentifier("dibs-notice")
         }
     }
 

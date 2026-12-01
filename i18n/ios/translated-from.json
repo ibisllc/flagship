@@ -1044,8 +1044,6 @@
   "Your public page": "13ad922301ce",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "9d00a8e4147e",
   "Set up your page": "fdbd3674fc7d",
-  "Own a .com? Claim the matching name": "b7726d88ecd6",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "39d83bf4cf73",
   "Claim your .com name": "52f350362393",
   "Unlocking…": "3c0c7c702545",
   "Status paused": "a240dff8612f",
@@ -1446,7 +1444,6 @@
   "Issuer": "da0639f447d9",
   "Names covered": "70320b629fe6",
   "You've proven you control %@.com, so the name %@ is held for you.": "22f8aeb47511",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "0d49a05a57ce",
   "The dibs window opens on %@.": "785ced8a4362",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "689c3704ca14",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "4faf5959aab1",
@@ -2368,7 +2365,6 @@
   "Have your passkey checked too": "283ee396c4f7",
   "Back up account key": "cdac43d0ee6a",
   "Save an encrypted key file": "5cc065f8fab5",
-  "Own the .com? The matching name is held for you": "6e39ebb57fa0",
   "Switch between your clouds": "141e677c4fa5",
   "Account": "8a10a023803d",
   "Trusted devices": "49dd63e9524b",
@@ -4300,5 +4296,11 @@
   "Import a voucher file": "4a89a8d3fcb0",
   "This isn't a Flagship voucher file, or it was changed.": "34603ce7f29f",
   "These vouchers aren't signed by a key Flagship accepts now.": "4645483855ef",
-  "This organization's balance can't hold that many vouchers.": "20b86d72cbaa"
+  "This organization's balance can't hold that many vouchers.": "20b86d72cbaa",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "923530f1a3ce",
+  "Another account has already proven it owns %@.": "6f2654d34f9b",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "96307d454d07",
+  "You've proven you own %@. This name costs $20.": "57059d16282d",
+  "Prove you own %@": "779e03fea417",
+  "Pay $20": "dcc0d7a05e8b"
 }

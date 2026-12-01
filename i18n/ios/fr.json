@@ -1047,8 +1047,6 @@
   "Your public page": "Votre page publique",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "Partagez une photo, quelques mots sur vous, vos liens et vos publications sur voi.ci/%@. Si vous le souhaitez, les visiteurs peuvent vous y envoyer des messages.",
   "Set up your page": "Configurer votre page",
-  "Own a .com? Claim the matching name": "Vous possédez un .com ? Réclamez le nom correspondant",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "Jusqu'au %@, un nom correspondant à un .com enregistré est réservé à la personne qui contrôle ce domaine.",
   "Claim your .com name": "Réclamer votre nom .com",
   "Unlocking…": "Déverrouillage…",
   "Status paused": "État en pause",
@@ -1449,7 +1447,6 @@
   "Issuer": "Émetteur",
   "Names covered": "Noms couverts",
   "You've proven you control %@.com, so the name %@ is held for you.": "Vous avez prouvé que vous contrôlez %@.com ; le nom %@ vous est donc réservé.",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "Vous avez prouvé que vous contrôlez %@.com ; le nom %@ vous est donc réservé. Passer votre compte à ce nom est un changement de nom unique à 20 $ : vos serveurs vous suivent.",
   "The dibs window opens on %@.": "La période de réservation ouvre le %@.",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "La période de réservation n'est pas ouverte : aucun nom n'est réservé aux titulaires d'un .com, et tout nom libre peut être acheté comme un changement de nom ordinaire.",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "Jusqu'au %@, un nom correspondant à un .com enregistré est réservé à la personne qui contrôle ce domaine. Saisissez le nom du .com que vous contrôlez.",
@@ -2371,7 +2368,6 @@
   "Have your passkey checked too": "Faire aussi vérifier votre clé d’accès",
   "Back up account key": "Sauvegarder la clé du compte",
   "Save an encrypted key file": "Enregistrer un fichier de clé chiffré",
-  "Own the .com? The matching name is held for you": "Vous possédez le .com ? Le nom correspondant vous est réservé",
   "Switch between your clouds": "Passer d’un cloud à l’autre",
   "Account": "Compte",
   "Trusted devices": "Appareils de confiance",
@@ -4306,5 +4302,11 @@
   "Import a voucher file": "Importer un fichier de bons",
   "This isn't a Flagship voucher file, or it was changed.": "Ce n’est pas un fichier de bons Flagship, ou il a été modifié.",
   "These vouchers aren't signed by a key Flagship accepts now.": "Ces bons ne sont pas signés par une clé que Flagship accepte actuellement.",
-  "This organization's balance can't hold that many vouchers.": "Le solde de l’organisation ne peut pas contenir autant de bons."
+  "This organization's balance can't hold that many vouchers.": "Le solde de l’organisation ne peut pas contenir autant de bons.",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "Nous ne trouvons pas encore le code. Les modifications DNS peuvent prendre quelques minutes ; touchez ensuite à nouveau Vérifier maintenant.",
+  "Another account has already proven it owns %@.": "Un autre compte a déjà prouvé qu'il possède %@.",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "Publiez ce code à l'un de ces deux endroits, puis touchez Vérifier maintenant. Il est lié à la clé de votre compte : personne d'autre ne peut l'utiliser. Les modifications DNS peuvent prendre quelques minutes.",
+  "You've proven you own %@. This name costs $20.": "Vous avez prouvé que %@ vous appartient. Ce nom coûte 20 $.",
+  "Prove you own %@": "Prouver que %@ vous appartient",
+  "Pay $20": "Payer 20 $"
 }

@@ -1047,8 +1047,6 @@
   "Your public page": "Sua página pública",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "Compartilhe uma foto, algumas palavras sobre você, seus links e publicações em voi.ci/%@. Se quiser, os visitantes podem enviar mensagens para você lá.",
   "Set up your page": "Configurar sua página",
-  "Own a .com? Claim the matching name": "Tem um .com? Reivindique o nome correspondente",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "Até %@, um nome que corresponde a um .com registrado fica reservado a quem controla esse domínio.",
   "Claim your .com name": "Reivindique seu nome .com",
   "Unlocking…": "Desbloqueando…",
   "Status paused": "Status em pausa",
@@ -1449,7 +1447,6 @@
   "Issuer": "Emissor",
   "Names covered": "Nomes cobertos",
   "You've proven you control %@.com, so the name %@ is held for you.": "Você provou que controla %@.com, então o nome %@ está reservado para você.",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "Você provou que controla %@.com, então o nome %@ está reservado para você. Mudar sua conta para ele é uma alteração de nome única de US$ 20; seus servidores vão junto.",
   "The dibs window opens on %@.": "A janela de prioridade abre em %@.",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "A janela de prioridade não está aberta, então nenhum nome é reservado para quem tem um .com: qualquer nome livre pode ser comprado como uma alteração de nome comum.",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "Até %@, um nome que corresponde a um .com registrado fica reservado a quem controla esse domínio. Digite o nome do .com que você controla.",
@@ -2371,7 +2368,6 @@
   "Have your passkey checked too": "Verificar também sua passkey",
   "Back up account key": "Fazer backup da chave da conta",
   "Save an encrypted key file": "Salvar um arquivo de chave criptografado",
-  "Own the .com? The matching name is held for you": "Tem o .com? O nome correspondente fica reservado para você",
   "Switch between your clouds": "Alternar entre suas nuvens",
   "Account": "Conta",
   "Trusted devices": "Dispositivos confiáveis",
@@ -4306,5 +4302,11 @@
   "Import a voucher file": "Importar um arquivo de vales",
   "This isn't a Flagship voucher file, or it was changed.": "Este não é um arquivo de vales do Flagship, ou foi alterado.",
   "These vouchers aren't signed by a key Flagship accepts now.": "Estes vales não estão assinados por uma chave que o Flagship aceita agora.",
-  "This organization's balance can't hold that many vouchers.": "O saldo da organização não comporta tantos vales."
+  "This organization's balance can't hold that many vouchers.": "O saldo da organização não comporta tantos vales.",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "Ainda não encontramos o código. Alterações de DNS podem levar alguns minutos; depois toque em Verificar agora de novo.",
+  "Another account has already proven it owns %@.": "Outra conta já provou que é dona de %@.",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "Publique este código em um destes dois lugares e depois toque em Verificar agora. Ele está vinculado à chave da sua conta, então ninguém mais pode usá-lo. Alterações de DNS podem levar alguns minutos.",
+  "You've proven you own %@. This name costs $20.": "Você provou que é dono de %@. Este nome custa US$ 20.",
+  "Prove you own %@": "Provar que você é dono de %@",
+  "Pay $20": "Pagar US$ 20"
 }

@@ -90,10 +90,15 @@ public struct DibsVerifyResult: Decodable, Equatable, Sendable {
     public let method: String?
 }
 
-/// `.com` refusals carry `{ error }`; surface that text as the message.
+/// `.com` refusals carry `{ error, code }`: `code` (`no-proof`, `proven-elsewhere`, `lookup-failed` …) picks the app's
+/// own sentence; `message` is `.com`'s English, the fallback.
 public struct DibsClientError: Error, Equatable, LocalizedError {
     public let status: Int
     public let message: String
+    public let code: String?
+    public init(status: Int, message: String, code: String? = nil) {
+        self.status = status; self.message = message; self.code = code
+    }
     public var errorDescription: String? { message }
 }
 
@@ -132,8 +137,8 @@ public final class LiveNameDibsClient: NameDibsClient, @unchecked Sendable {
         let (data, resp) = try await urlSession.gatedData(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let message = (try? JSONDecoder().decode([String: String].self, from: data))?["error"]
-            throw DibsClientError(status: status, message: message ?? String(localized: "HTTP \(status)"))
+            let body = try? JSONDecoder().decode([String: String].self, from: data)
+            throw DibsClientError(status: status, message: body?["error"] ?? String(localized: "HTTP \(status)"), code: body?["code"])
         }
         return try JSONDecoder().decode(Resp.self, from: data)
     }
@@ -147,6 +152,8 @@ public final class MockNameDibsClient: NameDibsClient, @unchecked Sendable {
     public var scriptedWindow = DibsWindow(configured: false, open: false, start: nil, end: nil)
     public var initiateError: DibsClientError?
     public var verifyError: DibsClientError?
+    /// The claim `initiate` answers with: already proven (a claim this account proved before).
+    public var initiateVerified = false
     public private(set) var initiates: [DibsInitiateBody] = []
     public private(set) var verifies: [DibsVerifyBody] = []
     public init() {}
@@ -161,7 +168,7 @@ public final class MockNameDibsClient: NameDibsClient, @unchecked Sendable {
         {"name":"\(name)","nonce":"\(String(repeating: "0", count: 63))1","challenge":"mock-challenge",
          "record":"flagship-claim:mock-challenge",
          "publishAt":{"dns":{"name":"_flagship-claim.\(name).com","type":"TXT"},"https":{"url":"https://\(name).com/.well-known/flagship-claim"}},
-         "expiresAt":0,"verified":false}
+         "expiresAt":0,"verified":\(initiateVerified)}
         """
         return try JSONDecoder().decode(DibsClaim.self, from: Data(json.utf8))
     }

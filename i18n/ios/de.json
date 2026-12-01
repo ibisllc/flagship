@@ -1047,8 +1047,6 @@
   "Your public page": "Deine öffentliche Seite",
   "Share a photo, a few words about you, your links and posts at voi.ci/%@. If you want, visitors can send you messages there.": "Teile ein Foto, ein paar Worte über dich, deine Links und Beiträge auf voi.ci/%@. Wenn du möchtest, können dir Besucher dort Nachrichten schreiben.",
   "Set up your page": "Deine Seite einrichten",
-  "Own a .com? Claim the matching name": "Besitzt du eine .com? Sichere dir den passenden Namen",
-  "Until %@, a name that matches a registered .com is held for whoever controls that domain.": "Bis zum %@ ist ein Name, der zu einer registrierten .com passt, für die Person reserviert, die diese Domain kontrolliert.",
   "Claim your .com name": "Deinen .com-Namen sichern",
   "Unlocking…": "Wird entsperrt …",
   "Status paused": "Status pausiert",
@@ -1449,7 +1447,6 @@
   "Issuer": "Aussteller",
   "Names covered": "Abgedeckte Namen",
   "You've proven you control %@.com, so the name %@ is held for you.": "Du hast nachgewiesen, dass du %@.com kontrollierst, daher ist der Name %@ für dich reserviert.",
-  "You've proven you control %@.com, so the name %@ is held for you. Switching your account to it is a one-time $20 name change — your servers move with you.": "Du hast nachgewiesen, dass du %@.com kontrollierst, daher ist der Name %@ für dich reserviert. Dein Konto darauf umzustellen ist eine einmalige Namensänderung für 20 $ – deine Server ziehen mit um.",
   "The dibs window opens on %@.": "Das Vorrangfenster öffnet am %@.",
   "The dibs window isn't open, so no names are held for .com holders — any free name can be bought as an ordinary name change.": "Das Vorrangfenster ist nicht geöffnet, daher sind keine Namen für .com-Inhaber reserviert – jeder freie Name kann als normale Namensänderung gekauft werden.",
   "Until %@, a name matching a registered .com is held for whoever controls that domain. Enter the name of the .com you control.": "Bis zum %@ ist ein Name, der zu einer registrierten .com passt, für die Person reserviert, die diese Domain kontrolliert. Gib den Namen der .com ein, die du kontrollierst.",
@@ -2371,7 +2368,6 @@
   "Have your passkey checked too": "Auch deinen Passkey prüfen lassen",
   "Back up account key": "Kontoschlüssel sichern",
   "Save an encrypted key file": "Eine verschlüsselte Schlüsseldatei speichern",
-  "Own the .com? The matching name is held for you": "Gehört dir die .com-Domain? Der passende Name ist für dich reserviert",
   "Switch between your clouds": "Zwischen deinen Clouds wechseln",
   "Account": "Konto",
   "Trusted devices": "Vertrauenswürdige Geräte",
@@ -4306,5 +4302,11 @@
   "Import a voucher file": "Gutscheindatei importieren",
   "This isn't a Flagship voucher file, or it was changed.": "Das ist keine Flagship-Gutscheindatei, oder sie wurde verändert.",
   "These vouchers aren't signed by a key Flagship accepts now.": "Diese Gutscheine sind nicht mit einem Schlüssel signiert, den Flagship derzeit annimmt.",
-  "This organization's balance can't hold that many vouchers.": "So viele Gutscheine passen nicht in das Guthaben der Organisation."
+  "This organization's balance can't hold that many vouchers.": "So viele Gutscheine passen nicht in das Guthaben der Organisation.",
+  "We couldn't find the code yet. DNS changes can take a few minutes, then tap Check now again.": "Wir haben den Code noch nicht gefunden. DNS-Änderungen können ein paar Minuten dauern. Tippe dann erneut auf Jetzt prüfen.",
+  "Another account has already proven it owns %@.": "Ein anderes Konto hat bereits nachgewiesen, dass ihm %@ gehört.",
+  "Publish this code in one of these two places, then tap Check now. It's tied to your account's key, so nobody else can use it. DNS changes can take a few minutes.": "Veröffentliche diesen Code an einer dieser beiden Stellen und tippe dann auf Jetzt prüfen. Er ist an den Schlüssel deines Kontos gebunden, niemand sonst kann ihn verwenden. DNS-Änderungen können ein paar Minuten dauern.",
+  "You've proven you own %@. This name costs $20.": "Du hast nachgewiesen, dass dir %@ gehört. Dieser Name kostet 20 $.",
+  "Prove you own %@": "Nachweisen, dass dir %@ gehört",
+  "Pay $20": "20 $ bezahlen"
 }
