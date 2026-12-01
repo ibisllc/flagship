@@ -199,6 +199,10 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0169",
   // voi.ci comments and reposts.
   "0170",
+  // Flagship Vault.
+  "0171",
+  // Community OHTTP relays, their checks and the signed list (docs/outbound-proxy.md "Community relays").
+  "0172",
 ];
 
 export interface SchemaStatusDeps {

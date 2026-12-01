@@ -10,7 +10,7 @@
 
 import { handleVaultRoute, isVaultPath, vaultIncludedKeys, vaultOn, vaultRedeemDeps, type VaultEnv } from "./vaultRoutes.js";
 import { appRunningCheck } from "./voiciNamesCron.js";
-import { ohttpPublicConfig } from "./ohttpRoutes.js";
+import { ohttpPublicConfigWithCommunity } from "./ohttpRoutes.js";
 import {
   authorizeAdmin,
   handleSchemaStatus,
@@ -414,6 +414,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   OHTTP_RELAY_OPERATOR?: string;
   OHTTP_RELAY_INTERIM?: string;
   OHTTP_RELAYS?: string;
+  /** Community relays (ohttpCommunity.ts): "off" (default), "register" or "on". */
+  OHTTP_COMMUNITY?: string;
   /** CODE_LENGTH for newly minted voi.ci codes (docs/voici-namespace-spec.md D3): 6 by default, can only grow. */
   VOICI_CODE_LENGTH?: string;
   /**
@@ -4113,7 +4115,7 @@ export async function tryControlPlane(
           keys: voucherKeys,
           testIssue,
           rails: railsSummary(rails),
-          ohttp: ohttpPublicConfig(env, env.CONTROL_APEX ?? "flagshipserver.com"),
+          ohttp: await ohttpPublicConfigWithCommunity(env, env.CONTROL_APEX ?? "flagshipserver.com"),
           ...(vaultOn(env) ? { vaultKeys: vaultIncludedPublicKeys(vaultIncludedKeys(env), Date.now()) } : {}),
         }),
       );

@@ -17,6 +17,7 @@ import {
   OHTTP_KEYS_MEDIA_TYPE,
   OHTTP_RESPONSE_MEDIA_TYPE,
   OhttpError,
+  OHTTP_RELAY_CANARY_HEADER,
   type OhttpGatewayKey,
 } from "@flagship/protocol";
 
@@ -24,6 +25,18 @@ export const OHTTP_GATEWAY_PATH = "/api/ohttp/gateway";
 export const OHTTP_KEYS_PATH = "/.well-known/ohttp-keys";
 export const OHTTP_PROBE_PATH = "/api/ohttp/probe";
 const MAX_ENCAPSULATED = 64 * 1024;
+/**
+ * Set by the gateway on the inner request it dispatches (never by a client: dropped from the inner headers): "1" when
+ * the relay passed on caller headers (our canary, `forwarded`, `x-real-ip`, or a second `x-forwarded-for` entry).
+ * The probe echoes it, so `.com`'s community relay check sees a relay that leaks (docs "Community relays" 2).
+ */
+export const OHTTP_OUTER_LEAK_HEADER = "x-flagship-ohttp-outer-leak";
+
+/** Did the relay pass on what its caller sent? Cloudflare adds one `x-forwarded-for` entry itself. */
+export function relayLeaksCallerHeaders(h: Headers): boolean {
+  if (h.has(OHTTP_RELAY_CANARY_HEADER) || h.has("forwarded") || h.has("x-real-ip")) return true;
+  return (h.get("x-forwarded-for") ?? "").includes(",");
+}
 
 /** Parse `OHTTP_GATEWAY_KEYS`: `<keyId>:<64 hex X25519 private key>[,…]`, current key first. */
 export function ohttpGatewayKeysFromEnv(raw: string | undefined | null): OhttpGatewayKey[] {
@@ -79,7 +92,7 @@ export function isOhttpTargetAllowed(method: string, authority: string, path: st
 /** Headers a client may not set on the inner request (hop-by-hop, ours, Cloudflare's). */
 function innerHeaderAllowed(name: string): boolean {
   const n = name.toLowerCase();
-  if (["host", "connection", "content-length", "transfer-encoding", "upgrade", "x-flagship-relay-fallback", "x-flagship-effective-host"].includes(n)) return false;
+  if (["host", "connection", "content-length", "transfer-encoding", "upgrade", "x-flagship-relay-fallback", "x-flagship-effective-host", OHTTP_OUTER_LEAK_HEADER, OHTTP_RELAY_CANARY_HEADER].includes(n)) return false;
   if (n.startsWith("cf-") || n.startsWith("x-forwarded") || n === "forwarded" || n === "x-real-ip" || n === "true-client-ip") return false;
   return true;
 }
@@ -145,6 +158,7 @@ export async function handleOhttpGateway(request: Request, deps: OhttpGatewayDep
 
   const headers = new Headers();
   for (const [n, v] of inner.headers) if (innerHeaderAllowed(n)) headers.append(n, v);
+  if (relayLeaksCallerHeaders(request.headers)) headers.set(OHTTP_OUTER_LEAK_HEADER, "1");
   const req = new Request(`https://${inner.authority.toLowerCase()}${inner.path}`, {
     method,
     headers,

@@ -255,6 +255,8 @@ export type RateLimitEndpoint =
   // Vulnerability reports from the website form (securityReports.ts): anonymous, the address counted here and never
   // stored; one shared daily cap so a flood from many addresses cannot fill D1 (the page keeps the email fallback).
   | "security-report"
+  // A volunteer's community OHTTP relay registration (ohttpCommunity.ts), per address.
+  | "ohttp-relay-register"
   // voi.ci pages and the Messages mailbox (voiciRoutes.ts; §9.4). Charged by voiciRoutes itself, not endpointFor:
   // sends per address (owner replies included); new conversations into one page (subject = pageId); publishes and
   // piece uploads per address and per account (subject = username; the 50 MiB a day is counted in D1); a browser's
@@ -650,6 +652,10 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   "abuse-report": [{ axis: "ip", limit: 10, windowSec: 3600 }],
   "abuse-notices": [{ axis: "ip", limit: 600, windowSec: 3600 }],
   "abuse-notice-done": [{ axis: "ip", limit: 30, windowSec: 3600 }],
+  "ohttp-relay-register": [
+    { axis: "ip", limit: 2, windowSec: 60 },
+    { axis: "ip", limit: 5, windowSec: 86_400 },
+  ],
   "security-report": [
     { axis: "ip", limit: 5, windowSec: 3600 },
     { axis: "subject", limit: SECURITY_REPORTS_PER_DAY, windowSec: 86_400 },
@@ -976,6 +982,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && pathname === "/api/voici/reports") return "voici-report";
   if (m === "POST" && pathname === "/api/abuse/reports") return "abuse-report";
   if (m === "POST" && pathname === "/api/security/report") return "security-report";
+  if (m === "POST" && pathname === "/api/ohttp/relays/register") return "ohttp-relay-register";
   if (m === "GET" && /^\/api\/users\/[^/]+\/abuse-notices$/.test(pathname)) return "abuse-notices";
   if (m === "POST" && /^\/api\/users\/[^/]+\/abuse-notices\/[0-9a-f]{32}\/done$/.test(pathname)) return "abuse-notice-done";
   if (m === "POST" && pathname === "/api/account/name-change") return "name-dibs";

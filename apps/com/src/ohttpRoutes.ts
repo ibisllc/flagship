@@ -6,6 +6,7 @@
  */
 import {
   handleOhttpGateway,
+  OHTTP_OUTER_LEAK_HEADER,
   ohttpGatewayKeysFromEnv,
   ohttpKeysResponse,
   OHTTP_GATEWAY_PATH,
@@ -25,8 +26,9 @@ import {
   type OhttpRelay,
 } from "@flagship/protocol";
 import { D1Storage, type D1Database } from "@flagship/storage";
+import { communityListForConfig, type OhttpCommunityEnv } from "./ohttpCommunity.js";
 
-export interface OhttpEnv {
+export interface OhttpEnv extends OhttpCommunityEnv {
   DB?: D1Database;
   /** Worker secret: `<keyId>:<64 hex X25519 private key>[,…]`, current key first. */
   OHTTP_GATEWAY_KEYS?: string;
@@ -61,6 +63,14 @@ export function ohttpPublicConfig(env: OhttpEnv, apex: string): OhttpPublicConfi
   return { v: 1, keyConfigHex, relays: ohttpRelaysFromEnv(env, apex) };
 }
 
+/** The public config plus `.com`'s CA-signed community list when one is current (docs "Community relays"). */
+export async function ohttpPublicConfigWithCommunity(env: OhttpEnv, apex: string): Promise<OhttpPublicConfig> {
+  const base = ohttpPublicConfig(env, apex);
+  if (!base.keyConfigHex) return base;
+  const community = await communityListForConfig(env);
+  return community ? { ...base, community } : base;
+}
+
 /** Every relay as boxes and the probe see them: URL and our current gateway key. */
 export function relaysFromEnv(env: OhttpEnv, apex: string): OhttpRelay[] {
   const c = ohttpPublicConfig(env, apex);
@@ -90,7 +100,7 @@ export async function tryOhttp(
 ): Promise<Response | null> {
   if (url.hostname !== hosts.apex) return null;
   if (url.pathname === OHTTP_CONFIG_PATH && request.method === "GET") {
-    return new Response(JSON.stringify(ohttpPublicConfig(env, hosts.apex)), {
+    return new Response(JSON.stringify(await ohttpPublicConfigWithCommunity(env, hosts.apex)), {
       status: 200,
       headers: {
         "content-type": "application/json",
@@ -104,7 +114,10 @@ export async function tryOhttp(
     return ohttpKeysResponse(ohttpGatewayKeysFromEnv(env.OHTTP_GATEWAY_KEYS));
   }
   if (url.pathname === OHTTP_PROBE_PATH && request.method === "GET") {
-    return new Response(JSON.stringify({ ok: true }), {
+    // A community relay check (ohttpCommunity.ts) sends a nonce and reads whether the relay passed on caller headers.
+    const n = url.searchParams.get("n");
+    const probe = n && /^[0-9a-f]{32}$/.test(n) ? { ok: true, n, leak: request.headers.get(OHTTP_OUTER_LEAK_HEADER) === "1" } : { ok: true };
+    return new Response(JSON.stringify(probe), {
       status: 200,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });

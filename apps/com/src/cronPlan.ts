@@ -58,6 +58,7 @@ export type CronJobId =
   | "prune-update-receipts"
   | "prune-box-claim-mailbox"
   | "relay-probe"
+  | "ohttp-community"
   | "direct-names"
   | "vault-sweep";
 
@@ -92,6 +93,9 @@ const MINOR_GROUPS: CronJobId[][] = [
   // pieces no index has listed for 30 days, mail past 180 days, old drafts and revocations, abuse counters, and the
   // calls' expired rows (voiciRoutes.ts; the calls' seven deletes are one batch).
   ["voici-names", "voici-gc"],
+  // Community OHTTP relays (ohttpCommunity.ts): COMMUNITY_CHECKS_PER_RUN relays checked (two fetches, a D1 write and,
+  // once a day each, three DNS lookups), then the list re-signed. Nothing while OHTTP_COMMUNITY is off.
+  ["ohttp-community"],
 ];
 
 export function cronPlan(cron: string, scheduledTime: number): CronPlan {

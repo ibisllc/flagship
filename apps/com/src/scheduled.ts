@@ -52,6 +52,7 @@ import { pruneTotpOutcomeLog } from "./totpOutcomeLog.js";
 import { pruneOutboundDaily } from "./outboundHosts.js";
 import { protectedAccountsFrom } from "./prodReap.js";
 import { runRelayProbeCron, type OhttpEnv } from "./ohttpRoutes.js";
+import { runOhttpCommunityCron } from "./ohttpCommunity.js";
 import type { AdapterBucketLike } from "./adapterIndex.js";
 import { runVoiciGcCron } from "./voiciRoutes.js";
 import { runIssuanceSweep, type IssuanceEnv } from "./certificateIssuance.js";
@@ -190,6 +191,8 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return env.DB ? new D1Storage(env.DB).boxClaims.sweep(now.getTime()) : null;
     case "relay-probe":
       return runRelayProbeCron(env, now, { apex: env.CONTROL_APEX ?? "flagshipserver.com" });
+    case "ohttp-community":
+      return runOhttpCommunityCron(env, now);
     case "direct-names":
       return env.DB ? runDirectNamesCron(env, new D1Storage(env.DB)) : null;
     case "vault-sweep":

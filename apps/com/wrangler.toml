@@ -408,6 +408,9 @@ STUDIO_PIPE_MIN = "2"
 # Never Cloudflare: the relay must not be the same operator as the gateway. A relay added here also goes into
 # OHTTP_RELAY_ORIGINS in src/securityHeaders.ts.
 OHTTP_RELAYS = '[{"url":"https://relay.oblivious.network/flagship","operator":"Oblivious Network","interim":false}]'
+# Community relays run by volunteers (docs/outbound-proxy.md "Community relays"): "off", "register" (registration and
+# health checks, no list served) or "on" (the CA-signed list goes out in /api/ohttp/config).
+OHTTP_COMMUNITY = "off"
 # voi.ci links go to the canonical address (<label>.<user>.flagship.services) once "1".
 # Turn on only after the gym group named-links proves it reaches a running instance.
 # VOICI_CANONICAL = "1"

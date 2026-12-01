@@ -42,6 +42,7 @@
     "totp-outcomes": "node scripts/totp-outcome-report.mjs",
     "canary": "tsx scripts/canary.ts",
     "outbound-hosts": "node scripts/outbound-hosts.mjs",
+    "ohttp-relays": "node scripts/ohttp-relays.mjs",
     "voici-abuse": "node scripts/voici-abuse.mjs",
     "abuse": "node scripts/abuse-cases.mjs",
     "abuse-key": "node scripts/abuse-key.mjs",

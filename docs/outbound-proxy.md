@@ -820,8 +820,8 @@ both halves for every request.
    - At most **40 relays** listed in total.
    - **New relays weigh little:** a relay is listed after 1 day healthy, at
      weight 1. It reaches weight 3 after 7 days and weight 10 after 30 days.
-   - Registration has its own rate limit (`ohttp-relay-register`: 5 a day per
-     address, 3 a day per operator key).
+   - Registration has its own rate limit (`ohttp-relay-register`: 2 a minute
+     and 5 a day per address); the per-key cap above bounds a key.
    - **The owner can pause or ban.** Pause is reversible. A ban on a relay, or
      on an operator key, covers every relay of that key and refuses its new
      registrations.

@@ -38,6 +38,7 @@ import { endpointRelays, handleRelayAdmin, RELAY_ADMIN_PATH } from "./relayDirec
 import { handleRelayBlessing, RELAY_BLESSING_PATH } from "./relayBlessing.js";
 import { relayMeshOn, type RelayFeedBucket } from "./relayFeed.js";
 import { noteRelayFallback, privateRelayForStatus, tryOhttp, type OhttpEnv } from "./ohttpRoutes.js";
+import { tryOhttpCommunity } from "./ohttpCommunity.js";
 import {
   handleAdapterIndex,
   isAdapterIndexPath,
@@ -1066,6 +1067,12 @@ async function routeImpl(
       ...(subject ? { subject } : {}),
     }, ctx);
     if (rl.limited) return rateLimitedResponse(rl);
+  }
+
+  // Community OHTTP relays: registration (metered above), a relay's status, the owner's admin (ohttpCommunity.ts).
+  if (url.hostname === apexHost(env)) {
+    const res = await tryOhttpCommunity(buffered, url, env);
+    if (res) return res;
   }
 
   // voi.ci Messages attestations, reports and the owner's abuse tools (voiciAbuseRoutes.ts; metered above).
