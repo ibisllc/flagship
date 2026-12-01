@@ -13,10 +13,10 @@ import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1
 import { memoryRateLimits } from "../../../apps/com/test/rateLimitFakes.js";
 // @ts-expect-error the kit is plain JavaScript
 import { createRelay, relayConfigFromEnv } from "../../../infra/ohttp-relay/relay.mjs";
-import { ohttpCommunityFlow } from "../lib/ohttpCommunityFlow.js";
+import { ohttpCommunityFlow, servedCaKey } from "../lib/ohttpCommunityFlow.js";
 import { RELEASE_05_GROUPS } from "../groups/release05/index.js";
 import { GROUPS } from "../groups/index.js";
-import { ohttpCommunity } from "../groups/release05/ohttpCommunity.js";
+import { GYM_COMMUNITY_RELAY_URL, ohttpCommunity, standingRelay } from "../groups/release05/ohttpCommunity.js";
 
 const APEX = "gym.flagshipserver.com";
 const GATEWAY = `https://${APEX}/api/ohttp/gateway`;
@@ -89,6 +89,15 @@ describe("community relay flow (the ohttp-community gym group)", () => {
     expect(await flow.inList()).toBe("1 relay(s), this one at weight 1");
     expect(await flow.stickyPick()).toMatch(/^stable within the epoch; picked by a client/);
     expect(await flow.ban()).toMatch(/^banned; registering again 403 operator-banned/);
+    // The ban re-signs the list at once (the group reads it straight after).
+    expect(await flow.goneFromList()).toBe("the list (0 relays) leaves it out");
+    // The next run with the same standing relay lifts the ban first, then registers again.
+    expect(await flow.unbanForRun()).toBe("the operator may register again");
+    expect(await flow.register()).toMatch(/registered .* \(pending\)/);
+    // A Worker without the gym-only on-demand route: the group falls back to the cron.
+    expect(await flow.checkNow()).toBeNull();
+    // The CA key the gym Worker serves is the list's signer.
+    expect(await servedCaKey(`https://${APEX}`, fetchImpl)).toBe(CA_PUB);
     t += 2 * 3_600_000;
     vi.setSystemTime(t);
     await runOhttpCommunityCron(env, new Date(t), world as never);
@@ -99,5 +108,15 @@ describe("community relay flow (the ohttp-community gym group)", () => {
     expect(RELEASE_05_GROUPS).toContain(ohttpCommunity);
     expect(GROUPS.filter((g) => g.name === "ohttp-community")).toHaveLength(1);
     expect(ohttpCommunity.needs).toEqual([]);
+  });
+
+  it("uses the gym's standing relay when its operator key is at hand, else the kit in process", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gym-community-key-"));
+    const file = join(dir, "k");
+    writeFileSync(file, `${SEED.toUpperCase()}\n`);
+    expect(standingRelay({ GYM_COMMUNITY_RELAY_KEY_FILE: file })).toEqual({ url: GYM_COMMUNITY_RELAY_URL, seed: SEED });
+    expect(standingRelay({ GYM_COMMUNITY_RELAY_KEY: SEED, GYM_COMMUNITY_RELAY_URL: PUBLIC })).toEqual({ url: PUBLIC, seed: SEED });
+    expect(standingRelay({ GYM_COMMUNITY_RELAY_KEY_FILE: join(dir, "missing") })).toBeNull();
+    expect(standingRelay({ GYM_COMMUNITY_RELAY_KEY: "not-hex" , GYM_COMMUNITY_RELAY_KEY_FILE: join(dir, "missing") })).toBeNull();
   });
 });

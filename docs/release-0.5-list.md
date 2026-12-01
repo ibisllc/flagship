@@ -500,9 +500,12 @@ over once "let's start 0.5" is said.
   drives the webapp's library.
 - Live gym groups for the release round (2026-12-01, `tools/live-e2e/groups/release05/`; built and green offline, not
   run): `strict-pq`, `key-rotation`, `overlay`, `vault-cluster`, `ohttp-community`, `org-trust`. The gym relays answer
-  the STUN echo on UDP 3478/3479 (`fly.gym*.toml`; redeploy the gym relays before the run). What each still needs from
-  the gym (a vault bucket, a public community relay, the 3-day admin-key wait, the harness's PQ channel and re-key
-  client) is written at the top of each group and comes back as a SKIP naming it.
+  the STUN echo on UDP 3478/3479 (`fly.gym*.toml`; redeploy the gym relays before the run). 2026-12-01 (S2b): the
+  harness now plays the phone's PQ channel and hybrid deposits (strict-pq, which also takes `home3` and retires it with
+  a hybrid decommission), the per-server re-keys and the share/app-id rollovers (key-rotation); the gym-only seams
+  (vault on, community relay checked on demand and listed after one pass, a one-minute admin-key wait) are on
+  `gym-0.5`. Owner steps before the round (vault bucket and secrets, the standing community relay on Fly):
+  `docs/runbooks/gym-test-env.md` "0.5 gym groups: one-time setup".
 
 ## Carried over from 0.4
 

@@ -106,6 +106,20 @@ describe("gym-relays.sh", () => {
     expect(r.out).toContain("no machine to start");
   });
 
+  it("starts and stops the standing community relay when it is deployed, and skips it quietly when not", () => {
+    const absent = run(["on"]);
+    expect(absent.code, absent.out).toBe(0);
+    expect(absent.calls).not.toContain("flagship-services-gym-ohttp-community");
+    fixture("flagship-services-gym-ohttp-community", [machine("ccc", "stopped", false)]);
+    const on = run(["on"]);
+    expect(on.code, on.out).toBe(0);
+    expect(on.calls).toContain("machine start ccc -a flagship-services-gym-ohttp-community");
+    fixture("flagship-services-gym-ohttp-community", [machine("ccc", "started", false)]);
+    expect(run(["off"]).calls).toContain("machine wait ccc -a flagship-services-gym-ohttp-community --state stopped");
+    // An optional app outside the gym is refused like any other.
+    expect(run(["off"], { GYM_RELAY_OPTIONAL_APPS: "flagship-services" }).code).toBe(2);
+  });
+
   it("dry-run calls nothing", () => {
     for (const cmd of ["on", "off"]) {
       const r = run([cmd, "--dry-run"]);

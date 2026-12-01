@@ -6,7 +6,8 @@
 // lists the copy it holds, and the copy downloads from home2 in pieces byte for byte equal to what home saved (the
 // `.flagship` file a restore imports; the import itself is the backups group's).
 //
-// Vault (only while the gym Worker has VAULT = "on" and a bucket in VAULT_S3_*; else a SKIP naming exactly that): the
+// Vault (only while the gym Worker has VAULT = "on" and its R2 bucket's S3 settings, docs/runbooks/gym-test-env.md
+// "0.5 gym groups: one-time setup"; else a SKIP naming exactly what is missing): the
 // admin device opens the account's vault, pays one block with gym vouchers, a writer key the harness holds uploads and
 // downloads 64 MiB through presigned URLs (lib/vaultFlow.ts, offline twin tests/vaultCluster.test.ts); then home's own
 // writer key is let write home's slot, the policy adds the vault, a new backup goes up by itself, and the copy in the
@@ -127,7 +128,7 @@ export const vaultCluster: Group = {
         try {
           return await flow.open();
         } catch (e) {
-          if ((e as { off?: boolean }).off) throw new SkipError(`${(e as Error).message}: the vault needs an S3-compatible bucket on the gym Worker (an R2 bucket works): VAULT = "on", VAULT_S3_ENDPOINT/BUCKET/REGION/STYLE and the secrets VAULT_S3_ACCESS_KEY_ID/SECRET_ACCESS_KEY; presign and quota are covered offline`);
+          if ((e as { off?: boolean }).off) throw new SkipError(`${(e as Error).message}: the gym Worker's vault is off: VAULT = "on" with the R2 bucket flagship-vault-gym (gym-0.5 branch's wrangler.gym.toml) needs the secrets VAULT_S3_ENDPOINT, VAULT_S3_ACCESS_KEY_ID, VAULT_S3_SECRET_ACCESS_KEY and VAULT_INCLUDED_KEYS on flagship-com-gym (docs/runbooks/gym-test-env.md "0.5 gym groups: one-time setup"); presign and quota are covered offline`);
           throw e;
         }
       });

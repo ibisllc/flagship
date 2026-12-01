@@ -10,6 +10,8 @@ import { route, type RouteEnv } from "../../../apps/com/src/route.js";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { memoryRateLimits } from "../../../apps/com/test/rateLimitFakes.js";
 import { strictPqFlow } from "../lib/strictPqFlow.js";
+import { accountReadHeadersVia } from "../lib/strictPqTestSupport.js";
+import { bindingWire, hybridKeyFor } from "../lib/pqPhone.js";
 import { RELEASE_05_GROUPS } from "../groups/release05/index.js";
 import { GROUPS } from "../groups/index.js";
 import { strictPq } from "../groups/release05/strictPq.js";
@@ -19,8 +21,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const kp = (seed: Uint8Array) => ({ privateKey: seed, publicKey: ed25519.getPublicKey(seed) });
 const DEVICE_ID = `${"0".repeat(31)}1`;
 
-describe("strict by default on .com (the strict-pq gym group's account half)", () => {
-  it("readiness, the default strict change hybrid by the admin root, classical refused, leaving strict", async () => {
+async function realAccount() {
     const env = {
       SERVICES_BASE_URL: "https://gym.flagship.services",
       CONTROL_APEX: APEX,
@@ -56,8 +57,12 @@ describe("strict by default on .com (the strict-pq gym group's account half)", (
       body: JSON.stringify({ grant: { ...g, devicePubKey: hex(device.publicKey) }, signature: hex(signDeviceCapabilityGrant(g, root)) }),
     });
     const gt = await grant.text(); if (grant.status !== 200) throw new Error(gt);
-    // A real account reads with its account key's read token.
-    const { accountReadHeadersVia } = await import("../lib/strictPqTestSupport.js");
+  return { f, username, irk, root, device };
+}
+
+describe("strict by default on .com (the strict-pq gym group's account half)", () => {
+  it("readiness, the default strict change hybrid by the admin root, classical refused, leaving strict", async () => {
+    const { f, username, irk, root, device } = await realAccount();
     const flow = strictPqFlow({ control: `https://${APEX}`, controlApex: APEX, username, irkSeed: irk.privateKey, adminRootSeed: root.privateKey, fetchImpl: f, readHeaders: () => accountReadHeadersVia(f, APEX, username, irk) });
     const scope = { kind: "device" as const, id: DEVICE_ID };
 
@@ -73,10 +78,22 @@ describe("strict by default on .com (the strict-pq gym group's account half)", (
     await expect(flow.goStrict(scope, [])).rejects.toThrow(/not eligible for the default/);
   });
 
-  it("is registered once, late, on home only", () => {
+  it("an admin root .com already holds a binding for (a demo account's, derived at provisioning) binds again under that key only", async () => {
+    const { f, username, irk, root } = await realAccount();
+    const mldsa = new Uint8Array(randomBytes(32));
+    const put = await f(`https://${APEX}/api/accounts/${username}/pq-key-bindings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(bindingWire("admin-root", username, hybridKeyFor(root.privateKey, mldsa))) });
+    expect(put.status).toBe(200);
+    const opts = { control: `https://${APEX}`, controlApex: APEX, username, irkSeed: irk.privateKey, adminRootSeed: root.privateKey, fetchImpl: f, readHeaders: () => accountReadHeadersVia(f, APEX, username, irk) };
+    await expect(strictPqFlow(opts).bindRoots()).rejects.toThrow(/admin-root binding .*HTTP 409/);
+    const flow = strictPqFlow({ ...opts, adminRootMldsaSeed: mldsa });
+    expect(await flow.bindRoots()).toBe("admin root and account key bound");
+    expect(hex(flow.adminRootHybrid.publicKey.subarray(32))).toBe(hex(hybridKeyFor(root.privateKey, mldsa).publicKey.subarray(32)));
+  });
+
+  it("is registered once, late, on home and home3", () => {
     expect(RELEASE_05_GROUPS).toContain(strictPq);
     expect(GROUPS.filter((g) => g.name === "strict-pq")).toHaveLength(1);
-    expect(strictPq.needs).toEqual(["A1"]);
+    expect(strictPq.needs).toEqual(["A1", "A3"]);
     expect(strictPq.parallel).toBe(false);
   });
 });

@@ -45,7 +45,7 @@ type Json = { status: number; body: any };
 export function ohttpCommunityFlow(o: OhttpCommunityFlowOptions) {
   const f = o.fetchImpl ?? ((...a) => fetch(...a));
   const rf = o.relayFetch ?? f;
-  const now = o.now ?? Date.now;
+  const now = o.now ?? (() => Date.now());
   const base = o.control.replace(/\/+$/, "");
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Json> => {
     const r = await f(`${base}${path}`, {
@@ -77,6 +77,29 @@ export function ohttpCommunityFlow(o: OhttpCommunityFlowOptions) {
 
   return {
     relayId,
+
+    /**
+     * Before a run with the gym's standing relay: the last run banned its operator as its clean-up, so lift that (the
+     * relay comes back as pending, its streak cleared). Harmless when nothing is banned.
+     */
+    async unbanForRun(): Promise<string> {
+      const r = await admin({ op: "unban", operatorKey });
+      if (r.status !== 200) throw new Error(`unban: HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
+      return "the operator may register again";
+    },
+
+    /**
+     * `.com`'s check now, instead of at the odd-hour cron: the gym Worker's gym-only `POST /api/gym/ohttp-community/check`
+     * runs the same cron job (check, then re-sign the list). Null when the Worker has no such route (not the gym-0.5
+     * branch), so the caller falls back to waiting for the cron.
+     */
+    async checkNow(): Promise<{ checked: number; listed: number | null } | null> {
+      const r = await call("POST", "/api/gym/ohttp-community/check", {}, { "x-admin-secret": o.adminSecret });
+      // No such route: a 404, or the control plane's catch-all handing the path to the services host.
+      if (r.status === 404 || r.status === 502) return null;
+      if (r.status !== 200) throw new Error(`the on-demand check: HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
+      return r.body as { checked: number; listed: number | null };
+    },
     operatorKey,
 
     /** The stand-in relay answers a fresh challenge, signed by its operator key, naming this `.com`'s gateway. */
@@ -167,4 +190,12 @@ export function ohttpCommunityFlow(o: OhttpCommunityFlowOptions) {
       return `the list (${l.length} relays) leaves it out`;
     },
   };
+}
+
+/** The online CA key the control plane serves (`GET /api/ca/cert`): the list's signer, when no key is given. */
+export async function servedCaKey(control: string, f: typeof fetch = fetch): Promise<string | null> {
+  const r = await f(`${control.replace(/\/+$/, "")}/api/ca/cert`, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const k = String(((await r.json().catch(() => ({}))) as { pubKey?: string }).pubKey ?? "").toLowerCase();
+  return /^[0-9a-f]{64}$/.test(k) ? k : null;
 }

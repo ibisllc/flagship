@@ -38,6 +38,9 @@ export interface StrictPqFlowOptions {
   /** Seeds (32 bytes): the account key (IRK) and the pinned admin root. */
   irkSeed: Uint8Array;
   adminRootSeed: Uint8Array;
+  /** The admin root's ML-DSA seed when `.com` already holds its binding (a demo account's is derived at provisioning,
+   *  `deriveDemoAdminRootMldsaSeed`; the first ML-DSA key per Ed25519 key wins). Absent: a fresh one, bound here. */
+  adminRootMldsaSeed?: Uint8Array;
   /** Headers that read the account (a read token for a real account; none for a demo one). */
   readHeaders?: () => Promise<Record<string, string>>;
   fetchImpl?: typeof fetch;
@@ -48,7 +51,7 @@ type Json = { status: number; body: any };
 
 export function strictPqFlow(o: StrictPqFlowOptions) {
   const f = o.fetchImpl ?? ((...a) => fetch(...a));
-  const now = o.now ?? Date.now;
+  const now = o.now ?? (() => Date.now());
   const base = o.control.replace(/\/+$/, "");
   const u = o.username.toLowerCase();
   const call = async (method: string, path: string, body?: unknown, read = false): Promise<Json> => {
@@ -71,7 +74,7 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
   const irkPub = hex(ed25519.getPublicKey(o.irkSeed));
   const hybridKey = (edSeed: Uint8Array) => hybridSigKeygen(edSeed, new Uint8Array(randomBytes(32)));
   const hybrid = (edSeed: Uint8Array) => hybridKey(edSeed).secretKey;
-  const root = hybridKey(o.adminRootSeed);
+  const root = o.adminRootMldsaSeed ? hybridSigKeygen(o.adminRootSeed, o.adminRootMldsaSeed) : hybridKey(o.adminRootSeed);
   const irk = hybridKey(o.irkSeed);
   const rootSecret = root.secretKey;
   const irkSecret = irk.secretKey;
@@ -86,6 +89,8 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
 
   return {
     passkey,
+    /** The admin root's hybrid key (Ed25519 seed ‖ ML-DSA seed), for the hybrid halves of deposits. */
+    adminRootHybrid: root,
 
     /** A signed (v2) recovery record whose passkey key `.com` keeps: under strict only the passkey path releases it. */
     async recoveryWithPasskey(extra: Partial<RecoveryRecordV2> = {}, body: Record<string, unknown> = {}): Promise<string> {
@@ -129,14 +134,16 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
     async bindRoots(): Promise<string> {
       for (const [role, k, pub] of [["admin-root", root, rootPub], ["account-irk", irk, irkPub]] as const) {
         const r = await call("PUT", `/api/accounts/${u}/pq-key-bindings`, binding(role, u, k));
+        // A demo account's admin root was bound at provisioning under the same derived key: the same binding again.
+        if (r.status === 409 && role === "admin-root" && o.adminRootMldsaSeed) continue;
         if (r.status !== 200 && r.status !== 201) throw new Error(`${role} binding for ${pub.slice(0, 8)}: HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
       }
       return "admin root and account key bound";
     },
 
     /** A device bound to a fresh ML-DSA key (a device scope's own evidence). */
-    async bindDevice(deviceId: string, deviceSeed: Uint8Array): Promise<void> {
-      want(await call("PUT", `/api/accounts/${u}/pq-key-bindings`, binding("device", deviceId, hybridKey(deviceSeed))), 200, "device binding");
+    async bindDevice(deviceId: string, deviceSeed: Uint8Array, key = hybridKey(deviceSeed)): Promise<void> {
+      want(await call("PUT", `/api/accounts/${u}/pq-key-bindings`, binding("device", deviceId, key)), 200, "device binding");
     },
 
     /** A companion on every live grant without one, by the root that signed it (pq-suites.md §21.2). */
