@@ -1,0 +1,658 @@
+{
+  "description": "Community OHTTP relays (docs/outbound-proxy.md \"Community relays\"). Keys are Ed25519 seeds of a repeated byte.",
+  "controlApex": "flagshipserver.com",
+  "operator": {
+    "seedHex": "1111111111111111111111111111111111111111111111111111111111111111",
+    "publicKey": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+  },
+  "ca": {
+    "seedHex": "2222222222222222222222222222222222222222222222222222222222222222",
+    "publicKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+  },
+  "registration": {
+    "fields": {
+      "url": "https://relay.example.org/ohttp",
+      "operatorKey": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "contact": "ops@example.org",
+      "policy": "flagship/ohttp-relay-policy/v1",
+      "issuedAt": 1764460800000
+    },
+    "bytes": "flagship/ohttp-relay-register/v1|https://relay.example.org/ohttp|d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737|ops@example.org|flagship/ohttp-relay-policy/v1|1764460800000",
+    "sig": "ca1cd799f861f075c6c9cd37d144d480ce15b2abc5cd28b735832159337e0e561d12d1059b18e5ff8a6c8e4735d97a0b7e8db2b43a395496dfff2d02657f7f09",
+    "relayId": "1fef9db18434cd5c51314cdf7ee326ae"
+  },
+  "health": {
+    "fields": {
+      "url": "https://relay.example.org/ohttp",
+      "challenge": "c0ffee00c0ffee00c0ffee00c0ffee00",
+      "gateway": "https://flagshipserver.com/api/ohttp/gateway",
+      "policy": "flagship/ohttp-relay-policy/v1",
+      "at": 1764460860000
+    },
+    "bytes": "flagship/ohttp-relay-health/v1|https://relay.example.org/ohttp|c0ffee00c0ffee00c0ffee00c0ffee00|https://flagshipserver.com/api/ohttp/gateway|flagship/ohttp-relay-policy/v1|1764460860000",
+    "answer": {
+      "v": 1,
+      "url": "https://relay.example.org/ohttp",
+      "gateway": "https://flagshipserver.com/api/ohttp/gateway",
+      "policy": "flagship/ohttp-relay-policy/v1",
+      "at": 1764460860000,
+      "sig": "87e8e7cfb29c923439dc5c91f23f9dc96c9364cd8c96cf49e732b79db3c1d50188aea5f5a879dc0a6670b44a847a13b631a2f13ceff363e3cf67ab9dc01f6505"
+    }
+  },
+  "list": {
+    "bytes": "flagship/ohttp-relay-list/v1|1764460800000|1764633600000|6|https://a.example.net/|8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c|10|https://b.example.net/relay|8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c|3|https://c.example.com/|8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394|1|https://d.example.io/ohttp|ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1|10|https://e.example.io/|ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c|3|https://f.example.org/|6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1|1",
+    "signed": {
+      "v": 1,
+      "issuedAt": 1764460800000,
+      "expiresAt": 1764633600000,
+      "relays": [
+        {
+          "url": "https://a.example.net/",
+          "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 10
+        },
+        {
+          "url": "https://b.example.net/relay",
+          "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 3
+        },
+        {
+          "url": "https://c.example.com/",
+          "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "weight": 1
+        },
+        {
+          "url": "https://d.example.io/ohttp",
+          "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "weight": 10
+        },
+        {
+          "url": "https://e.example.io/",
+          "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+          "weight": 3
+        },
+        {
+          "url": "https://f.example.org/",
+          "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+          "weight": 1
+        }
+      ],
+      "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+      "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+    }
+  },
+  "listChecks": [
+    {
+      "name": "valid",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": true
+    },
+    {
+      "name": "valid at the skew edge",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764460560000,
+      "ok": true
+    },
+    {
+      "name": "before issue",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764460440000,
+      "ok": false
+    },
+    {
+      "name": "expired",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764633600000,
+      "ok": false
+    },
+    {
+      "name": "unknown CA key",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+      ],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "no CA keys",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "tampered weight",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 9
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "e08f4329d0a1c1d079678dc4b3fbe329e44f4dbb8102fccf5556e9a342b83e9c978fb2d38508fd1a0244bfa4bd657026eddb9beb36acac2d8350f31c58b3d402"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "validity too long",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764637200000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          },
+          {
+            "url": "https://b.example.net/relay",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 3
+          },
+          {
+            "url": "https://c.example.com/",
+            "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "weight": 1
+          },
+          {
+            "url": "https://d.example.io/ohttp",
+            "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "weight": 10
+          },
+          {
+            "url": "https://e.example.io/",
+            "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+            "weight": 3
+          },
+          {
+            "url": "https://f.example.org/",
+            "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+            "weight": 1
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "c2b056d15be7d7477466fd960702ae63991397be0e7e04e4bb608941d8f973dc639a3e147aaf5032766588cd5102f6c54c27a4bd2aeb18e8d9872707448a830e"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "weight out of range",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://a.example.net/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 11
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "43cac6d0498a5516f80973b73f020add29e503da96ded0ff4643a8d78242efe6a07ce9f68fb4f0c7b6dad56f7349f180cddf05913d1c4bbf562d5a1f1f41d900"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "forbidden host",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [
+          {
+            "url": "https://relay.workers.dev/",
+            "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "weight": 10
+          }
+        ],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "04bb9ef00fc638bd9724b5520175f540a465924665b28c4ec8ca76d67eb4e615325faed6209d785fed4ff6370a90205fb1efcba62800a48bbaef34444ea4df04"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": false
+    },
+    {
+      "name": "empty list",
+      "list": {
+        "v": 1,
+        "issuedAt": 1764460800000,
+        "expiresAt": 1764633600000,
+        "relays": [],
+        "caKey": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "sig": "f666712ed71cd7592e225364f98e8dfd4d56f3b62a7e29da14c0dc1149a593de4168e2484d8004871dff8a0614ac69e3aeb398abf6835a61af1589ff9dc9320d"
+      },
+      "caKeys": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "now": 1764464400000,
+      "ok": true
+    }
+  ],
+  "picks": {
+    "relays": [
+      {
+        "url": "https://a.example.net/",
+        "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+        "weight": 10
+      },
+      {
+        "url": "https://b.example.net/relay",
+        "operatorKey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+        "weight": 3
+      },
+      {
+        "url": "https://c.example.com/",
+        "operatorKey": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+        "weight": 1
+      },
+      {
+        "url": "https://d.example.io/ohttp",
+        "operatorKey": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "weight": 10
+      },
+      {
+        "url": "https://e.example.io/",
+        "operatorKey": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "weight": 3
+      },
+      {
+        "url": "https://f.example.org/",
+        "operatorKey": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+        "weight": 1
+      }
+    ],
+    "cases": [
+      {
+        "seedHex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 1764464400000,
+        "picked": [
+          "https://d.example.io/ohttp",
+          "https://a.example.net/"
+        ]
+      },
+      {
+        "seedHex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 1765069200000,
+        "picked": [
+          "https://b.example.net/relay",
+          "https://d.example.io/ohttp"
+        ]
+      },
+      {
+        "seedHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "now": 1764464400000,
+        "picked": [
+          "https://e.example.io/",
+          "https://f.example.org/"
+        ]
+      },
+      {
+        "seedHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "now": 1765069200000,
+        "picked": [
+          "https://a.example.net/",
+          "https://d.example.io/ohttp"
+        ]
+      },
+      {
+        "seedHex": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "now": 1764464400000,
+        "picked": [
+          "https://b.example.net/relay",
+          "https://d.example.io/ohttp"
+        ]
+      },
+      {
+        "seedHex": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "now": 1765069200000,
+        "picked": [
+          "https://c.example.com/",
+          "https://d.example.io/ohttp"
+        ]
+      },
+      {
+        "seedHex": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+        "now": 1764464400000,
+        "picked": [
+          "https://a.example.net/",
+          "https://d.example.io/ohttp"
+        ]
+      },
+      {
+        "seedHex": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+        "now": 1765069200000,
+        "picked": [
+          "https://f.example.org/",
+          "https://c.example.com/"
+        ]
+      }
+    ]
+  },
+  "urls": [
+    {
+      "url": "https://relay.example.org/ohttp",
+      "ok": true
+    },
+    {
+      "url": "https://relay.example.org/",
+      "ok": true
+    },
+    {
+      "url": "https://relay.example.org",
+      "ok": false
+    },
+    {
+      "url": "http://relay.example.org/",
+      "ok": false
+    },
+    {
+      "url": "https://relay.example.org/?a=1",
+      "ok": false
+    },
+    {
+      "url": "https://u:p@relay.example.org/",
+      "ok": false
+    },
+    {
+      "url": "https://flagshipserver.com/relay",
+      "ok": false
+    },
+    {
+      "url": "https://x.cloudflare.net/",
+      "ok": false
+    },
+    {
+      "url": "https://relay.example.org/a|b",
+      "ok": false
+    }
+  ]
+}

@@ -24,6 +24,8 @@ export interface OhttpPublicConfig {
   /** The gateway's current key configuration (RFC 9458 §3), hex; null until the gateway has a key. */
   keyConfigHex: string | null;
   relays: OhttpRelayEntry[];
+  /** `.com`'s CA-signed community relay list, unverified (ohttpCommunity.ts `verifyCommunityList`); absent when none. */
+  community?: unknown;
 }
 
 /**
@@ -79,7 +81,9 @@ export function parseOhttpPublicConfig(v: unknown, controlApex: string | null = 
     .map((r) => relayEntryOf(r, controlApex))
     .filter((r): r is OhttpRelayEntry => r !== null)
     .slice(0, 4);
-  return { v: 1, keyConfigHex: keyHex, relays };
+  return o.community && typeof o.community === "object"
+    ? { v: 1, keyConfigHex: keyHex, relays, community: o.community }
+    : { v: 1, keyConfigHex: keyHex, relays };
 }
 
 export function ohttpKeyConfigFromHex(hex: string): OhttpKeyConfig | null {
