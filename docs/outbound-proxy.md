@@ -760,3 +760,135 @@ so ("Payments go through a private relay that Flagship runs for now …").
 - **`.com` setting for the 0.4 deploy:**
   `OHTTP_RELAYS=[{"url":"https://relay.oblivious.network/flagship","operator":"Oblivious Network","interim":false}]`.
   Add the interim Oracle relay as the second entry once it runs, with its origin in `OHTTP_RELAY_ORIGINS`.
+
+## Community relays (0.5, owner 2026-11-17)
+
+> Volunteers run relays, and a request picks one at random. Registered and
+> health-checked, with Sybil limits. The rule from "Failure handling" still
+> applies: if our infrastructure fails, the system keeps working.
+
+A community relay is an ordinary OHTTP relay (RFC 9458) that a volunteer runs
+and that forwards only to `https://flagshipserver.com/api/ohttp/gateway`. It
+sees a client's address and ciphertext; `.com` sees the request and the
+relay's address. More operators means no single company (us included) holds
+both halves for every request.
+
+### Decisions
+
+1. **Registration is signed by an operator key.** A volunteer makes an Ed25519
+   key (the kit's `register.mjs keygen`) and posts `POST
+   /api/ohttp/relays/register` `{url, operatorKey, contact, policy,
+   issuedAt, sig}`, signed over
+   `flagship/ohttp-relay-register/v1|<url>|<operatorKey>|<contact>|<policy>|<issuedAt>`.
+   `policy` must be `flagship/ohttp-relay-policy/v1`, the published operator
+   policy (`infra/ohttp-relay/POLICY.md`: no logs, forward only
+   `content-type`, only to our gateway, never behind Cloudflare). The URL is an
+   `https` origin plus path (no query, user or fragment), not on a forbidden
+   host (`isForbiddenRelayHost`). `contact` is optional (at most 200
+   characters, no `|`); it is shown to the owner only, never to clients. A new
+   relay is `pending` until it passes checks. The relay id is the first 32 hex
+   of SHA-256 of the URL. `GET /api/ohttp/relays/<id>` tells the volunteer its
+   state and the last check's verdict (relays are public; no client data).
+2. **Health checks run from `.com` only.** Clients never report on relays (a
+   report would say who used which relay when). Each check, from the cron:
+   - **Operator proof:** `GET <relay origin>/.well-known/flagship-ohttp-relay?c=<fresh challenge>`
+     answers `{v, url, gateway, policy, at, sig}` signed by the registered
+     operator key over
+     `flagship/ohttp-relay-health/v1|<url>|<challenge>|<gateway>|<policy>|<at>`.
+     It proves the key holder runs that URL and names our gateway and the policy.
+   - **Forwarding proof:** one OHTTP request through the relay, sealed to our
+     current gateway key, to `GET /api/ohttp/probe?n=<fresh nonce>`. The answer
+     must decrypt and echo the nonce. The relay can neither read nor forge it.
+   - **No leaked caller headers:** `.com` puts a canary header
+     (`x-flagship-relay-canary`) on its outer request. The gateway tells the
+     probe whether the relay passed it on, or added `forwarded`, `x-real-ip`
+     or a second `x-forwarded-for` entry. Any of these fails the check
+     (`leaks-headers`).
+   - **Where it runs:** A and AAAA through DNS-over-HTTPS, and the ASN through
+     Team Cymru's DNS (`origin.asn.cymru.com`), refreshed daily. A relay on
+     Cloudflare's network (AS13335, which catches an orange-clouded name the
+     host check can't see) fails (`cloudflare`).
+   A relay is **healthy** while its last check passed and is under 24 h old.
+   Two failed checks in a row restart its healthy streak. A relay pending for
+   14 days without a pass is dropped.
+3. **Sybil limits.** The aim is that a cheap pile of relays from one
+   operator or network gets little traffic.
+   - At most **3 relays per operator key** (registration refused beyond that).
+   - In the signed list, at most **2 per IP prefix** (/24 IPv4, /48 IPv6) and
+     at most **3 per ASN** (the hosting provider). When a cap bites, the longer
+     healthy streak wins.
+   - At most **40 relays** listed in total.
+   - **New relays weigh little:** a relay is listed after 1 day healthy, at
+     weight 1. It reaches weight 3 after 7 days and weight 10 after 30 days.
+   - Registration has its own rate limit (`ohttp-relay-register`: 5 a day per
+     address, 3 a day per operator key).
+   - **The owner can pause or ban.** Pause is reversible. A ban on a relay, or
+     on an operator key, covers every relay of that key and refuses its new
+     registrations.
+4. **The list is signed by `.com`'s online CA key** (`FLAGSHIP_CA_PRIV_HEX`,
+   as the mesh relay directory). It is served as `community` inside `GET
+   /api/ohttp/config` (old clients ignore it):
+   `{v: 1, issuedAt, expiresAt, relays: [{url, operatorKey, weight}], caKey, sig}`,
+   signed over
+   `flagship/ohttp-relay-list/v1|<issuedAt>|<expiresAt>|<n>` followed by
+   `|<url>|<operatorKey>|<weight>` for each relay in order. It is valid for
+   48 h, and each cron run re-signs it. Clients verify `caKey` against the CA
+   keys they already check against the maintainer chain (iOS
+   `TrustChecker.authorizedCaKeys`, Android `TrustChecker.verifiedCaKeys`, the
+   box's `caTrustChain`). If the CA keys can't be had, or the signature, time
+   or shape is wrong, the client ignores the community list and nothing else
+   changes.
+5. **Selection: a sticky random pick per device, a week at a time (not per
+   request).** The relay sees the client's address on every request anyway, so
+   spreading one device's requests over many relays hides nothing from a relay.
+   It does mean that, sooner or later, every device passes through any hostile
+   or Sybil relay. A pick kept for a week (the Tor "guard" argument) leaves
+   most devices never touching a given bad relay, and the weekly change bounds
+   how long one relay sees one device. The pick is deterministic from a random
+   32-byte seed kept on the device, never sent
+   (`pickCommunityRelays(list, seed, now)`). Round `r` takes the first 6 bytes
+   of
+   `SHA-256("flagship/ohttp-relay-pick/v1|<seed hex>|<week>|<r>")`, big-endian,
+   modulo the total weight, and walks the cumulative weights. That relay's
+   operator is then removed and the next round runs. At most **2** community
+   relays are tried, from different operators. Then come the listed relays
+   (the contracted third party, then our interim one), and then direct with
+   the existing rules (`ohttpSpendMayGoDirect`, the `x-flagship-relay-fallback`
+   marker and counter). `week = floor(now / 7 days)`. Integer maths only, so
+   every port picks the same relays (vectors `test-vectors/ohttp/community.json`).
+6. **The webapp does not use community relays.** The shell CSP pins
+   `connect-src` to the listed relay origins (`OHTTP_RELAY_ORIGINS`), and
+   listing any volunteer origin would mean `connect-src https:`. A volunteer
+   relay would also have to answer CORS. Phones and boxes use them. The webapp
+   keeps the listed relays.
+7. **What uses them:** whatever already goes over OHTTP once a list is in hand:
+   voucher spends on iOS and Android, and the box's proxy lane. Box setup
+   before the daemon has no list (it uses the release's default relay) and is
+   unchanged.
+8. **Our infrastructure failing changes nothing for the user.** No list, an
+   expired list (the cron stopped), a bad signature, no CA keys, or every
+   community relay down: the client goes on with the listed relays, then
+   direct as today. A community relay's failure is just "try the next".
+9. **Switch:** `OHTTP_COMMUNITY` on `.com` is `off` (no routes, no list),
+   `register` (registration and checks run, no list is served) or `on`. It is
+   `off` in `wrangler.toml` until the owner opens it.
+10. **Admin and metrics carry no user data.** `POST /api/admin/ohttp-relays`
+    (`x-admin-secret`; `npm run ohttp-relays`) takes `list`, `pause`, `resume`,
+    `ban` (a relay or an operator key) and `unban`. `list` returns each
+    relay's state, weight, checks passed and failed, last verdict, healthy
+    since, prefix and ASN, plus totals per state and the list's issue time.
+    Nothing about who used which relay exists to report.
+
+### Pieces
+
+- Protocol: `packages/protocol/src/ohttpCommunity.ts` (the signed bytes,
+  verification, the pick), vectors `test-vectors/ohttp/community.json`, and
+  the Swift (`OhttpCommunity.swift`) and Kotlin (`OhttpCommunity.kt`) twins.
+- `.com`: `apps/com/src/ohttpCommunity.ts` (routes, cron job
+  `ohttp-community`, admin), the pure policy in
+  `packages/control-plane/src/ohttpCommunity.ts` (weights, caps), and D1
+  **0172** (`ohttp_community_relays`, `ohttp_banned_operators`,
+  `ohttp_community_list`).
+- The kit: `infra/ohttp-relay/` in community mode (`OPERATOR_KEY_FILE`
+  answers the health challenge), `register.mjs` (keygen, register, status),
+  `COMMUNITY.md` and `POLICY.md`.
