@@ -169,14 +169,19 @@ export function heldDate(ms) {
 
 /**
  * The sentence for a refusal of the chosen name or its payment. `kept` is the name the account keeps; `paidWith` is
- * "vouchers" or "code" once something was paid (it is not lost: say so).
+ * "vouchers" or "code" once something was paid (it is not lost: say so); `paidUnits` is how many $1 vouchers were
+ * spent ($10 for a name, $20 for a dibs claim).
  */
-export function nameChoiceRefusalText(body, { wanted = "", kept = "", paidWith = null, existing = false } = {}) {
+export function nameChoiceRefusalText(body, { wanted = "", kept = "", paidWith = null, paidUnits = NAME_PACK_UNITS, existing = false } = {}) {
   const code = body?.code ?? "";
   if (existing && ["rename-unavailable", "has-servers", "cooldown", "demo", "other-devices"].includes(code)) {
     return tr("Open this link when you create your account.");
   }
   switch (code) {
+    case "cooldown":
+      return tr("You can change your account name once every 30 days. Your account keeps the name {0}.", kept);
+    case "demo":
+      return tr("A demo account can't change its name.");
     case "voici-drafts-pending":
       return tr("Publish or discard the posts waiting for your voi.ci page first. Your account keeps the name {0}.", kept);
     case "grant-expired":
@@ -206,7 +211,7 @@ export function nameChoiceRefusalText(body, { wanted = "", kept = "", paidWith =
       return tr("The payment didn't go through. Your account keeps the name {0}.", kept);
     default:
       return paidWith === "vouchers"
-        ? tr("The name change didn't go through. Your account keeps the name {0}, and your $10 stays in your account as vouchers.", kept)
+        ? tr("The name change didn't go through. Your account keeps the name {0}, and your {1} stays in your account as vouchers.", kept, `$${paidUnits}`)
         : tr("The name change didn't go through. Your account keeps the name {0}, and your voucher code still works.", kept);
   }
 }
@@ -580,7 +585,7 @@ export async function claimChosenName(rec, io) {
     const code = body?.code ?? "rename-failed";
     const fixable = isFixableRefusal(code);
     if (!fixable) clearNameChoice(io.storage);
-    return { ok: false, code, fixable, refusal: nameChoiceRefusalText(body, { wanted: rec.wanted, kept, paidWith, existing: rec.existing === true }) };
+    return { ok: false, code, fixable, refusal: nameChoiceRefusalText(body, { wanted: rec.wanted, kept, paidWith, paidUnits: rec.units ?? NAME_PACK_UNITS, existing: rec.existing === true }) };
   };
   saveNameChoice(rec, io.storage);
 

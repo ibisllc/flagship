@@ -16326,10 +16326,6 @@
     "en": "The payment didn't go through. Your account keeps the name {0}.",
     "ctx": "webapp/lib/chooseName.js:182"
   },
-  "The name change didn't go through. Your account keeps the name {0}, and your $10 stays in your account as vouchers.": {
-    "en": "The name change didn't go through. Your account keeps the name {0}, and your $10 stays in your account as vouchers.",
-    "ctx": "webapp/lib/chooseName.js:185"
-  },
   "The name change didn't go through. Your account keeps the name {0}, and your voucher code still works.": {
     "en": "The name change didn't go through. Your account keeps the name {0}, and your voucher code still works.",
     "ctx": "webapp/lib/chooseName.js:186"
@@ -17305,5 +17301,69 @@
   "Pay $20": {
     "en": "Pay $20",
     "ctx": "webapp/views/choose-name.js:232"
+  },
+  "This can't be undone": {
+    "en": "This can't be undone",
+    "ctx": "webapp/lib/accountRename.js:25"
+  },
+  "Changing your account name moves everything from {0} to the new name.": {
+    "en": "Changing your account name moves everything from {0} to the new name.",
+    "ctx": "webapp/lib/accountRename.js:26"
+  },
+  "Visitors and members of your apps can't find the new name. They lose their access until you send each of them a new invite.": {
+    "en": "Visitors and members of your apps can't find the new name. They lose their access until you send each of them a new invite.",
+    "ctx": "webapp/lib/accountRename.js:28"
+  },
+  "Links to your servers, apps and invites under {0} stop working.": {
+    "en": "Links to your servers, apps and invites under {0} stop working.",
+    "ctx": "webapp/lib/accountRename.js:29"
+  },
+  "Your voi.ci page moves to the new name, and its old address stops working.": {
+    "en": "Your voi.ci page moves to the new name, and its old address stops working.",
+    "ctx": "webapp/lib/accountRename.js:30"
+  },
+  "Draft posts for your voi.ci page must be sent or discarded first.": {
+    "en": "Draft posts for your voi.ci page must be sent or discarded first.",
+    "ctx": "webapp/lib/accountRename.js:31"
+  },
+  "Servers that unlock themselves will ask your phone once at their next start.": {
+    "en": "Servers that unlock themselves will ask your phone once at their next start.",
+    "ctx": "webapp/lib/accountRename.js:32"
+  },
+  "{0} stays held for you for {1} days, so nobody else can take it.": {
+    "en": "{0} stays held for you for {1} days, so nobody else can take it.",
+    "ctx": "webapp/lib/accountRename.js:33"
+  },
+  "I understand, continue": {
+    "en": "I understand, continue",
+    "ctx": "webapp/lib/accountRename.js:35"
+  },
+  "Change your account name to {0}?": {
+    "en": "Change your account name to {0}?",
+    "ctx": "webapp/lib/accountRename.js:49"
+  },
+  "Type {0} to confirm.": {
+    "en": "Type {0} to confirm.",
+    "ctx": "webapp/lib/accountRename.js:50"
+  },
+  "Change name": {
+    "en": "Change name",
+    "ctx": "webapp/lib/accountRename.js:51"
+  },
+  "You can change your account name once every 30 days. Your account keeps the name {0}.": {
+    "en": "You can change your account name once every 30 days. Your account keeps the name {0}.",
+    "ctx": "webapp/lib/chooseName.js:182"
+  },
+  "A demo account can't change its name.": {
+    "en": "A demo account can't change its name.",
+    "ctx": "webapp/lib/chooseName.js:184"
+  },
+  "The name change didn't go through. Your account keeps the name {0}, and your {1} stays in your account as vouchers.": {
+    "en": "The name change didn't go through. Your account keeps the name {0}, and your {1} stays in your account as vouchers.",
+    "ctx": "webapp/lib/chooseName.js:214"
+  },
+  "Change your account name": {
+    "en": "Change your account name",
+    "ctx": "webapp/index.html"
   }
 }

@@ -33,6 +33,7 @@ import {
   clearNameChoice,
   dibsPageUrl,
   forgetNameGrant,
+  peekNameGrant,
   heldMailto,
   heldStatusText,
   heldWhyText,
@@ -57,6 +58,7 @@ import { markVouchersSpent, takeVouchers, voucherNullifier } from "../lib/vouche
 import { tr } from "../lib/i18n.js";
 import { startDibsClaim, verifyDibsClaim } from "../lib/nameDibs.js";
 import { humanError } from "../lib/humanError.js";
+import { canChangeAccountName, changeAccountName, renameConfirmMatches, renameConfirmText } from "../lib/accountRename.js";
 
 const PRECHECK_DEBOUNCE_MS = 600;
 
@@ -595,8 +597,10 @@ export async function resumeChosenName() {
  * (`keepName` offers to keep the current name instead). Resolves to `{name}` (the account's name now) or
  * `{redirected: true}` (off to the card payment; the choice resumes after the unlock).
  */
-export async function finishChosenName(rec, { prover = null } = {}) {
+export async function finishChosenName(rec, { prover = null, confirm = null } = {}) {
   const kept = rec.suggested;
+  // Sign-up only: "Account created" when the person keeps the suggested name. Never from Settings.
+  const signup = !rec.existing && !rec.settings;
   const dibs = () => prover ?? liveDibsProver();
   for (;;) {
     if (rec.method === "dibs") {
@@ -604,7 +608,7 @@ export async function finishChosenName(rec, { prover = null } = {}) {
       const proved = await inlineChooseOwnName({ initialName: rec.wanted, keepName: kept, proveName: rec.wanted, prover: dibs(), grant: rec.grant ?? null });
       if (!proved || proved.keep) {
         clearNameChoice();
-        if (!rec.existing) toast(tr("Account created — {0}", kept), "ok");
+        if (signup) toast(tr("Account created — {0}", kept), "ok");
         return { name: kept };
       }
       rec = { ...rec, wanted: proved.name, method: proved.method, code: proved.code, stage: "quote" };
@@ -641,14 +645,15 @@ export async function finishChosenName(rec, { prover = null } = {}) {
     }
     if (out.fixable) {
       const free = !!rec.grant?.paid && rec.grant.name === rec.wanted;
-      const again = await inlineChooseOwnName({ initialName: rec.wanted, error: out.refusal, keepName: kept, setAside: !!rec.grant, free, grant: rec.grant ?? null, prover: rec.existing ? null : dibs() });
-      if (again && !again.keep) {
+      const again = await inlineChooseOwnName({ initialName: rec.wanted, error: out.refusal, keepName: kept, setAside: !!rec.grant, free, grant: rec.grant ?? null, prover: signup ? dibs() : null });
+      // From Settings the new name is typed again before anything is paid (lib/accountRename.js).
+      if (again && !again.keep && (!confirm || (await confirm(again)))) {
         rec = { ...rec, wanted: again.name, method: again.method, code: again.code, stage: "quote" };
         saveNameChoice(rec);
         continue;
       }
       clearNameChoice();
-      if (!rec.existing) toast(tr("Account created — {0}", kept), "ok");
+      if (signup) toast(tr("Account created — {0}", kept), "ok");
       return { name: kept };
     }
     if (out.refusal) toast(out.refusal, "err");
@@ -689,4 +694,114 @@ export async function enterNameGrantForAccount(grant) {
     stage: "quote", deviceId: profile.deviceId, oldGrantIds: grants, existing: true,
   });
   if (!done.redirected && done.name === grant.name) forgetNameGrant();
+}
+
+/** The warning that comes first (lib/accountRename.js accountRenameWarning). Resolves true only on Continue. */
+export function showAccountRenameWarning(w) {
+  return new Promise((resolve) => {
+    const host = ensureHost();
+    const overlay = buildOverlay();
+    overlay.innerHTML = `
+      <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="rename-warning-title" data-rename-warning>
+        <h3 class="modal-title" id="rename-warning-title">${escapeHtml(w.title)}</h3>
+        <p class="modal-message">${escapeHtml(w.intro)}</p>
+        <ul class="rename-warning-list">${w.items.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+        <div class="row-2 mt-3">
+          <button class="secondary" data-rename-cancel>${escapeHtml(w.cancel)}</button>
+          <button class="danger" data-rename-go>${escapeHtml(w.go)}</button>
+        </div>
+      </div>
+    `;
+    host.appendChild(overlay);
+    document.body.classList.add("modal-open");
+    const close = (v) => {
+      overlay.remove();
+      document.body.classList.remove("modal-open");
+      document.removeEventListener("keydown", onKey);
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); close(false); }
+    };
+    overlay.querySelector("[data-rename-cancel]").addEventListener("click", () => close(false));
+    overlay.querySelector("[data-rename-go]").addEventListener("click", () => close(true));
+    document.addEventListener("keydown", onKey);
+    queueMicrotask(() => overlay.querySelector("[data-rename-cancel]").focus({ preventScroll: true }));
+  });
+}
+
+/** Type the new name to confirm: the button stays off until the field matches it exactly. Resolves true on it. */
+export function confirmAccountRename(t, name) {
+  return new Promise((resolve) => {
+    const host = ensureHost();
+    const overlay = buildOverlay();
+    overlay.innerHTML = `
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rename-confirm-title" data-rename-confirm>
+        <h3 class="modal-title" id="rename-confirm-title">${escapeHtml(t.title)}</h3>
+        <label class="label" for="rename-confirm-input">${escapeHtml(t.prompt)}</label>
+        <input id="rename-confirm-input" type="text" data-rename-typed autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="30" enterkeyhint="done" />
+        <div class="row-2 mt-3">
+          <button class="secondary" data-rename-cancel>${escapeHtml(t.cancel)}</button>
+          <button class="danger" data-rename-confirm-go disabled>${escapeHtml(t.button)}</button>
+        </div>
+      </div>
+    `;
+    host.appendChild(overlay);
+    document.body.classList.add("modal-open");
+    const input = overlay.querySelector("[data-rename-typed]");
+    const go = overlay.querySelector("[data-rename-confirm-go]");
+    const close = (v) => {
+      overlay.remove();
+      document.body.classList.remove("modal-open");
+      document.removeEventListener("keydown", onKey);
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); close(false); }
+    };
+    input.addEventListener("input", () => {
+      go.disabled = !renameConfirmMatches(input.value, name);
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !go.disabled) { ev.preventDefault(); close(true); }
+    });
+    overlay.querySelector("[data-rename-cancel]").addEventListener("click", () => close(false));
+    go.addEventListener("click", () => { if (renameConfirmMatches(input.value, name)) close(true); });
+    document.addEventListener("keydown", onKey);
+    queueMicrotask(() => input.focus({ preventScroll: true }));
+  });
+}
+
+/**
+ * Settings → "Change your account name" (lib/accountRename.js): the warning, the name (the sign-up screen with its
+ * precheck and payment), the typed confirmation, then the same paid rename and re-home as at sign-up. Resolves to the
+ * account's name afterwards, or null when nothing changed hands (cancelled, or off to the card page).
+ */
+export async function enterChangeAccountName() {
+  const session = getSession();
+  const profile = getActiveProfile();
+  const current = String(session?.username ?? "").toLowerCase();
+  if (!canChangeAccountName({ session }) || !profile?.deviceId) return null;
+  const confirm = (choice) => confirmAccountRename(renameConfirmText(choice), choice.name);
+  const grant = peekNameGrant();
+  const choose = ({ keepName }) =>
+    grant
+      ? inlineChooseOwnName({ initialName: grant.name, setAside: true, free: grant.paid, keepName, grant })
+      : inlineChooseOwnName({ keepName });
+  const out = await changeAccountName(
+    { current, deviceId: profile.deviceId, grant },
+    { warn: showAccountRenameWarning, choose, confirm: confirmAccountRename },
+    async (rec) => {
+      // This device's grants under the current name: the settle revokes them once the new one is minted.
+      const r = await signedDirectoryFetch(`/api/accounts/${encodeURIComponent(current)}/directory`, { method: "GET" }, { session, profile });
+      if (!r.ok) throw new Error(`directory (${r.status})`);
+      const oldGrantIds = ((await r.json()).grants ?? []).filter((g) => g.deviceId === profile.deviceId).map((g) => g.grantId);
+      const start = { ...rec, oldGrantIds };
+      saveNameChoice(start);
+      return finishChosenName(start, { confirm });
+    },
+  );
+  if (out?.cancelled || out?.redirected) return null;
+  if (grant && out?.name === grant.name) forgetNameGrant();
+  return out?.name ?? null;
 }

@@ -441,10 +441,23 @@ over once "let's start 0.5" is said.
   dibs code, or the owner's name grant). Settings' "Claim your .com name" and Home's dibs notice are gone on all three
   apps; a service's custom voi.ci name keeps its own proof. `.com`'s dibs refusals now carry a `code`. The dibs page
   sends people to create an account (7 languages). Webapp shell **v280**. Needs a `.com` deploy (the codes; older
-  apps keep showing `.com`'s English) and store builds. Left: no paid rename exists in Settings on any platform (the
-  owner is deciding it; the webapp still renames an existing single-device account from a name-grant link); a proof
-  left unfinished can't be used later from the account; the dibs page no longer promises "your servers move with
-  you" (there are none at sign-up); a "pre-filled name" link from the dibs page into sign-up is not built.
+  apps keep showing `.com`'s English) and store builds. Left: a proof left unfinished can't be used later from the
+  account; the dibs page no longer promises "your servers move with you" (there are none at sign-up); a "pre-filled
+  name" link from the dibs page into sign-up is not built. (The paid rename from Settings is the next item.)
+
+- **Change your account name from Settings** (owner, 2026-12-01: "If the gym proves it works then we should keep it.
+  We just really need to alert the users that it is destructive."). **Release gate: it ships only if the live gym
+  group `rename` passes in the release round; otherwise set `"accountRename": false` in `release/version.json` and
+  run `node scripts/check-versions.mjs --write`** (the switch reaches the webapp `ACCOUNT_RENAME_ENABLED`, iOS
+  `ProductFeatures.accountRename` and Android `BuildConfig.ACCOUNT_RENAME`; while false no app shows the entry).
+  Settings → Account → "Change your account name", on a device holding the admin root only (the rename order is
+  admin-signed). First a warning ("This can't be undone": members and visitors lose access until re-invited, links
+  under the old name stop, the voi.ci page moves, drafts must be sent first, self-unlocking servers ask the phone
+  once, the old name is held 30 days), then the sign-up name screen (same precheck, price, voucher code, card pack,
+  or a name-grant link held in the browser), then the new name typed exactly before Pay / Use voucher / Change name
+  turns on; a retry after a fixable refusal is typed again. The rename and re-home are the sign-up choice's
+  (`claimChosenName` / `settleRenamedAccount`). Webapp: `lib/accountRename.js`, `views/choose-name.js`
+  `enterChangeAccountName`, shell **v281**. A failed $20 voucher payment now says $20 (was always $10).
 
 ## Carried over from 0.4
 

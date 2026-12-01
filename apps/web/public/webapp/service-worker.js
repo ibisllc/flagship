@@ -652,7 +652,9 @@
 //  v279: Plan → Flagship Vault: the vault's space, buying blocks from the balance and claiming the plan's included space.
 //  v280: a name held for a .com holder is proved at sign-up, on the choose-name screen (Prove you own …, the code to
 //        publish, Check now, then the $20 claim); Settings' "Claim your .com name" row and Home's dibs notice are gone.
-const SHELL_VERSION = "v280";
+//  v281: Settings → "Change your account name" on an admin device (behind ACCOUNT_RENAME_ENABLED): the warning first,
+//        the name, the typed confirmation, then the paid rename and re-home (precaches lib/accountRename.js).
+const SHELL_VERSION = "v281";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -887,6 +889,7 @@ const OPTIONAL_SHELL = [
   "/lib/plan.js",
   "/lib/voucherLink.js",
   "/lib/chooseName.js",
+  "/lib/accountRename.js",
   "/lib/renameQuantumSafe.js",
   "/views/choose-name.js",
   "/lib/ohttp.js",

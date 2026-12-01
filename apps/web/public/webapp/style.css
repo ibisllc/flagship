@@ -1821,6 +1821,8 @@ button.linklike.modal-suggest-regen { display: block; margin: 0 auto; min-height
 .choose-status .choose-why { flex: 0 0 auto; min-height: 44px; }
 .choose-status[hidden], .choose-status .choose-why[hidden] { display: none; }
 .held-why-sub { font-size: 15px; font-weight: 500; margin: var(--space-3, 16px) 0 4px; }
+.rename-warning-list { margin: 8px 0 0; padding-left: 1.2em; }
+.rename-warning-list li { margin: 6px 0; line-height: 1.4; }
 .held-why-actions { display: flex; flex-direction: column; gap: 10px; }
 .held-why-actions > .btn, .held-why-actions > button { width: 100%; text-align: center; text-decoration: none; }
 .modal-acks { display: flex; flex-direction: column; gap: 10px; }

@@ -76,6 +76,7 @@ import {
   flagIcon,
 } from "./lib/icons.js";
 import { getSession, unlockSession } from "./lib/state.js";
+import { canChangeAccountName } from "./lib/accountRename.js";
 import { dispatchInitialView } from "./lib/deepLink.js";
 import { resolveAccount, resumeDemoAccount } from "./lib/accountResolve.js";
 import { addProfile, getActiveProfile } from "./lib/profiles.js";
@@ -286,6 +287,10 @@ async function enterSettingsTab() {
   show("view-settings-tab");
   decorateSettingsTab();
   applyDemoSettingsRestrictions(isDemoProfile(getActiveProfile()));
+  // "Change your account name": admin devices only, behind the release switch (lib/accountRename.js).
+  let session = null;
+  try { session = getSession(); } catch { /* locked */ }
+  $("settings-tab-account-name")?.classList.toggle("hidden", !canChangeAccountName({ session, demo: isDemoProfile(getActiveProfile()) }));
   void refreshSessionGates();
   // P14 Phase 2 — refresh the companion-requests badge on Settings entry.
   // Best-effort; an older daemon (503) leaves the badge at 0.
@@ -348,6 +353,10 @@ function wireSettingsTabEntries() {
   wire("settings-tab-trusted-devices", () => show("view-trusted-devices"));
   wire("settings-tab-account-security", () => show("view-account-security"));
   wire("settings-tab-quantum-safety", () => show("view-quantum-safety"));
+  wire("settings-tab-account-name", async () => {
+    const { enterChangeAccountName } = await import("./views/choose-name.js");
+    if (await enterChangeAccountName()) decorateSettingsTab();
+  });
   wire("settings-tab-orgs", () => show("view-orgs"));
   wire("settings-tab-join-account", async () => {
     const { openScanOrLink } = await import("./views/join.js");
