@@ -100,7 +100,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Every-merge gym on an emulator
+      - name: Every-merge gym, then the release-build call smoke, on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -110,7 +110,13 @@ jobs:
           working-directory: apps/mobile/android
           # On a failure the gym's own tree dump (tag GYMTREE) and the app's errors go to the log
           # and to the uploaded artifact, so a red run says what the screen showed.
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.flagshipserver.app.gym.GymEveryMergeTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/logcat.txt; grep -E "GYMTREE|AndroidRuntime" app/build/gym-logcat/logcat.txt | head -400; exit 1)
+          # Then, on the same emulator, the release-build call smoke (app/build.gradle.kts flagship.releaseSmoke): the
+          # R8 release APK with the pinned libwebrtc, a peer connection with frame crypto (WebRtcLibraryTest), the TURN
+          # responder and the overlay's QUIC library (ReleaseNativeSmokeTest). 0.4's first release build lost
+          # org.jni_zero to R8 and every answered call crashed; the debug gym above cannot see that.
+          script: |
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.flagshipserver.app.gym.GymEveryMergeTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/logcat.txt; grep -E "GYMTREE|AndroidRuntime" app/build/gym-logcat/logcat.txt | head -400; exit 1)
+            adb logcat -c && ./gradlew --no-daemon -Pflagship.releaseSmoke=true :app:connectedReleaseAndroidTest || (mkdir -p app/build/gym-logcat && adb logcat -d > app/build/gym-logcat/release-smoke-logcat.txt; grep -E "AndroidRuntime|DEBUG|libc|jni|webrtc" app/build/gym-logcat/release-smoke-logcat.txt | head -300; exit 1)
 
       - name: Upload the gym report
         if: failure()

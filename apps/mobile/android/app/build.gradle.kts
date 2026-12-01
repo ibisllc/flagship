@@ -103,6 +103,13 @@ val webrtcDir: File? = when {
 }
 val webrtcBundled: Boolean = webrtcDir != null
 
+// -Pflagship.releaseSmoke=true (CI, .github/workflows/android.yml): instrumented tests run against the RELEASE build
+// (R8, the shipped rules) and only the native call-path smoke tests compile (src/androidTestRelease and
+// src/androidTestWebrtc): 0.4's first release build lost org.jni_zero to R8 and every answered call crashed, which the
+// debug-only gym could not see. Signed with the debug key so the test APK matches.
+val releaseSmoke: Boolean = project.findProperty("flagship.releaseSmoke") == "true"
+if (releaseSmoke && !webrtcBundled) throw GradleException("flagship.releaseSmoke needs the bundled libwebrtc (not -Pflagship.webrtc=stub)")
+
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore/keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -146,6 +153,8 @@ android {
         }
     }
 
+    if (releaseSmoke) testBuildType = "release"
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -155,6 +164,11 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (releaseSmoke) {
+                // Only the entry points the smoke test calls by name; everything else is the shipped release.
+                proguardFile("proguard-release-smoke.pro")
+                signingConfig = signingConfigs.getByName("debug")
+            }
             // Native debug symbols for Play's crash reports (BUNDLE-METADATA in the AAB; nothing extra reaches the
             // phones). Our libwebrtc and TURN .so files ship stripped, so the symbol table is all there is to keep.
             ndk { debugSymbolLevel = "SYMBOL_TABLE" }
@@ -213,6 +227,10 @@ android {
         }
         // Calls into libwebrtc itself (WebRtcLibraryTest), only where it is bundled.
         if (webrtcBundled) getByName("androidTest") { java.srcDir("src/androidTestWebrtc/java") }
+        // The release smoke compiles only the native call-path tests: the gym's tests need src/debug's mocks.
+        if (releaseSmoke) getByName("androidTest") {
+            java.setSrcDirs(listOf("src/androidTestWebrtc/java", "src/androidTestRelease/java"))
+        }
     }
 
     compileOptions {
