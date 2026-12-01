@@ -8,7 +8,7 @@ import PackageDescription
 // tools/libwebrtc/artifacts.sha256; never edit it by hand). For development, tools/libwebrtc/use-artifacts.sh unpacks
 // a CI run (checked against the same pin) into Vendor/WebRTC (git-ignored), which wins. With neither, FlagshipUI builds
 // with StubCallMediaEngine: calls ring but never connect (`#if canImport(WebRTC)` in WebRTCCallMediaEngine.swift).
-let webrtcRelease: (base: String, webrtc: String, turn: String)? = ("https://github.com/ibisllc/flagship/releases/download/libwebrtc-157-45414303796", "6b6cbae806b4af70ce15ad1d5a3bd13c162acfd6a0bf3fd58ec5d1636bb09324", "4d4ff7aed1738f8e7e39b05c80475f040e03414c8adffbbd8133375464fa0543")
+let webrtcRelease: (base: String, webrtc: String, turn: String)? = ("https://github.com/ibisllc/flagship/releases/download/libwebrtc-157-46563525458", "e388f32b0b4d2e4dab40b13878302d32bd22ca1f22799938640f02c62c2ae20e", "0527c8d21f71080e75d093619d01163e0c58987819e18d0c9b6879cd801e267c")
 let vendorWebRTC = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Vendor/WebRTC")
 let webrtcLocal = ["WebRTC.xcframework", "FlagshipTurn.xcframework"].allSatisfy {
     FileManager.default.fileExists(atPath: vendorWebRTC.appendingPathComponent($0).path)
