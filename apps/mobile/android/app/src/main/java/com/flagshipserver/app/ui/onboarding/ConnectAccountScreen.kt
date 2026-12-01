@@ -201,7 +201,7 @@ fun ConnectAccountContent(
                     value = username,
                     onValueChange = onUsernameChange,
                     label = stringResource(R.string.account_name_or_pairing_link),
-                    placeholder = "bright-maple",
+                    placeholder = "account-name",
                     error = nameError,
                     fieldTag = "connect-name-field",
                 )
