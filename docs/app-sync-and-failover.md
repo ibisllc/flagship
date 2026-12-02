@@ -103,9 +103,10 @@ files volume. Files lag the database by up to that interval.
   where the primary answers with a redirect to `www`.
 - **Certificates:** the primary issues for `www.<domain>` and `<domain>` (TLS-ALPN-01 through the relay passthrough)
   and hands the certificate to each standby over the sync channel, so a promoted standby serves at once.
-- **Setting the records:** the app can create them itself with a DNS API token the user pastes on their device
-  (Cloudflare first; the token stays on the device and goes only to the DNS host's API, never to `.com`), or shows the
-  exact records to copy. "Buy a domain" links out to registrars.
+- **Setting the records** (owner, 2026-12-01: Flagship never reaches the owner's DNS account): every app always shows
+  the exact records to add, for any DNS host. Where the host speaks Domain Connect (§6a) and has taken Flagship's
+  template, a "Set it up at <host>" button opens the host's own page, which signs the owner in and applies the
+  records; no DNS token exists anywhere. "Buy a domain" links out to registrars.
 
 ## 6a. DNS setup is plain code (owner, 2026-12-01: "boring auditable code, not an LLM thinking through things")
 
@@ -119,14 +120,18 @@ shared vectors, the same in TS, the webapp, Swift and Kotlin:
 2. **The diff:** `dnsDiff(plan, existing)` compares the plan with the records the DNS host reports and returns
    `create`, `update` and `conflict` lines. It never deletes a record it didn't create, and a conflict (say an
    existing `A` on `www`, or an MX it would shadow) stops the run with the record named.
-3. **The adapter:** one per DNS host API, a thin, fixed mapping of `create`/`update` to that API's calls
-   (Cloudflare first, its documented v4 DNS records endpoints; others later). No retries that change meaning, no
-   guessing: on any unexpected answer it stops and shows the host's own error.
+3. **Domain Connect** (an open standard; Cloudflare, GoDaddy, IONOS and others speak it): Flagship's fixed template
+   (`infra/domain-connect/flagshipserver.com.app-domain.json`: group `www` = the CNAME, group `apex` = the relay's A
+   and AAAA) is registered with each host once. For the domain an account ordered for an app, `.com` finds the host
+   from the public `_domainconnect` record and its settings, checks the host carries the template, and signs the
+   apply link (RS256, key published at `_dck1.domainconnect.flagshipserver.com`; `packages/control-plane/src/
+   domainConnect.ts`, route `POST /api/users/<u>/apps/<id>/custom-domain/domain-connect`). It signs nothing else, so a
+   link can't aim someone's domain at another app. What `.com` learns: the domain (it already holds the order) and its
+   DNS host (public).
 
-The app shows the diff as a plain list ("Add: www CNAME notes.alice.flagship.services") and applies it only when the
-user taps Apply; without a token it shows the same list to copy by hand. Afterwards it reads the records back and the
-existing verifier checks them. The user's token stays on their device and is sent only to the DNS host. Vectors
-(`test-vectors/dns-plan`) cover apex modes, existing conflicts, IDN domains (punycode) and refused inputs.
+The app shows the records as a plain list ("www CNAME notes.alice.flagship.services") to copy; the verifier then checks
+them. Vectors (`test-vectors/dns-plan`) cover apex modes, existing conflicts, IDN domains (punycode) and refused inputs;
+`dnsDiff` stays for the verifier and for reading what a host already has.
 
 ## 7. Status and surfaces
 
