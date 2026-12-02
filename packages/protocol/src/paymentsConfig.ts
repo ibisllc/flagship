@@ -62,6 +62,9 @@ export interface VaultConfig {
  * `trialDays`, then needs at least `minSeats` paid seats or it lapses (it never loses data or existing seats).
  * Companies buy an invoiced batch of at least `batchMinUnits` vouchers on the web.
  */
+/** Business never bills fewer seats than this, whatever the config says (owner, 2026-12-01). */
+export const BUSINESS_MIN_SEATS_FLOOR = 3;
+
 export interface BusinessConfig {
   unitsPerSeatMonth: number;
   minSeats: number;
@@ -161,7 +164,7 @@ export function mergePaymentsConfig(raw: unknown): PaymentsConfig {
     maxPerRequest: num(o.maxPerRequest, d.maxPerRequest, 200),
     business: {
       unitsPerSeatMonth: num(bz.unitsPerSeatMonth, db.unitsPerSeatMonth, 1000),
-      minSeats: num(bz.minSeats, db.minSeats, 1000),
+      minSeats: Math.max(BUSINESS_MIN_SEATS_FLOOR, num(bz.minSeats, db.minSeats, 1000)),
       maxSeats: num(bz.maxSeats, db.maxSeats, 1_000_000),
       egressGbPerSeat: num(bz.egressGbPerSeat, db.egressGbPerSeat),
       trialSeats: num(bz.trialSeats, db.trialSeats, 10_000),
@@ -194,12 +197,17 @@ export function planUnitMs(cfg: PaymentsConfig, plan: PaidPlan): number {
 
 /** How long one voucher keeps an org of `seats` paid seats on Business (3 seats: 40 hours). */
 export function orgSeatUnitMs(cfg: PaymentsConfig, seats: number): number {
-  return Math.floor((cfg.monthDays * DAY_MS) / (seats * cfg.business.unitsPerSeatMonth));
+  return Math.floor((cfg.monthDays * DAY_MS) / (orgBilledSeats(cfg, seats) * cfg.business.unitsPerSeatMonth));
+}
+
+/** The seats an org is billed for: never fewer than the minimum. */
+export function orgBilledSeats(cfg: PaymentsConfig, seats: number): number {
+  return Math.max(seats, cfg.business.minSeats, BUSINESS_MIN_SEATS_FLOOR);
 }
 
 /** Vouchers a month of Business costs for `seats` seats (seats × 6). */
 export function orgMonthlyUnits(cfg: PaymentsConfig, seats: number): number {
-  return seats * cfg.business.unitsPerSeatMonth;
+  return orgBilledSeats(cfg, seats) * cfg.business.unitsPerSeatMonth;
 }
 
 /** A seat count an org may pay for: a whole number from `minSeats` to `maxSeats`. */

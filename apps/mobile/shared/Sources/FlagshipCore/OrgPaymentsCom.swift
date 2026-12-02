@@ -30,7 +30,7 @@ public struct OrgPlanServed: Equatable, Sendable {
     public func config(_ base: PaymentsConfig) -> PaymentsConfig {
         var c = base
         if unitsPerSeatMonth > 0 { c.business.unitsPerSeatMonth = unitsPerSeatMonth }
-        if minSeats > 0, maxSeats >= minSeats { c.business.minSeats = minSeats; c.business.maxSeats = maxSeats }
+        if minSeats > 0, maxSeats >= minSeats { c.business.minSeats = max(PaymentsConfig.businessMinSeatsFloor, minSeats); c.business.maxSeats = maxSeats }
         if unitUsd > 0 { c.unitUsd = unitUsd }
         return c
     }

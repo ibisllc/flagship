@@ -60,10 +60,16 @@ public struct PaymentsConfig: Equatable, Sendable, Codable {
     public func unitMs(_ p: PaidPlan) -> Int64 { (monthDays * Self.dayMs) / plan(p).unitsPerMonth }
 
     /// How long one voucher keeps an org of `seats` paid seats on Business (3 seats: 40 hours).
-    public func orgSeatUnitMs(_ seats: Int64) -> Int64 { (monthDays * Self.dayMs) / (max(1, seats) * business.unitsPerSeatMonth) }
+    public func orgSeatUnitMs(_ seats: Int64) -> Int64 { (monthDays * Self.dayMs) / (orgBilledSeats(seats) * business.unitsPerSeatMonth) }
+
+    /// Business never bills fewer seats than this, whatever the config says (owner, 2026-12-01).
+    public static let businessMinSeatsFloor: Int64 = 3
+
+    /// The seats an org is billed for: never fewer than the minimum.
+    public func orgBilledSeats(_ seats: Int64) -> Int64 { max(seats, business.minSeats, Self.businessMinSeatsFloor) }
 
     /// Vouchers a month of Business costs for `seats` seats.
-    public func orgMonthlyUnits(_ seats: Int64) -> Int64 { seats * business.unitsPerSeatMonth }
+    public func orgMonthlyUnits(_ seats: Int64) -> Int64 { orgBilledSeats(seats) * business.unitsPerSeatMonth }
 
     /// A seat count an org may pay for: a whole number from `minSeats` to `maxSeats`.
     public func isOrgSeatCount(_ seats: Int64) -> Bool { seats >= business.minSeats && seats <= business.maxSeats }
@@ -86,7 +92,7 @@ public struct PaymentsConfig: Equatable, Sendable, Codable {
             trickle: Trickle(lowWaterDays: num(tr?["lowWaterDays"], d.trickle.lowWaterDays), highWaterDays: num(tr?["highWaterDays"], d.trickle.highWaterDays)),
             activationDelayMaxHours: num(o["activationDelayMaxHours"], d.activationDelayMaxHours),
             packs: (packs?.isEmpty == false ? packs! : d.packs).sorted(), maxPerRequest: num(o["maxPerRequest"], d.maxPerRequest),
-            business: Business(unitsPerSeatMonth: num(bz?["unitsPerSeatMonth"], db.unitsPerSeatMonth), minSeats: num(bz?["minSeats"], db.minSeats),
+            business: Business(unitsPerSeatMonth: num(bz?["unitsPerSeatMonth"], db.unitsPerSeatMonth), minSeats: max(Self.businessMinSeatsFloor, num(bz?["minSeats"], db.minSeats)),
                                maxSeats: num(bz?["maxSeats"], db.maxSeats), egressGbPerSeat: num(bz?["egressGbPerSeat"], db.egressGbPerSeat),
                                trialSeats: num(bz?["trialSeats"], db.trialSeats), trialDays: num(bz?["trialDays"], db.trialDays),
                                batchMinUnits: num(bz?["batchMinUnits"], db.batchMinUnits), batchMaxUnits: num(bz?["batchMaxUnits"], db.batchMaxUnits)))

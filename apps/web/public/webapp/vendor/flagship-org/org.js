@@ -10163,6 +10163,7 @@ function canonicalMappingJson(mapping) {
 }
 
 // packages/protocol/src/paymentsConfig.ts
+var BUSINESS_MIN_SEATS_FLOOR = 3;
 var DEFAULT_PAYMENTS_CONFIG = {
   v: 1,
   unitUsd: 1,
@@ -10246,7 +10247,7 @@ function mergePaymentsConfig(raw) {
     maxPerRequest: num(o.maxPerRequest, d.maxPerRequest, 200),
     business: {
       unitsPerSeatMonth: num(bz.unitsPerSeatMonth, db.unitsPerSeatMonth, 1e3),
-      minSeats: num(bz.minSeats, db.minSeats, 1e3),
+      minSeats: Math.max(BUSINESS_MIN_SEATS_FLOOR, num(bz.minSeats, db.minSeats, 1e3)),
       maxSeats: num(bz.maxSeats, db.maxSeats, 1e6),
       egressGbPerSeat: num(bz.egressGbPerSeat, db.egressGbPerSeat),
       trialSeats: num(bz.trialSeats, db.trialSeats, 1e4),
@@ -10272,10 +10273,13 @@ function mergePaymentsConfig(raw) {
   return out;
 }
 function orgSeatUnitMs(cfg, seats) {
-  return Math.floor(cfg.monthDays * DAY_MS / (seats * cfg.business.unitsPerSeatMonth));
+  return Math.floor(cfg.monthDays * DAY_MS / (orgBilledSeats(cfg, seats) * cfg.business.unitsPerSeatMonth));
+}
+function orgBilledSeats(cfg, seats) {
+  return Math.max(seats, cfg.business.minSeats, BUSINESS_MIN_SEATS_FLOOR);
 }
 function orgMonthlyUnits(cfg, seats) {
-  return seats * cfg.business.unitsPerSeatMonth;
+  return orgBilledSeats(cfg, seats) * cfg.business.unitsPerSeatMonth;
 }
 function isOrgSeatCount(cfg, seats) {
   return typeof seats === "number" && Number.isSafeInteger(seats) && seats >= cfg.business.minSeats && seats <= cfg.business.maxSeats;

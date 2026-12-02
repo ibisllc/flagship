@@ -8,7 +8,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+
 import kotlin.math.floor
+
+/** Business never bills fewer seats than this, whatever the config says (owner, 2026-12-01). */
+const val BUSINESS_MIN_SEATS_FLOOR: Long = 3
 
 data class PlanNumbers(val unitsPerMonth: Long, val includedGb: Long)
 
@@ -66,10 +70,13 @@ data class PaymentsConfig(
     fun unitMs(p: String): Long = floor((monthDays * DAY_MS).toDouble() / plan(p).unitsPerMonth.toDouble()).toLong()
 
     /** How long one voucher keeps an org of [seats] paid seats on Business (3 seats: 40 hours). */
-    fun orgSeatUnitMs(seats: Long): Long = (monthDays * DAY_MS) / (seats * business.unitsPerSeatMonth)
+    fun orgSeatUnitMs(seats: Long): Long = (monthDays * DAY_MS) / (orgBilledSeats(seats) * business.unitsPerSeatMonth)
+
+    /** The seats an org is billed for: never fewer than the minimum (at least [BUSINESS_MIN_SEATS_FLOOR]). */
+    fun orgBilledSeats(seats: Long): Long = maxOf(seats, business.minSeats, BUSINESS_MIN_SEATS_FLOOR)
 
     /** Vouchers a month of Business costs for [seats] seats. */
-    fun orgMonthlyUnits(seats: Long): Long = seats * business.unitsPerSeatMonth
+    fun orgMonthlyUnits(seats: Long): Long = orgBilledSeats(seats) * business.unitsPerSeatMonth
 
     fun isOrgSeatCount(seats: Long): Boolean = seats in business.minSeats..business.maxSeats
 
@@ -166,7 +173,7 @@ data class PaymentsConfig(
                 maxPerRequest = num(o["maxPerRequest"], d.maxPerRequest, 200),
                 business = BusinessNumbers(
                     unitsPerSeatMonth = num(bz?.get("unitsPerSeatMonth"), db.unitsPerSeatMonth, 1000),
-                    minSeats = num(bz?.get("minSeats"), db.minSeats, 1000),
+                    minSeats = maxOf(BUSINESS_MIN_SEATS_FLOOR, num(bz?.get("minSeats"), db.minSeats, 1000)),
                     maxSeats = num(bz?.get("maxSeats"), db.maxSeats, 1_000_000),
                     egressGbPerSeat = num(bz?.get("egressGbPerSeat"), db.egressGbPerSeat),
                     trialSeats = num(bz?.get("trialSeats"), db.trialSeats, 10_000),
