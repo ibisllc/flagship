@@ -215,6 +215,135 @@ if _f="$(boot_file flagship-unlock-policy)"; then V2_OPEN_ARGS="$V2_OPEN_ARGS --
 if _f="$(boot_file flagship-time-floor)"; then V2_OPEN_ARGS="$V2_OPEN_ARGS --time-floor-file $_f"; fi
 BOOT_PQ_KEY="$(boot_file flagship-boot-mldsa.key || true)"
 REPLY_KEY="$R/run/flagship-reply.key"
+
+# ── Oblivious HTTP (docs/outbound-proxy.md "Disk unlock at boot") ────────────
+# A box with an outbound proxy sends its boot-worker calls through a third-party
+# relay, so the boot worker never learns its address. The server writes
+# flagship-ohttp on the live boot partition (relay= lines, key=<hex>), both
+# public. Never a brick: when every relay fails, the same signed call goes
+# directly, marked with the reason. The reason is left on the boot partition
+# (the running server turns it into an owner warning) and, on a phone request,
+# rides in the request's display hint so the approval screen says so. A relay
+# that failed is tried again after OHTTP_RETRY_SECS, not on every poll.
+OHTTP_RELAYS=""
+OHTTP_KEY=""
+OHTTP_DOWN=""
+OHTTP_RETRY_AT=0
+OHTTP_RETRY_SECS=300
+OHTTP_WHY=""
+HTTP_CODE="000"
+relay_down() {
+    OHTTP_DOWN="$1"
+    log_line "private relay unavailable ($1); asking the boot worker directly"
+    if [ -n "$LOCK_ONCE_MOUNT" ]; then
+        printf '%s %s\n' "$(date +%s)" "$1" > "$LOCK_ONCE_MOUNT/flagship-ohttp-fallback" 2>/dev/null || true
+        sync 2>/dev/null || true
+    fi
+}
+if _of="$(boot_file flagship-ohttp)"; then
+    OHTTP_KEY="$(sed -n 's/^key=\\([0-9a-f]*\\)$/\\1/p' "$_of" | head -n1)"
+    if [ "\${#OHTTP_KEY}" -lt 16 ] || [ "\${#OHTTP_KEY}" -gt 1024 ]; then OHTTP_KEY=""; fi
+    for _u in $(sed -n 's/^relay=\\(https:\\/\\/[A-Za-z0-9.:_~\\/-]*\\)$/\\1/p' "$_of" | head -n 3); do
+        OHTTP_RELAYS="$OHTTP_RELAYS $_u"
+    done
+    if [ -z "$OHTTP_KEY" ] || [ -z "$OHTTP_RELAYS" ]; then
+        OHTTP_KEY=""
+        OHTTP_RELAYS=""
+        relay_down settings-unreadable
+    else
+        log_line "private relay on:$OHTTP_RELAYS"
+    fi
+fi
+
+# One call through a relay. Sets HTTP_CODE to the boot worker's own status, or
+# OHTTP_WHY and returns 1 when the relay path failed (nothing to trust in it).
+ohttp_call() {
+    _oq="$R/run/flagship-ohttp.req"; _oc="$R/run/flagship-ohttp.ctx"; _or="$R/run/flagship-ohttp.res"; _ob="$R/run/flagship-ohttp.body"
+    rm -f "$_oq" "$_oc" "$_or" "$_ob"
+    _oa="$(sign_box_auth_header "$1" "$2")"
+    if [ -n "$4" ]; then
+        printf '%s' "$4" > "$_ob"
+        "$UNSEAL_HELPER" ohttp-seal --key-config-hex "$OHTTP_KEY" --method "$1" --url "$BOOT_HOST$2" \\
+            --header "authorization: $_oa" --header "content-type: application/json" --body-file "$_ob" \\
+            --out-request "$_oq" --out-context "$_oc" 2>>"$R/run/flagship-unseal.err" || { OHTTP_WHY=seal-failed; rm -f "$_ob"; return 1; }
+    else
+        "$UNSEAL_HELPER" ohttp-seal --key-config-hex "$OHTTP_KEY" --method "$1" --url "$BOOT_HOST$2" \\
+            --header "authorization: $_oa" \\
+            --out-request "$_oq" --out-context "$_oc" 2>>"$R/run/flagship-unseal.err" || { OHTTP_WHY=seal-failed; return 1; }
+    fi
+    rm -f "$_ob"
+    _orc=$(curl -q --proto =https --noproxy '*' --cacert "$CA_BUNDLE" -sS --max-time 10 -o "$_or" -w "%{http_code}" \\
+        -X POST -H 'content-type: message/ohttp-req' --data-binary "@$_oq" "$5" 2>/dev/null) || _orc="000"
+    rm -f "$_oq"
+    case "$_orc" in
+        200) ;;
+        000|"") OHTTP_WHY=relay-unreachable; rm -f "$_oc" "$_or"; return 1;;
+        *) OHTTP_WHY="relay-http-$_orc"; rm -f "$_oc" "$_or"; return 1;;
+    esac
+    _oin="$("$UNSEAL_HELPER" ohttp-open --context "$_oc" --response-file "$_or" --out-body "$3" 2>>"$R/run/flagship-unseal.err")" || _oin=""
+    rm -f "$_oc" "$_or"
+    case "$_oin" in
+        ''|*[!0-9]*) OHTTP_WHY=undecryptable; rm -f "$3"; return 1;;
+    esac
+    HTTP_CODE="$_oin"
+    return 0
+}
+
+# The direct call (no relay set, or the relay failed with reason $5).
+direct_call() {
+    _da="$(sign_box_auth_header "$1" "$2")"
+    if [ -n "$4" ] && [ -n "$5" ]; then
+        HTTP_CODE=$(boot_curl -o "$3" -w "%{http_code}" -X "$1" -H 'content-type: application/json' -H "Authorization: $_da" \\
+            -H "x-flagship-relay-fallback: $5" --data-binary "$4" "$BOOT_HOST$2" || echo "000")
+    elif [ -n "$4" ]; then
+        HTTP_CODE=$(boot_curl -o "$3" -w "%{http_code}" -X "$1" -H 'content-type: application/json' -H "Authorization: $_da" \\
+            --data-binary "$4" "$BOOT_HOST$2" || echo "000")
+    elif [ -n "$5" ]; then
+        HTTP_CODE=$(boot_curl -o "$3" -w "%{http_code}" -H "Authorization: $_da" -H "x-flagship-relay-fallback: $5" "$BOOT_HOST$2" || echo "000")
+    else
+        HTTP_CODE=$(boot_curl -o "$3" -w "%{http_code}" -H "Authorization: $_da" "$BOOT_HOST$2" || echo "000")
+    fi
+}
+
+# A phone request that goes direct says so in its display hint (unsigned, like
+# the rest of deviceInfo), so the owner sees it before approving.
+with_relay_note() {
+    if [ -z "$3" ]; then printf '%s' "$2"; return 0; fi
+    case "$1" in
+        /api/boot/request) ;;
+        *) printf '%s' "$2"; return 0;;
+    esac
+    case "$2" in
+        *'"deviceInfo"'*) printf '%s' "$2";;
+        '{'*'}') printf '%s' "$2" | sed "s/}\\$/,\\"deviceInfo\\":{\\"privateRelay\\":\\"unavailable\\",\\"privateRelayReason\\":\\"$3\\"}}/";;
+        *) printf '%s' "$2";;
+    esac
+}
+
+# Every boot-worker call: METHOD PATH OUTFILE [BODY]. Sets HTTP_CODE ("000"
+# when nothing answered). Never in a subshell: the relay state must persist.
+boot_http() {
+    _hb="\${4-}"
+    if [ -z "$OHTTP_KEY" ]; then
+        # No relay set (OHTTP_DOWN empty), or its settings could not be read (the reason).
+        direct_call "$1" "$2" "$3" "$(with_relay_note "$2" "$_hb" "$OHTTP_DOWN")" "$OHTTP_DOWN"
+        return 0
+    fi
+    if [ "$(date +%s)" -ge "$OHTTP_RETRY_AT" ]; then
+        OHTTP_WHY=relay-unreachable
+        for _relay in $OHTTP_RELAYS; do
+            if ohttp_call "$1" "$2" "$3" "$_hb" "$_relay"; then
+                [ -z "$OHTTP_DOWN" ] || log_line "private relay working again"
+                OHTTP_DOWN=""
+                OHTTP_RETRY_AT=0
+                return 0
+            fi
+        done
+        relay_down "$OHTTP_WHY"
+        OHTTP_RETRY_AT=$(( $(date +%s) + OHTTP_RETRY_SECS ))
+    fi
+    direct_call "$1" "$2" "$3" "$(with_relay_note "$2" "$_hb" "$OHTTP_DOWN")" "$OHTTP_DOWN"
+}
 log_line "boot unlock v2: $( [ -n "$BOOT_PQ_KEY" ] && echo on || echo off ) (policy: $(cat "$(boot_file flagship-unlock-policy || echo /nonexistent)" 2>/dev/null || echo compat))"
 
 # The helper writes the raw key to the pipe and cryptsetup reads it; the
@@ -287,9 +416,8 @@ unlock_via_box_lease() {
     fi
     LEASE_PATH="/api/boot/lease/\${SERVER_DOMAIN}"
     LEASE_RESP="$R/run/flagship-lease.json"
-    LEASE_CODE=$(boot_curl -o "$LEASE_RESP" -w "%{http_code}" \\
-        -H "Authorization: $(sign_box_auth_header GET "$LEASE_PATH")" \\
-        "\${BOOT_HOST}\${LEASE_PATH}" || echo "000")
+    boot_http GET "$LEASE_PATH" "$LEASE_RESP"
+    LEASE_CODE="$HTTP_CODE"
     if [ "$LEASE_CODE" != "200" ]; then
         log_line "no usable lease (HTTP $LEASE_CODE); asking the phone"
         rm -f "$LEASE_RESP"
@@ -339,10 +467,8 @@ unlock_via_relay() {
         [ "$REQUEST_END" -le "$RELAY_DEADLINE" ] || REQUEST_END=$RELAY_DEADLINE
         POST_RESP="$R/run/flagship-secret-request-resp.json"
         post_request() {
-            POST_CODE=$(boot_curl -o "$POST_RESP" -w "%{http_code}" -X POST \\
-                -H 'content-type: application/json' \\
-                -H "Authorization: $(sign_box_auth_header POST "$REQ_PATH")" \\
-                -d "$REQ_BODY" "\${BOOT_HOST}\${REQ_PATH}" || echo "000")
+            boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"
+            POST_CODE="$HTTP_CODE"
             [ "$POST_CODE" = "200" ]
         }
         if ! post_request; then
@@ -357,9 +483,8 @@ unlock_via_relay() {
         while [ "$(date +%s)" -lt "$REQUEST_END" ]; do
             ATTEMPT=$((ATTEMPT + 1))
             RESP="$R/run/flagship-secret-response.json"
-            CODE=$(boot_curl -o "$RESP" -w "%{http_code}" \\
-                -H "Authorization: $(sign_box_auth_header GET "$POLL_PATH")" \\
-                "\${BOOT_HOST}\${POLL_PATH}" || echo "000")
+            boot_http GET "$POLL_PATH" "$RESP"
+            CODE="$HTTP_CODE"
             if [ "$CODE" = "200" ]; then
                 SEALED=$(sed -n 's/.*"sealed":"\\([0-9a-fA-F]*\\)".*/\\1/p' "$RESP")
                 HELPER_JSON="$R/run/flagship-unseal-input.json"

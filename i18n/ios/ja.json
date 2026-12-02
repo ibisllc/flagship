@@ -4346,5 +4346,7 @@
   "Couldn't send the report. Try again later.": "報告を送信できませんでした。後でもう一度お試しください。",
   "%@/%@ can't be installed": "%@/%@ はインストールできません",
   "Flagship's security scan failed this app, so servers refuse to install it.": "このアプリは Flagship のセキュリティスキャンに不合格だったため、サーバーはインストールを拒否します。",
-  "This listing has no code to install.": "この掲載にはインストールできるコードがありません。"
+  "This listing has no code to install.": "この掲載にはインストールできるコードがありません。",
+  "Started without the private relay": "プライベートリレーなしで起動しました",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。"
 }

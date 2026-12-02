@@ -96,6 +96,9 @@ export function requestCard(req, firstBootMap = {}) {
                ${infoRow("Host", info.hostname)}
              </div>`
           : ""}
+      ${info.privateRelay === "unavailable"
+          ? `<p class="note small mt-1" data-private-relay-down>⚠️ ${tr("The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.")}</p>`
+          : ""}
       <p class="faint-sm mt-1">
         ${pinned
           ? tr("It's waiting for its disk key. Unlock it only if you expected it to restart.")

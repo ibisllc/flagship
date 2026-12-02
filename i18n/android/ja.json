@@ -4649,5 +4649,7 @@
   "marketplace_report_sent": "ありがとうございます。Flagship がこのアプリを確認します。",
   "marketplace_report_failed": "報告を送信できませんでした。後でもう一度お試しください。",
   "marketplace_ok": "OK",
-  "marketplace_no_code_bundle": "この掲載にはインストールするコードバンドルがありません。"
+  "marketplace_no_code_bundle": "この掲載にはインストールするコードバンドルがありません。",
+  "activity_boot_private_relay_down": "プライベートリレーなしで起動しました",
+  "approval_private_relay_down": "プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。"
 }

@@ -4342,5 +4342,7 @@
   "Couldn't send the report. Try again later.": "baf2366818c8",
   "%@/%@ can't be installed": "722e4752392b",
   "Flagship's security scan failed this app, so servers refuse to install it.": "8c8a55d4f83c",
-  "This listing has no code to install.": "64cd2be1b2f2"
+  "This listing has no code to install.": "64cd2be1b2f2",
+  "Started without the private relay": "e9219471d0e3",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "0b62c7b27a27"
 }

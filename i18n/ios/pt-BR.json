@@ -4348,5 +4348,7 @@
   "Couldn't send the report. Try again later.": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
   "%@/%@ can't be installed": "Não é possível instalar %@/%@",
   "Flagship's security scan failed this app, so servers refuse to install it.": "Este app não passou na verificação de segurança do Flagship, então os servidores se recusam a instalá-lo.",
-  "This listing has no code to install.": "Este anúncio não tem código para instalar."
+  "This listing has no code to install.": "Este anúncio não tem código para instalar.",
+  "Started without the private relay": "Iniciado sem o relay privado",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "O relay privado está fora do ar, então esta solicitação chegou ao Flagship diretamente e mostrou o endereço deste servidor. Você ainda pode aprová-la."
 }

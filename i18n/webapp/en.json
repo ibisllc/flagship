@@ -17436,5 +17436,13 @@
   "Thanks. Flagship will look at this app.": {
     "en": "Thanks. Flagship will look at this app.",
     "ctx": "webapp/views/marketplace.js:203"
+  },
+  "Started without the private relay": {
+    "en": "Started without the private relay",
+    "ctx": "webapp/lib/activityFeed.js"
+  },
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": {
+    "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
+    "ctx": "webapp/views/boot-approval.js"
   }
 }

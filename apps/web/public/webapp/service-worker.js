@@ -665,9 +665,9 @@
 //        A recovered browser settles which device of the account it is (precaches lib/recoveredDevice.js).
 //  v293: the welcome art is WebP (/welcome-day.webp, /welcome-night.webp at q95, as on Android): 1.4 MB less to
 //        precache (v292 is taken by another branch).
-//  v294: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
+//  v295: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
 //        listing can be reported (docs/marketplace.md).
-const SHELL_VERSION = "v294";
+const SHELL_VERSION = "v295";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

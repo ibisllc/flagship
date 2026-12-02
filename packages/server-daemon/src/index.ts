@@ -2430,6 +2430,13 @@ async function main(): Promise<void> {
         signAsBox: (msg) => custodian.signAsBox(msg),
         note: (kind, detail, o) => activityLog.note(kind, detail, o),
         ohttpConfigPath: `${dataDir}/ohttp-config.json`,
+        // The boot unlock's private relay, on a box whose boot partition holds the unlock's settings.
+        ...((() => {
+          const bootDir = process.env.FLAGSHIP_BOOT_DIR ?? "/boot";
+          return existsSync(join(bootDir, "flagship-boot-host"))
+            ? { bootOhttp: { ohttpPath: join(bootDir, "flagship-ohttp"), fallbackPath: join(bootDir, "flagship-ohttp-fallback") } }
+            : {};
+        })()),
         probeTarget: () => hostPortOf(resolvedTunnelHub),
         communityTrust: () => ({
           caKeys: caTrustChainFromFolder({ gitRepoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship" }).authorizedCaKeys(Date.now()),

@@ -4563,5 +4563,7 @@
   "marketplace_report_sent": "4b09a1cc99a0",
   "marketplace_report_failed": "baf2366818c8",
   "marketplace_ok": "98c4922bb641",
-  "marketplace_no_code_bundle": "514dfc462bca"
+  "marketplace_no_code_bundle": "514dfc462bca",
+  "activity_boot_private_relay_down": "e9219471d0e3",
+  "approval_private_relay_down": "0b62c7b27a27"
 }

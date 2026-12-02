@@ -19081,5 +19081,13 @@
   "marketplace_no_code_bundle": {
     "en": "This listing has no code bundle to install.",
     "ctx": "viewmodels/MarketplaceViewModel.kt (install refused locally)"
+  },
+  "activity_boot_private_relay_down": {
+    "en": "Started without the private relay",
+    "ctx": "Activity: a server event"
+  },
+  "approval_private_relay_down": {
+    "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
+    "ctx": "Start-up approval card: the request came without the private relay"
   }
 }

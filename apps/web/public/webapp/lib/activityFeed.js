@@ -43,6 +43,8 @@ export const BOX_EVENT_LABELS = Object.freeze({
   "server.proxy.failing": { label: tr("The outbound proxy isn't working"), icon: "⚠️" },
   "server.proxy.fallback": { label: tr("Connecting directly: the outbound proxy isn't working"), icon: "⚠️" },
   "server.proxy.ok": { label: tr("The outbound proxy works again"), icon: "✅" },
+  // The boot unlock asked directly because its private relay failed (docs/outbound-proxy.md "Disk unlock at boot").
+  "server.boot.private-relay-down": { label: tr("Started without the private relay"), icon: "⚠️" },
   "server.proxy.changed": { label: tr("The outbound proxy was changed from the app"), icon: "🔧" },
   "server.proxy.lane-refused": { label: tr("A proxy change from the app couldn't be used"), icon: "⚠️" },
   "server.bootchain.refreshed": { label: tr("Updated how this server unlocks at start-up"), icon: "🔐" },

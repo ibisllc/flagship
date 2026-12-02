@@ -4285,5 +4285,7 @@
   "Report {0}/{1}": "{0}/{1} を報告",
   "Flagship reviews every report. The creator is not told who reported it.": "Flagship はすべての報告を確認します。作成者に報告者は知らされません。",
   "Couldn't send the report. Try again later.": "報告を送信できませんでした。後でもう一度お試しください。",
-  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。"
+  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。",
+  "Started without the private relay": "プライベートリレーなしで起動しました",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。"
 }

@@ -125,6 +125,13 @@ struct SecretRequestCard: View {
                     .padding(.top, FS.space.s1)
                 }
 
+                if request.deviceInfo?.privateRelay == "unavailable" {
+                    Text("⚠️ " + String(localized: "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it."))
+                        .font(FS.font.caption())
+                        .foregroundColor(c.text)
+                        .padding(.top, FS.space.s1)
+                }
+
                 // A pinned server asking to start is routine; "is this the machine in front of
                 // you" is first-contact wording (docs/first-contact.md).
                 Text(isPinned

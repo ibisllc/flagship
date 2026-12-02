@@ -28,6 +28,14 @@ import {
 import { InMemoryBootSuspensionStorage, InMemoryBoxSealedLeaseStorage, InMemorySecretMailboxStorage } from "@flagship/storage";
 import { InMemoryNonceStore, routeBoot, type BootRouteDeps, type DirectoryClient } from "@flagship/boot-core";
 import { buildUnlockPremountScript } from "../../../packages/boot-chain/src/unlockPremount.js";
+import { handleOhttpGateway } from "../../../packages/control-plane/src/ohttpGateway.js";
+import { encodeOhttpKeyConfig, ohttpGatewayKey } from "@flagship/protocol";
+
+const RELAY_HOST = "relay.example.net";
+const GATEWAY_KEY = ohttpGatewayKey(1, new Uint8Array(32).fill(0x42));
+const GATEWAY_KEY_HEX = Buffer.from(encodeOhttpKeyConfig(GATEWAY_KEY)).toString("hex");
+/** What the test relay does with a request: forward it to the gateway, refuse it, or answer garbage. */
+let relayMode: "forward" | "down" | "garbage" = "forward";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
@@ -102,7 +110,8 @@ let keyPem: string;
 let server: Server;
 let port: number;
 let deps: BootRouteDeps;
-let requests: Array<{ method: string; path: string }>;
+let requests: Array<{ method: string; path: string; via?: "direct" | "relay"; fallback?: string | null; body?: string }>;
+let relayed = 0;
 let answerRelay: boolean;
 /** The phone answers with a v1 reply even to a v2 request (an old phone, or a downgrade). */
 let replyV1: boolean;
@@ -150,40 +159,76 @@ beforeAll(async () => {
   mkdirSync(certDir);
   execFileSync(opensslBin, [
     "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2",
-    "-subj", "/CN=boot.flagshipserver.com", "-addext", "subjectAltName=DNS:boot.flagshipserver.com",
+    "-subj", "/CN=boot.flagshipserver.com", "-addext", `subjectAltName=DNS:boot.flagshipserver.com,DNS:${RELAY_HOST}`,
     "-keyout", join(certDir, "key.pem"), "-out", join(certDir, "cert.pem"),
   ], { stdio: "pipe" });
   certPem = readFileSync(join(certDir, "cert.pem"), "utf8");
   keyPem = readFileSync(join(certDir, "key.pem"), "utf8");
+  // The boot worker, reached directly or through the gateway (the relay's forward).
+  const bootDispatch = async (method: string, path: string, auth: string | null, raw: string, via: "direct" | "relay", fallback: string | null) => {
+    requests.push({ method, path, via, fallback, body: raw });
+    const parsed = raw ? JSON.parse(raw) : null;
+    const out = await routeBoot(deps, method, path, auth, parsed);
+    if (out && method === "POST" && path === "/api/boot/request" && out.status === 200 && answerRelay) {
+      const r = parsed.request;
+      const sealed = parsed.pq && !replyV1
+        ? buildBootReplyV2({
+            ctx: { serverDomain: r.serverDomain, bootPubHex: r.stkPub, nonceHex: r.nonce, replyKemPubHex: parsed.pq.replyKemPubHex },
+            diskKey: LUKS_KEY,
+            ownerHybridPublicKey: ownerHybrid.publicKey,
+            sign: (purpose, m) => hybridSign(ownerHybrid.secretKey, purpose, m),
+            issuedAt: Date.now(),
+          })
+        : buildSealedSecretResponse(LUKS_KEY, {
+            serverDomain: r.serverDomain,
+            stkPub: Buffer.from(r.stkPub, "hex"),
+            purpose: r.purpose,
+            nonce: Buffer.from(r.nonce, "hex"),
+            issuedAt: r.issuedAt,
+          }).sealed;
+      await deps.secretMailbox.putResponse(DOMAIN, r.nonce, hex(sealed), Date.now(), Date.now());
+    }
+    return { status: out?.status ?? 404, body: JSON.stringify(out?.body ?? { error: "not found" }) };
+  };
   server = createServer({ cert: certPem, key: keyPem }, (req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", async () => {
+      const raw = Buffer.concat(chunks);
       const path = (req.url ?? "/").split("?")[0]!;
-      requests.push({ method: req.method ?? "GET", path });
-      const parsed = body ? JSON.parse(body) : null;
-      const out = await routeBoot(deps, req.method ?? "GET", path, (req.headers.authorization as string) ?? null, parsed);
-      if (out && req.method === "POST" && path === "/api/boot/request" && out.status === 200 && answerRelay) {
-        const r = parsed.request;
-        const sealed = parsed.pq && !replyV1
-          ? buildBootReplyV2({
-              ctx: { serverDomain: r.serverDomain, bootPubHex: r.stkPub, nonceHex: r.nonce, replyKemPubHex: parsed.pq.replyKemPubHex },
-              diskKey: LUKS_KEY,
-              ownerHybridPublicKey: ownerHybrid.publicKey,
-              sign: (purpose, m) => hybridSign(ownerHybrid.secretKey, purpose, m),
-              issuedAt: Date.now(),
-            })
-          : buildSealedSecretResponse(LUKS_KEY, {
-              serverDomain: r.serverDomain,
-              stkPub: Buffer.from(r.stkPub, "hex"),
-              purpose: r.purpose,
-              nonce: Buffer.from(r.nonce, "hex"),
-              issuedAt: r.issuedAt,
-            }).sealed;
-        await deps.secretMailbox.putResponse(DOMAIN, r.nonce, hex(sealed), Date.now(), Date.now());
+      if ((req.headers.host ?? "").startsWith(RELAY_HOST)) {
+        relayed++;
+        if (relayMode === "down") {
+          res.writeHead(503);
+          res.end("relay down");
+          return;
+        }
+        if (relayMode === "garbage") {
+          res.writeHead(200, { "content-type": "message/ohttp-res" });
+          res.end(Buffer.alloc(64, 7));
+          return;
+        }
+        const g = await handleOhttpGateway(
+          new Request("https://flagshipserver.com/api/ohttp/gateway", { method: "POST", headers: { "content-type": String(req.headers["content-type"] ?? "") }, body: raw }),
+          {
+            keys: [GATEWAY_KEY],
+            apexHost: "flagshipserver.com",
+            bootHost: "boot.flagshipserver.com",
+            dispatch: async (inner) => {
+              const u = new URL(inner.url);
+              const o = await bootDispatch(inner.method, u.pathname, inner.headers.get("authorization"), await inner.text(), "relay", null);
+              return new Response(o.body, { status: o.status, headers: { "content-type": "application/json" } });
+            },
+          },
+        );
+        res.writeHead(g.status, { "content-type": g.headers.get("content-type") ?? "application/octet-stream" });
+        res.end(Buffer.from(await g.arrayBuffer()));
+        return;
       }
-      res.writeHead(out?.status ?? 404, { "content-type": "application/json" });
-      res.end(JSON.stringify(out?.body ?? { error: "not found" }));
+      const fb = req.headers["x-flagship-relay-fallback"];
+      const o = await bootDispatch(req.method ?? "GET", path, (req.headers.authorization as string) ?? null, raw.toString("utf8"), "direct", typeof fb === "string" ? fb : null);
+      res.writeHead(o.status, { "content-type": "application/json" });
+      res.end(o.body);
     });
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -212,6 +257,8 @@ interface Setup {
   bootFs?: boolean;
   /** /proc/cmdline (a boot-chain trial carries flagship.bootchain=<token>). */
   cmdline?: string;
+  /** /boot/flagship-ohttp: the private relay (written on the live partition when `bootFs`). */
+  ohttp?: string;
 }
 
 const LUKS_UUID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
@@ -235,7 +282,7 @@ function stage(s: Setup): string {
   // Logs the helper's argv so the test can prove no key material was on it.
   writeFileSync(join(R, "bin/flagship-unseal"), `#!/bin/sh\necho "$@" >> "${R}/run/helper-argv.log"\nexec "${helperBin}" "$@"\n`);
   chmodSync(join(R, "bin/flagship-unseal"), 0o755);
-  stub("curl", `echo "$@" >> "${R}/run/curl-argv.log"\nfirst="$1"; shift\nexec /usr/bin/curl "$first" --connect-to boot.flagshipserver.com:443:127.0.0.1:${port} "$@"`);
+  stub("curl", `echo "$@" >> "${R}/run/curl-argv.log"\nfirst="$1"; shift\nexec /usr/bin/curl "$first" --connect-to boot.flagshipserver.com:443:127.0.0.1:${port} --connect-to ${RELAY_HOST}:443:127.0.0.1:${port} "$@"`);
   stub("openssl", `exec "${opensslBin}" "$@"`);
   stub("cryptsetup", `cat > "${R}/run/cryptsetup-stdin"\necho "$@" > "${R}/run/cryptsetup-argv"\ncmp -s "${R}/run/cryptsetup-stdin" "${R}/run/expected-key" || exit 2`);
   const luks = s.luks ?? "pinned";
@@ -257,6 +304,11 @@ function stage(s: Setup): string {
   );
   stub("mount", s.bootFs ? `echo "$@" >> "${R}/run/mount-argv.log"` : "exit 1");
   stub("modprobe", "exit 0");
+  if (s.ohttp !== undefined) {
+    const dir = s.bootFs ? join(R, "run/flagship-lockmnt") : join(R, "boot");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "flagship-ohttp"), s.ohttp);
+  }
   if (s.cmdline !== undefined) {
     mkdirSync(join(R, "proc"), { recursive: true });
     writeFileSync(join(R, "proc/cmdline"), `${s.cmdline}\n`);
@@ -332,6 +384,8 @@ function reset(): void {
   requests = [];
   answerRelay = true;
   replyV1 = false;
+  relayMode = "forward";
+  relayed = 0;
 }
 
 async function depositLeaseV3(policy: { fields?: Partial<{ expiresAt: number }> } = {}): Promise<void> {
@@ -374,6 +428,72 @@ describe("the generated premount, end to end", () => {
     const curlArgv = readFileSync(join(R, "run/curl-argv.log"), "utf8");
     expect(curlArgv).toContain("-q --proto =https --noproxy *");
     noSecretsLeft(R);
+  }, 60_000);
+
+  const OHTTP = `relay=https://${RELAY_HOST}/ohttp\nkey=${GATEWAY_KEY_HEX}\n`;
+
+  it("private relay: the lease comes through the relay; the boot worker never sees a direct call", async () => {
+    reset();
+    await depositLease(owner);
+    const R = stage({ ohttp: OHTTP, bootFs: true });
+    const r = await run(R);
+    expect(r.out).toContain("unlocked from the auto-unlock lease");
+    expect(r.code).toBe(0);
+    expect(requests.map((q) => `${q.via} ${q.path}`)).toEqual([`relay /api/boot/lease/${DOMAIN}`]);
+    expect(existsSync(join(R, "run/flagship-lockmnt/flagship-ohttp-fallback"))).toBe(false);
+    noSecretsLeft(R);
+  }, 60_000);
+
+  it("private relay: the phone request and its reply polls go through the relay", async () => {
+    reset();
+    const R = stage({ mode: "approve\n", ohttp: OHTTP, bootFs: true });
+    const r = await run(R);
+    expect(r.out).toContain("unlocked with the phone's reply");
+    expect(r.code).toBe(0);
+    expect(requests.every((q) => q.via === "relay")).toBe(true);
+    expect(requests.map((q) => q.method + " " + q.path.split("/").slice(0, 4).join("/"))).toEqual(["POST /api/boot/request", "GET /api/boot/response"]);
+    expect(requests[0]!.body).not.toContain("privateRelay");
+  }, 60_000);
+
+  for (const [mode, reason] of [["down", "relay-http-503"], ["garbage", "undecryptable"]] as const) {
+    it(`private relay ${mode}: the box still unlocks directly, marks why, and leaves a note for the owner`, async () => {
+      reset();
+      relayMode = mode;
+      const R = stage({ mode: "approve\n", ohttp: OHTTP, bootFs: true });
+      const r = await run(R);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("unlocked with the phone's reply");
+      expect(r.out).toContain(`private relay unavailable (${reason})`);
+      const direct = requests.filter((q) => q.via === "direct");
+      expect(direct.length).toBeGreaterThan(0);
+      expect(direct.every((q) => q.fallback === reason)).toBe(true);
+      // The phone's approval card learns the request came without the relay.
+      const post = direct.find((q) => q.method === "POST")!;
+      expect(JSON.parse(post.body!).deviceInfo).toEqual({ privateRelay: "unavailable", privateRelayReason: reason });
+      expect(readFileSync(join(R, "run/flagship-lockmnt/flagship-ohttp-fallback"), "utf8")).toMatch(new RegExp(`^\\d+ ${reason}\\n$`));
+      // A failed relay is not retried on every poll.
+      expect(relayed).toBe(1);
+    }, 60_000);
+  }
+
+  it("private relay: unreadable settings go direct with a reason instead of failing the boot", async () => {
+    reset();
+    await depositLease(owner);
+    const R = stage({ ohttp: "relay=http://plain.example/\nkey=zz\n", bootFs: true });
+    const r = await run(R);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("unlocked from the auto-unlock lease");
+    expect(requests.map((q) => `${q.via} ${q.fallback}`)).toEqual(["direct settings-unreadable"]);
+    expect(readFileSync(join(R, "run/flagship-lockmnt/flagship-ohttp-fallback"), "utf8")).toContain("settings-unreadable");
+  }, 60_000);
+
+  it("no private relay set: the calls go direct with no relay header, as before", async () => {
+    reset();
+    await depositLease(owner);
+    const R = stage({ bootFs: true });
+    expect((await run(R)).code).toBe(0);
+    expect(requests.map((q) => `${q.via} ${q.fallback}`)).toEqual(["direct null"]);
+    expect(relayed).toBe(0);
   }, 60_000);
 
   it("auto: refuses a lease the owner did not sign, asks the phone, and opens the phone's reply", async () => {

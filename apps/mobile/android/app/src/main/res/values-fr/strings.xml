@@ -4653,4 +4653,6 @@
     <string name="marketplace_report_failed">Impossible d\'envoyer le signalement. Réessaie plus tard.</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">Cette fiche n\'a pas de paquet de code à installer.</string>
+    <string name="activity_boot_private_relay_down">Démarré sans le relais privé</string>
+    <string name="approval_private_relay_down">Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l\'adresse de ce serveur. Tu peux quand même l\'approuver.</string>
 </resources>

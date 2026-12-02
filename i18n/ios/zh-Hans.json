@@ -4346,5 +4346,7 @@
   "Couldn't send the report. Try again later.": "无法发送举报，请稍后再试。",
   "%@/%@ can't be installed": "无法安装 %@/%@",
   "Flagship's security scan failed this app, so servers refuse to install it.": "此应用未通过 Flagship 的安全扫描，因此服务器会拒绝安装。",
-  "This listing has no code to install.": "此上架信息没有可安装的代码。"
+  "This listing has no code to install.": "此上架信息没有可安装的代码。",
+  "Started without the private relay": "未通过私有中继启动",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "私有中继不可用，因此此请求直接到达了 Flagship，并显示了此服务器的地址。你仍然可以批准它。"
 }

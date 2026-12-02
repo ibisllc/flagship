@@ -4653,4 +4653,6 @@
     <string name="marketplace_report_failed">No se pudo enviar la denuncia. Inténtalo más tarde.</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">Este anuncio no tiene un paquete de código para instalar.</string>
+    <string name="activity_boot_private_relay_down">Se inició sin el relé privado</string>
+    <string name="approval_private_relay_down">El relé privado no funciona, así que esta solicitud llegó a Flagship directamente y mostró la dirección de este servidor. Aun así puedes aprobarla.</string>
 </resources>

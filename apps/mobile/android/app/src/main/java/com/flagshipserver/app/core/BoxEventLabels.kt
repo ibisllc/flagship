@@ -79,12 +79,13 @@ object BoxEventLabels {
         "server.relay.move-refused" to FSStrings.get(R.string.activity_relay_move_refused),
         // The outbound proxy (docs/outbound-proxy.md "Failure handling").
         "server.proxy.failing" to FSStrings.get(R.string.activity_proxy_failing),
+        "server.boot.private-relay-down" to FSStrings.get(R.string.activity_boot_private_relay_down),
         "server.proxy.fallback" to FSStrings.get(R.string.activity_proxy_fallback),
         "server.proxy.ok" to FSStrings.get(R.string.activity_proxy_ok),
     )
 
     /** Kinds shown as a warning whatever the entry's `ok` says. */
-    private val warningKinds = setOf("server.proxy.failing", "server.proxy.fallback")
+    private val warningKinds = setOf("server.proxy.failing", "server.proxy.fallback", "server.boot.private-relay-down")
 
     fun isWarning(kind: String?): Boolean = kind in warningKinds
 

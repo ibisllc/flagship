@@ -4650,5 +4650,7 @@
   "marketplace_report_sent": "Gracias. Flagship revisará esta app.",
   "marketplace_report_failed": "No se pudo enviar la denuncia. Inténtalo más tarde.",
   "marketplace_ok": "OK",
-  "marketplace_no_code_bundle": "Este anuncio no tiene un paquete de código para instalar."
+  "marketplace_no_code_bundle": "Este anuncio no tiene un paquete de código para instalar.",
+  "activity_boot_private_relay_down": "Se inició sin el relé privado",
+  "approval_private_relay_down": "El relé privado no funciona, así que esta solicitud llegó a Flagship directamente y mostró la dirección de este servidor. Aun así puedes aprobarla."
 }

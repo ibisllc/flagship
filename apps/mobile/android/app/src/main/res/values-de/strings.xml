@@ -4653,4 +4653,6 @@
     <string name="marketplace_report_failed">Die Meldung konnte nicht gesendet werden. Versuche es später erneut.</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">Dieser Eintrag hat kein Code-Paket zum Installieren.</string>
+    <string name="activity_boot_private_relay_down">Ohne das private Relay gestartet</string>
+    <string name="approval_private_relay_down">Das private Relay ist ausgefallen, daher hat diese Anfrage Flagship direkt erreicht und die Adresse dieses Servers gezeigt. Du kannst sie trotzdem freigeben.</string>
 </resources>

@@ -4653,4 +4653,6 @@
     <string name="marketplace_report_failed">Não foi possível enviar a denúncia. Tente novamente mais tarde.</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">Este anúncio não tem um pacote de código para instalar.</string>
+    <string name="activity_boot_private_relay_down">Iniciado sem o relay privado</string>
+    <string name="approval_private_relay_down">O relay privado está fora do ar, então esta solicitação chegou ao Flagship diretamente e mostrou o endereço deste servidor. Você ainda pode aprová-la.</string>
 </resources>

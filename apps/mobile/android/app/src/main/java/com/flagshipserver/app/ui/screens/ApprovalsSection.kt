@@ -213,6 +213,9 @@ private fun SecretRequestCard(
                 style = MaterialTheme.typography.bodyMedium,
             )
             req.deviceInfo?.let { info -> DeviceInfoRows(info) }
+            if (req.deviceInfo?.privateRelay == "unavailable") {
+                Text("⚠️ " + stringResource(R.string.approval_private_relay_down), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = FS.space.s1))
+            }
             val refusal = req.refusal
             if (refusal != null) {
                 FirstContactRefusalNotice(stringResource(refusal.resId))

@@ -4650,5 +4650,7 @@
   "marketplace_report_sent": "Merci. Flagship va examiner cette app.",
   "marketplace_report_failed": "Impossible d'envoyer le signalement. Réessaie plus tard.",
   "marketplace_ok": "OK",
-  "marketplace_no_code_bundle": "Cette fiche n'a pas de paquet de code à installer."
+  "marketplace_no_code_bundle": "Cette fiche n'a pas de paquet de code à installer.",
+  "activity_boot_private_relay_down": "Démarré sans le relais privé",
+  "approval_private_relay_down": "Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l'adresse de ce serveur. Tu peux quand même l'approuver."
 }

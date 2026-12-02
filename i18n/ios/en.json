@@ -18462,5 +18462,13 @@
   "This listing has no code to install.": {
     "en": "This listing has no code to install.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/MarketplaceViewModel.swift:75"
+  },
+  "Started without the private relay": {
+    "en": "Started without the private relay",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/ActivityViewModel.swift"
+  },
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": {
+    "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SecretRequestsScreen.swift"
   }
 }

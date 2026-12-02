@@ -4649,5 +4649,7 @@
   "marketplace_report_sent": "谢谢，Flagship 会查看此应用。",
   "marketplace_report_failed": "无法发送举报，请稍后再试。",
   "marketplace_ok": "好",
-  "marketplace_no_code_bundle": "此上架信息没有可安装的代码包。"
+  "marketplace_no_code_bundle": "此上架信息没有可安装的代码包。",
+  "activity_boot_private_relay_down": "未通过私有中继启动",
+  "approval_private_relay_down": "私有中继不可用，因此此请求直接到达了 Flagship，并显示了此服务器的地址。你仍然可以批准它。"
 }

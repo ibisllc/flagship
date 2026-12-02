@@ -178255,6 +178255,88 @@
           }
         }
       }
+    },
+    "Started without the private relay": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se inició sin el relé privado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarré sans le relais privé"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne das private Relay gestartet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciado sem o relay privado"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライベートリレーなしで起動しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未通过私有中继启动"
+          }
+        }
+      }
+    },
+    "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El relé privado no funciona, así que esta solicitud llegó a Flagship directamente y mostró la dirección de este servidor. Aun así puedes aprobarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l'adresse de ce serveur. Tu peux quand même l'approuver."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das private Relay ist ausgefallen, daher hat diese Anfrage Flagship direkt erreicht und die Adresse dieses Servers gezeigt. Du kannst sie trotzdem freigeben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O relay privado está fora do ar, então esta solicitação chegou ao Flagship diretamente e mostrou o endereço deste servidor. Você ainda pode aprová-la."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有中继不可用，因此此请求直接到达了 Flagship，并显示了此服务器的地址。你仍然可以批准它。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

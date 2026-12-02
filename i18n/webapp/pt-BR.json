@@ -4285,5 +4285,7 @@
   "Report {0}/{1}": "Denunciar {0}/{1}",
   "Flagship reviews every report. The creator is not told who reported it.": "O Flagship analisa cada denúncia. O criador não fica sabendo quem denunciou.",
   "Couldn't send the report. Try again later.": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
-  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app."
+  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app.",
+  "Started without the private relay": "Iniciado sem o relay privado",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "O relay privado está fora do ar, então esta solicitação chegou ao Flagship diretamente e mostrou o endereço deste servidor. Você ainda pode aprová-la."
 }

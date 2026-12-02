@@ -4660,4 +4660,6 @@
     <string name="marketplace_report_failed">Couldn\'t send the report. Try again later.</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">This listing has no code bundle to install.</string>
+    <string name="activity_boot_private_relay_down">Started without the private relay</string>
+    <string name="approval_private_relay_down">The private relay is down, so this request reached Flagship directly and showed this server\'s address. You can still approve it.</string>
 </resources>

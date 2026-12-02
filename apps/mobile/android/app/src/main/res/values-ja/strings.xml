@@ -4652,4 +4652,6 @@
     <string name="marketplace_report_failed">報告を送信できませんでした。後でもう一度お試しください。</string>
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">この掲載にはインストールするコードバンドルがありません。</string>
+    <string name="activity_boot_private_relay_down">プライベートリレーなしで起動しました</string>
+    <string name="approval_private_relay_down">プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。</string>
 </resources>

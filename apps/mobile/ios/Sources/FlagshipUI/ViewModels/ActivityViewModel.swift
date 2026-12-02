@@ -193,6 +193,7 @@ public enum BoxEventLabels {
         "server.relay.move-refused": String(localized: "Stayed on its current relay"),
         // The outbound proxy (docs/outbound-proxy.md "Failure UX"); the detail is the box's line.
         "server.proxy.failing": String(localized: "The outbound proxy isn't working"),
+        "server.boot.private-relay-down": String(localized: "Started without the private relay"),
         "server.proxy.fallback": String(localized: "Connecting directly: the outbound proxy isn't working"),
         "server.proxy.ok": String(localized: "The outbound proxy works again"),
         "access.lists.merged": String(localized: "Back to one access list"),
@@ -213,7 +214,7 @@ public enum BoxEventLabels {
     }
 
     /// Kinds shown in the warning style even when the box logged them as ok.
-    static let warningKinds: Set<String> = ["server.proxy.failing", "server.proxy.fallback"]
+    static let warningKinds: Set<String> = ["server.proxy.failing", "server.proxy.fallback", "server.boot.private-relay-down"]
 
     /// The row is a warning: a refusal or failure, or a kind that needs the owner.
     public static func isWarning(_ e: BoxActivityEntry) -> Bool {

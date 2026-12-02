@@ -583,9 +583,13 @@ public struct DeviceInfoHint: Codable, Equatable, Sendable {
     /// key this request names is the one built from that recipe. Only the device that made the recipe can
     /// check it; `.com` passes it through unread.
     public let enrollmentProof: String?
-    public init(ip: String? = nil, region: String? = nil, os: String? = nil, hostname: String? = nil, enrollmentProof: String? = nil) {
+    /// "unavailable" when the box's boot unlock could not use its private relay and asked directly
+    /// (docs/outbound-proxy.md "Disk unlock at boot"); the approval card says so.
+    public let privateRelay: String?
+    public init(ip: String? = nil, region: String? = nil, os: String? = nil, hostname: String? = nil, enrollmentProof: String? = nil, privateRelay: String? = nil) {
         self.ip = ip; self.region = region; self.os = os; self.hostname = hostname
         self.enrollmentProof = enrollmentProof
+        self.privateRelay = privateRelay
     }
 }
 

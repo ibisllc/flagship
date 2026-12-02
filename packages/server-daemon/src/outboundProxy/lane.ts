@@ -18,6 +18,7 @@
  * strands a box. While the proxy works (or the box fell back) they use the
  * normal path. Each call is signed with the box's STK.
  */
+import { bootOhttpKeeper } from "./bootOhttp.js";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -58,6 +59,11 @@ export interface ProxyLaneDeps {
   communityTrust?: () => { caKeys: string[]; seedHex: string | null };
   /** The Pro gate (http.ts): a lane order that sets a proxy is refused on a verified Free plan. */
   plan?: { state(): "pro" | "free" | "unknown"; refresh(): Promise<"pro" | "free" | "unknown"> };
+  /**
+   * The boot unlock's private relay (bootOhttp.ts): the live boot partition's settings file and the unlock's fallback
+   * note. Absent: the boot unlock is left as it is (tests, boxes without a writable /boot).
+   */
+  bootOhttp?: { ohttpPath: string; fallbackPath: string };
   log?: (m: string) => void;
   now?: () => number;
   /** Test seams. */
@@ -128,6 +134,7 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
   let started = false;
   let stopped = false;
   let lastReported: string | null = null;
+  const boot = deps.bootOhttp ? bootOhttpKeeper({ ...deps.bootOhttp, note: deps.note, log }) : null;
 
   let trust: { at: number; t: { caKeys: string[]; seedHex: string | null } } | null = null;
   const relayOrder = (): string[] => {
@@ -262,6 +269,13 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
     }
   };
 
+  /** The boot unlock's relays, in the order this box uses them. */
+  const syncBoot = async () => {
+    if (!boot) return;
+    const order = relayOrder();
+    await boot.sync(deps.net.status().state !== "direct", { ...cfg, relays: order.map((url) => ({ url, operator: "", interim: false })) });
+  };
+
   const refreshConfig = async () => {
     try {
       const r = await normalFetch(`${base}/api/ohttp/config`, { method: "GET", headers: {} });
@@ -270,6 +284,7 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
       if (!c.keyConfigHex || c.relays.length === 0) return;
       cfg = c;
       await writeFileDurable(deps.ohttpConfigPath, `${JSON.stringify(c)}\n`, 0o644);
+      await syncBoot();
     } catch {
       /* keep the last one */
     }
@@ -280,7 +295,10 @@ export function startProxyLane(deps: ProxyLaneDeps): ProxyLane {
       if (started) return;
       started = true;
       await loadCached();
+      await boot?.reportFallback();
+      await syncBoot();
       deps.net.onStateChange((s, prev, how) => {
+        if ((s.state === "direct") !== (prev.state === "direct")) void syncBoot();
         const wasBad = prev.state === "failing" || prev.state === "fallback";
         if (s.state === "failing" || s.state === "fallback") {
           deps.note(`server.proxy.${s.state}`, `${DETAIL[s.state]} (${s.lastError ?? "no answer"})`, { ok: false });

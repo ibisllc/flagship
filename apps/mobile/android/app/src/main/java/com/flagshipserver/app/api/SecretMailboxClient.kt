@@ -401,6 +401,8 @@ data class DeviceInfoHint(
     /** First contact (docs/first-contact.md): the box's HMAC under the recipe's enrollment secret,
      *  on its first entitlement request. Checked only by the device holding that secret. */
     val enrollmentProof: String? = null,
+    /** "unavailable" when the boot unlock could not use its private relay and asked directly. */
+    val privateRelay: String? = null,
 )
 
 @Serializable

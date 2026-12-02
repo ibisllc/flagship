@@ -4650,5 +4650,7 @@
   "marketplace_report_sent": "Danke. Flagship sieht sich diese App an.",
   "marketplace_report_failed": "Die Meldung konnte nicht gesendet werden. Versuche es später erneut.",
   "marketplace_ok": "OK",
-  "marketplace_no_code_bundle": "Dieser Eintrag hat kein Code-Paket zum Installieren."
+  "marketplace_no_code_bundle": "Dieser Eintrag hat kein Code-Paket zum Installieren.",
+  "activity_boot_private_relay_down": "Ohne das private Relay gestartet",
+  "approval_private_relay_down": "Das private Relay ist ausgefallen, daher hat diese Anfrage Flagship direkt erreicht und die Adresse dieses Servers gezeigt. Du kannst sie trotzdem freigeben."
 }
