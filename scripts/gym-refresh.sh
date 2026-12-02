@@ -96,8 +96,11 @@ GYM_ONLY_SECRETS="PB_TOKEN_RSA_JWK PB_FILLER_SECRET PB_TAG_SECRET"
 # VOICI_DEVICE_SECRET; Google Play Integrity: PLAY_INTEGRITY_SA_JSON) needs real store-signed devices, which the gym has
 # none of: without them .com puts every device on the slow tier, the path the gym tests. CLOUDFLARE_PURGE_TOKEN purges
 # production's voi.ci files zone only. APPLE_IAP_ENVIRONMENTS is a production secret but a plain [vars] value
-# ("Sandbox") in wrangler.gym.toml, so it never shows in the gym's secret list.
-NOT_NEEDED_IN_GYM="ADAPTERS_GITHUB_TOKEN APNS_BUNDLE_ID APNS_KEY_ID APNS_PRIVATE_KEY_PEM APNS_TEAM_ID FLAGSHIP_INFERENCE_ENDPOINT HCLOUD_TOKEN APPLE_TEAM_ID APPLE_DEVICECHECK_KEY_ID APPLE_DEVICECHECK_KEY VOICI_DEVICE_SECRET PLAY_INTEGRITY_SA_JSON CLOUDFLARE_PURGE_TOKEN APPLE_IAP_ENVIRONMENTS FCM_PROJECT_ID FCM_SERVICE_ACCOUNT_JSON"
+# ("Sandbox") in wrangler.gym.toml, so it never shows in the gym's secret list. DOMAIN_CONNECT_PRIVATE_KEY_PEM signs
+# Domain Connect links against production's published _dck1 key (no gym provider trusts a gym key);
+# MARKETPLACE_SCAN_QUEUE_SECRET is the nightly scanner's bearer, and no scanner runs against the gym (the queue answers
+# 503 without it).
+NOT_NEEDED_IN_GYM="ADAPTERS_GITHUB_TOKEN APNS_BUNDLE_ID APNS_KEY_ID APNS_PRIVATE_KEY_PEM APNS_TEAM_ID FLAGSHIP_INFERENCE_ENDPOINT HCLOUD_TOKEN APPLE_TEAM_ID APPLE_DEVICECHECK_KEY_ID APPLE_DEVICECHECK_KEY VOICI_DEVICE_SECRET PLAY_INTEGRITY_SA_JSON CLOUDFLARE_PURGE_TOKEN APPLE_IAP_ENVIRONMENTS FCM_PROJECT_ID FCM_SERVICE_ACCOUNT_JSON DOMAIN_CONNECT_PRIVATE_KEY_PEM MARKETPLACE_SCAN_QUEUE_SECRET"
 
 phase() { echo; echo "──── gym-refresh: $1"; }
 say() { echo "  $*"; }
