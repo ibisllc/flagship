@@ -3716,3 +3716,9 @@ button.vp-swatch[aria-checked="true"] { border: 2.5px solid var(--ink); }
 .photo-editor-zoom input { flex: 1; }
 .photo-editor-tools { display: flex; justify-content: center; gap: var(--space-2); }
 .photo-editor-tools button { width: auto; display: inline-flex; align-items: center; gap: 6px; }
+
+/* A custom domain's DNS records (lib/customDomainDns.js): type, name, value, copy, one row each. */
+.dns-records { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
+.dns-record { display: grid; grid-template-columns: 4.5em minmax(3em, 6em) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
+.dns-record .dns-value { overflow-wrap: anywhere; font-size: 13px; }
+.dns-record .dns-name { overflow-wrap: anywhere; }

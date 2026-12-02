@@ -17444,5 +17444,169 @@
   "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": {
     "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
     "ctx": "webapp/views/boot-approval.js"
+  },
+  "Keep running if a server goes down": {
+    "en": "Keep running if a server goes down",
+    "ctx": "webapp/lib/appSync.js:21"
+  },
+  "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.": {
+    "en": "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.",
+    "ctx": "webapp/lib/appSync.js:22"
+  },
+  "Part of Pro (one app) and Pro Max (every app).": {
+    "en": "Part of Pro (one app) and Pro Max (every app).",
+    "ctx": "webapp/lib/appSync.js:23"
+  },
+  "Keep a live copy on my other servers": {
+    "en": "Keep a live copy on my other servers",
+    "ctx": "webapp/lib/appSync.js:24"
+  },
+  "This app asks to keep running if a server goes down": {
+    "en": "This app asks to keep running if a server goes down",
+    "ctx": "webapp/lib/appSync.js:25"
+  },
+  "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.": {
+    "en": "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.",
+    "ctx": "webapp/lib/appSync.js:26"
+  },
+  "Set it up": {
+    "en": "Set it up",
+    "ctx": "webapp/lib/appSync.js:27"
+  },
+  "Put this app on at least two servers first: tick them under Runs on.": {
+    "en": "Put this app on at least two servers first: tick them under Runs on.",
+    "ctx": "webapp/lib/appSync.js:28"
+  },
+  "Only the owner's devices can change this.": {
+    "en": "Only the owner's devices can change this.",
+    "ctx": "webapp/lib/appSync.js:29"
+  },
+  "Only an admin device can change this.": {
+    "en": "Only an admin device can change this.",
+    "ctx": "webapp/lib/appSync.js:30"
+  },
+  "Live sync is part of Pro (one app) and Pro Max (every app).": {
+    "en": "Live sync is part of Pro (one app) and Pro Max (every app).",
+    "ctx": "webapp/lib/appSync.js:32"
+  },
+  "This app keeps its data in the server's shared database. Give it its own database first.": {
+    "en": "This app keeps its data in the server's shared database. Give it its own database first.",
+    "ctx": "webapp/lib/appSync.js:33"
+  },
+  "This server needs an update for live sync.": {
+    "en": "This server needs an update for live sync.",
+    "ctx": "webapp/lib/appSync.js:34"
+  },
+  "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.": {
+    "en": "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.",
+    "ctx": "webapp/lib/appSync.js:36"
+  },
+  "Accepted by {0}.": {
+    "en": "Accepted by {0}.",
+    "ctx": "webapp/lib/appSync.js:117"
+  },
+  "Live copy": {
+    "en": "Live copy",
+    "ctx": "webapp/lib/appSync.js:180"
+  },
+  "Handing over…": {
+    "en": "Handing over…",
+    "ctx": "webapp/lib/appSync.js:182"
+  },
+  "Last problem: {0}": {
+    "en": "Last problem: {0}",
+    "ctx": "webapp/lib/appSync.js:263"
+  },
+  "Using Cloudflare? Add these records in its dashboard and set each one to DNS only (grey cloud), not proxied. Flagship can't add them for you from a browser: Cloudflare's API doesn't take calls from web pages, and your Cloudflare token must never pass through Flagship's servers.": {
+    "en": "Using Cloudflare? Add these records in its dashboard and set each one to DNS only (grey cloud), not proxied. Flagship can't add them for you from a browser: Cloudflare's API doesn't take calls from web pages, and your Cloudflare token must never pass through Flagship's servers.",
+    "ctx": "webapp/lib/customDomainDns.js:27"
+  },
+  "That isn't a domain name. Type it like mydomain.com.": {
+    "en": "That isn't a domain name. Type it like mydomain.com.",
+    "ctx": "webapp/lib/customDomainDns.js:64"
+  },
+  "Type the domain without www, like mydomain.com.": {
+    "en": "Type the domain without www, like mydomain.com.",
+    "ctx": "webapp/lib/customDomainDns.js:65"
+  },
+  "That's a public suffix, not a domain of your own. Type the whole domain, like mydomain.co.uk.": {
+    "en": "That's a public suffix, not a domain of your own. Type the whole domain, like mydomain.co.uk.",
+    "ctx": "webapp/lib/customDomainDns.js:66"
+  },
+  "That's one of Flagship's own domains. Use a domain you own.": {
+    "en": "That's one of Flagship's own domains. Use a domain you own.",
+    "ctx": "webapp/lib/customDomainDns.js:67"
+  },
+  "This app has no address to point the domain at yet. Try again in a moment.": {
+    "en": "This app has no address to point the domain at yet. Try again in a moment.",
+    "ctx": "webapp/lib/customDomainDns.js:68"
+  },
+  "Flagship's addresses couldn't be read. Choose forwarding at your registrar, or try again later.": {
+    "en": "Flagship's addresses couldn't be read. Choose forwarding at your registrar, or try again later.",
+    "ctx": "webapp/lib/customDomainDns.js:69"
+  },
+  "Copy {0}": {
+    "en": "Copy {0}",
+    "ctx": "webapp/lib/customDomainDns.js:109"
+  },
+  "At your registrar, forward {0} to {1}.": {
+    "en": "At your registrar, forward {0} to {1}.",
+    "ctx": "webapp/lib/customDomainDns.js:115"
+  },
+  "Visitors to {0} are sent on to {1}.": {
+    "en": "Visitors to {0} are sent on to {1}.",
+    "ctx": "webapp/lib/customDomainDns.js:116"
+  },
+  "Value": {
+    "en": "Value",
+    "ctx": "webapp/lib/customDomainDns.js:119"
+  },
+  "@ means {0} itself. Some DNS hosts want the full name instead.": {
+    "en": "@ means {0} itself. Some DNS hosts want the full name instead.",
+    "ctx": "webapp/lib/customDomainDns.js:122"
+  },
+  "If {0} has CAA records, also add CAA {1} at {0}.": {
+    "en": "If {0} has CAA records, also add CAA {1} at {0}.",
+    "ctx": "webapp/lib/customDomainDns.js:124"
+  },
+  "Copy all records": {
+    "en": "Copy all records",
+    "ctx": "webapp/lib/customDomainDns.js:125"
+  },
+  "The domain without www": {
+    "en": "The domain without www",
+    "ctx": "webapp/lib/customDomainDns.js:134"
+  },
+  "Point it at Flagship (A and AAAA records)": {
+    "en": "Point it at Flagship (A and AAAA records)",
+    "ctx": "webapp/lib/customDomainDns.js:136"
+  },
+  "My registrar forwards it to the www address": {
+    "en": "My registrar forwards it to the www address",
+    "ctx": "webapp/lib/customDomainDns.js:137"
+  },
+  "Buy a domain": {
+    "en": "Buy a domain",
+    "ctx": "webapp/lib/customDomainDns.js:144"
+  },
+  "No domain yet? Buy one from a registrar, then come back here. Flagship doesn't sell domains.": {
+    "en": "No domain yet? Buy one from a registrar, then come back here. Flagship doesn't sell domains.",
+    "ctx": "webapp/lib/customDomainDns.js:145"
+  },
+  "Show records": {
+    "en": "Show records",
+    "ctx": "webapp/views/service-detail.js:1469"
+  },
+  "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": {
+    "en": "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.",
+    "ctx": "webapp/views/service-detail.js:1473"
+  },
+  "Add these records at your DNS host": {
+    "en": "Add these records at your DNS host",
+    "ctx": "webapp/views/service-detail.js:1487"
+  },
+  "I've added them: use {0}": {
+    "en": "I've added them: use {0}",
+    "ctx": "webapp/views/service-detail.js:1489"
   }
 }

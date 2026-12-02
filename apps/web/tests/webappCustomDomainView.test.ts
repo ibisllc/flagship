@@ -35,26 +35,22 @@ describe("webapp service-detail — SET CUSTOM DOMAIN (#80)", () => {
     expect(body).toContain("recordCustomDomainChangeLocally()");
   });
 
-  it("mirrors the iOS apex→www and destructive-replace prompts verbatim", async () => {
+  it("binds the planned www name and confirms a replacement verbatim", async () => {
     const body = await asset("/webapp/views/service-detail.js");
-    // U+2014 em dash, byte-identical to ServiceDetailViewModel.
-    expect(body).toContain(
-      "This only supports subdomains — an apex like {0} can't take a CNAME. Use {1}?",
-    );
-    expect(body).toContain("Subdomains only");
+    // 0.5: the owner types the domain; the order binds www.<domain> (the bare domain redirects to it).
+    expect(body).toContain("const fqdn = cdWizard.plan?.www;");
+    expect(body).not.toContain("Subdomains only");
     expect(body).toContain(
       "This will permanently replace the current custom domain ({0}). It can't be undone, even if the new one fails to verify.",
     );
-    // Apex test is structural (<3 labels), not a DNS check.
-    expect(body).toContain('fqdn.split(".").length < 3');
   });
 
-  it("has a 300s on-device cooldown, M:SS countdown and CNAME guidance", async () => {
+  it("has a 300s on-device cooldown, M:SS countdown and the records to create", async () => {
     const body = await asset("/webapp/views/service-detail.js");
     expect(body).toContain("CUSTOM_DOMAIN_COOLDOWN_MS = 300_000");
     expect(body).toContain('"flagship.customDomain.lastChanged."');
     expect(body).toContain("startCooldownTicker");
-    expect(body).toContain("point a CNAME record from it to");
+    expect(body).toContain("Add these records at your DNS host");
     // Custom domains are a Pro feature (owner decision 2026-10-09).
     expect(body).toContain('Custom domains come with <a href=\\"/pro\\">Pro</a> (one) and Pro Max (unlimited).');
     // The CUSTOM DOMAIN group sits atop WEB DOMAINS once bound.

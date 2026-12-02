@@ -24,6 +24,25 @@ import {
   runsOnModel,
   watchWhileCopying,
 } from "../lib/appPlacement.js";
+import {
+  APP_SYNC_MAX_SERVERS,
+  appSyncHtml,
+  currentSyncOrder,
+  draftOrder,
+  fetchSyncStatus,
+  initialDraft,
+  resultsSummary,
+  sendAppSyncOrder,
+  servedFrom,
+} from "../lib/appSync.js";
+import {
+  appMainName,
+  apexModeHtml,
+  buyDomainHtml,
+  fetchRelayAddresses,
+  planCustomDomain,
+  recordsHtml,
+} from "../lib/customDomainDns.js";
 import { getSession } from "../lib/state.js";
 import { signWithIrk } from "../keystore.js";
 import { sensitiveSigner } from "../lib/adminRoot.js";
@@ -117,6 +136,8 @@ let currentServiceLinks = null;
 registerView("view-service-detail");
 
 let currentServiceId = null;
+/** The app this page shows (app-detail's `app`). */
+let currentService = null;
 
 /** Custom-domain change rate limit, mirrored on-device (the .com
  *  last_changed column is the real backstop — this is just the UX
@@ -183,6 +204,7 @@ function renderStoreRow(i) {
 }
 
 export async function renderServiceDetail(serviceId) {
+  if (serviceId !== currentServiceId) cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
   currentServiceId = serviceId;
   const root = $("service-detail-content");
   root.innerHTML = skeletonCards(3);
@@ -191,6 +213,7 @@ export async function renderServiceDetail(serviceId) {
       `/api/screens/app-detail/${encodeURIComponent(serviceId)}`,
     );
     const s = body.app;
+    currentService = s;
     if (s && !s.access && body.access && typeof body.access === "object") s.access = body.access;
     // V3 — fetch the per-service URL identity from .com in parallel with
     // the daemon's detail. Tolerated as null if .com is unreachable;
@@ -210,6 +233,7 @@ export async function renderServiceDetail(serviceId) {
         </div>
       </div>
       <div id="sd-runs-on">${runsOnHtml([], { companion: isCompanionProfile(), adminOnly: !canSignAdminOrders() })}</div>
+      <div id="sd-sync"></div>
       ${body.editable === true ? renderEditRow() : ""}
       ${typeof body.adaptedFrom?.repo === "string" ? renderReportRow(body.adaptedFrom.repo) : ""}
       ${syncRepoOf(body) && !isCompanionProfile() ? syncRowHtml(syncRepoOf(body)) : ""}
@@ -989,6 +1013,7 @@ async function loadRunsOn(app) {
   if (!live()) return;
   paintRunsOn(state);
   watchRunsOn(state);
+  void loadAppSync(app, state.rows);
 }
 
 function watchRunsOn(state) {
@@ -1025,6 +1050,7 @@ async function toggleRunsOn(state, fqdn, checked) {
     return paintRunsOn(state);
   }
   const { app } = state;
+  const rows0 = state.rows;
   state.busy = fqdn;
   state.busyChecked = checked;
   state.error = "";
@@ -1061,6 +1087,7 @@ async function toggleRunsOn(state, fqdn, checked) {
   }
   paintRunsOn(state);
   watchRunsOn(state);
+  if (out.rows.some((r, i) => r.state !== rows0[i]?.state)) void loadAppSync(app, out.rows);
 }
 
 // "Remove app": the owner's signed uninstall (flagship/uninstall-service/v1)
@@ -1117,6 +1144,110 @@ async function removeAppHere(app, btn) {
   }
   const { enterServicesList } = await import("./services-list.js");
   await enterServicesList();
+}
+
+// ---------------------------------------------------------------
+// Keep running if a server goes down (docs/app-sync-and-failover.md):
+// the owner's signed order to every server it names, and each server's
+// own role for the app.
+// ---------------------------------------------------------------
+
+let appSync = null;
+
+async function loadAppSync(app, runsOnRows) {
+  const state = { app, candidates: [], status: [], order: { enabled: false, servers: [], issuedAt: 0 }, draft: null, loading: true, busy: false, message: "", errors: [] };
+  appSync = state;
+  paintAppSync(state);
+  const installed = runsOnRows.filter((r) => r.state === "has").map((r) => r.fqdn);
+  let status = await fetchSyncStatus({ serviceId: app.serviceId, servers: installed });
+  const order = currentSyncOrder(status);
+  const extra = order.servers.filter((f) => !installed.includes(f));
+  if (extra.length) status = [...status, ...(await fetchSyncStatus({ serviceId: app.serviceId, servers: extra }))];
+  if (appSync !== state || currentServiceId !== app.serviceId) return;
+  const fqdns = [...installed, ...extra];
+  state.candidates = status.filter((r) => fqdns.includes(r.fqdn)).map((r) => ({ fqdn: r.fqdn, name: r.name }));
+  state.status = status;
+  state.order = currentSyncOrder(status);
+  state.draft = initialDraft({ order: state.order, candidates: installed, served: servedFrom(currentServiceLinks?.canonicalUrl, installed) });
+  state.loading = false;
+  paintAppSync(state);
+}
+
+function paintAppSync(state) {
+  const slot = $("sd-sync");
+  if (!slot || appSync !== state) return;
+  slot.innerHTML = appSyncHtml({
+    requested: state.app.syncRequested === true,
+    candidates: state.candidates,
+    status: state.status,
+    order: state.order,
+    draft: state.draft,
+    loading: state.loading,
+    companion: isCompanionProfile(),
+    adminOnly: !canSignAdminOrders(),
+    busy: state.busy,
+    message: state.message,
+    errors: state.errors,
+  });
+  slot.querySelector("[data-sync-request-go]")?.addEventListener("click", () => {
+    state.draft = { ...state.draft, on: true };
+    paintAppSync(state);
+    $("sd-sync-card")?.scrollIntoView({ block: "center" });
+  });
+  slot.querySelector("[data-sync-switch]")?.addEventListener("change", (e) => {
+    state.draft = { ...state.draft, on: e.target.checked };
+    state.message = "";
+    state.errors = [];
+    paintAppSync(state);
+  });
+  slot.querySelectorAll("[data-sync-server]").forEach((box) => {
+    box.addEventListener("change", () => {
+      const fqdn = box.getAttribute("data-sync-server");
+      const d = state.draft;
+      let servers = box.checked ? [...d.servers.filter((f) => f !== fqdn), fqdn] : d.servers.filter((f) => f !== fqdn);
+      if (servers.length > APP_SYNC_MAX_SERVERS || servers.length < 2) servers = d.servers;
+      state.draft = { ...d, servers, primary: servers.includes(d.primary) ? d.primary : servers[0] };
+      paintAppSync(state);
+    });
+  });
+  slot.querySelector("[data-sync-primary]")?.addEventListener("change", (e) => {
+    state.draft = { ...state.draft, primary: e.target.value };
+    paintAppSync(state);
+  });
+  slot.querySelector("[data-sync-apply]")?.addEventListener("click", () => void applyAppSync(state));
+}
+
+async function applyAppSync(state) {
+  const next = draftOrder(state.draft, state.order);
+  if (!next || state.busy) return;
+  const session = getSession();
+  if (!session?.umk) {
+    state.errors = [tr("Unlock the webapp first.")];
+    return paintAppSync(state);
+  }
+  state.busy = true;
+  state.message = "";
+  state.errors = [];
+  paintAppSync(state);
+  let out;
+  try {
+    out = await sendAppSyncOrder({ serviceId: state.app.serviceId, ...next, umk: session.umk, signWithIrk: sensitiveSigner() });
+  } catch (e) {
+    state.busy = false;
+    state.errors = [humanError(e)];
+    return paintAppSync(state);
+  }
+  const summary = resultsSummary(out.results);
+  const status = await fetchSyncStatus({ serviceId: state.app.serviceId, servers: state.candidates.map((c) => c.fqdn) });
+  if (appSync !== state) return;
+  state.status = status;
+  state.order = currentSyncOrder(status);
+  const accepted = out.results.some((r) => r.ok);
+  if (accepted) state.draft = initialDraft({ order: state.order, candidates: state.candidates.map((c) => c.fqdn), served: state.draft.primary });
+  state.busy = false;
+  state.message = summary.message;
+  state.errors = summary.errors;
+  paintAppSync(state);
 }
 
 // Where Back goes: the services list, or the server page the app was opened from.
@@ -1311,13 +1442,18 @@ function cooldownLabel(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function customDomainRoot() {
-  return `${getSession().username || "you"}.${dataApex()}`;
+/** The wizard's step (docs/app-sync-and-failover.md §6a): what was typed, how the bare domain reaches the app, and
+ *  the records that gives. The relay's addresses are read once per page. */
+let cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
+let relayAddresses = null;
+
+function cdAppTarget() {
+  const label = currentServiceLinks?.displayLabel ?? currentService?.urlLabel ?? "";
+  return appMainName(label, getSession().username, dataApex());
 }
 
-/** SET CUSTOM DOMAIN card: section label + right-floated M:SS
- *  countdown while cooling, input + Add (disabled during cooldown),
- *  and the CNAME guidance line — all byte-faithful to the iOS UI. */
+/** SET CUSTOM DOMAIN card: the domain, the records to create at its DNS host, then Add (the signed order to .com,
+ *  with the 300 s cooldown), and where to buy one. */
 function renderCustomDomainsSection() {
   const remaining = cdCooldownRemainingMs();
   const cooling = remaining > 0;
@@ -1329,22 +1465,28 @@ function renderCustomDomainsSection() {
         <div class="label-tiny mono" id="sd-cd-cooldown" ${cooling ? "" : "hidden"}>${cooling ? cooldownLabel(remaining) : ""}</div>
       </div>
       <div class="row mt-2">
-        <input id="sd-cd-input" placeholder="www.mydomain.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" style="flex:1;" />
-        <button class="secondary" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("Add")}</button>
+        <input id="sd-cd-input" placeholder="mydomain.com" value="${escapeHtml(cdWizard.input)}" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" style="flex:1;" />
+        <button class="secondary" id="sd-cd-plan">${tr("Show records")}</button>
       </div>
+      <div id="sd-cd-wizard">${renderCdWizard(cooling)}</div>
       <div class="muted-sm text-xs mt-2">
-        ${tr("Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to")}
-        <span class="mono">${escapeHtml(customDomainRoot())}</span> ${tr("— that proves you control it.")}
+        ${tr("Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.")}
       </div>
+      ${buyDomainHtml()}
     </div>
   `;
 }
 
-function rerenderCustomDomains() {
-  const el = $("sd-custom-domains");
-  if (!el) return;
-  el.innerHTML = renderCustomDomainsSection();
-  bindCustomDomainsHandlers();
+function renderCdWizard(cooling = cdCooldownRemainingMs() > 0) {
+  if (cdWizard.message) return `<p class="err-text mt-2" data-cd-problem>${escapeHtml(cdWizard.message)}</p>`;
+  const plan = cdWizard.plan;
+  if (!plan) return "";
+  const relayAvailable = !!relayAddresses && relayAddresses.ipv4.length + relayAddresses.ipv6.length > 0;
+  return `
+    ${apexModeHtml(plan.apexMode, { relayAvailable })}
+    <div class="label-tiny mt-3">${tr("Add these records at your DNS host")}</div>
+    ${recordsHtml(plan)}
+    <button class="full-width mt-3" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("I've added them: use {0}", escapeHtml(plan.www))}</button>`;
 }
 
 /** 1s ticker that keeps the M:SS countdown + disabled state live,
@@ -1354,7 +1496,7 @@ function startCooldownTicker() {
   cdCooldownTicker = setInterval(() => {
     const label = $("sd-cd-cooldown");
     const addBtn = $("sd-cd-add");
-    if (!label || !addBtn) {
+    if (!label) {
       clearInterval(cdCooldownTicker);
       cdCooldownTicker = null;
       return;
@@ -1363,34 +1505,73 @@ function startCooldownTicker() {
     if (remaining > 0) {
       label.hidden = false;
       label.textContent = cooldownLabel(remaining);
-      addBtn.disabled = true;
+      if (addBtn) addBtn.disabled = true;
     } else {
       label.hidden = true;
-      addBtn.disabled = false;
+      if (addBtn) addBtn.disabled = false;
       clearInterval(cdCooldownTicker);
       cdCooldownTicker = null;
     }
   }, 1000);
 }
 
-function bindCustomDomainsHandlers() {
-  $("sd-cd-add")?.addEventListener("click", () => {
-    submitCustomDomain().catch((e) => { console.error(e); toast(humanError(e), "err"); });
+function bindCopyButtons(root) {
+  root?.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      try {
+        await navigator.clipboard.writeText(ev.currentTarget.getAttribute("data-copy"));
+        toast(tr("Copied."));
+      } catch {
+        toast(tr("Couldn't copy — long-press to copy manually."), "err");
+      }
+    });
   });
+}
+
+function bindCustomDomainsHandlers() {
+  const input = $("sd-cd-input");
+  const go = () => showCustomDomainRecords().catch((e) => { console.error(e); toast(humanError(e), "err"); });
+  $("sd-cd-plan")?.addEventListener("click", go);
+  input?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") go();
+  });
+  bindCdWizard();
   if (cdCooldownRemainingMs() > 0) startCooldownTicker();
 }
 
-/** Validate the draft and either raise an explanatory prompt or issue
- *  the binding request. Mirrors ServiceDetailViewModel.submitCustomDomain:
- *  normalize → cooldown gate → apex→www → destructive-replace confirm
- *  → decoupled request. */
+function bindCdWizard() {
+  const el = $("sd-cd-wizard");
+  bindCopyButtons(el);
+  el?.querySelectorAll("[data-cd-apex]").forEach((r) => {
+    r.addEventListener("change", () => {
+      cdWizard.apexMode = r.value;
+      void showCustomDomainRecords();
+    });
+  });
+  $("sd-cd-add")?.addEventListener("click", () => {
+    submitCustomDomain().catch((e) => { console.error(e); toast(humanError(e), "err"); });
+  });
+}
+
+/** Plan the records for what was typed (dnsPlan, the same code every client runs) and show them. */
+async function showCustomDomainRecords() {
+  cdWizard.input = ($("sd-cd-input")?.value ?? cdWizard.input).trim();
+  if (!cdWizard.input) return;
+  if (!relayAddresses) relayAddresses = await fetchRelayAddresses({ comBase: COM_BASE });
+  if (relayAddresses.ipv4.length + relayAddresses.ipv6.length === 0) cdWizard.apexMode = "forward";
+  const r = planCustomDomain({ input: cdWizard.input, appTarget: cdAppTarget(), apexMode: cdWizard.apexMode, relay: relayAddresses });
+  cdWizard.plan = r.ok ? r.plan : null;
+  cdWizard.message = r.ok ? "" : r.message;
+  const el = $("sd-cd-wizard");
+  if (!el) return;
+  el.innerHTML = renderCdWizard();
+  bindCdWizard();
+}
+
+/** Bind the planned domain's www name: confirm a replacement first, then the decoupled request. Mirrors
+ *  ServiceDetailViewModel.submitCustomDomain: cooldown gate → destructive-replace confirm → request. */
 async function submitCustomDomain() {
-  const input = $("sd-cd-input");
-  const fqdn = (input?.value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^\/+|\/+$/g, "");
+  const fqdn = cdWizard.plan?.www;
   if (!fqdn) return;
 
   // Client mirror of the server's last_changed rate limit.
@@ -1398,26 +1579,11 @@ async function submitCustomDomain() {
 
   const { inlineConfirm } = await import("../lib/modal.js");
 
-  // (a) Apex / no subdomain — fewer than 3 labels means there's no
-  // subdomain to CNAME (example.com). Offer the www form. Structural
-  // (not a DNS check) so it stays instant + local.
-  if (fqdn.split(".").length < 3) {
-    const suggested = `www.${fqdn}`;
-    const ok = await inlineConfirm({
-      title: tr("Subdomains only"),
-      message: tr("This only supports subdomains — an apex like {0} can't take a CNAME. Use {1}?", fqdn, suggested),
-      okLabel: tr("Use {0}", suggested),
-    });
-    if (!ok) return;
-    if (input) input.value = suggested;
-    return submitCustomDomain();
-  }
-
   // No phone-side CNAME check: .com re-validates authoritatively
   // anyway, so we take the claim at face value and let the binding
   // POST test it. A failed CNAME comes back asynchronously, not here.
 
-  // (b) Replacing an existing binding — confirm first. The swap is
+  // Replacing an existing binding — confirm first. The swap is
   // destructive + irreversible: this device drops its memory of the
   // old domain immediately, even if the new one never confirms
   // (there's no "forget a domain" affordance otherwise).
@@ -1432,8 +1598,7 @@ async function submitCustomDomain() {
     if (!ok) return;
   }
 
-  // (c) Clean path — decoupled request. A 200 only means "recorded;
-  // .com will verify the CNAME out-of-band and push the outcome".
+  // A 200 only means "recorded; .com will verify the CNAME out-of-band and push the outcome".
   await bindCustomDomain(fqdn);
 }
 

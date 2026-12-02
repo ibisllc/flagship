@@ -4740,6 +4740,47 @@
       }
     },
     {
+      "id": "app-sync",
+      "title": "Keep running if a server goes down (docs/app-sync-and-failover.md): the app page turns live sync on or off for servers the app is on (main server first), signs flagship/app-sync/v1 with the sensitive-order key, sends it to every named server and reports which accepted; each server shows Serving / Live copy / Copying… and its last problem; a manifest asking for sync (syncRequested) gets a prompt; the Pro / Pro Max line",
+      "ref": "web",
+      "surfaces": {
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/appSync.js",
+              "export async function sendAppSyncOrder"
+            ],
+            [
+              "apps/web/public/webapp/views/service-detail.js",
+              "async function loadAppSync"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "custom-domain-dns",
+      "title": "Custom domain wizard with the DNS records (docs/app-sync-and-failover.md §6, §6a): the exact records from the protocol dnsPlan (www CNAME the app main name; the bare domain to the relay A/AAAA or registrar forwarding), copyable; Cloudflare set-up from the device with a token that never reaches .com; Buy a domain links out to registrars",
+      "ref": "web",
+      "surfaces": {
+        "web": {
+          "status": "partial",
+          "reason": "Records to copy only: Cloudflare API refuses browser CORS preflight (and the shell CSP allows only Flagship hosts), so the browser cannot apply them with a token.",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/customDomainDns.js",
+              "export function planCustomDomain"
+            ],
+            [
+              "apps/web/public/webapp/views/service-detail.js",
+              "async function showCustomDomainRecords"
+            ]
+          ]
+        }
+      }
+    },
+    {
       "id": "update-results",
       "title": "Update card (docs/support/update-rollback.md §5): a failed update the security floor kept in recovery (lastUpdate.rollbackRefused) reads as stuck on the new release with what to do, not 'went back on its own'; each refusal reason is one whole translated sentence; the 'Share update results' switch (owner sessions) reads and sets the box's GET/POST /api/update-reports { share }",
       "ref": "ios",
