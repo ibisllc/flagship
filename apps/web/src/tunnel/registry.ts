@@ -220,13 +220,25 @@ export class TunnelRegistry {
     // shadow first-party `*.flagship.services` routing). Resolve the
     // full SNI (custom domains are not flagship.services subdomains so
     // the parent-strip above won't have matched).
-    const pod = this.redirections.get(lower);
-    return pod ? this.tunnels.get(pod) : undefined;
+    const target = this.redirections.get(lower);
+    return target ? this.redirectionTunnel(target) : undefined;
+  }
+
+  /**
+   * Where a custom domain's target routes: a box's own name (orders from before 0.5), or the app's main name
+   * `<label>.<user>.<apex>`, whose slot the app's primary holds (0.5, docs/app-sync-and-failover.md §6), so the domain
+   * follows the primary when the slot fails over. Never through another redirection.
+   */
+  private redirectionTunnel(target: string): RegisteredTunnel | undefined {
+    const direct = this.tunnels.get(target);
+    if (direct) return direct;
+    const holder = this.allocator.findHolderByFqdn(target);
+    return holder ? this.tunnels.get(holder) : undefined;
   }
 
   /**
    * #86/#87 — install/replace a custom-domain redirection
-   * (`customFqdn → podCanonical`). `.com` calls this via the authed
+   * (`customFqdn → podCanonical`, or the app's main name since 0.5). `.com` calls this via the authed
    * control channel on a confirmed CNAME; replace = delete(old) +
    * add(new) as two ops. Idempotent.
    */

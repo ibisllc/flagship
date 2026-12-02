@@ -24,6 +24,7 @@ import {
   wrapForwarderAsV12Fanout,
   runCustomDomainVerificationPass,
   resolveCnameChain,
+  appMainName,
   pushRedirection,
   runDemoProvisioningPoller,
   schedulePendingRePairAlerts,
@@ -419,6 +420,8 @@ export async function runCustomDomainVerify(
     servers: storage.servers,
     tiers: storage.tiers,
     resolveCname: (fqdn) => resolveCnameChain(fqdn),
+    appTarget: (userId, serviceId) =>
+      appMainName(storage.userServiceAliases, userId, serviceId, env.SERVICES_APEX ?? "flagship.services"),
     pushRedirection: async (op, fqdn, podCanonical) => {
       await pushRedirection({ servicesBaseUrl, secret }, { op, fqdn, podCanonical });
     },

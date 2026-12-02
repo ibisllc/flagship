@@ -20,6 +20,8 @@ import { swkOps } from "./helpers/keyCustody.js";
 import {
   CustomDomainCertStore,
   ensureLeadCustomDomainCert,
+  exportCustomDomainCert,
+  importCustomDomainCert,
   receiveCustomDomainCert,
   type SiblingCertSender,
 } from "../src/acme/customDomainCert.js";
@@ -185,6 +187,57 @@ describe("receiveCustomDomainCert (fail-closed)", () => {
     });
     expect(r.applied).toBe(false);
     expect(store.get(FQDN)!.bundle.issuedAt).toBe(500);
+  });
+});
+
+describe("exportCustomDomainCert / importCustomDomainCert (hand-off to a standby)", () => {
+  const standbyStk = deriveSTK(deriveSWK(umk, "cabin"));
+
+  it("a standby installs the primary's exported cert and serves the name", async () => {
+    const pair = await stubPair();
+    const primary = new CertManager();
+    const notAfter = 1_700_000_000_000 + 80 * 86_400_000;
+    primary.installCustom(FQDN, pair, notAfter);
+    const out = await exportCustomDomainCert({ fqdn: "SHOP.example.com", username: "u", certManager: primary, signer: leadStk, now: () => 1_700_000_000_000 });
+    expect(out?.bundle).toMatchObject({ fqdn: FQDN, username: "u", notAfter, issuedAt: 1_700_000_000_000, certPem: pair.certPem });
+
+    const standby = new CertManager();
+    const saved: string[] = [];
+    const r = await importCustomDomainCert({
+      ...out!,
+      signerPodIdentityPub: leadStk.publicKey,
+      username: "u",
+      expectedNames: [FQDN],
+      store: new CustomDomainCertStore(),
+      certManager: standby,
+      certStore: { put: (key) => void saved.push(key) },
+      now: () => 1_700_000_000_000,
+    });
+    expect(r).toEqual({ applied: true });
+    expect(standby.customNotAfter(FQDN)).toBe(notAfter);
+    expect(standby.contextFor(FQDN)).not.toBeNull();
+    expect(saved).toEqual(["custom:shop.example.com"]);
+  });
+
+  it("exports nothing for a name it doesn't hold or whose cert ran out", async () => {
+    const cm = new CertManager();
+    expect(await exportCustomDomainCert({ fqdn: FQDN, username: "u", certManager: cm, signer: leadStk })).toBeNull();
+    cm.installCustom(FQDN, await stubPair(), 1_000);
+    expect(await exportCustomDomainCert({ fqdn: FQDN, username: "u", certManager: cm, signer: leadStk, now: () => 2_000 })).toBeNull();
+  });
+
+  it("refuses another account's bundle, an unexpected name, an expired cert or a wrong signer", async () => {
+    const pair = await stubPair();
+    const primary = new CertManager();
+    primary.installCustom(FQDN, pair, 1e13);
+    const out = (await exportCustomDomainCert({ fqdn: FQDN, username: "u", certManager: primary, signer: leadStk, now: () => 1_000 }))!;
+    const base = { ...out, store: new CustomDomainCertStore(), certStore: null, now: () => 1_000 };
+    const cm = new CertManager();
+    expect((await importCustomDomainCert({ ...base, certManager: cm, signerPodIdentityPub: leadStk.publicKey, username: "v" })).applied).toBe(false);
+    expect((await importCustomDomainCert({ ...base, certManager: cm, signerPodIdentityPub: leadStk.publicKey, username: "u", expectedNames: ["www.other.example"] })).applied).toBe(false);
+    expect((await importCustomDomainCert({ ...base, certManager: cm, signerPodIdentityPub: standbyStk.publicKey, username: "u" })).applied).toBe(false);
+    expect((await importCustomDomainCert({ ...base, now: () => 2e13, certManager: cm, signerPodIdentityPub: leadStk.publicKey, username: "u" })).applied).toBe(false);
+    expect(cm.customNotAfter(FQDN)).toBe(0);
   });
 });
 

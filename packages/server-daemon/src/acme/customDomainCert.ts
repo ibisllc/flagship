@@ -36,13 +36,18 @@ import {
   type CustomDomainCert,
   type Keypair,
 } from "@flagship/protocol";
-import type { AcmeIssuer, EncryptedCertStore } from "../acme.js";
+import type { AcmeIssuer } from "../acme.js";
 import type { CertManager } from "../certManager.js";
 
 /** Disk-store key namespace so a custom cert never collides with the
  *  pod's own flagship.services cert entry. */
-function storeKey(fqdn: string): string {
+export function customCertStoreKey(fqdn: string): string {
   return `custom:${fqdn.toLowerCase()}`;
+}
+
+/** Where a custom cert is kept across restarts: `EncryptedCertStore`, or the box's persistent ACME store. */
+export interface CustomCertPersistence {
+  put(key: string, certPem: string, privateKeyPem: string, names: string[], notAfter: number): void | Promise<void>;
 }
 
 /**
@@ -88,13 +93,14 @@ export interface EnsureLeadCustomCertDeps {
   username: string;
   issuer: AcmeIssuer;
   certManager: CertManager;
-  /** Optional encrypted on-disk persistence (survives reboot). */
-  certStore: EncryptedCertStore | null;
+  /** Optional on-disk persistence (survives reboot). */
+  certStore: CustomCertPersistence | null;
   /** The issuing pod's STK identity keypair (NOT the user's IRK — the
-   *  cert is born on the pod; no IRK is present here). */
-  signer: Keypair;
-  /** Sibling-sync replication seam. NEVER a peerBackup transport. */
-  sender: SiblingCertSender;
+   *  cert is born on the pod; no IRK is present here). Needed only with `sender`. */
+  signer?: Keypair;
+  /** Sibling-sync replication seam. NEVER a peerBackup transport. Absent until the
+   *  sync channel exists: the sync work then calls exportCustomDomainCert itself. */
+  sender?: SiblingCertSender;
   /** Renew once the cert has < this many ms left. Default 60d (LE is
    *  90d, so renew at ~30d old) — matches CertManager.needsRenewal. */
   renewalWindowMs?: number;
@@ -124,24 +130,72 @@ export async function ensureLeadCustomDomainCert(
     { certPem: result.certPem, privateKeyPem: result.privateKeyPem },
     result.notAfter,
   );
-  deps.certStore?.put(
-    storeKey(deps.fqdn),
+  await deps.certStore?.put(
+    customCertStoreKey(deps.fqdn),
     result.certPem,
     result.privateKeyPem,
     [deps.fqdn],
     result.notAfter,
   );
-  const bundle: CustomDomainCert = {
-    username: deps.username,
-    fqdn: deps.fqdn.toLowerCase(),
-    certPem: result.certPem,
-    privateKeyPem: result.privateKeyPem,
-    notAfter: result.notAfter,
-    issuedAt: now(),
-  };
-  const signature = await signCustomDomainCert(bundle, deps.signer);
-  deps.sender.pushCustomDomainCert(bundle, signature);
+  if (deps.sender && deps.signer) {
+    const bundle: CustomDomainCert = {
+      username: deps.username,
+      fqdn: deps.fqdn.toLowerCase(),
+      certPem: result.certPem,
+      privateKeyPem: result.privateKeyPem,
+      notAfter: result.notAfter,
+      issuedAt: now(),
+    };
+    const signature = await signCustomDomainCert(bundle, deps.signer);
+    deps.sender.pushCustomDomainCert(bundle, signature);
+  }
   return { issued: true };
+}
+
+/**
+ * The hand-off half for the app's other servers (docs/app-sync-and-failover.md §6): the cert this box serves for
+ * `fqdn`, as a bundle signed by this box's identity key, for the sync channel to carry to a standby so a promoted
+ * standby serves at once. Null when this box holds no live cert for the name. The bundle carries the private key:
+ * the caller sends it over the authenticated sync channel only (see the module comment), never peerBackup.
+ */
+export async function exportCustomDomainCert(args: {
+  fqdn: string;
+  username: string;
+  certManager: Pick<CertManager, "customCert">;
+  signer: Keypair;
+  now?: () => number;
+}): Promise<{ bundle: CustomDomainCert; signature: Bytes } | null> {
+  const now = (args.now ?? Date.now)();
+  const held = args.certManager.customCert(args.fqdn);
+  if (!held || held.notAfterMs <= now) return null;
+  const bundle: CustomDomainCert = {
+    username: args.username,
+    fqdn: args.fqdn.toLowerCase(),
+    certPem: held.cert.certPem,
+    privateKeyPem: held.cert.privateKeyPem,
+    notAfter: held.notAfterMs,
+    issuedAt: now,
+  };
+  return { bundle, signature: await signCustomDomainCert(bundle, args.signer) };
+}
+
+/**
+ * The receiving half: a standby installs a bundle another server of the app exported, after checking it is signed by
+ * that server's identity key (which the sync layer already authenticated as one of this account's servers), is for
+ * this account and a name this box expects, has not expired, and is fresher than what it holds.
+ */
+export async function importCustomDomainCert(
+  deps: ReceiveCustomCertDeps & { username: string; expectedNames?: readonly string[]; now?: () => number },
+): Promise<{ applied: boolean; reason?: string }> {
+  const fqdn = deps.bundle.fqdn.toLowerCase();
+  if (deps.bundle.username.toLowerCase() !== deps.username.toLowerCase()) {
+    return { applied: false, reason: "bundle is for another account" };
+  }
+  if (deps.expectedNames && !deps.expectedNames.map((n) => n.toLowerCase()).includes(fqdn)) {
+    return { applied: false, reason: "not a custom domain of this box's apps" };
+  }
+  if (deps.bundle.notAfter <= (deps.now ?? Date.now)()) return { applied: false, reason: "expired" };
+  return receiveCustomDomainCert(deps);
 }
 
 export interface ReceiveCustomCertDeps {
@@ -153,7 +207,7 @@ export interface ReceiveCustomCertDeps {
   signerPodIdentityPub: Bytes;
   store: CustomDomainCertStore;
   certManager: CertManager;
-  certStore: EncryptedCertStore | null;
+  certStore: CustomCertPersistence | null;
 }
 
 /**
@@ -181,8 +235,8 @@ export async function receiveCustomDomainCert(
     { certPem: deps.bundle.certPem, privateKeyPem: deps.bundle.privateKeyPem },
     deps.bundle.notAfter,
   );
-  deps.certStore?.put(
-    storeKey(deps.bundle.fqdn),
+  await deps.certStore?.put(
+    customCertStoreKey(deps.bundle.fqdn),
     deps.bundle.certPem,
     deps.bundle.privateKeyPem,
     [deps.bundle.fqdn],

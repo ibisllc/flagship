@@ -36,6 +36,7 @@ import {
   overLimitError,
 } from "./customDomainEntitlement.js";
 import { hexToBytes } from "./hex.js";
+import { redirectionNames } from "./customDomainVerifier.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import {
   forbidden,
@@ -204,7 +205,7 @@ export async function handleSetCustomDomain(
     existing.fqdn.toLowerCase() !== fqdn
   ) {
     try {
-      await deps.pushRedirection("delete", existing.fqdn);
+      for (const n of redirectionNames(existing.fqdn)) await deps.pushRedirection("delete", n);
     } catch (e) {
       console.warn(
         `[customDomain] replace-time DELETE(${existing.fqdn}) failed; sweep will reconcile: ${(e as Error).message}`,

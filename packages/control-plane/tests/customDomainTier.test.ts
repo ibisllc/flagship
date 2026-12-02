@@ -130,7 +130,8 @@ describe("the verifier keeps routing in step with the tier", () => {
 
     const lapsed = await pass(s, NOW + 30 * DAY);
     expect(lapsed.r.suspended).toBe(1);
-    expect(lapsed.pushed).toEqual([{ op: "delete", fqdn: "www.example.com" }]);
+    // The bare domain of a `www.` order is routed with it, and goes with it.
+    expect(lapsed.pushed).toEqual([{ op: "delete", fqdn: "www.example.com" }, { op: "delete", fqdn: "example.com" }]);
     const row = await s.customDomainOrders.get(USER, "blog");
     expect(row?.status).toBe("pending");
     expect(row?.podCanonical).toBe(POD);
@@ -149,7 +150,7 @@ describe("the verifier keeps routing in step with the tier", () => {
     await s.tiers.put({ username: USER, tier: "hobby", currentPeriodEnd: NOW + 70 * DAY, updatedAt: NOW });
     const renewed = await pass(s, NOW + 34 * DAY);
     expect(renewed.r.reactivated).toBe(1);
-    expect(renewed.pushed).toEqual([{ op: "add", fqdn: "www.example.com" }]);
+    expect(renewed.pushed).toEqual([{ op: "add", fqdn: "www.example.com" }, { op: "add", fqdn: "example.com" }]);
     expect((await s.customDomainOrders.get(USER, "blog"))?.status).toBe("active");
   });
 

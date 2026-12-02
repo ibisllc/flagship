@@ -16,17 +16,28 @@
 //              pushRedirection("delete"). A fixed-enum reason only —
 //              never free-form from attacker-controlled DNS.
 //
+// 0.5 (docs/app-sync-and-failover.md §6): the domain's redirection targets
+// the app's main name `<label>.<user>.<apex>` (the relay slot held by the
+// app's primary), not the account's first server, so the domain follows the
+// primary. The user's `www.<domain>` CNAMEs that main name; the old
+// `<user>.<apex>` stub is still accepted for domains set up before 0.5. The
+// bare domain of a `www.` order is routed to the same target: it reaches the
+// relay only when its A/AAAA point there, and the primary answers it with a
+// redirect to `www`.
+//
 // The CNAME-targets-stub proof works because setting
 // `shop.example.com` CNAME → `<user>.flagship.services` already
 // requires controlling example.com's DNS, and the target encodes
 // which user — an attacker can't CNAME a victim's domain to a
 // victim's stub on the victim's behalf.
 
+import { deriveUrlFragment, isOwnZone, isPublicSuffix } from "@flagship/protocol";
 import type {
   CustomDomainOrderStorage,
   CustomDomainOrderRecord,
   ServerStorage,
   TierStorage,
+  UserServiceAliasStorage,
 } from "@flagship/storage";
 import {
   customDomainAllowance,
@@ -86,6 +97,39 @@ export function cnameTargetsStub(chain: string[], username: string): boolean {
   return chain.some((t) => t === stub);
 }
 
+/** The proof for an order: the chain names the app's main name, or (domains set up before 0.5) the user's stub. */
+export function cnameAccepted(chain: string[], username: string, appTarget: string | null): boolean {
+  return cnameTargetsStub(chain, username) || (appTarget !== null && chain.includes(appTarget.toLowerCase()));
+}
+
+/** An app's main name `<label>.<user>.<apex>`: the relay slot its primary holds. The label is the app's alias, else
+ *  the one derived from its service id (the same label the links read uses). */
+export async function appMainName(
+  aliases: Pick<UserServiceAliasStorage, "get">,
+  username: string,
+  serviceId: string,
+  apex = "flagship.services",
+): Promise<string> {
+  const u = username.toLowerCase();
+  const label = (await aliases.get(u, serviceId))?.displayLabel ?? deriveUrlFragment(serviceId, u);
+  return `${label}.${u}.${apex}`.toLowerCase();
+}
+
+/** The bare domain of a `www.<domain>` order, routed with it; null for any other order. */
+export function bareDomainOf(fqdn: string): string | null {
+  const f = fqdn.trim().toLowerCase().replace(/\.$/, "");
+  if (!f.startsWith("www.")) return null;
+  const bare = f.slice(4);
+  if (!bare.includes(".") || bare.startsWith("www.") || isPublicSuffix(bare) || isOwnZone(bare)) return null;
+  return bare;
+}
+
+/** Every name an order routes: its fqdn, and the bare domain of a `www.` order. */
+export function redirectionNames(fqdn: string): string[] {
+  const bare = bareDomainOf(fqdn);
+  return bare ? [fqdn.toLowerCase(), bare] : [fqdn.toLowerCase()];
+}
+
 export interface VerifierDeps {
   customDomainOrders: CustomDomainOrderStorage;
   servers: ServerStorage;
@@ -93,6 +137,8 @@ export interface VerifierDeps {
   tiers: TierStorage;
   /** Injected DoH resolver (real one is `resolveCnameChain`). */
   resolveCname: (fqdn: string) => Promise<string[]>;
+  /** The app's main name for an order (`appMainName`). Absent: route to the account's first server, as before 0.5. */
+  appTarget?: (userId: string, serviceId: string) => Promise<string | null>;
   /** Best-effort push to `.services` (the real one never throws). */
   pushRedirection: (
     op: "add" | "delete",
@@ -157,11 +203,19 @@ export async function runCustomDomainVerificationPass(
     }
     return a;
   };
+  const pushAdd = async (fqdn: string, target: string): Promise<void> => {
+    for (const n of redirectionNames(fqdn)) await deps.pushRedirection("add", n, target);
+  };
+  const pushDelete = async (fqdn: string): Promise<void> => {
+    for (const n of redirectionNames(fqdn)) await deps.pushRedirection("delete", n);
+  };
+  const targetFor = async (o: CustomDomainOrderRecord): Promise<string | null> =>
+    deps.appTarget ? await deps.appTarget(o.userId, o.serviceId).catch(() => null) : null;
   const suspend = async (o: CustomDomainOrderRecord): Promise<void> => {
     // Keep podCanonical — it is what marks the order as suspended rather than
     // never-verified (isSuspended), and what renewal re-activates.
     await deps.customDomainOrders.upsert({ ...withoutLapse(o), status: "pending", updatedAt: now });
-    await deps.pushRedirection("delete", o.fqdn);
+    await pushDelete(o.fqdn);
     out.suspended++;
   };
 
@@ -201,7 +255,8 @@ export async function runCustomDomainVerificationPass(
     const { limit } = await allowanceFor(o.userId);
     const room = (activeCount.get(o.userId) ?? 0) < limit;
     const chain = await deps.resolveCname(o.fqdn);
-    if (room && cnameTargetsStub(chain, o.userId)) {
+    const appTarget = await targetFor(o);
+    if (room && cnameAccepted(chain, o.userId, appTarget)) {
       const pod = await leadPod(deps.servers, o.userId);
       if (!pod) {
         // CNAME is right but there's no pod to serve it yet — keep
@@ -209,14 +264,15 @@ export async function runCustomDomainVerificationPass(
         out.stillPending++;
         continue;
       }
+      const target = appTarget ?? pod;
       await deps.customDomainOrders.upsert({
         ...o,
         status: "active",
-        podCanonical: pod,
+        podCanonical: target,
         failCount: 0,
         updatedAt: now,
       });
-      await deps.pushRedirection("add", o.fqdn, pod);
+      await pushAdd(o.fqdn, target);
       activeCount.set(o.userId, (activeCount.get(o.userId) ?? 0) + 1);
       if (suspended) out.reactivated++;
       else out.activated++;
@@ -232,7 +288,7 @@ export async function runCustomDomainVerificationPass(
         updatedAt: now,
       });
       // Idempotent cleanup in case anything ever pointed here.
-      await deps.pushRedirection("delete", o.fqdn);
+      await pushDelete(o.fqdn);
       out.failed++;
     } else {
       await deps.customDomainOrders.upsert({
@@ -248,12 +304,12 @@ export async function runCustomDomainVerificationPass(
   for (const o of await deps.customDomainOrders.listByStatus("active")) {
     if (now - o.updatedAt < REVERIFY_INTERVAL_MS) continue; // not due
     const chain = await deps.resolveCname(o.fqdn);
-    if (cnameTargetsStub(chain, o.userId)) {
-      if (o.failCount > 0) {
-        await deps.customDomainOrders.upsert({ ...o, failCount: 0, updatedAt: now });
-      } else {
-        await deps.customDomainOrders.upsert({ ...o, updatedAt: now });
-      }
+    const appTarget = await targetFor(o);
+    if (cnameAccepted(chain, o.userId, appTarget)) {
+      // A domain routed to a server before 0.5 (or before a rename) moves to the app's main name.
+      const target = appTarget ?? o.podCanonical;
+      await deps.customDomainOrders.upsert({ ...o, failCount: 0, updatedAt: now, ...(target ? { podCanonical: target } : {}) });
+      if (target && target !== o.podCanonical) await pushAdd(o.fqdn, target);
       out.reverified++;
     } else {
       const failCount = o.failCount + 1;
@@ -264,7 +320,7 @@ export async function runCustomDomainVerificationPass(
           failCount,
           updatedAt: now,
         });
-        await deps.pushRedirection("delete", o.fqdn);
+        await pushDelete(o.fqdn);
         out.invalidated++;
       } else {
         await deps.customDomainOrders.upsert({ ...o, failCount, updatedAt: now });

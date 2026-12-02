@@ -7574,14 +7574,20 @@ export type {
 } from "./serviceCertHttp.js";
 export {
   CustomDomainCertStore,
+  customCertStoreKey,
   ensureLeadCustomDomainCert,
+  exportCustomDomainCert,
+  importCustomDomainCert,
   receiveCustomDomainCert,
 } from "./acme/customDomainCert.js";
 export type {
+  CustomCertPersistence,
   SiblingCertSender,
   EnsureLeadCustomCertDeps,
   ReceiveCustomCertDeps,
 } from "./acme/customDomainCert.js";
+export { CustomDomainServing, bareDomainRedirect, bareOfWww, lazyCustomDomainIssuer } from "./customDomains.js";
+export type { CustomDomainApp, CustomDomainEntry, CustomDomainServingOptions } from "./customDomains.js";
 export {
   defaultEntitlementBundlePath,
   loadEntitlementBundle,

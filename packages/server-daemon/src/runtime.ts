@@ -14,6 +14,8 @@ import { ServicePlatform, buildServiceHttpHandlers, type InstalledService } from
 import { AliasReconciler } from "./aliasReconciler.js";
 import { BoxReadToken } from "./boxReadToken.js";
 import { DirectNames, directNameService } from "./directNames.js";
+import { bareDomainRedirect, CustomDomainServing, lazyCustomDomainIssuer } from "./customDomains.js";
+import type { AcmeIssuer } from "./acme.js";
 import { DirectCertificates } from "./acme/directCertificates.js";
 import { prepareAppRequest, type AppAccessMode, type SessionResolver } from "./serviceProxy.js";
 import type { AccessAuthorityHook } from "./accessAuthority.js";
@@ -241,6 +243,12 @@ export interface DaemonRuntimeOptions {
    * were forwarded.
    */
   onDomainGranted?: (e: { fqdn: string; ownerServerId: string }) => void;
+  /**
+   * Issues the certificates for the custom domains of the apps whose main name this box holds
+   * (docs/app-sync-and-failover.md §6). Default: Let's Encrypt over TLS-ALPN-01 with the box's ACME account key, built
+   * on first use; with `opaqueTls` none (the TLS frontend has no challenge responder for these names yet).
+   */
+  customDomainIssuer?: AcmeIssuer | null;
   /**
    * Peer-backup mailboxes (docs/peer-backup.md §5.3): what the tunnel
    * announces to a hub offering pb-mail-v1, and who answers the mail.
@@ -1015,6 +1023,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   // us bind the handler now and populate it later.
   const servicePlatformRef: { current: ServicePlatform | null } = { current: null };
   const directNamesRef: { current: DirectNames | null } = { current: null };
+  const customDomainsRef: { current: CustomDomainServing | null } = { current: null };
   let chatHarness: import("./chat/harness.js").ChatHarness | null = null;
   const baseHandleHttp = opts.handleHttp ?? buildDefaultHandler(opts, servicePlatformRef);
   // Mutable handler chain. We push internally-built handlers (live_siblings,
@@ -1092,7 +1101,8 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       leftmostLabel(sni, opts.serverFqdn) ?? tier2ServiceLabel(sni, opts.serverFqdn);
     const app = leftmost && servicePlatformRef.current
       ? servicePlatformRef.current.byLabel(leftmost)
-      : directApp(sni, directNamesRef.current, servicePlatformRef.current);
+      : directApp(sni, directNamesRef.current, servicePlatformRef.current) ??
+        customDomainApp(sni, customDomainsRef.current, servicePlatformRef.current);
     if (app) {
       // App traffic streams (SSE, downloads, uploads) and passes WebSocket
       // upgrades through, decided like any request (docs/app-apis.md §1).
@@ -1107,6 +1117,15 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
           limiter: appConnLimiter,
           routedHost: sni,
         }),
+      );
+      return;
+    }
+    // A custom domain never reaches the daemon's own surface: its bare name redirects to www, anything else is a 404.
+    const custom = customDomainsRef.current;
+    if (custom?.isCustomName(sni)) {
+      const www = custom.bareRedirectTarget(sni);
+      handleHttpConnection(socket, async (req) =>
+        www ? bareDomainRedirect(www, req.path) : { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "" },
       );
       return;
     }
@@ -1188,7 +1207,8 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
             const label = leftmostLabel(sni, opts.serverFqdn) ?? tier2ServiceLabel(sni, opts.serverFqdn);
             return label && servicePlatformRef.current
               ? servicePlatformRef.current.byLabel(label)
-              : directApp(sni, directNamesRef.current, servicePlatformRef.current);
+              : directApp(sni, directNamesRef.current, servicePlatformRef.current) ??
+                  customDomainApp(sni, customDomainsRef.current, servicePlatformRef.current);
           },
           // routedHost as on the TS path: the access authority, the origin check and the app's Host follow the SNI.
           options: (app, sni) =>
@@ -1414,6 +1434,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     ...(opts.servingHello ? { servingHello: opts.servingHello.fields } : {}),
     ...(opts.peerMail ? { mailboxAnnouncements: opts.peerMail.announcements, onMail: opts.peerMail.onMail } : {}),
     onDomainGranted: (e) => {
+      customDomainsRef.current?.onDomainGranted(e);
       siblingRouter.broadcastDomainGranted({
         fqdn: e.fqdn,
         ownerSiblingId: e.ownerServerId,
@@ -1523,6 +1544,47 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       directCertsTimer.unref?.();
     }
   }
+  // Custom domains (docs/app-sync-and-failover.md §6): the holder of an app's main name issues and serves its domain.
+  const customIssuer: AcmeIssuer | null =
+    opts.customDomainIssuer !== undefined
+      ? opts.customDomainIssuer
+      : opts.opaqueTls
+        ? null
+        : lazyCustomDomainIssuer({
+            email: opts.acmeEmail,
+            environment: opts.acmeEnvironment,
+            alpn: certManager,
+            accountKey: async () => {
+              const held = opts.accountKeyPem ?? (await store?.loadAccountKey());
+              if (held) return held;
+              const made = (await acme.crypto.createPrivateKey()).toString();
+              await store?.saveAccountKey(made);
+              return made;
+            },
+          });
+  const customDomains = new CustomDomainServing({
+    serverFqdn: opts.serverFqdn,
+    apps: () => (servicePlatformRef.current?.list() ?? []).map((a) => ({ serviceId: a.serviceId, label: a.urlLabel })),
+    readDomain: async (serviceId) => {
+      const user = opts.serverFqdn.toLowerCase().split(".")[1] ?? "";
+      const res = await fetch(
+        `${opts.controlPlaneBaseUrl.replace(/\/$/, "")}/api/users/${encodeURIComponent(user)}/apps/${encodeURIComponent(serviceId)}/custom-domain`,
+        { signal: AbortSignal.timeout(15_000) },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as { fqdn: string | null; confirmed?: boolean };
+    },
+    issuer: customIssuer,
+    certManager,
+    persistence: store
+      ? {
+          put: (key, certPem, privateKeyPem, names, notAfter) => store.saveCert(key, { certPem, privateKeyPem, names, notAfter }),
+          load: (key) => store.loadCert(key),
+        }
+      : null,
+  });
+  customDomainsRef.current = customDomains;
+  const stopCustomDomains = opts.controlPlaneBaseUrl ? customDomains.start({ tickMs: opts.renewalCheckIntervalMs ?? 10 * 60_000 }) : null;
   if (opts.servicePlatform?.hostUsername) {
     console.log("[runtime] per-service certificates are retired: app names are served by the box's app certificate");
   }
@@ -1993,6 +2055,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       boxCerts.stop();
       stopDirectNames?.();
       stopDirectCerts?.();
+      stopCustomDomains?.();
       if (directCertsTimer) clearInterval(directCertsTimer);
       appQuota.stop();
       relayLockdown.stop();
@@ -2755,6 +2818,16 @@ export function directApp(
   if (!names || !platform || !names.has(sni)) return undefined;
   const svc = directNameService(sni);
   return svc ? platform.byServiceId(ServicePlatform.serviceId(svc.creator, svc.slug)) : undefined;
+}
+
+/** The app a custom domain's `www` name serves (docs/app-sync-and-failover.md §6). */
+export function customDomainApp(
+  sni: string,
+  domains: Pick<CustomDomainServing, "appForSni"> | null,
+  platform: Pick<ServicePlatform, "byServiceId"> | null,
+): InstalledService | undefined {
+  const serviceId = domains?.appForSni(sni);
+  return serviceId && platform ? platform.byServiceId(serviceId) : undefined;
 }
 
 function leftmostLabel(sni: string, serverFqdn: string): string | null {
