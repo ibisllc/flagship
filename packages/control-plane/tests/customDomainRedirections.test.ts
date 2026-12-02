@@ -114,6 +114,44 @@ describe("handleRedirectionLookup (#12 lazy point lookup)", () => {
   });
 });
 
+describe("bare domains of www. orders (0.5)", () => {
+  const MAIN = "notes.u.flagship.services";
+  const dep = (s: InMemoryStorage) => ({ customDomainOrders: s.customDomainOrders, tiers: UNLIMITED_TIERS });
+  async function rows(s: InMemoryStorage) {
+    await s.customDomainOrders.upsert({
+      serviceId: "a1", userId: "u", fqdn: "www.example.com", status: "active", podCanonical: MAIN,
+      lastChanged: 1, failCount: 0, createdAt: 1, updatedAt: 1,
+    });
+  }
+
+  it("lists www and the bare domain, both to the app's main name", async () => {
+    const s = new InMemoryStorage();
+    await rows(s);
+    const r = await handleActiveRedirections(dep(s), "S", "S");
+    expect(r.body).toEqual({
+      redirections: [
+        { fqdn: "www.example.com", podCanonical: MAIN },
+        { fqdn: "example.com", podCanonical: MAIN },
+      ],
+    });
+  });
+
+  it("looks the bare domain up, and an exact order for a name wins over a derived one", async () => {
+    const s = new InMemoryStorage();
+    await rows(s);
+    expect((await handleRedirectionLookup(dep(s), "S", "S", "example.com")).body).toEqual({
+      found: true, fqdn: "example.com", podCanonical: MAIN,
+    });
+    await s.customDomainOrders.upsert({
+      serviceId: "b1", userId: "v", fqdn: "www.www.example.com", status: "active", podCanonical: "x.v.flagship.services",
+      lastChanged: 1, failCount: 0, createdAt: 1, updatedAt: 1,
+    });
+    expect((await handleRedirectionLookup(dep(s), "S", "S", "www.example.com")).body).toMatchObject({ podCanonical: MAIN });
+    const list = (await handleActiveRedirections(dep(s), "S", "S")).body as { redirections: Array<{ fqdn: string; podCanonical: string }> };
+    expect(list.redirections.filter((r) => r.fqdn === "www.example.com")).toEqual([{ fqdn: "www.example.com", podCanonical: MAIN }]);
+  });
+});
+
 describe("pushRedirection (#87)", () => {
   it("POSTs the op with a bearer secret; ok on 2xx", async () => {
     let seen: { url: string; init: RequestInit } | null = null;

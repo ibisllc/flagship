@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryStorage } from "@flagship/storage";
 import {
+  appMainName,
+  bareDomainOf,
+  cnameAccepted,
   cnameTargetsStub,
   userStub,
   runCustomDomainVerificationPass,
@@ -161,5 +164,92 @@ describe("runCustomDomainVerificationPass — active #82 sweep", () => {
     expect(row?.status).toBe("active");
     expect(row?.failCount).toBe(1);
     expect(pushed).toEqual([]);
+  });
+});
+
+describe("0.5: the domain follows the app's main name", () => {
+  const APP = "harry--game1";
+  const MAIN = "game1.harry.flagship.services";
+  const WWW = "www.example.com";
+
+  function appHarness(cname: string[], now: number) {
+    const h = harness({ cname, now });
+    h.deps.appTarget = async (userId, serviceId) =>
+      appMainName(h.s.userServiceAliases, userId, serviceId);
+    return h;
+  }
+
+  async function wwwOrder(s: InMemoryStorage, status: "pending" | "active", podCanonical?: string, updatedAt = 1_000) {
+    await s.customDomainOrders.upsert({
+      serviceId: APP, userId: USER, fqdn: WWW, status, ...(podCanonical ? { podCanonical } : {}),
+      lastChanged: 1_000, failCount: 0, createdAt: 1_000, updatedAt,
+    });
+  }
+
+  it("appMainName uses the alias, else the label derived from the service id", async () => {
+    const s = new InMemoryStorage();
+    expect(await appMainName(s.userServiceAliases, "Harry", APP)).toBe(MAIN);
+    await s.userServiceAliases.upsert({ username: USER, serviceId: APP, displayLabel: "arcade", createdAt: 1, updatedAt: 1 });
+    expect(await appMainName(s.userServiceAliases, USER, APP, "gym.flagship.services")).toBe("arcade.harry.gym.flagship.services");
+  });
+
+  it("accepts www CNAME to the main name and routes www and the bare domain there", async () => {
+    const { s, deps, pushed } = appHarness([MAIN], 1_000);
+    await seedPod(s);
+    await wwwOrder(s, "pending");
+    const r = await runCustomDomainVerificationPass(deps);
+    expect(r.activated).toBe(1);
+    expect((await s.customDomainOrders.get(USER, APP))?.podCanonical).toBe(MAIN);
+    expect(pushed).toEqual([
+      { op: "add", fqdn: WWW, pod: MAIN },
+      { op: "add", fqdn: "example.com", pod: MAIN },
+    ]);
+  });
+
+  it("still accepts the old <user> stub, and routes to the main name", async () => {
+    const { s, deps, pushed } = appHarness([userStub(USER)], 1_000);
+    await seedPod(s);
+    await wwwOrder(s, "pending");
+    await runCustomDomainVerificationPass(deps);
+    expect(pushed[0]).toEqual({ op: "add", fqdn: WWW, pod: MAIN });
+  });
+
+  it("refuses another app's or another account's main name", async () => {
+    const { s, deps, pushed } = appHarness(["other.harry.flagship.services", "game1.mallory.flagship.services"], 1_000);
+    await seedPod(s);
+    await wwwOrder(s, "pending");
+    const r = await runCustomDomainVerificationPass(deps);
+    expect(r.activated).toBe(0);
+    expect(pushed).toEqual([]);
+  });
+
+  it("moves a domain routed to a server before 0.5 onto the main name at its re-verify", async () => {
+    const { s, deps, pushed } = appHarness([userStub(USER)], 1_000 + REVERIFY_INTERVAL_MS);
+    await seedPod(s);
+    await wwwOrder(s, "active", POD);
+    const r = await runCustomDomainVerificationPass(deps);
+    expect(r.reverified).toBe(1);
+    expect((await s.customDomainOrders.get(USER, APP))?.podCanonical).toBe(MAIN);
+    expect(pushed).toEqual([
+      { op: "add", fqdn: WWW, pod: MAIN },
+      { op: "add", fqdn: "example.com", pod: MAIN },
+    ]);
+  });
+
+  it("without appTarget keeps routing to the first live server", async () => {
+    const { s, deps, pushed } = harness({ cname: [userStub(USER)], now: 1_000 });
+    await seedPod(s);
+    await wwwOrder(s, "pending");
+    await runCustomDomainVerificationPass(deps);
+    expect(pushed[0]).toEqual({ op: "add", fqdn: WWW, pod: POD });
+  });
+
+  it("derives a bare domain only from a plain www. order", () => {
+    expect(bareDomainOf("www.example.com")).toBe("example.com");
+    expect(bareDomainOf("shop.example.com")).toBeNull();
+    expect(bareDomainOf("www.co.uk")).toBeNull();
+    expect(bareDomainOf("www.www.example.com")).toBeNull();
+    expect(cnameAccepted([MAIN], USER, MAIN)).toBe(true);
+    expect(cnameAccepted([MAIN], USER, null)).toBe(false);
   });
 });

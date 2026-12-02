@@ -17,6 +17,7 @@
 
 import type { CustomDomainOrderRecord, CustomDomainOrderStorage, TierStorage } from "@flagship/storage";
 import { customDomainAllowance, inLapseGrace } from "./customDomainEntitlement.js";
+import { bareDomainOf, redirectionNames } from "./customDomainVerifier.js";
 import { malformed, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 /** Length-checked, then XOR-accumulated constant-time compare. The
@@ -52,6 +53,7 @@ async function paid(deps: ActiveRedirectionsDeps, order: CustomDomainOrderRecord
 
 export interface RedirectionEntry {
   fqdn: string;
+  /** Where the name routes: the app's main name `<label>.<user>.<apex>` (0.5), or a server's own name (older orders). */
   podCanonical: string;
 }
 
@@ -73,10 +75,15 @@ export async function handleActiveRedirections(
     return { status: 401, body: { error: "unauthorized" } };
   }
   const active = await deps.customDomainOrders.listActive();
+  const exact = new Set(active.map((r) => r.fqdn.toLowerCase()));
   const redirections: RedirectionEntry[] = [];
   for (const r of active) {
     if (!r.podCanonical || !(await paid(deps, r))) continue;
-    redirections.push({ fqdn: r.fqdn, podCanonical: r.podCanonical });
+    for (const fqdn of redirectionNames(r.fqdn)) {
+      // Another order for exactly this name wins over a bare domain derived from a `www.` order.
+      if (fqdn !== r.fqdn.toLowerCase() && exact.has(fqdn)) continue;
+      redirections.push({ fqdn, podCanonical: r.podCanonical });
+    }
   }
   return ok({ redirections });
 }
@@ -108,11 +115,13 @@ export async function handleRedirectionLookup(
     return malformed("fqdn required");
   }
   const active = await deps.customDomainOrders.listActive();
-  const hit = active.find((r) => r.fqdn.toLowerCase() === f && !!r.podCanonical);
+  const hit =
+    active.find((r) => r.fqdn.toLowerCase() === f && !!r.podCanonical) ??
+    active.find((r) => bareDomainOf(r.fqdn) === f && !!r.podCanonical);
   if (!hit || !hit.podCanonical || !(await paid(deps, hit))) {
     return { status: 404, body: { found: false } };
   }
-  return ok({ found: true, fqdn: hit.fqdn, podCanonical: hit.podCanonical });
+  return ok({ found: true, fqdn: f, podCanonical: hit.podCanonical });
 }
 
 export interface PushRedirectionOpts {
