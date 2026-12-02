@@ -91,6 +91,27 @@ files volume. Files lag the database by up to that interval.
   (Cloudflare first; the token stays on the device and goes only to the DNS host's API, never to `.com`), or shows the
   exact records to copy. "Buy a domain" links out to registrars.
 
+## 6a. DNS setup is plain code (owner, 2026-12-01: "boring auditable code, not an LLM thinking through things")
+
+No model is ever involved in deciding or writing a DNS record. Three small pieces, each a pure function with
+shared vectors, the same in TS, the webapp, Swift and Kotlin:
+
+1. **The plan:** `dnsPlan({ domain, appTarget, relayAddresses, apexMode })` returns the exact records, nothing else:
+   `www CNAME <appTarget>`; for the bare domain either nothing (registrar forwarding chosen) or the relay's A and
+   AAAA; and `CAA 0 issue "letsencrypt.org"` when the domain has no CAA. Inputs are validated (a public suffix list
+   check refuses `co.uk`-style suffixes; a domain that is our own zone is refused, as today). Same inputs, same output.
+2. **The diff:** `dnsDiff(plan, existing)` compares the plan with the records the DNS host reports and returns
+   `create`, `update` and `conflict` lines. It never deletes a record it didn't create, and a conflict (say an
+   existing `A` on `www`, or an MX it would shadow) stops the run with the record named.
+3. **The adapter:** one per DNS host API, a thin, fixed mapping of `create`/`update` to that API's calls
+   (Cloudflare first, its documented v4 DNS records endpoints; others later). No retries that change meaning, no
+   guessing: on any unexpected answer it stops and shows the host's own error.
+
+The app shows the diff as a plain list ("Add: www CNAME notes.alice.flagship.services") and applies it only when the
+user taps Apply; without a token it shows the same list to copy by hand. Afterwards it reads the records back and the
+existing verifier checks them. The user's token stays on their device and is sent only to the DNS host. Vectors
+(`test-vectors/dns-plan`) cover apex modes, existing conflicts, IDN domains (punycode) and refused inputs.
+
 ## 7. Status and surfaces
 
 `GET /api/screens/app-sync/status/<serviceId>`: role, term, standbys with lag and last contact, files sync time,
