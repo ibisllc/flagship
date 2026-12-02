@@ -3722,3 +3722,28 @@ button.vp-swatch[aria-checked="true"] { border: 2.5px solid var(--ink); }
 .dns-record { display: grid; grid-template-columns: 4.5em minmax(3em, 6em) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
 .dns-record .dns-value { overflow-wrap: anywhere; font-size: 13px; }
 .dns-record .dns-name { overflow-wrap: anywhere; }
+/* The key-file sign-in's drop zone: one large target that takes a dropped file or opens the file picker. */
+.drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  margin-top: 16px;
+  padding: 24px 16px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+}
+.drop-zone:hover,
+.drop-zone.is-dragover {
+  border-color: var(--accent-graphic);
+  background: var(--accent-soft);
+}
+.drop-zone:focus-within {
+  border-color: var(--accent-graphic);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--focus-inner);
+}
+.drop-zone-text { font-weight: 600; }

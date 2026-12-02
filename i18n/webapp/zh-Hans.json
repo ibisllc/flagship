@@ -4339,5 +4339,9 @@
   "Nothing to change: the records are already there.": "无需更改：记录已经存在。",
   "Make these changes": "进行这些更改",
   "Asking Cloudflare…": "正在询问 Cloudflare…",
-  "Done: Cloudflare has the records. Now use the button below.": "完成：Cloudflare 已有这些记录。现在请使用下面的按钮。"
+  "Done: Cloudflare has the records. Now use the button below.": "完成：Cloudflare 已有这些记录。现在请使用下面的按钮。",
+  "Back to Connect to an existing account": "返回“连接到现有账户”",
+  "Choose your key file": "选择你的密钥文件",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "这是你从 Flagship 保存的备份密钥文件，文件名以 .flagshipkey 结尾。",
+  "Drop your key file here, or choose it": "将密钥文件拖放到这里，或选择文件"
 }

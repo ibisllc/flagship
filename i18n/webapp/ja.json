@@ -4339,5 +4339,9 @@
   "Nothing to change: the records are already there.": "変更はありません。レコードはすでにあります。",
   "Make these changes": "この変更を行う",
   "Asking Cloudflare…": "Cloudflare に問い合わせ中…",
-  "Done: Cloudflare has the records. Now use the button below.": "完了しました。Cloudflare にレコードが追加されました。下のボタンを使ってください。"
+  "Done: Cloudflare has the records. Now use the button below.": "完了しました。Cloudflare にレコードが追加されました。下のボタンを使ってください。",
+  "Back to Connect to an existing account": "「既存のアカウントに接続」に戻る",
+  "Choose your key file": "鍵ファイルを選択",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Flagship から保存したバックアップ用の鍵ファイルです。ファイル名は .flagshipkey で終わります。",
+  "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください"
 }

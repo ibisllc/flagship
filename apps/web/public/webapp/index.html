@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/style.css" />
     <title>Flagship</title>
   </head>
-  <body>
+  <body class="no-tabs">
     <header>
       <h1 id="title">Flagship</h1>
       <p class="subtitle" id="subtitle">Setting up…</p>
@@ -97,6 +97,18 @@
           <video id="connect-scan-video" class="full-width mt-2 hidden" playsinline muted aria-label="Camera preview for the pairing code"></video>
           <p id="connect-scan-error" class="err-text hidden" role="alert" data-testid="connect-scan-error"></p>
         </div>
+      </section>
+
+      <!-- Sign in with the backup key file (Connect to an existing account, then the key-file option). Back returns
+           to the connect page, never into the app. -->
+      <section id="view-keyfile-signin" class="hidden front-door" data-testid="keyfile-signin">
+        <button id="keyfile-signin-back" class="ghost" data-testid="keyfile-signin-back" aria-label="Back to Connect to an existing account">← Back</button>
+        <h2>Choose your key file</h2>
+        <p class="note">This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.</p>
+        <label id="keyfile-signin-drop" class="drop-zone" for="keyfile-signin-input" data-testid="keyfile-signin-drop">
+          <span class="drop-zone-text">Drop your key file here, or choose it</span>
+          <input type="file" id="keyfile-signin-input" class="visually-hidden" data-testid="keyfile-signin-input" accept=".flagshipkey,application/json" />
+        </label>
       </section>
 
       <!-- View 2: Locked — passphrase to unwrap UMK -->

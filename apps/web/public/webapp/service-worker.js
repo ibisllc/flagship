@@ -667,6 +667,9 @@
 //        precache (v292 is taken by another branch).
 //  v296: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
 //        listing can be reported (docs/marketplace.md).
+//  v295: with no signed-in account only the onboarding screens show and the tab bar and sidebar are never drawn (an
+//       app view falls back to the welcome or lock screen); the key-file sign-in is its own page with a drop zone,
+//       and its Back returns to "Connect to an existing account".
 //  v297: Keep running if a server goes down: the app page's live-sync switch, its servers and each one's role, sent as
 //        the owner's signed flagship/app-sync/v1 order (precaches lib/appSync.js); the custom-domain wizard shows the
 //        exact DNS records from the protocol's dnsPlan and links to registrars (precaches lib/customDomainDns.js and

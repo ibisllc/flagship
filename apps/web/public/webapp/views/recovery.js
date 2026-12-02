@@ -369,7 +369,7 @@ function runKeyfileExport() {
   void runKeyfileExportCeremony();
 }
 
-async function runKeyfileImport(file) {
+export async function runKeyfileImport(file) {
   const { inlinePrompt } = await import("../lib/modal.js");
   const fileText = await file.text();
   const passphrase = await inlinePrompt({

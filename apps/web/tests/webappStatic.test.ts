@@ -284,7 +284,7 @@ describe("/webapp PWA static surface", () => {
     // Taken-name access pathways still route to the real flows.
     expect(r.body).toContain("recoverFromCloud"); // recover
     expect(r.body).toContain("bootstrapFromExistingSeed");
-    expect(r.body).toContain("enterRecovery"); // keyfile import
+    expect(r.body).toContain("enterKeyfileSignIn"); // keyfile import, on its own signed-out page
     expect(r.body).toContain("enterJoin"); // scan a pairing code
   });
 

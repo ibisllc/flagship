@@ -569,11 +569,64 @@ test.describe("gym webapp onboarding", () => {
     await expect(page.locator("#view-join")).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("#join-confirm")).toBeDisabled();
 
-    // Import a key file → the Recovery screen.
+    // Import a key file → its own key-file page (not Settings' recovery screen).
     await page.goto("/index.html");
     await signIn(page, "harry");
     await page.locator('#bootstrap-access [data-access="keyfile"]').click();
-    await expect(page.locator("#view-recovery")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("#view-keyfile-signin")).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("gym onboarding signed out: the key file page's Back returns to Connect, and no app screen or sidebar shows", async ({ page }, testInfo) => {
+    const m = await mock(page);
+    m.get("/api/account/resolve/harry", resolution("harry", {}));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await watchToasts(page);
+    await page.goto("/index.html");
+    const tabBar = page.locator("#tab-bar");
+    await expect(page.locator("#view-bootstrap")).toBeVisible();
+    await expect(tabBar).toBeHidden();
+
+    // The owner's path: Connect → a taken name → the key file → Back.
+    await signIn(page, "harry");
+    await page.locator('#bootstrap-access [data-access="keyfile"]').click();
+    const keyPage = page.locator("#view-keyfile-signin");
+    await expect(keyPage).toBeVisible({ timeout: 10_000 });
+    await expect(keyPage.locator("h2")).toHaveText("Choose your key file");
+    await expect(page.locator("#keyfile-signin-drop")).toContainText("Drop your key file here, or choose it");
+    await expect(keyPage).toContainText("This is the backup key file you saved from Flagship.");
+    await expect(page.locator("#view-recovery")).toBeHidden();
+    await expect(tabBar).toBeHidden();
+    await shot(page, testInfo, "signed-out-keyfile-page");
+
+    await page.click("#keyfile-signin-back");
+    await expect(page.locator("#bootstrap-connect-panel")).toBeVisible();
+    await expect(page.locator("#bootstrap-access")).toContainText('"harry" already exists');
+    await expect(page.locator("#view-settings-tab")).toBeHidden();
+    await expect(tabBar).toBeHidden();
+
+    // Any app screen asked for while signed out stays on the onboarding screen, without the sidebar.
+    for (const view of ["view-settings-tab", "view-home", "view-services-list", "view-activity"]) {
+      await page.evaluate(async (v) => {
+        const { show } = await import("/lib/router.js");
+        show(v);
+      }, view);
+      await expect(page.locator(`#${view}`)).toBeHidden();
+      await expect(page.locator("#view-bootstrap")).toBeVisible();
+      await expect(tabBar).toBeHidden();
+    }
+
+    // A deep link into the app while signed out lands on the welcome page.
+    await page.goto("/index.html?view=settings");
+    await expect(page.locator("#view-bootstrap")).toBeVisible();
+    await expect(page.locator("#view-settings-tab")).toBeHidden();
+    await expect(tabBar).toBeHidden();
+    await page.goto("/index.html");
+    await page.evaluate(async () => {
+      const { show } = await import("/lib/router.js");
+      show("view-settings-tab");
+    });
+    await expect(page.locator("#bootstrap-welcome")).toBeVisible();
+    await expect(tabBar).toBeHidden();
   });
 
   test("gym onboarding a multi-device account asks for a recovery code before taking over, and Cancel sends nothing", async ({ page }, testInfo) => {

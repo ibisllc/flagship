@@ -4339,5 +4339,9 @@
   "Nothing to change: the records are already there.": "Nada a mudar: os registros já estão lá.",
   "Make these changes": "Fazer estas alterações",
   "Asking Cloudflare…": "Consultando a Cloudflare…",
-  "Done: Cloudflare has the records. Now use the button below.": "Pronto: a Cloudflare tem os registros. Agora use o botão abaixo."
+  "Done: Cloudflare has the records. Now use the button below.": "Pronto: a Cloudflare tem os registros. Agora use o botão abaixo.",
+  "Back to Connect to an existing account": "Voltar para Conectar a uma conta existente",
+  "Choose your key file": "Escolha seu arquivo de chave",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "É o arquivo de chave de backup que você salvou do Flagship. O nome dele termina em .flagshipkey.",
+  "Drop your key file here, or choose it": "Solte seu arquivo de chave aqui ou escolha-o"
 }
