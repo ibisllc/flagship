@@ -35,6 +35,18 @@ class TrustedDevicesViewModel(
     private val username: () -> String?,
     private val profile: () -> Profile? = { null },
     private val cacheNames: (String, String?) -> Unit = { _, _ -> },
+    /** Which pending re-pair is this phone's own key-file takeover; needs the open account key, never prompts. */
+    private val ownTakeover: (String, PendingRePairSnapshot?) -> com.flagshipserver.app.core.KeyfileSignIn.OwnTakeover? = { user, snap ->
+        snap?.pending?.let { p ->
+            Keystore.umkSeedIfOpen()?.let { umk ->
+                try {
+                    com.flagshipserver.app.core.KeyfileSignIn.ownTakeover(user, umk, p, Keystore.pendingIrkRotationVersion())
+                } finally {
+                    umk.fill(0)
+                }
+            }
+        }
+    },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -184,7 +196,13 @@ class TrustedDevicesViewModel(
         } catch (_: Throwable) {
             null
         }
+        _keyfileTakeover.value = ownTakeover(user, _pendingRePair.value)
     }
+
+    private val _keyfileTakeover = MutableStateFlow<com.flagshipserver.app.core.KeyfileSignIn.OwnTakeover?>(null)
+    /** A key-file takeover this phone's key started that `.com` still holds pending (webapp
+     *  `keyfileTakeoverPending`): its card reopens the countdown, in place of the review and Replace cards. */
+    val keyfileTakeover: StateFlow<com.flagshipserver.app.core.KeyfileSignIn.OwnTakeover?> = _keyfileTakeover.asStateFlow()
 
     /** What a rejection of a pending recovery came to. */
     sealed interface RecoveryVetoOutcome {

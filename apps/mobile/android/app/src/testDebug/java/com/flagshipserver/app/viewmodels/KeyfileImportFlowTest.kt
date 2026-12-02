@@ -1,13 +1,13 @@
-// Import-flow contract for the `.flagshipkey` account backup. Wraps a
-// known seed with the canonical Keyfile writer, then drives the import
-// VM end-to-end:
-//   - unwrap installs the recovered UMK into the active per-profile slot
-//   - re-pair is INITIATED (no totpProof — keyfile import is single-
-//     device proof) and the VM lands in Grace with the deadline
-//   - completeImport pairs the account as the imported user + labels the
-//     device "admin"
-// Wrong passphrase / non-keyfile map to the approved copy and never
-// install anything.
+// Import-flow contract for the `.flagshipkey` account backup (webapp
+// views/recovery.js runKeyfileImport, d72230077 + 32ae66831). Wraps a known
+// seed with the canonical Keyfile writer, then drives the import VM:
+//   - a file that holds the account's current key signs this device in at
+//     once: no re-pair, no grace, the registered key (any client's) is the
+//     one this device signs with
+//   - a file that doesn't is refused with a sentence and installs nothing
+//   - a v2 file's admin root is kept only when it is the account's (the one
+//     `.com` serves, and this device's pin if it has one)
+// Wrong passphrase / non-keyfile map to the approved copy.
 
 package com.flagshipserver.app.viewmodels
 
@@ -61,7 +61,7 @@ class KeyfileImportFlowTest {
     }
 
     private fun vm(server: MockFlagshipServerClient, app: AppState) =
-        KeyfileImportViewModel(server = server, app = app, now = { 1_000L })
+        KeyfileImportViewModel(server = server, app = app, now = { 1_000L }, settleDevice = { settled++ })
 
     /** `.com` holds [username] under the IRK its creating client registered. */
     private suspend fun registered(
@@ -76,36 +76,18 @@ class KeyfileImportFlowTest {
         return pub
     }
 
-    @Test
-    fun import_installsRecoveredUmk_andInitiatesRePair() = runTest {
-        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
-        registered(server, "harry")
-        val app = AppState()
-        val m = vm(server, app)
-        m.setPassphrase(passphrase)
+    private val adminRoot = ByteArray(32) { (0x40 + it).toByte() }
+    private val adminRootPub get() = HexUtil.encode(com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPairFromSeed(adminRoot).publicKey)
 
-        m.importBackup(keyfileFor("harry"))
-
-        // Landed in grace with the re-pair deadline.
-        val phase = m.phase.first()
-        assertTrue("expected Grace, got $phase", phase is KeyfileImportPhase.Grace)
-        assertEquals("harry", (phase as KeyfileImportPhase.Grace).username)
-
-        // The recovered UMK is installed into the active (imported) slot.
-        Keystore.setActiveProfile("harry")
-        assertArrayEquals(seed, Keystore.currentUmkSeed())
-
-        // Re-pair initiated for the imported user, NO totpProof.
-        val last = server.lastRePairInitiate
-        assertNotNull(last)
-        assertEquals("harry", last!!.first)
-        assertNull("keyfile import is single-device proof — no totpProof", last.second.totpProof)
-        // Not paired yet — pairing happens on completion.
-        assertFalse(app.isPaired.first())
+    private fun v2KeyfileFor(username: String, root: ByteArray? = adminRoot): String {
+        val meta = Keyfile.Meta(username = username, accountId = null, createdAt = "2026-05-25T12:00:00.000Z")
+        return Keyfile.wrapAccount(seed, root, emptyList(), passphrase, meta, fast)
     }
 
+    private var settled = 0
+
     @Test
-    fun completeImport_pairsAccount_andLabelsAdmin() = runTest {
+    fun import_aFileHoldingTheAccountsKey_signsInAtOnce_noTakeover() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         registered(server, "harry")
         val app = AppState()
@@ -113,17 +95,21 @@ class KeyfileImportFlowTest {
         m.setPassphrase(passphrase)
 
         m.importBackup(keyfileFor("harry"))
-        m.completeImport()
 
         assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
+        assertNull("signing in with the account's own key never starts a takeover", server.lastRePairInitiate)
         assertTrue(app.isPaired.first())
         assertEquals("harry", app.currentUser.first())
+        assertEquals("the device settle runs once, right after", 1, settled)
         assertNull(
             "a recovered device is NOT named locally: administrator status is a "
-                + "capability in its signed grant, and any display name is an "
-                + "encrypted self-profile its owner writes later",
+                + "capability in its signed grant",
             app.activeProfile?.deviceDisplayName,
         )
+        Keystore.setActiveProfile("harry")
+        assertArrayEquals(seed, Keystore.currentUmkSeed())
+        assertEquals(1, Keystore.currentIrkVersion())
+        assertNull("no rotation is staged", Keystore.pendingIrkRotationVersion())
     }
 
     @Test
@@ -194,7 +180,7 @@ class KeyfileImportFlowTest {
     // ── Failure 4 (Windows acceptance 2026-11-05): the key file of an account another client made ──
 
     @Test
-    fun import_accountMadeOnTheWebapp_signsWithItsRegisteredKey_andRotatesToAndroid() = runTest {
+    fun import_accountMadeOnTheWebapp_signsInWithItsRegisteredKey() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val webPub = registered(server, "harry", IrkLineage.Scheme.WEB, 1)
         val m = vm(server, AppState())
@@ -202,28 +188,101 @@ class KeyfileImportFlowTest {
 
         m.importBackup(keyfileFor("harry"))
 
-        assertTrue("expected Grace, got ${m.phase.first()}", m.phase.first() is KeyfileImportPhase.Grace)
-        val req = server.lastRePairInitiate!!.second
-        assertEquals(webPub, req.request.oldIrkPub)
-        assertEquals(IrkLineage.key(seed, IrkLineage.Scheme.ANDROID, 2).pubHex, req.request.newIrkPub)
-        val canonical = com.flagshipserver.app.core.RePairInitiateClaim.canonicalBytes(
-            username = "harry", newIrkPubHex = req.request.newIrkPub, oldIrkPubHex = req.request.oldIrkPub, issuedAt = 1_000L,
-        )
-        com.google.crypto.tink.subtle.Ed25519Verify(HexUtil.decode(webPub)!!).verify(HexUtil.decode(req.oldIrkSignature!!)!!, canonical)
+        assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
+        assertNull(server.lastRePairInitiate)
         Keystore.setActiveProfile("harry")
-        assertEquals(2, Keystore.pendingIrkRotationVersion())
+        val pub = com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPairFromSeed(Keystore.requireIrkSeedForVersion(1)).publicKey
+        assertEquals("this device signs with the key the account holds", webPub, HexUtil.encode(pub))
     }
 
     @Test
-    fun import_aRotatedAccount_rotatesPastItsVersion() = runTest {
+    fun import_aRotatedAccount_adoptsItsVersion() = runTest {
         val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
         val iosPub = registered(server, "harry", IrkLineage.Scheme.IOS, 3)
         val m = vm(server, AppState())
         m.setPassphrase(passphrase)
         m.importBackup(keyfileFor("harry"))
-        val req = server.lastRePairInitiate!!.second
-        assertEquals(iosPub, req.request.oldIrkPub)
-        assertEquals(IrkLineage.key(seed, IrkLineage.Scheme.ANDROID, 4).pubHex, req.request.newIrkPub)
+        assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
+        Keystore.setActiveProfile("harry")
+        assertEquals(3, Keystore.currentIrkVersion())
+        val pub = com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPairFromSeed(Keystore.requireIrkSeedForVersion(3)).publicKey
+        assertEquals(iosPub, HexUtil.encode(pub))
+    }
+
+    // ── A key file's admin root is installed only when it is the account's ──
+
+    @Test
+    fun import_keepsTheFilesAdminRoot_whenItIsTheAccounts() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        registered(server, "harry")
+        server.accountAdminRootPubByUser = mapOf("harry" to adminRootPub.uppercase())
+        val m = vm(server, AppState())
+        m.setPassphrase(passphrase)
+
+        m.importBackup(v2KeyfileFor("harry"))
+
+        assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
+        Keystore.setActiveProfile("harry")
+        assertTrue(Keystore.hasAdminRoot())
+        assertEquals(adminRootPub, Keystore.adminRootPubHex())
+        assertEquals(adminRootPub, Keystore.adminRootPin())
+    }
+
+    @Test
+    fun import_dropsAnAdminRootThatIsntTheAccounts_andSaysSo() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        registered(server, "harry")
+        server.accountAdminRootPubByUser = mapOf("harry" to "ab".repeat(32))
+        val app = AppState()
+        val m = vm(server, app)
+        m.setPassphrase(passphrase)
+
+        m.importBackup(v2KeyfileFor("harry"))
+
+        assertEquals(KeyfileImportPhase.AdminRootNotKept("harry"), m.phase.first())
+        assertFalse("the app opens only once the notice was read", app.isPaired.first())
+        Keystore.setActiveProfile("harry")
+        assertFalse("never installed unchecked", Keystore.hasAdminRoot())
+        m.continueAfterNotice()
+        assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
+        assertTrue(app.isPaired.first())
+    }
+
+    @Test
+    fun import_dropsTheAdminRoot_whenTheAccountServesNone() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        registered(server, "harry")
+        val m = vm(server, AppState())
+        m.setPassphrase(passphrase)
+        m.importBackup(v2KeyfileFor("harry"))
+        assertEquals(KeyfileImportPhase.AdminRootNotKept("harry"), m.phase.first())
+        Keystore.setActiveProfile("harry")
+        assertFalse(Keystore.hasAdminRoot())
+    }
+
+    @Test
+    fun import_dropsTheAdminRoot_whenThisDevicePinnedAnother() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        registered(server, "harry")
+        server.accountAdminRootPubByUser = mapOf("harry" to adminRootPub)
+        Keystore.setActiveProfile("harry")
+        Keystore.setAdminRootPin("cd".repeat(32))
+        val m = vm(server, AppState())
+        m.setPassphrase(passphrase)
+        m.importBackup(v2KeyfileFor("harry"))
+        assertEquals(KeyfileImportPhase.AdminRootNotKept("harry"), m.phase.first())
+        Keystore.setActiveProfile("harry")
+        assertFalse(Keystore.hasAdminRoot())
+    }
+
+    @Test
+    fun import_aV2FileWithoutAnAdminRoot_opensWithoutANotice() = runTest {
+        val server = MockFlagshipServerClient(simulatedLatencyMs = 0)
+        registered(server, "harry")
+        val m = vm(server, AppState())
+        m.setPassphrase(passphrase)
+        m.importBackup(v2KeyfileFor("harry", root = null))
+        assertEquals(KeyfileImportPhase.Opened("harry"), m.phase.first())
     }
 
     @Test

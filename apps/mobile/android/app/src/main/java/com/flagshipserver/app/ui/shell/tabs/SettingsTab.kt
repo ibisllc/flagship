@@ -133,6 +133,26 @@ fun SettingsTab() {
             val completesAt = entry.arguments?.getLong("completesAt") ?: 0L
             ReplaceDeviceFinalizeScreen(nav, completesAt = completesAt)
         }
+        // A key-file takeover this phone's key started, reopened from Trusted devices (KeyfileSignIn.ownTakeover).
+        composable(
+            route = "keyfile-takeover/{version}/{completesAt}/{newIrkPub}",
+            arguments = listOf(
+                navArgument("version") { type = NavType.IntType },
+                navArgument("completesAt") { type = NavType.LongType },
+                navArgument("newIrkPub") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val user = com.flagshipserver.app.core.LocalAppState.current.currentUser.collectAsState().value.orEmpty()
+            com.flagshipserver.app.ui.screens.KeyfileTakeoverScreen(
+                nav,
+                com.flagshipserver.app.core.KeyfileSignIn.OwnTakeover(
+                    username = user,
+                    version = entry.arguments?.getInt("version") ?: 0,
+                    newIrkPubHex = entry.arguments?.getString("newIrkPub").orEmpty(),
+                    completesAt = entry.arguments?.getLong("completesAt") ?: 0L,
+                ),
+            )
+        }
         // Phase 3b — admin cross-device pairing (Add device).
         composable("add-device") {
             AddDeviceScreen(

@@ -227,6 +227,11 @@ interface FlagshipServerClient {
      *  `RePairVeto` signed by the account's admin root. 409 = already cancelled or completed. */
     suspend fun vetoRePair(username: String, body: RePairVetoRequest)
 
+    /** The recoverer cancels its own pending takeover: POST /api/users/:u/re-pair/object, signed by the NEW key
+     *  (the one the row would install). 200 = cancelled, 404 = nothing pending (gone); anything else throws. */
+    suspend fun objectRePair(username: String, body: RePairObjectRequest): RePairObjectOutcome =
+        error("re-pair objection unavailable")
+
     /** E4 — atomic Wipe & restart. Rotates IRK + recovery envelope
      *  in one server transaction. Body carries OLD-IRK signature
      *  over canonical flagship/wipe-restart/v1 bytes. */
@@ -689,6 +694,22 @@ data class RePairInitiateRequest(
         val token: String,
     )
 }
+
+/** Body for POST /api/users/:u/re-pair/object (webapp `objectRePair`). */
+@Serializable
+data class RePairObjectRequest(
+    val request: Inner,
+    val signature: String,
+) {
+    @Serializable
+    data class Inner(
+        val username: String,
+        val newIrkPub: String,
+        val issuedAt: Long,
+    )
+}
+
+enum class RePairObjectOutcome { CANCELLED, GONE }
 
 /** Body for POST /api/users/:u/re-pair/veto. */
 @Serializable
@@ -2111,6 +2132,18 @@ class LiveFlagshipServerClient(
             serializer = RePairVetoRequest.serializer(),
             accept = setOf(200),
         )
+    }
+
+    override suspend fun objectRePair(username: String, body: RePairObjectRequest): RePairObjectOutcome {
+        val encoded = java.net.URLEncoder.encode(username, "UTF-8")
+        val resp = transport.execute(
+            method = "POST",
+            url = "$base/api/users/$encoded/re-pair/object",
+            body = transport.json.encodeToString(RePairObjectRequest.serializer(), body).toByteArray(Charsets.UTF_8),
+            contentType = "application/json",
+            accept = setOf(200, 404),
+        )
+        return if (resp.status == 404) RePairObjectOutcome.GONE else RePairObjectOutcome.CANCELLED
     }
 
     override suspend fun fetchPendingRePair(username: String): PendingRePairSnapshot {

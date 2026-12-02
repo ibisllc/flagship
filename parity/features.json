@@ -1473,6 +1473,14 @@
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/keystore/Keyfile.kt",
               "object Keyfile|class Keyfile"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/KeyfileSignIn.kt",
+              "fun matchingAdminRoot"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/KeyfileTakeoverViewModel.kt",
+              "suspend fun cancel"
             ]
           ]
         },
@@ -1486,6 +1494,14 @@
             [
               "apps/web/public/webapp/lib/keyfile.js",
               "export"
+            ],
+            [
+              "apps/web/public/webapp/lib/keyfileImportTakeover.js",
+              "export async function matchingAdminRoot"
+            ],
+            [
+              "apps/web/public/webapp/lib/loginTakeover.js",
+              "export async function cancelTakeover"
             ]
           ]
         }

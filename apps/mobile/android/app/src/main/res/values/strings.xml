@@ -2217,7 +2217,6 @@
     <string name="this_isnt_a_flagship_key_file">This isn\'t a Flagship key file.</string>
     <string name="bring_this_device_into_your_flagship">Bring this device into your Flagship account</string>
     <string name="confirm_import">Confirm import</string>
-    <string name="this_account_has_a_second_factor">This account has a second factor enrolled. Choose \"Connect to an existing account\" and sign in with your account name — it will ask for your authenticator or recovery code.</string>
     <string name="couldnt_start_bringing_this_device_in">Couldn\'t start bringing this device in. %1$s</string>
     <string name="finish_bringing_this_device_in">Finish bringing this device in</string>
     <string name="this_expired_before_it_was_completed">This expired before it was completed. Start again.</string>
@@ -3465,7 +3464,6 @@
     <string name="keyfile_import_no_such_account">There is no account named %1$s. Check that this is the right key file.</string>
     <string name="keyfile_import_key_mismatch">This key file doesn\'t open %1$s any more. It belongs to another account, or the account\'s key was replaced after the file was made.</string>
     <string name="keyfile_import_unreachable">Couldn\'t reach Flagship to check this key file. Nothing was changed on this device. Check your connection and try again.</string>
-    <string name="keyfile_import_refused">Flagship didn\'t accept this key file for %1$s. Nothing was changed on this device. Try again in a few minutes.</string>
     <string name="no_camera_on_the_other_device_send_link">No camera on the other device? Send it this link and paste it there.</string>
     <string name="backup_account_key_unavailable">Couldn\'t use your account key to open this backup. Try again, or enter its passcode.</string>
     <string name="backup_account_key_doesnt_open">This account\'s key doesn\'t open this backup. Enter its passcode to open it.</string>
@@ -4709,4 +4707,16 @@
     <string name="dns_buy_body">Flagship doesn\'t sell domains. Any registrar works; here are a few.</string>
     <string name="dns_ok">OK</string>
     <string name="dns_wait">You can change the domain again in %1$s.</string>
+    <string name="cancel_this_request">Cancel this request</string>
+    <string name="cancel_this_request_q">Cancel this request?</string>
+    <string name="keyfile_takeover_cancel_message">Your account keeps its current key and nothing changes on your other devices.</string>
+    <string name="request_cancelled_your_account_keeps_its_key">Request cancelled. Your account keeps its key.</string>
+    <string name="keyfile_takeover_finished">Finished. Your account now uses the key this device holds.</string>
+    <string name="couldnt_cancel_the_request">Couldn\'t cancel the request. %1$s</string>
+    <string name="keyfile_takeover_when_it_finishes">When it finishes, the account\'s identity key changes, your other devices are told, and your servers end their browser sessions.</string>
+    <string name="keyfile_takeover_close_note">You can close this: the request stays pending. Open it again from Settings, Trusted devices.</string>
+    <string name="your_key_file_request_is_pending">Your key-file request is pending</string>
+    <string name="keyfile_takeover_card_body">This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.</string>
+    <string name="open_the_request">Open the request</string>
+    <string name="keyfile_admin_root_not_kept">The admin key in this file isn\'t this account\'s admin key, so this device didn\'t keep it.</string>
 </resources>

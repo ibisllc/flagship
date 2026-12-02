@@ -1,20 +1,20 @@
-// "Import backup file" — bring this device into an account using its
-// `.flagshipkey` backup. Mirror of the iOS KeyfileImportViewModel; the
-// flow swaps the WebAuthn-PRF unwrap of the credentialed takeover for a
-// passphrase-decrypt of the keyfile:
+// "Import backup file": sign this device in to an account with its
+// `.flagshipkey` backup (webapp views/recovery.js runKeyfileImport):
 //
 //   1. The host hands us the picked file's text + the user's passphrase.
-//   2. Keyfile.unwrap decrypts the UMK seed (argon2id + AES-256-GCM).
+//   2. Keyfile.unwrapAccount decrypts the UMK seed (argon2id + AES-256-GCM)
+//      and, in a v2 file, the admin root.
 //   3. Find the key the account holds now (IrkLineage: any client's
-//      derivation, any version) and initiate the takeover re-pair on the
-//      seed in memory.
-//   4. Once `.com` accepted, point the Keystore at this account's slot +
-//      installUmk; complete the re-pair once the grace elapses. On
-//      Completed the host flips AppState to paired (mirrors LoginViewModel).
+//      derivation, any version). A file that holds it signs this device in
+//      at once, as one more device of the account: no re-pair, no wait,
+//      nothing changes for the other devices (docs/multi-device.md "A
+//      recovered device"). A file that doesn't is refused; nothing is
+//      stored or sent.
+//   4. The file's admin root is kept only when it is the account's (the one
+//      `.com` serves, and this device's pin if it has one).
 //
-// Errors map to the approved copy: wrong passphrase → "That passphrase
-// didn't open the file."; not a keyfile → "This isn't a Flagship key
-// file."
+// A takeover an older build started from a key file is finished or
+// cancelled from Trusted devices (KeyfileTakeoverViewModel).
 
 package com.flagshipserver.app.viewmodels
 
@@ -22,19 +22,15 @@ import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.R
 import com.flagshipserver.app.core.UserErrorText
 import androidx.lifecycle.ViewModel
+import com.flagshipserver.app.api.AccountKeyStateRecord
 import com.flagshipserver.app.api.FlagshipServerClient
-import com.flagshipserver.app.api.RePairCompleteRequest
-import com.flagshipserver.app.api.RePairInitiateRequest
 import com.flagshipserver.app.core.AppState
-import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.HttpException
+import com.flagshipserver.app.core.KeyfileSignIn
 import com.flagshipserver.app.core.RateLimitedException
-import com.flagshipserver.app.core.RePairCompleteClaim
-import com.flagshipserver.app.core.RePairInitiateClaim
 import com.flagshipserver.app.keystore.IrkLineage
 import com.flagshipserver.app.keystore.Keyfile
 import com.flagshipserver.app.keystore.Keystore
-import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,9 +38,9 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface KeyfileImportPhase {
     data object Idle : KeyfileImportPhase
     data object Working : KeyfileImportPhase
-    /** Re-pair initiated — the takeover grace is running server-side. */
-    data class Grace(val username: String, val completesAt: Long) : KeyfileImportPhase
-    /** Re-pair complete — the account is open as a fresh `admin` device. */
+    /** Signed in, but the file's admin root isn't the account's, so it was not kept: said before the app opens. */
+    data class AdminRootNotKept(val username: String) : KeyfileImportPhase
+    /** Signed in: the account is open on this device. */
     data class Opened(val username: String) : KeyfileImportPhase
     data class Failed(val message: String) : KeyfileImportPhase
 }
@@ -54,6 +50,7 @@ class KeyfileImportViewModel(
     private val app: AppState,
     /** Wall-clock injectable for deterministic canonical-bytes tests. */
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val settleDevice: () -> Unit = { com.flagshipserver.app.keystore.AccountKeyService.request() },
 ) : ViewModel() {
 
     private val _phase = MutableStateFlow<KeyfileImportPhase>(KeyfileImportPhase.Idle)
@@ -67,9 +64,8 @@ class KeyfileImportViewModel(
         get() = _passphrase.value.isNotEmpty()
 
     /**
-     * Unwrap the keyfile, install the UMK, and initiate the takeover
-     * re-pair. [fileText] is the raw `.flagshipkey` contents the host
-     * read from the picked file.
+     * Unwrap the keyfile and, when it holds the account's current key, sign this device in. [fileText] is the
+     * raw `.flagshipkey` contents the host read from the picked file.
      */
     suspend fun importBackup(fileText: String) {
         if (!canImport) {
@@ -79,12 +75,9 @@ class KeyfileImportViewModel(
         _phase.value = KeyfileImportPhase.Working
 
         // 1 — Decrypt the keyfile.
-        val seed: ByteArray
-        val username: String
+        val opened: Keyfile.Account
         try {
-            val (s, meta) = Keyfile.unwrap(fileText, _passphrase.value)
-            seed = s
-            username = meta.username
+            opened = Keyfile.unwrapAccount(fileText, _passphrase.value)
         } catch (e: Keyfile.KeyfileException) {
             _phase.value = KeyfileImportPhase.Failed(humanizedKeyfileError(e))
             return
@@ -92,25 +85,25 @@ class KeyfileImportViewModel(
             _phase.value = KeyfileImportPhase.Failed(FSStrings.get(R.string.this_isnt_a_flagship_key_file))
             return
         }
+        val seed = opened.umkSeed
+        val username = opened.meta.username
 
-        // 2 — Which key does the account hold now? An account made on the
-        //     webapp or iOS (or re-paired anywhere) does not hold this app's
-        //     v1, so `.com` would refuse "oldIrkPub does not match the
-        //     current registered IRK". Only keys derived from the file's own
-        //     seed are tried; no match means the file isn't this account's
-        //     current key, and nothing is sent or installed.
-        // The unlock prompt first, as before: the key is sealed under the
-        // session it opens when it is installed below.
+        // 2 — Which key does the account hold now? Only keys derived from the
+        //     file's own seed are tried; no match means the file isn't this
+        //     account's current key, and nothing is sent or installed.
+        // The unlock prompt first: the key is sealed under the session it
+        // opens when it is installed below.
         try {
             Keystore.ensureUnlocked(FSStrings.get(R.string.bring_this_device_into_your_flagship))
         } catch (t: Throwable) {
             _phase.value = KeyfileImportPhase.Failed(FSStrings.get(R.string.couldnt_start_bringing_this_device_in, UserErrorText.of(t)))
             return
         }
+        val account: AccountKeyStateRecord
         val registered: IrkLineage.Key
         try {
-            val pub = server.getUsernameRecord(username).irkPub
-            registered = IrkLineage.findRegistered(seed, pub) ?: run {
+            account = server.accountKeyState(username)
+            registered = IrkLineage.findRegistered(seed, account.irkPubHex) ?: run {
                 _phase.value = KeyfileImportPhase.Failed(FSStrings.get(R.string.keyfile_import_key_mismatch, username))
                 return
             }
@@ -122,136 +115,46 @@ class KeyfileImportViewModel(
             return
         }
 
+        // 3 — Install into the account's per-profile slot (an imported second
+        //     account never clobbers another profile) and sign with the key
+        //     the account holds, whichever client made it.
         try {
-            // 3 — Initiate the takeover re-pair on the seed in memory: the
-            //     NEW key is this app's scheme one version past the
-            //     registered one, the OLD (registered) key signs the same
-            //     bytes as the credential. The key is installed only once
-            //     `.com` accepted, so a refusal leaves this device as it was.
-            //     A keyfile import is single-device proof, so no totpProof.
-            val newVersion = IrkLineage.nextVersion(registered)
-            val newKey = IrkLineage.key(seed, IrkLineage.OWN, newVersion)
-            val newSign = newKey.signer()
-            val oldSign = registered.signer()
-            val oldPubHex = registered.pubHex
-            val newPubHex = newKey.pubHex
-
-            val issuedAt = now()
-            val canonical = RePairInitiateClaim.canonicalBytes(
-                username = username,
-                newIrkPubHex = newPubHex,
-                oldIrkPubHex = oldPubHex,
-                issuedAt = issuedAt,
-            )
-            val signature = HexUtil.encode(newSign.sign(canonical))
-            // The CREDENTIAL: a second signature over the SAME bytes by
-            // the OLD (currently registered) IRK. The key file gave us
-            // the seed, so we can derive that key and prove account
-            // ownership — which is what .com requires, since `signature`
-            // above is made by the key we're asking it to install and
-            // `oldIrkPub` is public.
-            val oldSignature = HexUtil.encode(oldSign.sign(canonical))
-
-            val resp = server.initiateRePair(
-                username = username,
-                body = RePairInitiateRequest(
-                    request = RePairInitiateRequest.Inner(
-                        username = username,
-                        newIrkPub = newPubHex,
-                        oldIrkPub = oldPubHex,
-                        issuedAt = issuedAt,
-                    ),
-                    signature = signature,
-                    totpProof = null,
-                    oldIrkSignature = oldSignature,
-                    adminSignature = runCatching { if (Keystore.isAdminDevice()) HexUtil.encode(Keystore.adminSigningKey().sign(canonical)) else null }.getOrNull(),
-                ),
-                ifMatch = null,
-            )
-            // 4 — Accepted: install into the recovered cloud's per-profile
-            //     slot (an imported second cloud never clobbers another
-            //     profile) and stage the rotation the completion finalizes.
             Keystore.setActiveProfile(username)
+            val adminRoot = KeyfileSignIn.matchingAdminRoot(opened.adminRootSeed, account.adminRootPubHex, Keystore.adminRootPin())
             Keystore.installUmk(seed)
-            Keystore.setPendingIrkRotationVersion(newVersion)
-            _phase.value = KeyfileImportPhase.Grace(username = username, completesAt = resp.completesAt)
+            Keystore.adoptRegisteredIrk(registered)
+            if (adminRoot != null) {
+                Keystore.importAdminRoot(adminRoot.seed)
+                Keystore.setAdminRootPin(adminRoot.pubHex)
+            }
+            if (opened.adminRootSeed != null && adminRoot == null) {
+                _phase.value = KeyfileImportPhase.AdminRootNotKept(username)
+                return
+            }
         } catch (t: Throwable) {
-            _phase.value = KeyfileImportPhase.Failed(
-                RateLimitedException.messageOf(t) ?: RePairRefusalText.refusal(t) ?: if (t is HttpException && t.status == 401 && t.body.contains("totpProof"))
-                    // #52 — the account has a second factor enrolled, which
-                    // the Worker now requires at initiate even for single-
-                    // device accounts. The keyfile sheet has no second-
-                    // factor field (yet); route via the sign-in flow.
-                    FSStrings.get(R.string.this_account_has_a_second_factor)
-                else if (t is HttpException)
-                    FSStrings.get(R.string.keyfile_import_refused, username)
-                else
-                    FSStrings.get(R.string.couldnt_start_bringing_this_device_in, UserErrorText.of(t)),
-            )
+            _phase.value = KeyfileImportPhase.Failed(FSStrings.get(R.string.couldnt_start_bringing_this_device_in, UserErrorText.of(t)))
+            return
         }
+        open(username)
     }
 
-    /**
-     * Finalize the takeover once its grace has elapsed. The complete
-     * endpoint is a public, idempotent CAS-swap. On success we activate
-     * the staged IRK rotation locally, open the account as the imported
-     * user, leaving the device unnamed.
-     */
-    suspend fun completeImport() {
-        val grace = _phase.value as? KeyfileImportPhase.Grace ?: return
-        _phase.value = KeyfileImportPhase.Working
-        try {
-            // Signed by the PENDING version — the key the swap installs.
-            // `.com` refuses an unsigned finalization.
-            val version = Keystore.pendingIrkRotationVersion() ?: Keystore.currentIrkVersion()
-            val newSign = Keystore.deriveIRK(FSStrings.get(R.string.finish_bringing_this_device_in), version)
-            val newPubHex = pubHexForVersion(version)
-            val issuedAt = now()
-            val completeSig = newSign.sign(
-                RePairCompleteClaim.canonicalBytes(
-                    username = grace.username,
-                    newIrkPubHex = newPubHex,
-                    issuedAt = issuedAt,
-                ),
-            )
-            server.completeRePair(
-                grace.username,
-                RePairCompleteRequest(
-                    request = RePairCompleteRequest.Inner(
-                        username = grace.username,
-                        newIrkPub = newPubHex,
-                        issuedAt = issuedAt,
-                    ),
-                    signature = HexUtil.encode(completeSig),
-                ),
-            )
-            Keystore.pendingIrkRotationVersion()?.let { pending ->
-                Keystore.setCurrentIrkVersion(pending)
-                Keystore.setPendingIrkRotationVersion(null)
-            }
-            // Left unnamed: administrator status is a capability in the
-            // device's signed grant, never a locally invented display name.
-            app.completeOnboarding(username = grace.username, pods = emptyList())
-            _phase.value = KeyfileImportPhase.Opened(grace.username)
-        } catch (t: Throwable) {
-            _phase.value = KeyfileImportPhase.Failed(
-                if (t is HttpException && t.status == 410)
-                    // #52 — completion window elapsed; the cloud swept the row.
-                    FSStrings.get(R.string.this_expired_before_it_was_completed)
-                else
-                    FSStrings.get(R.string.couldnt_finish_bringing_this_device_in, UserErrorText.of(t)),
-            )
-        }
+    /** After [KeyfileImportPhase.AdminRootNotKept] was read: open the account. */
+    fun continueAfterNotice() {
+        val p = _phase.value as? KeyfileImportPhase.AdminRootNotKept ?: return
+        open(p.username)
+    }
+
+    private fun open(username: String) {
+        // Left unnamed: administrator status is a capability in the device's
+        // signed grant, never a locally invented display name.
+        app.completeOnboarding(username = username, pods = emptyList())
+        // Which device of the account this phone is now (its own former entry, or registered once).
+        settleDevice()
+        _phase.value = KeyfileImportPhase.Opened(username)
     }
 
     fun reset() {
         _phase.value = KeyfileImportPhase.Idle
-    }
-
-    private fun pubHexForVersion(version: Int): String {
-        val seed = Keystore.requireIrkSeedForVersion(version)
-        val pair = Ed25519Sign.KeyPair.newKeyPairFromSeed(seed)
-        return HexUtil.encode(pair.publicKey)
     }
 
     private fun humanizedKeyfileError(e: Keyfile.KeyfileException): String = when (e.code) {

@@ -2214,7 +2214,6 @@
     <string name="this_isnt_a_flagship_key_file">Das ist keine Flagship-Schlüsseldatei.</string>
     <string name="bring_this_device_into_your_flagship">Dieses Gerät in dein Flagship-Konto aufnehmen</string>
     <string name="confirm_import">Import bestätigen</string>
-    <string name="this_account_has_a_second_factor">Für dieses Konto ist ein zweiter Faktor registriert. Wähle „Mit einem bestehenden Konto verbinden“ und melde dich mit deinem Kontonamen an – dann wirst du nach deinem Authenticator- oder Wiederherstellungscode gefragt.</string>
     <string name="couldnt_start_bringing_this_device_in">Das Aufnehmen dieses Geräts konnte nicht gestartet werden. %1$s</string>
     <string name="finish_bringing_this_device_in">Aufnahme dieses Geräts abschließen</string>
     <string name="this_expired_before_it_was_completed">Das ist abgelaufen, bevor es abgeschlossen wurde. Beginne von vorn.</string>
@@ -3460,7 +3459,6 @@
     <string name="keyfile_import_no_such_account">Es gibt kein Konto namens %1$s. Prüfe, ob das die richtige Schlüsseldatei ist.</string>
     <string name="keyfile_import_key_mismatch">Diese Schlüsseldatei öffnet %1$s nicht mehr. Sie gehört zu einem anderen Konto, oder der Schlüssel des Kontos wurde ersetzt, nachdem die Datei erstellt wurde.</string>
     <string name="keyfile_import_unreachable">Flagship war nicht erreichbar, um diese Schlüsseldatei zu prüfen. Auf diesem Gerät wurde nichts geändert. Prüfe deine Verbindung und versuche es erneut.</string>
-    <string name="keyfile_import_refused">Flagship hat diese Schlüsseldatei für %1$s nicht angenommen. Auf diesem Gerät wurde nichts geändert. Versuche es in ein paar Minuten erneut.</string>
     <string name="no_camera_on_the_other_device_send_link">Keine Kamera am anderen Gerät? Schicke ihm diesen Link und füge ihn dort ein.</string>
     <string name="backup_account_key_unavailable">Der Schlüssel deines Kontos konnte dieses Backup nicht öffnen. Versuche es erneut oder gib seinen Passcode ein.</string>
     <string name="backup_account_key_doesnt_open">Der Schlüssel dieses Kontos öffnet dieses Backup nicht. Gib seinen Passcode ein, um es zu öffnen.</string>
@@ -4702,4 +4700,16 @@
     <string name="dns_buy_body">Flagship verkauft keine Domains. Jeder Registrar funktioniert; hier sind einige.</string>
     <string name="dns_ok">OK</string>
     <string name="dns_wait">Du kannst die Domain in %1$s wieder ändern.</string>
+    <string name="cancel_this_request">Diese Anfrage abbrechen</string>
+    <string name="cancel_this_request_q">Diese Anfrage abbrechen?</string>
+    <string name="keyfile_takeover_cancel_message">Dein Konto behält seinen aktuellen Schlüssel, und auf deinen anderen Geräten ändert sich nichts.</string>
+    <string name="request_cancelled_your_account_keeps_its_key">Anfrage abgebrochen. Dein Konto behält seinen Schlüssel.</string>
+    <string name="keyfile_takeover_finished">Abgeschlossen. Dein Konto verwendet jetzt den Schlüssel, den dieses Gerät hält.</string>
+    <string name="couldnt_cancel_the_request">Die Anfrage konnte nicht abgebrochen werden. %1$s</string>
+    <string name="keyfile_takeover_when_it_finishes">Danach ändert sich der Identitätsschlüssel des Kontos, deine anderen Geräte werden benachrichtigt, und deine Server beenden ihre Browsersitzungen.</string>
+    <string name="keyfile_takeover_close_note">Du kannst dies schließen: Die Anfrage bleibt offen. Öffne sie wieder unter Einstellungen, Vertrauenswürdige Geräte.</string>
+    <string name="your_key_file_request_is_pending">Deine Anfrage mit der Schlüsseldatei ist offen</string>
+    <string name="keyfile_takeover_card_body">Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.</string>
+    <string name="open_the_request">Anfrage öffnen</string>
+    <string name="keyfile_admin_root_not_kept">Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten.</string>
 </resources>

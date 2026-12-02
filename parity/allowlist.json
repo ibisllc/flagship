@@ -33,11 +33,6 @@
     },
     {
       "check": "signed-tags",
-      "key": "android:flagship/re-pair-object/v1",
-      "reason": "The webapp's key-file takeover countdown can cancel its own request (the new key signs the objection); the Android countdown has no Cancel yet (reported for 0.5)."
-    },
-    {
-      "check": "signed-tags",
       "key": "android:flagship/umk-wrap/v1",
       "reason": "iOS Secure Enclave keystore wrapping, local storage only and never on the wire; Android wraps in the Android Keystore."
     },

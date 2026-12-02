@@ -3,15 +3,14 @@
 // on "Connect to an existing account", below any cloud option). Mirror of
 // the iOS KeyfileImportSheet.
 //
-// Flow: pick a file (SAF) → enter passphrase → unwrap → install UMK →
-// takeover re-pair → finish after the grace. On Opened we call
-// onOpened(); the host completes onboarding paired.
+// Flow: pick a file (SAF) → enter passphrase → unwrap → a file that holds
+// the account's current key signs this device in at once (no takeover). On
+// Opened we call onOpened(); the host completes onboarding paired.
 
 package com.flagshipserver.app.ui.screens
 
 import com.flagshipserver.app.core.FSStrings
 import androidx.compose.ui.res.stringResource
-import com.flagshipserver.app.core.fsString
 import com.flagshipserver.app.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -104,11 +102,8 @@ fun KeyfileImportScreen(
                 WorkingView()
             is KeyfileImportPhase.Opened ->
                 WorkingView()
-            is KeyfileImportPhase.Grace ->
-                GraceView(
-                    completesAt = p.completesAt,
-                    onFinish = { scope.launch { vm.completeImport() } },
-                )
+            is KeyfileImportPhase.AdminRootNotKept ->
+                AdminRootNotKeptView(onContinue = vm::continueAfterNotice)
             else -> ChooseAndUnlock(
                 pickedText = pickedText,
                 passphrase = passphrase,
@@ -219,47 +214,18 @@ private fun WorkingView() {
 }
 
 @Composable
-private fun GraceView(completesAt: Long, onFinish: () -> Unit) {
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(completesAt) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1000)
-        }
-    }
-    val remaining = (completesAt - nowMs).coerceAtLeast(0L)
-    val elapsed = remaining == 0L
+private fun AdminRootNotKeptView(onContinue: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(FS.space.s4),
-        modifier = Modifier.semantics { contentDescription = "keyfile-import-grace" }) {
-        Text(stringResource(R.string.bringing_this_device_in), style = MaterialTheme.typography.titleLarge)
+        modifier = Modifier.semantics { contentDescription = "keyfile-import-admin-root-not-kept" }) {
         FSCard {
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = FS.colors.accent, modifier = Modifier.size(24.dp))
-                Text(
-                    if (elapsed) stringResource(R.string.the_grace_period_has_elapsed_you_2)
-                    else fsString(R.string.this_device_takes_over_in_your_2, formatRemaining(remaining)),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            Text(stringResource(R.string.keyfile_admin_root_not_kept), style = MaterialTheme.typography.bodyMedium)
         }
         FSPrimaryButton(
-            label = stringResource(R.string.finish_now),
-            onClick = onFinish,
-            enabled = elapsed,
+            label = stringResource(R.string.continue_label),
+            onClick = onContinue,
             block = true,
             large = true,
-            modifier = Modifier.semantics { contentDescription = "keyfile-import-finish" },
+            modifier = Modifier.semantics { contentDescription = "keyfile-import-admin-root-continue" },
         )
-    }
-}
-
-private fun formatRemaining(ms: Long): String {
-    val s = ms / 1000
-    val d = s / 86400; val h = (s % 86400) / 3600; val m = (s % 3600) / 60; val sec = s % 60
-    return when {
-        d > 0 -> FSStrings.get(R.string.d_h, d, h)
-        h > 0 -> FSStrings.get(R.string.h_m, h, m)
-        m > 0 -> FSStrings.get(R.string.m_s, m, sec)
-        else -> "${sec}s"
     }
 }
