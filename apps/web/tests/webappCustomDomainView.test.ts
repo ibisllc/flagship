@@ -52,7 +52,10 @@ describe("webapp service-detail — SET CUSTOM DOMAIN (#80)", () => {
     expect(body).toContain("startCooldownTicker");
     expect(body).toContain("Add these records at your DNS host");
     // Custom domains are a Pro feature (owner decision 2026-10-09).
-    expect(body).toContain('Custom domains come with <a href=\\"/pro\\">Pro</a> (one) and Pro Max (unlimited).');
+    // The Pro page lives on the site (the control apex), not on webapp.'s own origin.
+    expect(body).toContain('Custom domains come with <a href=\\"{0}\\">Pro</a> (one) and Pro Max (unlimited).');
+    expect(body).toContain("`${controlApex()}/pro`");
+    expect(body).not.toContain('href=\\"/pro\\"');
     // The CUSTOM DOMAIN group sits atop WEB DOMAINS once bound.
     expect(body).toContain('<div class="label-tiny">${tr("CUSTOM DOMAIN")}</div>');
   });

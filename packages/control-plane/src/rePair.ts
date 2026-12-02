@@ -1742,10 +1742,14 @@ export async function handleGetRePair(
   username: string,
 ): Promise<HandlerResponse> {
   const pending = await deps.pendingRePairs.get(username);
-  if (!pending) return { status: 200, body: { pending: null } };
+  // The account's registered IRK: a box treats a vanished row as completed only
+  // when this names the row's new key (a swept, expired row leaves it unchanged).
+  const accountIrkPub = (await deps.usernames.get(username))?.irkPubHex.toLowerCase() ?? null;
+  if (!pending) return { status: 200, body: { pending: null, accountIrkPub } };
   return {
     status: 200,
     body: {
+      accountIrkPub,
       pending: {
         newIrkPub: pending.newIrkPubHex,
         oldIrkPub: pending.oldIrkPubHex,

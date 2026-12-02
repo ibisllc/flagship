@@ -73,6 +73,10 @@ export const TAG_RE_PAIR_INITIATE = "flagship/re-pair-initiate/v1";
  *  separating "finish this recovery" from "abandon it". */
 export const TAG_RE_PAIR_COMPLETE = "flagship/re-pair-complete/v1";
 
+/** Canonical-bytes tag for the re-pair OBJECT (self-cancel) envelope. MUST match
+ *  packages/protocol/src/recovery.ts TAG_RE_PAIR_OBJECT. */
+export const TAG_RE_PAIR_OBJECT = "flagship/re-pair-object/v1";
+
 /** `|`-joined, UTF-8 — same as every signed message. */
 function canonical(parts) {
   return new TextEncoder().encode(parts.join("|"));
@@ -813,6 +817,67 @@ export async function finishTakeover(takeover, deps = {}) {
     if (typeof deps.openAccount === "function") await deps.openAccount();
   }
   return result;
+}
+
+/** POST /api/users/:u/re-pair/object: the recoverer cancels its own pending
+ *  takeover. Signed by the NEW key (the one the row would install); `.com`
+ *  marks the row objected, so it can never complete, and a later recovery may
+ *  start afresh.
+ *
+ *    { outcome: "cancelled" }   200
+ *    { outcome: "gone" }        404 (no pending row: nothing left to cancel)
+ *  Any other status throws.
+ *
+ *  @param {{ username: string, newIrkPubHex: string,
+ *    sign: (bytes: Uint8Array) => Promise<Uint8Array>|Uint8Array,
+ *    issuedAt?: number, fetch?: typeof fetch, baseUrl?: string,
+ *    bytesToHex?: (b: Uint8Array) => string }} args
+ */
+export async function objectRePair(args) {
+  const f = args.fetch || fetch;
+  const baseUrl = args.baseUrl || APEX;
+  const username = args?.username;
+  if (!username) throw new Error("objectRePair: missing username");
+  if (!args?.newIrkPubHex || typeof args?.sign !== "function") {
+    throw new Error("objectRePair: newIrkPubHex + sign are required");
+  }
+  const toHex = args.bytesToHex || defaultBytesToHex;
+  const newIrkPubHex = String(args.newIrkPubHex).toLowerCase();
+  const issuedAt = args.issuedAt ?? Date.now();
+  const sig = await args.sign(canonical([TAG_RE_PAIR_OBJECT, username, newIrkPubHex, issuedAt]));
+  const resp = await f(`${baseUrl}/api/users/${encodeURIComponent(username)}/re-pair/object`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ request: { username, newIrkPub: newIrkPubHex, issuedAt }, signature: toHex(sig) }),
+  });
+  if (resp.ok) return { outcome: "cancelled" };
+  if (resp.status === 404) return { outcome: "gone" };
+  await throwIfRateLimited(resp);
+  const txt = await safeText(resp);
+  throw new Error(`re-pair object failed (${resp.status}): ${txt}`.trim());
+}
+
+/** Cancel a takeover this device started, signing with the key it would have
+ *  installed (derived from `takeover.seed` at `takeover.newIrkVersion`). */
+export async function cancelTakeover(takeover, deps = {}) {
+  const username = takeover?.username;
+  if (!username) throw new Error("cancelTakeover: missing username");
+  const version = takeover?.newIrkVersion ?? TAKEOVER_IRK_VERSION;
+  const seed = takeover?.seed;
+  const toHex = deps.bytesToHex || defaultBytesToHex;
+  if (!(seed instanceof Uint8Array) || !deps.signWithIrkVersioned || !deps.deriveIrkVersioned) {
+    throw new Error("cancelTakeover: the recovered key and its signer are required");
+  }
+  const newIrkPubHex = toHex((await deps.deriveIrkVersioned(seed, version)).publicKey);
+  return objectRePair({
+    username,
+    newIrkPubHex,
+    sign: (bytes) => deps.signWithIrkVersioned(seed, version, bytes),
+    fetch: deps.fetch,
+    baseUrl: deps.baseUrl,
+    bytesToHex: toHex,
+    ...(deps.now ? { issuedAt: deps.now() } : {}),
+  });
 }
 
 async function safeText(resp) {

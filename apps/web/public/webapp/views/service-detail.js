@@ -1434,7 +1434,7 @@ function renderCustomDomainsSection() {
       </div>
       <div id="sd-cd-wizard">${renderCdWizard(cooling)}</div>
       <div class="muted-sm text-xs mt-2">
-        ${tr("Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.")}
+        ${tr("Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.", `${controlApex()}/pro`)}
       </div>
       ${buyDomainHtml()}
     </div>

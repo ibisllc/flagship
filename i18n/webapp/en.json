@@ -17616,5 +17616,73 @@
   "Use this domain": {
     "en": "Use this domain",
     "ctx": "webapp/views/service-detail.js:1450"
+  },
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": {
+    "en": "You can close this: the request stays pending. Open it again from Settings, Trusted devices.",
+    "ctx": "webapp/views/recovery.js:505"
+  },
+  "Cancel this request": {
+    "en": "Cancel this request",
+    "ctx": "webapp/views/recovery.js:510"
+  },
+  "The request is still pending. Open it again from Settings, Trusted devices.": {
+    "en": "The request is still pending. Open it again from Settings, Trusted devices.",
+    "ctx": "webapp/views/recovery.js:541"
+  },
+  "Cancel this request?": {
+    "en": "Cancel this request?",
+    "ctx": "webapp/views/recovery.js:555"
+  },
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": {
+    "en": "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.",
+    "ctx": "webapp/views/recovery.js:556"
+  },
+  "Keep waiting": {
+    "en": "Keep waiting",
+    "ctx": "webapp/views/recovery.js:558"
+  },
+  "Request cancelled. Your account keeps its key.": {
+    "en": "Request cancelled. Your account keeps its key.",
+    "ctx": "webapp/views/recovery.js:574"
+  },
+  "Couldn't cancel the request: ": {
+    "en": "Couldn't cancel the request: ",
+    "ctx": "webapp/views/recovery.js:579"
+  },
+  "Your key-file request is pending": {
+    "en": "Your key-file request is pending",
+    "ctx": "webapp/views/trusted-devices.js:423"
+  },
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": {
+    "en": "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.",
+    "ctx": "webapp/views/trusted-devices.js:424"
+  },
+  "Open the request": {
+    "en": "Open the request",
+    "ctx": "webapp/views/trusted-devices.js:425"
+  },
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": {
+    "en": "The admin key in this file isn't this account's admin key, so this browser didn't keep it.",
+    "ctx": "webapp/views/recovery.js:468"
+  },
+  "Signed in to {0}": {
+    "en": "Signed in to {0}",
+    "ctx": "webapp/views/recovery.js:448"
+  },
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": {
+    "en": "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.",
+    "ctx": "webapp/views/recovery.js:540"
+  },
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": {
+    "en": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>",
+    "ctx": "webapp/lib/boxProxy.js:44"
+  },
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": {
+    "en": "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to",
+    "ctx": "webapp/views/service-detail.js:1336"
+  },
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": {
+    "en": "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.",
+    "ctx": "webapp/views/service-detail.js:1473"
   }
 }

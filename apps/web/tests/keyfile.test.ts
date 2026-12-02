@@ -136,7 +136,10 @@ describe("keyfile vectors (packages/protocol/test-vectors/keyfile)", () => {
     expect(a.adminRootSeed ? toHex(a.adminRootSeed) : undefined).toBe(c.expect.adminRootSeedHex);
     expect(a.servers).toEqual(c.expect.servers);
     expect(a.meta.username).toBe(c.expect.username);
-    expect(toHex((await unwrapUmkFromKeyfile(c.file, KV.passphrase)).seed)).toBe(c.expect.umkSeedHex);
+    const plain = await unwrapUmkFromKeyfile(c.file, KV.passphrase);
+    expect(toHex(plain.seed)).toBe(c.expect.umkSeedHex);
+    // The import path opens files with this one: a v2 file's admin root must survive it.
+    expect(plain.adminRootSeed ? toHex(plain.adminRootSeed) : undefined).toBe(c.expect.adminRootSeedHex);
   });
   it.each(KV.refuse.map((c: any) => [c.name, c]))("refuses %s", async (_n, c: any) => {
     const { unwrapAccountFromKeyfile } = await loadKeyfile();
@@ -256,5 +259,48 @@ describe("keyfileBackup orchestration", () => {
     expect(importErrorMessage(new KeyfileError("x", "version"))).toBe(
       KEYFILE_COPY.importBadFile,
     );
+  });
+});
+
+describe("a key file's admin root is installed only when it is the account's", () => {
+  const loadTakeover = () => import(pathToFileURL(resolve(__dirname, "..", "public", "webapp", "lib", "keyfileImportTakeover.js")).href);
+  const withAdmin = () => KV.open.find((c: any) => c.expect.adminRootSeedHex);
+
+  it("the vectors carry a v2 file with an admin root", () => {
+    expect(withAdmin()).toBeTruthy();
+  });
+
+  it("matches the account's served root, and the browser's pin when it has one; refuses anything else", async () => {
+    const { matchingAdminRoot } = await loadTakeover();
+    const keystore = await import(pathToFileURL(resolve(__dirname, "..", "public", "webapp", "keystore.js")).href);
+    const { unwrapUmkFromKeyfile } = await loadKeyfile();
+    const opened = await unwrapUmkFromKeyfile(withAdmin().file, KV.passphrase);
+    const pub = await keystore.adminRootPubHex(opened.adminRootSeed);
+    const pubHexOf = keystore.adminRootPubHex;
+    expect(await matchingAdminRoot(opened.adminRootSeed, { accountAdminRootPub: pub.toUpperCase(), pubHexOf })).toEqual({ seed: opened.adminRootSeed, pubHex: pub });
+    expect(await matchingAdminRoot(opened.adminRootSeed, { accountAdminRootPub: pub, localPin: pub, pubHexOf })).not.toBeNull();
+    expect(await matchingAdminRoot(opened.adminRootSeed, { accountAdminRootPub: "ab".repeat(32), pubHexOf })).toBeNull();
+    expect(await matchingAdminRoot(opened.adminRootSeed, { accountAdminRootPub: null, pubHexOf })).toBeNull();
+    expect(await matchingAdminRoot(opened.adminRootSeed, { accountAdminRootPub: pub, localPin: "cd".repeat(32), pubHexOf })).toBeNull();
+    expect(await matchingAdminRoot(undefined, { accountAdminRootPub: pub, pubHexOf })).toBeNull();
+  });
+
+  it("installRestoredKey stores a checked admin root before the session unlocks", async () => {
+    const { installRestoredKey } = await loadBackup();
+    const order: string[] = [];
+    const keystore = {
+      hasWrappedUmk: vi.fn().mockResolvedValue(false),
+      resetDevice: vi.fn(),
+      bootstrapFromExistingSeed: vi.fn(async () => { order.push("umk"); }),
+      persistAdminRootSeed: vi.fn(async () => { order.push("admin"); }),
+    };
+    const unlockSession = vi.fn(async () => { order.push("unlock"); });
+    const seed = new Uint8Array(32).fill(1);
+    const admin = new Uint8Array(32).fill(2);
+    await installRestoredKey({ seed, meta: { username: "kestrel" }, localPassphrase: "device-pass-12", keystore, unlockSession, adminRootSeed: admin });
+    expect(order).toEqual(["umk", "admin", "unlock"]);
+    expect(keystore.persistAdminRootSeed).toHaveBeenCalledWith(seed, admin);
+    await installRestoredKey({ seed, meta: { username: "kestrel" }, localPassphrase: "device-pass-12", keystore, unlockSession });
+    expect(keystore.persistAdminRootSeed).toHaveBeenCalledTimes(1);
   });
 });

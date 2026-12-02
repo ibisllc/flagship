@@ -24,12 +24,12 @@
  *     against the existing IRK.
  *
  *   - `pending: { newIrkPub: X, objectedAt: null }` → `pending: null`
- *     The pending row went away — either it was completed (good case)
- *     or it expired without completion (we ignore in v1 since the
- *     pending row currently persists until /complete is hit; future
- *     work: add an explicit "expired" flag and don't fire the J.3
- *     trigger here).
- *     On this transition, the daemon:
+ *     The pending row went away. A row also vanishes when `.com` sweeps it
+ *     uncompleted (410 past the completion window), so a missing row is never
+ *     a completion on its own: the box counts it as completed only when the
+ *     same answer says the account's registered IRK (`accountIrkPub`) IS X.
+ *     Otherwise the re-pair ended without a swap and nothing changes.
+ *     On a confirmed completion, the daemon:
  *       a. Drops every paired-session token (they were authorized by
  *          the old phone; the new owner has to re-pair every browser).
  *       b. Triggers J.4 — `reissueStableIds(oldHex, X)` — which walks
@@ -182,6 +182,8 @@ export interface RePairWatcherState {
   lastPolledAt: number;
   /** Most recent transient error, if any. */
   lastError: string | null;
+  /** The account's registered IRK as `.com` last reported it (null: not reported). */
+  lastAccountIrkPub?: string | null;
   /**
    * A swap `.com` reported but the box could not verify (yet). Nothing was
    * applied for it; it is re-checked each poll for a week.
@@ -322,6 +324,7 @@ export class RePairWatcher {
         lastPolledAt: parsed.lastPolledAt ?? 0,
         lastError: parsed.lastError ?? null,
         unverified: parsed.unverified ?? null,
+        lastAccountIrkPub: parsed.lastAccountIrkPub ?? null,
       };
       if (this.state.lastSwapTo) {
         this._currentIrkPubHex = this.state.lastSwapTo.toLowerCase();
@@ -351,11 +354,12 @@ export class RePairWatcher {
    * transition fires, only `lastPolledAt` / `lastSeen` change. Returns
    * the transition that fired (or `"none"`) for test assertions.
    */
-  async pollOnce(): Promise<"none" | "initiated" | "objected" | "completed" | "unverified"> {
+  async pollOnce(): Promise<"none" | "initiated" | "objected" | "completed" | "unverified" | "ended"> {
     const now = (this.deps.now ?? (() => Date.now()))();
     let observed: RePairPendingRow | null;
+    let accountIrkPub: string | null;
     try {
-      observed = await this.fetchPending();
+      ({ pending: observed, accountIrkPub } = await this.fetchPending());
       this.state.lastError = null;
     } catch (e) {
       this.state.lastError = (e as Error).message;
@@ -364,9 +368,15 @@ export class RePairWatcher {
       return "none";
     }
     this.state.lastPolledAt = now;
+    this.state.lastAccountIrkPub = accountIrkPub;
+    // `.com`'s positive word that the swap happened: the account's registered
+    // IRK is the row's new key. Still only a hint (the box verifies below), but
+    // a row that merely vanished (expired, swept) never counts as completed.
+    const swappedOnCom = (row: RePairPendingRow): boolean =>
+      accountIrkPub !== null && accountIrkPub === row.newIrkPub.toLowerCase();
 
     const prior = this.state.lastSeen;
-    let transition: "none" | "initiated" | "objected" | "completed" | "unverified" = "none";
+    let transition: "none" | "initiated" | "objected" | "completed" | "unverified" | "ended" = "none";
 
     // A swap `.com` reported earlier that the box could not verify: the proof
     // may have arrived since (the rotation lane is polled separately).
@@ -374,7 +384,7 @@ export class RePairWatcher {
     if (waiting) {
       if (now - waiting.seenAt > UNVERIFIED_KEEP_MS) {
         this.state.unverified = null;
-      } else if (await this.verified(waiting.row)) {
+      } else if (swappedOnCom(waiting.row) && (await this.verified(waiting.row))) {
         this.state.unverified = null;
         await this.handleCompletedSwap(waiting.row, now);
         transition = "completed";
@@ -392,7 +402,11 @@ export class RePairWatcher {
       if (!prior.objectedAt) {
         const newHex = prior.newIrkPub.toLowerCase();
         if (this.state.lastSwapTo !== newHex && transition === "none") {
-          if (await this.verified(prior)) {
+          if (!swappedOnCom(prior)) {
+            this.state.lastError =
+              "a re-pair ended on .com without completing (expired or removed): nothing changed";
+            transition = "ended";
+          } else if (await this.verified(prior)) {
             this.state.unverified = null;
             await this.handleCompletedSwap(prior, now);
             transition = "completed";
@@ -424,12 +438,13 @@ export class RePairWatcher {
     );
   }
 
-  private async fetchPending(): Promise<RePairPendingRow | null> {
+  private async fetchPending(): Promise<{ pending: RePairPendingRow | null; accountIrkPub: string | null }> {
     const url = `${this.deps.comBaseUrl.replace(/\/$/, "")}/api/users/${encodeURIComponent(this.deps.username)}/re-pair`;
     const r = await this.deps.readToken.fetch(url, { method: "GET" });
     if (!r.ok) throw new Error(`re-pair GET ${url} → ${r.status}`);
-    const body = (await r.json()) as { pending?: RePairPendingRow | null };
-    return body.pending ?? null;
+    const body = (await r.json()) as { pending?: RePairPendingRow | null; accountIrkPub?: unknown };
+    const irk = typeof body.accountIrkPub === "string" ? body.accountIrkPub.toLowerCase() : "";
+    return { pending: body.pending ?? null, accountIrkPub: HEX(64).test(irk) ? irk : null };
   }
 
   private async handleCompletedSwap(prior: RePairPendingRow, now: number): Promise<void> {

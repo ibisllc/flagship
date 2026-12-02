@@ -4330,5 +4330,22 @@
   "Turned on by the app's definition": "由应用的定义开启",
   "It starts once the app is on a second server: tick one under Runs on.": "应用放到第二台服务器上后即开始：在“运行于”下勾选一台。",
   "Set it up at {0}": "在 {0} 设置",
-  "Use this domain": "使用此域名"
+  "Use this domain": "使用此域名",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "可以关闭此窗口：请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。",
+  "Cancel this request": "取消此请求",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。",
+  "Cancel this request?": "取消此请求？",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "你的账户保留当前密钥，其他设备不会有任何变化。此浏览器会忘记该密钥文件；你可以稍后再次登录。",
+  "Keep waiting": "继续等待",
+  "Request cancelled. Your account keeps its key.": "请求已取消。你的账户保留其密钥。",
+  "Couldn't cancel the request: ": "无法取消请求：",
+  "Your key-file request is pending": "你的密钥文件请求正在等待中",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "此浏览器已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。",
+  "Open the request": "打开请求",
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "此文件中的管理员密钥不是该账户的管理员密钥，因此此浏览器没有保留它。",
+  "Signed in to {0}": "已登录 {0}",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "自定义域名包含在 <a href=\"{0}\">Pro</a>（1 个）和 Pro Max（不限）中。要添加一个，请先把它的 CNAME 记录指向",
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">查看 Pro</a>",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "自定义域名包含在 <a href=\"{0}\">Pro</a>（一个）和 Pro Max（不限）中。域名的 www 地址指向此应用自己的名称，因此无论由哪台服务器提供，它都会跟随应用。"
 }

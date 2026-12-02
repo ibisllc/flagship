@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InMemoryStorage } from "@flagship/storage";
-import { handleInitiateRePair, handleUsernameLookup } from "@flagship/control-plane";
+import { handleInitiateRePair, handleObjectRePair, handleUsernameLookup } from "@flagship/control-plane";
 
 const webapp = resolve(__dirname, "..", "public", "webapp");
 const loadLib = () => import(pathToFileURL(resolve(webapp, "lib", "keyfileImportTakeover.js")).href);
@@ -49,6 +49,14 @@ async function realCom(registeredPubHex: string, extra: Record<string, unknown> 
     if (path === "/api/users/kestrel/re-pair") {
       const r = await handleInitiateRePair(
         { usernames: s.usernames, pendingRePairs: s.pendingRePairs, auditEvents: s.auditEvents, webauthnRecovery: s.webauthnRecovery, recoveryProofSecret: "11".repeat(32), now: () => NOW } as any,
+        "kestrel",
+        JSON.parse(String(init?.body)),
+      );
+      return json(r.status, r.body);
+    }
+    if (path === "/api/users/kestrel/re-pair/object") {
+      const r = await handleObjectRePair(
+        { usernames: s.usernames, pendingRePairs: s.pendingRePairs, now: () => NOW + 60_000 } as any,
         "kestrel",
         JSON.parse(String(init?.body)),
       );
@@ -192,5 +200,66 @@ describe("keyfileImportTakeover — refusals are sentences and send nothing they
     const { runKeyfileImportTakeover } = await loadLib();
     await expect(runKeyfileImportTakeover({ username: "", seed: UMK })).rejects.toThrow(/missing username/);
     await expect(runKeyfileImportTakeover({ username: "kestrel", seed: new Uint8Array(16) })).rejects.toThrow(/malformed/);
+  });
+});
+
+describe("a key-file takeover can be cancelled by the key it would install", () => {
+  it("the real .com marks the row objected; nothing else changes; a second cancel finds nothing", async () => {
+    const { runKeyfileImportTakeover } = await loadLib();
+    const { cancelTakeover } = await import(pathToFileURL(resolve(webapp, "lib", "loginTakeover.js")).href);
+    const keystore = await loadKeystore();
+    const c = vectors.imports[0];
+    const com = await realCom(c.registeredPubHex);
+    const out = await runKeyfileImportTakeover({ username: "kestrel", seed: UMK, fetch: com.f, baseUrl: "https://com.test", now: () => NOW });
+    const deps = {
+      signWithIrkVersioned: keystore.signWithIrkVersioned,
+      deriveIrkVersioned: keystore.deriveIrkVersioned,
+      bytesToHex: keystore.bytesToHex,
+      fetch: com.f,
+      baseUrl: "https://com.test",
+      now: () => NOW + 60_000,
+    };
+    expect(await cancelTakeover({ ...out, seed: UMK }, deps)).toEqual({ outcome: "cancelled" });
+    const row = await com.s.pendingRePairs.get("kestrel");
+    expect(row?.objectedAt).toBe(NOW + 60_000);
+    expect((await com.s.usernames.get("kestrel"))?.irkPubHex).toBe(c.registeredPubHex);
+    await com.s.pendingRePairs.delete("kestrel");
+    expect(await cancelTakeover({ ...out, seed: UMK }, deps)).toEqual({ outcome: "gone" });
+  });
+
+  it("a key other than the one the row installs is refused", async () => {
+    const { runKeyfileImportTakeover } = await loadLib();
+    const { cancelTakeover } = await import(pathToFileURL(resolve(webapp, "lib", "loginTakeover.js")).href);
+    const keystore = await loadKeystore();
+    const com = await realCom(vectors.imports[0].registeredPubHex);
+    const out = await runKeyfileImportTakeover({ username: "kestrel", seed: UMK, fetch: com.f, baseUrl: "https://com.test", now: () => NOW });
+    await expect(cancelTakeover({ ...out, newIrkVersion: out.newIrkVersion + 1, seed: UMK }, {
+      signWithIrkVersioned: keystore.signWithIrkVersioned,
+      deriveIrkVersioned: keystore.deriveIrkVersioned,
+      bytesToHex: keystore.bytesToHex,
+      fetch: com.f,
+      baseUrl: "https://com.test",
+      now: () => NOW + 60_000,
+    })).rejects.toThrow(/409/);
+    expect((await com.s.pendingRePairs.get("kestrel"))?.objectedAt ?? null).toBeNull();
+  });
+
+  it("the countdown remembers the request so it can be closed and opened again", async () => {
+    const { savePendingKeyfileTakeover, pendingKeyfileTakeover, clearPendingKeyfileTakeover } = await loadLib();
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    savePendingKeyfileTakeover({ username: "Kestrel", newIrkVersion: 2, seed: UMK, rePair: { completesAt: NOW + 1, accountType: "single" } }, storage);
+    expect([...store.values()].join("")).not.toContain(Buffer.from(UMK).toString("hex"));
+    expect(pendingKeyfileTakeover("kestrel", storage)).toEqual({ username: "Kestrel", newIrkVersion: 2, rePair: { completesAt: NOW + 1, accountType: "single" } });
+    clearPendingKeyfileTakeover("KESTREL", storage);
+    expect(pendingKeyfileTakeover("kestrel", storage)).toBeNull();
+  });
+
+  it("the countdown has Cancel and Close, and Close keeps the request pending", () => {
+    const src = readFileSync(resolve(webapp, "views", "recovery.js"), "utf8");
+    expect(src).toContain('tr("Cancel this request")');
+    expect(src).toContain("data-grace-close");
+    expect(src).toContain('tr("You can close this: the request stays pending. Open it again from Settings, Trusted devices.")');
+    expect(src).toMatch(/cancelTakeover\(takeover/);
   });
 });

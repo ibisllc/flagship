@@ -4330,5 +4330,22 @@
   "Turned on by the app's definition": "アプリの定義でオンになっています",
   "It starts once the app is on a second server: tick one under Runs on.": "アプリが2台目のサーバーに置かれると始まります。「実行場所」で1台にチェックを入れてください。",
   "Set it up at {0}": "{0} で設定する",
-  "Use this domain": "このドメインを使う"
+  "Use this domain": "このドメインを使う",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "閉じても構いません。リクエストは保留中のままです。設定の「信頼済みデバイス」から再び開けます。",
+  "Cancel this request": "このリクエストを取り消す",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "リクエストはまだ保留中です。設定の「信頼済みデバイス」から再び開けます。",
+  "Cancel this request?": "このリクエストを取り消しますか？",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "アカウントは現在のキーのままで、ほかのデバイスにも変化はありません。このブラウザはキーファイルを忘れます。後でもう一度サインインできます。",
+  "Keep waiting": "待ち続ける",
+  "Request cancelled. Your account keeps its key.": "リクエストを取り消しました。アカウントのキーはそのままです。",
+  "Couldn't cancel the request: ": "リクエストを取り消せませんでした：",
+  "Your key-file request is pending": "キーファイルによるリクエストが保留中です",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "このブラウザはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
+  "Open the request": "リクエストを開く",
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "このファイルの管理者キーはこのアカウントのものではないため、このブラウザには保存していません。",
+  "Signed in to {0}": "{0} にサインインしました",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完了すると、アカウントの識別キーが変わり、ほかのデバイスに通知され、サーバーはブラウザのセッションを終了します。",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "カスタムドメインは <a href=\"{0}\">Pro</a>（1 つ）と Pro Max（無制限）に含まれます。追加するには、まずそのドメインから次の宛先へ CNAME レコードを向けてください：",
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">Pro を見る</a>",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "カスタムドメインは <a href=\"{0}\">Pro</a>（1つ）と Pro Max（無制限）で使えます。ドメインの www アドレスはこのアプリ自身の名前を指すので、アプリを提供しているサーバーにそのまま追従します。"
 }

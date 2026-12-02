@@ -660,6 +660,7 @@ describe("re-pair GET (status read)", () => {
     );
     expect(res.status).toBe(200);
     expect((res.body as { pending: null | unknown }).pending).toBeNull();
+    expect((res.body as { accountIrkPub: string }).accountIrkPub).toBe(bytesToHex(oldIrk.publicKey));
   });
 
   it("returns the pending row's metadata + objection state", async () => {

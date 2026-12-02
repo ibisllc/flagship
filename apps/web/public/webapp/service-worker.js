@@ -670,6 +670,9 @@
 //  v295: with no signed-in account only the onboarding screens show and the tab bar and sidebar are never drawn (an
 //       app view falls back to the welcome or lock screen); the key-file sign-in is its own page with a drop zone,
 //       and its Back returns to "Connect to an existing account".
+//  v297: a key file that holds the account's key signs in at once (no takeover) and keeps a matching admin root; a
+//        key-file takeover's countdown can be closed and cancelled; Pro links go to the site (v296 is taken by
+//        another branch).
 //  v298: Keep running if a server goes down: the app page's live-sync switch, its servers and each one's role, sent as
 //        the owner's signed flagship/app-sync/v1 order (precaches lib/appSync.js); the custom-domain wizard shows the
 //        exact DNS records from the protocol's dnsPlan and links to registrars (precaches lib/customDomainDns.js and

@@ -4330,5 +4330,22 @@
   "Turned on by the app's definition": "Activé par la définition de l’app",
   "It starts once the app is on a second server: tick one under Runs on.": "Cela démarre dès que l’app est sur un deuxième serveur : cochez-en un sous « S’exécute sur ».",
   "Set it up at {0}": "Le configurer chez {0}",
-  "Use this domain": "Utiliser ce domaine"
+  "Use this domain": "Utiliser ce domaine",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "Vous pouvez fermer ceci : la demande reste en attente. Rouvrez-la depuis Réglages, Appareils de confiance.",
+  "Cancel this request": "Annuler cette demande",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "La demande est toujours en attente. Rouvrez-la depuis Réglages, Appareils de confiance.",
+  "Cancel this request?": "Annuler cette demande ?",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "Votre compte garde sa clé actuelle et rien ne change sur vos autres appareils. Ce navigateur oublie le fichier de clé ; vous pourrez vous reconnecter plus tard.",
+  "Keep waiting": "Continuer d'attendre",
+  "Request cancelled. Your account keeps its key.": "Demande annulée. Votre compte garde sa clé.",
+  "Couldn't cancel the request: ": "Impossible d'annuler la demande : ",
+  "Your key-file request is pending": "Votre demande par fichier de clé est en attente",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Ce navigateur a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l'attente écoulée, ou annulez-le.",
+  "Open the request": "Ouvrir la demande",
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "La clé d'administration de ce fichier n'est pas celle de ce compte, donc ce navigateur ne l'a pas gardée.",
+  "Signed in to {0}": "Connecté à {0}",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "À la fin, la clé d'identité du compte change, vos autres appareils sont prévenus et vos serveurs ferment leurs sessions de navigateur.",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "Les domaines personnalisés sont inclus avec <a href=\"{0}\">Pro</a> (un) et Pro Max (illimités). Pour en ajouter un, faites d'abord pointer un enregistrement CNAME depuis celui-ci vers",
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">Voir Pro</a>",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Les domaines personnalisés sont inclus dans <a href=\"{0}\">Pro</a> (un) et Pro Max (illimités). L’adresse www du domaine pointe vers le nom propre de cette app, elle la suit donc sur le serveur qui la sert."
 }
