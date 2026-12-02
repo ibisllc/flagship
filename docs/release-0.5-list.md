@@ -517,6 +517,28 @@ over once "let's start 0.5" is said.
   `gym-0.5`. Owner steps before the round (vault bucket and secrets, the standing community relay on Fly):
   `docs/runbooks/gym-test-env.md` "0.5 gym groups: one-time setup".
 
+9. **Live app sync and failover** (owner, 2026-12-01; `docs/app-sync-and-failover.md`). An app's Postgres (physical
+   streaming replication through a box-to-box tunnel) and files folder (manifest rounds every minute) kept live on the
+   account's other servers; the server holding the app's main name is the primary, a standby takes the name after a
+   minute of silence and promotes at a higher term, a returning primary steps down and re-clones. The owner signs
+   `flagship/app-sync/v1`; an AI-built app may ask with `data.sync: "standby"` (never synced on the manifest's word).
+   Pro one app, Pro Max and Business every app. **Built on `chromebook/sync-0.5`** (2026-12-01): protocol and vectors,
+   the box service, real-Postgres tests (schema changes, extensions, bulk loads, renames, drops, truncates, take-over,
+   restart), the files mirror on real volumes, gym group `sync-failover` (hard-stops the primary). Clients: webapp and
+   Android on `chromebook/webapp-0.5` / `chromebook/android-0.5`, iOS on the Mac (`mac/ios-sync-0.5`). Limits: an app
+   on the shared database (older Docker boxes) must move to its own first (refused with `sync-needs-own-database`);
+   a promoted standby issues its own certificate for custom domains (no hand-off yet).
+10. **Custom domains follow the app** (owner, 2026-12-01). `www.<domain>` CNAME → the app's main name, bare domain →
+    308 to www; the relay routes a domain to whoever holds the main name (**relay deploy before `.com`**); the box
+    certifies both names. DNS: plain plan/diff code with vectors and a Cloudflare adapter that never deletes; the token
+    stays on the device. "Buy a domain" links out; selling domains is on `feat/domain-resale`, not 0.5.
+11. **Boot unlock over the private relay** (owner, 2026-12-01). A box with an outbound proxy unlocks through OHTTP
+    (`/boot/flagship-ohttp`, kept by the box); any relay failure goes direct with the reason, the phone's approval card
+    says so, and Activity records "Started without the private relay". The production relay was checked end to end.
+12. **Business bills at least three seats** (owner, 2026-12-01): `BUSINESS_MIN_SEATS_FLOOR`, every platform.
+13. **Infrastructure**: `docs/runbooks/0.5-infrastructure.md`, checked by `node scripts/infra-05-check.mjs`. Left for the
+    owner: three R2 access keys (marketplace scans, vault, vault-gym).
+
 ## Carried over from 0.4
 
 - **Turn on bank transfer for Business batches** (owner, 2026-11-22: launch 0.4 with it off). Built in 0.4; steps in

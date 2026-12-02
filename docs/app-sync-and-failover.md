@@ -131,3 +131,22 @@ list, and the plan line. Activity records promotions and demotions; a push tells
 4. Clients: the sync toggle and status, the custom-domain wizard with DNS automation, all strings in 7 languages.
 5. Gym group `sync-failover` (two boxes, kill the primary, check the standby serves the same data and the domain).
 6. Docs: plans table, release notes, AGENTS.md.
+
+## 9. As built (2026-12-01, `chromebook/sync-0.5`)
+
+Not deployed, not run on a real box. Box: `packages/server-daemon/src/appSync/` — `wire.ts` (the hello, keyd purpose
+`flagship/app-sync-hello/v1`), `tunnel.ts` (the WebSocket that carries a Postgres connection; the standby's listener
+binds a fixed port on the apps network's gateway, so `primary_conninfo` survives restarts), `manager.ts` (roles and
+terms), `postgresOps.ts` (primary settings, one role and slot per standby, a managed `pg_hba` block, clone, promote
+under this server's own database and role names, demote with the data kept as `pre-demote-<term>`),
+`filesMirror.ts` (manifest, archive of what changed, removals, each in a one-off helper container), `service.ts`
+(routes, admission, the plan gate, wiring). The protocol order is `packages/protocol/src/appSync.ts` with vectors
+`test-vectors/app-sync`; the manifest's `data.sync`; the app summary's `syncRequested`.
+
+Tests: `tests/appSync/*.test.ts`; the real-Postgres and real-volume ones run with `FLAGSHIP_PG_REPLICATION_IT=1`
+(`FLAGSHIP_DOCKER="sudo docker"` on a machine where the user isn't in the docker group). Gym: `sync-failover`.
+
+Open: the pre-demote copies aren't swept yet (they are kept until the next demote of the same term); a promoted
+standby issues its own custom-domain certificate (the export/import in `acme/customDomainCert.ts` has no transport);
+the Pro one-app limit is counted per server from the orders it holds; an app still on the shared database must move to
+its own first (no migration tool); not yet run on arch-v2's Podman path or through the Rust broker.
