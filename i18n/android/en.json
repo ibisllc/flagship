@@ -9245,10 +9245,6 @@
     "en": "Confirm import",
     "ctx": "viewmodels/KeyfileImportViewModel.kt:107 (prose)"
   },
-  "this_account_has_a_second_factor": {
-    "en": "This account has a second factor enrolled. Choose \"Connect to an existing account\" and sign in with your account name — it will ask for your authenticator or recovery code.",
-    "ctx": "viewmodels/KeyfileImportViewModel.kt:151 (prose)"
-  },
   "couldnt_start_bringing_this_device_in": {
     "en": "Couldn't start bringing this device in. %1$s",
     "ctx": "viewmodels/KeyfileImportViewModel.kt:153 (prose)",
@@ -14277,11 +14273,6 @@
     "en": "Couldn't reach Flagship to check this key file. Nothing was changed on this device. Check your connection and try again.",
     "ctx": "viewmodels/KeyfileImportViewModel.kt (prose)"
   },
-  "keyfile_import_refused": {
-    "en": "Flagship didn't accept this key file for %1$s. Nothing was changed on this device. Try again in a few minutes.",
-    "ctx": "viewmodels/KeyfileImportViewModel.kt (prose)",
-    "args": 1
-  },
   "no_camera_on_the_other_device_send_link": {
     "en": "No camera on the other device? Send it this link and paste it there.",
     "ctx": "ui/screens/AddDeviceScreen.kt"
@@ -19285,5 +19276,54 @@
     "en": "You can change the domain again in %1$s.",
     "ctx": "wizard: .com cooldown; %1$s = M:SS",
     "args": 1
+  },
+  "cancel_this_request": {
+    "en": "Cancel this request",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (button)"
+  },
+  "cancel_this_request_q": {
+    "en": "Cancel this request?",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (dialog title)"
+  },
+  "keyfile_takeover_cancel_message": {
+    "en": "Your account keeps its current key and nothing changes on your other devices.",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (dialog)"
+  },
+  "request_cancelled_your_account_keeps_its_key": {
+    "en": "Request cancelled. Your account keeps its key.",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (prose)"
+  },
+  "keyfile_takeover_finished": {
+    "en": "Finished. Your account now uses the key this device holds.",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (prose)"
+  },
+  "couldnt_cancel_the_request": {
+    "en": "Couldn't cancel the request. %1$s",
+    "ctx": "viewmodels/KeyfileTakeoverViewModel.kt (prose); %1$s = the reason",
+    "args": 1
+  },
+  "keyfile_takeover_when_it_finishes": {
+    "en": "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (prose)"
+  },
+  "keyfile_takeover_close_note": {
+    "en": "You can close this: the request stays pending. Open it again from Settings, Trusted devices.",
+    "ctx": "ui/screens/KeyfileTakeoverScreen.kt (prose)"
+  },
+  "your_key_file_request_is_pending": {
+    "en": "Your key-file request is pending",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (card title)"
+  },
+  "keyfile_takeover_card_body": {
+    "en": "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (prose)"
+  },
+  "open_the_request": {
+    "en": "Open the request",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (button)"
+  },
+  "keyfile_admin_root_not_kept": {
+    "en": "The admin key in this file isn't this account's admin key, so this device didn't keep it.",
+    "ctx": "ui/screens/KeyfileImportScreen.kt (prose)"
   }
 }

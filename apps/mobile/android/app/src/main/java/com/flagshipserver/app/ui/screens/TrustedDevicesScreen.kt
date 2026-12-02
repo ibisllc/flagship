@@ -84,6 +84,7 @@ import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
 import com.flagshipserver.app.keystore.Keystore
 import com.flagshipserver.app.ui.components.FSCard
+import com.flagshipserver.app.ui.components.FSSecondaryButton
 import com.flagshipserver.app.ui.components.FSBarAction
 import com.flagshipserver.app.ui.components.FSDivider
 import com.flagshipserver.app.ui.components.FSGroup
@@ -123,6 +124,7 @@ fun TrustedDevicesScreen(nav: NavController) {
     )
     val state = vm.state.collectAsState().value
     val pendingRePair = vm.pendingRePair.collectAsState().value
+    val keyfileTakeover = vm.keyfileTakeover.collectAsState().value
     val accountDisplayName = vm.accountDisplayName.collectAsState().value
     val currentUser = app.currentUser.collectAsState().value
     val scope = rememberCoroutineScope()
@@ -169,16 +171,23 @@ fun TrustedDevicesScreen(nav: NavController) {
         // M4 — pending re-pair banner. A replace started on THIS or ANY
         // other device surfaces here with a grace countdown and a
         // "Finalize now" entry into the finalize screen.
-        RecoveryReviewCard(
-            snapshot = pendingRePair,
-            canReject = canManageNames,
-            message = rejectMessage,
-            onReject = { confirmReject = true },
-        )
-        PendingRePairBanner(
-            snapshot = pendingRePair,
-            onFinalize = { completesAt -> nav.navigate("replace-finalize/$completesAt") },
-        )
+        // A key-file takeover this phone's key started: its own card, in place of the review and Replace cards.
+        if (keyfileTakeover != null) {
+            KeyfileTakeoverCard(onOpen = {
+                nav.navigate("keyfile-takeover/${keyfileTakeover.version}/${keyfileTakeover.completesAt}/${keyfileTakeover.newIrkPubHex}")
+            })
+        } else {
+            RecoveryReviewCard(
+                snapshot = pendingRePair,
+                canReject = canManageNames,
+                message = rejectMessage,
+                onReject = { confirmReject = true },
+            )
+            PendingRePairBanner(
+                snapshot = pendingRePair,
+                onFinalize = { completesAt -> nav.navigate("replace-finalize/$completesAt") },
+            )
+        }
         // Recovering the admin key after its device is lost (docs/account-key-rotation.md).
         AdminKeyRecoveryCard(vm, nav, (state as? TrustedDevicesViewModel.State.Loaded)?.devices.orEmpty())
         keyProgress?.takeIf { !it.complete }?.let { p ->
@@ -536,6 +545,31 @@ private fun RecoveryReviewCard(
                 onClick = onReject,
                 block = true,
                 modifier = Modifier.semantics { contentDescription = "recovery-review-reject-btn" },
+            )
+        }
+    }
+}
+
+/** A key-file takeover this phone's key started is still pending on `.com` (webapp renderKeyfileTakeoverCard). */
+@Composable
+private fun KeyfileTakeoverCard(onOpen: () -> Unit) {
+    FSCard {
+        Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
+            Text(
+                stringResource(R.string.your_key_file_request_is_pending),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { contentDescription = "keyfile-takeover-card" },
+            )
+            Text(
+                stringResource(R.string.keyfile_takeover_card_body),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FSSecondaryButton(
+                label = stringResource(R.string.open_the_request),
+                onClick = onOpen,
+                block = true,
+                modifier = Modifier.semantics { contentDescription = "keyfile-takeover-open" },
             )
         }
     }

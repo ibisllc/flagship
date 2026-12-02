@@ -2214,7 +2214,6 @@
     <string name="this_isnt_a_flagship_key_file">Este não é um arquivo de chave do Flagship.</string>
     <string name="bring_this_device_into_your_flagship">Traga este dispositivo para a sua conta Flagship</string>
     <string name="confirm_import">Confirmar importação</string>
-    <string name="this_account_has_a_second_factor">Esta conta tem um segundo fator cadastrado. Escolha “Conectar a uma conta existente” e entre com o nome da sua conta — ele pedirá seu código do autenticador ou de recuperação.</string>
     <string name="couldnt_start_bringing_this_device_in">Não foi possível começar a trazer este dispositivo. %1$s</string>
     <string name="finish_bringing_this_device_in">Concluir a inclusão deste dispositivo</string>
     <string name="this_expired_before_it_was_completed">Isto expirou antes de ser concluído. Recomece.</string>
@@ -3460,7 +3459,6 @@
     <string name="keyfile_import_no_such_account">Não existe nenhuma conta chamada %1$s. Verifique se este é o arquivo de chave certo.</string>
     <string name="keyfile_import_key_mismatch">Este arquivo de chave não abre mais %1$s. Ele pertence a outra conta, ou a chave da conta foi substituída depois que o arquivo foi criado.</string>
     <string name="keyfile_import_unreachable">Não foi possível contatar o Flagship para verificar este arquivo de chave. Nada foi alterado neste dispositivo. Verifique sua conexão e tente novamente.</string>
-    <string name="keyfile_import_refused">O Flagship não aceitou este arquivo de chave para %1$s. Nada foi alterado neste dispositivo. Tente novamente em alguns minutos.</string>
     <string name="no_camera_on_the_other_device_send_link">O outro dispositivo não tem câmera? Envie este link para ele e cole-o lá.</string>
     <string name="backup_account_key_unavailable">Não foi possível usar a chave da sua conta para abrir este backup. Tente de novo ou digite o código dele.</string>
     <string name="backup_account_key_doesnt_open">A chave desta conta não abre este backup. Digite o código dele para abri-lo.</string>
@@ -4702,4 +4700,16 @@
     <string name="dns_buy_body">O Flagship não vende domínios. Qualquer registrador serve; aqui estão alguns.</string>
     <string name="dns_ok">OK</string>
     <string name="dns_wait">Você poderá trocar o domínio de novo em %1$s.</string>
+    <string name="cancel_this_request">Cancelar este pedido</string>
+    <string name="cancel_this_request_q">Cancelar este pedido?</string>
+    <string name="keyfile_takeover_cancel_message">Sua conta mantém a chave atual e nada muda nos seus outros dispositivos.</string>
+    <string name="request_cancelled_your_account_keeps_its_key">Pedido cancelado. Sua conta mantém a chave.</string>
+    <string name="keyfile_takeover_finished">Concluído. Sua conta agora usa a chave que este dispositivo guarda.</string>
+    <string name="couldnt_cancel_the_request">Não foi possível cancelar o pedido. %1$s</string>
+    <string name="keyfile_takeover_when_it_finishes">Ao terminar, a chave de identidade da conta muda, seus outros dispositivos são avisados e seus servidores encerram as sessões de navegador.</string>
+    <string name="keyfile_takeover_close_note">Você pode fechar isto: o pedido continua pendente. Abra-o de novo em Ajustes, Dispositivos confiáveis.</string>
+    <string name="your_key_file_request_is_pending">Seu pedido com o arquivo de chave está pendente</string>
+    <string name="keyfile_takeover_card_body">Este dispositivo pediu para assumir a conta com o arquivo de chave. Conclua quando a espera terminar, ou cancele.</string>
+    <string name="open_the_request">Abrir o pedido</string>
+    <string name="keyfile_admin_root_not_kept">A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou.</string>
 </resources>

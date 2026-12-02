@@ -683,6 +683,40 @@ class MockFlagshipServerClient(
         }
     }
 
+    var lastRePairObject: Pair<String, RePairObjectRequest>? = null
+        private set
+
+    /** Mirrors `.com`'s handleObjectRePair: 404 with no row, 409 when the body names another new key, 403 on a
+     *  signature that isn't the new key's; otherwise the row is marked objected (it can never complete). */
+    override suspend fun objectRePair(username: String, body: RePairObjectRequest): RePairObjectOutcome {
+        tick()
+        lastRePairObject = username to body
+        val u = username.lowercase()
+        if (body.request.username.lowercase() != u) throw HttpException(403, "username / url mismatch")
+        val pending = pendingRePairByUser[u] ?: return RePairObjectOutcome.GONE
+        if (!pending.newIrkPub.equals(body.request.newIrkPub, ignoreCase = true)) {
+            throw HttpException(409, "newIrkPub does not match the pending re-pair")
+        }
+        val bytes = com.flagshipserver.app.core.KeyfileSignIn.objectBytes(body.request.username, body.request.newIrkPub, body.request.issuedAt)
+        val ok = runCatching {
+            com.google.crypto.tink.subtle.Ed25519Verify(HexUtil.decode(body.request.newIrkPub)!!).verify(HexUtil.decode(body.signature)!!, bytes)
+        }.isSuccess
+        if (!ok) throw HttpException(403, "bad signature")
+        if (pending.objectedAt != null) throw HttpException(409, "already objected")
+        pendingRePairByUser = pendingRePairByUser + (u to pending.copy(objectedAt = body.request.issuedAt))
+        return RePairObjectOutcome.CANCELLED
+    }
+
+    /** The admin root `.com` serves per account (`GET /api/username/:u`); tests set it. */
+    var accountAdminRootPubByUser: Map<String, String> = emptyMap()
+
+    override suspend fun accountKeyState(username: String): AccountKeyStateRecord {
+        tick()
+        val u = username.lowercase()
+        val irk = _claimedUsernames[u] ?: throw HttpException(404, "not found")
+        return AccountKeyStateRecord(irkPubHex = irk.lowercase(), adminRootPubHex = accountAdminRootPubByUser[u]?.lowercase(), keyEpoch = 0L)
+    }
+
     override suspend fun fetchPendingRePair(username: String): PendingRePairSnapshot {
         tick()
         if (pendingRePairUnavailable) {
