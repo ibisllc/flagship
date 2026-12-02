@@ -19218,88 +19218,6 @@
     "ctx": "wizard; %1$s = domain, %2$s = www name",
     "args": 2
   },
-  "dns_auto_header": {
-    "en": "Set it up for me",
-    "ctx": "wizard group header"
-  },
-  "dns_auto_body": {
-    "en": "If Cloudflare hosts your DNS, paste an API token that can edit DNS for this domain's zone only. This phone sends it to Cloudflare and nowhere else, and forgets it when you leave this screen.",
-    "ctx": "wizard Cloudflare explanation"
-  },
-  "dns_token_label": {
-    "en": "Cloudflare API token",
-    "ctx": "wizard field label"
-  },
-  "dns_check": {
-    "en": "Check my DNS",
-    "ctx": "wizard button"
-  },
-  "dns_apply": {
-    "en": "Apply",
-    "ctx": "wizard button"
-  },
-  "dns_auto_done": {
-    "en": "Cloudflare has every record. Nothing left to change.",
-    "ctx": "wizard: Cloudflare has every record"
-  },
-  "dns_diff_add": {
-    "en": "Add: %1$s",
-    "ctx": "wizard diff line; %1$s = a record",
-    "args": 1
-  },
-  "dns_diff_change": {
-    "en": "Change: %1$s (now %2$s)",
-    "ctx": "wizard diff line; %1$s = new record, %2$s = current value",
-    "args": 2
-  },
-  "dns_conflicts_header": {
-    "en": "Fix these first",
-    "ctx": "wizard"
-  },
-  "dns_conflict_www_other": {
-    "en": "%1$s already has a %2$s record (%3$s). Remove it at Cloudflare, then check again.",
-    "ctx": "wizard conflict; %1$s = name, %2$s = record type, %3$s = value",
-    "args": 3
-  },
-  "dns_conflict_www_elsewhere": {
-    "en": "%1$s points to %2$s. If you no longer use that, remove the record at Cloudflare, then check again.",
-    "ctx": "wizard conflict; %1$s = name, %2$s = target",
-    "args": 2
-  },
-  "dns_conflict_apex_address": {
-    "en": "%1$s has an address that isn't Flagship's (%2$s). Remove it at Cloudflare, or choose registrar forwarding.",
-    "ctx": "wizard conflict; %1$s = name, %2$s = address",
-    "args": 2
-  },
-  "dns_conflict_apex_cname": {
-    "en": "%1$s has a CNAME record (%2$s). Remove it at Cloudflare, or choose registrar forwarding.",
-    "ctx": "wizard conflict; %1$s = name, %2$s = target",
-    "args": 2
-  },
-  "dns_conflict_caa": {
-    "en": "%1$s has a CAA record (%2$s) that may block the certificate. Allow letsencrypt.org in it, or remove it.",
-    "ctx": "wizard conflict; %1$s = name, %2$s = CAA value",
-    "args": 2
-  },
-  "dns_cloudflare_said": {
-    "en": "Cloudflare said: %1$s",
-    "ctx": "wizard; %1$s = Cloudflare's own error text",
-    "args": 1
-  },
-  "dns_cloudflare_unexpected": {
-    "en": "Cloudflare's answer couldn't be read (%1$s). Nothing more was changed.",
-    "ctx": "wizard; %1$s = detail",
-    "args": 1
-  },
-  "dns_cloudflare_unreachable": {
-    "en": "Couldn't reach Cloudflare. Check your connection and try again.",
-    "ctx": "wizard"
-  },
-  "dns_zone_not_found": {
-    "en": "This token can't see a zone for %1$s. Make sure it is for the right zone and can read and edit DNS.",
-    "ctx": "wizard; %1$s = domain",
-    "args": 1
-  },
   "dns_problem_invalid": {
     "en": "That isn't a domain name. Type it like example.com.",
     "ctx": "wizard domain refusal"
@@ -19336,6 +19254,16 @@
   "dns_saved": {
     "en": "Flagship has this domain and checks its records. It turns on once they are in place.",
     "ctx": "wizard: the domain is recorded"
+  },
+  "dns_connect": {
+    "en": "Set it up at %1$s",
+    "ctx": "CustomDomainWizardScreen.kt button: opens the DNS host's own one-click setup (Domain Connect); %1$s = the DNS host's name",
+    "args": 1
+  },
+  "dns_connect_note": {
+    "en": "%1$s asks you to sign in, then adds these records itself. Flagship never sees your DNS account.",
+    "ctx": "CustomDomainWizardScreen.kt under the Domain Connect button; %1$s = the DNS host's name",
+    "args": 1
   },
   "dns_admin_only": {
     "en": "Only an admin device of this account can attach a domain.",

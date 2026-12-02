@@ -731,8 +731,8 @@
               "fun diff\\(plan: Plan"
             ],
             [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DnsCloudflare.kt",
-              "suspend fun applyDiff"
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DomainConnect.kt",
+              "fun parse\\(status: Int"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/CustomDomainWizardScreen.kt",

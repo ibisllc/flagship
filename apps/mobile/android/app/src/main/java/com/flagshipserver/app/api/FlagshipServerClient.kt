@@ -266,6 +266,12 @@ interface FlagshipServerClient {
         body: SetCustomDomainRequest,
     ): AppLinksResponse
 
+    /** Domain Connect for the domain this account ordered for the app
+     *  (docs/app-sync-and-failover.md §6a): the DNS host's one-click link, or
+     *  null when the host doesn't offer it (404, 503) and the records are added
+     *  by hand. [apex] is "relay" or "forward". */
+    suspend fun domainConnect(username: String, serviceId: String, apex: String): com.flagshipserver.app.core.DomainConnect.Link? = null
+
     /** v1.2 Phase 4 — read the account-type / TOTP-enrolled state for
      *  the Settings security badge. Maps to GET /api/users/:u. */
     suspend fun getUsernameRecord(username: String): UsernameLookupResponse
@@ -2202,6 +2208,20 @@ class LiveFlagshipServerClient(
             serializer = SetCustomDomainRequest.serializer(),
         )
         return getAppLinks(username, serviceId)
+    }
+
+    override suspend fun domainConnect(username: String, serviceId: String, apex: String): com.flagshipserver.app.core.DomainConnect.Link? {
+        val u = java.net.URLEncoder.encode(username, "UTF-8")
+        val a = java.net.URLEncoder.encode(serviceId, "UTF-8")
+        val body = kotlinx.serialization.json.buildJsonObject { put("apex", kotlinx.serialization.json.JsonPrimitive(apex)) }
+        val res = transport.execute(
+            method = "POST",
+            url = "$base/api/users/$u/apps/$a/custom-domain/domain-connect",
+            body = body.toString().toByteArray(),
+            contentType = "application/json; charset=utf-8",
+            accept = setOf(200, 404, 503),
+        )
+        return com.flagshipserver.app.core.DomainConnect.parse(res.status, res.body.toString(Charsets.UTF_8))
     }
 
     override suspend fun getUsernameRecord(username: String): UsernameLookupResponse {
