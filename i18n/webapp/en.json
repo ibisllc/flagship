@@ -17449,33 +17449,13 @@
     "en": "Keep running if a server goes down",
     "ctx": "webapp/lib/appSync.js:21"
   },
-  "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.": {
-    "en": "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.",
-    "ctx": "webapp/lib/appSync.js:22"
-  },
   "Part of Pro (one app) and Pro Max (every app).": {
     "en": "Part of Pro (one app) and Pro Max (every app).",
     "ctx": "webapp/lib/appSync.js:23"
   },
-  "Keep a live copy on my other servers": {
-    "en": "Keep a live copy on my other servers",
-    "ctx": "webapp/lib/appSync.js:24"
-  },
-  "This app asks to keep running if a server goes down": {
-    "en": "This app asks to keep running if a server goes down",
-    "ctx": "webapp/lib/appSync.js:25"
-  },
-  "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.": {
-    "en": "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.",
-    "ctx": "webapp/lib/appSync.js:26"
-  },
   "Set it up": {
     "en": "Set it up",
     "ctx": "webapp/lib/appSync.js:27"
-  },
-  "Put this app on at least two servers first: tick them under Runs on.": {
-    "en": "Put this app on at least two servers first: tick them under Runs on.",
-    "ctx": "webapp/lib/appSync.js:28"
   },
   "Only the owner's devices can change this.": {
     "en": "Only the owner's devices can change this.",
@@ -17501,17 +17481,9 @@
     "en": "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.",
     "ctx": "webapp/lib/appSync.js:36"
   },
-  "Accepted by {0}.": {
-    "en": "Accepted by {0}.",
-    "ctx": "webapp/lib/appSync.js:117"
-  },
   "Live copy": {
     "en": "Live copy",
     "ctx": "webapp/lib/appSync.js:180"
-  },
-  "Handing over…": {
-    "en": "Handing over…",
-    "ctx": "webapp/lib/appSync.js:182"
   },
   "Last problem: {0}": {
     "en": "Last problem: {0}",
@@ -17668,5 +17640,21 @@
   "Drop your key file here, or choose it": {
     "en": "Drop your key file here, or choose it",
     "ctx": "webapp/index.html"
+  },
+  "Keep this app's data on every server": {
+    "en": "Keep this app's data on every server",
+    "ctx": "webapp/lib/appSync.js:26"
+  },
+  "The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.": {
+    "en": "The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.",
+    "ctx": "webapp/lib/appSync.js:27"
+  },
+  "Turned on by the app's definition": {
+    "en": "Turned on by the app's definition",
+    "ctx": "webapp/lib/appSync.js:29"
+  },
+  "It starts once the app is on a second server: tick one under Runs on.": {
+    "en": "It starts once the app is on a second server: tick one under Runs on.",
+    "ctx": "webapp/lib/appSync.js:30"
   }
 }

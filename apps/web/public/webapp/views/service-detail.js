@@ -25,15 +25,11 @@ import {
   watchWhileCopying,
 } from "../lib/appPlacement.js";
 import {
-  APP_SYNC_MAX_SERVERS,
   appSyncHtml,
-  currentSyncOrder,
-  draftOrder,
   fetchSyncStatus,
-  initialDraft,
   resultsSummary,
   sendAppSyncOrder,
-  servedFrom,
+  syncSwitch,
 } from "../lib/appSync.js";
 import {
   appMainName,
@@ -1150,105 +1146,70 @@ async function removeAppHere(app, btn) {
 
 // ---------------------------------------------------------------
 // Keep running if a server goes down (docs/app-sync-and-failover.md):
-// the owner's signed order to every server it names, and each server's
-// own role for the app.
+// one switch, the owner's signed order to every server with the app, and
+// each server's own role for it.
 // ---------------------------------------------------------------
 
 let appSync = null;
 
 async function loadAppSync(app, runsOnRows) {
-  const state = { app, candidates: [], status: [], order: { enabled: false, servers: [], issuedAt: 0 }, draft: null, loading: true, busy: false, message: "", errors: [] };
+  const servers = runsOnRows.filter((r) => r.state === "has").map((r) => r.fqdn);
+  const state = { app, servers, status: [], sw: { on: false, source: "none", blocked: null }, loading: true, busy: false, errors: [] };
   appSync = state;
   paintAppSync(state);
-  const installed = runsOnRows.filter((r) => r.state === "has").map((r) => r.fqdn);
-  let status = await fetchSyncStatus({ serviceId: app.serviceId, servers: installed });
-  const order = currentSyncOrder(status);
-  const extra = order.servers.filter((f) => !installed.includes(f));
-  if (extra.length) status = [...status, ...(await fetchSyncStatus({ serviceId: app.serviceId, servers: extra }))];
+  await refreshAppSync(state);
   if (appSync !== state || currentServiceId !== app.serviceId) return;
-  const fqdns = [...installed, ...extra];
-  state.candidates = status.filter((r) => fqdns.includes(r.fqdn)).map((r) => ({ fqdn: r.fqdn, name: r.name }));
-  state.status = status;
-  state.order = currentSyncOrder(status);
-  state.draft = initialDraft({ order: state.order, candidates: installed, served: servedFrom(currentServiceLinks?.canonicalUrl, installed) });
   state.loading = false;
   paintAppSync(state);
+}
+
+async function refreshAppSync(state) {
+  const status = await fetchSyncStatus({ serviceId: state.app.serviceId, servers: state.servers });
+  if (appSync !== state) return;
+  state.status = status;
+  state.sw = syncSwitch(status, { requested: state.app.syncRequested === true });
 }
 
 function paintAppSync(state) {
   const slot = $("sd-sync");
   if (!slot || appSync !== state) return;
   slot.innerHTML = appSyncHtml({
-    requested: state.app.syncRequested === true,
-    candidates: state.candidates,
     status: state.status,
-    order: state.order,
-    draft: state.draft,
+    sw: state.sw,
     loading: state.loading,
     companion: isCompanionProfile(),
     adminOnly: !canSignAdminOrders(),
     busy: state.busy,
-    message: state.message,
     errors: state.errors,
   });
-  slot.querySelector("[data-sync-request-go]")?.addEventListener("click", () => {
-    state.draft = { ...state.draft, on: true };
-    paintAppSync(state);
-    $("sd-sync-card")?.scrollIntoView({ block: "center" });
-  });
-  slot.querySelector("[data-sync-switch]")?.addEventListener("change", (e) => {
-    state.draft = { ...state.draft, on: e.target.checked };
-    state.message = "";
-    state.errors = [];
-    paintAppSync(state);
-  });
-  slot.querySelectorAll("[data-sync-server]").forEach((box) => {
-    box.addEventListener("change", () => {
-      const fqdn = box.getAttribute("data-sync-server");
-      const d = state.draft;
-      let servers = box.checked ? [...d.servers.filter((f) => f !== fqdn), fqdn] : d.servers.filter((f) => f !== fqdn);
-      if (servers.length > APP_SYNC_MAX_SERVERS || servers.length < 2) servers = d.servers;
-      state.draft = { ...d, servers, primary: servers.includes(d.primary) ? d.primary : servers[0] };
-      paintAppSync(state);
-    });
-  });
-  slot.querySelector("[data-sync-primary]")?.addEventListener("change", (e) => {
-    state.draft = { ...state.draft, primary: e.target.value };
-    paintAppSync(state);
-  });
-  slot.querySelector("[data-sync-apply]")?.addEventListener("click", () => void applyAppSync(state));
+  slot.querySelector("[data-sync-switch]")?.addEventListener("change", (e) => void setAppSync(state, e.target.checked));
 }
 
-async function applyAppSync(state) {
-  const next = draftOrder(state.draft, state.order);
-  if (!next || state.busy) return;
+async function setAppSync(state, enabled) {
+  if (state.busy) return;
   const session = getSession();
   if (!session?.umk) {
     state.errors = [tr("Unlock the webapp first.")];
     return paintAppSync(state);
   }
   state.busy = true;
-  state.message = "";
   state.errors = [];
   paintAppSync(state);
   let out;
   try {
-    out = await sendAppSyncOrder({ serviceId: state.app.serviceId, ...next, umk: session.umk, signWithIrk: sensitiveSigner() });
+    out = await sendAppSyncOrder({ serviceId: state.app.serviceId, enabled, servers: state.servers, umk: session.umk, signWithIrk: sensitiveSigner() });
   } catch (e) {
     state.busy = false;
     state.errors = [humanError(e)];
     return paintAppSync(state);
   }
-  const summary = resultsSummary(out.results);
-  const status = await fetchSyncStatus({ serviceId: state.app.serviceId, servers: state.candidates.map((c) => c.fqdn) });
+  await refreshAppSync(state);
   if (appSync !== state) return;
-  state.status = status;
-  state.order = currentSyncOrder(status);
-  const accepted = out.results.some((r) => r.ok);
-  if (accepted) state.draft = initialDraft({ order: state.order, candidates: state.candidates.map((c) => c.fqdn), served: state.draft.primary });
+  // A server reports the switch it last worked out (on its next round), so the owner's word shows at once.
+  const held = state.sw.on === enabled && state.sw.source === "owner" ? state.sw.blocked : null;
+  if (out.results.some((r) => r.ok)) state.sw = { on: enabled, source: "owner", blocked: held };
   state.busy = false;
-  state.message = summary.message;
-  state.errors = summary.errors;
+  state.errors = resultsSummary(out.results).errors;
   paintAppSync(state);
 }
 

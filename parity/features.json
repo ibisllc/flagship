@@ -699,7 +699,11 @@
             ],
             [
               "apps/web/public/webapp/views/service-detail.js",
-              "async function loadAppSync"
+              "async function setAppSync"
+            ],
+            [
+              "apps/web/public/webapp/lib/appSync.js",
+              "export function syncSwitch"
             ]
           ]
         },
