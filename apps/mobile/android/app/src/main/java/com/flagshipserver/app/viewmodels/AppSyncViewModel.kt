@@ -38,6 +38,8 @@ class AppSyncViewModel(
     private val clientFor: (PodInfo) -> ScreensClient?,
     /** The sensitive-order key (admin root when held, else the owner IRK). */
     private val signer: suspend (String) -> Ed25519Sign = { r -> Keystore.adminSigningKey(r) },
+    /** The order's quantum-safe half, by the same key's ML-DSA twin; null unless a server is strict. */
+    private val pqSigner: (canonical: ByteArray, key: Ed25519Sign) -> com.flagshipserver.app.api.PqSignatureWire? = { _, _ -> null },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     /** What one server says about the app's sync. */
@@ -144,6 +146,7 @@ class AppSyncViewModel(
             val req = AppSyncOrderRequest(
                 order = AppSyncOrderBody(serviceId, enabled, issuedAt),
                 signature = signed.signatureHex,
+                pqSignature = pqSigner(AppSync.canonicalBytes(AppSync.Order(serviceId, enabled, issuedAt)), key),
             )
             val pods = installed()
             _rows.update { rows -> rows.map { r -> r.copy(sent = if (pods.any { it.podId == r.pod.podId }) Sent.Sending else null) } }

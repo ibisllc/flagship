@@ -171,3 +171,31 @@ describe("app sync service: an order offered in a probe", () => {
     expect(m.svc.manager.states.get(SID)?.order).toBeUndefined();
   });
 });
+
+describe("app sync service under strict quantum-safe protection", () => {
+  it("refuses a classical-only order and a broken quantum-safe half, and says why", async () => {
+    const { setPqAuthority } = await import("../../src/pqAuthority.js");
+    const { GENESIS_DIGEST } = await import("@flagship/protocol");
+    setPqAuthority({ policy: () => ({ scope: { kind: "installation", id: H }, profile: "strict", rollout: "enforced", generation: 1, headDigest: GENESIS_DIGEST, enforcedEver: true }) as never, bindingFor: () => null });
+    try {
+      const m = make();
+      const o = order(m.now());
+      const classical = await send(m.svc, o);
+      expect(classical!.status).toBe(403);
+      expect(JSON.parse(String(classical!.body)).code).toBe("order-signature");
+      const req = { method: "POST", path: "/api/screens/app-sync/order", headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: hex(signAppSyncOrder(o, owner)), pqSignature: { suite: "ed25519+ml-dsa-65", signature: "00" } })) };
+      expect((await m.svc.screensHandle("/api/screens/app-sync/order", "POST", req, { companion: false }))!.status).toBe(403);
+      expect(m.svc.manager.states.get(SID)?.order).toBeUndefined();
+    } finally {
+      setPqAuthority(null);
+    }
+  });
+  it("keeps the quantum-safe half with the order and hands it on in the state answer", async () => {
+    const m = make();
+    const o = order(m.now());
+    const pq = { suite: "ed25519+ml-dsa-65", signature: "ab".repeat(8) };
+    const r = await m.svc.screensHandle("/api/screens/app-sync/order", "POST", { method: "POST", path: "", headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: hex(signAppSyncOrder(o, owner)), pqSignature: pq })) }, { companion: false });
+    expect(r!.status).toBe(200);
+    expect(m.svc.manager.states.get(SID)?.orderPq).toEqual(pq);
+  });
+});

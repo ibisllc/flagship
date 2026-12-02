@@ -109,6 +109,8 @@ data class AppSyncOrderRequest(
     val order: AppSyncOrderBody,
     /** Ed25519 over the canonical bytes, 128 hex. */
     val signature: String,
+    /** The hybrid half a strict server requires; absent when no server is strict. */
+    val pqSignature: PqSignatureWire? = null,
 )
 
 /** One server's view of an app's sync (`GET /api/screens/app-sync/status/<id>`). */

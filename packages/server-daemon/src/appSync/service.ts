@@ -19,6 +19,7 @@ import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import {
   ed,
+  appSyncOrderCanonicalBytes,
   parseAppSyncOrder,
   parseServiceId,
   verifyAppSyncOrder,
@@ -26,6 +27,7 @@ import {
   type Bytes,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
+import { hybridOrderSignature } from "../pqAuthority.js";
 import { sameAccount } from "../appCopy/wire.js";
 import { exec, execToFile } from "../appCopy/ops.js";
 import { writeFileDurable } from "../durableFile.js";
@@ -107,10 +109,12 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   const lastSwitch = new Map<string, SyncSwitch>();
 
   /** The owner's order as the box's own orders are checked: admin root when pinned, else the owner IRK. */
-  function verifyOwnerOrder(order: AppSyncOrder, signatureHex: string): boolean {
+  /** The owner's order as the box's own orders are checked; under strict the hybrid signature is required (pqAuthority.ts). */
+  function verifyOwnerOrder(order: AppSyncOrder, signatureHex: string, pq?: unknown): boolean {
     if (!/^[0-9a-f]{128}$/i.test(signatureHex)) return false;
     const authority = { username: opts.username, ownerIrkPub: opts.ownerIrkPub, ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}), ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}) };
-    return authorizeSensitiveOrder({ ...authority, order, signature: Buffer.from(signatureHex, "hex"), verify: verifyAppSyncOrder });
+    const hybrid = hybridOrderSignature(appSyncOrderCanonicalBytes(order), pq);
+    return authorizeSensitiveOrder({ ...authority, order, signature: Buffer.from(signatureHex, "hex"), verify: verifyAppSyncOrder, ...(hybrid ? { hybrid } : {}) });
   }
 
   /** Pro takes one app, Pro Max and Business every app; null when the plan isn't known (never stops a running sync). */
@@ -188,14 +192,14 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     holdsRoute: (id) => opts.holdsRoute(id),
     async peerState(server, serviceId, s) {
       try {
-        const r = await peerCall(server, s, "state", s.order ? { order: s.order, orderSignature: s.orderSignature } : {});
+        const r = await peerCall(server, s, "state", s.order ? { order: s.order, orderSignature: s.orderSignature, ...(s.orderPq ? { orderPq: s.orderPq } : {}) } : {});
         if (!r.ok) return null;
-        const v = (await r.json()) as Partial<PeerView> & { order?: unknown; orderSignature?: unknown };
+        const v = (await r.json()) as Partial<PeerView> & { order?: unknown; orderSignature?: unknown; orderPq?: unknown };
         if (typeof v.term !== "number" || typeof v.role !== "string") return null;
         // The owner's newest order travels between servers: take it when it verifies and is newer.
         const o = parseAppSyncOrder(v.order);
-        if (o && o.serviceId === serviceId && typeof v.orderSignature === "string" && (!s.order || o.issuedAt > s.order.issuedAt) && verifyOwnerOrder(o, v.orderSignature)) {
-          await manager.adopt(o, v.orderSignature.toLowerCase());
+        if (o && o.serviceId === serviceId && typeof v.orderSignature === "string" && (!s.order || o.issuedAt > s.order.issuedAt) && verifyOwnerOrder(o, v.orderSignature, v.orderPq)) {
+          await manager.adopt(o, v.orderSignature.toLowerCase(), v.orderPq);
         }
         return { server, role: v.role as PeerView["role"], term: v.term };
       } catch {
@@ -334,7 +338,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     if (!req.path.startsWith(`${APP_SYNC_PEER_PREFIX}/`)) return null;
     if (req.method !== "POST") return json(405, { error: "method not allowed" });
     const channel = req.path.slice(APP_SYNC_PEER_PREFIX.length + 1) as HelloChannel;
-    let offered: { order: AppSyncOrder; signature: string } | null = null;
+    let offered: { order: AppSyncOrder; signature: string; pq?: unknown } | null = null;
     if (!["state", "pair", "files", "tar"].includes(channel)) return json(404, { error: "not found" });
     let body: Record<string, unknown>;
     try {
@@ -348,9 +352,9 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       const h0 = parseHello(body.hello);
       if (o && h0 && o.serviceId === h0.serviceId && opts.installed(o.serviceId) && typeof body.orderSignature === "string") {
         const cur = manager.states.get(o.serviceId);
-        if ((!cur?.order || o.issuedAt > cur.order.issuedAt) && verifyOwnerOrder(o, body.orderSignature)) {
+        if ((!cur?.order || o.issuedAt > cur.order.issuedAt) && verifyOwnerOrder(o, body.orderSignature, body.orderPq)) {
           // Only after the caller itself is admitted below; remember the offer until then.
-          offered = { order: o, signature: body.orderSignature.toLowerCase() };
+          offered = { order: o, signature: body.orderSignature.toLowerCase(), pq: body.orderPq };
         }
       }
       if (offered && !manager.states.get(offered.order.serviceId)) manager.ensure(offered.order.serviceId);
@@ -362,10 +366,10 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     }
     const { s, h } = a;
     if (offered) {
-      await manager.adopt(offered.order, offered.signature);
+      await manager.adopt(offered.order, offered.signature, offered.pq);
       lastSwitch.set(s.serviceId, await ops.switchFor(s));
     }
-    if (channel === "state") return json(200, { ...manager.view(s.serviceId), ...(s.order ? { order: s.order, orderSignature: s.orderSignature } : {}) });
+    if (channel === "state") return json(200, { ...manager.view(s.serviceId), ...(s.order ? { order: s.order, orderSignature: s.orderSignature, ...(s.orderPq ? { orderPq: s.orderPq } : {}) } : {}) });
     if (channel === "pair") {
       const inst = await opts.instance(s.serviceId);
       const grant = persisted.grants[s.serviceId]?.[h.from];
@@ -432,7 +436,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     if (rest === "/order") {
       if (method !== "POST") return json(405, { error: "method not allowed" });
       if (ctx.companion) return json(403, { error: "companion sessions can't change sync: open your owner app", code: "companion-write-not-allowed" });
-      let body: { order?: unknown; signature?: unknown };
+      let body: { order?: unknown; signature?: unknown; pqSignature?: unknown };
       try {
         body = JSON.parse(req.body.toString("utf8"));
       } catch {
@@ -441,9 +445,11 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       const order = parseAppSyncOrder(body.order);
       if (!order || typeof body.signature !== "string" || !/^[0-9a-f]{128}$/i.test(body.signature)) return json(400, { error: "bad order" });
       if (Math.abs(now() - order.issuedAt) > 10 * 60_000) return json(403, { error: "the order is stale: sign it again" });
-      if (!verifyOwnerOrder(order, body.signature)) return json(403, { error: "invalid signature" });
+      if (!verifyOwnerOrder(order, body.signature, body.pqSignature)) {
+        return json(403, { error: "This server needs the quantum-safe signature on this order: approve it from the Flagship app on an admin phone.", code: "order-signature" });
+      }
       if (!parseServiceId(order.serviceId) || !opts.installed(order.serviceId)) return json(409, { error: "the app isn't installed on this server" });
-      const { state, changed } = await manager.adopt(order, body.signature.toLowerCase());
+      const { state, changed } = await manager.adopt(order, body.signature.toLowerCase(), body.pqSignature);
       if (!changed) return json(409, { error: "a newer order is already in place" });
       lastSwitch.set(state.serviceId, await ops.switchFor(state));
       void tick();

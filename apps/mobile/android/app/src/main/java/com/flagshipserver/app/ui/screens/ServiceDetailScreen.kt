@@ -178,6 +178,11 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
                     .map { it.pod }
             },
             clientFor = { pod -> podClients.screens(pod) ?: client.takeIf { pod.podId == pagePodState.value?.podId } },
+            pqSigner = { canonical, key ->
+                val user = appState.currentUser.value
+                if (user == null) null
+                else com.flagshipserver.app.keystore.QuantumSafetyService.orderPqSignature(user, canonical, key, com.flagshipserver.app.keystore.Keystore.adminSigningPubHex())
+            },
         )
     }
     val placementRows by placementVm.rows.collectAsState()

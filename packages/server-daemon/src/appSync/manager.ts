@@ -20,6 +20,8 @@ export interface AppSyncState {
   /** The owner's newest signed switch, when there is one (it wins over the app's definition). */
   order?: AppSyncOrder;
   orderSignature?: string;
+  /** The order's hybrid (quantum-safe) signature, kept so it travels with the order: a strict server requires it. */
+  orderPq?: unknown;
   role: SyncRole;
   /** The highest term this server has seen for the app. */
   term: number;
@@ -192,12 +194,13 @@ export function createSyncManager(opts: ManagerOptions) {
       return s;
     },
     /** Take the owner's order (already verified) when it is newer than the one held. */
-    async adopt(order: AppSyncOrder, signature: string): Promise<{ state: AppSyncState; changed: boolean }> {
+    async adopt(order: AppSyncOrder, signature: string, pq?: unknown): Promise<{ state: AppSyncState; changed: boolean }> {
       const s = states.get(order.serviceId) ?? blank(order.serviceId);
       states.set(order.serviceId, s);
       if (s.order && s.order.issuedAt >= order.issuedAt) return { state: s, changed: false };
       s.order = order;
       s.orderSignature = signature;
+      s.orderPq = pq ?? undefined;
       await set(s, {});
       return { state: s, changed: true };
     },
