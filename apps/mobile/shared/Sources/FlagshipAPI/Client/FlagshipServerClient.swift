@@ -2575,6 +2575,11 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
     /// The plan `accountTier(username:)` answers (nil = unknown).
     public var accountTierAnswer: String?
     public func accountTier(username: String) async throws -> String? { accountTierAnswer }
+    /// The DNS host's Domain Connect link `customDomainConnect` answers (nil = the host has none).
+    public var domainConnectAnswer: DomainConnectLink?
+    public func customDomainConnect(username: String, serviceId: String, apex: String) async throws -> DomainConnectLink? {
+        domainConnectAnswer
+    }
     /// Orders sent through the proxy lane, and an error to throw once.
     public private(set) var proxyLaneCalls: [(serverDomain: String, req: OutboundProxyLaneRequest)] = []
     public var proxyLaneError: Error?

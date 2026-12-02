@@ -90,6 +90,7 @@ public enum GymSweepSeams {
         stack(args, app, mocks)
         onboarding(args, app, mocks)
         storeWorld(args, app, mocks)
+        release05(args, app, mocks)
     }
 
     /// The value after `flag` in the launch arguments, if any.

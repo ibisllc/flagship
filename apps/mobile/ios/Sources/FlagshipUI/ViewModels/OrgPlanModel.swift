@@ -67,7 +67,7 @@ public final class OrgPlanModel {
     private static var gym: OrgPlanModel?
 
     /// `-smoke-org-plan trial|paid|lapsed` (`-smoke-org-member`: a seat that isn't an org admin): Settings →
-    /// Organizations opens the Plan of a mock org with four people, on a mock `.com` that starts empty.
+    /// Organizations opens the Plan of a mock org with four people (`-smoke-org-seats N`: N), on a mock `.com` that starts empty.
     public static func gymFixture(args: [String] = ProcessInfo.processInfo.arguments) -> OrgPlanModel? {
         guard GymLaunch.usesMocks, let i = args.firstIndex(of: "-smoke-org-plan"), args.indices.contains(i + 1),
               let state = OrgPlanStatus(rawValue: args[i + 1]) else { return nil }
@@ -75,7 +75,9 @@ public final class OrgPlanModel {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let orgId = String(repeating: "0f", count: 16)
         let com = MockOrgPaymentsComClient()
-        com.seed(orgId: orgId, state: state, liveSeats: 4, now: now)
+        // `-smoke-org-seats N`: an org of N people (Business bills at least its minimum seats).
+        let seatsFlag = args.firstIndex(of: "-smoke-org-seats").flatMap { args.indices.contains($0 + 1) ? Int64(args[$0 + 1]) : nil }
+        com.seed(orgId: orgId, state: state, liveSeats: seatsFlag ?? 4, now: now)
         let m = OrgPlanModel(fixtureOrgId: orgId, orgName: "acme", isOrgAdmin: !args.contains("-smoke-org-member"), payments: com,
                              now: { Int64(Date().timeIntervalSince1970 * 1000) })
         gym = m
