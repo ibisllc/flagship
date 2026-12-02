@@ -5,7 +5,8 @@ import { ohttpCommunity } from "./ohttpCommunity.js";
 import { orgTrust } from "./orgTrust.js";
 import { overlay } from "./overlay.js";
 import { strictPq } from "./strictPq.js";
+import { syncFailover } from "./syncFailover.js";
 import { vaultCluster } from "./vaultCluster.js";
 import { voiciComments } from "./voiciComments.js";
 
-export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity, overlay, vaultCluster, strictPq, keyRotation];
+export const RELEASE_05_GROUPS: Group[] = [voiciComments, orgTrust, ohttpCommunity, overlay, vaultCluster, strictPq, keyRotation, syncFailover];

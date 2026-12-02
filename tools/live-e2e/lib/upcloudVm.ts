@@ -37,6 +37,19 @@ async function up(method: string, path: string, body?: unknown): Promise<{ statu
   return { status: r.status, json };
 }
 
+/** Pull a VM's plug (a hard stop: the box gets no chance to hand anything over), and wait until it is stopped. */
+export async function hardStop(uuid: string, wait = 180_000): Promise<string> {
+  await up("POST", `/server/${uuid}/stop`, { stop_server: { stop_type: "hard", timeout: "60" } });
+  const deadline = Date.now() + wait;
+  let state = "";
+  while (Date.now() < deadline) {
+    state = String((await up("GET", `/server/${uuid}`)).json?.server?.state ?? "");
+    if (state === "stopped") return "stopped";
+    await sleep(5_000);
+  }
+  return `still ${state}`;
+}
+
 /**
  * Start a stopped VM by uuid. A gym box has no boot worker to lock, so a "Lock and restart" order is a shutdown by design
  * (never a reboot into an unrevoked lease) and the cloud does not bring it back: the harness plays the owner's power button.
