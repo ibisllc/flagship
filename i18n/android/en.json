@@ -19089,5 +19089,310 @@
   "approval_private_relay_down": {
     "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
     "ctx": "Start-up approval card: the request came without the private relay"
+  },
+  "app_sync_header": {
+    "en": "Live copy",
+    "ctx": "AppSyncSection.kt section header"
+  },
+  "app_sync_requested": {
+    "en": "This app asks to keep a live copy on your other servers.",
+    "ctx": "AppSyncSection.kt: the app's manifest asks for sync"
+  },
+  "app_sync_review": {
+    "en": "Set it up",
+    "ctx": "AppSyncSection.kt button: open the server picker"
+  },
+  "app_sync_switch": {
+    "en": "Keep running if a server goes down",
+    "ctx": "AppSyncSection.kt switch label"
+  },
+  "app_sync_plan": {
+    "en": "Part of Pro (one app) and Pro Max (every app).",
+    "ctx": "AppSyncSection.kt plan line and the server's 402 refusal"
+  },
+  "app_sync_pick_servers": {
+    "en": "Pick at least two servers that have this app. The main one runs it; the others keep a live copy and take over if it goes down.",
+    "ctx": "AppSyncSection.kt picker help"
+  },
+  "app_sync_main": {
+    "en": "Main",
+    "ctx": "AppSyncSection.kt pill: the preferred primary"
+  },
+  "app_sync_make_main": {
+    "en": "Make main",
+    "ctx": "AppSyncSection.kt button: move this server first"
+  },
+  "app_sync_save": {
+    "en": "Save servers",
+    "ctx": "AppSyncSection.kt button: send a new order with the picked servers"
+  },
+  "app_sync_turn_on": {
+    "en": "Turn on",
+    "ctx": "AppSyncSection.kt button"
+  },
+  "app_sync_change_servers": {
+    "en": "Change servers",
+    "ctx": "AppSyncSection.kt row"
+  },
+  "app_sync_ok": {
+    "en": "OK",
+    "ctx": "AppSyncSection.kt dismiss a message"
+  },
+  "app_sync_admin_only": {
+    "en": "Only an admin device of this account can change live sync.",
+    "ctx": "AppSyncSection.kt note on a non-admin device"
+  },
+  "app_sync_sending": {
+    "en": "Sending…",
+    "ctx": "AppSyncSection.kt pill while the order is sent"
+  },
+  "app_sync_sign_on": {
+    "en": "Keep a live copy of %1$s",
+    "ctx": "biometric prompt reason; %1$s = app name",
+    "args": 1
+  },
+  "app_sync_sign_off": {
+    "en": "Stop the live copy of %1$s",
+    "ctx": "biometric prompt reason; %1$s = app name",
+    "args": 1
+  },
+  "app_sync_bad_order": {
+    "en": "These servers can't be named in a sync order. Pick two to eight of them.",
+    "ctx": "AppSyncViewModel: the server list can't go in an order"
+  },
+  "app_sync_server_missing": {
+    "en": "This phone has no session on %1$s, so it couldn't send the order there.",
+    "ctx": "AppSyncViewModel; %1$s = server names",
+    "args": 1
+  },
+  "app_sync_some_failed": {
+    "en": "Some servers refused the order. Each one's reason is on its row.",
+    "ctx": "AppSyncViewModel"
+  },
+  "app_sync_needs_update": {
+    "en": "This server needs an update for live copies.",
+    "ctx": "AppSyncViewModel: a server from before sync"
+  },
+  "app_sync_needs_two": {
+    "en": "Put this app on at least two servers first (Runs on).",
+    "ctx": "AppSyncViewModel"
+  },
+  "app_sync_needs_own_database": {
+    "en": "This app keeps its data in the server's shared database: give it its own database first.",
+    "ctx": "server's 409 sync-needs-own-database"
+  },
+  "app_sync_role_serving": {
+    "en": "Serving",
+    "ctx": "AppSyncSection.kt pill: the primary"
+  },
+  "app_sync_role_live_copy": {
+    "en": "Live copy",
+    "ctx": "AppSyncSection.kt pill: a ready standby"
+  },
+  "app_sync_role_copying": {
+    "en": "Copying…",
+    "ctx": "AppSyncSection.kt pill: a standby cloning"
+  },
+  "app_sync_role_switching": {
+    "en": "Switching over…",
+    "ctx": "AppSyncSection.kt pill: a server stepping down"
+  },
+  "app_sync_role_off": {
+    "en": "Off",
+    "ctx": "AppSyncSection.kt pill"
+  },
+  "dns_row_title": {
+    "en": "Custom domain",
+    "ctx": "ServiceDetailScreen row to the custom-domain wizard"
+  },
+  "dns_row_subtitle": {
+    "en": "Use your own domain for this app.",
+    "ctx": "ServiceDetailScreen row subtitle"
+  },
+  "dns_title": {
+    "en": "Custom domain",
+    "ctx": "CustomDomainWizardScreen title"
+  },
+  "dns_intro": {
+    "en": "Your domain's www name will point to %1$s, so it follows the app to whichever server runs it.",
+    "ctx": "wizard intro; %1$s = the app's main name",
+    "args": 1
+  },
+  "dns_domain_label": {
+    "en": "Your domain",
+    "ctx": "wizard field label"
+  },
+  "dns_domain_placeholder": {
+    "en": "example.com",
+    "ctx": "wizard field placeholder (an example domain)"
+  },
+  "dns_apex_header": {
+    "en": "The bare domain (without www)",
+    "ctx": "wizard group header"
+  },
+  "dns_apex_forward": {
+    "en": "My registrar forwards it to www",
+    "ctx": "wizard choice"
+  },
+  "dns_apex_forward_note": {
+    "en": "Most registrars offer URL forwarding. Nothing else changes at the bare domain.",
+    "ctx": "wizard choice note"
+  },
+  "dns_apex_relay": {
+    "en": "Point it at Flagship",
+    "ctx": "wizard choice"
+  },
+  "dns_apex_relay_note": {
+    "en": "A and AAAA records to Flagship's relay; your server answers with a redirect to www.",
+    "ctx": "wizard choice note"
+  },
+  "dns_records_header": {
+    "en": "Records to add at your DNS host",
+    "ctx": "wizard group header"
+  },
+  "dns_forward_instruction": {
+    "en": "At your registrar, forward %1$s to https://%2$s.",
+    "ctx": "wizard; %1$s = domain, %2$s = www name",
+    "args": 2
+  },
+  "dns_auto_header": {
+    "en": "Set it up for me",
+    "ctx": "wizard group header"
+  },
+  "dns_auto_body": {
+    "en": "If Cloudflare hosts your DNS, paste an API token that can edit DNS for this domain's zone only. This phone sends it to Cloudflare and nowhere else, and forgets it when you leave this screen.",
+    "ctx": "wizard Cloudflare explanation"
+  },
+  "dns_token_label": {
+    "en": "Cloudflare API token",
+    "ctx": "wizard field label"
+  },
+  "dns_check": {
+    "en": "Check my DNS",
+    "ctx": "wizard button"
+  },
+  "dns_apply": {
+    "en": "Apply",
+    "ctx": "wizard button"
+  },
+  "dns_auto_done": {
+    "en": "Cloudflare has every record. Nothing left to change.",
+    "ctx": "wizard: Cloudflare has every record"
+  },
+  "dns_diff_add": {
+    "en": "Add: %1$s",
+    "ctx": "wizard diff line; %1$s = a record",
+    "args": 1
+  },
+  "dns_diff_change": {
+    "en": "Change: %1$s (now %2$s)",
+    "ctx": "wizard diff line; %1$s = new record, %2$s = current value",
+    "args": 2
+  },
+  "dns_conflicts_header": {
+    "en": "Fix these first",
+    "ctx": "wizard"
+  },
+  "dns_conflict_www_other": {
+    "en": "%1$s already has a %2$s record (%3$s). Remove it at Cloudflare, then check again.",
+    "ctx": "wizard conflict; %1$s = name, %2$s = record type, %3$s = value",
+    "args": 3
+  },
+  "dns_conflict_www_elsewhere": {
+    "en": "%1$s points to %2$s. If you no longer use that, remove the record at Cloudflare, then check again.",
+    "ctx": "wizard conflict; %1$s = name, %2$s = target",
+    "args": 2
+  },
+  "dns_conflict_apex_address": {
+    "en": "%1$s has an address that isn't Flagship's (%2$s). Remove it at Cloudflare, or choose registrar forwarding.",
+    "ctx": "wizard conflict; %1$s = name, %2$s = address",
+    "args": 2
+  },
+  "dns_conflict_apex_cname": {
+    "en": "%1$s has a CNAME record (%2$s). Remove it at Cloudflare, or choose registrar forwarding.",
+    "ctx": "wizard conflict; %1$s = name, %2$s = target",
+    "args": 2
+  },
+  "dns_conflict_caa": {
+    "en": "%1$s has a CAA record (%2$s) that may block the certificate. Allow letsencrypt.org in it, or remove it.",
+    "ctx": "wizard conflict; %1$s = name, %2$s = CAA value",
+    "args": 2
+  },
+  "dns_cloudflare_said": {
+    "en": "Cloudflare said: %1$s",
+    "ctx": "wizard; %1$s = Cloudflare's own error text",
+    "args": 1
+  },
+  "dns_cloudflare_unexpected": {
+    "en": "Cloudflare's answer couldn't be read (%1$s). Nothing more was changed.",
+    "ctx": "wizard; %1$s = detail",
+    "args": 1
+  },
+  "dns_cloudflare_unreachable": {
+    "en": "Couldn't reach Cloudflare. Check your connection and try again.",
+    "ctx": "wizard"
+  },
+  "dns_zone_not_found": {
+    "en": "This token can't see a zone for %1$s. Make sure it is for the right zone and can read and edit DNS.",
+    "ctx": "wizard; %1$s = domain",
+    "args": 1
+  },
+  "dns_problem_invalid": {
+    "en": "That isn't a domain name. Type it like example.com.",
+    "ctx": "wizard domain refusal"
+  },
+  "dns_problem_www": {
+    "en": "Type the domain without www (example.com).",
+    "ctx": "wizard domain refusal"
+  },
+  "dns_problem_public_suffix": {
+    "en": "That's a public suffix, not a domain you can own. Add your name in front of it.",
+    "ctx": "wizard domain refusal"
+  },
+  "dns_problem_own_zone": {
+    "en": "That's one of Flagship's own domains.",
+    "ctx": "wizard domain refusal"
+  },
+  "dns_problem_target": {
+    "en": "This app's address couldn't be read. Go back and open this screen again.",
+    "ctx": "wizard refusal"
+  },
+  "dns_problem_relay": {
+    "en": "Flagship's relay addresses couldn't be loaded. Choose registrar forwarding, or try again later.",
+    "ctx": "wizard refusal"
+  },
+  "dns_save_note": {
+    "en": "Once the records are in place, Flagship checks them and turns the domain on. Custom domains are part of Pro (one) and Pro Max (unlimited).",
+    "ctx": "wizard: recording the domain with .com"
+  },
+  "dns_save": {
+    "en": "Use %1$s for this app",
+    "ctx": "wizard button; %1$s = domain",
+    "args": 1
+  },
+  "dns_saved": {
+    "en": "Flagship has this domain and checks its records. It turns on once they are in place.",
+    "ctx": "wizard: the domain is recorded"
+  },
+  "dns_admin_only": {
+    "en": "Only an admin device of this account can attach a domain.",
+    "ctx": "wizard note on a non-admin device"
+  },
+  "dns_buy_header": {
+    "en": "Buy a domain",
+    "ctx": "wizard group header"
+  },
+  "dns_buy_body": {
+    "en": "Flagship doesn't sell domains. Any registrar works; here are a few.",
+    "ctx": "wizard"
+  },
+  "dns_ok": {
+    "en": "OK",
+    "ctx": "wizard dialog dismiss"
+  },
+  "dns_wait": {
+    "en": "You can change the domain again in %1$s.",
+    "ctx": "wizard: .com cooldown; %1$s = M:SS",
+    "args": 1
   }
 }

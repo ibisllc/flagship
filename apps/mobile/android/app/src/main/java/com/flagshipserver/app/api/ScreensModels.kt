@@ -47,6 +47,10 @@ data class AppSummary(
     val accessMode: String? = null,
     /** The app's name on a row for a copy still underway (no manifest yet). */
     val name: String? = null,
+    /** The manifest asks to keep a live copy on the account's other servers
+     *  (`data.sync: "standby"`, docs/app-sync-and-failover.md §3); only the
+     *  owner's signed order turns it on. */
+    val syncRequested: Boolean = false,
 )
 
 /** `activity: {kind}`: "deploying" | "copying" | "editing". */
@@ -88,6 +92,40 @@ data class ServerOrderDeliveryResponse(
     val ok: Boolean = false,
     val adopted: Boolean = false,
     val heldIssuedAt: Long = 0,
+)
+
+/** The owner's order to keep an app's data live on several servers
+ *  (docs/app-sync-and-failover.md §3), as [com.flagshipserver.app.core.AppSync] signs it. */
+@Serializable
+data class AppSyncOrderBody(
+    val serviceId: String,
+    val enabled: Boolean,
+    val servers: List<String>,
+    val issuedAt: Long,
+)
+
+/** `POST /api/screens/app-sync/order`, sent to every server the order names. */
+@Serializable
+data class AppSyncOrderRequest(
+    val order: AppSyncOrderBody,
+    /** Ed25519 over the canonical bytes, 128 hex. */
+    val signature: String,
+)
+
+/** One server's view of an app's sync (`GET /api/screens/app-sync/status/<id>`). */
+@Serializable
+data class AppSyncStatus(
+    val serviceId: String,
+    val enabled: Boolean = false,
+    val servers: List<String> = emptyList(),
+    val orderIssuedAt: Long = 0,
+    /** "off" | "primary" | "standby" | "cloning" | "demoting". */
+    val role: String = "off",
+    val term: Long = 0,
+    val primary: String? = null,
+    val cloned: Boolean = false,
+    val lastError: String? = null,
+    val changedAt: Long = 0,
 )
 
 /** 202 from the copy endpoint. */

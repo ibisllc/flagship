@@ -18,6 +18,7 @@ import com.flagshipserver.app.core.LocalDeepLinker
 import com.flagshipserver.app.ui.screens.AccessListScreen
 import com.flagshipserver.app.ui.screens.AppDatabaseScreen
 import com.flagshipserver.app.ui.screens.AppDbQueryScreen
+import com.flagshipserver.app.ui.screens.CustomDomainWizardScreen
 import com.flagshipserver.app.ui.screens.AppDbTableScreen
 import com.flagshipserver.app.ui.screens.ServiceDetailScreen
 import com.flagshipserver.app.ui.screens.accessListRoute
@@ -267,6 +268,14 @@ fun ServicesTab() {
             val id = entry.arguments?.getString("serviceId") ?: return@composable
             PodScoped(nav, placement, entry, creation = false) {
                 EditServiceScreen(nav, serviceId = id)
+            }
+        }
+        // The custom-domain wizard (docs/app-sync-and-failover.md §6a).
+        composable("custom-domain/{serviceId}/{target}") { entry ->
+            val id = entry.arguments?.getString("serviceId") ?: return@composable
+            val target = entry.arguments?.getString("target") ?: return@composable
+            PodScoped(nav, placement, entry, creation = false) {
+                CustomDomainWizardScreen(nav, serviceId = id, appTarget = target)
             }
         }
         composable("edit/key/{serviceId}") { entry ->

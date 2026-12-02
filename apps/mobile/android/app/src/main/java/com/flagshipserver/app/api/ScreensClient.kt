@@ -460,6 +460,19 @@ interface ScreensClient {
     suspend fun serviceCopy(req: AppCopyRequest): AppCopyResponse =
         throw ScreensError.NotImplemented("copies")
 
+    /** `POST /api/screens/app-sync/order` (docs/app-sync-and-failover.md §3):
+     *  the owner's signed order, sent to every server it names. 200 the
+     *  server's [AppSyncStatus]; 402 `sync-plan`; 409 `sync-needs-own-database`,
+     *  not installed here, or a newer order in place; 403 bad signature, stale,
+     *  or not naming this server. A box from before sync answers 404. */
+    suspend fun appSyncOrder(req: AppSyncOrderRequest): AppSyncStatus =
+        throw ScreensError.NotImplemented("app-sync")
+
+    /** `GET /api/screens/app-sync/status/<serviceId>`: null (404) when this
+     *  server doesn't sync the app, or has no sync at all. */
+    suspend fun appSyncStatus(serviceId: String): AppSyncStatus? =
+        throw ScreensError.NotImplemented("app-sync")
+
     // "Backup/clone server": the two files of a backup, the data file downloaded
     // in chunks; and the restore of one onto a server waiting for it.
     suspend fun serverArchiveStart(req: ServerArchiveStartRequest): Unit =

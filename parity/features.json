@@ -669,6 +669,54 @@
       }
     },
     {
+      "id": "app-sync",
+      "title": "Live app sync on an app's page (docs/app-sync-and-failover.md §3, §7): \"Keep running if a server goes down\" on/off, the servers that have the app (at least two, preferred primary first), the plan line, one signed flagship/app-sync/v1 sent to every named server with each server's answer, per-server Serving / Live copy / Copying… or its error; a manifest's syncRequested shows a prompt that opens the switch",
+      "ref": "android",
+      "surfaces": {
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AppSync.kt",
+              "flagship/app-sync/v1"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/AppSyncViewModel.kt",
+              "suspend fun turnOn"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/AppSyncSection.kt",
+              "app-sync-requested"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "custom-domain-dns",
+      "title": "Custom-domain wizard with DNS automation (docs/app-sync-and-failover.md §6, §6a): dnsPlan/dnsDiff (shared vectors test-vectors/dns-plan), www CNAME to the app's main name, the bare domain by registrar forwarding or A/AAAA to the relay; copyable records for any DNS host; Set it up for me with a pasted Cloudflare token (memory only, sent only to api.cloudflare.com), the diff before Apply, conflicts as things to fix, read back after; Buy a domain as plain registrar links",
+      "ref": "android",
+      "surfaces": {
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DnsPlan.kt",
+              "fun diff\\(plan: Plan"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DnsCloudflare.kt",
+              "suspend fun applyDiff"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/CustomDomainWizardScreen.kt",
+              "fun CustomDomainWizardScreen"
+            ]
+          ]
+        }
+      }
+    },
+    {
       "id": "app-api-keys",
       "title": "App page: API keys (app-api-key/v1)",
       "ref": "ios",

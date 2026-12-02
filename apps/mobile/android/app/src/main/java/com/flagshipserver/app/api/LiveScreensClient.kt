@@ -645,6 +645,17 @@ class LiveScreensClient(
     override suspend fun serviceCopies(): AppCopiesResponse =
         request("/api/screens/services/copies", AppCopiesResponse.serializer())
 
+    override suspend fun appSyncOrder(req: AppSyncOrderRequest): AppSyncStatus {
+        val body = json.encodeToString(AppSyncOrderRequest.serializer(), req).toByteArray()
+        return request("/api/screens/app-sync/order", AppSyncStatus.serializer(), "POST", body)
+    }
+
+    override suspend fun appSyncStatus(serviceId: String): AppSyncStatus? = try {
+        request("/api/screens/app-sync/status/${segment(serviceId)}", AppSyncStatus.serializer())
+    } catch (e: ScreensError.Http) {
+        if (e.status == 404 && e.boxError() == "not synced") null else throw e
+    }
+
     override suspend fun serverArchiveStart(req: ServerArchiveStartRequest) {
         val body = json.encodeToString(ServerArchiveStartRequest.serializer(), req).toByteArray()
         request<Unit>("/api/screens/server-archive/start", null, "POST", body, readTimeoutSeconds = 30)
