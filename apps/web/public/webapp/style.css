@@ -573,6 +573,8 @@ section h3 {
   word-break: break-all;
   font-feature-settings: "tnum", "zero";
 }
+/* A sentence in a value slot (an Activity title) wraps between words; only an over-long token breaks. */
+.row .value.prose { word-break: normal; overflow-wrap: anywhere; }
 
 /* ── Buttons ──────────────────────────────────────────────────────────
  * The site's buttons: square-cornered (4px), 44px tall, and — when the
@@ -3719,9 +3721,14 @@ button.vp-swatch[aria-checked="true"] { border: 2.5px solid var(--ink); }
 
 /* A custom domain's DNS records (lib/customDomainDns.js): type, name, value, copy, one row each. */
 .dns-records { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
-.dns-record { display: grid; grid-template-columns: 4.5em minmax(3em, 6em) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; }
-.dns-record .dns-value { overflow-wrap: anywhere; font-size: 13px; }
-.dns-record .dns-name { overflow-wrap: anywhere; }
+/* Type, name and copy on one line, the value on its own full-width line: a host name stays readable at phone width. */
+.dns-record { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) auto; grid-template-areas: "type name copy" "value value value"; column-gap: var(--space-2); row-gap: 2px; align-items: center; }
+.dns-record .dns-type { grid-area: type; }
+.dns-record .dns-name { grid-area: name; overflow-wrap: anywhere; }
+.dns-record .dns-value { grid-area: value; overflow-wrap: anywhere; font-size: 13px; }
+.dns-record > button { grid-area: copy; }
+.dns-record.dns-head { grid-template-areas: none; grid-template-columns: 4.5em minmax(0, 1fr); }
+.dns-record.dns-head span:nth-child(n + 3) { display: none; }
 /* The key-file sign-in's drop zone: one large target that takes a dropped file or opens the file picker. */
 .drop-zone {
   display: flex;

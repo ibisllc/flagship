@@ -318,7 +318,7 @@ export async function renderActivity() {
       : `
         <div class="card">
           <div class="row">
-            <span class="value">${tr("Post-recovery report")}</span>
+            <span class="value prose">${tr("Post-recovery report")}</span>
             <span class="pill">${escapeHtml(recovery.status ?? "snapshot")}</span>
           </div>
           <p class="note small">
@@ -339,7 +339,7 @@ export async function renderActivity() {
       : rows.map((r, i) => `
         <div class="card${r.ok ? "" : " warning"}${r.fqdn ? " is-clickable" : ""}"${r.fqdn ? ` role="button" tabindex="0" data-feed-server="${i}" title="${escapeHtml(tr("Opens the server"))}"` : ""}>
           <div class="row">
-            <span class="value"><span aria-hidden="true">${escapeHtml(r.icon)}</span> ${escapeHtml(r.title)}</span>
+            <span class="value prose"><span aria-hidden="true">${escapeHtml(r.icon)}</span> ${escapeHtml(r.title)}</span>
             <span class="pill">${escapeHtml(fmtDate(r.at))}</span>
           </div>
           ${r.server ? `<p class="note small">${escapeHtml(r.server)}</p>` : ""}

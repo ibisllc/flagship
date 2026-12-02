@@ -22,7 +22,7 @@ import { tr } from "./i18n.js";
 
 export const TAG_APP_SYNC = "flagship/app-sync/v1";
 
-export const SYNC_TITLE = tr("Keep running if a server goes down");
+export const SYNC_TITLE = tr("Live sync");
 export const SYNC_SWITCH = tr("Keep this app's data on every server");
 export const SYNC_RULE = tr("The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.");
 export const SYNC_PLAN_LINE = tr("Part of Pro (one app) and Pro Max (every app).");
@@ -232,7 +232,7 @@ export function appSyncHtml({ status = [], sw = { on: false, source: "none", blo
   return `
       <h2 class="mt-4" id="sd-sync-title">${escapeHtml(SYNC_TITLE)}</h2>
       <div class="card" id="sd-sync-card">
-        <p class="faint-sm">${escapeHtml(SYNC_PLAN_LINE)}</p>
+        ${sw.on ? "" : `<p class="faint-sm">${escapeHtml(SYNC_PLAN_LINE)}</p>`}
         ${readOnly ? `<p class="faint-sm">${escapeHtml(companion ? SYNC_COMPANION : SYNC_ADMIN_ONLY)}</p>` : ""}
         ${body}
         ${errors.map((e) => `<p class="err-text mt-2" data-sync-error>${escapeHtml(e)}</p>`).join("")}

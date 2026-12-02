@@ -4347,5 +4347,6 @@
   "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "Al terminar, la clave de identidad de la cuenta cambia, se avisa a tus otros dispositivos y tus servidores cierran sus sesiones de navegador.",
   "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "Los dominios personalizados vienen con <a href=\"{0}\">Pro</a> (uno) y Pro Max (ilimitados). Para añadir uno, primero apunta con un registro CNAME desde él a",
   "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">Ver Pro</a>",
-  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Los dominios propios vienen con <a href=\"{0}\">Pro</a> (uno) y Pro Max (ilimitados). La dirección www del dominio apunta al nombre propio de esta app, así que la sigue a cualquier servidor que la sirva."
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Los dominios propios vienen con <a href=\"{0}\">Pro</a> (uno) y Pro Max (ilimitados). La dirección www del dominio apunta al nombre propio de esta app, así que la sigue a cualquier servidor que la sirva.",
+  "Live sync": "Sincronización en vivo"
 }
