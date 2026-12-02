@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.GppMaybe
@@ -166,7 +167,23 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
             pagePodId = { pagePodState.value?.podId },
         )
     }
+    // Live sync (docs/app-sync-and-failover.md): asked of the servers that have the app.
+    val syncVm = remember(serviceId, podClients, client) {
+        com.flagshipserver.app.viewmodels.AppSyncViewModel(
+            serviceId = serviceId,
+            appName = com.flagshipserver.app.api.AppDisplayName.fromServiceId(serviceId),
+            installed = {
+                placementVm.rows.value
+                    .filter { it.presence is com.flagshipserver.app.viewmodels.AppPlacementViewModel.Presence.Has }
+                    .map { it.pod }
+            },
+            clientFor = { pod -> podClients.screens(pod) ?: client.takeIf { pod.podId == pagePodState.value?.podId } },
+        )
+    }
     val placementRows by placementVm.rows.collectAsState()
+    LaunchedEffect(syncVm, placementRows.map { it.pod.podId to (it.presence is com.flagshipserver.app.viewmodels.AppPlacementViewModel.Presence.Has) }) {
+        syncVm.load()
+    }
     val placementMessage by placementVm.message.collectAsState()
     var confirmRemoveFrom by remember { mutableStateOf<com.flagshipserver.app.viewmodels.AppPlacementViewModel.Row?>(null) }
     LaunchedEffect(placementVm, pods.map { it.podId to it.status }) { placementVm.load() }
@@ -343,6 +360,13 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
                     onDismissMessage = { placementVm.dismissMessage() },
                 )
 
+                AppSyncSection(
+                    vm = syncVm,
+                    syncRequested = resp.app.syncRequested,
+                    canChange = adminDevice && !appState.isRestrictedDevice(),
+                    readOnlyNote = stringResource(R.string.app_sync_admin_only),
+                )
+
                 // Web domains (Replace + custom domain).
                 val selectedPods = placementRows.filter { it.presence is com.flagshipserver.app.viewmodels.AppPlacementViewModel.Presence.Has }.map { it.pod }
                 WebDomainsSection(
@@ -363,11 +387,18 @@ fun ServiceDetailScreen(nav: NavController, serviceId: String) {
                 BrowserAccessSection(serviceId = serviceId, manifest = resp.manifest, appName = resp.app.displayName)
 
                 Spacer(Modifier.height(FS.space.s3))
-                SetCustomDomainSection(
-                    rootDomain = com.flagshipserver.app.core.Endpoints.userZoneHost(appState.currentUser.value ?: "you"),
-                    cooldownUntilMs = renameVm.customDomainCooldownUntilMs.collectAsState().value,
-                    onSubmit = { draft -> scope.launch { renameVm.submitCustomDomain(draft) } },
-                )
+                FSGroup {
+                    val target = appLinks?.canonicalUrl?.let { android.net.Uri.parse(it).host }
+                        ?: "${appLinks?.displayLabel ?: resp.app.urlLabel}.${appState.currentUser.value ?: "you"}.${com.flagshipserver.app.core.Endpoints.dataApex}"
+                    FSRow(
+                        title = stringResource(R.string.dns_row_title),
+                        subtitle = stringResource(R.string.dns_row_subtitle),
+                        icon = Icons.Outlined.Language,
+                        iconTint = FS.colors.accent,
+                        onClick = { nav.navigate("custom-domain/$serviceId/${android.net.Uri.encode(target)}") },
+                        modifier = Modifier.semantics { testTag = "service-detail-custom-domain" },
+                    )
+                }
                 appState.currentUser.collectAsState().value?.let { user ->
                     DirectLinkShareGroup(username = user, slug = resp.app.slug, creator = resp.app.creator, relayUrl = appLinks?.canonicalUrl)
                 }
@@ -976,74 +1007,6 @@ private fun WebDomainsSection(
             }
         }
     }
-}
-
-/** SET CUSTOM DOMAIN — section label + right-floated M:SS countdown while
- *  cooling, input + Add (disabled during the 300s on-device cooldown), and
- *  the CNAME guidance line. The decoupled request / apex→www /
- *  destructive-replace logic lives in the VM (submitCustomDomain). */
-@Composable
-private fun SetCustomDomainSection(
-    rootDomain: String,
-    cooldownUntilMs: Long?,
-    onSubmit: (String) -> Unit,
-) {
-    var draft by remember { mutableStateOf("") }
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(cooldownUntilMs) {
-        while (cooldownUntilMs != null && cooldownUntilMs > System.currentTimeMillis()) {
-            nowMs = System.currentTimeMillis()
-            delay(1000)
-        }
-        nowMs = System.currentTimeMillis()
-    }
-    val remainingMs = (cooldownUntilMs ?: 0L) - nowMs
-    val cooling = remainingMs > 0
-    FSCard(padding = PaddingValues(FS.space.s4)) {
-        Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                UrlGroupLabel(stringResource(R.string.set_custom_domain))
-                Spacer(Modifier.weight(1f))
-                if (cooling) {
-                    Text(
-                        text = cooldownLabel(remainingMs),
-                        color = FS.colors.textMuted,
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp),
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    label = { Text("www.mydomain.com") },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.padding(start = FS.space.s2))
-                FSGhostButton(
-                    label = stringResource(R.string.add),
-                    enabled = !cooling,
-                    onClick = {
-                        val v = draft
-                        draft = ""
-                        onSubmit(v)
-                    },
-                )
-            }
-            Text(
-                text = fsString(R.string.custom_domains_come_with_pro_one, rootDomain),
-                color = FS.colors.textMuted,
-                style = TextStyle(fontSize = 11.sp),
-            )
-        }
-    }
-}
-
-/** M:SS — ceil seconds, matching the iOS cooldownLabel + the webapp. */
-private fun cooldownLabel(remainingMs: Long): String {
-    val s = ((remainingMs + 999) / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
 }
 
 /** One-at-a-time alert mirroring the iOS .alert(presenting:). A confirm+Cancel
