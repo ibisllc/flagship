@@ -126,9 +126,16 @@ export interface ArchiveBuildDeps {
   wasiModules?: { read(digest: string): Promise<Buffer> } | null;
   /** Scratch folder; one app's files at a time. */
   workDir: string;
+  /**
+   * Live sync: this server holds only a copy of the app (appSync/service.ts `holdStopped`). Its data is in the main
+   * server's backup, and a copy can't be dumped under this server's names, so the backup leaves it out and says why.
+   */
+  liveCopy?: (serviceId: string) => boolean;
   now?: () => number;
   log?: (m: string) => void;
 }
+
+export const LIVE_COPY_REASON = "This server holds a live copy of the app: its data is in the backup of the server that runs it.";
 
 export interface ArchiveBuildResult {
   /** The data file's size and SHA-256. */
@@ -147,6 +154,10 @@ async function planApps(deps: ArchiveBuildDeps): Promise<{
   const take: Array<{ app: InstalledService; rebuild: ArchiveRebuild }> = [];
   const left: Array<{ serviceId: string; name: string; reason: string }> = [];
   for (const app of deps.apps()) {
+    if (deps.liveCopy?.(app.serviceId)) {
+      left.push({ serviceId: app.serviceId, name: appName(app), reason: LIVE_COPY_REASON });
+      continue;
+    }
     const hasSource = deps.sourceDir ? (await readServiceSource(deps.sourceDir, app.serviceId)).ok : false;
     // A WASI app carries its exact module: what comes back is the code the owner approved.
     if (app.app?.wasi?.digest) take.push({ app, rebuild: "module" });
@@ -203,7 +214,7 @@ export interface ArchiveSizeEstimate {
  * JSON). Null when the box can't size something: the caller falls back to
  * watching the disk while it works.
  */
-export async function estimateServerArchive(deps: Pick<ArchiveBuildDeps, "apps" | "ops" | "sourceDir" | "log">): Promise<ArchiveSizeEstimate | null> {
+export async function estimateServerArchive(deps: Pick<ArchiveBuildDeps, "apps" | "ops" | "sourceDir" | "log" | "liveCopy">): Promise<ArchiveSizeEstimate | null> {
   const perApp = await measureAppArchiveBytes(deps);
   if (!perApp) return null;
   let archiveBytes = 64 * 1024;
@@ -230,12 +241,13 @@ export interface AppArchiveBytes {
  * tree), by service id: the size the backup policy's limit counts. Null when
  * the box can't size something.
  */
-export async function measureAppArchiveBytes(deps: Pick<ArchiveBuildDeps, "apps" | "ops" | "sourceDir" | "log">): Promise<Map<string, AppArchiveBytes> | null> {
+export async function measureAppArchiveBytes(deps: Pick<ArchiveBuildDeps, "apps" | "ops" | "sourceDir" | "log" | "liveCopy">): Promise<Map<string, AppArchiveBytes> | null> {
   const ops = deps.ops;
   if (!ops.databaseBytes || !ops.filesBytes) return null;
   const out = new Map<string, AppArchiveBytes>();
   try {
     for (const app of deps.apps()) {
+      if (deps.liveCopy?.(app.serviceId)) continue;
       let postgresBytes = 0;
       for (const cred of Object.values(app.data?.postgres ?? {})) postgresBytes += await ops.databaseBytes(cred);
       const filesBytes = app.data?.files ? await ops.filesBytes(app.data.files.volume) : 0;

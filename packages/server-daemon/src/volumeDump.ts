@@ -236,6 +236,8 @@ export interface VolumeDumpConfig {
   helperImage?: string;
   /** The apps' own database instances; absent ⇒ none are dumped or reloaded. */
   dedicated?: DedicatedDumpSource | null;
+  /** Leave out an app's own instance (a live-sync copy, by instance key). */
+  skipDedicated?: (key: string) => boolean;
   /** Restrict to a subset of stores (default: all three, files only without creds). */
   only?: ReadonlyArray<StoreName>;
   onLog?: (m: string) => void;
@@ -353,7 +355,8 @@ async function dumpPostgres(cfg: VolumeDumpConfig, outPath: string): Promise<voi
 
 async function dumpDedicated(cfg: VolumeDumpConfig, outDir: string): Promise<void> {
   await mkdir(outDir, { recursive: true, mode: 0o700 });
-  const logins = await cfg.dedicated!.backupLogins();
+  // A live-sync copy (appSync) holds the main server's logins and is in that server's dump: left out here.
+  const logins = (await cfg.dedicated!.backupLogins()).filter((l) => !cfg.skipDedicated?.(l.key));
   const failures: string[] = [];
   const keep = new Set<string>();
   for (const l of logins) {

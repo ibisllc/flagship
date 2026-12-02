@@ -3109,6 +3109,7 @@ async function main(): Promise<void> {
             runner: realVolumeDumpRunner,
             creds,
             dedicated: runtime.appRuntimes.dedicated,
+            skipDedicated: (key: string) => appSyncRef.current?.holdStoppedInstance(key) ?? false,
             onLog: (m) => console.log(`[migration] ${m}`),
           });
           if (!rep.ok) {
@@ -4884,6 +4885,7 @@ async function wireRuntimeSurfaces(deps: {
       build: {
         serverFqdn: env.serverFqdn,
         apps: () => platform.list(),
+        liveCopy: (id) => appSyncRef.current?.holdStopped(id) ?? false,
         containerName: (id) => `flagship-${id}`,
         ops,
         envStore: runtime.envStore,

@@ -35,6 +35,7 @@ import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse, UpgradeRequest } from "../runtime.js";
 import type { AppDataCredentials } from "../dataLayer/provisioner.js";
 import { createSyncManager, type AppSyncState, type PeerView, type SyncOps, type SyncSwitch } from "./manager.js";
+import { dedicatedKey } from "../dataLayer/dedicated.js";
 import { createPgSyncOps, parsePairInfo, type LocalStore, type PairInfo, type StandbyGrant } from "./postgresOps.js";
 import { afterRound, archiveArgs, manifestArgs, parseManifest, parseManifestJson, parsePathsBody, pathsBody, planRound, removeArgs, unpackArgs, type FilesManifest } from "./filesMirror.js";
 import { acceptStreamUpgrade, openStreamListener } from "./tunnel.js";
@@ -531,6 +532,15 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     holdStopped: (serviceId: string) => {
       const s = manager.states.get(serviceId);
       return !!s && (s.role === "standby" || s.role === "cloning" || s.role === "demoting");
+    },
+    /** The same, by the app's own database instance key (the whole-server dump's view). */
+    holdStoppedInstance: (key: string) => {
+      for (const s of manager.states.values()) {
+        if (s.role !== "standby" && s.role !== "cloning" && s.role !== "demoting") continue;
+        const id = parseServiceId(s.serviceId);
+        if (id && dedicatedKey(id.creator, id.slug) === key) return true;
+      }
+      return false;
     },
     isScreensPath: (path: string) => path === APP_SYNC_SCREENS_PREFIX || path.startsWith(`${APP_SYNC_SCREENS_PREFIX}/`),
     manager,
