@@ -682,11 +682,11 @@
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/AppSyncViewModel.kt",
-              "suspend fun turnOn"
+              "suspend fun setOn"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/AppSyncSection.kt",
-              "app-sync-requested"
+              "app-sync-from-app"
             ]
           ]
         },
