@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { adoptLocalNamesSql, dropStandbysSql, hbaLine, parsePairInfo, primarySettingsSql, standbyGrantSql } from "../../src/appSync/postgresOps.js";
+
+const pw = "A".repeat(24);
+describe("app sync SQL builders", () => {
+  it("builds a standby's grant", () => {
+    const sql = standbyGrantSql({ role: "flagship_repl_ab", slot: "flagship_slot_ab", password: pw }).join("\n");
+    expect(sql).toContain(`ALTER ROLE "flagship_repl_ab" WITH REPLICATION LOGIN PASSWORD '${pw}'`);
+    expect(sql).toContain("pg_create_physical_replication_slot('flagship_slot_ab')");
+  });
+  it("refuses names and passwords outside the generated shapes", () => {
+    expect(() => standbyGrantSql({ role: "x'; drop", slot: "s", password: pw })).toThrow();
+    expect(() => standbyGrantSql({ role: "flagship_repl_a", slot: "s'", password: pw })).toThrow();
+    expect(() => standbyGrantSql({ role: "flagship_repl_a", slot: "s", password: "short" })).toThrow();
+    expect(() => standbyGrantSql({ role: "flagship_repl_a", slot: "s", password: "a'".repeat(10) })).toThrow();
+    expect(() => hbaLine("a b")).toThrow();
+    expect(() => dropStandbysSql(["ok", "Bad"], [])).toThrow();
+    expect(() => adoptLocalNamesSql({ fromDb: "a", toDb: "b\"", fromRole: "r", toRole: "r", appPassword: pw, adminPassword: pw })).toThrow();
+    expect(() => primarySettingsSql(10)).toThrow();
+  });
+  it("only renames what differs, and always resets the passwords and the standby settings", () => {
+    const sql = adoptLocalNamesSql({ fromDb: "d", toDb: "d", fromRole: "r1", toRole: "r2", appPassword: pw, adminPassword: pw });
+    expect(sql.some((s) => s.includes("ALTER DATABASE"))).toBe(false);
+    expect(sql).toContain('ALTER ROLE "r1" RENAME TO "r2"');
+    expect(sql).toContain("ALTER SYSTEM RESET primary_conninfo");
+  });
+  it("keeps no roles or slots when the order names no standby", () => {
+    expect(dropStandbysSql([], []).join("\n")).toContain("NOT IN ('')");
+  });
+  it("parses a pairing only in the generated shapes", () => {
+    const ok = { role: "flagship_repl_a", slot: "flagship_slot_a", password: pw, adminPassword: pw, db: "db_x", appRole: "role_x" };
+    expect(parsePairInfo(ok)).toEqual(ok);
+    expect(parsePairInfo({ ...ok, db: "x;y" })).toBeNull();
+    expect(parsePairInfo({ ...ok, adminPassword: 5 })).toBeNull();
+  });
+});
