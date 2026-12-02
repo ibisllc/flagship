@@ -220,11 +220,10 @@ RELAY_MESH = "on"
 # Scripted gym runs come from one address; scale the rate limits so a run
 # doesn't trip budgets sized for one person (apps/com/src/rateLimit.ts).
 RATE_LIMIT_SCALE = "10"
-# Anycast IPs of the gym Fly app's SNI passthrough listener. PLACEHOLDERS —
-# fill in after `flyctl ips allocate-v4/-v6 -a flagship-services-gym`
-# (see the runbook). The Worker writes A/AAAA for each registered
-# `<server>.<user>.gym.flagship.services` pointing at these.
-SERVICES_PASSTHROUGH_IPV4 = "137.66.62.214"
+# The gym Fly app's SNI passthrough addresses (zone-health, the legacy sweep, route-gc and the phones' relay list
+# read them). SERVICES_PASSTHROUGH_IPV4 is NOT here: the gym holds a dedicated IPv4 only during a run, so
+# scripts/gym-relays.sh `on` allocates one and puts it as a Worker SECRET of the same name (a var here would block
+# the secret), and `off` releases it. The IPv6 is free and stays.
 SERVICES_PASSTHROUGH_IPV6 = "2a09:8280:1::12d:5999:0"
 
 # Base-ISO + manifest vars — REUSE prod's values verbatim (the base OS is the
