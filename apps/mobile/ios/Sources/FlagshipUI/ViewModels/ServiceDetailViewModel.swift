@@ -288,6 +288,61 @@ public final class ServiceDetailViewModel {
             runsOn?.setAppName(name)
         }
         await runsOn?.load()
+        await syncAppSync(app)
+    }
+
+    // MARK: Live app sync (docs/app-sync-and-failover.md §3, §7)
+
+    /// "Keep running if a server goes down". Nil without "Runs on".
+    public private(set) var appSync: AppSyncController?
+    private var planTierLoaded = false
+
+    private func syncAppSync(_ app: FlagshipAPI.AppSummary) async {
+        guard let clients, let runsOn else {
+            appSync = nil
+            return
+        }
+        let installed = runsOn.rows.filter { $0.presence == .installed }.map(\.pod)
+        let candidates = installed.map { $0.fqdn.lowercased() }
+        let served = AppSyncController.servedFrom(canonicalUrl: appLinks.value?.canonicalUrl, candidates: candidates,
+                                                  fallback: serverDomain ?? egressServerDomain)
+        var tier: String?? = nil
+        if !planTierLoaded, let server, let user = username(), !user.isEmpty {
+            tier = .some(try? await server.accountTier(username: user))
+            planTierLoaded = true
+        }
+        if let appSync {
+            appSync.update(candidates: installed, served: served, appName: app.displayName,
+                           requested: app.syncRequested == true, planTier: tier)
+        } else {
+            let username = self.username
+            appSync = AppSyncController(
+                serviceId: serviceId, appName: app.displayName, requested: app.syncRequested == true,
+                candidates: installed, served: served, clients: clients, canChange: ordersCanChange,
+                planTier: tier ?? nil, signer: egressSigner,
+                pqSigner: { bytes, key in
+                    guard let user = username(), !user.isEmpty else { return nil }
+                    return await QuantumSafetyService.orderPqSignature(canonical: bytes, edKey: key, username: user)
+                })
+        }
+        await appSync?.load()
+    }
+
+    // MARK: Custom domain wizard (docs/app-sync-and-failover.md §6, §6a)
+
+    /// The DNS records step; its Cloudflare token lives only in its memory.
+    public let domainWizard: CustomDomainWizard
+
+    /// Point the wizard at the app's main name `<label>.<user>.<apex>`.
+    public func setDomainTarget(label: String) {
+        guard let user = username(), !user.isEmpty, !label.isEmpty else { return }
+        domainWizard.setAppTarget(Endpoints.serverFqdn(server: label, user: user))
+    }
+
+    /// The wizard's "I've added them": bind `www.<domain>` through the usual order.
+    public func useCustomDomain(_ fqdn: String, rootDomain: String) async {
+        customDomainDraft = fqdn
+        await submitCustomDomain(rootDomain: rootDomain)
     }
 
     /// Draft in the "Set custom domain" field.
@@ -371,6 +426,7 @@ public final class ServiceDetailViewModel {
         self.serverDomain = serverDomain
         self.irkSigner = irkSigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
         self.egressSigner = egressSigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
+        self.domainWizard = CustomDomainWizard(appTarget: "")
     }
 
     public func load() async {
