@@ -670,7 +670,7 @@
     },
     {
       "id": "app-sync",
-      "title": "Live app sync on an app's page (docs/app-sync-and-failover.md §3, §7): \"Keep running if a server goes down\" on/off, the servers that have the app (at least two, preferred primary first), the plan line, one signed flagship/app-sync/v1 sent to every named server with each server's answer, per-server Serving / Live copy / Copying… or its error; a manifest's syncRequested shows a prompt that opens the switch",
+      "title": "Live app sync, one switch per app (docs/app-sync-and-failover.md §2, §3, §7): \"Keep this app's data on every server\"; one signed flagship/app-sync/v1 (no server list) sent to every server with the app; status per server (Master / Live copy / Copying… / Off, last error); \"Turned on by the app's definition\" when data.sync sets it; the held-back reason (plan, shared database)",
       "ref": "android",
       "surfaces": {
         "android": {
@@ -724,7 +724,7 @@
     },
     {
       "id": "custom-domain-dns",
-      "title": "Custom-domain wizard with DNS automation (docs/app-sync-and-failover.md §6, §6a): dnsPlan/dnsDiff (shared vectors test-vectors/dns-plan), www CNAME to the app's main name, the bare domain by registrar forwarding or A/AAAA to the relay; copyable records for any DNS host; Set it up for me with a pasted Cloudflare token (memory only, sent only to api.cloudflare.com), the diff before Apply, conflicts as things to fix, read back after; Buy a domain as plain registrar links",
+      "title": "Custom-domain wizard (docs/app-sync-and-failover.md §6, §6a): dnsPlan/dnsDiff (shared vectors test-vectors/dns-plan), www CNAME to the app's main name, the bare domain by registrar forwarding or A/AAAA to the relay; the records to copy for any DNS host; after the order, \"Set it up at <host>\" opens the Domain Connect link from .com (the host signs the owner in; no DNS credential anywhere); Buy a domain as plain registrar links",
       "ref": "android",
       "surfaces": {
         "android": {
