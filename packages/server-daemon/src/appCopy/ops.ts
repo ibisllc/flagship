@@ -100,7 +100,8 @@ interface SpawnOpts {
   stdinFrom?: string;
 }
 
-async function exec(cmd: string, args: string[], o: SpawnOpts = {}): Promise<string> {
+/** Run an engine command, routed through the privileged helper where this process is unprivileged. */
+export async function exec(cmd: string, args: string[], o: SpawnOpts = {}): Promise<string> {
   const routed = await routePrivileged(cmd, args, {
     ...(o.stdinFrom ? { stdinPath: o.stdinFrom } : {}),
     ...(o.stdoutTo ? { stdoutPath: o.stdoutTo } : {}),
@@ -163,7 +164,7 @@ function localExec(cmd: string, args: string[], o: SpawnOpts): Promise<string> {
 }
 
 /** Run with stdout into `outPath` via a partial file, so a failure leaves nothing. */
-async function execToFile(cmd: string, args: string[], outPath: string, env?: Record<string, string>): Promise<void> {
+export async function execToFile(cmd: string, args: string[], outPath: string, env?: Record<string, string>): Promise<void> {
   await mkdir(dirname(outPath), { recursive: true, mode: 0o700 });
   const tmp = `${outPath}.partial`;
   // The broker creates the file itself and refuses one that is already there.

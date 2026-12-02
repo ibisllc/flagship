@@ -11,8 +11,11 @@ export const APP_SYNC_PEER_PREFIX = "/api/app-sync/peer";
 /** How far a hello's time may be from the primary's clock. */
 export const HELLO_MAX_SKEW_MS = 5 * 60_000;
 
-/** What the hello opens: the replication stream, the files manifest or one file, the pairing, or the peer's state. */
-export type HelloChannel = "stream" | "files" | "blob" | "pair" | "state";
+/**
+ * What the hello opens: the replication stream, the files manifest, an archive of the files a standby asks for, the
+ * pairing, or the peer's view of the app.
+ */
+export type HelloChannel = "stream" | "files" | "tar" | "pair" | "state";
 
 export interface SyncHello {
   /** The standby's server FQDN. */
@@ -25,8 +28,8 @@ export interface SyncHello {
   orderIssuedAt: number;
   /** The standby's highest known term: a primary that sees a higher one stops being primary. */
   term: number;
-  /** `blob` only: the file's path in the files folder. */
-  path?: string;
+  /** `tar` only: SHA-256 (hex) of the request body, the NUL-joined paths asked for. */
+  digest?: string;
   issuedAt: number;
 }
 
@@ -35,27 +38,24 @@ export function helloBytes(h: SyncHello): Uint8Array {
     if (!v) throw new Error(`app-sync hello: empty ${k}`);
     legacyFieldGuard(k, v);
   }
-  if ((h.channel === "blob") !== (h.path !== undefined)) throw new Error("app-sync hello: a path goes with the blob channel only");
-  if (h.path !== undefined) {
-    legacyFieldGuard("path", h.path);
-    if (!isSafeRelativePath(h.path)) throw new Error("app-sync hello: unsafe path");
-  }
+  if ((h.channel === "tar") !== (h.digest !== undefined)) throw new Error("app-sync hello: a digest goes with the tar channel only");
+  if (h.digest !== undefined && !/^[0-9a-f]{64}$/.test(h.digest)) throw new Error("app-sync hello: bad digest");
   for (const [k, v] of [["orderIssuedAt", h.orderIssuedAt], ["term", h.term], ["issuedAt", h.issuedAt]] as const) {
     if (!Number.isSafeInteger(v) || v < 0) throw new Error(`app-sync hello: bad ${k}`);
   }
   return new TextEncoder().encode(
-    [TAG_APP_SYNC_HELLO, h.from, h.to, h.serviceId, h.channel, h.orderIssuedAt, h.term, h.path ?? "", h.issuedAt].join("|"),
+    [TAG_APP_SYNC_HELLO, h.from, h.to, h.serviceId, h.channel, h.orderIssuedAt, h.term, h.digest ?? "", h.issuedAt].join("|"),
   );
 }
 
 export function parseHello(v: unknown): SyncHello | null {
   if (typeof v !== "object" || v === null) return null;
   const r = v as Record<string, unknown>;
-  const channels: HelloChannel[] = ["stream", "files", "blob", "pair", "state"];
+  const channels: HelloChannel[] = ["stream", "files", "tar", "pair", "state"];
   if (typeof r.from !== "string" || typeof r.to !== "string" || typeof r.serviceId !== "string") return null;
   if (typeof r.channel !== "string" || !channels.includes(r.channel as HelloChannel)) return null;
   for (const k of ["orderIssuedAt", "term", "issuedAt"] as const) if (typeof r[k] !== "number") return null;
-  if (r.path !== undefined && typeof r.path !== "string") return null;
+  if (r.digest !== undefined && typeof r.digest !== "string") return null;
   const h: SyncHello = {
     from: r.from,
     to: r.to,
@@ -63,7 +63,7 @@ export function parseHello(v: unknown): SyncHello | null {
     channel: r.channel as HelloChannel,
     orderIssuedAt: r.orderIssuedAt as number,
     term: r.term as number,
-    ...(r.path !== undefined ? { path: r.path as string } : {}),
+    ...(r.digest !== undefined ? { digest: r.digest as string } : {}),
     issuedAt: r.issuedAt as number,
   };
   try {
