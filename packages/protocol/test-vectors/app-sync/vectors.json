@@ -1,5 +1,5 @@
 {
-  "about": "flagship/app-sync/v1: the owner's order to keep an app's data live on several servers (docs/app-sync-and-failover.md §3). Canonical bytes are the UTF-8 of canonicalUtf8; the Ed25519 key is the seed below. Generated from packages/protocol/src/appSync.ts.",
+  "about": "flagship/app-sync/v1: the owner's sync switch for one app (docs/app-sync-and-failover.md §2, §3). It names no server: the master is the app's leader, every other server with the app gets the copy. Canonical bytes are the UTF-8 of canonicalUtf8; the Ed25519 key is the seed below. Generated from packages/protocol/src/appSync.ts.",
   "seedHex": "5353535353535353535353535353535353535353535353535353535353535353",
   "publicKeyHex": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
   "vectors": [
@@ -7,63 +7,27 @@
       "order": {
         "serviceId": "alice--notes",
         "enabled": true,
-        "servers": [
-          "home.alice.flagship.services",
-          "cabin.alice.flagship.services"
-        ],
         "issuedAt": 1764633600000
       },
-      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|on|home.alice.flagship.services,cabin.alice.flagship.services|1764633600000",
-      "signatureHex": "2826ce83a6449d68e97c0c0a3610972cee1ccc551fc8d8b4caae89af33fafedd6304fcb83ea9fa04fcf0678f814a1743a8b07e26d4001776cb94deae6339e701"
+      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|on|1764633600000",
+      "signatureHex": "292ab9263ba5ca9c89120218806ba8b8c1128a713d244c37909d300817228eceb0685fadf6afb6d041a6d314c385aa35bf40cad277a13e6d3cfbe189f0f6270a"
     },
     {
       "order": {
         "serviceId": "alice--notes",
         "enabled": false,
-        "servers": [
-          "cabin.alice.flagship.services",
-          "home.alice.flagship.services",
-          "vps.alice.flagship.services"
-        ],
         "issuedAt": 1764633699999
       },
-      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|off|cabin.alice.flagship.services,home.alice.flagship.services,vps.alice.flagship.services|1764633699999",
-      "signatureHex": "3ae74d2ac2c42885cd89e2509cd68a879e21f904a2e517ac2a0acd177859477320f98270a3f52532129a8a906e7205ff2fee0dc9259ade6030bce7bd5f77f104"
+      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|off|1764633699999",
+      "signatureHex": "457fc9f5c836ae9b08c7600eb3ebe0e2f4dc8e6a147ae18814bc6fe24c984fc16f06cddfa9059e79e76ab8d5baf9a29785ece4766a9b63a35672d905a8215803"
     }
   ],
   "refused": [
     {
-      "why": "one server only",
+      "why": "an empty service id",
       "order": {
-        "serviceId": "alice--notes",
+        "serviceId": "",
         "enabled": true,
-        "servers": [
-          "home.alice.flagship.services"
-        ],
-        "issuedAt": 1764633600000
-      }
-    },
-    {
-      "why": "a server named twice",
-      "order": {
-        "serviceId": "alice--notes",
-        "enabled": true,
-        "servers": [
-          "home.alice.flagship.services",
-          "home.alice.flagship.services"
-        ],
-        "issuedAt": 1764633600000
-      }
-    },
-    {
-      "why": "a server that is not a domain name",
-      "order": {
-        "serviceId": "alice--notes",
-        "enabled": true,
-        "servers": [
-          "home.alice.flagship.services",
-          "Cabin|x"
-        ],
         "issuedAt": 1764633600000
       }
     },
@@ -72,11 +36,15 @@
       "order": {
         "serviceId": "alice--no|tes",
         "enabled": true,
-        "servers": [
-          "home.alice.flagship.services",
-          "cabin.alice.flagship.services"
-        ],
         "issuedAt": 1764633600000
+      }
+    },
+    {
+      "why": "a negative time",
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": true,
+        "issuedAt": -1
       }
     }
   ]

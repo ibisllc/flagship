@@ -8,8 +8,8 @@
  *   GET  /api/app-sync/stream (WebSocket)      a standby's replication connection
  *
  * A peer call is admitted only when the hello names this server, comes from a server of the same account whose key
- * `.com`'s directory holds, is fresh, works under the same order this server holds, and that order names both. Only a
- * primary answers pair, files, tar and stream.
+ * `.com`'s directory holds and that has the app, and is fresh. Only a master answers pair, files, tar and stream. The
+ * state answer carries the owner's newest order, so every server ends up holding it.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -32,7 +32,7 @@ import { writeFileDurable } from "../durableFile.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse, UpgradeRequest } from "../runtime.js";
 import type { AppDataCredentials } from "../dataLayer/provisioner.js";
-import { createSyncManager, type AppSyncState, type PeerView, type SyncOps } from "./manager.js";
+import { createSyncManager, type AppSyncState, type PeerView, type SyncOps, type SyncSwitch } from "./manager.js";
 import { createPgSyncOps, parsePairInfo, type LocalStore, type PairInfo, type StandbyGrant } from "./postgresOps.js";
 import { afterRound, archiveArgs, manifestArgs, parseManifest, parseManifestJson, parsePathsBody, pathsBody, planRound, removeArgs, unpackArgs, type FilesManifest } from "./filesMirror.js";
 import { acceptStreamUpgrade, openStreamListener } from "./tunnel.js";
@@ -41,6 +41,8 @@ import { APP_SYNC_PEER_PREFIX, APP_SYNC_STREAM_PATH, HELLO_MAX_SKEW_MS, helloByt
 export const APP_SYNC_SCREENS_PREFIX = "/api/screens/app-sync";
 export const TICK_MS = 20_000;
 export const FILES_EVERY_MS = 60_000;
+/** A server that left the app keeps its replication slot this long (then its slot stops holding WAL). */
+export const GRANT_KEEP_MS = 7 * 24 * 3_600_000;
 
 export interface AppSyncServiceOptions extends SensitiveAuthority {
   self: string;
@@ -63,6 +65,12 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   gateway(): string | null;
   /** A fixed port per app for the standby's listener, so the instance's primary_conninfo stays valid. */
   portFor(key: string): Promise<number>;
+  /** The account's other live servers that have the app installed (`.com`'s server list and a direct ask). */
+  members(serviceId: string): string[];
+  /** The app's own definition turns sync on (`data.sync: true`). */
+  appSwitch(serviceId: string): boolean;
+  /** Installed apps here (for the definition's switch). */
+  installedApps(): string[];
   /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown. */
   tier(): "free" | "hobby" | "maker" | "business" | null;
   note(kind: string, detail: string, opts: { ok?: boolean }): void;
@@ -73,8 +81,8 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
 
 interface Persisted {
   states: Record<string, AppSyncState>;
-  /** Primary: one grant per standby (role, slot, password). */
-  grants: Record<string, Record<string, StandbyGrant>>;
+  /** Master: one grant per copy (role, slot, password), with when that server was last a member. */
+  grants: Record<string, Record<string, StandbyGrant & { seenAt?: number }>>;
   /** Standby: what the primary handed it at pairing. */
   pairs: Record<string, PairInfo>;
 }
@@ -96,6 +104,23 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   const lastFiles = new Map<string, number>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
+  const lastSwitch = new Map<string, SyncSwitch>();
+
+  /** The owner's order as the box's own orders are checked: admin root when pinned, else the owner IRK. */
+  function verifyOwnerOrder(order: AppSyncOrder, signatureHex: string): boolean {
+    if (!/^[0-9a-f]{128}$/i.test(signatureHex)) return false;
+    const authority = { username: opts.username, ownerIrkPub: opts.ownerIrkPub, ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}), ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}) };
+    return authorizeSensitiveOrder({ ...authority, order, signature: Buffer.from(signatureHex, "hex"), verify: verifyAppSyncOrder });
+  }
+
+  /** Pro takes one app, Pro Max and Business every app; null when the plan isn't known (never stops a running sync). */
+  function planAllows(serviceId: string): boolean | null {
+    const t = opts.tier();
+    if (t === null) return null;
+    if (t === "free") return false;
+    if (t === "hobby") return ![...manager.states.values()].some((x) => x.serviceId !== serviceId && x.role !== "off");
+    return true;
+  }
 
   const save = async () => {
     persisted.states = Object.fromEntries(manager.states);
@@ -103,7 +128,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   };
 
   async function hello(to: string, s: AppSyncState, channel: HelloChannel, digest?: string): Promise<{ hello: SyncHello; signature: string }> {
-    const h: SyncHello = { from: opts.self, to, serviceId: s.serviceId, channel, orderIssuedAt: s.order.issuedAt, term: s.term, ...(digest ? { digest } : {}), issuedAt: now() };
+    const h: SyncHello = { from: opts.self, to, serviceId: s.serviceId, channel, orderIssuedAt: s.order?.issuedAt ?? 0, term: s.term, ...(digest ? { digest } : {}), issuedAt: now() };
     return { hello: h, signature: toHex(await opts.signAsBox(helloBytes(h))) };
   }
 
@@ -127,15 +152,16 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
 
   const filesVolume = (serviceId: string) => opts.credentials(serviceId)?.files?.volume ?? null;
 
-  async function grantsFor(s: AppSyncState): Promise<StandbyGrant[]> {
-    const g = (persisted.grants[s.serviceId] ??= {});
-    for (const server of s.order.servers) {
-      if (server === opts.self || g[server]) continue;
-      g[server] = { role: replicationRoleFor(server, keyOf), slot: replicationSlotFor(server, keyOf), password: randomBytes(24).toString("base64url") };
+  /** A member's grant is kept a week after it was last a member, so a copy that was briefly away resumes its slot. */
+  async function grantsFor(serviceId: string, members: string[]): Promise<StandbyGrant[]> {
+    const g = (persisted.grants[serviceId] ??= {});
+    for (const server of members) {
+      g[server] ??= { role: replicationRoleFor(server, keyOf), slot: replicationSlotFor(server, keyOf), password: randomBytes(24).toString("base64url") };
+      g[server]!.seenAt = now();
     }
-    for (const server of Object.keys(g)) if (!s.order.servers.includes(server)) delete g[server];
+    for (const [server, grant] of Object.entries(g)) if (now() - (grant.seenAt ?? 0) > GRANT_KEEP_MS) delete g[server];
     await save();
-    return Object.values(g);
+    return Object.values(g).map(({ role, slot, password }) => ({ role, slot, password }));
   }
 
   async function ensureListener(serviceId: string, primary: string, s: AppSyncState): Promise<{ host: string; port: number }> {
@@ -162,20 +188,24 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     holdsRoute: (id) => opts.holdsRoute(id),
     async peerState(server, serviceId, s) {
       try {
-        const r = await peerCall(server, s, "state");
+        const r = await peerCall(server, s, "state", s.order ? { order: s.order, orderSignature: s.orderSignature } : {});
         if (!r.ok) return null;
-        const v = (await r.json()) as Partial<PeerView>;
+        const v = (await r.json()) as Partial<PeerView> & { order?: unknown; orderSignature?: unknown };
         if (typeof v.term !== "number" || typeof v.role !== "string") return null;
+        // The owner's newest order travels between servers: take it when it verifies and is newer.
+        const o = parseAppSyncOrder(v.order);
+        if (o && o.serviceId === serviceId && typeof v.orderSignature === "string" && (!s.order || o.issuedAt > s.order.issuedAt) && verifyOwnerOrder(o, v.orderSignature)) {
+          await manager.adopt(o, v.orderSignature.toLowerCase());
+        }
         return { server, role: v.role as PeerView["role"], term: v.term };
       } catch {
         return null;
       }
     },
-    async preparePrimary(serviceId) {
-      const s = manager.states.get(serviceId)!;
+    async preparePrimary(serviceId, members) {
       const inst = await opts.instance(serviceId);
       if (!inst) throw new Error("This app keeps its data in the server's shared database: give it its own database first.");
-      await pg.preparePrimary(inst.key, inst.adminPassword, await grantsFor(s), Math.max(64, Math.floor(inst.diskBytes / 4 / 1024 / 1024)));
+      await pg.preparePrimary(inst.key, inst.adminPassword, await grantsFor(serviceId, members), Math.max(64, Math.floor(inst.diskBytes / 4 / 1024 / 1024)));
     },
     async cloneFrom(primary, serviceId, s) {
       await opts.ensureInstance(serviceId);
@@ -217,15 +247,16 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     },
     startApp: (id) => opts.startApp(id),
     stopApp: (id) => opts.stopApp(id),
-    async planAllows(serviceId) {
-      const t = opts.tier();
-      if (t === null) return null;
-      if (t === "free") return false;
-      if (t === "hobby") {
-        const others = [...manager.states.values()].filter((x) => x.serviceId !== serviceId && x.order.enabled && x.role !== "off");
-        return others.length === 0;
+    members: (id) => opts.members(id).filter((m) => m !== opts.self),
+    async switchFor(s) {
+      const source: SyncSwitch["source"] = s.order ? "owner" : opts.appSwitch(s.serviceId) ? "app" : "none";
+      const asked = s.order ? s.order.enabled : source === "app";
+      if (!asked) return { on: false, source };
+      if (!localStores(s.serviceId) && opts.credentials(s.serviceId)?.postgres) {
+        return { on: false, source, blocked: "This app keeps its data in the server's shared database: give it its own database first." };
       }
-      return true;
+      if (planAllows(s.serviceId) === false) return { on: false, source, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." };
+      return { on: true, source };
     },
     save: async () => save(),
     event(serviceId, kind, detail) {
@@ -284,9 +315,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     if (!sameAccount(h.from, opts.self)) return { ok: false, status: 403, reason: "not one of this account's servers" };
     if (Math.abs(now() - h.issuedAt) > HELLO_MAX_SKEW_MS) return { ok: false, status: 403, reason: "stale hello" };
     const s = manager.states.get(h.serviceId);
-    if (!s || !s.order.enabled) return { ok: false, status: 404, reason: "this server doesn't sync that app" };
-    if (s.order.issuedAt !== h.orderIssuedAt) return { ok: false, status: 409, reason: "the two servers hold different sync orders: send the order to both again" };
-    if (!s.order.servers.includes(h.from) || !s.order.servers.includes(opts.self)) return { ok: false, status: 403, reason: "the order doesn't name both servers" };
+    if (!s) return { ok: false, status: 404, reason: "not synced" };
+    if (!opts.members(h.serviceId).includes(h.from)) return { ok: false, status: 403, reason: "that server doesn't have the app (as far as this server knows)" };
     const key = await opts.resolveCallerKey(h.from);
     if (!key) return { ok: false, status: 403, reason: "unknown caller" };
     let ok = false;
@@ -296,7 +326,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       ok = false;
     }
     if (!ok) return { ok: false, status: 403, reason: "invalid signature" };
-    if (channel !== "state" && s.role !== "primary") return { ok: false, status: 409, reason: "this server isn't the app's primary" };
+    if (channel !== "state" && s.role !== "primary") return { ok: false, status: 409, reason: "this server isn't the app's master" };
     return { ok: true, h, s };
   }
 
@@ -304,6 +334,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     if (!req.path.startsWith(`${APP_SYNC_PEER_PREFIX}/`)) return null;
     if (req.method !== "POST") return json(405, { error: "method not allowed" });
     const channel = req.path.slice(APP_SYNC_PEER_PREFIX.length + 1) as HelloChannel;
+    let offered: { order: AppSyncOrder; signature: string } | null = null;
     if (!["state", "pair", "files", "tar"].includes(channel)) return json(404, { error: "not found" });
     let body: Record<string, unknown>;
     try {
@@ -311,10 +342,30 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     } catch {
       return json(400, { error: "bad body" });
     }
+    // A state probe carries the caller's order: a server that hadn't heard of sync for the app learns it here.
+    if (channel === "state") {
+      const o = parseAppSyncOrder(body.order);
+      const h0 = parseHello(body.hello);
+      if (o && h0 && o.serviceId === h0.serviceId && opts.installed(o.serviceId) && typeof body.orderSignature === "string") {
+        const cur = manager.states.get(o.serviceId);
+        if ((!cur?.order || o.issuedAt > cur.order.issuedAt) && verifyOwnerOrder(o, body.orderSignature)) {
+          // Only after the caller itself is admitted below; remember the offer until then.
+          offered = { order: o, signature: body.orderSignature.toLowerCase() };
+        }
+      }
+      if (offered && !manager.states.get(offered.order.serviceId)) manager.ensure(offered.order.serviceId);
+    }
     const a = await admit(body.hello, channel, body.signature);
-    if (!a.ok) return json(a.status, { error: a.reason });
+    if (!a.ok) {
+      if (offered && !manager.states.get(offered.order.serviceId)?.order) manager.forget(offered.order.serviceId);
+      return json(a.status, { error: a.reason });
+    }
     const { s, h } = a;
-    if (channel === "state") return json(200, manager.view(s.serviceId));
+    if (offered) {
+      await manager.adopt(offered.order, offered.signature);
+      lastSwitch.set(s.serviceId, await ops.switchFor(s));
+    }
+    if (channel === "state") return json(200, { ...manager.view(s.serviceId), ...(s.order ? { order: s.order, orderSignature: s.orderSignature } : {}) });
     if (channel === "pair") {
       const inst = await opts.instance(s.serviceId);
       const grant = persisted.grants[s.serviceId]?.[h.from];
@@ -389,23 +440,15 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       }
       const order = parseAppSyncOrder(body.order);
       if (!order || typeof body.signature !== "string" || !/^[0-9a-f]{128}$/i.test(body.signature)) return json(400, { error: "bad order" });
-      if (!order.servers.includes(opts.self)) return json(403, { error: "the order doesn't name this server" });
       if (Math.abs(now() - order.issuedAt) > 10 * 60_000) return json(403, { error: "the order is stale: sign it again" });
-      const sig = Buffer.from(body.signature, "hex");
-      const authority = { username: opts.username, ownerIrkPub: opts.ownerIrkPub, ...(opts.adminRootPub ? { adminRootPub: opts.adminRootPub } : {}), ...(opts.activeGrants ? { activeGrants: opts.activeGrants } : {}) };
-      if (!authorizeSensitiveOrder({ ...authority, order, signature: sig, verify: verifyAppSyncOrder })) return json(403, { error: "invalid signature" });
-      if (!parseServiceId(order.serviceId) || !opts.installed(order.serviceId)) return json(409, { error: "the app isn't installed on this server: put it on every server first" });
-      if (order.enabled && !localStores(order.serviceId) && opts.credentials(order.serviceId)?.postgres) {
-        return json(409, { error: "This app keeps its data in the server's shared database: give it its own database first.", code: "sync-needs-own-database" });
-      }
-      if (order.enabled && (await ops.planAllows(order.serviceId)) === false) {
-        return json(402, { error: "Live sync is part of Pro (one app) and Pro Max (every app).", code: "sync-plan" });
-      }
-      const cur = manager.states.get(order.serviceId);
-      if (cur && cur.order.issuedAt >= order.issuedAt) return json(409, { error: "a newer order is already in place" });
-      const s = await manager.adopt(order);
+      if (!verifyOwnerOrder(order, body.signature)) return json(403, { error: "invalid signature" });
+      if (!parseServiceId(order.serviceId) || !opts.installed(order.serviceId)) return json(409, { error: "the app isn't installed on this server" });
+      const { state, changed } = await manager.adopt(order, body.signature.toLowerCase());
+      if (!changed) return json(409, { error: "a newer order is already in place" });
+      lastSwitch.set(state.serviceId, await ops.switchFor(state));
       void tick();
-      return json(200, view(s));
+      // A switch the plan or the shared database holds back is still the owner's word: kept, and the status says why.
+      return json(200, view(state));
     }
     if (method !== "GET") return json(405, { error: "method not allowed" });
     if (rest === "/status" || rest === "") return json(200, { apps: [...manager.states.values()].map(view) });
@@ -418,11 +461,14 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   }
 
   function view(s: AppSyncState) {
+    const sw = lastSwitch.get(s.serviceId);
     return {
       serviceId: s.serviceId,
-      enabled: s.order.enabled,
-      servers: s.order.servers,
-      orderIssuedAt: s.order.issuedAt,
+      on: sw?.on ?? false,
+      source: sw?.source ?? (s.order ? "owner" : "none"),
+      blocked: sw?.blocked ?? null,
+      orderIssuedAt: s.order?.issuedAt ?? null,
+      members: opts.members(s.serviceId).filter((m) => m !== opts.self),
       role: s.role,
       term: s.term,
       primary: s.role === "primary" ? opts.self : (s.primary ?? null),
@@ -432,10 +478,16 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     };
   }
 
+
   async function tick(): Promise<void> {
     if (ticking) return;
     ticking = true;
     try {
+      // Every installed app whose definition turns sync on is tracked; an uninstalled app is forgotten.
+      const installed = new Set(opts.installedApps());
+      for (const id of installed) if (opts.appSwitch(id)) manager.ensure(id);
+      for (const id of [...manager.states.keys()]) if (!installed.has(id)) manager.forget(id);
+      for (const st of manager.states.values()) lastSwitch.set(st.serviceId, await ops.switchFor(st));
       await manager.tick();
     } finally {
       ticking = false;
@@ -449,8 +501,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
         const p = JSON.parse(await readFile(statePath, "utf8")) as Persisted;
         persisted = { states: p.states ?? {}, grants: p.grants ?? {}, pairs: p.pairs ?? {} };
         for (const st of Object.values(persisted.states)) {
-          const order = parseAppSyncOrder(st.order);
-          if (order) manager.states.set(order.serviceId, { ...st, order });
+          const order = st.order ? parseAppSyncOrder(st.order) : null;
+          if (typeof st.serviceId === "string") manager.states.set(st.serviceId, { ...st, order: order ?? undefined });
         }
       } catch {
         /* first run */
@@ -472,7 +524,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     /** Whether the platform must keep an app stopped (a standby). */
     holdStopped: (serviceId: string) => {
       const s = manager.states.get(serviceId);
-      return !!s && s.order.enabled && (s.role === "standby" || s.role === "cloning" || s.role === "demoting");
+      return !!s && (s.role === "standby" || s.role === "cloning" || s.role === "demoting");
     },
     isScreensPath: (path: string) => path === APP_SYNC_SCREENS_PREFIX || path.startsWith(`${APP_SYNC_SCREENS_PREFIX}/`),
     manager,

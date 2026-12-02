@@ -14,7 +14,7 @@ const cabinKey = new Uint8Array(32).fill(9);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const creds = (profile: "dedicated" | undefined) => ({ creator: "alice", slug: "notes", postgres: { main: { url: "postgresql://r:pw-aaaaaaaaaaaaaaaa@h:1/d", database: "d", role: "r", ...(profile ? { profile } : {}) } } });
 
-function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean } = {}) {
+function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean } = {}) {
   let t = 1_800_000_000_000;
   const svc = buildAppSyncService({
     self: H,
@@ -24,7 +24,7 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     holdsRoute: () => o.holds ?? true,
     signAsBox: (m) => ed.sign(m, new Uint8Array(32).fill(3)),
     resolveCallerKey: async (s) => (s === C ? ed.getPublicKey(cabinKey) : null),
-    fetch: async () => new Response("{}", { status: 503 }),
+    fetch: async (url) => (o.peer ? new Response(JSON.stringify(o.peer(url)), { status: 200 }) : new Response("{}", { status: 503 })),
     instance: async () => ({ key: "a".repeat(24), adminPassword: "x".repeat(24), diskBytes: 1 << 30, host: "127.0.0.1", port: 1 }),
     ensureInstance: async () => {},
     credentials: () => creds("profile" in o ? o.profile : "dedicated"),
@@ -35,6 +35,9 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     gateway: () => null,
     portFor: async () => 40000,
     tier: () => ("tier" in o ? o.tier! : "maker"),
+    members: (id) => (id === SID ? [C] : []),
+    appSwitch: () => o.appSwitch ?? false,
+    installedApps: () => [SID],
     note: () => {},
     cmd: { run: async () => {}, capture: async () => ({ stdout: "", stderr: "" }) },
     log: () => {},
@@ -42,7 +45,7 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
   });
   return { svc, advance: (ms: number) => (t += ms), now: () => t };
 }
-const order = (now: number, over: Partial<AppSyncOrder> = {}): AppSyncOrder => ({ serviceId: SID, enabled: true, servers: [H, C], issuedAt: now, ...over });
+const order = (now: number, over: Partial<AppSyncOrder> = {}): AppSyncOrder => ({ serviceId: SID, enabled: true, issuedAt: now, ...over });
 const post = (o: AppSyncOrder, sig = hex(signAppSyncOrder(o, owner))) => ({ method: "POST", path: "/api/screens/app-sync/order", headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: sig })) });
 const send = (svc: ReturnType<typeof make>["svc"], o: AppSyncOrder, sig?: string) => svc.screensHandle("/api/screens/app-sync/order", "POST", post(o, sig), { companion: false });
 
@@ -51,13 +54,12 @@ describe("app sync service: the owner's order", () => {
     const m = make();
     const r = await send(m.svc, order(m.now()));
     expect(r!.status).toBe(200);
-    expect(JSON.parse(String(r!.body))).toMatchObject({ serviceId: SID, enabled: true, servers: [H, C] });
+    expect(JSON.parse(String(r!.body))).toMatchObject({ serviceId: SID, on: true, source: "owner", members: [C] });
   });
   it("refuses a forged, stale, foreign or replayed order", async () => {
     const m = make();
     expect((await send(m.svc, order(m.now()), "00".repeat(64)))!.status).toBe(403);
     expect((await send(m.svc, order(m.now() - 11 * 60_000)))!.status).toBe(403);
-    expect((await send(m.svc, order(m.now(), { servers: [C, "vps.alice.flagship.services"] })))!.status).toBe(403);
     expect((await send(m.svc, order(m.now(), { serviceId: "alice--other" })))!.status).toBe(409);
     const o = order(m.now());
     expect((await send(m.svc, o))!.status).toBe(200);
@@ -68,19 +70,19 @@ describe("app sync service: the owner's order", () => {
     const r = await m.svc.screensHandle("/api/screens/app-sync/order", "POST", post(order(m.now())), { companion: true });
     expect(r!.status).toBe(403);
   });
-  it("needs the app's own database", async () => {
+  it("keeps the owner's switch but holds it back without the app's own database, and says why", async () => {
     const m = make({ profile: undefined });
     const r = await send(m.svc, order(m.now()));
-    expect(r!.status).toBe(409);
-    expect(JSON.parse(String(r!.body)).code).toBe("sync-needs-own-database");
+    expect(r!.status).toBe(200);
+    const v = JSON.parse(String(r!.body));
+    expect(v.on).toBe(false);
+    expect(v.blocked).toMatch(/shared database/);
   });
-  it("is part of Pro: Free is refused, Pro takes one app", async () => {
-    expect((await send(make({ tier: "free" }).svc, order(1_800_000_000_000)))!.status).toBe(402);
-    const m = make({ tier: "hobby" });
-    expect((await send(m.svc, order(m.now())))!.status).toBe(200);
-    await m.svc.manager.tick();
-    // A second app on Pro is refused while the first syncs (the app must be installed: reuse the id check).
-    expect(await m.svc.manager.states.get(SID)!.role).toBe("primary");
+  it("is part of Pro: Free holds it back", async () => {
+    const m = make({ tier: "free" });
+    const v = JSON.parse(String((await send(m.svc, order(m.now())))!.body));
+    expect(v).toMatchObject({ on: false });
+    expect(v.blocked).toMatch(/Pro/);
   });
 });
 
@@ -92,14 +94,16 @@ describe("app sync service: a peer's hello", () => {
     return m;
   }
   const helloReq = (m: ReturnType<typeof make>, over: Partial<SyncHello> = {}, key = cabinKey, channel = "state") => {
-    const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 1_800_000_000_000, term: 0, issuedAt: m.now(), ...over };
+    const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 0, term: 0, issuedAt: m.now(), ...over };
     return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(helloBytes(h), key)) })) };
   };
   it("answers a signed hello from a server the order names", async () => {
     const m = await primary();
     const r = await m.svc.peerHandle(helloReq(m));
     expect(r!.status).toBe(200);
-    expect(JSON.parse(String(r!.body))).toMatchObject({ server: H, role: "primary" });
+    const v = JSON.parse(String(r!.body));
+    expect(v).toMatchObject({ server: H, role: "primary", order: { serviceId: SID, enabled: true } });
+    expect(v.orderSignature).toMatch(/^[0-9a-f]{128}$/);
   });
   it("refuses another target, another account, a stale or forged hello, and another order", async () => {
     const m = await primary();
@@ -107,7 +111,6 @@ describe("app sync service: a peer's hello", () => {
     expect((await m.svc.peerHandle(helloReq(m, { from: "home.bob.flagship.services" })))!.status).toBe(403);
     expect((await m.svc.peerHandle(helloReq(m, { issuedAt: m.now() - 6 * 60_000 })))!.status).toBe(403);
     expect((await m.svc.peerHandle(helloReq(m, {}, new Uint8Array(32).fill(1))))!.status).toBe(403);
-    expect((await m.svc.peerHandle(helloReq(m, { orderIssuedAt: 5 })))!.status).toBe(409);
     expect((await m.svc.peerHandle(helloReq(m, { from: "vps.alice.flagship.services" })))!.status).toBe(403);
   });
   it("hands a pairing only from the primary, to a named standby", async () => {
@@ -120,5 +123,51 @@ describe("app sync service: a peer's hello", () => {
     const s = make({ holds: false });
     await send(s.svc, order(s.now()));
     expect((await s.svc.peerHandle(helloReq(s, {}, cabinKey, "pair")))!.status).toBe(409);
+  });
+});
+
+describe("app sync service: the switch's sources", () => {
+  it("the app's own definition turns sync on with no order", async () => {
+    const m = make({ appSwitch: true });
+    await m.svc.start();
+    await m.svc.manager.tick();
+    const v = JSON.parse(String((await m.svc.screensHandle(`/api/screens/app-sync/status/${SID}`, "GET", { method: "GET", path: "", headers: {}, body: Buffer.alloc(0) }, { companion: false }))!.body));
+    expect(v).toMatchObject({ on: true, source: "app", role: "primary" });
+    await m.svc.stop();
+  });
+  it("a newer owner order held by a peer reaches this server; a forged one doesn't", async () => {
+    const newer = { serviceId: SID, enabled: false, issuedAt: 1_800_000_100_000 };
+    const good = make({ appSwitch: true, holds: false, peer: () => ({ server: C, role: "primary", term: 3, order: newer, orderSignature: hex(signAppSyncOrder(newer, owner)) }) });
+    await good.svc.start();
+    await new Promise((r) => setTimeout(r, 50));
+    await good.svc.manager.tick();
+    expect(good.svc.manager.states.get(SID)?.order).toEqual(newer);
+    await good.svc.stop();
+    const bad = make({ appSwitch: true, holds: false, peer: () => ({ server: C, role: "primary", term: 3, order: newer, orderSignature: "00".repeat(64) }) });
+    await bad.svc.start();
+    await new Promise((r) => setTimeout(r, 50));
+    await bad.svc.manager.tick();
+    expect(bad.svc.manager.states.get(SID)?.order).toBeUndefined();
+    await bad.svc.stop();
+  });
+});
+
+describe("app sync service: an order offered in a probe", () => {
+  const probe = (m: ReturnType<typeof make>, order: unknown, orderSignature: string) => {
+    const h: SyncHello = { from: C, to: H, serviceId: SID, channel: "state", orderIssuedAt: 0, term: 0, issuedAt: m.now() };
+    return m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(helloBytes(h), cabinKey)), order, orderSignature })) });
+  };
+  it("a server that never heard of sync for the app learns the owner's switch from a member's probe", async () => {
+    const m = make();
+    const o = { serviceId: SID, enabled: true, issuedAt: m.now() };
+    const r = await probe(m, o, hex(signAppSyncOrder(o, owner)));
+    expect(r!.status).toBe(200);
+    expect(m.svc.manager.states.get(SID)?.order).toEqual(o);
+  });
+  it("a forged offer teaches nothing", async () => {
+    const m = make();
+    const o = { serviceId: SID, enabled: true, issuedAt: m.now() };
+    await probe(m, o, "00".repeat(64));
+    expect(m.svc.manager.states.get(SID)?.order).toBeUndefined();
   });
 });

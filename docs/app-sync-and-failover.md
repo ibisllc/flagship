@@ -24,36 +24,47 @@ before it is built; not in 0.5.
   main name moves; custom domains routed to the main name, with their certificate on every server; apex redirect;
   DNS set up from the user's device.
 
-## 2. Roles and fencing
+## 2. Leadership and the sync switch (owner, 2026-12-01)
 
-- **Primary:** the server that holds the app's relay slot (the relay is the single arbiter, so two servers can never
-  both serve the name). Only the primary runs the app container and accepts writes.
-- **Standby:** every other server named in the sync order. It runs a read-only hot standby Postgres (`standby.signal`)
-  fed by streaming replication, mirrors the files folder, and keeps the app container stopped.
-- **Term:** a counter in `<dataDir>/data/app-sync/<appKey>/state.json`. A standby that becomes the app's leader and
-  wins the slot promotes (`pg_promote()`), raises the term to (highest term it has seen + 1), and starts the app.
-- **Fencing:** a server that sees a peer at a higher term (status probe, or the peer refusing its stream) is no longer
-  primary: it stops the app, drops its slot claim, moves its old data aside (`pre-demote-<term>`, kept 7 days, so a
-  write made in the last seconds before the switch can still be recovered by hand) and re-clones as a standby. The old
-  primary never rejoins as primary with diverged data.
-- **What a takeover loses:** what the standby had not yet received, normally under a second of writes; the status
-  shows the lag.
+Two separate systems.
+
+**Leadership is always on**, for every app that runs on more than one of the account's servers, sync or not: the
+server holding the app's main name (`<label>.<user>.<apex>`, the relay slot) is its leader, and when the leader dies
+another server takes the name. Nothing below changes how a leader is chosen, except rule 2.
+
+**Sync is one switch per app**, deterministic, with no model involved at run time. It is on when:
+
+- the owner's newest signed order for the app says on (the app's page; `flagship/app-sync/v1`, §3), or
+- there is no owner order and the app's own definition says `data.sync: true` (written by its code or the AI builder);
+
+and the account's plan includes it (Free none, Pro one app, Pro Max and Business every app) and the app has its own
+database on this server. Held back for the plan or the database, the switch reads off and the status says why. The
+owner's order always wins over the definition, both ways.
+
+With the switch on, five rules, applied by every server on its own (`appSync/manager.ts`):
+
+1. **Master = leader.** The server holding the app's main name is the master. Every other live server that has the app
+   installed keeps a copy (Postgres streaming replication, §4, and the files folder, §5) and does not run the app.
+2. **A copy stands for leadership only when the master has been silent for a minute and the copy is complete.** While
+   the master answers, its copies stay out of the app's election, so a healthy master is never replaced by a copy
+   earlier in the server order.
+3. **A new leader promotes its copy** at a term one higher than any term it has seen, takes this server's own database
+   names and passwords, and starts the app.
+4. **A master that sees a higher term** (it was cut off and came back) stops the app, sets its data aside for a week
+   (`pre-demote-<term>`, dropped earlier if the disk needs the room) and copies from the new master.
+5. **Switch off:** every server keeps the data it has and runs the app on its own, as without sync.
+
+What can be lost: writes the old master accepted after its last byte reached a copy (asynchronous replication), which
+stay in its set-aside data. Who gets the copy is not chosen: every server with the app installed.
 
 ## 3. The order
 
-`flagship/app-sync/v1|<serviceId>|<on|off>|<servers, comma list, primary first>|<issuedAt>` (the server names carry the
-account, so it isn't repeated), signed by the sensitive-order key like the app-copy order (admin root when held, else
-the owner IRK; classical today, the hybrid form with the other server orders under strict), sent by the owner's device to each named
-server (`POST /api/screens/app-sync/order`). The first server is the preferred primary; the live primary is always the
-slot holder. `off` stops replication and keeps every copy as an independent snapshot (as app copies are today).
-
-**AI builders:** a manifest may say `"data": { "sync": "standby" }`. The box then shows the owner a request ("This app
-asks to keep a live copy on your other servers") the owner approves with the order; an AI never signs one. The system
-prompt chapter tells the builder what sync means (single writer, the primary; standbys read-only and stopped).
-
-**Plan:** the primary checks the CA-signed plan attestation (`PlanCheck`): Pro (`hobby`) 1 synced app, Pro Max
-(`maker`) and Business unlimited, Free none. A plan that lapses stops new syncs; running ones keep replicating for the
-plan's 30-day grace, then stop (copies stay as snapshots). An unknown plan never stops a running sync.
+`flagship/app-sync/v1|<serviceId>|<on|off>|<issuedAt>`, signed by the sensitive-order key like the app-copy order
+(admin root when held, else the owner IRK; classical today, the hybrid form with the other server orders under strict).
+It names no server. The owner's app sends it to every server with the app (`POST /api/screens/app-sync/order`); servers
+also pass it on: every state probe between two servers carries the sender's newest order, and a server takes one that
+verifies and is newer than its own. The status (`GET /api/screens/app-sync/status/<serviceId>`) gives `on`, `source`
+(`owner`, `app`, `none`), `blocked` (why it is held back), `members`, `role`, `term`, `primary`, `lastError`.
 
 ## 4. Replication
 

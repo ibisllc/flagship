@@ -1,13 +1,15 @@
 /**
- * The live-sync state machine of one server (docs/app-sync-and-failover.md §2). Each tick, per synced app:
+ * Live sync's rules on one server (docs/app-sync-and-failover.md §2). Leadership is not decided here: the app's
+ * leader is whichever server holds its main name, as for every app. When the sync switch is on:
  *
- *   - holds the app's main name (the relay slot)      → primary: promote if it was a standby, start the app;
- *   - doesn't, and a peer answers as primary           → standby: stay paired and streaming (re-clone when told);
- *   - was primary, and a peer is primary at a higher term → demote: stop the app, set the data aside, re-clone.
+ *   1. The leader is the master. Every other live server with the app installed keeps a copy and doesn't run the app.
+ *   2. A copy stands for leadership only when the master hasn't answered for `takeoverAfterMs` and the copy is
+ *      complete; leadership then picks among those as it always does.
+ *   3. A server that becomes leader promotes its copy at a term one higher than any it has seen, and starts the app.
+ *   4. A master that sees a higher term stops the app, sets its data aside and copies from the new master.
+ *   5. Switch off: every server keeps the data it has and runs the app on its own, as without sync.
  *
- * A standby keeps the app out of the gossip election while its primary answers (`inElection`), so a standby earlier in
- * the server order never takes the name from a healthy primary; once the primary stops answering for `takeoverAfterMs`
- * it joins the election, wins the slot and promotes. Every effect goes through `SyncOps`, so this file only decides.
+ * Every effect goes through `SyncOps`, so this file only decides.
  */
 import type { AppSyncOrder } from "@flagship/protocol";
 
@@ -15,15 +17,18 @@ export type SyncRole = "off" | "primary" | "standby" | "cloning" | "demoting";
 
 export interface AppSyncState {
   serviceId: string;
-  order: AppSyncOrder;
+  /** The owner's newest signed switch, when there is one (it wins over the app's definition). */
+  order?: AppSyncOrder;
+  orderSignature?: string;
   role: SyncRole;
   /** The highest term this server has seen for the app. */
   term: number;
-  /** Set once a base backup completed and the standby instance runs from it. */
+  /** Set once a base backup completed and the copy runs from it. */
   cloned: boolean;
-  /** Last time the current primary answered this standby (ms). */
+  /** Last time the master answered this copy (ms). */
   primarySeenAt?: number;
   primary?: string;
+  /** Why the switch is off or what last went wrong. */
   lastError?: string;
   changedAt: number;
 }
@@ -34,25 +39,35 @@ export interface PeerView {
   term: number;
 }
 
+export interface SyncSwitch {
+  on: boolean;
+  /** "owner": the owner's order; "app": the app's definition; "none": neither says on. */
+  source: "owner" | "app" | "none";
+  /** Why it is off although asked for (the plan, no own database). */
+  blocked?: string;
+}
+
 export interface SyncOps {
-  /** Does this server hold the app's main name at the relay? */
+  /** Does this server hold the app's main name (is it the leader)? */
   holdsRoute(serviceId: string): boolean;
-  /** Ask a peer how it sees the app (`/api/app-sync/peer/state`); null when it doesn't answer. */
+  /** The account's other live servers that have the app installed. */
+  members(serviceId: string): string[];
+  /** The switch for the app now: the owner's order, else the app's definition, then the plan. */
+  switchFor(s: AppSyncState): Promise<SyncSwitch>;
+  /** Ask a peer how it sees the app; null when it doesn't answer. */
   peerState(server: string, serviceId: string, s: AppSyncState): Promise<PeerView | null>;
-  /** Primary: make this server's instance ready to serve standbys (role, slot, hba). */
-  preparePrimary(serviceId: string): Promise<void>;
-  /** Standby: base-backup from the primary and start the instance as a standby. */
+  /** Master: make this server's instance ready to feed its copies. */
+  preparePrimary(serviceId: string, members: string[]): Promise<void>;
+  /** Copy: base-backup from the master and start the instance as a copy. */
   cloneFrom(primary: string, serviceId: string, s: AppSyncState): Promise<void>;
-  /** Standby: keep the tunnel listener up and the instance running. */
+  /** Copy: keep the stream and the files mirror going; the app stays stopped. */
   keepStreaming(primary: string, serviceId: string, s: AppSyncState): Promise<void>;
-  /** Promote this server's standby instance and switch the app to the primary's database login. */
+  /** New leader, or a copy whose switch went off: promote this server's copy under its own names. */
   promote(serviceId: string): Promise<void>;
-  /** Stop the app and move this server's data aside (kept for recovery). */
+  /** Stop and set this server's data aside (kept a week). */
   demote(serviceId: string, term: number): Promise<void>;
   startApp(serviceId: string): Promise<void>;
   stopApp(serviceId: string): Promise<void>;
-  /** May this account sync this app now (plan)? Primary only; null = unknown (never stops a running sync). */
-  planAllows(serviceId: string): Promise<boolean | null>;
   save(s: AppSyncState): Promise<void>;
   event?(serviceId: string, kind: "promoted" | "demoted" | "cloned" | "stopped", detail: string): void;
   log?(m: string): void;
@@ -61,7 +76,7 @@ export interface SyncOps {
 export interface ManagerOptions {
   self: string;
   ops: SyncOps;
-  /** How long a standby waits after its primary stops answering before it joins the election. */
+  /** How long a copy waits after its master stops answering before it stands for leadership. */
   takeoverAfterMs?: number;
   now?: () => number;
 }
@@ -79,15 +94,11 @@ export function createSyncManager(opts: ManagerOptions) {
     await ops.save(s);
   };
 
-  /**
-   * The peer that answers as primary at the highest term, among the order's other servers, and the highest term any
-   * peer reported. Leaves `s` untouched: the caller compares before it adopts the term.
-   */
-  async function findPrimary(s: AppSyncState): Promise<{ primary: PeerView | null; maxTerm: number }> {
+  /** The member answering as master at the highest term, and the highest term any member reported. */
+  async function findPrimary(s: AppSyncState, members: string[]): Promise<{ primary: PeerView | null; maxTerm: number }> {
     let primary: PeerView | null = null;
     let maxTerm = s.term;
-    for (const server of s.order.servers) {
-      if (server === opts.self) continue;
+    for (const server of members) {
       const v = await ops.peerState(server, s.serviceId, s).catch(() => null);
       if (!v) continue;
       maxTerm = Math.max(maxTerm, v.term);
@@ -97,50 +108,51 @@ export function createSyncManager(opts: ManagerOptions) {
   }
 
   async function tickOne(s: AppSyncState): Promise<void> {
-    const named = s.order.enabled && s.order.servers.includes(opts.self);
-    if (!named) {
+    const sw = await ops.switchFor(s);
+    if (!sw.on) {
       if (s.role !== "off") {
-        await set(s, { role: "off" });
-        ops.event?.(s.serviceId, "stopped", "sync turned off; this copy keeps its data");
+        const wasCopy = s.role !== "primary";
+        await set(s, { role: "off", lastError: sw.blocked });
+        // Rule 5: a copy keeps its data and runs the app on its own.
+        if (wasCopy && s.cloned) await ops.promote(s.serviceId).catch((e: Error) => set(s, { lastError: e.message }));
+        if (wasCopy) await ops.startApp(s.serviceId).catch(() => {});
+        ops.event?.(s.serviceId, "stopped", "sync turned off; this server keeps its data and runs the app on its own");
+      } else if (s.lastError !== sw.blocked) {
+        await set(s, { lastError: sw.blocked });
       }
       return;
     }
+    const members = ops.members(s.serviceId).filter((m) => m !== opts.self);
 
     if (ops.holdsRoute(s.serviceId)) {
-      const { primary: peer, maxTerm } = await findPrimary(s);
-      // A peer promoted at a higher term while this server still held the name (a stale slot): it wins.
+      const { primary: peer, maxTerm } = await findPrimary(s, members);
+      // Rule 4: a master at a higher term elsewhere wins, even while this server still holds the name.
       if (s.role === "primary" && peer && peer.term > s.term) return demote(s, peer.term);
       if (s.role !== "primary") {
-        // Never promote under a term a peer already used.
+        // Rule 3: never promote under a term a member already used.
         s.term = maxTerm;
-        if ((await ops.planAllows(s.serviceId)) === false && s.role === "off") {
-          await set(s, { lastError: "this account's plan doesn't include live sync for this app" });
-          return;
-        }
-        if (s.role === "standby" && s.cloned) {
+        if (s.cloned && (s.role === "standby" || s.role === "cloning")) {
           await ops.promote(s.serviceId);
           const term = s.term + 1;
-          await set(s, { role: "primary", term, cloned: true, primary: opts.self, lastError: undefined });
-          ops.event?.(s.serviceId, "promoted", `this server took over the app (term ${term})`);
+          await set(s, { role: "primary", term, primary: opts.self, lastError: undefined });
+          ops.event?.(s.serviceId, "promoted", `this server took over the app with its data (term ${term})`);
         } else {
-          await set(s, { role: "primary", primary: opts.self, lastError: undefined });
+          // The leader when the switch goes on: its own data is the master copy.
+          await set(s, { role: "primary", term: Math.max(1, s.term), primary: opts.self, lastError: undefined });
         }
-        await ops.preparePrimary(s.serviceId);
         await ops.startApp(s.serviceId);
-        return;
       }
-      await ops.preparePrimary(s.serviceId);
+      await ops.preparePrimary(s.serviceId, members);
       return;
     }
 
-    // Not holding the name.
-    const { primary, maxTerm } = await findPrimary(s);
+    // Not the leader.
+    const { primary, maxTerm } = await findPrimary(s, members);
     if (s.role === "primary") {
-      // Lost the slot. Demote only once a peer is primary at a higher term; until then keep serving what we hold.
       if (primary && primary.term > s.term) return demote(s, primary.term);
-      return;
+      return; // the name moved but nobody is master at a higher term yet: keep serving what this server holds
     }
-    if (!primary) return; // nobody answers as primary: keep what we have and let the election decide
+    if (!primary) return; // no master answers: wait for leadership to settle
     await set(s, { primary: primary.server, primarySeenAt: now(), term: maxTerm });
     if (!s.cloned) {
       await set(s, { role: "cloning" });
@@ -163,21 +175,34 @@ export function createSyncManager(opts: ManagerOptions) {
     await ops.stopApp(s.serviceId);
     await ops.demote(s.serviceId, higherTerm);
     await set(s, { role: "standby", cloned: false, primary: undefined });
-    ops.event?.(s.serviceId, "demoted", `another server took over at term ${higherTerm}; this copy was set aside and is re-cloning`);
+    ops.event?.(s.serviceId, "demoted", `another server took over at term ${higherTerm}; this server's data was set aside and it is copying again`);
   }
+
+  const blank = (serviceId: string): AppSyncState => ({ serviceId, role: "off", term: 0, cloned: false, changedAt: now() });
 
   return {
     states,
-    /** Adopt or update an app's order (already verified by the caller). */
-    async adopt(order: AppSyncOrder, prior?: AppSyncState): Promise<AppSyncState> {
-      const cur = states.get(order.serviceId) ?? prior;
-      if (cur && cur.order.issuedAt >= order.issuedAt) return cur;
-      const s: AppSyncState = cur
-        ? { ...cur, order }
-        : { serviceId: order.serviceId, order, role: "off", term: 0, cloned: false, changedAt: now() };
-      states.set(order.serviceId, s);
-      await ops.save(s);
+    /** Track an app (its switch may be on through its definition). */
+    ensure(serviceId: string): AppSyncState {
+      let s = states.get(serviceId);
+      if (!s) {
+        s = blank(serviceId);
+        states.set(serviceId, s);
+      }
       return s;
+    },
+    /** Take the owner's order (already verified) when it is newer than the one held. */
+    async adopt(order: AppSyncOrder, signature: string): Promise<{ state: AppSyncState; changed: boolean }> {
+      const s = states.get(order.serviceId) ?? blank(order.serviceId);
+      states.set(order.serviceId, s);
+      if (s.order && s.order.issuedAt >= order.issuedAt) return { state: s, changed: false };
+      s.order = order;
+      s.orderSignature = signature;
+      await set(s, {});
+      return { state: s, changed: true };
+    },
+    forget(serviceId: string): void {
+      states.delete(serviceId);
     },
     async tick(): Promise<void> {
       for (const s of states.values()) {
@@ -189,17 +214,13 @@ export function createSyncManager(opts: ManagerOptions) {
         }
       }
     },
-    /**
-     * Whether this server should stand in the gossip election for an app: not while it is a standby whose primary
-     * answered recently (a healthy primary keeps the name), yes otherwise.
-     */
+    /** Rule 2: whether this server may stand for the app's leadership. */
     inElection(serviceId: string): boolean {
       const s = states.get(serviceId);
       if (!s || s.role === "off" || s.role === "primary") return true;
       if (!s.cloned) return false;
       return s.primarySeenAt === undefined || now() - s.primarySeenAt > takeoverAfter;
     },
-    /** How this server answers a peer's state probe. */
     view(serviceId: string): PeerView | null {
       const s = states.get(serviceId);
       return s ? { server: opts.self, role: s.role, term: s.term } : null;

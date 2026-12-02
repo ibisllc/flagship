@@ -48,7 +48,7 @@ export const syncFailover: Group = {
     const sess = async (b: Box) => ({ "x-flagship-session": await pair(A, b) });
     const s1 = await sess(home);
     const s2 = await sess(home2);
-    const order = (enabled: boolean): AppSyncOrder => ({ serviceId, enabled, servers: [home.fqdn, home2.fqdn], issuedAt: Date.now() });
+    const order = (enabled: boolean): AppSyncOrder => ({ serviceId, enabled, issuedAt: Date.now() });
     const send = async (b: Box, s: Record<string, string>, o: AppSyncOrder, key = A.keys.adminRoot) =>
       postJson(`https://${b.fqdn}/api/screens/app-sync/order`, { order: o, signature: bytesToHex(signAppSyncOrder(o, key)) }, s);
     const status = async (b: Box, s: Record<string, string>) => (await http(`https://${b.fqdn}/api/screens/app-sync/status/${encodeURIComponent(serviceId)}`, { headers: s })).json;
@@ -74,15 +74,13 @@ export const syncFailover: Group = {
         return r.status === 200 ? `Pro until ${new Date(Number(r.json.paidUntil)).toISOString()}` : "already paid ahead";
       });
       if (!pro) return;
-      const ordered = await rec.check("both boxes take the admin-root-signed sync order (the IRK-signed one is refused)", async () => {
+      const ordered = await rec.check("home takes the admin-root-signed switch (the IRK-signed one is refused); home2 gets it from home", async () => {
         const irk = await send(home, s1, order(true), A.keys.irk);
         assert(irk.status === 403, `an IRK-signed order: ${irk.status} ${short(irk.text)}`);
-        const o = order(true);
-        const a = await send(home, s1, o);
-        if (a.status === 409 && a.json?.code === "sync-needs-own-database") throw new SkipError("the app is on the shared database on this box (an older box): sync needs its own");
-        const b = await send(home2, s2, o);
-        assert(a.status === 200 && b.status === 200, `home ${a.status} ${short(a.text)} / home2 ${b.status} ${short(b.text)}`);
-        return "home 200, home2 200";
+        const a = await send(home, s1, order(true));
+        assert(a.status === 200, `home ${a.status} ${short(a.text)}`);
+        if (a.json?.blocked && /shared database/.test(a.json.blocked)) throw new SkipError("the app is on the shared database on this box (an older box): sync needs its own");
+        return until("home2 holding the switch", 5, async () => ((await status(home2, s2))?.source === "owner" ? "home 200; home2 took it from home" : null));
       });
       if (!ordered) return;
       const paired = await rec.check("home is the primary; home2 clones it and keeps the app stopped", async () =>

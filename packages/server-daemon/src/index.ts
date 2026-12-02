@@ -2838,6 +2838,7 @@ async function main(): Promise<void> {
       coManagerCapSourceRef,
       accessSyncRef,
       siblingFetchRef,
+      podsPeersRef,
       listScopeRef,
       runtime,
       cfg,
@@ -3930,6 +3931,8 @@ async function wireRuntimeSurfaces(deps: {
   coManagerCapSourceRef: { current: CoManagerCapSource | null };
   accessSyncRef: { current: AccessSync | null };
   siblingFetchRef: SiblingFetchRef;
+  /** The account's live servers and which apps each runs (live sync's copies). */
+  podsPeersRef: { current: PodsPeers | null };
   listScopeRef: ListScopeRef;
   serverOrder: ServerOrderHolder | null;
   runtime: DaemonRuntime;
@@ -4821,6 +4824,9 @@ async function wireRuntimeSurfaces(deps: {
       },
       credentials: (id) => platform.byServiceId(id)?.data ?? null,
       installed: (id) => !!platform.byServiceId(id),
+      members: (id) => deps.podsPeersRef.current?.inOrder(id) ?? [],
+      appSwitch: (id) => platform.byServiceId(id)?.manifest.data?.sync === true,
+      installedApps: () => platform.list().map((a) => a.serviceId),
       stopApp: async (id) => {
         const r = await platform.stopService(id);
         if (!r.ok && r.reason !== "not installed") throw new Error(r.reason);

@@ -20,7 +20,7 @@ import type { UpdateOutcomeRecord } from "../updateOutcome.js";
 // ---------- Shared shapes ----------------------------------------------
 
 export interface AppSummary {
-  /** The app's manifest asks to be kept live on the owner's other servers (`data.sync`, docs/app-sync-and-failover.md). */
+  /** The app's own definition turns sync on (`data.sync: true`, docs/app-sync-and-failover.md §2); the owner's switch wins. */
   syncRequested?: boolean;
   /** Composite id `<creator>-<slug>`. Immutable for the life of the
    *  package — survives re-deploys and URL-stem renames. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppSyncOrder } from "@flagship/protocol";
-import { createSyncManager, type AppSyncState, type SyncManager, type SyncOps } from "../../src/appSync/manager.js";
+import { createSyncManager, type AppSyncState, type SyncManager, type SyncOps, type SyncSwitch } from "../../src/appSync/manager.js";
 
 const SID = "alice--notes";
 const H = "home.alice.flagship.services";
@@ -16,9 +16,12 @@ function world(servers: string[]) {
   const log: string[] = [];
   const managers = new Map<string, SyncManager>();
   const appRunning = new Map<string, boolean>();
+  const sw: { current: SyncSwitch } = { current: { on: true, source: "owner" } };
   for (const self of servers) {
     const ops: SyncOps = {
       holdsRoute: () => route.holder === self,
+      members: () => servers.filter((x) => x !== self),
+      switchFor: async () => sw.current,
       peerState: async (server) => (up.has(server) ? managers.get(server)!.view(SID) : null),
       preparePrimary: async () => {},
       cloneFrom: async (p) => void log.push(`${self} clone ${p}`),
@@ -27,12 +30,11 @@ function world(servers: string[]) {
       demote: async (_s, t) => void log.push(`${self} demote ${t}`),
       startApp: async () => void appRunning.set(self, true),
       stopApp: async () => void appRunning.set(self, false),
-      planAllows: async () => true,
       save: async (_s: AppSyncState) => {},
     };
     managers.set(self, createSyncManager({ self, ops, now, takeoverAfterMs: 60_000 }));
   }
-  const order: AppSyncOrder = { serviceId: SID, enabled: true, servers, issuedAt: 1 };
+  const order: AppSyncOrder = { serviceId: SID, enabled: true, issuedAt: 1 };
   return {
     managers,
     route,
@@ -40,8 +42,9 @@ function world(servers: string[]) {
     log,
     appRunning,
     advance: (ms: number) => void (clock += ms),
+    sw,
     async adoptAll(o: AppSyncOrder = order) {
-      for (const m of managers.values()) await m.adopt(o);
+      for (const m of managers.values()) await m.adopt(o, "00");
     },
     async tickUp() {
       for (const [s, m] of managers) if (up.has(s)) await m.tick();
@@ -87,7 +90,7 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     w.up.delete(H);
     w.route.holder = C;
     await w.tickUp();
-    expect(w.st(C)).toMatchObject({ role: "primary", term: 1 });
+    expect(w.st(C)).toMatchObject({ role: "primary", term: 2 });
     expect(w.log).toContain(`${C} promote`);
     expect(w.appRunning.get(C)).toBe(true);
   });
@@ -103,7 +106,7 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     await w.tickUp();
     w.up.add(H);
     await w.managers.get(H)!.tick();
-    expect(w.log).toContain(`${H} demote 1`);
+    expect(w.log).toContain(`${H} demote 2`);
     expect(w.appRunning.get(H)).toBe(false);
     await w.managers.get(H)!.tick();
     expect(w.st(H)).toMatchObject({ role: "standby", cloned: true, primary: C });
@@ -122,7 +125,7 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     w.up.add(H);
     w.route.holder = H;
     await w.managers.get(H)!.tick();
-    expect(w.log).toContain(`${H} demote 1`);
+    expect(w.log).toContain(`${H} demote 2`);
   });
 
   it("never promotes under a term a peer already used", async () => {
@@ -141,22 +144,35 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     expect(w.st(V).term).toBeGreaterThan(1);
   });
 
-  it("an order without this server, or turned off, stops the role and keeps the data", async () => {
+  it("switch off: every server keeps its data and runs the app on its own (no set-aside)", async () => {
     const w = world([H, C]);
     await w.adoptAll();
     w.route.holder = H;
     await w.tickUp();
-    await w.adoptAll({ serviceId: SID, enabled: false, servers: [H, C], issuedAt: 2 });
+    await w.tickUp();
+    w.sw.current = { on: false, source: "owner" };
     await w.tickUp();
     expect(w.st(H).role).toBe("off");
     expect(w.st(C).role).toBe("off");
+    expect(w.log).toContain(`${C} promote`);
+    expect(w.appRunning.get(C)).toBe(true);
     expect(w.log.some((l) => l.includes("demote"))).toBe(false);
+  });
+
+  it("the plan or a shared database holds the switch back with a reason", async () => {
+    const w = world([H, C]);
+    await w.adoptAll();
+    w.sw.current = { on: false, source: "app", blocked: "Live sync is part of Pro" };
+    w.route.holder = H;
+    await w.tickUp();
+    expect(w.st(H)).toMatchObject({ role: "off", lastError: "Live sync is part of Pro" });
   });
 
   it("ignores an older order", async () => {
     const w = world([H, C]);
-    await w.adoptAll({ serviceId: SID, enabled: true, servers: [H, C], issuedAt: 5 });
-    const s = await w.managers.get(H)!.adopt({ serviceId: SID, enabled: false, servers: [H, C], issuedAt: 4 });
-    expect(s.order.enabled).toBe(true);
+    await w.adoptAll({ serviceId: SID, enabled: true, issuedAt: 5 });
+    const r = await w.managers.get(H)!.adopt({ serviceId: SID, enabled: false, issuedAt: 4 }, "00");
+    expect(r.changed).toBe(false);
+    expect(r.state.order?.enabled).toBe(true);
   });
 });

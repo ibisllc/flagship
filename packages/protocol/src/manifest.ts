@@ -104,11 +104,11 @@ export interface AppData {
    */
   stores?: AppDataStores;
   /**
-   * `"standby"`: the app asks to be kept live on the owner's other servers (docs/app-sync-and-failover.md). A request
-   * only: the owner turns it on in the app, which signs the sync order; the server never syncs on the manifest's word.
-   * Needs the app's own database (every new app on a new server has one).
+   * The sync switch (docs/app-sync-and-failover.md §2): `true` keeps the app's Postgres and files folder copied from
+   * the server that leads the app to every other server that has it. The owner's own switch in the app, once set,
+   * wins over this. Needs the app's own database and a plan that includes sync.
    */
-  sync?: "standby";
+  sync?: boolean;
 }
 
 /**
@@ -593,12 +593,12 @@ function parseData(v: unknown, e: (m: string) => void, notes: string[]): AppData
       }
     }
   }
-  let sync: "standby" | undefined;
+  let sync: boolean | undefined;
   if (d.sync !== undefined) {
-    if (d.sync === "standby") sync = "standby";
-    else if (d.sync !== "none") e('data.sync must be "standby" or "none"');
+    if (typeof d.sync === "boolean") sync = d.sync;
+    else e("data.sync must be true or false");
   }
-  return { path, excludes, stores, ...(sync ? { sync } : {}) };
+  return { path, excludes, stores, ...(sync !== undefined ? { sync } : {}) };
 }
 
 function parseNetwork(v: unknown, e: (m: string) => void): AppNetwork | undefined {
