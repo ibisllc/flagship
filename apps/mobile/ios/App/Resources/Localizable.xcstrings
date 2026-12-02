@@ -178338,47 +178338,6 @@
         }
       }
     },
-    "This request isn't for Cloudflare's API.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta solicitud no es para la API de Cloudflare."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette requête n'est pas destinée à l'API de Cloudflare."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Anfrage geht nicht an die Cloudflare-API."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta solicitação não é para a API da Cloudflare."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このリクエストは Cloudflare の API 宛てではありません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此请求不是发往 Cloudflare API 的。"
-          }
-        }
-      }
-    },
     "HTTP %@": {
       "extractionState": "manual",
       "localizations": {
@@ -178748,416 +178707,6 @@
         }
       }
     },
-    "Using Cloudflare? This phone can add these records for you. Paste an API token that can edit DNS for this domain: it goes to Cloudflare only, never to Flagship, and is forgotten when you leave this page.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Usas Cloudflare? Este teléfono puede añadir estos registros por ti. Pega un token de API que pueda editar el DNS de este dominio: solo va a Cloudflare, nunca a Flagship, y se olvida al salir de esta página."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous utilisez Cloudflare ? Ce téléphone peut ajouter ces enregistrements pour vous. Collez un jeton d'API autorisé à modifier le DNS de ce domaine : il ne va qu'à Cloudflare, jamais à Flagship, et il est oublié dès que vous quittez cette page."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nutzt du Cloudflare? Dieses Telefon kann die Einträge für dich anlegen. Füge ein API-Token ein, das DNS für diese Domain bearbeiten darf: Es geht nur an Cloudflare, nie an Flagship, und wird vergessen, sobald du diese Seite verlässt."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usa a Cloudflare? Este telefone pode adicionar esses registros para você. Cole um token de API que possa editar o DNS deste domínio: ele vai só para a Cloudflare, nunca para o Flagship, e é esquecido quando você sai desta página."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare をお使いですか？ この電話がレコードを追加できます。このドメインの DNS を編集できる API トークンを貼り付けてください。トークンは Cloudflare にだけ送られ、Flagship には送られず、このページを離れると破棄されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 Cloudflare？这部手机可以替你添加这些记录。粘贴一个可编辑此域名 DNS 的 API 令牌：它只发送给 Cloudflare，绝不发给 Flagship，离开此页面后即被丢弃。"
-          }
-        }
-      }
-    },
-    "Create a token": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crear un token"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Créer un jeton"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Token erstellen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criar um token"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "トークンを作成"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "创建令牌"
-          }
-        }
-      }
-    },
-    "Cloudflare API token": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Token de API de Cloudflare"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jeton d'API Cloudflare"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare-API-Token"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Token de API da Cloudflare"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare API トークン"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare API 令牌"
-          }
-        }
-      }
-    },
-    "Show what will change": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar qué cambiará"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Montrer ce qui va changer"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeigen, was sich ändert"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar o que vai mudar"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "変更内容を表示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示将要更改的内容"
-          }
-        }
-      }
-    },
-    "Asking Cloudflare…": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consultando a Cloudflare…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Interrogation de Cloudflare…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Frage Cloudflare…"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consultando a Cloudflare…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare に問い合わせ中…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在询问 Cloudflare…"
-          }
-        }
-      }
-    },
-    "Make these changes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hacer estos cambios"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Faire ces changements"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Änderungen vornehmen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer estas alterações"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この変更を行う"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "进行这些更改"
-          }
-        }
-      }
-    },
-    "Nothing to change: the records are already there.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No hay nada que cambiar: los registros ya están."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rien à changer : les enregistrements sont déjà là."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nichts zu ändern: Die Einträge sind schon da."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nada a mudar: os registros já estão lá."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "変更はありません。レコードはすでにあります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无需更改：记录已经存在。"
-          }
-        }
-      }
-    },
-    "Done: Cloudflare has the records. Now tap the button below.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Listo: Cloudflare tiene los registros. Ahora toca el botón de abajo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "C'est fait : Cloudflare a les enregistrements. Touchez maintenant le bouton ci-dessous."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fertig: Cloudflare hat die Einträge. Tippe jetzt auf die Schaltfläche unten."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pronto: a Cloudflare já tem os registros. Agora toque no botão abaixo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完了しました。Cloudflare にレコードが登録されました。下のボタンをタップしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完成：Cloudflare 已有这些记录。现在请点按下方的按钮。"
-          }
-        }
-      }
-    },
-    "The records at Cloudflare changed since you looked. Check the new list.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los registros en Cloudflare cambiaron desde que los miraste. Revisa la nueva lista."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les enregistrements chez Cloudflare ont changé depuis votre consultation. Vérifiez la nouvelle liste."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Einträge bei Cloudflare haben sich seit deinem letzten Blick geändert. Prüfe die neue Liste."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os registros na Cloudflare mudaram desde que você olhou. Confira a nova lista."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認した後に Cloudflare のレコードが変わりました。新しい一覧を確認してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自你查看以来，Cloudflare 上的记录已有变化。请检查新列表。"
-          }
-        }
-      }
-    },
-    "This token can't see that domain at Cloudflare. Check that the domain is in your Cloudflare account and the token covers it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este token no ve ese dominio en Cloudflare. Comprueba que el dominio está en tu cuenta de Cloudflare y que el token lo cubre."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce jeton ne voit pas ce domaine chez Cloudflare. Vérifiez que le domaine est dans votre compte Cloudflare et que le jeton le couvre."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Token sieht diese Domain bei Cloudflare nicht. Prüfe, ob die Domain in deinem Cloudflare-Konto ist und das Token sie abdeckt."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este token não enxerga esse domínio na Cloudflare. Verifique se o domínio está na sua conta da Cloudflare e se o token o abrange."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このトークンでは Cloudflare 上のそのドメインが見えません。ドメインが Cloudflare アカウントにあり、トークンの対象に含まれているか確認してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此令牌在 Cloudflare 上看不到该域名。请确认该域名在你的 Cloudflare 账户中，并且令牌涵盖了它。"
-          }
-        }
-      }
-    },
     "Buy a domain": {
       "extractionState": "manual",
       "localizations": {
@@ -179236,47 +178785,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有域名？先在注册商处购买一个，再回到这里。Flagship 不出售域名。"
-          }
-        }
-      }
-    },
-    "I've added them: use %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya los añadí: usar %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Je les ai ajoutés : utiliser %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hinzugefügt: %@ verwenden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Já adicionei: usar %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "追加しました: %@ を使う"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已添加：使用 %@"
           }
         }
       }
@@ -179441,170 +178949,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "如果 %1$@ 有 CAA 记录，也请在 %3$@ 添加 CAA %2$@。"
-          }
-        }
-      }
-    },
-    "Will add: %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se añadirá: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sera ajouté : %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird hinzugefügt: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Será adicionado: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "追加: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将添加：%@"
-          }
-        }
-      }
-    },
-    "Will change: %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se cambiará: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sera modifié : %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird geändert: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Será alterado: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "変更: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将更改：%@"
-          }
-        }
-      }
-    },
-    "Fix this first (Flagship never overwrites it): %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrige esto primero (Flagship nunca lo sobrescribe): %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrige d'abord ceci (Flagship ne l'écrase jamais) : %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Behebe das zuerst (Flagship überschreibt es nie): %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrija isto primeiro (o Flagship nunca o sobrescreve): %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先にこれを修正してください（Flagship は上書きしません）: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先修正此项（Flagship 绝不会覆盖它）：%@"
-          }
-        }
-      }
-    },
-    "Cloudflare said: %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare dijo: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare a répondu : %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare meldet: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Cloudflare disse: %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare の応答: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare 返回：%@"
           }
         }
       }
@@ -179855,375 +179199,6 @@
         }
       }
     },
-    "Fix the records listed above first.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Primero corrige los registros de arriba."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrigez d'abord les enregistrements listés ci-dessus."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Korrigiere zuerst die oben aufgeführten Einträge."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Corrija primeiro os registros listados acima."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まず上に挙げたレコードを修正してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先修正上面列出的记录。"
-          }
-        }
-      }
-    },
-    "Couldn't reach Cloudflare. Check your connection and try again.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo contactar con Cloudflare. Revisa tu conexión e inténtalo de nuevo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de joindre Cloudflare. Vérifiez votre connexion et réessayez."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare war nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível falar com a Cloudflare. Verifique sua conexão e tente de novo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cloudflare に接続できませんでした。接続を確認して、もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法连接 Cloudflare。请检查网络连接后重试。"
-          }
-        }
-      }
-    },
-    "Live copy on %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copia en vivo en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copie en direct sur %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Kopie auf %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cópia ao vivo em %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ にライブコピーあり"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 上有实时副本"
-          }
-        }
-      }
-    },
-    "No live copy on %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin copia en vivo en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas de copie en direct sur %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Live-Kopie auf %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sem cópia ao vivo em %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ にライブコピーなし"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 上没有实时副本"
-          }
-        }
-      }
-    },
-    "Keep running if a server goes down": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seguir funcionando si un servidor se cae"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuer à fonctionner si un serveur tombe"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weiterlaufen, wenn ein Server ausfällt"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuar funcionando se um servidor cair"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サーバーが停止しても動かし続ける"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "某台服务器宕机时保持运行"
-          }
-        }
-      }
-    },
-    "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tus otros servidores guardan una copia en vivo de los datos de esta app. Si el servidor en el que se ejecuta se cae, otro toma el relevo y la dirección de la app lo sigue."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vos autres serveurs gardent une copie en direct des données de cette app. Si le serveur sur lequel elle tourne tombe, un autre prend le relais et l’adresse de l’app le suit."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deine anderen Server halten eine Live-Kopie der Daten dieser App. Fällt der Server aus, auf dem sie läuft, übernimmt ein anderer, und die Adresse der App folgt ihm."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seus outros servidores mantêm uma cópia ao vivo dos dados deste app. Se o servidor em que ele roda cair, outro assume e o endereço do app vai junto."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかのサーバーがこのアプリのデータのライブコピーを保持します。アプリが動いているサーバーが停止すると、別のサーバーが引き継ぎ、アプリのアドレスもそちらに移ります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你的其他服务器会保存此应用数据的实时副本。如果它所运行的服务器宕机，另一台会接管，应用的地址也会随之转移。"
-          }
-        }
-      }
-    },
-    "Keep a live copy on my other servers": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantener una copia en vivo en mis otros servidores"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder une copie en direct sur mes autres serveurs"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine Live-Kopie auf meinen anderen Servern halten"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manter uma cópia ao vivo nos meus outros servidores"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ほかのサーバーにライブコピーを保持する"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在我的其他服务器上保留实时副本"
-          }
-        }
-      }
-    },
-    "This app asks to keep running if a server goes down": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta app pide seguir funcionando si un servidor se cae"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette app demande à continuer de fonctionner si un serveur tombe"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese App möchte weiterlaufen, wenn ein Server ausfällt"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este app pede para continuar funcionando se um servidor cair"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このアプリは、サーバーが停止しても動き続けることを求めています"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此应用请求在某台服务器宕机时保持运行"
-          }
-        }
-      }
-    },
-    "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quien la creó pidió una copia en vivo de sus datos en tus otros servidores. No se copia nada hasta que lo actives."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Son créateur a demandé une copie en direct de ses données sur vos autres serveurs. Rien n’est copié tant que vous ne l’activez pas."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wer sie gebaut hat, hat eine Live-Kopie ihrer Daten auf deinen anderen Servern angefragt. Es wird nichts kopiert, bis du das einschaltest."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quem o criou pediu uma cópia ao vivo dos dados nos seus outros servidores. Nada é copiado até você ativar."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作成者は、ほかのサーバーにデータのライブコピーを置くよう求めています。オンにするまで何もコピーされません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "它的构建者请求在你的其他服务器上保留其数据的实时副本。在你开启之前不会复制任何内容。"
-          }
-        }
-      }
-    },
     "Put this app on at least two servers first: tick them under Runs on.": {
       "extractionState": "manual",
       "localizations": {
@@ -180302,129 +179277,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "只有管理员设备可以更改此项。"
-          }
-        }
-      }
-    },
-    "Main server": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Servidor principal"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serveur principal"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hauptserver"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Servidor principal"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "メインサーバー"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "主服务器"
-          }
-        }
-      }
-    },
-    "Live sync is part of Pro (one app) and Pro Max (every app).": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La sincronización en vivo está incluida en Pro (una app) y Pro Max (todas las apps)."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La synchronisation en direct est incluse dans Pro (une app) et Pro Max (toutes les apps)."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Synchronisierung ist Teil von Pro (eine App) und Pro Max (alle Apps)."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A sincronização ao vivo faz parte do Pro (um app) e do Pro Max (todos os apps)."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ライブ同期は Pro（アプリ1つ）と Pro Max（すべてのアプリ）に含まれます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "实时同步包含在 Pro（一个应用）和 Pro Max（所有应用）中。"
-          }
-        }
-      }
-    },
-    "This app keeps its data in the server's shared database. Give it its own database first.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta app guarda sus datos en la base de datos compartida del servidor. Primero dale su propia base de datos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette app garde ses données dans la base de données partagée du serveur. Donnez-lui d’abord sa propre base de données."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese App speichert ihre Daten in der gemeinsamen Datenbank des Servers. Gib ihr zuerst eine eigene Datenbank."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este app guarda os dados no banco de dados compartilhado do servidor. Primeiro dê a ele um banco de dados próprio."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このアプリはサーバーの共有データベースにデータを保存しています。先に専用のデータベースを用意してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此应用的数据保存在服务器的共享数据库中。请先为它设置独立的数据库。"
           }
         }
       }
@@ -180548,47 +179400,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "实时副本会同步每一处更改，包括错误。能保护你免受错误更改影响的是备份。"
-          }
-        }
-      }
-    },
-    "A newer change is already in place. Reload the page and try again.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya hay un cambio más reciente. Recarga la página e inténtalo de nuevo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une modification plus récente est déjà en place. Rechargez la page et réessayez."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine neuere Änderung ist bereits aktiv. Lade die Seite neu und versuche es erneut."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma mudança mais recente já está em vigor. Recarregue a página e tente de novo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "より新しい変更がすでに適用されています。ページを再読み込みして、もう一度お試しください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已有更新的更改生效。请重新加载页面后重试。"
           }
         }
       }
@@ -180880,129 +179691,6 @@
         }
       }
     },
-    "Keep %@ running if a server goes down": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantener %@ en marcha si un servidor se cae"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garder %@ en marche si un serveur tombe"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ weiterlaufen lassen, wenn ein Server ausfällt"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manter %@ funcionando se um servidor cair"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サーバーが停止しても %@ を動かし続ける"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "服务器宕机时让 %@ 继续运行"
-          }
-        }
-      }
-    },
-    "Stop the live copies of %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detener las copias en vivo de %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arrêter les copies en direct de %@"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Live-Kopien von %@ beenden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parar as cópias ao vivo de %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ のライブコピーを停止"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "停止 %@ 的实时副本"
-          }
-        }
-      }
-    },
-    "Couldn't make the order: pick between 2 and 8 servers.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo crear la orden: elige entre 2 y 8 servidores."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de créer l'ordre : choisissez entre 2 et 8 serveurs."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Auftrag konnte nicht erstellt werden: Wähle zwischen 2 und 8 Server."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível criar a ordem: escolha entre 2 e 8 servidores."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "指示を作成できませんでした。サーバーを 2〜8 台選んでください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法创建指令：请选择 2 到 8 台服务器。"
-          }
-        }
-      }
-    },
     "Couldn't sign the order: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -181044,43 +179732,371 @@
         }
       }
     },
-    "Serving": {
+    "Live sync": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sirviendo"
+            "value": "Sincronización en vivo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "En service"
+            "value": "Synchronisation en direct"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktiv"
+            "value": "Live-Synchronisierung"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Servindo"
+            "value": "Sincronização ao vivo"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "提供中"
+            "value": "ライブ同期"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在提供"
+            "value": "实时同步"
+          }
+        }
+      }
+    },
+    "The server that runs the app copies its data to every other server that has it. If that server goes down, another one takes over with the data.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor que ejecuta la app copia sus datos a todos los demás servidores que la tienen. Si ese servidor se cae, otro toma el relevo con los datos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur qui exécute l'app copie ses données sur tous les autres serveurs qui l'ont. Si ce serveur tombe en panne, un autre prend le relais avec les données."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server, auf dem die App läuft, kopiert ihre Daten auf jeden anderen Server, der sie hat. Fällt dieser Server aus, übernimmt ein anderer mit den Daten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor que executa o app copia os dados dele para todos os outros servidores que o têm. Se esse servidor cair, outro assume com os dados."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを実行しているサーバーが、そのアプリを持つほかのすべてのサーバーにデータをコピーします。そのサーバーが停止すると、別のサーバーがデータを引き継ぎます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行该应用的服务器会把它的数据复制到拥有该应用的其他每台服务器。如果这台服务器宕机，另一台会带着数据接手。"
+          }
+        }
+      }
+    },
+    "Keep this app's data on every server": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener los datos de esta app en todos los servidores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder les données de cette app sur chaque serveur"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten dieser App auf jedem Server behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter os dados deste app em todos os servidores"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリのデータをすべてのサーバーに保持"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每台服务器上保留此应用的数据"
+          }
+        }
+      }
+    },
+    "Turned on by the app's definition": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activada por la definición de la app"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activée par la définition de l'app"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch die Definition der App eingeschaltet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativada pela definição do app"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリの定義によりオン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由应用的定义开启"
+          }
+        }
+      }
+    },
+    "Keep %@'s data on every server": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener los datos de %@ en todos los servidores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder les données de %@ sur chaque serveur"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten von %@ auf jedem Server behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter os dados de %@ em todos os servidores"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のデータをすべてのサーバーに保持"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每台服务器上保留 %@ 的数据"
+          }
+        }
+      }
+    },
+    "Stop keeping %@'s data on every server": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de mantener los datos de %@ en todos los servidores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus garder les données de %@ sur chaque serveur"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daten von %@ nicht mehr auf jedem Server behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de manter os dados de %@ em todos os servidores"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のデータをすべてのサーバーに保持するのをやめる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再在每台服务器上保留 %@ 的数据"
+          }
+        }
+      }
+    },
+    "Couldn't make the order for this app.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo crear la orden para esta app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de créer l'ordre pour cette app."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Auftrag für diese App konnte nicht erstellt werden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível criar a ordem para este app."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリの指示を作成できませんでした。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法为此应用创建指令。"
+          }
+        }
+      }
+    },
+    "Use this domain": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar este dominio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser ce domaine"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Domain verwenden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar este domínio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このドメインを使う"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用此域名"
+          }
+        }
+      }
+    },
+    "Set it up at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurarlo en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le configurer chez %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei %@ einrichten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar em %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ で設定する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 设置"
           }
         }
       }
@@ -181122,47 +180138,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "实时副本"
-          }
-        }
-      }
-    },
-    "Handing over…": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Traspasando…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passage de relais…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird übergeben …"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transferindo…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "引き継ぎ中…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在交接…"
           }
         }
       }
