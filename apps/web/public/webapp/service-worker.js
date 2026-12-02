@@ -670,7 +670,10 @@
 //  v295: with no signed-in account only the onboarding screens show and the tab bar and sidebar are never drawn (an
 //       app view falls back to the welcome or lock screen); the key-file sign-in is its own page with a drop zone,
 //       and its Back returns to "Connect to an existing account".
-const SHELL_VERSION = "v295";
+//  v297: a key file that holds the account's key signs in at once (no takeover) and keeps a matching admin root; a
+//        key-file takeover's countdown can be closed and cancelled; Pro links go to the site (v296 is taken by
+//        another branch).
+const SHELL_VERSION = "v297";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
