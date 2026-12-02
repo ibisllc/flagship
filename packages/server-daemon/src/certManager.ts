@@ -86,6 +86,11 @@ export class CertManager implements AlpnChallengeServer {
     return e.notAfterMs - now < windowMs;
   }
 
+  /** The installed custom cert for `fqdn` (to hand it to the app's other servers), or null. */
+  customCert(fqdn: string): { cert: CertMaterial; notAfterMs: number } | null {
+    return this.customReal.get(fqdn.toLowerCase()) ?? null;
+  }
+
   /** notAfter (ms epoch) of the installed custom cert, or 0 if none. */
   customNotAfter(fqdn: string): number {
     return this.customReal.get(fqdn.toLowerCase())?.notAfterMs ?? 0;
