@@ -337,7 +337,9 @@ export async function keepPushText() {
   try {
     if (typeof caches === "undefined") return;
     const cache = await caches.open("flagship-push-text-v1");
-    await cache.put("/__flagship/push-text/account-key-rotated", new Response(ACCOUNT_KEY_COPY.pushBody, { headers: { "content-type": "text/plain; charset=utf-8" } }));
+    const text = { headers: { "content-type": "text/plain; charset=utf-8" } };
+    await cache.put("/__flagship/push-text/account-key-rotated", new Response(ACCOUNT_KEY_COPY.pushBody, text));
+    await cache.put("/__flagship/push-text/device-signed-in", new Response(tr("A new device was added to your account with your key file or recovery."), text));
   } catch { /* English then */ }
 }
 

@@ -4345,8 +4345,10 @@
   "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "此文件中的管理员密钥不是该账户的管理员密钥，因此此浏览器没有保留它。",
   "Signed in to {0}": "已登录 {0}",
   "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。",
-  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "自定义域名包含在 <a href=\"{0}\">Pro</a>（1 个）和 Pro Max（不限）中。要添加一个，请先把它的 CNAME 记录指向",
   "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">查看 Pro</a>",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "自定义域名包含在 <a href=\"{0}\">Pro</a>（1 个）和 Pro Max（不限）中。要添加一个，请先把它的 CNAME 记录指向",
   "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "自定义域名包含在 <a href=\"{0}\">Pro</a>（一个）和 Pro Max（不限）中。域名的 www 地址指向此应用自己的名称，因此无论由哪台服务器提供，它都会跟随应用。",
-  "Live sync": "实时同步"
+  "Live sync": "实时同步",
+  "A new device was added to your account with your key file or recovery.": "有新设备通过你的密钥文件或账户恢复加入了你的账户。",
+  "A new device was added with your key file or recovery": "有新设备通过密钥文件或账户恢复加入"
 }

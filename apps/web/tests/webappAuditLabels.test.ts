@@ -34,6 +34,16 @@ describe("webapp audit labels", () => {
     expect(auditKindLabel("server-migration-taken-over")).toBe("Moved a server to a new machine / VM");
   });
 
+  it("names a device that signed in with the account key alone, and the push that tells the other devices", () => {
+    expect(auditKindLabel("device-signed-in")).toBe("A new device was added with your key file or recovery");
+    const sw = readFileSync(fileURLToPath(new URL("../public/webapp/service-worker.js", import.meta.url)), "utf8");
+    expect(sw).toContain('data.category === "device-signed-in" || data.kind === "device-signed-in"');
+    expect(sw).toContain('pushText("device-signed-in", "A new device was added to your account with your key file or recovery.")');
+    expect(sw).toContain('deepLink: "/?view=trusted-devices"');
+    const upkeep = readFileSync(fileURLToPath(new URL("../public/webapp/lib/accountKeyUpkeep.js", import.meta.url)), "utf8");
+    expect(upkeep).toContain('/__flagship/push-text/device-signed-in');
+  });
+
   it("humanizes an unknown future kind instead of showing it raw", () => {
     expect(auditKindLabel("brand-new-kind")).toBe("Brand new kind");
     expect(auditKindLabel("")).toBe("Account event");
