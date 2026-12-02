@@ -3,8 +3,7 @@ import UIKit
 import FlagshipAPI
 import FlagshipCore
 
-/// "Keep running if a server goes down" on an app's page
-/// (docs/app-sync-and-failover.md §3, §7).
+/// Live sync on an app's page: one switch (docs/app-sync-and-failover.md §2, §7).
 struct AppSyncSection: View {
     @Environment(\.colorScheme) private var scheme
     let controller: AppSyncController
@@ -13,17 +12,34 @@ struct AppSyncSection: View {
         let c = FSColors.scheme(scheme)
         VStack(alignment: .leading, spacing: FS.space.s3) {
             FSSectionLabel(AppSyncCopy.title)
-            if controller.showsRequest { request(c: c) }
             FSCard {
                 VStack(alignment: .leading, spacing: FS.space.s3) {
-                    Text(AppSyncCopy.note).font(FS.font.bodySm()).foregroundColor(c.text)
+                    Toggle(isOn: Binding(get: { controller.isOn }, set: { v in Task { await controller.setOn(v) } })) {
+                        Text(AppSyncCopy.switchLabel).font(FS.font.scaled(15, weight: .semibold)).foregroundColor(c.text)
+                    }
+                    .disabled(!controller.switchEnabled)
+                    .accessibilityIdentifier("app-sync-switch")
+                    Text(AppSyncCopy.rule).font(FS.font.bodySm()).foregroundColor(c.text)
                         .fixedSize(horizontal: false, vertical: true)
+                    if controller.turnedOnByApp {
+                        Text(AppSyncCopy.fromDefinition).font(FS.font.caption()).foregroundColor(c.textMuted)
+                            .accessibilityIdentifier("app-sync-from-app")
+                    }
+                    if let why = controller.blocked {
+                        Text(why).font(FS.font.bodySm()).foregroundColor(c.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("app-sync-blocked")
+                    }
                     Text(controller.planLine).font(FS.font.caption()).foregroundColor(c.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("app-sync-plan")
                     if !controller.canChange {
                         Text(AppSyncCopy.adminOnly).font(FS.font.caption()).foregroundColor(c.textMuted)
                             .accessibilityIdentifier("app-sync-admin-only")
+                    } else if controller.loaded && !controller.enoughServers && !controller.isOn {
+                        Text(AppSyncCopy.needsTwo).font(FS.font.caption()).foregroundColor(c.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("app-sync-needs-two")
                     }
                     if !controller.loaded {
                         HStack(spacing: FS.space.s2) {
@@ -31,7 +47,19 @@ struct AppSyncSection: View {
                             Text(AppSyncCopy.checking).font(FS.font.caption()).foregroundColor(c.textMuted)
                         }
                     } else {
-                        body(c: c)
+                        VStack(spacing: FS.space.s2) {
+                            ForEach(controller.rows) { row in serverRow(row, c: c) }
+                        }
+                    }
+                    if controller.isOn {
+                        Text(AppSyncCopy.mirrorNote).font(FS.font.caption()).foregroundColor(c.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if controller.busy {
+                        HStack(spacing: FS.space.s2) {
+                            ProgressView()
+                            Text(AppSyncCopy.sending).font(FS.font.caption()).foregroundColor(c.textMuted)
+                        }
                     }
                     if let m = controller.message {
                         Text(m).font(FS.font.bodySm()).foregroundColor(c.success)
@@ -49,81 +77,8 @@ struct AppSyncSection: View {
         .accessibilityIdentifier("app-sync-section")
     }
 
-    private func request(c: FSColors) -> some View {
-        FSCard {
-            VStack(alignment: .leading, spacing: FS.space.s2) {
-                Text(AppSyncCopy.requestTitle).font(FS.font.scaled(15, weight: .semibold)).foregroundColor(c.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(AppSyncCopy.requestNote).font(FS.font.caption()).foregroundColor(c.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                if controller.canChange && controller.enoughServers {
-                    FSSecondaryButton(AppSyncCopy.requestGo) { controller.startFromRequest() }
-                        .accessibilityIdentifier("app-sync-request-go")
-                }
-            }
-        }
-        .accessibilityIdentifier("app-sync-request")
-    }
-
-    @ViewBuilder
-    private func body(c: FSColors) -> some View {
-        Toggle(isOn: Binding(get: { controller.draft.on }, set: { controller.setOn($0) })) {
-            Text(AppSyncCopy.switchLabel).font(FS.font.scaled(15, weight: .semibold)).foregroundColor(c.text)
-        }
-        .disabled(!controller.switchEnabled)
-        .accessibilityIdentifier("app-sync-switch")
-        if !controller.enoughServers && !controller.currentOrder.enabled {
-            Text(AppSyncCopy.needsTwo).font(FS.font.caption()).foregroundColor(c.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("app-sync-needs-two")
-        }
-        if controller.draft.on {
-            VStack(spacing: FS.space.s2) {
-                ForEach(controller.rows) { row in serverRow(row, c: c) }
-            }
-            if controller.draft.servers.count >= 2 {
-                HStack {
-                    Text(AppSyncCopy.mainServer).font(FS.font.bodySm()).foregroundColor(c.text)
-                    Spacer()
-                    Picker(AppSyncCopy.mainServer, selection: Binding(
-                        get: { controller.draft.primary },
-                        set: { controller.setPrimary($0) })) {
-                        ForEach(controller.draft.servers, id: \.self) { f in
-                            Text(controller.row(f)?.name ?? f).tag(f)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(!controller.canChange || controller.busy)
-                    .accessibilityIdentifier("app-sync-primary")
-                }
-            }
-            Text(AppSyncCopy.mirrorNote).font(FS.font.caption()).foregroundColor(c.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if let label = controller.applyLabel, let next = controller.pendingOrder {
-            if next.enabled {
-                FSPrimaryButton(label, enabled: !controller.busy, block: true) { Task { await controller.apply() } }
-                    .accessibilityIdentifier("app-sync-apply")
-            } else {
-                FSDangerButton(label, block: true) { Task { await controller.apply() } }
-                    .disabled(controller.busy)
-                    .accessibilityIdentifier("app-sync-apply")
-            }
-        }
-    }
-
     private func serverRow(_ row: AppSyncController.Row, c: FSColors) -> some View {
-        let ticked = controller.draft.servers.contains(row.fqdn)
-        return HStack(alignment: .top, spacing: FS.space.s3) {
-            Button { controller.toggle(row.fqdn) } label: {
-                Image(systemName: ticked ? "checkmark.square.fill" : "square")
-                    .font(FS.font.scaled(20))
-                    .foregroundColor(ticked ? c.primary : c.textMuted)
-            }
-            .buttonStyle(.plain)
-            .disabled(!controller.canToggle(row.fqdn))
-            .accessibilityLabel(ticked ? String(localized: "Live copy on \(row.name)") : String(localized: "No live copy on \(row.name)"))
-            .accessibilityIdentifier("app-sync-server-\(row.fqdn)")
+        HStack(alignment: .top, spacing: FS.space.s3) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name).font(FS.font.scaled(15, weight: .semibold)).foregroundColor(c.text)
                 if let problem = controller.lastProblem(for: row.fqdn) {
@@ -137,6 +92,7 @@ struct AppSyncSection: View {
                     .accessibilityIdentifier("app-sync-role-\(row.fqdn)")
             }
         }
+        .accessibilityIdentifier("app-sync-server-\(row.fqdn)")
     }
 
     static func kind(_ t: AppSyncController.Tone) -> FSPillKind {
@@ -149,7 +105,7 @@ struct AppSyncSection: View {
     }
 }
 
-/// The custom-domain wizard's records, the Cloudflare panel and the registrar links.
+/// The custom-domain wizard's records, the DNS host's one-click setup and the registrar links.
 struct CustomDomainWizardPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -182,15 +138,17 @@ struct CustomDomainWizardPanel: View {
             if let plan = wizard.plan {
                 apexChoice(c: c)
                 records(plan, c: c)
-                cloudflarePanel(c: c)
-                FSPrimaryButton(CustomDomainCopy.use(plan.www), enabled: !cooling, block: true) { onUse(plan.www) }
+                FSPrimaryButton(CustomDomainCopy.use, enabled: !cooling, block: true) { onUse(plan.www) }
                     .accessibilityIdentifier("custom-domain-use")
+                if let link = wizard.domainConnect {
+                    FSSecondaryButton(CustomDomainCopy.setUpAt(link.provider), block: true) { openURL(link.applyUrl) }
+                        .accessibilityIdentifier("custom-domain-domain-connect")
+                }
             }
             Text(CustomDomainCopy.footer).font(FS.font.caption()).foregroundColor(c.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
             buyDomain(c: c)
         }
-        .onDisappear { wizard.forgetToken() }
     }
 
     private func apexChoice(c: FSColors) -> some View {
@@ -236,74 +194,6 @@ struct CustomDomainWizardPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             FSGhostButton(CustomDomainCopy.copyAll) { UIPasteboard.general.string = DnsSetup.recordsText(plan) }
                 .accessibilityIdentifier("custom-domain-copy-all")
-        }
-    }
-
-    private func cloudflarePanel(c: FSColors) -> some View {
-        VStack(alignment: .leading, spacing: FS.space.s2) {
-            Text(CustomDomainCopy.cloudflareNote).font(FS.font.caption()).foregroundColor(c.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(CustomDomainCopy.createToken) {
-                if let u = URL(string: CloudflareDns.tokensUrl) { openURL(u) }
-            }
-            .font(FS.font.caption())
-            SecureField(CustomDomainCopy.tokenPlaceholder, text: $wizard.cloudflareToken)
-                .textContentType(.none)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .privacySensitive()
-                .fsInputBox()
-                .accessibilityIdentifier("custom-domain-cf-token")
-            FSSecondaryButton(CustomDomainCopy.preview, block: true) { Task { await wizard.previewCloudflare() } }
-                .disabled(!wizard.canPreview)
-                .accessibilityIdentifier("custom-domain-cf-preview")
-            cloudflareResult(c: c)
-        }
-    }
-
-    @ViewBuilder
-    private func cloudflareResult(c: FSColors) -> some View {
-        switch wizard.cloudflare {
-        case .idle:
-            EmptyView()
-        case .asking, .applying:
-            HStack(spacing: FS.space.s2) {
-                ProgressView()
-                Text(CustomDomainCopy.asking).font(FS.font.caption()).foregroundColor(c.textMuted)
-            }
-        case .preview(_, let diff):
-            if diff.isEmpty {
-                Text(CustomDomainCopy.nothingToDo).font(FS.font.bodySm()).foregroundColor(c.text)
-                    .accessibilityIdentifier("custom-domain-cf-nothing")
-            } else {
-                VStack(alignment: .leading, spacing: FS.space.s1) {
-                    ForEach(diff.create, id: \.self) { r in
-                        Text(CustomDomainCopy.willAdd(r)).font(FS.font.bodySm()).foregroundColor(c.text)
-                            .accessibilityIdentifier("custom-domain-cf-create")
-                    }
-                    ForEach(diff.update, id: \.to) { u in
-                        Text(CustomDomainCopy.willChange(u.to)).font(FS.font.bodySm()).foregroundColor(c.text)
-                            .accessibilityIdentifier("custom-domain-cf-update")
-                    }
-                    ForEach(diff.conflict, id: \.record) { k in
-                        Text(CustomDomainCopy.fixFirst(k.record)).font(FS.font.bodySm()).foregroundColor(c.danger)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("custom-domain-cf-conflict")
-                    }
-                }
-                if diff.conflict.isEmpty {
-                    FSPrimaryButton(CustomDomainCopy.apply, block: true) { Task { await wizard.applyCloudflare() } }
-                        .accessibilityIdentifier("custom-domain-cf-apply")
-                }
-            }
-        case .done:
-            Text(CustomDomainCopy.done).font(FS.font.bodySm()).foregroundColor(c.success)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("custom-domain-cf-done")
-        case .failed(let m):
-            Text(m).font(FS.font.bodySm()).foregroundColor(c.danger)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("custom-domain-cf-error")
         }
     }
 

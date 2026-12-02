@@ -293,7 +293,7 @@ public final class ServiceDetailViewModel {
 
     // MARK: Live app sync (docs/app-sync-and-failover.md §3, §7)
 
-    /// "Keep running if a server goes down". Nil without "Runs on".
+    /// "Keep this app's data on every server". Nil without "Runs on".
     public private(set) var appSync: AppSyncController?
     private var planTierLoaded = false
 
@@ -303,22 +303,19 @@ public final class ServiceDetailViewModel {
             return
         }
         let installed = runsOn.rows.filter { $0.presence == .installed }.map(\.pod)
-        let candidates = installed.map { $0.fqdn.lowercased() }
-        let served = AppSyncController.servedFrom(canonicalUrl: appLinks.value?.canonicalUrl, candidates: candidates,
-                                                  fallback: serverDomain ?? egressServerDomain)
         var tier: String?? = nil
         if !planTierLoaded, let server, let user = username(), !user.isEmpty {
             tier = .some(try? await server.accountTier(username: user))
             planTierLoaded = true
         }
         if let appSync {
-            appSync.update(candidates: installed, served: served, appName: app.displayName,
+            appSync.update(candidates: installed, appName: app.displayName,
                            requested: app.syncRequested == true, planTier: tier)
         } else {
             let username = self.username
             appSync = AppSyncController(
                 serviceId: serviceId, appName: app.displayName, requested: app.syncRequested == true,
-                candidates: installed, served: served, clients: clients, canChange: ordersCanChange,
+                candidates: installed, clients: clients, canChange: ordersCanChange,
                 planTier: tier ?? nil, signer: egressSigner,
                 pqSigner: { bytes, key in
                     guard let user = username(), !user.isEmpty else { return nil }
@@ -330,7 +327,7 @@ public final class ServiceDetailViewModel {
 
     // MARK: Custom domain wizard (docs/app-sync-and-failover.md §6, §6a)
 
-    /// The DNS records step; its Cloudflare token lives only in its memory.
+    /// The DNS records step, and the DNS host's own setup page once the domain is ordered.
     public let domainWizard: CustomDomainWizard
 
     /// Point the wizard at the app's main name `<label>.<user>.<apex>`.
@@ -426,7 +423,11 @@ public final class ServiceDetailViewModel {
         self.serverDomain = serverDomain
         self.irkSigner = irkSigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
         self.egressSigner = egressSigner ?? { reason in try await Keystore.sensitiveOrderSigningKey(reason: reason) }
-        self.domainWizard = CustomDomainWizard(appTarget: "")
+        let sid = serviceId
+        self.domainWizard = CustomDomainWizard(appTarget: "", fetchDomainConnect: { apex in
+            guard let server, let user = username(), !user.isEmpty else { return nil }
+            return try? await server.customDomainConnect(username: user, serviceId: sid, apex: apex.rawValue)
+        })
     }
 
     public func load() async {
@@ -585,6 +586,7 @@ public final class ServiceDetailViewModel {
             appLinks = .loaded(r)
             customDomainDraft = ""
             recordCustomDomainChangeLocally()
+            await domainWizard.offerDomainConnect(for: fqdn)
         } catch {
             // Non-200 is the ONLY synchronous denial — rate-limit or
             // server-busy, never a CNAME verdict (that's async). Show

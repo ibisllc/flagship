@@ -238,6 +238,12 @@ public protocol FlagshipServerClient: Sendable {
         body: SetCustomDomainRequest
     ) async throws -> AppLinksResponse
 
+    /// Domain Connect for the domain already ordered for this app
+    /// (`POST /api/users/<u>/apps/<serviceId>/custom-domain/domain-connect`,
+    /// `{apex: "relay"|"forward"}`): the DNS host's own setup page, or nil when
+    /// the host has none for Flagship (404) or `.com` can't sign one (503).
+    func customDomainConnect(username: String, serviceId: String, apex: String) async throws -> DomainConnectLink?
+
     /// v1.2 Phase 4 — read the account-type / TOTP-enrolled state for
     /// the Settings security badge. Maps to GET /api/users/:u — public
     /// read; the Worker echoes `accountType` ("single" | "multi") +
@@ -387,8 +393,28 @@ public struct BoxClaimMailboxMessage: Codable, Sendable, Equatable {
     public init(seq: Int, body: String) { self.seq = seq; self.body = body }
 }
 
+/// `.com`'s Domain Connect answer: the DNS host's name and its signed apply link (always https).
+public struct DomainConnectLink: Equatable, Sendable {
+    public let provider: String
+    public let applyUrl: URL
+    public init(provider: String, applyUrl: URL) {
+        self.provider = provider
+        self.applyUrl = applyUrl
+    }
+
+    /// The 200 body `{provider, applyUrl}`; nil for anything else, or a link that isn't https.
+    public static func parse(_ data: Data) -> DomainConnectLink? {
+        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let provider = (o["provider"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !provider.isEmpty,
+              let raw = o["applyUrl"] as? String, let url = URL(string: raw),
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
+        return DomainConnectLink(provider: provider, applyUrl: url)
+    }
+}
+
 public extension FlagshipServerClient {
     func accountTier(username: String) async throws -> String? { nil }
+    func customDomainConnect(username: String, serviceId: String, apex: String) async throws -> DomainConnectLink? { nil }
     func sendProxyOrderLane(serverDomain: String, _ req: OutboundProxyLaneRequest) async throws {
         throw ScreensClientError.notImplemented("proxy order lane")
     }
@@ -4693,6 +4719,22 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
         // the links). Re-read links so the pending domain surfaces
         // optimistically; .com confirms the CNAME out-of-band.
         return try await getAppLinks(username: username, serviceId: serviceId)
+    }
+
+    public func customDomainConnect(username: String, serviceId: String, apex: String) async throws -> DomainConnectLink? {
+        let u = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        let a = serviceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serviceId
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/users/\(u)/apps/\(a)/custom-domain/domain-connect"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["apex": apex == "relay" ? "relay" : "forward"])
+        let (data, resp) = try await send(req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 || status == 503 { return nil }
+        guard (200..<300).contains(status) else {
+            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        return DomainConnectLink.parse(data)
     }
 
     public func listAuditEvents(username: String, sinceSeq: Int, limit: Int) async throws -> AuditEventListResponse {
