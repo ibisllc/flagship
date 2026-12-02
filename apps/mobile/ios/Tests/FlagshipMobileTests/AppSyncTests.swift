@@ -198,8 +198,26 @@ final class AppSyncControllerTests: XCTestCase {
         let t = controller(Array(pods.prefix(2)), boxes: [home: held, cabin: box(cabin)])
         await t.load()
         XCTAssertTrue(t.isOn)
-        XCTAssertEqual(t.blocked, why)
+        XCTAssertEqual(t.blocked, AppSyncCopy.planRefused, "the box's sentence, in the owner's language")
+        XCTAssertFalse(t.showsPlanLine, "said once: the plan line would repeat it")
         XCTAssertEqual(t.roleLabel(for: home)?.label, AppSyncCopy.off)
+    }
+
+    /// The box's two known sentences map to the app's translated ones (webapp BOX_BLOCKED); anything else shows as
+    /// the box wrote it.
+    func test_blockedSentencesAreTranslated() async {
+        XCTAssertEqual(AppSyncCopy.blockedMessage("Live sync is part of Pro (one app) and Pro Max (every app)."), AppSyncCopy.planRefused)
+        XCTAssertEqual(AppSyncCopy.blockedMessage("This app keeps its data in the server's shared database: give it its own database first."),
+                       AppSyncCopy.ownDatabase)
+        XCTAssertEqual(AppSyncCopy.blockedMessage("Something new."), "Something new.")
+        let why = "This app keeps its data in the server's shared database: give it its own database first."
+        let held = box(home)
+        held.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: false, source: .owner, blocked: why,
+                                                  orderIssuedAt: 5, role: .off)
+        let t = controller(Array(pods.prefix(2)), boxes: [home: held, cabin: box(cabin)], tier: "maker")
+        await t.load()
+        XCTAssertEqual(t.blocked, AppSyncCopy.ownDatabase)
+        XCTAssertTrue(t.showsPlanLine)
     }
 
     func test_statusRendering() async {

@@ -102,6 +102,10 @@ public final class PushNotifications: NSObject {
     /// opens the activity, where the box's row says what happened.
     public nonisolated static let accessListsCategory = "access-lists"
 
+    /// A device signed in to the account with the account key alone (a key file or cloud recovery's instant path).
+    /// Content-free; a tap opens Trusted devices, where the new device is listed.
+    public nonisolated static let deviceSignedInCategory = "device-signed-in"
+
     /// A voi.ci call ringing this admin device (docs/voici-calls.md §4, §6). PushKit's VoIP push carries the fields
     /// under `flagship-call`; a device without VoIP ringing (the China mainland storefront, where CallKit is not
     /// allowed) gets them as an alert push of this category, which the open app turns into its own ringing screen.
@@ -146,6 +150,7 @@ public final class PushNotifications: NSObject {
         let category = info["category"] as? String
             ?? (info["aps"] as? [AnyHashable: Any])?["category"] as? String
         if (kind ?? category) == "secret-request" { return .secretRequests }
+        if (kind ?? category) == deviceSignedInCategory { return .accountDevices }
         if let k = kind ?? category, k == inviteCreatedCategory || k == accessListsCategory { return .accountActivity }
         // Content-free voi.ci pushes (docs/voici-and-messages.md §8.3): a message or a request opens Messages, another
         // device's post or page edit opens the page editor (admin devices publish it there).

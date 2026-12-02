@@ -39,10 +39,13 @@ import {
   type RevokeDeviceCapabilityGrantReason,
 } from "@flagship/protocol";
 import type {
+  AuditEventStorage,
   DeviceCapabilityGrantRecord,
   DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
   PqTrustStorage,
+  PushTokenRecord,
+  PushTokenStorage,
   UsernameRecord,
   UsernameStorage,
 } from "@flagship/storage";
@@ -60,6 +63,7 @@ import {
 } from "./types.js";
 import { badEd25519Key } from "./edKey.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
+import { recordAuditEvent } from "./auditEvents.js";
 
 export interface DeviceCapabilityGrantsDeps {
   storage: DeviceCapabilityGrantStorage;
@@ -78,6 +82,13 @@ export interface DeviceCapabilityGrantsDeps {
   ca?: CaIssuer;
   /** voi.ci calls: a revoked device's call-key binding is dropped (dropVoiciCallKeysOfRevokedDevices). */
   callKeys?: Pick<VoiciCallStorage, "deleteCallKeyForDevice">;
+  /**
+   * A device that registers itself with the account key alone (a key-file sign-in or cloud recovery's instant path)
+   * is told to the account's other devices: an Activity row and, when wired, a content-free push.
+   */
+  auditEvents?: AuditEventStorage;
+  pushTokens?: Pick<PushTokenStorage, "listByUser">;
+  notifyDeviceSignedIn?: (targets: PushTokenRecord[]) => Promise<void>;
   now?: () => number;
 }
 
@@ -253,6 +264,9 @@ export async function handleMintDeviceGrant(
 
   const devicePubHex = bytesToHex(devicePub).toLowerCase();
   const identity = await deps.identities.get(usernameNorm, grant.deviceId);
+  // The account key signs and `.com` never held this device: it added itself with the key (a key file or cloud
+  // recovery). Every other admission is vouched for (Add a device, an admin root grant) or keeps a known device.
+  const selfAdded = !identity && signerRoot === "membership";
   if (identity) {
     if (identity.revokedAt !== null || identity.devicePubHex !== devicePubHex) {
       return forbidden("invalid device identity");
@@ -297,6 +311,7 @@ export async function handleMintDeviceGrant(
   if (!putResult.ok) {
     return conflict(putResult.reason);
   }
+  if (selfAdded) await alertDeviceSignedIn(deps, usernameNorm, grant.deviceId, now);
 
   return ok({
     ok: true,
@@ -308,6 +323,44 @@ export async function handleMintDeviceGrant(
     issuedAt: grant.issuedAt,
     expiresAt: grant.expiresAt,
   });
+}
+
+/**
+ * A new device signed in with the account key: the Activity row every device reads, and a content-free push to the
+ * account's other devices (the new one has no push token yet; its own id is left out all the same). Best effort: the
+ * device is admitted either way, and a failed alert never refuses it.
+ */
+async function alertDeviceSignedIn(
+  deps: DeviceCapabilityGrantsDeps,
+  username: string,
+  deviceId: string,
+  now: number,
+): Promise<void> {
+  const id = deviceId.toLowerCase();
+  if (deps.auditEvents) {
+    try {
+      await recordAuditEvent(
+        { auditEvents: deps.auditEvents },
+        {
+          username,
+          eventKind: "device-signed-in",
+          // The apps show the kind in the device's language; the row names no device beyond its id prefix.
+          detail: "",
+          devicePrefix: id.slice(0, 8),
+          postedAt: now,
+        },
+      );
+    } catch {
+      // The grant stands; the row is lost.
+    }
+  }
+  if (!deps.pushTokens || !deps.notifyDeviceSignedIn) return;
+  try {
+    const targets = (await deps.pushTokens.listByUser(username)).filter((t) => t.deviceId.toLowerCase() !== id);
+    if (targets.length > 0) await deps.notifyDeviceSignedIn(targets);
+  } catch {
+    // A push that fails changes nothing: the Activity row stays.
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────

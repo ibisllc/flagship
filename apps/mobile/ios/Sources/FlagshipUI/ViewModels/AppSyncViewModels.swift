@@ -31,6 +31,22 @@ public enum AppSyncCopy {
     public static let copying = String(localized: "Copying…")
     public static let off = String(localized: "Off")
 
+    public static let planRefused = String(localized: "Live sync is part of Pro (one app) and Pro Max (every app).")
+    public static let ownDatabase = String(localized: "This app keeps its data in the server's shared database. Give it its own database first.")
+
+    /// The box's own English sentences for `blocked` (packages/server-daemon appSync), matched exactly and shown in
+    /// the owner's language (webapp `BOX_BLOCKED`); anything else as the box wrote it.
+    static let boxPlanRefused = "Live sync is part of Pro (one app) and Pro Max (every app)."
+    static let boxOwnDatabase = "This app keeps its data in the server's shared database: give it its own database first."
+
+    public static func blockedMessage(_ blocked: String) -> String {
+        switch blocked {
+        case boxPlanRefused: return planRefused
+        case boxOwnDatabase: return ownDatabase
+        default: return blocked
+        }
+    }
+
     /// What the account's plan says about live sync (`hobby` = Pro, `maker` = Pro Max).
     public static func planLine(_ tier: String?) -> String {
         switch tier {
@@ -194,8 +210,11 @@ public final class AppSyncController {
     /// "Turned on by the app's definition".
     public var turnedOnByApp: Bool { isOn && (current?.source ?? (requested ? .app : .none)) == .app }
 
-    /// Why the switch is held back, in the box's words.
-    public var blocked: String? { isOn ? current?.blocked : nil }
+    /// Why the switch is held back: the box's known sentences in the owner's language, anything else as it wrote it.
+    public var blocked: String? { (isOn ? current?.blocked : nil).map(AppSyncCopy.blockedMessage) }
+
+    /// The plan line, unless the switch is held back for the plan: that sentence is said once, as `blocked`.
+    public var showsPlanLine: Bool { current?.blocked != AppSyncCopy.boxPlanRefused || !isOn }
 
     public var switchEnabled: Bool { canChange && !busy && loaded && (enoughServers || isOn) }
 

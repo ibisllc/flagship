@@ -17688,5 +17688,13 @@
   "Live sync": {
     "en": "Live sync",
     "ctx": "webapp/lib/appSync.js:25"
+  },
+  "A new device was added to your account with your key file or recovery.": {
+    "en": "A new device was added to your account with your key file or recovery.",
+    "ctx": "webapp/lib/accountKeyUpkeep.js:342"
+  },
+  "A new device was added with your key file or recovery": {
+    "en": "A new device was added with your key file or recovery",
+    "ctx": "webapp/lib/auditLog.js:50"
   }
 }

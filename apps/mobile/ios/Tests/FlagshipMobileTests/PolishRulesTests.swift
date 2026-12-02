@@ -98,6 +98,19 @@ final class PolishRulesTests: XCTestCase {
         }
     }
 
+    /// A label never sits in a fixed-width column: a translation longer than the English wraps there ("Region" is
+    /// "リージョン" in Japanese and broke onto two lines in the boot approval card). Size the column to its text (a Grid).
+    func test_textLabelsAreNeverInAFixedWidthColumn() throws {
+        let fixed = try NSRegularExpression(pattern: #"Text\([^)]*\)[^\n]*\.frame\(width: *[0-9]"#)
+        for (path, text) in try uiSources() where !path.contains("/Gym/") {
+            for line in text.split(separator: "\n") {
+                let s = String(line)
+                XCTAssertNil(fixed.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+                             "\(path): a text label in a fixed-width column: \(s.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+
     func test_textInputsShareOneLook() throws {
         for (path, text) in try uiSources() where !path.contains("/Gym/") {
             XCTAssertFalse(text.contains(".textFieldStyle(.roundedBorder)"),

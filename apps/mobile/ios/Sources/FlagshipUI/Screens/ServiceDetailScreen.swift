@@ -456,7 +456,7 @@ public struct ServiceDetailScreen: View {
                                 .monospacedDigit()
                         }
                     }
-                    CustomDomainWizardPanel(wizard: vm.domainWizard, cooling: cooling) { fqdn in
+                    CustomDomainWizardPanel(wizard: vm.domainWizard, cooling: cooling, savedDomain: vm.customDomain) { fqdn in
                         Task { await vm.useCustomDomain(fqdn, rootDomain: customDomainRoot) }
                     }
                 }

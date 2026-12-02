@@ -57,6 +57,16 @@ public final class SettingsViewModel {
     /// finalize screen. nil while loading / when nothing is pending /
     /// when the endpoint is unavailable (older Worker).
     public private(set) var pendingRePair: PendingRePairSnapshot?
+    /// A takeover this phone's key started that `.com` still holds pending (webapp `keyfileTakeoverPending`, Android
+    /// `TrustedDevicesViewModel.keyfileTakeover`): its card reopens the countdown, in place of the review and Replace
+    /// cards. Needs the open account key; never prompts.
+    public private(set) var keyfileTakeover: KeyfileSignIn.OwnTakeover?
+    /// Seam: which pending re-pair is this phone's own takeover.
+    var ownTakeover: @MainActor (String, PendingRePairSnapshot?) -> KeyfileSignIn.OwnTakeover? = { user, snap in
+        guard let pending = snap?.pending, let umk = Keystore.sessionUMKIfCached() else { return nil }
+        return KeyfileSignIn.ownTakeover(username: user, umk: SymmetricKey(data: umk), pending: pending,
+                                         localPendingVersion: Keystore.pendingIrkRotationVersion())
+    }
 
     private let screens: any ScreensClient
     private let server: any FlagshipServerClient
@@ -233,6 +243,7 @@ public final class SettingsViewModel {
     public func loadPendingRePair() async {
         guard let username = currentUsername(), !username.isEmpty else {
             pendingRePair = nil
+            keyfileTakeover = nil
             return
         }
         do {
@@ -240,6 +251,7 @@ public final class SettingsViewModel {
         } catch {
             pendingRePair = nil
         }
+        keyfileTakeover = ownTakeover(username, pendingRePair)
     }
 
     /// What a rejection of a pending recovery came to.

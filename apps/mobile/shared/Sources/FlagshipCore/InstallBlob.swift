@@ -334,6 +334,16 @@ public enum RePairComplete {
     }
 }
 
+/// The recoverer cancels its own pending takeover (POST /api/users/:u/re-pair/object): the same fields as
+/// `RePairComplete`, signed by the same key (the one the pending row would install), under its own tag. Mirrors
+/// packages/protocol/src/recovery.ts `TAG_RE_PAIR_OBJECT` and the webapp's `objectRePair`.
+public enum RePairObject {
+    public static let canonicalTag = "flagship/re-pair-object/v1"
+    public static func canonicalBytes(username: String, newIrkPubHex: String, issuedAt: Int64) -> Data {
+        Data([canonicalTag, username, newIrkPubHex.lowercased(), String(issuedAt)].joined(separator: "|").utf8)
+    }
+}
+
 /// V2 — Service URL-stem rename envelope. Signed by the user's current
 /// IRK. The internal `serviceId` is preserved across renames; only the
 /// user-visible `newDisplayLabel` changes. Mirrors

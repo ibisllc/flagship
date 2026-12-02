@@ -116,7 +116,9 @@ struct SecretRequestCard: View {
                 Text(purposeLabel).font(FS.font.caption()).foregroundColor(c.textMuted)
 
                 if let info = request.deviceInfo {
-                    VStack(alignment: .leading, spacing: 2) {
+                    // A grid: the label column is as wide as its longest label in the phone's language ("リージョン"
+                    // wrapped in a fixed 56 pt column), and only a long value wraps.
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: FS.space.s2, verticalSpacing: 2) {
                         if let ip = info.ip { infoRow("IP", ip, c) }
                         if let region = info.region { infoRow(String(localized: "Region"), region, c) }
                         if let os = info.os { infoRow("OS", os, c) }
@@ -162,9 +164,13 @@ struct SecretRequestCard: View {
     }
 
     private func infoRow(_ label: String, _ value: String, _ c: FSColors) -> some View {
-        HStack(spacing: FS.space.s2) {
-            Text(label).font(FS.font.caption()).foregroundColor(c.textMuted).frame(width: 56, alignment: .leading)
+        GridRow {
+            Text(label).font(FS.font.caption()).foregroundColor(c.textMuted)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Text(value).font(FS.font.mono()).foregroundColor(c.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

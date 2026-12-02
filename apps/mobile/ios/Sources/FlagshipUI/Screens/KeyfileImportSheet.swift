@@ -7,9 +7,10 @@ import FlagshipCore
 /// (RealAccountLoginScreen), below the iCloud option. Brings this device
 /// into an account using its `.flagshipkey` backup.
 ///
-/// Flow: pick a file → enter passphrase → unwrap → install UMK →
-/// takeover re-pair. On `.finalized` we call `onComplete(username:)`; the
-/// host completes onboarding paired (mirroring the credentialed takeover).
+/// Flow: pick a file → enter passphrase → unwrap → the account's own key signs
+/// this device in at once (never a takeover). A file whose admin root isn't the
+/// account's says so before the app opens. On `.finalized` we call
+/// `onComplete(username:)`; the host completes onboarding paired.
 public struct KeyfileImportSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
@@ -70,8 +71,8 @@ public struct KeyfileImportSheet: View {
             workingView(c: c)
         case .finalized:
             workingView(c: c)
-        case .completed(_, let completesAt):
-            graceCountdownView(completesAt: completesAt, c: c)
+        case .adminRootNotKept:
+            adminRootNotKeptView(c: c)
         default:
             chooseAndUnlock(c: c)
         }
@@ -137,31 +138,25 @@ public struct KeyfileImportSheet: View {
         }
     }
 
-    private func graceCountdownView(completesAt: Int64, c: FSColors) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let nowMs = Int64(ctx.date.timeIntervalSince1970 * 1000)
-            let remaining = max(0, completesAt - nowMs)
-            let elapsed = remaining == 0
-            VStack(alignment: .leading, spacing: FS.space.s4) {
-                Text("Bringing this device in")
-                    .font(FS.font.h3()).foregroundColor(c.text)
-                FSCard {
-                    HStack(alignment: .top, spacing: FS.space.s2) {
-                        Image(systemName: "clock.badge.exclamationmark")
-                            .foregroundColor(c.accent)
-                        Text(elapsed
-                             ? String(localized: "The grace period has elapsed — you can finish now.")
-                             : "This device takes over in \(RealAccountLoginScreen.formatRemaining(remaining)). Your other devices are being alerted.")
-                            .font(FS.font.bodySm()).foregroundColor(c.text)
-                    }
+    /// Signed in, but the file's admin key isn't the account's: said before the app opens (webapp
+    /// keyfileAdminRoot, Android AdminRootNotKept).
+    private func adminRootNotKeptView(c: FSColors) -> some View {
+        VStack(alignment: .leading, spacing: FS.space.s4) {
+            FSCard {
+                HStack(alignment: .top, spacing: FS.space.s2) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(c.accent)
+                    Text("The admin key in this file isn't this account's admin key, so this device didn't keep it.")
+                        .font(FS.font.bodySm()).foregroundColor(c.text)
                 }
-                FSPrimaryButton(String(localized: "Finish now"), enabled: elapsed, block: true, large: true) {
-                    Task { await vm.completeTakeover() }
-                }
-                .accessibilityIdentifier("keyfile-import-finish")
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("keyfile-import-admin-root-not-kept")
+            FSPrimaryButton(String(localized: "Continue"), enabled: true, block: true, large: true) {
+                vm.continueAfterNotice()
+            }
+            .accessibilityIdentifier("keyfile-import-continue-signed-in")
         }
-        .accessibilityIdentifier("keyfile-import-grace")
     }
 
     private func workingView(c: FSColors) -> some View {

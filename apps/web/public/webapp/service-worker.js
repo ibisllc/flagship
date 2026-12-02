@@ -677,7 +677,9 @@
 //        the owner's signed flagship/app-sync/v1 order (precaches lib/appSync.js); the custom-domain wizard shows the
 //        exact DNS records from the protocol's dnsPlan and links to registrars (precaches lib/customDomainDns.js and
 //        vendor/flagship-dns/dns.js).
-const SHELL_VERSION = "v298";
+//  v299: a device that signs in with the account key alone (a key file or recovery) is told to the other devices: a
+//        content-free device-signed-in push and its Activity entry.
+const SHELL_VERSION = "v299";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -1491,6 +1493,23 @@ self.addEventListener("push", (event) => {
           data: { kind: "account-key-rotated", deepLink: "/" },
         });
       }),
+    );
+    return;
+  }
+
+  // A device signed in to the account with the account key alone (a key file or cloud recovery's instant path).
+  // Content-free: it names no device; Trusted devices and the activity show which. Its sentence is the one the page
+  // left in its own language (PUSH_TEXT_CACHE), else English.
+  if (data && (data.category === "device-signed-in" || data.kind === "device-signed-in")) {
+    event.waitUntil(
+      (async () => self.registration.showNotification("Flagship", {
+        body: await pushText("device-signed-in", "A new device was added to your account with your key file or recovery."),
+        tag: "flagship-device-signed-in",
+        renotify: true,
+        requireInteraction: false,
+        icon: "/icon.svg",
+        data: { kind: "device-signed-in", deepLink: "/?view=trusted-devices" },
+      }))(),
     );
     return;
   }
