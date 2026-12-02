@@ -21,6 +21,8 @@ export * from "./boxKeyPin.js";
 export * from "./lanHint.js";
 export * from "./directAccess.js";
 export * from "./directName.js";
+export * from "./ownZones.js";
+export * from "./dnsPlan.js";
 export * from "./boxTrustStatus.js";
 export * from "./pushRelay.js";
 export * from "./serviceCert.js";

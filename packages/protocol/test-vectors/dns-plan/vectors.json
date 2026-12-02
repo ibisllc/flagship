@@ -1,0 +1,1691 @@
+{
+  "description": "dnsPlan / dnsDiff (docs/app-sync-and-failover.md §6a). Every port must give `result` for `input` (plans) and for `plan` + `existing` (diffs), field for field and in order.",
+  "plans": [
+    {
+      "name": "forward: www only",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "relay: www plus the relay's A and AAAA",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "relay",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            },
+            {
+              "type": "A",
+              "name": "example.com",
+              "content": "149.248.216.86"
+            },
+            {
+              "type": "AAAA",
+              "name": "example.com",
+              "content": "2a09:8280:1::110:d2b6:0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "relay with no CAA on the domain",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "relay",
+        "domainHasNoCaa": true
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "relay",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            },
+            {
+              "type": "A",
+              "name": "example.com",
+              "content": "149.248.216.86"
+            },
+            {
+              "type": "AAAA",
+              "name": "example.com",
+              "content": "2a09:8280:1::110:d2b6:0"
+            },
+            {
+              "type": "CAA",
+              "name": "example.com",
+              "content": "0 issue \"letsencrypt.org\""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "forward with no CAA on the domain",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward",
+        "domainHasNoCaa": true
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            },
+            {
+              "type": "CAA",
+              "name": "example.com",
+              "content": "0 issue \"letsencrypt.org\""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "uppercase and trailing dot",
+      "input": {
+        "domain": "Example.COM.",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "IDN to punycode",
+      "input": {
+        "domain": "bücher.example",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "xn--bcher-kva.example",
+          "www": "www.xn--bcher-kva.example",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.xn--bcher-kva.example",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "IDN domain, target with case and trailing dot",
+      "input": {
+        "domain": "café.fr",
+        "appTarget": "NOTES.plucky-avocet.flagship.services.",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "xn--caf-dma.fr",
+          "www": "www.xn--caf-dma.fr",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.xn--caf-dma.fr",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "domain under a country second level",
+      "input": {
+        "domain": "example.co.uk",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.co.uk",
+          "www": "www.example.co.uk",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.co.uk",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "subdomain as the domain",
+      "input": {
+        "domain": "shop.example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "shop.example.com",
+          "www": "www.shop.example.com",
+          "apexMode": "forward",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.shop.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "duplicate relay addresses collapse",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86",
+            "149.248.216.86"
+          ],
+          "ipv6": []
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "relay",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            },
+            {
+              "type": "A",
+              "name": "example.com",
+              "content": "149.248.216.86"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "IPv6 written long becomes compressed",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [],
+          "ipv6": [
+            "2A09:8280:0001:0000:0000:0110:D2B6:0000"
+          ]
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": true,
+        "plan": {
+          "domain": "example.com",
+          "www": "www.example.com",
+          "apexMode": "relay",
+          "records": [
+            {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services"
+            },
+            {
+              "type": "AAAA",
+              "name": "example.com",
+              "content": "2a09:8280:1::110:d2b6:0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "refused: bare public suffix",
+      "input": {
+        "domain": "co.uk",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-public-suffix"
+      }
+    },
+    {
+      "name": "refused: single label",
+      "input": {
+        "domain": "com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: hosting suffix",
+      "input": {
+        "domain": "github.io",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-public-suffix"
+      }
+    },
+    {
+      "name": "refused: our own zone",
+      "input": {
+        "domain": "flagship.services",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-own-zone"
+      }
+    },
+    {
+      "name": "refused: under our own zone",
+      "input": {
+        "domain": "alice.fshp.app",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-own-zone"
+      }
+    },
+    {
+      "name": "refused: starts with www",
+      "input": {
+        "domain": "www.example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-starts-with-www"
+      }
+    },
+    {
+      "name": "refused: scheme",
+      "input": {
+        "domain": "https://example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: path",
+      "input": {
+        "domain": "example.com/shop",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: wildcard",
+      "input": {
+        "domain": "*.example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: IP address",
+      "input": {
+        "domain": "192.0.2.1",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: empty",
+      "input": {
+        "domain": "",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: label too long",
+      "input": {
+        "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "domain-invalid"
+      }
+    },
+    {
+      "name": "refused: target inside the domain",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "www.example.com",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "target-invalid"
+      }
+    },
+    {
+      "name": "refused: target not a hostname",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes alice",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.86"
+          ],
+          "ipv6": [
+            "2a09:8280:1::110:d2b6:0"
+          ]
+        },
+        "apexMode": "forward"
+      },
+      "result": {
+        "ok": false,
+        "problem": "target-invalid"
+      }
+    },
+    {
+      "name": "refused: relay mode without addresses",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [],
+          "ipv6": []
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": false,
+        "problem": "relay-addresses-missing"
+      }
+    },
+    {
+      "name": "refused: relay address not IPv4",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [
+            "149.248.216.086"
+          ],
+          "ipv6": []
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": false,
+        "problem": "relay-address-invalid"
+      }
+    },
+    {
+      "name": "refused: relay address not IPv6",
+      "input": {
+        "domain": "example.com",
+        "appTarget": "notes.plucky-avocet.flagship.services",
+        "relayAddresses": {
+          "ipv4": [],
+          "ipv6": [
+            "2a09::zz"
+          ]
+        },
+        "apexMode": "relay"
+      },
+      "result": {
+        "ok": false,
+        "problem": "relay-address-invalid"
+      }
+    }
+  ],
+  "diffs": [
+    {
+      "name": "empty zone: create everything (relay, CAA)",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          },
+          {
+            "type": "CAA",
+            "name": "example.com",
+            "content": "0 issue \"letsencrypt.org\""
+          }
+        ]
+      },
+      "existing": [],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          },
+          {
+            "type": "CAA",
+            "name": "example.com",
+            "content": "0 issue \"letsencrypt.org\""
+          }
+        ],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "already set: nothing to do",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "notes.plucky-avocet.flagship.services",
+          "id": "r1"
+        },
+        {
+          "type": "A",
+          "name": "example.com",
+          "content": "149.248.216.86",
+          "id": "r2"
+        },
+        {
+          "type": "AAAA",
+          "name": "example.com",
+          "content": "2a09:8280:1:0:0:110:d2b6:0",
+          "id": "r3"
+        }
+      ],
+      "result": {
+        "create": [],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "names and targets compared without case or trailing dot",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "WWW.Example.com.",
+          "content": "Notes.plucky-avocet.flagship.services.",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "old account stub becomes an update",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "plucky-avocet.flagship.services",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [],
+        "update": [
+          {
+            "from": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "plucky-avocet.flagship.services",
+              "id": "r1"
+            },
+            "to": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services",
+              "id": "r1"
+            }
+          }
+        ],
+        "conflict": []
+      }
+    },
+    {
+      "name": "app's old label in the same account becomes an update",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "jotter.plucky-avocet.flagship.services",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [],
+        "update": [
+          {
+            "from": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "jotter.plucky-avocet.flagship.services",
+              "id": "r1"
+            },
+            "to": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services",
+              "id": "r1"
+            }
+          }
+        ],
+        "conflict": []
+      }
+    },
+    {
+      "name": "our CNAME behind the host's proxy becomes an update",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "notes.plucky-avocet.flagship.services",
+          "id": "r1",
+          "proxied": true
+        }
+      ],
+      "result": {
+        "create": [],
+        "update": [
+          {
+            "from": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services",
+              "id": "r1",
+              "proxied": true
+            },
+            "to": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.plucky-avocet.flagship.services",
+              "id": "r1"
+            }
+          }
+        ],
+        "conflict": []
+      }
+    },
+    {
+      "name": "conflict: www CNAME to another host",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "example.netlify.app",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "example.netlify.app",
+              "id": "r1"
+            },
+            "reason": "www-cname-elsewhere"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: www CNAME to another Flagship account",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "www.example.com",
+          "content": "notes.other-user.flagship.services",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "CNAME",
+              "name": "www.example.com",
+              "content": "notes.other-user.flagship.services",
+              "id": "r1"
+            },
+            "reason": "www-cname-elsewhere"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: A at www",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "A",
+          "name": "www.example.com",
+          "content": "203.0.113.5",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "A",
+              "name": "www.example.com",
+              "content": "203.0.113.5",
+              "id": "r1"
+            },
+            "reason": "www-has-other-record"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: AAAA at www",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "AAAA",
+          "name": "www.example.com",
+          "content": "2001:db8::5",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "AAAA",
+              "name": "www.example.com",
+              "content": "2001:db8::5",
+              "id": "r1"
+            },
+            "reason": "www-has-other-record"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: MX at www would be shadowed",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "MX",
+          "name": "www.example.com",
+          "content": "mail.example.com",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "MX",
+              "name": "www.example.com",
+              "content": "mail.example.com",
+              "id": "r1"
+            },
+            "reason": "www-has-other-record"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: TXT at www",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "TXT",
+          "name": "www.example.com",
+          "content": "v=spf1 -all",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "TXT",
+              "name": "www.example.com",
+              "content": "v=spf1 -all",
+              "id": "r1"
+            },
+            "reason": "www-has-other-record"
+          }
+        ]
+      }
+    },
+    {
+      "name": "conflict: apex A elsewhere in relay mode (the relay's is still created)",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "A",
+          "name": "example.com",
+          "content": "203.0.113.7",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "A",
+              "name": "example.com",
+              "content": "203.0.113.7",
+              "id": "r1"
+            },
+            "reason": "apex-address-not-relay"
+          }
+        ]
+      }
+    },
+    {
+      "name": "apex untouched in forward mode",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "A",
+          "name": "example.com",
+          "content": "203.0.113.7",
+          "id": "r1"
+        },
+        {
+          "type": "MX",
+          "name": "example.com",
+          "content": "mail.example.com",
+          "id": "r2"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "conflict: apex CNAME in relay mode",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CNAME",
+          "name": "example.com",
+          "content": "example.herokudns.com",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "CNAME",
+              "name": "example.com",
+              "content": "example.herokudns.com",
+              "id": "r1"
+            },
+            "reason": "apex-has-cname"
+          }
+        ]
+      }
+    },
+    {
+      "name": "apex MX and TXT are left alone in relay mode",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "MX",
+          "name": "example.com",
+          "content": "mail.example.com",
+          "id": "r1"
+        },
+        {
+          "type": "TXT",
+          "name": "example.com",
+          "content": "v=spf1 -all",
+          "id": "r2"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "relay address behind the host's proxy becomes an update",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "A",
+          "name": "example.com",
+          "content": "149.248.216.86",
+          "id": "r1",
+          "proxied": true
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ],
+        "update": [
+          {
+            "from": {
+              "type": "A",
+              "name": "example.com",
+              "content": "149.248.216.86",
+              "id": "r1",
+              "proxied": true
+            },
+            "to": {
+              "type": "A",
+              "name": "example.com",
+              "content": "149.248.216.86",
+              "id": "r1"
+            }
+          }
+        ],
+        "conflict": []
+      }
+    },
+    {
+      "name": "conflict: the domain has a CAA after all",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "CAA",
+            "name": "example.com",
+            "content": "0 issue \"letsencrypt.org\""
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CAA",
+          "name": "example.com",
+          "content": "0 issue \"digicert.com\"",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": [
+          {
+            "record": {
+              "type": "CAA",
+              "name": "example.com",
+              "content": "0 issue \"digicert.com\"",
+              "id": "r1"
+            },
+            "reason": "caa-present"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CAA already ours",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "forward",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "CAA",
+            "name": "example.com",
+            "content": "0 issue \"letsencrypt.org\""
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "CAA",
+          "name": "example.com",
+          "content": "0 issue \"letsencrypt.org\"",
+          "id": "r1"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          }
+        ],
+        "update": [],
+        "conflict": []
+      }
+    },
+    {
+      "name": "records at other names are ignored",
+      "plan": {
+        "domain": "example.com",
+        "www": "www.example.com",
+        "apexMode": "relay",
+        "records": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ]
+      },
+      "existing": [
+        {
+          "type": "A",
+          "name": "shop.example.com",
+          "content": "203.0.113.7",
+          "id": "r1"
+        },
+        {
+          "type": "CNAME",
+          "name": "blog.example.com",
+          "content": "example.ghost.io",
+          "id": "r2"
+        }
+      ],
+      "result": {
+        "create": [
+          {
+            "type": "CNAME",
+            "name": "www.example.com",
+            "content": "notes.plucky-avocet.flagship.services"
+          },
+          {
+            "type": "A",
+            "name": "example.com",
+            "content": "149.248.216.86"
+          },
+          {
+            "type": "AAAA",
+            "name": "example.com",
+            "content": "2a09:8280:1::110:d2b6:0"
+          }
+        ],
+        "update": [],
+        "conflict": []
+      }
+    }
+  ]
+}
