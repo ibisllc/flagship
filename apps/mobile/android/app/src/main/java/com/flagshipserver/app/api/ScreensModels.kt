@@ -47,9 +47,9 @@ data class AppSummary(
     val accessMode: String? = null,
     /** The app's name on a row for a copy still underway (no manifest yet). */
     val name: String? = null,
-    /** The manifest asks to keep a live copy on the account's other servers
-     *  (`data.sync: "standby"`, docs/app-sync-and-failover.md §3); only the
-     *  owner's signed order turns it on. */
+    /** The app's definition turns sync on (`data.sync: true`,
+     *  docs/app-sync-and-failover.md §2); an owner's signed order overrides it
+     *  either way. */
     val syncRequested: Boolean = false,
 )
 
@@ -94,17 +94,16 @@ data class ServerOrderDeliveryResponse(
     val heldIssuedAt: Long = 0,
 )
 
-/** The owner's order to keep an app's data live on several servers
- *  (docs/app-sync-and-failover.md §3), as [com.flagshipserver.app.core.AppSync] signs it. */
+/** The owner's sync switch for one app (docs/app-sync-and-failover.md §3), as
+ *  [com.flagshipserver.app.core.AppSync] signs it. It names no server. */
 @Serializable
 data class AppSyncOrderBody(
     val serviceId: String,
     val enabled: Boolean,
-    val servers: List<String>,
     val issuedAt: Long,
 )
 
-/** `POST /api/screens/app-sync/order`, sent to every server the order names. */
+/** `POST /api/screens/app-sync/order`, sent to every server that has the app. */
 @Serializable
 data class AppSyncOrderRequest(
     val order: AppSyncOrderBody,
@@ -116,9 +115,15 @@ data class AppSyncOrderRequest(
 @Serializable
 data class AppSyncStatus(
     val serviceId: String,
-    val enabled: Boolean = false,
-    val servers: List<String> = emptyList(),
-    val orderIssuedAt: Long = 0,
+    /** The switch as this server applies it: off when held back (see [blocked]). */
+    val on: Boolean = false,
+    /** Who turned it on or off: "owner" (a signed order) | "app" (the app's definition) | "none". */
+    val source: String = "none",
+    /** Why a switch that was asked for is held back (the plan, or no database of its own); null otherwise. */
+    val blocked: String? = null,
+    val orderIssuedAt: Long? = null,
+    /** The account's other servers that have the app. */
+    val members: List<String> = emptyList(),
     /** "off" | "primary" | "standby" | "cloning" | "demoting". */
     val role: String = "off",
     val term: Long = 0,

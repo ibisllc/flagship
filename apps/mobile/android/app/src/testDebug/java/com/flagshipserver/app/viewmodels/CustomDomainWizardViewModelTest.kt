@@ -1,49 +1,25 @@
 // The custom-domain wizard (docs/app-sync-and-failover.md §6a): the plan for any
-// DNS host, a Cloudflare check that adds the CAA line only once the zone shows
-// none, conflicts that block Apply, and an apply that is read back.
+// DNS host, and the DNS host's own one-click setup (Domain Connect) once the
+// domain is ordered; any answer but a link shows nothing extra.
 
 package com.flagshipserver.app.viewmodels
 
-import com.flagshipserver.app.core.DnsCloudflare
 import com.flagshipserver.app.core.DnsPlan
-import com.flagshipserver.app.viewmodels.CustomDomainWizardViewModel.Auto
+import com.flagshipserver.app.core.DomainConnect
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CustomDomainWizardViewModelTest {
 
     private val target = "notes.harry.flagship.services"
+    private val relay = listOf("149.248.216.86") to listOf("2a09:8280:1::110:d2b6:0")
 
-    /** A tiny in-memory Cloudflare zone for example.com. */
-    private class Zone(val records: MutableList<String> = mutableListOf()) : DnsCloudflare.Http {
-        val calls = mutableListOf<String>()
-        override suspend fun call(url: String, method: String, headers: Map<String, String>, body: String?): DnsCloudflare.Response {
-            calls += "$method $url"
-            assertEquals("Bearer tok", headers["authorization"])
-            assertTrue(url.startsWith(DnsCloudflare.API_BASE))
-            return when {
-                url.contains("/zones?name=example.com") -> DnsCloudflare.Response(200, """{"success":true,"result":[{"id":"z1","name":"example.com"}]}""")
-                url.contains("/zones?name=") -> DnsCloudflare.Response(200, """{"success":true,"result":[]}""")
-                method == "GET" -> {
-                    val name = Regex("name=([^&]+)").find(url)!!.groupValues[1]
-                    DnsCloudflare.Response(200, """{"success":true,"result":[${records.filter { it.contains("\"name\":\"$name\"") }.joinToString(",")}]}""")
-                }
-                method == "POST" -> {
-                    val rec = body!!.removeSuffix("}") + ""","id":"n${records.size}"}"""
-                    records += rec
-                    DnsCloudflare.Response(200, """{"success":true,"result":$rec}""")
-                }
-                else -> DnsCloudflare.Response(405, """{"success":false,"errors":[{"code":1,"message":"no"}]}""")
-            }
-        }
-    }
-
-    private fun vm(zone: Zone) = CustomDomainWizardViewModel(target, { listOf("149.248.216.86") to listOf("2a09:8280:1::110:d2b6:0") }, zone)
+    private fun vm(connect: suspend (String) -> DomainConnect.Link?) = CustomDomainWizardViewModel(target, { relay }, connect)
 
     @Test fun plansForAnyHostAndRefusesInPlainWords() = runTest {
-        val vm = vm(Zone())
+        val vm = vm { null }
         vm.setDomain("www.example.com")
         assertEquals(DnsPlan.Result.Refused(DnsPlan.Problem.DOMAIN_STARTS_WITH_WWW), vm.plan.value)
         vm.setDomain("Example.com")
@@ -53,37 +29,39 @@ class CustomDomainWizardViewModelTest {
         assertEquals(listOf("CNAME", "A", "AAAA"), (vm.plan.value as DnsPlan.Result.Ok).plan.records.map { it.type })
     }
 
-    @Test fun checksAppliesAndReadsBack() = runTest {
-        val zone = Zone()
-        val vm = vm(zone)
+    @Test fun asksForTheOneClickLinkWithTheBareDomainsHandling() = runTest {
+        val asked = mutableListOf<String>()
+        val link = DomainConnect.Link("Cloudflare", "https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/flagshipserver.com/services/app-domain/apply?domain=example.com&sig=x")
+        val vm = vm { mode -> asked += mode; link }
         vm.setDomain("example.com")
-        vm.setToken(" tok ")
-        vm.check()
-        val ready = vm.auto.value as Auto.Ready
-        assertEquals(listOf("CNAME", "CAA"), ready.diff.create.map { it.type })
-        vm.apply()
-        assertTrue(vm.auto.value is Auto.Done)
-        assertTrue(zone.calls.none { it.startsWith("DELETE") || it.startsWith("PATCH") })
+        vm.findOneClick()
+        assertEquals(link, vm.oneClick.value)
+        vm.setApexMode(DnsPlan.APEX_RELAY)
+        assertNull(vm.oneClick.value)
+        vm.findOneClick()
+        assertEquals(listOf(DnsPlan.APEX_FORWARD, DnsPlan.APEX_RELAY), asked)
     }
 
-    @Test fun aConflictBlocksApply() = runTest {
-        val zone = Zone(mutableListOf("""{"id":"r1","type":"A","name":"www.example.com","content":"203.0.113.5"}"""))
-        val vm = vm(zone)
-        vm.setDomain("example.com")
-        vm.setToken("tok")
-        vm.check()
-        val ready = vm.auto.value as Auto.Ready
-        assertEquals(DnsPlan.Reason.WWW_HAS_OTHER_RECORD, ready.diff.conflict.single().reason)
-        val before = zone.calls.size
-        vm.apply()
-        assertEquals(before, zone.calls.size)
+    @Test fun noDomainConnectOrAnErrorShowsNothingExtra() = runTest {
+        val none = vm { null }
+        none.setDomain("example.com")
+        none.findOneClick()
+        assertNull(none.oneClick.value)
+        val failing = vm { throw java.io.IOException("offline") }
+        failing.setDomain("example.com")
+        failing.findOneClick()
+        assertNull(failing.oneClick.value)
     }
 
-    @Test fun aZoneTheTokenCantSeeIsSaidPlainly() = runTest {
-        val vm = vm(Zone())
-        vm.setDomain("other.org")
-        vm.setToken("tok")
-        vm.check()
-        assertTrue(vm.auto.value is Auto.Failed)
+    @Test fun onlyAPlainHttpsLinkIsTaken() {
+        val ok = """{"provider":"Cloudflare","applyUrl":"https://dash.cloudflare.com/domainconnect/v2/x?sig=y","keyHost":"_dck1"}"""
+        assertEquals(DomainConnect.Link("Cloudflare", "https://dash.cloudflare.com/domainconnect/v2/x?sig=y"), DomainConnect.parse(200, ok))
+        assertNull(DomainConnect.parse(404, """{"code":"no-domain-connect","error":"x"}"""))
+        assertNull(DomainConnect.parse(404, """{"code":"template-not-supported","error":"x"}"""))
+        assertNull(DomainConnect.parse(503, """{"code":"not-configured","error":"x"}"""))
+        assertNull(DomainConnect.parse(200, """{"provider":"Evil","applyUrl":"javascript:alert(1)"}"""))
+        assertNull(DomainConnect.parse(200, """{"provider":"Evil","applyUrl":"http://example.com/apply"}"""))
+        assertNull(DomainConnect.parse(200, """{"provider":"","applyUrl":"https://example.com/apply"}"""))
+        assertNull(DomainConnect.parse(200, "not json"))
     }
 }

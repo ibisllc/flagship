@@ -45,7 +45,6 @@ class AppSyncVectorsTest {
     private fun order(o: JsonObject) = AppSync.Order(
         serviceId = o.s("serviceId"),
         enabled = o["enabled"]!!.jsonPrimitive.boolean,
-        servers = o["servers"]!!.jsonArray.map { it.jsonPrimitive.content },
         issuedAt = o["issuedAt"]!!.jsonPrimitive.long,
     )
 

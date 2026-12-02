@@ -1,6 +1,6 @@
-// "Keep running if a server goes down" (docs/app-sync-and-failover.md §3, §7):
-// one signed order goes to every server it names, preferred primary first, and
-// each server's answer or refusal lands on its own row.
+// "Keep this app's data on every server" (docs/app-sync-and-failover.md §2, §3, §7):
+// one signed switch, naming no server, goes to every server that has the app,
+// and each server's part or refusal lands on its own row.
 
 package com.flagshipserver.app.viewmodels
 
@@ -19,6 +19,7 @@ import com.google.crypto.tink.subtle.Ed25519Verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,17 +35,17 @@ class AppSyncViewModelTest {
     private val seed = ByteArray(32) { 5 }
     private val pub = Ed25519Sign.KeyPair.newKeyPairFromSeed(seed).publicKey
 
-    private class Box(var status: AppSyncStatus?, var refuse: Throwable? = null) :
+    private class Box(var status: AppSyncStatus?, var refuse: Throwable? = null, val answer: ((AppSyncOrderRequest) -> AppSyncStatus)? = null) :
         ScreensClient by MockScreensClient(simulatedLatencyMs = 0) {
         val orders = mutableListOf<AppSyncOrderRequest>()
         override suspend fun appSyncStatus(serviceId: String): AppSyncStatus? = status
         override suspend fun appSyncOrder(req: AppSyncOrderRequest): AppSyncStatus {
             orders += req
             refuse?.let { throw it }
-            return AppSyncStatus(
-                serviceId = req.order.serviceId, enabled = req.order.enabled, servers = req.order.servers,
-                orderIssuedAt = req.order.issuedAt, role = "cloning",
-            ).also { status = it }
+            return (answer?.invoke(req) ?: AppSyncStatus(
+                serviceId = req.order.serviceId, on = req.order.enabled, source = "owner",
+                orderIssuedAt = req.order.issuedAt, role = if (req.order.enabled) "cloning" else "off",
+            )).also { status = it }
         }
     }
 
@@ -57,49 +58,50 @@ class AppSyncViewModelTest {
         now = { 1_764_633_600_000 },
     )
 
-    @Test fun turningOnSignsOneOrderAndSendsItToEveryNamedServer() = runTest {
-        val a = Box(null)
-        val b = Box(null)
-        val c = Box(null)
+    @Test fun turningOnSignsOneOrderAndSendsItToEveryServerWithTheApp() = runTest {
+        val boxes = listOf(Box(null), Box(null), Box(null))
         val reasons = mutableListOf<String>()
-        val vm = vm(linkedMapOf(home to a, cabin to b, vps to c), reasons)
+        val vm = vm(linkedMapOf(home to boxes[0], cabin to boxes[1], vps to boxes[2]), reasons)
         vm.load()
-        assertFalse(vm.enabled)
-        vm.startEditing()
-        vm.toggle(vps.fqdn)
-        vm.makePreferred(cabin.fqdn)
-        assertEquals(listOf(cabin.fqdn, home.fqdn), vm.draft.value)
-        assertTrue(vm.turnOn())
+        assertFalse(vm.isOn(syncRequested = false))
+        assertTrue(vm.setOn(true))
         assertEquals(1, reasons.size)
-        assertTrue(c.orders.isEmpty())
-        for (box in listOf(a, b)) {
+        for (box in boxes) {
             val req = box.orders.single()
-            assertEquals(listOf(cabin.fqdn, home.fqdn), req.order.servers)
             assertTrue(req.order.enabled)
-            val canonical = AppSync.canonicalBytes(AppSync.Order(serviceId, true, req.order.servers, req.order.issuedAt))
-            assertEquals(
-                "flagship/app-sync/v1|harry--notes|on|cabin.harry.flagship.services,home.harry.flagship.services|1764633600000",
-                String(canonical, Charsets.UTF_8),
-            )
+            val canonical = AppSync.canonicalBytes(AppSync.Order(serviceId, true, req.order.issuedAt))
+            assertEquals("flagship/app-sync/v1|harry--notes|on|1764633600000", String(canonical, Charsets.UTF_8))
             Ed25519Verify(pub).verify(HexUtil.decode(req.signature)!!, canonical)
         }
-        assertEquals(a.orders.single(), b.orders.single())
-        assertTrue(vm.rows.value.filter { it.pod != vps }.all { it.sent == Sent.Ok })
-        assertTrue(vm.enabled)
-        assertFalse(vm.editing.value)
+        assertEquals(1, boxes.map { it.orders.single() }.toSet().size)
+        assertTrue(vm.rows.value.all { it.sent == Sent.Ok })
+        assertTrue(vm.isOn(syncRequested = false))
+        assertFalse(vm.turnedOnByApp(syncRequested = false))
+    }
+
+    @Test fun aHeldBackSwitchReadsOnWithTheReasonInTheOwnersWords() = runTest {
+        val held = { req: AppSyncOrderRequest ->
+            AppSyncStatus(serviceId, on = false, source = "owner", orderIssuedAt = req.order.issuedAt,
+                blocked = "Live sync is part of Pro (one app) and Pro Max (every app).")
+        }
+        val vm = vm(linkedMapOf(home to Box(null, answer = held), cabin to Box(null, answer = held)))
+        vm.load()
+        assertTrue(vm.setOn(true))
+        assertTrue(vm.isOn(syncRequested = false))
+        assertNotEquals(null, vm.blocked)
+        assertNull(vm.message.value)
+        assertEquals("This server says something new.", AppSyncViewModel.blockedText("This server says something new."))
     }
 
     @Test fun eachServersRefusalIsShownOnItsRow() = runTest {
-        val plan = ScreensError.Http(402, """{"error":"Live sync is part of Pro (one app) and Pro Max (every app).","code":"sync-plan"}""")
-        val ownDb = ScreensError.Http(409, """{"error":"x","code":"sync-needs-own-database"}""")
-        val vm = vm(linkedMapOf(home to Box(null, plan), cabin to Box(null, ownDb)))
+        val stale = ScreensError.Http(403, """{"error":"the order is stale: sign it again"}""")
+        val vm = vm(linkedMapOf(home to Box(null, stale), cabin to Box(null)))
         vm.load()
-        vm.startEditing()
-        assertFalse(vm.turnOn())
+        assertFalse(vm.setOn(true))
         val rows = vm.rows.value
-        assertEquals(Sent.Failed(AppSyncViewModel.PLAN), rows.first { it.pod == home }.sent)
-        assertTrue((rows.first { it.pod == cabin }.sent as Sent.Failed).reason.isNotEmpty())
-        assertTrue(vm.editing.value)
+        assertEquals(Sent.Failed("the order is stale: sign it again"), rows.first { it.pod == home }.sent)
+        assertEquals(Sent.Ok, rows.first { it.pod == cabin }.sent)
+        assertTrue(vm.message.value != null)
     }
 
     @Test fun anOlderServerIsUnknownAndAMissingSessionIsReported() = runTest {
@@ -113,30 +115,42 @@ class AppSyncViewModelTest {
         )
         vm.load()
         assertTrue(vm.rows.value.all { it.seen is Seen.Unknown })
-        vm.startEditing()
-        assertFalse(vm.turnOn())
+        assertFalse(vm.setOn(true))
         assertTrue(vm.message.value != null)
     }
 
-    @Test fun turningOffNamesTheHeldOrdersServers() = runTest {
-        val held = AppSyncStatus(serviceId, enabled = true, servers = listOf(home.fqdn, cabin.fqdn), orderIssuedAt = 5, role = "primary")
-        val a = Box(held)
-        val b = Box(held.copy(role = "standby", cloned = true))
+    @Test fun theAppsDefinitionTurnsItOnUntilTheOwnerSetsIt() = runTest {
+        val fromApp = AppSyncStatus(serviceId, on = true, source = "app", role = "primary")
+        val a = Box(fromApp)
+        val b = Box(fromApp.copy(role = "standby", cloned = true))
         val vm = vm(linkedMapOf(home to a, cabin to b))
         vm.load()
-        assertTrue(vm.enabled)
-        assertEquals("primary", vm.heldOrder?.role)
-        assertTrue(vm.turnOff())
+        assertTrue(vm.isOn(syncRequested = true))
+        assertTrue(vm.turnedOnByApp(syncRequested = true))
+        assertTrue(vm.setOn(false))
         assertFalse(a.orders.single().order.enabled)
-        assertEquals(listOf(home.fqdn, cabin.fqdn), b.orders.single().order.servers)
+        assertFalse(vm.isOn(syncRequested = true))
+        assertFalse(vm.turnedOnByApp(syncRequested = true))
+    }
+
+    @Test fun beforeAnyAnswerTheDefinitionDecides() {
+        val vm = vm(linkedMapOf(home to Box(null)))
+        assertTrue(vm.isOn(syncRequested = true))
+        assertTrue(vm.turnedOnByApp(syncRequested = true))
+        assertFalse(vm.isOn(syncRequested = false))
     }
 
     @Test fun rolesReadAsWords() {
-        assertNull(AppSyncViewModel.roleText(null))
-        assertNull(AppSyncViewModel.roleText(AppSyncStatus(serviceId, enabled = false, role = "primary")))
+        val off = AppSyncViewModel.roleText(null)
+        assertEquals(off, AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = false, role = "primary")))
+        assertNotEquals(off, AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = true, role = "primary")))
         assertEquals(
-            AppSyncViewModel.roleText(AppSyncStatus(serviceId, enabled = true, role = "cloning")),
-            AppSyncViewModel.roleText(AppSyncStatus(serviceId, enabled = true, role = "standby", cloned = false)),
+            AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = true, role = "cloning")),
+            AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = true, role = "standby", cloned = false)),
+        )
+        assertNotEquals(
+            AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = true, role = "standby", cloned = true)),
+            AppSyncViewModel.roleText(AppSyncStatus(serviceId, on = true, role = "standby", cloned = false)),
         )
     }
 }

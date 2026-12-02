@@ -682,11 +682,11 @@
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/AppSyncViewModel.kt",
-              "suspend fun turnOn"
+              "suspend fun setOn"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/AppSyncSection.kt",
-              "app-sync-requested"
+              "app-sync-from-app"
             ]
           ]
         },
@@ -735,8 +735,8 @@
               "fun diff\\(plan: Plan"
             ],
             [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DnsCloudflare.kt",
-              "suspend fun applyDiff"
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DomainConnect.kt",
+              "fun parse\\(status: Int"
             ],
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/CustomDomainWizardScreen.kt",

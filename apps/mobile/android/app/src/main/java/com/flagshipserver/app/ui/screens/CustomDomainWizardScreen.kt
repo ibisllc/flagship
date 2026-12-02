@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -48,7 +46,6 @@ import com.flagshipserver.app.core.DnsPlan
 import com.flagshipserver.app.core.Endpoints
 import com.flagshipserver.app.core.LocalAppState
 import com.flagshipserver.app.core.LocalFlagshipServerClient
-import com.flagshipserver.app.core.OkHttpDnsHttp
 import com.flagshipserver.app.core.fsString
 import com.flagshipserver.app.ui.components.FSCard
 import com.flagshipserver.app.ui.components.FSDivider
@@ -57,19 +54,19 @@ import com.flagshipserver.app.ui.components.FSGroup
 import com.flagshipserver.app.ui.components.FSPrimaryButton
 import com.flagshipserver.app.ui.components.FSRow
 import com.flagshipserver.app.ui.components.FSScreen
-import com.flagshipserver.app.ui.components.FSSecondaryButton
 import com.flagshipserver.app.ui.theme.FS
 import com.flagshipserver.app.viewmodels.CustomDomainCooldownStore
 import com.flagshipserver.app.viewmodels.CustomDomainWizardViewModel
-import com.flagshipserver.app.viewmodels.CustomDomainWizardViewModel.Auto
 import com.flagshipserver.app.viewmodels.RenameServiceViewModel
 import kotlinx.coroutines.launch
 
 /**
  * The custom-domain wizard (docs/app-sync-and-failover.md §6, §6a): pick the
- * domain and how its bare name reaches the app, see the records for any DNS
- * host, or let this phone set them at Cloudflare with a token that never
- * leaves it except to Cloudflare; then record the domain with `.com`.
+ * domain and how its bare name reaches the app, see the exact records for any
+ * DNS host, record the domain with `.com` (the signed custom-domain order), then,
+ * when the DNS host offers Domain Connect, open its one-click setup: the host
+ * signs the owner in and adds the records itself. Flagship never touches a DNS
+ * account.
  */
 @Composable
 fun CustomDomainWizardScreen(nav: NavController, serviceId: String, appTarget: String) {
@@ -86,7 +83,10 @@ fun CustomDomainWizardScreen(nav: NavController, serviceId: String, appTarget: S
                 CustomDomainWizardViewModel(
                     appTarget = appTarget,
                     relayAddresses = { fetchRelayAddresses() },
-                    http = OkHttpDnsHttp(),
+                    domainConnect = { mode ->
+                        val user = appState.currentUser.value
+                        if (user.isNullOrEmpty()) null else server.domainConnect(user, serviceId, mode)
+                    },
                 )
             }
         },
@@ -109,11 +109,10 @@ fun CustomDomainWizardScreen(nav: NavController, serviceId: String, appTarget: S
     val domain by vm.domain.collectAsState()
     val apexMode by vm.apexMode.collectAsState()
     val planResult by vm.plan.collectAsState()
-    val auto by vm.auto.collectAsState()
+    val oneClick by vm.oneClick.collectAsState()
     val relayFailed by vm.relayFailed.collectAsState()
     val links by renameVm.links.collectAsState()
     val prompt by renameVm.customDomainPrompt.collectAsState()
-    var token by remember { mutableStateOf("") }
     val plan = (planResult as? DnsPlan.Result.Ok)?.plan
     val adminDevice = remember { com.flagshipserver.app.core.AdminOrderGate.allows(appState) }
     // `.com` takes one custom-domain change per 300 s; the VM ignores a tap inside it, so say how long is left.
@@ -180,30 +179,12 @@ fun CustomDomainWizardScreen(nav: NavController, serviceId: String, appTarget: S
                 )
             }
 
-            FSGroup(header = stringResource(R.string.dns_auto_header)) {
-                Column(Modifier.padding(FS.space.s4), verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
-                    Text(stringResource(R.string.dns_auto_body), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    FSField(
-                        value = token,
-                        onValueChange = { token = it; vm.setToken(it) },
-                        label = stringResource(R.string.dns_token_label),
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardType = KeyboardType.Password,
-                        fieldTag = "dns-token",
-                    )
-                    FSSecondaryButton(
-                        label = stringResource(R.string.dns_check),
-                        enabled = token.isNotBlank() && auto !is Auto.Working,
-                        onClick = { scope.launch { vm.check() } },
-                        modifier = Modifier.semantics { testTag = "dns-check" },
-                    )
-                    AutoState(auto, onApply = { scope.launch { vm.apply() } })
-                }
-            }
-
             FSCard {
                 Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
                     val saved = links?.customDomain?.equals(plan.www, ignoreCase = true) == true
+                    LaunchedEffect(saved, plan.domain, plan.apexMode) {
+                        if (saved) vm.findOneClick() else vm.clearOneClick()
+                    }
                     Text(
                         stringResource(if (saved) R.string.dns_saved else R.string.dns_save_note),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,6 +207,19 @@ fun CustomDomainWizardScreen(nav: NavController, serviceId: String, appTarget: S
                         if (!adminDevice) {
                             Text(stringResource(R.string.dns_admin_only), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                    val link = oneClick
+                    if (saved && link != null) {
+                        FSPrimaryButton(
+                            label = fsString(R.string.dns_connect, link.provider),
+                            onClick = { runCatching { uri.openUri(link.applyUrl) } },
+                            modifier = Modifier.semantics { testTag = "dns-domain-connect" },
+                        )
+                        Text(
+                            fsString(R.string.dns_connect_note, link.provider),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
@@ -300,36 +294,6 @@ private fun RecordRow(r: DnsPlan.Record, onCopy: (String) -> Unit) {
         }
         IconButton(onClick = { onCopy(r.content) }) {
             Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.copy))
-        }
-    }
-}
-
-@Composable
-private fun AutoState(auto: Auto, onApply: () -> Unit) {
-    when (auto) {
-        Auto.Idle -> Unit
-        Auto.Working -> CircularProgressIndicator(modifier = Modifier.padding(FS.space.s2))
-        is Auto.Failed -> Text(auto.reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { testTag = "dns-auto-error" })
-        is Auto.Done -> Text(stringResource(R.string.dns_auto_done), color = FS.colors.success, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { testTag = "dns-auto-done" })
-        is Auto.Ready -> Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2), modifier = Modifier.semantics { testTag = "dns-auto-diff" }) {
-            auto.diff.create.forEach { Text(fsString(R.string.dns_diff_add, CustomDomainWizardViewModel.line(it)), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
-            auto.diff.update.forEach { u ->
-                Text(
-                    fsString(R.string.dns_diff_change, CustomDomainWizardViewModel.line(u.to), u.from.content),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            if (auto.diff.conflict.isNotEmpty()) {
-                Text(stringResource(R.string.dns_conflicts_header), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                auto.diff.conflict.forEach { Text(CustomDomainWizardViewModel.conflictText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            }
-            FSPrimaryButton(
-                label = stringResource(R.string.dns_apply),
-                enabled = auto.diff.conflict.isEmpty(),
-                onClick = onApply,
-                modifier = Modifier.semantics { testTag = "dns-apply" },
-            )
         }
     }
 }

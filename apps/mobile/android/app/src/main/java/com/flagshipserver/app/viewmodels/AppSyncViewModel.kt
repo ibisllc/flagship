@@ -1,7 +1,8 @@
-// "Keep running if a server goes down" on an app's page (docs/app-sync-and-failover.md §3, §7).
-// Each server that has the app is asked how it sees the app's sync over its own
-// session; turning sync on or off signs ONE flagship/app-sync/v1 order and sends
-// it to every server it names, and each server's answer is reported on its row.
+// "Keep this app's data on every server" on an app's page (docs/app-sync-and-failover.md §2, §3, §7).
+// One switch per app: turning it on or off signs ONE flagship/app-sync/v1 order,
+// which names no server, and sends it to every server that has the app (they also
+// pass it to each other). Each server is asked how it applies the switch over its
+// own session, and its part (Master / Copy / Copying… / Off) lands on its row.
 
 package com.flagshipserver.app.viewmodels
 
@@ -27,9 +28,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 class AppSyncViewModel(
     val serviceId: String,
@@ -45,7 +43,7 @@ class AppSyncViewModel(
     /** What one server says about the app's sync. */
     sealed interface Seen {
         data object Loading : Seen
-        /** The server answered; null when it doesn't sync the app. */
+        /** The server answered; null when the switch is off there (404 "not synced"). */
         data class Answered(val status: AppSyncStatus?) : Seen
         /** No session here, a server from before sync, or no answer. */
         data class Unknown(val reason: String) : Seen
@@ -63,13 +61,6 @@ class AppSyncViewModel(
     private val _rows = MutableStateFlow<List<Row>>(emptyList())
     val rows: StateFlow<List<Row>> = _rows.asStateFlow()
 
-    /** The servers picked for the next order, preferred primary first. */
-    private val _draft = MutableStateFlow<List<String>>(emptyList())
-    val draft: StateFlow<List<String>> = _draft.asStateFlow()
-
-    private val _editing = MutableStateFlow(false)
-    val editing: StateFlow<Boolean> = _editing.asStateFlow()
-
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -80,11 +71,32 @@ class AppSyncViewModel(
 
     fun dismissMessage() { _message.value = null }
 
-    /** The newest order any server holds, or null when none syncs the app. */
-    val heldOrder: AppSyncStatus?
-        get() = _rows.value.mapNotNull { (it.seen as? Seen.Answered)?.status }.maxByOrNull { it.orderIssuedAt }
+    /** The answer carrying the newest owner order, else one that syncs the app; null when no server syncs it. */
+    val newest: AppSyncStatus?
+        get() = _rows.value.mapNotNull { (it.seen as? Seen.Answered)?.status }
+            .maxWithOrNull(compareBy<AppSyncStatus>({ it.orderIssuedAt ?: -1L }, { if (it.on || it.blocked != null) 1 else 0 }))
 
-    val enabled: Boolean get() = heldOrder?.enabled == true
+    private val noAnswerYet: Boolean get() = _rows.value.none { it.seen is Seen.Answered }
+
+    /**
+     * The switch: on when the newest order or the app's definition asks for it,
+     * even while the plan or the database holds it back. Before any server
+     * answers, the app's definition ([syncRequested]) decides.
+     */
+    fun isOn(syncRequested: Boolean): Boolean {
+        val s = newest ?: return syncRequested && noAnswerYet
+        return s.on || s.blocked != null
+    }
+
+    /** The app's definition turned sync on and the owner never set it. */
+    fun turnedOnByApp(syncRequested: Boolean): Boolean {
+        val s = newest ?: return syncRequested && noAnswerYet
+        return s.source == "app"
+    }
+
+    /** Why the switch is held back, in the owner's words; null when it isn't. */
+    val blocked: String?
+        get() = newest?.blocked?.takeIf { it.isNotBlank() }?.let(::blockedText)
 
     suspend fun load() {
         val pods = installed()
@@ -108,42 +120,8 @@ class AppSyncViewModel(
         }
     }
 
-    /** Open the server picker, filled with the held order or every server that has the app. */
-    fun startEditing() {
-        val names = installed().map { it.fqdn.lowercase() }
-        val held = heldOrder?.takeIf { it.enabled }?.servers.orEmpty().filter { it in names }
-        _draft.value = if (held.size >= AppSync.MIN_SERVERS) held else names.take(AppSync.MAX_SERVERS)
-        _editing.value = true
-    }
-
-    fun cancelEditing() { _editing.value = false }
-
-    fun toggle(fqdn: String) {
-        _draft.update { d -> if (fqdn in d) d - fqdn else if (d.size < AppSync.MAX_SERVERS) d + fqdn else d }
-    }
-
-    /** Put [fqdn] first: the server the app should run on while all are up. */
-    fun makePreferred(fqdn: String) {
-        _draft.update { d -> if (fqdn in d) listOf(fqdn) + (d - fqdn) else d }
-    }
-
-    val canSend: Boolean get() = _draft.value.size >= AppSync.MIN_SERVERS
-
-    /** Sign the order with the draft and send it to every server it names. */
-    suspend fun turnOn(): Boolean = send(true, _draft.value)
-
-    /** Sign an "off" order naming the held order's servers. */
-    suspend fun turnOff(): Boolean {
-        val servers = heldOrder?.servers.orEmpty()
-        if (servers.size < AppSync.MIN_SERVERS) return false
-        return send(false, servers)
-    }
-
-    private suspend fun send(enabled: Boolean, servers: List<String>): Boolean {
-        if (servers.size < AppSync.MIN_SERVERS) {
-            _message.value = NEEDS_TWO
-            return false
-        }
+    /** Sign the switch and send it to every server that has the app. */
+    suspend fun setOn(enabled: Boolean): Boolean {
         _message.value = null
         _busy.value = true
         try {
@@ -158,47 +136,37 @@ class AppSyncViewModel(
             val issuedAt = maxOf(now(), lastIssuedAt + 1)
             lastIssuedAt = issuedAt
             val signed = try {
-                AppSync.sign(key, AppSync.Order(serviceId, enabled, servers, issuedAt))
+                AppSync.sign(key, AppSync.Order(serviceId, enabled, issuedAt))
             } catch (e: IllegalArgumentException) {
-                _message.value = FSStrings.get(R.string.app_sync_bad_order)
+                _message.value = FSStrings.get(R.string.app_sync_bad_app)
                 return false
             }
             val req = AppSyncOrderRequest(
-                order = AppSyncOrderBody(serviceId, enabled, servers, issuedAt),
+                order = AppSyncOrderBody(serviceId, enabled, issuedAt),
                 signature = signed.signatureHex,
             )
             val pods = installed()
-            val targets = servers.map { fqdn -> fqdn to pods.firstOrNull { it.fqdn.equals(fqdn, ignoreCase = true) } }
-            _rows.update { rows -> rows.map { r -> if (targets.any { it.second?.podId == r.pod.podId }) r.copy(sent = Sent.Sending) else r.copy(sent = null) } }
-            val results = coroutineScope {
-                targets.map { (fqdn, pod) ->
-                    async { Triple(fqdn, pod, deliver(pod, req)) }
-                }.awaitAll()
-            }
-            for ((_, pod, result) in results) {
+            _rows.update { rows -> rows.map { r -> r.copy(sent = if (pods.any { it.podId == r.pod.podId }) Sent.Sending else null) } }
+            val results = coroutineScope { pods.map { pod -> async { pod to deliver(pod, req) } }.awaitAll() }
+            for ((pod, result) in results) {
                 val (sent, status) = result
-                if (pod != null) {
-                    _rows.update { rows ->
-                        rows.map { r ->
-                            if (r.pod.podId != pod.podId) r
-                            else r.copy(sent = sent, seen = if (status != null) Seen.Answered(status) else r.seen)
-                        }
+                _rows.update { rows ->
+                    rows.map { r ->
+                        if (r.pod.podId != pod.podId) r
+                        else r.copy(sent = sent, seen = if (status != null) Seen.Answered(status) else r.seen)
                     }
                 }
             }
-            val missing = results.filter { it.second == null }.map { it.first }
-            val failed = results.filter { it.third.first is Sent.Failed }
-            if (missing.isNotEmpty()) _message.value = FSStrings.get(R.string.app_sync_server_missing, missing.joinToString(", "))
-            else if (failed.isNotEmpty()) _message.value = FSStrings.get(R.string.app_sync_some_failed)
-            if (failed.isEmpty() && missing.isEmpty()) _editing.value = false
-            return failed.isEmpty() && missing.isEmpty()
+            val failed = results.any { it.second.first is Sent.Failed }
+            if (failed) _message.value = FSStrings.get(R.string.app_sync_some_failed)
+            return !failed
         } finally {
             _busy.value = false
         }
     }
 
-    private suspend fun deliver(pod: PodInfo?, req: AppSyncOrderRequest): Pair<Sent, AppSyncStatus?> {
-        val client = pod?.let(clientFor) ?: return Sent.Failed(AppPlacementViewModel.NO_SESSION) to null
+    private suspend fun deliver(pod: PodInfo, req: AppSyncOrderRequest): Pair<Sent, AppSyncStatus?> {
+        val client = clientFor(pod) ?: return Sent.Failed(AppPlacementViewModel.NO_SESSION) to null
         return try {
             Sent.Ok to client.appSyncOrder(req)
         } catch (e: CancellationException) {
@@ -210,34 +178,31 @@ class AppSyncViewModel(
 
     companion object {
         val NEEDS_UPDATE get() = FSStrings.get(R.string.app_sync_needs_update)
-        val NEEDS_TWO get() = FSStrings.get(R.string.app_sync_needs_two)
-        val PLAN get() = FSStrings.get(R.string.app_sync_plan)
 
-        private fun code(e: ScreensError.Http): String? {
-            val o = runCatching { Json.parseToJsonElement(e.body) as? JsonObject }.getOrNull() ?: return null
-            return (o["code"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        // The box's two held-back sentences (appSync/service.ts), shown in the owner's language.
+        private const val BOX_BLOCKED_PLAN = "Live sync is part of Pro (one app) and Pro Max (every app)."
+        private const val BOX_BLOCKED_DATABASE = "This app keeps its data in the server's shared database: give it its own database first."
+
+        fun blockedText(sentence: String): String = when (sentence) {
+            BOX_BLOCKED_PLAN -> FSStrings.get(R.string.app_sync_plan)
+            BOX_BLOCKED_DATABASE -> FSStrings.get(R.string.app_sync_needs_own_database)
+            else -> sentence
         }
 
         /** A server's refusal in the owner's words. */
         fun refusal(t: Throwable): String {
             if (t is ScreensError.NotImplemented) return NEEDS_UPDATE
             if (t !is ScreensError.Http) return t.userFacing()
-            return when {
-                code(t) == "sync-plan" -> PLAN
-                code(t) == "sync-needs-own-database" -> FSStrings.get(R.string.app_sync_needs_own_database)
-                t.status == 404 -> NEEDS_UPDATE
-                else -> t.boxError() ?: t.userFacing()
-            }
+            return if (t.status == 404) NEEDS_UPDATE else t.boxError() ?: t.userFacing()
         }
 
-        /** The server's part in the sync, in a word or two; null when it doesn't sync the app. */
-        fun roleText(s: AppSyncStatus?): String? {
-            if (s == null || !s.enabled) return null
+        /** The server's part: Master / Copy / Copying… / Off. */
+        fun roleText(s: AppSyncStatus?): String {
+            if (s == null || !s.on) return FSStrings.get(R.string.app_sync_role_off)
             return when (s.role) {
-                "primary" -> FSStrings.get(R.string.app_sync_role_serving)
+                "primary" -> FSStrings.get(R.string.app_sync_role_master)
                 "standby" -> if (s.cloned) FSStrings.get(R.string.app_sync_role_live_copy) else FSStrings.get(R.string.app_sync_role_copying)
-                "cloning" -> FSStrings.get(R.string.app_sync_role_copying)
-                "demoting" -> FSStrings.get(R.string.app_sync_role_switching)
+                "cloning", "demoting" -> FSStrings.get(R.string.app_sync_role_copying)
                 else -> FSStrings.get(R.string.app_sync_role_off)
             }
         }
