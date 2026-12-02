@@ -100,138 +100,118 @@ final class KeyfileViewModelsTests: XCTestCase {
         return try Keyfile.wrap(umkSeed: umk, passphrase: passphrase, meta: meta, params: fast)
     }
 
-    func test_import_happyPath_installsUmk_initiatesRePair_thenFinalizes() async throws {
+    /// A key file that holds the account's current key signs this device in at once, as one more device: the UMK is
+    /// installed, the registered key adopted, and nothing is sent (no re-pair, no wait). Webapp d72230077, Android
+    /// 88287c023.
+    func test_import_currentKey_signsInAtOnce_noTakeover() async throws {
         let server = makeServer()
-        try await server.claimUsername(.init(
-            request: .init(username: "harry", irkPub: "ab", issuedAt: 1), signature: "s"
-        ))
         let umk = SymmetricKey(size: .bits256)
+        let v1 = try IrkLineage.key(umk: umk, scheme: .ios, version: 1)
+        server.seedClaimedUsername("harry", irkPubHex: v1.pubHex)
         let file = try makeKeyfile(username: "harry", passphrase: "the-right-pass", umk: umk)
         let spy = InstallSpy()
-        let vm = KeyfileImportViewModel(server: server, installUMK: { seed, reason in
-            spy.record(seed)
-            try await Keystore.installUMK(seed, reason: reason)
-        })
+        let vm = KeyfileImportViewModel(server: server, installUMK: { seed, _ in spy.record(seed) })
+        var adopted: IrkLineage.Key?
+        vm.adoptIrk = { adopted = $0 }
         vm.passphrase = "the-right-pass"
 
         await vm.importBackup(fileText: file)
 
-        guard case .completed(let user, _) = vm.phase else {
-            return XCTFail("expected .completed, got \(vm.phase)")
-        }
-        XCTAssertEqual(user, "harry")
+        XCTAssertEqual(vm.phase, .finalized(username: "harry"))
         XCTAssertEqual(spy.callCount, 1)
-        XCTAssertEqual(
-            spy.installed.first?.withUnsafeBytes { Data($0) },
-            umk.withUnsafeBytes { Data($0) },
-            "the imported UMK seed must be the one installed"
-        )
-        let last = try XCTUnwrap(server.lastRePairInitiate)
-        XCTAssertEqual(last.username, "harry")
-        XCTAssertNil(last.body.totpProof, "keyfile import re-pair carries no totpProof")
-
-        // Finalize after grace.
-        await vm.completeTakeover()
-        guard case .finalized(let finalUser) = vm.phase else {
-            return XCTFail("expected .finalized, got \(vm.phase)")
-        }
-        XCTAssertEqual(finalUser, "harry")
+        XCTAssertEqual(spy.installed.first?.withUnsafeBytes { Data($0) }, umk.withUnsafeBytes { Data($0) })
+        XCTAssertEqual(adopted?.pubHex, v1.pubHex)
+        XCTAssertNil(server.lastRePairInitiate, "a key file that holds the account's key never starts a takeover")
+        XCTAssertNil(server.lastRePairComplete)
     }
 
-    /// #86 — the keyfile-import re-pair must ROTATE the IRK: it used to send
-    /// newIrkPub == oldIrkPub (both = the registered key), which the .com
-    /// re-pair handler rejects with 400 "newIrkPub equals current IRK", so
-    /// the takeover never started. This pins the rotating envelope (old !=
-    /// new), proves the envelope is signed by the NEW key, and that the
-    /// rotation is finalized locally on completion — matching the webapp fix
-    /// + Android + ReplaceDeviceViewModel.
-    func test_import_rotatesIrk_newNeqOld_envelopeVerifies_andFinalizes() async throws {
+    /// Windows acceptance 2026-11-05, Failure 4: an account made on Android registers Android's derivation of the
+    /// UMK, not this app's v1. The file signs in with the key the account holds, whichever client made it.
+    func test_import_accountMadeOnAndroid_adoptsItsRegisteredKey() async throws {
         let server = makeServer()
-        try await server.claimUsername(.init(
-            request: .init(username: "harry", irkPub: "ab", issuedAt: 1), signature: "s"
-        ))
         let umk = SymmetricKey(size: .bits256)
+        let androidV3 = try IrkLineage.key(umk: umk, scheme: .android, version: 3)
+        server.seedClaimedUsername("harry", irkPubHex: androidV3.pubHex)
         let file = try makeKeyfile(username: "harry", passphrase: "the-right-pass", umk: umk)
-        // Drive the REAL Keystore install (resets the IRK lineage to v1
-        // under the imported UMK) so the rotation is exercised end to end.
-        let vm = KeyfileImportViewModel(server: server, installUMK: { seed, reason in
-            try await Keystore.installUMK(seed, reason: reason)
-        })
+        let vm = KeyfileImportViewModel(server: server, installUMK: { _, _ in })
+        var adopted: IrkLineage.Key?
+        vm.adoptIrk = { adopted = $0 }
         vm.passphrase = "the-right-pass"
 
         await vm.importBackup(fileText: file)
 
-        guard case .completed = vm.phase else {
-            return XCTFail("expected .completed, got \(vm.phase)")
-        }
-
-        let last = try XCTUnwrap(server.lastRePairInitiate)
-        let req = last.body.request
-        XCTAssertFalse(req.newIrkPub.isEmpty)
-        // The bug: old == new. The fix rotates.
-        XCTAssertNotEqual(req.newIrkPub, req.oldIrkPub,
-                          "keyfile-import re-pair must rotate the IRK (old != new)")
-        // The OLD pubkey is the registered (v1) key under the recovered UMK.
-        let v1 = try await Keystore.deriveIRK(reason: "v1", version: 1)
-        XCTAssertEqual(req.oldIrkPub, HexUtil.encode(v1.publicKey.rawRepresentation),
-                       "oldIrkPub must be the currently-registered v1 key")
-
-        // The envelope verifies against the NEW pubkey it carries (signed by
-        // the rotated key, exactly as the .com handler checks).
-        let canonical = RePairInitiate.canonicalBytes(
-            username: req.username,
-            newIrkPubHex: req.newIrkPub,
-            oldIrkPubHex: req.oldIrkPub,
-            issuedAt: req.issuedAt
-        )
-        let newPubKey = try Curve25519.Signing.PublicKey(
-            rawRepresentation: try XCTUnwrap(HexUtil.decode(req.newIrkPub)))
-        let sig = try XCTUnwrap(HexUtil.decode(last.body.signature))
-        XCTAssertTrue(newPubKey.isValidSignature(sig, for: canonical),
-                      "the re-pair envelope must verify under the NEW (rotated) IRK")
-
-        // A rotation is staged but NOT yet promoted (promotion is at complete).
-        XCTAssertEqual(Keystore.pendingIrkRotationVersion(), 2)
-        XCTAssertEqual(Keystore.currentIrkVersion(), 1)
-
-        // Completing the takeover promotes the rotated version locally.
-        await vm.completeTakeover()
-        guard case .finalized = vm.phase else {
-            return XCTFail("expected .finalized, got \(vm.phase)")
-        }
-        XCTAssertEqual(Keystore.currentIrkVersion(), 2,
-                       "completion must finalize the rotated IRK version")
-        XCTAssertNil(Keystore.pendingIrkRotationVersion())
+        XCTAssertEqual(vm.phase, .finalized(username: "harry"))
+        XCTAssertEqual(adopted?.scheme, .android)
+        XCTAssertEqual(adopted?.version, 3)
+        XCTAssertNil(server.lastRePairInitiate)
     }
 
-    /// Windows acceptance 2026-11-05, Failure 4: an account made on Android registers Android's
-    /// derivation of the UMK, not this app's v1. The import signs with the registered key it
-    /// finds among the file's derivations and rotates to this app's scheme past its version.
-    func test_import_accountMadeOnAndroid_signsWithItsRegisteredKey() async throws {
+    private func makeV2Keyfile(username: String, umk: SymmetricKey, adminRootSeed: Data) throws -> String {
+        let fast = Keyfile.ArgonParams(m: 256, t: 1, p: 1)
+        let meta = Keyfile.Meta(username: username, accountId: nil, createdAt: "2026-05-25T00:00:00.000Z")
+        return try Keyfile.wrapAccount(umkSeed: umk.withUnsafeBytes { Data($0) }, adminRootSeed: adminRootSeed, servers: [],
+                                       passphrase: "the-right-pass", meta: meta, params: fast)
+    }
+
+    /// A v2 file's admin root is kept only when it is the admin root `.com` serves for the account (and this device's
+    /// pin, if any): installed and pinned, then the account opens.
+    func test_import_v2_keepsTheAdminRootWhenItIsTheAccounts() async throws {
         let server = makeServer()
         let umk = SymmetricKey(size: .bits256)
-        let androidV1 = try IrkLineage.key(umk: umk, scheme: .android, version: 1)
-        server.seedClaimedUsername("harry", irkPubHex: androidV1.pubHex)
-        let file = try makeKeyfile(username: "harry", passphrase: "the-right-pass", umk: umk)
-        let vm = KeyfileImportViewModel(server: server, installUMK: { seed, reason in
-            try await Keystore.installUMK(seed, reason: reason)
-        })
+        server.seedClaimedUsername("harry", irkPubHex: try IrkLineage.key(umk: umk, scheme: .ios, version: 1).pubHex)
+        let root = Curve25519.Signing.PrivateKey()
+        let rootPub = HexUtil.encode(root.publicKey.rawRepresentation)
+        server.pinnedAdminRoots["harry"] = rootPub
+        let file = try makeV2Keyfile(username: "harry", umk: umk, adminRootSeed: root.rawRepresentation)
+        let vm = KeyfileImportViewModel(server: server, installUMK: { _, _ in })
+        vm.adoptIrk = { _ in }
+        var installed: Data?
+        var pinned: String?
+        vm.installAdminRoot = { installed = $0 }
+        vm.adminRootPin = { nil }
+        vm.pinAdminRoot = { pinned = $0 }
+        vm.holdsAdminRoot = { false }
         vm.passphrase = "the-right-pass"
 
         await vm.importBackup(fileText: file)
 
-        guard case .completed = vm.phase else { return XCTFail("expected .completed, got \(vm.phase)") }
-        let last = try XCTUnwrap(server.lastRePairInitiate)
-        let req = last.body.request
-        XCTAssertEqual(req.oldIrkPub, androidV1.pubHex)
-        XCTAssertEqual(req.newIrkPub, try IrkLineage.key(umk: umk, scheme: .ios, version: 2).pubHex)
-        let canonical = RePairInitiate.canonicalBytes(
-            username: req.username, newIrkPubHex: req.newIrkPub, oldIrkPubHex: req.oldIrkPub, issuedAt: req.issuedAt
-        )
-        let oldSig = try XCTUnwrap(HexUtil.decode(try XCTUnwrap(last.body.oldIrkSignature)))
-        XCTAssertTrue(androidV1.privateKey.publicKey.isValidSignature(oldSig, for: canonical),
-                      "the credential is signed by the key .com stores")
-        XCTAssertEqual(Keystore.pendingIrkRotationVersion(), 2)
+        XCTAssertEqual(vm.phase, .finalized(username: "harry"))
+        XCTAssertEqual(installed, root.rawRepresentation)
+        XCTAssertEqual(pinned, rootPub)
+    }
+
+    /// Another admin root (an older one, another account's, or one this device's pin disagrees with) is never
+    /// installed, and a screen says so before the app opens.
+    func test_import_v2_dropsAnAdminRootThatIsNotTheAccounts_andSaysSo() async throws {
+        for (served, pin) in [(HexUtil.encode(Curve25519.Signing.PrivateKey().publicKey.rawRepresentation), nil as String?),
+                              (nil as String?, nil as String?),
+                              ("SELF", HexUtil.encode(Curve25519.Signing.PrivateKey().publicKey.rawRepresentation))] {
+            let server = makeServer()
+            let umk = SymmetricKey(size: .bits256)
+            server.seedClaimedUsername("harry", irkPubHex: try IrkLineage.key(umk: umk, scheme: .ios, version: 1).pubHex)
+            let root = Curve25519.Signing.PrivateKey()
+            let rootPub = HexUtil.encode(root.publicKey.rawRepresentation)
+            if let served { server.pinnedAdminRoots["harry"] = served == "SELF" ? rootPub : served }
+            let file = try makeV2Keyfile(username: "harry", umk: umk, adminRootSeed: root.rawRepresentation)
+            let vm = KeyfileImportViewModel(server: server, installUMK: { _, _ in })
+            vm.adoptIrk = { _ in }
+            var installed = false
+            var pinned = false
+            vm.installAdminRoot = { _ in installed = true }
+            vm.adminRootPin = { pin }
+            vm.pinAdminRoot = { _ in pinned = true }
+            vm.holdsAdminRoot = { false }
+            vm.passphrase = "the-right-pass"
+
+            await vm.importBackup(fileText: file)
+
+            XCTAssertEqual(vm.phase, .adminRootNotKept(username: "harry"))
+            XCTAssertFalse(installed)
+            XCTAssertFalse(pinned)
+            vm.continueAfterNotice()
+            XCTAssertEqual(vm.phase, .finalized(username: "harry"), "the notice is read, then the account opens")
+            XCTAssertNil(server.lastRePairInitiate)
+        }
     }
 
     func test_import_anotherAccountsKeyFile_refusedWithASentence_installsNothing() async throws {

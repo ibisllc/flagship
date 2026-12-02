@@ -27,9 +27,9 @@
       "reason": "Linux writes the seed through the Node CLI's appliance-provision, which packages/flagship-builder/tests/appliance.test.ts checks against this section."
     },
     {
-      "check": "signed-tags",
-      "key": "ios:flagship/re-pair-object/v1",
-      "reason": "The webapp's key-file takeover countdown can cancel its own request (the new key signs the objection); the iOS countdown has no Cancel yet (reported for 0.5)."
+      "check": "push-categories",
+      "key": "android:device-signed-in",
+      "reason": "A device that signed in with the account key alone (key file or recovery) is told to the other devices (0.5): iOS and the webapp handle the push; Android's handler and notification channel are the Chromebook's to add."
     },
     {
       "check": "signed-tags",

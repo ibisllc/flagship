@@ -29,6 +29,7 @@ public enum CustomDomainCopy {
     public static let buyNote = String(localized: "No domain yet? Buy one from a registrar, then come back here. Flagship doesn't sell domains.")
 
     public static let use = String(localized: "Use this domain")
+    public static let saved = String(localized: "Domain saved. Flagship checks its records and tells you when it works.")
 
     public static func setUpAt(_ provider: String) -> String { String(localized: "Set it up at \(provider)") }
     public static func apexForwardLine(_ domain: String, _ www: String) -> String {

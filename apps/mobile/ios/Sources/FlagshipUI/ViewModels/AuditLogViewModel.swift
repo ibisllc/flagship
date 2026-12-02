@@ -116,6 +116,7 @@ public final class AuditLogViewModel {
         case "device-disconnected": return String(localized: "Disconnected device")
         case "device-replaced":     return String(localized: "Replaced device")
         case "device-added":        return String(localized: "Added device")
+        case "device-signed-in":    return String(localized: "A new device was added with your key file or recovery")
         case "wipe-restart":        return String(localized: "Wiped & restarted account")
         case "account-key-rotated": return String(localized: "Changed the account key")
         case "admin-key-recovery-started": return String(localized: "A device asked to recover the admin key")
@@ -186,6 +187,7 @@ public final class AuditLogViewModel {
         case "device-disconnected": return "lock.open.trianglebadge.exclamationmark"
         case "device-replaced":     return "arrow.triangle.2.circlepath.circle"
         case "device-added":        return "plus.circle"
+        case "device-signed-in":    return "key.fill"
         case "server-migration-started", "server-migration-taken-over": return "shippingbox"
         case "server-migration-aborted": return "arrow.uturn.backward.circle"
         case "wipe-restart":        return "trash.fill"

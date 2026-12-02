@@ -180141,6 +180141,744 @@
           }
         }
       }
+    },
+    "A new device was added to your account with your key file or recovery.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió un dispositivo nuevo a tu cuenta con tu archivo de clave o con la recuperación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un nouvel appareil a été ajouté à votre compte avec votre fichier de clé ou par la récupération."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung zu deinem Konto hinzugefügt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーファイルまたは復旧によって、新しいデバイスがアカウントに追加されました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新设备通过你的密钥文件或账户恢复加入了你的账户。"
+          }
+        }
+      }
+    },
+    "Live sync is part of Pro (one app) and Pro Max (every app).": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sincronización en vivo está incluida en Pro (una app) y Pro Max (todas las apps)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La synchronisation en direct est incluse dans Pro (une app) et Pro Max (toutes les apps)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Synchronisierung ist Teil von Pro (eine App) und Pro Max (alle Apps)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização ao vivo faz parte do Pro (um app) e do Pro Max (todos os apps)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブ同期は Pro（アプリ1つ）と Pro Max（すべてのアプリ）に含まれます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时同步包含在 Pro（一个应用）和 Pro Max（所有应用）中。"
+          }
+        }
+      }
+    },
+    "This app keeps its data in the server's shared database. Give it its own database first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta app guarda sus datos en la base de datos compartida del servidor. Primero dale su propia base de datos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette app garde ses données dans la base de données partagée du serveur. Donnez-lui d’abord sa propre base de données."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese App speichert ihre Daten in der gemeinsamen Datenbank des Servers. Gib ihr zuerst eine eigene Datenbank."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este app guarda os dados no banco de dados compartilhado do servidor. Primeiro dê a ele um banco de dados próprio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリはサーバーの共有データベースにデータを保存しています。先に専用のデータベースを用意してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此应用的数据保存在服务器的共享数据库中。请先为它设置独立的数据库。"
+          }
+        }
+      }
+    },
+    "A new device was added with your key file or recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió un dispositivo nuevo con tu archivo de clave o con la recuperación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーファイルまたは復旧で新しいデバイスが追加されました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有新设备通过密钥文件或账户恢复加入"
+          }
+        }
+      }
+    },
+    "Domain saved. Flagship checks its records and tells you when it works.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dominio guardado. Flagship comprueba sus registros y te avisa cuando funcione."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domaine enregistré. Flagship vérifie ses enregistrements et vous prévient quand il fonctionne."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domain gespeichert. Flagship prüft ihre Einträge und sagt dir Bescheid, sobald sie funktioniert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domínio salvo. O Flagship verifica os registros e avisa você quando funcionar."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ドメインを保存しました。Flagship がレコードを確認し、使えるようになったらお知らせします。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "域名已保存。Flagship 会检查它的记录，生效后通知你。"
+          }
+        }
+      }
+    },
+    "The admin key in this file isn't this account's admin key, so this device didn't keep it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clave de administración de este archivo no es la de esta cuenta, así que este dispositivo no la guardó."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé d’administration de ce fichier n’est pas celle de ce compte, donc cet appareil ne l’a pas gardée."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルの管理者キーはこのアカウントのものではないため、このデバイスには保存していません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件中的管理员密钥不是该账户的管理员密钥，因此此设备没有保留它。"
+          }
+        }
+      }
+    },
+    "Cancel this request?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cancelar esta solicitud?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler cette demande ?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Anfrage abbrechen?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar este pedido?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリクエストを取り消しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消此请求？"
+          }
+        }
+      }
+    },
+    "Request cancelled. Your account keeps its key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicitud cancelada. Tu cuenta conserva su clave."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demande annulée. Votre compte garde sa clé."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfrage abgebrochen. Dein Konto behält seinen Schlüssel."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedido cancelado. Sua conta mantém a chave."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストを取り消しました。アカウントのキーはそのままです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求已取消。你的账户保留其密钥。"
+          }
+        }
+      }
+    },
+    "Finished. Your account now uses the key this device holds.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminado. Tu cuenta ahora usa la clave que tiene este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé. Votre compte utilise maintenant la clé que détient cet appareil."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgeschlossen. Dein Konto verwendet jetzt den Schlüssel, den dieses Gerät hält."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluído. Sua conta agora usa a chave que este dispositivo guarda."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了しました。アカウントは、このデバイスが持つキーを使うようになりました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成。你的账户现在使用此设备持有的密钥。"
+          }
+        }
+      }
+    },
+    "Cancel this request": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar esta solicitud"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler cette demande"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Anfrage abbrechen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar este pedido"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリクエストを取り消す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消此请求"
+          }
+        }
+      }
+    },
+    "Your account keeps its current key and nothing changes on your other devices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta conserva su clave actual y nada cambia en tus otros dispositivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte garde sa clé actuelle et rien ne change sur vos autres appareils."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto behält seinen aktuellen Schlüssel, und auf deinen anderen Geräten ändert sich nichts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta mantém a chave atual e nada muda nos seus outros dispositivos."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントは現在のキーのままで、ほかのデバイスにも変化はありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户保留当前密钥，其他设备不会有任何变化。"
+          }
+        }
+      }
+    },
+    "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al terminar, la clave de identidad de la cuenta cambia, se avisa a tus otros dispositivos y tus servidores cierran sus sesiones de navegador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À la fin, la clé d’identité du compte change, vos autres appareils sont prévenus et vos serveurs ferment leurs sessions de navigateur."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach ändert sich der Identitätsschlüssel des Kontos, deine anderen Geräte werden benachrichtigt, und deine Server beenden ihre Browsersitzungen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao terminar, a chave de identidade da conta muda, seus outros dispositivos são avisados e seus servidores encerram as sessões de navegador."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了すると、アカウントの識別キーが変わり、ほかのデバイスに通知され、サーバーはブラウザのセッションを終了します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。"
+          }
+        }
+      }
+    },
+    "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes cerrar esto: la solicitud sigue pendiente. Vuelve a abrirla desde Ajustes, Dispositivos de confianza."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous pouvez fermer ceci : la demande reste en attente. Rouvrez-la depuis Réglages, Appareils de confiance."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst dies schließen: Die Anfrage bleibt offen. Öffne sie wieder unter Einstellungen, Vertrauenswürdige Geräte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode fechar isto: o pedido continua pendente. Abra-o de novo em Ajustes, Dispositivos confiáveis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閉じても構いません。リクエストは保留中のままです。設定の「信頼済みデバイス」から再び開けます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以关闭此页面：请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。"
+          }
+        }
+      }
+    },
+    "This device takes over in %@. Your other devices are being alerted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo tomará el control en %@. Se está avisando a tus otros dispositivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil prend le contrôle dans %@. Vos autres appareils sont en cours d’alerte."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät übernimmt in %@. Deine anderen Geräte werden benachrichtigt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo assume em %@. Seus outros dispositivos estão sendo alertados."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスは %@ 後に引き継ぎます。他のデバイスに通知しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备将在 %@ 后接管。正在向你的其他设备发出提醒。"
+          }
+        }
+      }
+    },
+    "Couldn't cancel the request. %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cancelar la solicitud. %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’annuler la demande. %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anfrage konnte nicht abgebrochen werden. %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível cancelar o pedido. %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストを取り消せませんでした。%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法取消请求。%@"
+          }
+        }
+      }
+    },
+    "Your key-file request is pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu solicitud con archivo de clave está pendiente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre demande par fichier de clé est en attente"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Anfrage mit der Schlüsseldatei ist offen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu pedido com o arquivo de chave está pendente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーファイルによるリクエストが保留中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的密钥文件请求正在等待中"
+          }
+        }
+      }
+    },
+    "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo pidió tomar el control de la cuenta con su archivo de clave. Termínalo cuando acabe la espera, o cancélalo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l’attente écoulée, ou annulez-le."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo pediu para assumir a conta com o arquivo de chave. Conclua quando a espera terminar, ou cancele."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。"
+          }
+        }
+      }
+    },
+    "Open the request": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir la solicitud"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la demande"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfrage öffnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir o pedido"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リクエストを開く"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开请求"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

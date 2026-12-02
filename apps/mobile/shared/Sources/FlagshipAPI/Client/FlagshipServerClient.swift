@@ -199,6 +199,10 @@ public protocol FlagshipServerClient: Sendable {
     /// cancelled or completed; 403 = not the pinned admin key.
     func vetoRePair(username: String, body: RePairVetoRequest) async throws
 
+    /// The recoverer cancels its own pending takeover: POST /api/users/:u/re-pair/object, signed by the NEW key
+    /// (the one the row would install). `.cancelled` on 200, `.gone` on 404 (nothing pending); anything else throws.
+    func objectRePair(username: String, body: RePairObjectRequest) async throws -> RePairObjectOutcome
+
     /// E2 — atomic Wipe & restart. Rotates IRK + recovery envelope in
     /// one server transaction. Body carries OLD-IRK signature over
     /// canonical flagship/wipe-restart/v1 bytes + the new envelope.
@@ -433,6 +437,9 @@ public extension FlagshipServerClient {
 }
 
 public extension FlagshipServerClient {
+    func objectRePair(username: String, body: RePairObjectRequest) async throws -> RePairObjectOutcome {
+        throw ScreensClientError.notImplemented("re-pair objection")
+    }
     func recoveryRecordState(username: String) async throws -> RecoveryRecordState? { nil }
     func pinnedAdminRoot(username: String) async throws -> String? { nil }
     func registeredIrkPub(username: String) async throws -> String? { nil }
@@ -859,6 +866,23 @@ public struct RePairCompleteRequest: Encodable, Sendable {
         self.request = request; self.signature = signature
     }
 }
+
+/// Body for POST /api/users/:u/re-pair/object (webapp `objectRePair`, Android `RePairObjectRequest`).
+public struct RePairObjectRequest: Encodable, Sendable {
+    public struct Inner: Encodable, Sendable {
+        public let username: String
+        public let newIrkPub: String
+        public let issuedAt: Int64
+        public init(username: String, newIrkPub: String, issuedAt: Int64) {
+            self.username = username; self.newIrkPub = newIrkPub; self.issuedAt = issuedAt
+        }
+    }
+    public let request: Inner
+    public let signature: String
+    public init(request: Inner, signature: String) { self.request = request; self.signature = signature }
+}
+
+public enum RePairObjectOutcome: Equatable, Sendable { case cancelled, gone }
 
 /// Body for POST /api/users/:u/re-pair/veto.
 public struct RePairVetoRequest: Encodable, Sendable {
@@ -3516,6 +3540,32 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
                 objectedAt: body.request.issuedAt, vetoedBy: body.request.vetoerPub)
         }
     }
+    public private(set) var lastRePairObject: (username: String, body: RePairObjectRequest)?
+
+    /// Mirrors `.com`'s handleObjectRePair: 404 (gone) with no row, 409 when the body names another new key or the
+    /// row is already objected, 403 when the signature isn't the new key's; otherwise the row is marked objected.
+    public func objectRePair(username: String, body: RePairObjectRequest) async throws -> RePairObjectOutcome {
+        try await tick()
+        lastRePairObject = (username, body)
+        let u = username.lowercased()
+        guard body.request.username.lowercased() == u else { throw ScreensClientError.http(status: 403, message: "username / url mismatch") }
+        guard let p = pendingRePairByUser[u] else { return .gone }
+        guard p.newIrkPub.lowercased() == body.request.newIrkPub.lowercased() else {
+            throw ScreensClientError.http(status: 409, message: "newIrkPub does not match the pending re-pair")
+        }
+        // flagship/re-pair-object/v1 (FlagshipCore RePairObject; this module can't import it).
+        let bytes = Data(["flagship/re-pair-object/v1", body.request.username, body.request.newIrkPub.lowercased(),
+                          String(body.request.issuedAt)].joined(separator: "|").utf8)
+        guard let pubRaw = Self.hexToBytes(body.request.newIrkPub), let sig = Self.hexToBytes(body.signature),
+              let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw), pub.isValidSignature(sig, for: bytes) else {
+            throw ScreensClientError.http(status: 403, message: "bad signature")
+        }
+        guard p.objectedAt == nil else { throw ScreensClientError.http(status: 409, message: "already objected") }
+        pendingRePairByUser[u] = PendingRePairInfo(newIrkPub: p.newIrkPub, oldIrkPub: p.oldIrkPub, initiatedAt: p.initiatedAt,
+                                                   completesAt: p.completesAt, objectedAt: body.request.issuedAt)
+        return .cancelled
+    }
+
     public var pendingRePairUnavailable: Bool = false
 
     public func fetchPendingRePair(username: String) async throws -> PendingRePairSnapshot {
@@ -4573,6 +4623,21 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
             throw ScreensClientError.http(status: status, message: text)
         }
         return try JSONDecoder().decode(RePairCompleteResponse.self, from: data)
+    }
+
+    public func objectRePair(username: String, body: RePairObjectRequest) async throws -> RePairObjectOutcome {
+        let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/users/\(encoded)/re-pair/object"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        let (data, resp) = try await send(req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return .gone }
+        guard (200..<300).contains(status) else {
+            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        return .cancelled
     }
 
     public func vetoRePair(username: String, body: RePairVetoRequest) async throws {

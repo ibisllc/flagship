@@ -1460,6 +1460,18 @@
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileExportScreen.swift",
               "struct "
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/KeyfileTakeoverViewModel.swift",
+              "public static func matchingAdminRoot"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/KeyfileTakeoverViewModel.swift",
+              "public func cancel\\(\\) async"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/RealAccountLoginViewModel.swift",
+              "public func cancelTakeover\\(\\) async"
             ]
           ]
         },
@@ -2094,7 +2106,7 @@
     },
     {
       "id": "push-account-alerts",
-      "title": "Push: re-pair, quarantine, TOTP and CT alerts open their screen",
+      "title": "Push: re-pair, quarantine, TOTP, CT and key-sign-in alerts open their screen",
       "ref": "ios",
       "surfaces": {
         "ios": {
@@ -2107,11 +2119,16 @@
             [
               "apps/mobile/shared/Sources/FlagshipCore/PushNotifications.swift",
               "func link\\(forPush"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/PushNotifications.swift",
+              "deviceSignedInCategory = \"device-signed-in\""
             ]
           ]
         },
         "android": {
-          "status": "present",
+          "status": "partial",
+          "reason": "The device-signed-in push (a device signed in with the account key alone: key file or recovery) has no Android handler or channel yet; the other account alerts open their screen.",
           "anchors": [
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DeepLink.kt",
@@ -2133,6 +2150,10 @@
             [
               "apps/web/public/webapp/lib/deepLink.js",
               "view-trusted-devices"
+            ],
+            [
+              "apps/web/public/webapp/service-worker.js",
+              "data.category === \"device-signed-in\""
             ]
           ]
         }

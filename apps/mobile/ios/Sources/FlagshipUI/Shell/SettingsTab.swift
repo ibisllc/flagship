@@ -33,6 +33,7 @@ public struct SettingsTab: View {
     @State private var pendingCompanionCount: Int = 0
     /// "Change your account key" for the device being removed (docs/account-key-rotation.md).
     @State private var changeKeyVm: RotateAccountKeyViewModel?
+    @State private var keyfileTakeoverVm: KeyfileTakeoverViewModel?
 
     private func openChangeAccountKey(for device: SettingsViewModel.DirectoryDevice) { openChangeAccountKey(for: device, removedHoldsRoot: false) }
 
@@ -266,6 +267,10 @@ public struct SettingsTab: View {
                         // container reconstructs replaceVm on cold entry.
                         path.append(.replaceDeviceFinalize(completesAt: completesAt))
                     },
+                    keyfileTakeover: vm.keyfileTakeover,
+                    onOpenKeyfileTakeover: { takeover in
+                        keyfileTakeoverVm = KeyfileTakeoverViewModel(server: server, takeover: takeover)
+                    },
                     hasCloudRecovery: app.hasCloudRecovery,
                     signOutPolicy: SignOutPolicy.evaluate(
                         hasCloudRecovery: app.hasCloudRecovery,
@@ -300,6 +305,11 @@ public struct SettingsTab: View {
                     adminKeyRecovery: app.isDemoAccount ? nil : adminKeyRecovery,
                     onLostAdminKeyRotate: { device in openChangeAccountKey(for: device, removedHoldsRoot: true) }
                 )
+                .sheet(isPresented: Binding(get: { keyfileTakeoverVm != nil }, set: { if !$0 { keyfileTakeoverVm = nil } })) {
+                    if let model = keyfileTakeoverVm {
+                        KeyfileTakeoverSheet(vm: model) { Task { await vm.loadPendingRePair() } }
+                    }
+                }
                 .sheet(isPresented: Binding(get: { recoveryUpdate != nil }, set: { if !$0 { recoveryUpdate = nil } })) {
                     if let vm = recoveryUpdate {
                         RecoveryUpdateSheet(vm: vm) {

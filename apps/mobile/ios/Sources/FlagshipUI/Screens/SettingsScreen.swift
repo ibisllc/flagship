@@ -158,6 +158,10 @@ public struct SettingsScreen: View {
     /// the right deadline. This finishes a replace started on another
     /// device (a recovery's re-pair).
     var onFinalizeReplace: (Int64) -> Void = { _ in }
+    /// A takeover this phone's key started, still pending (KeyfileSignIn.ownTakeover): its card replaces the review
+    /// and Replace cards and opens the countdown (Finish, Close, Cancel).
+    var keyfileTakeover: KeyfileSignIn.OwnTakeover? = nil
+    var onOpenKeyfileTakeover: (KeyfileSignIn.OwnTakeover) -> Void = { _ in }
     /// Whether the user has cloud recovery enrolled — read by the
     /// Remove confirmation sheet to surface a STRONGER warning when
     /// not enrolled (no enrolment = removing this device permanently
@@ -249,6 +253,8 @@ public struct SettingsScreen: View {
         onLoadTrustedDevices: @escaping () async -> Void = {},
         onRemoveFromAccount: @escaping () async -> Void = {},
         onFinalizeReplace: @escaping (Int64) -> Void = { _ in },
+        keyfileTakeover: KeyfileSignIn.OwnTakeover? = nil,
+        onOpenKeyfileTakeover: @escaping (KeyfileSignIn.OwnTakeover) -> Void = { _ in },
         hasCloudRecovery: Bool = true,
         signOutPolicy: SignOutPolicy = .allowed,
         onRecoveryRequired: @escaping () -> Void = {},
@@ -313,6 +319,8 @@ public struct SettingsScreen: View {
         self.onLoadTrustedDevices = onLoadTrustedDevices
         self.onRemoveFromAccount = onRemoveFromAccount
         self.onFinalizeReplace = onFinalizeReplace
+        self.keyfileTakeover = keyfileTakeover
+        self.onOpenKeyfileTakeover = onOpenKeyfileTakeover
         self.hasCloudRecovery = hasCloudRecovery
         self.signOutPolicy = signOutPolicy
         self.onRecoveryRequired = onRecoveryRequired
@@ -610,12 +618,16 @@ public struct SettingsScreen: View {
                 // M4 — pending re-pair banner. A replace started on THIS or
                 // ANY other device surfaces here with a grace countdown and
                 // a "Finalize now" entry into the finalize screen.
-                recoveryReviewCard(c: c)
+                if let takeover = keyfileTakeover {
+                    keyfileTakeoverCard(takeover, c: c)
+                } else {
+                    recoveryReviewCard(c: c)
+                }
                 if let model = adminKeyRecovery {
                     AdminKeyRecoveryCard(model: model, devices: (trustedDevices.value ?? []).filter { !$0.isCurrent },
                                          onRotate: onLostAdminKeyRotate)
                 }
-                pendingRePairBanner(c: c)
+                if keyfileTakeover == nil { pendingRePairBanner(c: c) }
                 Text("Phones and tablets that hold your account keys.")
                     .font(FS.font.caption()).foregroundColor(c.textMuted)
                     // In a List row a multi-line caption keeps the height it had when the row was first
@@ -750,6 +762,24 @@ public struct SettingsScreen: View {
                 Text(RecoveryReviewCopy.confirmMessage)
             }
         }
+    }
+
+    /// A takeover this phone's key started is still pending on `.com` (webapp renderKeyfileTakeoverCard, Android
+    /// KeyfileTakeoverCard).
+    private func keyfileTakeoverCard(_ takeover: KeyfileSignIn.OwnTakeover, c: FSColors) -> some View {
+        FSCard {
+            VStack(alignment: .leading, spacing: FS.space.s2) {
+                Text("Your key-file request is pending")
+                    .font(FS.font.h4()).foregroundColor(c.text)
+                Text("This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.")
+                    .font(FS.font.caption()).foregroundColor(c.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                FSGhostButton(String(localized: "Open the request"), block: true) { onOpenKeyfileTakeover(takeover) }
+                    .accessibilityIdentifier("keyfile-takeover-open")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("keyfile-takeover-card")
     }
 
     @ViewBuilder

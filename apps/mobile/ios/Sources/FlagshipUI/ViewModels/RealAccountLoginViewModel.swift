@@ -88,6 +88,8 @@ public final class RealAccountLoginViewModel {
     }
 
     public private(set) var phase: Phase = .idle
+    /// Set after this device cancelled its own pending takeover: shown, neutral, over the explainer.
+    public private(set) var cancelledNotice: String?
 
     /// For `multiTakeover` — the recovery TOTP (6 digits) or a recovery
     /// code the user types before the takeover can initiate. Bound to
@@ -511,6 +513,37 @@ public final class RealAccountLoginViewModel {
             phase = .failed(String(localized: "Couldn't finalize the takeover: \(UserErrorText.of(error))"))
         }
     }
+
+    /// Seam: the key the pending row would install (the staged rotation, else this device's current IRK).
+    var pendingTakeoverKey: @MainActor (String) async throws -> Curve25519.Signing.PrivateKey = { reason in
+        try await Keystore.deriveIRK(reason: reason, version: Keystore.pendingIrkRotationVersion() ?? Keystore.currentIrkVersion())
+    }
+
+    /// "Cancel this request" on the countdown: the key the request would install signs `.com`'s re-pair objection
+    /// (webapp `cancelTakeover`), so the row can never complete and the account keeps its key. 404 (already gone)
+    /// counts as cancelled. Back to the explainer, with a neutral line saying so.
+    public func cancelTakeover() async {
+        guard case .completed(let username, let completesAt) = phase else { return }
+        cancelError = nil
+        phase = .working
+        do {
+            let key = try await pendingTakeoverKey(String(localized: "Cancel this request"))
+            let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
+            _ = try await server.objectRePair(username: username,
+                                              body: try KeyfileSignIn.objection(username: username, key: key, issuedAt: issuedAt))
+            try? Keystore.setPendingIrkRotationVersion(nil)
+            cancelledNotice = String(localized: "Request cancelled. Your account keeps its key.")
+            phase = .idle
+        } catch {
+            cancelledNotice = nil
+            phase = .completed(username: username, completesAt: completesAt)
+            cancelError = RateLimitedRefusal.from(error)?.message
+                ?? String(localized: "Couldn't cancel the request. \(UserErrorText.of(error))")
+        }
+    }
+
+    /// Why the last cancel failed; shown on the countdown.
+    public private(set) var cancelError: String?
 
     private func finalizeRotation() {
         guard let pending = Keystore.pendingIrkRotationVersion() else { return }

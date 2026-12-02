@@ -43,6 +43,9 @@ final class AuditLogViewModelTests: XCTestCase {
         XCTAssertEqual(AuditLogViewModel.label(for: "device-disconnected"), "Disconnected device")
         XCTAssertEqual(AuditLogViewModel.label(for: "device-replaced"),     "Replaced device")
         XCTAssertEqual(AuditLogViewModel.label(for: "device-added"),        "Added device")
+        XCTAssertEqual(AuditLogViewModel.label(for: "device-signed-in"),
+                       "A new device was added with your key file or recovery")
+        XCTAssertEqual(AuditLogViewModel.icon(for: "device-signed-in"), "key.fill")
         XCTAssertEqual(AuditLogViewModel.label(for: "wipe-restart"),        "Wiped & restarted account")
         XCTAssertEqual(AuditLogViewModel.label(for: "recovery-set-up"),     "Set up recovery")
         XCTAssertEqual(AuditLogViewModel.label(for: "recovery-rotated"),    "Rotated recovery passkey")

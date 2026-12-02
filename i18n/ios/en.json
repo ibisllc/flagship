@@ -18651,5 +18651,78 @@
   "Live copy": {
     "en": "Live copy",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:254"
+  },
+  "A new device was added to your account with your key file or recovery.": {
+    "en": "A new device was added to your account with your key file or recovery.",
+    "ctx": "packages/control-plane/src/pushBridge.ts (APNs alert, shown by iOS from loc-key)",
+    "manual": true
+  },
+  "Live sync is part of Pro (one app) and Pro Max (every app).": {
+    "en": "Live sync is part of Pro (one app) and Pro Max (every app).",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:34"
+  },
+  "This app keeps its data in the server's shared database. Give it its own database first.": {
+    "en": "This app keeps its data in the server's shared database. Give it its own database first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:35"
+  },
+  "A new device was added with your key file or recovery": {
+    "en": "A new device was added with your key file or recovery",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AuditLogViewModel.swift:119"
+  },
+  "Domain saved. Flagship checks its records and tells you when it works.": {
+    "en": "Domain saved. Flagship checks its records and tells you when it works.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:32"
+  },
+  "The admin key in this file isn't this account's admin key, so this device didn't keep it.": {
+    "en": "The admin key in this file isn't this account's admin key, so this device didn't keep it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileImportSheet.swift:149"
+  },
+  "Cancel this request?": {
+    "en": "Cancel this request?",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:42"
+  },
+  "Request cancelled. Your account keeps its key.": {
+    "en": "Request cancelled. Your account keeps its key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:60"
+  },
+  "Finished. Your account now uses the key this device holds.": {
+    "en": "Finished. Your account now uses the key this device holds.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:63"
+  },
+  "Cancel this request": {
+    "en": "Cancel this request",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:43"
+  },
+  "Your account keeps its current key and nothing changes on your other devices.": {
+    "en": "Your account keeps its current key and nothing changes on your other devices.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:48"
+  },
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": {
+    "en": "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:101"
+  },
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": {
+    "en": "You can close this: the request stays pending. Open it again from Settings, Trusted devices.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:104"
+  },
+  "This device takes over in %@. Your other devices are being alerted.": {
+    "en": "This device takes over in %@. Your other devices are being alerted.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/KeyfileTakeoverSheet.swift:96"
+  },
+  "Couldn't cancel the request. %@": {
+    "en": "Couldn't cancel the request. %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/KeyfileTakeoverViewModel.swift:124"
+  },
+  "Your key-file request is pending": {
+    "en": "Your key-file request is pending",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:772"
+  },
+  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": {
+    "en": "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:774"
+  },
+  "Open the request": {
+    "en": "Open the request",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift:777"
   }
 }

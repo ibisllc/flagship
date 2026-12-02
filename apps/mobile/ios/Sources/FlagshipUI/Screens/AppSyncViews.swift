@@ -30,9 +30,11 @@ struct AppSyncSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("app-sync-blocked")
                     }
-                    Text(controller.planLine).font(FS.font.caption()).foregroundColor(c.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("app-sync-plan")
+                    if controller.showsPlanLine {
+                        Text(controller.planLine).font(FS.font.caption()).foregroundColor(c.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("app-sync-plan")
+                    }
                     if !controller.canChange {
                         Text(AppSyncCopy.adminOnly).font(FS.font.caption()).foregroundColor(c.textMuted)
                             .accessibilityIdentifier("app-sync-admin-only")
@@ -74,6 +76,8 @@ struct AppSyncSection: View {
                 }
             }
         }
+        // `.contain`: the section's identifier must not swallow its children's (app-sync-switch, app-sync-plan …).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("app-sync-section")
     }
 
@@ -112,6 +116,8 @@ struct CustomDomainWizardPanel: View {
     @Bindable var wizard: CustomDomainWizard
     /// Add is held back while the custom-domain change cools down.
     let cooling: Bool
+    /// The domain the app's order already names (sent and recorded): shown as saved, not as a dimmed button.
+    var savedDomain: String? = nil
     let onUse: (String) -> Void
 
     var body: some View {
@@ -138,8 +144,20 @@ struct CustomDomainWizardPanel: View {
             if let plan = wizard.plan {
                 apexChoice(c: c)
                 records(plan, c: c)
-                FSPrimaryButton(CustomDomainCopy.use, enabled: !cooling, block: true) { onUse(plan.www) }
-                    .accessibilityIdentifier("custom-domain-use")
+                if savedDomain?.lowercased() == plan.www.lowercased() {
+                    // The order for this domain was sent: say so, instead of a primary button dimmed by the cooldown.
+                    HStack(alignment: .firstTextBaseline, spacing: FS.space.s2) {
+                        Image(systemName: "checkmark.circle.fill").foregroundColor(c.success)
+                            .accessibilityHidden(true)
+                        Text(CustomDomainCopy.saved).font(FS.font.bodySm()).foregroundColor(c.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("custom-domain-saved")
+                } else {
+                    FSPrimaryButton(CustomDomainCopy.use, enabled: !cooling, block: true) { onUse(plan.www) }
+                        .accessibilityIdentifier("custom-domain-use")
+                }
                 if let link = wizard.domainConnect {
                     FSSecondaryButton(CustomDomainCopy.setUpAt(link.provider), block: true) { openURL(link.applyUrl) }
                         .accessibilityIdentifier("custom-domain-domain-connect")

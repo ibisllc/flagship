@@ -30,6 +30,7 @@ public struct RealAccountLoginScreen: View {
     @State private var vm: RealAccountLoginViewModel?
     @State private var importVm: KeyfileImportViewModel?
     @State private var showImport = false
+    @State private var confirmTakeoverCancel = false
 
     public init(
         resolution: AccountResolution,
@@ -179,6 +180,13 @@ public struct RealAccountLoginScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("login-recovery-passphrase-hint")
 
+            if let notice = vm.cancelledNotice, case .idle = vm.phase {
+                Text(notice)
+                    .font(FS.font.bodySm())
+                    .foregroundColor(c.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("login-takeover-cancelled")
+            }
             if case .failed(let msg) = vm.phase {
                 Text(msg)
                     .font(FS.font.bodySm())
@@ -323,6 +331,13 @@ public struct RealAccountLoginScreen: View {
                 .accessibilityIdentifier("login-second-factor")
             }
 
+            if let notice = vm.cancelledNotice, case .idle = vm.phase {
+                Text(notice)
+                    .font(FS.font.bodySm())
+                    .foregroundColor(c.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("login-takeover-cancelled")
+            }
             if case .failed(let msg) = vm.phase {
                 Text(msg)
                     .font(FS.font.bodySm())
@@ -390,8 +405,25 @@ public struct RealAccountLoginScreen: View {
                     Task { await vm.completeTakeover() }
                 }
                 .accessibilityIdentifier("login-take-over-now")
+                if let error = vm.cancelError {
+                    Text(error).font(FS.font.bodySm()).foregroundColor(c.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("login-takeover-cancel-error")
+                }
+                FSGhostButton(String(localized: "Cancel this request"), block: true) { confirmTakeoverCancel = true }
+                    .accessibilityIdentifier("login-takeover-cancel")
             }
         }
+        .confirmationDialog(String(localized: "Cancel this request?"), isPresented: $confirmTakeoverCancel, titleVisibility: .visible) {
+            Button(String(localized: "Cancel this request"), role: .destructive) {
+                Task { await vm.cancelTakeover() }
+            }
+            Button(String(localized: "Keep waiting"), role: .cancel) {}
+        } message: {
+            Text("Your account keeps its current key and nothing changes on your other devices.")
+        }
+        // `.contain` keeps the buttons' own identifiers reachable.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("login-grace-countdown")
         FSGhostButton(String(localized: "Back"), block: true, action: onBack)
     }
