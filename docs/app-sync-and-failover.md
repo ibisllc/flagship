@@ -146,7 +146,7 @@ under this server's own database and role names, demote with the data kept as `p
 Tests: `tests/appSync/*.test.ts`; the real-Postgres and real-volume ones run with `FLAGSHIP_PG_REPLICATION_IT=1`
 (`FLAGSHIP_DOCKER="sudo docker"` on a machine where the user isn't in the docker group). Gym: `sync-failover`.
 
-Open: the pre-demote copies aren't swept yet (they are kept until the next demote of the same term); a promoted
+Open: a promoted
 standby issues its own custom-domain certificate (the export/import in `acme/customDomainCert.ts` has no transport);
 the Pro one-app limit is counted per server from the orders it holds; an app still on the shared database must move to
 its own first (no migration tool); not yet run on arch-v2's Podman path or through the Rust broker.

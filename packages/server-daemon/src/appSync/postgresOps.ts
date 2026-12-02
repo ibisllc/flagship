@@ -173,11 +173,14 @@ export function createPgSyncOps(d: PgSyncDeps) {
       if (!parsePairInfo(pair)) throw new Error("app-sync: bad pairing");
       const container = dedicatedContainer(key);
       await d.cmd.run("docker", ["stop", "-t", "30", container]).catch(() => {});
+      // A demoted primary's data is kept aside for a week (pre-demote-<term>); it shares the volume, so a clone that runs
+      // out of room drops those copies and tries once more rather than fail the standby.
+      const backup = `su postgres -s /bin/sh -c 'pg_basebackup -h ${host} -p ${port} -U ${pair.role} -D ${PGDATA}.cloning -R -X stream -S ${pair.slot} --checkpoint=fast'`;
+      const fresh = `rm -rf ${PGDATA}.cloning && mkdir -p ${PGDATA}.cloning && chown postgres:postgres ${PGDATA}.cloning`;
       const script = [
-        `rm -rf ${PGDATA}.cloning`,
-        `mkdir -p ${PGDATA}.cloning`,
-        "chown postgres:postgres " + `${PGDATA}.cloning`,
-        `su postgres -s /bin/sh -c 'pg_basebackup -h ${host} -p ${port} -U ${pair.role} -D ${PGDATA}.cloning -R -X stream -S ${pair.slot} --checkpoint=fast'`,
+        "find /var/lib/postgresql/18 -mindepth 1 -maxdepth 1 -name 'pre-demote-*' -mtime +7 -exec rm -rf {} +",
+        fresh,
+        `{ ${backup} || { rm -rf /var/lib/postgresql/18/pre-demote-* && ${fresh} && ${backup}; }; }`,
         `rm -rf ${PGDATA}`,
         `mv ${PGDATA}.cloning ${PGDATA}`,
       ].join(" && ");
