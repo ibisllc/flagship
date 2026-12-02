@@ -484,6 +484,10 @@ export type AuditEventKind =
   | "device-disconnected"
   | "device-replaced"        // IRK rotation (Replace device)
   | "device-added"           // new push-token registered
+  // A device registered itself with the account key alone (a key-file sign-in or cloud recovery's instant path:
+  // POST /api/users/:u/device-grants, account-key signed, for a device id `.com` never held). The other devices
+  // get a content-free `device-signed-in` push.
+  | "device-signed-in"
   | "wipe-restart"           // v1.1 — full UMK + passkey rotation
   | "recovery-set-up"
   | "recovery-rotated"

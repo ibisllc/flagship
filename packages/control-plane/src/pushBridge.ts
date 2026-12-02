@@ -314,6 +314,8 @@ const APNS_ALERTS: Record<string, { title: string; body: string }> = {
   // An admin device changed the account key (docs/account-key-rotation.md); this device fetches and checks its
   // new key itself. Names no device and no account.
   "account-key-rotated": { title: "Flagship", body: "Your account key was changed. Open Flagship to keep using this device." },
+  // A device signed in with the account key alone (a key file or cloud recovery's instant path). Names no device.
+  "device-signed-in": { title: "Flagship", body: "A new device was added to your account with your key file or recovery." },
 };
 const APNS_ALERT_DEFAULT = { title: "Flagship", body: "Open Flagship to see what's new." };
 
@@ -363,6 +365,12 @@ export const ACCOUNT_KEY_ROTATED_CATEGORY = "account-key-rotated";
  * Categories whose APNs push also asks iOS to wake the app in the background (`content-available`), so it can
  * ask `.com` at once rather than when the person next opens it. The alert stays: iOS may not wake a closed app.
  */
+/**
+ * The push the account's other devices get when a device signed in with the account key alone (a key file or cloud
+ * recovery's instant path): content-free, it opens Trusted devices.
+ */
+export const DEVICE_SIGNED_IN_KIND = "device-signed-in";
+
 const APNS_BACKGROUND_WAKE = new Set([DEVICE_REMOVED_CATEGORY, ACCOUNT_KEY_ROTATED_CATEGORY]);
 
 /**
@@ -397,6 +405,24 @@ export function buildAccountKeyRotatedNotifier(
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: ACCOUNT_KEY_ROTATED_CATEGORY, kind: ACCOUNT_KEY_ROTATED_CATEGORY })),
       displayData: { kind: ACCOUNT_KEY_ROTATED_CATEGORY },
+    });
+  };
+}
+
+/** Tell the account's other devices that a device signed in with the account key. Names no device or account. */
+export function buildDeviceSignedInNotifier(
+  forwarder: ReturnType<typeof buildPushForwarder>,
+  apex = "flagshipserver.com",
+): (targets: PushTarget[]) => Promise<void> {
+  return async (targets) => {
+    if (targets.length === 0) return;
+    const deepLink = appRouteLink("account/devices", {}, apex);
+    await forwarder({
+      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      category: DEVICE_SIGNED_IN_KIND,
+      sealedPayloadHex: "",
+      webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_SIGNED_IN_KIND, kind: DEVICE_SIGNED_IN_KIND, deepLink })),
+      displayData: { kind: DEVICE_SIGNED_IN_KIND, deepLink },
     });
   };
 }

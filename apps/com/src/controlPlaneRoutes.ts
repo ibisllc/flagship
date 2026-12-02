@@ -232,6 +232,7 @@ import {
   handleMarketplaceScanQueue,
   buildPushForwarder,
   buildDeviceRemovedNotifier,
+  buildDeviceSignedInNotifier,
   buildAccountKeyRotatedNotifier,
   handleApplyAccountKeyRotation,
   handleListAccountKeyRotations,
@@ -3432,12 +3433,16 @@ export async function tryControlPlane(
     );
   }
   if (method === "POST" && (m = path.match(ROUTE_RE.DEVICE_GRANTS_LIST))) {
+    const forwarder = buildOptionalPushForwarder(env);
     return finish(
       await handleMintDeviceGrant(
         {
           storage: storage.deviceCapabilityGrants,
           identities: storage.deviceIdentities,
           usernames: storage.usernames,
+          auditEvents: storage.auditEvents,
+          pushTokens: storage.pushTokens,
+          ...(forwarder ? { notifyDeviceSignedIn: buildDeviceSignedInNotifier(forwarder, env.CONTROL_APEX) } : {}),
         },
         await readJson(request),
       ),
