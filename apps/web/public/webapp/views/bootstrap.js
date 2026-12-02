@@ -47,6 +47,7 @@ import { isValidName, nameProblemText, voiciNameProblem } from "../lib/nameRules
 import { forgetNameGrant, peekNameGrant, saveNameChoice } from "../lib/chooseName.js";
 import { finishChosenName, inlineChooseOwnName } from "./choose-name.js";
 registerView("view-bootstrap");
+registerView("view-keyfile-signin");
 
 
 // Sign-up no longer takes a typed name — naming is random-by-default
@@ -356,6 +357,7 @@ async function createAccount() {
 function showAccessOptions(resolution) {
   const host = $("bootstrap-access");
   if (!host) return;
+  lastResolution = resolution;
   const opts = accessOptions(resolution);
   host.innerHTML =
     `<p class="note">${tr("\"<strong>{0}</strong>\" already exists — that's an account. How do you want to get back in?", escapeHtml(resolution.username))}</p>` +
@@ -377,11 +379,62 @@ function showAccessOptions(resolution) {
 }
 
 function hideAccess() {
+  lastResolution = null;
   const host = $("bootstrap-access");
   if (host) {
     host.classList.add("hidden");
     host.innerHTML = "";
   }
+}
+
+// The account the connect page last showed the ways back into, so Back from the key-file page lands on them again.
+let lastResolution = null;
+
+/** The connect page (in view-bootstrap), as it was: the typed name and its ways back in. */
+export function enterConnect() {
+  const resolution = lastResolution;
+  show("view-bootstrap");
+  showConnectPanel(true);
+  if (resolution) showAccessOptions(resolution);
+}
+
+/** The key-file sign-in: one drop zone for the backup key file. Back returns to the connect page. */
+export function enterKeyfileSignIn() {
+  show("view-keyfile-signin");
+}
+
+/** The one file a drop or the picker hands over, or null. */
+export function pickedKeyFile(list) {
+  return list && list.length ? list[0] : null;
+}
+
+async function importKeyFile(file) {
+  if (!file) return;
+  const { runKeyfileImport } = await import("./recovery.js");
+  await runKeyfileImport(file);
+}
+
+function initKeyfileSignIn() {
+  $("keyfile-signin-back")?.addEventListener("click", enterConnect);
+  const input = $("keyfile-signin-input");
+  input?.addEventListener("change", (ev) => {
+    const f = pickedKeyFile(ev.target.files);
+    ev.target.value = "";
+    void importKeyFile(f).catch((e) => toast(humanError(e), "err"));
+  });
+  const zone = $("keyfile-signin-drop");
+  if (!zone) return;
+  const over = (on) => (e) => {
+    e.preventDefault();
+    zone.classList.toggle("is-dragover", on);
+  };
+  zone.addEventListener("dragenter", over(true));
+  zone.addEventListener("dragover", over(true));
+  zone.addEventListener("dragleave", over(false));
+  zone.addEventListener("drop", (e) => {
+    over(false)(e);
+    void importKeyFile(pickedKeyFile(e.dataTransfer?.files)).catch((err) => toast(humanError(err), "err"));
+  });
 }
 
 /** Route a chosen access pathway to its existing flow. */
@@ -391,10 +444,9 @@ async function dispatchAccess(id, resolution) {
       // The credentialed login state machine (cloud-recovery unwrap). There is
       // no no-credential fallback — naming is self-custody.
       return recoverRealAccount(resolution);
-    case "keyfile": {
-      const { enterRecovery } = await import("./recovery.js");
-      return enterRecovery();
-    }
+    case "keyfile":
+      // Its own page, not Settings' recovery screen: Back must return here, never into the app.
+      return enterKeyfileSignIn();
     case "scan": {
       // Joining by code is on this same page: the field takes the link, Scan a code reads it.
       const input = $("bootstrap-username");
@@ -522,6 +574,7 @@ export async function reportAdminKeyImport(deps = {}) {
 }
 
 export function initBootstrapView() {
+  initKeyfileSignIn();
   $("bootstrap-create")?.addEventListener("click", createAccount);
   $("bootstrap-connect")?.addEventListener("click", () => showConnectPanel(true));
   $("connect-back")?.addEventListener("click", () => showConnectPanel(false));
@@ -540,7 +593,8 @@ export function initBootstrapView() {
     if (e.detail?.id === "view-bootstrap") showConnectPanel(false);
     else if (currentViewId() !== "view-bootstrap") stopConnectScan();
     // Settings → Profiles → Add a profile: Cancel goes back while this cover is up; leaving it ends the add.
-    if (e.detail?.id !== "view-bootstrap") delete document.body.dataset.addingProfile;
+    // The key-file page is part of the cover: its Back returns here, still adding.
+    if (e.detail?.id !== "view-bootstrap" && e.detail?.id !== "view-keyfile-signin") delete document.body.dataset.addingProfile;
     $("bootstrap-cancel-add")?.classList.toggle("hidden", document.body.dataset.addingProfile !== "1");
   });
   $("bootstrap-cancel-add")?.addEventListener("click", () => show("view-profiles"));

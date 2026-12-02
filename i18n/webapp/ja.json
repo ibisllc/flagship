@@ -4285,5 +4285,9 @@
   "Report {0}/{1}": "{0}/{1} を報告",
   "Flagship reviews every report. The creator is not told who reported it.": "Flagship はすべての報告を確認します。作成者に報告者は知らされません。",
   "Couldn't send the report. Try again later.": "報告を送信できませんでした。後でもう一度お試しください。",
-  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。"
+  "Thanks. Flagship will look at this app.": "ありがとうございます。Flagship がこのアプリを確認します。",
+  "Back to Connect to an existing account": "「既存のアカウントに接続」に戻る",
+  "Choose your key file": "鍵ファイルを選択",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Flagship から保存したバックアップ用の鍵ファイルです。ファイル名は .flagshipkey で終わります。",
+  "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください"
 }

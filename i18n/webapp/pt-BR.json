@@ -4285,5 +4285,9 @@
   "Report {0}/{1}": "Denunciar {0}/{1}",
   "Flagship reviews every report. The creator is not told who reported it.": "O Flagship analisa cada denúncia. O criador não fica sabendo quem denunciou.",
   "Couldn't send the report. Try again later.": "Não foi possível enviar a denúncia. Tente novamente mais tarde.",
-  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app."
+  "Thanks. Flagship will look at this app.": "Obrigado. O Flagship vai analisar este app.",
+  "Back to Connect to an existing account": "Voltar para Conectar a uma conta existente",
+  "Choose your key file": "Escolha seu arquivo de chave",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "É o arquivo de chave de backup que você salvou do Flagship. O nome dele termina em .flagshipkey.",
+  "Drop your key file here, or choose it": "Solte seu arquivo de chave aqui ou escolha-o"
 }

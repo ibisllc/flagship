@@ -17436,5 +17436,21 @@
   "Thanks. Flagship will look at this app.": {
     "en": "Thanks. Flagship will look at this app.",
     "ctx": "webapp/views/marketplace.js:203"
+  },
+  "Back to Connect to an existing account": {
+    "en": "Back to Connect to an existing account",
+    "ctx": "webapp/index.html"
+  },
+  "Choose your key file": {
+    "en": "Choose your key file",
+    "ctx": "webapp/index.html"
+  },
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": {
+    "en": "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.",
+    "ctx": "webapp/index.html"
+  },
+  "Drop your key file here, or choose it": {
+    "en": "Drop your key file here, or choose it",
+    "ctx": "webapp/index.html"
   }
 }

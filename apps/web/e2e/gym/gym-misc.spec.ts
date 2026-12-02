@@ -788,14 +788,13 @@ test.describe("gym webapp misc", () => {
     await expect(page.locator("#view-secured-sessions")).toBeVisible();
     await expect(page.locator("#view-secured-sessions")).toContainText("notes", { timeout: 10_000 });
 
-    // A locked device is asked to unlock first.
+    // A locked device is sent to unlock first: no app screen shows while it is locked.
     await page.evaluate(async (raw) => {
       (await import("/lib/state.js")).lockSession();
       await (await import("/views/access-authorize.js")).enterAccessAuthorize(raw);
     }, link);
-    await expect(page.locator("#access-authorize-content")).toContainText("Unlock this device to continue.");
-    await page.click("#aa-unlock");
     await expect(page.locator("#view-unlock")).toBeVisible();
+    await expect(page.locator("#view-access-authorize")).toBeHidden();
   });
 
   test("gym misc Process URL's Open goes to the app", async ({ page }) => {

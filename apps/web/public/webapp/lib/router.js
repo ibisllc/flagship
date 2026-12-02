@@ -23,6 +23,53 @@ let currentView = null;
 const SHOWN = new Set();
 let layoutWired = false;
 
+// The screens a browser with no signed-in account may see: the welcome page and its connect panel, the lock
+// screens, the key-file sign-in, a pairing join, a friend's invite, the remote's start page and the signed-out
+// voucher shop. Every other view is the app itself.
+export const SIGNED_OUT_VIEWS = new Set([
+  "view-bootstrap",
+  "view-unlock",
+  "view-pin-unlock",
+  "view-keyfile-signin",
+  "view-join",
+  "view-invite-redeem",
+  "view-dock-start",
+  "view-voucher-shop",
+]);
+// Pre-sign-in and lock surfaces that never carry the tab bar, even with an account open.
+const NO_TAB_VIEWS = new Set([
+  "view-bootstrap", "view-unlock", "view-pin-unlock", "view-pin-set", "view-wizard", "view-dock-start",
+  "view-keyfile-signin",
+]);
+// Installed by app.js: { signedIn(): boolean, fallback(): view id in SIGNED_OUT_VIEWS }.
+let accountGate = null;
+
+/** Only a signed-in account sees the app: with none, an app view is refused and the tab bar is never drawn. */
+export function setAccountGate(gate) {
+  accountGate = gate ?? null;
+}
+
+function signedIn() {
+  if (!accountGate) return true;
+  try {
+    return !!accountGate.signedIn();
+  } catch {
+    return false;
+  }
+}
+
+/** The view `show(id)` really shows: `id`, or, with no account, the onboarding screen already up or the welcome. */
+export function gatedViewId(id) {
+  if (SIGNED_OUT_VIEWS.has(id) || signedIn()) return id;
+  if (currentView && SIGNED_OUT_VIEWS.has(currentView)) return currentView;
+  let fallback = "view-bootstrap";
+  try {
+    const f = accountGate?.fallback?.();
+    if (f && SIGNED_OUT_VIEWS.has(f)) fallback = f;
+  } catch { /* the welcome */ }
+  return fallback;
+}
+
 export function registerView(id, opts = {}) {
   VIEWS.add(id);
   if (opts.tab) VIEW_TABS.set(id, opts.tab);
@@ -37,7 +84,10 @@ export function setViewTab(viewId, tab) {
   VIEW_TABS.set(viewId, tab);
 }
 
-export function show(id) {
+export function show(requested) {
+  const id = gatedViewId(requested);
+  // A refused app view leaves the onboarding screen already up exactly as it is.
+  if (id !== requested && id === currentView) return;
   // The lock surfaces never sit under a menu, dialog or sheet.
   if (isLockView(id)) dismissOverlays();
   currentView = id;
@@ -47,9 +97,8 @@ export function show(id) {
   syncTabBar(id);
   // Hide the tab bar for pre-paired surfaces — bootstrap, unlock,
   // first-run wizard (#25). The wizard shell sets its own class.
-  const noTabs = id === "view-bootstrap" || id === "view-unlock"
-    || id === "view-pin-unlock" || id === "view-pin-set"
-    || id === "view-wizard" || id === "view-dock-start";
+  // With no account open, no view carries it.
+  const noTabs = NO_TAB_VIEWS.has(id) || !signedIn();
   document.body.classList.toggle("no-tabs", noTabs);
   // Side-channel so views can lazy-refresh on activation without
   // wiring per-route callbacks into the shell.

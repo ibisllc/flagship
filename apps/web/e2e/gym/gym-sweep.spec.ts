@@ -364,7 +364,9 @@ test.describe("gym webapp every-button sweep", () => {
     test.setTimeout(420_000);
     const s = await startSweep(page);
     const app = enter(page, "/views/service-detail.js", "enterServiceDetail", SERVICE_ID);
-    await sweepScreen(s, "app", "#view-service-detail", app, { min: 5 });
+    // The custom-domain note's Pro link loads another page, which ends the signed-in session in this tab: an app
+    // screen is not shown again until the account is unlocked (the signed-out gate), so it is not pressed here.
+    await sweepScreen(s, "app", "#view-service-detail", app, { min: 5, skip: /^a "Pro"$/ });
     await sweepScreen(s, "access-control", "#view-service-access", enter(page, "/views/service-access.js", "enterServiceAccess", appDetail().app), { min: 2 });
     await sweepScreen(s, "access-list", "#view-app-access", enter(page, "/views/app-access.js", "enterAppAccess", SERVICE_ID, "notes"));
     await sweepScreen(s, "database", "#view-app-db", enter(page, "/views/app-db.js", "enterAppDb", SERVICE_ID, "notes"));

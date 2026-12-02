@@ -4285,5 +4285,9 @@
   "Report {0}/{1}": "举报 {0}/{1}",
   "Flagship reviews every report. The creator is not told who reported it.": "Flagship 会审核每一条举报，不会告诉创建者是谁举报的。",
   "Couldn't send the report. Try again later.": "无法发送举报，请稍后再试。",
-  "Thanks. Flagship will look at this app.": "谢谢，Flagship 会查看此应用。"
+  "Thanks. Flagship will look at this app.": "谢谢，Flagship 会查看此应用。",
+  "Back to Connect to an existing account": "返回“连接到现有账户”",
+  "Choose your key file": "选择你的密钥文件",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "这是你从 Flagship 保存的备份密钥文件，文件名以 .flagshipkey 结尾。",
+  "Drop your key file here, or choose it": "将密钥文件拖放到这里，或选择文件"
 }
