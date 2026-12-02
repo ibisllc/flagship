@@ -74,6 +74,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/sibling-sync/v1",
   "flagship/push-relay/v1",
   "flagship/app-copy-fetch/v1",
+  // Live app sync: a standby's hello to its primary (packages/server-daemon/src/appSync/wire.ts).
+  "flagship/app-sync-hello/v1",
   // Cluster backup: a source box's frames to the sibling holding its copy (protocol clusterBackup.ts).
   "flagship/cluster-backup-frame/v1",
   "flagship/pb-http/v1",

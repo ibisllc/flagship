@@ -27,23 +27,38 @@ export interface StandbyGrant {
   password: string;
 }
 
+/** One of the app's databases (a named store) and its owning role, by their names on one server. */
+export interface StoreNames {
+  db: string;
+  role: string;
+}
+
 /** What a primary hands a paired standby: its replication login and the names its instance uses. */
 export interface PairInfo extends StandbyGrant {
   /** The primary's instance admin password (the standby's copy of the data carries it). */
   adminPassword: string;
-  /** The app's database and role names on the primary (per-box HMAC names). */
-  db: string;
-  appRole: string;
+  /** Store name → the database and role names on the primary (per-box HMAC names). */
+  stores: Record<string, StoreNames>;
 }
+
+const STORE_NAME = /^[A-Za-z0-9_-]{1,63}$/;
 
 export function parsePairInfo(v: unknown): PairInfo | null {
   if (typeof v !== "object" || v === null) return null;
   const r = v as Record<string, unknown>;
-  const s = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : null);
-  const p: Partial<PairInfo> = { role: s("role") ?? "", slot: s("slot") ?? "", password: s("password") ?? "", adminPassword: s("adminPassword") ?? "", db: s("db") ?? "", appRole: s("appRole") ?? "" };
-  if (![p.role, p.slot, p.db, p.appRole].every((x) => IDENT.test(x!))) return null;
-  if (![p.password, p.adminPassword].every((x) => SECRET.test(x!))) return null;
-  return p as PairInfo;
+  const str = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  const p = { role: str("role"), slot: str("slot"), password: str("password"), adminPassword: str("adminPassword") };
+  if (!IDENT.test(p.role) || !IDENT.test(p.slot) || !SECRET.test(p.password) || !SECRET.test(p.adminPassword)) return null;
+  if (typeof r.stores !== "object" || r.stores === null || Array.isArray(r.stores)) return null;
+  const stores: Record<string, StoreNames> = {};
+  for (const [name, n] of Object.entries(r.stores as Record<string, unknown>)) {
+    const o = n as Record<string, unknown> | null;
+    if (!STORE_NAME.test(name) || !o || typeof o.db !== "string" || typeof o.role !== "string") return null;
+    if (!IDENT.test(o.db) || !IDENT.test(o.role)) return null;
+    stores[name] = { db: o.db, role: o.role };
+  }
+  if (Object.keys(stores).length > 16) return null;
+  return { ...p, stores };
 }
 
 /** Primary: retention settings (sighup only, so a reload applies them). */
@@ -90,11 +105,19 @@ export function hbaLine(role: string): string {
  * Promoted standby: take this server's own names and passwords. Ownership follows OIDs, so renaming the role and the
  * database moves every object with them; SCRAM secrets survive a rename.
  */
-export function adoptLocalNamesSql(a: { fromDb: string; toDb: string; fromRole: string; toRole: string; appPassword: string; adminPassword: string }): string[] {
+export interface LocalStore extends StoreNames {
+  password: string;
+}
+
+export function adoptLocalNamesSql(a: { from: Record<string, StoreNames>; to: Record<string, LocalStore>; adminPassword: string }): string[] {
   const out: string[] = [];
-  if (a.fromDb !== a.toDb) out.push(`ALTER DATABASE ${ident(a.fromDb, "db")} RENAME TO ${ident(a.toDb, "db")}`);
-  if (a.fromRole !== a.toRole) out.push(`ALTER ROLE ${ident(a.fromRole, "role")} RENAME TO ${ident(a.toRole, "role")}`);
-  out.push(`ALTER ROLE ${ident(a.toRole, "role")} WITH PASSWORD ${secret(a.appPassword, "app password")}`);
+  for (const [name, to] of Object.entries(a.to)) {
+    const from = a.from[name];
+    if (!from) throw new Error(`app-sync: the primary has no store ${JSON.stringify(name)}`);
+    if (from.db !== to.db) out.push(`ALTER DATABASE ${ident(from.db, "db")} RENAME TO ${ident(to.db, "db")}`);
+    if (from.role !== to.role) out.push(`ALTER ROLE ${ident(from.role, "role")} RENAME TO ${ident(to.role, "role")}`);
+    out.push(`ALTER ROLE ${ident(to.role, "role")} WITH PASSWORD ${secret(to.password, "app password")}`);
+  }
   out.push(`ALTER ROLE ${ident(DEDICATED_ADMIN_USER, "admin")} WITH PASSWORD ${secret(a.adminPassword, "admin password")}`);
   out.push("ALTER SYSTEM RESET primary_conninfo", "ALTER SYSTEM RESET primary_slot_name", "SELECT pg_reload_conf()");
   return out;
@@ -167,10 +190,11 @@ export function createPgSyncOps(d: PgSyncDeps) {
       await d.cmd.run("docker", ["start", container]);
     },
 
-    async promote(key: string, pair: PairInfo, local: { db: string; role: string; appPassword: string; adminPassword: string }): Promise<void> {
+    async promote(key: string, pair: PairInfo, local: { stores: Record<string, LocalStore>; adminPassword: string }): Promise<void> {
+      const sql = adoptLocalNamesSql({ from: pair.stores, to: local.stores, adminPassword: local.adminPassword });
       const out = await psql(d, key, pair.adminPassword, ["SELECT pg_promote(true, 60)"]);
       if (out && !out.endsWith("t")) throw new Error("the standby did not promote");
-      await psql(d, key, pair.adminPassword, adoptLocalNamesSql({ fromDb: pair.db, toDb: local.db, fromRole: pair.appRole, toRole: local.role, appPassword: local.appPassword, adminPassword: local.adminPassword }));
+      await psql(d, key, pair.adminPassword, sql);
     },
 
     /** Stop the instance and keep its data aside as `pre-demote-<term>` (swept after a week). */

@@ -15,11 +15,12 @@ describe("app sync SQL builders", () => {
     expect(() => standbyGrantSql({ role: "flagship_repl_a", slot: "s", password: "a'".repeat(10) })).toThrow();
     expect(() => hbaLine("a b")).toThrow();
     expect(() => dropStandbysSql(["ok", "Bad"], [])).toThrow();
-    expect(() => adoptLocalNamesSql({ fromDb: "a", toDb: "b\"", fromRole: "r", toRole: "r", appPassword: pw, adminPassword: pw })).toThrow();
+    expect(() => adoptLocalNamesSql({ from: { main: { db: "a", role: "r" } }, to: { main: { db: "b\"", role: "r", password: pw } }, adminPassword: pw })).toThrow();
+    expect(() => adoptLocalNamesSql({ from: {}, to: { main: { db: "b", role: "r", password: pw } }, adminPassword: pw })).toThrow(/no store/);
     expect(() => primarySettingsSql(10)).toThrow();
   });
   it("only renames what differs, and always resets the passwords and the standby settings", () => {
-    const sql = adoptLocalNamesSql({ fromDb: "d", toDb: "d", fromRole: "r1", toRole: "r2", appPassword: pw, adminPassword: pw });
+    const sql = adoptLocalNamesSql({ from: { main: { db: "d", role: "r1" } }, to: { main: { db: "d", role: "r2", password: pw } }, adminPassword: pw });
     expect(sql.some((s) => s.includes("ALTER DATABASE"))).toBe(false);
     expect(sql).toContain('ALTER ROLE "r1" RENAME TO "r2"');
     expect(sql).toContain("ALTER SYSTEM RESET primary_conninfo");
@@ -28,9 +29,10 @@ describe("app sync SQL builders", () => {
     expect(dropStandbysSql([], []).join("\n")).toContain("NOT IN ('')");
   });
   it("parses a pairing only in the generated shapes", () => {
-    const ok = { role: "flagship_repl_a", slot: "flagship_slot_a", password: pw, adminPassword: pw, db: "db_x", appRole: "role_x" };
+    const ok = { role: "flagship_repl_a", slot: "flagship_slot_a", password: pw, adminPassword: pw, stores: { main: { db: "db_x", role: "role_x" } } };
     expect(parsePairInfo(ok)).toEqual(ok);
-    expect(parsePairInfo({ ...ok, db: "x;y" })).toBeNull();
+    expect(parsePairInfo({ ...ok, stores: { main: { db: "x;y", role: "r" } } })).toBeNull();
+    expect(parsePairInfo({ ...ok, stores: { "../x": { db: "d", role: "r" } } })).toBeNull();
     expect(parsePairInfo({ ...ok, adminPassword: 5 })).toBeNull();
   });
 });

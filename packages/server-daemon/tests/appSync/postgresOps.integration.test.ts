@@ -109,7 +109,7 @@ describe.skipIf(!RUN)("app sync: Postgres operations on server-shaped instances 
     await docker(["network", "rm", NET]).catch(() => {});
   }, 120_000);
 
-  const pair = (): PairInfo => ({ ...GRANT, adminPassword: ADMIN_P, db: "app_db_home", appRole: "app_role_home" });
+  const pair = (): PairInfo => ({ ...GRANT, adminPassword: ADMIN_P, stores: { main: { db: "app_db_home", role: "app_role_home" } } });
 
   it("prepares the primary idempotently: role, slot, a managed pg_hba block", async () => {
     await ops.preparePrimary(KP, ADMIN_P, [GRANT], 256);
@@ -153,7 +153,7 @@ describe.skipIf(!RUN)("app sync: Postgres operations on server-shaped instances 
 
   it("promotes after the primary stops and takes this server's own names and passwords", async () => {
     await docker(["stop", dedicatedContainer(KP)]);
-    await ops.promote(KS, pair(), { db: "app_db_cabin", role: "app_role_cabin", appPassword: APP_PW_S, adminPassword: ADMIN_S });
+    await ops.promote(KS, pair(), { stores: { main: { db: "app_db_cabin", role: "app_role_cabin", password: APP_PW_S } }, adminPassword: ADMIN_S });
     expect(await q(KS, ADMIN_S, "select pg_is_in_recovery()")).toBe("f");
     await q(KS, APP_PW_S, "INSERT INTO notes(body) VALUES ('on cabin')", "app_db_cabin", "app_role_cabin");
     expect(await q(KS, APP_PW_S, "select count(*) from notes", "app_db_cabin", "app_role_cabin")).toBe("503");
