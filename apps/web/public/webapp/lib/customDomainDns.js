@@ -4,9 +4,9 @@
 //   www.<domain>  CNAME  <label>.<user>.<apex>   the app's main name, held by whichever server serves the app
 //   <domain>      A/AAAA the relay's addresses   (or the registrar forwards it to https://www.<domain>)
 //
-// No "set it up for me" here: Cloudflare's API answers no browser preflight (OPTIONS is refused, no
-// Access-Control-Allow-Origin), and the webapp's own CSP allows only Flagship's hosts, so a page can't call it. The
-// token must never pass through `.com`, so the browser shows the records instead.
+// After the order, `.com` looks the domain's DNS host up by Domain Connect and, when the host takes Flagship's
+// template, hands back a signed link: the host signs the owner in and applies the records itself. No DNS credential
+// is ever asked for or kept here.
 
 import { dnsPlan, normalizeCustomDomain, CAA_LETSENCRYPT } from "../vendor/flagship-dns/dns.js";
 import { escapeHtml } from "./util.js";
@@ -23,11 +23,6 @@ export const REGISTRARS = [
   { name: "Gandi", url: "https://www.gandi.net/" }, // i18n: keep
   { name: "Cloudflare", url: "https://www.cloudflare.com/products/registrar/" }, // i18n: keep
 ];
-
-export const CLOUDFLARE_NOTE = tr("Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.");
-/** The owner's server makes the Cloudflare calls (Cloudflare's API takes none from a browser). */
-export const CLOUDFLARE_PATH = "/api/screens/custom-domain/cloudflare";
-export const CLOUDFLARE_TOKENS_URL = "https://dash.cloudflare.com/profile/api-tokens";
 
 /** The app's main name `<label>.<user>.<apex>`: the name a custom domain points at, whichever server serves it. */
 export function appMainName(label, username, apex) {
@@ -125,37 +120,37 @@ export function recordsHtml(plan) {
     <p class="faint-sm mt-2">${escapeHtml(tr("@ means {0} itself. Some DNS hosts want the full name instead.", plan.domain))}</p>
     <p class="faint-sm mt-1">${escapeHtml(apexLine)}</p>
     <p class="faint-sm mt-1">${escapeHtml(tr("If {0} has CAA records, also add CAA {1} at {0}.", plan.domain, CAA_LETSENCRYPT))}</p>
-    <button type="button" class="ghost small mt-2" data-copy="${escapeHtml(recordsText(plan))}">${tr("Copy all records")}</button>
-    ${cloudflareHtml()}`;
+    <button type="button" class="ghost small mt-2" data-copy="${escapeHtml(recordsText(plan))}">${tr("Copy all records")}</button>`;
 }
 
-/** The Cloudflare panel: a token field kept only in the page, a preview, then apply. */
-export function cloudflareHtml() {
-  return `
-    <div class="mt-3" data-dns-cloudflare>
-      <p class="note">${escapeHtml(CLOUDFLARE_NOTE)} <a href="${CLOUDFLARE_TOKENS_URL}" target="_blank" rel="noopener noreferrer">${tr("Create a token")}</a></p>
-      <input id="sd-cd-cf-token" type="password" autocomplete="off" spellcheck="false" class="mt-1 full-width" placeholder="${escapeHtml(tr("Cloudflare API token"))}">
-      <button type="button" class="ghost full-width mt-2" id="sd-cd-cf-preview">${tr("Show what will change")}</button>
-      <div id="sd-cd-cf-result"></div>
-    </div>`;
+/**
+ * Ask `.com` for the Domain Connect link of the domain just ordered for the app. Resolves `{provider, applyUrl}`, or
+ * null whenever there is none (404 `no-domain-connect` or `template-not-supported`, 503 `not-configured`, any
+ * failure): the records already shown are then the way.
+ */
+export async function fetchDomainConnect({ comBase, username, serviceId, apex, fetch: f = fetch }) {
+  try {
+    const r = await f(`${comBase}/api/users/${encodeURIComponent(username)}/apps/${encodeURIComponent(serviceId)}/custom-domain/domain-connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apex: apex === "relay" ? "relay" : "forward" }),
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const body = await r.json();
+    const provider = typeof body?.provider === "string" ? body.provider.trim() : "";
+    const applyUrl = typeof body?.applyUrl === "string" ? body.applyUrl : "";
+    if (!provider || !/^https:\/\/[^\s]+$/.test(applyUrl)) return null;
+    return { provider, applyUrl };
+  } catch {
+    return null;
+  }
 }
 
-/** What a preview found, and the apply button when there is something to do and nothing in the way. */
-export function cloudflareDiffHtml(diff) {
-  const line = (r) => `${r.type} ${r.name} → ${r.content}`;
-  const parts = [];
-  for (const r of diff.create) parts.push(`<li data-cf-create>${escapeHtml(tr("Will add: {0}", line(r)))}</li>`);
-  for (const u of diff.update) parts.push(`<li data-cf-update>${escapeHtml(tr("Will change: {0}", line(u.to)))}</li>`);
-  for (const c of diff.conflict) parts.push(`<li class="err-text" data-cf-conflict>${escapeHtml(tr("Fix this first (Flagship never overwrites it): {0}", line(c.record)))}</li>`);
-  if (parts.length === 0) return `<p class="note mt-2" data-cf-nothing>${tr("Nothing to change: the records are already there.")}</p>`;
-  const canApply = diff.conflict.length === 0;
-  return `<ul class="mt-2">${parts.join("")}</ul>${canApply ? `<button type="button" class="full-width mt-2" id="sd-cd-cf-apply">${tr("Make these changes")}</button>` : ""}`;
-}
-
-/** One call to the owner's server: preview or apply. The token rides in this request and nowhere else. */
-export async function cloudflareStep(client, step, { domain, appTarget, apexMode, relay, token, diffSha256 }) {
-  const body = { step, token, input: { domain, appTarget, apexMode, relayAddresses: relay }, ...(diffSha256 ? { diffSha256 } : {}) };
-  return client.fetch(CLOUDFLARE_PATH, { method: "POST", body: JSON.stringify(body) });
+/** The one-click button for a DNS host that takes Flagship's Domain Connect template. */
+export function domainConnectHtml(dc) {
+  if (!dc) return "";
+  return `<button type="button" class="full-width mt-3" id="sd-cd-dc" data-cd-dc-url="${escapeHtml(dc.applyUrl)}">${escapeHtml(tr("Set it up at {0}", dc.provider))}</button>`;
 }
 
 export function apexModeHtml(mode, { relayAvailable = true } = {}) {

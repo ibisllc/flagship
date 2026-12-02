@@ -35,8 +35,8 @@ import {
   appMainName,
   apexModeHtml,
   buyDomainHtml,
-  cloudflareDiffHtml,
-  cloudflareStep,
+  domainConnectHtml,
+  fetchDomainConnect,
   fetchRelayAddresses,
   planCustomDomain,
   recordsHtml,
@@ -202,7 +202,7 @@ function renderStoreRow(i) {
 }
 
 export async function renderServiceDetail(serviceId) {
-  if (serviceId !== currentServiceId) cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
+  if (serviceId !== currentServiceId) cdWizard = { input: "", apexMode: "relay", plan: null, message: "", connect: null };
   currentServiceId = serviceId;
   const root = $("service-detail-content");
   root.innerHTML = skeletonCards(3);
@@ -1407,7 +1407,7 @@ function cooldownLabel(ms) {
 
 /** The wizard's step (docs/app-sync-and-failover.md §6a): what was typed, how the bare domain reaches the app, and
  *  the records that gives. The relay's addresses are read once per page. */
-let cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
+let cdWizard = { input: "", apexMode: "relay", plan: null, message: "", connect: null };
 let relayAddresses = null;
 
 function cdAppTarget() {
@@ -1415,8 +1415,9 @@ function cdAppTarget() {
   return appMainName(label, getSession().username, dataApex());
 }
 
-/** SET CUSTOM DOMAIN card: the domain, the records to create at its DNS host, then Add (the signed order to .com,
- *  with the 300 s cooldown), and where to buy one. */
+/** SET CUSTOM DOMAIN card: the domain, the records to create at any DNS host, then Use this domain (the signed order
+ *  to .com, with the 300 s cooldown) and, when the domain's DNS host takes Domain Connect, its one-click setup; and
+ *  where to buy one. */
 function renderCustomDomainsSection() {
   const remaining = cdCooldownRemainingMs();
   const cooling = remaining > 0;
@@ -1449,7 +1450,8 @@ function renderCdWizard(cooling = cdCooldownRemainingMs() > 0) {
     ${apexModeHtml(plan.apexMode, { relayAvailable })}
     <div class="label-tiny mt-3">${tr("Add these records at your DNS host")}</div>
     ${recordsHtml(plan)}
-    <button class="full-width mt-3" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("I've added them: use {0}", escapeHtml(plan.www))}</button>`;
+    <button class="full-width mt-3" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("Use this domain")}</button>
+    ${cdWizard.connect?.www === plan.www && cdWizard.connect.apexMode === plan.apexMode ? domainConnectHtml(cdWizard.connect) : ""}`;
 }
 
 /** 1s ticker that keeps the M:SS countdown + disabled state live,
@@ -1511,41 +1513,13 @@ function bindCdWizard() {
       void showCustomDomainRecords();
     });
   });
-  $("sd-cd-cf-preview")?.addEventListener("click", () => {
-    cloudflarePreview().catch((e) => showCloudflareError(e));
+  $("sd-cd-dc")?.addEventListener("click", (ev) => {
+    const url = ev.currentTarget.getAttribute("data-cd-dc-url");
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   });
   $("sd-cd-add")?.addEventListener("click", () => {
     submitCustomDomain().catch((e) => { console.error(e); toast(humanError(e), "err"); });
   });
-}
-
-/** Ask the owner's server what Cloudflare would change, then offer to apply exactly that. */
-async function cloudflarePreview() {
-  const plan = cdWizard.plan;
-  const token = ($("sd-cd-cf-token")?.value ?? "").trim();
-  if (!plan || !token) return;
-  const out = $("sd-cd-cf-result");
-  if (out) out.innerHTML = `<p class="faint-sm mt-2">${tr("Asking Cloudflare…")}</p>`;
-  const args = { domain: plan.domain, appTarget: cdAppTarget(), apexMode: plan.apexMode, relay: relayAddresses ?? { ipv4: [], ipv6: [] }, token };
-  const pv = await cloudflareStep(boxClient(currentPodFqdn()), "preview", args);
-  if (!out) return;
-  out.innerHTML = cloudflareDiffHtml(pv.diff);
-  $("sd-cd-cf-apply")?.addEventListener("click", async () => {
-    try {
-      await cloudflareStep(boxClient(currentPodFqdn()), "apply", { ...args, token: ($("sd-cd-cf-token")?.value ?? "").trim(), diffSha256: pv.diffSha256 });
-      const t = $("sd-cd-cf-token");
-      if (t) t.value = "";
-      out.innerHTML = `<p class="note mt-2" data-cf-done>${tr("Done: Cloudflare has the records. Now use the button below.")}</p>`;
-    } catch (e) {
-      showCloudflareError(e);
-    }
-  });
-}
-
-function showCloudflareError(e) {
-  const out = $("sd-cd-cf-result");
-  const msg = e?.body?.error ?? humanError(e);
-  if (out) out.innerHTML = `<p class="err-text mt-2">${escapeHtml(msg)}</p>`;
 }
 
 /** Plan the records for what was typed (dnsPlan, the same code every client runs) and show them. */
@@ -1657,6 +1631,12 @@ async function bindCustomDomain(fqdn) {
     // DOMAIN group surfaces it optimistically. No pending UI by
     // design; the services-list swap waits for the async confirm.
     recordCustomDomainChangeLocally();
+    // The order is in: offer the DNS host's own one-click setup when it takes Flagship's Domain Connect template.
+    const apexMode = cdWizard.plan?.apexMode ?? "forward";
+    const serviceId = currentServiceId;
+    const dc = await fetchDomainConnect({ comBase: COM_BASE, username: session.username, serviceId, apex: apexMode });
+    if (serviceId !== currentServiceId) return;
+    cdWizard.connect = dc ? { ...dc, www: fqdn, apexMode } : null;
     if (currentServiceId) await renderServiceDetail(currentServiceId);
   } catch (e) {
     toast(tr("Couldn't request custom domain: {0}", e.message ?? e), "err");

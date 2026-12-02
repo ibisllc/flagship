@@ -4321,18 +4321,6 @@
   "Show records": "Mostrar registros",
   "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Domínios personalizados vêm com o <a href=\"/pro\">Pro</a> (um) e o Pro Max (ilimitados). O endereço www do domínio aponta para o nome próprio deste app, então acompanha o app até o servidor que o estiver servindo.",
   "Add these records at your DNS host": "Adicione estes registros no seu provedor de DNS",
-  "I've added them: use {0}": "Já adicionei: usar {0}",
-  "Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.": "Usa a Cloudflare? Seu servidor pode adicionar esses registros para você. Cole um token de API que possa editar o DNS deste domínio: ele vai para o seu próprio servidor só nesta solicitação, nunca para os do Flagship.",
-  "Create a token": "Criar um token",
-  "Cloudflare API token": "Token de API da Cloudflare",
-  "Show what will change": "Mostrar o que vai mudar",
-  "Will add: {0}": "Será adicionado: {0}",
-  "Will change: {0}": "Será alterado: {0}",
-  "Fix this first (Flagship never overwrites it): {0}": "Corrija isto primeiro (o Flagship nunca o sobrescreve): {0}",
-  "Nothing to change: the records are already there.": "Nada a mudar: os registros já estão lá.",
-  "Make these changes": "Fazer estas alterações",
-  "Asking Cloudflare…": "Consultando a Cloudflare…",
-  "Done: Cloudflare has the records. Now use the button below.": "Pronto: a Cloudflare tem os registros. Agora use o botão abaixo.",
   "Back to Connect to an existing account": "Voltar para Conectar a uma conta existente",
   "Choose your key file": "Escolha seu arquivo de chave",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "É o arquivo de chave de backup que você salvou do Flagship. O nome dele termina em .flagshipkey.",
@@ -4340,5 +4328,7 @@
   "Keep this app's data on every server": "Manter os dados deste app em todos os servidores",
   "The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.": "O servidor que executa este app copia os dados dele para todos os outros servidores que o têm. Se esse servidor cair, outro assume com os dados.",
   "Turned on by the app's definition": "Ativado pela definição do app",
-  "It starts once the app is on a second server: tick one under Runs on.": "Começa quando o app estiver em um segundo servidor: marque um em “Executa em”."
+  "It starts once the app is on a second server: tick one under Runs on.": "Começa quando o app estiver em um segundo servidor: marque um em “Executa em”.",
+  "Set it up at {0}": "Configurar em {0}",
+  "Use this domain": "Usar este domínio"
 }

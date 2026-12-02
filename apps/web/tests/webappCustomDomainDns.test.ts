@@ -1,7 +1,7 @@
 // The custom-domain wizard's DNS step (docs/app-sync-and-failover.md §6, §6a) on the webapp: the bundled protocol
 // dnsPlan (vendor/flagship-dns, rebuilt from this tree) against the shared vectors, the wizard's plan for what the
-// owner typed, the records to copy, the relay's addresses from .com, and that no Cloudflare token or API call ever
-// leaves the page (Cloudflare's API answers no browser preflight; the shell's CSP allows only Flagship's hosts).
+// owner typed, the records to copy, the relay's addresses from .com, the Domain Connect link .com hands back after the
+// order, and that the webapp never asks for, keeps or sends a DNS credential, nor calls a DNS host's API.
 
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
@@ -98,7 +98,7 @@ describe("the records to copy", () => {
     expect(html).toContain('<span class="dns-name mono" title="www.example.com">www</span>');
     expect(html).toContain('<span class="dns-name mono" title="example.com">@</span>');
     expect(html).toContain(`data-copy="${TARGET}"`);
-    expect(html).toContain(w.CLOUDFLARE_NOTE);
+    expect(html).not.toMatch(/token|cloudflare/i);
     expect(w.recordsText(plan)).toBe(
       `www.example.com. CNAME ${TARGET}.\nexample.com. A 149.248.216.86\nexample.com. AAAA 2a09:8280:1::110:d2b6:0`,
     );
@@ -131,34 +131,45 @@ describe("no DNS token ever leaves the page", () => {
     return out;
   }
 
-  it("the webapp never calls a DNS host's API and stores no token", () => {
+  it("the webapp never calls a DNS host's API, and asks for and keeps no DNS credential", () => {
     for (const f of jsFiles(WEBAPP)) expect(readFileSync(f, "utf8"), f).not.toContain("api.cloudflare.com");
     const page = source("views/service-detail.js") + source("lib/customDomainDns.js");
-    // The token is read from a password field and sent only to the owner's own server, never kept.
+    expect(source("lib/customDomainDns.js")).not.toMatch(/type="password"/);
+    expect(page).not.toMatch(/sd-cd-cf-|cloudflareStep|CLOUDFLARE_PATH|CLOUDFLARE_TOKENS_URL|custom-domain\/cloudflare/);
     expect(page).not.toMatch(/(localStorage|sessionStorage|indexedDB)[^\n]*token/i);
-    expect(source("lib/customDomainDns.js")).toContain('type="password" autocomplete="off"');
   });
 
-  it("the owner's server makes the Cloudflare calls: preview, then apply exactly what was shown", async () => {
+  it("asks .com for the Domain Connect link after the order and offers it as the host's own setup", async () => {
     const w = await load("lib/customDomainDns.js");
-    const sent: Array<{ path: string; body: any }> = [];
-    const client = { fetch: async (path: string, init: { body: string }) => (sent.push({ path, body: JSON.parse(init.body) }), { diff: { create: [], update: [], conflict: [] }, diffSha256: "d" }) };
-    const args = { domain: "example.com", appTarget: TARGET, apexMode: "forward", relay: RELAY, token: "t".repeat(40) };
-    await w.cloudflareStep(client, "preview", args);
-    await w.cloudflareStep(client, "apply", { ...args, diffSha256: "d" });
-    expect(sent.map((x) => x.path)).toEqual([w.CLOUDFLARE_PATH, w.CLOUDFLARE_PATH]);
-    expect(sent[0]!.body).toMatchObject({ step: "preview", input: { domain: "example.com", appTarget: TARGET } });
-    expect(sent[1]!.body).toMatchObject({ step: "apply", diffSha256: "d" });
-    const cname = { type: "CNAME", name: "www.example.com", content: TARGET };
-    expect(w.cloudflareDiffHtml({ create: [cname], update: [], conflict: [] })).toContain('id="sd-cd-cf-apply"');
-    expect(w.cloudflareDiffHtml({ create: [cname], update: [], conflict: [{ record: cname, reason: "different" }] })).not.toContain("sd-cd-cf-apply");
-    expect(w.cloudflareDiffHtml({ create: [], update: [], conflict: [] })).toContain("data-cf-nothing");
+    const sent: Array<{ url: string; init: any }> = [];
+    const answer = (status: number, body: unknown) => async (url: string, init: unknown) => (sent.push({ url, init }), { ok: status === 200, status, json: async () => body });
+    const args = { comBase: "https://flagshipserver.com", username: "alice", serviceId: "alice--notes", apex: "relay" };
+    const dc = await w.fetchDomainConnect({ ...args, fetch: answer(200, { provider: "Example DNS", applyUrl: "https://dc.example.net/v2/domainTemplates/apply?x=1", keyHost: "_dck1" }) });
+    expect(dc).toEqual({ provider: "Example DNS", applyUrl: "https://dc.example.net/v2/domainTemplates/apply?x=1" });
+    expect(sent[0]!.url).toBe("https://flagshipserver.com/api/users/alice/apps/alice--notes/custom-domain/domain-connect");
+    expect(sent[0]!.init.method).toBe("POST");
+    expect(JSON.parse(sent[0]!.init.body)).toEqual({ apex: "relay" });
+    await w.fetchDomainConnect({ ...args, apex: "forward", fetch: answer(200, {}) });
+    expect(JSON.parse(sent[1]!.init.body)).toEqual({ apex: "forward" });
+    // The records already shown are the way for every other answer.
+    for (const [status, code] of [[404, "no-domain-connect"], [404, "template-not-supported"], [503, "not-configured"]] as const) {
+      expect(await w.fetchDomainConnect({ ...args, fetch: answer(status, { code, error: "x" }) })).toBeNull();
+    }
+    expect(await w.fetchDomainConnect({ ...args, fetch: answer(200, { provider: "Evil", applyUrl: "javascript:alert(1)" }) })).toBeNull();
+    expect(await w.fetchDomainConnect({ ...args, fetch: async () => { throw new Error("offline"); } })).toBeNull();
+    const html = w.domainConnectHtml(dc);
+    expect(html).toContain("Set it up at Example DNS");
+    expect(html).toContain('data-cd-dc-url="https://dc.example.net/v2/domainTemplates/apply?x=1"');
+    expect(w.domainConnectHtml(null)).toBe("");
   });
 
   it("the page wires the wizard and the shell precaches it at v298", () => {
     const page = source("views/service-detail.js");
     expect(page).toContain("planCustomDomain({ input: cdWizard.input, appTarget: cdAppTarget()");
     expect(page).toContain("await bindCustomDomain(fqdn);");
+    expect(page).toContain('tr("Use this domain")');
+    expect(page).toContain("fetchDomainConnect({ comBase: COM_BASE, username: session.username, serviceId, apex: apexMode })");
+    expect(page).toContain('window.open(url, "_blank", "noopener,noreferrer")');
     expect(page).toContain("buyDomainHtml()");
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/customDomainDns.js"');

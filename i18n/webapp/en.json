@@ -17577,54 +17577,6 @@
     "en": "Add these records at your DNS host",
     "ctx": "webapp/views/service-detail.js:1487"
   },
-  "I've added them: use {0}": {
-    "en": "I've added them: use {0}",
-    "ctx": "webapp/views/service-detail.js:1489"
-  },
-  "Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.": {
-    "en": "Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.",
-    "ctx": "webapp/lib/customDomainDns.js:27"
-  },
-  "Create a token": {
-    "en": "Create a token",
-    "ctx": "webapp/lib/customDomainDns.js:136"
-  },
-  "Cloudflare API token": {
-    "en": "Cloudflare API token",
-    "ctx": "webapp/lib/customDomainDns.js:137"
-  },
-  "Show what will change": {
-    "en": "Show what will change",
-    "ctx": "webapp/lib/customDomainDns.js:138"
-  },
-  "Will add: {0}": {
-    "en": "Will add: {0}",
-    "ctx": "webapp/lib/customDomainDns.js:147"
-  },
-  "Will change: {0}": {
-    "en": "Will change: {0}",
-    "ctx": "webapp/lib/customDomainDns.js:148"
-  },
-  "Fix this first (Flagship never overwrites it): {0}": {
-    "en": "Fix this first (Flagship never overwrites it): {0}",
-    "ctx": "webapp/lib/customDomainDns.js:149"
-  },
-  "Nothing to change: the records are already there.": {
-    "en": "Nothing to change: the records are already there.",
-    "ctx": "webapp/lib/customDomainDns.js:150"
-  },
-  "Make these changes": {
-    "en": "Make these changes",
-    "ctx": "webapp/lib/customDomainDns.js:152"
-  },
-  "Asking Cloudflare…": {
-    "en": "Asking Cloudflare…",
-    "ctx": "webapp/views/service-detail.js:1567"
-  },
-  "Done: Cloudflare has the records. Now use the button below.": {
-    "en": "Done: Cloudflare has the records. Now use the button below.",
-    "ctx": "webapp/views/service-detail.js:1577"
-  },
   "Back to Connect to an existing account": {
     "en": "Back to Connect to an existing account",
     "ctx": "webapp/index.html"
@@ -17656,5 +17608,13 @@
   "It starts once the app is on a second server: tick one under Runs on.": {
     "en": "It starts once the app is on a second server: tick one under Runs on.",
     "ctx": "webapp/lib/appSync.js:30"
+  },
+  "Set it up at {0}": {
+    "en": "Set it up at {0}",
+    "ctx": "webapp/lib/customDomainDns.js:153"
+  },
+  "Use this domain": {
+    "en": "Use this domain",
+    "ctx": "webapp/views/service-detail.js:1450"
   }
 }

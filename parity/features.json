@@ -746,7 +746,7 @@
         },
         "web": {
           "status": "present",
-          "note": "Cloudflare refuses browser calls, so the owner server applies the diff (packages/server-daemon/src/customDomainDnsHttp.ts); the token goes to that one request only.",
+          "note": "No DNS credential anywhere: after the order, the domain-connect link from .com (POST .../custom-domain/domain-connect) opens the DNS host's own setup; otherwise the records to copy.",
           "anchors": [
             [
               "apps/web/public/webapp/lib/customDomainDns.js",
@@ -754,11 +754,11 @@
             ],
             [
               "apps/web/public/webapp/lib/customDomainDns.js",
-              "export async function cloudflareStep"
+              "export async function fetchDomainConnect"
             ],
             [
               "apps/web/public/webapp/views/service-detail.js",
-              "async function cloudflarePreview"
+              "fetchDomainConnect\\(\\{ comBase: COM_BASE"
             ]
           ]
         },
