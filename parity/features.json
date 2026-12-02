@@ -689,6 +689,19 @@
               "app-sync-requested"
             ]
           ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/appSync.js",
+              "export async function sendAppSyncOrder"
+            ],
+            [
+              "apps/web/public/webapp/views/service-detail.js",
+              "async function loadAppSync"
+            ]
+          ]
         }
       }
     },
@@ -711,6 +724,24 @@
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/CustomDomainWizardScreen.kt",
               "fun CustomDomainWizardScreen"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "note": "Cloudflare refuses browser calls, so the owner server applies the diff (packages/server-daemon/src/customDomainDnsHttp.ts); the token goes to that one request only.",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/customDomainDns.js",
+              "export function planCustomDomain"
+            ],
+            [
+              "apps/web/public/webapp/lib/customDomainDns.js",
+              "export async function cloudflareStep"
+            ],
+            [
+              "apps/web/public/webapp/views/service-detail.js",
+              "async function cloudflarePreview"
             ]
           ]
         }
@@ -4782,47 +4813,6 @@
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/api/LiveBuildClient.kt",
               "override suspend fun syncFromUpstream"
-            ]
-          ]
-        }
-      }
-    },
-    {
-      "id": "app-sync",
-      "title": "Keep running if a server goes down (docs/app-sync-and-failover.md): the app page turns live sync on or off for servers the app is on (main server first), signs flagship/app-sync/v1 with the sensitive-order key, sends it to every named server and reports which accepted; each server shows Serving / Live copy / Copying… and its last problem; a manifest asking for sync (syncRequested) gets a prompt; the Pro / Pro Max line",
-      "ref": "web",
-      "surfaces": {
-        "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/webapp/lib/appSync.js",
-              "export async function sendAppSyncOrder"
-            ],
-            [
-              "apps/web/public/webapp/views/service-detail.js",
-              "async function loadAppSync"
-            ]
-          ]
-        }
-      }
-    },
-    {
-      "id": "custom-domain-dns",
-      "title": "Custom domain wizard with the DNS records (docs/app-sync-and-failover.md §6, §6a): the exact records from the protocol dnsPlan (www CNAME the app main name; the bare domain to the relay A/AAAA or registrar forwarding), copyable; Cloudflare set-up from the device with a token that never reaches .com; Buy a domain links out to registrars",
-      "ref": "web",
-      "surfaces": {
-        "web": {
-          "status": "partial",
-          "reason": "Records to copy only: Cloudflare API refuses browser CORS preflight (and the shell CSP allows only Flagship hosts), so the browser cannot apply them with a token.",
-          "anchors": [
-            [
-              "apps/web/public/webapp/lib/customDomainDns.js",
-              "export function planCustomDomain"
-            ],
-            [
-              "apps/web/public/webapp/views/service-detail.js",
-              "async function showCustomDomainRecords"
             ]
           ]
         }
