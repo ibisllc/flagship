@@ -592,7 +592,10 @@
 //       server off the data apex is refused; expired remote profiles are retired at start-up.
 //  v262: the remote page asks "Does your phone show this code?" and opens a ticket the phone sent only after Yes; No or
 //       no answer in time drops it unopened and shows a fresh QR.
-const SHELL_VERSION = "v262";
+//  v295: with no signed-in account only the onboarding screens show and the tab bar and sidebar are never drawn (an
+//       app view falls back to the welcome or lock screen); the key-file sign-in is its own page with a drop zone,
+//       and its Back returns to "Connect to an existing account". (v263-v294 are release/0.5's and the Chromebook's.)
+const SHELL_VERSION = "v295";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

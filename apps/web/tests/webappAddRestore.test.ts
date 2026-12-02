@@ -97,7 +97,8 @@ describe("the lock sweep", () => {
   it("the router sweeps before it shows a lock surface", () => {
     const router = read("lib", "router.js");
     expect(router).toContain('import { dismissOverlays, isLockView } from "./lockSweep.js";');
-    expect(router).toMatch(/export function show\(id\) \{\s*\/\/[^\n]*\n\s*if \(isLockView\(id\)\) dismissOverlays\(\);\s*currentView = id;/);
+    // After the signed-out gate picks the view really shown, before anything else.
+    expect(router).toMatch(/export function show\(requested\) \{\s*const id = gatedViewId\(requested\);\s*\/\/[^\n]*\n\s*if \(id !== requested && id === currentView\) return;\s*\/\/[^\n]*\n\s*if \(isLockView\(id\)\) dismissOverlays\(\);\s*currentView = id;/);
   });
 
   it("is precached", () => {

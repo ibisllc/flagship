@@ -3704,3 +3704,29 @@ button.vp-swatch[aria-checked="true"] { border: 2.5px solid var(--ink); }
 .photo-editor-zoom input { flex: 1; }
 .photo-editor-tools { display: flex; justify-content: center; gap: var(--space-2); }
 .photo-editor-tools button { width: auto; display: inline-flex; align-items: center; gap: 6px; }
+
+/* The key-file sign-in's drop zone: one large target that takes a dropped file or opens the file picker. */
+.drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  margin-top: 16px;
+  padding: 24px 16px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+}
+.drop-zone:hover,
+.drop-zone.is-dragover {
+  border-color: var(--accent-graphic);
+  background: var(--accent-soft);
+}
+.drop-zone:focus-within {
+  border-color: var(--accent-graphic);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--focus-inner);
+}
+.drop-zone-text { font-weight: 600; }

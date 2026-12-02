@@ -4028,5 +4028,9 @@
   "Compare the code with the one on your phone before you approve there.": "Compara el código con el de tu teléfono antes de aprobar allí.",
   "Does your phone show this code?": "¿Tu teléfono muestra este código?",
   "Yes": "Sí",
-  "No": "No"
+  "No": "No",
+  "Back to Connect to an existing account": "Volver a Conectar con una cuenta existente",
+  "Choose your key file": "Elige tu archivo de clave",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Es el archivo de clave de respaldo que guardaste desde Flagship. Su nombre termina en .flagshipkey.",
+  "Drop your key file here, or choose it": "Suelta aquí tu archivo de clave o elígelo"
 }

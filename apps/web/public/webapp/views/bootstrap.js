@@ -13,7 +13,7 @@ import {
 } from "../keystore.js";
 import { humanError } from "../lib/humanError.js";
 import { failureText, rateLimitedError } from "../lib/rateLimited.js";
-import { $, registerView, currentViewId } from "../lib/router.js";
+import { $, registerView, currentViewId, show } from "../lib/router.js";
 import { markVoiciIntroPending } from "../lib/voiciIntro.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { inlineConfirm, inlinePrompt, inlineSuggestUsername } from "../lib/modal.js";
@@ -39,6 +39,7 @@ import { isValidName, nameProblemText, voiciNameProblem } from "../lib/nameRules
 import { forgetNameGrant, peekNameGrant, saveNameChoice } from "../lib/chooseName.js";
 import { finishChosenName, inlineChooseOwnName } from "./choose-name.js";
 registerView("view-bootstrap");
+registerView("view-keyfile-signin");
 
 
 // Sign-up no longer takes a typed name — naming is random-by-default
@@ -350,6 +351,7 @@ async function createAccount() {
 function showAccessOptions(resolution) {
   const host = $("bootstrap-access");
   if (!host) return;
+  lastResolution = resolution;
   const opts = accessOptions(resolution);
   host.innerHTML =
     `<p class="note">${tr("\"<strong>{0}</strong>\" already exists — that's an account. How do you want to get back in?", escapeHtml(resolution.username))}</p>` +
@@ -371,11 +373,62 @@ function showAccessOptions(resolution) {
 }
 
 function hideAccess() {
+  lastResolution = null;
   const host = $("bootstrap-access");
   if (host) {
     host.classList.add("hidden");
     host.innerHTML = "";
   }
+}
+
+// The account the connect page last showed the ways back into, so Back from the key-file page lands on them again.
+let lastResolution = null;
+
+/** The connect page (in view-bootstrap), as it was: the typed name and its ways back in. */
+export function enterConnect() {
+  const resolution = lastResolution;
+  show("view-bootstrap");
+  showConnectPanel(true);
+  if (resolution) showAccessOptions(resolution);
+}
+
+/** The key-file sign-in: one drop zone for the backup key file. Back returns to the connect page. */
+export function enterKeyfileSignIn() {
+  show("view-keyfile-signin");
+}
+
+/** The one file a drop or the picker hands over, or null. */
+export function pickedKeyFile(list) {
+  return list && list.length ? list[0] : null;
+}
+
+async function importKeyFile(file) {
+  if (!file) return;
+  const { runKeyfileImport } = await import("./recovery.js");
+  await runKeyfileImport(file);
+}
+
+function initKeyfileSignIn() {
+  $("keyfile-signin-back")?.addEventListener("click", enterConnect);
+  const input = $("keyfile-signin-input");
+  input?.addEventListener("change", (ev) => {
+    const f = pickedKeyFile(ev.target.files);
+    ev.target.value = "";
+    void importKeyFile(f).catch((e) => toast(humanError(e), "err"));
+  });
+  const zone = $("keyfile-signin-drop");
+  if (!zone) return;
+  const over = (on) => (e) => {
+    e.preventDefault();
+    zone.classList.toggle("is-dragover", on);
+  };
+  zone.addEventListener("dragenter", over(true));
+  zone.addEventListener("dragover", over(true));
+  zone.addEventListener("dragleave", over(false));
+  zone.addEventListener("drop", (e) => {
+    over(false)(e);
+    void importKeyFile(pickedKeyFile(e.dataTransfer?.files)).catch((err) => toast(humanError(err), "err"));
+  });
 }
 
 /** Route a chosen access pathway to its existing flow. */
@@ -385,10 +438,9 @@ async function dispatchAccess(id, resolution) {
       // The credentialed login state machine (cloud-recovery unwrap). There is
       // no no-credential fallback — naming is self-custody.
       return recoverRealAccount(resolution);
-    case "keyfile": {
-      const { enterRecovery } = await import("./recovery.js");
-      return enterRecovery();
-    }
+    case "keyfile":
+      // Its own page, not Settings' recovery screen: Back must return here, never into the app.
+      return enterKeyfileSignIn();
     case "scan": {
       // The pairing half is on this same page.
       const input = $("connect-pair-input");
@@ -483,6 +535,7 @@ async function recoverRealAccount(resolution) {
 }
 
 export function initBootstrapView() {
+  initKeyfileSignIn();
   $("bootstrap-create")?.addEventListener("click", createAccount);
   $("bootstrap-connect")?.addEventListener("click", () => showConnectPanel(true));
   $("connect-back")?.addEventListener("click", () => showConnectPanel(false));

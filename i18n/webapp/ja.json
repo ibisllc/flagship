@@ -4028,5 +4028,9 @@
   "Compare the code with the one on your phone before you approve there.": "承認する前に、このコードをスマートフォンのコードと見比べてください。",
   "Does your phone show this code?": "スマートフォンにこのコードが表示されていますか？",
   "Yes": "はい",
-  "No": "いいえ"
+  "No": "いいえ",
+  "Back to Connect to an existing account": "「既存のアカウントに接続」に戻る",
+  "Choose your key file": "鍵ファイルを選択",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Flagship から保存したバックアップ用の鍵ファイルです。ファイル名は .flagshipkey で終わります。",
+  "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください"
 }

@@ -4028,5 +4028,9 @@
   "Compare the code with the one on your phone before you approve there.": "在手机上批准之前，请将此代码与手机上的代码进行比对。",
   "Does your phone show this code?": "你的手机是否显示此代码？",
   "Yes": "是",
-  "No": "否"
+  "No": "否",
+  "Back to Connect to an existing account": "返回“连接到现有账户”",
+  "Choose your key file": "选择你的密钥文件",
+  "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "这是你从 Flagship 保存的备份密钥文件，文件名以 .flagshipkey 结尾。",
+  "Drop your key file here, or choose it": "将密钥文件拖放到这里，或选择文件"
 }
