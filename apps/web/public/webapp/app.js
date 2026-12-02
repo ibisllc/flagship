@@ -18,7 +18,7 @@ import {
   setActiveKeystoreProfile,
   unlockUmk,
 } from "./keystore.js";
-import { setSubtitle, show, $, registerView, setViewTab, currentViewId } from "./lib/router.js";
+import { setSubtitle, show, $, registerView, setViewTab, currentViewId, setAccountGate } from "./lib/router.js";
 import { toast } from "./lib/toast.js";
 import { STORAGE_FULL_ALERT } from "./lib/appStorage.js";
 import { humanError } from "./lib/humanError.js";
@@ -40,7 +40,7 @@ import { initAbuseNoticeUi } from "./lib/abuseNoticeUi.js";
 import { initAccountGoneUi } from "./lib/accountGoneUi.js";
 import { startSecurityNoticePoller } from "./lib/securityNotice.js";
 import { initSliverUi } from "./lib/sliverUi.js";
-import { applyCompanionUiRestrictions, installCompanionUiRestrictions } from "./lib/companionGuard.js";
+import { applyCompanionUiRestrictions, installCompanionUiRestrictions, isCompanionProfile } from "./lib/companionGuard.js";
 import { applyDemoSettingsRestrictions, isDemoProfile } from "./lib/demoAccount.js";
 import { liveSync } from "./lib/liveSync.js";
 import { secondStepWatch } from "./lib/secondStepWatch.js";
@@ -166,6 +166,14 @@ import { retireExpiredCompanionProfiles } from "./lib/companionReceiver.js";
 
 import { tr } from "./lib/i18n.js";
 import { installAdminRootBinding } from "./lib/adminSigning.js";
+// The app (every tab, the sidebar, Settings) is for a signed-in account only: an account key open in this browser,
+// or a remote session the phone opened. Without one, an app view falls back to the lock screen when this browser
+// holds an account, else the welcome page.
+setAccountGate({
+  signedIn: () => !!getSession().umk || isCompanionProfile(),
+  fallback: () => (getActiveProfile() && !isCompanionProfile() ? "view-unlock" : "view-bootstrap"),
+});
+
 // Register the tab-bar landing sections (#23). They have no per-view
 // module — the tab bar simply toggles them.
 registerView("view-settings-tab", { tab: "settings" });

@@ -144,7 +144,7 @@ export const WEB_ONBOARDING: readonly Scenario[] = [
   ),
   webTotal(
     "web-total-onboarding-signin-paths",
-    "Sign in: a malformed name is refused (Enter or the button) before any lookup; an unknown name says 'No account by that name'; a taken name lists the ways back in with the passkey off and why; Scan a pairing code's Cancel does nothing and a link opens the join screen; Import a key file opens Recovery.",
+    "Sign in: a malformed name is refused (Enter or the button) before any lookup; an unknown name says 'No account by that name'; a taken name lists the ways back in with the passkey off and why; Scan a pairing code's Cancel does nothing and a link opens the join screen; Import a key file opens the key file page.",
     "gym onboarding signing in: an unknown name, a taken name's access options, and a pairing code",
     {
       steps: [
@@ -156,6 +156,23 @@ export const WEB_ONBOARDING: readonly Scenario[] = [
         { describe: "Join screen", handle: "#view-join", expect: "present" },
       ],
       screenshots: [shot("signin-access-options", "The access options.")],
+      dimension: "D3",
+    },
+  ),
+  webTotal(
+    "web-total-onboarding-signed-out-gate",
+    "Signed out, the key file page is its own page with a drop zone; its Back returns to Connect with the account's ways back in; Settings, Home, Services and Activity asked for while signed out (or by a deep link) stay on the welcome page, and the sidebar never shows.",
+    "gym onboarding signed out: the key file page's Back returns to Connect, and no app screen or sidebar shows",
+    {
+      steps: [
+        { kind: "tap", describe: "Connect, harry, Import a key file.", handle: '[data-access="keyfile"]' },
+        { kind: "tap", describe: "Back.", handle: "#keyfile-signin-back" },
+      ],
+      assertions: [
+        { describe: "Connect page", handle: "#bootstrap-connect-panel", expect: "present" },
+        { describe: "No sidebar", handle: "#tab-bar", expect: "absent" },
+      ],
+      screenshots: [shot("signed-out-keyfile-page", "The key file page.")],
       dimension: "D3",
     },
   ),

@@ -287,7 +287,7 @@ describe("/webapp PWA static surface", () => {
     // Taken-name access pathways still route to the real flows.
     expect(r.body).toContain("recoverFromCloud"); // recover
     expect(r.body).toContain("bootstrapFromExistingSeed");
-    expect(r.body).toContain("enterRecovery"); // keyfile import
+    expect(r.body).toContain("enterKeyfileSignIn"); // keyfile import, on its own signed-out page
     expect(r.body).toContain("enterJoin"); // scan a pairing code
   });
 
@@ -401,7 +401,7 @@ describe("/webapp PWA static surface", () => {
     // v56 picks each new app's server, lists a server's apps and copies apps between servers.
     // v57 titles a server's page with its name.
     // v58 shows one status pill per app across its servers, and each server's state on the app page.
-    expect(r.body).toContain('SHELL_VERSION = "v262"');
+    expect(r.body).toContain('SHELL_VERSION = "v295"');
     expect(r.body).toContain("event.data?.json");
     // Must keep the empty-payload fallback (some pushes have no body).
     expect(r.body).toContain("Flagship has an update for you");
