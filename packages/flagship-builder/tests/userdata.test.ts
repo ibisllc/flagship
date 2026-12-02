@@ -604,9 +604,13 @@ describe("boot worker repoint — boot.flagshipserver.com + box-STK Flagship-Boo
     expect(b).toContain('REQ_PATH="/api/boot/request"');
     expect(b).toContain('POLL_PATH="/api/boot/response/${SERVER_DOMAIN}/${NONCE}"');
     // Each call carries a fresh Authorization header signed by the boot key.
-    expect(b).toContain('-H "Authorization: $(sign_box_auth_header GET "$LEASE_PATH")"');
-    expect(b).toContain('-H "Authorization: $(sign_box_auth_header POST "$REQ_PATH")"');
-    expect(b).toContain('-H "Authorization: $(sign_box_auth_header GET "$POLL_PATH")"');
+    // Every call goes through boot_http, which signs the box-STK header for the method and path it is given (over
+    // the private relay or directly: tools/unseal-crosscheck/tests/premount.test.ts runs both).
+    expect(b).toContain('boot_http GET "$LEASE_PATH" "$LEASE_RESP"');
+    expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
+    expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
+    expect(b).toContain('_da="$(sign_box_auth_header "$1" "$2")"');
+    expect(b).toContain('-H "Authorization: $_da"');
     // The legacy .com unlock endpoints are gone (the SecretRequest BODY canonical
     // `flagship/secret-request/v1|` legitimately stays — only the URL moved).
     expect(b).not.toContain("/unlock-key/lease-v2");
@@ -703,8 +707,8 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     // Repointed to the dedicated boot worker via the boot-key auth header.
     expect(b).toContain('REQ_PATH="/api/boot/request"');
     expect(b).toContain('POLL_PATH="/api/boot/response/${SERVER_DOMAIN}/${NONCE}"');
-    expect(b).toContain('sign_box_auth_header POST "$REQ_PATH"');
-    expect(b).toContain('sign_box_auth_header GET "$POLL_PATH"');
+    expect(b).toContain('boot_http POST "$REQ_PATH" "$POST_RESP" "$REQ_BODY"');
+    expect(b).toContain('boot_http GET "$POLL_PATH" "$RESP"');
     expect(b).toContain("flagship/boot-auth/v1|box|");
     // The hook stages the boot-host fact into the initramfs.
     expect(b).toContain("/boot/flagship-boot-host");
@@ -1336,7 +1340,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      "a27c4ab4e3e7eb7a18141fdd99e1e5d01083c7ce5b6e2789442e1cd040b97b73",
+      "e84bfb67801b1fc76bb3407faf3ed8570dee3a582a4c333f4c1382b0902ec764",
     );
   });
 

@@ -33,7 +33,7 @@ export interface SyncHello {
   issuedAt: number;
 }
 
-export function helloBytes(h: SyncHello): Uint8Array {
+export function syncHelloBytes(h: SyncHello): Uint8Array {
   for (const [k, v] of [["from", h.from], ["to", h.to], ["serviceId", h.serviceId], ["channel", h.channel]] as const) {
     if (!v) throw new Error(`app-sync hello: empty ${k}`);
     legacyFieldGuard(k, v);
@@ -67,7 +67,7 @@ export function parseHello(v: unknown): SyncHello | null {
     issuedAt: r.issuedAt as number,
   };
   try {
-    helloBytes(h);
+    syncHelloBytes(h);
   } catch {
     return null;
   }

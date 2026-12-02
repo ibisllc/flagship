@@ -303,15 +303,12 @@ private fun copy(context: Context, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText("dns", text))
 }
 
-/** The relay's published addresses, from `.com`'s anonymous `/api/services/endpoints`. */
-private suspend fun fetchRelayAddresses(): Pair<List<String>, List<String>> =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val req = okhttp3.Request.Builder().url("${Endpoints.controlBaseUrl}/api/services/endpoints").get().build()
-        okhttp3.OkHttpClient().newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw java.io.IOException("endpoints ${res.code}")
-            val o = kotlinx.serialization.json.Json.parseToJsonElement(res.body?.string().orEmpty()) as kotlinx.serialization.json.JsonObject
-            fun one(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
-                ?.takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty()
-            one("passthroughIPv4") to one("passthroughIPv6")
-        }
-    }
+/** The relay's published addresses, from `.com`'s anonymous `/api/services/endpoints` (the pinned anonymous fetcher). */
+private suspend fun fetchRelayAddresses(): Pair<List<String>, List<String>> {
+    val body = (com.flagshipserver.app.core.AnonymousNoticeFetcher(path = com.flagshipserver.app.core.RelayAddressCenter.PATH).fetch()
+        as? com.flagshipserver.app.core.NoticeFetch.Document)?.body ?: throw java.io.IOException("endpoints unavailable")
+    val o = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+    fun one(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        ?.takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty()
+    return one("passthroughIPv4") to one("passthroughIPv6")
+}

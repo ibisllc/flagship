@@ -36,7 +36,7 @@ import { createSyncManager, type AppSyncState, type PeerView, type SyncOps, type
 import { createPgSyncOps, parsePairInfo, type LocalStore, type PairInfo, type StandbyGrant } from "./postgresOps.js";
 import { afterRound, archiveArgs, manifestArgs, parseManifest, parseManifestJson, parsePathsBody, pathsBody, planRound, removeArgs, unpackArgs, type FilesManifest } from "./filesMirror.js";
 import { acceptStreamUpgrade, openStreamListener } from "./tunnel.js";
-import { APP_SYNC_PEER_PREFIX, APP_SYNC_STREAM_PATH, HELLO_MAX_SKEW_MS, helloBytes, parseHello, replicationRoleFor, replicationSlotFor, type HelloChannel, type SyncHello } from "./wire.js";
+import { APP_SYNC_PEER_PREFIX, APP_SYNC_STREAM_PATH, HELLO_MAX_SKEW_MS, syncHelloBytes, parseHello, replicationRoleFor, replicationSlotFor, type HelloChannel, type SyncHello } from "./wire.js";
 
 export const APP_SYNC_SCREENS_PREFIX = "/api/screens/app-sync";
 export const TICK_MS = 20_000;
@@ -129,7 +129,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
 
   async function hello(to: string, s: AppSyncState, channel: HelloChannel, digest?: string): Promise<{ hello: SyncHello; signature: string }> {
     const h: SyncHello = { from: opts.self, to, serviceId: s.serviceId, channel, orderIssuedAt: s.order?.issuedAt ?? 0, term: s.term, ...(digest ? { digest } : {}), issuedAt: now() };
-    return { hello: h, signature: toHex(await opts.signAsBox(helloBytes(h))) };
+    return { hello: h, signature: toHex(await opts.signAsBox(syncHelloBytes(h))) };
   }
 
   async function peerCall(to: string, s: AppSyncState, channel: Exclude<HelloChannel, "stream">, extra: Record<string, unknown> = {}, digest?: string): Promise<Response> {
@@ -321,7 +321,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     if (!key) return { ok: false, status: 403, reason: "unknown caller" };
     let ok = false;
     try {
-      ok = ed.verify(Buffer.from(signatureHex, "hex"), helloBytes(h), key);
+      ok = ed.verify(Buffer.from(signatureHex, "hex"), syncHelloBytes(h), key);
     } catch {
       ok = false;
     }

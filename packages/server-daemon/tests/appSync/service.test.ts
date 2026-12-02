@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ed, signAppSyncOrder, type AppSyncOrder } from "@flagship/protocol";
 import { buildAppSyncService } from "../../src/appSync/service.js";
-import { helloBytes, type SyncHello } from "../../src/appSync/wire.js";
+import { syncHelloBytes, type SyncHello } from "../../src/appSync/wire.js";
 
 const H = "home.alice.flagship.services";
 const C = "cabin.alice.flagship.services";
@@ -95,7 +95,7 @@ describe("app sync service: a peer's hello", () => {
   }
   const helloReq = (m: ReturnType<typeof make>, over: Partial<SyncHello> = {}, key = cabinKey, channel = "state") => {
     const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 0, term: 0, issuedAt: m.now(), ...over };
-    return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(helloBytes(h), key)) })) };
+    return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), key)) })) };
   };
   it("answers a signed hello from a server the order names", async () => {
     const m = await primary();
@@ -155,7 +155,7 @@ describe("app sync service: the switch's sources", () => {
 describe("app sync service: an order offered in a probe", () => {
   const probe = (m: ReturnType<typeof make>, order: unknown, orderSignature: string) => {
     const h: SyncHello = { from: C, to: H, serviceId: SID, channel: "state", orderIssuedAt: 0, term: 0, issuedAt: m.now() };
-    return m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(helloBytes(h), cabinKey)), order, orderSignature })) });
+    return m.svc.peerHandle({ method: "POST", path: "/api/app-sync/peer/state", headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), cabinKey)), order, orderSignature })) });
   };
   it("a server that never heard of sync for the app learns the owner's switch from a member's probe", async () => {
     const m = make();
