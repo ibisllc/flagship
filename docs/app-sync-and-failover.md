@@ -41,8 +41,9 @@ before it is built; not in 0.5.
 
 ## 3. The order
 
-`flagship/app-sync/v1|<account>|<serviceRef>|<on|off>|<servers, comma list, primary first>|<issuedAt>`, signed by the
-account's admin root (hybrid under strict, like the other server orders), sent by the owner's device to each named
+`flagship/app-sync/v1|<serviceId>|<on|off>|<servers, comma list, primary first>|<issuedAt>` (the server names carry the
+account, so it isn't repeated), signed by the sensitive-order key like the app-copy order (admin root when held, else
+the owner IRK; classical today, the hybrid form with the other server orders under strict), sent by the owner's device to each named
 server (`POST /api/screens/app-sync/order`). The first server is the preferred primary; the live primary is always the
 slot holder. `off` stops replication and keeps every copy as an independent snapshot (as app copies are today).
 
