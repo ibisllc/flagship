@@ -25,22 +25,18 @@ import {
   watchWhileCopying,
 } from "../lib/appPlacement.js";
 import {
-  APP_SYNC_MAX_SERVERS,
   appSyncHtml,
-  currentSyncOrder,
-  draftOrder,
   fetchSyncStatus,
-  initialDraft,
   resultsSummary,
   sendAppSyncOrder,
-  servedFrom,
+  syncSwitch,
 } from "../lib/appSync.js";
 import {
   appMainName,
   apexModeHtml,
   buyDomainHtml,
-  cloudflareDiffHtml,
-  cloudflareStep,
+  domainConnectHtml,
+  fetchDomainConnect,
   fetchRelayAddresses,
   planCustomDomain,
   recordsHtml,
@@ -206,7 +202,7 @@ function renderStoreRow(i) {
 }
 
 export async function renderServiceDetail(serviceId) {
-  if (serviceId !== currentServiceId) cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
+  if (serviceId !== currentServiceId) cdWizard = { input: "", apexMode: "relay", plan: null, message: "", connect: null };
   currentServiceId = serviceId;
   const root = $("service-detail-content");
   root.innerHTML = skeletonCards(3);
@@ -1150,105 +1146,70 @@ async function removeAppHere(app, btn) {
 
 // ---------------------------------------------------------------
 // Keep running if a server goes down (docs/app-sync-and-failover.md):
-// the owner's signed order to every server it names, and each server's
-// own role for the app.
+// one switch, the owner's signed order to every server with the app, and
+// each server's own role for it.
 // ---------------------------------------------------------------
 
 let appSync = null;
 
 async function loadAppSync(app, runsOnRows) {
-  const state = { app, candidates: [], status: [], order: { enabled: false, servers: [], issuedAt: 0 }, draft: null, loading: true, busy: false, message: "", errors: [] };
+  const servers = runsOnRows.filter((r) => r.state === "has").map((r) => r.fqdn);
+  const state = { app, servers, status: [], sw: { on: false, source: "none", blocked: null }, loading: true, busy: false, errors: [] };
   appSync = state;
   paintAppSync(state);
-  const installed = runsOnRows.filter((r) => r.state === "has").map((r) => r.fqdn);
-  let status = await fetchSyncStatus({ serviceId: app.serviceId, servers: installed });
-  const order = currentSyncOrder(status);
-  const extra = order.servers.filter((f) => !installed.includes(f));
-  if (extra.length) status = [...status, ...(await fetchSyncStatus({ serviceId: app.serviceId, servers: extra }))];
+  await refreshAppSync(state);
   if (appSync !== state || currentServiceId !== app.serviceId) return;
-  const fqdns = [...installed, ...extra];
-  state.candidates = status.filter((r) => fqdns.includes(r.fqdn)).map((r) => ({ fqdn: r.fqdn, name: r.name }));
-  state.status = status;
-  state.order = currentSyncOrder(status);
-  state.draft = initialDraft({ order: state.order, candidates: installed, served: servedFrom(currentServiceLinks?.canonicalUrl, installed) });
   state.loading = false;
   paintAppSync(state);
+}
+
+async function refreshAppSync(state) {
+  const status = await fetchSyncStatus({ serviceId: state.app.serviceId, servers: state.servers });
+  if (appSync !== state) return;
+  state.status = status;
+  state.sw = syncSwitch(status, { requested: state.app.syncRequested === true });
 }
 
 function paintAppSync(state) {
   const slot = $("sd-sync");
   if (!slot || appSync !== state) return;
   slot.innerHTML = appSyncHtml({
-    requested: state.app.syncRequested === true,
-    candidates: state.candidates,
     status: state.status,
-    order: state.order,
-    draft: state.draft,
+    sw: state.sw,
     loading: state.loading,
     companion: isCompanionProfile(),
     adminOnly: !canSignAdminOrders(),
     busy: state.busy,
-    message: state.message,
     errors: state.errors,
   });
-  slot.querySelector("[data-sync-request-go]")?.addEventListener("click", () => {
-    state.draft = { ...state.draft, on: true };
-    paintAppSync(state);
-    $("sd-sync-card")?.scrollIntoView({ block: "center" });
-  });
-  slot.querySelector("[data-sync-switch]")?.addEventListener("change", (e) => {
-    state.draft = { ...state.draft, on: e.target.checked };
-    state.message = "";
-    state.errors = [];
-    paintAppSync(state);
-  });
-  slot.querySelectorAll("[data-sync-server]").forEach((box) => {
-    box.addEventListener("change", () => {
-      const fqdn = box.getAttribute("data-sync-server");
-      const d = state.draft;
-      let servers = box.checked ? [...d.servers.filter((f) => f !== fqdn), fqdn] : d.servers.filter((f) => f !== fqdn);
-      if (servers.length > APP_SYNC_MAX_SERVERS || servers.length < 2) servers = d.servers;
-      state.draft = { ...d, servers, primary: servers.includes(d.primary) ? d.primary : servers[0] };
-      paintAppSync(state);
-    });
-  });
-  slot.querySelector("[data-sync-primary]")?.addEventListener("change", (e) => {
-    state.draft = { ...state.draft, primary: e.target.value };
-    paintAppSync(state);
-  });
-  slot.querySelector("[data-sync-apply]")?.addEventListener("click", () => void applyAppSync(state));
+  slot.querySelector("[data-sync-switch]")?.addEventListener("change", (e) => void setAppSync(state, e.target.checked));
 }
 
-async function applyAppSync(state) {
-  const next = draftOrder(state.draft, state.order);
-  if (!next || state.busy) return;
+async function setAppSync(state, enabled) {
+  if (state.busy) return;
   const session = getSession();
   if (!session?.umk) {
     state.errors = [tr("Unlock the webapp first.")];
     return paintAppSync(state);
   }
   state.busy = true;
-  state.message = "";
   state.errors = [];
   paintAppSync(state);
   let out;
   try {
-    out = await sendAppSyncOrder({ serviceId: state.app.serviceId, ...next, umk: session.umk, signWithIrk: sensitiveSigner() });
+    out = await sendAppSyncOrder({ serviceId: state.app.serviceId, enabled, servers: state.servers, umk: session.umk, signWithIrk: sensitiveSigner() });
   } catch (e) {
     state.busy = false;
     state.errors = [humanError(e)];
     return paintAppSync(state);
   }
-  const summary = resultsSummary(out.results);
-  const status = await fetchSyncStatus({ serviceId: state.app.serviceId, servers: state.candidates.map((c) => c.fqdn) });
+  await refreshAppSync(state);
   if (appSync !== state) return;
-  state.status = status;
-  state.order = currentSyncOrder(status);
-  const accepted = out.results.some((r) => r.ok);
-  if (accepted) state.draft = initialDraft({ order: state.order, candidates: state.candidates.map((c) => c.fqdn), served: state.draft.primary });
+  // A server reports the switch it last worked out (on its next round), so the owner's word shows at once.
+  const held = state.sw.on === enabled && state.sw.source === "owner" ? state.sw.blocked : null;
+  if (out.results.some((r) => r.ok)) state.sw = { on: enabled, source: "owner", blocked: held };
   state.busy = false;
-  state.message = summary.message;
-  state.errors = summary.errors;
+  state.errors = resultsSummary(out.results).errors;
   paintAppSync(state);
 }
 
@@ -1446,7 +1407,7 @@ function cooldownLabel(ms) {
 
 /** The wizard's step (docs/app-sync-and-failover.md §6a): what was typed, how the bare domain reaches the app, and
  *  the records that gives. The relay's addresses are read once per page. */
-let cdWizard = { input: "", apexMode: "relay", plan: null, message: "" };
+let cdWizard = { input: "", apexMode: "relay", plan: null, message: "", connect: null };
 let relayAddresses = null;
 
 function cdAppTarget() {
@@ -1454,8 +1415,9 @@ function cdAppTarget() {
   return appMainName(label, getSession().username, dataApex());
 }
 
-/** SET CUSTOM DOMAIN card: the domain, the records to create at its DNS host, then Add (the signed order to .com,
- *  with the 300 s cooldown), and where to buy one. */
+/** SET CUSTOM DOMAIN card: the domain, the records to create at any DNS host, then Use this domain (the signed order
+ *  to .com, with the 300 s cooldown) and, when the domain's DNS host takes Domain Connect, its one-click setup; and
+ *  where to buy one. */
 function renderCustomDomainsSection() {
   const remaining = cdCooldownRemainingMs();
   const cooling = remaining > 0;
@@ -1488,7 +1450,8 @@ function renderCdWizard(cooling = cdCooldownRemainingMs() > 0) {
     ${apexModeHtml(plan.apexMode, { relayAvailable })}
     <div class="label-tiny mt-3">${tr("Add these records at your DNS host")}</div>
     ${recordsHtml(plan)}
-    <button class="full-width mt-3" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("I've added them: use {0}", escapeHtml(plan.www))}</button>`;
+    <button class="full-width mt-3" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("Use this domain")}</button>
+    ${cdWizard.connect?.www === plan.www && cdWizard.connect.apexMode === plan.apexMode ? domainConnectHtml(cdWizard.connect) : ""}`;
 }
 
 /** 1s ticker that keeps the M:SS countdown + disabled state live,
@@ -1550,41 +1513,13 @@ function bindCdWizard() {
       void showCustomDomainRecords();
     });
   });
-  $("sd-cd-cf-preview")?.addEventListener("click", () => {
-    cloudflarePreview().catch((e) => showCloudflareError(e));
+  $("sd-cd-dc")?.addEventListener("click", (ev) => {
+    const url = ev.currentTarget.getAttribute("data-cd-dc-url");
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   });
   $("sd-cd-add")?.addEventListener("click", () => {
     submitCustomDomain().catch((e) => { console.error(e); toast(humanError(e), "err"); });
   });
-}
-
-/** Ask the owner's server what Cloudflare would change, then offer to apply exactly that. */
-async function cloudflarePreview() {
-  const plan = cdWizard.plan;
-  const token = ($("sd-cd-cf-token")?.value ?? "").trim();
-  if (!plan || !token) return;
-  const out = $("sd-cd-cf-result");
-  if (out) out.innerHTML = `<p class="faint-sm mt-2">${tr("Asking Cloudflare…")}</p>`;
-  const args = { domain: plan.domain, appTarget: cdAppTarget(), apexMode: plan.apexMode, relay: relayAddresses ?? { ipv4: [], ipv6: [] }, token };
-  const pv = await cloudflareStep(boxClient(currentPodFqdn()), "preview", args);
-  if (!out) return;
-  out.innerHTML = cloudflareDiffHtml(pv.diff);
-  $("sd-cd-cf-apply")?.addEventListener("click", async () => {
-    try {
-      await cloudflareStep(boxClient(currentPodFqdn()), "apply", { ...args, token: ($("sd-cd-cf-token")?.value ?? "").trim(), diffSha256: pv.diffSha256 });
-      const t = $("sd-cd-cf-token");
-      if (t) t.value = "";
-      out.innerHTML = `<p class="note mt-2" data-cf-done>${tr("Done: Cloudflare has the records. Now use the button below.")}</p>`;
-    } catch (e) {
-      showCloudflareError(e);
-    }
-  });
-}
-
-function showCloudflareError(e) {
-  const out = $("sd-cd-cf-result");
-  const msg = e?.body?.error ?? humanError(e);
-  if (out) out.innerHTML = `<p class="err-text mt-2">${escapeHtml(msg)}</p>`;
 }
 
 /** Plan the records for what was typed (dnsPlan, the same code every client runs) and show them. */
@@ -1696,6 +1631,12 @@ async function bindCustomDomain(fqdn) {
     // DOMAIN group surfaces it optimistically. No pending UI by
     // design; the services-list swap waits for the async confirm.
     recordCustomDomainChangeLocally();
+    // The order is in: offer the DNS host's own one-click setup when it takes Flagship's Domain Connect template.
+    const apexMode = cdWizard.plan?.apexMode ?? "forward";
+    const serviceId = currentServiceId;
+    const dc = await fetchDomainConnect({ comBase: COM_BASE, username: session.username, serviceId, apex: apexMode });
+    if (serviceId !== currentServiceId) return;
+    cdWizard.connect = dc ? { ...dc, www: fqdn, apexMode } : null;
     if (currentServiceId) await renderServiceDetail(currentServiceId);
   } catch (e) {
     toast(tr("Couldn't request custom domain: {0}", e.message ?? e), "err");

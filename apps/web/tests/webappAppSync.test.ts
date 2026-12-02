@@ -1,7 +1,9 @@
-// Keep running if a server goes down (docs/app-sync-and-failover.md) on the webapp: the flagship/app-sync/v1 order
-// against the shared vectors, signed with the sensitive-order key and sent to every server it names; each server's
-// refusal in the owner's words; each server's own status; the draft the app page edits; the section's HTML (the
-// manifest's request, the two-server floor, read-only devices); and the page and shell wiring.
+// Keep running if a server goes down (docs/app-sync-and-failover.md §2, §3, §7) on the webapp: one switch. The
+// flagship/app-sync/v1 order (no servers named) against the shared vectors, signed with the sensitive-order key and
+// sent to every server with the app; each server's refusal in the owner's words; each server's own status and the
+// switch they add up to (owner order over the app's definition, held back for the plan or a shared database); the
+// section's HTML (one switch, the rule, "turned on by the app's definition", one row per server, read-only devices);
+// and the page and shell wiring.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -69,9 +71,11 @@ function fakeBoxes(boxes: Record<string, (path: string, init: Init) => unknown>)
 
 const view = (extra: Record<string, unknown> = {}) => ({
   serviceId: "alice--notes",
-  enabled: true,
-  servers: [HOME, CABIN],
+  on: true,
+  source: "owner",
+  blocked: null,
   orderIssuedAt: NOW,
+  members: [CABIN],
   role: "standby",
   term: 1,
   primary: HOME,
@@ -104,7 +108,6 @@ describe("app-sync order — the shared vectors", () => {
     const { canonicalAppSyncBytes } = await loadSync();
     for (const r of VECTORS.refused) expect(() => canonicalAppSyncBytes(r.order), r.why).toThrow();
     const ok = VECTORS.vectors[0].order;
-    expect(() => canonicalAppSyncBytes({ ...ok, servers: Array.from({ length: 9 }, (_, i) => `s${i}.alice.flagship.services`) })).toThrow(/2 to 8/);
     expect(() => canonicalAppSyncBytes({ ...ok, issuedAt: 1.5 })).toThrow(/issuedAt/);
     expect(() => canonicalAppSyncBytes({ ...ok, enabled: "yes" })).toThrow(/enabled/);
   });
@@ -124,10 +127,10 @@ describe("app-sync order — the shared vectors", () => {
 });
 
 describe("sending the order", () => {
-  it("signs once and posts the same body to every server it names, main server first", async () => {
+  it("signs once and posts the same body, naming no server, to every server with the app", async () => {
     const s = await loadSync();
     const { calls, clientFor } = fakeBoxes({ [HOME]: () => view({ role: "primary" }), [CABIN]: () => view() });
-    const out = await s.sendAppSyncOrder({ serviceId: "alice--notes", enabled: true, servers: [HOME, CABIN], umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
+    const out = await s.sendAppSyncOrder({ serviceId: "alice--notes", enabled: true, servers: [HOME, CABIN, HOME], umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
     expect(calls.map((c) => [c.fqdn, c.path, c.init.method])).toEqual([
       [HOME, "/api/screens/app-sync/order", "POST"],
       [CABIN, "/api/screens/app-sync/order", "POST"],
@@ -137,39 +140,32 @@ describe("sending the order", () => {
     expect(body.order).toEqual(VECTORS.vectors[0].order);
     expect(body.signature).toBe(VECTORS.vectors[0].signatureHex);
     expect(out.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
-    expect(s.resultsSummary(out.results)).toEqual({ message: "Accepted by home, cabin.", errors: [] });
+    expect(s.resultsSummary(out.results)).toEqual({ errors: [] });
   });
 
-  it("turning off sends enabled:false to the same servers", async () => {
+  it("turning off sends enabled:false", async () => {
     const s = await loadSync();
-    const { calls, clientFor } = fakeBoxes({ [HOME]: () => view({ enabled: false, role: "off" }), [CABIN]: () => view({ enabled: false, role: "off" }) });
-    const next = s.draftOrder({ on: false, servers: [], primary: "" }, { enabled: true, servers: [CABIN, HOME], issuedAt: NOW });
-    expect(next).toEqual({ enabled: false, servers: [CABIN, HOME] });
-    await s.sendAppSyncOrder({ serviceId: "alice--notes", ...next, umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
-    const body = JSON.parse(calls[0]!.init.body!);
-    expect(body.order).toMatchObject({ enabled: false, servers: [CABIN, HOME] });
+    const { calls, clientFor } = fakeBoxes({ [HOME]: () => view({ on: false, role: "off" }), [CABIN]: () => view({ on: false, role: "off" }) });
+    await s.sendAppSyncOrder({ serviceId: "alice--notes", enabled: false, servers: [HOME, CABIN], umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
+    expect(JSON.parse(calls[0]!.init.body!).order).toEqual({ serviceId: "alice--notes", enabled: false, issuedAt: NOW });
     expect(calls.map((c) => c.fqdn).sort()).toEqual([CABIN, HOME].sort());
   });
 
-  it("reports each refusal in the owner's words", async () => {
+  it("a switch held back is still accepted; each refusal is in the owner's words", async () => {
     const s = await loadSync();
     const { clientFor } = fakeBoxes({
-      [HOME]: () => {
-        throw err(402, { error: "Live sync is part of Pro (one app) and Pro Max (every app).", code: "sync-plan" });
-      },
+      [HOME]: () => view({ on: false, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." }),
       [CABIN]: () => {
-        throw err(409, { error: "x", code: "sync-needs-own-database" });
+        throw err(409, { error: "a newer order is already in place" });
       },
       [VPS]: () => {
         throw err(404, { error: "not found" });
       },
     });
     const out = await s.sendAppSyncOrder({ serviceId: "alice--notes", enabled: true, servers: [HOME, CABIN, VPS, "attic.alice.flagship.services"], umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
-    expect(out.results.map((r: { error: string }) => r.error)).toEqual([s.SYNC_PLAN_REFUSED, s.SYNC_OWN_DATABASE, s.SYNC_NEEDS_UPDATE, s.SYNC_NOT_PAIRED]);
-    const sum = s.resultsSummary(out.results);
-    expect(sum.message).toBe("");
-    expect(sum.errors[0]).toBe(`home: ${s.SYNC_PLAN_REFUSED}`);
-    expect(s.syncRefusalMessage(err(409, { error: "a newer order is already in place" }))).toBe("a newer order is already in place");
+    expect(out.results[0]).toMatchObject({ ok: true, view: { on: false, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." } });
+    expect(out.results.slice(1).map((r: { error: string }) => r.error)).toEqual(["a newer order is already in place", s.SYNC_NEEDS_UPDATE, s.SYNC_NOT_PAIRED]);
+    expect(s.resultsSummary(out.results).errors[0]).toBe("cabin: a newer order is already in place");
   });
 
   it("refuses to sign while the webapp is locked", async () => {
@@ -178,7 +174,7 @@ describe("sending the order", () => {
   });
 });
 
-describe("each server's own status", () => {
+describe("each server's own status and the switch", () => {
   it("reads each server's view; not synced is off, a missing route needs an update, no session is unknown", async () => {
     const s = await loadSync();
     const { calls, clientFor } = fakeBoxes({
@@ -192,131 +188,117 @@ describe("each server's own status", () => {
     });
     const rows = await s.fetchSyncStatus({ serviceId: "alice--notes", servers: [HOME, CABIN, VPS, "attic.alice.flagship.services"], clientFor, hasSession: (f: string) => f !== "attic.alice.flagship.services" });
     expect(rows.map((r: { state: string }) => r.state)).toEqual(["synced", "off", "needs-update", "unknown"]);
+    expect(rows[0].view).toMatchObject({ on: true, source: "owner", members: [CABIN], role: "primary" });
     expect(calls[0]!.path).toBe("/api/screens/app-sync/status/alice--notes");
     expect(calls.some((c) => c.fqdn === "attic.alice.flagship.services")).toBe(false);
   });
 
-  it("the order in force is the newest any server holds", async () => {
+  it("the owner's newest order decides, also over the app's definition", async () => {
     const s = await loadSync();
     const rows = [
-      { fqdn: HOME, state: "synced", view: view({ orderIssuedAt: 1, servers: [HOME, CABIN] }) },
-      { fqdn: CABIN, state: "synced", view: view({ orderIssuedAt: 2, servers: [CABIN, HOME], enabled: false }) },
-      { fqdn: VPS, state: "unknown", view: null },
+      { fqdn: HOME, state: "synced", view: s.readView(view({ orderIssuedAt: 1, on: true })) },
+      { fqdn: CABIN, state: "synced", view: s.readView(view({ orderIssuedAt: 2, on: false, role: "off" })) },
+      { fqdn: VPS, state: "synced", view: s.readView(view({ source: "app", orderIssuedAt: null })) },
     ];
-    expect(s.currentSyncOrder(rows)).toEqual({ enabled: false, servers: [CABIN, HOME], issuedAt: 2 });
-    expect(s.currentSyncOrder([])).toEqual({ enabled: false, servers: [], issuedAt: 0 });
+    expect(s.syncSwitch(rows)).toEqual({ on: false, source: "owner", blocked: null });
   });
 
-  it("labels each role: Serving, Live copy, Copying…, Handing over…", async () => {
+  it("with no owner order the app's definition turns it on; held back still reads on, with why", async () => {
     const s = await loadSync();
-    const label = (v: Record<string, unknown>) => s.syncRoleLabel({ state: "synced", view: v }).label;
-    expect(label(view({ role: "primary" }))).toBe("Serving");
-    expect(label(view({ role: "standby", cloned: true }))).toBe("Live copy");
-    expect(label(view({ role: "standby", cloned: false }))).toBe("Copying…");
-    expect(label(view({ role: "cloning" }))).toBe("Copying…");
-    expect(label(view({ role: "demoting" }))).toBe("Handing over…");
-    expect(label(view({ enabled: false, role: "off" }))).toBe("Off");
+    const app = [{ fqdn: HOME, state: "synced", view: s.readView(view({ source: "app", orderIssuedAt: null })) }];
+    expect(s.syncSwitch(app)).toEqual({ on: true, source: "app", blocked: null });
+    const held = [{ fqdn: HOME, state: "synced", view: s.readView(view({ on: false, source: "owner", blocked: "x" })) }];
+    expect(s.syncSwitch(held)).toEqual({ on: true, source: "owner", blocked: "x" });
+    expect(s.syncSwitch([{ fqdn: HOME, state: "off", view: null }], { requested: false })).toEqual({ on: false, source: "none", blocked: null });
+    // No server answered: the app summary's syncRequested stands in for the definition.
+    expect(s.syncSwitch([{ fqdn: HOME, state: "unknown", view: null }], { requested: true })).toEqual({ on: true, source: "app", blocked: null });
+  });
+
+  it("shows the box's held-back sentences in the owner's words", async () => {
+    const s = await loadSync();
+    expect(s.blockedMessage("Live sync is part of Pro (one app) and Pro Max (every app).")).toBe(s.SYNC_PLAN_REFUSED);
+    expect(s.blockedMessage("This app keeps its data in the server's shared database: give it its own database first.")).toBe(s.SYNC_OWN_DATABASE);
+    expect(s.blockedMessage("something new")).toBe("something new");
+    expect(s.blockedMessage(null)).toBe("");
+  });
+
+  it("labels each server: Master, Live copy, Copying…, Off", async () => {
+    const s = await loadSync();
+    const label = (v: Record<string, unknown>) => s.syncRoleLabel({ state: "synced", view: s.readView(view(v)) }).label;
+    expect(label({ role: "primary" })).toBe("Master");
+    expect(label({ role: "standby", cloned: true })).toBe("Live copy");
+    expect(label({ role: "standby", cloned: false })).toBe("Copying…");
+    expect(label({ role: "cloning" })).toBe("Copying…");
+    expect(label({ role: "demoting" })).toBe("Copying…");
+    expect(label({ on: false, role: "off" })).toBe("Off");
+    expect(s.syncRoleLabel({ state: "off", view: null }).label).toBe("Off");
     expect(s.syncRoleLabel({ state: "unknown", view: null }).label).toBe("Can't reach");
     expect(s.syncRoleLabel({ state: "needs-update", view: null }).label).toBe("Needs an update");
   });
 });
 
-describe("the draft the page edits", () => {
-  it("the main server is the one serving the app now (its canonical address), else the current one", async () => {
-    const s = await loadSync();
-    expect(s.servedFrom(`https://notes.${CABIN}`, [HOME, CABIN], HOME)).toBe(CABIN);
-    expect(s.servedFrom(`https://notes.${VPS}`, [HOME, CABIN], CABIN)).toBe(CABIN);
-    expect(s.servedFrom(null, [HOME, CABIN], "elsewhere.alice.flagship.services")).toBe(HOME);
-  });
-
-  it("starts from the order in force, else every server the app is on with the serving one first", async () => {
-    const s = await loadSync();
-    const off = { enabled: false, servers: [], issuedAt: 0 };
-    expect(s.initialDraft({ order: off, candidates: [HOME, CABIN, VPS], served: CABIN })).toEqual({ on: false, servers: [CABIN, HOME, VPS], primary: CABIN });
-    const on = { enabled: true, servers: [VPS, HOME], issuedAt: NOW };
-    expect(s.initialDraft({ order: on, candidates: [HOME, CABIN, VPS], served: CABIN })).toEqual({ on: true, servers: [VPS, HOME], primary: VPS });
-  });
-
-  it("sends only a change, with the main server first", async () => {
-    const s = await loadSync();
-    const off = { enabled: false, servers: [], issuedAt: 0 };
-    expect(s.draftOrder({ on: true, servers: [HOME, CABIN], primary: CABIN }, off)).toEqual({ enabled: true, servers: [CABIN, HOME] });
-    expect(s.draftOrder({ on: true, servers: [HOME], primary: HOME }, off)).toBeNull();
-    expect(s.draftOrder({ on: false, servers: [HOME, CABIN], primary: HOME }, off)).toBeNull();
-    const on = { enabled: true, servers: [HOME, CABIN], issuedAt: NOW };
-    expect(s.draftOrder({ on: true, servers: [HOME, CABIN], primary: HOME }, on)).toBeNull();
-    expect(s.draftOrder({ on: true, servers: [HOME, CABIN, VPS], primary: HOME }, on)).toEqual({ enabled: true, servers: [HOME, CABIN, VPS] });
-  });
-});
-
 describe("the section", () => {
-  const candidates = [
-    { fqdn: HOME, name: "home" },
-    { fqdn: CABIN, name: "cabin" },
-  ];
-
-  it("an app that asks for it gets the prompt, which leads to the switch", async () => {
+  const rowsOn = async () => {
     const s = await loadSync();
-    const order = { enabled: false, servers: [], issuedAt: 0 };
-    const draft = s.initialDraft({ order, candidates: [HOME, CABIN], served: HOME });
-    const html = s.appSyncHtml({ requested: true, candidates, order, draft });
-    expect(html).toContain(s.SYNC_REQUEST_TITLE);
-    expect(html).toContain("data-sync-request-go");
-    expect(html).toContain("data-sync-switch");
-    expect(html).toContain(s.SYNC_PLAN_LINE);
-    expect(s.appSyncHtml({ requested: false, candidates, order, draft })).not.toContain(s.SYNC_REQUEST_TITLE);
-    expect(s.appSyncHtml({ requested: true, candidates, order: { enabled: true, servers: [HOME, CABIN], issuedAt: 1 }, draft: { ...draft, on: true } })).not.toContain(s.SYNC_REQUEST_TITLE);
-  });
-
-  it("switched on: the servers, the main server and Turn on", async () => {
-    const s = await loadSync();
-    const order = { enabled: false, servers: [], issuedAt: 0 };
-    const html = s.appSyncHtml({ candidates, order, draft: { on: true, servers: [HOME, CABIN], primary: HOME } });
-    expect(html).toContain(`data-sync-server="${HOME}"`);
-    expect(html).toContain(`data-sync-server="${CABIN}"`);
-    expect(html).toContain("data-sync-primary");
-    expect(html).toContain(">Turn on<");
-    expect(html).toContain(s.SYNC_MIRROR_NOTE);
-  });
-
-  it("on: each server's role, its last problem, and Turn off once switched off", async () => {
-    const s = await loadSync();
-    const order = { enabled: true, servers: [HOME, CABIN], issuedAt: NOW };
-    const status = [
-      { fqdn: HOME, name: "home", state: "synced", view: view({ role: "primary" }) },
-      { fqdn: CABIN, name: "cabin", state: "synced", view: view({ cloned: false, lastError: "the primary refused pairing (409)" }) },
+    return [
+      { fqdn: HOME, name: "home", state: "synced", view: s.readView(view({ role: "primary" })) },
+      { fqdn: CABIN, name: "cabin", state: "synced", view: s.readView(view({ cloned: false, lastError: "the primary refused pairing (409)" })) },
     ];
-    const html = s.appSyncHtml({ candidates, status, order, draft: { on: true, servers: [HOME, CABIN], primary: HOME } });
-    expect(html).toContain(">Serving<");
+  };
+
+  it("one switch with the rule under it; no server or main-server picker", async () => {
+    const s = await loadSync();
+    const html = s.appSyncHtml({ status: [], sw: { on: false, source: "none", blocked: null } });
+    expect(html).toContain("data-sync-switch");
+    expect(html).toContain(s.SYNC_SWITCH);
+    expect(html).toContain(s.SYNC_RULE);
+    expect(html).toContain(s.SYNC_PLAN_LINE);
+    expect(html).not.toMatch(/data-sync-switch[^>]*checked/);
+    for (const gone of ["data-sync-server=", "data-sync-primary", "data-sync-apply", "data-sync-request-go", "<select"]) expect(html).not.toContain(gone);
+  });
+
+  it("on: one row per server with its role and last problem", async () => {
+    const s = await loadSync();
+    const status = await rowsOn();
+    const html = s.appSyncHtml({ status, sw: s.syncSwitch(status) });
+    expect(html).toMatch(/data-sync-switch[^>]*checked/);
+    expect(html).toContain(`data-sync-row="${HOME}"`);
+    expect(html).toContain(`data-sync-row="${CABIN}"`);
+    expect(html).toContain(">Master<");
     expect(html).toContain(">Copying…<");
     expect(html).toContain("Last problem: the primary refused pairing (409)");
-    expect(html).not.toContain("data-sync-apply");
-    const off = s.appSyncHtml({ candidates, status, order, draft: { on: false, servers: [HOME, CABIN], primary: HOME } });
-    expect(off).toContain(">Turn off<");
+    expect(html).toContain(s.SYNC_MIRROR_NOTE);
+    expect(html).not.toContain("data-sync-from-app");
   });
 
-  it("needs two servers, and only an admin device changes it", async () => {
+  it("turned on by the app's definition, held back with why, and the one-server hint", async () => {
     const s = await loadSync();
-    const order = { enabled: false, servers: [], issuedAt: 0 };
-    const one = s.appSyncHtml({ requested: true, candidates: [candidates[0]], order, draft: { on: false, servers: [HOME], primary: HOME } });
-    expect(one).toContain(s.SYNC_NEEDS_TWO);
-    expect(one).toMatch(/data-sync-switch[^>]*disabled/);
-    expect(one).not.toContain("data-sync-request-go");
-    const admin = s.appSyncHtml({ candidates, order, draft: { on: true, servers: [HOME, CABIN], primary: HOME }, adminOnly: true });
+    const one = [{ fqdn: HOME, name: "home", state: "synced", view: s.readView(view({ source: "app", on: false, orderIssuedAt: null, blocked: "This app keeps its data in the server's shared database: give it its own database first." })) }];
+    const html = s.appSyncHtml({ status: one, sw: s.syncSwitch(one) });
+    expect(html).toContain(s.SYNC_FROM_APP);
+    expect(html).toContain(s.SYNC_OWN_DATABASE);
+    expect(html).toContain(s.SYNC_NEEDS_TWO);
+    expect(html).toMatch(/data-sync-switch[^>]*checked/);
+  });
+
+  it("only an admin device changes it", async () => {
+    const s = await loadSync();
+    const status = await rowsOn();
+    const admin = s.appSyncHtml({ status, sw: s.syncSwitch(status), adminOnly: true });
     expect(admin).toContain(s.SYNC_ADMIN_ONLY);
-    expect(admin).not.toContain("data-sync-apply");
     expect(admin).toMatch(/data-sync-switch[^>]*disabled/);
-    expect(s.appSyncHtml({ candidates, order, draft: { on: false, servers: [], primary: "" }, companion: true })).toContain(s.SYNC_COMPANION);
+    expect(s.appSyncHtml({ status, sw: s.syncSwitch(status), companion: true })).toContain(s.SYNC_COMPANION);
   });
 });
 
 describe("the app page and the shell", () => {
-  it("the app page loads the section after Runs on and signs with sensitiveSigner", () => {
+  it("the app page loads the section after Runs on, sends to every server with the app, and signs with sensitiveSigner", () => {
     const page = source("views/service-detail.js");
     expect(page).toContain('<div id="sd-sync"></div>');
     expect(page).toContain("void loadAppSync(app, state.rows);");
-    expect(page).toContain("requested: state.app.syncRequested === true");
-    expect(page).toMatch(/sendAppSyncOrder\(\{[^}]*signWithIrk: sensitiveSigner\(\)/);
+    expect(page).toContain('runsOnRows.filter((r) => r.state === "has")');
+    expect(page).toContain("syncSwitch(status, { requested: state.app.syncRequested === true })");
+    expect(page).toMatch(/sendAppSyncOrder\(\{[^}]*servers: state\.servers[^}]*signWithIrk: sensitiveSigner\(\)/);
   });
 
   it("the shell precaches the lib at v298", () => {
