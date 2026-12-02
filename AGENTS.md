@@ -284,6 +284,11 @@ Open after 0.4 (journal resume point and 2026-11-21/23 entries):
   `gym-refresh.sh`); the separate Flagship Gym iOS app was ported from `gym-0.4` onto `gym` (2026-11-30;
   the CA lease pin empty, the release pin the gym's own key), so `gym-0.4` can be retired. Left: the Mac's checkouts and worktrees on `main`.
 - 0.5 scope: `docs/release-0.5-list.md`.
+- 0.5 work on `chromebook/sync-0.5` (Chromebook, 2026-12-01, off `release/0.5`, not merged): live app sync and
+  failover, custom domains that follow the app with DNS automation, boot unlock over OHTTP (falls back direct, owner
+  told), Business 3-seat floor, Vault buckets. Clients: `chromebook/webapp-0.5`, `chromebook/android-0.5`,
+  `mac/ios-sync-0.5`. Numbering held by the Chromebook: webapp shell v296+ (v295 is main's hotfix), D1 0174+.
+  Infrastructure left for the owner: `node scripts/infra-05-check.mjs` (three R2 access keys).
 - 2026-11-24, low-order Ed25519 keys (external report, Low), phase 1 live: `8fd77a2b7`, `.com` deployed with webapp
   shell **v258** (signed). `edSync` refuses small-order and non-canonical keys before any verify, `.com` refuses them
   at intake (400 `bad-public-key`), the box refuses them as a share member key (needs the next endorsed box release).
