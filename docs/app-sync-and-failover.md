@@ -1,0 +1,108 @@
+# Live app sync and failover (0.5)
+
+Owner decisions of 2026-12-01: an app can keep a **hot standby** of its data on the account's other servers, by
+Postgres streaming replication (it must survive schema changes and an AI builder's rough operations), with the files
+folder mirrored; the app's main Flagship name moves to a standby when the main server goes down. Custom domains fail
+over through the relay (a CNAME to the app's main Flagship name); `x.fshp.app` names stay fixed to one server and app
+and are never re-pointed. A bare domain redirects to `www`. Plans: live sync for 1 app on Pro, unlimited from Pro Max;
+custom-domain failover for the domains the plan includes. Buying a domain links out to a registrar; reselling is later
+(Business, after legal review).
+
+## 1. What exists and what is new
+
+- **Exists:** an app's main name `<app>.<user>.<apex>` is held by one server at a time: gossip elects the app's
+  leader (first live server in the owner's server order that runs the app, `cloudGossip.ts`), the leader claims the
+  relay slot and the others release it (`gossip/routeClaimer.ts`); when the holder's tunnel drops, the relay hands the
+  slot to a waiting candidate at once, and gossip re-elects within about two minutes. App copies (`appCopy/`) are
+  one-time snapshots. Each app's Postgres can live in its own instance (`dataLayer/dedicated.ts`).
+- **New:** a per-app sync order; on the main server the app's database in a dedicated instance that streams its
+  write-ahead log to a standby instance on each other server; the files folder mirrored; a fenced promotion when the
+  main name moves; custom domains routed to the main name, with their certificate on every server; apex redirect;
+  DNS set up from the user's device.
+
+## 2. Roles and fencing
+
+- **Primary:** the server that holds the app's relay slot (the relay is the single arbiter, so two servers can never
+  both serve the name). Only the primary runs the app container and accepts writes.
+- **Standby:** every other server named in the sync order. It runs a read-only hot standby Postgres (`standby.signal`)
+  fed by streaming replication, mirrors the files folder, and keeps the app container stopped.
+- **Term:** a counter in `<dataDir>/data/app-sync/<appKey>/state.json`. A standby that becomes the app's leader and
+  wins the slot promotes (`pg_promote()`), raises the term to (highest term it has seen + 1), and starts the app.
+- **Fencing:** a server that sees a peer at a higher term (status probe, or the peer refusing its stream) is no longer
+  primary: it stops the app, drops its slot claim, moves its old data aside (`pre-demote-<term>`, kept 7 days, so a
+  write made in the last seconds before the switch can still be recovered by hand) and re-clones as a standby. The old
+  primary never rejoins as primary with diverged data.
+- **What a takeover loses:** what the standby had not yet received, normally under a second of writes; the status
+  shows the lag.
+
+## 3. The order
+
+`flagship/app-sync/v1|<account>|<serviceRef>|<on|off>|<servers, comma list, primary first>|<issuedAt>`, signed by the
+account's admin root (hybrid under strict, like the other server orders), sent by the owner's device to each named
+server (`POST /api/screens/app-sync/order`). The first server is the preferred primary; the live primary is always the
+slot holder. `off` stops replication and keeps every copy as an independent snapshot (as app copies are today).
+
+**AI builders:** a manifest may say `"data": { "sync": "standby" }`. The box then shows the owner a request ("This app
+asks to keep a live copy on your other servers") the owner approves with the order; an AI never signs one. The system
+prompt chapter tells the builder what sync means (single writer, the primary; standbys read-only and stopped).
+
+**Plan:** the primary checks the CA-signed plan attestation (`PlanCheck`): Pro (`hobby`) 1 synced app, Pro Max
+(`maker`) and Business unlimited, Free none. A plan that lapses stops new syncs; running ones keep replicating for the
+plan's 30-day grace, then stop (copies stay as snapshots). An unknown plan never stops a running sync.
+
+## 4. Replication
+
+- **Instance:** turning sync on moves the app's database into a dedicated instance on the primary
+  (`pg_dump`/`pg_restore`, app paused for the copy) if it is not one already. Settings added for sync:
+  `wal_level=replica`, `max_wal_senders=4`, `max_replication_slots=4`, `hot_standby=on`, `wal_keep_size=64MB`,
+  `max_slot_wal_keep_size` = a quarter of the instance's disk (a standby offline longer than that re-clones), and a
+  replication role per standby (`flagship_repl_<standbyKey>`, SCRAM password made by the primary).
+- **Transport:** the standby opens `wss://<primary server>/api/app-sync/stream/<appKey>`, signed with its server key
+  (checked against `.com`'s server directory, as app copies are) and MACed under the account's CGK (same account). The
+  primary bridges the socket to its instance's replication port; the standby bridges a local loopback port to the
+  socket and points `primary_conninfo` at it. The socket rides the relay, LAN-direct or a direct address like every
+  box-to-box call, so it works behind home routers.
+- **First copy and re-clone:** `pg_basebackup -R -X stream -S <slot>` through the same tunnel into a fresh quota image;
+  the standby starts once it completes.
+- **Schema changes and rough operations:** physical replication replays the log byte for byte, so every DDL, `DROP`,
+  `TRUNCATE`, extension and bulk load reaches the standby; both sides run the same pinned image, so extension binaries
+  match. A mirror copies mistakes too: backups and the Vault are the protection against a bad change, and the app says
+  so.
+- **Health:** the primary reads `pg_stat_replication` (sent, flushed, replayed LSN, replay lag); the standby
+  `pg_last_wal_replay_lsn()` and receipt time. A slot past its cap is dropped and the standby re-clones.
+
+## 5. Files folder
+
+The primary serves a manifest of its files folder (`path`, size, SHA-256, mtime; computed incrementally) at
+`GET /api/app-sync/files/<appKey>/manifest`, and blobs at `.../blob?path=`; same signature and MAC as the stream. A
+standby polls every 30 seconds, fetches what changed, deletes what was removed, and writes atomically into its own
+files volume. Files lag the database by up to that interval.
+
+## 6. Custom domains
+
+- **Routing:** `.com`'s redirection for a verified custom domain targets the app's main name `<label>.<user>.<apex>`
+  (the relay slot), not the account's first server, so the domain follows the primary.
+- **DNS the user sets:** `www.<domain>` CNAME `<label>.<user>.<apex>`; the bare domain either the registrar's URL
+  forwarding to `https://www.<domain>`, or A/AAAA to the relay's published addresses (`GET /api/services/endpoints`),
+  where the primary answers with a redirect to `www`.
+- **Certificates:** the primary issues for `www.<domain>` and `<domain>` (TLS-ALPN-01 through the relay passthrough)
+  and hands the certificate to each standby over the sync channel, so a promoted standby serves at once.
+- **Setting the records:** the app can create them itself with a DNS API token the user pastes on their device
+  (Cloudflare first; the token stays on the device and goes only to the DNS host's API, never to `.com`), or shows the
+  exact records to copy. "Buy a domain" links out to registrars.
+
+## 7. Status and surfaces
+
+`GET /api/screens/app-sync/status/<serviceId>`: role, term, standbys with lag and last contact, files sync time,
+plan gate. The app page shows "Live copy on: home (main), cabin (standby, 0.3 s behind)", the toggle with the server
+list, and the plan line. Activity records promotions and demotions; a push tells the owner when a standby took over.
+
+## 8. Work and order
+
+1. Protocol: the order and its vectors (TS, Swift, Kotlin, webapp).
+2. Box: dedicated-instance settings, the stream tunnel, base backup, promotion and fencing, files mirror, status,
+   plan gate, manifest request. Tests against real Postgres in containers.
+3. `.com` and box: custom-domain routing to the main name, certificate issuance and hand-off, apex redirect.
+4. Clients: the sync toggle and status, the custom-domain wizard with DNS automation, all strings in 7 languages.
+5. Gym group `sync-failover` (two boxes, kill the primary, check the standby serves the same data and the domain).
+6. Docs: plans table, release notes, AGENTS.md.
