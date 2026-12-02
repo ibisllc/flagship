@@ -316,6 +316,15 @@ public protocol ScreensClient: Sendable {
     /// each has got.
     func serviceCopies() async throws -> AppCopiesResponse
 
+    // Live app sync (docs/app-sync-and-failover.md §3, §7).
+    /// `POST /api/screens/app-sync/order`: the owner's signed
+    /// `flagship/app-sync/v1` order, sent to every server it names. 200 is
+    /// this server's view; 402 `sync-plan`, 409 `sync-needs-own-database`.
+    func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView
+    /// `GET /api/screens/app-sync/status/<serviceId>`: this server's own state
+    /// of the app; 404 "not synced" when it holds no order for it.
+    func appSyncStatus(serviceId: String) async throws -> AppSyncView
+
     // P9 — peer-backup management.
     // "Backup/clone server": a sealed archive of every app, downloaded in
     // chunks; and the import of one onto this box.
@@ -767,6 +776,12 @@ public extension ScreensClient {
     }
     func serviceCopies() async throws -> AppCopiesResponse {
         throw ScreensClientError.notImplemented("app copy")
+    }
+    func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView {
+        throw ScreensClientError.notImplemented("app sync")
+    }
+    func appSyncStatus(serviceId: String) async throws -> AppSyncView {
+        throw ScreensClientError.notImplemented("app sync")
     }
     func serverArchiveStart(_ req: ServerArchiveStartRequest) async throws {
         throw ScreensClientError.notImplemented("server backup")

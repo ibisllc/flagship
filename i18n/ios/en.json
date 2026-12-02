@@ -18470,5 +18470,286 @@
   "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": {
     "en": "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SecretRequestsScreen.swift"
+  },
+  "This request isn't for Cloudflare's API.": {
+    "en": "This request isn't for Cloudflare's API.",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/DnsCloudflare.swift:41"
+  },
+  "HTTP %@": {
+    "en": "HTTP %@",
+    "ctx": "apps/mobile/shared/Sources/FlagshipCore/DnsCloudflare.swift:122"
+  },
+  "mydomain.com": {
+    "en": "mydomain.com",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:20"
+  },
+  "Show records": {
+    "en": "Show records",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:21"
+  },
+  "Custom domains come with Pro (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": {
+    "en": "Custom domains come with Pro (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:22"
+  },
+  "Add these records at your DNS host": {
+    "en": "Add these records at your DNS host",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:23"
+  },
+  "The domain without www": {
+    "en": "The domain without www",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:24"
+  },
+  "Point it at Flagship (A and AAAA records)": {
+    "en": "Point it at Flagship (A and AAAA records)",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:25"
+  },
+  "My registrar forwards it to the www address": {
+    "en": "My registrar forwards it to the www address",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:26"
+  },
+  "Copy all records": {
+    "en": "Copy all records",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:27"
+  },
+  "Using Cloudflare? This phone can add these records for you. Paste an API token that can edit DNS for this domain: it goes to Cloudflare only, never to Flagship, and is forgotten when you leave this page.": {
+    "en": "Using Cloudflare? This phone can add these records for you. Paste an API token that can edit DNS for this domain: it goes to Cloudflare only, never to Flagship, and is forgotten when you leave this page.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:28"
+  },
+  "Create a token": {
+    "en": "Create a token",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:29"
+  },
+  "Cloudflare API token": {
+    "en": "Cloudflare API token",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:30"
+  },
+  "Show what will change": {
+    "en": "Show what will change",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:31"
+  },
+  "Asking Cloudflare…": {
+    "en": "Asking Cloudflare…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:32"
+  },
+  "Make these changes": {
+    "en": "Make these changes",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:33"
+  },
+  "Nothing to change: the records are already there.": {
+    "en": "Nothing to change: the records are already there.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:34"
+  },
+  "Done: Cloudflare has the records. Now tap the button below.": {
+    "en": "Done: Cloudflare has the records. Now tap the button below.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:35"
+  },
+  "The records at Cloudflare changed since you looked. Check the new list.": {
+    "en": "The records at Cloudflare changed since you looked. Check the new list.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:36"
+  },
+  "This token can't see that domain at Cloudflare. Check that the domain is in your Cloudflare account and the token covers it.": {
+    "en": "This token can't see that domain at Cloudflare. Check that the domain is in your Cloudflare account and the token covers it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:37"
+  },
+  "Buy a domain": {
+    "en": "Buy a domain",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:38"
+  },
+  "No domain yet? Buy one from a registrar, then come back here. Flagship doesn't sell domains.": {
+    "en": "No domain yet? Buy one from a registrar, then come back here. Flagship doesn't sell domains.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:39"
+  },
+  "I've added them: use %@": {
+    "en": "I've added them: use %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:41"
+  },
+  "At your registrar, forward %@ to https://%@.": {
+    "en": "At your registrar, forward %@ to https://%@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:43"
+  },
+  "Visitors to %@ are sent on to %@.": {
+    "en": "Visitors to %@ are sent on to %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:46"
+  },
+  "@ means %@ itself. Some DNS hosts want the full name instead.": {
+    "en": "@ means %@ itself. Some DNS hosts want the full name instead.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:49"
+  },
+  "If %@ has CAA records, also add CAA %@ at %@.": {
+    "en": "If %@ has CAA records, also add CAA %@ at %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:52"
+  },
+  "Will add: %@": {
+    "en": "Will add: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:54"
+  },
+  "Will change: %@": {
+    "en": "Will change: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:55"
+  },
+  "Fix this first (Flagship never overwrites it): %@": {
+    "en": "Fix this first (Flagship never overwrites it): %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:57"
+  },
+  "Cloudflare said: %@": {
+    "en": "Cloudflare said: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:59"
+  },
+  "That isn't a domain name. Type it like mydomain.com.": {
+    "en": "That isn't a domain name. Type it like mydomain.com.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:65"
+  },
+  "Type the domain without www, like mydomain.com.": {
+    "en": "Type the domain without www, like mydomain.com.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:66"
+  },
+  "That's a public suffix, not a domain of your own. Type the whole domain, like mydomain.co.uk.": {
+    "en": "That's a public suffix, not a domain of your own. Type the whole domain, like mydomain.co.uk.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:67"
+  },
+  "That's one of Flagship's own domains. Use a domain you own.": {
+    "en": "That's one of Flagship's own domains. Use a domain you own.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:68"
+  },
+  "This app has no address to point the domain at yet. Try again in a moment.": {
+    "en": "This app has no address to point the domain at yet. Try again in a moment.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:69"
+  },
+  "Flagship's addresses couldn't be read. Choose forwarding at your registrar, or try again later.": {
+    "en": "Flagship's addresses couldn't be read. Choose forwarding at your registrar, or try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:71"
+  },
+  "Fix the records listed above first.": {
+    "en": "Fix the records listed above first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:79"
+  },
+  "Couldn't reach Cloudflare. Check your connection and try again.": {
+    "en": "Couldn't reach Cloudflare. Check your connection and try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift:83"
+  },
+  "Live copy on %@": {
+    "en": "Live copy on %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AppSyncViews.swift:125"
+  },
+  "No live copy on %@": {
+    "en": "No live copy on %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AppSyncViews.swift:125"
+  },
+  "Keep running if a server goes down": {
+    "en": "Keep running if a server goes down",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:15"
+  },
+  "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.": {
+    "en": "Your other servers keep a live copy of this app's data. If the server it runs on goes down, another one takes over and the app's address follows it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:16"
+  },
+  "Keep a live copy on my other servers": {
+    "en": "Keep a live copy on my other servers",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:17"
+  },
+  "This app asks to keep running if a server goes down": {
+    "en": "This app asks to keep running if a server goes down",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:18"
+  },
+  "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.": {
+    "en": "Its builder asked for a live copy of its data on your other servers. Nothing is copied until you turn it on.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:19"
+  },
+  "Put this app on at least two servers first: tick them under Runs on.": {
+    "en": "Put this app on at least two servers first: tick them under Runs on.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:21"
+  },
+  "Only an admin device can change this.": {
+    "en": "Only an admin device can change this.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:22"
+  },
+  "Main server": {
+    "en": "Main server",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:23"
+  },
+  "Live sync is part of Pro (one app) and Pro Max (every app).": {
+    "en": "Live sync is part of Pro (one app) and Pro Max (every app).",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:24"
+  },
+  "This app keeps its data in the server's shared database. Give it its own database first.": {
+    "en": "This app keeps its data in the server's shared database. Give it its own database first.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:25"
+  },
+  "This server needs an update for live sync.": {
+    "en": "This server needs an update for live sync.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:26"
+  },
+  "This device isn't paired with that server.": {
+    "en": "This device isn't paired with that server.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:27"
+  },
+  "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.": {
+    "en": "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:28"
+  },
+  "A newer change is already in place. Reload the page and try again.": {
+    "en": "A newer change is already in place. Reload the page and try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:30"
+  },
+  "Checking your servers…": {
+    "en": "Checking your servers…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:31"
+  },
+  "Your Pro plan covers live sync for one app.": {
+    "en": "Your Pro plan covers live sync for one app.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:40"
+  },
+  "Your plan covers live sync for every app.": {
+    "en": "Your plan covers live sync for every app.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:41"
+  },
+  "Live sync is part of Pro (one app) and Pro Max (every app). Your plan doesn't include it.": {
+    "en": "Live sync is part of Pro (one app) and Pro Max (every app). Your plan doesn't include it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:42"
+  },
+  "Part of Pro (one app) and Pro Max (every app).": {
+    "en": "Part of Pro (one app) and Pro Max (every app).",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:43"
+  },
+  "Accepted by %@.": {
+    "en": "Accepted by %@.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:48"
+  },
+  "%@: %@": {
+    "en": "%@: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:52",
+    "translatable": false
+  },
+  "Last problem: %@": {
+    "en": "Last problem: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:56"
+  },
+  "Keep %@ running if a server goes down": {
+    "en": "Keep %@ running if a server goes down",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:60"
+  },
+  "Stop the live copies of %@": {
+    "en": "Stop the live copies of %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:61"
+  },
+  "Couldn't make the order: pick between 2 and 8 servers.": {
+    "en": "Couldn't make the order: pick between 2 and 8 servers.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:109"
+  },
+  "Couldn't sign the order: %@": {
+    "en": "Couldn't sign the order: %@",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:115"
+  },
+  "Serving": {
+    "en": "Serving",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:253"
+  },
+  "Live copy": {
+    "en": "Live copy",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:254"
+  },
+  "Handing over…": {
+    "en": "Handing over…",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:256"
   }
 }

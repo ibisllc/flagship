@@ -659,6 +659,12 @@ public final class LiveScreensClient: ScreensClient, @unchecked Sendable {
     public func serviceCopies() async throws -> AppCopiesResponse {
         try await request("/api/screens/services/copies")
     }
+    public func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView {
+        try await request("/api/screens/app-sync/order", method: "POST", body: try JSONEncoder().encode(req), timeout: 30)
+    }
+    public func appSyncStatus(serviceId: String) async throws -> AppSyncView {
+        try await request("/api/screens/app-sync/status/\(esc(serviceId))")
+    }
     public func serverArchiveStart(_ req: ServerArchiveStartRequest) async throws {
         _ = try await requestData("/api/screens/server-archive/start", method: "POST", body: try JSONEncoder().encode(req), timeout: 30)
     }

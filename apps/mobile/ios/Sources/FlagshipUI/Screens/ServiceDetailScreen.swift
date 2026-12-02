@@ -94,6 +94,7 @@ public struct ServiceDetailScreen: View {
                     if let repo = d.syncRepo, canApproveEgress { syncRow(repo: repo, c: c) }
                     if let from = d.adaptedFrom { adapterReportRow(repo: from.repo, c: c) }
                     if let runsOn = vm.runsOn { RunsOnSection(controller: runsOn) }
+                    if let appSync = vm.appSync { AppSyncSection(controller: appSync) }
                     webDomains(d: d, c: c)
                     browserTabsRow(d: d, c: c)
                     accessRow(c: c)
@@ -228,6 +229,7 @@ public struct ServiceDetailScreen: View {
             }
 
             setCustomDomainSection(c: c)
+                .task(id: currentDisplayLabel ?? "") { vm.setDomainTarget(label: currentDisplayLabel ?? "") }
             if let user = username {
                 DirectLinkShareGroup(username: user, slug: d.app.slug, creator: d.app.creator, relayUrl: vm.appLinks.value?.canonicalUrl ?? "https://\(Endpoints.serverFqdn(server: d.app.urlLabel, user: user))")
             }
@@ -454,30 +456,9 @@ public struct ServiceDetailScreen: View {
                                 .monospacedDigit()
                         }
                     }
-                    // Inline input (not FSField) so there's no empty
-                    // label row reserving height — that's what made the
-                    // Add button sit a few px above the box. Both are
-                    // h=40 and center-aligned, so they line up exactly.
-                    HStack(alignment: .center, spacing: FS.space.s2) {
-                        TextField("www.mydomain.com", text: $vm.customDomainDraft)
-                            .font(FS.font.body())
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
-                            .padding(.horizontal, 14)
-                            .frame(height: 40)
-                            .background(c.surfaceSunken)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: FS.radius.sm)
-                                    .stroke(c.border, lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: FS.radius.sm))
-                        FSPrimaryButton(String(localized: "Add"), enabled: !cooling, block: false) {
-                            Task { await vm.submitCustomDomain(rootDomain: customDomainRoot) }
-                        }
+                    CustomDomainWizardPanel(wizard: vm.domainWizard, cooling: cooling) { fqdn in
+                        Task { await vm.useCustomDomain(fqdn, rootDomain: customDomainRoot) }
                     }
-                    Text("Custom domains come with Pro (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to \(customDomainRoot) — that proves you control it.")
-                        .font(FS.font.caption()).foregroundColor(c.textMuted)
                 }
             }
         }

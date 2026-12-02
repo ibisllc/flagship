@@ -702,6 +702,19 @@
               "async function loadAppSync"
             ]
           ]
+        },
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift",
+              "func apply\\(\\) async -> Bool"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Screens/AppSyncViews.swift",
+              "struct AppSyncSection"
+            ]
+          ]
         }
       }
     },
@@ -742,6 +755,23 @@
             [
               "apps/web/public/webapp/views/service-detail.js",
               "async function cloudflarePreview"
+            ]
+          ]
+        },
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/DnsPlan.swift",
+              "static func plan\\(domain input:"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/DnsCloudflare.swift",
+              "func applyDiff\\(zoneId:"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift",
+              "func applyCloudflare\\(\\) async"
             ]
           ]
         }
