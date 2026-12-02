@@ -204,6 +204,12 @@ MARKETPLACE = "off"
 # VAULT_S3_STYLE here; secrets VAULT_S3_ACCESS_KEY_ID, VAULT_S3_SECRET_ACCESS_KEY and VAULT_INCLUDED_KEYS (the
 # included-space token keys, scripts/voucher-key.mjs format, never a voucher key).
 VAULT = "off"
+# The bucket: Cloudflare R2 (created 2026-12-01). Backblaze B2 costs less per TB at scale; moving later is a bucket copy
+# and these four lines. The access key (an R2 API token scoped to this bucket) is the only thing left before "on".
+VAULT_S3_ENDPOINT = "https://c6f37910728c3e14fee8c81af35c1d98.r2.cloudflarestorage.com"
+VAULT_S3_BUCKET = "flagship-vault-gym"
+VAULT_S3_REGION = "auto"
+VAULT_S3_STYLE = "path"
 # Vouchers (docs/payments-privacy-and-rails.md "As built"): the gym hands out free test vouchers (30 at a time) so the
 # apps' Plan screens can be driven end to end. Production never sets this. Needs the VOUCHER_SIGNING_KEYS secret
 # (node scripts/voucher-key.mjs new <file>).
