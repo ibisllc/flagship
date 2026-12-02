@@ -8,7 +8,7 @@ const rec = (id: string, type: string, name: string, content: string, proxied = 
 describe("gym mesh DNS plan", () => {
   it("writes each relay's direct name at exactly its addresses and the Fly DNS-01 CNAME, and nothing else", () => {
     const existing = [
-      rec("1", "A", `gym-a.tunnel.${APEX}`, "137.66.62.214"),
+      rec("1", "A", `gym-a.tunnel.${APEX}`, "203.0.113.10"),
       rec("2", "A", `gym-a.tunnel.${APEX}`, "198.51.100.99"), // stale
       rec("3", "AAAA", `gym-b.tunnel.${APEX}`, "2a09:8280:1::b", true), // proxied: replaced
       rec("4", "TXT", `_acme-challenge.gym-c.tunnel.${APEX}`, "caddy"), // Caddy's own challenge: left alone
@@ -17,7 +17,7 @@ describe("gym mesh DNS plan", () => {
     const p = planMeshDns(existing, {
       apex: APEX,
       relays: [
-        { relayId: "gym-a", ipv4: ["137.66.62.214"], ipv6: ["2A09:8280:1::A"] },
+        { relayId: "gym-a", ipv4: ["203.0.113.10"], ipv6: ["2A09:8280:1::A"] },
         { relayId: "gym-b", ipv4: [], ipv6: ["2a09:8280:1::b"] },
         { relayId: "gym-c", ipv4: ["203.0.113.30"], ipv6: [] },
       ],
@@ -37,7 +37,7 @@ describe("gym mesh DNS plan", () => {
     const existing = [
       rec("1", "A", `gym-c.tunnel.${APEX}`, "203.0.113.30"),
       rec("2", "A", `tunnel.${APEX}`, "203.0.113.30"),
-      rec("3", "A", `tunnel.${APEX}`, "137.66.62.214"),
+      rec("3", "A", `tunnel.${APEX}`, "203.0.113.10"),
       rec("4", "CNAME", `_acme-challenge.gym-c.tunnel.${APEX}`, "old.flydns.net"),
     ];
     const p = planMeshDns(existing, { apex: APEX, relays: [], remove: ["gym-c"], balanced: true });
@@ -53,12 +53,12 @@ describe("gym mesh DNS plan", () => {
   it("reads flyctl's addresses and certificate target", () => {
     expect(
       flyAddresses([
-        { Address: "137.66.62.214", Type: "v4" },
+        { Address: "203.0.113.10", Type: "v4" },
         { Address: "66.241.124.1", Type: "shared_v4" },
         { Address: "2A09:8280:1::12D:5999:0", Type: "v6" },
         { Address: "fdaa::3", Type: "private_v6" },
       ]),
-    ).toEqual({ ipv4: ["137.66.62.214"], ipv6: ["2a09:8280:1::12d:5999:0"] });
+    ).toEqual({ ipv4: ["203.0.113.10"], ipv6: ["2a09:8280:1::12d:5999:0"] });
     expect(flyAcmeTarget({ DNSValidationTarget: "gym-b.tunnel.gym.flagship.services.abc.flydns.net" })).toBe("gym-b.tunnel.gym.flagship.services.abc.flydns.net");
     expect(flyAcmeTarget({})).toBeNull();
   });

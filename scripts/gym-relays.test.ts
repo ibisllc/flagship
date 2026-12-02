@@ -4,8 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-// scripts/gym-relays.sh against a stub flyctl: `machines list --json` answers from a fixture per app, every
-// other call is logged. HOME points at the temp dir so the real ~/.fly/bin/flyctl is never on PATH.
+// scripts/gym-relays.sh against a stub flyctl: `machines list --json` answers from a fixture per app, `ips list`,
+// `ips allocate-v4` and `ips release` keep the IPv4 app's addresses in a file, every other call is logged. curl,
+// openssl, dig, wrangler and the DNS tool are stubs too: the gym Worker's secret lives in a file the endpoints
+// "fetch" reads back. HOME points at the temp dir so the real ~/.fly/bin/flyctl is never on PATH.
 
 const SCRIPT = join(__dirname, "gym-relays.sh");
 let dir = "";
@@ -24,15 +26,33 @@ beforeEach(() => {
   log = join(dir, "calls.log");
   mkdirSync(join(dir, "bin"));
   mkdirSync(join(dir, "fx"));
-  writeFileSync(
-    join(dir, "bin", "flyctl"),
-    `#!/usr/bin/env bash
-if [ "$1 $2" = "machines list" ]; then cat "${dir}/fx/$4.json"; exit 0; fi
+  const stub = (name: string, body: string) => {
+    writeFileSync(join(dir, "bin", name), `#!/usr/bin/env bash\n${body}\n`);
+    chmodSync(join(dir, "bin", name), 0o755);
+  };
+  stub(
+    "flyctl",
+    `if [ "$1 $2" = "machines list" ]; then cat "${dir}/fx/$4.json"; exit 0; fi
 echo "$*" >> "${log}"
-exit 0
-`,
+v4="${dir}/v4.txt"
+if [ "$1 $2" = "ips list" ]; then
+  [ -f "${dir}/ips-list-fails" ] && exit 1
+  node -e 'const a=require("fs").existsSync(process.argv[1])?require("fs").readFileSync(process.argv[1],"utf8").split("\\n").filter(Boolean):[]; console.log(JSON.stringify([...a.map(x=>({Address:x,Type:"v4"})),{Address:"2a09:8280:1::99:0",Type:"v6"}]))' "$v4"
+fi
+if [ "$1 $2" = "ips allocate-v4" ]; then echo 203.0.113.$((RANDOM % 200 + 20)) >> "$v4"; fi
+if [ "$1 $2" = "ips release" ]; then grep -vxF "$3" "$v4" > "$v4.n" || true; mv "$v4.n" "$v4"; fi
+exit 0`,
   );
-  chmodSync(join(dir, "bin", "flyctl"), 0o755);
+  // The gym Worker: endpoints names the secret's value; health answers.
+  stub(
+    "curl",
+    `for a in "$@"; do case "$a" in *api/services/endpoints*) printf '{"passthroughIPv4":"%s"}' "$(cat "${dir}/secret" 2>/dev/null)"; exit 0;; *api/health*) [ -f "${dir}/no-health" ] && exit 22; exit 0;; esac; done; exit 22`,
+  );
+  // The relay echo names the address it was reached on, unless the profile has none.
+  stub("openssl", `[ -f "${dir}/no-echo" ] && exit 1; for a in "$@"; do case "$a" in *:8444) echo "\${a%:8444}";; esac; done`);
+  stub("dig", `head -1 "${dir}/v4.txt" 2>/dev/null`);
+  stub("wrangler", `echo "wrangler $*" >> "${log}"; [ -f "${dir}/wrangler-fails" ] && exit 1; cat > "${dir}/secret"`);
+  stub("dns", `echo "dns $*" >> "${log}"; [ -f "${dir}/dns-fails" ] && { echo boom >&2; exit 1; }; exit 0`);
   fixture("flagship-services-gym", [machine("aaa", "started", true)]);
   fixture("flagship-services-gym-b", [machine("bbb", "stopped", false)]);
 });
@@ -42,6 +62,7 @@ afterEach(() => {
 });
 
 function run(args: string[], env: Record<string, string> = {}) {
+  rmSync(log, { force: true });
   const r = spawnSync("bash", [SCRIPT, ...args], {
     encoding: "utf8",
     env: {
@@ -49,6 +70,10 @@ function run(args: string[], env: Record<string, string> = {}) {
       HOME: dir,
       FLAGSHIP_GYM_LOCK: join(dir, "gym.lock"),
       GYM_RELAYS_SETTLE_SEC: "0",
+      GYM_RELAYS_VERIFY_TRIES: "2",
+      GYM_WRANGLER: join(dir, "bin", "wrangler"),
+      GYM_WRANGLER_DIR: dir,
+      GYM_RELAY_DNS: join(dir, "bin", "dns"),
       ...env,
     },
     timeout: 30_000,
@@ -127,6 +152,106 @@ describe("gym-relays.sh", () => {
       expect(r.out).toContain("DRY-RUN");
     }
     expect(readFileSyncSafe(log)).toBe("");
+  });
+});
+
+describe("gym-relays.sh: the gym's dedicated IPv4", () => {
+  const v4 = () => readFileSyncSafe(join(dir, "v4.txt")).split("\n").filter(Boolean);
+
+  it("on allocates one IPv4 and publishes it: DNS, the Worker's secret, then the echo", () => {
+    const r = run(["on"]);
+    expect(r.code, r.out).toBe(0);
+    expect(v4()).toHaveLength(1);
+    const addr = v4()[0]!;
+    expect(r.calls).toContain("ips allocate-v4 -a flagship-services-gym --yes");
+    expect(r.calls).not.toContain("ips allocate-v4 -a flagship-services-gym-b");
+    expect(r.calls).toContain(`dns publish ${addr}`);
+    expect(r.calls).toContain("wrangler secret put SERVICES_PASSTHROUGH_IPV4 --config wrangler.gym.toml");
+    expect(readFileSyncSafe(join(dir, "secret"))).toBe(addr);
+    expect(r.out).toContain(`relay echo on ${addr}:8444 names ${addr}`);
+    const order = ["ips allocate-v4", "dns publish", "wrangler secret put"].map((c) => r.calls.indexOf(c));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("on twice keeps one address and puts the secret once", () => {
+    expect(run(["on"]).code).toBe(0);
+    const addr = v4()[0];
+    const r = run(["on"]);
+    expect(r.code, r.out).toBe(0);
+    expect(v4()).toEqual([addr]);
+    expect(r.calls).not.toContain("ips allocate-v4");
+    expect(r.calls).not.toContain("wrangler secret put");
+    expect(r.calls).toContain(`dns publish ${addr}`);
+  });
+
+  it("on keeps the first of several addresses and releases the rest after publishing it", () => {
+    writeFileSync(join(dir, "v4.txt"), "203.0.113.5\n203.0.113.6\n");
+    const r = run(["on"]);
+    expect(r.code, r.out).toBe(0);
+    expect(v4()).toEqual(["203.0.113.5"]);
+    expect(r.calls.indexOf("dns publish 203.0.113.5")).toBeLessThan(r.calls.indexOf("ips release 203.0.113.6"));
+  });
+
+  it("on fails loudly when publishing fails, and never reports the relay ready", () => {
+    writeFileSync(join(dir, "dns-fails"), "");
+    let r = run(["on"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("could not publish");
+    expect(r.calls).not.toContain("wrangler");
+    rmSync(join(dir, "dns-fails"));
+    writeFileSync(join(dir, "wrangler-fails"), "");
+    r = run(["on"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("could not set SERVICES_PASSTHROUGH_IPV4");
+  });
+
+  it("on fails when the Worker keeps naming the old address", () => {
+    writeFileSync(join(dir, "v4.txt"), "203.0.113.5\n");
+    // A wrangler that 'succeeds' without changing anything.
+    writeFileSync(join(dir, "bin", "wrangler"), `#!/usr/bin/env bash\ncat >/dev/null\n`);
+    writeFileSync(join(dir, "secret"), "198.51.100.1");
+    const r = run(["on"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("still does not name 203.0.113.5");
+  });
+
+  it("on accepts a relay profile without the :8444 echo when its :8443 health answers on the address, and fails when neither", () => {
+    writeFileSync(join(dir, "no-echo"), "");
+    expect(run(["on"]).out).toContain("no :8444 echo in this relay profile");
+    writeFileSync(join(dir, "no-health"), "");
+    const r = run(["on"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("does not answer on");
+  });
+
+  it("off removes the A records, then releases the address; off twice is a no-op", () => {
+    writeFileSync(join(dir, "v4.txt"), "203.0.113.5\n");
+    let r = run(["off"]);
+    expect(r.code, r.out).toBe(0);
+    expect(v4()).toEqual([]);
+    expect(r.calls.indexOf("dns unpublish")).toBeGreaterThan(-1);
+    expect(r.calls.indexOf("dns unpublish")).toBeLessThan(r.calls.indexOf("ips release 203.0.113.5 -a flagship-services-gym"));
+    r = run(["off"]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).not.toContain("ips release");
+    expect(r.out).toContain("no IPv4 held");
+  });
+
+  it("off keeps the address when the A records could not be removed", () => {
+    writeFileSync(join(dir, "v4.txt"), "203.0.113.5\n");
+    writeFileSync(join(dir, "dns-fails"), "");
+    const r = run(["off"]);
+    expect(r.code).toBe(1);
+    expect(v4()).toEqual(["203.0.113.5"]);
+    expect(r.calls).not.toContain("ips release");
+  });
+
+  it("leaves the IPv4 alone when the IPv4 app is not among the apps", () => {
+    writeFileSync(join(dir, "v4.txt"), "203.0.113.5\n");
+    const r = run(["off"], { GYM_RELAY_APPS: "flagship-services-gym-b" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).not.toContain("ips");
+    expect(r.calls).not.toContain("dns");
   });
 });
 

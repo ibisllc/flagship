@@ -20,7 +20,9 @@
 #               deploy` and never touches flagship-webapp (the production static Worker
 #               that owns webapp./remote.flagshipserver.com). Then every gym relay machine is
 #               started (scripts/gym-relays.sh on: flagship-services-gym and -gym-b); they stay
-#               stopped, with autostart off, between runs (`gym-relays.sh off` after a run).
+#               stopped, with autostart off, between runs (`gym-relays.sh off` after a run). `on` also
+#               gives flagship-services-gym a fresh dedicated IPv4 (released by `off`) and publishes it:
+#               the gym A records, the gym Worker's SERVICES_PASSTHROUGH_IPV4 secret, then the relay echo.
 #   5b. test CA when wrangler.gym.toml names the gym's Pebble (docs/gym-test-acme.md), restart it: a fresh root
 #               and empty state for the run (GYM_ACME_RESTART=0 keeps it running).
 #   6. health   gym.flagshipserver.com and flagship-services-gym answer 200.
@@ -368,7 +370,7 @@ else
           || die "GYM_MESH=on but $FLY_APP has no FLAGSHIP_RELAY_KEY_SEED secret (docs/runbooks/relay-mesh.md \"Gym\")"
       fi
       # The relays are stopped between runs: start them first so the deploy replaces a running machine.
-      bash "$REPO/scripts/gym-relays.sh" on || die "could not start the gym relays"
+      GYM_WRANGLER_DIR="$WT/apps/com" bash "$REPO/scripts/gym-relays.sh" on || die "could not start the gym relays"
       (cd "$WT" && flyctl deploy -c "$FLY_CONFIG" -a "$FLY_APP" --remote-only --strategy=immediate --yes 2>&1 | tail -3 | sed 's/^/  /') \
         || die "gym Fly deploy failed"
     fi
@@ -382,7 +384,7 @@ if [ "$DRY" = "1" ]; then
 else
   relays_up=0
   for attempt in 1 2 3 4 5 6 7 8; do
-    if bash "$REPO/scripts/gym-relays.sh" on; then relays_up=1; break; fi
+    if GYM_WRANGLER_DIR="$WT/apps/com" bash "$REPO/scripts/gym-relays.sh" on; then relays_up=1; break; fi
     say "the gym relays did not start yet (attempt $attempt of 8); retrying in 15 s"
     sleep 15
   done

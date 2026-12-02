@@ -62,6 +62,27 @@ bash scripts/gym-relays.sh off                                # after a hand run
   deploy keeps it off. A run that skips gym-refresh must call `gym-relays.sh on`
   first, or every box tunnel fails.
 
+- **The gym's dedicated IPv4 exists only during a run (owner, 2026-12-01).**
+  Raw-TCP SNI passthrough on :443 needs a dedicated IPv4 (Fly's shared one can't
+  carry it) and gym UpCloud boxes are IPv4-only, so a run needs one; between runs
+  `flagship-services-gym` holds only its free IPv6 (saves about $2 a month).
+  `gym-relays.sh on` keeps exactly one (`flyctl ips allocate-v4 --yes` when it
+  holds none) and, before it returns, publishes it: (1) the A records at
+  `gym.flagship.services`, `*.gym.flagship.services` and
+  `gym-a.tunnel.gym.flagship.services` (`scripts/gym-relay-dns.mjs`, DNS only,
+  needs `GYM_DNS_TOKEN` or `~/.config/flagship/gym-dns-token`); (2) the gym
+  Worker's `SERVICES_PASSTHROUGH_IPV4`, now a Worker **secret** (not in
+  `wrangler.gym.toml`), put only when `GET /api/services/endpoints` names another
+  address, then read back; (3) checks: the relay echo on `<ipv4>:8444` names the
+  address (a relay profile without the echo must answer its :8443 health on the
+  address) and 1.1.1.1 resolves a fresh name under the wildcard to it. Any
+  failure fails `on` (and so gym-refresh), so no run starts on a stale address.
+  `gym-relays.sh off` removes those A records first and releases the address only
+  once they are gone (a released address can go to another Fly customer). `on`
+  twice keeps one address; `off` twice is a no-op. Nothing in the repo names the
+  address; `gym-relays.sh status` and `flyctl ips list -a flagship-services-gym`
+  show it. The AAAA records and `SERVICES_PASSTHROUGH_IPV6` never change.
+
 - **`scripts/gym-refresh.sh`** rebases the `gym` branch (main + the gym-only
   trust pin and app adoption seams) onto `origin/main` in its own worktree
   (`~/.cache/flagship/gym-worktree`) and pushes it, builds it, applies and
@@ -268,9 +289,9 @@ flyctl secrets set SERVICES_HMAC_KEY="<same value as the gym Worker>" -a flagshi
 # 2c. Deploy from the gym Fly config (same Dockerfile, FLAGSHIP_SERVICES_APEX set).
 flyctl deploy -c fly.gym.toml -a flagship-services-gym --remote-only --strategy=rolling --yes
 
-# 2d. Allocate the gym app's OWN anycast IPs and copy them into wrangler.gym.toml
-#     (SERVICES_PASSTHROUGH_IPV4 / _IPV6 — the per-box A/AAAA target).
-flyctl ips allocate-v4 -a flagship-services-gym
+# 2d. Allocate the gym app's OWN IPv6 and copy it into wrangler.gym.toml (SERVICES_PASSTHROUGH_IPV6).
+#     The dedicated IPv4 is NOT allocated here: `bash scripts/gym-relays.sh on` allocates and publishes one
+#     for each run (DNS A records + the Worker secret SERVICES_PASSTHROUGH_IPV4), and `off` releases it.
 flyctl ips allocate-v6 -a flagship-services-gym
 flyctl ips list -a flagship-services-gym
 
@@ -297,8 +318,9 @@ The gym reuses the SAME two zones under the `gym.` label — **no new zone**.
 | `webapp.gym.flagshipserver.com` | (custom domain) | flagship-com-gym Worker | **wrangler auto** |
 | `recovery.gym.flagshipserver.com` | (custom domain) | flagship-com-gym Worker | **wrangler auto** |
 | `boot.gym.flagshipserver.com` | (custom domain) | flagship-com-gym Worker | **wrangler auto** |
-| `gym.flagship.services` | A / AAAA | the gym Fly anycast IPs (step 2d) | **operator** (one manual proxied/grey A+AAAA in the `flagship.services` zone) |
-| `*.gym.flagship.services` | A / AAAA | the gym Fly anycast IPs | **operator** (one manual wildcard A+AAAA) — OR rely on the Worker's per-box publish (below) |
+| `gym.flagship.services` | A / AAAA | the gym Fly addresses | AAAA: **operator** (grey); A: **`gym-relays.sh on`** (removed by `off`) |
+| `*.gym.flagship.services` | A / AAAA | the gym Fly addresses | AAAA: **operator** (grey wildcard); A: **`gym-relays.sh on`** (removed by `off`) |
+| `gym-a.tunnel.gym.flagship.services` | A / AAAA | gym-a's addresses | AAAA: `gym-mesh-dns.ts`; A: **`gym-relays.sh on`** (removed by `off`) |
 | `<server>.<user>.gym.flagship.services` | A / AAAA | the gym Fly anycast IPs | **gym Worker auto** (publishes per registered box via `CLOUDFLARE_DNS_API_TOKEN`) |
 
 Notes:
@@ -498,8 +520,9 @@ pinned by `scripts/gym-weekly.test.ts`.
    `wrangler deploy --config wrangler.gym.toml`.
 3. **Data plane**: `flyctl apps create flagship-services-gym` → `flyctl secrets
    set SERVICES_HMAC_KEY=…` → `flyctl deploy -c fly.gym.toml -a
-   flagship-services-gym` → `flyctl ips allocate-v4/-v6` → paste IPs into
-   `wrangler.gym.toml` → re-`wrangler deploy --config wrangler.gym.toml`.
+   flagship-services-gym` → `flyctl ips allocate-v6` → paste it into
+   `wrangler.gym.toml` → re-`wrangler deploy --config wrangler.gym.toml`
+   (the IPv4 is per run: `gym-relays.sh on` / `off`).
 4. **DNS**: the four `*.flagshipserver.com` custom domains auto-provision; add
    the `gym.flagship.services` (+ optional `*.gym.flagship.services`) A/AAAA →
    the gym Fly IPs by hand; per-box + `_acme-challenge` records are runtime-auto.
