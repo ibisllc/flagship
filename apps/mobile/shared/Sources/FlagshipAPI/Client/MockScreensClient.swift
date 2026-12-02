@@ -511,6 +511,40 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
         return AppCopiesResponse(copies: mockCopies)
     }
 
+    // MARK: - Live app sync (docs/app-sync-and-failover.md §3, §7)
+
+    public private(set) var appSyncOrderCalls: [AppSyncOrderRequest] = []
+    /// Thrown by `appSyncOrder` (after recording the call), once.
+    public var appSyncOrderError: Error?
+    /// What `appSyncStatus` reports, per service; missing = "not synced".
+    public var mockAppSync: [String: AppSyncView] = [:]
+
+    public func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView {
+        try await tick()
+        appSyncOrderCalls.append(req)
+        if let e = appSyncOrderError { appSyncOrderError = nil; throw e }
+        let me = (await boxDomain())?.lowercased() ?? req.order.servers.first ?? ""
+        guard req.order.servers.contains(me) else {
+            throw ScreensClientError.http(status: 403, message: #"{"error":"the order doesn't name this server"}"#)
+        }
+        let primary = req.order.servers.first
+        let view = AppSyncView(
+            serviceId: req.order.serviceId, enabled: req.order.enabled, servers: req.order.servers,
+            orderIssuedAt: req.order.issuedAt,
+            role: !req.order.enabled ? .off : (primary == me ? .primary : .cloning),
+            term: 1, primary: req.order.enabled ? primary : nil)
+        mockAppSync[req.order.serviceId] = view
+        return view
+    }
+
+    public func appSyncStatus(serviceId: String) async throws -> AppSyncView {
+        try await tick()
+        guard let v = mockAppSync[serviceId] else {
+            throw ScreensClientError.http(status: 404, message: #"{"error":"not synced"}"#)
+        }
+        return v
+    }
+
     // MARK: - App internet access
 
     /// Per-service `{declared, approved}`; a missing entry is an older box.

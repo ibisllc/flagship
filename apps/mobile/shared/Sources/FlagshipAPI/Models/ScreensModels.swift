@@ -39,6 +39,10 @@ public struct AppSummary: Codable, Equatable, Sendable {
     /// Who may open the app: "open" or "members-only". A co-manager of the
     /// server is an ordinary visitor here. Absent on older boxes.
     public var accessMode: String? = nil
+    /// The app's manifest asks to keep a live copy on the owner's other
+    /// servers (`data.sync: "standby"`). Nothing syncs until the owner signs
+    /// the order. Absent on older boxes.
+    public var syncRequested: Bool? = nil
 
     /// A members-only app: anyone not invited to it, a co-manager included,
     /// needs an invite to use it.
