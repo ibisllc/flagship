@@ -667,7 +667,11 @@
 //        precache (v292 is taken by another branch).
 //  v296: Marketplace: install by the owner's signed order for the listing's code bundle, a failed scan is refused, and a
 //        listing can be reported (docs/marketplace.md).
-const SHELL_VERSION = "v296";
+//  v297: Keep running if a server goes down: the app page's live-sync switch, its servers and each one's role, sent as
+//        the owner's signed flagship/app-sync/v1 order (precaches lib/appSync.js); the custom-domain wizard shows the
+//        exact DNS records from the protocol's dnsPlan and links to registrars (precaches lib/customDomainDns.js and
+//        vendor/flagship-dns/dns.js).
+const SHELL_VERSION = "v297";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -753,6 +757,9 @@ const OPTIONAL_SHELL = [
   "/lib/orgPlan.js",
   "/views/orgPlan.js",
   "/vendor/flagship-org/org.js",
+  "/vendor/flagship-dns/dns.js",
+  "/lib/customDomainDns.js",
+  "/lib/appSync.js",
   "/lib/pqSign.js",
   "/lib/mldsaWasm.js",
   "/vendor/mldsa-wasm/mldsa65.wasm",

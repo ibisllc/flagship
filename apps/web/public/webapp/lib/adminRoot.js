@@ -51,6 +51,7 @@ export const SENSITIVE_TAGS = new Set([
   "flagship/app-api-key/v1", //            a live app's API key
   "flagship/app-db-write/v1", //           a write to a live app's database
   "flagship/app-copy/v1", //               copy an app to another server
+  "flagship/app-sync/v1", //               keep an app live on several servers (appSync/service.ts)
   "flagship/archive-download/v1", //       download a server backup in a browser
   "flagship/server-archive-keys/v1", //    keys for a server's scheduled backups
   "flagship/backup-policy/v1", //          a server's backup policy (and the size limit it sets)

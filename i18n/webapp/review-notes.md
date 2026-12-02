@@ -15,3 +15,10 @@ Added with voi.ci pages + Messages (release 0.3 H11, webapp chunk F). Machine dr
 - "Too many tries. Try again {0}." and "You've started as many new conversations as you can today. Try again {0}." are
   filled with a relative time ("in 12 minutes", "tomorrow"); check both read naturally.
 - Theme names Classic / Ink / Sea are the page's three looks; keep them short.
+
+Added with live app sync and the custom-domain DNS records (0.5). Machine drafts:
+
+- "Using Cloudflare? …" carries a promise (the Cloudflare token never passes through Flagship's servers): check it is not
+  softened. "DNS only (grey cloud)" names Cloudflare's own setting: use the label Cloudflare's dashboard shows in that
+  language where it has one.
+- "Handing over…" is a server giving up serving an app to another; "Live copy" is a standby that is up to date.
