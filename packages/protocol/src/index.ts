@@ -83,6 +83,7 @@ export * from "./ohttpCommunity.js";
 export * from "./boxProxyLane.js";
 export * from "./appApiKey.js";
 export * from "./appCopy.js";
+export * from "./appSync.js";
 export * from "./archiveDownload.js";
 export * from "./rescue.js";
 export * from "./archiveKeys.js";

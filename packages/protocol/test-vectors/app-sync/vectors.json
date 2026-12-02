@@ -1,0 +1,83 @@
+{
+  "about": "flagship/app-sync/v1: the owner's order to keep an app's data live on several servers (docs/app-sync-and-failover.md §3). Canonical bytes are the UTF-8 of canonicalUtf8; the Ed25519 key is the seed below. Generated from packages/protocol/src/appSync.ts.",
+  "seedHex": "5353535353535353535353535353535353535353535353535353535353535353",
+  "publicKeyHex": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+  "vectors": [
+    {
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": true,
+        "servers": [
+          "home.alice.flagship.services",
+          "cabin.alice.flagship.services"
+        ],
+        "issuedAt": 1764633600000
+      },
+      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|on|home.alice.flagship.services,cabin.alice.flagship.services|1764633600000",
+      "signatureHex": "2826ce83a6449d68e97c0c0a3610972cee1ccc551fc8d8b4caae89af33fafedd6304fcb83ea9fa04fcf0678f814a1743a8b07e26d4001776cb94deae6339e701"
+    },
+    {
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": false,
+        "servers": [
+          "cabin.alice.flagship.services",
+          "home.alice.flagship.services",
+          "vps.alice.flagship.services"
+        ],
+        "issuedAt": 1764633699999
+      },
+      "canonicalUtf8": "flagship/app-sync/v1|alice--notes|off|cabin.alice.flagship.services,home.alice.flagship.services,vps.alice.flagship.services|1764633699999",
+      "signatureHex": "3ae74d2ac2c42885cd89e2509cd68a879e21f904a2e517ac2a0acd177859477320f98270a3f52532129a8a906e7205ff2fee0dc9259ade6030bce7bd5f77f104"
+    }
+  ],
+  "refused": [
+    {
+      "why": "one server only",
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": true,
+        "servers": [
+          "home.alice.flagship.services"
+        ],
+        "issuedAt": 1764633600000
+      }
+    },
+    {
+      "why": "a server named twice",
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": true,
+        "servers": [
+          "home.alice.flagship.services",
+          "home.alice.flagship.services"
+        ],
+        "issuedAt": 1764633600000
+      }
+    },
+    {
+      "why": "a server that is not a domain name",
+      "order": {
+        "serviceId": "alice--notes",
+        "enabled": true,
+        "servers": [
+          "home.alice.flagship.services",
+          "Cabin|x"
+        ],
+        "issuedAt": 1764633600000
+      }
+    },
+    {
+      "why": "the separator in the service id",
+      "order": {
+        "serviceId": "alice--no|tes",
+        "enabled": true,
+        "servers": [
+          "home.alice.flagship.services",
+          "cabin.alice.flagship.services"
+        ],
+        "issuedAt": 1764633600000
+      }
+    }
+  ]
+}

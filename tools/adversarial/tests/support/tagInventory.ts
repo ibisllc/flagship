@@ -14,6 +14,8 @@
  *   prose    appears only in a comment or as a retired name
  */
 export const CLASSIFIED_TAGS: Record<string, string> = {
+  // ---- live app sync (docs/app-sync-and-failover.md)
+  "flagship/app-sync/v1": "vectors: test-vectors/app-sync (field change, bad servers, separator); verified with authorizeSensitiveOrder like the app-copy order",
   // ---- marketplace (docs/marketplace.md)
   "flagship/marketplace-list/v2": "vectors: control-plane tests/marketplace.test.ts (stranger's key, revoked server, manifest not the hashed one, bundle never uploaded); keyd box purpose",
   "flagship/marketplace-bundle-upload/v1": "vectors: control-plane tests/marketplace.test.ts (bytes not the signed ones, stranger's key, stale); keyd box purpose",
