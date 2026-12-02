@@ -13693,10 +13693,6 @@
     "en": "Add",
     "ctx": "webapp/views/service-detail.js:1247"
   },
-  "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": {
-    "en": "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to",
-    "ctx": "webapp/views/service-detail.js:1250"
-  },
   "— that proves you control it.": {
     "en": "— that proves you control it.",
     "ctx": "webapp/views/service-detail.js:1251"
@@ -13740,10 +13736,6 @@
   "An outbound proxy is part of Pro.": {
     "en": "An outbound proxy is part of Pro.",
     "ctx": "webapp/lib/boxProxy.js:33"
-  },
-  "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">See Pro</a>": {
-    "en": "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">See Pro</a>",
-    "ctx": "webapp/lib/boxProxy.js:43"
   },
   "Enter the proxy's address.": {
     "en": "Enter the proxy's address.",
@@ -17508,5 +17500,13 @@
   "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": {
     "en": "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.",
     "ctx": "webapp/views/recovery.js:540"
+  },
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": {
+    "en": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>",
+    "ctx": "webapp/lib/boxProxy.js:44"
+  },
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": {
+    "en": "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to",
+    "ctx": "webapp/views/service-detail.js:1336"
   }
 }

@@ -3350,7 +3350,6 @@
   "Set custom domain": "设置自定义域名",
   "SET CUSTOM DOMAIN": "设置自定义域名",
   "Add": "添加",
-  "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "自定义域名包含在 <a href=\"/pro\">Pro</a>（1 个）和 Pro Max（不限）中。要添加一个，请先把它的 CNAME 记录指向",
   "— that proves you control it.": "——这能证明你控制该域名。",
   "Subdomains only": "仅支持子域名",
   "This only supports subdomains — an apex like {0} can't take a CNAME. Use {1}?": "仅支持子域名——像 {0} 这样的根域名不能设置 CNAME。改用 {1}？",
@@ -3362,7 +3361,6 @@
   "If the proxy stops working, connect directly": "代理失效时直接连接",
   "If this is off and the proxy stops working, the server goes offline until the proxy is back or you change it from the same network.": "如果关闭此项且代理失效，服务器将离线，直到代理恢复或你在同一网络下更改设置。",
   "An outbound proxy is part of Pro.": "出站代理是 Pro 的一部分。",
-  "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">查看 Pro</a>",
   "Enter the proxy's address.": "请输入代理的地址。",
   "That address is too long.": "该地址太长。",
   "Use a host name or an IP address, without a scheme, path or port.": "请使用主机名或 IP 地址，不要包含协议、路径或端口。",
@@ -4303,5 +4301,7 @@
   "Open the request": "打开请求",
   "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "此文件中的管理员密钥不是该账户的管理员密钥，因此此浏览器没有保留它。",
   "Signed in to {0}": "已登录 {0}",
-  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。"
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "自定义域名包含在 <a href=\"{0}\">Pro</a>（1 个）和 Pro Max（不限）中。要添加一个，请先把它的 CNAME 记录指向",
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">查看 Pro</a>"
 }

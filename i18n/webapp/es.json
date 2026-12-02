@@ -3350,7 +3350,6 @@
   "Set custom domain": "Configurar dominio personalizado",
   "SET CUSTOM DOMAIN": "CONFIGURAR DOMINIO PERSONALIZADO",
   "Add": "Añadir",
-  "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "Los dominios personalizados vienen con <a href=\"/pro\">Pro</a> (uno) y Pro Max (ilimitados). Para añadir uno, primero apunta con un registro CNAME desde él a",
   "— that proves you control it.": "— eso demuestra que lo controlas.",
   "Subdomains only": "Solo subdominios",
   "This only supports subdomains — an apex like {0} can't take a CNAME. Use {1}?": "Esto solo admite subdominios: un dominio raíz como {0} no puede tener un CNAME. ¿Usar {1}?",
@@ -3362,7 +3361,6 @@
   "If the proxy stops working, connect directly": "Si el proxy deja de funcionar, conectar directamente",
   "If this is off and the proxy stops working, the server goes offline until the proxy is back or you change it from the same network.": "Si está desactivado y el proxy deja de funcionar, el servidor se queda sin conexión hasta que el proxy vuelva o lo cambies desde la misma red.",
   "An outbound proxy is part of Pro.": "Un proxy saliente forma parte de Pro.",
-  "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">Ver Pro</a>",
   "Enter the proxy's address.": "Escribe la dirección del proxy.",
   "That address is too long.": "Esa dirección es demasiado larga.",
   "Use a host name or an IP address, without a scheme, path or port.": "Usa un nombre de host o una dirección IP, sin esquema, ruta ni puerto.",
@@ -4303,5 +4301,7 @@
   "Open the request": "Abrir la solicitud",
   "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "La clave de administración de este archivo no es la de esta cuenta, así que este navegador no la guardó.",
   "Signed in to {0}": "Sesión iniciada en {0}",
-  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "Al terminar, la clave de identidad de la cuenta cambia, se avisa a tus otros dispositivos y tus servidores cierran sus sesiones de navegador."
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "Al terminar, la clave de identidad de la cuenta cambia, se avisa a tus otros dispositivos y tus servidores cierran sus sesiones de navegador.",
+  "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to": "Los dominios personalizados vienen con <a href=\"{0}\">Pro</a> (uno) y Pro Max (ilimitados). Para añadir uno, primero apunta con un registro CNAME desde él a",
+  "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>": "{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">Ver Pro</a>"
 }

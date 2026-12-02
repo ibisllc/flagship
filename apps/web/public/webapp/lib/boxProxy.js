@@ -15,6 +15,7 @@
 
 import { bytesToHex } from "../keystore.js";
 
+import { controlApex } from "./apex.js";
 import { tr } from "./i18n.js";
 export const TAG_BOX_PROXY = "flagship/box-proxy/v1";
 export const OUTBOUND_PROXY_PATH = "/api/screens/outbound-proxy";
@@ -40,7 +41,7 @@ export function proxyAllowedForTier(tier) {
 
 /** The "Part of Pro" row, linking to the Pro page. */
 export function proxyProHtml() {
-  return `<p class="faint-sm" data-proxy-pro>${tr("{0} <a href=\"/pro\" target=\"_blank\" rel=\"noopener\">See Pro</a>", esc(PROXY_PRO_NOTE))}</p>`;
+  return `<p class="faint-sm" data-proxy-pro>${tr("{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>", esc(PROXY_PRO_NOTE), esc(`${controlApex()}/pro`))}</p>`;
 }
 
 const HOSTNAME_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;

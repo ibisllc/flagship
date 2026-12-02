@@ -1333,7 +1333,7 @@ function renderCustomDomainsSection() {
         <button class="secondary" id="sd-cd-add" ${cooling ? "disabled" : ""}>${tr("Add")}</button>
       </div>
       <div class="muted-sm text-xs mt-2">
-        ${tr("Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to")}
+        ${tr("Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). To add one, first point a CNAME record from it to", `${controlApex()}/pro`)}
         <span class="mono">${escapeHtml(customDomainRoot())}</span> ${tr("— that proves you control it.")}
       </div>
     </div>

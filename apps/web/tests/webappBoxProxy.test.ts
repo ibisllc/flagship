@@ -221,7 +221,7 @@ describe("the server page", () => {
     const off = { proxy: null, hasCredentials: false, status: { state: "direct" }, available: false };
     const freeOff = outboundProxyHtml({ serverFqdn: DOMAIN, outboundProxy: off }, { canEdit: true });
     expect(freeOff).toContain("An outbound proxy is part of Pro.");
-    expect(freeOff).toContain('href="/pro"');
+    expect(freeOff).toContain('href="https://flagshipserver.com/pro"');
     expect(freeOff).not.toContain("outbound-proxy-change");
     expect(freeOff).not.toContain("outbound-proxy-off");
     const on = { ...off, proxy: { kind: "socks5", host: "proxy.example.net", port: 1080, auth: false }, status: { state: "ok" } };

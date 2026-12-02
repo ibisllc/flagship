@@ -14,11 +14,12 @@
 
 import { accountReadFetch } from "./accountRead.js";
 
+import { controlApex } from "./apex.js";
 import { tr } from "./i18n.js";
 const COM_BASE = "https://flagshipserver.com";
 
-/** /pro membership + private-payment page (a separate static surface). */
-export const PRO_URL = "/pro";
+/** /pro membership + private-payment page, on the site (the control apex), never the webapp's own origin. */
+export const PRO_URL = `${controlApex()}/pro`;
 
 /** Marketing labels for each backend tier name. The paid tiers sit under the
  *  "Pro" umbrella. */
