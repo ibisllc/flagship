@@ -230,6 +230,13 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > anything below. Keep this section short: it loads into every agent session.
 > Last updated **2026-11-24**.
 
+### ▶ "Resume 0.5": start here
+
+0.5 is in progress on branch `release/0.5` (not `main`). When the owner says "resume 0.5" (or "continue 0.5", "release
+0.5"): `git fetch && git checkout release/0.5` (or a worktree of it with its own `node_modules`), then read
+`docs/runbooks/0.5-RESUME.md` there and follow it. It lists what is built, what is left in order, the owner's open
+questions, the helper scripts and the deploy order. Its checklist is `docs/runbooks/0.5-plan.md`.
+
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
 When the owner says "post 0.4", "pre 0.5", "next release" or "start 0.5", or both stores have accepted 0.4: open
