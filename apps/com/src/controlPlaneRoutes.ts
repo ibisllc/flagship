@@ -496,6 +496,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   /** IPv4 of the .services SNI passthrough listener (Fly anycast). */
   SERVICES_PASSTHROUGH_IPV4?: string;
   SERVICES_PASSTHROUGH_IPV6?: string;
+  /** Domain Connect's signing key (PKCS#8 PEM, RSA); its public half is published at _dck1.domainconnect.flagshipserver.com. */
+  DOMAIN_CONNECT_PRIVATE_KEY_PEM?: string;
   /** "on" opens the public marketplace and developer-sales routes; anything else (0.4 ships "off")
    *  answers them 404 `marketplace-off`, so no box can publish and no client can browse or install.
    *  The apps carry their own build-time switch (release/version.json "marketplace"). */
@@ -1069,6 +1071,7 @@ const ROUTE_RE = {
   VOICI_NAME_CHECK: /^\/api\/users\/([^/]+)\/voici-name-check$/,
   VOICI_NAMES_LIST: /^\/api\/users\/([^/]+)\/voici-names$/,
   CUSTOM_DOMAIN: /^\/api\/users\/([^/]+)\/apps\/([^/]+)\/custom-domain$/,
+  CUSTOM_DOMAIN_CONNECT: /^\/api\/users\/([^/]+)\/apps\/([^/]+)\/custom-domain\/domain-connect$/,
   APP_ALIASES: /^\/api\/users\/([^/]+)\/apps\/aliases$/,
   ADMIN_CLEANUP_APEX: /^\/api\/admin\/cleanup-apex$/,
   ADMIN_DNS_CHALLENGE_GC: /^\/api\/admin\/dns-challenge-gc$/,
@@ -3944,6 +3947,30 @@ export async function tryControlPlane(
       ),
     );
   }
+  if (method === "POST" && (m = path.match(ROUTE_RE.CUSTOM_DOMAIN_CONNECT))) {
+    const { handleDomainConnect } = await import("@flagship/control-plane");
+    const { isPublicSuffix } = await import("@flagship/protocol");
+    const out = await handleDomainConnect(
+      {
+        customDomainOrders: storage.customDomainOrders,
+        aliases: storage.userServiceAliases,
+        servicesApex: env.SERVICES_APEX ?? "flagship.services",
+        relay: { ...(env.SERVICES_PASSTHROUGH_IPV4 ? { ipv4: env.SERVICES_PASSTHROUGH_IPV4 } : {}), ...(env.SERVICES_PASSTHROUGH_IPV6 ? { ipv6: env.SERVICES_PASSTHROUGH_IPV6 } : {}) },
+        signRs256: env.DOMAIN_CONNECT_PRIVATE_KEY_PEM ? await domainConnectSigner(env.DOMAIN_CONNECT_PRIVATE_KEY_PEM) : null,
+        txt: async (name) => {
+          const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`, { headers: { accept: "application/dns-json" } });
+          const j = (await r.json()) as { Answer?: Array<{ type: number; data: string }> };
+          return (j.Answer ?? []).filter((a) => a.type === 16).map((a) => a.data.replace(/" "/g, "").replace(/^"|"$/g, ""));
+        },
+        fetch: (url) => fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) }),
+        isPublicSuffix,
+      },
+      decodeURIComponent(m[1]!),
+      decodeURIComponent(m[2]!),
+      await readJson(request).catch(() => null),
+    );
+    return new Response(JSON.stringify(out.body), { status: out.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
   if (method === "GET" && (m = path.match(ROUTE_RE.CUSTOM_DOMAIN))) {
     return finish(
       await handleGetCustomDomain(
@@ -5548,4 +5575,11 @@ function hexDecode(s: string): Uint8Array {
 /** B2 #13: strict assurance on any of an account's scopes, for the cloud-recovery routes. */
 function recoveryStrict(storage: D1Storage): (username: string) => Promise<boolean> {
   return (username) => accountUnderStrict({ servers: storage.servers, pqTrust: storage.pqTrust, identities: storage.deviceIdentities }, username);
+}
+
+/** RS256 with the Domain Connect key (control-plane domainConnect.ts). */
+async function domainConnectSigner(pem: string): Promise<(data: Uint8Array) => Promise<Uint8Array>> {
+  const der = Uint8Array.from(atob(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  return async (data) => new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, data));
 }

@@ -24,7 +24,7 @@ const secretNames = (extra) => new Set([...run("npx", ["wrangler", "secret", "li
 
 const prod = secretNames([]);
 const gym = secretNames(["-c", "wrangler.gym.toml"]);
-for (const s of ["OHTTP_GATEWAY_KEYS", "VAULT_INCLUDED_KEYS", "VAULT_S3_ACCESS_KEY_ID", "VAULT_S3_SECRET_ACCESS_KEY", "MARKETPLACE_SCAN_QUEUE_SECRET", "MARKETPLACE_SCANNER_PUBKEY_HEX"]) {
+for (const s of ["OHTTP_GATEWAY_KEYS", "DOMAIN_CONNECT_PRIVATE_KEY_PEM", "VAULT_INCLUDED_KEYS", "VAULT_S3_ACCESS_KEY_ID", "VAULT_S3_SECRET_ACCESS_KEY", "MARKETPLACE_SCAN_QUEUE_SECRET", "MARKETPLACE_SCANNER_PUBKEY_HEX"]) {
   line(prod.has(s), `.com secret ${s}`, "runbook step 2 (VAULT_S3_*) or the owner");
 }
 for (const s of ["VAULT_INCLUDED_KEYS", "VAULT_S3_ACCESS_KEY_ID", "VAULT_S3_SECRET_ACCESS_KEY"]) line(gym.has(s), `gym secret ${s}`, "runbook step 2");
@@ -58,6 +58,11 @@ try {
   }
 } catch (e) {
   line(false, "OHTTP round trip", `${e.message} (build the protocol package: npx tsc -b packages/protocol)`);
+}
+
+{
+  const txt = run("dig", ["+short", "TXT", "_dck1.domainconnect.flagshipserver.com"]);
+  line(/p=1,a=RS256,d=/.test(txt), "Domain Connect public key at _dck1.domainconnect.flagshipserver.com", "runbook step 3");
 }
 
 console.log(missing ? `\n${missing} missing` : "\nall in place");

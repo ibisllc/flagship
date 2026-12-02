@@ -58,6 +58,8 @@ export * from "./customDomain.js";
 export * from "./customDomainEntitlement.js";
 export * from "./customDomainRedirections.js";
 export * from "./customDomainVerifier.js";
+export * from "./domainConnect.js";
+export * from "./domainConnectRoute.js";
 export * from "./admin.js";
 export * from "./schemaStatus.js";
 export * from "./caLeaseWarning.js";

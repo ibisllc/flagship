@@ -23,7 +23,6 @@ export * from "./directAccess.js";
 export * from "./directName.js";
 export * from "./ownZones.js";
 export * from "./dnsPlan.js";
-export * from "./dnsCloudflare.js";
 export * from "./boxTrustStatus.js";
 export * from "./pushRelay.js";
 export * from "./serviceCert.js";
