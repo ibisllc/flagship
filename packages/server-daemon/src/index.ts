@@ -494,6 +494,8 @@ const doorbellRef: { current: Doorbell | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
+/** Live app sync (appSync/service.ts), once built. */
+const appSyncRef: { current: import("./appSync/service.js").AppSyncService | null } = { current: null };
 /** The owner's connector choices under strict (pqChannel wiring sets it once the policy is replayed). */
 const connectorGateRef: { current: ((connectorId: string) => string | null) | null } = { current: null };
 /**
@@ -3181,7 +3183,12 @@ async function main(): Promise<void> {
         birthDate: (await readAuthCodeBirthDate()) ?? Date.now(),
         urlController: runtime.urlController,
         ...(certPrewarm ? { certPrewarm } : {}),
-        listServiceSlugs: () => servicePlatformRefForServer.current?.list().map(canonicalLabel) ?? [],
+        // A live-sync standby stays out of the app's election while its primary answers (appSync/manager.ts).
+        listServiceSlugs: () =>
+          servicePlatformRefForServer.current
+            ?.list()
+            .filter((a) => appSyncRef.current?.inElection(a.serviceId) ?? true)
+            .map(canonicalLabel) ?? [],
         ...(serverOrder ? { serverOrder } : {}),
         // Gossip frames have never reached a sibling live, so the other
         // servers are also read from .com's list and asked directly: the same
@@ -4778,6 +4785,64 @@ async function wireRuntimeSurfaces(deps: {
     return target;
   })();
 
+  // Live app sync (docs/app-sync-and-failover.md): the app's data kept live on the account's other servers, the
+  // holder of its main name being the primary. Built before the screens wiring reads appSyncRef.
+  if (cfg && env.serverFqdn && env.controlPlaneBaseUrl && runtime.servicePlatform) {
+    const platform = runtime.servicePlatform;
+    const dedicated = runtime.appRuntimes.dedicated;
+    const apex = apexFromBoxFqdn(env.serverFqdn) ?? "flagship.services";
+    const mainName = (serviceId: string) => {
+      const a = platform.byServiceId(serviceId);
+      return a ? `${deriveUrlFragment(composeServiceId(a.creator, a.slug), cfg.userId)}.${cfg.userId}.${apex}`.toLowerCase() : null;
+    };
+    const { buildAppSyncService } = await import("./appSync/service.js");
+    const { sandboxGateway } = await import("./egress/sandboxNetworking.js");
+    const appSync = buildAppSyncService({
+      self: env.serverFqdn,
+      dataDir,
+      username: cfg.userId,
+      ownerIrkPub: cfg.irkPublicKey,
+      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
+      holdsRoute: (id) => {
+        const n = mainName(id);
+        return !!n && runtime.urlController.list().some((f) => f.toLowerCase() === n);
+      },
+      signAsBox: (msg) => custodian.signAsBox(msg),
+      resolveCallerKey: buildComStkResolver({ controlPlaneBaseUrl: env.controlPlaneBaseUrl }),
+      fetch: (u, i) => (deps.siblingFetchRef.current?.fetch ?? fetch)(u, i as never) as Promise<Response>,
+      instance: async (id) => {
+        const a = platform.byServiceId(id);
+        return a && dedicated ? await dedicated.entryFor(a.creator, a.slug) : null;
+      },
+      ensureInstance: async (id) => {
+        const a = platform.byServiceId(id);
+        if (!a || !dedicated) throw new Error("this server can't give the app its own database");
+        await dedicated.forApp(a.creator, a.slug);
+      },
+      credentials: (id) => platform.byServiceId(id)?.data ?? null,
+      installed: (id) => !!platform.byServiceId(id),
+      stopApp: async (id) => {
+        const r = await platform.stopService(id);
+        if (!r.ok && r.reason !== "not installed") throw new Error(r.reason);
+      },
+      startApp: async (id) => {
+        const r = await platform.restartService(id);
+        if (!r.ok) throw new Error(r.reason);
+      },
+      network: "flagship-apps",
+      gateway: () => sandboxGateway("flagship-apps"),
+      portFor: (k) => runtime.appRuntimes.ports.portFor(k),
+      tier: () => (cfg.orgId ? "business" : (accountPlanRef.current?.tier() ?? null)),
+      note: (kind, detail, o) => deps.activityLog.note(kind, detail, o),
+      cmd: realCommandRunnerStatic,
+      log: (m) => console.log(m),
+    });
+    await appSync.start();
+    runtime.addHandler((req) => appSync.peerHandle(req));
+    runtime.addUpgradeHandler((req) => appSync.upgrade(req));
+    appSyncRef.current = appSync;
+  }
+
   // "Backup/clone server": one sealed archive of every app, downloadable, and
   // importable onto any server of the account under any name.
   // Every copy of the server's data that leaves it is told to the admin devices:
@@ -5394,6 +5459,7 @@ async function wireRuntimeSurfaces(deps: {
         })
       : null,
     appCopy: appCopyTarget,
+    appSync: appSyncRef.current,
     serverArchive: serverArchiveService,
     restoreMerge: restoreMergeService,
     // The owner's way in when `.com` is gone (docs/data-sovereignty.md): proven by

@@ -307,6 +307,11 @@ export interface ScreensHttpDeps {
     handle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
     inProgress: (hostUsername: string) => AppSummary[];
   } | null;
+  /** Live app sync (appSync/service.ts): the owner's order and each synced app's status. */
+  appSync?: {
+    isScreensPath: (path: string) => boolean;
+    screensHandle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
+  } | null;
   /**
    * "Backup/clone server" (serverArchive/service.ts): make the sealed archive
    * of every app, hand it over in chunks, and import one onto this server.
@@ -825,6 +830,12 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     if (deps.backupPolicy && isBackupPolicyPath(path)) {
       const companion = deps.pairedSessions?.isCompanionRequest?.(req) === true;
       const r = await deps.backupPolicy.handle(path, method, req, { companion });
+      if (r) return r;
+    }
+
+    if (deps.appSync && deps.appSync.isScreensPath(path)) {
+      const companion = deps.pairedSessions?.isCompanionRequest?.(req) === true;
+      const r = await deps.appSync.screensHandle(path, method, req, { companion });
       if (r) return r;
     }
 

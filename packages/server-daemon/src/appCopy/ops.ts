@@ -164,13 +164,13 @@ function localExec(cmd: string, args: string[], o: SpawnOpts): Promise<string> {
 }
 
 /** Run with stdout into `outPath` via a partial file, so a failure leaves nothing. */
-export async function execToFile(cmd: string, args: string[], outPath: string, env?: Record<string, string>): Promise<void> {
+export async function execToFile(cmd: string, args: string[], outPath: string, env?: Record<string, string>, stdinFrom?: string): Promise<void> {
   await mkdir(dirname(outPath), { recursive: true, mode: 0o700 });
   const tmp = `${outPath}.partial`;
   // The broker creates the file itself and refuses one that is already there.
   await rm(tmp, { force: true });
   try {
-    await exec(cmd, args, { stdoutTo: tmp, ...(env ? { env } : {}) });
+    await exec(cmd, args, { stdoutTo: tmp, ...(env ? { env } : {}), ...(stdinFrom ? { stdinFrom } : {}) });
     await rename(tmp, outPath);
   } catch (e) {
     await rm(tmp, { force: true });

@@ -115,7 +115,9 @@ export interface StreamClientDeps {
   /** The primary's stream URL (`wss://<primary>/api/app-sync/stream`). */
   url: string;
   /** A fresh signed hello per connection. */
-  hello: () => { hello: SyncHello; signature: string };
+  hello: () => { hello: SyncHello; signature: string } | Promise<{ hello: SyncHello; signature: string }>;
+  /** A fixed port (the standby instance's primary_conninfo names it); 0 or absent: any free port. */
+  port?: number;
   /** Where the listener binds: loopback, or the apps network's gateway so the standby instance reaches it. */
   host: string;
   /** Extra socket options (the outbound proxy's agent). */
@@ -133,8 +135,14 @@ export async function openStreamListener(deps: StreamClientDeps): Promise<{ port
     tcp.pause();
     const ws = new WebSocket(deps.url, deps.wsOptions ?? {});
     const timer = setTimeout(() => ws.terminate(), deps.connectTimeoutMs ?? 15_000);
-    ws.once("open", () => {
-      ws.send(JSON.stringify(deps.hello()));
+    ws.once("open", async () => {
+      try {
+        ws.send(JSON.stringify(await deps.hello()));
+      } catch (e) {
+        deps.log?.(`app-sync stream: no hello: ${(e as Error).message}`);
+        tcp.destroy();
+        return ws.close();
+      }
       ws.once("message", (data: RawData) => {
         clearTimeout(timer);
         let ok = false;
@@ -164,7 +172,7 @@ export async function openStreamListener(deps: StreamClientDeps): Promise<{ port
   });
   await new Promise<void>((resolve, rejectListen) => {
     server.once("error", rejectListen);
-    server.listen(0, deps.host, () => resolve());
+    server.listen(deps.port ?? 0, deps.host, () => resolve());
   });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("app-sync: no listener port");

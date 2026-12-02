@@ -432,6 +432,17 @@ export class DedicatedPostgres {
     });
   }
 
+  /** An app's instance, as live sync needs it (appSync/service.ts); null when the app has none. */
+  async entryFor(creator: string, slug: string): Promise<{ key: string; adminPassword: string; diskBytes: number; host: string; port: number } | null> {
+    const key = dedicatedKey(creator, slug);
+    const e = (await this.deps.state.load())[key];
+    if (!entryIsSound(key, e)) return null;
+    // The address this daemon dials (the endpoint table of the instance it started), as for its own admin login.
+    const ep = endpoints.lookup(dedicatedEndpointKey(key));
+    if (!ep) return null;
+    return { key, adminPassword: e.adminPassword, diskBytes: e.limits.diskBytes, host: ep.host, port: ep.port };
+  }
+
   /** Drop an app's instance and every byte of it (uninstall, a failed install). */
   dropApp(creator: string, slug: string): Promise<void> {
     return this.locked(async () => {
