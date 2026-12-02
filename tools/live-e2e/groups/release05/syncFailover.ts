@@ -11,9 +11,11 @@
 // Clean-up: the sync order off on both boxes, the copy uninstalled from whichever box holds it as a standby. Needs the
 // app's own database on both boxes (new boxes have one); a box without it answers 409 sync-needs-own-database: SKIP.
 import { bytesToHex } from "@noble/hashes/utils";
-import { signAppCopyGrant, signAppSyncOrder, type AppCopyGrant, type AppSyncOrder } from "@flagship/protocol";
+import { appSyncOrderCanonicalBytes, signAppCopyGrant, signAppSyncOrder, type AppCopyGrant, type AppSyncOrder } from "@flagship/protocol";
+import { deriveDemoAdminRootMldsaSeed } from "@flagship/control-plane";
 import { pair, type Box } from "../../lib/fleet.js";
-import { SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
+import { KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
+import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
 import { hardStop, startIfStopped } from "../../lib/upcloudVm.js";
 import { PY_APP } from "../runtimes.js";
@@ -49,8 +51,20 @@ export const syncFailover: Group = {
     const s1 = await sess(home);
     const s2 = await sess(home2);
     const order = (enabled: boolean): AppSyncOrder => ({ serviceId, enabled, issuedAt: Date.now() });
+    // 0.5 boxes are strict: the order carries the admin root's hybrid half (its ML-DSA key bound at the demo's
+    // provisioning), which travels with the order when home hands it to home2.
+    assert(A.demo && KEK, "sync-failover needs the demo account's KEK to sign the admin root's hybrid half");
+    const rootHybrid = hybridKeyFor(A.keys.adminRoot.privateKey, deriveDemoAdminRootMldsaSeed(Buffer.from(KEK, "hex"), A.username));
     const send = async (b: Box, s: Record<string, string>, o: AppSyncOrder, key = A.keys.adminRoot) =>
-      postJson(`https://${b.fqdn}/api/screens/app-sync/order`, { order: o, signature: bytesToHex(signAppSyncOrder(o, key)) }, s);
+      postJson(
+        `https://${b.fqdn}/api/screens/app-sync/order`,
+        {
+          order: o,
+          signature: bytesToHex(signAppSyncOrder(o, key)),
+          ...(key === A.keys.adminRoot ? { pqSignature: orderPqSignature(rootHybrid, appSyncOrderCanonicalBytes(o)) } : {}),
+        },
+        s,
+      );
     const status = async (b: Box, s: Record<string, string>) => (await http(`https://${b.fqdn}/api/screens/app-sync/status/${encodeURIComponent(serviceId)}`, { headers: s })).json;
 
     const copied = await rec.check("the python app is on both boxes (copied home → home2)", async () => {
