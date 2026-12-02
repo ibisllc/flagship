@@ -19,6 +19,9 @@ const USERNAME = "alice";
 const OLD_HEX = "11".repeat(32);
 const NEW_HEX = "22".repeat(32);
 const PROBE = "33".repeat(32);
+/** `.com` after a completed re-pair: the row is gone and the account's IRK is the new key. */
+const DONE = { pending: null, accountIrkPub: NEW_HEX };
+type ComAnswer = { pending: RePairPendingRow | null; accountIrkPub?: string | null };
 
 function mkResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -27,7 +30,7 @@ function mkResponse(body: unknown, status = 200): Response {
   });
 }
 
-function makeFetchSequence(payloads: Array<{ pending: RePairPendingRow | null } | Error>): {
+function makeFetchSequence(payloads: Array<ComAnswer | Error>): {
   fetchImpl: typeof fetch;
   callCount: () => number;
   urls: string[];
@@ -45,7 +48,7 @@ function makeFetchSequence(payloads: Array<{ pending: RePairPendingRow | null } 
 }
 
 function makeWatcher(opts: {
-  payloads: Array<{ pending: RePairPendingRow | null } | Error>;
+  payloads: Array<ComAnswer | Error>;
   onSwapped?: () => void;
   reissuerEnabled?: boolean;
   paired?: { count: number };
@@ -128,7 +131,7 @@ describe("RePairWatcher", () => {
       initiatedAt: 1_000, completesAt: 86_400_000, objectedAt: null,
     };
     const { watcher, paired } = makeWatcher({
-      payloads: [{ pending }, { pending: null }],
+      payloads: [{ pending }, DONE],
       paired: { count: 3 },
       onSwapped: (e) => { swapEvent = e; },
     });
@@ -149,7 +152,7 @@ describe("RePairWatcher", () => {
       initiatedAt: 1_000, completesAt: 86_400_000, objectedAt: null,
     };
     const first = makeWatcher({
-      payloads: [{ pending }, { pending: null }],
+      payloads: [{ pending }, DONE],
       statePath,
     });
     expect(await first.watcher.pollOnce()).toBe("initiated");
@@ -227,7 +230,7 @@ describe("RePairWatcher", () => {
       initiatedAt: 1, completesAt: 2, objectedAt: null,
     };
     const first = makeWatcher({
-      payloads: [{ pending }, { pending: null }],
+      payloads: [{ pending }, DONE],
       statePath,
     });
     await first.watcher.pollOnce();
@@ -320,7 +323,7 @@ describe("RePairWatcher → AlertInbox emission (J.4)", () => {
       newIrkPub: NEW_HEX, oldIrkPub: OLD_HEX,
       initiatedAt: 1, completesAt: 2, objectedAt: null,
     };
-    const { fetchImpl } = makeFetchSequence([{ pending }, { pending: null }]);
+    const { fetchImpl } = makeFetchSequence([{ pending }, DONE]);
     const watcher = new RePairWatcher({
       rotationAppliedSince: async () => true,
       username: USERNAME,
@@ -360,7 +363,7 @@ describe("RePairWatcher → AlertInbox emission (J.4)", () => {
       initiatedAt: 1, completesAt: 2, objectedAt: null,
     };
     const { fetchImpl } = makeFetchSequence([
-      { pending }, { pending: null },
+      { pending }, DONE,
     ]);
     const reissuerDeps: ReissuerDeps = {
       servicePlatform: platform,
@@ -416,7 +419,7 @@ describe("RePairWatcher integration with paired sessions + reissuer", () => {
       newIrkPub: NEW_HEX, oldIrkPub: OLD_HEX,
       initiatedAt: 1, completesAt: 2, objectedAt: null,
     };
-    const { fetchImpl } = makeFetchSequence([{ pending }, { pending: null }]);
+    const { fetchImpl } = makeFetchSequence([{ pending }, DONE]);
     const watcher = new RePairWatcher({
       rotationAppliedSince: async () => true,
       username: USERNAME,
@@ -457,7 +460,7 @@ describe("RePairWatcher integration with paired sessions + reissuer", () => {
       newIrkPub: NEW_HEX, oldIrkPub: OLD_HEX,
       initiatedAt: 1, completesAt: 2, objectedAt: null,
     };
-    const fetched = makeFetchSequence([{ pending }, { pending: null }]);
+    const fetched = makeFetchSequence([{ pending }, DONE]);
     const watcher = new RePairWatcher({
       rotationAppliedSince: async () => true,
       username: USERNAME,
@@ -488,6 +491,7 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   };
   const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
   const INITIATED = 5_000_000;
+  const done = (k: Keypair): ComAnswer => ({ pending: null, accountIrkPub: hexOf(k.publicKey) });
 
   function row(oldK: Keypair, newK: Keypair, opts: { forgeOldWith?: Keypair; noOld?: boolean; issuedAt?: number } = {}): RePairPendingRow {
     const issuedAt = opts.issuedAt ?? INITIATED;
@@ -506,7 +510,7 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
     };
   }
 
-  function watcherFor(oldHex: string, payloads: Array<{ pending: RePairPendingRow | null }>, rotation?: { at: number | null }) {
+  function watcherFor(oldHex: string, payloads: ComAnswer[], rotation?: { at: number | null }) {
     const paired = { count: 4 };
     let swapped = 0;
     const watcher = new RePairWatcher({
@@ -532,7 +536,7 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   it("a swap with no proof and no verified rotation changes nothing", async () => {
     const o = key(), n = key();
     const { proof: _p, ...bare } = row(o, n);
-    const w = watcherFor(hexOf(o.publicKey), [{ pending: bare }, { pending: null }]);
+    const w = watcherFor(hexOf(o.publicKey), [{ pending: bare }, done(n)]);
     expect(await w.watcher.pollOnce()).toBe("initiated");
     expect(await w.watcher.pollOnce()).toBe("unverified");
     expect(w.watcher.currentIrkPubHex).toBe(hexOf(o.publicKey));
@@ -545,7 +549,7 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   it("applies a swap whose proof chains from the IRK the box trusts", async () => {
     const o = key(), n = key();
     const r = row(o, n);
-    const w = watcherFor(hexOf(o.publicKey), [{ pending: r }, { pending: null }]);
+    const w = watcherFor(hexOf(o.publicKey), [{ pending: r }, done(n)]);
     await w.watcher.pollOnce();
     expect(await w.watcher.pollOnce()).toBe("completed");
     expect(w.watcher.currentIrkPubHex).toBe(hexOf(n.publicKey));
@@ -556,13 +560,13 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   it("refuses a proof whose old signature is not by the box's IRK, and one that names another old key", async () => {
     const o = key(), n = key(), attacker = key();
     const forged = row(o, n, { forgeOldWith: attacker });
-    const a = watcherFor(hexOf(o.publicKey), [{ pending: forged }, { pending: null }]);
+    const a = watcherFor(hexOf(o.publicKey), [{ pending: forged }, done(n)]);
     await a.watcher.pollOnce();
     expect(await a.watcher.pollOnce()).toBe("unverified");
     expect(a.swapped()).toBe(0);
 
     const other = key();
-    const b = watcherFor(hexOf(other.publicKey), [{ pending: row(o, n) }, { pending: null }]);
+    const b = watcherFor(hexOf(other.publicKey), [{ pending: row(o, n) }, done(n)]);
     await b.watcher.pollOnce();
     expect(await b.watcher.pollOnce()).toBe("unverified");
     expect(b.watcher.currentIrkPubHex).toBe(hexOf(other.publicKey));
@@ -571,15 +575,15 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   it("a recovery with no old signature needs a rotation the box verified since it began", async () => {
     const o = key(), n = key();
     const credential = row(o, n, { noOld: true });
-    const none = watcherFor(hexOf(o.publicKey), [{ pending: credential }, { pending: null }], { at: null });
+    const none = watcherFor(hexOf(o.publicKey), [{ pending: credential }, done(n)], { at: null });
     await none.watcher.pollOnce();
     expect(await none.watcher.pollOnce()).toBe("unverified");
 
-    const stale = watcherFor(hexOf(o.publicKey), [{ pending: credential }, { pending: null }], { at: INITIATED - 3_600_000 });
+    const stale = watcherFor(hexOf(o.publicKey), [{ pending: credential }, done(n)], { at: INITIATED - 3_600_000 });
     await stale.watcher.pollOnce();
     expect(await stale.watcher.pollOnce()).toBe("unverified");
 
-    const fresh = watcherFor(hexOf(o.publicKey), [{ pending: credential }, { pending: null }], { at: INITIATED + 60_000 });
+    const fresh = watcherFor(hexOf(o.publicKey), [{ pending: credential }, done(n)], { at: INITIATED + 60_000 });
     await fresh.watcher.pollOnce();
     expect(await fresh.watcher.pollOnce()).toBe("completed");
     expect(fresh.watcher.currentIrkPubHex).toBe(hexOf(n.publicKey));
@@ -588,13 +592,62 @@ describe("RePairWatcher does not take .com's word for a completed re-pair", () =
   it("applies a held swap once the rotation reaches the box", async () => {
     const o = key(), n = key();
     const rotation: { at: number | null } = { at: null };
-    const w = watcherFor(hexOf(o.publicKey), [{ pending: row(o, n, { noOld: true }) }, { pending: null }, { pending: null }], rotation);
+    const w = watcherFor(hexOf(o.publicKey), [{ pending: row(o, n, { noOld: true }) }, done(n), done(n)], rotation);
     await w.watcher.pollOnce();
     expect(await w.watcher.pollOnce()).toBe("unverified");
     rotation.at = INITIATED + 120_000;
     expect(await w.watcher.pollOnce()).toBe("completed");
     expect(w.watcher.state.unverified).toBeNull();
     expect(w.swapped()).toBe(1);
+  });
+
+  it("a row that vanished while the account kept its old key is not a completion, even with a valid proof", async () => {
+    const o = key(), n = key();
+    const w = watcherFor(hexOf(o.publicKey), [{ pending: row(o, n) }, { pending: null, accountIrkPub: hexOf(o.publicKey) }]);
+    expect(await w.watcher.pollOnce()).toBe("initiated");
+    expect(await w.watcher.pollOnce()).toBe("ended");
+    expect(w.watcher.currentIrkPubHex).toBe(hexOf(o.publicKey));
+    expect(w.paired.count).toBe(4);
+    expect(w.swapped()).toBe(0);
+    expect(w.watcher.state.unverified ?? null).toBeNull();
+    expect(w.watcher.state.lastSwapTo).toBeNull();
+  });
+
+  it("an expired row swept by .com (410) leaves the box unchanged, also when .com names no key", async () => {
+    const o = key(), n = key();
+    const expired = { ...row(o, n), completesAt: INITIATED + 1_000 };
+    const swept = watcherFor(hexOf(o.publicKey), [
+      { pending: expired, accountIrkPub: hexOf(o.publicKey) },
+      { pending: expired, accountIrkPub: hexOf(o.publicKey) },
+      { pending: null, accountIrkPub: hexOf(o.publicKey) },
+    ]);
+    expect(await swept.watcher.pollOnce()).toBe("initiated");
+    expect(await swept.watcher.pollOnce()).toBe("none");
+    expect(await swept.watcher.pollOnce()).toBe("ended");
+    expect(swept.swapped()).toBe(0);
+    expect(swept.watcher.currentIrkPubHex).toBe(hexOf(o.publicKey));
+
+    const silent = watcherFor(hexOf(o.publicKey), [{ pending: expired }, { pending: null }]);
+    await silent.watcher.pollOnce();
+    expect(await silent.watcher.pollOnce()).toBe("ended");
+    expect(silent.swapped()).toBe(0);
+    expect(silent.paired.count).toBe(4);
+  });
+
+  it("a held swap is not applied later if .com's account key is not the new key", async () => {
+    const o = key(), n = key();
+    const rotation: { at: number | null } = { at: null };
+    const w = watcherFor(
+      hexOf(o.publicKey),
+      [{ pending: row(o, n, { noOld: true }) }, done(n), { pending: null, accountIrkPub: hexOf(o.publicKey) }],
+      rotation,
+    );
+    await w.watcher.pollOnce();
+    expect(await w.watcher.pollOnce()).toBe("unverified");
+    rotation.at = INITIATED + 120_000;
+    expect(await w.watcher.pollOnce()).toBe("none");
+    expect(w.swapped()).toBe(0);
+    expect(w.watcher.currentIrkPubHex).toBe(hexOf(o.publicKey));
   });
 
   it("verifyRePairSwap: an old signature from a different issuedAt does not verify", async () => {
@@ -626,7 +679,7 @@ describe("RePairWatcher reads with the box's read token (security report F3)", (
   }
 
   /** A `.com` that mints the box a token and answers the re-pair GET only with it. */
-  function com(answers: Array<{ pending: RePairPendingRow | null } | "unauthorized">) {
+  function com(answers: Array<ComAnswer | "unauthorized">) {
     const seen: Array<{ url: string; auth: string | null }> = [];
     let i = 0;
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -671,7 +724,7 @@ describe("RePairWatcher reads with the box's read token (security report F3)", (
 
   it("sends the box's STK-minted token on the GET and applies a proven swap", async () => {
     const o = key(), n = key();
-    const { fetchImpl, seen } = com([{ pending: provenRow(o, n) }, { pending: null }]);
+    const { fetchImpl, seen } = com([{ pending: provenRow(o, n) }, { pending: null, accountIrkPub: hexOf(n.publicKey) }]);
     const swaps = { n: 0 };
     const w = watcher(hexOf(o.publicKey), fetchImpl, swaps);
     expect(await w.pollOnce()).toBe("initiated");
@@ -685,7 +738,7 @@ describe("RePairWatcher reads with the box's read token (security report F3)", (
 
   it("fails safe while .com refuses the read: nothing applied, the last row kept, applied once the read works", async () => {
     const o = key(), n = key();
-    const { fetchImpl } = com([{ pending: provenRow(o, n) }, "unauthorized", "unauthorized", { pending: null }]);
+    const { fetchImpl } = com([{ pending: provenRow(o, n) }, "unauthorized", "unauthorized", { pending: null, accountIrkPub: hexOf(n.publicKey) }]);
     const swaps = { n: 0 };
     const w = watcher(hexOf(o.publicKey), fetchImpl, swaps);
     expect(await w.pollOnce()).toBe("initiated");
