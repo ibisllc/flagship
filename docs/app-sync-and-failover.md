@@ -6,7 +6,11 @@ folder mirrored; the app's main Flagship name moves to a standby when the main s
 over through the relay (a CNAME to the app's main Flagship name); `x.fshp.app` names stay fixed to one server and app
 and are never re-pointed. A bare domain redirects to `www`. Plans: live sync for 1 app on Pro, unlimited from Pro Max;
 custom-domain failover for the domains the plan includes. Buying a domain links out to a registrar; reselling is later
-(Business, after legal review).
+(after legal review). Owner, 2026-12-01: consider selling domains at a healthy markup for privacy-minded users. The
+model that fits is a **proxy registration** (as Njalla does): Flagship is the registrant of record, the customer holds a
+contractual right to use the domain and pays in anonymous vouchers, so no customer identity is ever collected. It needs
+a registrar reseller account, terms (what happens on non-payment, transfer-out, abuse and UDRP), and a lawyer's review
+before it is built; not in 0.5.
 
 ## 1. What exists and what is new
 
