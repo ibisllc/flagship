@@ -103,6 +103,12 @@ export interface AppData {
    * each is enabled. There is no S3 server and no Redis.
    */
   stores?: AppDataStores;
+  /**
+   * `"standby"`: the app asks to be kept live on the owner's other servers (docs/app-sync-and-failover.md). A request
+   * only: the owner turns it on in the app, which signs the sync order; the server never syncs on the manifest's word.
+   * Needs the app's own database (every new app on a new server has one).
+   */
+  sync?: "standby";
 }
 
 /**
@@ -587,7 +593,12 @@ function parseData(v: unknown, e: (m: string) => void, notes: string[]): AppData
       }
     }
   }
-  return { path, excludes, stores };
+  let sync: "standby" | undefined;
+  if (d.sync !== undefined) {
+    if (d.sync === "standby") sync = "standby";
+    else if (d.sync !== "none") e('data.sync must be "standby" or "none"');
+  }
+  return { path, excludes, stores, ...(sync ? { sync } : {}) };
 }
 
 function parseNetwork(v: unknown, e: (m: string) => void): AppNetwork | undefined {

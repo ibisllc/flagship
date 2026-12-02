@@ -2049,6 +2049,7 @@ function toSummary(
   const mode = accessMode?.(app.serviceId);
   return {
     ...(mode ? { accessMode: mode } : {}),
+    ...(app.manifest.data?.sync === "standby" ? { syncRequested: true } : {}),
     ...(egress ? { egress: egress.view(app.serviceId, app.manifest.network?.egress ?? []) } : {}),
     ...(egress?.access ? { access: egress.access(app.serviceId) } : {}),
     serviceId: app.serviceId,
