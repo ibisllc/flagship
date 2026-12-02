@@ -155,7 +155,7 @@ describe("no DNS token ever leaves the page", () => {
     expect(w.cloudflareDiffHtml({ create: [], update: [], conflict: [] })).toContain("data-cf-nothing");
   });
 
-  it("the page wires the wizard and the shell precaches it at v297", () => {
+  it("the page wires the wizard and the shell precaches it at v298", () => {
     const page = source("views/service-detail.js");
     expect(page).toContain("planCustomDomain({ input: cdWizard.input, appTarget: cdAppTarget()");
     expect(page).toContain("await bindCustomDomain(fqdn);");
@@ -163,6 +163,6 @@ describe("no DNS token ever leaves the page", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/customDomainDns.js"');
     expect(sw).toContain('"/vendor/flagship-dns/dns.js"');
-    expect(sw).toContain('SHELL_VERSION = "v297"');
+    expect(sw).toContain('SHELL_VERSION = "v298"');
   });
 });

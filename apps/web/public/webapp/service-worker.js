@@ -670,11 +670,11 @@
 //  v295: with no signed-in account only the onboarding screens show and the tab bar and sidebar are never drawn (an
 //       app view falls back to the welcome or lock screen); the key-file sign-in is its own page with a drop zone,
 //       and its Back returns to "Connect to an existing account".
-//  v297: Keep running if a server goes down: the app page's live-sync switch, its servers and each one's role, sent as
+//  v298: Keep running if a server goes down: the app page's live-sync switch, its servers and each one's role, sent as
 //        the owner's signed flagship/app-sync/v1 order (precaches lib/appSync.js); the custom-domain wizard shows the
 //        exact DNS records from the protocol's dnsPlan and links to registrars (precaches lib/customDomainDns.js and
 //        vendor/flagship-dns/dns.js).
-const SHELL_VERSION = "v297";
+const SHELL_VERSION = "v298";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

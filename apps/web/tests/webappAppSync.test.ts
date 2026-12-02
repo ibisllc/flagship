@@ -319,9 +319,9 @@ describe("the app page and the shell", () => {
     expect(page).toMatch(/sendAppSyncOrder\(\{[^}]*signWithIrk: sensitiveSigner\(\)/);
   });
 
-  it("the shell precaches the lib at v297", () => {
+  it("the shell precaches the lib at v298", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/appSync.js"');
-    expect(sw).toContain('SHELL_VERSION = "v297"');
+    expect(sw).toContain('SHELL_VERSION = "v298"');
   });
 });
