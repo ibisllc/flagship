@@ -4328,5 +4328,16 @@
   "Show records": "Einträge anzeigen",
   "Custom domains come with <a href=\"/pro\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Eigene Domains gibt es mit <a href=\"/pro\">Pro</a> (eine) und Pro Max (unbegrenzt). Die www-Adresse der Domain zeigt auf den eigenen Namen dieser App und folgt ihr so auf den Server, der sie gerade ausliefert.",
   "Add these records at your DNS host": "Lege diese Einträge bei deinem DNS-Anbieter an",
-  "I've added them: use {0}": "Hinzugefügt: {0} verwenden"
+  "I've added them: use {0}": "Hinzugefügt: {0} verwenden",
+  "Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.": "Du nutzt Cloudflare? Dein Server kann diese Einträge für dich anlegen. Füge ein API-Token ein, das das DNS dieser Domain bearbeiten darf: Es geht nur für diese Anfrage an deinen eigenen Server, nie an die von Flagship.",
+  "Create a token": "Token erstellen",
+  "Cloudflare API token": "Cloudflare-API-Token",
+  "Show what will change": "Zeigen, was sich ändert",
+  "Will add: {0}": "Wird hinzugefügt: {0}",
+  "Will change: {0}": "Wird geändert: {0}",
+  "Fix this first (Flagship never overwrites it): {0}": "Behebe das zuerst (Flagship überschreibt es nie): {0}",
+  "Nothing to change: the records are already there.": "Nichts zu ändern: Die Einträge sind schon da.",
+  "Make these changes": "Diese Änderungen vornehmen",
+  "Asking Cloudflare…": "Frage Cloudflare…",
+  "Done: Cloudflare has the records. Now use the button below.": "Erledigt: Cloudflare hat die Einträge. Nutze jetzt die Schaltfläche unten."
 }

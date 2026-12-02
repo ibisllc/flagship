@@ -39,6 +39,8 @@ import {
   appMainName,
   apexModeHtml,
   buyDomainHtml,
+  cloudflareDiffHtml,
+  cloudflareStep,
   fetchRelayAddresses,
   planCustomDomain,
   recordsHtml,
@@ -1548,9 +1550,41 @@ function bindCdWizard() {
       void showCustomDomainRecords();
     });
   });
+  $("sd-cd-cf-preview")?.addEventListener("click", () => {
+    cloudflarePreview().catch((e) => showCloudflareError(e));
+  });
   $("sd-cd-add")?.addEventListener("click", () => {
     submitCustomDomain().catch((e) => { console.error(e); toast(humanError(e), "err"); });
   });
+}
+
+/** Ask the owner's server what Cloudflare would change, then offer to apply exactly that. */
+async function cloudflarePreview() {
+  const plan = cdWizard.plan;
+  const token = ($("sd-cd-cf-token")?.value ?? "").trim();
+  if (!plan || !token) return;
+  const out = $("sd-cd-cf-result");
+  if (out) out.innerHTML = `<p class="faint-sm mt-2">${tr("Asking Cloudflare…")}</p>`;
+  const args = { domain: plan.domain, appTarget: cdAppTarget(), apexMode: plan.apexMode, relay: relayAddresses ?? { ipv4: [], ipv6: [] }, token };
+  const pv = await cloudflareStep(boxClient(currentPodFqdn()), "preview", args);
+  if (!out) return;
+  out.innerHTML = cloudflareDiffHtml(pv.diff);
+  $("sd-cd-cf-apply")?.addEventListener("click", async () => {
+    try {
+      await cloudflareStep(boxClient(currentPodFqdn()), "apply", { ...args, token: ($("sd-cd-cf-token")?.value ?? "").trim(), diffSha256: pv.diffSha256 });
+      const t = $("sd-cd-cf-token");
+      if (t) t.value = "";
+      out.innerHTML = `<p class="note mt-2" data-cf-done>${tr("Done: Cloudflare has the records. Now use the button below.")}</p>`;
+    } catch (e) {
+      showCloudflareError(e);
+    }
+  });
+}
+
+function showCloudflareError(e) {
+  const out = $("sd-cd-cf-result");
+  const msg = e?.body?.error ?? humanError(e);
+  if (out) out.innerHTML = `<p class="err-text mt-2">${escapeHtml(msg)}</p>`;
 }
 
 /** Plan the records for what was typed (dnsPlan, the same code every client runs) and show them. */

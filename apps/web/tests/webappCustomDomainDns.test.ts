@@ -134,7 +134,25 @@ describe("no DNS token ever leaves the page", () => {
   it("the webapp never calls a DNS host's API and stores no token", () => {
     for (const f of jsFiles(WEBAPP)) expect(readFileSync(f, "utf8"), f).not.toContain("api.cloudflare.com");
     const page = source("views/service-detail.js") + source("lib/customDomainDns.js");
-    expect(page).not.toMatch(/apiToken|cloudflareToken|dnsToken/i);
+    // The token is read from a password field and sent only to the owner's own server, never kept.
+    expect(page).not.toMatch(/(localStorage|sessionStorage|indexedDB)[^\n]*token/i);
+    expect(source("lib/customDomainDns.js")).toContain('type="password" autocomplete="off"');
+  });
+
+  it("the owner's server makes the Cloudflare calls: preview, then apply exactly what was shown", async () => {
+    const w = await load("lib/customDomainDns.js");
+    const sent: Array<{ path: string; body: any }> = [];
+    const client = { fetch: async (path: string, init: { body: string }) => (sent.push({ path, body: JSON.parse(init.body) }), { diff: { create: [], update: [], conflict: [] }, diffSha256: "d" }) };
+    const args = { domain: "example.com", appTarget: TARGET, apexMode: "forward", relay: RELAY, token: "t".repeat(40) };
+    await w.cloudflareStep(client, "preview", args);
+    await w.cloudflareStep(client, "apply", { ...args, diffSha256: "d" });
+    expect(sent.map((x) => x.path)).toEqual([w.CLOUDFLARE_PATH, w.CLOUDFLARE_PATH]);
+    expect(sent[0]!.body).toMatchObject({ step: "preview", input: { domain: "example.com", appTarget: TARGET } });
+    expect(sent[1]!.body).toMatchObject({ step: "apply", diffSha256: "d" });
+    const cname = { type: "CNAME", name: "www.example.com", content: TARGET };
+    expect(w.cloudflareDiffHtml({ create: [cname], update: [], conflict: [] })).toContain('id="sd-cd-cf-apply"');
+    expect(w.cloudflareDiffHtml({ create: [cname], update: [], conflict: [{ record: cname, reason: "different" }] })).not.toContain("sd-cd-cf-apply");
+    expect(w.cloudflareDiffHtml({ create: [], update: [], conflict: [] })).toContain("data-cf-nothing");
   });
 
   it("the page wires the wizard and the shell precaches it at v297", () => {

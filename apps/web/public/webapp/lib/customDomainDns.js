@@ -24,7 +24,10 @@ export const REGISTRARS = [
   { name: "Cloudflare", url: "https://www.cloudflare.com/products/registrar/" }, // i18n: keep
 ];
 
-export const CLOUDFLARE_NOTE = tr("Using Cloudflare? Add these records in its dashboard and set each one to DNS only (grey cloud), not proxied. Flagship can't add them for you from a browser: Cloudflare's API doesn't take calls from web pages, and your Cloudflare token must never pass through Flagship's servers.");
+export const CLOUDFLARE_NOTE = tr("Using Cloudflare? Your server can add these records for you. Paste an API token that can edit DNS for this domain: it goes to your own server for this request only, never to Flagship's.");
+/** The owner's server makes the Cloudflare calls (Cloudflare's API takes none from a browser). */
+export const CLOUDFLARE_PATH = "/api/screens/custom-domain/cloudflare";
+export const CLOUDFLARE_TOKENS_URL = "https://dash.cloudflare.com/profile/api-tokens";
 
 /** The app's main name `<label>.<user>.<apex>`: the name a custom domain points at, whichever server serves it. */
 export function appMainName(label, username, apex) {
@@ -123,7 +126,36 @@ export function recordsHtml(plan) {
     <p class="faint-sm mt-1">${escapeHtml(apexLine)}</p>
     <p class="faint-sm mt-1">${escapeHtml(tr("If {0} has CAA records, also add CAA {1} at {0}.", plan.domain, CAA_LETSENCRYPT))}</p>
     <button type="button" class="ghost small mt-2" data-copy="${escapeHtml(recordsText(plan))}">${tr("Copy all records")}</button>
-    <p class="note mt-2" data-dns-cloudflare>${escapeHtml(CLOUDFLARE_NOTE)}</p>`;
+    ${cloudflareHtml()}`;
+}
+
+/** The Cloudflare panel: a token field kept only in the page, a preview, then apply. */
+export function cloudflareHtml() {
+  return `
+    <div class="mt-3" data-dns-cloudflare>
+      <p class="note">${escapeHtml(CLOUDFLARE_NOTE)} <a href="${CLOUDFLARE_TOKENS_URL}" target="_blank" rel="noopener noreferrer">${tr("Create a token")}</a></p>
+      <input id="sd-cd-cf-token" type="password" autocomplete="off" spellcheck="false" class="mt-1 full-width" placeholder="${escapeHtml(tr("Cloudflare API token"))}">
+      <button type="button" class="ghost full-width mt-2" id="sd-cd-cf-preview">${tr("Show what will change")}</button>
+      <div id="sd-cd-cf-result"></div>
+    </div>`;
+}
+
+/** What a preview found, and the apply button when there is something to do and nothing in the way. */
+export function cloudflareDiffHtml(diff) {
+  const line = (r) => `${r.type} ${r.name} → ${r.content}`;
+  const parts = [];
+  for (const r of diff.create) parts.push(`<li data-cf-create>${escapeHtml(tr("Will add: {0}", line(r)))}</li>`);
+  for (const u of diff.update) parts.push(`<li data-cf-update>${escapeHtml(tr("Will change: {0}", line(u.to)))}</li>`);
+  for (const c of diff.conflict) parts.push(`<li class="err-text" data-cf-conflict>${escapeHtml(tr("Fix this first (Flagship never overwrites it): {0}", line(c.record)))}</li>`);
+  if (parts.length === 0) return `<p class="note mt-2" data-cf-nothing>${tr("Nothing to change: the records are already there.")}</p>`;
+  const canApply = diff.conflict.length === 0;
+  return `<ul class="mt-2">${parts.join("")}</ul>${canApply ? `<button type="button" class="full-width mt-2" id="sd-cd-cf-apply">${tr("Make these changes")}</button>` : ""}`;
+}
+
+/** One call to the owner's server: preview or apply. The token rides in this request and nowhere else. */
+export async function cloudflareStep(client, step, { domain, appTarget, apexMode, relay, token, diffSha256 }) {
+  const body = { step, token, input: { domain, appTarget, apexMode, relayAddresses: relay }, ...(diffSha256 ? { diffSha256 } : {}) };
+  return client.fetch(CLOUDFLARE_PATH, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function apexModeHtml(mode, { relayAvailable = true } = {}) {

@@ -307,6 +307,11 @@ export interface ScreensHttpDeps {
     handle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
     inProgress: (hostUsername: string) => AppSummary[];
   } | null;
+  /** "Set it up for me" on Cloudflare for clients that can't call it themselves (customDomainDnsHttp.ts). */
+  customDomainDns?: {
+    isPath: (path: string) => boolean;
+    handle: (path: string, method: string, req: HttpRequest, ctx: { companion: boolean }) => Promise<HttpResponse | null>;
+  } | null;
   /** Live app sync (appSync/service.ts): the owner's order and each synced app's status. */
   appSync?: {
     isScreensPath: (path: string) => boolean;
@@ -830,6 +835,12 @@ export function buildScreensHttp(deps: ScreensHttpDeps) {
     if (deps.backupPolicy && isBackupPolicyPath(path)) {
       const companion = deps.pairedSessions?.isCompanionRequest?.(req) === true;
       const r = await deps.backupPolicy.handle(path, method, req, { companion });
+      if (r) return r;
+    }
+
+    if (deps.customDomainDns && deps.customDomainDns.isPath(path)) {
+      const companion = deps.pairedSessions?.isCompanionRequest?.(req) === true;
+      const r = await deps.customDomainDns.handle(path, method, req, { companion });
       if (r) return r;
     }
 

@@ -5460,6 +5460,10 @@ async function wireRuntimeSurfaces(deps: {
       : null,
     appCopy: appCopyTarget,
     appSync: appSyncRef.current,
+    // The owner's own server makes the Cloudflare calls a browser can't; the token lives for the one request.
+    customDomainDns: cfg && env.serverFqdn
+      ? (await import("./customDomainDnsHttp.js")).buildCustomDomainDnsHttp({ accountZone: env.serverFqdn.split(".").slice(1).join(".") })
+      : null,
     serverArchive: serverArchiveService,
     restoreMerge: restoreMergeService,
     // The owner's way in when `.com` is gone (docs/data-sovereignty.md): proven by
