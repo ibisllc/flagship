@@ -208,8 +208,19 @@ impl<T: Clone> Registry<T> {
         if self.tunnels.contains_key(parent) {
             return Some(parent.to_owned());
         }
-        let pod = self.redirections.get(lower)?;
-        self.tunnels.contains_key(pod).then(|| pod.clone())
+        let target = self.redirections.get(lower)?;
+        self.redirection_target(target)
+    }
+
+    /// A custom domain's target: a box's own name (orders from before 0.5), or the app's main name
+    /// `<label>.<user>.<apex>`, whose slot the app's primary holds (docs/app-sync-and-failover.md §6), so the domain
+    /// follows the primary when the slot fails over. Never through another redirection.
+    fn redirection_target(&self, target: &str) -> Option<String> {
+        if self.tunnels.contains_key(target) {
+            return Some(target.to_owned());
+        }
+        let h = self.allocator.find_holder(target)?;
+        self.tunnels.contains_key(&h).then_some(h)
     }
 
     pub fn add_redirection(&mut self, fqdn: &str, pod: &str) {
@@ -313,6 +324,31 @@ mod tests {
         assert_eq!(r.find_by_sni("*.home.alice.flagship.services"), None);
         r.add_redirection("www.example.com", "home.alice.flagship.services");
         assert_eq!(r.find_by_sni("www.example.com"), Some("home"));
+    }
+
+    #[test]
+    fn redirection_to_an_app_main_name_follows_the_slot() {
+        let mut r: Registry<&'static str> = Registry::new(A);
+        r.register(
+            "home.alice.flagship.services",
+            "home",
+            &["notes.home.alice.flagship.services".into()],
+            1,
+        );
+        r.register(
+            "office.alice.flagship.services",
+            "office",
+            &["notes.office.alice.flagship.services".into()],
+            2,
+        );
+        r.add_redirection("www.example.com", "notes.alice.flagship.services");
+        r.add_redirection("b.example.com", "www.example.com");
+        assert_eq!(r.find_by_sni("www.example.com"), Some("home"));
+        assert_eq!(r.find_by_sni("b.example.com"), None);
+        r.unregister("home.alice.flagship.services");
+        assert_eq!(r.find_by_sni("www.example.com"), Some("office"));
+        r.unregister("office.alice.flagship.services");
+        assert_eq!(r.find_by_sni("www.example.com"), None);
     }
 
     #[test]

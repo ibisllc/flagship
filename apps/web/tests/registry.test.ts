@@ -214,4 +214,29 @@ describe("TunnelRegistry — custom-domain redirections (#86)", () => {
     reg.addRedirection("shop.example.com", "ghost.nobody.flagship.services");
     expect(reg.findBySni("shop.example.com")).toBeUndefined();
   });
+  it("a redirection to an app's main name follows whoever holds the slot (0.5)", () => {
+    const reg = new TunnelRegistry();
+    const home = fakeTunnel("home.harry.flagship.services");
+    const office = fakeTunnel("office.harry.flagship.services");
+    reg.register({ tunnel: home, canonicals: ["notes.home.harry.flagship.services"] });
+    reg.register({ tunnel: office, canonicals: ["notes.office.harry.flagship.services"] });
+    reg.addRedirection("www.example.com", "notes.harry.flagship.services");
+    reg.addRedirection("example.com", "notes.harry.flagship.services");
+    expect(reg.findBySni("www.example.com")).toBe(home);
+    reg.requestTransfer({ podCanonical: office.podCanonical, fqdn: "notes.harry.flagship.services" });
+    expect(reg.findBySni("www.example.com")).toBe(office);
+    reg.unregister(office.podCanonical);
+    expect(reg.findBySni("example.com")).toBe(home);
+    reg.unregister(home.podCanonical);
+    expect(reg.findBySni("www.example.com")).toBeUndefined();
+  });
+
+  it("a redirection never chains through another redirection", () => {
+    const reg = new TunnelRegistry();
+    const pod = fakeTunnel("home.harry.flagship.services");
+    reg.register({ tunnel: pod, canonicals: ["home.harry.flagship.services"] });
+    reg.addRedirection("a.example.com", "home.harry.flagship.services");
+    reg.addRedirection("b.example.com", "a.example.com");
+    expect(reg.findBySni("b.example.com")).toBeUndefined();
+  });
 });
