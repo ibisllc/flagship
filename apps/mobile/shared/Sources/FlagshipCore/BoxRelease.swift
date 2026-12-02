@@ -2,6 +2,6 @@
 
 /// The box release new servers install: the default `installerGitRef` is this exact commit.
 public enum BoxRelease {
-    public static let commit = "c9eb06aa44f6fb0ee10eacb618bae4bbb51d9101"
-    public static let sequence: Int64 = 6
+    public static let commit = "80824c282aaac23300ee187a25237a6439fadb2f"
+    public static let sequence: Int64 = 202610301953
 }
