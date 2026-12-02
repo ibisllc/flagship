@@ -4289,5 +4289,16 @@
   "Back to Connect to an existing account": "Voltar para Conectar a uma conta existente",
   "Choose your key file": "Escolha seu arquivo de chave",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "É o arquivo de chave de backup que você salvou do Flagship. O nome dele termina em .flagshipkey.",
-  "Drop your key file here, or choose it": "Solte seu arquivo de chave aqui ou escolha-o"
+  "Drop your key file here, or choose it": "Solte seu arquivo de chave aqui ou escolha-o",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "Você pode fechar isto: o pedido continua pendente. Abra-o de novo em Ajustes, Dispositivos confiáveis.",
+  "Cancel this request": "Cancelar este pedido",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "O pedido continua pendente. Abra-o de novo em Ajustes, Dispositivos confiáveis.",
+  "Cancel this request?": "Cancelar este pedido?",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "Sua conta mantém a chave atual e nada muda nos seus outros dispositivos. Este navegador esquece o arquivo de chave; você pode entrar de novo mais tarde.",
+  "Keep waiting": "Continuar esperando",
+  "Request cancelled. Your account keeps its key.": "Pedido cancelado. Sua conta mantém a chave.",
+  "Couldn't cancel the request: ": "Não foi possível cancelar o pedido: ",
+  "Your key-file request is pending": "Seu pedido com o arquivo de chave está pendente",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Este navegador pediu para assumir a conta com o arquivo de chave. Conclua quando a espera terminar, ou cancele.",
+  "Open the request": "Abrir o pedido"
 }

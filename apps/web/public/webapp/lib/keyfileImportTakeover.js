@@ -187,3 +187,38 @@ export async function runKeyfileImportTakeover(args) {
 
   return { username, rePair, deviceId, newIrkVersion: newVersion, profile };
 }
+
+// A takeover this browser started from a key file, so its countdown can be
+// closed and opened again (Settings, Trusted devices) until it finishes or is
+// cancelled. Holds no key: the countdown re-derives it from the unlocked account.
+const PENDING_PREFIX = "flagship.keyfileTakeover.";
+
+/** Remember the pending takeover for `username`. */
+export function savePendingKeyfileTakeover(takeover, storage = globalThis.localStorage) {
+  const u = String(takeover?.username ?? "").toLowerCase();
+  const version = takeover?.newIrkVersion;
+  const completesAt = Number(takeover?.rePair?.completesAt ?? 0);
+  if (!u || !Number.isInteger(version) || !completesAt) return;
+  const rePair = { completesAt, ...(takeover.rePair.accountType ? { accountType: takeover.rePair.accountType } : {}) };
+  try {
+    storage?.setItem(PENDING_PREFIX + u, JSON.stringify({ username: takeover.username, newIrkVersion: version, rePair }));
+  } catch { /* best-effort: the countdown still runs now */ }
+}
+
+/** The pending takeover remembered for `username`, or null. */
+export function pendingKeyfileTakeover(username, storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem(PENDING_PREFIX + String(username ?? "").toLowerCase());
+    if (!raw) return null;
+    const t = JSON.parse(raw);
+    if (!t || typeof t.username !== "string" || !Number.isInteger(t.newIrkVersion) || typeof t.rePair?.completesAt !== "number") return null;
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+/** Forget the pending takeover for `username` (finished, cancelled, or gone on `.com`). */
+export function clearPendingKeyfileTakeover(username, storage = globalThis.localStorage) {
+  try { storage?.removeItem(PENDING_PREFIX + String(username ?? "").toLowerCase()); } catch { /* nothing stored */ }
+}

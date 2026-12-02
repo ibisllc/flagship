@@ -46,6 +46,7 @@ const state = {
   selfProfiles: [],
   managedProfiles: [],
   pendingRePair: null,
+  keyfileTakeover: false,
 };
 
 function platformIcon(p) {
@@ -192,8 +193,11 @@ async function renderTrustedDevices() {
   try {
     await fetchDevices();
     await fetchPendingRePairSnapshot();
-    state.ownReplace = await isOwnReplacement(state.pendingRePair);
-    const bannerHtml = (!state.ownReplace && renderRecoveryReview(state.pendingRePair, isAdminDevice(getSession()))) || renderPendingBanner(state.pendingRePair);
+    state.keyfileTakeover = await keyfileTakeoverPending(state.username, state.pendingRePair);
+    state.ownReplace = state.keyfileTakeover || await isOwnReplacement(state.pendingRePair);
+    const bannerHtml = state.keyfileTakeover
+      ? renderKeyfileTakeoverCard()
+      : (!state.ownReplace && renderRecoveryReview(state.pendingRePair, isAdminDevice(getSession()))) || renderPendingBanner(state.pendingRePair);
     if (state.devices.length === 0) {
       root.innerHTML = `
         ${bannerHtml}
@@ -400,7 +404,36 @@ async function isOwnReplacement(snapshot) {
   }
 }
 
+/** True when this browser started a key-file takeover that `.com` still holds pending; a finished or
+ *  cancelled one is forgotten here. */
+async function keyfileTakeoverPending(username, snapshot) {
+  const { pendingKeyfileTakeover, clearPendingKeyfileTakeover } = await import("../lib/keyfileImportTakeover.js");
+  if (!pendingKeyfileTakeover(username)) return false;
+  if (snapshot === null) return true; // `.com` didn't answer: keep it, ask again next time
+  if (!snapshot.pending || snapshot.pending.objectedAt) {
+    clearPendingKeyfileTakeover(username);
+    return false;
+  }
+  return true;
+}
+
+function renderKeyfileTakeoverCard() {
+  return `
+    <div class="card" data-keyfile-takeover role="status">
+      <div class="weight-600">${tr("Your key-file request is pending")}</div>
+      <p class="note small">${tr("This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.")}</p>
+      <button class="secondary mt-2" id="reopen-keyfile-takeover">${tr("Open the request")}</button>
+    </div>`;
+}
+
 function bindPendingBanner() {
+  if (state.keyfileTakeover) {
+    document.getElementById("reopen-keyfile-takeover")?.addEventListener("click", async () => {
+      const { reopenKeyfileTakeover } = await import("./recovery.js");
+      if (!(await reopenKeyfileTakeover(state.username))) toast(tr("Unlock the webapp first"), "err");
+    });
+    return;
+  }
   if (!state.ownReplace && shouldRenderRecoveryReview(state.pendingRePair, isAdminDevice(getSession()))) {
     document.getElementById("reject-recovery-btn")?.addEventListener("click", async () => {
       const { inlineConfirm } = await import("../lib/modal.js");

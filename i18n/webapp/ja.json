@@ -4289,5 +4289,16 @@
   "Back to Connect to an existing account": "「既存のアカウントに接続」に戻る",
   "Choose your key file": "鍵ファイルを選択",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Flagship から保存したバックアップ用の鍵ファイルです。ファイル名は .flagshipkey で終わります。",
-  "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください"
+  "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "閉じても構いません。リクエストは保留中のままです。設定の「信頼済みデバイス」から再び開けます。",
+  "Cancel this request": "このリクエストを取り消す",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "リクエストはまだ保留中です。設定の「信頼済みデバイス」から再び開けます。",
+  "Cancel this request?": "このリクエストを取り消しますか？",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "アカウントは現在のキーのままで、ほかのデバイスにも変化はありません。このブラウザはキーファイルを忘れます。後でもう一度サインインできます。",
+  "Keep waiting": "待ち続ける",
+  "Request cancelled. Your account keeps its key.": "リクエストを取り消しました。アカウントのキーはそのままです。",
+  "Couldn't cancel the request: ": "リクエストを取り消せませんでした：",
+  "Your key-file request is pending": "キーファイルによるリクエストが保留中です",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "このブラウザはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
+  "Open the request": "リクエストを開く"
 }

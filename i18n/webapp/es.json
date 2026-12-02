@@ -4289,5 +4289,16 @@
   "Back to Connect to an existing account": "Volver a Conectar con una cuenta existente",
   "Choose your key file": "Elige tu archivo de clave",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Es el archivo de clave de respaldo que guardaste desde Flagship. Su nombre termina en .flagshipkey.",
-  "Drop your key file here, or choose it": "Suelta aquí tu archivo de clave o elígelo"
+  "Drop your key file here, or choose it": "Suelta aquí tu archivo de clave o elígelo",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "Puedes cerrar esto: la solicitud sigue pendiente. Vuelve a abrirla desde Ajustes, Dispositivos de confianza.",
+  "Cancel this request": "Cancelar esta solicitud",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "La solicitud sigue pendiente. Vuelve a abrirla desde Ajustes, Dispositivos de confianza.",
+  "Cancel this request?": "¿Cancelar esta solicitud?",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "Tu cuenta conserva su clave actual y nada cambia en tus otros dispositivos. Este navegador olvida el archivo de clave; puedes volver a iniciar sesión más tarde.",
+  "Keep waiting": "Seguir esperando",
+  "Request cancelled. Your account keeps its key.": "Solicitud cancelada. Tu cuenta conserva su clave.",
+  "Couldn't cancel the request: ": "No se pudo cancelar la solicitud: ",
+  "Your key-file request is pending": "Tu solicitud con archivo de clave está pendiente",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Este navegador pidió tomar el control de la cuenta con su archivo de clave. Termínalo cuando acabe la espera, o cancélalo.",
+  "Open the request": "Abrir la solicitud"
 }

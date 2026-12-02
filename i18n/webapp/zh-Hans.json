@@ -4289,5 +4289,16 @@
   "Back to Connect to an existing account": "返回“连接到现有账户”",
   "Choose your key file": "选择你的密钥文件",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "这是你从 Flagship 保存的备份密钥文件，文件名以 .flagshipkey 结尾。",
-  "Drop your key file here, or choose it": "将密钥文件拖放到这里，或选择文件"
+  "Drop your key file here, or choose it": "将密钥文件拖放到这里，或选择文件",
+  "You can close this: the request stays pending. Open it again from Settings, Trusted devices.": "可以关闭此窗口：请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。",
+  "Cancel this request": "取消此请求",
+  "The request is still pending. Open it again from Settings, Trusted devices.": "请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。",
+  "Cancel this request?": "取消此请求？",
+  "Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later.": "你的账户保留当前密钥，其他设备不会有任何变化。此浏览器会忘记该密钥文件；你可以稍后再次登录。",
+  "Keep waiting": "继续等待",
+  "Request cancelled. Your account keeps its key.": "请求已取消。你的账户保留其密钥。",
+  "Couldn't cancel the request: ": "无法取消请求：",
+  "Your key-file request is pending": "你的密钥文件请求正在等待中",
+  "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "此浏览器已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。",
+  "Open the request": "打开请求"
 }

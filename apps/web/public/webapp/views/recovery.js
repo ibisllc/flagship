@@ -471,19 +471,22 @@ async function rollBackImportedKey(keystore, username) {
 }
 
 /**
- * H6 — the grace-period countdown after a keyfile-import takeover is initiated.
- * Mirrors iOS `KeyfileImportSheet.graceCountdownView`: a non-dismissible card
- * with a live "this device takes over in N — your other devices are being
- * alerted" line + a "Finish now" button that arms
- * once the grace has elapsed (then completes the re-pair + opens the account).
+ * H6 — the grace-period countdown after a keyfile-import takeover is initiated:
+ * a live "this device takes over in N — your other devices are being alerted"
+ * line, "Finish now" (armed once the grace has elapsed: completes the re-pair
+ * and opens the account), "Cancel this request" (the new key signs `.com`'s
+ * re-pair objection, then this browser forgets the key file and returns to the
+ * welcome page) and Close (the request stays pending; Settings, Trusted devices
+ * opens this again).
  *
- * Reuses loginTakeover.js's pure `graceTimeline` (label + ready flag) +
- * `finishTakeover` (the CAS-swap completion) so the countdown logic stays the
- * shared, unit-tested core.
+ * Reuses loginTakeover.js's pure `graceTimeline` (label + ready flag),
+ * `finishTakeover` (the CAS-swap completion) and `cancelTakeover`.
  */
 async function runImportGraceCountdown(takeover, keystore) {
-  const { graceTimeline, finishTakeover } = await import("../lib/loginTakeover.js");
+  const { graceTimeline, finishTakeover, cancelTakeover } = await import("../lib/loginTakeover.js");
+  const { clearPendingKeyfileTakeover, savePendingKeyfileTakeover } = await import("../lib/keyfileImportTakeover.js");
   const { dispatchInitialView } = await import("../lib/deepLink.js");
+  savePendingKeyfileTakeover(takeover);
 
   let host = document.getElementById("flagship-modal-host");
   if (!host) {
@@ -496,12 +499,15 @@ async function runImportGraceCountdown(takeover, keystore) {
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.innerHTML = `
-    <div class="modal-card" role="document">
+    <div class="modal-card" role="document" data-testid="keyfile-takeover-countdown">
       <h3 class="modal-title">${tr("Bringing this device in")}</h3>
       <p class="modal-message" data-grace-line></p>
+      <p class="modal-message note small">${tr("You can close this: the request stays pending. Open it again from Settings, Trusted devices.")}</p>
       <div class="row-2 mt-3">
         <button data-grace-finish disabled>${tr("Finish now")}</button>
+        <button class="secondary" data-grace-close data-testid="keyfile-takeover-close">${tr("Close")}</button>
       </div>
+      <button class="danger full-width mt-2" data-grace-cancel data-testid="keyfile-takeover-cancel">${tr("Cancel this request")}</button>
     </div>
   `;
   host.appendChild(overlay);
@@ -509,11 +515,14 @@ async function runImportGraceCountdown(takeover, keystore) {
 
   const lineEl = overlay.querySelector("[data-grace-line]");
   const finishBtn = overlay.querySelector("[data-grace-finish]");
+  const closeBtn = overlay.querySelector("[data-grace-close]");
+  const cancelBtn = overlay.querySelector("[data-grace-cancel]");
   let tickHandle = null;
-  let finishing = false;
+  let busy = false;
 
   const close = () => {
     if (tickHandle) clearInterval(tickHandle);
+    document.removeEventListener("keydown", onKey);
     overlay.remove();
     document.body.classList.remove("modal-open");
   };
@@ -521,12 +530,59 @@ async function runImportGraceCountdown(takeover, keystore) {
   const paint = () => {
     const vm = graceTimeline(takeover.rePair);
     lineEl.textContent = vm.label;
-    finishBtn.disabled = !vm.actionEnabled || finishing;
+    finishBtn.disabled = !vm.actionEnabled || busy;
+    cancelBtn.disabled = busy;
+    closeBtn.disabled = busy;
   };
 
+  const dismiss = async () => {
+    if (busy) return;
+    close();
+    toast(tr("The request is still pending. Open it again from Settings, Trusted devices."), "ok");
+    await dispatchInitialView();
+  };
+  function onKey(ev) {
+    // A confirm opened above this card handles its own Escape.
+    if (ev.key === "Escape" && host.lastElementChild === overlay) { ev.preventDefault(); void dismiss(); }
+  }
+  document.addEventListener("keydown", onKey);
+  closeBtn.addEventListener("click", () => { void dismiss(); });
+
+  cancelBtn.addEventListener("click", async () => {
+    if (busy) return;
+    const { inlineConfirm } = await import("../lib/modal.js");
+    const ok = await inlineConfirm({
+      title: tr("Cancel this request?"),
+      message: tr("Your account keeps its current key and nothing changes on your other devices. This browser forgets the key file; you can sign in again later."),
+      okLabel: tr("Cancel this request"),
+      cancelLabel: tr("Keep waiting"),
+      danger: true,
+    });
+    document.body.classList.add("modal-open");
+    if (!ok) return;
+    busy = true;
+    paint();
+    try {
+      await cancelTakeover(takeover, {
+        signWithIrkVersioned: keystore.signWithIrkVersioned,
+        deriveIrkVersioned: keystore.deriveIrkVersioned,
+        bytesToHex: keystore.bytesToHex,
+      });
+      clearPendingKeyfileTakeover(takeover.username);
+      close();
+      await rollBackImportedKey(keystore, takeover.username);
+      toast(tr("Request cancelled. Your account keeps its key."), "ok");
+      show("view-bootstrap");
+    } catch (e) {
+      busy = false;
+      paint();
+      toast(failureText(e, tr("Couldn't cancel the request: ")), "err");
+    }
+  });
+
   finishBtn.addEventListener("click", async () => {
-    if (finishing) return;
-    finishing = true;
+    if (busy) return;
+    busy = true;
     finishBtn.disabled = true;
     finishBtn.textContent = tr("Finishing…");
     try {
@@ -539,6 +595,7 @@ async function runImportGraceCountdown(takeover, keystore) {
         // signing (push, orders, …) uses the rotated device key — mirrors
         // Android's setPendingIrkRotationVersion + finalize.
         finalizeV2Irk: async () => {
+          clearPendingKeyfileTakeover(takeover.username);
           if (takeover?.newIrkVersion) {
             try {
               const { setCurrentIrkVersion } = await import("../keystore.js");
@@ -551,21 +608,19 @@ async function runImportGraceCountdown(takeover, keystore) {
           await dispatchInitialView();
         },
       });
-      if (result.outcome === "objected") {
-        toast(result.message, "err");
-        close();
-      } else if (result.outcome === "expired" || result.outcome === "needs-key") {
+      if (result.outcome === "objected" || result.outcome === "expired" || result.outcome === "needs-key") {
+        clearPendingKeyfileTakeover(takeover.username);
         toast(result.message, "err");
         close();
       } else if (result.outcome === "too-early") {
         // The button shouldn't be reachable before the deadline; re-arm.
-        finishing = false;
+        busy = false;
         finishBtn.textContent = tr("Finish now");
         paint();
       }
     } catch (e) {
       toast(humanError(e), "err");
-      finishing = false;
+      busy = false;
       finishBtn.textContent = tr("Finish now");
       paint();
     }
@@ -573,6 +628,20 @@ async function runImportGraceCountdown(takeover, keystore) {
 
   paint();
   tickHandle = setInterval(paint, 1000);
+}
+
+/**
+ * Open the countdown of a key-file takeover this browser started and closed. The
+ * key comes from the unlocked account. Resolves false when there is nothing to open.
+ */
+export async function reopenKeyfileTakeover(username) {
+  const { pendingKeyfileTakeover } = await import("../lib/keyfileImportTakeover.js");
+  const saved = pendingKeyfileTakeover(username);
+  const seed = getSession()?.umk;
+  if (!saved || !(seed instanceof Uint8Array)) return false;
+  const keystore = await import("../keystore.js");
+  await runImportGraceCountdown({ ...saved, seed }, keystore);
+  return true;
 }
 
 /** Cloud recovery's "How this works", in a dialog made on demand (the lock
