@@ -518,21 +518,21 @@ public final class MockScreensClient: ScreensClient, @unchecked Sendable {
     public var appSyncOrderError: Error?
     /// What `appSyncStatus` reports, per service; missing = "not synced".
     public var mockAppSync: [String: AppSyncView] = [:]
+    /// This box leads the app (master once sync is on); else it copies.
+    public var appSyncLeads = true
 
     public func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView {
         try await tick()
         appSyncOrderCalls.append(req)
         if let e = appSyncOrderError { appSyncOrderError = nil; throw e }
-        let me = (await boxDomain())?.lowercased() ?? req.order.servers.first ?? ""
-        guard req.order.servers.contains(me) else {
-            throw ScreensClientError.http(status: 403, message: #"{"error":"the order doesn't name this server"}"#)
-        }
-        let primary = req.order.servers.first
+        let me = (await boxDomain())?.lowercased() ?? ""
+        let prior = mockAppSync[req.order.serviceId]
+        let leads = appSyncLeads
         let view = AppSyncView(
-            serviceId: req.order.serviceId, enabled: req.order.enabled, servers: req.order.servers,
-            orderIssuedAt: req.order.issuedAt,
-            role: !req.order.enabled ? .off : (primary == me ? .primary : .cloning),
-            term: 1, primary: req.order.enabled ? primary : nil)
+            serviceId: req.order.serviceId, on: req.order.enabled, source: .owner,
+            orderIssuedAt: req.order.issuedAt, members: prior?.members ?? [],
+            role: !req.order.enabled ? .off : (leads ? .primary : .cloning),
+            term: max(1, prior?.term ?? 1), primary: req.order.enabled ? (leads ? me : prior?.primary) : nil)
         mockAppSync[req.order.serviceId] = view
         return view
     }

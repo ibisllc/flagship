@@ -708,7 +708,7 @@
           "anchors": [
             [
               "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift",
-              "func apply\\(\\) async -> Bool"
+              "func setOn\\(_ on: Bool\\) async -> Bool"
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/AppSyncViews.swift",
@@ -766,12 +766,12 @@
               "static func plan\\(domain input:"
             ],
             [
-              "apps/mobile/shared/Sources/FlagshipCore/DnsCloudflare.swift",
-              "func applyDiff\\(zoneId:"
+              "apps/mobile/shared/Sources/FlagshipAPI/Client/FlagshipServerClient.swift",
+              "func customDomainConnect\\(username: String"
             ],
             [
               "apps/mobile/ios/Sources/FlagshipUI/ViewModels/CustomDomainWizardViewModel.swift",
-              "func applyCloudflare\\(\\) async"
+              "func offerDomainConnect\\(for fqdn: String\\) async"
             ]
           ]
         }

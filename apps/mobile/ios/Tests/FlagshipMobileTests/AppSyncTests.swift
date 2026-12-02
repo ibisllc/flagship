@@ -22,7 +22,7 @@ final class AppSyncVectorTests: XCTestCase {
 
     private func order(_ o: [String: Any]) -> AppSyncOrder {
         AppSyncOrder(serviceId: o["serviceId"] as! String, enabled: (o["enabled"] as! NSNumber).boolValue,
-                     servers: o["servers"] as! [String], issuedAt: (o["issuedAt"] as! NSNumber).int64Value)
+                     issuedAt: (o["issuedAt"] as! NSNumber).int64Value)
     }
 
     func test_canonicalBytesAndPinnedSignatures() throws {
@@ -37,13 +37,13 @@ final class AppSyncVectorTests: XCTestCase {
             XCTAssertEqual(String(data: bytes, encoding: .utf8), c["canonicalUtf8"] as? String)
             let pinned = try XCTUnwrap(HexUtil.decode(c["signatureHex"] as! String))
             XCTAssertTrue(key.publicKey.isValidSignature(pinned, for: bytes))
-            let req = try AppSyncOrderSigner.signed(serviceId: o.serviceId, enabled: o.enabled, servers: o.servers,
+            let req = try AppSyncOrderSigner.signed(serviceId: o.serviceId, enabled: o.enabled,
                                                     key: key, issuedAt: o.issuedAt)
             XCTAssertEqual(req.order, o)
             XCTAssertTrue(key.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(req.signature)), for: bytes))
-            let flipped = AppSyncOrder(serviceId: o.serviceId, enabled: !o.enabled, servers: o.servers, issuedAt: o.issuedAt)
-            let reordered = AppSyncOrder(serviceId: o.serviceId, enabled: o.enabled, servers: o.servers.reversed(), issuedAt: o.issuedAt)
-            for t in [flipped, reordered] {
+            let flipped = AppSyncOrder(serviceId: o.serviceId, enabled: !o.enabled, issuedAt: o.issuedAt)
+            let later = AppSyncOrder(serviceId: o.serviceId, enabled: o.enabled, issuedAt: o.issuedAt + 1)
+            for t in [flipped, later] {
                 XCTAssertFalse(key.publicKey.isValidSignature(pinned, for: try t.canonicalBytes()))
             }
         }
@@ -56,29 +56,36 @@ final class AppSyncVectorTests: XCTestCase {
             let o = order(try XCTUnwrap(r["order"] as? [String: Any]))
             XCTAssertThrowsError(try o.canonicalBytes(), r["why"] as? String ?? "")
         }
-        let nine = (1...9).map { "s\($0).u.flagship.services" }
-        XCTAssertThrowsError(try AppSyncOrder(serviceId: "u--a", enabled: true, servers: nine, issuedAt: 1).canonicalBytes())
     }
 
     func test_requestBodyShapeAndStatusDecode() throws {
-        let req = AppSyncOrderRequest(order: AppSyncOrder(serviceId: "u--notes", enabled: true,
-                                                          servers: ["a.u.flagship.services", "b.u.flagship.services"], issuedAt: 7),
-                                      signature: "ab")
+        let req = AppSyncOrderRequest(order: AppSyncOrder(serviceId: "u--notes", enabled: true, issuedAt: 7), signature: "ab")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(req)) as? [String: Any])
         XCTAssertEqual(body.keys.sorted(), ["order", "signature"])
         let o = try XCTUnwrap(body["order"] as? [String: Any])
-        XCTAssertEqual(o.keys.sorted(), ["enabled", "issuedAt", "servers", "serviceId"])
+        XCTAssertEqual(o.keys.sorted(), ["enabled", "issuedAt", "serviceId"])
         let view = try JSONDecoder().decode(AppSyncView.self, from: Data("""
-        {"serviceId":"u--notes","enabled":true,"servers":["a.u.flagship.services","b.u.flagship.services"],
-         "orderIssuedAt":7,"role":"standby","term":3,"primary":"a.u.flagship.services","cloned":false,
-         "lastError":"","changedAt":9}
+        {"serviceId":"u--notes","on":true,"source":"app","blocked":null,"orderIssuedAt":null,
+         "members":["a.u.flagship.services"],"role":"standby","term":3,"primary":"a.u.flagship.services",
+         "cloned":false,"lastError":null,"changedAt":9}
         """.utf8))
         XCTAssertEqual(view.role, .standby)
+        XCTAssertEqual(view.source, .app)
         XCTAssertEqual(view.term, 3)
+        XCTAssertEqual(view.orderIssuedAt, 0)
+        XCTAssertEqual(view.members, ["a.u.flagship.services"])
         XCTAssertNil(view.lastError)
-        let odd = try JSONDecoder().decode(AppSyncView.self, from: Data(#"{"serviceId":"u--x","role":"sideways"}"#.utf8))
+        XCTAssertNil(view.blocked)
+        let held = try JSONDecoder().decode(AppSyncView.self, from: Data("""
+        {"serviceId":"u--notes","on":false,"source":"owner","blocked":"Live sync is part of Pro.","orderIssuedAt":5,"role":"off"}
+        """.utf8))
+        XCTAssertFalse(held.on)
+        XCTAssertTrue(held.wanted)
+        XCTAssertEqual(held.blocked, "Live sync is part of Pro.")
+        let odd = try JSONDecoder().decode(AppSyncView.self, from: Data(#"{"serviceId":"u--x","role":"sideways","source":"?"}"#.utf8))
         XCTAssertEqual(odd.role, .off)
-        XCTAssertFalse(odd.enabled)
+        XCTAssertEqual(odd.source, .none)
+        XCTAssertFalse(odd.on)
         let app = try JSONDecoder().decode(AppSummary.self, from: Data("""
         {"serviceId":"u--notes","creator":"u","slug":"notes","urlLabel":"notes","url":"https://x/","status":"running",
          "installedAt":1,"syncRequested":true}
@@ -87,7 +94,7 @@ final class AppSyncVectorTests: XCTestCase {
     }
 }
 
-/// "Keep running if a server goes down" on the app's page.
+/// "Keep this app's data on every server" on the app's page.
 @MainActor
 final class AppSyncControllerTests: XCTestCase {
     private let serviceId = "u--notes"
@@ -102,20 +109,22 @@ final class AppSyncControllerTests: XCTestCase {
          PodInfo(podId: "o", name: "Office", fqdn: office, status: .online)]
     }
 
-    private func box(_ fqdn: String) -> MockScreensClient {
+    private func box(_ fqdn: String, leads: Bool = false) -> MockScreensClient {
         let c = MockScreensClient()
         c.simulatedLatency = 0
         c.mockBoxDomain = fqdn
+        c.appSyncLeads = leads
         return c
     }
 
     private func controller(_ pods: [PodInfo], boxes: [String: MockScreensClient], tier: String? = nil,
-                            canChange: Bool = true, requested: Bool = false) -> AppSyncController {
+                            canChange: Bool = true, requested: Bool = false,
+                            pq: AppSyncPqSigner? = nil) -> AppSyncController {
         let factory = PodScreensClientFactory { fqdn in boxes[fqdn] ?? MockScreensClient() }
         let key = self.key
         return AppSyncController(serviceId: serviceId, appName: "Notes", requested: requested, candidates: pods,
-                                 served: cabin, clients: factory, canChange: canChange, planTier: tier,
-                                 signer: { _ in key }, now: { Date(timeIntervalSince1970: 1_764_633_600) })
+                                 clients: factory, canChange: canChange, planTier: tier,
+                                 signer: { _ in key }, pqSigner: pq, now: { Date(timeIntervalSince1970: 1_764_633_600) })
     }
 
     func test_needsTwoServers() async {
@@ -123,95 +132,104 @@ final class AppSyncControllerTests: XCTestCase {
         await one.load()
         XCTAssertFalse(one.enoughServers)
         XCTAssertFalse(one.switchEnabled)
-        one.setOn(true)
-        XCTAssertFalse(one.draft.on)
-        XCTAssertNil(one.pendingOrder)
-        XCTAssertNil(one.applyLabel)
+        let sent = await one.setOn(true)
+        XCTAssertFalse(sent)
+        XCTAssertFalse(one.isOn)
     }
 
-    func test_turnOnSignsOnceAndSendsToEveryNamedServer() async throws {
-        let boxes = [home: box(home), cabin: box(cabin), office: box(office)]
+    func test_turnOnSignsOnceAndSendsToEveryServerWithTheApp() async throws {
+        let boxes = [home: box(home), cabin: box(cabin, leads: true), office: box(office)]
         let s = controller(pods, boxes: boxes, tier: "maker")
         await s.load()
         XCTAssertTrue(s.loaded)
         XCTAssertEqual(s.rows.map(\.state), [.off, .off, .off])
-        s.setOn(true)
-        // The server serving it now comes first by default.
-        XCTAssertEqual(s.draft.primary, cabin)
-        s.toggle(office)
-        XCTAssertEqual(s.pendingOrder?.servers, [cabin, home])
-        XCTAssertEqual(s.applyLabel, AppSyncCopy.turnOn)
-        let ok = await s.apply()
+        XCTAssertFalse(s.isOn)
+        let ok = await s.setOn(true)
         XCTAssertTrue(ok)
-        XCTAssertEqual(boxes[office]!.appSyncOrderCalls.count, 0)
         let sent = try XCTUnwrap(boxes[home]!.appSyncOrderCalls.first)
         XCTAssertEqual(boxes[cabin]!.appSyncOrderCalls, [sent])
-        XCTAssertEqual(sent.order.servers, [cabin, home])
-        XCTAssertTrue(sent.order.enabled)
+        XCTAssertEqual(boxes[office]!.appSyncOrderCalls, [sent])
+        XCTAssertEqual(sent.order, AppSyncOrder(serviceId: serviceId, enabled: true, issuedAt: 1_764_633_600_000))
+        XCTAssertNil(sent.pqSignature)
         XCTAssertTrue(key.publicKey.isValidSignature(try XCTUnwrap(HexUtil.decode(sent.signature)),
                                                      for: try sent.order.canonicalBytes()))
-        XCTAssertEqual(s.message, AppSyncCopy.accepted(["Cabin", "Home"]))
-        XCTAssertTrue(s.currentOrder.enabled)
-        XCTAssertNil(s.pendingOrder, "nothing new to send")
-        XCTAssertEqual(s.roleLabel(for: cabin)?.label, String(localized: "Serving"))
-        XCTAssertNil(s.roleLabel(for: office), "not named: no pill")
+        XCTAssertEqual(s.message, AppSyncCopy.accepted(["Home", "Cabin", "Office"]))
+        XCTAssertTrue(s.isOn)
+        XCTAssertFalse(s.turnedOnByApp)
+        XCTAssertEqual(s.roleLabel(for: cabin)?.label, AppSyncCopy.master)
+        XCTAssertEqual(s.roleLabel(for: home)?.label, AppSyncCopy.copying)
+        let again = await s.setOn(true)
+        XCTAssertFalse(again, "nothing new to send")
+        // Off goes to every server too.
+        let off = await s.setOn(false)
+        XCTAssertTrue(off)
+        XCTAssertEqual(boxes[office]!.appSyncOrderCalls.last?.order.enabled, false)
+        XCTAssertFalse(s.isOn)
+        XCTAssertEqual(s.roleLabel(for: cabin)?.label, AppSyncCopy.off)
     }
 
-    func test_cantUntickBelowTwo() async {
-        let s = controller(Array(pods.prefix(2)), boxes: [home: box(home), cabin: box(cabin)])
+    func test_strictAccountsGetTheHybridHalf() async throws {
+        let pq = PqSignatureWire(suite: "x", signature: "s")
+        let boxes = [home: box(home), cabin: box(cabin)]
+        let s = controller(Array(pods.prefix(2)), boxes: boxes, pq: { _, _ in pq })
         await s.load()
-        s.setOn(true)
-        XCTAssertFalse(s.canToggle(home))
-        s.toggle(home)
-        XCTAssertEqual(Set(s.draft.servers), [home, cabin])
+        await s.setOn(true)
+        XCTAssertEqual(boxes[home]!.appSyncOrderCalls.first?.pqSignature, pq)
     }
 
-    func test_refusalSentences() async {
+    func test_refusalsAndHeldBack() async {
         let h = box(home), c = box(cabin)
-        h.appSyncOrderError = ScreensClientError.http(status: 402, message: #"{"error":"x","code":"sync-plan"}"#)
-        c.appSyncOrderError = ScreensClientError.http(status: 409, message: #"{"error":"y","code":"sync-needs-own-database"}"#)
+        h.appSyncOrderError = ScreensClientError.http(status: 403, message: #"{"error":"the order is stale: sign it again"}"#)
         let s = controller(Array(pods.prefix(2)), boxes: [home: h, cabin: c])
         await s.load()
-        s.setOn(true)
-        let ok = await s.apply()
+        let ok = await s.setOn(true)
         XCTAssertFalse(ok)
-        XCTAssertNil(s.message)
-        XCTAssertEqual(s.errors, [AppSyncCopy.refusedBy("Cabin", AppSyncCopy.ownDatabase),
-                                  AppSyncCopy.refusedBy("Home", AppSyncCopy.planRefused)])
-        XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.http(status: 402, message: "{}")), AppSyncCopy.planRefused)
+        XCTAssertEqual(s.message, AppSyncCopy.accepted(["Cabin"]))
+        XCTAssertEqual(s.errors, [AppSyncCopy.refusedBy("Home", AppSyncCopy.clock)])
         XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.http(status: 404, message: "{}")), AppSyncCopy.needsUpdate)
         XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.noSessionToken), AppSyncCopy.notPaired)
-        XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.http(status: 403, message: #"{"error":"the order is stale: sign it again"}"#)),
-                       AppSyncCopy.clock)
+        XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.http(status: 409, message: #"{"error":"the app isn't installed on this server"}"#)),
+                       "the app isn't installed on this server")
+        // A 200 that the plan holds back: the switch stays on, the sentence shows.
+        let why = "Live sync is part of Pro (one app) and Pro Max (every app)."
+        let held = box(home)
+        held.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: false, source: .owner, blocked: why,
+                                                  orderIssuedAt: 5, role: .off)
+        let t = controller(Array(pods.prefix(2)), boxes: [home: held, cabin: box(cabin)])
+        await t.load()
+        XCTAssertTrue(t.isOn)
+        XCTAssertEqual(t.blocked, why)
+        XCTAssertEqual(t.roleLabel(for: home)?.label, AppSyncCopy.off)
     }
 
     func test_statusRendering() async {
         let h = box(home), c = box(cabin), o = box(office)
-        let servers = [home, cabin, office]
-        h.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, enabled: true, servers: servers, orderIssuedAt: 5,
+        h.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, orderIssuedAt: 5,
                                                role: .primary, term: 2, primary: home)
-        c.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, enabled: true, servers: servers, orderIssuedAt: 5,
+        c.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, orderIssuedAt: 5,
                                                role: .standby, term: 2, primary: home, cloned: true)
-        o.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, enabled: true, servers: servers, orderIssuedAt: 5,
+        o.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, orderIssuedAt: 5,
                                                role: .standby, term: 2, primary: home, cloned: false, lastError: "disk full")
         let s = controller(pods, boxes: [home: h, cabin: c, office: o])
         await s.load()
-        XCTAssertTrue(s.draft.on, "the order in force opens the editor")
-        XCTAssertEqual(s.draft.primary, home)
-        XCTAssertEqual(s.roleLabel(for: home)?.label, String(localized: "Serving"))
-        XCTAssertEqual(s.roleLabel(for: cabin)?.label, String(localized: "Live copy"))
-        XCTAssertEqual(s.roleLabel(for: office)?.label, String(localized: "Copying…"))
+        XCTAssertTrue(s.isOn)
+        XCTAssertEqual(s.roleLabel(for: home)?.label, AppSyncCopy.master)
+        XCTAssertEqual(s.roleLabel(for: cabin)?.label, AppSyncCopy.copy)
+        XCTAssertEqual(s.roleLabel(for: office)?.label, AppSyncCopy.copying)
         XCTAssertEqual(s.lastProblem(for: office), AppSyncCopy.lastProblem("disk full"))
         XCTAssertNil(s.lastProblem(for: home))
         XCTAssertEqual(AppSyncController.roleLabel(.needsUpdate).label, String(localized: "Needs an update"))
         XCTAssertEqual(AppSyncController.roleLabel(.unknown).label, String(localized: "Can't reach"))
-        XCTAssertEqual(AppSyncController.roleLabel(.synced(AppSyncView(serviceId: serviceId, enabled: true, servers: servers,
-                                                                       orderIssuedAt: 5, role: .demoting))).tone, .busy)
-        // Turning it off sends the same servers, off.
-        s.setOn(false)
-        XCTAssertEqual(s.pendingOrder?.enabled, false)
-        XCTAssertEqual(s.pendingOrder?.servers, servers)
-        XCTAssertEqual(s.applyLabel, AppSyncCopy.turnOff)
+        XCTAssertEqual(AppSyncController.roleLabel(.synced(AppSyncView(serviceId: serviceId, on: true, role: .demoting))).tone, .busy)
+    }
+
+    func test_theNewestOrderWins() async {
+        let h = box(home), c = box(cabin)
+        h.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, orderIssuedAt: 5, role: .primary)
+        c.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: false, orderIssuedAt: 9, role: .off)
+        let s = controller(Array(pods.prefix(2)), boxes: [home: h, cabin: c])
+        await s.load()
+        XCTAssertFalse(s.isOn)
     }
 
     func test_olderServerAndPlanLines() async {
@@ -227,18 +245,25 @@ final class AppSyncControllerTests: XCTestCase {
         XCTAssertEqual(never, .needsUpdate)
     }
 
-    func test_requestAndReadOnly() async {
-        let s = controller(Array(pods.prefix(2)), boxes: [home: box(home), cabin: box(cabin)], canChange: false, requested: true)
+    func test_turnedOnByTheAppsDefinitionAndReadOnly() async {
+        let h = box(home), c = box(cabin)
+        h.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, source: .app, role: .primary)
+        c.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: true, source: .app, role: .standby, cloned: true)
+        let s = controller(Array(pods.prefix(2)), boxes: [home: h, cabin: c], canChange: false, requested: true)
+        XCTAssertTrue(s.isOn, "the definition says on before any server answers")
         await s.load()
-        XCTAssertTrue(s.showsRequest)
-        s.startFromRequest()
-        XCTAssertFalse(s.draft.on, "a device that can't sign admin orders changes nothing")
-        let ok = await s.apply()
-        XCTAssertFalse(ok)
-        let owner = controller(Array(pods.prefix(2)), boxes: [home: box(home), cabin: box(cabin)], requested: true)
+        XCTAssertTrue(s.isOn)
+        XCTAssertTrue(s.turnedOnByApp)
+        XCTAssertFalse(s.switchEnabled)
+        let sent = await s.setOn(false)
+        XCTAssertFalse(sent, "a device that can't sign admin orders changes nothing")
+        XCTAssertTrue(h.appSyncOrderCalls.isEmpty)
+        // The owner's order wins over the definition.
+        let owner = controller(Array(pods.prefix(2)), boxes: [home: h, cabin: c], requested: true)
         await owner.load()
-        owner.startFromRequest()
-        XCTAssertTrue(owner.draft.on)
-        XCTAssertFalse(owner.showsRequest)
+        let off = await owner.setOn(false)
+        XCTAssertTrue(off)
+        XCTAssertFalse(owner.isOn)
+        XCTAssertFalse(owner.turnedOnByApp)
     }
 }

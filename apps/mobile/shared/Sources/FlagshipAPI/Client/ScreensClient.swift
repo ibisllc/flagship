@@ -318,11 +318,11 @@ public protocol ScreensClient: Sendable {
 
     // Live app sync (docs/app-sync-and-failover.md §3, §7).
     /// `POST /api/screens/app-sync/order`: the owner's signed
-    /// `flagship/app-sync/v1` order, sent to every server it names. 200 is
-    /// this server's view; 402 `sync-plan`, 409 `sync-needs-own-database`.
+    /// `flagship/app-sync/v1` order, sent to every server that has the app.
+    /// 200 is this server's view, also when the switch is held back (`blocked`).
     func appSyncOrder(_ req: AppSyncOrderRequest) async throws -> AppSyncView
     /// `GET /api/screens/app-sync/status/<serviceId>`: this server's own state
-    /// of the app; 404 "not synced" when it holds no order for it.
+    /// of the app; 404 "not synced" means sync is off there.
     func appSyncStatus(serviceId: String) async throws -> AppSyncView
 
     // P9 — peer-backup management.

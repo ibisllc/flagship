@@ -1,19 +1,18 @@
 import Foundation
 
-// Live app sync (docs/app-sync-and-failover.md §3 and §7): the owner's order
-// to keep an app's data live on several servers, and each server's own state.
-// The phone signs the order with the sensitive-order key, as the app-copy
-// order next door, and sends it to every server it names.
+// Live app sync (docs/app-sync-and-failover.md §2, §3 and §7): the owner's
+// switch for one app, and each server's own state. The order names no server:
+// the app's leader is the master and every other server with the app keeps a
+// copy. The phone signs it with the sensitive-order key, as the app-copy order
+// next door, and sends it to every server that has the app.
 //
 // MIRRORS: packages/protocol/src/appSync.ts
 //          packages/protocol/test-vectors/app-sync/vectors.json (every case
 //          runs in AppSyncVectorTests)
 
-/// `flagship/app-sync/v1|<serviceId>|<on|off>|<servers, comma list, preferred primary first>|<issuedAt>`.
+/// `flagship/app-sync/v1|<serviceId>|<on|off>|<issuedAt>`.
 public struct AppSyncOrder: Codable, Equatable, Sendable {
     public static let canonicalTag = "flagship/app-sync/v1"
-    /// A sync names a primary and at least one standby, and at most this many servers.
-    public static let maxServers = 8
 
     public struct Invalid: Error, Equatable, Sendable {
         public let reason: String
@@ -22,15 +21,12 @@ public struct AppSyncOrder: Codable, Equatable, Sendable {
     /// The installed service, `<creator>--<slug>`.
     public let serviceId: String
     public let enabled: Bool
-    /// Server FQDNs, preferred primary first; distinct.
-    public let servers: [String]
     /// Unix ms.
     public let issuedAt: Int64
 
-    public init(serviceId: String, enabled: Bool, servers: [String], issuedAt: Int64) {
+    public init(serviceId: String, enabled: Bool, issuedAt: Int64) {
         self.serviceId = serviceId
         self.enabled = enabled
-        self.servers = servers
         self.issuedAt = issuedAt
     }
 
@@ -40,28 +36,9 @@ public struct AppSyncOrder: Codable, Equatable, Sendable {
         for u in serviceId.unicodeScalars where u.value == 0x7C || u.value <= 0x1F || u.value == 0x7F {
             throw Invalid(reason: "bad character in serviceId")
         }
-        guard (2...Self.maxServers).contains(servers.count) else {
-            throw Invalid(reason: "name 2 to \(Self.maxServers) servers")
-        }
-        for s in servers where !Self.isFqdn(s) { throw Invalid(reason: "bad server \(s)") }
-        guard Set(servers).count == servers.count else { throw Invalid(reason: "a server is named twice") }
         guard issuedAt >= 0, issuedAt <= 9_007_199_254_740_991 else { throw Invalid(reason: "bad issuedAt") }
-        return Data([Self.canonicalTag, serviceId, enabled ? "on" : "off", servers.joined(separator: ","), String(issuedAt)]
+        return Data([Self.canonicalTag, serviceId, enabled ? "on" : "off", String(issuedAt)]
             .joined(separator: "|").utf8)
-    }
-
-    /// `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`
-    static func isFqdn(_ s: String) -> Bool {
-        let labels = s.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count >= 2 else { return false }
-        for l in labels {
-            guard (1...63).contains(l.count), l.first != "-", l.last != "-" else { return false }
-            for u in l.unicodeScalars {
-                let ok = (u.value >= 0x61 && u.value <= 0x7A) || (u.value >= 0x30 && u.value <= 0x39) || u.value == 0x2D
-                if !ok { return false }
-            }
-        }
-        return true
     }
 }
 
@@ -89,16 +66,27 @@ public struct AppSyncOrderRequest: Codable, Equatable, Sendable {
 }
 
 /// One server's own state of a synced app (`GET /api/screens/app-sync/status/<id>`,
-/// and the order's 200 answer).
+/// and the order's 200 answer, also when the switch is held back).
 public struct AppSyncView: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable {
         case off, primary, standby, cloning, demoting
     }
 
+    /// Who set the switch: the owner's order, the app's own definition, or nobody.
+    public enum Source: String, Codable, Sendable {
+        case owner, app, none
+    }
+
     public let serviceId: String
-    public let enabled: Bool
-    public let servers: [String]
+    /// The switch in force on this server (false while held back).
+    public let on: Bool
+    public let source: Source
+    /// Why the switch is held back (the plan, the shared database), in the box's words.
+    public let blocked: String?
+    /// The owner's newest order this server holds; 0 when none.
     public let orderIssuedAt: Int64
+    /// The other servers that have the app, as this server knows them.
+    public let members: [String]
     public let role: Role
     public let term: Int64
     /// The server this one follows (itself when primary); nil when unknown.
@@ -108,13 +96,15 @@ public struct AppSyncView: Codable, Equatable, Sendable {
     public let lastError: String?
     public let changedAt: Int64?
 
-    public init(serviceId: String, enabled: Bool, servers: [String], orderIssuedAt: Int64, role: Role,
-                term: Int64 = 0, primary: String? = nil, cloned: Bool = false, lastError: String? = nil,
-                changedAt: Int64? = nil) {
+    public init(serviceId: String, on: Bool, source: Source = .owner, blocked: String? = nil, orderIssuedAt: Int64 = 0,
+                members: [String] = [], role: Role, term: Int64 = 0, primary: String? = nil, cloned: Bool = false,
+                lastError: String? = nil, changedAt: Int64? = nil) {
         self.serviceId = serviceId
-        self.enabled = enabled
-        self.servers = servers
+        self.on = on
+        self.source = source
+        self.blocked = blocked
         self.orderIssuedAt = orderIssuedAt
+        self.members = members
         self.role = role
         self.term = term
         self.primary = primary
@@ -123,16 +113,22 @@ public struct AppSyncView: Codable, Equatable, Sendable {
         self.changedAt = changedAt
     }
 
+    /// What the switch asks for, whether or not it is held back.
+    public var wanted: Bool { on || blocked != nil }
+
     private enum CodingKeys: String, CodingKey {
-        case serviceId, enabled, servers, orderIssuedAt, role, term, primary, cloned, lastError, changedAt
+        case serviceId, on, source, blocked, orderIssuedAt, members, role, term, primary, cloned, lastError, changedAt
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         serviceId = try c.decode(String.self, forKey: .serviceId)
-        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
-        servers = (try? c.decodeIfPresent([String].self, forKey: .servers)) ?? []
+        on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? false
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap(Source.init(rawValue:)) ?? .none
+        let why = try? c.decodeIfPresent(String.self, forKey: .blocked)
+        blocked = (why?.isEmpty == false) ? why : nil
         orderIssuedAt = AppDbNumber.int64(c, .orderIssuedAt) ?? 0
+        members = (try? c.decodeIfPresent([String].self, forKey: .members)) ?? []
         role = (try? c.decodeIfPresent(String.self, forKey: .role)).flatMap(Role.init(rawValue:)) ?? .off
         term = AppDbNumber.int64(c, .term) ?? 0
         primary = try? c.decodeIfPresent(String.self, forKey: .primary)
