@@ -150,7 +150,7 @@ export async function wrapUmkToKeyfile(seed, passphrase, meta, argonParams = KEY
  *
  * @param {string} fileText
  * @param {string} passphrase
- * @returns {Promise<{ seed: Uint8Array, meta: {username:string, accountId?:string, createdAt:string} }>}
+ * @returns {Promise<{ seed: Uint8Array, adminRootSeed?: Uint8Array, meta: {username:string, accountId?:string, createdAt:string} }>}
  */
 export async function unwrapUmkFromKeyfile(fileText, passphrase) {
   let env;
@@ -163,8 +163,9 @@ export async function unwrapUmkFromKeyfile(fileText, passphrase) {
     throw new KeyfileError("not a flagship key file", "malformed");
   }
   if (env.version === KEYFILE_VERSION_ACCOUNT) {
+    // A v2 file (iOS, Android) can carry the admin root: keep it, the import decides whether it is the account's.
     const a = await unwrapAccountFromKeyfile(fileText, passphrase);
-    return { seed: a.seed, meta: a.meta };
+    return { seed: a.seed, meta: a.meta, ...(a.adminRootSeed ? { adminRootSeed: a.adminRootSeed } : {}) };
   }
   if (env.version !== KEYFILE_VERSION) {
     throw new KeyfileError(`unsupported version ${env.version}`, "version");

@@ -4300,5 +4300,6 @@
   "Couldn't cancel the request: ": "リクエストを取り消せませんでした：",
   "Your key-file request is pending": "キーファイルによるリクエストが保留中です",
   "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "このブラウザはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
-  "Open the request": "リクエストを開く"
+  "Open the request": "リクエストを開く",
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "このファイルの管理者キーはこのアカウントのものではないため、このブラウザには保存していません。"
 }

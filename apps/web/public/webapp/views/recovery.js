@@ -423,6 +423,7 @@ export async function runKeyfileImport(file) {
       throw e;
     }
 
+    const adminRoot = await keyfileAdminRoot(opened, username, keystore);
     installed = true;
     await installRestoredKey({
       seed: opened.seed,
@@ -430,10 +431,12 @@ export async function runKeyfileImport(file) {
       localPassphrase,
       keystore,
       unlockSession,
+      adminRootSeed: adminRoot?.seed ?? null,
     });
     const { addProfile } = await import("../lib/profiles.js");
     addProfile(takeover.profile);
     installed = false;
+    await pinKeyfileAdminRoot(username, adminRoot);
 
     toast(tr("Bringing this device into {0}", username), "ok");
     // Finish now signs the completion with the rotated key, derived from the
@@ -443,6 +446,33 @@ export async function runKeyfileImport(file) {
     if (installed) await rollBackImportedKey(keystore, opened?.meta?.username);
     await showImportRefusal(importErrorMessage(e));
   }
+}
+
+/**
+ * The key file's admin root (iOS and Android v2 files carry it), only when it is the account's own: checked
+ * against the admin root the account pinned at claim, as `.com` serves it, and this browser's pin if it has one.
+ * A file root that doesn't match is left out, and the person is told.
+ */
+async function keyfileAdminRoot(opened, username, keystore) {
+  if (!opened?.adminRootSeed) return null;
+  const { matchingAdminRoot } = await import("../lib/keyfileImportTakeover.js");
+  const { fetchAccountKeys, pinnedAdminRoot } = await import("../lib/accountKeyChange.js");
+  const account = await fetchAccountKeys(username).catch(() => null);
+  const root = account
+    ? await matchingAdminRoot(opened.adminRootSeed, {
+      accountAdminRootPub: account.adminRootPub,
+      localPin: pinnedAdminRoot(username),
+      pubHexOf: keystore.adminRootPubHex,
+    })
+    : null;
+  if (!root) toast(tr("The admin key in this file isn't this account's admin key, so this browser didn't keep it."), "err");
+  return root;
+}
+
+async function pinKeyfileAdminRoot(username, adminRoot) {
+  if (!adminRoot) return;
+  const { pinAdminRoot } = await import("../lib/accountKeyChange.js");
+  pinAdminRoot(username, adminRoot.pubHex);
 }
 
 /** A refused import is a sentence in a dialog, not a toast that is gone in a second. */

@@ -17496,5 +17496,9 @@
   "Open the request": {
     "en": "Open the request",
     "ctx": "webapp/views/trusted-devices.js:425"
+  },
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": {
+    "en": "The admin key in this file isn't this account's admin key, so this browser didn't keep it.",
+    "ctx": "webapp/views/recovery.js:468"
   }
 }

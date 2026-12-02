@@ -145,7 +145,7 @@ export async function openBackupFile(fileText, passphrase) {
 }
 
 /** Install an opened key file's seed into the keystore + session. */
-export async function installRestoredKey({ seed, meta, localPassphrase, keystore, unlockSession }) {
+export async function installRestoredKey({ seed, meta, localPassphrase, keystore, unlockSession, adminRootSeed = null }) {
   // Installing on a device that already holds an identity would throw from
   // bootstrapFromExistingSeed; clear first so import is a clean restore.
   if (await keystore.hasWrappedUmk()) {
@@ -169,6 +169,9 @@ export async function installRestoredKey({ seed, meta, localPassphrase, keystore
       profileSet("username", meta.username);
     } catch { /* swallow — storage disabled */ }
   }
+  // The file's admin root, already checked against the account's by the caller: stored under this profile
+  // before the unlock, so the session opens as an admin device (as a join bundle's root does).
+  if (adminRootSeed) await keystore.persistAdminRootSeed(seed, adminRootSeed);
   await unlockSession(seed, meta.username);
   return { username: meta.username, ...(meta.accountId ? { accountId: meta.accountId } : {}) };
 }

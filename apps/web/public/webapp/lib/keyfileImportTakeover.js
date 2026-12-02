@@ -222,3 +222,18 @@ export function pendingKeyfileTakeover(username, storage = globalThis.localStora
 export function clearPendingKeyfileTakeover(username, storage = globalThis.localStorage) {
   try { storage?.removeItem(PENDING_PREFIX + String(username ?? "").toLowerCase()); } catch { /* nothing stored */ }
 }
+
+/**
+ * The key file's admin root, only when it is the account's: its public key must equal the admin root `.com`
+ * serves for the account (pinned at claim) and, if this browser already pinned one, that pin too. A file whose
+ * root is another (an older root, another account) yields null and nothing is installed.
+ * @returns {Promise<{seed: Uint8Array, pubHex: string}|null>}
+ */
+export async function matchingAdminRoot(adminRootSeed, { accountAdminRootPub, localPin = null, pubHexOf }) {
+  if (!(adminRootSeed instanceof Uint8Array) || adminRootSeed.length !== 32) return null;
+  const want = String(accountAdminRootPub ?? "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(want)) return null;
+  if (localPin && String(localPin).toLowerCase() !== want) return null;
+  const pub = String(await pubHexOf(adminRootSeed)).toLowerCase();
+  return pub === want ? { seed: adminRootSeed, pubHex: pub } : null;
+}
