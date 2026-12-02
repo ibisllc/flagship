@@ -17500,5 +17500,13 @@
   "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": {
     "en": "The admin key in this file isn't this account's admin key, so this browser didn't keep it.",
     "ctx": "webapp/views/recovery.js:468"
+  },
+  "Signed in to {0}": {
+    "en": "Signed in to {0}",
+    "ctx": "webapp/views/recovery.js:448"
+  },
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": {
+    "en": "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.",
+    "ctx": "webapp/views/recovery.js:540"
   }
 }

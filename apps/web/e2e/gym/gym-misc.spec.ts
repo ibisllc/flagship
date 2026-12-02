@@ -2,8 +2,8 @@
  * The remaining account, device and tool screens with no backend: account
  * security's Print and admin-key rotation, Trusted devices' managed names and
  * account name, Add a device's New code, Recovery (re-attach progress, removing
- * cloud recovery, a wrapped key exported and imported, a backup file restored
- * into a takeover), Profiles with none, Companion requests and their badge, a
+ * cloud recovery, a wrapped key exported and imported, a backup file signing
+ * in, a key-file takeover's countdown), Profiles with none, Companion requests and their badge, a
  * saved key's default model, Privacy/About links, Peer-backup, the take-over
  * dialog, Pod pair's Unpair, the Remote page link, Process URL, an invite link
  * on a browser with no account, the browser viewer, Send order (debug) and the
@@ -397,20 +397,22 @@ test.describe("gym webapp misc", () => {
     await shot(page, testInfo, "recovery-wrapped-imported");
   });
 
-  test("gym misc a backup file brings this browser into the account and starts the takeover's grace", async ({ page }, testInfo) => {
+  test("gym misc a backup file that holds the account's key signs this browser in at once, with no takeover", async ({ page }, testInfo) => {
     const keys = await reachHome(page, { kind: "admin", servers: [HOME] });
     const m = await mock(page);
     basePods(m);
-    // The key .com holds for the account: the import signs its credential with it.
+    // The key .com holds for the account: the file's seed derives it, so this is a plain sign-in.
     m.get("/api/username/smoketest", { username: "smoketest", irkPub: keys.irkPubHex, claimedAt: 1, accountType: "single" });
-    m.post("/api/users/smoketest/re-pair", (call) => ({
-      json: { ok: true, accountType: "single", completesAt: Date.now() + 3 * 86_400_000, initiatedAt: Date.now(), oldIrkPub: call.body.request.oldIrkPub },
-    }));
+    m.post("/api/users/smoketest/re-pair", { ok: true, accountType: "single", completesAt: Date.now() + 3 * 86_400_000, initiatedAt: Date.now() });
     // The account's key in a backup file with its own passphrase (the KDF is the real one).
-    const fileText: string = await page.evaluate(async () => {
+    const { fileText, umkBefore } = await page.evaluate(async () => {
       const kf = await import("/lib/keyfile.js");
+      const { bytesToHex } = await import("/keystore.js");
       const { getSession } = await import("/lib/state.js");
-      return kf.wrapUmkToKeyfile(getSession().umk, "backup-file-pass-123", { username: "smoketest" }, { m: 1024, t: 1, p: 1 });
+      return {
+        fileText: await kf.wrapUmkToKeyfile(getSession().umk, "backup-file-pass-123", { username: "smoketest" }, { m: 1024, t: 1, p: 1 }),
+        umkBefore: bytesToHex(getSession().umk),
+      };
     });
     await openSettings(page);
     await page.click("#settings-tab-recovery");
@@ -428,19 +430,18 @@ test.describe("gym webapp misc", () => {
     await page.fill(".modal-input", "new-device-passphrase");
     await page.click("[data-modal-ok]");
 
-    // The import is a takeover: the re-pair is initiated with the rotated key,
-    // proved with the registered one, and the grace sheet counts down.
-    await sawToast(page, "Bringing this device into smoketest", 30_000);
-    const rp = m.last("/api/users/smoketest/re-pair")!;
-    expect(rp.body.request.oldIrkPub).toBe(keys.irkPubHex);
-    expect(rp.body.request.newIrkPub).not.toBe(keys.irkPubHex);
-    const rpCanon = (r: { username: string; newIrkPub: string; oldIrkPub: string; issuedAt: number }) =>
-      `flagship/re-pair-initiate/v1|${r.username}|${r.newIrkPub}|${r.oldIrkPub}|${r.issuedAt}`;
-    expect(await verifies(page, rpCanon, rp.body.request, rp.body.signature, rp.body.request.newIrkPub)).toBe(true);
-    expect(await verifies(page, rpCanon, rp.body.request, rp.body.oldIrkSignature, keys.irkPubHex)).toBe(true);
-    await expect(page.locator("[data-grace-line]")).toContainText("This device takes over in 2d 23h", { timeout: 10_000 });
-    await expect(page.locator("[data-grace-finish]")).toBeDisabled();
-    await shot(page, testInfo, "keyfile-grace");
+    // Signed in: no re-pair, no countdown, the account's own key (not a rotated one) signs.
+    await sawToast(page, "Signed in to smoketest", 30_000);
+    await shot(page, testInfo, "keyfile-signed-in");
+    expect(m.last("/api/users/smoketest/re-pair")).toBeFalsy();
+    await expect(page.locator("[data-grace-line]")).toHaveCount(0);
+    const after = await page.evaluate(async () => {
+      const { bytesToHex } = await import("/keystore.js");
+      const s = (await import("/lib/state.js")).getSession();
+      return { umk: bytesToHex(s.umk), irk: bytesToHex(s.irk.publicKey) };
+    });
+    expect(after.umk).toBe(umkBefore);
+    expect(after.irk).toBe(keys.irkPubHex);
   });
 
   test("gym misc a backup file that doesn't hold the account's key is refused with a sentence and changes nothing", async ({ page }, testInfo) => {
@@ -481,39 +482,73 @@ test.describe("gym webapp misc", () => {
     expect(umkAfter).toBe(umkBefore);
   });
 
-  test("gym misc a backup file's takeover finishes once its grace has passed", async ({ page }, testInfo) => {
-    const keys = await reachHome(page, { kind: "admin", servers: [HOME] });
+  /** A key-file takeover this browser started (an earlier shell), remembered for its countdown. */
+  async function savedTakeover(page: Page, completesAt: number): Promise<string> {
+    return page.evaluate(async (completesAt) => {
+      const { savePendingKeyfileTakeover } = await import("/lib/keyfileImportTakeover.js");
+      const { bytesToHex, deriveIrkVersioned } = await import("/keystore.js");
+      const { getSession } = await import("/lib/state.js");
+      savePendingKeyfileTakeover({ username: "smoketest", newIrkVersion: 2, rePair: { completesAt, accountType: "single" } });
+      return bytesToHex((await deriveIrkVersioned(getSession().umk, 2)).publicKey);
+    }, completesAt);
+  }
+  const openSaved = (page: Page) => page.evaluate(async () => (await import("/views/recovery.js")).reopenKeyfileTakeover("smoketest"));
+
+  test("gym misc a key-file takeover's countdown closes, reopens, and Cancel signs the objection with the new key", async ({ page }, testInfo) => {
+    await reachHome(page, { kind: "admin", servers: [HOME] });
     const m = await mock(page);
     basePods(m);
-    m.get("/api/username/smoketest", { username: "smoketest", irkPub: keys.irkPubHex, claimedAt: 1, accountType: "single" });
-    m.post("/api/users/smoketest/re-pair", { ok: true, accountType: "single", completesAt: Date.now() + 1500, initiatedAt: Date.now() });
+    m.post("/api/users/smoketest/re-pair/object", { ok: true, objected: true });
+    const newIrkPub = await savedTakeover(page, Date.now() + 3 * 86_400_000);
+    expect(await openSaved(page)).toBe(true);
+    await expect(page.locator("[data-grace-line]")).toContainText("This device takes over in 2d 23h", { timeout: 10_000 });
+    await expect(page.locator("[data-grace-finish]")).toBeDisabled();
+    await expect(page.locator("[data-testid=keyfile-takeover-countdown]")).toContainText("the request stays pending");
+    await shot(page, testInfo, "keyfile-grace");
+
+    // Close keeps the request: nothing is sent, and it opens again.
+    await page.click("[data-testid=keyfile-takeover-close]");
+    await sawToast(page, "The request is still pending. Open it again from Settings, Trusted devices.");
+    await expect(page.locator("[data-grace-line]")).toHaveCount(0);
+    expect(m.last("/api/users/smoketest/re-pair/object")).toBeFalsy();
+    expect(await openSaved(page)).toBe(true);
+
+    // Cancel asks first, then the key the request would install signs the objection.
+    await page.click("[data-testid=keyfile-takeover-cancel]");
+    await expect(page.locator(".modal-title").last()).toHaveText("Cancel this request?");
+    await page.click("[data-modal-ok]");
+    const obj = await m.waitFor("/re-pair/object");
+    expect(obj.body.request.newIrkPub).toBe(newIrkPub);
+    const objectCanon = (r: { username: string; newIrkPub: string; issuedAt: number }) =>
+      `flagship/re-pair-object/v1|${r.username}|${r.newIrkPub}|${r.issuedAt}`;
+    expect(await verifies(page, objectCanon, obj.body.request, obj.body.signature, newIrkPub)).toBe(true);
+    await sawToast(page, "Request cancelled. Your account keeps its key.");
+    await expect(page.locator("#view-bootstrap")).toBeVisible({ timeout: 10_000 });
+    await shot(page, testInfo, "keyfile-takeover-cancelled");
+    expect(await page.evaluate(async () => (await import("/lib/keyfileImportTakeover.js")).pendingKeyfileTakeover("smoketest"))).toBeNull();
+  });
+
+  test("gym misc a backup file's takeover finishes once its grace has passed", async ({ page }, testInfo) => {
+    await reachHome(page, { kind: "admin", servers: [HOME] });
+    const m = await mock(page);
+    basePods(m);
     m.post("/api/users/smoketest/re-pair/complete", { ok: true, outcome: "completed" });
-    const fileText: string = await page.evaluate(async () => {
-      const kf = await import("/lib/keyfile.js");
-      const { getSession } = await import("/lib/state.js");
-      return kf.wrapUmkToKeyfile(getSession().umk, "backup-file-pass-123", { username: "smoketest" }, { m: 1024, t: 1, p: 1 });
-    });
-    await openSettings(page);
-    await page.click("#settings-tab-recovery");
-    await page.setInputFiles("#recovery-keyfile-input", { name: "k.flagshipkey", mimeType: "application/json", buffer: Buffer.from(fileText) });
-    await page.fill(".modal-input", "backup-file-pass-123");
-    await page.click("[data-modal-ok]");
-    await page.fill(".modal-input", "new-device-passphrase");
-    await page.click("[data-modal-ok]");
+    const newIrkPub = await savedTakeover(page, Date.now() - 1000);
+    expect(await openSaved(page)).toBe(true);
     await expect(page.locator("[data-grace-finish]")).toBeEnabled({ timeout: 15_000 });
     await shot(page, testInfo, "keyfile-grace-ready");
     await page.click("[data-grace-finish]");
 
-    // The completion names the rotated key the initiate installed, signed by it.
+    // The completion names the rotated key, signed by it.
     const done = await m.waitFor("/re-pair/complete");
-    const rp = m.last("/api/users/smoketest/re-pair")!;
-    expect(done.body.request.newIrkPub).toBe(rp.body.request.newIrkPub);
+    expect(done.body.request.newIrkPub).toBe(newIrkPub);
     const completeCanon = (r: { username: string; newIrkPub: string; issuedAt: number }) =>
       `flagship/re-pair-complete/v1|${r.username}|${r.newIrkPub}|${r.issuedAt}`;
-    expect(await verifies(page, completeCanon, done.body.request, done.body.signature, rp.body.request.newIrkPub)).toBe(true);
+    expect(await verifies(page, completeCanon, done.body.request, done.body.signature, newIrkPub)).toBe(true);
     // The sheet closes and this device signs with the rotated key from now on.
     await expect(page.locator("[data-grace-finish]")).toHaveCount(0, { timeout: 10_000 });
-    expect(await page.evaluate(async () => (await import("/keystore.js")).currentIrkVersion())).toBeGreaterThan(1);
+    expect(await page.evaluate(async () => (await import("/keystore.js")).currentIrkVersion())).toBe(2);
+    expect(await page.evaluate(async () => (await import("/lib/keyfileImportTakeover.js")).pendingKeyfileTakeover("smoketest"))).toBeNull();
   });
 
   // ───────────────────────────── profiles + settings rows ─────────────────────────────

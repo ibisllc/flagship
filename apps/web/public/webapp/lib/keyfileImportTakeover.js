@@ -1,10 +1,11 @@
-// H6 — `.flagshipkey` import must run the TAKEOVER re-pair.
+// H6 — the TAKEOVER re-pair from a `.flagshipkey` file.
 //
-// Bringing a device into an account via its backup file is a TAKEOVER, not a
-// silent local-identity swap: the cloud must learn the new device is taking
-// over so the account's OTHER devices are alerted during the grace window
-// (an alert, not a veto: only the incoming key can cancel). This is the exact
-// security flow mobile runs.
+// Signing in with a key file no longer runs it: a file that holds the account's
+// current key signs the browser in at once as one more device (views/recovery.js
+// runKeyfileImport), and a file that doesn't is refused. What stays here: the
+// takeover itself (a key-file takeover already started keeps its countdown,
+// Finish and Cancel), the refusal sentences, the saved request, and the check
+// of a file's admin root.
 //
 //   1. The key file was unwrapped (lib/keyfileBackup.unwrapUmkFromKeyfile).
 //      Nothing is installed in this browser until the initiate is accepted, so

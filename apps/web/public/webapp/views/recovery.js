@@ -398,33 +398,26 @@ export async function runKeyfileImport(file) {
     const username = opened.meta.username;
     if (!username) throw new Error("key file names no account");
 
-    // H6 — bringing this device in via the backup file is a TAKEOVER: INITIATE
-    // the re-pair so the account's OTHER devices are alerted during the grace
-    // window. It runs on the seed in memory; the key is installed in this
-    // browser only once `.com` accepted it, so a refusal leaves nothing behind.
-    const { runKeyfileImportTakeover, SecondFactorRequiredError } = await import(
-      "../lib/keyfileImportTakeover.js"
-    );
-    let takeover;
+    // Which key does the account hold now? Every client's derivation of the file's seed is tried
+    // (lib/irkLineage.js). A file that holds it signs this browser in at once, as one more device of
+    // the account: no re-pair, no wait, nothing changes for the other devices (docs/multi-device.md
+    // "A recovered device"). A file that doesn't open the account is refused; nothing is stored.
+    const { keyfileImportRefusal } = await import("../lib/keyfileImportTakeover.js");
+    const { fetchAccountKeys } = await import("../lib/accountKeyChange.js");
+    let account;
     try {
-      takeover = await runKeyfileImportTakeover({
-        username,
-        seed: opened.seed,
-        bytesToHex: keystore.bytesToHex,
-      });
+      account = await fetchAccountKeys(username);
     } catch (e) {
-      if (e instanceof SecondFactorRequiredError) {
-        // The account has a second factor enrolled (#52). The import sheet
-        // can't collect it; route the user to the sign-in flow which can —
-        // same guidance iOS/Android show.
-        await showImportRefusal(e.message);
-        return;
-      }
-      throw e;
+      throw keyfileImportRefusal(e?.status === 404 ? "account-not-found" : "unreachable", username);
     }
+    const { findRegisteredIrk } = await import("../lib/irkLineage.js");
+    const registered = await findRegisteredIrk(opened.seed, account.irkPub);
+    if (!registered) throw keyfileImportRefusal("key-mismatch", username);
 
-    const adminRoot = await keyfileAdminRoot(opened, username, keystore);
+    const adminRoot = await keyfileAdminRoot(opened, username, keystore, account);
     installed = true;
+    // Sign with the key the account holds, whichever client made it, from the first unlock on.
+    keystore.adoptRegisteredIrk(registered);
     await installRestoredKey({
       seed: opened.seed,
       meta: opened.meta,
@@ -433,15 +426,28 @@ export async function runKeyfileImport(file) {
       unlockSession,
       adminRootSeed: adminRoot?.seed ?? null,
     });
-    const { addProfile } = await import("../lib/profiles.js");
-    addProfile(takeover.profile);
+    const { addProfile, getActiveProfile, loadProfiles } = await import("../lib/profiles.js");
+    const { generateDeviceId } = await import("../lib/accountMetadata.js");
+    const { rememberFormerDeviceId, settleOwnDevice } = await import("../lib/recoveredDevice.js");
+    // The id this browser held for the account before stays evidence, so the settle adopts its entry.
+    rememberFormerDeviceId(username, loadProfiles().profiles.find((p) => p.cloudName === username)?.deviceId);
+    const deviceId = generateDeviceId();
+    await keystore.ensureRandomAccountDeviceSeed(opened.seed, username, deviceId);
+    addProfile({
+      cloudName: username,
+      cloudRootPubHex: registered.pubHex,
+      accountId: username,
+      deviceId,
+      deviceCapability: null,
+      demoServer: null,
+    });
     installed = false;
     await pinKeyfileAdminRoot(username, adminRoot);
-
-    toast(tr("Bringing this device into {0}", username), "ok");
-    // Finish now signs the completion with the rotated key, derived from the
-    // restored account key.
-    await runImportGraceCountdown({ ...takeover, seed: opened.seed }, keystore);
+    // Which device of the account this browser is: a live entry it holds the key of, else a new member device.
+    await settleOwnDevice({ session: getSession(), profile: getActiveProfile() }).catch(() => null);
+    toast(tr("Signed in to {0}", username), "ok");
+    const { dispatchInitialView } = await import("../lib/deepLink.js");
+    await dispatchInitialView();
   } catch (e) {
     if (installed) await rollBackImportedKey(keystore, opened?.meta?.username);
     await showImportRefusal(importErrorMessage(e));
@@ -453,11 +459,10 @@ export async function runKeyfileImport(file) {
  * against the admin root the account pinned at claim, as `.com` serves it, and this browser's pin if it has one.
  * A file root that doesn't match is left out, and the person is told.
  */
-async function keyfileAdminRoot(opened, username, keystore) {
+async function keyfileAdminRoot(opened, username, keystore, account) {
   if (!opened?.adminRootSeed) return null;
   const { matchingAdminRoot } = await import("../lib/keyfileImportTakeover.js");
-  const { fetchAccountKeys, pinnedAdminRoot } = await import("../lib/accountKeyChange.js");
-  const account = await fetchAccountKeys(username).catch(() => null);
+  const { pinnedAdminRoot } = await import("../lib/accountKeyChange.js");
   const root = account
     ? await matchingAdminRoot(opened.adminRootSeed, {
       accountAdminRootPub: account.adminRootPub,
@@ -532,6 +537,7 @@ async function runImportGraceCountdown(takeover, keystore) {
     <div class="modal-card" role="document" data-testid="keyfile-takeover-countdown">
       <h3 class="modal-title">${tr("Bringing this device in")}</h3>
       <p class="modal-message" data-grace-line></p>
+      <p class="modal-message">${tr("When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.")}</p>
       <p class="modal-message note small">${tr("You can close this: the request stays pending. Open it again from Settings, Trusted devices.")}</p>
       <div class="row-2 mt-3">
         <button data-grace-finish disabled>${tr("Finish now")}</button>

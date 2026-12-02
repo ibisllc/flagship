@@ -4301,5 +4301,7 @@
   "Your key-file request is pending": "キーファイルによるリクエストが保留中です",
   "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "このブラウザはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
   "Open the request": "リクエストを開く",
-  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "このファイルの管理者キーはこのアカウントのものではないため、このブラウザには保存していません。"
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "このファイルの管理者キーはこのアカウントのものではないため、このブラウザには保存していません。",
+  "Signed in to {0}": "{0} にサインインしました",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完了すると、アカウントの識別キーが変わり、ほかのデバイスに通知され、サーバーはブラウザのセッションを終了します。"
 }

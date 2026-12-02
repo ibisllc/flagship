@@ -92,15 +92,24 @@ export const WEB_MISC: readonly Scenario[] = [
     [["recovery-cloud-removed", "Cloud recovery removed."], ["recovery-wrapped-imported", "Wrapped key imported."]],
   ),
   row(
-    "web-total-misc-backup-file-takeover",
-    "A .flagshipkey backup file: Open backup file refuses an empty passphrase, Lock this browser refuses a short one, then the restore initiates the re-pair (rotated key signs, registered key proves) and the grace sheet counts down with Finish now off.",
-    "gym misc a backup file brings this browser into the account and starts the takeover's grace",
+    "web-total-misc-backup-file-signin",
+    "A .flagshipkey backup file that holds the account's key: Open backup file refuses an empty passphrase, Lock this browser refuses a short one, then the browser signs in at once with the account's own key: no re-pair is sent and no countdown opens.",
+    "gym misc a backup file that holds the account's key signs this browser in at once, with no takeover",
     "#recovery-keyfile-input",
+    [{ describe: "No countdown", handle: "[data-grace-line]", expect: "absent" }],
+    [["keyfile-signed-in", "Signed in."]],
+    "D4",
+  ),
+  row(
+    "web-total-misc-backup-file-takeover-cancel",
+    "A key-file takeover's countdown: Close keeps the request pending and it opens again; Cancel this request asks first, then posts re-pair/object signed by the key the request would install, forgets it and lands on the welcome page.",
+    "gym misc a key-file takeover's countdown closes, reopens, and Cancel signs the objection with the new key",
+    "[data-testid=keyfile-takeover-cancel]",
     [
       { describe: "Grace line", handle: "[data-grace-line]", expect: "present" },
       { describe: "Finish now off", handle: "[data-grace-finish]", expect: "disabled" },
     ],
-    [["keyfile-grace", "The grace sheet."]],
+    [["keyfile-grace", "The grace sheet."], ["keyfile-takeover-cancelled", "Cancelled: the welcome page."]],
     "D4",
   ),
   row(
@@ -114,7 +123,7 @@ export const WEB_MISC: readonly Scenario[] = [
   ),
   row(
     "web-total-misc-backup-file-takeover-finish",
-    "A backup file's takeover after its grace: Finish now posts re-pair/complete naming the rotated key the initiate installed, signed by that key; the sheet closes and the browser signs with the rotated key from then on.",
+    "A key-file takeover after its grace (reopened from its saved request): Finish now posts re-pair/complete naming the rotated key, signed by that key; the sheet closes, the request is forgotten and the browser signs with the rotated key from then on.",
     "gym misc a backup file's takeover finishes once its grace has passed",
     "[data-grace-finish]",
     [{ describe: "Finish now", handle: "[data-grace-finish]", expect: "enabled" }],

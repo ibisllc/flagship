@@ -4301,5 +4301,7 @@
   "Your key-file request is pending": "Tu solicitud con archivo de clave está pendiente",
   "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Este navegador pidió tomar el control de la cuenta con su archivo de clave. Termínalo cuando acabe la espera, o cancélalo.",
   "Open the request": "Abrir la solicitud",
-  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "La clave de administración de este archivo no es la de esta cuenta, así que este navegador no la guardó."
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "La clave de administración de este archivo no es la de esta cuenta, así que este navegador no la guardó.",
+  "Signed in to {0}": "Sesión iniciada en {0}",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "Al terminar, la clave de identidad de la cuenta cambia, se avisa a tus otros dispositivos y tus servidores cierran sus sesiones de navegador."
 }

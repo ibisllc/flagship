@@ -4301,5 +4301,7 @@
   "Your key-file request is pending": "你的密钥文件请求正在等待中",
   "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "此浏览器已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。",
   "Open the request": "打开请求",
-  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "此文件中的管理员密钥不是该账户的管理员密钥，因此此浏览器没有保留它。"
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "此文件中的管理员密钥不是该账户的管理员密钥，因此此浏览器没有保留它。",
+  "Signed in to {0}": "已登录 {0}",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。"
 }

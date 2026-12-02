@@ -4301,5 +4301,7 @@
   "Your key-file request is pending": "Deine Anfrage mit der Schlüsseldatei ist offen",
   "This browser asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Dieser Browser hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.",
   "Open the request": "Anfrage öffnen",
-  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieser Browser ihn nicht behalten."
+  "The admin key in this file isn't this account's admin key, so this browser didn't keep it.": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieser Browser ihn nicht behalten.",
+  "Signed in to {0}": "Bei {0} angemeldet",
+  "When it finishes, the account's identity key changes, your other devices are told, and your servers end their browser sessions.": "Danach ändert sich der Identitätsschlüssel des Kontos, deine anderen Geräte werden benachrichtigt, und deine Server beenden ihre Browsersitzungen."
 }
