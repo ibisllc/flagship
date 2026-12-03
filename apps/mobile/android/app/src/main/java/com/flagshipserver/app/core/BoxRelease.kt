@@ -4,6 +4,6 @@ package com.flagshipserver.app.core
 
 /** The box release new servers install: the default `installerGitRef` is this exact commit. */
 object BoxRelease {
-    const val COMMIT = "80824c282aaac23300ee187a25237a6439fadb2f"
+    const val COMMIT = "7016f2dca288ee9247a7d2cc2ea5bcc9e790a9fd"
     const val SEQUENCE = 202610301953
 }
