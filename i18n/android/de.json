@@ -4709,5 +4709,7 @@
   "your_key_file_request_is_pending": "Deine Anfrage mit der Schlüsseldatei ist offen",
   "keyfile_takeover_card_body": "Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.",
   "open_the_request": "Anfrage öffnen",
-  "keyfile_admin_root_not_kept": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten."
+  "keyfile_admin_root_not_kept": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten.",
+  "device_signed_in_push_body": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung zu deinem Konto hinzugefügt.",
+  "device_signed_in_activity": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt"
 }

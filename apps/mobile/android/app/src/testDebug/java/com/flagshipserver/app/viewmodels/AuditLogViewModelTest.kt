@@ -44,6 +44,7 @@ class AuditLogViewModelTest {
         assertEquals("Disconnected device", auditEventLabel("device-disconnected"))
         assertEquals("Replaced device", auditEventLabel("device-replaced"))
         assertEquals("Added device", auditEventLabel("device-added"))
+        assertEquals("A new device was added with your key file or recovery", auditEventLabel("device-signed-in"))
         assertEquals("Wiped & restarted account", auditEventLabel("wipe-restart"))
         assertEquals("Set up recovery", auditEventLabel("recovery-set-up"))
         assertEquals("Rotated recovery passkey", auditEventLabel("recovery-rotated"))

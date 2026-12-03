@@ -4708,5 +4708,7 @@
   "your_key_file_request_is_pending": "キーファイルによるリクエストが保留中です",
   "keyfile_takeover_card_body": "このデバイスはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
   "open_the_request": "リクエストを開く",
-  "keyfile_admin_root_not_kept": "このファイルの管理者キーはこのアカウントのものではないため、このデバイスには保存していません。"
+  "keyfile_admin_root_not_kept": "このファイルの管理者キーはこのアカウントのものではないため、このデバイスには保存していません。",
+  "device_signed_in_push_body": "キーファイルまたは復旧によって、新しいデバイスがアカウントに追加されました。",
+  "device_signed_in_activity": "キーファイルまたは復旧で新しいデバイスが追加されました"
 }

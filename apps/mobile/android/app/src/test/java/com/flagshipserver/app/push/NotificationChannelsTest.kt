@@ -17,6 +17,11 @@ class NotificationChannelsTest {
         assertEquals(NotificationChannels.GENERAL, NotificationChannels.forPush(null, null))
     }
 
+    @Test fun deviceSignInHasItsOwnChannel() {
+        assertEquals(NotificationChannels.DEVICE_SIGN_INS, NotificationChannels.forPush("device-signed-in", null))
+        assertEquals(NotificationChannels.DEVICE_SIGN_INS, NotificationChannels.forPush(null, "device-signed-in"))
+    }
+
     @Test fun theOriginalChannelKeepsItsId() {
         assertEquals("flagship.alerts", NotificationChannels.GENERAL.id)
         assertEquals(NotificationChannels.all.size, NotificationChannels.all.map { it.id }.toSet().size)

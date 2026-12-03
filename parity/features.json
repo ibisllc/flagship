@@ -2127,12 +2127,15 @@
           ]
         },
         "android": {
-          "status": "partial",
-          "reason": "The device-signed-in push (a device signed in with the account key alone: key file or recovery) has no Android handler or channel yet; the other account alerts open their screen.",
+          "status": "present",
           "anchors": [
             [
               "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DeepLink.kt",
               "\"account\" -> when"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/push/PushMessageHandler.kt",
+              "Endpoints\\.appRoute\\(\"account/devices\"\\)"
             ]
           ]
         },

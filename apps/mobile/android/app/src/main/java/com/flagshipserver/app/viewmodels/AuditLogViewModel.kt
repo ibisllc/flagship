@@ -38,6 +38,7 @@ fun auditEventLabel(kind: String): String = when (kind) {
     "device-disconnected" -> FSStrings.get(R.string.disconnected_device)
     "device-replaced"     -> FSStrings.get(R.string.replaced_device)
     "device-added"        -> FSStrings.get(R.string.added_device)
+    "device-signed-in"    -> FSStrings.get(R.string.device_signed_in_activity)
     "wipe-restart"        -> FSStrings.get(R.string.wiped_restarted_account)
     "recovery-set-up"     -> FSStrings.get(R.string.set_up_recovery)
     "recovery-rotated"    -> FSStrings.get(R.string.rotated_recovery_passkey)

@@ -125,6 +125,12 @@ object PushMessageHandler {
             data["deepLink"] = com.flagshipserver.app.core.Endpoints.appRoute(if (drafts) "page-editor" else "messages")
         }
 
+        if (NotificationChannels.isDeviceSignedIn(category, data["kind"])) {
+            data["title"] = FSStrings.get(R.string.app_name)
+            data["body"] = FSStrings.get(R.string.device_signed_in_push_body)
+            data["deepLink"] = com.flagshipserver.app.core.Endpoints.appRoute("account/devices")
+        }
+
         // Settings → Push notifications is off: the registration is (being)
         // revoked, so a push that still arrives is not shown. An open app
         // has already been woken above.
@@ -162,7 +168,7 @@ object PushMessageHandler {
         val deepLink = data["deepLink"]
 
         FlagshipFcmService.ensureChannel(context)
-        val channel = NotificationChannels.forPush(data["category"], data["kind"])
+        val channel = NotificationChannels.forPush(category, data["kind"])
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             if (!deepLink.isNullOrEmpty()) {

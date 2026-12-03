@@ -4711,4 +4711,6 @@
     <string name="keyfile_takeover_card_body">此设备已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。</string>
     <string name="open_the_request">打开请求</string>
     <string name="keyfile_admin_root_not_kept">此文件中的管理员密钥不是该账户的管理员密钥，因此此设备没有保留它。</string>
+    <string name="device_signed_in_push_body">有新设备通过你的密钥文件或账户恢复加入了你的账户。</string>
+    <string name="device_signed_in_activity">有新设备通过密钥文件或账户恢复加入</string>
 </resources>

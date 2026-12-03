@@ -4709,5 +4709,7 @@
   "your_key_file_request_is_pending": "Seu pedido com o arquivo de chave está pendente",
   "keyfile_takeover_card_body": "Este dispositivo pediu para assumir a conta com o arquivo de chave. Conclua quando a espera terminar, ou cancele.",
   "open_the_request": "Abrir o pedido",
-  "keyfile_admin_root_not_kept": "A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou."
+  "keyfile_admin_root_not_kept": "A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou.",
+  "device_signed_in_push_body": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.",
+  "device_signed_in_activity": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação"
 }

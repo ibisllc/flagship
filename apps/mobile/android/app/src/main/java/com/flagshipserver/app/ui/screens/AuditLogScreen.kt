@@ -142,7 +142,7 @@ private fun EventRow(e: AuditEvent) {
 private fun iconFor(kind: String): ImageVector = when (kind) {
     "device-disconnected" -> Icons.Outlined.LockOpen
     "device-replaced" -> Icons.Outlined.SwapHoriz
-    "device-added" -> Icons.Outlined.AddCircleOutline
+    "device-added", "device-signed-in" -> Icons.Outlined.AddCircleOutline
     "server-migration-started", "server-migration-taken-over" -> Icons.Outlined.Inventory2
     "server-migration-aborted", "server-unrevoked" -> Icons.AutoMirrored.Outlined.Undo
     "wipe-restart" -> Icons.Outlined.Delete

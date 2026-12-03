@@ -4712,4 +4712,6 @@
     <string name="keyfile_takeover_card_body">Este dispositivo pediu para assumir a conta com o arquivo de chave. Conclua quando a espera terminar, ou cancele.</string>
     <string name="open_the_request">Abrir o pedido</string>
     <string name="keyfile_admin_root_not_kept">A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou.</string>
+    <string name="device_signed_in_push_body">Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.</string>
+    <string name="device_signed_in_activity">Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação</string>
 </resources>

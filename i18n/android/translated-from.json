@@ -4622,5 +4622,7 @@
   "your_key_file_request_is_pending": "7d086caf0400",
   "keyfile_takeover_card_body": "81ec9346d350",
   "open_the_request": "6689fc5ee0dd",
-  "keyfile_admin_root_not_kept": "955134c83f4a"
+  "keyfile_admin_root_not_kept": "955134c83f4a",
+  "device_signed_in_push_body": "58c119824e55",
+  "device_signed_in_activity": "3d6abfe57d68"
 }

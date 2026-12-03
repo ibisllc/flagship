@@ -19325,5 +19325,13 @@
   "keyfile_admin_root_not_kept": {
     "en": "The admin key in this file isn't this account's admin key, so this device didn't keep it.",
     "ctx": "ui/screens/KeyfileImportScreen.kt (prose)"
+  },
+  "device_signed_in_push_body": {
+    "en": "A new device was added to your account with your key file or recovery.",
+    "ctx": "PushMessageHandler.kt"
+  },
+  "device_signed_in_activity": {
+    "en": "A new device was added with your key file or recovery",
+    "ctx": "AuditLogViewModel.kt"
   }
 }

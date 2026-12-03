@@ -4712,4 +4712,6 @@
     <string name="keyfile_takeover_card_body">Cet appareil a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l’attente écoulée, ou annulez-le.</string>
     <string name="open_the_request">Ouvrir la demande</string>
     <string name="keyfile_admin_root_not_kept">La clé d’administration de ce fichier n’est pas celle de ce compte, donc cet appareil ne l’a pas gardée.</string>
+    <string name="device_signed_in_push_body">Un nouvel appareil a été ajouté à votre compte avec votre fichier de clé ou par la récupération.</string>
+    <string name="device_signed_in_activity">Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération</string>
 </resources>

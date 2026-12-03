@@ -69,14 +69,20 @@ object NotificationChannels {
         FSStrings.get(R.string.proxy_channel_desc),
         NotificationManager.IMPORTANCE_HIGH,
     )
+    val DEVICE_SIGN_INS get() = Channel(
+        "flagship.device-sign-ins", FSStrings.get(R.string.trusted_devices),
+        FSStrings.get(R.string.device_signed_in_push_body),
+        NotificationManager.IMPORTANCE_HIGH,
+    )
     val GENERAL get() = Channel(
         "flagship.alerts", FSStrings.get(R.string.other_alerts),
         FSStrings.get(R.string.everything_else_from_flagship),
         NotificationManager.IMPORTANCE_DEFAULT,
     )
 
-    val all = listOf(APPROVALS, SETUP, SECURITY, APPS, BUILDS, REMINDERS, MESSAGES, PAGE_DRAFTS, ACCOUNT_NOTICES, OUTBOUND_PROXY, GENERAL)
+    val all = listOf(APPROVALS, SETUP, SECURITY, APPS, BUILDS, REMINDERS, MESSAGES, PAGE_DRAFTS, ACCOUNT_NOTICES, OUTBOUND_PROXY, DEVICE_SIGN_INS, GENERAL)
 
+    const val DEVICE_SIGNED_IN_CATEGORY = "device-signed-in"
     const val MESSAGES_CATEGORY = "messages"
     const val PAGE_DRAFTS_CATEGORY = "page-drafts"
     const val ABUSE_NOTICE_CATEGORY = "abuse-notice"
@@ -92,11 +98,15 @@ object NotificationChannels {
         AccessListsPush.CATEGORY,
     )
 
+    fun isDeviceSignedIn(category: String?, kind: String?): Boolean =
+        category == DEVICE_SIGNED_IN_CATEGORY || kind == DEVICE_SIGNED_IN_CATEGORY
+
     /** The channel a push with this category (and kind) posts on. */
     fun forPush(category: String?, kind: String?): Channel = when {
         kind == ShareStartupPush.KIND -> APPROVALS
         kind == "secret-request" || category == "secret-request" -> APPROVALS
         category == "provision-status" || kind == "provision-status" -> SETUP
+        isDeviceSignedIn(category, kind) -> DEVICE_SIGN_INS
         category in SECURITY_CATEGORIES -> SECURITY
         category == FlagshipFcmService.APP_ACCESS_CATEGORY -> APPS
         category == "vibecode-needs-you" -> BUILDS

@@ -27,11 +27,6 @@
       "reason": "Linux writes the seed through the Node CLI's appliance-provision, which packages/flagship-builder/tests/appliance.test.ts checks against this section."
     },
     {
-      "check": "push-categories",
-      "key": "android:device-signed-in",
-      "reason": "A device that signed in with the account key alone (key file or recovery) is told to the other devices (0.5): iOS and the webapp handle the push; Android's handler and notification channel are the Chromebook's to add."
-    },
-    {
       "check": "signed-tags",
       "key": "android:flagship/umk-wrap/v1",
       "reason": "iOS Secure Enclave keystore wrapping, local storage only and never on the wire; Android wraps in the Android Keystore."

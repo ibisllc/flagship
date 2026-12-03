@@ -4712,4 +4712,6 @@
     <string name="keyfile_takeover_card_body">Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.</string>
     <string name="open_the_request">Anfrage öffnen</string>
     <string name="keyfile_admin_root_not_kept">Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten.</string>
+    <string name="device_signed_in_push_body">Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung zu deinem Konto hinzugefügt.</string>
+    <string name="device_signed_in_activity">Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt</string>
 </resources>

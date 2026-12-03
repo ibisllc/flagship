@@ -4719,4 +4719,6 @@
     <string name="keyfile_takeover_card_body">This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.</string>
     <string name="open_the_request">Open the request</string>
     <string name="keyfile_admin_root_not_kept">The admin key in this file isn\'t this account\'s admin key, so this device didn\'t keep it.</string>
+    <string name="device_signed_in_push_body">A new device was added to your account with your key file or recovery.</string>
+    <string name="device_signed_in_activity">A new device was added with your key file or recovery</string>
 </resources>
