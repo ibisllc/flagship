@@ -177,6 +177,7 @@ struct CustomDomainWizardPanel: View {
                 Text(CustomDomainCopy.apexForward).tag(DnsApexMode.forward)
             }
             .pickerStyle(.menu)
+            .tint(c.text)
             .disabled(!wizard.relayAvailable)
             .accessibilityIdentifier("custom-domain-apex")
         }
@@ -223,6 +224,7 @@ struct CustomDomainWizardPanel: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), alignment: .leading)], alignment: .leading, spacing: FS.space.s2) {
                 ForEach(Registrar.all) { r in
                     Link(destination: r.url) { Text(verbatim: r.name).font(FS.font.caption()) }
+                        .tint(c.primary)
                 }
             }
         }

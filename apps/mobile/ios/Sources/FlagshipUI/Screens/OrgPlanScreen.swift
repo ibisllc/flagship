@@ -167,6 +167,7 @@ public struct OrgPlanScreen: View {
                         }
                     }
                 }
+                .tint(.primary)
                 .disabled(model.isWorking || shop?.phase != VoucherShop.Phase.idle)
                 .accessibilityIdentifier("org-plan-pack-\(pack.units)")
             }
@@ -181,6 +182,7 @@ public struct OrgPlanScreen: View {
                 pickingFile = true
             }
             .disabled(model.isWorking || !model.canSpend)
+            .tint(.primary)
             .accessibilityIdentifier("org-plan-import")
             if let n = model.importNotice {
                 switch n {
