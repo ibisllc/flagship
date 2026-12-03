@@ -228,7 +228,7 @@ cd apps/com && npx wrangler d1 execute flagship-state \
 > when done. History up to 2026-10-10 is frozen verbatim in
 > `docs/archive/status-log-through-2026-10-10.md`; read it for the why behind
 > anything below. Keep this section short: it loads into every agent session.
-> Last updated **2026-12-01**.
+> Last updated **2026-12-02**.
 
 ### ⚠ Post 0.4 / pre 0.5 / next release: do the store listing runbook first
 
@@ -238,11 +238,12 @@ listing texts, the upload). `scripts/check-carryover.mjs` fails the 0.5 release 
 
 ### Release 0.5 (in progress on `release/0.5`)
 
-Built on `release/0.5` (worktree `~/flagship-0.5`); scope and state per item in `docs/release-0.5-list.md`, user-facing
-summary in `docs/release-notes/0.5.md`. **Production deploys from `release/0.5` are paused** until the owner confirms
-his account repair. Webapp shell on the branch: v293 (v290 is the marketplace branch's, v292 the Chromebook PR's). Gates before 0.5 ships: the store listing runbook below, the
-call matrix on the shipping libwebrtc pin (`docs/runbooks/pre-0.5-call-codec-tests.md`), the live gym round (the
-`rename` group decides the Settings rename).
+Resume from `docs/runbooks/0.5-RESUME.md`. The checklist is `docs/runbooks/0.5-plan.md` and the production
+order is in `docs/runbooks/0.5-deploy-sheet.md`. **Production deploys are paused** until the owner confirms
+the account repair. Webapp shell v300 translates the private-relay Activity warning and approval fields. The
+live-copy backup test and Android device sign-in alert are in. The localized store text is drafted for owner
+upload, with art and the store carry-over still open. The call matrix on the shipping libwebrtc pin
+(`docs/runbooks/pre-0.5-call-codec-tests.md`) and the live gym remain release gates.
 
 ### Release 0.4 (live on `.com` and in both stores)
 
