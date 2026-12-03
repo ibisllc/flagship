@@ -4325,7 +4325,7 @@
   "Choose your key file": "鍵ファイルを選択",
   "This is the backup key file you saved from Flagship. Its name ends in .flagshipkey.": "Flagship から保存したバックアップ用の鍵ファイルです。ファイル名は .flagshipkey で終わります。",
   "Drop your key file here, or choose it": "ここに鍵ファイルをドロップするか、選択してください",
-  "Keep this app's data on every server": "このアプリのデータをすべてのサーバーに保持する",
+  "Keep this app's data on every server": "アプリのデータを全サーバーに保持",
   "The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.": "このアプリを動かしているサーバーが、アプリのある他のすべてのサーバーにデータをコピーします。そのサーバーが停止すると、別のサーバーがデータを持って引き継ぎます。",
   "Turned on by the app's definition": "アプリの定義でオンになっています",
   "It starts once the app is on a second server: tick one under Runs on.": "アプリが2台目のサーバーに置かれると始まります。「実行場所」で1台にチェックを入れてください。",

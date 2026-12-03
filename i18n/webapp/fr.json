@@ -2747,7 +2747,7 @@
   "This server's key changed. If you did not rebuild it, do not approve anything for it.": "La clé de ce serveur a changé. Si vous ne l’avez pas réinstallé, n’approuvez rien pour lui.",
   "This server was not built from your recipe. Do not approve it.": "Ce serveur n’a pas été créé à partir de votre recette. Ne l’approuvez pas.",
   "Confirmed by Studio": "Confirmé par Studio",
-  "If your machine has a monitor, it is showing this code: {0}": "Si votre machine a un écran, elle affiche ce code : {0}",
+  "If your machine has a monitor, it is showing this code: {0}": "Si votre machine a un écran, elle affiche ce code : {0}",
   "This device hasn't checked this server's key yet.": "Cet appareil n’a pas encore vérifié la clé de ce serveur.",
   "Trust this server": "Faire confiance à ce serveur",
   "Trusted {0}.": "{0} est désormais de confiance.",
