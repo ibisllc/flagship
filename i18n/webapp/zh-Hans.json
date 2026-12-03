@@ -4350,5 +4350,8 @@
   "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "自定义域名包含在 <a href=\"{0}\">Pro</a>（一个）和 Pro Max（不限）中。域名的 www 地址指向此应用自己的名称，因此无论由哪台服务器提供，它都会跟随应用。",
   "Live sync": "实时同步",
   "A new device was added to your account with your key file or recovery.": "有新设备通过你的密钥文件或账户恢复加入了你的账户。",
-  "A new device was added with your key file or recovery": "有新设备通过密钥文件或账户恢复加入"
+  "A new device was added with your key file or recovery": "有新设备通过密钥文件或账户恢复加入",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。",
+  "Region": "区域",
+  "Host": "主机"
 }

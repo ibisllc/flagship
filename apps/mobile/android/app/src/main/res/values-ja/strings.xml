@@ -4652,13 +4652,13 @@
     <string name="marketplace_no_code_bundle">この掲載にはインストールするコードバンドルがありません。</string>
     <string name="activity_boot_private_relay_down">プライベートリレーなしで起動しました</string>
     <string name="approval_private_relay_down">プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。</string>
-    <string name="app_sync_header">ライブコピー</string>
+    <string name="app_sync_header">ライブ同期</string>
     <string name="app_sync_keep_everywhere">このアプリのデータをすべてのサーバーに保つ</string>
     <string name="app_sync_rule">アプリを実行しているサーバーが、そのアプリがあるほかのすべてのサーバーにデータをコピーします。そのサーバーが停止すると、別のサーバーがデータごと引き継ぎます。</string>
     <string name="app_sync_from_app">アプリの定義でオンになっています</string>
     <string name="app_sync_plan">Pro(アプリ 1 つ)と Pro Max(すべてのアプリ)に含まれます。</string>
     <string name="app_sync_ok">OK</string>
-    <string name="app_sync_admin_only">ライブコピーを変更できるのは、このアカウントの管理者デバイスだけです。</string>
+    <string name="app_sync_admin_only">このアカウントの管理者デバイスだけがライブ同期を変更できます。</string>
     <string name="app_sync_sending">送信中…</string>
     <string name="app_sync_sign_on">%1$s のライブコピーを保つ</string>
     <string name="app_sync_sign_off">%1$s のライブコピーを止める</string>
@@ -4711,6 +4711,7 @@
     <string name="keyfile_takeover_card_body">このデバイスはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。</string>
     <string name="open_the_request">リクエストを開く</string>
     <string name="keyfile_admin_root_not_kept">このファイルの管理者キーはこのアカウントのものではないため、このデバイスには保存していません。</string>
-    <string name="device_signed_in_push_body">キーファイルまたは復旧によって、新しいデバイスがアカウントに追加されました。</string>
-    <string name="device_signed_in_activity">キーファイルまたは復旧で新しいデバイスが追加されました</string>
+    <string name="device_signed_in_push_body">キーファイルまたはクラウドリカバリーを使って、新しいデバイスがアカウントに追加されました。</string>
+    <string name="device_signed_in_activity">キーファイルまたはクラウドリカバリーで新しいデバイスが追加されました</string>
+    <string name="activity_boot_private_relay_detail">前回の起動時、このサーバーはプライベートリレーを利用できませんでした。Flagship に直接ロック解除を要求したため、サーバーのアドレスが Flagship に伝わりました。サーバーは正常に起動しました。この状態が続く場合は、プライベートリレーを確認するか、サーバーのプロキシを変更してください。</string>
 </resources>

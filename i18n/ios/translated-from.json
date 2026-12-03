@@ -4406,5 +4406,6 @@
   "Couldn't cancel the request. %@": "66ba8295b4e7",
   "Your key-file request is pending": "7d086caf0400",
   "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "81ec9346d350",
-  "Open the request": "6689fc5ee0dd"
+  "Open the request": "6689fc5ee0dd",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "3ec98cd681a1"
 }

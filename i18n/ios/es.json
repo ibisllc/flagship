@@ -4412,5 +4412,6 @@
   "Couldn't cancel the request. %@": "No se pudo cancelar la solicitud. %@",
   "Your key-file request is pending": "Tu solicitud con archivo de clave está pendiente",
   "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Este dispositivo pidió tomar el control de la cuenta con su archivo de clave. Termínalo cuando acabe la espera, o cancélalo.",
-  "Open the request": "Abrir la solicitud"
+  "Open the request": "Abrir la solicitud",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "En el último arranque, este servidor no pudo usar el relé privado. Pidió directamente a Flagship que lo desbloqueara, revelándole su dirección. El servidor arrancó con normalidad. Si vuelve a ocurrir, comprueba el relé privado o cambia el proxy del servidor."
 }

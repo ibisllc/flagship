@@ -4287,7 +4287,7 @@
   "Couldn't send the report. Try again later.": "Impossible d'envoyer le signalement. Réessaie plus tard.",
   "Thanks. Flagship will look at this app.": "Merci. Flagship va examiner cette app.",
   "Started without the private relay": "Démarré sans le relais privé",
-  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l'adresse de ce serveur. Tu peux quand même l'approuver.",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "Le relais privé est indisponible. Cette demande est arrivée directement chez Flagship, lui révélant l’adresse de ce serveur. Vous pouvez tout de même l’approuver.",
   "Keep running if a server goes down": "Continuer à fonctionner si un serveur tombe",
   "Part of Pro (one app) and Pro Max (every app).": "Inclus dans Pro (une app) et Pro Max (toutes les apps).",
   "Set it up": "Le configurer",
@@ -4350,5 +4350,8 @@
   "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Les domaines personnalisés sont inclus dans <a href=\"{0}\">Pro</a> (un) et Pro Max (illimités). L’adresse www du domaine pointe vers le nom propre de cette app, elle la suit donc sur le serveur qui la sert.",
   "Live sync": "Synchronisation en direct",
   "A new device was added to your account with your key file or recovery.": "Un nouvel appareil a été ajouté à votre compte avec votre fichier de clé ou par la récupération.",
-  "A new device was added with your key file or recovery": "Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération"
+  "A new device was added with your key file or recovery": "Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur.",
+  "Region": "Région",
+  "Host": "Hôte"
 }

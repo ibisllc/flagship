@@ -4409,6 +4409,7 @@
   "This device takes over in %@. Your other devices are being alerted.": "此设备将在 %@ 后接管。正在向你的其他设备发出提醒。",
   "Couldn't cancel the request. %@": "无法取消请求。%@",
   "Your key-file request is pending": "你的密钥文件请求正在等待中",
-  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "此设备已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。",
-  "Open the request": "打开请求"
+  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "此设备已使用密钥文件申请接管账户。你可以在等待期结束后完成接管，也可以取消申请。",
+  "Open the request": "打开请求",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。"
 }

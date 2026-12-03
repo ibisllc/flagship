@@ -4651,13 +4651,13 @@
   "marketplace_no_code_bundle": "Dieser Eintrag hat kein Code-Paket zum Installieren.",
   "activity_boot_private_relay_down": "Ohne das private Relay gestartet",
   "approval_private_relay_down": "Das private Relay ist ausgefallen, daher hat diese Anfrage Flagship direkt erreicht und die Adresse dieses Servers gezeigt. Du kannst sie trotzdem freigeben.",
-  "app_sync_header": "Live-Kopie",
+  "app_sync_header": "Live-Synchronisierung",
   "app_sync_keep_everywhere": "Die Daten dieser App auf jedem Server behalten",
   "app_sync_rule": "Der Server, der die App ausführt, kopiert ihre Daten auf jeden anderen Server, der sie hat. Fällt dieser Server aus, übernimmt ein anderer mit den Daten.",
   "app_sync_from_app": "Von der Definition der App eingeschaltet",
   "app_sync_plan": "Teil von Pro (eine App) und Pro Max (alle Apps).",
   "app_sync_ok": "OK",
-  "app_sync_admin_only": "Nur ein Admin-Gerät dieses Kontos kann die Live-Kopie ändern.",
+  "app_sync_admin_only": "Nur ein Admin-Gerät dieses Kontos kann die Live-Synchronisierung ändern.",
   "app_sync_sending": "Wird gesendet…",
   "app_sync_sign_on": "Live-Kopie von %1$s behalten",
   "app_sync_sign_off": "Live-Kopie von %1$s beenden",
@@ -4707,9 +4707,10 @@
   "keyfile_takeover_when_it_finishes": "Danach ändert sich der Identitätsschlüssel des Kontos, deine anderen Geräte werden benachrichtigt, und deine Server beenden ihre Browsersitzungen.",
   "keyfile_takeover_close_note": "Du kannst dies schließen: Die Anfrage bleibt offen. Öffne sie wieder unter Einstellungen, Vertrauenswürdige Geräte.",
   "your_key_file_request_is_pending": "Deine Anfrage mit der Schlüsseldatei ist offen",
-  "keyfile_takeover_card_body": "Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.",
+  "keyfile_takeover_card_body": "Dieses Gerät hat mit seiner Schlüsseldatei die Übernahme des Kontos beantragt. Nach der Wartezeit kannst du die Übernahme abschließen oder die Anfrage abbrechen.",
   "open_the_request": "Anfrage öffnen",
   "keyfile_admin_root_not_kept": "Der Admin-Schlüssel in dieser Datei ist nicht der dieses Kontos, daher hat dieses Gerät ihn nicht behalten.",
   "device_signed_in_push_body": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung zu deinem Konto hinzugefügt.",
-  "device_signed_in_activity": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt"
+  "device_signed_in_activity": "Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt",
+  "activity_boot_private_relay_detail": "Beim letzten Start konnte dieser Server das private Relay nicht nutzen. Er bat Flagship direkt um die Entsperrung und gab dabei seine Adresse preis. Er startete normal. Wenn das wiederholt passiert, prüfe das private Relay oder ändere den Proxy des Servers."
 }

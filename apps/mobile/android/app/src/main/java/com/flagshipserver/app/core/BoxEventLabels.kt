@@ -89,6 +89,11 @@ object BoxEventLabels {
 
     fun isWarning(kind: String?): Boolean = kind in warningKinds
 
+    fun detail(entry: BoxActivityEntry): String? = when (entry.kind ?: entry.action) {
+        "server.boot.private-relay-down" -> FSStrings.get(R.string.activity_boot_private_relay_detail)
+        else -> entry.detail
+    }
+
     private val genericWrite = Regex("^(get|post|put|patch|delete) /", RegexOption.IGNORE_CASE)
 
     private fun humanize(s: String): String {

@@ -4652,14 +4652,14 @@
     <string name="marketplace_ok">OK</string>
     <string name="marketplace_no_code_bundle">Cette fiche n\'a pas de paquet de code à installer.</string>
     <string name="activity_boot_private_relay_down">Démarré sans le relais privé</string>
-    <string name="approval_private_relay_down">Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l\'adresse de ce serveur. Tu peux quand même l\'approuver.</string>
-    <string name="app_sync_header">Copie en direct</string>
+    <string name="approval_private_relay_down">Le relais privé est indisponible. Cette demande est arrivée directement chez Flagship, lui révélant l’adresse de ce serveur. Vous pouvez tout de même l’approuver.</string>
+    <string name="app_sync_header">Synchronisation en direct</string>
     <string name="app_sync_keep_everywhere">Garder les données de cette app sur chaque serveur</string>
     <string name="app_sync_rule">Le serveur qui fait tourner l’app copie ses données sur chaque autre serveur qui l’a. Si ce serveur tombe, un autre prend le relais avec les données.</string>
     <string name="app_sync_from_app">Activé par la définition de l’app</string>
     <string name="app_sync_plan">Inclus dans Pro (une app) et Pro Max (toutes les apps).</string>
     <string name="app_sync_ok">OK</string>
-    <string name="app_sync_admin_only">Seul un appareil administrateur de ce compte peut modifier la copie en direct.</string>
+    <string name="app_sync_admin_only">Seul un appareil administrateur de ce compte peut modifier la synchronisation en direct.</string>
     <string name="app_sync_sending">Envoi…</string>
     <string name="app_sync_sign_on">Garder une copie en direct de %1$s</string>
     <string name="app_sync_sign_off">Arrêter la copie en direct de %1$s</string>
@@ -4709,9 +4709,10 @@
     <string name="keyfile_takeover_when_it_finishes">À la fin, la clé d’identité du compte change, vos autres appareils sont prévenus et vos serveurs ferment leurs sessions de navigateur.</string>
     <string name="keyfile_takeover_close_note">Vous pouvez fermer ceci : la demande reste en attente. Rouvrez-la depuis Réglages, Appareils de confiance.</string>
     <string name="your_key_file_request_is_pending">Votre demande par fichier de clé est en attente</string>
-    <string name="keyfile_takeover_card_body">Cet appareil a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l’attente écoulée, ou annulez-le.</string>
+    <string name="keyfile_takeover_card_body">Cet appareil a demandé à prendre le contrôle du compte à l’aide de son fichier de clé. Vous pouvez terminer la procédure à la fin du délai d’attente ou annuler la demande.</string>
     <string name="open_the_request">Ouvrir la demande</string>
     <string name="keyfile_admin_root_not_kept">La clé d’administration de ce fichier n’est pas celle de ce compte, donc cet appareil ne l’a pas gardée.</string>
     <string name="device_signed_in_push_body">Un nouvel appareil a été ajouté à votre compte avec votre fichier de clé ou par la récupération.</string>
     <string name="device_signed_in_activity">Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération</string>
+    <string name="activity_boot_private_relay_detail">Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur.</string>
 </resources>

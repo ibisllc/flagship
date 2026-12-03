@@ -4660,7 +4660,7 @@
     <string name="marketplace_no_code_bundle">This listing has no code bundle to install.</string>
     <string name="activity_boot_private_relay_down">Started without the private relay</string>
     <string name="approval_private_relay_down">The private relay is down, so this request reached Flagship directly and showed this server\'s address. You can still approve it.</string>
-    <string name="app_sync_header">Live copy</string>
+    <string name="app_sync_header">Live sync</string>
     <string name="app_sync_keep_everywhere">Keep this app\'s data on every server</string>
     <string name="app_sync_rule">The server that runs the app copies its data to every other server that has it. If that server goes down, another one takes over with the data.</string>
     <string name="app_sync_from_app">Turned on by the app\'s definition</string>
@@ -4721,4 +4721,5 @@
     <string name="keyfile_admin_root_not_kept">The admin key in this file isn\'t this account\'s admin key, so this device didn\'t keep it.</string>
     <string name="device_signed_in_push_body">A new device was added to your account with your key file or recovery.</string>
     <string name="device_signed_in_activity">A new device was added with your key file or recovery</string>
+    <string name="activity_boot_private_relay_detail">At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.</string>
 </resources>

@@ -679,7 +679,8 @@
 //        vendor/flagship-dns/dns.js).
 //  v299: a device that signs in with the account key alone (a key file or recovery) is told to the other devices: a
 //        content-free device-signed-in push and its Activity entry.
-const SHELL_VERSION = "v299";
+//  v300: localize the Activity explanation when a server unlocks without its private relay.
+const SHELL_VERSION = "v300";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

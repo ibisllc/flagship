@@ -429,7 +429,7 @@ public struct ActivityScreen: View {
             tint: BoxEventLabels.isWarning(entry) ? c.warning : c.primary,
             title: BoxEventLabels.title(entry) ?? "",
             titleColor: BoxEventLabels.isWarning(entry) ? c.warning : c.text,
-            detail: entry.detail,
+            detail: BoxEventLabels.detail(entry),
             when: relative(ms: entry.ts), c: c)
         if let onOpenServer {
             Button(action: onOpenServer) { row.contentShape(Rectangle()) }

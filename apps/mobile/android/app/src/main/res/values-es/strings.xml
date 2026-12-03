@@ -4653,13 +4653,13 @@
     <string name="marketplace_no_code_bundle">Este anuncio no tiene un paquete de código para instalar.</string>
     <string name="activity_boot_private_relay_down">Se inició sin el relé privado</string>
     <string name="approval_private_relay_down">El relé privado no funciona, así que esta solicitud llegó a Flagship directamente y mostró la dirección de este servidor. Aun así puedes aprobarla.</string>
-    <string name="app_sync_header">Copia en vivo</string>
+    <string name="app_sync_header">Sincronización en vivo</string>
     <string name="app_sync_keep_everywhere">Mantener los datos de esta app en cada servidor</string>
     <string name="app_sync_rule">El servidor que ejecuta la app copia sus datos en cada uno de los otros servidores que la tienen. Si ese servidor se cae, otro toma el relevo con los datos.</string>
     <string name="app_sync_from_app">Activado por la definición de la app</string>
     <string name="app_sync_plan">Incluido en Pro (una app) y Pro Max (todas las apps).</string>
     <string name="app_sync_ok">OK</string>
-    <string name="app_sync_admin_only">Solo un dispositivo administrador de esta cuenta puede cambiar la copia en vivo.</string>
+    <string name="app_sync_admin_only">Solo un dispositivo administrador de esta cuenta puede cambiar la sincronización en vivo.</string>
     <string name="app_sync_sending">Enviando…</string>
     <string name="app_sync_sign_on">Mantener una copia en vivo de %1$s</string>
     <string name="app_sync_sign_off">Detener la copia en vivo de %1$s</string>
@@ -4714,4 +4714,5 @@
     <string name="keyfile_admin_root_not_kept">La clave de administración de este archivo no es la de esta cuenta, así que este dispositivo no la guardó.</string>
     <string name="device_signed_in_push_body">Se añadió un dispositivo nuevo a tu cuenta con tu archivo de clave o con la recuperación.</string>
     <string name="device_signed_in_activity">Se añadió un dispositivo nuevo con tu archivo de clave o con la recuperación</string>
+    <string name="activity_boot_private_relay_detail">En el último arranque, este servidor no pudo usar el relé privado. Pidió directamente a Flagship que lo desbloqueara, revelándole su dirección. El servidor arrancó con normalidad. Si vuelve a ocurrir, comprueba el relé privado o cambia el proxy del servidor.</string>
 </resources>

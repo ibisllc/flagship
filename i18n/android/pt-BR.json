@@ -4651,13 +4651,13 @@
   "marketplace_no_code_bundle": "Este anúncio não tem um pacote de código para instalar.",
   "activity_boot_private_relay_down": "Iniciado sem o relay privado",
   "approval_private_relay_down": "O relay privado está fora do ar, então esta solicitação chegou ao Flagship diretamente e mostrou o endereço deste servidor. Você ainda pode aprová-la.",
-  "app_sync_header": "Cópia ao vivo",
+  "app_sync_header": "Sincronização ao vivo",
   "app_sync_keep_everywhere": "Manter os dados deste app em cada servidor",
   "app_sync_rule": "O servidor que executa o app copia os dados dele para cada outro servidor que o tem. Se esse servidor cair, outro assume com os dados.",
   "app_sync_from_app": "Ativado pela definição do app",
   "app_sync_plan": "Parte do Pro (um app) e do Pro Max (todos os apps).",
   "app_sync_ok": "OK",
-  "app_sync_admin_only": "Somente um dispositivo administrador desta conta pode alterar a cópia ao vivo.",
+  "app_sync_admin_only": "Somente um dispositivo administrador desta conta pode alterar a sincronização ao vivo.",
   "app_sync_sending": "Enviando…",
   "app_sync_sign_on": "Manter uma cópia ao vivo de %1$s",
   "app_sync_sign_off": "Parar a cópia ao vivo de %1$s",
@@ -4711,5 +4711,6 @@
   "open_the_request": "Abrir o pedido",
   "keyfile_admin_root_not_kept": "A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou.",
   "device_signed_in_push_body": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.",
-  "device_signed_in_activity": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação"
+  "device_signed_in_activity": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação",
+  "activity_boot_private_relay_detail": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor."
 }

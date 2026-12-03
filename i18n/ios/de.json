@@ -4411,6 +4411,7 @@
   "This device takes over in %@. Your other devices are being alerted.": "Dieses Gerät übernimmt in %@. Deine anderen Geräte werden benachrichtigt.",
   "Couldn't cancel the request. %@": "Die Anfrage konnte nicht abgebrochen werden. %@",
   "Your key-file request is pending": "Deine Anfrage mit der Schlüsseldatei ist offen",
-  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab.",
-  "Open the request": "Anfrage öffnen"
+  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Dieses Gerät hat mit seiner Schlüsseldatei die Übernahme des Kontos beantragt. Nach der Wartezeit kannst du die Übernahme abschließen oder die Anfrage abbrechen.",
+  "Open the request": "Anfrage öffnen",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Beim letzten Start konnte dieser Server das private Relay nicht nutzen. Er bat Flagship direkt um die Entsperrung und gab dabei seine Adresse preis. Er startete normal. Wenn das wiederholt passiert, prüfe das private Relay oder ändere den Proxy des Servers."
 }

@@ -44,7 +44,11 @@ export const BOX_EVENT_LABELS = Object.freeze({
   "server.proxy.fallback": { label: tr("Connecting directly: the outbound proxy isn't working"), icon: "⚠️" },
   "server.proxy.ok": { label: tr("The outbound proxy works again"), icon: "✅" },
   // The boot unlock asked directly because its private relay failed (docs/outbound-proxy.md "Disk unlock at boot").
-  "server.boot.private-relay-down": { label: tr("Started without the private relay"), icon: "⚠️" },
+  "server.boot.private-relay-down": {
+    label: tr("Started without the private relay"),
+    icon: "⚠️",
+    detail: () => tr("At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy."),
+  },
   "server.proxy.changed": { label: tr("The outbound proxy was changed from the app"), icon: "🔧" },
   "server.proxy.lane-refused": { label: tr("A proxy change from the app couldn't be used"), icon: "⚠️" },
   "server.bootchain.refreshed": { label: tr("Updated how this server unlocks at start-up"), icon: "🔐" },
@@ -91,7 +95,7 @@ export function boxEntryRow(e, serverName = "", fqdn = "") {
     fqdn,
     icon: known?.icon ?? (e.ok === false ? "⚠️" : "•"),
     title,
-    detail: e.detail || (e.target && !e.detail ? String(e.target) : ""),
+    detail: known?.detail?.() ?? (e.detail || (e.target ? String(e.target) : "")),
     ok: e.ok !== false,
   };
 }

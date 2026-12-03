@@ -178309,7 +178309,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l'adresse de ce serveur. Tu peux quand même l'approuver."
+            "value": "Le relais privé est indisponible. Cette demande est arrivée directement chez Flagship, lui révélant l’adresse de ce serveur. Vous pouvez tout de même l’approuver."
           }
         },
         "de": {
@@ -180172,7 +180172,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "キーファイルまたは復旧によって、新しいデバイスがアカウントに追加されました。"
+            "value": "キーファイルまたはクラウドリカバリーを使って、新しいデバイスがアカウントに追加されました。"
           }
         },
         "zh-Hans": {
@@ -180295,7 +180295,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "キーファイルまたは復旧で新しいデバイスが追加されました"
+            "value": "キーファイルまたはクラウドリカバリーで新しいデバイスが追加されました"
           }
         },
         "zh-Hans": {
@@ -180810,13 +180810,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet appareil a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l’attente écoulée, ou annulez-le."
+            "value": "Cet appareil a demandé à prendre le contrôle du compte à l’aide de son fichier de clé. Vous pouvez terminer la procédure à la fin du délai d’attente ou annuler la demande."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Gerät hat mit seiner Schlüsseldatei angefragt, das Konto zu übernehmen. Schließe es nach der Wartezeit ab oder brich es ab."
+            "value": "Dieses Gerät hat mit seiner Schlüsseldatei die Übernahme des Kontos beantragt. Nach der Wartezeit kannst du die Übernahme abschließen oder die Anfrage abbrechen."
           }
         },
         "pt-BR": {
@@ -180834,7 +180834,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。"
+            "value": "此设备已使用密钥文件申请接管账户。你可以在等待期结束后完成接管，也可以取消申请。"
           }
         }
       }
@@ -180876,6 +180876,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开请求"
+          }
+        }
+      }
+    },
+    "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el último arranque, este servidor no pudo usar el relé privado. Pidió directamente a Flagship que lo desbloqueara, revelándole su dirección. El servidor arrancó con normalidad. Si vuelve a ocurrir, comprueba el relé privado o cambia el proxy del servidor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim letzten Start konnte dieser Server das private Relay nicht nutzen. Er bat Flagship direkt um die Entsperrung und gab dabei seine Adresse preis. Er startete normal. Wenn das wiederholt passiert, prüfe das private Relay oder ändere den Proxy des Servers."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回の起動時、このサーバーはプライベートリレーを利用できませんでした。Flagship に直接ロック解除を要求したため、サーバーのアドレスが Flagship に伝わりました。サーバーは正常に起動しました。この状態が続く場合は、プライベートリレーを確認するか、サーバーのプロキシを変更してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。"
           }
         }
       }

@@ -17696,5 +17696,17 @@
   "A new device was added with your key file or recovery": {
     "en": "A new device was added with your key file or recovery",
     "ctx": "webapp/lib/auditLog.js:50"
+  },
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": {
+    "en": "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.",
+    "ctx": "webapp/lib/activityFeed.js"
+  },
+  "Region": {
+    "en": "Region",
+    "ctx": "webapp/views/boot-approval.js"
+  },
+  "Host": {
+    "en": "Host",
+    "ctx": "webapp/views/boot-approval.js"
   }
 }

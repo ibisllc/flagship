@@ -4650,13 +4650,13 @@
   "marketplace_no_code_bundle": "此上架信息没有可安装的代码包。",
   "activity_boot_private_relay_down": "未通过私有中继启动",
   "approval_private_relay_down": "私有中继不可用，因此此请求直接到达了 Flagship，并显示了此服务器的地址。你仍然可以批准它。",
-  "app_sync_header": "实时副本",
+  "app_sync_header": "实时同步",
   "app_sync_keep_everywhere": "在每台服务器上保留此应用的数据",
   "app_sync_rule": "运行此应用的服务器会把它的数据复制到其他每台装有它的服务器。如果那台服务器宕机,另一台会带着数据接管。",
   "app_sync_from_app": "由应用的定义开启",
   "app_sync_plan": "包含在 Pro(一个应用)和 Pro Max(所有应用)中。",
   "app_sync_ok": "好",
-  "app_sync_admin_only": "只有此账户的管理员设备可以更改实时副本。",
+  "app_sync_admin_only": "只有此账户的管理员设备可以更改实时同步设置。",
   "app_sync_sending": "正在发送…",
   "app_sync_sign_on": "保留 %1$s 的实时副本",
   "app_sync_sign_off": "停止 %1$s 的实时副本",
@@ -4706,9 +4706,10 @@
   "keyfile_takeover_when_it_finishes": "完成后，账户的身份密钥会更改，你的其他设备会收到通知，你的服务器会结束其浏览器会话。",
   "keyfile_takeover_close_note": "可以关闭此页面：请求仍在等待中。可在“设置”的“受信任的设备”中再次打开。",
   "your_key_file_request_is_pending": "你的密钥文件请求正在等待中",
-  "keyfile_takeover_card_body": "此设备已请求用其密钥文件接管该账户。等待期结束后完成它，或将其取消。",
+  "keyfile_takeover_card_body": "此设备已使用密钥文件申请接管账户。你可以在等待期结束后完成接管，也可以取消申请。",
   "open_the_request": "打开请求",
   "keyfile_admin_root_not_kept": "此文件中的管理员密钥不是该账户的管理员密钥，因此此设备没有保留它。",
   "device_signed_in_push_body": "有新设备通过你的密钥文件或账户恢复加入了你的账户。",
-  "device_signed_in_activity": "有新设备通过密钥文件或账户恢复加入"
+  "device_signed_in_activity": "有新设备通过密钥文件或账户恢复加入",
+  "activity_boot_private_relay_detail": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。"
 }

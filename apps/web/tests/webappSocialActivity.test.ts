@@ -65,6 +65,14 @@ describe("buildSocialActivity", () => {
 });
 
 describe("server entries", () => {
+  it("writes the private relay warning from the event kind", () => {
+    const row = boxEntryRow({
+      ts: 1, kind: "server.boot.private-relay-down", detail: "raw box detail",
+    });
+    expect(row?.detail).toContain("revealing its address to Flagship");
+    expect(row?.detail).not.toContain("raw box detail");
+  });
+
   it("a scheduled backup has its own title", () => {
     expect(BOX_EVENT_LABELS["server.backup.scheduled"].label).toBe("Scheduled backup finished");
   });

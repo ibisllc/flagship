@@ -19082,7 +19082,7 @@
     "ctx": "Start-up approval card: the request came without the private relay"
   },
   "app_sync_header": {
-    "en": "Live copy",
+    "en": "Live sync",
     "ctx": "AppSyncSection.kt section header"
   },
   "app_sync_keep_everywhere": {
@@ -19333,5 +19333,9 @@
   "device_signed_in_activity": {
     "en": "A new device was added with your key file or recovery",
     "ctx": "AuditLogViewModel.kt"
+  },
+  "activity_boot_private_relay_detail": {
+    "en": "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.",
+    "ctx": "BoxEventLabels.kt"
   }
 }

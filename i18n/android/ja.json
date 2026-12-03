@@ -4650,13 +4650,13 @@
   "marketplace_no_code_bundle": "この掲載にはインストールするコードバンドルがありません。",
   "activity_boot_private_relay_down": "プライベートリレーなしで起動しました",
   "approval_private_relay_down": "プライベートリレーが停止しているため、このリクエストは Flagship に直接届き、このサーバーのアドレスが見えました。それでも承認できます。",
-  "app_sync_header": "ライブコピー",
+  "app_sync_header": "ライブ同期",
   "app_sync_keep_everywhere": "このアプリのデータをすべてのサーバーに保つ",
   "app_sync_rule": "アプリを実行しているサーバーが、そのアプリがあるほかのすべてのサーバーにデータをコピーします。そのサーバーが停止すると、別のサーバーがデータごと引き継ぎます。",
   "app_sync_from_app": "アプリの定義でオンになっています",
   "app_sync_plan": "Pro(アプリ 1 つ)と Pro Max(すべてのアプリ)に含まれます。",
   "app_sync_ok": "OK",
-  "app_sync_admin_only": "ライブコピーを変更できるのは、このアカウントの管理者デバイスだけです。",
+  "app_sync_admin_only": "このアカウントの管理者デバイスだけがライブ同期を変更できます。",
   "app_sync_sending": "送信中…",
   "app_sync_sign_on": "%1$s のライブコピーを保つ",
   "app_sync_sign_off": "%1$s のライブコピーを止める",
@@ -4709,6 +4709,7 @@
   "keyfile_takeover_card_body": "このデバイスはキーファイルでアカウントの引き継ぎを依頼しました。待機期間が終わったら完了するか、取り消してください。",
   "open_the_request": "リクエストを開く",
   "keyfile_admin_root_not_kept": "このファイルの管理者キーはこのアカウントのものではないため、このデバイスには保存していません。",
-  "device_signed_in_push_body": "キーファイルまたは復旧によって、新しいデバイスがアカウントに追加されました。",
-  "device_signed_in_activity": "キーファイルまたは復旧で新しいデバイスが追加されました"
+  "device_signed_in_push_body": "キーファイルまたはクラウドリカバリーを使って、新しいデバイスがアカウントに追加されました。",
+  "device_signed_in_activity": "キーファイルまたはクラウドリカバリーで新しいデバイスが追加されました",
+  "activity_boot_private_relay_detail": "前回の起動時、このサーバーはプライベートリレーを利用できませんでした。Flagship に直接ロック解除を要求したため、サーバーのアドレスが Flagship に伝わりました。サーバーは正常に起動しました。この状態が続く場合は、プライベートリレーを確認するか、サーバーのプロキシを変更してください。"
 }

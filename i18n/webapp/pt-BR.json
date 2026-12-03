@@ -4350,5 +4350,8 @@
   "Custom domains come with <a href=\"{0}\">Pro</a> (one) and Pro Max (unlimited). The domain's www address points at this app's own name, so it follows the app to whichever server serves it.": "Domínios personalizados vêm com o <a href=\"{0}\">Pro</a> (um) e o Pro Max (ilimitados). O endereço www do domínio aponta para o nome próprio deste app, então acompanha o app até o servidor que o estiver servindo.",
   "Live sync": "Sincronização ao vivo",
   "A new device was added to your account with your key file or recovery.": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.",
-  "A new device was added with your key file or recovery": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação"
+  "A new device was added with your key file or recovery": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor.",
+  "Region": "Região",
+  "Host": "Host"
 }

@@ -213,6 +213,13 @@ public enum BoxEventLabels {
         return (labels[key] ?? human) + by
     }
 
+    public static func detail(_ entry: BoxActivityEntry) -> String? {
+        if (entry.kind ?? entry.action) == "server.boot.private-relay-down" {
+            return String(localized: "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.")
+        }
+        return entry.detail
+    }
+
     /// Kinds shown in the warning style even when the box logged them as ok.
     static let warningKinds: Set<String> = ["server.proxy.failing", "server.proxy.fallback", "server.boot.private-relay-down"]
 

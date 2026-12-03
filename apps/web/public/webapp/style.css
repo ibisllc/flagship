@@ -1512,6 +1512,13 @@ section:not(.hidden) {
   transition: color var(--motion-state);
   -webkit-tap-highlight-color: transparent;
 }
+@media (max-width: 699px) {
+  .tab-bar-btn:lang(ja) {
+    padding-inline: 0;
+    font-size: 9px;
+    letter-spacing: normal;
+  }
+}
 .tab-bar-btn .icon {
   width: 20px;
   height: 20px;

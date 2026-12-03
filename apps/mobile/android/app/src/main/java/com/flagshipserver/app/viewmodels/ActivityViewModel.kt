@@ -45,7 +45,7 @@ sealed interface ActivityItem {
         val entry: BoxActivityEntry,
         override val at: Long = entry.ts,
         override val title: String = BoxEventLabels.title(entry) ?: "",
-        override val subtitle: String? = entry.detail,
+        override val subtitle: String? = BoxEventLabels.detail(entry),
         override val warning: Boolean = !entry.ok || BoxEventLabels.isWarning(entry.kind),
     ) : ActivityItem
 

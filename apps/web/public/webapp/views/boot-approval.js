@@ -91,9 +91,9 @@ export function requestCard(req, firstBootMap = {}) {
       ${req.deviceInfo
           ? `<div class="mt-1">
                ${infoRow("IP", info.ip)}
-               ${infoRow("Region", info.region)}
+               ${infoRow(tr("Region"), info.region)}
                ${infoRow("OS", info.os)}
-               ${infoRow("Host", info.hostname)}
+               ${infoRow(tr("Host"), info.hostname)}
              </div>`
           : ""}
       ${info.privateRelay === "unavailable"

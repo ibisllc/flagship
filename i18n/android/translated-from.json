@@ -4564,7 +4564,7 @@
   "marketplace_no_code_bundle": "514dfc462bca",
   "activity_boot_private_relay_down": "e9219471d0e3",
   "approval_private_relay_down": "0b62c7b27a27",
-  "app_sync_header": "975c2f509517",
+  "app_sync_header": "e86f02ebeffa",
   "app_sync_keep_everywhere": "8e0c38b8a3d1",
   "app_sync_rule": "439d45262b6b",
   "app_sync_from_app": "4a3e3c5929ab",
@@ -4624,5 +4624,6 @@
   "open_the_request": "6689fc5ee0dd",
   "keyfile_admin_root_not_kept": "955134c83f4a",
   "device_signed_in_push_body": "58c119824e55",
-  "device_signed_in_activity": "3d6abfe57d68"
+  "device_signed_in_activity": "3d6abfe57d68",
+  "activity_boot_private_relay_detail": "3ec98cd681a1"
 }

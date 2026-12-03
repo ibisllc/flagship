@@ -4350,7 +4350,7 @@
   "Flagship's security scan failed this app, so servers refuse to install it.": "Cette app a échoué à l'analyse de sécurité de Flagship, les serveurs refusent donc de l'installer.",
   "This listing has no code to install.": "Cette fiche n'a aucun code à installer.",
   "Started without the private relay": "Démarré sans le relais privé",
-  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "Le relais privé est indisponible, donc cette demande est arrivée directement chez Flagship et a montré l'adresse de ce serveur. Tu peux quand même l'approuver.",
+  "The private relay is down, so this request reached Flagship directly and showed this server's address. You can still approve it.": "Le relais privé est indisponible. Cette demande est arrivée directement chez Flagship, lui révélant l’adresse de ce serveur. Vous pouvez tout de même l’approuver.",
   "HTTP %@": "HTTP %@",
   "mydomain.com": "mondomaine.fr",
   "Show records": "Afficher les enregistrements",
@@ -4411,6 +4411,7 @@
   "This device takes over in %@. Your other devices are being alerted.": "Cet appareil prend le contrôle dans %@. Vos autres appareils sont en cours d’alerte.",
   "Couldn't cancel the request. %@": "Impossible d’annuler la demande. %@",
   "Your key-file request is pending": "Votre demande par fichier de clé est en attente",
-  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Cet appareil a demandé à prendre le contrôle du compte avec son fichier de clé. Terminez-le une fois l’attente écoulée, ou annulez-le.",
-  "Open the request": "Ouvrir la demande"
+  "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "Cet appareil a demandé à prendre le contrôle du compte à l’aide de son fichier de clé. Vous pouvez terminer la procédure à la fin du délai d’attente ou annuler la demande.",
+  "Open the request": "Ouvrir la demande",
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur."
 }
