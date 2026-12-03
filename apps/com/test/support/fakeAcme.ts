@@ -88,6 +88,7 @@ export class FakeAcme {
     const url = String(input instanceof Request ? input.url : input);
     const path = url.slice(BASE.length);
     const headers = { "replay-nonce": `n${++this.n}`, "content-type": "application/json" };
+    if (!new Headers(init?.headers).has("user-agent")) return problem(400, "malformed", "All requests MUST include a User-Agent header", headers);
     if (path === "/dir") {
       return Response.json({ newNonce: `${BASE}/nonce`, newAccount: `${BASE}/acct`, newOrder: `${BASE}/order`, revokeCert: `${BASE}/revoke` });
     }

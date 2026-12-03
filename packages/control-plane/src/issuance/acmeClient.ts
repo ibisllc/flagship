@@ -8,6 +8,8 @@ import { base64ToBytes, bytesToBase64Url } from "./x509.js";
 export const LETS_ENCRYPT_PRODUCTION = "https://acme-v02.api.letsencrypt.org/directory";
 export const LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/directory";
 
+const ACME_USER_AGENT = "Flagship-ACME";
+
 export class AcmeError extends Error {
   constructor(
     readonly status: number,
@@ -108,7 +110,7 @@ export class AcmeClient {
 
   private async directory(): Promise<Directory> {
     if (this.dir) return this.dir;
-    const res = await this.f(this.o.directoryUrl);
+    const res = await this.f(this.o.directoryUrl, { headers: { "user-agent": ACME_USER_AGENT } });
     if (!res.ok) throw new AcmeError(res.status, "directory", `ACME directory unavailable (${res.status})`);
     const d = (await res.json()) as Partial<Directory>;
     if (!d.newNonce || !d.newAccount || !d.newOrder || !d.revokeCert) throw new AcmeError(502, "directory", "ACME directory is incomplete");
@@ -122,7 +124,7 @@ export class AcmeClient {
       this.nonce = null;
       return n;
     }
-    const res = await this.f((await this.directory()).newNonce, { method: "HEAD" });
+    const res = await this.f((await this.directory()).newNonce, { method: "HEAD", headers: { "user-agent": ACME_USER_AGENT } });
     const n = res.headers.get("replay-nonce");
     if (!n) throw new AcmeError(502, "nonce", "ACME server gave no nonce");
     return n;
@@ -146,7 +148,7 @@ export class AcmeClient {
       const body = await this.jws(url, payload, await this.freshNonce(), opts.useJwk === true);
       const res = await this.f(url, {
         method: "POST",
-        headers: { "content-type": "application/jose+json", ...(opts.accept ? { accept: opts.accept } : {}) },
+        headers: { "user-agent": ACME_USER_AGENT, "content-type": "application/jose+json", ...(opts.accept ? { accept: opts.accept } : {}) },
         body,
       });
       this.nonce = res.headers.get("replay-nonce");
