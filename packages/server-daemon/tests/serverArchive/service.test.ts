@@ -38,6 +38,7 @@ import { ServicePlatform } from "../../src/servicePlatform.js";
 import { InMemoryAppPullStateStore } from "../../src/updateClient.js";
 import { AppRunner, type CommandRunner } from "../../src/serviceRunner.js";
 import { InMemoryAppEnvStore } from "../../src/serviceEnvStore.js";
+import { LIVE_COPY_REASON } from "../../src/serverArchive/build.js";
 import { buildServerArchiveService, parseRange, ARCHIVE_PATH, DOWNLOAD_PATH, RESTORE_PATH } from "../../src/serverArchive/service.js";
 import { _handleHttpConnectionForTest, type HttpResponse } from "../../src/runtime.js";
 import { Duplex, PassThrough } from "node:stream";
@@ -449,6 +450,38 @@ describe("Backup/clone server", () => {
     expect(a.state).toBe("ready");
     expect(a.apps).toEqual([]);
     expect(a.left).toEqual([{ serviceId: SERVICE, name: "notes", reason: expect.stringContaining("source") }]);
+  });
+
+  it("lists a live copy under left without dumping its database or files", async () => {
+    const w = await world();
+    const dumpDatabase = vi.fn(w.sOps.ops.dumpDatabase);
+    const archiveFiles = vi.fn(w.sOps.ops.archiveFiles);
+    const svc = buildServerArchiveService({
+      dir: join(w.dir, "live-copy"),
+      build: {
+        serverFqdn: SRC,
+        apps: () => [w.src.platform.byServiceId(SERVICE)!],
+        containerName: () => "c",
+        ops: { ...w.sOps.ops, dumpDatabase, archiveFiles },
+        envStore: null,
+        access: null,
+        accessList: null,
+        sourceDir: w.srcClones,
+        liveCopy: (serviceId) => serviceId === SERVICE,
+      },
+      restore: { serverFqdn: SRC, platform: w.src.platform, dataProvisioner: null, ops: w.sOps.ops, signInstall: (r) => srcBox.signInstallService(r), envStore: null, access: null, egress: null, buildImage: async () => ({ ok: true as const }), pullImage: async () => {} },
+      freeBytes: async () => 1e12,
+    });
+
+    expect((await call(svc, "POST", `${ARCHIVE_PATH}/start`, startBody())).status).toBe(202);
+    await svc.settle();
+    expect(asJson(await call(svc, "GET", ARCHIVE_PATH)).archive).toMatchObject({
+      state: "ready",
+      apps: [],
+      left: [{ serviceId: SERVICE, name: "notes", reason: LIVE_COPY_REASON }],
+    });
+    expect(dumpDatabase).not.toHaveBeenCalled();
+    expect(archiveFiles).not.toHaveBeenCalled();
   });
 
   it("an app installed from a public image is pulled on restore, not carried", async () => {
