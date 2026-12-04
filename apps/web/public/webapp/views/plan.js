@@ -22,6 +22,8 @@ import {
   loadPaymentsConfig,
   loadPlanState,
   loadWallet,
+  acceptPriceChange,
+  pendingPriceChange,
   pendingShopOrders,
   PlanError,
   relayPrivacyLine,
@@ -35,6 +37,8 @@ import {
 import { addVouchers, isPaidPlan, monthsOfPlan, vaultUnitsPerMonth } from "../lib/vouchers.js";
 import { claimIncludedSpace, VaultError, vaultErrorText, vaultKeys, vaultStatus } from "../lib/vault.js";
 import { getSession } from "../lib/state.js";
+import { heldRights, loadRightsPolicy, rightsStatusOf } from "../lib/featureRights.js";
+import { ACCOUNT_RIGHTS_ORDER, reductionNotice, reductionNoticeHtml, rightLine, rightsStateText } from "../lib/rightsText.js";
 
 registerView("view-plan");
 
@@ -73,6 +77,21 @@ export function planErrorText(code) {
       return tr("The payment service didn't answer. Your purchase is kept; try again in a moment.");
     case "voucher-key-exhausted":
       return tr("Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.");
+    case "quote-changed":
+      return tr("The price changed. Nothing was spent; check the new price on the Plan.");
+    case "over-spending-cap":
+      return tr("That would pay for more time than you chose. Nothing was spent.");
+    case "conversion-needs-account":
+      return tr("Switching plans needs a device of this account. Nothing was spent.");
+    case "op-mismatch":
+    case "spend-busy":
+      return tr("Another payment was going through at the same time. Nothing more was spent; try again.");
+    case "rights-policy-unavailable":
+    case "rights-issuer-unavailable":
+    case "rights-unknown":
+      return tr("Can't check your plan right now");
+    case "rights-update":
+      return tr("Update the app to see your plan.");
     default:
       return tr("Something went wrong. Try again.");
   }
@@ -80,7 +99,10 @@ export function planErrorText(code) {
 
 /** "Paid until 3 Dec (12 days left)", or the Free line. */
 export function timeLeftText(state, now) {
-  if (!isPaidPlan(state.plan) || !state.paidUntil) return tr("Free: 25 GB a month, then slowed.");
+  const st = state.rightsStatus;
+  if (st && st.status !== "known") return rightsStateText(st);
+  if (st?.inGrace) return tr("Plan kept until {0}", shortDate(st.graceUntil));
+  if (!isPaidPlan(state.plan) || !state.paidUntil) return tr("Free: past the plan's data, everything is slowed, never cut.");
   const date = new Date(state.paidUntil).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" });
   if (state.paidUntil <= now) return tr("Renewing: paid until {0}", date);
   const days = Math.max(1, Math.floor((state.paidUntil - now) / DAY_MS));
@@ -145,9 +167,12 @@ export function planViewHtml(m) {
   const capUnits = caps.some((c) => c.units === s.overageCapUnits) ? s.overageCapUnits : caps[0].units;
   return `
     <div class="card" data-testid="plan-current">
-      <div class="row"><span class="label">${escapeHtml(tr("Plan"))}</span><span class="value" id="plan-current-name">${escapeHtml(planName(planState.plan))}</span></div>
+      <div class="row"><span class="label">${escapeHtml(tr("Plan"))}</span><span class="value" id="plan-current-name">${escapeHtml(planState.rightsStatus && planState.rightsStatus.status !== "known" ? "—" : planName(planState.plan))}</span></div>
       <p class="caption" id="plan-time-left">${escapeHtml(timeLeftText(planState, now))}</p>
+      ${planRightsHtml(planState.rightsStatus, cfg)}
     </div>
+    ${planState.rightsStatus?.status === "known" ? reductionNoticeHtml(planState.rightsStatus.pendingChange, { vaultBlockGb: cfg.vault?.blockGb ?? 50 }) : ""}
+    ${priceChangeHtml(m.priceChange, cfg, admin)}
     ${m.allowance !== undefined ? dataUsageHtml(m.allowance) : ""}
     <div class="card mt-3" data-testid="plan-balance">
       <div class="row"><span class="label">${escapeHtml(tr("Prepaid balance"))}</span><span class="value" id="plan-balance-amount">${escapeHtml(bal.amount)}</span></div>
@@ -161,9 +186,9 @@ export function planViewHtml(m) {
     ${admin ? "" : `<div class="card mt-3 warn" data-testid="plan-read-only"><p class="note">${escapeHtml(tr("Only an admin device of this account can change the plan or spend the balance."))}</p></div>`}
     <h2 class="mt-4">${escapeHtml(tr("Choose a plan"))}</h2>
     <div class="card" id="plan-choices">
-      ${choice("free", tr("Free"), tr("25 GB a month"))}
-      ${choice("pro", tr("Pro"), tr("{0} a month, {1} GB", usd(cfg.plans.pro.unitsPerMonth * cfg.unitUsd), cfg.plans.pro.includedGb))}
-      ${choice("pro-max", tr("Pro Max"), tr("{0} a month, {1} GB", usd(cfg.plans["pro-max"].unitsPerMonth * cfg.unitUsd), cfg.plans["pro-max"].includedGb))}
+      ${choice("free", tr("Free"), policyCardText(m.rightsPolicy, "free", cfg) || tr("Free"))}
+      ${choice("pro", tr("Pro"), [tr("{0} a month", usd(cfg.plans.pro.unitsPerMonth * cfg.unitUsd)), policyCardText(m.rightsPolicy, "pro", cfg)].filter(Boolean).join(" · "))}
+      ${choice("pro-max", tr("Pro Max"), [tr("{0} a month", usd(cfg.plans["pro-max"].unitsPerMonth * cfg.unitUsd)), policyCardText(m.rightsPolicy, "pro-max", cfg)].filter(Boolean).join(" · "))}
     </div>
     <div class="card mt-3">
       <label class="caption"><input type="checkbox" role="switch" id="plan-autopay"${s.autoPay ? " checked" : ""}${dis} /> ${escapeHtml(tr("Pay automatically from the balance"))}</label>
@@ -196,6 +221,41 @@ export function planViewHtml(m) {
     ${vaultSectionHtml(m)}
     ${testIssue && admin ? `<div class="card mt-3" data-testid="plan-test"><button class="secondary" id="plan-add-test">${escapeHtml(tr("Add 30 test vouchers"))}</button><p class="caption">${escapeHtml(tr("Test server only: free vouchers for trying the plans."))}</p></div>` : ""}
   `;
+}
+
+/** The rights of the account's signed document, one line each (known capabilities only). */
+export function planRightsHtml(st, cfg) {
+  if (st?.status !== "known") return "";
+  const opts = { vaultBlockGb: cfg?.vault?.blockGb ?? 50 };
+  const lines = ACCOUNT_RIGHTS_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(st.rights, id)).map((id) => rightLine(id, st.rights[id], opts));
+  return lines.length ? `<div data-testid="plan-rights">${lines.map((l) => `<p class="caption">${escapeHtml(l)}</p>`).join("")}</div>` : "";
+}
+
+/** A plan card's rights from the public policy (never hard-coded): data, live sync, cluster backup, custom domains. */
+export function policyCardText(policy, plan, cfg) {
+  const r = policy?.plans?.[plan];
+  if (!r) return "";
+  const opts = { vaultBlockGb: cfg?.vault?.blockGb ?? 50 };
+  return ["egress.monthly-bytes", "sync.apps", "cluster-backup.servers", "custom-domains.count"]
+    .filter((id) => Object.prototype.hasOwnProperty.call(r, id))
+    .map((id) => rightLine(id, r[id], opts))
+    .join(" · ");
+}
+
+/** The new price a refused spend named, in the shop's words. */
+export function newPriceText(change, cfg) {
+  if (change.for === "overage") return tr("{0} for {1} GB", usd((change.blockUnits ?? cfg.overage.blockUnits) * cfg.unitUsd), change.blockGb ?? cfg.overage.blockGb);
+  const units = Math.round((cfg.monthDays * DAY_MS) / Math.max(1, change.unitMs ?? 1));
+  return tr("{0} a month", usd(units * cfg.unitUsd));
+}
+
+/** "The price changed: … Pay this instead?" with the button that accepts it (admin devices). */
+export function priceChangeHtml(change, cfg, admin) {
+  if (!change) return "";
+  return `<div class="card mt-3 warn" data-testid="plan-price-changed">
+      <p class="note">${escapeHtml(tr("The price changed: {0}. Pay this instead?", newPriceText(change, cfg)))}</p>
+      ${admin ? `<button class="secondary" id="plan-accept-price">${escapeHtml(tr("Pay the new price"))}</button>` : ""}
+    </div>`;
 }
 
 /** Block counts the vault offers at once, and the months one purchase may cover. */
@@ -292,11 +352,13 @@ let model = null;
 
 async function loadModel() {
   const pc = await loadPaymentsConfig();
-  const [planState, cur, allowance] = await Promise.all([
-    loadPlanState().catch(() => ({ plan: null, paidUntil: 0 })),
+  const [planState, cur, allowance, rightsPolicy] = await Promise.all([
+    loadPlanState().catch((e) => ({ plan: null, paidUntil: 0, rights: e?.rights ?? null })),
     loadWallet(pc.config),
     loadAllowance(),
+    loadRightsPolicy(),
   ]);
+  planState.rightsStatus = rightsStatusOf(planState.rights ?? null);
   const vault = pc.vault ? await loadVault() : {};
   return {
     ...pc,
@@ -309,6 +371,8 @@ async function loadModel() {
     now: Date.now(),
     pendingOrders: pendingShopOrders().length,
     relay: relayStateOf(),
+    rightsPolicy,
+    priceChange: pendingPriceChange(),
   };
 }
 
@@ -333,6 +397,7 @@ function paint() {
   $("plan-delay-start")?.addEventListener("change", (e) => change({ delayStart: e.target.checked }));
   $("plan-overage-cap")?.addEventListener("change", (e) => change({ overageCapUnits: Number(e.target.value) }));
   $("plan-add-test")?.addEventListener("click", () => addTest());
+  $("plan-accept-price")?.addEventListener("click", () => acceptNewPrice());
   $("plan-import-files")?.addEventListener("click", () => importFiles());
   root.querySelectorAll("[data-buy]").forEach((el) => el.addEventListener("click", () => buy(Number(el.dataset.buy))));
   const pick = () => {
@@ -468,6 +533,16 @@ async function importFiles() {
   });
 }
 
+/** The owner accepts a raised price: it becomes the agreed one and the plan's spending goes on at once. */
+async function acceptNewPrice() {
+  const ok = await confirmFreshUnlock({ title: tr("Pay the new price?"), message: tr("This spends from your prepaid balance.") });
+  if (!ok.ok) return;
+  acceptPriceChange();
+  await run(async () => {
+    await spendTick({ paymentsConfig: model, current: model.cur, interactive: true });
+  });
+}
+
 async function addTest() {
   await run(async () => {
     await addTestVouchers(30, { paymentsConfig: model });
@@ -518,7 +593,42 @@ export async function planTick() {
   } catch {
     /* the next tick tries again; the grace period covers a missed day */
   }
+  try {
+    await refreshRightsAndNotice();
+  } catch {
+    /* the plan line waits for the next tick */
+  }
   if (back) await enterPlan(false);
+}
+
+const noticeKey = (u, rev) => `flagship.rights.noticeSeen.${u}.${rev}`;
+
+/**
+ * The account's signed rights read at start (so every feature screen has its plan line), and a pending reduction told
+ * once as an in-app notice (the Plan section keeps showing it until it applies).
+ */
+export async function refreshRightsAndNotice(deps = {}) {
+  const u = String(getSession()?.username ?? "").toLowerCase();
+  if (!u) return null;
+  let loaded;
+  try {
+    loaded = (await loadPlanState(deps)).rights;
+  } catch (e) {
+    loaded = e?.rights ?? heldRights("account", u);
+  }
+  const st = rightsStatusOf(loaded ?? null);
+  const pending = st.status === "known" ? st.pendingChange : null;
+  if (!pending) return null;
+  const store = deps.store ?? globalThis.localStorage;
+  try {
+    if (store?.getItem(noticeKey(u, pending.revision))) return null;
+    store?.setItem(noticeKey(u, pending.revision), "1");
+  } catch {
+    return null;
+  }
+  const n = reductionNotice(pending);
+  toast(tr("{0}. Settings → Plan says what changes.", n.title));
+  return n;
 }
 
 let lastTick = 0;

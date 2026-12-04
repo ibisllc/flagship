@@ -15,6 +15,7 @@
 //
 // Must pass packages/protocol/test-vectors/app-sync/vectors.json.
 
+import { planRightCaption } from "./rightsText.js";
 import { boxClient, sessionTokenForPod } from "./api.js";
 import { podShortName } from "./podSwitcher.js";
 import { escapeHtml } from "./util.js";
@@ -25,7 +26,7 @@ export const TAG_APP_SYNC = "flagship/app-sync/v1";
 export const SYNC_TITLE = tr("Live sync");
 export const SYNC_SWITCH = tr("Keep this app's data on every server");
 export const SYNC_RULE = tr("The server that runs this app copies its data to every other server that has it. If that server goes down, another one takes over with the data.");
-export const SYNC_PLAN_LINE = tr("Part of Pro (one app) and Pro Max (every app).");
+export const SYNC_PLAN_LINE = tr("How many apps keep live sync depends on your plan.");
 export const SYNC_FROM_APP = tr("Turned on by the app's definition");
 export const SYNC_NEEDS_TWO = tr("It starts once the app is on a second server: tick one under Runs on.");
 export const SYNC_COMPANION = tr("Only the owner's devices can change this.");
@@ -36,6 +37,7 @@ export const SYNC_OWN_DATABASE = tr("This app keeps its data in the server's sha
 export const SYNC_NEEDS_UPDATE = tr("This server needs an update for live sync.");
 export const SYNC_NOT_PAIRED = tr("This device isn't paired with that server.");
 export const SYNC_WAITING_CROWN = tr("Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.");
+export const SYNC_CROWN_UNAVAILABLE = tr("Live sync can't be granted right now. Try again later.");
 export const SYNC_MIRROR_NOTE = tr("A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.");
 
 const ROLES = new Set(["off", "primary", "standby", "cloning", "demoting"]);
@@ -43,6 +45,8 @@ const SOURCES = new Set(["owner", "app", "none"]);
 
 // The box's own sentences for `blocked`, shown in the owner's language.
 const BOX_BLOCKED = new Map([
+  ["Live sync for another app isn't part of this plan.", () => SYNC_PLAN_REFUSED], // i18n: keep
+  ["Live sync can't be granted right now. Try again later.", () => SYNC_CROWN_UNAVAILABLE], // i18n: keep
   ["Live sync for another app isn't part of this account's plan.", () => SYNC_PLAN_REFUSED], // i18n: keep
   ["This server can't check this account's plan right now. Live sync for this app starts once it can.", () => SYNC_PLAN_UNKNOWN], // i18n: keep
   ["This app keeps its data in the server's shared database: give it its own database first.", () => SYNC_OWN_DATABASE], // i18n: keep
@@ -237,7 +241,7 @@ export function appSyncHtml({ status = [], sw = { on: false, source: "none", blo
   return `
       <h2 class="mt-4" id="sd-sync-title">${escapeHtml(SYNC_TITLE)}</h2>
       <div class="card" id="sd-sync-card">
-        ${sw.on ? "" : `<p class="faint-sm">${escapeHtml(SYNC_PLAN_LINE)}</p>`}
+        ${sw.on ? "" : `<p class="faint-sm">${escapeHtml(SYNC_PLAN_LINE)}</p>${planRightCaption("sync.apps")}`}
         ${readOnly ? `<p class="faint-sm">${escapeHtml(companion ? SYNC_COMPANION : SYNC_ADMIN_ONLY)}</p>` : ""}
         ${body}
         ${errors.map((e) => `<p class="err-text mt-2" data-sync-error>${escapeHtml(e)}</p>`).join("")}

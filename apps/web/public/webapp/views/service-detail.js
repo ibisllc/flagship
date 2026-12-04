@@ -3,6 +3,7 @@
 // service declares a browser bundle) a "Open browser viewer" button that
 // drives the user into views/browser-viewer.js with serviceId pre-set.
 
+import { planRightCaption } from "../lib/rightsText.js";
 import { $, registerView, show } from "../lib/router.js";
 import { screensFetch, ScreensError, getPodBaseUrl, currentPodFqdn, makeCurrentPod, boxClient } from "../lib/api.js";
 import { backUpApp, formatBackupSize } from "../lib/appBackup.js";
@@ -1298,6 +1299,7 @@ function renderWebDomainsSection(service, links) {
           ${displayUrl("https://" + cd)}
         </a>
         <button class="ghost" data-copy="https://${escapeHtml(cd)}" aria-label="${tr("Copy custom domain")}">📋</button>
+        ${planRightCaption("custom-domains.count")}
       </div>
       <div class="mt-3"></div>`;
 

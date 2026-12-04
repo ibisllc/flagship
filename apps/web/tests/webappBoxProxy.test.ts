@@ -220,7 +220,7 @@ describe("the server page", () => {
     const { outboundProxyHtml } = await load("views/server-detail.js");
     const off = { proxy: null, hasCredentials: false, status: { state: "direct" }, available: false };
     const freeOff = outboundProxyHtml({ serverFqdn: DOMAIN, outboundProxy: off }, { canEdit: true });
-    expect(freeOff).toContain("An outbound proxy is part of Pro.");
+    expect(freeOff).toContain("An outbound proxy is not part of your plan.");
     expect(freeOff).toContain('href="https://flagshipserver.com/pro"');
     expect(freeOff).not.toContain("outbound-proxy-change");
     expect(freeOff).not.toContain("outbound-proxy-off");
@@ -241,7 +241,7 @@ describe("the Pro gate when creating a server", () => {
     expect(proxyAllowedForTier("hobby")).toBe(true);
     expect(proxyAllowedForTier("maker")).toBe(true);
     expect(proxyAllowedForTier(null)).toBe(true);
-    expect(proxyProHtml()).toContain("An outbound proxy is part of Pro.");
+    expect(proxyProHtml()).toContain("An outbound proxy is not part of your plan.");
     const view = readFileSync(resolve(__dirname, "..", "public", "webapp", "views/create-server.js"), "utf8");
     expect(view).toContain("if (!proxyAllowedForTier(accountTier)) {");
     expect(view).toContain("block.innerHTML = proxyProHtml();");

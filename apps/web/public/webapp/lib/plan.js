@@ -5,7 +5,7 @@
 // ahead, at once when it is less than three, and a prepaid overage block when the month's egress runs low.
 //
 //   loadPaymentsConfig  GET  /api/payments/config                (public)
-//   loadPlanState       GET  /api/users/<u>/plan-attestation     (read token)
+//   loadPlanState       GET  /api/users/<u>/feature-rights       (read token; the signed rights, lib/featureRights.js)
 //   loadAllowance       GET  /api/users/<u>/allowance            (read token)
 //   loadWallet / updateWallet  GET / PUT /api/accounts/<u>/voucher-wallet (read token / device-signed, compare-and-set)
 //   redeemVouchers      POST /api/vouchers/redeem                (no credential, no cookie: nothing names the caller)
@@ -34,7 +34,6 @@ import {
   overagePeriod,
   overageStep,
   planAheadMs,
-  planOfTier,
   planUnitMs,
   rsaFromVoucherKey,
   sealVoucherWallet,
@@ -43,8 +42,9 @@ import {
   voucherNullifier,
   voucherOrderCommit,
 } from "./vouchers.js";
-import { accountReadFetch } from "./accountRead.js";
+import { accountReadFetch, mintAccountReadToken } from "./accountRead.js";
 import { parseVoucherLink, planVoucherLinkImport } from "./voucherLink.js";
+import { loadAccountRights, rightsStatusOf } from "./featureRights.js";
 import { tr } from "./i18n.js";
 import {
   ohttpSpendMayGoDirect,
@@ -221,15 +221,19 @@ export async function loadPaymentsConfig(deps = {}) {
   }
 }
 
-/** {plan: null | "pro" | "pro-max", paidUntil}. The tier is the effective one (inside the grace it still reads paid). */
+/**
+ * {plan: null | "pro" | "pro-max", paidUntil, rights}: the account's plan from its signed feature rights
+ * (lib/featureRights.js), verified here. `rights` is what the screens show (rightsStatusOf). While no document in date
+ * can be read the plan is unknown: a PlanError `rights-unknown` (never Free), so nothing is spent on a guess.
+ */
 export async function loadPlanState(deps = {}) {
   const c = ctx(deps);
   const u = usernameOf(c);
-  const r = await c.readFetch(`${c.apex}/api/users/${encodeURIComponent(u)}/plan-attestation`, { cache: "no-store" }, { username: u });
-  if (!r.ok) throw await readError(r);
-  const a = await r.json();
-  const plan = planOfTier(String(a?.tier ?? "free"));
-  return { plan, paidUntil: plan && Number.isSafeInteger(a?.paidUntil) ? a.paidUntil : 0 };
+  const loaded = await loadAccountRights(u, { readFetch: c.readFetch, apex: c.apex, now: c.now, ...(deps.rightsTrust ? { trust: deps.rightsTrust } : {}), ...(deps.rightsStore !== undefined ? { store: deps.rightsStore } : {}) });
+  const st = rightsStatusOf(loaded, c.now());
+  if (st.status !== "known") throw new PlanError(st.status === "update" ? "rights-update" : "rights-unknown", { rights: loaded });
+  const plan = isPaidPlan(st.plan) ? st.plan : null;
+  return { plan, paidUntil: plan ? st.paidThrough : 0, rights: loaded };
 }
 
 /** The month's egress (`remainingBytes`, `quotaBytes`, …), or null when it can't be read. */
@@ -300,6 +304,13 @@ export async function redeemVouchers(username, forWhat, vouchers, deps = {}) {
   const c = ctx(deps);
   const kind = deps.spendKind ?? (forWhat === "overage" ? "overage" : "trickle");
   const lapseInMs = deps.lapseInMs === undefined ? null : deps.lapseInMs;
+  const scope = deps.vaultSpend ? `vault:${deps.vaultSpend.vault}:${forWhat}` : deps.orgSpend ? `org:${deps.orgSpend.org}:${forWhat}` : `account:${String(username).toLowerCase()}:${forWhat}`;
+  const op = spendOpFor(c, scope, vouchers);
+  const body = deps.vaultSpend
+    ? { v: 1, vault: deps.vaultSpend.vault, for: forWhat, ...(forWhat === "vault" ? { blocks: deps.vaultSpend.blocks } : {}), vouchers, op }
+    : deps.orgSpend
+      ? { v: 1, org: deps.orgSpend.org, for: forWhat, ...(forWhat === "business" ? { seats: deps.orgSpend.seats } : {}), vouchers, op }
+      : { v: 1, username, for: forWhat, vouchers, op, ...(deps.quote ? { quote: deps.quote } : {}), ...(deps.auth ? { auth: deps.auth } : {}) };
   let r;
   try {
     r = await sendThroughRelays(
@@ -307,37 +318,164 @@ export async function redeemVouchers(username, forWhat, vouchers, deps = {}) {
         url: `${c.apex}/api/vouchers/redeem`,
         method: "POST",
         headers: [["content-type", "application/json"]],
-        body: new TextEncoder().encode(
-          JSON.stringify(
-            deps.vaultSpend
-              ? { v: 1, vault: deps.vaultSpend.vault, for: forWhat, ...(forWhat === "vault" ? { blocks: deps.vaultSpend.blocks } : {}), vouchers }
-              : deps.orgSpend
-                ? { v: 1, org: deps.orgSpend.org, for: forWhat, ...(forWhat === "business" ? { seats: deps.orgSpend.seats } : {}), vouchers }
-                : { v: 1, username, for: forWhat, vouchers },
-          ),
-        ),
+        body: new TextEncoder().encode(JSON.stringify(body)),
       },
       { config: deps.ohttp ?? null, mayGoDirect: (reason) => reason === "unconfigured" || ohttpSpendMayGoDirect(kind, lapseInMs), fetch: c.fetch },
     );
   } catch (e) {
     if (e instanceof RelayUnavailableError) throw new PlanError("relay-waiting", { reason: e.reason });
+    // A lost reply: the spend may have gone through. The same vouchers go again under the same op, which `.com`
+    // answers with the stored reply and spends nothing more.
     throw e;
   }
   const relay = relayStateOf(deps);
   if (r.path === "ohttp") saveRelayState(c, { failures: 0, retryAt: 0, wentDirect: false });
   else if (r.fallbackReason !== "unconfigured") saveRelayState(c, { ...relay, wentDirect: true });
-  let body = null;
+  let reply = null;
   try {
-    body = JSON.parse(new TextDecoder().decode(r.body));
+    reply = JSON.parse(new TextDecoder().decode(r.body));
   } catch {
     /* no body */
   }
-  if (r.status < 200 || r.status >= 300) {
-    const code = typeof body?.code === "string" ? body.code : r.status === 404 ? "not-found" : r.status === 429 ? "rate-limited" : "failed";
-    throw new PlanError(code, { status: r.status, body });
-  }
-  return body;
+  const code = r.status >= 200 && r.status < 300 ? null : typeof reply?.code === "string" ? reply.code : r.status === 404 ? "not-found" : r.status === 429 ? "rate-limited" : "failed";
+  // `.com` answered: this op is settled (a busy spend is retried under the same op).
+  if (code !== "spend-busy" && code !== "rate-limited") clearSpendOp(c, scope);
+  if (code) throw new PlanError(code, { status: r.status, body: reply });
+  return reply;
 }
+
+// ── retry-safe spends (docs/payments-privacy-and-rails.md "Client contract": `op`) ──
+
+const spendOpKey = (scope) => `flagship.vouchers.op.${scope}`;
+const storeGet = (s, k) => (typeof s?.get === "function" ? s.get(k) : typeof s?.getItem === "function" ? s.getItem(k) : null);
+const storeSet = (s, k, v) => {
+  try {
+    if (typeof s?.set === "function") s.set(k, v);
+    else if (typeof s?.setItem === "function") s.setItem(k, v);
+  } catch {
+    /* storage off: a retry after a restart then uses a new op; a voucher spent meanwhile comes back as spent */
+  }
+};
+
+/** A random operation id: 32 lowercase hex. */
+export function newSpendOp() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The op for a spend of exactly these vouchers in `scope`: the one kept for an unanswered spend of the same vouchers
+ * (also across a restart), else a new one, kept until `.com` answers.
+ */
+function spendOpFor(c, scope, vouchers) {
+  const nullifiers = vouchers.map(voucherNullifier).sort().join(",");
+  try {
+    const held = JSON.parse(storeGet(c.store, spendOpKey(scope)) ?? "null");
+    if (held && typeof held.op === "string" && /^[0-9a-f]{32}$/.test(held.op) && held.nullifiers === nullifiers) return held.op;
+  } catch {
+    /* unreadable: a new op */
+  }
+  const op = newSpendOp();
+  storeSet(c.store, spendOpKey(scope), JSON.stringify({ op, nullifiers }));
+  return op;
+}
+
+/** The vouchers of a spend that was sent but never answered (kept across a restart), or null. */
+function unansweredSpend(c, scope, wallet) {
+  try {
+    const held = JSON.parse(storeGet(c.store, spendOpKey(scope)) ?? "null");
+    if (!held || typeof held.nullifiers !== "string" || held.nullifiers === "") return null;
+    const want = new Set(held.nullifiers.split(","));
+    const vs = wallet.vouchers.filter((v) => want.has(voucherNullifier(v)));
+    return vs.length === want.size ? vs : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSpendOp(c, scope) {
+  storeSet(c.store, spendOpKey(scope), "null");
+}
+
+// ── the price the owner agreed to (a raise waits for the owner: "quote-changed") ──
+
+const agreedKey = (u) => `flagship.vouchers.agreed.${u}`;
+const priceChangeKey = (u) => `flagship.vouchers.priceChange.${u}`;
+
+function readJson(c, key) {
+  try {
+    const v = JSON.parse(storeGet(c.store, key) ?? "null");
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The unit length (plan) and block (overage) this device last agreed to; the current numbers when it never did. */
+export function agreedQuote(cfg, forWhat, deps = {}) {
+  const c = ctx(deps);
+  const a = readJson(c, agreedKey(usernameOf(c))) ?? {};
+  if (forWhat === "overage") {
+    const o = a.overage;
+    if (o && Number.isSafeInteger(o.blockGb) && Number.isSafeInteger(o.blockUnits)) return { blockGb: o.blockGb, blockUnits: o.blockUnits };
+    const fresh = { blockGb: cfg.overage.blockGb, blockUnits: cfg.overage.blockUnits };
+    storeSet(c.store, agreedKey(usernameOf(c)), JSON.stringify({ ...a, overage: fresh }));
+    return fresh;
+  }
+  const u = a.plans?.[forWhat];
+  if (Number.isSafeInteger(u) && u > 0) return { unitMs: u };
+  const fresh = planUnitMs(cfg, forWhat);
+  storeSet(c.store, agreedKey(usernameOf(c)), JSON.stringify({ ...a, plans: { ...(a.plans ?? {}), [forWhat]: fresh } }));
+  return { unitMs: fresh };
+}
+
+/** A price raise `.com` (or the served numbers) showed and the owner hasn't accepted: {for, unitMs | blockGb, blockUnits}. */
+export function pendingPriceChange(deps = {}) {
+  const c = ctx(deps);
+  const p = readJson(c, priceChangeKey(usernameOf(c)));
+  return p && typeof p.for === "string" ? p : null;
+}
+
+function notePriceChange(c, change) {
+  storeSet(c.store, priceChangeKey(usernameOf(c)), JSON.stringify(change));
+}
+
+/** The owner accepted the new price: it becomes the agreed one and spending goes on. */
+export function acceptPriceChange(deps = {}) {
+  const c = ctx(deps);
+  const p = pendingPriceChange(deps);
+  if (!p) return;
+  const a = readJson(c, agreedKey(usernameOf(c))) ?? {};
+  const next =
+    p.for === "overage"
+      ? { ...a, overage: { blockGb: p.blockGb, blockUnits: p.blockUnits } }
+      : { ...a, plans: { ...(a.plans ?? {}), [p.for]: p.unitMs } };
+  storeSet(c.store, agreedKey(usernameOf(c)), JSON.stringify(next));
+  storeSet(c.store, priceChangeKey(usernameOf(c)), "null");
+}
+
+/** The plan's end after `n` units (blindVouchers.ts planEndAfterSpend), for the wallet's cap. */
+export function planEndAfterSpend(cfg, current, plan, n, now) {
+  const graceMs = cfg.graceHours * 3_600_000;
+  const unit = planUnitMs(cfg, plan);
+  let base = now;
+  if (current.plan && current.paidUntil > 0 && current.paidUntil + graceMs >= now) {
+    if (current.plan === plan) base = current.paidUntil;
+    else if (current.paidUntil > now) base = now + Math.floor(((current.paidUntil - now) * unit) / planUnitMs(cfg, current.plan));
+  }
+  return base + n * unit;
+}
+
+const KEEP_ON_REFUSAL = new Set([
+  "plan-paid-ahead",
+  "overage-needs-plan",
+  "overage-block-size",
+  "voucher-key-exhausted",
+  "quote-changed",
+  "over-spending-cap",
+  "conversion-needs-account",
+  "op-mismatch",
+  "spend-busy",
+]);
 
 /**
  * Spend `vouchers` for `forWhat` and record the outcome in the wallet: sent vouchers are spent once `.com` answers
@@ -358,8 +496,14 @@ async function spendAndRecord(cfg, cur, forWhat, vouchers, deps) {
     if (e.code === "voucher-spent" && Array.isArray(e.body?.spent)) drop = e.body.spent;
     else if (e.code === "bad-voucher" && typeof e.body?.nullifier === "string") drop = [e.body.nullifier];
     // voucher-key-exhausted: the key is at its supply ceiling (a safety stop at `.com`); nothing was spent, keep them.
-    else if (e.code === "plan-paid-ahead" || e.code === "overage-needs-plan" || e.code === "overage-block-size" || e.code === "voucher-key-exhausted") drop = [];
-    else if (e.code === "relay-waiting") {
+    // quote-changed / over-spending-cap / conversion-needs-account / op-mismatch / spend-busy: refused before
+    // anything was spent, keep them (a raise waits for the owner; the rest go again on a later tick).
+    else if (KEEP_ON_REFUSAL.has(e.code)) {
+      drop = [];
+      if (e.code === "quote-changed" && forWhat !== "vault") {
+        notePriceChange(c, forWhat === "overage" ? { for: "overage", blockGb: e.body?.blockGb, blockUnits: e.body?.blockUnits } : { for: forWhat, unitMs: e.body?.unitMs });
+      }
+    } else if (e.code === "relay-waiting") {
       // Nothing left the browser: try the relay again later (5 min doubling, at most 6 h).
       const r = relayStateOf(deps);
       const failures = r.failures + 1;
@@ -439,10 +583,36 @@ export async function spendTick(deps = {}) {
   const relay = relayStateOf(deps);
   const waitRelay = (kind, lapse) =>
     (ohttp?.relays?.length ?? 0) > 0 && relay.failures > 0 && now < relay.retryAt && !ohttpSpendMayGoDirect(kind, lapse);
-  if (step.spend > 0 && waitRelay(spendKind, lapseInMs)) did.waiting = true;
+  // A spend sent before and never answered (a lost reply, a restart) goes again first, under its op: `.com` answers
+  // with the stored reply if it went through, so nothing is paid twice.
+  for (const forWhat of [s.plan, "overage"]) {
+    const vs = unansweredSpend(c, `account:${u}:${forWhat}`, cur.wallet);
+    if (!vs) continue;
+    const out = await spendAndRecord(cfg, cur, forWhat, vs, { ...deps, ohttp, spendKind, lapseInMs });
+    if (out.refused === "relay-waiting") {
+      did.waiting = true;
+      return { ...did, wallet: cur };
+    }
+    cur = out.saved;
+    if (forWhat === "overage") did.overageSpent += out.credited;
+    else did.planSpent += out.credited;
+    if (out.paidUntil) planNow = { plan: s.plan, paidUntil: out.paidUntil };
+  }
+  // A raise the served numbers already show waits for the owner, as one `.com` refused would.
+  const agreed = agreedQuote(cfg, s.plan, deps);
+  if (step.spend > 0 && unitMs < agreed.unitMs && !pendingPriceChange(deps)) notePriceChange(c, { for: s.plan, unitMs });
+  const priceWait = pendingPriceChange(deps)?.for === s.plan;
+  if (step.spend > 0 && priceWait) did.priceChange = true;
+  else if (step.spend > 0 && waitRelay(spendKind, lapseInMs)) did.waiting = true;
   else if (step.spend > 0) {
+    // Converting the plan time left to another plan needs this account's read token (`auth`).
+    const converts = isPaidPlan(paid.plan) && paid.plan !== s.plan && paid.paidUntil > now;
+    const auth = converts ? (await (deps.mintReadToken ?? mintAccountReadToken)(u).catch(() => null))?.token ?? null : null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const out = await spendAndRecord(cfg, cur, s.plan, takeVouchers(cur.wallet, step.spend), { ...deps, ohttp, spendKind, lapseInMs });
+      const vs = takeVouchers(cur.wallet, step.spend);
+      // The cap: never more than the plan time these vouchers buy now, plus a day of clock slack.
+      const quote = { unitMs: agreed.unitMs, maxPaidUntil: planEndAfterSpend(cfg, planNow, s.plan, vs.length, now) + DAY_MS };
+      const out = await spendAndRecord(cfg, cur, s.plan, vs, { ...deps, ohttp, spendKind, lapseInMs, quote, ...(auth ? { auth } : {}) });
       if (out.refused === "relay-waiting") {
         did.waiting = true;
         break;
@@ -472,7 +642,15 @@ export async function spendTick(deps = {}) {
       if (waitRelay("overage", null)) {
         did.waiting = true;
       } else {
-        const out = await spendAndRecord(cfg, cur, "overage", takeVouchers(cur.wallet, cfg.overage.blockUnits), { ...deps, ohttp, spendKind: "overage" });
+        const quote = agreedQuote(cfg, "overage", deps);
+        if (cfg.overage.blockGb < quote.blockGb || cfg.overage.blockUnits > quote.blockUnits) {
+          if (!pendingPriceChange(deps)) notePriceChange(c, { for: "overage", blockGb: cfg.overage.blockGb, blockUnits: cfg.overage.blockUnits });
+        }
+        if (pendingPriceChange(deps)?.for === "overage") {
+          did.priceChange = true;
+          return { ...did, wallet: cur };
+        }
+        const out = await spendAndRecord(cfg, cur, "overage", takeVouchers(cur.wallet, cfg.overage.blockUnits), { ...deps, ohttp, spendKind: "overage", quote });
         cur = out.saved;
         did.overageSpent += out.credited;
         if (out.refused === "relay-waiting") did.waiting = true;

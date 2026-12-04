@@ -13,6 +13,19 @@ import {
   encodeBhttpResponse,
   encodeOhttpKeyConfig,
   ohttpGatewayKey,
+  CURRENT_RIGHTS_POLICY,
+  SUITE_HYBRID_SIG_ED25519_MLDSA65_V1,
+  canonicalPqKeyBinding,
+  ed,
+  hybridSign,
+  makeCaKeyBinding,
+  mldsa65PublicKey,
+  pqBindingPublicKey,
+  pqKeyId,
+  rightsPlanOfTier,
+  signCaKeyPq,
+  rightsPolicyDigest,
+  signFeatureRights,
 } from "@flagship/protocol";
 import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVoucherPaymentStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import {
@@ -38,6 +51,23 @@ const keyFile = JSON.parse(readFileSync(join(root, "packages/protocol/test-vecto
 const keys = voucherSigningKeysFromEnv(JSON.stringify([{ jwk: keyFile.jwk }]));
 const DAY = 86_400_000;
 const GB = 1024 ** 3;
+// A test CA (the shared vectors' seeds, dated at 0 so this suite's 2026 clock accepts it) signs the fake `.com`'s
+// rights; the browser trusts it through `rightsTrust`.
+const fillT = (n: number) => new Uint8Array(32).fill(n);
+const holderT = (() => {
+  const s = { role: "release-key" as const, subjectId: "flagship-ca-track", ed25519PubHex: Buffer.from(ed.getPublicKey(fillT(0x11))).toString("hex"), mldsaPubHex: Buffer.from(mldsa65PublicKey(fillT(0x12))).toString("hex"), issuedAt: 0 };
+  const sk = new Uint8Array(64);
+  sk.set(fillT(0x11), 0);
+  sk.set(fillT(0x12), 32);
+  return { v: 1 as const, ...s, signature: Buffer.from(hybridSign(sk, "flagship/pq-key-binding/v1", canonicalPqKeyBinding(s), { deterministic: true })).toString("hex") };
+})();
+const caPqT = await signCaKeyPq(makeCaKeyBinding(fillT(0x43), fillT(0x44), 0, { deterministic: true }), holderT, async (m) => ed.sign(m, fillT(0x11)), fillT(0x12), 0, { deterministic: true });
+const CA = { edSeed: fillT(0x43), mldsaSeed: fillT(0x44), caPq: caPqT };
+const RIGHTS_TRUST = {
+  authorizedCaKeys: [caPqT.caEd25519PubHex],
+  holderBindings: [holderT],
+  pin: { version: 1, keyIds: [Buffer.from(pqKeyId(SUITE_HYBRID_SIG_ED25519_MLDSA65_V1, pqBindingPublicKey(holderT))).toString("hex")], legacyLeases: [] },
+};
 const U = "plucky-avocet";
 
 function fakeCom(now: () => number, opts: { remainingBytes?: number } = {}) {
@@ -124,10 +154,19 @@ function fakeCom(now: () => number, opts: { remainingBytes?: number } = {}) {
   const readFetch = async (url: string) => {
     const path = new URL(url).pathname;
     if (path === `/api/accounts/${U}/voucher-wallet`) return wallet.blob ? json(200, wallet.blob) : json(404, { code: "not-found" });
-    if (path === `/api/users/${U}/plan-attestation`) {
+    if (path === `/api/users/${U}/feature-rights`) {
       const t = await tiers.get(U);
       const paid = t && t.tier !== "free" && (t.currentPeriodEnd ?? 0) + 72 * 3_600_000 >= now();
-      return json(200, { tier: paid ? t!.tier : "free", paidUntil: paid ? t!.currentPeriodEnd : 0 });
+      const plan = paid ? rightsPlanOfTier(t!.tier) : "free";
+      const paidThrough = paid ? t!.currentPeriodEnd! : 0;
+      const issuedAt = now();
+      const expiresAt = Math.min(issuedAt + 26 * 3_600_000, paid ? paidThrough + 72 * 3_600_000 : Infinity);
+      return json(200, signFeatureRights({
+        subjectKind: "account", subjectId: U, incarnation: 1, keyEpoch: 1, audience: "irk", plan, policyRevision: 2,
+        policyDigest: rightsPolicyDigest(CURRENT_RIGHTS_POLICY), paidThrough, graceUntil: paid ? paidThrough + 72 * 3_600_000 : 0,
+        issuedAt, expiresAt, runningUntil: paid ? Math.max(expiresAt, paidThrough + 7 * DAY) : expiresAt,
+        rights: CURRENT_RIGHTS_POLICY.plans[plan] as Record<string, number | boolean | string>,
+      }, CA, { deterministic: true }));
     }
     if (path === `/api/users/${U}/allowance`) return json(200, { remainingBytes: opts.remainingBytes ?? 200 * GB });
     return json(404, {});
@@ -151,6 +190,8 @@ const deps = (com: ReturnType<typeof fakeCom>, extra: Record<string, unknown> = 
     deviceSeed: new Uint8Array(32).fill(9),
     isAdmin: () => true,
     store: { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: string) => void mem.set(k, v) },
+    rightsTrust: RIGHTS_TRUST,
+    rightsStore: null,
     ...extra,
   };
 };
@@ -257,6 +298,52 @@ describe("webapp plan: wallet, trickle and overage against .com's handlers", () 
     expect(end - t).toBeLessThanOrEqual(10 * DAY + 3 * DAY);
   });
 
+  it("names every spend with an op and the agreed quote; a lost reply goes again under the same op and spends once", async () => {
+    const com = fakeCom(now);
+    const d = deps(com);
+    await P.addTestVouchers(10, d);
+    await P.saveSettings(DEFAULT_PAYMENTS_CONFIG, { plan: "pro" }, d);
+    // The reply is lost on the way back: `.com` committed, the browser saw a network error.
+    let lose = true;
+    const lossy = async (url: string, init?: RequestInit) => {
+      const r = await com.fetch(url, init);
+      if (lose && new URL(url).pathname === "/api/vouchers/redeem") {
+        lose = false;
+        throw new TypeError("network");
+      }
+      return r;
+    };
+    await expect(P.spendTick({ ...d, fetch: lossy })).rejects.toThrow("network");
+    const sent = com.calls.filter((c) => c.path === "/api/vouchers/redeem").map((c) => JSON.parse(new TextDecoder().decode(c.init!.body as Uint8Array)));
+    expect(sent[0].op).toMatch(/^[0-9a-f]{32}$/);
+    expect(sent[0].quote.unitMs).toBe(W.planUnitMs(DEFAULT_PAYMENTS_CONFIG, "pro"));
+    expect(sent[0].quote.maxPaidUntil).toBeGreaterThan(t);
+    const endAfterFirst = (await com.tiers.get(U))!.currentPeriodEnd!;
+    const again = await P.spendTick(d);
+    const sent2 = com.calls.filter((c) => c.path === "/api/vouchers/redeem").map((c) => JSON.parse(new TextDecoder().decode(c.init!.body as Uint8Array)));
+    expect(sent2[1].op).toBe(sent[0].op);
+    expect((await com.tiers.get(U))!.currentPeriodEnd!).toBe(endAfterFirst);
+    expect(again.planSpent).toBe(sent[0].vouchers.length);
+  });
+
+  it("a raised price waits for the owner: nothing is spent until the new price is accepted", async () => {
+    const com = fakeCom(now);
+    const d = deps(com);
+    await P.addTestVouchers(10, d);
+    await P.saveSettings(DEFAULT_PAYMENTS_CONFIG, { plan: "pro" }, d);
+    // This device agreed to a longer unit than `.com` sells now.
+    const agreed = W.planUnitMs(DEFAULT_PAYMENTS_CONFIG, "pro") + DAY;
+    d.store.set(`flagship.vouchers.agreed.${U}`, JSON.stringify({ plans: { pro: agreed } }));
+    const r = await P.spendTick(d);
+    expect(r.planSpent).toBe(0);
+    expect(r.priceChange).toBe(true);
+    expect(P.pendingPriceChange(d)).toEqual({ for: "pro", unitMs: W.planUnitMs(DEFAULT_PAYMENTS_CONFIG, "pro") });
+    expect(com.calls.some((c) => c.path === "/api/vouchers/redeem")).toBe(false);
+    P.acceptPriceChange(d);
+    expect(P.pendingPriceChange(d)).toBeNull();
+    expect((await P.spendTick(d)).planSpent).toBeGreaterThan(0);
+  });
+
   it("with the random start, spends nothing before it", async () => {
     const com = fakeCom(now);
     const d = deps(com);
@@ -313,8 +400,37 @@ describe("webapp plan: the section", () => {
     expect(html).not.toMatch(/units?\b/i);
     expect(html).toContain("Paid until");
     expect(html).toContain("(12 days left)");
-    expect(html).toContain("$10 a month, 250 GB");
-    expect(html).toContain("$20 a month, 500 GB");
+    expect(html).toContain("$10 a month");
+    expect(html).toContain("$20 a month");
+    // The plan cards come from the public rights policy, never from hard-coded text.
+    const policy = { revision: 2, plans: CURRENT_RIGHTS_POLICY.plans };
+    const withPolicy = V.planViewHtml({ config: cfg, wallet: wallet(30), planState: { plan: "pro", paidUntil: t + 12 * DAY }, admin: true, testIssue: false, now: t, rightsPolicy: policy });
+    expect(withPolicy).toContain("Data each month: 25 GB a month");
+    expect(withPolicy).toContain("$10 a month · Data each month: 250 GB a month · Apps with live sync: 1");
+    expect(withPolicy).toContain("Apps with live sync: Every app");
+  });
+
+  it("shows the verified rights, the grace, the states that aren't a plan, a reduction and a raised price", () => {
+    const rights = CURRENT_RIGHTS_POLICY.plans.pro as Record<string, unknown>;
+    const known = { status: "known", plan: "pro", rights, paidThrough: t + 12 * DAY, graceUntil: t + 15 * DAY, inGrace: false, offline: false, pendingChange: { revision: 3, activatesAt: t + 40 * DAY, rights: [{ id: "sync.apps", from: 1, to: 0 }] } };
+    const base = { config: cfg, wallet: wallet(30), admin: true, testIssue: false, now: t };
+    const html = V.planViewHtml({ ...base, planState: { plan: "pro", paidUntil: t + 12 * DAY, rightsStatus: known } });
+    expect(html).toContain('data-testid="plan-rights"');
+    expect(html).toContain("Custom domains: 1");
+    expect(html).toContain("Outbound proxy: Included");
+    expect(html).toContain('data-testid="rights-reduction"');
+    expect(html).toContain("Apps with live sync: 1 → 0");
+    const grace = V.planViewHtml({ ...base, now: t + 13 * DAY, planState: { plan: "pro", paidUntil: t + 12 * DAY, rightsStatus: { ...known, inGrace: true } } });
+    expect(grace).toContain("Plan kept until");
+    for (const [status, text] of [["unknown", "Can't check your plan right now"], ["update", "Update the app to see your plan."], ["checking", "Checking your plan…"]]) {
+      const h = V.planViewHtml({ ...base, planState: { plan: null, paidUntil: 0, rightsStatus: { status } } });
+      expect(h).toContain(text);
+      expect(h).not.toContain('id="plan-current-name">Free<');
+    }
+    const priced = V.planViewHtml({ ...base, planState: { plan: "pro", paidUntil: t + 12 * DAY }, priceChange: { for: "pro", unitMs: P.planEndAfterSpend(cfg, { plan: null, paidUntil: 0 }, "pro", 1, 0) / 2 } });
+    expect(priced).toContain('data-testid="plan-price-changed"');
+    expect(priced).toContain("$20 a month");
+    expect(priced).toContain('id="plan-accept-price"');
   });
 
   it("offers the card shop when Stripe is on, the test button only on the gym, and reads only on other devices", () => {
@@ -375,7 +491,7 @@ describe("webapp plan: wiring", () => {
     expect(read("index.html")).toContain('id="plan-lists-warning"');
     const sw = read("service-worker.js");
     for (const f of ["/lib/vouchers.js", "/lib/plan.js", "/views/plan.js"]) expect(sw).toContain(`"${f}"`);
-    expect(sw).toContain('SHELL_VERSION = "v304"');
+    expect(sw).toContain('SHELL_VERSION = "v305"');
   });
 });
 

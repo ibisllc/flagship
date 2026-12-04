@@ -2,6 +2,7 @@
 // (docs/share-a-server.md §8, §9). Who has access comes from the box; links
 // still being opened or confirmed come from `.com`, sealed to this account.
 
+import { planRightCaption } from "../lib/rightsText.js";
 import { $ } from "../lib/router.js";
 import { controlApex } from "../lib/apex.js";
 import { findPod } from "../lib/deleteServer.js";
@@ -48,6 +49,7 @@ export function serverSharingHtml(body) {
       <h2 class="mt-4">${tr("Shared with")}</h2>
       <div class="card" id="shared-with-card" data-server-fqdn="${fqdn}">
         <div id="shared-with-list"><p class="faint-sm">${tr("Loading…")}</p></div>
+        ${planRightCaption("co-manager.shares")}
         ${isCompanionProfile()
           ? ""
           : canSignAdminOrders()

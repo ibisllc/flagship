@@ -39,12 +39,12 @@ export const POLICY_TEXT = {
     tr("Your server makes an encrypted backup every night, and the Flagship app on one of your devices keeps a copy over Wi-Fi while charging. Your server's apps can hold up to the space you keep for it there, so its data can't grow larger than that device's free space."),
   peer:
     tr("Encrypted pieces of your backup are kept on other Flagship servers, and yours keeps theirs. Your apps can use up to a third of this server's disk; the rest holds other servers' pieces."),
-  cluster: tr("Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro."),
+  cluster: tr("Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan."),
   none: tr("Nothing is backed up. If this server's disk fails, its apps and data are gone. You can still use Back up now on the server page."),
 };
 export const VAULT_OPTION = tr("Also keep a copy in Flagship Vault");
 export const VAULT_OPTION_TEXT = tr("An encrypted copy of the newest backup, kept off-site by Flagship. Only your account's keys open it. Space comes with Pro and Pro Max, or in 50 GB blocks.");
-export const CLUSTER_NEEDS_PRO = tr("Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.");
+export const CLUSTER_NEEDS_PRO = tr("Your plan doesn't include cluster backup for this server yet. See Settings → Plan.");
 export const WEB_RESERVE_NOTE = tr("Keep this much free on that device for the backup.");
 
 /** The draft store's values ("phone-only" | "peer" | "none") → the wire's. */

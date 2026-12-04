@@ -3,6 +3,8 @@
 // trial, buying a company's invoiced batch, voucher files in and out. Every number comes from `.com`'s served
 // config; every sentence goes through tr().
 
+import { loadOrgRights, rightsStatusOf } from "../lib/featureRights.js";
+import { ORG_RIGHTS_ORDER, reductionNoticeHtml, rightLine, rightsStateText } from "../lib/rightsText.js";
 import { escapeHtml } from "../lib/util.js";
 import { toast } from "../lib/toast.js";
 import { inlinePrompt } from "../lib/modal.js";
@@ -11,6 +13,7 @@ import { getSession } from "../lib/state.js";
 import { loadPaymentsConfig } from "../lib/plan.js";
 import { downloadTextFile } from "../lib/keyfileBackup.js";
 import * as op from "../lib/orgPlan.js";
+import { orgApi } from "../lib/orgSeat.js";
 
 const DAY = 86_400_000;
 
@@ -38,6 +41,8 @@ export const LAPSED_TEXT = () => tr("You can still use every app, remove people 
 /** Refusal codes as sentences. Exported for tests. */
 export function orgPlanErrorText(e) {
   switch (e?.code) {
+    case "org-plan-right":
+      return tr("That isn't part of this org's plan.");
     case "org-plan-lapsed":
       return tr("This org's plan has lapsed. Pay for seats on the Plan to add people.");
     case "org-seats-below-live":
@@ -81,11 +86,37 @@ function pickFiles(accept, multiple = true) {
  * Renders the org's Plan into `host`. `seat`, `snap` from orgSeat.js; `isOrgAdmin` decides whether the wallet and its
  * actions show.
  */
+/** The org's signed rights (`GET /api/orgs/<id>/feature-rights`, org read token), verified here. */
+function loadOrgRightsForSeat(seat) {
+  const call = orgApi({ seat });
+  return loadOrgRights(seat.orgId, {
+    orgFetch: async (url) => {
+      try {
+        return new Response(JSON.stringify(await call("GET", new URL(url).pathname)), { status: 200 });
+      } catch (e) {
+        return new Response(JSON.stringify({ code: e?.code || "network" }), { status: e?.status || 503 });
+      }
+    },
+  });
+}
+
+/** The org's rights as lines, its pending reduction, or the state that isn't a plan. Exported for tests. */
+export function orgRightsHtml(loaded, now = Date.now()) {
+  const st = rightsStatusOf(loaded, now);
+  if (st.status !== "known") {
+    const t = rightsStateText(st);
+    return t ? `<p class="note" data-org-rights-state>${escapeHtml(t)}</p>` : "";
+  }
+  const lines = ORG_RIGHTS_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(st.rights, id)).map((id) => rightLine(id, st.rights[id]));
+  return `<div data-org-rights>${lines.map((l) => `<p class="note">${escapeHtml(l)}</p>`).join("")}</div>${reductionNoticeHtml(st.pendingChange)}`;
+}
+
 export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
   let plan;
   let pc;
+  let orgRights = null;
   try {
-    [plan, pc] = await Promise.all([op.loadOrgPlan(seat.orgId), loadPaymentsConfig()]);
+    [plan, pc, orgRights] = await Promise.all([op.loadOrgPlan(seat.orgId), loadPaymentsConfig(), loadOrgRightsForSeat(seat).catch(() => null)]);
   } catch {
     host.innerHTML = `<p class="note">${escapeHtml(tr("The plan couldn't be loaded. Try again later."))}</p>`;
     return;
@@ -113,6 +144,7 @@ export async function renderOrgPlan(seat, snap, host, { isOrgAdmin, refresh }) {
     ${plan.status === "lapsed" ? `<p class="note">${escapeHtml(LAPSED_TEXT())}</p>` : ""}
     ${plan.status === "trial" ? `<p class="note">${escapeHtml(tr("Paid time starts when the trial ends."))}</p>` : ""}
     <p class="note">${escapeHtml(tr("{0} of {1} seats in use", plan.liveSeats, plan.seatLimit))}</p>
+    ${orgRightsHtml(orgRights)}
     <p class="note">${escapeHtml(tr("{0} a seat a month, at least {1} seats", money(price.perSeat), cfg.business.minSeats))}</p>
     ${
       wallet

@@ -13,6 +13,7 @@
 //
 // Must pass packages/protocol/test-vectors/box-proxy/vectors.json.
 
+import { planRightCaption } from "./rightsText.js";
 import { bytesToHex } from "../keystore.js";
 
 import { controlApex } from "./apex.js";
@@ -31,7 +32,7 @@ export const PROXY_FALLBACK_NOTE =
   tr("If this is off and the proxy stops working, the server goes offline until the proxy is back or you change it from the same network.");
 
 /** Shown instead of the fields on a Free account: the proxy is part of Pro. */
-export const PROXY_PRO_NOTE = tr("An outbound proxy is part of Pro.");
+export const PROXY_PRO_NOTE = tr("An outbound proxy is not part of your plan.");
 
 /** Free accounts can't set a proxy; an unknown plan doesn't block (the box
  *  checks too, once .com has told it the plan). */
@@ -41,7 +42,7 @@ export function proxyAllowedForTier(tier) {
 
 /** The "Part of Pro" row, linking to the Pro page. */
 export function proxyProHtml() {
-  return `<p class="faint-sm" data-proxy-pro>${tr("{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>", esc(PROXY_PRO_NOTE), esc(`${controlApex()}/pro`))}</p>`;
+  return `<p class="faint-sm" data-proxy-pro>${tr("{0} <a href=\"{1}\" target=\"_blank\" rel=\"noopener\">See Pro</a>", esc(PROXY_PRO_NOTE), esc(`${controlApex()}/pro`))}</p>${planRightCaption("outbound-proxy")}`;
 }
 
 const HOSTNAME_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;

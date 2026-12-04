@@ -17724,5 +17724,173 @@
   "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": {
     "en": "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.",
     "ctx": "webapp/lib/appSync.js:38"
+  },
+  "How many apps keep live sync depends on your plan.": {
+    "en": "How many apps keep live sync depends on your plan.",
+    "ctx": "webapp/lib/appSync.js:29"
+  },
+  "Live sync can't be granted right now. Try again later.": {
+    "en": "Live sync can't be granted right now. Try again later.",
+    "ctx": "webapp/lib/appSync.js:40"
+  },
+  "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.": {
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.",
+    "ctx": "webapp/lib/backupPolicy.js:42"
+  },
+  "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.": {
+    "en": "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.",
+    "ctx": "webapp/lib/backupPolicy.js:47"
+  },
+  "An outbound proxy is not part of your plan.": {
+    "en": "An outbound proxy is not part of your plan.",
+    "ctx": "webapp/lib/boxProxy.js:35"
+  },
+  "Data each month": {
+    "en": "Data each month",
+    "ctx": "webapp/lib/rightsText.js:31"
+  },
+  "Data each month per seat": {
+    "en": "Data each month per seat",
+    "ctx": "webapp/lib/rightsText.js:33"
+  },
+  "Apps with live sync": {
+    "en": "Apps with live sync",
+    "ctx": "webapp/lib/rightsText.js:35"
+  },
+  "Servers in cluster backup": {
+    "en": "Servers in cluster backup",
+    "ctx": "webapp/lib/rightsText.js:37"
+  },
+  "Custom domains": {
+    "en": "Custom domains",
+    "ctx": "webapp/lib/rightsText.js:39"
+  },
+  "People to share servers with": {
+    "en": "People to share servers with",
+    "ctx": "webapp/lib/rightsText.js:41"
+  },
+  "Vault space included": {
+    "en": "Vault space included",
+    "ctx": "webapp/lib/rightsText.js:43"
+  },
+  "Separate access lists per server": {
+    "en": "Separate access lists per server",
+    "ctx": "webapp/lib/rightsText.js:45"
+  },
+  "Custom voi.ci names": {
+    "en": "Custom voi.ci names",
+    "ctx": "webapp/lib/rightsText.js:49"
+  },
+  "voi.ci name changes every 30 days": {
+    "en": "voi.ci name changes every 30 days",
+    "ctx": "webapp/lib/rightsText.js:51"
+  },
+  "Free AI tokens each month": {
+    "en": "Free AI tokens each month",
+    "ctx": "webapp/lib/rightsText.js:53"
+  },
+  "Seats": {
+    "en": "Seats",
+    "ctx": "webapp/lib/rightsText.js:55"
+  },
+  "Not included": {
+    "en": "Not included",
+    "ctx": "webapp/lib/rightsText.js:67"
+  },
+  "Included": {
+    "en": "Included",
+    "ctx": "webapp/lib/rightsText.js:68"
+  },
+  "Every app": {
+    "en": "Every app",
+    "ctx": "webapp/lib/rightsText.js:69"
+  },
+  "Every server": {
+    "en": "Every server",
+    "ctx": "webapp/lib/rightsText.js:69"
+  },
+  "Unlimited": {
+    "en": "Unlimited",
+    "ctx": "webapp/lib/rightsText.js:69"
+  },
+  "{0} GB a month": {
+    "en": "{0} GB a month",
+    "ctx": "webapp/lib/rightsText.js:71"
+  },
+  "Paid until {0}": {
+    "en": "Paid until {0}",
+    "ctx": "webapp/lib/rightsText.js:87"
+  },
+  "Checking your plan…": {
+    "en": "Checking your plan…",
+    "ctx": "webapp/lib/rightsText.js:92"
+  },
+  "Update the app to see your plan.": {
+    "en": "Update the app to see your plan.",
+    "ctx": "webapp/lib/rightsText.js:93"
+  },
+  "Can't check your plan right now": {
+    "en": "Can't check your plan right now",
+    "ctx": "webapp/lib/rightsText.js:94"
+  },
+  "On {0} your plan changes": {
+    "en": "On {0} your plan changes",
+    "ctx": "webapp/lib/rightsText.js:102"
+  },
+  "On your plan: {0}": {
+    "en": "On your plan: {0}",
+    "ctx": "webapp/lib/rightsText.js:123"
+  },
+  "That isn't part of this org's plan.": {
+    "en": "That isn't part of this org's plan.",
+    "ctx": "webapp/views/orgPlan.js:45"
+  },
+  "The price changed. Nothing was spent; check the new price on the Plan.": {
+    "en": "The price changed. Nothing was spent; check the new price on the Plan.",
+    "ctx": "webapp/views/plan.js:81"
+  },
+  "That would pay for more time than you chose. Nothing was spent.": {
+    "en": "That would pay for more time than you chose. Nothing was spent.",
+    "ctx": "webapp/views/plan.js:83"
+  },
+  "Switching plans needs a device of this account. Nothing was spent.": {
+    "en": "Switching plans needs a device of this account. Nothing was spent.",
+    "ctx": "webapp/views/plan.js:85"
+  },
+  "Another payment was going through at the same time. Nothing more was spent; try again.": {
+    "en": "Another payment was going through at the same time. Nothing more was spent; try again.",
+    "ctx": "webapp/views/plan.js:88"
+  },
+  "Free: past the plan's data, everything is slowed, never cut.": {
+    "en": "Free: past the plan's data, everything is slowed, never cut.",
+    "ctx": "webapp/views/plan.js:105"
+  },
+  "{0} a month": {
+    "en": "{0} a month",
+    "ctx": "webapp/views/plan.js:190"
+  },
+  "{0} for {1} GB": {
+    "en": "{0} for {1} GB",
+    "ctx": "webapp/views/plan.js:247"
+  },
+  "The price changed: {0}. Pay this instead?": {
+    "en": "The price changed: {0}. Pay this instead?",
+    "ctx": "webapp/views/plan.js:256"
+  },
+  "Pay the new price": {
+    "en": "Pay the new price",
+    "ctx": "webapp/views/plan.js:257"
+  },
+  "Pay the new price?": {
+    "en": "Pay the new price?",
+    "ctx": "webapp/views/plan.js:538"
+  },
+  "{0}. Settings → Plan says what changes.": {
+    "en": "{0}. Settings → Plan says what changes.",
+    "ctx": "webapp/views/plan.js:630"
+  },
+  "Plan kept until {0}": {
+    "en": "Plan kept until {0}",
+    "ctx": "webapp/lib/rightsText.js:86"
   }
 }

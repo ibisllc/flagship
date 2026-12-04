@@ -684,7 +684,10 @@
 //  v302: a spend refused at the voucher key's supply ceiling (voucher-key-exhausted) keeps the vouchers and says why.
 //  v303: live sync's plan refusals no longer name tiers (the rights policy decides), and "can't check the plan" is its own sentence.
 //  v304: direct access no longer refuses live sync or copies (the direct name follows the crown): its two refusal sentences are gone.
-const SHELL_VERSION = "v304";
+//  v305: the signed feature rights (lib/featureRights.js, lib/rightsText.js): Plan and the feature screens show the
+//        verified limits, the paid and kept dates, a pending reduction, "can't check your plan"; every spend names an
+//        op (retried after a lost reply), the agreed quote and its cap, and a raised price waits for the owner.
+const SHELL_VERSION = "v305";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -922,6 +925,8 @@ const OPTIONAL_SHELL = [
   "/lib/voiciCallSettings.js",
   "/lib/vouchers.js",
   "/lib/plan.js",
+  "/lib/featureRights.js",
+  "/lib/rightsText.js",
   "/lib/voucherLink.js",
   "/lib/chooseName.js",
   "/lib/accountRename.js",

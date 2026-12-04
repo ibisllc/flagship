@@ -3,6 +3,7 @@
 // the schedule, the saved list with Download and Delete) and Back up now into
 // the list. The passcode Backup/clone and Migrate stay one-off buttons below.
 
+import { planRightCaption } from "../lib/rightsText.js";
 import { $ } from "../lib/router.js";
 import { boxClient } from "../lib/api.js";
 import { getSession } from "../lib/state.js";
@@ -90,6 +91,7 @@ export function backupsSectionHtml(body) {
         <div id="bk-policy-editor" class="hidden mt-2">
           <div class="boot-unlock-options">${policies}</div>
           <p class="note small hidden" id="bk-cluster-pro">${escapeHtml(CLUSTER_NEEDS_PRO)}</p>
+          ${planRightCaption("cluster-backup.servers")}
           <label class="boot-unlock-option mt-2 hidden" id="bk-vault-row">
             <input type="checkbox" id="bk-vault" />
             <span class="boot-unlock-title">${escapeHtml(VAULT_OPTION)}</span>

@@ -347,14 +347,14 @@ export async function quoteName(oldName, newName, io, grant = null) {
 }
 
 /** `POST /api/account/name-change`, signed by the admin root, paid by `{voucherCode}` or `{vouchers}`. */
-export async function renameOnCom({ aidPubHex, oldName, newName, payment, grant = null }, io) {
+export async function renameOnCom({ aidPubHex, oldName, newName, payment, grant = null, op = null }, io) {
   const request = { aidPubHex: aidPubHex.toLowerCase(), oldUsername: oldName, newUsername: newName, issuedAt: io.now() };
   const signature = hex(await io.signAdmin(canonicalNameChangeBytes(request)));
   const r = await io.fetch(`${io.apex ?? controlApex()}/api/account/name-change`, {
     method: "POST",
     cache: "no-store",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ request, signature, ...payment, ...grantWire(grant) }),
+    body: JSON.stringify({ request, signature, ...payment, ...grantWire(grant), ...(op ? { op } : {}) }),
   });
   const body = await json(r);
   return r.ok ? { ok: true, body } : { ok: false, status: r.status, body };
@@ -626,8 +626,10 @@ export async function claimChosenName(rec, io) {
 
   // What `.com` drops or leaves under the old names, read while the old name still opens them (settle step 7).
   if (io.readCarry && rec.carry === undefined) rec = { ...rec, carry: await io.readCarry(kept).catch(() => null) };
+  // One op per paid rename, kept with the choice: a retry after a lost reply gets `.com`'s stored reply, never a second payment.
+  if (typeof rec.op !== "string" || !/^[0-9a-f]{32}$/.test(rec.op)) rec = { ...rec, op: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") };
   saveNameChoice({ ...rec, stage: "renaming" }, io.storage);
-  const r = await renameOnCom({ aidPubHex: io.aidPubHex, oldName: kept, newName: rec.wanted, payment, grant: grantFor(rec) }, io);
+  const r = await renameOnCom({ aidPubHex: io.aidPubHex, oldName: kept, newName: rec.wanted, payment, grant: grantFor(rec), op: rec.op }, io);
   if (!r.ok) {
     if (vouchers && r.body?.code === "voucher-spent" && Array.isArray(r.body.spent)) await io.dropSpentVouchers(r.body.spent);
     return fail(r.body, vouchers ? "vouchers" : "code");
