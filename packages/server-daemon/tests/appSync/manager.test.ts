@@ -14,6 +14,7 @@ function world(servers: string[]) {
   const route: { holder: string | null } = { holder: null };
   const up = new Set(servers);
   const log: string[] = [];
+  const failDemotion = { current: false };
   const managers = new Map<string, SyncManager>();
   const appRunning = new Map<string, boolean>();
   const sw: { current: SyncSwitch } = { current: { on: true, source: "owner" } };
@@ -27,7 +28,10 @@ function world(servers: string[]) {
       cloneFrom: async (p) => void log.push(`${self} clone ${p}`),
       keepStreaming: async () => {},
       promote: async () => void log.push(`${self} promote`),
-      demote: async (_s, t) => void log.push(`${self} demote ${t}`),
+      demote: async (_s, t) => {
+        log.push(`${self} demote ${t}`);
+        if (failDemotion.current) throw new Error("database unavailable");
+      },
       startApp: async () => void appRunning.set(self, true),
       stopApp: async () => void appRunning.set(self, false),
       save: async (_s: AppSyncState) => {},
@@ -37,6 +41,7 @@ function world(servers: string[]) {
   const order: AppSyncOrder = { serviceId: SID, enabled: true, issuedAt: 1 };
   return {
     managers,
+    failDemotion,
     route,
     up,
     log,
@@ -126,6 +131,37 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     w.route.holder = H;
     await w.managers.get(H)!.tick();
     expect(w.log).toContain(`${H} demote 2`);
+  });
+
+  it("demotes the non-route-holder when two primaries report the same term", async () => {
+    const w = world([H, C]);
+    await w.adoptAll();
+    Object.assign(w.st(H), { role: "primary", term: 2, primary: H });
+    Object.assign(w.st(C), { role: "primary", term: 2, primary: C });
+    w.route.holder = C;
+    await w.managers.get(H)!.tick();
+    expect(w.st(H)).toMatchObject({ role: "standby", term: 2, cloned: false });
+    expect(w.appRunning.get(H)).toBe(false);
+  });
+
+  it("does not resurrect a primary when a demotion fails and its peer disappears", async () => {
+    const w = world([H, C]);
+    await w.adoptAll();
+    Object.assign(w.st(H), { role: "primary", term: 1, primary: H });
+    Object.assign(w.st(C), { role: "primary", term: 2, primary: C });
+    w.route.holder = C;
+    w.failDemotion.current = true;
+    await w.managers.get(H)!.tick();
+    expect(w.st(H)).toMatchObject({ role: "demoting", term: 2 });
+    w.up.delete(C);
+    w.route.holder = H;
+    w.sw.current = { on: false, source: "owner" };
+    await w.managers.get(H)!.tick();
+    expect(w.st(H)).toMatchObject({ role: "demoting", term: 2 });
+    expect(w.appRunning.get(H)).toBe(false);
+    w.failDemotion.current = false;
+    await w.managers.get(H)!.tick();
+    expect(w.st(H)).toMatchObject({ role: "standby", cloned: false });
   });
 
   it("never promotes under a term a peer already used", async () => {

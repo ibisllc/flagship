@@ -129,6 +129,42 @@ describe("a dedicated instance reached through the endpoint table", () => {
     expect(endpoints.lookup({ serviceId: dedicatedServiceId(key), env: "live", component: "db", role: "data" })).toMatchObject({ host: "127.0.0.1", port: 15400 });
   });
 
+  it.each([true, false])("recreates a stale gVisor container only when its data volume is confirmed (%s)", async (matchingVolume) => {
+    setActiveEngine("docker");
+    const key = dedicatedKey("alice", "shop");
+    const container = dedicatedContainer(key);
+    const state = { [key]: { key, creator: "alice", slug: "shop", port: 15400, adminPassword: "pw", limits: DEFAULT_DEDICATED_LIMITS, createdAt: 1 } };
+    const w = world({ state: { load: async () => structuredClone(state) as never, save: async () => {} } });
+    const deps = (w.d as unknown as { deps: { cmd: CommandRunner } }).deps;
+    const originalCapture = deps.cmd.capture!;
+    const originalRun = deps.cmd.run;
+    let stale = true;
+    deps.cmd.capture = async (c, a, o) => {
+      if (stale && c === "docker" && a[0] === "inspect" && a[a.length - 1] === container) {
+        if (a.includes("{{.State.Running}}")) return { stdout: "false", stderr: "" };
+        if (a.includes("{{.Id}}")) return { stdout: "old", stderr: "" };
+        if (a.includes("{{json .Mounts}}")) return { stdout: JSON.stringify([{ Type: "volume", Name: matchingVolume ? dedicatedVolume(key) : "other", Destination: "/var/lib/postgresql" }]), stderr: "" };
+        return { stdout: "1", stderr: "" };
+      }
+      return originalCapture(c, a, o);
+    };
+    deps.cmd.run = async (c, a, o) => {
+      if (stale && c === "docker" && a[0] === "start") throw new Error('mount source already has a filestore file ".gvisor.filestore.x"; repeated submounts are not supported');
+      if (stale && c === "docker" && a[0] === "rm") stale = false;
+      return originalRun(c, a, o);
+    };
+    const result = await w.d.startAll();
+    if (matchingVolume) {
+      expect(result.failed).toEqual([]);
+      expect(w.calls).toContain(`docker rm ${container}`);
+      expect(w.calls.some((call) => call.startsWith("docker run "))).toBe(true);
+    } else {
+      expect(result.failed).toEqual([key]);
+      expect(w.calls.some((call) => call.startsWith("docker rm "))).toBe(false);
+    }
+    expect(w.calls.some((call) => call.includes("volume rm"))).toBe(false);
+  });
+
   it("Docker: a container labelled for another service is refused", async () => {
     setActiveEngine("docker");
     const key = dedicatedKey("alice", "shop");

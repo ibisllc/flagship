@@ -110,6 +110,7 @@ export function createSyncManager(opts: ManagerOptions) {
   }
 
   async function tickOne(s: AppSyncState): Promise<void> {
+    if (s.role === "demoting") return demote(s, s.term);
     const sw = await ops.switchFor(s);
     if (!sw.on) {
       if (s.role !== "off") {
@@ -131,6 +132,7 @@ export function createSyncManager(opts: ManagerOptions) {
       // Rule 4: a master at a higher term elsewhere wins, even while this server still holds the name.
       if (s.role === "primary" && peer && peer.term > s.term) return demote(s, peer.term);
       if (s.role !== "primary") {
+        if (peer && !s.cloned) return;
         // Rule 3: never promote under a term a member already used.
         s.term = maxTerm;
         if (s.cloned && (s.role === "standby" || s.role === "cloning")) {
@@ -151,7 +153,7 @@ export function createSyncManager(opts: ManagerOptions) {
     // Not the leader.
     const { primary, maxTerm } = await findPrimary(s, members);
     if (s.role === "primary") {
-      if (primary && primary.term > s.term) return demote(s, primary.term);
+      if (primary && primary.term >= s.term) return demote(s, primary.term);
       return; // the name moved but nobody is master at a higher term yet: keep serving what this server holds
     }
     if (!primary) return; // no master answers: wait for leadership to settle

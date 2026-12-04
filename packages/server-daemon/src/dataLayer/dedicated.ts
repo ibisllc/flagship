@@ -344,13 +344,31 @@ export class DedicatedPostgres {
     let generation = nextGeneration();
     let unlabelled = false;
     if (!(await this.running(container))) {
-      if (await this.exists(container)) {
+      let create = !(await this.exists(container));
+      if (!create) {
         // A container the engine kept keeps its labels: its generation is the one it was created with.
         const had = await this.generationOf(container);
         if (had !== null) generation = had;
         else unlabelled = !direct;
-        await this.deps.cmd.run("docker", ["start", container]);
-      } else {
+        try {
+          await this.deps.cmd.run("docker", ["start", container]);
+        } catch (error) {
+          const message = String((error as Error).message);
+          if (!message.includes(".gvisor.filestore") || !message.includes("repeated submounts are not supported") || !this.deps.cmd.capture) throw error;
+          const inspected = await this.deps.cmd.capture("docker", ["inspect", "--format", "{{json .Mounts}}", container]);
+          const mounts: unknown = JSON.parse(inspected.stdout);
+          const dataVolume = Array.isArray(mounts) && mounts.some((mount) =>
+            mount && mount.Type === "volume" && mount.Name === dedicatedVolume(e.key) && mount.Destination === "/var/lib/postgresql",
+          );
+          if (!dataVolume) throw error;
+          await this.deps.cmd.run("docker", ["rm", container]);
+          generation = nextGeneration();
+          unlabelled = false;
+          create = true;
+          this.log(`${composeServiceId(e.creator, e.slug)}: recreating a stopped database container after a stale gVisor filestore`);
+        }
+      }
+      if (create) {
         const sandbox = (await this.deps.sandboxArgs?.().catch(() => [])) ?? [];
         for (let attempt = 0; ; attempt++) {
           try {

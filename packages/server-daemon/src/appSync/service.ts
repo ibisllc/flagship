@@ -249,7 +249,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     },
     async demote(serviceId, term) {
       const inst = await opts.instance(serviceId);
-      if (inst) await pg.demote(inst.key, term);
+      if (!inst) throw new Error("this server's database instance is unavailable for demotion");
+      await pg.demote(inst.key, term);
     },
     startApp: (id) => opts.startApp(id),
     stopApp: (id) => opts.stopApp(id),
