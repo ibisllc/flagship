@@ -239,7 +239,7 @@ export async function cmdCheck({ wt, keyFile = DEFAULT_CA_KEY_FILE, releaseKeyFi
     else {
       const authorized = p.gateCaLeasesPq([s.lease], bundle, { pin: s.pin, now }).accepted.map((e) => e.caPubkey);
       const doc = p.signFeatureRights(
-        { subjectKind: "account", subjectId: "gym-ca-pq-check", incarnation: 1, keyEpoch: 0, audience: "s:home.gym-ca-pq-check.gym.flagship.services", plan: "free", policyRevision: 1, policyDigest: "00".repeat(32), paidThrough: 0, graceUntil: 0, issuedAt: now, expiresAt: now + 60_000, rights: {} },
+        { subjectKind: "account", subjectId: "gym-ca-pq-check", incarnation: 1, keyEpoch: 0, audience: "s:home.gym-ca-pq-check.gym.flagship.services", plan: "free", policyRevision: 1, policyDigest: "00".repeat(32), paidThrough: 0, graceUntil: 0, issuedAt: now, expiresAt: now + 60_000, runningUntil: now + 60_000, rights: {} },
         ca,
       );
       const v = p.verifyFeatureRights(doc, { subjectKind: "account", subjectId: "gym-ca-pq-check", audience: "s:home.gym-ca-pq-check.gym.flagship.services", now, authorizedCaKeys: authorized, holderBindings: bundle.bindings, pin: s.pin });
