@@ -5,8 +5,10 @@
 // pushes (or serves via the lazy lookup) a redirection — so the tier rule is
 // enforced here, at order time, in the verifier sweep, and on the two lookup
 // endpoints the hub reads.
-import type { CustomDomainOrderRecord, TierName, TierStorage } from "@flagship/storage";
+import type { CustomDomainOrderRecord, RightsPolicyStorage, TierName, TierStorage } from "@flagship/storage";
+import { rightsPlanOfTier } from "@flagship/protocol";
 import { effectiveTierOf } from "./metering.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 
 export const CUSTOM_DOMAIN_LIMITS: Readonly<Record<TierName, number>> = {
   free: 0,
@@ -44,15 +46,27 @@ export function withoutLapse(r: CustomDomainOrderRecord): CustomDomainOrderRecor
 export interface CustomDomainAllowance {
   tier: TierName;
   limit: number;
+  /** The rights policy couldn't be read: a new domain must wait (the limit shown is the compiled seed's). */
+  unavailable?: true;
 }
 
+/**
+ * The account's custom-domain limit: the signed policy's `custom-domains.count` for its effective plan when `rights`
+ * is given (unlimited = Infinity). When the policy can't be read the compiled seed applies, marked `unavailable`:
+ * keeping existing domains (the verifier, the hub's lookups) goes on as before, adding one is refused.
+ */
 export async function customDomainAllowance(
   tiers: TierStorage,
   username: string,
   nowMs: number,
+  rights?: RightsPolicyStorage,
 ): Promise<CustomDomainAllowance> {
   const tier = await effectiveTierOf(tiers, username, nowMs);
-  return { tier, limit: CUSTOM_DOMAIN_LIMITS[tier] };
+  if (!rights) return { tier, limit: CUSTOM_DOMAIN_LIMITS[tier] };
+  const a = await activeRightsPolicy(rights, nowMs).catch(() => null);
+  if (!a?.ok) return { tier, limit: CUSTOM_DOMAIN_LIMITS[tier], unavailable: true };
+  const v = a.active.policy.plans[rightsPlanOfTier(tier)]["custom-domains.count"];
+  return { tier, limit: v === "unlimited" ? Number.POSITIVE_INFINITY : typeof v === "number" ? v : 0 };
 }
 
 export const TIER_REQUIRED_ERROR = "Custom domains aren't available yet.";

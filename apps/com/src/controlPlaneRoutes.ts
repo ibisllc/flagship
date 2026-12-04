@@ -1805,7 +1805,7 @@ export async function tryControlPlane(
   }
   // Enterprise orgs (docs/enterprise-accounts.md): every object verified against the org's chain.
   if (path.startsWith("/api/orgs")) {
-    const od = { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfigFromEnv(env.PAYMENTS_CONFIG) };
+    const od = { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfigFromEnv(env.PAYMENTS_CONFIG), rights: new D1RightsPolicyStorage(env.DB) };
     const osd = { ...od, servers: storage.servers, authCodes: storage.authCodes, ...(env.SERVICES_APEX ? { apex: env.SERVICES_APEX } : {}) };
     if (method === "POST" && ROUTE_RE.ORGS.test(path)) return finish(await handleOrgCreate(od, await readJson(request)));
     if ((m = path.match(ROUTE_RE.ORG_CEREMONY_APPROVE)) && method === "POST") {
@@ -2311,6 +2311,7 @@ export async function tryControlPlane(
       servers: storage.servers,
       grants: storage.deviceCapabilityGrants,
       tiers: storage.tiers,
+      rights: new D1RightsPolicyStorage(env.DB),
     };
     const shareToken = request.headers.get("x-flagship-share-token");
     if (method === "POST" && (m = path.match(ROUTE_RE.SERVER_SHARES))) {
@@ -3983,6 +3984,7 @@ export async function tryControlPlane(
           usernames: storage.usernames,
           customDomainOrders: storage.customDomainOrders,
           tiers: storage.tiers,
+          rights: new D1RightsPolicyStorage(env.DB),
           grants: storage.deviceCapabilityGrants,
           // Replace-time DELETE(old fqdn): only wired when the control
           // channel is configured (same gate as the verifier cron).
@@ -4046,7 +4048,7 @@ export async function tryControlPlane(
   if (method === "GET" && ROUTE_RE.INTERNAL_ACTIVE_REDIRECTIONS.test(path)) {
     return finish(
       await handleActiveRedirections(
-        { customDomainOrders: storage.customDomainOrders, tiers: storage.tiers },
+        { customDomainOrders: storage.customDomainOrders, tiers: storage.tiers, rights: new D1RightsPolicyStorage(env.DB) },
         bearer(request.headers.get("authorization")),
         env.SERVICES_CONTROL_SECRET,
       ),
@@ -4055,7 +4057,7 @@ export async function tryControlPlane(
   if (method === "GET" && ROUTE_RE.INTERNAL_REDIRECTION_LOOKUP.test(path)) {
     return finish(
       await handleRedirectionLookup(
-        { customDomainOrders: storage.customDomainOrders, tiers: storage.tiers },
+        { customDomainOrders: storage.customDomainOrders, tiers: storage.tiers, rights: new D1RightsPolicyStorage(env.DB) },
         bearer(request.headers.get("authorization")),
         env.SERVICES_CONTROL_SECRET,
         url.searchParams.get("fqdn"),
@@ -5489,6 +5491,7 @@ function voiciNamesDeps(storage: D1Storage, env: ControlPlaneEnv) {
     voiciNames: storage.voiciNames,
     names: storage.names,
     tiers: storage.tiers,
+    rights: new D1RightsPolicyStorage(env.DB),
     grants: storage.deviceCapabilityGrants,
     auditEvents: storage.auditEvents,
     dibs: {

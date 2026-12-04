@@ -81,6 +81,9 @@ export interface ClusterSourceOptions {
   enabled: () => boolean;
   /** The plan as the box can prove it: the tier, or "unknown" with no in-date attestation. */
   plan: () => PlanTier | "unknown";
+  /** The signed `cluster-backup.servers` right (the first N servers in server order); null while unknown, then the
+   *  tier above decides as before. */
+  clusterServers?: () => number | "unlimited" | null;
   refreshPlan?: () => Promise<unknown>;
   /** This box and the account's other live servers, in server order; null while `.com` hasn't answered yet. */
   servers: () => string[] | null;
@@ -219,20 +222,22 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
         await save();
         return (state = "off");
       }
+      let signed = opts.clusterServers?.() ?? null;
       let p = opts.plan();
-      if (p !== "hobby" && p !== "maker" && opts.refreshPlan) {
+      if (signed !== "unlimited" && (signed === null || signed === 0) && p !== "hobby" && p !== "maker" && opts.refreshPlan) {
         await opts.refreshPlan().catch(() => {});
         p = opts.plan();
+        signed = opts.clusterServers?.() ?? null;
       }
       if (p !== "unknown") s.lastTier = p;
       const tier = p === "unknown" ? s.lastTier : p;
-      if (tier !== "hobby" && tier !== "maker") {
+      if (signed === 0 || (signed === null && tier !== "hobby" && tier !== "maker")) {
         await save();
         return (state = "needs-pro");
       }
       const servers = opts.servers();
       if (!servers) return state;
-      const members = clusterMembers(servers, tier);
+      const members = signed === null ? clusterMembers(servers, tier as string) : signed === "unlimited" ? [...servers] : servers.slice(0, signed);
       if (!members.includes(self)) {
         await save();
         return (state = "outside-plan");

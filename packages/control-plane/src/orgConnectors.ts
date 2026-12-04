@@ -19,6 +19,7 @@ import {
 } from "@flagship/protocol";
 import { DEFAULT_PAYMENTS_CONFIG } from "@flagship/protocol";
 import { orgPlanGate } from "./orgPlan.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import { loadOrg, type OrgDeps } from "./orgs.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -108,6 +109,12 @@ export async function handleOrgConnectorPut(deps: OrgDeps, orgId: string, body: 
     };
     if (b.connector.status === "active" && orgPlanGate(deps.payments ?? DEFAULT_PAYMENTS_CONFIG, v.org, now, "start-connector")) {
       return { status: 403, body: { error: "org-plan-lapsed", code: "org-plan-lapsed" } };
+    }
+    // Starting a connector is a Business right (`org.directory-connectors`); pausing or retiring one never needs it.
+    if (b.connector.status === "active" && deps.rights && prev?.connector.status !== "active") {
+      const a = await activeRightsPolicy(deps.rights, now).catch(() => null);
+      if (!a?.ok) return { status: 503, body: { error: "rights-policy-unavailable", code: "rights-policy-unavailable" } };
+      if (a.active.policy.plans.business["org.directory-connectors"] !== true) return { status: 403, body: { error: "org-plan-right", code: "org-plan-right" } };
     }
     verifyOrgConnector({ state: v.state, book: v.book, servers: await servers(deps, orgId), now }, bundle, prev?.connector ?? null);
     await deps.orgs.putObject(orgId, { kind: "connector", key: b.connector.connectorId, bodyJson: JSON.stringify(bundle), issuedAt: b.connector.issuedAt, storedAt: now }, true);

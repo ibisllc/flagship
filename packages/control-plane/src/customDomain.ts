@@ -27,6 +27,7 @@ import type {
   DeviceCapabilityGrantStorage,
   TierStorage,
   UsernameStorage,
+  RightsPolicyStorage,
 } from "@flagship/storage";
 import {
   TIER_REQUIRED_ERROR,
@@ -51,6 +52,8 @@ export interface CustomDomainDeps {
   customDomainOrders: CustomDomainOrderStorage;
   /** Paid-tier source: custom domains are Pro (1) / Pro Max (unlimited) only. */
   tiers: TierStorage;
+  /** The feature-rights policy (`custom-domains.count`); absent: the compiled table. */
+  rights?: RightsPolicyStorage;
   /** Slice D — device-grant store for the master-admin authority gate (§2 row
    *  20). Optional: absent ⇒ only the bare admin root satisfies the open gate. */
   grants?: DeviceCapabilityGrantStorage;
@@ -163,7 +166,8 @@ export async function handleSetCustomDomain(
   // Pro gate (owner decision 2026-10-09): Free has no custom domains, Pro one,
   // Pro Max unlimited. Replacing this service's own domain doesn't count
   // against the limit; any other live (pending/active) order does.
-  const allowance = await customDomainAllowance(deps.tiers, u, now);
+  const allowance = await customDomainAllowance(deps.tiers, u, now, deps.rights);
+  if (allowance.unavailable) return { status: 503, body: { error: "Custom domains can't be added right now. Try again later.", code: "rights-policy-unavailable" } };
   if (allowance.limit === 0) {
     return { status: 402, body: { error: TIER_REQUIRED_ERROR, code: "tier-required", tier: allowance.tier } };
   }

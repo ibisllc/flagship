@@ -31,6 +31,7 @@ import type {
   AuditEventStorage,
   DeviceCapabilityGrantStorage,
   NameRegistryStorage,
+  RightsPolicyStorage,
   TierName,
   TierStorage,
   UsernameStorage,
@@ -44,6 +45,8 @@ import { recordAuditEvent } from "./auditEvents.js";
 import { hexToBytes } from "./hex.js";
 import { isReservedName } from "./labels.js";
 import { effectiveTierOf } from "./meter.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
+import { limitNumber, rightsPlanOfTier } from "@flagship/protocol";
 import { dibsWindowState, dotComRegistered, type DibsFetch, type NameDibsDeps } from "./nameDibs.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -73,6 +76,8 @@ export interface VoiciNamesDeps {
   voiciLinks: VoiciLinkStorage;
   voiciNames: VoiciNameStorage;
   tiers?: TierStorage;
+  /** The feature-rights policy (`voici.names`, `voici.name-claims`); absent: the compiled tables. */
+  rights?: RightsPolicyStorage;
   grants?: DeviceCapabilityGrantStorage;
   auditEvents?: AuditEventStorage;
   /** The dibs window, the `.com` lookup and the proofs (nameDibs.ts). */
@@ -217,8 +222,8 @@ interface ClaimBudget {
 const claimsOf = (deps: Pick<VoiciNamesDeps, "voiciNames">, u: string, now: number): Promise<number[]> =>
   deps.voiciNames.claimsForUser(u, now - VOICI_CHANGE_WINDOW_MS);
 
-function claimBudget(claims: number[], tier: TierName): ClaimBudget {
-  const budget = VOICI_CLAIM_BUDGETS[tier];
+function claimBudget(claims: number[], budgetLimit: number): ClaimBudget {
+  const budget = budgetLimit;
   const left = Math.max(0, budget - claims.length);
   return { left, budget, nextAt: left > 0 ? null : claims[claims.length - budget]! + VOICI_CHANGE_WINDOW_MS };
 }
@@ -226,29 +231,41 @@ function claimBudget(claims: number[], tier: TierName): ClaimBudget {
 const tierOf = (deps: Pick<VoiciNamesDeps, "tiers">, u: string, now: number): Promise<TierName> =>
   deps.tiers ? effectiveTierOf(deps.tiers, u, now).catch(() => "free" as TierName) : Promise.resolve("free" as TierName);
 
+/** The account's name limit and claim budget: the signed policy's for its plan, else the compiled tables. An
+ *  unreadable policy is marked so a new claim waits (the page still draws with the seed's numbers). */
+async function nameLimitsOf(deps: Pick<VoiciNamesDeps, "tiers" | "rights">, u: string, now: number): Promise<{ names: number; claims: number; unavailable?: true }> {
+  const tier = await tierOf(deps, u, now);
+  const compiled = { names: VOICI_NAME_LIMITS[tier], claims: VOICI_CLAIM_BUDGETS[tier] };
+  if (!deps.rights) return compiled;
+  const a = await activeRightsPolicy(deps.rights, now).catch(() => null);
+  if (!a?.ok) return { ...compiled, unavailable: true };
+  const r = a.active.policy.plans[rightsPlanOfTier(tier)];
+  return { names: limitNumber(r["voici.names"]), claims: limitNumber(r["voici.name-claims"]) };
+}
+
 /** What the service page needs to draw the link field. */
 export async function voiciLinkState(
-  deps: Pick<VoiciNamesDeps, "voiciNames" | "tiers" | "now">,
+  deps: Pick<VoiciNamesDeps, "voiciNames" | "tiers" | "rights" | "now">,
   username: string,
   serviceId: string,
 ): Promise<VoiciLinkState> {
   const now = nowOf(deps);
   const u = username.toLowerCase();
-  const [live, held, svc, claimTimes, tier] = await Promise.all([
+  const [live, held, svc, claimTimes, lim] = await Promise.all([
     deps.voiciNames.getLiveByService(u, serviceId),
     deps.voiciNames.countLive(u),
     serviceLimits(deps, u, serviceId, now),
     claimsOf(deps, u, now),
-    tierOf(deps, u, now),
+    nameLimitsOf(deps, u, now),
   ]);
-  const claims = claimBudget(claimTimes, tier);
+  const claims = claimBudget(claimTimes, lim.claims);
   const serviceOpen = svc.correctionUntil !== null || svc.blockedUntil === null;
   const changesLeft = svc.correctionUntil !== null ? Math.max(1, svc.left) : svc.blockedUntil === null ? svc.left : 0;
   const blocks = [serviceOpen ? null : svc.blockedUntil, claims.nextAt].filter((x): x is number => x !== null);
   return {
     name: live?.display ?? null,
     held,
-    limit: VOICI_NAME_LIMITS[tier],
+    limit: lim.names,
     changesLeft: blocks.length ? 0 : changesLeft,
     nextChangeAt: blocks.length ? Math.max(...blocks) : null,
     releasesAt: live ? live.lastActiveAt + VOICI_NAME_INACTIVE_MS : null,
@@ -338,9 +355,10 @@ export async function handleVoiciNameSet(
   }
 
   // The account's limits first: they are known before a name is even looked at.
-  const tier = await tierOf(deps, u, now);
+  const lim = await nameLimitsOf(deps, u, now);
+  if (lim.unavailable) return refuse(503, "rights-policy-unavailable", "custom names can't be claimed right now");
   const held = await deps.voiciNames.countLive(u);
-  const limit = VOICI_NAME_LIMITS[tier];
+  const limit = lim.names;
   const allowed = current ? held <= limit : held + 1 <= limit;
   if (!allowed) return refuse(409, "name-limit", "all of this plan's custom names are in use", { held, limit });
   const svc = await serviceLimits(deps, u, order.serviceId, now);
@@ -349,7 +367,7 @@ export async function handleVoiciNameSet(
     return refuse(429, "change-limit", "too many changes for this service", { nextChangeAt: svc.blockedUntil });
   }
   // The account's claim budget answers with the same code: to the person it is the same "next change on" date.
-  const budget = claimBudget(await claimsOf(deps, u, now), tier);
+  const budget = claimBudget(await claimsOf(deps, u, now), lim.claims);
   if (budget.nextAt !== null) {
     return refuse(429, "change-limit", "this account claimed its plan's names for now", { nextChangeAt: budget.nextAt, scope: "account" });
   }

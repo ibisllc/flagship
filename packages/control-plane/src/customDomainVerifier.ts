@@ -38,6 +38,7 @@ import type {
   ServerStorage,
   TierStorage,
   UserServiceAliasStorage,
+  RightsPolicyStorage,
 } from "@flagship/storage";
 import {
   customDomainAllowance,
@@ -135,6 +136,8 @@ export interface VerifierDeps {
   servers: ServerStorage;
   /** Paid-tier source — routing a custom domain needs Pro (1) or Pro Max. */
   tiers: TierStorage;
+  /** The feature-rights policy (`custom-domains.count`); absent or unreadable: the compiled table. */
+  rights?: RightsPolicyStorage;
   /** Injected DoH resolver (real one is `resolveCnameChain`). */
   resolveCname: (fqdn: string) => Promise<string[]>;
   /** The app's main name for an order (`appMainName`). Absent: route to the account's first server, as before 0.5. */
@@ -198,7 +201,7 @@ export async function runCustomDomainVerificationPass(
   const allowanceFor = async (userId: string): Promise<CustomDomainAllowance> => {
     let a = allowances.get(userId);
     if (!a) {
-      a = await customDomainAllowance(deps.tiers, userId, now);
+      a = await customDomainAllowance(deps.tiers, userId, now, deps.rights);
       allowances.set(userId, a);
     }
     return a;

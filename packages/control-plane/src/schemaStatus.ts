@@ -207,6 +207,12 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0173",
   // Live sync's write lease, the crown (docs/app-sync-and-failover.md §10).
   "0174",
+  // The per-key supply ceiling for blind-signed tokens (docs/pq-vouchers-research.md §3.3).
+  "0175",
+  // The feature-rights policy, revisioned (docs/payments-privacy-and-rails.md "configurable feature rights").
+  "0176",
+  // Durable voucher spending: the operation's stored reply and the tier row's last writer.
+  "0177",
 ];
 
 export interface SchemaStatusDeps {

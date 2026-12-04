@@ -31,16 +31,19 @@ import {
   verifyServerShareUnlock,
   verifyShareInboxRequest,
   verifyShareMemberRolloverSignatures,
+  rightsPlanOfTier,
 } from "@flagship/protocol";
 import type {
   DeviceCapabilityGrantStorage,
   ServerShareRecord,
   ServerShareStorage,
+  RightsPolicyStorage,
   ServerStorage,
   TierStorage,
   UsernameStorage,
 } from "@flagship/storage";
 import { effectiveTierOf } from "./meter.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { equalBytes, hexToBytes } from "./hex.js";
 import { validateUserLabel } from "./labels.js";
@@ -55,6 +58,8 @@ export interface ServerShareDeps {
   grants?: DeviceCapabilityGrantStorage;
   /** The account's plan, for the co-manager cap on new share links (absent: no cap here; the box still enforces it). */
   tiers?: TierStorage;
+  /** The feature-rights policy (`co-manager.shares`); absent: the compiled caps. */
+  rights?: RightsPolicyStorage;
   now?: () => number;
   /** Replay window for signed envelopes. Default 5 min. */
   freshnessMs?: number;
@@ -131,9 +136,18 @@ async function liveServerOf(deps: ServerShareDeps, username: string, serverDomai
  * are with. An account already over its cap keeps every share; only new links
  * wait until it is under.
  */
-async function coManagerCapOf(deps: ServerShareDeps, username: string, now: number) {
+async function coManagerCapOf(deps: ServerShareDeps, username: string, now: number): Promise<{ cap: number; plan: ReturnType<typeof coManagerPlanOf> } | null | "unavailable"> {
   if (!deps.tiers) return null;
-  const plan = coManagerPlanOf(await effectiveTierOf(deps.tiers, username, now));
+  const tier = await effectiveTierOf(deps.tiers, username, now);
+  const plan = coManagerPlanOf(tier);
+  // The signed policy's `co-manager.shares` for the account's plan (unlimited: no cap); unreadable: no new link.
+  if (deps.rights) {
+    const a = await activeRightsPolicy(deps.rights, now).catch(() => null);
+    if (!a?.ok) return "unavailable";
+    const v = a.active.policy.plans[rightsPlanOfTier(tier)]["co-manager.shares"];
+    if (v === "unlimited") return null;
+    return { cap: typeof v === "number" ? v : 0, plan };
+  }
   const cap = coManagerCapFor(plan);
   return cap === null ? null : { cap, plan };
 }
@@ -159,6 +173,7 @@ export async function handleCreateServerShare(deps: ServerShareDeps, username: s
   if (denied) return denied;
   if (!(await liveServerOf(deps, u.label, offer.serverDomain))) return notFound("no such server on this account");
   const limit = await coManagerCapOf(deps, u.label, now);
+  if (limit === "unavailable") return { status: 503, body: { error: "Sharing can't start right now. Try again later.", code: "rights-policy-unavailable" } } as Res;
   const res = await deps.shares.create({
     shareId: offer.shareId,
     ownerUsername: u.label,

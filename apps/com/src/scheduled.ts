@@ -18,7 +18,7 @@
 import { paymentsConfigFromEnv, runVoucherRateAlarm } from "@flagship/control-plane";
 import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
-import { D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
+import { D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
 import {
   buildPushForwarder,
   wrapForwarderAsV12Fanout,
@@ -421,6 +421,7 @@ export async function runCustomDomainVerify(
     customDomainOrders: storage.customDomainOrders,
     servers: storage.servers,
     tiers: storage.tiers,
+    rights: new D1RightsPolicyStorage(env.DB),
     resolveCname: (fqdn) => resolveCnameChain(fqdn),
     appTarget: (userId, serviceId) =>
       appMainName(storage.userServiceAliases, userId, serviceId, env.SERVICES_APEX ?? "flagship.services"),

@@ -63,7 +63,7 @@ import {
   type OrgVeto,
   type PolicyState,
 } from "@flagship/protocol";
-import type { OrgObjectKind, OrgRecord, OrgStorage, UsernameStorage } from "@flagship/storage";
+import type { OrgObjectKind, OrgRecord, OrgStorage, RightsPolicyStorage, UsernameStorage } from "@flagship/storage";
 import { DEFAULT_PAYMENTS_CONFIG, orgTrialTerms, type PaymentsConfig } from "@flagship/protocol";
 import { isReservedName, validateUserLabel } from "./labels.js";
 import { orgPlanGate, orgPlanOf } from "./orgPlan.js";
@@ -118,6 +118,8 @@ export interface OrgDeps {
   payments?: PaymentsConfig;
   /** One request's verified views, so a gated read verifies the chain once (`orgReadToken.ts`). Reads only. */
   views?: Map<string, Promise<OrgView | null>>;
+  /** The feature-rights policy: Business's `org.directory-connectors` gates starting a connector. */
+  rights?: RightsPolicyStorage;
 }
 
 const ORG_ID = /^[0-9a-f]{32}$/;

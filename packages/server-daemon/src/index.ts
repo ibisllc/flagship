@@ -5227,7 +5227,12 @@ async function wireRuntimeSurfaces(deps: {
         const p = accountPlanRef.current;
         return !p || p.state() === "unknown" ? "unknown" : p.tier();
       },
-      refreshPlan: async () => { await accountPlanRef.current?.refreshSoon(60_000); },
+      // The signed `cluster-backup.servers` right (the first N servers in server order) when known.
+      clusterServers: () => featureRightsRef.current?.limit("cluster-backup.servers") ?? null,
+      refreshPlan: async () => {
+        await featureRightsRef.current?.refreshSoon(60_000);
+        await accountPlanRef.current?.refreshSoon(60_000);
+      },
       servers: () => clusterPeersRef.current?.allInOrder() ?? null,
       newestBundle: () => serverArchiveService.newestSavedBundle(),
       signAsBox: (m) => custodian.signAsBox(m),
@@ -6704,7 +6709,19 @@ async function wireOwnerHandlers(deps: {
       featureRightsRef.current = rights;
     }
     // The outbound proxy is Pro (docs/outbound-proxy.md): the same CA-signed attestation gates it.
-    outboundProxy?.setPlan({ state: () => plan.state(), refresh: () => plan.refresh() });
+    // The signed `outbound-proxy` right when known, else the v1 plan attestation (until the rights cutover).
+    const proxyState = (): "pro" | "free" | "unknown" => {
+      const f = featureRightsRef.current?.flag("outbound-proxy");
+      return f === null || f === undefined ? plan.state() : f ? "pro" : "free";
+    };
+    outboundProxy?.setPlan({
+      state: proxyState,
+      refresh: async () => {
+        await featureRightsRef.current?.refresh();
+        await plan.refresh();
+        return proxyState();
+      },
+    });
     const scopeAuthority = {
       ownerIrkPub: cfg.irkPublicKey,
       ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
@@ -6757,7 +6774,14 @@ async function wireOwnerHandlers(deps: {
     });
     deps.coManagerCapSourceRef.current = {
       tier: () => plan.tier(),
-      refreshPlan: () => plan.refreshSoon(60_000),
+      signedCap: () => {
+        const v = featureRightsRef.current?.limit("co-manager.shares");
+        return v === null || v === undefined ? undefined : v === "unlimited" ? null : v;
+      },
+      refreshPlan: async () => {
+        await featureRightsRef.current?.refreshSoon(60_000);
+        return plan.refreshSoon(60_000);
+      },
       servers: () => deps.accessPeersRef.current?.servers?.() ?? [],
       sharesOn: (peer) => sync.sharesOn(peer),
     };

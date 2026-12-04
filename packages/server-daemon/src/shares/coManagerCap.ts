@@ -29,11 +29,20 @@ import {
 } from "@flagship/protocol";
 import { writeFileDurable } from "../durableFile.js";
 
+/** The signed right when known, else the plan's compiled cap. */
+function capOf(src: CoManagerCapSource | null | undefined, plan: ReturnType<typeof coManagerPlanOf>): number | null {
+  const signed = src?.signedCap?.();
+  return signed === undefined ? coManagerCapFor(plan) : signed;
+}
+
 export interface CoManagerCapSource {
   /** The account's plan as this box can prove it (PlanCheck.tier). */
   tier(): string;
   /** Read the plan again soon (the owner may just have upgraded). */
   refreshPlan?(): Promise<unknown>;
+  /** The signed `co-manager.shares` right (rightsCheck.ts): a cap, null for unlimited, undefined while unknown (then
+   *  the plan's compiled cap applies). */
+  signedCap?(): number | null | undefined;
   /** The account's other servers. */
   servers(): string[];
   /** How many shares `peer` holds; null when it didn't answer. */
@@ -97,7 +106,7 @@ export class CoManagerCap {
     if (src && (opts.fresh || this.now() - this.askedAt >= ASK_AGAIN_MS)) await this.ask(src);
     let total = this.opts.localCount();
     for (const p of this.peers.values()) total += p.count;
-    return { count: total, cap: coManagerCapFor(plan), plan };
+    return { count: total, cap: capOf(src, plan), plan };
   }
 
   /** Null when one more share may go live; otherwise the refusal. */
@@ -108,7 +117,7 @@ export class CoManagerCap {
     if (src?.refreshPlan) {
       await src.refreshPlan().catch(() => {});
       const plan = coManagerPlanOf(src.tier());
-      c = { count: c.count, cap: coManagerCapFor(plan), plan };
+      c = { count: c.count, cap: capOf(src, plan), plan };
       if (coManagerRoomFor(c)) return null;
     }
     this.opts.log?.(`[shares] co-manager cap: ${c.count} of ${c.cap} on ${c.plan}`);

@@ -15,7 +15,7 @@
 // are idempotent so replay is harmless — the bearer secret is the
 // right weight here.
 
-import type { CustomDomainOrderRecord, CustomDomainOrderStorage, TierStorage } from "@flagship/storage";
+import type { CustomDomainOrderRecord, CustomDomainOrderStorage, TierStorage, RightsPolicyStorage } from "@flagship/storage";
 import { customDomainAllowance, inLapseGrace } from "./customDomainEntitlement.js";
 import { bareDomainOf, redirectionNames } from "./customDomainVerifier.js";
 import { malformed, ok, type HandlerResponseWithHeaders } from "./types.js";
@@ -41,6 +41,8 @@ export interface ActiveRedirectionsDeps {
   /** Paid-tier source. The verifier suspends a lapsed account's orders within
    *  a cron tick; this keeps the hub from re-installing one in between. */
   tiers: TierStorage;
+  /** The feature-rights policy (`custom-domains.count`); absent or unreadable: the compiled table. */
+  rights?: RightsPolicyStorage;
   now?: () => number;
 }
 
@@ -48,7 +50,7 @@ export interface ActiveRedirectionsDeps {
 async function paid(deps: ActiveRedirectionsDeps, order: CustomDomainOrderRecord): Promise<boolean> {
   const now = (deps.now ?? (() => Date.now()))();
   if (inLapseGrace(order, now)) return true;
-  return (await customDomainAllowance(deps.tiers, order.userId, now)).limit > 0;
+  return (await customDomainAllowance(deps.tiers, order.userId, now, deps.rights)).limit > 0;
 }
 
 export interface RedirectionEntry {
