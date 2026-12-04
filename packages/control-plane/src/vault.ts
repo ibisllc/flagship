@@ -26,12 +26,12 @@ import {
   type PaymentsConfig,
   type Voucher,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, MeterStorage, RightsPolicyStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage, VoucherSupplyStorage } from "@flagship/storage";
+import type { BlindVoucherStorage, MeterStorage, RightsPolicyStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage, VoucherSpendTxnStorage, VoucherSupplyStorage } from "@flagship/storage";
 import { sha256 } from "@noble/hashes/sha256";
 import { limitNumber, rightsPlanOfTier } from "@flagship/protocol";
 import { activeRightsPolicy } from "./rightsPolicy.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
-import type { VoucherSigningKey } from "./blindVouchers.js";
+import { durableRowSpend, priorRowSpend, standInRowTxn, type RowSpendBuilt, type VoucherSigningKey } from "./blindVouchers.js";
 import { effectiveTierOf, meterRecord, PLAN_GRACE_MS } from "./meter.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 import type { VaultObjectStore } from "./vaultObjectStore.js";
@@ -295,6 +295,9 @@ export interface VaultRedeemDeps {
   voucherKeys: VoucherSigningKey[];
   includedKeys: VoucherSigningKey[];
   store: BlindVoucherStorage;
+  /** The durable spend (D1 0177 + 0180): nullifiers, the vault's blocks and the reply in one batch. Absent (tests): a
+   *  stand-in with the same outcome. */
+  spends?: VoucherSpendTxnStorage;
   now?: () => number;
 }
 
@@ -335,32 +338,55 @@ export async function handleVaultVoucherRedeem(deps: VaultRedeemDeps, body: Reco
   }
   const vouchers = verified(included ? deps.includedKeys : deps.voucherKeys, body.vouchers, included ? 64 : cfg.maxPerRequest, now);
   if (!Array.isArray(vouchers)) return vouchers;
+  const prior = await priorRowSpend(deps.spends ?? standInRowTxn(deps.store), body.op, `vault:${v.vaultId}`, what);
+  if (prior) return prior;
   if (!included) {
     const blocks = body.blocks as number;
     if (vaultEndAfterSpend(cfg, { blocks: v.paidBlocks, paidUntil: v.paidUntil }, blocks, 0, now) - now > cfg.maxAheadDays * DAY_MS) {
       return refuse(409, "plan-paid-ahead", { paidUntil: v.paidUntil });
     }
   }
+  if (body.op !== undefined && (typeof body.op !== "string" || !/^[0-9a-f]{32}$/.test(body.op))) return refuse(400, "malformed");
+  const op = typeof body.op === "string" ? body.op : randomOpHex();
   const items = vouchers.map((x) => ({ nullifier: voucherNullifier(x), keyId: x.k }));
-  const res = await deps.store.spend(items, new Date(now).toISOString().slice(0, 10));
-  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
-  if (noteSpend(res)) {
-    await deps.store.unspend(fresh);
-    return exhaustedRefusal(exhausted);
-  }
-  if (fresh.length === 0) return refuse(409, "voucher-spent", { spent });
-  if (included) {
-    await deps.vaults.setIncluded(v.vaultId, fresh.length, now + cfg.monthDays * DAY_MS);
-  } else {
-    const blocks = body.blocks as number;
-    const paidUntil = vaultEndAfterSpend(cfg, { blocks: v.paidBlocks, paidUntil: v.paidUntil }, blocks, fresh.length, now);
-    if (!(await deps.vaults.setPaidIf(v.vaultId, blocks, paidUntil, v.paidUntil))) {
-      await deps.store.unspend(fresh);
-      return refuse(409, "version-conflict");
+  // One D1 batch: the nullifiers, the vault's blocks (compare-and-set, 0180) and the reply; a retry of `op` gets it back.
+  return durableRowSpend(deps.spends ?? standInRowTxn(deps.store), { op, owner: `vault:${v.vaultId}`, forWhat: what, items, now, rightsRevision: null }, async (fresh, spent): Promise<RowSpendBuilt | HandlerResponseWithHeaders> => {
+    const cur = await deps.vaults.get(v.vaultId);
+    if (!cur) return refuse(404, "vault-not-found");
+    if (included) {
+      const until = now + cfg.monthDays * DAY_MS;
+      const after = { ...cur, includedBlocks: fresh.length, includedUntil: until, lapsedAt: null };
+      return {
+        reply: { ok: true, for: what, credited: fresh.length, spent, vault: vaultView(cfg, after, now) },
+        row: {
+          table: "vaults",
+          id: v.vaultId,
+          expectPaidUntil: cur.paidUntil,
+          set: { included_blocks: fresh.length, included_until: until, lapsed_at: null },
+          fallback: () => deps.vaults.setIncluded(v.vaultId, fresh.length, until).then(() => true),
+        },
+      };
     }
-  }
-  const after = await deps.vaults.get(v.vaultId);
-  return ok({ ok: true, for: what, credited: fresh.length, spent, vault: vaultView(cfg, after!, now) }, NO_STORE);
+    const blocks = body.blocks as number;
+    const paidUntil = vaultEndAfterSpend(cfg, { blocks: cur.paidBlocks, paidUntil: cur.paidUntil }, blocks, fresh.length, now);
+    const after = { ...cur, paidBlocks: blocks, paidUntil, lapsedAt: null };
+    return {
+      reply: { ok: true, for: what, credited: fresh.length, spent, vault: vaultView(cfg, after, now) },
+      row: {
+        table: "vaults",
+        id: v.vaultId,
+        expectPaidUntil: cur.paidUntil,
+        set: { paid_blocks: blocks, paid_until: paidUntil, lapsed_at: null },
+        fallback: () => deps.vaults.setPaidIf(v.vaultId, blocks, paidUntil, cur.paidUntil),
+      },
+    };
+  });
+}
+
+function randomOpHex(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 /**

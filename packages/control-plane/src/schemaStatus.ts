@@ -217,6 +217,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0178",
   // Rights policy revision 2: Business gets cluster backup like Pro Max.
   "0179",
+  // Durable org seat and Vault block spends: the rows' last spend operation.
+  "0180",
 ];
 
 export interface SchemaStatusDeps {

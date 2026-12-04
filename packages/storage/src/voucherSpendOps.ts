@@ -26,6 +26,33 @@ export interface SpendOpRow {
   createdAt: number;
 }
 
+/** An org's or a vault's row as a spend read it. */
+export interface SpendRowSnapshot {
+  paidUntil: number | null;
+  lastOp: string | null;
+}
+
+/**
+ * A credit to an org's seats or a vault's blocks (0180): compare-and-set on the row read (`expect`), then `last_op` =
+ * this operation, checked in the same batch. `fallback` serves stores without the transaction (tests' stand-in).
+ */
+export interface SpendRowCredit {
+  table: "orgs" | "vaults";
+  id: string;
+  expect: SpendRowSnapshot;
+  /** Columns written (fixed per table, see ROW_COLUMNS). */
+  set: Record<string, number | string | null>;
+  /** Org only: the plan terms row (paid seats, trial end) written with it. */
+  orgTerms?: { paidSeats: number; trialEndsAt: number | null };
+  fallback?: () => Promise<boolean>;
+}
+
+const ROW_ID: Record<SpendRowCredit["table"], string> = { orgs: "org_id", vaults: "vault_id" };
+const ROW_COLUMNS: Record<SpendRowCredit["table"], readonly string[]> = {
+  orgs: ["plan_tier", "seat_limit", "paid_until"],
+  vaults: ["paid_blocks", "paid_until", "included_blocks", "included_until", "lapsed_at"],
+};
+
 export interface SpendCommit {
   op: string;
   username: string;
@@ -38,6 +65,8 @@ export interface SpendCommit {
   fresh: ReadonlyArray<{ nullifier: string; keyId: string }>;
   /** A plan spend: the row it read (null: none) and what it writes. */
   tier?: { expect: TierSnapshot | null; next: { tier: string; currentPeriodEnd: number } };
+  /** An org seat or Vault block spend: the row it credits. */
+  row?: SpendRowCredit;
   /** An overage spend: the counter it adds to. */
   meter?: { account: string; resource: string; period: string; amount: number };
   result: string;
@@ -54,6 +83,8 @@ export const SPEND_OP_KEEP_MS = 7 * 86_400_000;
 
 export interface VoucherSpendTxnStorage {
   tierSnapshot(username: string): Promise<TierSnapshot | null>;
+  /** An org's or a vault's paid end and last spend operation (null: no such row). */
+  rowSnapshot(table: SpendRowCredit["table"], id: string): Promise<SpendRowSnapshot | null>;
   getOp(op: string): Promise<SpendOpRow | null>;
   /** Which of these nullifiers are spent now. */
   spentAmong(nullifiers: readonly string[]): Promise<Set<string>>;
@@ -92,6 +123,14 @@ export class D1VoucherSpendTxnStorage implements VoucherSpendTxnStorage {
       .bind(username)
       .first<TierRaw>();
     return r ? snapOf(r) : null;
+  }
+
+  async rowSnapshot(table: SpendRowCredit["table"], id: string): Promise<SpendRowSnapshot | null> {
+    const r = await this.db
+      .prepare(`SELECT paid_until, last_op FROM ${table} WHERE ${ROW_ID[table]} = ?1`)
+      .bind(id)
+      .first<{ paid_until: number | null; last_op: string | null }>();
+    return r ? { paidUntil: r.paid_until == null ? null : Number(r.paid_until), lastOp: r.last_op ?? null } : null;
   }
 
   async getOp(op: string) {
@@ -160,6 +199,29 @@ export class D1VoucherSpendTxnStorage implements VoucherSpendTxnStorage {
       }
       stmts.push(db.prepare(GUARD("(SELECT last_op FROM tier_subscriptions WHERE username = ?1) = ?2")).bind(c.username, c.op));
     }
+    if (c.row) {
+      const { table, id, expect, set } = c.row;
+      const cols = Object.keys(set);
+      if (cols.length === 0 || cols.some((k) => !ROW_COLUMNS[table].includes(k))) throw new Error(`spend row: bad columns for ${table}`);
+      const assign = cols.map((k, i) => `${k} = ?${i + 4}`).join(", ");
+      stmts.push(
+        db
+          .prepare(`UPDATE ${table} SET ${assign}, last_op = ?1 WHERE ${ROW_ID[table]} = ?2 AND IFNULL(paid_until, -1) = ?3 AND last_op IS ?${cols.length + 4}`)
+          .bind(c.op, id, expect.paidUntil ?? -1, ...cols.map((k) => set[k]), expect.lastOp),
+      );
+      stmts.push(db.prepare(GUARD(`(SELECT last_op FROM ${table} WHERE ${ROW_ID[table]} = ?1) = ?2`)).bind(id, c.op));
+      if (table === "orgs" && c.row.orgTerms) {
+        stmts.push(
+          db
+            .prepare(
+              `INSERT INTO org_plan_terms (org_id, trial_ends_at, paid_seats, updated_at)
+               VALUES (?1, COALESCE(?2, (SELECT created_at FROM orgs WHERE org_id = ?1)), ?3, ?4)
+               ON CONFLICT(org_id) DO UPDATE SET trial_ends_at = COALESCE(?2, trial_ends_at), paid_seats = ?3, updated_at = ?4`,
+            )
+            .bind(id, c.row.orgTerms.trialEndsAt, c.row.orgTerms.paidSeats, c.at),
+        );
+      }
+    }
     if (c.meter) {
       stmts.push(
         db
@@ -190,6 +252,10 @@ export class D1VoucherSpendTxnStorage implements VoucherSpendTxnStorage {
     const spent = await this.spentAmong(c.fresh.map((f) => f.nullifier));
     if (spent.size > 0) return { ok: false, reason: "race" };
     if (c.tier && !sameSnap(c.tier.expect, await this.tierSnapshot(c.username))) return { ok: false, reason: "race" };
+    if (c.row) {
+      const now = await this.rowSnapshot(c.row.table, c.row.id);
+      if (!now || now.paidUntil !== c.row.expect.paidUntil || now.lastOp !== c.row.expect.lastOp) return { ok: false, reason: "race" };
+    }
     const exhaustedKeys: string[] = [];
     for (const k of new Set(c.fresh.map((f) => f.keyId))) {
       const r = await this.db.prepare("SELECT 1 AS x FROM voucher_key_supply WHERE key_id = ?1 AND spent < signed").bind(k).first<{ x: number }>();
