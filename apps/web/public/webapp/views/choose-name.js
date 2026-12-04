@@ -24,6 +24,7 @@ import { boxClient } from "../lib/api.js";
 import { carryServerPins } from "../lib/serverPins.js";
 import { carryVoiciToNewName, fetchAccountKeys } from "../lib/voiciOwner.js";
 import { carryQuantumSafeToNewName } from "../lib/renameQuantumSafe.js";
+import { publishAccountIrkBinding } from "../lib/accountIrkPq.js";
 import {
   carryOf,
   renamedServerName,
@@ -508,6 +509,9 @@ export async function liveChooseNameIo(session = getSession()) {
       return carryVoiciToNewName({ oldName, newName }, { session, accountKeys: keys, ...(signer ? { signer } : {}) });
     },
     async carryQuantumSafe(_oldName, newName) {
+      // The account key's binding names the account too: signed again for the new name with its derived ML-DSA half
+      // (pq-suites.md §25; `.com` keeps the same key across a rename). Best effort, like the rest of this step.
+      if (session.umk) await publishAccountIrkBinding({ control: controlApex(), username: newName, umkSeed: session.umk }).catch(() => false);
       await admin.open();
       const edSeed = admin.seed();
       if (!edSeed) return null;

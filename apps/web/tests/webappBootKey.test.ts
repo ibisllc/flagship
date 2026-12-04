@@ -6,6 +6,7 @@ import { deriveIRK, ed, openAutoUnlockLeaseV2, sealForEd25519Recipient, signBoot
 import { enableLongLived } from "../public/webapp/lib/leases.js";
 import { bootKeyFor, sharedBootKeyFor } from "../public/webapp/lib/bootKey.js";
 import { repinBoxKey } from "../public/webapp/lib/boxKeyPins.js";
+import { openDepositedLease, pqUnlockDeps } from "./helpers/pqUnlockFixture.js";
 
 const NOW = 1_800_000_000_000;
 const DOMAIN = "home.plucky-avocet.flagship.services";
@@ -57,6 +58,8 @@ async function deposit(w: ReturnType<typeof world>) {
     boxStk: async () => hex(stk.publicKey),
     readSuspension: async () => ({ suspended: false, epoch: 0, seq: 0 }),
     deadMan: null,
+    pqMaterial: pqUnlockDeps.pqMaterial,
+    ownerSigner: pqUnlockDeps.ownerSigner,
   });
   const post = w.calls.find((c) => c.url.endsWith("/unlock-key/lease-v2"))!;
   return JSON.parse(String(post.init!.body)).lease;
@@ -67,14 +70,14 @@ describe("the boot key in the webapp", () => {
     const w = world(binding());
     const lease = await deposit(w);
     expect(lease.stkPub).toBe(hex(boot.publicKey));
-    expect(openAutoUnlockLeaseV2({ ...lease, stkPub: unhex(lease.stkPub), sealedKey: unhex(lease.sealedKey) }, boot.privateKey)).toEqual(luksKey);
+    expect(openDepositedLease(lease)).toEqual(luksKey);
   });
 
   it("ignores a binding the pinned STK did not sign (a .com swapping in its own key)", async () => {
     const w = world(binding(other, other.publicKey));
     expect(await bootKeyFor(USER, DOMAIN, { fetch: w.fetch, comBase: w.comBase, pinStorage: w.pinStorage })).toBeNull();
-    const lease = await deposit(w);
-    expect(lease.stkPub).toBe(hex(stk.publicKey));
+    // No boot key the pinned STK vouches for: no v2 material, so no lease at all (strict from genesis, B-1).
+    await expect(deposit(w)).rejects.toMatchObject({ code: "box-has-no-v2" });
   });
 
   it("keeps the pinned boot key when .com later serves nothing or junk", async () => {

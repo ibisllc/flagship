@@ -4395,5 +4395,7 @@
   "Pay the new price": "按新价格支付",
   "Pay the new price?": "按新价格支付？",
   "{0}. Settings → Plan says what changes.": "{0}。在 设置 → 套餐 中查看变更内容。",
-  "Plan kept until {0}": "套餐保留至 {0}"
+  "Plan kept until {0}": "套餐保留至 {0}",
+  "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "你的账户密钥的抗量子部分是在另一台设备上设置的。请在那台设备上的 Flagship 应用中批准此服务器。",
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "此服务器尚未发布其抗量子解锁密钥，因此无法安全解锁。请更新服务器，然后再次批准。"
 }

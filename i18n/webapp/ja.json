@@ -4395,5 +4395,7 @@
   "Pay the new price": "新しい価格で支払う",
   "Pay the new price?": "新しい価格で支払いますか?",
   "{0}. Settings → Plan says what changes.": "{0}。変更内容は 設定 → プラン で確認できます。",
-  "Plan kept until {0}": "{0} までプランを維持"
+  "Plan kept until {0}": "{0} までプランを維持",
+  "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "アカウントキーの耐量子部分は別のデバイスで設定されました。そのデバイスの Flagship アプリでこのサーバーを承認してください。",
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "このサーバーは耐量子のロック解除キーを公開していないため、安全にロックを解除できません。サーバーを更新してから、もう一度承認してください。"
 }

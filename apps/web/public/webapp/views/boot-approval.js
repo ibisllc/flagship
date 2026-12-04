@@ -104,11 +104,6 @@ export function requestCard(req, firstBootMap = {}) {
           ? tr("It's waiting for its disk key. Unlock it only if you expected it to restart.")
           : tr("Is this the machine in front of you? Only approve if you recognise it.")}
       </p>
-      ${
-        req.quantumSafeRequest
-          ? `<p class="faint-sm mt-1">${tr("This server asks for a quantum-safe unlock. If its quantum-safe protection is on, approve it in the Flagship app on your phone: a browser cannot sign one.")}</p>`
-          : ""
-      }
       ${action}
     </div>
   `;

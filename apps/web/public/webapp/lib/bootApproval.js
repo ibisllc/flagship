@@ -42,7 +42,9 @@ import { controlApex, bootOrigin } from "./apex.js";
 import { importX25519Private } from "./x25519.js";
 import { accountReadFetch } from "./accountRead.js";
 import { BoxKeyChangedError, observePods, requirePinnedBoxKey } from "./boxKeyPins.js";
-import { bootKeyFor, sharedBootKeyFor } from "./bootKey.js";
+import { bootKeyFor, bootPqMaterial, sharedBootKeyFor } from "./bootKey.js";
+import { buildBootReplyV2, verifySecretRequestV2 } from "./bootUnlockV2.js";
+import { accountIrkOwnerSigner } from "./accountIrkPq.js";
 
 import { pinnedStk, pinServerKey, sealingStk, noteKeyChanged, forgetFirstContactSecrets } from "./serverPins.js";
 import { classifyFirstContact, grantAppNames, refusalText, KEY_CHANGED } from "./firstContact.js";
@@ -354,9 +356,10 @@ export async function fetchVerifiedRequests(deps = {}) {
       recipientPubHex: signerHex,
       deviceInfo: req.deviceInfo ?? null,
       firstContact,
-      // Boot unlock v2 (pq-suites.md §19): the box asked for a hybrid reply. A browser holds no
-      // PQ key, so it answers classically; a strict box refuses that and the phone must answer.
-      quantumSafeRequest: !!(req.purpose === "unlock-key" && req.pq),
+      // Boot unlock v2 (pq-suites.md §19): the box's hybrid-signed request (its per-boot reply key). Strict from
+      // genesis (0.5 gate B-1): only a v2 reply is sent, so a request without it is refused at approval.
+      requestIssuedAt: req.issuedAt,
+      pq: req.purpose === "unlock-key" && req.pq ? req.pq : null,
     });
   }
   return out;
@@ -518,6 +521,26 @@ export async function publishAccountKem({ fetch: f = fetch, comBase = controlApe
   });
 }
 
+/**
+ * Why this browser sends no unlock reply or lease (strict from genesis, 0.5 gate B-1: only a v2 reply and a v3 lease
+ * leave a device): `box-has-no-v2` (the box published no quantum-safe unlock key, or did not ask for a hybrid reply),
+ * `phone-cannot-sign-hybrid` (the account key's binding names another key than the one this browser derives).
+ */
+export function quantumSafeRefusal(code) {
+  const message = code === "phone-cannot-sign-hybrid"
+    ? tr("Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.")
+    : tr("This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.");
+  return Object.assign(new Error(message), { code, userMessage: message });
+}
+
+/** The account key's hybrid signer, when `.com` holds this browser's derived key for it (lib/accountIrkPq.js). */
+export function ownerSignerFor(session, { fetch: f, comBase, now }) {
+  return accountIrkOwnerSigner({
+    umkSeed: session.umk, username: session.username, control: comBase, fetchImpl: f, now,
+    readFetch: (url, init) => accountReadFetch(url, init, { fetch: f, baseUrl: comBase }),
+  });
+}
+
 async function respondUnlock(req, deps = {}) {
   const session = getSession();
   if (!session.umk) throw new Error("unlock the webapp first");
@@ -527,24 +550,46 @@ async function respondUnlock(req, deps = {}) {
   const now = (deps.now || Date.now)();
 
   const stkHex = await keyForReply(req);
-  const stkEdPub = hexToBytes(await recipientForReply(req, stkHex, { fetch: f, comBase, ...deps }));
+  const bootHex = await recipientForReply(req, stkHex, { fetch: f, comBase, ...deps });
 
-  // 1-2. The disk key from `.com`'s copy: hybrid (the account receive key), or a pre-0.5 copy moved on the way.
-  let luksKey;
+  // 1. Boot unlock v2 (pq-suites.md §19): the box's material verified under the STK this reply is for, its request
+  // under the boot key's hybrid key, and the account key's hybrid signer, all before the disk key is read.
+  if (!req.pq || bootHex === stkHex) throw quantumSafeRefusal("box-has-no-v2");
+  let material;
   try {
-    luksKey = await readDiskKey(req.serverDomain, { umk: session.umk, username: session.username, fetch: f, comBase, signWithIrk: sign, now: () => now });
-  } catch (e) {
-    if (e?.code === "no-disk-key" || e?.code === "deposit-classical-expired") throw e;
-    throw new Error("couldn't unseal the disk key with this browser's account key");
+    material = await (deps.pqMaterial || bootPqMaterial)(req.serverDomain, stkHex, bootHex, { fetch: f, comBase, ...deps });
+  } catch {
+    material = null;
   }
+  if (!material) throw quantumSafeRefusal("box-has-no-v2");
+  const replyKemPubHex = verifySecretRequestV2(
+    { serverDomain: req.serverDomain, bootPubHex: bootHex, purpose: req.purpose, nonceHex: req.requestNonceHex, issuedAt: req.requestIssuedAt },
+    req.pq,
+    material,
+  );
+  const owner = await (deps.ownerSigner || ownerSignerFor)(session, { fetch: f, comBase, now: () => now });
+  if (!owner) throw quantumSafeRefusal("phone-cannot-sign-hybrid");
 
-  // 3. Re-seal FOR the box STK, bound to (nonce, purpose); POST it.
-  const sealed = await buildSealedResponse(luksKey, {
-    stkEdPub,
-    nonceHex: req.requestNonceHex,
-    purpose: req.purpose,
-  });
-  await postBootResponse(req, bytesToHex(sealed), deps);
+  try {
+    // 2. The disk key from `.com`'s copy: hybrid (the account receive key), or a pre-0.5 copy moved on the way.
+    let luksKey;
+    try {
+      luksKey = await readDiskKey(req.serverDomain, { umk: session.umk, username: session.username, fetch: f, comBase, signWithIrk: sign, now: () => now });
+    } catch (e) {
+      if (e?.code === "no-disk-key" || e?.code === "deposit-classical-expired") throw e;
+      throw new Error("couldn't unseal the disk key with this browser's account key");
+    }
+
+    // 3. Seal it to the request's reply key with the account key's hybrid signature inside; POST it.
+    const sealed = await buildBootReplyV2({
+      ctx: { serverDomain: req.serverDomain, bootPubHex: bootHex, nonceHex: req.requestNonceHex, replyKemPubHex },
+      diskKey: luksKey, ownerHybridPublicKey: owner.publicKey, sign: owner.sign, issuedAt: now,
+    });
+    luksKey.fill(0);
+    await postBootResponse(req, bytesToHex(sealed), deps);
+  } finally {
+    owner.wipe();
+  }
 
   // The device that made the recipe waits for the box's proof, which only its entitlement request
   // can carry (the start-up unlock is asked before the disk, and the secret on it, is open): no

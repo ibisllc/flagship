@@ -42,12 +42,25 @@ function harness(created = true) {
       generateDeviceId: vi.fn(() => deviceId),
       randomUUID: vi.fn(() => "550e8400-e29b-41d4-a716-446655440000"),
       bytesToHex: toHex,
+      publishAccountIrkBinding: vi.fn(async () => true),
       fetch,
     },
   };
 }
 
 describe("webapp account bootstrap", () => {
+  it("binds the account key hybrid after the account exists and sends the founding grant's companion (B-1)", async () => {
+    const { openAccount } = await loadLib();
+    const { deps, fetch } = harness();
+    const pq = { suite: "hybrid-ed25519-mldsa65/v1", signature: "ab".repeat(3373) };
+    const signFoundingGrant = vi.fn(async () => ({ grantSignature: new Uint8Array(64).fill(5), grantPq: pq }));
+    await openAccount("jolly-ranger", { ...deps, signFoundingGrant });
+    const request = JSON.parse(fetch.mock.calls[0]![1].body);
+    expect(request.grant.pqSignature).toEqual(pq);
+    expect(new TextDecoder().decode(signFoundingGrant.mock.calls[0]![1] as Uint8Array)).toMatch(/^flagship\/device-capability-grant\/v2\|/);
+    expect(deps.publishAccountIrkBinding).toHaveBeenCalledWith(expect.objectContaining({ username: "jolly-ranger" }));
+  });
+
   it("accepts only bare public routing usernames", async () => {
     const { isValidUsername } = await loadLib();
     expect(isValidUsername("jolly-ranger")).toBe(true);

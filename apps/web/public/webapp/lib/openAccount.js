@@ -21,7 +21,10 @@
 // All side-effecting collaborators are injected so this is unit-testable
 // without IndexedDB / the DOM / the network.
 
-import { isAdminRootKey } from "./keyCustody.js";
+import { isAdminRootKey, isLockedKey, withAdminRoot } from "./keyCustody.js";
+import { hybridEnvelope } from "./pqSign.js";
+import { publishAccountIrkBinding } from "./accountIrkPq.js";
+import { nameChoicePendingFor } from "./chooseName.js";
 import { controlApex } from "./apex.js";
 import { ensureAdminRoot as defaultEnsureAdminRoot } from "./adminRoot.js";
 import { throwIfRateLimited } from "./rateLimited.js";
@@ -248,10 +251,9 @@ export async function openAccount(username, deps) {
           canonicalDeviceSelfProfile(deviceUnsigned),
         )))),
   };
-  const grantSignature = await signAdmin(
-    session.adminRootSeed,
-    canonicalDeviceGrant(grant),
-  );
+  // The founding grant and its hybrid companion (pq-suites.md §20.2) under one passkey prompt: a strict server takes
+  // this device's grant only with the admin root's hybrid half.
+  const { grantSignature, grantPq } = await (deps.signFoundingGrant || signFoundingGrant)(session.adminRootSeed, canonicalDeviceGrant(grant), signAdmin);
   const f = deps.fetch || fetch;
   const response = await f(`${controlApex()}/api/accounts`, {
     method: "POST",
@@ -264,7 +266,7 @@ export async function openAccount(username, deps) {
       aidPub: toHex(aid.publicKey),
       adminRootPub: adminRootPubHex,
       device: { deviceId, devicePubHex: grant.devicePubHex, platformClass: "web" },
-      grant: { ...grant, signatureHex: toHex(grantSignature) },
+      grant: { ...grant, signatureHex: toHex(grantSignature), ...(grantPq ? { pqSignature: grantPq } : {}) },
       accountProfile,
       deviceProfile,
     }),
@@ -277,6 +279,14 @@ export async function openAccount(username, deps) {
     throw new Error(`account bootstrap failed (${response.status}): ${await safeText(response)}`);
   }
   const created = await response.json().catch(() => ({}));
+
+  // The account key's hybrid binding (its ML-DSA half derived, pq-suites.md §25), so a server installed from this
+  // browser's recipe finds the owner's quantum-safe key before its first reboot (the installer waits 2 minutes for
+  // it). Not while a suggested name waits for "Choose your own account name": the binding names the account, and
+  // the rename binds it again under the chosen name. Best effort: the next unlock approval binds it too.
+  if (!nameChoicePendingFor(username)) {
+    await (deps.publishAccountIrkBinding || publishAccountIrkBinding)({ control: controlApex(), username, umkSeed: session.umk, fetchImpl: f }).catch(() => false);
+  }
 
   // Bind the identity locally: username persisted + a server-less
   // profile (the device key IS the binding — the claim above tied the
@@ -346,6 +356,15 @@ function pendingIdentityFor(username, irkPubHex, mint) {
 /** Forget every pending sign-up identity (tests). */
 export function resetPendingOpenAccountIdentities() {
   pendingIdentities.clear();
+}
+
+/** The founding grant's Ed25519 signature and, from a passkey-held admin root, its hybrid companion (one prompt). */
+async function signFoundingGrant(adminRoot, bytes, signAdmin) {
+  if (!isLockedKey(adminRoot)) return { grantSignature: await signAdmin(adminRoot, bytes), grantPq: null };
+  return withAdminRoot(adminRoot, async ({ edSeed, mldsaSeed }) => ({
+    grantSignature: await signAdmin(edSeed, bytes),
+    grantPq: mldsaSeed ? await hybridEnvelope(bytes, edSeed, mldsaSeed) : null,
+  }));
 }
 
 function canonicalDeviceGrant(grant) {

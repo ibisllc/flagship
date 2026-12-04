@@ -5,7 +5,7 @@
 // account (v2 unlock replies, v3 leases, the account key's binding). Vectors: test-vectors/account-irk-pq.
 
 import { hkdf32, irkSeedVersioned } from "../keystore.js";
-import { signPqKeyBinding } from "./pqSign.js";
+import { hybridPublicKey, hybridSign, signPqKeyBinding } from "./pqSign.js";
 
 export const INFO_ACCOUNT_IRK_MLDSA = "flagship/account-irk-mldsa/v1";
 
@@ -43,4 +43,43 @@ export async function publishAccountIrkBinding({ control, username, umkSeed, fet
   if (r.ok) return true;
   const body = await r.json().catch(() => ({}));
   return r.status === 409 && body?.error === "stale";
+}
+
+/**
+ * The account key's hybrid signer for a v2 unlock reply or a v3 lease, only when `.com` holds this derived key as the
+ * account key's binding (the box's /boot owner key comes from that binding): `{ publicKey, sign(purpose, payload),
+ * wipe() }`. With no binding on file this browser binds its derived key first (the first ML-DSA key per Ed25519 key
+ * wins). Null when another key is bound (one a phone made at random before 0.5): only that phone can answer until the
+ * account's next account key.
+ */
+export async function accountIrkOwnerSigner({ umkSeed, username, control, readFetch, fetchImpl = fetch, now = Date.now }) {
+  const u = String(username).toLowerCase();
+  const { edSeed, mldsaSeed } = await accountIrkSeeds(umkSeed);
+  const publicKey = await hybridPublicKey(edSeed, mldsaSeed);
+  const wipe = () => {
+    edSeed.fill(0);
+    mldsaSeed.fill(0);
+  };
+  const mine = Array.from(publicKey.subarray(32), (x) => x.toString(16).padStart(2, "0")).join("");
+  const bound = async () => {
+    const r = await readFetch(`${control}/api/accounts/${encodeURIComponent(u)}/pq-key-bindings`, { cache: "no-store" });
+    if (!r.ok) return undefined;
+    const w = (await r.json())?.accountIrk;
+    return w && typeof w.mldsaPubHex === "string" ? w.mldsaPubHex.toLowerCase() : null;
+  };
+  try {
+    let held = await bound();
+    if (held === null) {
+      await publishAccountIrkBinding({ control, username: u, umkSeed, fetchImpl, now }).catch(() => false);
+      held = await bound();
+    }
+    if (held !== mine) {
+      wipe();
+      return null;
+    }
+  } catch (e) {
+    wipe();
+    throw e;
+  }
+  return { publicKey, sign: (purpose, payload) => hybridSign(edSeed, mldsaSeed, purpose, payload), wipe };
 }

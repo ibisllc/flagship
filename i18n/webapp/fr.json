@@ -4395,5 +4395,7 @@
   "Pay the new price": "Payer le nouveau prix",
   "Pay the new price?": "Payer le nouveau prix ?",
   "{0}. Settings → Plan says what changes.": "{0}. Réglages → Forfait indique ce qui change.",
-  "Plan kept until {0}": "Forfait conservé jusqu’au {0}"
+  "Plan kept until {0}": "Forfait conservé jusqu’au {0}",
+  "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": "La moitié résistante au quantique de la clé de votre compte a été configurée sur un autre appareil. Approuvez ce serveur dans l'app Flagship de cet appareil.",
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": "Ce serveur n'a pas publié sa clé de déverrouillage résistante au quantique, il ne peut donc pas être déverrouillé en toute sécurité. Mettez le serveur à jour, puis approuvez-le à nouveau."
 }

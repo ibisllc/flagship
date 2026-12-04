@@ -17876,5 +17876,13 @@
   "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on. Each change asks for your passkey.": {
     "en": "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on. Each change asks for your passkey.",
     "ctx": "webapp/views/quantum-safety.js:32"
+  },
+  "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.": {
+    "en": "Your account key's quantum-resistant half was set up on another device. Approve this server in the Flagship app on that device.",
+    "ctx": "webapp/lib/bootApproval.js"
+  },
+  "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.": {
+    "en": "This server hasn't published its quantum-resistant unlock key, so it can't be unlocked safely. Update the server, then approve it again.",
+    "ctx": "webapp/lib/bootApproval.js"
   }
 }

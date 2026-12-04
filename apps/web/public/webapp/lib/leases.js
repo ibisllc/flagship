@@ -1,9 +1,9 @@
-// Auto-unlock leases, box-sealed (flagship/auto-unlock-lease/v2), as iOS and
-// Android deposit them (packages/protocol/src/phoneEndpoint.ts §4).
+// Auto-unlock leases (flagship/auto-unlock-lease/v2 outside, v3 inside), as iOS and Android deposit them
+// (packages/protocol/src/phoneEndpoint.ts §4, pq-suites.md §19.2).
 //
-// The browser opens the disk key `.com` holds sealed for this account's IRK,
-// re-seals it FOR the box's boot key (vouched for by the pinned STK; the STK
-// itself for a box without one), and signs a lease that pins that key. `.com` stores only the sealed blob (it never sees the
+// The browser opens the disk key `.com` holds for this account, hybrid-seals it to the box's lease key (its v2
+// boot material, vouched for by the pinned STK) with the account key's hybrid signature over the lease fields, and
+// signs the outer lease that pins the boot key. `.com` stores only the sealed blob (it never sees the
 // key) and releases it to the box on reboot; the box unseals it itself.
 //
 //   enableLongLived(serverFqdn)  — deposit a lease (7 days; renew by calling
@@ -21,8 +21,9 @@ import { importX25519Private } from "./x25519.js";
 import { ed25519PubToX25519 } from "./edToMont.js";
 import { accountReadFetch } from "./accountRead.js";
 import { requirePinnedBoxKey } from "./boxKeyPins.js";
-import { bootKeyFor } from "./bootKey.js";
-import { readDiskKey } from "./bootApproval.js";
+import { bootKeyFor, bootPqMaterial } from "./bootKey.js";
+import { ownerSignerFor, quantumSafeRefusal, readDiskKey } from "./bootApproval.js";
+import { sealLeaseV3 } from "./bootUnlockV2.js";
 import { cachedServingState, readSuspension, retryPendingLocks, servingLockLeaseExpiry } from "./bootSuspension.js";
 
 import { tr } from "./i18n.js";
@@ -112,21 +113,40 @@ export async function enableLongLived(serverFqdn, ttlMs = DEFAULT_LONG_TTL_MS, d
   // The box opens its lease before its disk is open, with its boot key; a box
   // without one (installed before boot keys) still holds its STK on /boot.
   const bootHex = await (deps.bootKey || bootKeyFor)(session.username, serverFqdn, { fetch: f, comBase, ...deps });
-  const stkPubHex = bootHex ?? pinnedStkHex;
 
-  // 2. The disk key from `.com`'s copy (hybrid, or a pre-0.5 copy moved on the way; pq-suites.md §24).
-  const luksKey = await readDiskKey(serverFqdn, { umk: session.umk, username: session.username, fetch: f, comBase });
+  // 2. Strict from genesis (0.5 gate B-1): only a v3 lease, sealed to the box's lease key (its v2 boot material,
+  // verified under the pinned STK) and signed by the account key's hybrid key. A box without either takes none.
+  if (!bootHex) throw quantumSafeRefusal("box-has-no-v2");
+  let material;
+  try {
+    material = await (deps.pqMaterial || bootPqMaterial)(serverFqdn, pinnedStkHex, bootHex, { fetch: f, comBase, ...deps });
+  } catch {
+    material = null;
+  }
+  if (!material) throw quantumSafeRefusal("box-has-no-v2");
+  const owner = await (deps.ownerSigner || ownerSignerFor)(session, { fetch: f, comBase, now: () => now });
+  if (!owner) throw quantumSafeRefusal("phone-cannot-sign-hybrid");
 
-  // 3. Re-seal it FOR the box, then sign the lease that pins the box.
-  const sealedKeyHex = bytesToHex(await (deps.sealForStk || sealForEd25519Pub)(luksKey, hexToBytes(stkPubHex)));
-  const lease = {
-    serverDomain: serverFqdn,
-    stkPub: stkPubHex,
-    leaseId: bytesToHex(randomBytes(16)),
-    sealedKey: sealedKeyHex,
-    issuedAt: now,
-    expiresAt: now + ttlMs,
-  };
+  let lease;
+  try {
+    // 3. The disk key from `.com`'s copy (hybrid, or a pre-0.5 copy moved on the way; pq-suites.md §24).
+    const luksKey = await readDiskKey(serverFqdn, { umk: session.umk, username: session.username, fetch: f, comBase });
+    const fields = { serverDomain: serverFqdn, bootPubHex: bootHex, leaseId: bytesToHex(randomBytes(16)), issuedAt: now, expiresAt: now + ttlMs };
+    const sealedKey = await sealLeaseV3({
+      lease: fields, leaseKemPublicKey: material.leaseKemPublicKey, diskKey: luksKey, ownerHybridPublicKey: owner.publicKey, sign: owner.sign,
+    });
+    luksKey.fill(0);
+    lease = {
+      serverDomain: serverFqdn,
+      stkPub: bootHex,
+      leaseId: fields.leaseId,
+      sealedKey: bytesToHex(sealedKey),
+      issuedAt: now,
+      expiresAt: now + ttlMs,
+    };
+  } finally {
+    owner.wipe();
+  }
   const sig = await sign(
     session.umk,
     canonicalLeaseV2Bytes({ ...lease, stkPubHex: lease.stkPub, sealedKeyHex: lease.sealedKey }),
