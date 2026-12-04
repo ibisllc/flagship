@@ -66,6 +66,12 @@ export interface VaultStorage {
 
   /** Record that `username` took month `month`'s included tokens; false when it already had. */
   markIncludedIssued(username: string, month: string, at: number): Promise<boolean>;
+  /**
+   * Claim month `month`'s included issue for exactly the blinded batch `batchDigest` (migration 0178): `first` when
+   * this call claimed it, `retry` when the same batch claimed it before (answer it again), `other` when a different
+   * batch did.
+   */
+  claimIncludedIssue(username: string, month: string, batchDigest: string, at: number): Promise<"first" | "retry" | "other">;
 }
 
 interface D1Like {
@@ -240,6 +246,18 @@ export class D1VaultStorage implements VaultStorage {
       await this.db.prepare("INSERT OR IGNORE INTO vault_included_issued (username, month, issued_at) VALUES (?1, ?2, ?3)").bind(username, month, at).run(),
     );
   }
+
+  async claimIncludedIssue(username: string, month: string, batchDigest: string, at: number) {
+    // The insert happens only for the first claim (the primary key); a later claim reads what the first one stored.
+    const ins = await this.db
+      .prepare("INSERT INTO vault_included_issued (username, month, issued_at, batch_digest) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(username, month) DO NOTHING RETURNING issued_at")
+      .bind(username, month, at, batchDigest)
+      .all<{ issued_at: number }>();
+    if ((ins.results ?? []).length > 0) return "first" as const;
+    const row = await this.db.prepare("SELECT batch_digest FROM vault_included_issued WHERE username = ?1 AND month = ?2").bind(username, month).first<{ batch_digest: string }>();
+    const d = row?.batch_digest ?? "";
+    return d !== "" && d === batchDigest ? ("retry" as const) : ("other" as const);
+  }
 }
 
 export class InMemoryVaultStorage implements VaultStorage {
@@ -335,8 +353,20 @@ export class InMemoryVaultStorage implements VaultStorage {
   }
   async markIncludedIssued(username: string, month: string) {
     const k = `${username}|${month}`;
-    if (this.issued.has(k)) return false;
+    if (this.issued.has(k) || this.batches.has(k)) return false;
     this.issued.add(k);
     return true;
+  }
+
+  readonly batches = new Map<string, string>();
+  async claimIncludedIssue(username: string, month: string, batchDigest: string) {
+    const k = `${username}|${month}`;
+    if (this.issued.has(k)) return "other" as const;
+    const d = this.batches.get(k);
+    if (d === undefined) {
+      this.batches.set(k, batchDigest);
+      return "first" as const;
+    }
+    return d === batchDigest ? ("retry" as const) : ("other" as const);
   }
 }

@@ -26,7 +26,10 @@ import {
   type PaymentsConfig,
   type Voucher,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, MeterStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage, VoucherSupplyStorage } from "@flagship/storage";
+import type { BlindVoucherStorage, MeterStorage, RightsPolicyStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage, VoucherSupplyStorage } from "@flagship/storage";
+import { sha256 } from "@noble/hashes/sha256";
+import { limitNumber, rightsPlanOfTier } from "@flagship/protocol";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
 import type { VoucherSigningKey } from "./blindVouchers.js";
 import { effectiveTierOf, meterRecord, PLAN_GRACE_MS } from "./meter.js";
@@ -374,6 +377,8 @@ export async function handleVaultIncludedIssue(
     readTokens: AccountReadTokenDeps;
     /** The supply ceiling: included-space keys count under their own purpose. */
     supply: VoucherSupplyStorage;
+    /** The feature-rights policy: `vault.included-blocks` for the account's plan; absent: the payment config's. */
+    rights?: RightsPolicyStorage;
     now?: () => number;
   },
   username: string,
@@ -386,23 +391,42 @@ export async function handleVaultIncludedIssue(
   if (!read.ok) return { ...read.response, headers: { ...ACCOUNT_READ_HEADERS, ...(read.response.headers ?? {}) } };
   if (!isObj(body) || typeof body.k !== "string" || !Array.isArray(body.blinded)) return refuse(400, "malformed");
   const tier = await effectiveTierOf(deps.tiers, u, now);
-  const plan: PaidPlan | null = planOfTier(tier);
-  const blocks = plan ? deps.config.vault.includedBlocks[plan] : 0;
+  // The blocks come from the rights policy active at this issue (the plan it resolves for the account), else the
+  // payment config. Only the count leaves here: the vault never learns the account.
+  let blocks: number;
+  if (deps.rights) {
+    const a = await activeRightsPolicy(deps.rights, now).catch(() => null);
+    if (!a?.ok) return { status: 503, body: { error: "rights-policy-unavailable", code: "rights-policy-unavailable" }, headers: NO_STORE };
+    blocks = Math.min(limitNumber(a.active.policy.plans[rightsPlanOfTier(tier)]["vault.included-blocks"]), deps.config.vault.maxBlocks);
+  } else {
+    const plan: PaidPlan | null = planOfTier(tier);
+    blocks = plan ? deps.config.vault.includedBlocks[plan] : 0;
+  }
   if (blocks <= 0) return refuse(409, "no-included-space");
   if (body.blinded.length !== blocks) return refuse(400, "wrong-amount", { units: blocks });
   const key = deps.includedKeys.find((k) => k.pub.keyId === body.k && (k.issueUntil === 0 || now < k.issueUntil));
   if (!key) return refuse(409, "no-key");
+  if (!body.blinded.every((b): b is string => typeof b === "string")) return refuse(400, "malformed");
+  const blinded = body.blinded as string[];
   const sigs: string[] = [];
-  for (const b of body.blinded) {
-    if (typeof b !== "string") return refuse(400, "malformed");
+  for (const b of blinded) {
     try {
       sigs.push(signBlindedVoucher(key.sk, b));
     } catch {
       return refuse(400, "malformed");
     }
   }
-  if (!(await deps.vaults.markIncludedIssued(u, monthOf(now), now))) return refuse(409, "already-issued");
-  if (!(await deps.supply.addSigned(key.pub.keyId, "vault-included", sigs.length))) return refuse(409, "no-key");
+  // A key recorded for another purpose never signs here; checked before the month is claimed so it can't strand it.
+  const rec = await deps.supply.get(key.pub.keyId);
+  if (rec && rec.purpose !== "vault-included") return refuse(409, "no-key");
+  // One batch a month, retry-safe: the same blinded batch after a lost reply gets the same signatures (blind RSA is
+  // deterministic) and counts once; a different batch is refused.
+  const digest = [...sha256(new TextEncoder().encode(`flagship/vault-included-batch/v1|${key.pub.keyId}|${blinded.join(",")}`))]
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+  const claim = await deps.vaults.claimIncludedIssue(u, monthOf(now), digest, now);
+  if (claim === "other") return refuse(409, "already-issued");
+  if (claim === "first" && !(await deps.supply.addSigned(key.pub.keyId, "vault-included", sigs.length))) return refuse(409, "no-key");
   return ok({ k: key.pub.keyId, sigs, blocks }, NO_STORE);
 }
 

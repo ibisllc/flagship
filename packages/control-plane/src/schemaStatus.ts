@@ -213,6 +213,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0176",
   // Durable voucher spending: the operation's stored reply and the tier row's last writer.
   "0177",
+  // Vault's included-space issue, retry-safe: the claimed batch's digest.
+  "0178",
 ];
 
 export interface SchemaStatusDeps {

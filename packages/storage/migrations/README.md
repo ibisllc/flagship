@@ -62,6 +62,7 @@ Bare `ALTER TABLE ... ADD COLUMN` (apply-once; re-run ⇒ `duplicate column name
 | `0165_admin_root_attestation.sql` | `usernames.admin_root_attestation_json` |
 | `0168_name_change_orders.sql` | `name_changes.request_json`, `name_changes.signature_hex` (the ALTERs are last; the CREATE INDEX above them re-runs cleanly) |
 | `0177_voucher_spend_ops.sql` | `tier_subscriptions.last_op` (the ALTER is last; the CREATEs above it re-run cleanly) |
+| `0178_vault_included_batch.sql` | `vault_included_issued.batch_digest` |
 
 Apply-once `RENAME COLUMN` (re-run ⇒ `no such column`):
 

@@ -2,7 +2,7 @@
 // object store, space in blocks bought with vouchers, the included-space tokens, and the lapse sweep.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PAYMENTS_CONFIG,
   VAULT_PAD_BYTES,
@@ -195,7 +195,12 @@ describe("vault", () => {
     expect((await issue(1)).body).toMatchObject({ code: "wrong-amount" });
     const r = await issue(4);
     expect(r.status).toBe(200);
-    expect((await issue(4)).body).toMatchObject({ code: "already-issued" });
+    // A lost reply: the identical batch again gets the same signatures and counts once; another batch is refused.
+    expect(await issue(4)).toEqual(r);
+    const other = Array.from({ length: 4 }, () => newVoucherRequest(included[0]!.pub).blinded);
+    expect(
+      (await handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, supply, now: () => w.clock.now }, "alice", null, { k: included[0]!.pub.keyId, blinded: other })).body,
+    ).toMatchObject({ code: "already-issued" });
     const tokens = reqs.map((x, i) => finalizeVoucher(included[0]!.pub, x.pending, (r.body as { sigs: string[] }).sigs[i]!));
     const red = await handleVoucherRedeem(
       { keys, config: cfg, store, tiers: w.tiers, usernames: { get: async () => undefined }, meter: w.meter, vault: { vaults: w.vaults, config: cfg, voucherKeys: [], includedKeys: included, store }, now: () => w.clock.now },
@@ -207,6 +212,26 @@ describe("vault", () => {
     await w.tiers.put({ username: "bob", tier: "free" } as never);
     const free = await handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, supply, now: () => w.clock.now }, "bob", null, { k: included[0]!.pub.keyId, blinded: [] });
     expect(free.body).toMatchObject({ code: "no-included-space" });
+  });
+
+  it("resolves the included blocks from the rights policy active at the issue; unreadable policy issues nothing", async () => {
+    const { InMemoryRightsPolicyStorage } = await import("@flagship/storage");
+    const { SEED_RIGHTS_POLICY, rightsPolicyDigest, rightsPolicyText } = await import("@flagship/protocol");
+    const { publishRightsPolicy } = await import("../src/index.js");
+    const w = world();
+    await w.tiers.put({ username: "alice", tier: "hobby", currentPeriodEnd: T0 + 30 * DAY } as never);
+    const rights = new InMemoryRightsPolicyStorage({ policyJson: rightsPolicyText(SEED_RIGHTS_POLICY), digest: rightsPolicyDigest(SEED_RIGHTS_POLICY), activatesAt: 0, publishedAt: 0, publishedBy: "seed", note: "", reactivates: null });
+    const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
+    p.plans.pro["vault.included-blocks"] = 2;
+    await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops" }, w.clock.now);
+    const readTokens = { demoUsers: { get: async () => ({ username: "alice", createdAt: 1 }) }, usernames: { get: async () => ({ username: "alice", claimedAt: 0, isDemo: true }) } } as never;
+    const supply = new InMemoryVoucherSupplyStorage();
+    const deps = { vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: keys, readTokens, supply, rights, now: () => w.clock.now };
+    const blinded = (n: number) => Array.from({ length: n }, () => newVoucherRequest(keys[0]!.pub).blinded);
+    expect((await handleVaultIncludedIssue(deps, "alice", null, { k: keys[0]!.pub.keyId, blinded: blinded(1) })).body).toMatchObject({ code: "wrong-amount", units: 2 });
+    vi.spyOn(rights, "active").mockRejectedValueOnce(new Error("d1 down"));
+    expect((await handleVaultIncludedIssue(deps, "alice", null, { k: keys[0]!.pub.keyId, blinded: blinded(2) })).body).toMatchObject({ code: "rights-policy-unavailable" });
+    expect((await handleVaultIncludedIssue(deps, "alice", null, { k: keys[0]!.pub.keyId, blinded: blinded(2) })).body).toMatchObject({ blocks: 2 });
   });
 
   it("goes read-only past the grace, held at 30 days, and deletes every copy at 60", async () => {

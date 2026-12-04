@@ -224,6 +224,44 @@ Grace: personal plans keep their tier 72 h past `currentPeriodEnd` at `.com` (`P
 but the box's `PlanCheck.tier()` compared the raw `paidUntil`: the signed rights carry one `graceUntil`. Prices and
 spending rules stay in `PAYMENTS_CONFIG` (§11 of the runbook keeps them apart from rights).
 
+### Client contract for the rights UI (0.5 runbook §11 B6; server side built 2026-12-04)
+
+What the iOS, Android and webapp job builds against. The server side is on `release/0.5`; nothing here is in a
+client yet. Every user-visible sentence goes through `i18n/<surface>/*.json` (owner rule); the codes are not strings.
+
+**Routes**
+
+| Route | Auth | Answer |
+|---|---|---|
+| `GET /api/rights/policy` | none | `{ revision, digest, activatesAt, policy: { v: 1, plans: { free, pro, "pro-max", business } } }`; 503 `rights-policy-unavailable`. Describe each plan from this (not from hard-coded text: Free's 25 GB is `plans.free["egress.monthly-bytes"]`). Unsigned: display only. |
+| `GET /api/users/<u>/feature-rights` | account read token (`authorization: Bearer`) | The signed `FeatureRights` document (featureRightsDocument.ts) with `audience` = the token's signer (`d:<deviceId>`, `irk`, `demo`). 503 `rights-issuer-unavailable` / `rights-policy-unavailable`; 401 as every read. |
+| `GET /api/orgs/<id>/feature-rights` | org read token | The org's document (`plan` `business` or `business-lapsed`, `org.seats`, audience `o:<seatId>` or `s:<box>`). |
+| `POST /api/vouchers/redeem` (account form) | none, or body `auth` | New body fields, all optional for old wallets: `op` (32 lowercase hex, random per spend, reused on retry), `quote` (`{ unitMs, maxPaidUntil }` for a plan, `{ blockGb, blockUnits }` for overage: the numbers the wallet showed), `auth` (an account read token, required when the spend converts the account's running plan to another plan). |
+| `POST /api/accounts/<u>/vault-included` (Vault included issue) | account read token (a key holder) | Unchanged shape; `blocks` now comes from `vault.included-blocks`; the identical blinded batch after a lost reply returns the same `sigs`. |
+
+**Showing rights.** Verify the document as the box does (`verifyFeatureRights`: CA lease chain, `caPq` statement under
+the pinned ca-track key, hybrid signature, subject, time; vectors `test-vectors/feature-rights`, `ca-key-pq`), then
+show `rights` (known capability ids only), `plan`, `paidThrough` and `graceUntil` ("paid until", "kept until" during the
+grace), and `expiresAt` only as freshness. Refresh after a spend, at app start and when an answer says a right was
+refused. Offline: show the held document until `expiresAt`, then "can't check your plan right now"; never show Free
+for an unknown state. Unknown capability ids: ignore.
+
+**Refusal codes to map to sentences** (new): `quote-changed` (price changed: show the new `unitMs` / `blockGb` and ask
+again), `over-spending-cap`, `conversion-needs-account` (switching plans needs this account's device), `op-mismatch`,
+`spend-busy` (try again), `voucher-key-exhausted` (existing), `rights-policy-unavailable`, `rights-issuer-unavailable`,
+`crown-issuer-unavailable`, `sync-plan-limit` (`limit`, `syncing`: "Live sync for another app isn't part of this
+plan"), `org-plan-right`. The box's sync refusal sentence ("Live sync is part of Pro (one app) and Pro Max (every
+app)") must become plan-neutral ("Live sync for another app isn't part of your plan") since the policy can change.
+
+**Strings needed** (all surfaces, 7 languages): plan cards from the policy ("{n} GB a month", "{n} apps with live
+sync" / "Every app", "{n} custom domains" / "Unlimited custom domains", "{n} people to share with", "{n} GB of Vault
+included"), "Paid until {date}", "Kept until {date}", "Checking your plan…", "Can't check your plan right now", the
+refusal sentences above, and "The price changed: {new}. Pay this instead?".
+
+**Parity.** Rows to add: `feature-rights-display`, `voucher-spend-op` (op + quote + auth), `rights-refusals`. The
+Swift, Kotlin and webapp readers of `feature-rights` and `ca-key-pq` vectors are allowlisted until then
+(`parity/allowlist.json`). Bump the web shell (next: v303 per the runbook) and sign it at release.
+
 Status: **design 2026-11-13; payments steps 1-3 built 2026-11-17** on
 `0.4/payments` (voucher core, phone-held wallet with trickle spending, Plan
 screens); steps 4 and 5 (the Stripe web shop, App Store and Play in-app

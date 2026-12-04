@@ -21,7 +21,7 @@ import {
   type VaultRedeemDeps,
   type VoucherSigningKey,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1MeterStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1MeterStorage, D1RightsPolicyStorage, D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
 import type { PaymentsConfig } from "@flagship/protocol";
 
 type Db = ConstructorParameters<typeof D1Storage>[0];
@@ -98,7 +98,7 @@ export async function handleVaultRoute(
   if (VAULT_PATHS.request.test(path)) return handleVaultRequest(d, body);
   const m = VAULT_PATHS.included.exec(path)!;
   return handleVaultIncludedIssue(
-    { vaults: d.vaults, tiers: d.tiers, config, includedKeys: vaultIncludedKeys(env), readTokens, supply: new D1VoucherSupplyStorage(db!) },
+    { vaults: d.vaults, tiers: d.tiers, config, includedKeys: vaultIncludedKeys(env), readTokens, supply: new D1VoucherSupplyStorage(db!), rights: new D1RightsPolicyStorage(db!) },
     decodeURIComponent(m[1]!),
     request.headers.get("authorization"),
     body,
