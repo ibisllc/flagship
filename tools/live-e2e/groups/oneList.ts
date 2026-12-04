@@ -48,7 +48,9 @@ export const oneList: Group = {
     const slug = "onelist";
     const serviceRef = `${A.username}--${slug}`;
     const household = deriveHouseholdKey({ seed: A.keys.umk });
-    const friend = deriveAppAccountId({ seed: new Uint8Array(32).fill(0xd4) }, serviceRef);
+    // The friend's per-app key is per account zone too (keys.ts deriveAppAccountId), as in the invites group.
+    const accountZone = b1.fqdn.slice(b1.fqdn.indexOf(".") + 1);
+    const friend = deriveAppAccountId({ seed: new Uint8Array(32).fill(0xd4) }, accountZone, serviceRef);
     const [s1, s2] = [await pair(A, b1), await pair(A, b2)];
 
     const mode = async (b: Box) => {
