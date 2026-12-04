@@ -325,9 +325,14 @@ export async function checkCommunityRelay(
   }
   try {
     const answer = decodeBhttpResponse(decapsulateOhttpResponse(context, new Uint8Array(await res.arrayBuffer())));
-    const j = JSON.parse(new TextDecoder().decode(answer.body)) as { ok?: boolean; n?: string; leak?: boolean };
+    const j = JSON.parse(new TextDecoder().decode(answer.body)) as { ok?: boolean; n?: string; leak?: boolean; leakDetails?: string };
     if (answer.status !== 200 || j.ok !== true || j.n !== nonce) return withPlace({ ok: false, detail: "forward-wrong-answer" });
-    if (j.leak === true) return withPlace({ ok: false, detail: "leaks-headers" });
+    if (j.leak === true) {
+      const details = deps.apex === "gym.flagshipserver.com" && typeof j.leakDetails === "string" &&
+        /^(canary|forwarded|real-ip|forwarded-chain)(,(canary|forwarded|real-ip|forwarded-chain))*$/.test(j.leakDetails)
+        ? `:${j.leakDetails}` : "";
+      return withPlace({ ok: false, detail: `leaks-headers${details}` });
+    }
   } catch {
     return withPlace({ ok: false, detail: "forward-bad-response" });
   }

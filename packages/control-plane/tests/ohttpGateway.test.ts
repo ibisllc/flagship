@@ -12,6 +12,7 @@ import {
 import { InMemoryRelayHealthStorage } from "@flagship/storage";
 import {
   handleOhttpGateway,
+  OHTTP_GYM_LEAK_DETAILS_HEADER,
   isOhttpTargetAllowed,
   ohttpGatewayKeysFromEnv,
   ohttpKeysResponse,
@@ -108,6 +109,29 @@ describe("the OHTTP gateway", () => {
     expect(inner.headers.get("cf-connecting-ip")).toBeNull();
     expect(inner.headers.get(RELAY_FALLBACK_HEADER)).toBeNull();
     expect(inner.headers.get("x-test")).toBe("ok");
+  });
+
+  it("reports only gym probe header categories and strips spoofed details", async () => {
+    for (const apex of ["gym.flagshipserver.com", APEX]) {
+      let details: string | null = null;
+      const fetch = async (_url: string, init: { method: string; headers: Record<string, string>; body?: Uint8Array }) =>
+        handleOhttpGateway(
+          new Request(`https://${apex}/api/ohttp/gateway`, {
+            method: "POST",
+            headers: { ...init.headers, "x-real-ip": "198.51.100.1", "x-forwarded-for": "192.0.2.1, 192.0.2.2" },
+            body: init.body,
+          }),
+          { keys, apexHost: apex, bootHost: `boot.${apex}`, dispatch: async (req) => {
+            details = req.headers.get(OHTTP_GYM_LEAK_DETAILS_HEADER);
+            return new Response("{}", { status: 200 });
+          } },
+        );
+      await sendPrivately(
+        { url: `https://${apex}/api/ohttp/probe?n=${"a".repeat(32)}`, method: "GET", headers: [[OHTTP_GYM_LEAK_DETAILS_HEADER, "spoofed"]] },
+        { relay, fetch, fallbackDirect: false },
+      );
+      expect(details).toBe(apex.startsWith("gym.") ? "real-ip,forwarded-chain" : null);
+    }
   });
 
   it("answers plain errors to garbage, the wrong media type and unknown keys", async () => {

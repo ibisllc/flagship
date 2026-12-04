@@ -13,6 +13,7 @@ import { ipPrefixOf, cymruQueryName, asnFromCymruTxt, selectCommunityList, commu
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { route, type RouteEnv } from "../src/route.js";
 import { runOhttpCommunityCron } from "../src/ohttpCommunity.js";
+import { tryOhttp } from "../src/ohttpRoutes.js";
 import { memoryRateLimits } from "./rateLimitFakes.js";
 
 const KEYS = `1:${"42".repeat(32)}`;
@@ -131,6 +132,22 @@ describe("community relay registration", () => {
       codes.push(res.status);
     }
     expect(codes).toEqual([201, 201, 429]);
+  });
+});
+
+describe("gym OHTTP probe diagnostics", () => {
+  it("returns category names only on the gym apex", async () => {
+    for (const apex of ["gym.flagshipserver.com", "flagshipserver.com"]) {
+      const url = new URL(`https://${apex}/api/ohttp/probe?n=${"a".repeat(32)}`);
+      const request = new Request(url, { headers: {
+        "x-flagship-ohttp-outer-leak": "1",
+        "x-flagship-ohttp-gym-leak-details": "real-ip,forwarded-chain",
+      } });
+      const response = await tryOhttp(request, url, makeEnv(), { apex, boot: `boot.${apex}` }, async () => new Response());
+      const result = await response!.json() as Record<string, unknown>;
+      expect(result.leak).toBe(true);
+      expect(result.leakDetails).toBe(apex.startsWith("gym.") ? "real-ip,forwarded-chain" : undefined);
+    }
   });
 });
 

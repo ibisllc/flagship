@@ -31,6 +31,7 @@ const MAX_ENCAPSULATED = 64 * 1024;
  * The probe echoes it, so `.com`'s community relay check sees a relay that leaks (docs "Community relays" 2).
  */
 export const OHTTP_OUTER_LEAK_HEADER = "x-flagship-ohttp-outer-leak";
+export const OHTTP_GYM_LEAK_DETAILS_HEADER = "x-flagship-ohttp-gym-leak-details";
 
 /** Did the relay pass on what its caller sent? Cloudflare adds one `x-forwarded-for` entry itself. */
 export function relayLeaksCallerHeaders(h: Headers): boolean {
@@ -92,7 +93,7 @@ export function isOhttpTargetAllowed(method: string, authority: string, path: st
 /** Headers a client may not set on the inner request (hop-by-hop, ours, Cloudflare's). */
 function innerHeaderAllowed(name: string): boolean {
   const n = name.toLowerCase();
-  if (["host", "connection", "content-length", "transfer-encoding", "upgrade", "x-flagship-relay-fallback", "x-flagship-effective-host", OHTTP_OUTER_LEAK_HEADER, OHTTP_RELAY_CANARY_HEADER].includes(n)) return false;
+  if (["host", "connection", "content-length", "transfer-encoding", "upgrade", "x-flagship-relay-fallback", "x-flagship-effective-host", OHTTP_OUTER_LEAK_HEADER, OHTTP_GYM_LEAK_DETAILS_HEADER, OHTTP_RELAY_CANARY_HEADER].includes(n)) return false;
   if (n.startsWith("cf-") || n.startsWith("x-forwarded") || n === "forwarded" || n === "x-real-ip" || n === "true-client-ip") return false;
   return true;
 }
@@ -159,6 +160,15 @@ export async function handleOhttpGateway(request: Request, deps: OhttpGatewayDep
   const headers = new Headers();
   for (const [n, v] of inner.headers) if (innerHeaderAllowed(n)) headers.append(n, v);
   if (relayLeaksCallerHeaders(request.headers)) headers.set(OHTTP_OUTER_LEAK_HEADER, "1");
+  if (deps.apexHost === "gym.flagshipserver.com" && inner.path.startsWith(OHTTP_PROBE_PATH + "?")) {
+    const present = [
+      request.headers.has(OHTTP_RELAY_CANARY_HEADER) && "canary",
+      request.headers.has("forwarded") && "forwarded",
+      request.headers.has("x-real-ip") && "real-ip",
+      (request.headers.get("x-forwarded-for") ?? "").includes(",") && "forwarded-chain",
+    ].filter(Boolean);
+    if (present.length) headers.set(OHTTP_GYM_LEAK_DETAILS_HEADER, present.join(","));
+  }
   const req = new Request(`https://${inner.authority.toLowerCase()}${inner.path}`, {
     method,
     headers,

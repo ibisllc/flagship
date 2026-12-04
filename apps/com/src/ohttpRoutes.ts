@@ -7,6 +7,7 @@
 import {
   handleOhttpGateway,
   OHTTP_OUTER_LEAK_HEADER,
+  OHTTP_GYM_LEAK_DETAILS_HEADER,
   ohttpGatewayKeysFromEnv,
   ohttpKeysResponse,
   OHTTP_GATEWAY_PATH,
@@ -116,7 +117,10 @@ export async function tryOhttp(
   if (url.pathname === OHTTP_PROBE_PATH && request.method === "GET") {
     // A community relay check (ohttpCommunity.ts) sends a nonce and reads whether the relay passed on caller headers.
     const n = url.searchParams.get("n");
-    const probe = n && /^[0-9a-f]{32}$/.test(n) ? { ok: true, n, leak: request.headers.get(OHTTP_OUTER_LEAK_HEADER) === "1" } : { ok: true };
+    const details = hosts.apex === "gym.flagshipserver.com" ? request.headers.get(OHTTP_GYM_LEAK_DETAILS_HEADER) : null;
+    const probe = n && /^[0-9a-f]{32}$/.test(n)
+      ? { ok: true, n, leak: request.headers.get(OHTTP_OUTER_LEAK_HEADER) === "1", ...(details ? { leakDetails: details } : {}) }
+      : { ok: true };
     return new Response(JSON.stringify(probe), {
       status: 200,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
