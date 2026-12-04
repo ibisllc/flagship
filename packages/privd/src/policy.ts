@@ -220,7 +220,17 @@ function validateNetworkCreate(a: readonly string[]): void {
  * `docker exec` only into the box's own data services, only a dump/restore/query tool, never as root and
  * never privileged: what the daemon's backups and app copies run there.
  */
+const SYNC_HBA_SCRIPT = 'f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i \'/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d\' "$f" && printf \'%s\\n\' \'# flagship-app-sync begin\' "$@" \'# flagship-app-sync end\' >> "$f"';
+const SYNC_HBA_LINE = /^host replication flagship_repl_[0-9a-f]{16} all scram-sha-256$/;
+
+function isSyncHbaExec(a: readonly string[]): boolean {
+  return a.length >= 6 && a[0] === "exec" && DEDICATED_PG_CONTAINER.test(a[1] ?? "") &&
+    a[2] === "sh" && a[3] === "-c" && a[4] === SYNC_HBA_SCRIPT && a[5] === "flagship-sync-hba" &&
+    a.slice(6).every((line) => SYNC_HBA_LINE.test(line));
+}
+
 function validateDockerExec(a: readonly string[]): void {
+  if (isSyncHbaExec(a)) return;
   let i = 1;
   while (i < a.length && a[i]!.startsWith("-")) {
     const f = a[i]!;

@@ -548,6 +548,15 @@ for (const bad of [
 add("setup", { step: "boot-chain" });
 for (const bad of [{ step: "boot-chain", from: "/var/flagship/flagship-unseal" }, { step: "boot-chain", kernel: "6.12.0" }, { step: "boot-chain-confirm" }, { step: "Boot-Chain" }, { step: "boot-chain\u0000" }, { step: ["boot-chain"] }]) add("setup", bad);
 
+const syncHbaScript = 'f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i \'/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d\' "$f" && printf \'%s\\n\' \'# flagship-app-sync begin\' "$@" \'# flagship-app-sync end\' >> "$f"';
+const syncHbaBase = ["exec", `flagship-pgd-${"a".repeat(24)}`, "sh", "-c", syncHbaScript, "flagship-sync-hba"];
+docker(...syncHbaBase);
+docker(...syncHbaBase, "host replication flagship_repl_0123456789abcdef all scram-sha-256");
+docker(...syncHbaBase, "host replication postgres all scram-sha-256");
+docker(...syncHbaBase, "host replication flagship_repl_0123456789abcdef all scram-sha-256; id");
+docker(...syncHbaBase.map((x) => x.replace("sed -i", "sed -i; id")));
+docker(...syncHbaBase.map((x) => x.replace("flagship-pgd-", "other-")));
+
 /** Every docker and docker.file case again, under Podman. */
 export const CORPUS: CorpusCase[] = [
   ...cases,

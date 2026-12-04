@@ -155,12 +155,8 @@ export function createPgSyncOps(d: PgSyncDeps) {
       await psql(d, key, adminPassword, dropStandbysSql(grants.map((g) => g.role), grants.map((g) => g.slot)));
       const lines = grants.map((g) => hbaLine(g.role));
       // Rewrite the managed block of pg_hba.conf (between markers), then reload.
-      const script = [
-        'f="$PGDATA/pg_hba.conf"',
-        "sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\"",
-        `printf '%s\\n' '# flagship-app-sync begin' ${lines.map((l) => `'${l}'`).join(" ")} '# flagship-app-sync end' >> "$f"`,
-      ].join(" && ");
-      await d.cmd.run("docker", ["exec", "-e", `PGDATA=${PGDATA}`, dedicatedContainer(key), "sh", "-c", script]);
+      const script = 'f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i \'/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d\' "$f" && printf \'%s\\n\' \'# flagship-app-sync begin\' "$@" \'# flagship-app-sync end\' >> "$f"';
+      await d.cmd.run("docker", ["exec", dedicatedContainer(key), "sh", "-c", script, "flagship-sync-hba", ...lines]);
       await psql(d, key, adminPassword, ["SELECT pg_reload_conf()"]);
     },
 

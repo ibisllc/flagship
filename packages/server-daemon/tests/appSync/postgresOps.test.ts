@@ -4,20 +4,23 @@ import { createPgSyncOps, adoptLocalNamesSql, dropStandbysSql, hbaLine, parsePai
 
 const pw = "A".repeat(24);
 describe("app sync SQL builders", () => {
-  it("allows primary setup SQL commands through the broker's Docker policy", async () => {
+  it("allows primary setup through the broker's Docker policy", async () => {
     const commands: string[][] = [];
     const ops = createPgSyncOps({
       network: "flagship-apps",
       cmd: {
         run: async (_program, args) => {
-          if (args.includes("sh")) throw new Error("reached HBA update");
           dockerExec({ argv: args });
           commands.push(args);
         },
       },
     });
-    await expect(ops.preparePrimary("a".repeat(24), pw, [], 128)).rejects.toThrow("reached HBA update");
+    await ops.preparePrimary("a".repeat(24), pw, [{ role: "flagship_repl_0123456789abcdef", slot: "flagship_slot_0123456789abcdef", password: pw }], 128);
     expect(commands.some((args) => args.includes("--set=ON_ERROR_STOP=1"))).toBe(true);
+    const shell = commands.find((args) => args.includes("flagship-sync-hba"))!;
+    expect(() => dockerExec({ argv: [...shell, "host replication postgres all scram-sha-256"] })).toThrow();
+    expect(() => dockerExec({ argv: shell.map((arg) => arg === "-c" ? "-cx" : arg) })).toThrow();
+    expect(() => dockerExec({ argv: shell.map((arg) => arg.replace("sed -i", "sed -i; id")) })).toThrow();
   });
 
   it("builds a standby's grant", () => {

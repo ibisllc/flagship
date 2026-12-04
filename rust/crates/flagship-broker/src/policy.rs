@@ -540,7 +540,24 @@ fn exec_env_ok(s: &str) -> bool {
     }
 }
 
+const SYNC_HBA_SCRIPT: &str = r#"f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' "$f" && printf '%s\n' '# flagship-app-sync begin' "$@" '# flagship-app-sync end' >> "$f""#;
+
+fn is_sync_hba_exec(a: &[String]) -> bool {
+    static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^host replication flagship_repl_[0-9a-f]{16} all scram-sha-256$").unwrap());
+    a.len() >= 6
+        && at(a, 0) == "exec"
+        && DEDICATED_PG_CONTAINER.is_match(at(a, 1))
+        && at(a, 2) == "sh"
+        && at(a, 3) == "-c"
+        && at(a, 4) == SYNC_HBA_SCRIPT
+        && at(a, 5) == "flagship-sync-hba"
+        && a[6..].iter().all(|line| LINE.is_match(line))
+}
+
 fn validate_docker_exec(a: &[String]) -> Result<(), PrivdError> {
+    if is_sync_hba_exec(a) {
+        return Ok(());
+    }
     let mut i = 1usize;
     while i < a.len() && at(a, i).starts_with('-') {
         let f = at(a, i);

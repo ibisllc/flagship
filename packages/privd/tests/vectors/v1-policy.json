@@ -18308,6 +18308,144 @@
    }
   },
   {
+   "name": "docker-747",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "expect": {
+    "ok": true,
+    "exec": {
+     "file": "/usr/bin/docker",
+     "args": [
+      "exec",
+      "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+      "sh",
+      "-c",
+      "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+      "flagship-sync-hba"
+     ],
+     "timeoutMs": 300000
+    }
+   }
+  },
+  {
+   "name": "docker-748",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication flagship_repl_0123456789abcdef all scram-sha-256"
+    ]
+   },
+   "expect": {
+    "ok": true,
+    "exec": {
+     "file": "/usr/bin/docker",
+     "args": [
+      "exec",
+      "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+      "sh",
+      "-c",
+      "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+      "flagship-sync-hba",
+      "host replication flagship_repl_0123456789abcdef all scram-sha-256"
+     ],
+     "timeoutMs": 300000
+    }
+   }
+  },
+  {
+   "name": "docker-749",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication postgres all scram-sha-256"
+    ]
+   },
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-750",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication flagship_repl_0123456789abcdef all scram-sha-256; id"
+    ]
+   },
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-751",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i; id '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-752",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "other-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec reaches only the box's data services"
+   }
+  },
+  {
    "name": "docker-14-podman",
    "op": "docker",
    "args": {
@@ -30795,6 +30933,150 @@
     "ok": false,
     "code": "forbidden",
     "message": "a GPU container gets only the devices its allocation holds"
+   }
+  },
+  {
+   "name": "docker-747-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": true,
+    "exec": {
+     "file": "/usr/bin/podman",
+     "args": [
+      "exec",
+      "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+      "sh",
+      "-c",
+      "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+      "flagship-sync-hba"
+     ],
+     "timeoutMs": 300000
+    }
+   }
+  },
+  {
+   "name": "docker-748-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication flagship_repl_0123456789abcdef all scram-sha-256"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": true,
+    "exec": {
+     "file": "/usr/bin/podman",
+     "args": [
+      "exec",
+      "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+      "sh",
+      "-c",
+      "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+      "flagship-sync-hba",
+      "host replication flagship_repl_0123456789abcdef all scram-sha-256"
+     ],
+     "timeoutMs": 300000
+    }
+   }
+  },
+  {
+   "name": "docker-749-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication postgres all scram-sha-256"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-750-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba",
+     "host replication flagship_repl_0123456789abcdef all scram-sha-256; id"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-751-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "flagship-pgd-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i; id '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec may not run sh"
+   }
+  },
+  {
+   "name": "docker-752-podman",
+   "op": "docker",
+   "args": {
+    "argv": [
+     "exec",
+     "other-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "sh",
+     "-c",
+     "f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' \"$f\" && printf '%s\\n' '# flagship-app-sync begin' \"$@\" '# flagship-app-sync end' >> \"$f\"",
+     "flagship-sync-hba"
+    ]
+   },
+   "engine": "podman",
+   "expect": {
+    "ok": false,
+    "code": "forbidden",
+    "message": "exec reaches only the box's data services"
    }
   }
  ]
