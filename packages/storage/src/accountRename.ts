@@ -87,6 +87,9 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   ["server_shares", "owner_username"],
   ["box_proxy_lane", "username"],
   ["service_aliases", "username"],
+  // Live sync's write lease moves with the account (its holder with the server, below), so the term keeps climbing
+  // under the new name: a box that holds a higher term refuses a lower one, so a restarted term would stall sync.
+  ["app_sync_crowns", "username"],
 
   // The voi.ci page moves under its pageId (the R2 index at the old name is deleted after the rename); its signed index
   // names the account, so the renaming device publishes it again, one seq up, under the new name. The sealed Messages
@@ -186,6 +189,7 @@ export const RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: strin
   ["boot_suspensions", "server_domain"],
   ["watch_boot_keys", "server_domain"],
   ["box_proxy_lane", "server_domain"],
+  ["app_sync_crowns", "holder"],
   ["custom_domain_orders", "pod_canonical"],
   ["server_evictions", "pod_canonical"],
   // An earlier rename's alias follows the server to its newest name.

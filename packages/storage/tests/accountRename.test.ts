@@ -146,6 +146,23 @@ describe("account rename — server names", () => {
     ]);
   });
 
+  it("moves an app's sync crown with its term, and its holder to the server's new name", async () => {
+    db = createSqliteD1();
+    seed(db, "fresh-poppy");
+    seedServers(db);
+    db.raw.exec(`
+      INSERT INTO app_sync_crowns (username, service_id, term, holder, granted_at, confirmed_at)
+        VALUES ('fresh-poppy', 'notes', 4, 'home.fresh-poppy.flagship.services', 1, 2);
+      INSERT INTO app_sync_crowns (username, service_id, term, holder, granted_at, confirmed_at)
+        VALUES ('acme', 'notes', 9, 'home.acme.flagship.services', 1, 2);
+    `);
+    const s = new D1NameChangeStorage(db);
+    expect(await s.renameAccount({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", at: 9 })).toEqual({ ok: true });
+    expect(db.raw.prepare("SELECT username, service_id, term, holder FROM app_sync_crowns").all()).toEqual([
+      { username: "acme", service_id: "notes", term: 4, holder: "home.acme.flagship.services" },
+    ]);
+  });
+
   it("follows a second rename in the alias, and drops the alias of a name the server is back at", async () => {
     db = createSqliteD1();
     seed(db, "fresh-poppy");
