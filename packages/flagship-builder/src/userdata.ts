@@ -1432,7 +1432,7 @@ rm -f /run/boot-key-binding.json
 # D2. Strict from genesis (0.5 PQ gate B-1, server-daemon installPq.ts): the first unlock happens before the
 #     daemon ever runs, so what a phone needs for a quantum-safe (v2) answer is made now: the STK's hybrid
 #     binding and the boot key's v2 material on .com, the boot key's ML-DSA half, the lease key, the owner's
-#     hybrid key and "strict" on /boot. It waits (up to 20 min) for the account key's hybrid binding; without
+#     hybrid key and "strict" on /boot. It waits (up to 2 min) for the account key's hybrid binding; without
 #     one the box installs with a classical first unlock. Any refusal aborts here, recoverably.
 if ! flagship-tsx scripts/install-helper.ts provision-pq "\${ID_ARGS[@]}" \\
     --server-domain "$SERVER_DOMAIN" --username "$USERNAME" --irk-pub "$USER_PUB_HEX" \\

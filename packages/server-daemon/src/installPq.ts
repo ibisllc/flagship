@@ -15,7 +15,8 @@
  *      boot chain is not the installed one, so a TPM seal made now would never open; the daemon reseals to the TPM
  *      after the first approved boot.
  *   4. The owner's hybrid key: the account key's `account-irk` binding from `.com`, verified under the account key the
- *      recipe names, written to /boot. Waits for it (the creating phone binds it in the background at create).
+ *      recipe names, written to /boot. Waits up to 2 minutes for it (the creating phone binds it in the background at
+ *      create).
  *   5. `strict` on /boot, written only beside the owner's key (bootPq.ts `syncBootUnlockFiles`).
  *
  * When the account key has no hybrid binding by the deadline (an account created on the webapp, which holds no
@@ -77,7 +78,11 @@ export interface InstallPqArgs {
   mldsaPubHex: string;
   controlPlaneBaseUrl: string;
   paths: BootPqPaths;
-  /** How long to wait for the account key's hybrid binding (default 20 min, like the receive key's wait). */
+  /**
+   * How long to wait for the account key's hybrid binding (default 2 min): the creating phone binds it in the
+   * background at create, long before a box installs; an account made on the webapp never has one yet, and its
+   * owner should not wait 20 minutes for nothing.
+   */
   ownerWaitMs?: number;
   pollMs?: number;
   fetch?: typeof fetch;
@@ -142,7 +147,7 @@ export async function provisionInstallPq(a: InstallPqArgs): Promise<InstallPqRes
     ...(a.fetch ? { fetch: a.fetch } : {}),
   });
   log(`[install-pq] boot v2 material: ${bootPq}`);
-  const deadline = now() + (a.ownerWaitMs ?? 20 * 60_000);
+  const deadline = now() + (a.ownerWaitMs ?? 2 * 60_000);
   let owner: Uint8Array | null = null;
   for (;;) {
     owner = await fetchOwnerHybridKey(a);
