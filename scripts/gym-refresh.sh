@@ -124,12 +124,28 @@ phase "1/6 gym branch rebased on $BASE ($WT)"
 if [ "$DRY" = "1" ]; then
   say "DRY-RUN would: fetch origin; worktree $WT at origin/gym; rebase onto $BASE if behind; push HEAD:gym --force-with-lease"
 else
-  git -C "$REPO" fetch -q origin main gym
+  START="${GYM_START_REF:-origin/gym}"
+  # Every origin/* ref the worktree resolves is fetched with an explicit refspec, in $REPO AND in the repo that owns the
+  # worktree: $WT may be a worktree of another clone (made from ~/flagship), whose origin/* refs a fetch here never moves,
+  # so it would start from, or rebase onto, a stale origin/<branch>.
+  refresh_branches=(main gym)
+  for ref in "$START" "$BASE"; do
+    case "$ref" in
+      origin/*) b="${ref#origin/}"; case " ${refresh_branches[*]} " in *" $b "*) ;; *) refresh_branches+=("$b") ;; esac ;;
+    esac
+  done
+  fetch_origin() {
+    local dir="$1" specs=() b
+    for b in "${refresh_branches[@]}"; do specs+=("+refs/heads/$b:refs/remotes/origin/$b"); done
+    git -C "$dir" fetch -q origin "${specs[@]}"
+  }
+  fetch_origin "$REPO"
   if ! git -C "$WT" rev-parse --git-dir >/dev/null 2>&1; then
     mkdir -p "$(dirname "$WT")"
     git -C "$REPO" worktree add --detach "$WT" origin/gym >/dev/null
     say "created worktree $WT"
   fi
+  [ "$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)" = "$COMMON_DIR" ] || fetch_origin "$WT"
   # gym-box-artifact.sh rewrites the trust file with the gym's key on every run; a build that failed halfway leaves that
   # derived edit behind. It is regenerated each time, so drop it rather than stopping the next refresh.
   if [ "$(git -C "$WT" status --porcelain)" = " M release/box-artifact-trust.json" ]; then
@@ -137,8 +153,6 @@ else
     say "reset the gym key edit a failed artifact build left in release/box-artifact-trust.json"
   fi
   [ -z "$(git -C "$WT" status --porcelain)" ] || die "$WT has uncommitted changes; commit or discard them first"
-  START="${GYM_START_REF:-origin/gym}"
-  [ "$START" = "origin/gym" ] || git -C "$REPO" fetch -q origin "${START#origin/}"
   old_gym="$(git -C "$WT" rev-parse origin/gym)"
   git -C "$WT" checkout -q --detach "$START"
   if git -C "$WT" merge-base --is-ancestor "$BASE" HEAD; then
@@ -163,7 +177,8 @@ else
     fi
     if [ "$push" = "1" ]; then
       git -C "$WT" push -q --force-with-lease="gym:$old_gym" origin HEAD:gym
-      git -C "$REPO" fetch -q origin gym
+      git -C "$REPO" fetch -q origin +refs/heads/gym:refs/remotes/origin/gym
+      git -C "$WT" fetch -q origin +refs/heads/gym:refs/remotes/origin/gym
       say "pushed rebased gym ($(git -C "$WT" rev-parse --short HEAD))"
     else
       say "--no-push: rebased locally only"
