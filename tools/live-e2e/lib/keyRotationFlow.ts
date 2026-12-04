@@ -47,6 +47,7 @@ export interface KeyRotationFlowOptions {
   adminRoot: Keypair;
   /** Read headers minted with a given account key (the key changes during the flow). */
   readHeaders: (irk: Keypair) => Promise<Record<string, string>>;
+  expectedRecoveryWaitMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -166,7 +167,7 @@ export function keyRotationFlow(o: KeyRotationFlowOptions) {
       askWith = ask;
       const r1 = want(await ask(first), 200, "the request");
       const rec = r1.body.recovery as { initiatedAt: number; completesAt: number; state: string };
-      if (rec.state !== "waiting" || rec.completesAt - rec.initiatedAt < 3 * 86_400_000 - 60_000) throw new Error(`the request: ${JSON.stringify(rec)}`);
+      if (rec.state !== "waiting" || rec.completesAt - rec.initiatedAt !== (o.expectedRecoveryWaitMs ?? 3 * 86_400_000)) throw new Error(`the request: ${JSON.stringify(rec)}`);
       const veto = { username: u, requestPubHex: hex(first.publicKey), initiatedAt: rec.initiatedAt, completesAt: rec.completesAt, vetoerPubHex: rootPub, issuedAt: now() };
       want(await call("POST", `/api/users/${u}/admin-root-recovery/veto`, { veto, signature: hex(ed25519.sign(canonicalAdminRootRecoveryVeto(veto), o.adminRoot.privateKey)) }), 200, "the admin's veto");
       const again = await ask(first);

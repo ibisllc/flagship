@@ -81,6 +81,7 @@ export const keyRotation: Group = {
       aid: T.keys.aid,
       adminRoot: T.keys.adminRoot,
       readHeaders: (k) => accountReadHeaders(CONTROL, T.username, k),
+      expectedRecoveryWaitMs: 60_000,
     });
     if (!(await rec.check(`a throwaway real account (${T.username}): this admin device, a phone, a device to lose`, () => flow.addDevices()))) return;
     const escrow = await rec.check("the admin key's escrow: no proof 401, a request waits, an admin vetoes, a new request can't be released early, cancel", () => flow.adminRootRecovery());
