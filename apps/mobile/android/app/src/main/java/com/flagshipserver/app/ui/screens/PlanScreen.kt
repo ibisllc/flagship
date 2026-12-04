@@ -6,6 +6,7 @@
 
 package com.flagshipserver.app.ui.screens
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,6 +63,12 @@ object PaymentsCopy {
         "no-key", "issue-off", "rail-off" -> FSStrings.get(R.string.payments_error_not_available)
         "unavailable" -> FSStrings.get(R.string.payments_error_unavailable)
         "voucher-key-exhausted" -> FSStrings.get(R.string.payments_error_key_exhausted)
+        "quote-changed" -> FSStrings.get(R.string.payments_error_quote_changed)
+        "over-spending-cap" -> FSStrings.get(R.string.payments_error_over_cap)
+        "conversion-needs-account" -> FSStrings.get(R.string.payments_error_conversion)
+        "op-mismatch", "spend-busy" -> FSStrings.get(R.string.payments_error_busy)
+        "rights-policy-unavailable", "rights-issuer-unavailable", "rights-unknown" -> FSStrings.get(R.string.rights_unknown)
+        "rights-update" -> FSStrings.get(R.string.rights_update)
         else -> FSStrings.get(R.string.payments_error_generic)
     }
 
@@ -89,6 +96,13 @@ object PaymentsCopy {
             "payment-refunded" -> FSStrings.get(R.string.payments_shop_refunded)
             else -> this.error(n.code ?: "")
         }
+    }
+
+    /** "The price changed: … Pay this instead?" with the new price in the shop's words. */
+    fun priceChanged(c: PaymentsCenter.PriceChange, cfg: PaymentsConfig): String {
+        val price = if (c.what == PaymentsCenter.OVERAGE) FSStrings.get(R.string.payments_price_block, PlanFormat.usd(c.blockUnits ?: cfg.overage.blockUnits, cfg), c.blockGb ?: cfg.overage.blockGb)
+        else FSStrings.get(R.string.payments_price_month, PlanFormat.usd(Math.round((cfg.monthDays * PaymentsConfig.DAY_MS).toDouble() / maxOf(1L, c.unitMs ?: 1L)), cfg))
+        return FSStrings.get(R.string.payments_price_changed, price)
     }
 
     fun planName(plan: String?): String = when (plan) {
@@ -185,10 +199,14 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
     var delay by remember(s.wallet?.settings?.delayStart) { mutableStateOf(s.wallet?.settings?.delayStart ?: false) }
     val editable = s.canSpend && !s.busy
 
-    // Current plan and time left.
+    // Current plan and time left, from the signed rights when this phone reads them.
+    val rightsStatus = s.rightsStatus(now)
     FSCard(modifier = Modifier.testTag("plan-current")) {
-        Text(PaymentsCopy.planName(s.plan), style = MaterialTheme.typography.titleLarge)
+        val stateLine = rightsStatus?.let { RightsText.stateLine(it) }
+        Text(if (stateLine != null) "—" else PaymentsCopy.planName(s.plan), style = MaterialTheme.typography.titleLarge)
         val line = when {
+            stateLine != null -> stateLine
+            rightsStatus?.inGrace(now) == true -> RightsText.paidLine(rightsStatus, now) ?: stringResource(R.string.payments_in_grace)
             s.plan == null -> stringResource(R.string.payments_current_free)
             PlanFormat.inGrace(s.paidUntil, now, cfg) -> stringResource(R.string.payments_in_grace)
             else -> {
@@ -197,6 +215,13 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
             }
         }
         Text(line, style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted, modifier = Modifier.testTag("plan-time-left"))
+        rightsStatus?.document?.let { d ->
+            Column(Modifier.padding(top = FS.space.s2).testTag("plan-rights")) {
+                RightsText.ACCOUNT_ORDER.filter { it in d.rights }.forEach { id ->
+                    Text(RightsText.line(id, d.rights[id], cfg.vault.blockGb), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         val privacy = RelayPrivacyLine.of(s)
         Text(
             PaymentsCopy.privacy(privacy),
@@ -204,6 +229,31 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
             color = if (privacy == RelayPrivacyLine.Waiting || privacy == RelayPrivacyLine.WentDirect) FS.colors.warning else FS.colors.textMuted,
             modifier = Modifier.padding(top = FS.space.s2).testTag("plan-privacy"),
         )
+    }
+
+    rightsStatus?.pendingChange(now)?.let { p ->
+        val (title, lines) = RightsText.reduction(p, cfg.vault.blockGb)
+        FSCard(modifier = Modifier.testTag("plan-rights-reduction")) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted) }
+        }
+    }
+
+    s.priceChange?.let { c ->
+        FSCard(modifier = Modifier.testTag("plan-price-changed")) {
+            Text(PaymentsCopy.priceChanged(c, cfg), style = MaterialTheme.typography.bodyMedium)
+            if (s.canSpend) {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        scope.launch {
+                            if (runCatching { center.confirm(FSStrings.get(R.string.payments_accept_price_reason)) }.isSuccess) center.acceptPriceChange()
+                        }
+                    },
+                    enabled = !s.busy,
+                    modifier = Modifier.testTag("plan-accept-price"),
+                ) { Text(stringResource(R.string.payments_accept_price)) }
+            }
+        }
     }
 
     DataUsageGroup(s)
@@ -231,8 +281,17 @@ private fun PlanBody(center: PaymentsCenter, s: PaymentsUi, shop: VoucherShop?, 
         val options = listOf<String?>(null, PaymentsConfig.PRO, PaymentsConfig.PRO_MAX)
         options.forEachIndexed { i, p ->
             if (i > 0) FSDivider(0.dp)
-            val subtitle = if (p == null) stringResource(R.string.payments_plan_free_note)
-            else fsString(R.string.payments_plan_price, PlanFormat.usd(cfg.plan(p).unitsPerMonth, cfg), cfg.plan(p).includedGb)
+            // A plan card's rights from the public policy (never hard-coded): data, live sync, cluster backup, domains.
+            val card = s.rightsPolicy?.get(p ?: "free")?.let { r ->
+                listOf("egress.monthly-bytes", "sync.apps", "cluster-backup.servers", "custom-domains.count").filter { it in r }
+                    .joinToString(" · ") { RightsText.line(it, r[it]) }
+            }?.takeIf { it.isNotEmpty() }
+            val price = p?.let { fsString(R.string.payments_price_month, PlanFormat.usd(cfg.plan(it).unitsPerMonth, cfg)) }
+            val subtitle = when {
+                card != null -> listOfNotNull(price, card).joinToString(" · ")
+                p == null -> stringResource(R.string.payments_plan_free_note)
+                else -> fsString(R.string.payments_plan_price, PlanFormat.usd(cfg.plan(p).unitsPerMonth, cfg), cfg.plan(p).includedGb)
+            }
             FSRow(
                 title = PaymentsCopy.planName(p),
                 subtitle = subtitle,

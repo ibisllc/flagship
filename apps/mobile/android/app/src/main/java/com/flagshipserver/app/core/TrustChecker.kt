@@ -119,6 +119,25 @@ class TrustChecker(
         if (MaintainersComTrust.verifyComBlessing(blessing, now())) listOf(blessing.caPubkey.lowercase()) else emptyList()
     }.getOrDefault(emptyList())
 
+    /**
+     * What the signed feature rights verify under (FeatureRights.kt): the CA key the full chain authorizes now and the
+     * ca-track holder's bindings served beside the leases. Null when the blessing can't be read or doesn't verify.
+     */
+    suspend fun rightsTrust(): FeatureRights.Trust? = runCatching {
+        val resp = transport.execute("GET", "$baseUrl/api/maintainer-blessing")
+        val j = parser.decodeFromString(BlessingJson.serializer(), String(resp.body, Charsets.UTF_8))
+        val blessing = MaintainerBlessing(
+            pinnedMandateHash = j.pinnedMandateHash,
+            caPubkey = j.caPubkey,
+            mandates = j.mandates.map(::toMandate),
+            caEndorsements = j.caEndorsements.map(::toEndorsement),
+            caLeasePq = j.caLeasePq,
+        )
+        if (!MaintainersComTrust.verifyComBlessing(blessing, now())) return@runCatching null
+        val bindings = ((j.caLeasePq as? kotlinx.serialization.json.JsonObject)?.get("bindings") as? kotlinx.serialization.json.JsonArray)?.toList().orEmpty()
+        FeatureRights.Trust(listOf(blessing.caPubkey.lowercase()), bindings)
+    }.getOrNull()
+
     /** Fetch + verify. Trusted/Untrusted on a VALID response; NoVerdict on a
      *  network/parse failure (caller leaves the center untouched). */
     suspend fun check(): Outcome {

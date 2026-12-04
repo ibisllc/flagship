@@ -14580,7 +14580,7 @@
     "args": 1
   },
   "an_outbound_proxy_is_part_of": {
-    "en": "An outbound proxy is part of Pro.",
+    "en": "An outbound proxy is not part of your plan.",
     "ctx": "core/BoxProxy.kt:42 (prose)"
   },
   "enter_the_proxys_address": {
@@ -18673,11 +18673,11 @@
     "ctx": "Plan: vault"
   },
   "cluster_backup_body": {
-    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.",
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.",
     "ctx": "backup policy: cluster"
   },
   "cluster_needs_pro": {
-    "en": "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.",
+    "en": "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.",
     "ctx": "backup policy: cluster on Free"
   },
   "vault_option": {
@@ -19353,5 +19353,173 @@
   "app_sync_waiting_crown": {
     "en": "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.",
     "ctx": "AppSyncViewModel: a master waiting for .com's crown"
+  },
+  "rights_label_egress": {
+    "en": "Data each month",
+    "ctx": "RightsText.kt: a right's label"
+  },
+  "rights_label_egress_seat": {
+    "en": "Data each month per seat",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_sync": {
+    "en": "Apps with live sync",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_cluster": {
+    "en": "Servers in cluster backup",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_domains": {
+    "en": "Custom domains",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_shares": {
+    "en": "People to share servers with",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_vault": {
+    "en": "Vault space included",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_lists": {
+    "en": "Separate access lists per server",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_voici_names": {
+    "en": "Custom voi.ci names",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_voici_claims": {
+    "en": "voi.ci name changes every 30 days",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_ai": {
+    "en": "Free AI tokens each month",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_seats": {
+    "en": "Seats",
+    "ctx": "RightsText.kt"
+  },
+  "rights_value_not_included": {
+    "en": "Not included",
+    "ctx": "RightsText.kt: a right's value"
+  },
+  "rights_value_included": {
+    "en": "Included",
+    "ctx": "RightsText.kt: a right's value"
+  },
+  "rights_value_every_app": {
+    "en": "Every app",
+    "ctx": "RightsText.kt: unlimited live sync"
+  },
+  "rights_value_every_server": {
+    "en": "Every server",
+    "ctx": "RightsText.kt: unlimited cluster backup"
+  },
+  "rights_value_unlimited": {
+    "en": "Unlimited",
+    "ctx": "RightsText.kt"
+  },
+  "rights_value_gb_month": {
+    "en": "%1$s GB a month",
+    "ctx": "RightsText.kt: data a month, a number"
+  },
+  "rights_paid_until": {
+    "en": "Paid until %1$s",
+    "ctx": "RightsText.kt: a date"
+  },
+  "rights_kept_until": {
+    "en": "Plan kept until %1$s",
+    "ctx": "RightsText.kt: the plan's grace, a date"
+  },
+  "rights_checking": {
+    "en": "Checking your plan…",
+    "ctx": "RightsText.kt"
+  },
+  "rights_update": {
+    "en": "Update the app to see your plan.",
+    "ctx": "RightsText.kt"
+  },
+  "rights_unknown": {
+    "en": "Can't check your plan right now",
+    "ctx": "RightsText.kt"
+  },
+  "rights_reduction_title": {
+    "en": "On %1$s your plan changes",
+    "ctx": "RightsText.kt: a reduction's date"
+  },
+  "rights_on_your_plan": {
+    "en": "On your plan: %1$s",
+    "ctx": "RightsText.kt: a feature screen's plan line"
+  },
+  "payments_error_quote_changed": {
+    "en": "The price changed. Nothing was spent; check the new price on the Plan.",
+    "ctx": "PlanScreen.kt PaymentsCopy.error"
+  },
+  "payments_error_over_cap": {
+    "en": "That would pay for more time than you chose. Nothing was spent.",
+    "ctx": "PlanScreen.kt PaymentsCopy.error"
+  },
+  "payments_error_conversion": {
+    "en": "Switching plans needs a device of this account. Nothing was spent.",
+    "ctx": "PlanScreen.kt PaymentsCopy.error"
+  },
+  "payments_error_busy": {
+    "en": "Another payment was going through at the same time. Nothing more was spent; try again.",
+    "ctx": "PlanScreen.kt PaymentsCopy.error"
+  },
+  "payments_price_block": {
+    "en": "%1$s for %2$s GB",
+    "ctx": "PlanScreen.kt: a price, dollars for GB"
+  },
+  "payments_price_month": {
+    "en": "%1$s a month",
+    "ctx": "PlanScreen.kt: a price a month"
+  },
+  "payments_price_changed": {
+    "en": "The price changed: %1$s. Pay this instead?",
+    "ctx": "PlanScreen.kt: a raised price"
+  },
+  "payments_accept_price": {
+    "en": "Pay the new price",
+    "ctx": "PlanScreen.kt"
+  },
+  "payments_accept_price_reason": {
+    "en": "Pay the new price?",
+    "ctx": "PlanScreen.kt: the biometric prompt"
+  },
+  "app_sync_crown_unavailable": {
+    "en": "Live sync can't be granted right now. Try again later.",
+    "ctx": "AppSyncViewModel.kt"
+  },
+  "org_plan_right_refusal": {
+    "en": "That isn't part of this org's plan.",
+    "ctx": "OrgViewModel.kt: org-plan-right"
+  },
+  "rights_label_proxy": {
+    "en": "Outbound proxy",
+    "ctx": "RightsText.kt"
+  },
+  "rights_label_connectors": {
+    "en": "Directory connectors",
+    "ctx": "RightsText.kt"
+  },
+  "rights_value_gb": {
+    "en": "%1$s GB",
+    "ctx": "RightsText.kt"
+  },
+  "rights_line": {
+    "en": "%1$s: %2$s",
+    "ctx": "RightsText.kt"
+  },
+  "rights_reduction_line": {
+    "en": "%1$s: %2$s → %3$s",
+    "ctx": "RightsText.kt"
+  },
+  "rights_notice_ok": {
+    "en": "OK",
+    "ctx": "RightsText.kt"
   }
 }

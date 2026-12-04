@@ -372,6 +372,7 @@ class OrgViewModel(
             e is OrgAuthorityException && e.code == "locked" -> FSStrings.get(R.string.org_unlock_to_sign)
             e is OrgClientException && e.code == "org-seat-limit" -> FSStrings.get(R.string.org_no_seats)
             e is OrgClientException && e.code == "org-plan-lapsed" -> FSStrings.get(R.string.org_plan_lapsed_refusal)
+            e is OrgClientException && e.code == "org-plan-right" -> FSStrings.get(R.string.org_plan_right_refusal)
             else -> FSStrings.get(R.string.org_try_again)
         }
     }

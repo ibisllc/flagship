@@ -444,6 +444,12 @@ class MainActivity : FragmentActivity() {
                 TrustChecker(OkHttpJsonTransport(okHttp)).verifiedCaKeys() to
                     com.flagshipserver.app.core.ohttp.OhttpCommunity.deviceSeed(applicationContext)
             }),
+            // The signed feature rights (FeatureRights.kt), verified under the CA keys and holder bindings checked here.
+            rightsTrust = if (mocks != null) null else ({ TrustChecker(OkHttpJsonTransport(okHttp)).rightsTrust() }),
+            rightsHolder = com.flagshipserver.app.core.FeatureRightsHolder.shared(applicationContext).also {
+                if (mocks == null) com.flagshipserver.app.core.FeatureRightsHolder.trust = { TrustChecker(OkHttpJsonTransport(okHttp)).rightsTrust() }
+            },
+            conversionToken = { u -> com.flagshipserver.app.core.AccountReadTokens.authorize(u) { auth -> (auth["Authorization"] ?: auth["authorization"])?.removePrefix("Bearer ") } },
         )
         // Flagship Vault (docs/plans-and-backup-offer.md §10.4): signed calls to `.com` under keys from the UMK.
         com.flagshipserver.app.core.vault.VaultService.shared = com.flagshipserver.app.core.vault.VaultService(

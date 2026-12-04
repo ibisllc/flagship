@@ -71,6 +71,7 @@ fun AppSyncSection(
             if (blocked != null) {
                 Note(blocked, tag = "app-sync-blocked", error = true)
             }
+            PlanRightCaption("sync.apps", Modifier.padding(horizontal = FS.space.s4, vertical = FS.space.s1))
             if (rows.isNotEmpty()) FSDivider(inset = 16.dp)
             rows.forEach { row -> StatusRow(row) }
         }

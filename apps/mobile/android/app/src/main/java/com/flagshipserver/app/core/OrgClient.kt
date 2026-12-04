@@ -119,6 +119,9 @@ class OrgClient(
 
     private fun arr(o: JsonObject, k: String): List<JsonElement> = (o[k] as? JsonArray)?.toList() ?: emptyList()
 
+    /** `GET /api/orgs/<id>/feature-rights` (org read token): the status and body, for FeatureRightsHolder; null offline. */
+    suspend fun featureRights(orgId: String): Pair<Int, JsonElement?>? = runCatching { exchange("GET", "/api/orgs/$orgId/feature-rights", null, emptyMap()) }.getOrNull()
+
     /** The chain as `GET /authority` (or the invite offer's `authority`) serves it, verified from [genesisHash]. */
     fun verifyServedChain(a: JsonObject, genesisHash: String, now: Long): OrgAuthorityState =
         OrgAuthority.verifyChain(

@@ -26,6 +26,7 @@ import com.flagshipserver.app.core.ohttp.PrivateRequest
 import com.flagshipserver.app.core.ohttp.raw
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -68,6 +69,12 @@ interface PaymentsClient {
     suspend fun redeemPrivately(body: JsonObject, relay: OhttpPublicConfig, mayGoDirect: (reason: String) -> Boolean): Redeemed =
         Redeemed(redeem(body))
     /** The blind signatures, in order. */
+    /** `GET /api/users/<u>/feature-rights` (read token): the status and the body; null on a network failure. */
+    suspend fun featureRights(username: String): Pair<Int, JsonElement?>? = null
+
+    /** `GET /api/rights/policy` (public, unsigned, display only): the plan cards and a pending reduction. */
+    suspend fun rightsPolicy(): JsonObject? = null
+
     suspend fun testIssue(keyId: String, blinded: List<String>): List<String>
     /**
      * Blind signatures bought by a store payment ([rail] `google` with proof `{productId, purchaseToken}`). Idempotent:
@@ -138,6 +145,21 @@ class LivePaymentsClient(
             o?.let { PlanState((it["tier"] as? JsonPrimitive)?.contentOrNull ?: "free", it.long("paidUntil") ?: 0) }
         }
     }
+
+    override suspend fun featureRights(username: String): Pair<Int, JsonElement?>? = try {
+        AccountReadTokens.authorize(username) { auth ->
+            val r = transport.execute("GET", "${base()}/api/users/${enc(username)}/feature-rights", extraHeaders = auth, accept = setOf(200))
+            r.status to runCatching { Json.parseToJsonElement(r.body.decodeToString()) }.getOrNull()
+        }
+    } catch (e: HttpException) {
+        e.status to runCatching { Json.parseToJsonElement(e.body) }.getOrNull()
+    } catch (_: Exception) {
+        null
+    }
+
+    override suspend fun rightsPolicy(): JsonObject? = runCatching {
+        parse(transport.execute("GET", "${base()}/api/rights/policy", accept = setOf(200)).body)
+    }.getOrNull()
 
     override suspend fun allowance(username: String): AllowanceState? = runCatching {
         AccountReadTokens.authorize(username) { auth ->

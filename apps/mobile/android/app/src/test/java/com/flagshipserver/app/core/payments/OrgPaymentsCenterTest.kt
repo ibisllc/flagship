@@ -60,7 +60,7 @@ class OrgPaymentsCenterTest {
         assertEquals(8, w.stored()!!.balance)
         assertEquals(2, w.stored()!!.spent.size)
         val body = w.com.redeemCalls.last()
-        assertEquals(setOf("v", "org", "for", "seats", "vouchers"), body.keys)
+        assertEquals(setOf("v", "org", "for", "seats", "vouchers", "op"), body.keys)
         assertEquals("business", body["for"]!!.jsonPrimitive.content)
     }
 

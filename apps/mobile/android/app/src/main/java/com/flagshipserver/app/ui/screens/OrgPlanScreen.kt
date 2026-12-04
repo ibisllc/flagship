@@ -107,6 +107,8 @@ fun OrgPlanScreen(seat: OrgSeatRecord, nav: NavController) {
             return@FSScreen
         }
         val s by center.state.collectAsState()
+        val orgs = com.flagshipserver.app.viewmodels.LocalOrgs.current
+        val orgRights = androidx.compose.runtime.remember(seat.id) { androidx.compose.runtime.mutableStateOf<com.flagshipserver.app.core.FeatureRightsHolder.Loaded?>(null) }
         val shop = VoucherShop.shared
         val shopUi by (shop?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(ShopUi()) }).collectAsState()
         LaunchedEffect(seat.id) {
@@ -114,8 +116,34 @@ fun OrgPlanScreen(seat: OrgSeatRecord, nav: NavController) {
             center.refresh(interactive = !seat.memberOnly)
             center.tick()
             shop?.load()
+            // The org's signed rights (FeatureRights.kt), verified on this phone.
+            val holder = com.flagshipserver.app.core.FeatureRightsHolder.sharedOrNull()
+            val trust = com.flagshipserver.app.core.FeatureRightsHolder.trust
+            if (orgs != null && holder != null && trust != null) {
+                orgRights.value = holder.load("org", seat.orgId, System.currentTimeMillis(), trust) { orgs.client.featureRights(seat.orgId) }
+            }
         }
         OrgPlanBody(seat, center, s, shop, shopUi)
+        orgRights.value?.status(System.currentTimeMillis())?.let { OrgRightsCard(it) }
+    }
+}
+
+/** The org's signed rights, its pending reduction, or the state that isn't a plan. */
+@Composable
+private fun OrgRightsCard(st: com.flagshipserver.app.core.RightsStatus) {
+    val now = System.currentTimeMillis()
+    FSCard(modifier = Modifier.testTag("org-plan-rights")) {
+        val d = st.document
+        if (d == null) {
+            RightsText.stateLine(st)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = FS.colors.textMuted) }
+        } else {
+            RightsText.ORG_ORDER.filter { it in d.rights }.forEach { Text(RightsText.line(it, d.rights[it]), style = MaterialTheme.typography.bodySmall) }
+            st.pendingChange(now)?.let { p ->
+                val (title, lines) = RightsText.reduction(p)
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted) }
+            }
+        }
     }
 }
 

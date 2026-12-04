@@ -162,7 +162,22 @@ class LiveNameChoiceOps(
         val body = linkedMapOf<String, JsonElement>("request" to request, "signature" to JsonPrimitive(HexUtil.encode(sig)))
         payment?.let { body[it.first] = it.second }
         grant?.let { body["nameGrant"] = grantJson(it) }
-        post("/api/account/name-change", JsonObject(body))
+        // One op per paid rename until `.com` answers: a retry after a lost reply gets the stored reply, never a
+        // second payment.
+        val opKey = "${oldName.lowercase()}>${newName.lowercase()}"
+        val op = renameOps.getOrPut(opKey) { com.flagshipserver.app.core.payments.PaymentsCenter.newOp() }
+        body["op"] = JsonPrimitive(op)
+        try {
+            post("/api/account/name-change", JsonObject(body))
+        } catch (e: PaymentsHttpError) {
+            renameOps.remove(opKey)
+            throw e
+        }
+        renameOps.remove(opKey)
+    }
+
+    private companion object {
+        val renameOps = java.util.concurrent.ConcurrentHashMap<String, String>()
     }
 
     override suspend fun rename(oldName: String, newName: String, payment: NameChoicePayment, units: Int, grant: NameGrant?) {

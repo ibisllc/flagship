@@ -188,12 +188,17 @@ class AppSyncViewModel(
         private const val BOX_BLOCKED_DATABASE = "This app keeps its data in the server's shared database: give it its own database first."
         // A master waiting for .com's crown (docs/app-sync-and-failover.md §10).
         private const val BOX_WAITING_CROWN = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data."
+        // `.com`'s refusals of a crown that a box passes on (`sync-plan-limit`, `crown-issuer-unavailable`).
+        private const val COM_PLAN_LIMIT = "Live sync for another app isn't part of this plan."
+        private const val COM_CROWN_UNAVAILABLE = "Live sync can't be granted right now. Try again later."
 
         fun blockedText(sentence: String): String = when (sentence) {
             BOX_BLOCKED_PLAN -> FSStrings.get(R.string.app_sync_plan_refused)
             BOX_BLOCKED_PLAN_UNKNOWN -> FSStrings.get(R.string.app_sync_plan_unknown)
             BOX_BLOCKED_DATABASE -> FSStrings.get(R.string.app_sync_needs_own_database)
             BOX_WAITING_CROWN -> FSStrings.get(R.string.app_sync_waiting_crown)
+            COM_PLAN_LIMIT -> FSStrings.get(R.string.app_sync_plan_refused)
+            COM_CROWN_UNAVAILABLE -> FSStrings.get(R.string.app_sync_crown_unavailable)
             else -> sentence
         }
 

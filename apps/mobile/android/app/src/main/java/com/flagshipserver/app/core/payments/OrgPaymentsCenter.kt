@@ -102,18 +102,26 @@ interface OrgWalletKeyring {
 interface OrgPaymentsLocal {
     fun nextSpendAt(orgId: String): Long
     fun setNextSpendAt(orgId: String, at: Long)
+    /** A spend's op, kept until `.com` answers (`op|nullifiers`). */
+    fun op(scope: String): String? = null
+    fun setOp(scope: String, value: String?) {}
 }
 
 class MemoryOrgPaymentsLocal : OrgPaymentsLocal {
     private val m = HashMap<String, Long>()
+    private val ops = HashMap<String, String>()
     override fun nextSpendAt(orgId: String) = m[orgId] ?: 0
     override fun setNextSpendAt(orgId: String, at: Long) { m[orgId] = at }
+    override fun op(scope: String) = ops[scope]
+    override fun setOp(scope: String, value: String?) { if (value == null) ops.remove(scope) else ops[scope] = value }
 }
 
 class PrefsOrgPaymentsLocal(context: android.content.Context) : OrgPaymentsLocal {
     private val prefs = context.applicationContext.getSharedPreferences("flagship.org-payments", android.content.Context.MODE_PRIVATE)
     override fun nextSpendAt(orgId: String) = prefs.getLong("nextSpendAt.$orgId", 0)
     override fun setNextSpendAt(orgId: String, at: Long) { prefs.edit().putLong("nextSpendAt.$orgId", at).apply() }
+    override fun op(scope: String): String? = prefs.getString("op.$scope", null)
+    override fun setOp(scope: String, value: String?) { prefs.edit().apply { if (value == null) remove("op.$scope") else putString("op.$scope", value) }.apply() }
 }
 
 /** What the last import or purchase came to (the screen writes the sentence). */
@@ -327,6 +335,11 @@ class OrgPaymentsCenter(
         val cfg = shared().config
         val t0 = now()
         val mayGoDirect = OhttpPrivacy.spendMayGoDirect(PrivateSpendKind.TRICKLE, OhttpPrivacy.planLapseInMs(served.coveredUntil, cfg.graceHours * 3_600_000L, t0))
+        // The op kept for exactly these vouchers until `.com` answers: a retry after a lost reply spends nothing more.
+        val scope = "org:$orgId:$BUSINESS"
+        val nullifiers = vouchers.map { it.nullifier }.sorted().joinToString(",")
+        val op = local.op(scope)?.takeIf { it.substringAfter('|') == nullifiers }?.substringBefore('|')
+            ?: PaymentsCenter.newOp().also { local.setOp(scope, "$it|$nullifiers") }
         val body = JsonObject(
             linkedMapOf(
                 "v" to JsonPrimitive(1),
@@ -334,11 +347,13 @@ class OrgPaymentsCenter(
                 "for" to JsonPrimitive(BUSINESS),
                 "seats" to JsonPrimitive(seats),
                 "vouchers" to JsonArray(vouchers.map { it.toJson() }),
+                "op" to JsonPrimitive(op),
             ),
         )
         _state.update { it.copy(busy = true, error = null) }
         try {
             val r = payments.redeemPrivately(body, shared().ohttp) { mayGoDirect }.answer
+            local.setOp(scope, null)
             write { OrgWallets.markSpent(it, vouchers.map { v -> v.nullifier }) }
             val paidUntil = (r["paidUntil"] as? JsonPrimitive)?.longOrNull
             val status = VoiciJs.str(r["status"])?.takeIf { it in OrgPlans.STATUSES }
@@ -347,6 +362,7 @@ class OrgPaymentsCenter(
                 it.copy(served = sv.copy(paidUntil = paidUntil ?: sv.paidUntil, paidSeats = if (paidUntil != null) seats else sv.paidSeats, status = status ?: sv.status))
             }
         } catch (e: PaymentsHttpError) {
+            if (e.code != "spend-busy") local.setOp(scope, null)
             when (e.code) {
                 "voucher-spent" -> {
                     val listed = (e.body["spent"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }

@@ -17,6 +17,7 @@ package com.flagshipserver.app.core.payments
 
 import com.flagshipserver.app.api.PaymentsClient
 import com.flagshipserver.app.api.PaymentsHttpError
+import com.flagshipserver.app.api.PlanState
 import com.flagshipserver.app.api.VoiciDeviceSigner
 import com.flagshipserver.app.core.ohttp.OhttpCommunity
 import com.flagshipserver.app.core.ohttp.OhttpPrivacy
@@ -65,6 +66,10 @@ interface PaymentsLocalStore {
     /** This device's sealed copy of the wallet (`{version, nonce, ct}` JSON), so a change made offline survives a restart. */
     fun sealedWallet(username: String): String? = null
     fun setSealedWallet(username: String, text: String?) {}
+
+    /** Small per-device values: a spend's op until `.com` answers, the price this device agreed to, a raise waiting. */
+    fun extra(key: String): String? = null
+    fun setExtra(key: String, value: String?) {}
 }
 
 internal object VoucherKeysJson {
@@ -108,6 +113,8 @@ class PrefsPaymentsLocalStore(context: android.content.Context) : PaymentsLocalS
     override fun setSealedWallet(username: String, text: String?) {
         prefs.edit().apply { if (text == null) remove("wallet.$username") else putString("wallet.$username", text) }.apply()
     }
+    override fun extra(key: String): String? = prefs.getString("x.$key", null)
+    override fun setExtra(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x.$key") else putString("x.$key", value) }.apply() }
 }
 
 class MemoryPaymentsLocalStore : PaymentsLocalStore {
@@ -121,6 +128,9 @@ class MemoryPaymentsLocalStore : PaymentsLocalStore {
     override fun setVoucherKeys(keys: List<VoucherKey>) { this.keys = keys }
     override fun sealedWallet(username: String) = wallets[username]
     override fun setSealedWallet(username: String, text: String?) { if (text == null) wallets.remove(username) else wallets[username] = text }
+    private val extras = HashMap<String, String>()
+    override fun extra(key: String) = extras[key]
+    override fun setExtra(key: String, value: String?) { if (value == null) extras.remove(key) else extras[key] = value }
 }
 
 /** What opening a voucher link would do: ask before adding [plan]'s vouchers, or one refusal code. */
@@ -186,8 +196,19 @@ data class PaymentsUi(
     val relay: RelayState = RelayState(),
     /** Flagship Vault's included-space keys while `.com` has the vault open; null while it is off (the apps hide it). */
     val vaultIncludedKeys: List<VoucherKey>? = null,
+    /** The account's signed rights as this device verified them; null where no rights are read (the stand-ins). */
+    val rights: com.flagshipserver.app.core.FeatureRightsHolder.Loaded? = null,
+    /** The public policy's plans (unsigned, display only) for the plan cards. */
+    val rightsPolicy: Map<String, Map<String, com.flagshipserver.app.core.FeatureRights.Value>>? = null,
+    /** False while the plan can't be checked: nothing is spent on a guess, and Free is never shown for it. */
+    val planKnown: Boolean = true,
+    /** A raised price the owner hasn't accepted: spending for it waits. */
+    val priceChange: PaymentsCenter.PriceChange? = null,
+    /** A reduction of this account's plan to tell once as a notice. */
+    val reductionNotice: com.flagshipserver.app.core.FeatureRights.PendingChange? = null,
 ) {
     val vaultOpen: Boolean get() = vaultIncludedKeys != null
+    fun rightsStatus(now: Long): com.flagshipserver.app.core.RightsStatus? = rights?.status(now)
     val balance: Int get() = wallet?.balance ?: 0
     val chosenPlan: String? get() = wallet?.settings?.plan
     val canSpend: Boolean get() = isAdmin && canOpen && wallet != null
@@ -206,6 +227,11 @@ class PaymentsCenter(
      * maintainer chain, and its pick seed. Null, or any failure: only the listed relays are used.
      */
     private val communityTrust: (suspend () -> Pair<List<String>, String?>)? = null,
+    /** The CA keys and holder bindings the signed rights verify under (TrustChecker.rightsTrust); null: no rights read. */
+    private val rightsTrust: (suspend () -> com.flagshipserver.app.core.FeatureRights.Trust?)? = null,
+    private val rightsHolder: com.flagshipserver.app.core.FeatureRightsHolder = com.flagshipserver.app.core.FeatureRightsHolder(com.flagshipserver.app.core.MemoryRightsStore()),
+    /** A fresh account read token, for a spend that converts the running plan (`auth`). */
+    private val conversionToken: (suspend (String) -> String?)? = null,
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(PaymentsUi())
@@ -244,7 +270,15 @@ class PaymentsCenter(
                 k.takeIf { Vouchers.rsa(it) != null }
             }
         }
-        val plan = runCatching { client.plan(u) }.getOrNull()
+        // The plan from the account's signed rights, verified here (FeatureRights.kt); the stand-ins read none.
+        val trust = rightsTrust
+        val rights = if (trust != null) rightsHolder.load("account", u, now(), trust) { client.featureRights(u) } else null
+        val rightsDoc = rights?.status(now())?.document
+        val plan = if (trust != null) rightsDoc?.let {
+            val paid = it.plan == "pro" || it.plan == "pro-max"
+            PlanState(if (it.plan == "pro") "hobby" else if (it.plan == "pro-max") "maker" else "free", if (paid) it.paidThrough else 0)
+        } else runCatching { client.plan(u) }.getOrNull()
+        val policy = if (trust != null) runCatching { client.rightsPolicy() }.getOrNull()?.let(::parsePolicy) else null
         val allowance = client.allowance(u)
         val umk = keyring.umk()
         var wallet: VoucherWallet? = null
@@ -292,6 +326,14 @@ class PaymentsCenter(
                 ohttp = ohttp,
                 relay = local.relay(u),
                 vaultIncludedKeys = vaultKeys,
+                rights = rights,
+                rightsPolicy = policy ?: it.rightsPolicy,
+                planKnown = trust == null || rightsDoc != null,
+                priceChange = priceChangeOf(u),
+                reductionNotice = rights?.status(now())?.pendingChange(now())?.takeIf { p ->
+                    val key = "rights.noticeSeen.$u.${p.revision}"
+                    (local.extra(key) == null).also { fresh -> if (fresh) local.setExtra(key, "1") }
+                } ?: it.reductionNotice,
             )
         }
         walletUser = u
@@ -389,13 +431,24 @@ class PaymentsCenter(
 
     /** [interactive]: the owner just chose a plan that starts at once, so its spend may go direct if the relay fails. */
     private suspend fun tickLocked(interactive: Boolean) {
+        val s0 = _state.value
+        val w0 = s0.wallet ?: return
+        if (!s0.canSpend || !s0.planKnown) return
+        val u0 = user() ?: return
+        // A spend sent before and never answered (a lost reply, a restart) goes again first under its op: `.com`
+        // answers with the stored reply if it went through, so nothing is paid twice.
+        for (what in listOfNotNull(w0.settings.plan, OVERAGE)) {
+            val held = unanswered("account:$u0:$what") ?: continue
+            send(held, what, retry = false, kind = if (interactive) PrivateSpendKind.INTERACTIVE else PrivateSpendKind.TRICKLE)
+        }
         val s = _state.value
         val w = s.wallet ?: return
-        if (!s.canSpend) return
         val cfg = s.config
         val t = now()
         val plan = w.settings.plan
-        if (plan != null) {
+        // A raise the served numbers already show waits for the owner, as one `.com` refused would.
+        if (plan != null && cfg.unitMs(plan) < agreedUnitMs(u0, plan, cfg) && priceChangeOf(u0) == null) notePriceChange(u0, PriceChange(plan, cfg.unitMs(plan), null, null))
+        if (plan != null && priceChangeOf(u0)?.what != plan) {
             val out = VoucherWallets.trickleStep(
                 TrickleInput(
                     now = t,
@@ -430,13 +483,109 @@ class PaymentsCenter(
                 balance = ww.balance.toLong(),
             ),
         )
-        if (buy) spend(cfg.overage.blockUnits.toInt(), OVERAGE, retry = true, kind = PrivateSpendKind.OVERAGE)
+        val agreed = agreedOverage(u0, cfg)
+        if (buy && (cfg.overage.blockGb < agreed.first || cfg.overage.blockUnits > agreed.second) && priceChangeOf(u0) == null) {
+            notePriceChange(u0, PriceChange(OVERAGE, null, cfg.overage.blockGb, cfg.overage.blockUnits))
+        }
+        if (buy && priceChangeOf(u0)?.what != OVERAGE) spend(cfg.overage.blockUnits.toInt(), OVERAGE, retry = true, kind = PrivateSpendKind.OVERAGE)
+    }
+
+    // ── retry-safe spends and the agreed price (docs/payments-privacy-and-rails.md "Client contract") ──
+
+    /** A raised price: `unitMs` for a plan, `blockGb` / `blockUnits` for overage. */
+    data class PriceChange(val what: String, val unitMs: Long?, val blockGb: Long?, val blockUnits: Long?)
+
+    private fun opKey(scope: String) = "op.$scope"
+
+    /** The op for a spend of exactly these vouchers: the one kept for an unanswered spend of them, else a new one. */
+    private fun spendOp(scope: String, vouchers: List<Voucher>): String {
+        val nullifiers = vouchers.map { it.nullifier }.sorted().joinToString(",")
+        val held = local.extra(opKey(scope))
+        if (held != null && held.substringAfter('|') == nullifiers) return held.substringBefore('|')
+        val op = newOp()
+        local.setExtra(opKey(scope), "$op|$nullifiers")
+        return op
+    }
+
+    private fun clearOp(scope: String) = local.setExtra(opKey(scope), null)
+
+    private fun unanswered(scope: String): List<Voucher>? {
+        val held = local.extra(opKey(scope)) ?: return null
+        val want = held.substringAfter('|').split(',').filter { it.isNotEmpty() }.toSet()
+        if (want.isEmpty()) return null
+        val vs = _state.value.wallet?.vouchers.orEmpty().filter { it.nullifier in want }
+        return if (vs.size == want.size) vs else null
+    }
+
+    private fun priceChangeOf(u: String): PriceChange? = local.extra("priceChange.$u")?.let { t ->
+        runCatching {
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(t) as JsonObject
+            PriceChange((o["what"] as JsonPrimitive).content, (o["unitMs"] as? JsonPrimitive)?.longOrNull, (o["blockGb"] as? JsonPrimitive)?.longOrNull, (o["blockUnits"] as? JsonPrimitive)?.longOrNull)
+        }.getOrNull()
+    }
+
+    private fun notePriceChange(u: String, c: PriceChange?) {
+        local.setExtra("priceChange.$u", c?.let {
+            JsonObject(listOfNotNull("what" to JsonPrimitive(it.what), it.unitMs?.let { v -> "unitMs" to JsonPrimitive(v) },
+                it.blockGb?.let { v -> "blockGb" to JsonPrimitive(v) }, it.blockUnits?.let { v -> "blockUnits" to JsonPrimitive(v) }).toMap()).toString()
+        })
+        _state.update { it.copy(priceChange = c) }
+    }
+
+    /** The unit length this device last agreed to for [plan] (the current one when it never did). */
+    private fun agreedUnitMs(u: String, plan: String, cfg: PaymentsConfig): Long =
+        local.extra("agreed.$u.$plan")?.toLongOrNull() ?: cfg.unitMs(plan).also { local.setExtra("agreed.$u.$plan", it.toString()) }
+
+    private fun agreedOverage(u: String, cfg: PaymentsConfig): Pair<Long, Long> {
+        val gb = local.extra("agreed.$u.overageGb")?.toLongOrNull()
+        val units = local.extra("agreed.$u.overageUnits")?.toLongOrNull()
+        if (gb != null && units != null) return gb to units
+        local.setExtra("agreed.$u.overageGb", cfg.overage.blockGb.toString())
+        local.setExtra("agreed.$u.overageUnits", cfg.overage.blockUnits.toString())
+        return cfg.overage.blockGb to cfg.overage.blockUnits
+    }
+
+    /** The owner accepts the raised price: it becomes the agreed one, and spending goes on at once. */
+    suspend fun acceptPriceChange(): Boolean = mutex.withLock {
+        val u = user() ?: return false
+        val c = priceChangeOf(u) ?: return true
+        if (c.what == OVERAGE) {
+            local.setExtra("agreed.$u.overageGb", (c.blockGb ?: _state.value.config.overage.blockGb).toString())
+            local.setExtra("agreed.$u.overageUnits", (c.blockUnits ?: _state.value.config.overage.blockUnits).toString())
+        } else c.unitMs?.let { local.setExtra("agreed.$u.${c.what}", it.toString()) }
+        notePriceChange(u, null)
+        tickLocked(interactive = true)
+        true
+    }
+
+    /** The notice of a reduction was shown. */
+    fun reductionNoticeShown() = _state.update { it.copy(reductionNotice = null) }
+
+    private fun parsePolicy(o: JsonObject): Map<String, Map<String, com.flagshipserver.app.core.FeatureRights.Value>>? {
+        val p = o["policy"] as? JsonObject ?: return null
+        if ((p["v"] as? JsonPrimitive)?.longOrNull != 1L) return null
+        val plans = p["plans"] as? JsonObject ?: return null
+        return plans.mapNotNull { (plan, raw) ->
+            val r = raw as? JsonObject ?: return@mapNotNull null
+            plan to r.mapNotNull { (id, v) -> if (id in com.flagshipserver.app.core.FeatureRights.KNOWN) com.flagshipserver.app.core.FeatureRights.value(v)?.let { id to it } else null }.toMap()
+        }.toMap()
     }
 
     /** Spend [n] vouchers for [what] ("pro", "pro-max" or "overage"). */
     private suspend fun spend(n: Int, what: String, retry: Boolean, kind: PrivateSpendKind) {
-        val u = user() ?: return
         val w = _state.value.wallet ?: return
+        val vouchers = VoucherWallets.take(w, n)
+        if (vouchers.size < n && what == OVERAGE) return
+        if (vouchers.isEmpty()) return
+        send(vouchers, what, retry, kind)
+    }
+
+    /**
+     * One spend of exactly [vouchers], under the op kept for them (`.com`'s stored reply answers a retry), with the
+     * agreed quote and its cap and, for a conversion of the running plan, a read token.
+     */
+    private suspend fun send(vouchers: List<Voucher>, what: String, retry: Boolean, kind: PrivateSpendKind) {
+        val u = user() ?: return
         val t0 = now()
         val s0 = _state.value
         val lapseInMs = OhttpPrivacy.planLapseInMs(if (s0.plan != null) s0.paidUntil else 0, s0.config.graceHours * 3_600_000L, t0)
@@ -447,20 +596,33 @@ class PaymentsCenter(
             if (kind == PrivateSpendKind.TRICKLE) local.nextSpendAt = relayState.retryAt
             return
         }
-        val vouchers = VoucherWallets.take(w, n)
-        if (vouchers.size < n && what == OVERAGE) return
-        if (vouchers.isEmpty()) return
+        val scope = "account:$u:$what"
+        val cfg = s0.config
+        val quote: JsonObject = if (what == OVERAGE) {
+            val (gb, units) = agreedOverage(u, cfg)
+            JsonObject(mapOf("blockGb" to JsonPrimitive(gb), "blockUnits" to JsonPrimitive(units)))
+        } else {
+            // The cap: never more plan time than these vouchers buy now, plus a day of clock slack.
+            val cap = planEndAfterSpend(cfg, s0.plan, s0.paidUntil, what, vouchers.size.toLong(), t0) + PaymentsConfig.DAY_MS
+            JsonObject(mapOf("unitMs" to JsonPrimitive(agreedUnitMs(u, what, cfg)), "maxPaidUntil" to JsonPrimitive(cap)))
+        }
+        val converts = what != OVERAGE && s0.plan != null && s0.plan != what && s0.paidUntil > t0
+        val auth = if (converts) runCatching { conversionToken?.invoke(u) }.getOrNull() else null
         val body = JsonObject(
-            mapOf(
+            listOfNotNull(
                 "v" to JsonPrimitive(1),
                 "username" to JsonPrimitive(u),
                 "for" to JsonPrimitive(what),
                 "vouchers" to JsonArray(vouchers.map { it.toJson() }),
-            ),
+                "op" to JsonPrimitive(spendOp(scope, vouchers)),
+                "quote" to quote,
+                auth?.let { "auth" to JsonPrimitive(it) },
+            ).toMap(),
         )
         _state.update { it.copy(busy = true, error = null) }
         try {
             val sent = client.redeemPrivately(body, s0.ohttp) { mayGoDirect }
+            clearOp(scope)
             val r = sent.answer
             noteRelay(u) { cur ->
                 when {
@@ -489,12 +651,19 @@ class PaymentsCenter(
             }
         } catch (e: PaymentsHttpError) {
             if (e.via == "ohttp") noteRelay(u) { RelayState() }
+            // `.com` answered: this op is settled (a busy spend goes again under the same op).
+            if (e.code != "spend-busy" && e.code != "rate-limited") clearOp(scope)
             when (e.code) {
                 "voucher-spent" -> {
                     val listed = (e.body["spent"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                     write { VoucherWallets.markSpent(it, listed) }
-                    if (retry && listed.isNotEmpty()) return spend(n, what, retry = false, kind = kind)
+                    if (retry && listed.isNotEmpty()) return spend(vouchers.size, what, retry = false, kind = kind)
                 }
+                "quote-changed" -> notePriceChange(
+                    u,
+                    PriceChange(what, (e.body["unitMs"] as? JsonPrimitive)?.longOrNull, (e.body["blockGb"] as? JsonPrimitive)?.longOrNull, (e.body["blockUnits"] as? JsonPrimitive)?.longOrNull),
+                )
+                "over-spending-cap", "op-mismatch", "spend-busy" -> Unit
                 "bad-voucher" -> {
                     (e.body["nullifier"] as? JsonPrimitive)?.contentOrNull?.let { nf -> write { VoucherWallets.markSpent(it, listOf(nf)) } }
                 }
@@ -502,6 +671,8 @@ class PaymentsCenter(
                 else -> _state.update { it.copy(error = e.code ?: "unavailable") }
             }
         } catch (e: RelayUnavailableException) {
+            // Nothing left the phone, so there is no reply to lose: the op goes too.
+            clearOp(scope)
             // Nothing was spent: the vouchers stay in the wallet and the plan stays as it is. With no relay set up
             // there is nothing to back off from; a failing relay is tried again after the backoff.
             if (e.reason != "unconfigured") {
@@ -512,6 +683,7 @@ class PaymentsCenter(
                 if (kind == PrivateSpendKind.TRICKLE) local.nextSpendAt = next.retryAt
             }
         } catch (_: Exception) {
+            // A lost reply: the op stays, and the same vouchers go again under it.
             _state.update { it.copy(error = "unavailable") }
         } finally {
             _state.update { it.copy(busy = false) }
@@ -578,6 +750,11 @@ class PaymentsCenter(
      * are [PaymentsHttpError] after the wallet learned from them.
      */
     suspend fun spendForVault(vaultId: String, blocks: Long, units: Int): JsonObject? = spendExactly(units) { vouchers ->
+        // The op kept for exactly these vouchers until `.com` answers (their `n` names them): a retry spends nothing more.
+        val scope = "vault:$vaultId:vault"
+        val ids = vouchers.mapNotNull { (it["n"] as? JsonPrimitive)?.contentOrNull }.sorted().joinToString(",")
+        val held = local.extra(opKey(scope))
+        val op = if (held != null && held.substringAfter('|') == ids) held.substringBefore('|') else newOp().also { local.setExtra(opKey(scope), "$it|$ids") }
         val body = JsonObject(
             linkedMapOf(
                 "v" to JsonPrimitive(1),
@@ -585,9 +762,15 @@ class PaymentsCenter(
                 "for" to JsonPrimitive("vault"),
                 "blocks" to JsonPrimitive(blocks),
                 "vouchers" to JsonArray(vouchers),
+                "op" to JsonPrimitive(op),
             ),
         )
-        client.redeemPrivately(body, _state.value.ohttp) { OhttpPrivacy.spendMayGoDirect(PrivateSpendKind.OVERAGE, null) }.answer
+        try {
+            client.redeemPrivately(body, _state.value.ohttp) { OhttpPrivacy.spendMayGoDirect(PrivateSpendKind.OVERAGE, null) }.answer.also { clearOp(scope) }
+        } catch (e: PaymentsHttpError) {
+            if (e.code != "spend-busy") clearOp(scope)
+            throw e
+        }
     }
 
     /** This month's included vault tokens, redeemed through the private relay like a spend (they never touch the wallet). */
@@ -655,6 +838,20 @@ class PaymentsCenter(
 
     companion object {
         const val OVERAGE = "overage"
+
+        /** A random operation id: 32 lowercase hex. */
+        fun newOp(): String = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+
+        /** The plan's end after [n] units (blindVouchers.ts planEndAfterSpend). */
+        fun planEndAfterSpend(cfg: PaymentsConfig, current: String?, paidUntil: Long, plan: String, n: Long, now: Long): Long {
+            val unit = cfg.unitMs(plan)
+            var base = now
+            if (current != null && paidUntil > 0 && paidUntil + cfg.graceHours * 3_600_000L >= now) {
+                if (current == plan) base = paidUntil
+                else if (paidUntil > now) base = now + ((paidUntil - now).toDouble() * unit / cfg.unitMs(current)).toLong()
+            }
+            return base + n * unit
+        }
         const val GB = 1024L * 1024 * 1024
         @Volatile var shared: PaymentsCenter? = null
     }

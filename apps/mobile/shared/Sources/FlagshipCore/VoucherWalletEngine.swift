@@ -336,7 +336,9 @@ public final class VoucherWalletEngine {
             await save(w)
             if what == "overage" { allowance = try? await client.allowance(username: u) }
         } catch let e as RelayUnavailableError {
-            // Not an error to the owner: the spend waits and tries again; the plan's grace covers the wait.
+            // Not an error to the owner: the spend waits and tries again; the plan's grace covers the wait. Nothing
+            // left the phone, so there is no reply to lose: the op goes too.
+            clearSpendOp(scope)
             relayFailures += 1
             relayReason = e.reason
             relayRetryAt = now() + OhttpPrivacy.relayRetryAfterMs(relayFailures)

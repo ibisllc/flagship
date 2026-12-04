@@ -304,6 +304,7 @@ fun ShareServerCardContent(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
     SectionTitle(stringResource(R.string.shared_with), Modifier.testTag("share-card-title"))
+    PlanRightCaption("co-manager.shares")
     FSCard(padding = PaddingValues(FS.space.s4), modifier = Modifier.fillMaxWidth().testTag("share-server-card")) {
         Column(verticalArrangement = Arrangement.spacedBy(FS.space.s4)) {
             val shares = ui.shares

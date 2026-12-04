@@ -983,6 +983,7 @@ private fun WebDomainsSection(
                     Column(verticalArrangement = Arrangement.spacedBy(FS.space.s1)) {
                         UrlGroupLabel(stringResource(R.string.custom_domain))
                         UrlRow(url = "https://$cd", prominent = true)
+                        PlanRightCaption("custom-domains.count")
                     }
                     FSCardDivider()
                 }

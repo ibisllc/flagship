@@ -152,6 +152,7 @@ internal fun OutboundProxyProNote() {
     val uri = LocalUriHandler.current
     Column(Modifier.testTag("proxy-pro")) {
         Text(BoxProxyProtocol.PRO_NOTE, color = FS.colors.textMuted, style = TextStyle(fontSize = 12.sp))
+        PlanRightCaption("outbound-proxy")
         Text(
             stringResource(R.string.see_pro),
             color = FS.colors.primary,

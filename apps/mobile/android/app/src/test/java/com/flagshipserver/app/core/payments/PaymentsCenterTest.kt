@@ -147,7 +147,7 @@ class PaymentsCenterTest {
         assertEquals(1, keys.confirms)
         assertEquals(1, com.redeems.size)
         val body = com.redeems.single()
-        assertEquals(setOf("v", "username", "for", "vouchers"), body.keys)
+        assertEquals(setOf("v", "username", "for", "vouchers", "op", "quote"), body.keys)
         assertEquals(1, (body["vouchers"] as JsonArray).size)
         assertEquals("pro", c.state.value.plan)
         assertEquals(clock + 3 * DAY, c.state.value.paidUntil)

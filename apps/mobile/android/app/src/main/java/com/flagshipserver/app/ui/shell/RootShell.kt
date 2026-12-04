@@ -96,6 +96,21 @@ fun RootShell(
         }
     }
 
+    // A published reduction of this account's plan, told once (Settings → Plan keeps it until it applies).
+    com.flagshipserver.app.core.payments.PaymentsCenter.shared?.let { pc ->
+        val ps by pc.state.collectAsState()
+        ps.reductionNotice?.let { p ->
+            val (title, lines) = com.flagshipserver.app.ui.screens.RightsText.reduction(p)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pc.reductionNoticeShown() },
+                title = { androidx.compose.material3.Text(title) },
+                text = { androidx.compose.material3.Text(lines.joinToString("\n")) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { pc.reductionNoticeShown() }) { androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.rights_notice_ok)) } },
+                modifier = Modifier.testTag("rights-reduction-notice"),
+            )
+        }
+    }
+
     var backupApproval by remember { mutableStateOf<com.flagshipserver.app.core.DeepLink.ApproveBackupDownload?>(null) }
     var voiciSignIn by remember { mutableStateOf<String?>(null) }
     var voucherLink by remember { mutableStateOf<String?>(null) }

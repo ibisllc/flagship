@@ -94,6 +94,7 @@ internal fun BackupPolicyOptions(
             if (!cluster.enabled) {
                 Text(VaultText.CLUSTER_NEEDS_PRO, color = FS.colors.textMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = FS.space.s4).testTag("$tagPrefix-cluster-pro"))
             }
+            PlanRightCaption("cluster-backup.servers", Modifier.padding(start = FS.space.s4))
         }
         if (!forCreate) {
             PolicyOption(policy == "none", BackupsText.NONE_TITLE, BackupsText.NONE_BODY, warn = true, tag = "$tagPrefix-none") { onPolicy("none") }

@@ -114,7 +114,7 @@ class OutboundProxyOrderTest {
         assertTrue(BoxProxyProtocol.allowedForTier("hobby"))
         assertTrue(BoxProxyProtocol.allowedForTier("maker"))
         assertTrue(BoxProxyProtocol.allowedForTier(null))
-        assertEquals("An outbound proxy is part of Pro.", BoxProxyProtocol.PRO_NOTE)
+        assertEquals("An outbound proxy is not part of your plan.", BoxProxyProtocol.PRO_NOTE)
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         val freeBox = json.decodeFromString(
             OutboundProxySummary.serializer(),
