@@ -185,7 +185,21 @@ public final class LiveAccountNameChangeClient: AccountNameChangeClient, @unchec
         case .grant: break
         }
         if let grant { body["nameGrant"] = grant.json }
-        let v = try await call("POST", "/api/account/name-change", .object(body))
+        // One op per paid rename, kept on this device until `.com` answers: a retry after a lost reply (also after a
+        // restart) gets the stored reply, never a second payment.
+        let opKey = "flagship.rename.op.\(oldUsername.lowercased()).\(newUsername.lowercased())"
+        let op = UserDefaults.standard.string(forKey: opKey) ?? RedeemOptions.newOp()
+        UserDefaults.standard.set(op, forKey: opKey)
+        body["op"] = .string(op)
+        let v: JSONValue?
+        do {
+            v = try await call("POST", "/api/account/name-change", .object(body))
+        } catch let e as NameChangeRefusal {
+            // `.com` answered: this op is settled.
+            UserDefaults.standard.removeObject(forKey: opKey)
+            throw e
+        }
+        UserDefaults.standard.removeObject(forKey: opKey)
         return NameChangeOutcome(newUsername: v?["newUsername"]?.string ?? newUsername.lowercased(),
                                  oldNameReleased: v?["oldNameReleased"] == .bool(true))
     }

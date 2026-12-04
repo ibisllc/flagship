@@ -59,6 +59,47 @@ final class VoucherWalletEngineTests: XCTestCase {
         XCTAssertEqual(m.redeems.count, 2)
     }
 
+    func testEverySpendNamesAnOpAndALostReplyGoesAgainUnderIt() async {
+        let m = mock()
+        let a = engine(m)
+        await a.refresh()
+        await a.addTestVouchers(30)
+        m.loseNextReply = true
+        await a.choosePlan(.pro, delayStart: false)
+        // `.com` committed but the phone never heard: the vouchers stay in the wallet and the op is kept.
+        XCTAssertEqual(m.redeems.count, 1)
+        XCTAssertEqual(a.balance, 30)
+        let first = m.redeemOptions[0]
+        XCTAssertEqual(first.op.count, 32)
+        XCTAssertEqual(first.quote?["unitMs"]?.safeInt, PaymentsConfig.defaults.unitMs(.pro))
+        XCTAssertNotNil(first.quote?["maxPaidUntil"]?.safeInt)
+        await a.refresh()
+        await a.tick()
+        // The same op again: the stored reply, nothing spent twice, the vouchers dropped.
+        XCTAssertEqual(m.redeemOptions[1].op, first.op)
+        XCTAssertEqual(m.redeems.count, 1)
+        XCTAssertEqual(a.balance, 29)
+    }
+
+    func testARaisedPriceWaitsForTheOwner() async {
+        let m = mock()
+        let a = engine(m)
+        await a.refresh()
+        await a.addTestVouchers(30)
+        await a.choosePlan(.pro, delayStart: false)
+        XCTAssertEqual(a.balance, 29)
+        // The price rises: a unit buys less time now than this device agreed to.
+        m.config.pro.unitsPerMonth += 5
+        await a.refresh()
+        clock += 3 * 86_400_000
+        await a.tick()
+        XCTAssertEqual(a.pendingPriceChange?.what, "pro")
+        XCTAssertEqual(a.balance, 29)
+        await a.acceptPriceChange()
+        XCTAssertNil(a.pendingPriceChange)
+        XCTAssertLessThan(a.balance, 29)
+    }
+
     func testDelayedStartWaits() async {
         let m = mock()
         let a = engine(m)

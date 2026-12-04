@@ -119,6 +119,22 @@ public struct OrgPlanScreen: View {
             Text(OrgPlanDisplay.price(cfg, seats: model.seats))
                 .font(.footnote).foregroundStyle(.secondary)
                 .accessibilityIdentifier("org-plan-price")
+            if let st = model.rights?.status(now: now) {
+                if let d = st.document {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(RightsText.orgOrder.filter { d.rights[$0] != nil }, id: \.self) { Text(RightsText.line($0, d.rights[$0])).font(.footnote) }
+                        if let p = st.pendingChange(now: now) {
+                            let n = RightsText.reduction(p)
+                            Text(n.title).font(.footnote.weight(.semibold))
+                            ForEach(n.lines, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("org-plan-rights")
+                } else if let line = RightsText.stateLine(st) {
+                    Text(line).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("org-plan-rights-state")
+                }
+            }
         } header: {
             Text("Seats")
         }
@@ -276,6 +292,7 @@ public enum OrgPlanDisplay {
         case "org-seats": return String(localized: "That seat count isn't allowed. Choose another.")
         case "org-not-found": return String(localized: "Flagship doesn't know this organization.")
         case "org-plan-lapsed": return OrgPlanDisplay.lapsedRefusal
+        case "org-plan-right": return String(localized: "That isn't part of this org's plan.")
         case "locked": return String(localized: "Unlock Flagship to change this organization's plan.")
         case "wallet-unreadable": return String(localized: "This phone can't open the organization's balance. Another admin can, and it is shared again once they open the Plan.")
         default:

@@ -27,6 +27,12 @@ public final class VoucherWalletEngine {
     public private(set) var wallet: VoucherWallet?
     public private(set) var planState: AccountPlanState = .free
     public private(set) var allowance: AccountAllowance?
+    /// The account's signed rights as this device verified them (nil where the client reads none: the stand-ins).
+    public private(set) var rights: FeatureRightsHolder.Loaded?
+    /// The public rights policy for the plan cards (unsigned, display only).
+    public private(set) var rightsPolicy: RightsPolicyServed?
+    /// False while the plan can't be checked: nothing is spent on a guess, and the screens never show Free for it.
+    public private(set) var planKnown = false
     /// The last refusal or failure code, for the screen to explain.
     public private(set) var lastError: String?
     private var version: Int64 = 0
@@ -59,6 +65,9 @@ public final class VoucherWalletEngine {
     private var relayReasonKey: String { "flagship.payments.relayReason.\(u)" }
     private var lastDirectKey: String { "flagship.payments.lastDirect.\(u)" }
     private var unsyncedKey: String { "flagship.payments.unsynced.\(u)" }
+    private var agreedKey: String { "flagship.payments.agreed.\(u)" }
+    private var priceChangeKey: String { "flagship.payments.priceChange.\(u)" }
+    private func opKey(_ scope: String) -> String { "flagship.payments.op.\(scope)" }
     /// The voucher keys `.com` served last (public data), so a voucher link is checked with no network call.
     static let knownKeysKey = "flagship.payments.voucherKeys"
 
@@ -107,7 +116,19 @@ public final class VoucherWalletEngine {
             let fresh = try await client.paymentsInfo()
             info = fresh
             rememberKeys(fresh.keys.map(\.key))
-            planState = try await client.plan(username: u)
+            rightsPolicy = await client.rightsPolicy()
+            if let loaded = await client.accountRights(username: u) {
+                rights = loaded
+                if case .known(let d, _) = loaded.status(now: now()) {
+                    planState = AccountPlanState(rights: d)
+                    planKnown = true
+                } else {
+                    planKnown = false
+                }
+            } else {
+                planState = try await client.plan(username: u)
+                planKnown = true
+            }
             allowance = try? await client.allowance(username: u)
         } catch let e as PaymentsComError {
             lastError = e.code
@@ -147,7 +168,7 @@ public final class VoucherWalletEngine {
 
     /// Forget this device's copy (sign-out, wipe).
     public func forgetLocal() {
-        for k in [localKey, nextKey, relayFailuresKey, relayRetryKey, relayReasonKey, lastDirectKey, unsyncedKey] { defaults.removeObject(forKey: k) }
+        for k in [localKey, nextKey, relayFailuresKey, relayRetryKey, relayReasonKey, lastDirectKey, unsyncedKey, agreedKey, priceChangeKey] { defaults.removeObject(forKey: k) }
         wallet = nil
     }
 
@@ -214,9 +235,15 @@ public final class VoucherWalletEngine {
     /// One round of automatic spending: the trickle for the chosen plan, then an overage block if one is due.
     /// `interactive`: the owner just chose a plan and waits, so the plan spend may always go directly if the relay fails.
     public func tick(interactive: Bool = false) async {
-        guard canSpend, info != nil, let w = wallet, w.settings.autoPay else { return }
+        guard canSpend, info != nil, planKnown, let w0 = wallet, w0.settings.autoPay else { return }
         let cfg = config
         let t = now()
+        // A spend sent before and never answered (a lost reply, a restart) goes again first under its op: `.com`
+        // answers with the stored reply if it went through, so nothing is paid twice.
+        for what in [w0.settings.plan?.rawValue, "overage"].compactMap({ $0 }) {
+            if let vs = unansweredSpend("account:\(u):\(what)") { await send(what, vs, kind: interactive ? .interactive : .trickle, retry: false) }
+        }
+        guard let w = wallet else { return }
         if let plan = w.settings.plan {
             let ahead = VoucherSpending.planAheadMs(cfg, plan: plan, paid: .init(plan: planState.plan, paidUntil: planState.paidUntil), now: t)
             let step = VoucherSpending.trickleStep(.init(
@@ -224,7 +251,13 @@ public final class VoucherWalletEngine {
                 unitMs: cfg.unitMs(plan), lowWaterMs: cfg.trickle.lowWaterDays * 86_400_000, highWaterMs: cfg.trickle.highWaterDays * 86_400_000,
                 maxPerRequest: cfg.maxPerRequest), rand: random())
             nextSpendAt = step.nextSpendAt
-            if step.spend > 0 { await spend(plan.rawValue, Int(step.spend), kind: interactive ? .interactive : .trickle, retry: true) }
+            // A raise the served numbers already show waits for the owner, as one `.com` refused would.
+            if step.spend > 0, cfg.unitMs(plan) < agreedUnitMs(plan), pendingPriceChange == nil {
+                pendingPriceChange = PriceChange(what: plan.rawValue, unitMs: cfg.unitMs(plan), blockGb: nil, blockUnits: nil)
+            }
+            if step.spend > 0, pendingPriceChange?.what != plan.rawValue {
+                await spend(plan.rawValue, Int(step.spend), kind: interactive ? .interactive : .trickle, retry: true)
+            }
         }
         if let a = allowance, planState.plan != nil, let w2 = wallet {
             let period = VoucherSpending.overagePeriod(t)
@@ -232,7 +265,11 @@ public final class VoucherWalletEngine {
             let due = VoucherSpending.overageStep(.init(
                 paid: true, remainingBytes: a.remainingBytes, buyBelowBytes: cfg.overage.buyBelowGb * 1_073_741_824,
                 capUnits: w2.settings.overageCapUnits, spentUnits: spentUnits, blockUnits: cfg.overage.blockUnits, balance: Int64(w2.balance)))
-            if due { await spend("overage", Int(cfg.overage.blockUnits), kind: .overage, retry: true) }
+            let agreed = agreedOverage()
+            if due, cfg.overage.blockGb < agreed.blockGb || cfg.overage.blockUnits > agreed.blockUnits, pendingPriceChange == nil {
+                pendingPriceChange = PriceChange(what: "overage", unitMs: nil, blockGb: cfg.overage.blockGb, blockUnits: cfg.overage.blockUnits)
+            }
+            if due, pendingPriceChange?.what != "overage" { await spend("overage", Int(cfg.overage.blockUnits), kind: .overage, retry: true) }
         }
     }
 
@@ -260,11 +297,32 @@ public final class VoucherWalletEngine {
     }
 
     private func spend(_ what: String, _ n: Int, kind: PrivateSpendKind, retry: Bool) async {
-        guard var w = wallet else { return }
+        guard let w = wallet else { return }
         let vs = VoucherWalletSync.take(w, n)
-        guard vs.count == n || (what != "overage" && !vs.isEmpty), let route = route(kind) else { return }
+        guard vs.count == n || (what != "overage" && !vs.isEmpty) else { return }
+        await send(what, vs, kind: kind, retry: retry)
+    }
+
+    /// One spend of exactly `vs`, under the op kept for them (`.com`'s stored reply answers a retry), with the agreed
+    /// quote and its cap and, for a conversion of the running plan, a read token.
+    private func send(_ what: String, _ vs: [Voucher], kind: PrivateSpendKind, retry: Bool) async {
+        guard var w = wallet, let route = route(kind) else { return }
+        let scope = "account:\(u):\(what)"
+        let op = spendOp(scope, vs)
+        var quote: JSONValue?
+        var auth: String?
+        if what == "overage" {
+            let a = agreedOverage()
+            quote = ["blockGb": .number(Double(a.blockGb)), "blockUnits": .number(Double(a.blockUnits))]
+        } else if let plan = PaidPlan(rawValue: what) {
+            // The cap: never more plan time than these vouchers buy now, plus a day of clock slack.
+            let cap = Self.planEndAfterSpend(config, current: planState, plan: plan, n: Int64(vs.count), now: now()) + 86_400_000
+            quote = ["unitMs": .number(Double(agreedUnitMs(plan))), "maxPaidUntil": .number(Double(cap))]
+            if let cur = planState.plan, cur != plan, planState.paidUntil > now() { auth = await conversionToken?(u) }
+        }
         do {
-            let r = try await client.redeem(username: u, for: what, vouchers: vs, route: route)
+            let r = try await client.redeem(username: u, for: what, vouchers: vs, route: route, options: RedeemOptions(op: op, quote: quote, auth: auth))
+            clearSpendOp(scope)
             noteRelay(r.path)
             w = VoucherWalletSync.markSpent(w, vs.map(Vouchers.nullifier))
             if what == "overage" {
@@ -284,21 +342,120 @@ public final class VoucherWalletEngine {
             relayRetryAt = now() + OhttpPrivacy.relayRetryAfterMs(relayFailures)
         } catch let e as PaymentsComError {
             noteRelay(e.path)
+            // `.com` answered (a busy spend goes again under the same op).
+            if e.status != 0, e.code != "spend-busy", e.code != "rate-limited" { clearSpendOp(scope) }
             switch e.code {
             case "voucher-spent":
                 await save(VoucherWalletSync.markSpent(w, e.spent))
-                if retry { await spend(what, n, kind: kind, retry: false) }
+                if retry { await spend(what, vs.count, kind: kind, retry: false) }
             case "bad-voucher":
                 if let nf = e.nullifier { await save(VoucherWalletSync.markSpent(w, [nf])) }
-            case "plan-paid-ahead":
+            case "plan-paid-ahead", "over-spending-cap", "op-mismatch", "spend-busy":
                 break
+            case "quote-changed":
+                pendingPriceChange = PriceChange(what: what, unitMs: e.unitMs, blockGb: e.blockGb, blockUnits: e.blockUnits)
             default:
                 lastError = e.code
             }
         } catch {
+            // A lost reply: the op stays, and the same vouchers go again under it.
             lastError = "network"
         }
     }
+
+    // MARK: retry-safe spends and the agreed price
+
+    /// The op for a spend of exactly these vouchers in `scope`: the one kept for an unanswered spend of the same
+    /// vouchers (also across a restart), else a new one, kept until `.com` answers.
+    func spendOp(_ scope: String, _ vs: [Voucher]) -> String {
+        let nullifiers = vs.map(Vouchers.nullifier).sorted().joined(separator: ",")
+        if let held = defaults.string(forKey: opKey(scope)), let bar = held.firstIndex(of: "|"),
+           String(held[held.index(after: bar)...]) == nullifiers { return String(held[..<bar]) }
+        let op = RedeemOptions.newOp()
+        defaults.set("\(op)|\(nullifiers)", forKey: opKey(scope))
+        return op
+    }
+
+    func clearSpendOp(_ scope: String) { defaults.removeObject(forKey: opKey(scope)) }
+
+    /// The plan's end after `n` units (blindVouchers.ts planEndAfterSpend).
+    nonisolated static func planEndAfterSpend(_ cfg: PaymentsConfig, current: AccountPlanState, plan: PaidPlan, n: Int64, now: Int64) -> Int64 {
+        let unit = cfg.unitMs(plan)
+        var base = now
+        if let cp = current.plan, current.paidUntil > 0, current.paidUntil + cfg.graceHours * 3_600_000 >= now {
+            if cp == plan { base = current.paidUntil } else if current.paidUntil > now {
+                base = now + Int64((Double(current.paidUntil - now) * Double(unit) / Double(cfg.unitMs(cp))).rounded(.down))
+            }
+        }
+        return base + n * unit
+    }
+
+    /// The vouchers of a spend that was sent and never answered, still in the wallet, or nil.
+    func unansweredSpend(_ scope: String) -> [Voucher]? {
+        guard let held = defaults.string(forKey: opKey(scope)), let bar = held.firstIndex(of: "|"), let w = wallet else { return nil }
+        let want = Set(held[held.index(after: bar)...].split(separator: ",").map(String.init))
+        guard !want.isEmpty else { return nil }
+        let vs = w.vouchers.filter { want.contains(Vouchers.nullifier($0)) }
+        return vs.count == want.count ? vs : nil
+    }
+
+    /// A raised price the owner hasn't accepted (from `.com`'s `quote-changed`, or seen in the served numbers).
+    public struct PriceChange: Codable, Equatable, Sendable {
+        public var what: String
+        public var unitMs: Int64?
+        public var blockGb: Int64?
+        public var blockUnits: Int64?
+    }
+
+    public internal(set) var pendingPriceChange: PriceChange? {
+        get { defaults.data(forKey: priceChangeKey).flatMap { try? JSONDecoder().decode(PriceChange.self, from: $0) } }
+        set {
+            if let newValue, let d = try? JSONEncoder().encode(newValue) { defaults.set(d, forKey: priceChangeKey) } else { defaults.removeObject(forKey: priceChangeKey) }
+        }
+    }
+
+    private struct Agreed: Codable { var plans: [String: Int64] = [:]; var blockGb: Int64?; var blockUnits: Int64? }
+
+    private var agreed: Agreed {
+        get { defaults.data(forKey: agreedKey).flatMap { try? JSONDecoder().decode(Agreed.self, from: $0) } ?? Agreed() }
+        set { if let d = try? JSONEncoder().encode(newValue) { defaults.set(d, forKey: agreedKey) } }
+    }
+
+    /// The unit length this device last agreed to for `plan` (the current one when it never did).
+    func agreedUnitMs(_ plan: PaidPlan) -> Int64 {
+        if let u = agreed.plans[plan.rawValue], u > 0 { return u }
+        var a = agreed
+        a.plans[plan.rawValue] = config.unitMs(plan)
+        agreed = a
+        return config.unitMs(plan)
+    }
+
+    func agreedOverage() -> (blockGb: Int64, blockUnits: Int64) {
+        if let g = agreed.blockGb, let u = agreed.blockUnits { return (g, u) }
+        var a = agreed
+        a.blockGb = config.overage.blockGb
+        a.blockUnits = config.overage.blockUnits
+        agreed = a
+        return (config.overage.blockGb, config.overage.blockUnits)
+    }
+
+    /// The owner accepts the new price: it becomes the agreed one, and the plan's spending goes on at once.
+    public func acceptPriceChange() async {
+        guard let p = pendingPriceChange else { return }
+        var a = agreed
+        if p.what == "overage" {
+            a.blockGb = p.blockGb ?? config.overage.blockGb
+            a.blockUnits = p.blockUnits ?? config.overage.blockUnits
+        } else if let u = p.unitMs {
+            a.plans[p.what] = u
+        }
+        agreed = a
+        pendingPriceChange = nil
+        await tick(interactive: true)
+    }
+
+    /// A fresh account read token for a spend that converts the running plan (`auth`); set by the app.
+    public var conversionToken: (@Sendable (String) async -> String?)?
 
     // MARK: bought vouchers
 
@@ -339,9 +496,12 @@ public final class VoucherWalletEngine {
         guard units > 0, w.balance >= units else { return "not-enough-vouchers" }
         let vs = VoucherWalletSync.take(w, units)
         guard let route = route(.overage) else { return "relay-waiting" }
-        let body: JSONValue = ["v": 1, "vault": .string(vaultId), "for": "vault", "blocks": .number(Double(blocks)), "vouchers": .array(vs.map(\.json))]
+        let scope = "vault:\(vaultId):vault"
+        let body: JSONValue = ["v": 1, "vault": .string(vaultId), "for": "vault", "blocks": .number(Double(blocks)), "vouchers": .array(vs.map(\.json)),
+                               "op": .string(spendOp(scope, vs))]
         do {
             _ = try await client.redeemVault(body, route: route)
+            clearSpendOp(scope)
             await save(VoucherWalletSync.markSpent(w, vs.map(Vouchers.nullifier)))
             return nil
         } catch let e as RelayUnavailableError {
@@ -351,6 +511,7 @@ public final class VoucherWalletEngine {
             return "relay-waiting"
         } catch let e as PaymentsComError {
             noteRelay(e.path)
+            if e.status != 0, e.code != "spend-busy" { clearSpendOp(scope) }
             if e.code == "voucher-spent" { await save(VoucherWalletSync.markSpent(w, e.spent)) }
             if e.code == "bad-voucher", let nf = e.nullifier { await save(VoucherWalletSync.markSpent(w, [nf])) }
             return e.code

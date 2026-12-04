@@ -48,6 +48,9 @@ struct ShareServerCard: View {
             VStack(alignment: .leading, spacing: FS.space.s3) {
                 sectionHeader(ServerShareCopy.sectionTitle, c: c)
                 FSCard { content(c) }
+                if let line = RightsText.planLine("co-manager.shares", status: PaymentsCenter.shared.rightsStatus) {
+                    Text(line).font(FS.font.caption()).foregroundColor(c.textMuted).accessibilityIdentifier("rights-line-co-manager.shares")
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("share-server-card")

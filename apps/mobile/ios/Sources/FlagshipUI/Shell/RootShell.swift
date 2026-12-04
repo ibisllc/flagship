@@ -257,6 +257,13 @@ public struct RootShell: View {
         .alert(NameGrantText.existingAccount, isPresented: $nameGrantRefused) {
             Button("OK", role: .cancel) {}
         }
+        // A published reduction of this account's plan, told once (Settings → Plan keeps it until it applies).
+        .alert(PaymentsCenter.shared.reductionNotice.map { RightsText.reduction($0).title } ?? "",
+               isPresented: Binding(get: { PaymentsCenter.shared.reductionNotice != nil }, set: { if !$0 { PaymentsCenter.shared.reductionNotice = nil } })) {
+            Button("OK", role: .cancel) { PaymentsCenter.shared.reductionNotice = nil }
+        } message: {
+            Text(PaymentsCenter.shared.reductionNotice.map { RightsText.reduction($0).lines.joined(separator: "\n") } ?? "")
+        }
         .fullScreenCover(item: $pendingVoucherLink) { t in
             NavigationStack {
                 VoucherLinkScreen(link: t.link, center: PaymentsCenter.shared, onDone: {

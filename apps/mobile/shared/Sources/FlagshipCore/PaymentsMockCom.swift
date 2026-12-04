@@ -39,6 +39,11 @@ public final class MockPaymentsComClient: PaymentsComClient, @unchecked Sendable
     public var vaultOpen = false
     /// Every vault spend's body (`{v, vault, for, blocks?, vouchers}`).
     public private(set) var vaultRedeems: [JSONValue] = []
+    /// What each account spend named (op, quote, auth), in order.
+    public private(set) var redeemOptions: [RedeemOptions] = []
+    private var opReplies: [String: VoucherRedeemResult] = [:]
+    /// The next spend commits and then its reply is lost (a network error reaches the app).
+    public var loseNextReply = false
 
     private static let signer: (priv: SecKey, key: VoucherPublicKey)? = {
         let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: 2048]
@@ -228,6 +233,29 @@ public final class MockPaymentsComClient: PaymentsComClient, @unchecked Sendable
             e.path = path
             throw e
         }
+    }
+
+    /// blindVouchers.ts redeemForAccount's op and quote rules: a retried op gets its stored reply and spends nothing
+    /// more; a quote the price no longer meets is refused before anything is spent.
+    public func redeem(username: String, for what: String, vouchers: [Voucher], route: SpendRoute, options: RedeemOptions) async throws -> VoucherRedeemResult {
+        let prior: VoucherRedeemResult? = locked {
+            redeemOptions.append(options)
+            return opReplies[options.op]
+        }
+        if let prior { return prior }
+        if let plan = PaidPlan(rawValue: what), let q = options.quote?["unitMs"]?.safeInt, config.unitMs(plan) < q {
+            var e = PaymentsComError(status: 409, code: "quote-changed")
+            e.unitMs = config.unitMs(plan)
+            throw e
+        }
+        let r = try await redeem(username: username, for: what, vouchers: vouchers, route: route)
+        let lose: Bool = locked {
+            opReplies[options.op] = r
+            defer { loseNextReply = false }
+            return loseNextReply
+        }
+        if lose { throw URLError(.networkConnectionLost) }
+        return r
     }
 
     public func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue? {

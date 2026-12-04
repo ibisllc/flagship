@@ -101,6 +101,9 @@ struct OutboundProxyProNote: View {
             Text(OutboundProxyCopy.proNote)
                 .font(FS.font.caption())
                 .foregroundColor(c.textMuted)
+            if let line = RightsText.planLine("outbound-proxy", status: PaymentsCenter.shared.rightsStatus) {
+                Text(line).font(FS.font.caption()).foregroundColor(c.textMuted).accessibilityIdentifier("rights-line-outbound-proxy")
+            }
             Link(OutboundProxyCopy.seePro, destination: OutboundProxyCopy.proUrl)
                 .font(FS.font.bodySm().weight(.semibold))
                 .foregroundColor(c.primary)

@@ -96,7 +96,9 @@ struct FlagshipApp: App {
         self.liveDirectNames = LiveDirectNamesClient(readTokens: readTokens)
         let voiciCom = LiveVoiciComClient(readTokens: readTokens, caKeys: { await TrustChecker().authorizedCaKeys() })
         self.liveVoiciCom = voiciCom
-        self.livePayments = LivePaymentsComClient(readTokens: readTokens, caKeys: { await TrustChecker().authorizedCaKeys() })
+        self.livePayments = LivePaymentsComClient(readTokens: readTokens, caKeys: { await TrustChecker().authorizedCaKeys() },
+                                                  rightsTrust: { await TrustChecker().rightsTrust() })
+        PaymentsCenter.shared.conversionToken = { [readTokens] u in await readTokens.token(for: u) }
         ServerShareServices.readTokens.set(readTokens)
         // "Choose your own account name": while a rename is under way its 404s don't mean the account was removed.
         AccountGoneRegistry.shared.setRenameGuard { AccountRenameResume.isRenaming($0) }

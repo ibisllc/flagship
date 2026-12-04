@@ -7,10 +7,10 @@ import FlagshipCore
 public enum VaultText {
     public static var clusterTitle: String { String(localized: "My servers back each other up") }
     public static var clusterBody: String {
-        String(localized: "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. Part of Pro.")
+        String(localized: "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.")
     }
     public static var clusterNeedsPro: String {
-        String(localized: "Part of Pro. Your servers can back each other up once your account is on Pro or Pro Max.")
+        String(localized: "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.")
     }
     public static var vaultOption: String { String(localized: "Also keep a copy in Flagship Vault") }
     public static var vaultOptionBody: String {

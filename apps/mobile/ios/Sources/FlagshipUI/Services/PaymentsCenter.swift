@@ -18,6 +18,16 @@ public final class PaymentsCenter {
     public private(set) var wallet: VoucherWallet?
     public private(set) var planState: AccountPlanState = .free
     public private(set) var allowance: AccountAllowance?
+    /// The account's signed rights as this device verified them; nil where the client reads none (the stand-ins).
+    public private(set) var rights: FeatureRightsHolder.Loaded?
+    /// The public policy for the plan cards (unsigned, display only).
+    public private(set) var rightsPolicy: RightsPolicyServed?
+    /// A raised price the owner hasn't accepted yet: spending for it waits.
+    public private(set) var pendingPriceChange: VoucherWalletEngine.PriceChange?
+    /// A reduction of this account's plan to tell once as a notice (Plan keeps showing it until it applies).
+    public var reductionNotice: FeatureRights.PendingChange?
+    /// A fresh account read token, for a spend that converts the running plan (set by the app).
+    @ObservationIgnored public var conversionToken: (@Sendable (String) async -> String?)?
     public private(set) var lastError: String?
     public private(set) var isLoading = false
     public private(set) var isWorking = false
@@ -81,6 +91,7 @@ public final class PaymentsCenter {
         if let engine {
             engine.now = { [weak self] in self?.now() ?? Int64(Date().timeIntervalSince1970 * 1000) }
             if let random { engine.random = random }
+            engine.conversionToken = conversionToken
             shop?.startListening()
         }
         mirror()
@@ -91,6 +102,9 @@ public final class PaymentsCenter {
         wallet = engine?.wallet
         planState = engine?.planState ?? .free
         allowance = engine?.allowance
+        rights = engine?.rights
+        rightsPolicy = engine?.rightsPolicy
+        pendingPriceChange = engine?.pendingPriceChange
         lastError = engine?.lastError
         canSpend = engine?.canSpend ?? false
         isAdmin = engine?.context.isAdmin ?? false
@@ -112,6 +126,7 @@ public final class PaymentsCenter {
         await e.tick()
         isLoading = false
         mirror()
+        noteReduction()
         if let shop {
             await shop.loadProducts(info)
             await shop.resumeUnfinished()
@@ -209,12 +224,30 @@ public final class PaymentsCenter {
     /// Sign-out / wipe: nothing of the wallet stays on this device.
     public func forget() {
         engine?.forgetLocal()
+        FeatureRightsHolder.shared.forgetAll()
         engine = nil
         username = ""
         mirror()
     }
 
     // MARK: what the screen shows
+
+    /// What the screens show for the plan: nil where no rights are read (the stand-ins show `planState`).
+    public var rightsStatus: RightsStatus? {
+        guard let rights else { return nil }
+        return rights.status(now: now())
+    }
+
+    /// The owner accepts a raised price: it becomes the agreed one and spending goes on.
+    public func acceptPriceChange() async -> Bool { await run { await $0.acceptPriceChange(); return true } }
+
+    private func noteReduction() {
+        guard let p = rightsStatus?.pendingChange(now: now()) else { return }
+        let key = "flagship.rights.noticeSeen.\(username).\(p.revision)"
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        reductionNotice = p
+    }
 
     public var config: PaymentsConfig { info?.config ?? .defaults }
     public var balanceUnits: Int64 { Int64(wallet?.balance ?? 0) }
@@ -292,6 +325,18 @@ public enum PlanDisplay {
         }
     }
 
+    /// "The price changed: … Pay this instead?" with the new price in the shop's words.
+    public static func priceChanged(_ c: VoucherWalletEngine.PriceChange, _ cfg: PaymentsConfig) -> String {
+        let price: String
+        if c.what == "overage" {
+            price = String(localized: "\(dollars(c.blockUnits ?? cfg.overage.blockUnits, cfg)) for \(c.blockGb ?? cfg.overage.blockGb) GB")
+        } else {
+            let units = Int64((Double(cfg.monthDays * 86_400_000) / Double(max(1, c.unitMs ?? 1))).rounded())
+            price = String(localized: "\(dollars(units, cfg)) a month")
+        }
+        return String(localized: "The price changed: \(price). Pay this instead?")
+    }
+
     /// The sentence for a refusal or failure code.
     public static func error(_ code: String) -> String {
         switch code {
@@ -301,6 +346,12 @@ public enum PlanDisplay {
         case "overage-needs-plan": return String(localized: "Extra traffic needs Pro or Pro Max.")
         case "no-device-key", "forbidden": return String(localized: "This device can't change the plan. Unlock Flagship on an admin device.")
         case "voucher-key-exhausted": return String(localized: "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.")
+        case "quote-changed": return String(localized: "The price changed. Nothing was spent; check the new price on the Plan.")
+        case "over-spending-cap": return String(localized: "That would pay for more time than you chose. Nothing was spent.")
+        case "conversion-needs-account": return String(localized: "Switching plans needs a device of this account. Nothing was spent.")
+        case "op-mismatch", "spend-busy": return String(localized: "Another payment was going through at the same time. Nothing more was spent; try again.")
+        case "rights-policy-unavailable", "rights-issuer-unavailable", "rights-unknown": return String(localized: "Can't check your plan right now")
+        case "rights-update": return String(localized: "Update the app to see your plan.")
         default: return String(localized: "Something went wrong. Try again.")
         }
     }

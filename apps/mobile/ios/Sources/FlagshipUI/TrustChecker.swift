@@ -100,6 +100,19 @@ public struct TrustChecker: Sendable {
 
     private static let cache = OSAllocatedUnfairLock<(at: Date, keys: [String])?>(initialState: nil)
 
+    /// What the signed feature rights verify under (FeatureRights.swift): the CA key the full chain authorizes now and
+    /// the ca-track holder's bindings served beside the leases. Nil when the blessing can't be read or doesn't verify.
+    public func rightsTrust(now: Date = Date()) async -> FeatureRights.Trust? {
+        if let c = Self.rightsCache.withLock({ $0 }), now.timeIntervalSince(c.at) < 3_600 { return c.trust }
+        guard let blessing = await fetchBlessing(), MaintainersTrust.verifyComBlessing(blessing, now: now) else { return nil }
+        let pq = blessing.caLeasePqJSON.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let trust = FeatureRights.Trust(authorizedCaKeys: [blessing.caPubkey.lowercased()], holderBindings: (pq?["bindings"] as? [Any]) ?? [])
+        Self.rightsCache.withLock { $0 = (now, trust) }
+        return trust
+    }
+
+    private static let rightsCache = OSAllocatedUnfairLock<(at: Date, trust: FeatureRights.Trust)?>(initialState: nil)
+
     private func fetchBlessing() async -> MaintainerBlessing? {
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/maintainer-blessing"))
         req.httpMethod = "GET"

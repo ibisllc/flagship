@@ -167,6 +167,8 @@ public final class OrgViewModel {
             message = String(localized: "Unlock Flagship to sign this.")
         } else if let c = e as? OrgClientError, c.code == "org-plan-lapsed" {
             message = OrgPlanDisplay.lapsedRefusal
+        } else if let c = e as? OrgClientError, c.code == "org-plan-right" {
+            message = String(localized: "That isn't part of this org's plan.")
         } else if let c = e as? OrgClientError, c.code == "org-freeze-refused" {
             message = String(localized: "You can freeze one admin for up to 72 hours, once a week.")
         } else {

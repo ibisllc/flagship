@@ -320,7 +320,7 @@ final class OutboundProxyTests: XCTestCase {
         XCTAssertFalse(vm.canAdvanceFromDesign)
         XCTAssertTrue(OutboundProxyCopy.allowed(tier: "maker"))
         XCTAssertFalse(OutboundProxyCopy.allowed(tier: "free"))
-        XCTAssertEqual(OutboundProxyCopy.proNote, "An outbound proxy is part of Pro.")
+        XCTAssertEqual(OutboundProxyCopy.proNote, "An outbound proxy is not part of your plan.")
     }
 
     func test_theBoxSaysWhenTheProxyIsntAvailable() throws {

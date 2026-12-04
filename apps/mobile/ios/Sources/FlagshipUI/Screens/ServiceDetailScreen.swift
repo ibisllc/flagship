@@ -424,6 +424,9 @@ public struct ServiceDetailScreen: View {
         VStack(alignment: .leading, spacing: FS.space.s2) {
             sectionLabel(String(localized: "CUSTOM DOMAIN"), c: c)
             urlRow(url: "https://\(fqdn)", style: .prominent, c: c)
+            if let line = RightsText.planLine("custom-domains.count", status: PaymentsCenter.shared.rightsStatus) {
+                Text(line).font(FS.font.caption()).foregroundColor(c.textMuted).accessibilityIdentifier("rights-line-custom-domains.count")
+            }
         }
     }
 

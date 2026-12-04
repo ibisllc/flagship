@@ -26,7 +26,7 @@ public enum OutboundProxyCopy {
     public static let confirmReason = String(localized: "Confirm the proxy change")
     public static let savedOn = String(localized: "Saved. The server is reconnecting through the proxy.")
     public static let savedOff = String(localized: "Saved. The server now connects directly.")
-    public static let proNote = String(localized: "An outbound proxy is part of Pro.")
+    public static let proNote = String(localized: "An outbound proxy is not part of your plan.")
     public static let seePro = String(localized: "See Pro")
     public static let proUrl = URL(string: "https://flagshipserver.com/pro")!
 

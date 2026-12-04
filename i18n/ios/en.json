@@ -18744,5 +18744,157 @@
   "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": {
     "en": "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:39"
+  },
+  "Data each month": {
+    "en": "Data each month",
+    "ctx": "RightsText.swift: a right's label"
+  },
+  "Data each month per seat": {
+    "en": "Data each month per seat",
+    "ctx": "RightsText.swift"
+  },
+  "Apps with live sync": {
+    "en": "Apps with live sync",
+    "ctx": "RightsText.swift"
+  },
+  "Servers in cluster backup": {
+    "en": "Servers in cluster backup",
+    "ctx": "RightsText.swift"
+  },
+  "People to share servers with": {
+    "en": "People to share servers with",
+    "ctx": "RightsText.swift"
+  },
+  "Vault space included": {
+    "en": "Vault space included",
+    "ctx": "RightsText.swift"
+  },
+  "Separate access lists per server": {
+    "en": "Separate access lists per server",
+    "ctx": "RightsText.swift"
+  },
+  "Custom voi.ci names": {
+    "en": "Custom voi.ci names",
+    "ctx": "RightsText.swift"
+  },
+  "voi.ci name changes every 30 days": {
+    "en": "voi.ci name changes every 30 days",
+    "ctx": "RightsText.swift"
+  },
+  "Free AI tokens each month": {
+    "en": "Free AI tokens each month",
+    "ctx": "RightsText.swift"
+  },
+  "Not included": {
+    "en": "Not included",
+    "ctx": "RightsText.swift: a right's value"
+  },
+  "Included": {
+    "en": "Included",
+    "ctx": "RightsText.swift: a right's value"
+  },
+  "Every app": {
+    "en": "Every app",
+    "ctx": "RightsText.swift: unlimited live sync"
+  },
+  "Every server": {
+    "en": "Every server",
+    "ctx": "RightsText.swift: unlimited cluster backup"
+  },
+  "Unlimited": {
+    "en": "Unlimited",
+    "ctx": "RightsText.swift"
+  },
+  "%lld GB a month": {
+    "en": "%lld GB a month",
+    "ctx": "RightsText.swift: data a month"
+  },
+  "Plan kept until %@": {
+    "en": "Plan kept until %@",
+    "ctx": "RightsText.swift: the plan's grace, a date"
+  },
+  "Paid until %@": {
+    "en": "Paid until %@",
+    "ctx": "RightsText.swift: a date"
+  },
+  "Checking your plan…": {
+    "en": "Checking your plan…",
+    "ctx": "RightsText.swift"
+  },
+  "Update the app to see your plan.": {
+    "en": "Update the app to see your plan.",
+    "ctx": "RightsText.swift"
+  },
+  "Can't check your plan right now": {
+    "en": "Can't check your plan right now",
+    "ctx": "RightsText.swift"
+  },
+  "On %@ your plan changes": {
+    "en": "On %@ your plan changes",
+    "ctx": "RightsText.swift: a reduction's date"
+  },
+  "On your plan: %@": {
+    "en": "On your plan: %@",
+    "ctx": "RightsText.swift: a feature screen's plan line"
+  },
+  "The price changed. Nothing was spent; check the new price on the Plan.": {
+    "en": "The price changed. Nothing was spent; check the new price on the Plan.",
+    "ctx": "PaymentsCenter.swift PlanDisplay.error"
+  },
+  "That would pay for more time than you chose. Nothing was spent.": {
+    "en": "That would pay for more time than you chose. Nothing was spent.",
+    "ctx": "PaymentsCenter.swift PlanDisplay.error"
+  },
+  "Switching plans needs a device of this account. Nothing was spent.": {
+    "en": "Switching plans needs a device of this account. Nothing was spent.",
+    "ctx": "PaymentsCenter.swift PlanDisplay.error"
+  },
+  "Another payment was going through at the same time. Nothing more was spent; try again.": {
+    "en": "Another payment was going through at the same time. Nothing more was spent; try again.",
+    "ctx": "PaymentsCenter.swift PlanDisplay.error"
+  },
+  "%@ for %lld GB": {
+    "en": "%@ for %lld GB",
+    "ctx": "PaymentsCenter.swift: a price, dollars for GB"
+  },
+  "The price changed: %@. Pay this instead?": {
+    "en": "The price changed: %@. Pay this instead?",
+    "ctx": "PaymentsCenter.swift: a raised price"
+  },
+  "Pay the new price": {
+    "en": "Pay the new price",
+    "ctx": "PlanScreen.swift"
+  },
+  "Pay the new price?": {
+    "en": "Pay the new price?",
+    "ctx": "PlanScreen.swift"
+  },
+  "Live sync can't be granted right now. Try again later.": {
+    "en": "Live sync can't be granted right now. Try again later.",
+    "ctx": "AppSyncViewModels.swift"
+  },
+  "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.": {
+    "en": "Your other servers each keep an encrypted copy of this server's newest backup, and this one keeps theirs. Your apps can use up to a third of this server's disk. Servers in one house can burn together: add Flagship Vault for a copy elsewhere. How many servers take part depends on your plan.",
+    "ctx": "VaultText.swift"
+  },
+  "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.": {
+    "en": "Your plan doesn't include cluster backup for this server yet. See Settings → Plan.",
+    "ctx": "VaultText.swift"
+  },
+  "An outbound proxy is not part of your plan.": {
+    "en": "An outbound proxy is not part of your plan.",
+    "ctx": "OutboundProxyViewModel.swift"
+  },
+  "%@: %@ → %@": {
+    "en": "%@: %@ → %@",
+    "ctx": "RightsText.swift: a reduction line, right: from → to"
+  },
+  "Business": {
+    "en": "Business",
+    "ctx": "RightsText.swift: the org plan's name"
+  },
+  "That isn't part of this org's plan.": {
+    "en": "That isn't part of this org's plan.",
+    "ctx": "OrgPlanScreen.swift / OrgViewModel.swift: org-plan-right"
   }
 }

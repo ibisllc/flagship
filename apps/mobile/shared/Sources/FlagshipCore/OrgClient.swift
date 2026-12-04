@@ -167,6 +167,17 @@ public final class OrgClient: @unchecked Sendable {
         return json
     }
 
+    /// `GET /api/orgs/<id>/feature-rights` (org read token): the status and the body, for FeatureRightsHolder; nil offline.
+    public func featureRights(orgId: String) async -> (status: Int, body: Any?)? {
+        do {
+            return (200, try await call("GET", "/api/orgs/\(orgId)/feature-rights"))
+        } catch let e as OrgClientError {
+            return (e.status, ["code": e.code])
+        } catch {
+            return nil
+        }
+    }
+
     public func create(name: String, genesis: OrgAuthorityEntry) async throws -> String {
         let r = try await call("POST", "/api/orgs", ["name": name, "entry": OrgJSON.entry(genesis)])
         return (r["genesisHash"] as? String) ?? ""

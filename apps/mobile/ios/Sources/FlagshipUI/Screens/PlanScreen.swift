@@ -40,6 +40,8 @@ public struct PlanScreen: View {
                 .listRowBackground(rowBg)
             }
             statusSection.listRowBackground(rowBg)
+            if let st = center.rightsStatus, let p = st.pendingChange(now: now) { reductionSection(p).listRowBackground(rowBg) }
+            if let change = center.pendingPriceChange { priceChangeSection(change).listRowBackground(rowBg) }
             usageSection.listRowBackground(rowBg)
             if center.isAdmin && center.hasKey {
                 chooseSection.listRowBackground(rowBg)
@@ -91,9 +93,17 @@ public struct PlanScreen: View {
 
     private var statusSection: some View {
         Section {
-            LabeledContent("Plan", value: PlanDisplay.planName(center.planState.plan))
-                .accessibilityIdentifier("plan-current")
-            if let days = PlanDisplay.daysLeft(center.planState, now: now) {
+            if let st = center.rightsStatus, let line = RightsText.stateLine(st) {
+                // Never Free for a plan this device can't check: say so.
+                LabeledContent("Plan", value: "—").accessibilityIdentifier("plan-current")
+                Text(line).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("plan-rights-state")
+            } else {
+                LabeledContent("Plan", value: PlanDisplay.planName(center.planState.plan))
+                    .accessibilityIdentifier("plan-current")
+            }
+            if let st = center.rightsStatus, st.inGrace(now: now), let line = RightsText.paidLine(st, now: now) {
+                Text(line).font(.footnote).accessibilityIdentifier("plan-kept-until")
+            } else if let days = PlanDisplay.daysLeft(center.planState, now: now) {
                 LabeledContent("Paid until", value: Self.date(center.planState.paidUntil))
                     .accessibilityIdentifier("plan-paid-until")
                 LabeledContent("Days left", value: "\(days)")
@@ -116,6 +126,15 @@ public struct PlanScreen: View {
                     Text("Your balance is empty, so your plan isn't renewed. Your servers keep working on Free.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+            }
+            if let d = center.rightsStatus?.document {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(RightsText.accountOrder.filter { d.rights[$0] != nil }, id: \.self) { id in
+                        Text(RightsText.line(id, d.rights[id], vaultBlockGb: center.info?.vault.blockGb ?? 50)).font(.footnote)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("plan-rights")
             }
             Text(PlanDisplay.privacyLine(center.spendPrivacy))
                 .font(.footnote).foregroundStyle(.secondary)
@@ -152,13 +171,18 @@ public struct PlanScreen: View {
         }
     }
 
+    /// A plan card's rights from the public policy (never hard-coded): data, live sync, cluster backup, custom domains.
+    private func cardDetail(_ plan: String) -> String {
+        guard let r = center.rightsPolicy?.plans[plan] else { return "" }
+        return ["egress.monthly-bytes", "sync.apps", "cluster-backup.servers", "custom-domains.count"]
+            .filter { r[$0] != nil }.map { RightsText.line($0, r[$0]) }.joined(separator: " · ")
+    }
+
     private var chooseSection: some View {
         Section {
-            planRow(nil, price: PlanDisplay.dollars(0, cfg), detail: String(localized: "25 GB of traffic a month, then slowed"))
-            planRow(.pro, price: PlanDisplay.dollars(cfg.pro.unitsPerMonth, cfg),
-                    detail: String(localized: "\(cfg.pro.includedGb) GB of traffic a month"))
-            planRow(.proMax, price: PlanDisplay.dollars(cfg.proMax.unitsPerMonth, cfg),
-                    detail: String(localized: "\(cfg.proMax.includedGb) GB of traffic a month"))
+            planRow(nil, price: PlanDisplay.dollars(0, cfg), detail: cardDetail("free"))
+            planRow(.pro, price: PlanDisplay.dollars(cfg.pro.unitsPerMonth, cfg), detail: cardDetail("pro"))
+            planRow(.proMax, price: PlanDisplay.dollars(cfg.proMax.unitsPerMonth, cfg), detail: cardDetail("pro-max"))
             Toggle(isOn: $delayStart) {
                 Text("Start at a random time in the next \(cfg.activationDelayMaxHours) hours")
             }
@@ -179,7 +203,7 @@ public struct PlanScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(PlanDisplay.planName(plan)).foregroundStyle(.primary)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer()
                 Text(plan == nil ? price : String(localized: "\(price) a month")).foregroundStyle(.secondary)
@@ -189,6 +213,33 @@ public struct PlanScreen: View {
         .disabled(center.isWorking)
         .accessibilityIdentifier("plan-choose-\(plan?.rawValue ?? "free")")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: rights notices
+
+    private func reductionSection(_ p: FeatureRights.PendingChange) -> some View {
+        let n = RightsText.reduction(p, vaultBlockGb: center.info?.vault.blockGb ?? 50)
+        return Section {
+            Label(n.title, systemImage: "calendar.badge.exclamationmark").font(.footnote)
+            ForEach(n.lines, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .accessibilityIdentifier("plan-rights-reduction")
+    }
+
+    private func priceChangeSection(_ c: VoucherWalletEngine.PriceChange) -> some View {
+        Section {
+            Text(PlanDisplay.priceChanged(c, cfg)).font(.footnote).accessibilityIdentifier("plan-price-changed")
+            if center.isAdmin && center.hasKey {
+                Button("Pay the new price") {
+                    Task {
+                        guard await gate(String(localized: "Pay the new price?")) else { return }
+                        if !(await center.acceptPriceChange()) { show(center.lastError ?? "failed") }
+                    }
+                }
+                .disabled(center.isWorking)
+                .accessibilityIdentifier("plan-accept-price")
+            }
+        }
     }
 
     // MARK: Flagship Vault
@@ -208,7 +259,11 @@ public struct PlanScreen: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("plan-vault-status")
-                let included = v.included(center.planState.plan)
+                // The included space is the signed right when known (the vault issues from it), else the served numbers.
+                let included: Int64 = {
+                    if case .limit(let n)? = center.rightsStatus?.document?.rights["vault.included-blocks"] { return n }
+                    return v.included(center.planState.plan)
+                }()
                 if included > 0 {
                     if view.includedUntil > now {
                         Text("This month's included space is in place.").font(.footnote).accessibilityIdentifier("plan-vault-included")

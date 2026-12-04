@@ -20,6 +20,10 @@ public struct PaymentsComError: Error, Equatable, Sendable {
     public var liveSeats: Int64?
     public var minSeats: Int64?
     public var maxSeats: Int64?
+    /// A `quote-changed` 409: the price now (`unitMs` for a plan, `blockGb` / `blockUnits` for overage).
+    public var unitMs: Int64?
+    public var blockGb: Int64?
+    public var blockUnits: Int64?
 
     public init(status: Int, code: String, stored: JSONValue? = nil, spent: [String] = [], nullifier: String? = nil, units: Int64? = nil) {
         self.status = status; self.code = code; self.stored = stored; self.spent = spent; self.nullifier = nullifier; self.units = units
@@ -32,6 +36,9 @@ public struct PaymentsComError: Error, Equatable, Sendable {
         e.liveSeats = v?["liveSeats"]?.safeInt
         e.minSeats = v?["min"]?.safeInt
         e.maxSeats = v?["max"]?.safeInt
+        e.unitMs = v?["unitMs"]?.safeInt
+        e.blockGb = v?["blockGb"]?.safeInt
+        e.blockUnits = v?["blockUnits"]?.safeInt
         return e
     }
 }
@@ -59,6 +66,19 @@ public struct VoucherRedeemResult: Equatable, Sendable {
     }
 }
 
+/// What a spend adds to its body (docs/payments-privacy-and-rails.md "Client contract": `op`, `quote`, `auth`): the
+/// operation id (32 lowercase hex, kept until `.com` answers, so a retry after a lost reply spends nothing more), the
+/// price the wallet agreed to and its cap, and a read token when the spend converts the account's running plan.
+public struct RedeemOptions: Equatable, Sendable {
+    public var op: String
+    public var quote: JSONValue?
+    public var auth: String?
+    public init(op: String, quote: JSONValue? = nil, auth: String? = nil) { self.op = op; self.quote = quote; self.auth = auth }
+
+    /// A random operation id.
+    public static func newOp() -> String { PqBin.hex(PqBin.random(16)) }
+}
+
 /// How a spend reaches `.com` (docs/outbound-proxy.md "Failure handling"): the relays to try, in order, and whether it
 /// may go directly (marked `x-flagship-relay-fallback`) once every relay failed. A relay outage costs privacy or time,
 /// never the plan.
@@ -74,11 +94,16 @@ public struct SpendRoute: Sendable {
     public static let direct = SpendRoute(config: .empty, mayGoDirect: { _ in true })
 }
 
-/// The account's plan as `.com` attests it (`GET /api/users/<u>/plan-attestation`).
+/// The account's plan, from its signed feature rights (`GET /api/users/<u>/feature-rights`, FeatureRights.swift).
 public struct AccountPlanState: Equatable, Sendable {
     public var tier: String
     public var paidUntil: Int64
     public init(tier: String, paidUntil: Int64) { self.tier = tier; self.paidUntil = paidUntil }
+    /// From a verified rights document: Pro is `hobby`, Pro Max `maker`, anything else Free.
+    public init(rights d: FeatureRights.Document) {
+        let tier = d.plan == "pro" ? "hobby" : d.plan == "pro-max" ? "maker" : "free"
+        self.init(tier: tier, paidUntil: tier == "free" ? 0 : d.paidThrough)
+    }
     public var plan: PaidPlan? { PaidPlan.ofTier(tier) }
     public static let free = AccountPlanState(tier: "free", paidUntil: 0)
 }
@@ -113,6 +138,13 @@ public protocol PaymentsComClient: Sendable {
     func paidIssue(rail: String, proof: JSONValue, keyId: String, blinded: [String]) async throws -> PaidIssueResult
     func plan(username: String) async throws -> AccountPlanState
     func allowance(username: String) async throws -> AccountAllowance
+    /// The same spend naming its operation, the agreed quote and, for a conversion, a read token.
+    func redeem(username: String, for what: String, vouchers: [Voucher], route: SpendRoute, options: RedeemOptions) async throws -> VoucherRedeemResult
+    /// The account's signed rights (`GET /api/users/<u>/feature-rights`, read token), verified and held on this device
+    /// (FeatureRights.swift); nil where this client reads no rights (the stand-ins).
+    func accountRights(username: String) async -> FeatureRightsHolder.Loaded?
+    /// `GET /api/rights/policy` (public, unsigned): the plan cards and a pending reduction; nil when it can't be read.
+    func rightsPolicy() async -> RightsPolicyServed?
     /// `POST /api/vouchers/redeem` with a body that names a vault, never an account (`{v, vault, for: "vault" |
     /// "vault-included", blocks?, vouchers}`, docs/plans-and-backup-offer.md §10.4), through the private relays in `route`.
     func redeemVault(_ body: JSONValue, route: SpendRoute) async throws -> JSONValue?
@@ -123,14 +155,27 @@ extension PaymentsComClient {
         throw PaymentsComError(status: 404, code: "vault-off")
     }
 
+    public func redeem(username: String, for what: String, vouchers: [Voucher], route: SpendRoute, options: RedeemOptions) async throws -> VoucherRedeemResult {
+        try await redeem(username: username, for: what, vouchers: vouchers, route: route)
+    }
+
+    public func accountRights(username: String) async -> FeatureRightsHolder.Loaded? { nil }
+
+    public func rightsPolicy() async -> RightsPolicyServed? { nil }
+
     /// A spend with no relay (tests and tools).
     public func redeem(username: String, for what: String, vouchers: [Voucher]) async throws -> VoucherRedeemResult {
         try await redeem(username: username, for: what, vouchers: vouchers, route: .direct)
     }
 
-    static func redeemBody(username: String, for what: String, vouchers: [Voucher]) throws -> [UInt8] {
-        let body: JSONValue = ["v": 1, "username": .string(username.lowercased()), "for": .string(what), "vouchers": .array(vouchers.map(\.json))]
-        return Array(try CanonicalJson.canonicalJson(body).utf8)
+    static func redeemBody(username: String, for what: String, vouchers: [Voucher], options: RedeemOptions? = nil) throws -> [UInt8] {
+        var o: [String: JSONValue] = ["v": 1, "username": .string(username.lowercased()), "for": .string(what), "vouchers": .array(vouchers.map(\.json))]
+        if let options {
+            o["op"] = .string(options.op)
+            if let q = options.quote { o["quote"] = q }
+            if let a = options.auth { o["auth"] = .string(a) }
+        }
+        return Array(try CanonicalJson.canonicalJson(.object(o)).utf8)
     }
 
     static func redeemResult(_ v: JSONValue?, path: PrivatePath?) -> VoucherRedeemResult {
@@ -147,9 +192,13 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
     /// community relay list is verified and this device's pick goes first (docs/outbound-proxy.md "Community relays").
     private let caKeys: (@Sendable () async -> [String])?
     private let relaySeed: @Sendable () -> String?
+    /// The CA keys and holder bindings the signed rights verify under (`TrustChecker.rightsTrust`).
+    private let rightsTrust: (@Sendable () async -> FeatureRights.Trust?)?
 
     public init(session: URLSession = .shared, base: URL = Endpoints.controlBaseUrl, readTokens: (any AccountReadTokenSource)?,
-                caKeys: (@Sendable () async -> [String])? = nil, relaySeed: @escaping @Sendable () -> String? = { OhttpCommunity.deviceSeed() }) {
+                caKeys: (@Sendable () async -> [String])? = nil, relaySeed: @escaping @Sendable () -> String? = { OhttpCommunity.deviceSeed() },
+                rightsTrust: (@Sendable () async -> FeatureRights.Trust?)? = nil) {
+        self.rightsTrust = rightsTrust
         self.session = session
         self.base = base
         self.readTokens = readTokens
@@ -210,12 +259,17 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
     }
 
     public func redeem(username: String, for what: String, vouchers: [Voucher], route: SpendRoute) async throws -> VoucherRedeemResult {
+        try await redeem(username: username, for: what, vouchers: vouchers, route: route, options: RedeemOptions(op: RedeemOptions.newOp()))
+    }
+
+    public func redeem(username: String, for what: String, vouchers: [Voucher], route: SpendRoute, options: RedeemOptions) async throws -> VoucherRedeemResult {
         let url = URL(string: base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/vouchers/redeem")!
         let session = self.session
         // Nothing that names the caller: no cookie, no authorization header; through the relay `.com` sees no address.
+        // (A conversion's read token rides in the body, as `.com` asks, and only then.)
         let res = try await OhttpClient.send(
             url: url, method: "POST", headers: [("content-type", "application/json")],
-            body: try Self.redeemBody(username: username, for: what, vouchers: vouchers),
+            body: try Self.redeemBody(username: username, for: what, vouchers: vouchers, options: options),
             config: route.config, timeout: 15, mayGoDirect: route.mayGoDirect, transport: { r in
             let (data, response) = try await session.gatedData(for: r)
             let http = response as? HTTPURLResponse
@@ -262,14 +316,63 @@ public final class LivePaymentsComClient: PaymentsComClient, @unchecked Sendable
         return PaidIssueResult(k: v?["k"]?.string ?? "", sigs: (v?["sigs"]?.array ?? []).compactMap(\.string), units: v?["units"]?.safeInt ?? 0)
     }
 
+    /// The plan from the account's signed feature rights, verified on this device (FeatureRights.swift); throws
+    /// `rights-unknown` / `rights-update` while no document in date can be read (never Free on a guess).
     public func plan(username: String) async throws -> AccountPlanState {
-        guard let v = try await read(try request("GET", "/api/users/\(Self.seg(username))/plan-attestation", nil), username: username) else { return .free }
-        return AccountPlanState(tier: v["tier"]?.string ?? "free", paidUntil: v["paidUntil"]?.time ?? 0)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard let loaded = await accountRights(username: username) else { throw PaymentsComError(status: 0, code: "rights-unknown") }
+        switch loaded.status(now: now) {
+        case .known(let d, _): return AccountPlanState(rights: d)
+        case .update: throw PaymentsComError(status: 0, code: "rights-update")
+        default: throw PaymentsComError(status: 0, code: "rights-unknown")
+        }
+    }
+
+    public func accountRights(username: String) async -> FeatureRightsHolder.Loaded? {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return await FeatureRightsHolder.shared.load(kind: "account", id: username, now: now, trust: { await self.rightsTrust?() },
+                                                     fetch: { await self.featureRightsBody(username: username) })
+    }
+
+    private func featureRightsBody(username: String) async -> (status: Int, body: Any?)? {
+        guard let r = try? request("GET", "/api/users/\(Self.seg(username))/feature-rights", nil),
+              let (data, status) = try? await sendAccountRead(r, username: username, tokens: readTokens, send: { try await self.session.gatedData(for: $0) }) else { return nil }
+        return (status, try? JSONSerialization.jsonObject(with: data))
+    }
+
+    public func rightsPolicy() async -> RightsPolicyServed? {
+        guard let r = try? request("GET", "/api/rights/policy", nil), let (data, res) = try? await session.gatedData(for: r),
+              ((res as? HTTPURLResponse)?.statusCode ?? 0) == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return RightsPolicyServed.parse(o)
     }
 
     public func allowance(username: String) async throws -> AccountAllowance {
         let v = try await read(try request("GET", "/api/users/\(Self.seg(username))/allowance", nil), username: username)
         return AccountAllowance(tier: v?["tier"]?.string ?? "free", usedBytes: v?["usedBytes"]?.time ?? 0, quotaBytes: v?["quotaBytes"]?.time ?? 0,
                                 remainingBytes: v?["remainingBytes"]?.time ?? 0)
+    }
+}
+
+/// `GET /api/rights/policy` (public, unsigned, display only): each plan's rights for the plan cards, and a published
+/// reduction still waiting for its activation.
+public struct RightsPolicyServed: Equatable, Sendable {
+    public var revision: Int64
+    public var plans: [String: [String: FeatureRights.Value]]
+    /// A newer policy format this build can't read: show "update the app".
+    public var unsupported: Bool
+
+    public static func parse(_ o: [String: Any]) -> RightsPolicyServed? {
+        guard let rev = FeatureRights.nat(o["revision"]) else { return nil }
+        guard let p = o["policy"] as? [String: Any], FeatureRights.nat(p["v"]) == 1, let plans = p["plans"] as? [String: Any] else {
+            return RightsPolicyServed(revision: rev, plans: [:], unsupported: true)
+        }
+        var out: [String: [String: FeatureRights.Value]] = [:]
+        for (plan, raw) in plans {
+            guard let r = raw as? [String: Any] else { continue }
+            var m: [String: FeatureRights.Value] = [:]
+            for (id, v) in r where FeatureRights.known[id] != nil { if let x = FeatureRights.value(v) { m[id] = x } }
+            out[plan] = m
+        }
+        return RightsPolicyServed(revision: rev, plans: out, unsupported: false)
     }
 }

@@ -43,6 +43,10 @@ public enum AppSyncCopy {
     static let boxPlanUnknown = "This server can't check this account's plan right now. Live sync for this app starts once it can."
     static let boxOwnDatabase = "This app keeps its data in the server's shared database: give it its own database first."
     static let boxWaitingCrown = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data."
+    /// `.com`'s refusals of a crown that a box passes on (`sync-plan-limit`, `crown-issuer-unavailable`).
+    static let comPlanLimit = "Live sync for another app isn't part of this plan."
+    static let comCrownUnavailable = "Live sync can't be granted right now. Try again later."
+    public static let crownUnavailable = String(localized: "Live sync can't be granted right now. Try again later.")
 
     public static func blockedMessage(_ blocked: String) -> String {
         switch blocked {
@@ -50,6 +54,8 @@ public enum AppSyncCopy {
         case boxPlanUnknown: return planUnknown
         case boxOwnDatabase: return ownDatabase
         case boxWaitingCrown: return waitingCrown
+        case comPlanLimit: return planRefused
+        case comCrownUnavailable: return crownUnavailable
         default: return blocked
         }
     }
@@ -225,7 +231,8 @@ public final class AppSyncController {
 
     public var switchEnabled: Bool { canChange && !busy && loaded && (enoughServers || isOn) }
 
-    public var planLine: String { AppSyncCopy.planLine(planTier) }
+    /// The signed rights' line when this device holds them, else what the tier says.
+    public var planLine: String { RightsText.planLine("sync.apps", status: PaymentsCenter.shared.rightsStatus) ?? AppSyncCopy.planLine(planTier) }
 
     public func row(_ fqdn: String) -> Row? { rows.first { $0.fqdn == fqdn.lowercased() } }
 

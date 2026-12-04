@@ -77,9 +77,10 @@ public protocol OrgPaymentsComClient: Sendable {
 }
 
 extension OrgPaymentsComClient {
-    static func redeemOrgBody(orgId: String, for what: String, seats: Int64?, vouchers: [Voucher]) throws -> [UInt8] {
+    static func redeemOrgBody(orgId: String, for what: String, seats: Int64?, vouchers: [Voucher], op: String? = nil) throws -> [UInt8] {
         var body: [String: JSONValue] = ["v": 1, "org": .string(orgId), "for": .string(what), "vouchers": .array(vouchers.map(\.json))]
         if what == "business", let seats { body["seats"] = .int(seats) }
+        if let op { body["op"] = .string(op) }
         return Array(try CanonicalJson.canonicalJson(.object(body)).utf8)
     }
 
@@ -183,8 +184,17 @@ public final class LiveOrgPaymentsComClient: OrgPaymentsComClient, @unchecked Se
     }
 
     public func redeemOrg(orgId: String, for what: String, seats: Int64?, vouchers: [Voucher], route: SpendRoute) async throws -> OrgRedeemResult {
-        let (v, path) = try await privatePost("/api/vouchers/redeem", body: try Self.redeemOrgBody(orgId: orgId, for: what, seats: seats, vouchers: vouchers), route: route)
-        return Self.orgRedeemResult(v, path: path)
+        // The op kept for these vouchers until `.com` answers: a retry after a lost reply spends nothing more.
+        let scope = "org:\(orgId):\(what)"
+        let op = SpendOps.op(scope, vouchers)
+        do {
+            let (v, path) = try await privatePost("/api/vouchers/redeem", body: try Self.redeemOrgBody(orgId: orgId, for: what, seats: seats, vouchers: vouchers, op: op), route: route)
+            SpendOps.clear(scope)
+            return Self.orgRedeemResult(v, path: path)
+        } catch let e as PaymentsComError where e.status != 0 && e.code != "spend-busy" {
+            SpendOps.clear(scope)
+            throw e
+        }
     }
 
     public func exchange(keyId: String, vouchers: [Voucher], blinded: [String], route: SpendRoute) async throws -> PaidIssueResult {
@@ -192,4 +202,22 @@ public final class LiveOrgPaymentsComClient: OrgPaymentsComClient, @unchecked Se
         let sigs = (v?["sigs"]?.array ?? []).compactMap(\.string)
         return PaidIssueResult(k: v?["k"]?.string ?? "", sigs: sigs, units: Int64(sigs.count))
     }
+}
+
+/// Retry-safe spend ids kept on this device (docs/payments-privacy-and-rails.md "Client contract": `op`): one per spend
+/// of exactly these vouchers, kept until `.com` answers, so the same spend after a lost reply or a restart goes again
+/// under it.
+public enum SpendOps {
+    private static func key(_ scope: String) -> String { "flagship.payments.op.\(scope)" }
+
+    public static func op(_ scope: String, _ vouchers: [Voucher], defaults: UserDefaults = .standard) -> String {
+        let nullifiers = vouchers.map(Vouchers.nullifier).sorted().joined(separator: ",")
+        if let held = defaults.string(forKey: key(scope)), let bar = held.firstIndex(of: "|"),
+           String(held[held.index(after: bar)...]) == nullifiers { return String(held[..<bar]) }
+        let op = RedeemOptions.newOp()
+        defaults.set("\(op)|\(nullifiers)", forKey: key(scope))
+        return op
+    }
+
+    public static func clear(_ scope: String, defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key(scope)) }
 }

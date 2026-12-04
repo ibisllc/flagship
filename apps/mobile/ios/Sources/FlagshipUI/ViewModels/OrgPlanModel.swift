@@ -12,6 +12,8 @@ import FlagshipAPI
 @Observable
 public final class OrgPlanModel {
     public let orgId: String
+    /// The org's signed rights as this device verified them (nil until read, and on the fixtures).
+    public private(set) var rights: FeatureRightsHolder.Loaded?
     public let orgName: String
     public private(set) var plan: OrgPlanServed?
     public private(set) var wallet: OrgVoucherWallet?
@@ -145,6 +147,11 @@ public final class OrgPlanModel {
         await engine.refresh()
         await engine.tick()
         if engine.hasKey { OrgVoucherSinks.register(orgId: orgId, engine: engine) }
+        if let orgClient {
+            let t = now()
+            rights = await FeatureRightsHolder.shared.load(kind: "org", id: orgId, now: t, trust: { await TrustChecker().rightsTrust() },
+                                                           fetch: { await orgClient.featureRights(orgId: self.orgId) })
+        }
     }
 
     /// The newest `wallet` ring versions this seat can open, made first when the org has none.

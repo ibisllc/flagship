@@ -191,7 +191,7 @@ final class AppSyncControllerTests: XCTestCase {
         XCTAssertEqual(AppSyncCopy.refusal(ScreensClientError.http(status: 409, message: #"{"error":"the app isn't installed on this server"}"#)),
                        "the app isn't installed on this server")
         // A 200 that the plan holds back: the switch stays on, the sentence shows.
-        let why = "Live sync is part of Pro (one app) and Pro Max (every app)."
+        let why = "Live sync for another app isn't part of this account's plan."
         let held = box(home)
         held.mockAppSync[serviceId] = AppSyncView(serviceId: serviceId, on: false, source: .owner, blocked: why,
                                                   orderIssuedAt: 5, role: .off)
@@ -206,7 +206,9 @@ final class AppSyncControllerTests: XCTestCase {
     /// The box's two known sentences map to the app's translated ones (webapp BOX_BLOCKED); anything else shows as
     /// the box wrote it.
     func test_blockedSentencesAreTranslated() async {
-        XCTAssertEqual(AppSyncCopy.blockedMessage("Live sync is part of Pro (one app) and Pro Max (every app)."), AppSyncCopy.planRefused)
+        XCTAssertEqual(AppSyncCopy.blockedMessage("Live sync for another app isn't part of this account's plan."), AppSyncCopy.planRefused)
+        XCTAssertEqual(AppSyncCopy.blockedMessage("Live sync for another app isn't part of this plan."), AppSyncCopy.planRefused)
+        XCTAssertEqual(AppSyncCopy.blockedMessage("Live sync can't be granted right now. Try again later."), AppSyncCopy.crownUnavailable)
         XCTAssertEqual(AppSyncCopy.blockedMessage("This app keeps its data in the server's shared database: give it its own database first."),
                        AppSyncCopy.ownDatabase)
         XCTAssertEqual(AppSyncCopy.blockedMessage("Something new."), "Something new.")

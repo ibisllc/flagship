@@ -613,6 +613,11 @@ struct BackupPolicyEditor: View {
                     .padding(.horizontal, FS.space.s3)
                     .accessibilityIdentifier("backup-policy-cluster-pro")
             }
+            if let line = RightsText.planLine("cluster-backup.servers", status: PaymentsCenter.shared.rightsStatus) {
+                Text(line).font(.caption).foregroundColor(c.textMuted)
+                    .padding(.horizontal, FS.space.s3)
+                    .accessibilityIdentifier("rights-line-cluster-backup.servers")
+            }
         }
     }
 }
