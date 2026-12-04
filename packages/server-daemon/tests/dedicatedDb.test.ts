@@ -165,6 +165,31 @@ describe("a dedicated instance reached through the endpoint table", () => {
     expect(w.calls.some((call) => call.includes("volume rm"))).toBe(false);
   });
 
+  it("does not recreate a database container for an unrelated start error", async () => {
+    setActiveEngine("docker");
+    const key = dedicatedKey("alice", "shop");
+    const container = dedicatedContainer(key);
+    const state = { [key]: { key, creator: "alice", slug: "shop", port: 15400, adminPassword: "pw", limits: DEFAULT_DEDICATED_LIMITS, createdAt: 1 } };
+    const w = world({ state: { load: async () => structuredClone(state) as never, save: async () => {} } });
+    const deps = (w.d as unknown as { deps: { cmd: CommandRunner } }).deps;
+    const capture = deps.cmd.capture!;
+    const run = deps.cmd.run;
+    deps.cmd.capture = async (c, a, o) => {
+      if (c === "docker" && a[0] === "inspect" && a[a.length - 1] === container) {
+        if (a.includes("{{.State.Running}}")) return { stdout: "false", stderr: "" };
+        if (a.includes("{{.Id}}")) return { stdout: "old", stderr: "" };
+        return { stdout: "1", stderr: "" };
+      }
+      return capture(c, a, o);
+    };
+    deps.cmd.run = async (c, a, o) => {
+      if (c === "docker" && a[0] === "start") throw new Error("permission denied");
+      return run(c, a, o);
+    };
+    expect((await w.d.startAll()).failed).toEqual([key]);
+    expect(w.calls.some((call) => call.startsWith("docker rm "))).toBe(false);
+  });
+
   it("Docker: a container labelled for another service is refused", async () => {
     setActiveEngine("docker");
     const key = dedicatedKey("alice", "shop");
