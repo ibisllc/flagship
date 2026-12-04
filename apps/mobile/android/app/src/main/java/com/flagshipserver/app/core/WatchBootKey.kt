@@ -89,7 +89,7 @@ class WatchBootOptIn(
         val sealed = HexUtil.decode(mailbox.fetchSealedLuksKey(serverDomain, user).sealedKey)?.takeIf { it.isNotEmpty() }
             ?: throw SecretRequestCoordinator.CoordinatorException.NoSealedLuksKey
         val diskKey = try {
-            SecretSeal.openWithEd25519Seed(sealed, material.seed)
+            com.flagshipserver.app.core.pq.DiskDeposit.openCopy(serverDomain, sealed, material.seed)
         } catch (_: Throwable) {
             throw SecretRequestCoordinator.CoordinatorException.LuksUnsealFailed
         }

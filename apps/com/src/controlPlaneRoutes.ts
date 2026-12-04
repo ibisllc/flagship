@@ -147,6 +147,9 @@ import {
   handlePostDeviceGrantPq,
   handlePutSealedLuksKey,
   handleRekeySealedLuksKey,
+  handleMigrateSealedLuksKey,
+  handlePutAccountKem,
+  handleGetAccountKem,
   handlePostInstallEvent,
   handlePostProvisionStatus,
   handleGetProvisionStatus,
@@ -930,6 +933,8 @@ const ROUTE_RE = {
   DNS01_DELETE: /^\/api\/dns-01\/delete$/,
   LUKS_SEALED: /^\/api\/server\/([^/]+)\/sealed-luks-key$/,
   LUKS_SEALED_REKEY: /^\/api\/server\/([^/]+)\/sealed-luks-key\/rekey$/,
+  LUKS_SEALED_HYBRID: /^\/api\/server\/([^/]+)\/sealed-luks-key\/hybrid$/,
+  ACCOUNT_KEM: /^\/api\/accounts\/([^/]+)\/account-kem$/,
   BOOT_KEY: /^\/api\/server\/([^/]+)\/boot-key$/,
   PQ_KEY_BINDING: /^\/api\/server\/([^/]+)\/pq-key-binding$/,
   BOX_KEM: /^\/api\/server\/([^/]+)\/box-kem$/,
@@ -2418,6 +2423,20 @@ export async function tryControlPlane(
         await readJson(request),
       ),
     );
+  }
+  if (method === "POST" && (m = path.match(ROUTE_RE.LUKS_SEALED_HYBRID))) {
+    return finishPlain(
+      await handleMigrateSealedLuksKey(
+        { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
+        decodeURIComponent(m[1]!),
+        await readJson(request),
+      ),
+    );
+  }
+  if ((method === "PUT" || method === "GET") && (m = path.match(ROUTE_RE.ACCOUNT_KEM))) {
+    const deps = { usernames: storage.usernames, pqTrust: storage.pqTrust };
+    const username = decodeURIComponent(m[1]!);
+    return finishPlain(method === "PUT" ? await handlePutAccountKem(deps, username, await readJson(request)) : await handleGetAccountKem(deps, username));
   }
   if (method === "GET" && (m = path.match(ROUTE_RE.LUKS_SEALED))) {
     return finish(

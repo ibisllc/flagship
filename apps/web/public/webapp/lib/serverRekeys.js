@@ -16,13 +16,14 @@
 //   * A re-key lost on the way (this browser closed after `.com` took the change, before the outbox held
 //     them) is rebuilt from what each server still reports due (`resendDueRekeys`).
 
-import { buildCgkRekey, buildDiskRekey, buildSwkRekey, canonicalLuksRekeyConfirm, deriveIrkSeedInScheme, IRK_SCHEMES, openSealedToEd25519, sealToBox, signRekey } from "./accountKeyRotation.js";
+import { buildCgkRekey, buildDiskRekey, buildSwkRekey, canonicalLuksRekeyConfirm, deriveIrkSeedInScheme, IRK_SCHEMES, openSealedToEd25519, signRekey } from "./accountKeyRotation.js";
 import { ed25519, sha256 } from "../vendor/noble-post-quantum/pq-seal.js";
 import { bytesToHex, deriveCgkFromSeed, deriveSwkFromSeed, hexToBytes } from "../keystore.js";
 import { sealingStk } from "./serverPins.js";
 import { accountReadFetch } from "./accountRead.js";
 import { controlApex } from "./apex.js";
 import { fetchVerifiedBoxKem } from "./boxKem.js";
+import { accountKemPublicKey, ensureAccountKem, isHybridDeposit, openDiskDeposit, sealDiskDeposit } from "./diskDeposit.js";
 
 const OUTBOX = "flagship.rekeyOutbox.";
 const lower = (s) => String(s ?? "").toLowerCase();
@@ -81,10 +82,11 @@ async function rekeysFor(t, families, { toEpoch, oldUmk, newUmk, adminRootSeed, 
 }
 
 /**
- * The disk passphrase `.com` keeps for a server, opened with the first of `irkSeeds` that opens it; null when
- * there is no copy (an unencrypted server) or none of them does.
+ * The disk passphrase `.com` keeps for a server: the hybrid copy opened with the account receive key of the first of
+ * `umks` that opens it, a pre-0.5 copy with the first of `irkSeeds`; null when there is no copy (an unencrypted
+ * server) or none of them does.
  */
-export async function diskKeyOnFile({ username, serverDomain, irkSeeds }, deps = {}) {
+export async function diskKeyOnFile({ username, serverDomain, irkSeeds, umks = [] }, deps = {}) {
   const f = deps.fetch ?? fetch;
   const comBase = deps.comBase ?? controlApex();
   const readFetch = deps.accountReadFetch ?? ((url, init) => accountReadFetch(url, init, { fetch: f, baseUrl: comBase, username }));
@@ -92,6 +94,15 @@ export async function diskKeyOnFile({ username, serverDomain, irkSeeds }, deps =
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const sealed = hexToBytes((await r.json()).sealedKey);
+  if (isHybridDeposit(sealed)) {
+    for (const umk of umks) {
+      if (!umk) continue;
+      try {
+        return await openDiskDeposit({ umkSeed: umk, serverDomain, sealed });
+      } catch { /* the next account root */ }
+    }
+    return null;
+  }
   for (const seed of irkSeeds) {
     if (!seed) continue;
     try {
@@ -111,7 +122,7 @@ export async function buildServerRekeys({ pods, toEpoch, oldUmk, newUmk, adminRo
   const newIrkSeed = newIrkPubHex ? irkSeedFor(newUmk, newIrkPubHex) : null;
   for (const t of rekeyTargets(pods)) {
     let diskKey = null;
-    if (username && oldIrkSeed && newIrkSeed) diskKey = await diskKeyOnFile({ username, serverDomain: t.serverDomain, irkSeeds: [oldIrkSeed, newIrkSeed] }, deps).catch(() => null);
+    if (username && oldIrkSeed && newIrkSeed) diskKey = await diskKeyOnFile({ username, serverDomain: t.serverDomain, irkSeeds: [oldIrkSeed, newIrkSeed], umks: [oldUmk, newUmk] }, deps).catch(() => null);
     try {
       items.push(...(await rekeysFor(t, ["cgk", "swk", "disk"], { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now }, deps)));
     } catch {
@@ -142,7 +153,7 @@ export async function resendDueRekeys({ username, statuses, pods, keyEpoch, umk,
     const t = targets.get(domain);
     if (!t || waiting.has(domain) || s.status?.trustedEpoch !== keyEpoch || due.length === 0) continue;
     let diskKey = null;
-    if (due.includes("disk")) diskKey = await diskKeyOnFile({ username, serverDomain: domain, irkSeeds }, deps).catch(() => null);
+    if (due.includes("disk")) diskKey = await diskKeyOnFile({ username, serverDomain: domain, irkSeeds, umks: [umk, ...(retiredUmks ?? [])] }, deps).catch(() => null);
     const items = await rekeysFor(t, due, { toEpoch: keyEpoch, oldUmk: retiredUmks?.[0] ?? null, newUmk: umk, adminRootSeed, newIrkSeed, diskKey, now }, deps).catch(() => []);
     diskKey?.fill(0);
     if (!items.length) continue;
@@ -205,8 +216,9 @@ export function irkSeedFor(umk, irkPubHex) {
 }
 
 /**
- * Opens the disk key `.com` holds for each server with the old account key and seals it again to the new
- * one. Resolves the servers that still need it (no copy yet is not a failure).
+ * Opens the disk key `.com` holds for each server with the old account key and seals it again to the new account
+ * receive key (pq-suites.md §24), after publishing that key under the new account key. Resolves the servers that
+ * still need it (no copy yet is not a failure).
  */
 export async function resealDiskKeys({ username, pods, oldUmk, oldIrkPubHex, newUmk, newIrkPubHex, newIrkScheme, toEpoch, now = Date.now() }, deps = {}) {
   const f = deps.fetch ?? fetch;
@@ -215,6 +227,8 @@ export async function resealDiskKeys({ username, pods, oldUmk, oldIrkPubHex, new
   const oldSeed = irkSeedFor(oldUmk, oldIrkPubHex);
   const newSeed = deriveIrkSeedInScheme(newUmk, newIrkScheme, 1);
   if (!oldSeed || bytesToHex(ed25519.getPublicKey(newSeed)) !== lower(newIrkPubHex)) throw new Error("the account keys do not match this change");
+  await ensureAccountKem({ username, umkSeed: newUmk, irkPubHex: newIrkPubHex, irkSign: async (m) => ed25519.sign(m, newSeed), comBase, fetch: f });
+  const newKem = await accountKemPublicKey(newUmk);
   const failed = [];
   for (const p of pods ?? []) {
     const serverDomain = lower(p.serverDomain);
@@ -226,12 +240,18 @@ export async function resealDiskKeys({ username, pods, oldUmk, oldIrkPubHex, new
       const sealed = hexToBytes((await r.json()).sealedKey);
       let diskKey;
       try {
-        diskKey = openSealedToEd25519(sealed, oldSeed);
+        if (isHybridDeposit(sealed)) {
+          // Already under the new account root (a retry): nothing to do.
+          if (await openDiskDeposit({ umkSeed: newUmk, serverDomain, sealed }).then(() => true, () => false)) continue;
+          diskKey = await openDiskDeposit({ umkSeed: oldUmk, serverDomain, sealed });
+        } else {
+          diskKey = openSealedToEd25519(sealed, oldSeed);
+        }
       } catch {
-        // Already sealed to the new key (a retry), or not this account's: nothing to do.
+        // Not this account's: nothing to do.
         continue;
       }
-      const again = sealToBox(diskKey, hexToBytes(newIrkPubHex));
+      const again = sealDiskDeposit({ accountKemPub: newKem, serverDomain, diskKey, issuedAt: now });
       diskKey.fill(0);
       const confirm = { serverDomain, toEpoch, sealedKeyDigestHex: bytesToHex(sha256(again)), issuedAt: now };
       const res = await f(`${comBase}/api/server/${encodeURIComponent(serverDomain)}/sealed-luks-key/rekey`, {

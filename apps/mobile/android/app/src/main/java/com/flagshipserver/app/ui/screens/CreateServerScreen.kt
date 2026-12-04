@@ -1757,6 +1757,19 @@ internal suspend fun registerControlPlane(
         null
     }
 
+    // The box seals its disk key's copy to the account's quantum-safe receive key (pq-suites.md §24): `.com` must hold
+    // it, under this account key, before the box installs, or the installer waits for it.
+    if (bundle.blob.diskEncryption != "none") {
+        val umk = Keystore.umkSeedIfOpen() ?: throw com.flagshipserver.app.keystore.SessionLockedException()
+        val irkSeed = Keystore.requireIrkSeedForVersion(Keystore.currentIrkVersion())
+        try {
+            val dd = com.flagshipserver.app.core.pq.DiskDeposit
+            flagshipServer.putAccountKem(wire.username, dd.bindingJson(wire.username, dd.accountKemSeed(umk), irkSeed, now))
+        } finally {
+            umk.fill(0); irkSeed.fill(0)
+        }
+    }
+
     flagshipServer.issueAuthCode(
         AuthCodeIssueRequest(
             code = AuthCodeWire(

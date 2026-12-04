@@ -686,6 +686,7 @@ private fun BootUnlockApprovalCard(
                             lockedServer = BootLockStateStore.from(context)::lastKnownSuspended,
                             ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(user, m) },
                             strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(user, d) },
+                            accountKemSeeds = { listOfNotNull(com.flagshipserver.app.keystore.Keystore.umkSeedIfOpen()?.let { u -> com.flagshipserver.app.core.pq.DiskDeposit.accountKemSeed(u).also { u.fill(0) } }) },
                         ),
                     )
                     // Keep the lease id the approval returned: it is the kill switch's handle.

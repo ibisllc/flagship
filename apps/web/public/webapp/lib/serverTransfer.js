@@ -25,7 +25,7 @@ import { AddServerRefusedError, isAddServerRefusal } from "./addServerGate.js";
 import { ed25519PubToX25519 } from "./edToMont.js";
 import { sealForBrowserKey } from "./buildDraft.js";
 import { openSealedWithIrk } from "./leases.js";
-import { fetchSealedDiskKey } from "./bootApproval.js";
+import { readDiskKey } from "./bootApproval.js";
 import { verifyWithEd25519Pub, hexToBytes as keystoreHexToBytes } from "../keystore.js";
 
 import { tr } from "./i18n.js";
@@ -721,12 +721,8 @@ export async function claimResealedDiskKey(args, deps = {}) {
 }
 
 async function defaultOpenGiverDiskKey({ serverDomain, username, umk, origin, fetch: f }) {
-  const sealedRes = await fetchSealedDiskKey(serverDomain, username, { fetch: f, comBase: origin });
-  if (!sealedRes.ok) {
-    throw err(`no sealed key on file for ${serverDomain}: ${sealedRes.status}`, sealedRes.status);
-  }
-  const sealedJson = await sealedRes.json();
-  return openSealedWithIrk(umk, hexFromHexString(sealedJson.sealedKey));
+  // `.com`'s copy: hybrid, or a pre-0.5 copy moved on the way (pq-suites.md §24).
+  return readDiskKey(serverDomain, { umk, username, fetch: f, comBase: origin });
 }
 
 function hexFromHexString(hex) {

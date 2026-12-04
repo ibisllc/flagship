@@ -3329,6 +3329,8 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         try await tick()
         accountKeyCalls.append((method, path, body))
         GymProbe.note("account key \(method) \(path)")
+        // The account receive key a create publishes (pq-suites.md §24): kept, unless a test answers it itself.
+        if accountKeyHandler == nil, path.hasSuffix("/account-kem") { return (method == "PUT" ? 200 : 404, Data("{}".utf8)) }
         guard let accountKeyHandler else { throw ScreensClientError.http(status: 501, message: String(localized: "account key change unavailable")) }
         let (status, data) = accountKeyHandler(method, path, body)
         return (status, data)

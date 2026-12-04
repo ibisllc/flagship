@@ -87,12 +87,20 @@ public enum ServerRekeys {
         return out
     }
 
-    /// The disk passphrase `.com` keeps for `serverDomain`, opened with the first of `irks` that opens it; nil when
-    /// there is no copy (an unencrypted server) or none does.
-    static func diskKeyOnFile(serverDomain: String, username: String, irks: [Curve25519.Signing.PrivateKey]) async -> [UInt8]? {
+    /// The disk passphrase `.com` keeps for `serverDomain`: the hybrid copy (pq-suites.md §24) opened with the account
+    /// receive key of the first of `umks` that opens it, a pre-0.5 copy with the first of `irks`; nil when there is no
+    /// copy (an unencrypted server) or none does.
+    static func diskKeyOnFile(serverDomain: String, username: String, irks: [Curve25519.Signing.PrivateKey], umks: [[UInt8]] = []) async -> [UInt8]? {
         guard let mailbox = deps?.mailbox,
               let onFile = try? await mailbox.fetchSealedLuksKey(serverDomain: serverDomain, username: username.lowercased()),
               let sealed = HexUtil.decode(onFile.sealedKey) else { return nil }
+        if DiskDeposit.isHybrid([UInt8](sealed)) {
+            for umk in umks {
+                if let seed = try? DiskDeposit.accountKemSeed(umk: umk),
+                   let key = try? DiskDeposit.open(kemSeed: seed, serverDomain: serverDomain, sealed: [UInt8](sealed)) { return key }
+            }
+            return nil
+        }
         for irk in irks {
             if let key = try? SecretSeal.openWithEd25519Seed(blob: sealed, recipientEd25519Seed: irk.rawRepresentation) { return [UInt8](key) }
         }
@@ -105,10 +113,10 @@ public enum ServerRekeys {
     }
 
     /// Each target's passphrase from `.com`'s copy, opened with `irks` (the old key before the copy is sealed again).
-    static func diskKeys(targets: [Target], username: String, irks: [Curve25519.Signing.PrivateKey]) async -> [String: [UInt8]] {
+    static func diskKeys(targets: [Target], username: String, irks: [Curve25519.Signing.PrivateKey], umks: [[UInt8]] = []) async -> [String: [UInt8]] {
         var out: [String: [UInt8]] = [:]
         for t in targets {
-            if let k = await diskKeyOnFile(serverDomain: t.serverDomain, username: username, irks: irks) { out[t.serverDomain] = k }
+            if let k = await diskKeyOnFile(serverDomain: t.serverDomain, username: username, irks: irks, umks: umks) { out[t.serverDomain] = k }
         }
         return out
     }
@@ -141,7 +149,8 @@ public enum ServerRekeys {
             if let k = try? await Keystore.retiredUmk(epoch: r.epoch, reason: reason) { retired.append(k) }
         }
         let irks = [newIrk].compactMap { $0 } + retired.flatMap { allIrks(umk: $0) }
-        let disk = await diskKeys(targets: targets.filter { due[$0.serverDomain]?.contains("disk") == true }, username: username, irks: irks)
+        let disk = await diskKeys(targets: targets.filter { due[$0.serverDomain]?.contains("disk") == true }, username: username, irks: irks,
+                                  umks: [[UInt8](umk)] + retired)
         let hybrid: AccountKeyRotation.HybridSigner? = QuantumSafetyService.anyStrict(username: username)
             ? await QuantumSafetyService.boundSigner(role: .adminRoot, username: username.lowercased(), edKey: adminRoot)
             : nil
@@ -181,10 +190,22 @@ public enum ServerRekeys {
 
     /// The `.com` body that seals the disk key again: opened with `oldIrk`, sealed to `newIrk`, confirmed by it.
     /// Nil when the copy does not open with the old key (already sealed again, or not this account's).
-    static func resealBody(serverDomain: String, sealedOnFile: Data, oldIrk: Curve25519.Signing.PrivateKey,
-                           newIrk: Curve25519.Signing.PrivateKey, toEpoch: Int64, issuedAt: Int64) throws -> [String: Any]? {
-        guard let diskKey = try? SecretSeal.openWithEd25519Seed(blob: sealedOnFile, recipientEd25519Seed: oldIrk.rawRepresentation) else { return nil }
-        let again = try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: newIrk.publicKey.rawRepresentation)
+    static func resealBody(serverDomain: String, sealedOnFile: Data, oldIrk: Curve25519.Signing.PrivateKey, oldUmk: [UInt8],
+                           newIrk: Curve25519.Signing.PrivateKey, newUmk: [UInt8], toEpoch: Int64, issuedAt: Int64) throws -> [String: Any]? {
+        // Opened with the old account root (hybrid, pq-suites.md §24) or the old account key (a pre-0.5 copy); a copy
+        // already under the new account root is left alone.
+        let onFile = [UInt8](sealedOnFile)
+        let diskKey: [UInt8]
+        if DiskDeposit.isHybrid(onFile) {
+            if (try? DiskDeposit.open(kemSeed: try DiskDeposit.accountKemSeed(umk: newUmk), serverDomain: serverDomain, sealed: onFile)) != nil { return nil }
+            guard let k = try? DiskDeposit.open(kemSeed: try DiskDeposit.accountKemSeed(umk: oldUmk), serverDomain: serverDomain, sealed: onFile) else { return nil }
+            diskKey = k
+        } else {
+            guard let k = try? SecretSeal.openWithEd25519Seed(blob: sealedOnFile, recipientEd25519Seed: oldIrk.rawRepresentation) else { return nil }
+            diskKey = [UInt8](k)
+        }
+        let again = Data(try DiskDeposit.seal(accountKemPub: try DiskDeposit.accountKemPublicKey(kemSeed: try DiskDeposit.accountKemSeed(umk: newUmk)),
+                                              serverDomain: serverDomain, diskKey: diskKey, issuedAt: issuedAt))
         let digest = HexUtil.encode(Data(SHA256.hash(data: again)))
         let d = serverDomain.lowercased()
         let canonical = try AccountKeyRotation.canonicalLuksRekeyConfirm(serverDomain: d, toEpoch: toEpoch, sealedKeyDigestHex: digest, issuedAt: issuedAt)
@@ -206,12 +227,19 @@ public enum ServerRekeys {
               let scheme = IrkLineage.Scheme(rawValue: change.newIrkScheme) else { throw AccountKeyRotation.Failure("umk-mismatch") }
         let new = try IrkLineage.key(umk: SymmetricKey(data: Data(newUmk)), scheme: scheme, version: 1)
         guard new.pubHex == change.newIrkPubHex.lowercased() else { throw AccountKeyRotation.Failure("umk-mismatch") }
+        // The new account receive key goes to `.com` under the new account key first (pq-suites.md §24).
+        let kemBody = try DiskDeposit.bindingJson(username: username, kemSeed: try DiskDeposit.accountKemSeed(umk: newUmk), irk: new.privateKey,
+                                                  issuedAt: Int64(Date().timeIntervalSince1970 * 1000))
+        let kemPath = "/api/accounts/\(username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username)/account-kem"
+        let kemStatus = try await server.accountKeyCall(method: "PUT", path: kemPath, authorization: nil, body: kemBody).status
+        guard (200..<300).contains(kemStatus) else { throw AccountKeyRotation.Failure("account-kem") }
         var failed: [String] = []
         for t in await targets(username: username) {
             do {
                 guard let onFile = try? await mailbox.fetchSealedLuksKey(serverDomain: t.serverDomain, username: username.lowercased()),
                       let sealed = HexUtil.decode(onFile.sealedKey) else { continue }
-                guard let body = try resealBody(serverDomain: t.serverDomain, sealedOnFile: sealed, oldIrk: old.privateKey, newIrk: new.privateKey,
+                guard let body = try resealBody(serverDomain: t.serverDomain, sealedOnFile: sealed, oldIrk: old.privateKey, oldUmk: oldUmk,
+                                                newIrk: new.privateKey, newUmk: newUmk,
                                                 toEpoch: change.toEpoch, issuedAt: Int64(Date().timeIntervalSince1970 * 1000)) else { continue }
                 let path = "/api/server/\(t.serverDomain)/sealed-luks-key/rekey"
                 let status = try await server.accountKeyCall(method: "POST", path: path, authorization: nil,

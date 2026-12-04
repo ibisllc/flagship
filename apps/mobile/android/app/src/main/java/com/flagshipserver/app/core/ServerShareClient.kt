@@ -686,7 +686,7 @@ class ServerShareClient(
         val sealedBlob = HexUtil.decode(decode(got, SealedKeyWire.serializer()).sealedKey)
             ?: throw ShareException(ShareException.Kind.Invalid, FSStrings.get(R.string.the_disk_key_on_file_is))
         val diskKey = try {
-            SecretSeal.openWithEd25519Seed(sealedBlob, keys.irkSeed(reason))
+            com.flagshipserver.app.core.pq.DiskDeposit.openCopy(serverDomain, sealedBlob, keys.irkSeed(reason))
         } catch (_: Exception) {
             throw ShareException(ShareException.Kind.Invalid, FSStrings.get(R.string.this_phones_keys_cant_open_this))
         }

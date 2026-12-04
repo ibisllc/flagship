@@ -939,7 +939,9 @@ struct BootUnlockApprovalCard: View {
             // Boot unlock v2: seal hybrid and sign with the account key's PQ half when the box
             // publishes v2 material; a strict server takes nothing else.
             ownerPqProvider: { irk in await QuantumSafetyService.ownerPqSigner(irk: irk, username: username) },
-            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) }
+            strictFor: { QuantumSafetyService.isStrict(username: username, serverDomain: $0) },
+            // The disk key's hybrid copy on `.com` (pq-suites.md §24); Activity's approval moves a pre-0.5 copy.
+            accountKemSeedProvider: { [try await Keystore.deriveAccountKemSeed(reason: String(localized: "Approve your server's boot unlock"))] }
         )
     }
 }

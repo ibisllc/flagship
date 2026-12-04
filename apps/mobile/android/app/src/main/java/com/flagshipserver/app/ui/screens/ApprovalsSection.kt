@@ -86,6 +86,7 @@ internal fun rememberApprovals(): ApprovalsModel<SecretRequestCoordinator.Verifi
                 lockedServer = BootLockStateStore.from(context)::lastKnownSuspended,
                 ownerPq = { m -> com.flagshipserver.app.keystore.QuantumSafetyService.ownerPqSigner(it, m) },
                 strictFor = { d -> com.flagshipserver.app.keystore.QuantumSafetyService.isStrict(it, d) },
+                accountKemSeeds = { listOfNotNull(com.flagshipserver.app.keystore.Keystore.umkSeedIfOpen()?.let { u -> com.flagshipserver.app.core.pq.DiskDeposit.accountKemSeed(u).also { u.fill(0) } }) },
             )
         }
         ApprovalsModel(

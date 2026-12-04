@@ -1333,3 +1333,45 @@ were sealed to the STK's X25519 form, so `.com`'s deposit lanes held material th
   package, TS keyd, the Rust keyd through the differential test (`packages/keyd/tests/rustBackend.test.ts`), `.com`,
   the webapp, Swift (`BoxKemVectorTests`, `ServerRekeyVectorTests`) and Kotlin (`BoxKemVectorsTest`,
   `ServerRekeyVectorsTest`).
+
+## 24. The disk key's copy on `.com` (`packages/protocol/src/diskDeposit.ts`, 0.5 gate B-12)
+
+Before 0.5 the installer sealed each server's LUKS passphrase to the owner's IRK (or a per-server BAK) in its X25519
+form and `.com` kept that copy, so `.com`'s table held every disk key in a form that opens once X25519 falls.
+
+- **Key.** The account receive key is an X-Wing key derived from the account root:
+  `accountKemSeed = HKDF-SHA256(UMK, salt "", info "flagship/account-kem/v1", 32)`. It is derived, not random, so
+  every device of the account (and a recovered account) opens the copy without a key exchange, and an account-key
+  change moves with the account root. This departs from §4.2's "PQ seeds are never derived" on purpose: the copy must
+  open on any device that holds the UMK, as the classical copy did with the UMK-derived IRK. **Q01 question for the
+  external review:** is a UMK-derived X-Wing seed acceptable here (the UMK is the account's root secret already)?
+- **Binding.** `flagship/account-kem-binding/v1|<username>|<irkPubHex>|<kemKeyIdHex>|<issuedAt>`, signed by the
+  account key (Ed25519; B-4 makes it hybrid). Wire `{ v: 1, username, irkPubHex, kemPubHex, issuedAt, signature }`.
+  `PUT /api/accounts/:u/account-kem` stores it only under the account's registered IRK (D1 **0182** `account_kem`);
+  GET serves it publicly. The webapp, iOS and Android publish it before a recipe exists (create flow) and under the new
+  account key during an account-key change; the installer and the box verify it under the IRK they pin.
+- **Deposit.** `flagship/hybrid-seal/v1` to the account receive key, purpose `flagship/luks-deposit/v2`, sender id 32
+  zero bytes, context `[utf8(serverDomain)]`. The installer (`install-helper.ts seal-deposit`, replacing
+  `seal-for-bak`) fetches and verifies the binding, waiting up to 20 minutes for it; the box seals the passphrase of a
+  keyslot change the same way (`diskRekey.ts`). `.com` refuses any other form on PUT and on the account-key-change
+  re-seal (400 `deposit-not-hybrid`).
+- **The one move of a pre-0.5 copy.** GET `sealed-luks-key` answers `form: "hybrid"` or `form: "classical"` with
+  `migrateBy`. A device that opens a classical copy (an unlock approval, a share, a transfer, a re-key) seals the same
+  passphrase to the account receive key and posts `POST /api/server/:host/sealed-luks-key/hybrid` with
+  `flagship/luks-deposit-hybrid/v1|<domain>|<sha256(new copy)>|<sha256(the copy it read)>|<issuedAt>` signed by the IRK.
+  `.com` replaces the copy only if the digest names the copy it holds and that copy is still classical, so the move
+  happens once and never goes back. The phone or browser does it, not the box: the box no longer holds the disk key
+  after the premount, and the account root never reaches the box. After `CLASSICAL_DEPOSIT_READ_UNTIL`
+  (2027-06-30; owner to confirm) `.com` answers 410 `deposit-classical-expired` for a copy that was never moved; the
+  server still unlocks with its own passphrase only through a reinstall or an owner-held backup. Residual risk: a
+  classical copy harvested before the move stays openable by a future quantum attacker until the keyslot passphrase
+  changes (a disk re-key after an account-key change does that).
+- **Not in this step.** The share boot copy (D11, gate B-12b) is still sealed to the share member's Ed25519 key in its
+  X25519 form. Design: each acceptance carries a per-share member X-Wing key
+  (`HKDF(UMK, "flagship/share-member-kem/v1|<shareId>")`), signed with the member key in the acceptance the box already
+  verifies; the owner seals the boot copy to it (`flagship/share-boot-copy/v2`) and the box and `.com` refuse the v1
+  copy. The transfer hand-off (giver → acquirer) and the classical owner signatures (B-4) are separate.
+- **Vectors.** `test-vectors/disk-deposit/vectors.json` (`tools/disk-deposit-vectors.ts`: derivation, binding,
+  deposit, refusals, the move of a deterministic classical copy). Checked by the protocol package, `.com`
+  (`luksKeys.test.ts`, `luksRekey.test.ts`), the installer helper, the box (`diskRekey.test.ts`), the webapp
+  (`webappDiskDeposit.test.ts`), Swift (`DiskDepositVectorTests`) and Kotlin (`DiskDepositVectorsTest`).

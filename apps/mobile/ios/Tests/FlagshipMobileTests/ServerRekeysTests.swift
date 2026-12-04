@@ -36,21 +36,30 @@ final class ServerRekeysTests: XCTestCase {
 
     func testSealsTheDiskKeyAgainUnderTheNewKey() throws {
         let oldIrk = Curve25519.Signing.PrivateKey(), newIrk = Curve25519.Signing.PrivateKey()
+        let oldUmk = [UInt8](repeating: 0x21, count: 32), newUmk = [UInt8](repeating: 0x22, count: 32)
         let diskKey = Data(repeating: 7, count: 32)
-        let onFile = try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: oldIrk.publicKey.rawRepresentation)
-        let body = try XCTUnwrap(try ServerRekeys.resealBody(serverDomain: "Home.alice.flagship.services", sealedOnFile: onFile, oldIrk: oldIrk,
-                                                             newIrk: newIrk, toEpoch: 2, issuedAt: 5))
-        let again = HexUtil.decode(body["sealedKey"] as! String)!
-        XCTAssertEqual(try SecretSeal.openWithEd25519Seed(blob: again, recipientEd25519Seed: newIrk.rawRepresentation), diskKey)
-        let c = body["confirm"] as! [String: Any]
-        XCTAssertEqual(c["sealedKeyDigestHex"] as? String, HexUtil.encode(Data(SHA256.hash(data: again))))
-        XCTAssertTrue(AccountKeyRotation.verifyRekey({
-            try AccountKeyRotation.canonicalLuksRekeyConfirm(serverDomain: "home.alice.flagship.services", toEpoch: 2,
-                                                             sealedKeyDigestHex: c["sealedKeyDigestHex"] as! String, issuedAt: 5)
-        }, signatureHex: body["signatureHex"] as! String, signerPubHex: HexUtil.encode(newIrk.publicKey.rawRepresentation)))
-        // Already sealed to the new key: left alone.
-        XCTAssertNil(try ServerRekeys.resealBody(serverDomain: "home.alice.flagship.services", sealedOnFile: again, oldIrk: oldIrk,
-                                                 newIrk: newIrk, toEpoch: 2, issuedAt: 5))
+        // A pre-0.5 copy (X25519 to the old account key) and a hybrid one under the old account root both move to the
+        // new account root (pq-suites.md §24).
+        let classical = try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: oldIrk.publicKey.rawRepresentation)
+        let hybridOld = Data(try DiskDeposit.seal(accountKemPub: try DiskDeposit.accountKemPublicKey(kemSeed: try DiskDeposit.accountKemSeed(umk: oldUmk)),
+                                                  serverDomain: "home.alice.flagship.services", diskKey: [UInt8](diskKey), issuedAt: 1))
+        for onFile in [classical, hybridOld] {
+            let body = try XCTUnwrap(try ServerRekeys.resealBody(serverDomain: "Home.alice.flagship.services", sealedOnFile: onFile, oldIrk: oldIrk,
+                                                                 oldUmk: oldUmk, newIrk: newIrk, newUmk: newUmk, toEpoch: 2, issuedAt: 5))
+            let again = HexUtil.decode(body["sealedKey"] as! String)!
+            XCTAssertTrue(DiskDeposit.isHybrid([UInt8](again)))
+            XCTAssertEqual(try DiskDeposit.open(kemSeed: try DiskDeposit.accountKemSeed(umk: newUmk), serverDomain: "home.alice.flagship.services",
+                                                sealed: [UInt8](again)), [UInt8](diskKey))
+            let c = body["confirm"] as! [String: Any]
+            XCTAssertEqual(c["sealedKeyDigestHex"] as? String, HexUtil.encode(Data(SHA256.hash(data: again))))
+            XCTAssertTrue(AccountKeyRotation.verifyRekey({
+                try AccountKeyRotation.canonicalLuksRekeyConfirm(serverDomain: "home.alice.flagship.services", toEpoch: 2,
+                                                                 sealedKeyDigestHex: c["sealedKeyDigestHex"] as! String, issuedAt: 5)
+            }, signatureHex: body["signatureHex"] as! String, signerPubHex: HexUtil.encode(newIrk.publicKey.rawRepresentation)))
+            // Already sealed to the new account root: left alone.
+            XCTAssertNil(try ServerRekeys.resealBody(serverDomain: "home.alice.flagship.services", sealedOnFile: again, oldIrk: oldIrk,
+                                                     oldUmk: oldUmk, newIrk: newIrk, newUmk: newUmk, toEpoch: 2, issuedAt: 5))
+        }
     }
 
     func testBuildsTheDiskReKeyAndOnlyTheFamiliesDue() throws {

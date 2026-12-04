@@ -126,47 +126,46 @@ describe("install-helper", () => {
     expect(pem).toMatch(/-----END PRIVATE KEY-----/);
   });
 
-  it("seal-for-bak --bak-x25519-pub roundtrips through openSealed", async () => {
-    const { x25519 } = await import("@noble/curves/ed25519.js");
-    const { openSealed } = await import("@flagship/protocol");
-    const recipPriv = x25519.utils.randomSecretKey();
-    const recipPub = x25519.getPublicKey(recipPriv);
-    const luksKey = new Uint8Array(64);
-    for (let i = 0; i < 64; i++) luksKey[i] = (i * 7) & 0xff;
+  it("seal-deposit seals to the account receive key it verified under the recipe's account key, and only to it", async () => {
+    const { createServer } = await import("node:http");
+    const { execFile } = await import("node:child_process");
+    const { ed, openDiskDeposit, signAccountKemBinding } = await import("@flagship/protocol");
+    const umk = new Uint8Array(32).fill(0x61);
+    const irkSeed = new Uint8Array(32).fill(0x62);
+    const irkPubHex = Buffer.from(ed.getPublicKey(irkSeed)).toString("hex");
+    const wire = signAccountKemBinding({ username: "alice", umkSeed: umk, irkPubHex, issuedAt: 1, irkSign: (m) => ed.sign(m, irkSeed) });
+    const server = createServer((req, res) => {
+      if (req.url === "/api/accounts/alice/account-kem") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(wire));
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const luksKey = new Uint8Array(64).map((_, i) => (i * 7) & 0xff);
     const luksPath = join(dir, "luks.key");
     writeFileSync(luksPath, luksKey);
-    const { stdout } = run([
-      "seal-for-bak",
-      "--bak-x25519-pub",
-      Buffer.from(recipPub).toString("hex"),
-      "--in",
-      luksPath,
-    ]);
-    const sealed = hexToBytes(stdout);
-    const opened = openSealed(sealed, recipPriv);
-    expect(Buffer.from(opened)).toEqual(Buffer.from(luksKey));
-  });
-
-  it("seal-for-bak --bak-ed25519-pub roundtrips via the Ed25519→X25519 conversion", async () => {
-    const { ed25519 } = await import("@noble/curves/ed25519.js");
-    const { openSealed } = await import("@flagship/protocol");
-    const edPriv = ed25519.utils.randomSecretKey();
-    const edPub = ed25519.getPublicKey(edPriv);
-    const xPriv = ed25519.utils.toMontgomerySecret(edPriv);
-    const luksKey = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    const luksPath = join(dir, "luks.key");
-    writeFileSync(luksPath, luksKey);
-    const { stdout } = run([
-      "seal-for-bak",
-      "--bak-ed25519-pub",
-      Buffer.from(edPub).toString("hex"),
-      "--in",
-      luksPath,
-    ]);
-    const sealed = hexToBytes(stdout);
-    const opened = openSealed(sealed, xPriv);
-    expect(Buffer.from(opened)).toEqual(Buffer.from(luksKey));
-  });
+    const call = (irk: string, user = "alice") =>
+      new Promise<{ code: number; stdout: string }>((resolve) => {
+        execFile("npx", ["tsx", HELPER, "seal-deposit", "--control-plane", base, "--username", user, "--irk-pub", irk,
+          "--server-domain", "home.alice.flagship.services", "--in", luksPath, "--wait-ms", "0"],
+        (err, stdout) => resolve({ code: err ? 1 : 0, stdout: String(stdout) }));
+      });
+    try {
+      const ok = await call(irkPubHex);
+      expect(ok.code).toBe(0);
+      const opened = openDiskDeposit({ umkSeed: umk, serverDomain: "home.alice.flagship.services", sealed: hexToBytes(ok.stdout.trim()) });
+      expect(Buffer.from(opened)).toEqual(Buffer.from(luksKey));
+      // A binding the recipe's account key did not sign, or another account's, seals nothing.
+      expect((await call(Buffer.from(ed.getPublicKey(new Uint8Array(32).fill(0x63))).toString("hex"))).code).toBe(1);
+      expect((await call(irkPubHex, "bob")).code).toBe(1);
+    } finally {
+      server.close();
+    }
+  }, 60_000);
 
   it("sign-sealed-key: produces a verifiable PutSealedLuksKey envelope", async () => {
     const priv = new Uint8Array(32);

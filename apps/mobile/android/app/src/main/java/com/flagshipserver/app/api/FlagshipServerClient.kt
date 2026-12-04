@@ -36,6 +36,9 @@ interface FlagshipServerClient {
      *  ("not the last device …") / 404 throws so the caller never wipes. */
     suspend fun selfDeleteAccount(req: AccountSelfDeleteBundleRequest)
     suspend fun issueAuthCode(req: AuthCodeIssueRequest)
+    /** PUT /api/accounts/:u/account-kem: the account receive key a new server's installer seals the disk key's copy
+     *  to (pq-suites.md §24), signed by the account key. Kept by test doubles. */
+    suspend fun putAccountKem(username: String, binding: JsonObject) {}
     suspend fun registerRck(req: RckRegisterRequest)
     /** Revoke an outstanding auth-code so a never-booted server can't
      *  register with this serial. User-facing this is "Cancel order".
@@ -1630,6 +1633,13 @@ class LiveFlagshipServerClient(
         transport.postJson(
             "$base/api/auth-code/issue", req,
             serializer = AuthCodeIssueRequest.serializer(),
+        )
+    }
+
+    override suspend fun putAccountKem(username: String, binding: JsonObject) {
+        transport.execute(
+            method = "PUT", url = "$base/api/accounts/${java.net.URLEncoder.encode(username.lowercase(), "UTF-8")}/account-kem",
+            body = binding.toString().toByteArray(Charsets.UTF_8), contentType = "application/json", accept = setOf(200),
         )
     }
 

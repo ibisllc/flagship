@@ -408,7 +408,7 @@ describe("buildDebianPreseed — first-boot bootstrap ", () => {
     // Re-key + seal + upload (install.sh pattern).
     expect(b).toContain("encryptRoot ON");
     expect(b).toContain('head -c 64 /dev/urandom > "$LUKS_KEY"');
-    expect(b).toContain("install-helper.ts seal-for-bak");
+    expect(b).toContain("install-helper.ts seal-deposit");
     expect(b).toContain("/sealed-luks-key");
     // The relay/box-lease functions are lifted verbatim (boot worker contract).
     expect(b).toContain("unlock_via_relay()");

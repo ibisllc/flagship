@@ -132,7 +132,7 @@ class TransferGiverViewModel(
             // hand off — skip to completion.
             val sealed = runCatching { mailbox.fetchSealedLuksKey(serverDomain, username) }.getOrNull()
             if (sealed != null && sealed.sealedKey.isNotEmpty()) {
-                val diskKey = ServerTransferFlow.openGiverDiskKey(sealed.sealedKey, irkSeed())
+                val diskKey = ServerTransferFlow.openGiverDiskKey(serverDomain, sealed.sealedKey, irkSeed())
                 val deposit = ServerTransferFlow.buildDiskKeyDeposit(
                     serverDomain = serverDomain, username = username, irk = key, irkPubHex = pub,
                     diskKey = diskKey, acquirerIrkPubHex = acquirerIrk, issuedAt = now(),

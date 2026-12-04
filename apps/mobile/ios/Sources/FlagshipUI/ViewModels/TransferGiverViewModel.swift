@@ -144,7 +144,8 @@ public final class TransferGiverViewModel {
             // has nothing to hand off — skip straight to completion.
             let sealed = try? await mailbox.fetchSealedLuksKey(serverDomain: serverDomain, username: username)
             if let sealedHex = sealed?.sealedKey {
-                let diskKey = try ServerTransferFlow.openGiverDiskKey(sealedHex: sealedHex, giverIrk: key)
+                let diskKey = try ServerTransferFlow.openGiverDiskKey(serverDomain: serverDomain, sealedHex: sealedHex, giverIrk: key,
+                                                                      giverKemSeed: await DiskDeposit.accountKemSeeds().first)
                 let auth = try ServerTransferFlow.buildDiskKeyDeposit(
                     serverDomain: serverDomain, username: username, irk: key,
                     diskKey: diskKey, acquirerIrkPubHex: acquirerIrk, issuedAt: now(),

@@ -17,6 +17,8 @@ import {
   canonicalLuksRekeyConfirm,
   hybridSealKeygen,
   openAtBox,
+  openDiskDeposit,
+  accountKemPublicKey,
 } from "@flagship/protocol";
 import { sha256 } from "@noble/hashes/sha256";
 
@@ -97,10 +99,16 @@ describe("server re-keys from the webapp", () => {
     const diskKey = seed(0x77);
     const onFile = hex(sealForEd25519Recipient(diskKey, ed.getPublicKey(oldIrk)));
     const posted: { confirm: { sealedKeyDigestHex: string; toEpoch: number }; sealedKey: string; signatureHex: string }[] = [];
+    const kemPuts: { kemPubHex: string; irkPubHex: string }[] = [];
     const f = (async (url: string, init?: RequestInit) => {
       if (String(url).endsWith("/rekey")) {
         posted.push(JSON.parse(String(init!.body)));
         return new Response("{}", { status: 200 });
+      }
+      // The new account key's receive key is published first (pq-suites.md §24).
+      if (String(url).endsWith("/account-kem")) {
+        if (init?.method === "PUT") kemPuts.push(JSON.parse(String(init.body)));
+        return new Response("{}", { status: init?.method === "PUT" ? 200 : 404 });
       }
       return new Response(JSON.stringify({ sealedKey: onFile }), { status: 200 });
     }) as unknown as typeof fetch;
@@ -112,7 +120,10 @@ describe("server re-keys from the webapp", () => {
     expect(posted).toHaveLength(1);
     const p = posted[0]!;
     const again = Uint8Array.from(Buffer.from(p.sealedKey, "hex"));
-    expect(openSealedFromEd25519Recipient(again, newIrk)).toEqual(diskKey);
+    expect(openDiskDeposit({ umkSeed: NEW_UMK, serverDomain: HOST, sealed: again })).toEqual(diskKey);
+    expect(kemPuts).toHaveLength(1);
+    expect(kemPuts[0]!.irkPubHex).toBe(hex(ed.getPublicKey(newIrk)));
+    expect(kemPuts[0]!.kemPubHex).toBe(hex(accountKemPublicKey(NEW_UMK)));
     expect(p.confirm.sealedKeyDigestHex).toBe(hex(sha256(again)));
     expect(verifyRekey(() => canonicalLuksRekeyConfirm(p.confirm as never), p.signatureHex, hex(ed.getPublicKey(newIrk)))).toBe(true);
   });

@@ -377,13 +377,13 @@ object AccountKeyService {
     }
 
     /** Each target's disk passphrase from `.com`'s copy, opened with [irkSeeds] (the old key before the copy is sealed again). */
-    suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>): Map<String, ByteArray> {
+    suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>, umks: List<ByteArray> = emptyList()): Map<String, ByteArray> {
         val mailbox = rekeyDeps?.mailbox ?: return emptyMap()
         val out = mutableMapOf<String, ByteArray>()
         for (t in targets) {
             val onFile = runCatching { mailbox.fetchSealedLuksKey(t.serverDomain, user.lowercase()) }.getOrNull() ?: continue
             val sealed = HexUtil.decode(onFile.sealedKey) ?: continue
-            com.flagshipserver.app.core.ServerRekeys.openDiskKey(sealed, irkSeeds)?.let { out[t.serverDomain] = it }
+            com.flagshipserver.app.core.ServerRekeys.openDiskKey(t.serverDomain, sealed, irkSeeds, umks)?.let { out[t.serverDomain] = it }
         }
         return out
     }
@@ -423,7 +423,7 @@ object AccountKeyService {
             val newIrk = Keystore.irkPubHexIfKnown()?.let { IrkLineage.findRegistered(umk, it) }?.seed
             val seeds = listOfNotNull(newIrk) + retired.flatMap { allIrkSeeds(it) }
             val dueTargets = targets.filter { it.serverDomain in due }
-            val disk = diskKeys(user, dueTargets.filter { "disk" in due[it.serverDomain].orEmpty() }, seeds)
+            val disk = diskKeys(user, dueTargets.filter { "disk" in due[it.serverDomain].orEmpty() }, seeds, listOf(umk) + retired)
             val rootPub = PqHex.encode(PqHybrid.ed25519PublicKey(rootSeed))
             val hybrid = QuantumSafetyService.rootSigner(user, "admin-root", Ed25519Sign(rootSeed), rootPub)
             val items = com.flagshipserver.app.core.ServerRekeys.build(
@@ -488,12 +488,16 @@ object AccountKeyService {
         val newSeed = IrkLineage.seed(newUmk, scheme, 1)
         if (PqHex.encode(PqHybrid.ed25519PublicKey(newSeed)) != str("newIrkPubHex")) error("new account key does not match")
         val toEpoch = str("toEpoch")?.toLongOrNull() ?: error("toEpoch")
+        // The new account receive key goes to `.com` under the new account key first (pq-suites.md §24).
+        val dd = com.flagshipserver.app.core.pq.DiskDeposit
+        val kemStatus = mailbox.putAccountKem(user, dd.bindingJson(user, dd.accountKemSeed(newUmk), newSeed, System.currentTimeMillis()))
+        if (kemStatus !in 200..299) error("account receive key not published ($kemStatus)")
         val failed = mutableListOf<String>()
         for (t in rekeyTargets(user)) {
             try {
                 val onFile = runCatching { mailbox.fetchSealedLuksKey(t.serverDomain, user.lowercase()) }.getOrNull() ?: continue
                 val sealed = HexUtil.decode(onFile.sealedKey) ?: continue
-                val body = com.flagshipserver.app.core.ServerRekeys.resealBody(t.serverDomain, sealed, oldSeed, newSeed, toEpoch, System.currentTimeMillis()) ?: continue
+                val body = com.flagshipserver.app.core.ServerRekeys.resealBody(t.serverDomain, sealed, oldSeed, oldUmk, newSeed, newUmk, toEpoch, System.currentTimeMillis()) ?: continue
                 val status = mailbox.postSealedLuksKeyRekey(t.serverDomain, body)
                 if (status !in 200..299 && status != 409) failed += t.serverDomain
             } catch (e: kotlinx.coroutines.CancellationException) {

@@ -18,7 +18,7 @@ import { controlApex, bootOrigin } from "./apex.js";
 import { getSession } from "./state.js";
 import { boxClient, ScreensError } from "./api.js";
 import { sensitiveSigner } from "./adminRoot.js";
-import { _internal as bootSeal, fetchSealedDiskKey } from "./bootApproval.js";
+import { _internal as bootSeal, readDiskKey } from "./bootApproval.js";
 import { BoxKeyChangedError, requirePinnedBoxKey } from "./boxKeyPins.js";
 import { sharedBootKeyFor } from "./bootKey.js";
 import { humanError } from "./humanError.js";
@@ -458,16 +458,11 @@ export async function cancelShareOffer(serverDomain, shareId, deps = {}) {
 }
 
 async function defaultOpenDiskKey(d, serverDomain) {
-  const r = await fetchSealedDiskKey(serverDomain, d.username, { fetch: d.fetch, comBase: d.apex });
-  const text = await r.text();
-  let parsed = null;
-  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
-  const res = { status: r.status, ok: r.ok, body: parsed };
-  if (res.status === 404) throw new ShareError(tr("This server has no disk key on file, so there's no start-up to approve."), "no-disk-key", 404);
-  if (!res.ok || typeof res.body?.sealedKey !== "string") throw new ShareError(tr("Couldn't read this server's disk key."), "disk-key", res.status);
   try {
-    return await bootSeal.openSealedWithEd25519Seed(hexToBytes(res.body.sealedKey), await bootSeal.deriveIrkSeed(d.umk));
-  } catch {
+    return await readDiskKey(serverDomain, { umk: d.umk, username: d.username, fetch: d.fetch, comBase: d.apex });
+  } catch (e) {
+    if (e?.code === "no-disk-key") throw new ShareError(tr("This server has no disk key on file, so there's no start-up to approve."), "no-disk-key", 404);
+    if (e?.code === "disk-key") throw new ShareError(tr("Couldn't read this server's disk key."), "disk-key");
     throw new ShareError(tr("This browser's account key can't open this server's disk key."), "disk-key");
   }
 }

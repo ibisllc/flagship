@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildDiskRekey, ed, hybridSealKeygen, openAtBox, openSealedFromEd25519Recipient, type RekeyCarrier } from "@flagship/protocol";
+import { accountKemPublicKey, buildDiskRekey, ed, hybridSealKeygen, openAtBox, openDiskDeposit, type RekeyCarrier } from "@flagship/protocol";
 import { AccountKeyEpochGate, type AccountKeyPin, type AccountKeyPinStore } from "../src/accountKeyRotationConsumer.js";
 import { changeDiskKeyslot, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
 import { pollServerRekeys, withDiskRekey, type ServerRekeyApply } from "../src/serverRekeyConsumer.js";
@@ -21,6 +21,9 @@ const BOX_KEM_SEED = seed(0x32);
 const BOX_KEM = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 const ROOT = { seed: seed(0x32), pub: ed.getPublicKey(seed(0x32)) };
 const IRK = { seed: seed(0x34), pub: ed.getPublicKey(seed(0x34)) };
+/** The account root whose receive key the box's deposit is sealed to (pq-suites.md §24). */
+const UMK = seed(0x35);
+const ACCOUNT_KEM_PUB = accountKemPublicKey(UMK);
 const OLD = new Uint8Array(64).fill(0x51);
 const NEW = new Uint8Array(64).fill(0x52);
 
@@ -64,7 +67,8 @@ function setup(verdicts: DepositVerdict[] = ["stored"]) {
     journalPath: join(dir, "disk-rekey.key"),
     keyDir,
     runner: vol.runner,
-    ownerIrkPub: () => IRK.pub,
+    serverFqdn: FQDN,
+    accountKemPub: async () => ACCOUNT_KEM_PUB,
     deposit: async (sealed) => {
       deposits.push(sealed);
       return verdicts.length > 1 ? verdicts.shift()! : verdicts[0]!;
@@ -82,7 +86,7 @@ describe("changeDiskKeyslot", () => {
     expect(t.vol.v.steps).toEqual(["add", "kill"]);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
     // `.com`'s copy is the new key, sealed to the new account key.
-    expect(openSealedFromEd25519Recipient(t.deposits[0]!, IRK.seed)).toEqual(NEW);
+    expect(openDiskDeposit({ umkSeed: UMK, serverDomain: FQDN, sealed: t.deposits[0]! })).toEqual(NEW);
     expect(t.journal()).toEqual({ v: 1, toEpoch: 1, state: "done" });
     expect(existsSync(t.keyDir)).toBe(false);
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: NEW })).toBe("already");
@@ -97,7 +101,7 @@ describe("changeDiskKeyslot", () => {
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: OLD })).toBe("done");
     expect(t.vol.v.steps).toEqual(["add", "kill"]);
     expect(t.deposits.length).toBe(2);
-    expect(openSealedFromEd25519Recipient(t.deposits[1]!, IRK.seed)).toEqual(NEW);
+    expect(openDiskDeposit({ umkSeed: UMK, serverDomain: FQDN, sealed: t.deposits[1]! })).toEqual(NEW);
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
   });
 

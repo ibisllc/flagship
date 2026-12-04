@@ -292,10 +292,11 @@ object ServerTransferFlow {
         )
     }
 
-    /** GIVER: open the box's install-time disk key (sealed FOR the giver IRK). */
-    fun openGiverDiskKey(sealedHex: String, giverIrkSeed: ByteArray): ByteArray =
-        SecretSeal.openWithEd25519Seed(
-            HexUtil.decode(sealedHex) ?: throw TransferException("bad sealed key"), giverIrkSeed
+    /** GIVER: open `.com`'s copy of the box's disk key (hybrid to the giver's account receive key, pq-suites.md §24,
+     *  or a pre-0.5 copy sealed FOR the giver IRK). */
+    fun openGiverDiskKey(serverDomain: String, sealedHex: String, giverIrkSeed: ByteArray): ByteArray =
+        com.flagshipserver.app.core.pq.DiskDeposit.openCopy(
+            serverDomain, HexUtil.decode(sealedHex) ?: throw TransferException("bad sealed key"), giverIrkSeed
         )
 
     /** ACQUIRER: open the giver's re-sealed disk key with the acquirer IRK seed. */

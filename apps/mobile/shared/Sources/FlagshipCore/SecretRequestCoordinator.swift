@@ -157,6 +157,12 @@ public final class SecretRequestCoordinator {
     private let ownerPqProvider: (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner?
     /// Whether the server's policy (as this device replays it) is strict.
     private let strictFor: (String) -> Bool
+    /// The account receive keys' X-Wing seeds (current account root first, pq-suites.md §24): `.com`'s copy of a disk
+    /// key is sealed to one of them.
+    private let accountKemSeedProvider: () async throws -> [[UInt8]]
+    /// Moves a pre-0.5 X25519 copy to the hybrid form once it has been opened: (server, disk key, the copy read).
+    /// The one migration read `.com` allows until `CLASSICAL_DEPOSIT_READ_UNTIL`.
+    private let migrateClassicalCopy: (String, [UInt8], [UInt8]) async -> Void
 
     /// The owner key's hybrid public key and a signer for it.
     public struct OwnerPqSigner {
@@ -180,8 +186,12 @@ public final class SecretRequestCoordinator {
         wildcardGrants: ServerWildcardGrantKeeper = .shared,
         pins: BoxKeyPins? = nil,
         ownerPqProvider: @escaping (Curve25519.Signing.PrivateKey) async -> OwnerPqSigner? = { _ in nil },
-        strictFor: @escaping (String) -> Bool = { _ in false }
+        strictFor: @escaping (String) -> Bool = { _ in false },
+        accountKemSeedProvider: @escaping () async throws -> [[UInt8]] = { [] },
+        migrateClassicalCopy: @escaping (String, [UInt8], [UInt8]) async -> Void = { _, _, _ in }
     ) {
+        self.accountKemSeedProvider = accountKemSeedProvider
+        self.migrateClassicalCopy = migrateClassicalCopy
         // One pin store: the PQ pins are a view of `serverKeys`.
         let boxPins = pins ?? BoxKeyPins(serverKeys: serverKeys)
         self.pins = boxPins
@@ -688,15 +698,24 @@ public final class SecretRequestCoordinator {
             throw CoordinatorError.noSealedLuksKey
         }
 
-        // Try each candidate phone key seed until one opens the blob —
-        // whichever Ed25519 key the installer sealed against.
-        let candidates = try await unsealSeedProvider(request.serverDomain)
+        // The hybrid copy (pq-suites.md §24) opens with the account receive key. A pre-0.5 X25519 copy opens with
+        // whichever Ed25519 key the installer sealed against, and is then moved to the hybrid form, once.
         var luksKey: Data?
-        for seed in candidates {
-            if let opened = try? SecretSeal.openWithEd25519Seed(blob: sealedBlob, recipientEd25519Seed: seed) {
-                luksKey = opened
-                break
+        if DiskDeposit.isHybrid([UInt8](sealedBlob)) {
+            for seed in try await accountKemSeedProvider() {
+                if let opened = try? DiskDeposit.open(kemSeed: seed, serverDomain: request.serverDomain, sealed: [UInt8](sealedBlob)) {
+                    luksKey = Data(opened)
+                    break
+                }
             }
+        } else {
+            for seed in try await unsealSeedProvider(request.serverDomain) {
+                if let opened = try? SecretSeal.openWithEd25519Seed(blob: sealedBlob, recipientEd25519Seed: seed) {
+                    luksKey = opened
+                    break
+                }
+            }
+            if let opened = luksKey { await migrateClassicalCopy(request.serverDomain, [UInt8](opened), [UInt8](sealedBlob)) }
         }
         guard let key = luksKey else { throw CoordinatorError.luksUnsealFailed }
 

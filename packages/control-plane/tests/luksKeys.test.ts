@@ -7,11 +7,17 @@ import {
   signBoxReadTokenRequest,
   signDeviceEndpointClaim,
   signPutSealedLuksKey,
+  accountKemPublicKey,
+  buildDiskDepositMigration,
+  openDiskDeposit,
+  sealDiskDeposit,
+  sealForEd25519Recipient,
+  signAccountKemBinding,
   type Keypair,
 } from "@flagship/protocol";
 import { InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
 import { handleMintAccountReadToken, type AccountReadTokenDeps } from "../src/accountReadToken.js";
-import { handleGetSealedLuksKey, handlePutSealedLuksKey } from "../src/luksKeys.js";
+import { handleGetAccountKem, handleGetSealedLuksKey, handleMigrateSealedLuksKey, handlePutAccountKem, handlePutSealedLuksKey } from "../src/luksKeys.js";
 
 const HOST = "home.alice.flagship.services";
 const USERNAME = "alice";
@@ -48,8 +54,8 @@ describe("LUKS sealed key", () => {
     const irk = makeKey();
     const identity = makeKey();
     const storage = await setup({ irk, identity });
-    const sealedKey = new Uint8Array(48);
-    crypto.getRandomValues(sealedKey);
+    // The hybrid form only (pq-suites.md §24): the disk key sealed to the account receive key.
+    const sealedKey = sealDiskDeposit({ accountKemPub: accountKemPublicKey(new Uint8Array(32).fill(0x71)), serverDomain: HOST, diskKey: new Uint8Array(64).fill(1), issuedAt: 1 });
     const issuedAt = Date.now();
     const sig = signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, identity);
     const res = await handlePutSealedLuksKey(
@@ -253,5 +259,69 @@ describe("downloading the sealed disk key", () => {
     await storage.demoUsers.insert({ username: USERNAME } as DemoUserRecord);
     expect(await storage.usernames.setDemo(USERNAME, true)).toBe(true);
     expect((await handleGetSealedLuksKey(readDeps(storage), HOST, null)).status).toBe(200);
+  });
+});
+
+describe("the disk key's copy is quantum-safe (pq-suites.md §24)", () => {
+  const UMK = new Uint8Array(32).fill(0x73);
+  const DISK = new Uint8Array(64).fill(0x74);
+
+  it("refuses a box's X25519 copy", async () => {
+    const irk = makeKey();
+    const identity = makeKey();
+    const storage = await setup({ irk, identity });
+    const sealedKey = sealForEd25519Recipient(DISK, irk.publicKey);
+    const issuedAt = Date.now();
+    const res = await handlePutSealedLuksKey(
+      { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
+      HOST,
+      { request: { serverId: HOST, sealedKey: bytesToHex(sealedKey), issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, identity)) },
+    );
+    expect(res.status).toBe(400);
+    expect((res.body as { code: string }).code).toBe("deposit-not-hybrid");
+  });
+
+  it("serves a pre-0.5 copy until the deadline, moves it once under the account key, and never back", async () => {
+    const irk = makeKey();
+    const identity = makeKey();
+    const storage = await setup({ irk, identity });
+    const classical = sealForEd25519Recipient(DISK, irk.publicKey);
+    await storage.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: bytesToHex(classical), sealedAt: 1 });
+    const token = `Bearer ${await irkToken(storage, irk)}`;
+    const got = await handleGetSealedLuksKey(readDeps(storage), HOST, token);
+    expect(got.status).toBe(200);
+    expect((got.body as { form: string }).form).toBe("classical");
+    const late = await handleGetSealedLuksKey({ ...readDeps(storage), now: () => 20, classicalReadUntil: 10 }, HOST, token);
+    expect(late.status).toBe(410);
+
+    const deps = { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys };
+    const move = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: classical, umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, irk.privateKey) });
+    const other = makeKey();
+    const forged = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: classical, umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, other.privateKey) });
+    expect((await handleMigrateSealedLuksKey(deps, HOST, forged)).status).toBe(403);
+    const wrongCopy = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: new Uint8Array(80), umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, irk.privateKey) });
+    expect((await handleMigrateSealedLuksKey(deps, HOST, wrongCopy)).status).toBe(409);
+    expect((await handleMigrateSealedLuksKey(deps, HOST, move)).status).toBe(200);
+    const after = await handleGetSealedLuksKey({ ...readDeps(storage), now: () => 20, classicalReadUntil: 10 }, HOST, token);
+    expect(after.status).toBe(200);
+    expect((after.body as { form: string }).form).toBe("hybrid");
+    const opened = openDiskDeposit({ umkSeed: UMK, serverDomain: HOST, sealed: Uint8Array.from(Buffer.from((after.body as { sealedKey: string }).sealedKey, "hex")) });
+    expect(Buffer.from(opened)).toEqual(Buffer.from(DISK));
+    // A second move over the hybrid copy is refused.
+    expect((await handleMigrateSealedLuksKey(deps, HOST, move)).status).toBe(409);
+  });
+
+  it("keeps the account receive key only under the account's registered key", async () => {
+    const irk = makeKey();
+    const storage = await setup({ irk, identity: makeKey() });
+    const deps = { usernames: storage.usernames, pqTrust: storage.pqTrust };
+    expect((await handleGetAccountKem(deps, USERNAME)).status).toBe(404);
+    const other = makeKey();
+    const bad = signAccountKemBinding({ username: USERNAME, umkSeed: UMK, irkPubHex: bytesToHex(other.publicKey), issuedAt: 1, irkSign: (m) => ed.sign(m, other.privateKey) });
+    expect((await handlePutAccountKem(deps, USERNAME, bad)).status).toBe(403);
+    const good = signAccountKemBinding({ username: USERNAME, umkSeed: UMK, irkPubHex: bytesToHex(irk.publicKey), issuedAt: 1, irkSign: (m) => ed.sign(m, irk.privateKey) });
+    expect((await handlePutAccountKem(deps, USERNAME, good)).status).toBe(200);
+    expect((await handleGetAccountKem(deps, USERNAME)).body).toEqual(good);
+    expect(good.kemPubHex).toBe(bytesToHex(accountKemPublicKey(UMK)));
   });
 });

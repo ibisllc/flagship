@@ -51,8 +51,8 @@ import {
   signBootKeyBinding,
   mintDevEntitlements,
   opaqueKey,
-  sealForEd25519Recipient,
-  sealForRecipient,
+  sealDiskDeposit,
+  verifyAccountKemBinding,
   signPutSealedLuksKey,
   signServerRegister,
   signServerWildcardGrant,
@@ -311,42 +311,37 @@ async function signSealedKey(argv: string[]): Promise<void> {
 }
 
 /**
- * seal-for-bak --bak-x25519-pub <hex> --in <path> > sealed.hex
- *   OR  --bak-ed25519-pub <hex> --in <path> > sealed.hex
+ * seal-deposit --control-plane <base> --username <u> --irk-pub <hex> --server-domain <fqdn> --in <path>
+ *              [--wait-ms <ms>] > sealed.hex
  *
- * Encrypt the bytes at `--in` against the BAK pubkey using the Flagship
- * sealed-box construction (ephemeral X25519 + AES-GCM). Output is hex on
- * stdout — install.sh feeds that hex straight into the
- * ServerRegisterRequest's sealedKey field.
- *
- * `--bak-x25519-pub` accepts a 32-byte raw X25519 pubkey (the strict
- * production path). `--bak-ed25519-pub` accepts the Ed25519 pubkey from
- * the auth-code's `phoneDelegatedPubKey` and converts it via the
- * standard Ed25519→X25519 birational map; the matching phone-side
- * unsealer runs the same conversion on its Ed25519 private key. This
- * fallback exists because v1 auth-codes only carry the phone's Ed25519
- * key; once the phone sends a dedicated BAK X25519 pubkey the strict
- * path supersedes it.
- *
- * The phone is the only entity that can decrypt the output;
- * flagshipserver.com stores the sealed blob but cannot recover the LUKS
- * unlock key without the phone's private key.
+ * Seal the disk passphrase at `--in` for the account's devices, quantum-safe (pq-suites.md §24): fetch the
+ * account receive key from `.com` (`GET /api/accounts/<u>/account-kem`), verify its binding under the account
+ * key (`--irk-pub`, the recipe's signature-covered authCode.userPubKey), and hybrid-seal the passphrase to it
+ * (`flagship/luks-deposit/v2`). The device that made the recipe publishes the key; until it is on `.com` the
+ * helper asks again for up to `--wait-ms` (default 20 minutes), then fails, leaving the install-time key in
+ * place. There is no classical (X25519) form any more.
  */
-function sealForBak(argv: string[]): void {
-  const inPath = arg(argv, "--in");
-  const plaintext = readFileSync(inPath);
-  const xHexIdx = argv.indexOf("--bak-x25519-pub");
-  const eHexIdx = argv.indexOf("--bak-ed25519-pub");
-  let sealed: Uint8Array;
-  if (xHexIdx >= 0) {
-    const bakPub = hexToBytes(argv[xHexIdx + 1]!);
-    sealed = sealForRecipient(plaintext, bakPub);
-  } else if (eHexIdx >= 0) {
-    const edPub = hexToBytes(argv[eHexIdx + 1]!);
-    sealed = sealForEd25519Recipient(plaintext, edPub);
-  } else {
-    throw new Error("seal-for-bak requires --bak-x25519-pub or --bak-ed25519-pub");
+async function sealDeposit(argv: string[]): Promise<void> {
+  const base = arg(argv, "--control-plane").replace(/\/+$/, "");
+  const username = arg(argv, "--username").toLowerCase();
+  const irkPubHex = arg(argv, "--irk-pub").toLowerCase();
+  const serverDomain = arg(argv, "--server-domain").toLowerCase();
+  const diskKey = readFileSync(arg(argv, "--in"));
+  const waitMs = Number(optArg(argv, "--wait-ms") ?? 20 * 60_000);
+  const deadline = Date.now() + waitMs;
+  let kemPub: Uint8Array | null = null;
+  for (;;) {
+    try {
+      const res = await fetch(`${base}/api/accounts/${encodeURIComponent(username)}/account-kem`, { headers: { accept: "application/json" } });
+      if (res.ok) kemPub = verifyAccountKemBinding(await res.json(), { username, irkPubHex });
+    } catch (e) {
+      process.stderr.write(`[seal-deposit] account receive key not usable yet: ${(e as Error).message}\n`);
+    }
+    if (kemPub || Date.now() >= deadline) break;
+    await new Promise((r) => setTimeout(r, 15_000));
   }
+  if (!kemPub) throw new Error("the account's quantum-safe receive key is not on .com; open the Flagship app to publish it, then reinstall");
+  const sealed = sealDiskDeposit({ accountKemPub: kemPub, serverDomain, diskKey: new Uint8Array(diskKey), issuedAt: Date.now() });
   process.stdout.write(bytesToHex(sealed) + "\n");
 }
 
@@ -482,13 +477,13 @@ async function main(): Promise<void> {
       return void (await signRegister(rest));
     case "sign-sealed-key":
       return void (await signSealedKey(rest));
-    case "seal-for-bak":
-      return sealForBak(rest);
+    case "seal-deposit":
+      return sealDeposit(rest);
     case "mint-entitlements":
       return mintEntitlements(rest);
     default:
       console.error(
-        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-for-bak|mint-entitlements|ohttp-post> [args]",
+        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
       );
       process.exit(2);
   }

@@ -691,7 +691,8 @@
 //        change back to compatibility), and the browser's admin note says it can turn strict on.
 //  v307: device pairing v2 (0.5 PQ gate B-2): the account root crosses /qr-pipe hybrid-sealed (X-Wing) to the new device's pairing key.
 //  v308: the box's receive key (0.5 PQ gate B-11): the SWK, the CGK and their re-keys are hybrid-sealed (X-Wing) to a key the box's STK vouches for (lib/boxKem.js).
-const SHELL_VERSION = "v308";
+//  v309: v309: the disk key's copy on .com is hybrid-sealed to the account receive key; a pre-0.5 copy is moved once (pq-suites §24)
+const SHELL_VERSION = "v309";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -766,6 +767,7 @@ const OPTIONAL_SHELL = [
   "/lib/bootApproval.js",
   "/lib/boxKeyPins.js",
   "/lib/boxKem.js",
+  "/lib/diskDeposit.js",
   "/lib/bootKey.js",
   "/lib/pqBinding.js",
   "/lib/keyCustody.js",

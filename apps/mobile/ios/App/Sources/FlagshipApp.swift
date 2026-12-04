@@ -39,6 +39,11 @@ struct FlagshipApp: App {
     private let sessionStore: any SessionStoring
 
     init() {
+        // `.com`'s copy of a disk key is sealed to the account receive key (pq-suites.md §24); the shared flows read
+        // it through this.
+        DiskDeposit.accountKemSeeds = {
+            (try? await Keystore.deriveAccountKemSeed(reason: String(localized: "Unseal the disk key"))).map { [$0] } ?? []
+        }
         // The gym's launch seams (Debug builds only), FIRST: the live clients
         // below capture their base URL at init, so `-apex-host` must retarget
         // `Endpoints` before any of them is built.

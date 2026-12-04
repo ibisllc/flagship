@@ -221,6 +221,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0180",
   // The box's X-Wing receive key (pq-suites.md §23, 0.5 PQ gate B-11).
   "0181",
+  // The account's X-Wing receive key for the disk key's copy (pq-suites.md §24, 0.5 PQ gate B-12).
+  "0182",
 ];
 
 export interface SchemaStatusDeps {

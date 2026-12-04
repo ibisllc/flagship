@@ -77,18 +77,30 @@ object ServerRekeys {
             .filter { (d, st) -> st.trustedEpoch == keyEpoch && st.rekeyDue.isNotEmpty() && d !in waiting }
             .mapValues { it.value.rekeyDue.toSet() }
 
-    /** The disk passphrase in `.com`'s copy, opened with the first of [irkSeeds] that opens it, or null. */
-    fun openDiskKey(sealedOnFile: ByteArray, irkSeeds: List<ByteArray>): ByteArray? =
-        irkSeeds.firstNotNullOfOrNull { seed -> runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, seed) }.getOrNull() }
+    /**
+     * The disk passphrase in `.com`'s copy: the hybrid copy (pq-suites.md §24) opened with the account receive key of
+     * the first of [umks] that opens it, a pre-0.5 copy with the first of [irkSeeds]; or null.
+     */
+    fun openDiskKey(serverDomain: String, sealedOnFile: ByteArray, irkSeeds: List<ByteArray>, umks: List<ByteArray>): ByteArray? =
+        if (com.flagshipserver.app.core.pq.DiskDeposit.isHybrid(sealedOnFile)) com.flagshipserver.app.core.pq.DiskDeposit.openWithAny(umks, serverDomain, sealedOnFile)
+        else irkSeeds.firstNotNullOfOrNull { seed -> runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, seed) }.getOrNull() }
 
     /**
-     * The body of `POST /api/server/:host/sealed-luks-key/rekey`: the disk key opened with [oldIrkSeed], sealed to
-     * the new account key, its digest confirmed by [newIrkSeed]. Null when the copy does not open with the old
-     * key (already sealed again, or not this account's).
+     * The body of `POST /api/server/:host/sealed-luks-key/rekey`: the disk key opened with the old account root (the
+     * hybrid copy, pq-suites.md §24) or [oldIrkSeed] (a pre-0.5 copy), sealed to the new account receive key, its
+     * digest confirmed by [newIrkSeed]. Null when the copy is already under the new account root or not this
+     * account's.
      */
-    fun resealBody(serverDomain: String, sealedOnFile: ByteArray, oldIrkSeed: ByteArray, newIrkSeed: ByteArray, toEpoch: Long, issuedAt: Long): JsonObject? {
-        val diskKey = runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, oldIrkSeed) }.getOrNull() ?: return null
-        val again = SecretSeal.sealForEd25519Recipient(diskKey, PqHybrid.ed25519PublicKey(newIrkSeed))
+    fun resealBody(serverDomain: String, sealedOnFile: ByteArray, oldIrkSeed: ByteArray, oldUmk: ByteArray, newIrkSeed: ByteArray, newUmk: ByteArray,
+                   toEpoch: Long, issuedAt: Long): JsonObject? {
+        val dd = com.flagshipserver.app.core.pq.DiskDeposit
+        val diskKey = if (dd.isHybrid(sealedOnFile)) {
+            if (dd.openWithAny(listOf(newUmk), serverDomain, sealedOnFile) != null) return null
+            dd.openWithAny(listOf(oldUmk), serverDomain, sealedOnFile) ?: return null
+        } else {
+            runCatching { SecretSeal.openWithEd25519Seed(sealedOnFile, oldIrkSeed) }.getOrNull() ?: return null
+        }
+        val again = dd.seal(dd.accountKemPublicKey(dd.accountKemSeed(newUmk)), serverDomain, diskKey, issuedAt)
         diskKey.fill(0)
         val digest = PqHex.encode(MessageDigest.getInstance("SHA-256").digest(again))
         val domain = serverDomain.lowercase()

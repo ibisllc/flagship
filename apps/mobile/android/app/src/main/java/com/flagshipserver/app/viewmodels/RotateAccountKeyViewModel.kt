@@ -68,7 +68,7 @@ class RotateAccountKeyViewModel(
         /** After `.com` applied the change: the servers' re-keys, the disk keys sealed again, this device paired again. */
         suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) {}
         /** Each server's disk passphrase from `.com`'s copy, opened with [irkSeeds]. */
-        suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>): Map<String, ByteArray> = emptyMap()
+        suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>, umks: List<ByteArray> = emptyList()): Map<String, ByteArray> = emptyMap()
         /** Rebuilds and sends what a server still reports due (a re-key lost on the way); [statuses] by server name. */
         suspend fun resendDue(user: String, statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>): List<String> = emptyList()
 
@@ -91,8 +91,8 @@ class RotateAccountKeyViewModel(
                 AccountKeyService.registerSelfIfMissing(server, user, deviceId)
             }
             override suspend fun rekeyTargets(user: String) = AccountKeyService.rekeyTargets(user)
-            override suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>) =
-                AccountKeyService.diskKeys(user, targets, irkSeeds)
+            override suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>, umks: List<ByteArray>) =
+                AccountKeyService.diskKeys(user, targets, irkSeeds, umks)
             override suspend fun resendDue(user: String, statuses: Map<String, com.flagshipserver.app.api.AccountKeyBoxStatus>) =
                 AccountKeyService.resendDue(user, statuses)
             override suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) =
@@ -246,7 +246,7 @@ class RotateAccountKeyViewModel(
                 // The disk's keyslot: the passphrase `.com`'s copy holds, still sealed to the old account key here.
                 val oldIrk = keys.irkPubHex()?.let { com.flagshipserver.app.keystore.IrkLineage.findRegistered(oldUmk, it) }?.seed
                 val newIrk = com.flagshipserver.app.keystore.IrkLineage.findRegistered(newUmk, built.rotation.newIrkPubHex)?.seed
-                val disk = if (newIrk != null) keys.diskKeys(username, targets, listOfNotNull(oldIrk, newIrk)) else emptyMap()
+                val disk = if (newIrk != null) keys.diskKeys(username, targets, listOfNotNull(oldIrk, newIrk), listOf(oldUmk, newUmk)) else emptyMap()
                 com.flagshipserver.app.core.ServerRekeys.build(targets, built.rotation.toEpoch, oldUmk, newUmk, issuedAt, authority.signer, authority.hybrid,
                     diskKeys = disk, newIrk = newIrk?.let { AccountKeyRotation.seedSigner(it) }).also { disk.values.forEach { k -> k.fill(0) } }
             }.getOrDefault(emptyList())

@@ -119,7 +119,8 @@ public final class RotateAccountKeyViewModel {
                     // The disk's keyslot: the passphrase `.com`'s copy holds, still sealed to the old account key here.
                     let oldIrk = IrkLineage.findRegistered(umk: SymmetricKey(data: Data(a.oldUmk)), registeredPubHex: a.rotation.oldIrkPubHex)?.privateKey
                     let newIrk = IrkLineage.findRegistered(umk: SymmetricKey(data: Data(a.newUmk)), registeredPubHex: a.rotation.newIrkPubHex)?.privateKey
-                    let disk = newIrk == nil ? [:] : await ServerRekeys.diskKeys(targets: targets, username: a.username, irks: [oldIrk, newIrk].compactMap { $0 })
+                    let disk = newIrk == nil ? [:] : await ServerRekeys.diskKeys(targets: targets, username: a.username, irks: [oldIrk, newIrk].compactMap { $0 },
+                                                                                       umks: [a.oldUmk, a.newUmk])
                     let items = (try? ServerRekeys.build(targets: targets, toEpoch: a.rotation.toEpoch, oldUmk: a.oldUmk, newUmk: a.newUmk,
                                                          issuedAt: Int64(Date().timeIntervalSince1970 * 1000), adminRoot: a.signingRoot,
                                                          hybrid: hybrid, diskKeys: disk, newIrk: newIrk)) ?? []

@@ -131,10 +131,7 @@ public struct WatchBootKeyEnroller {
         guard let blob = HexUtil.decode(sealed.sealedKey), !blob.isEmpty else {
             throw SecretRequestCoordinator.CoordinatorError.noSealedLuksKey
         }
-        var diskKey: Data?
-        for seed in try await unsealSeeds(serverDomain) {
-            if let k = try? SecretSeal.openWithEd25519Seed(blob: blob, recipientEd25519Seed: seed) { diskKey = k; break }
-        }
+        let diskKey = try await DiskDeposit.openCopy(serverDomain: serverDomain, sealed: blob, ed25519Seeds: { try await self.unsealSeeds(serverDomain) })
         guard let diskKey else { throw SecretRequestCoordinator.CoordinatorError.luksUnsealFailed }
         // The worker checks the attestation under the key that signs the owner header: the IRK.
         let irk = try await irk()

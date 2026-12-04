@@ -9,7 +9,8 @@
  *
  *   started    the new passphrase is chosen and journaled
  *   added      `diskkey add`: a keyslot for it, proven to open the volume (both passphrases open it)
- *   deposited  `.com`'s copy is the new passphrase, sealed to the new account key and signed by the box
+ *   deposited  `.com`'s copy is the new passphrase, hybrid-sealed to the account receive key the new account key
+ *              vouches for (pq-suites.md §24) and signed by the box
  *   done       `diskkey kill`: every other keyslot is gone, the old passphrase no longer opens the volume,
  *              exactly one keyslot is left (the burn-time proof, docs/luks-burn-passphrase-removal.md)
  *
@@ -27,7 +28,7 @@ import { execFile } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DISK_REKEY_DIR, DISK_REKEY_SCRIPT } from "@flagship/privd";
-import { canonicalPutSealedLuksKey, sealForEd25519Recipient } from "@flagship/protocol";
+import { canonicalPutSealedLuksKey, sealDiskDeposit, verifyAccountKemBinding } from "@flagship/protocol";
 import { readStateFile, removeDurable, writeFileDurable } from "./durableFile.js";
 import { privd, runsUnprivileged } from "./privileged.js";
 
@@ -45,8 +46,13 @@ export interface DiskRekeyOptions {
   journalPath: string;
   keyDir?: string;
   runner: DiskKeyslotRunner;
-  /** The account key the box pins now (the new one). */
-  ownerIrkPub(): Uint8Array;
+  /** This box's name: the deposit's seal names it. */
+  serverFqdn: string;
+  /**
+   * The account receive key (pq-suites.md §24), verified under the account key the box pins now (the new one):
+   * see `fetchAccountKemPub`. Throws while `.com` has none for that key; the deposit is then tried again.
+   */
+  accountKemPub(): Promise<Uint8Array>;
   /** Posts `.com`'s copy (`POST /api/server/:host/sealed-luks-key`, box-signed). */
   deposit(sealedForIrk: Uint8Array): Promise<DepositVerdict>;
   randomKey?: () => Uint8Array;
@@ -132,7 +138,11 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       await write(j);
     }
     if (j.state === "added") {
-      const verdict = await o.deposit(sealForEd25519Recipient(Buffer.from(j.newKeyHex!, "hex"), o.ownerIrkPub())).catch((): DepositVerdict => "unknown");
+      const newKey = Buffer.from(j.newKeyHex!, "hex");
+      const verdict = await o
+        .accountKemPub()
+        .then((kem) => o.deposit(sealDiskDeposit({ accountKemPub: kem, serverDomain: o.serverFqdn, diskKey: newKey, issuedAt: Date.now() })))
+        .catch((): DepositVerdict => "unknown");
       if (verdict === "refused") {
         await rollBack(j, "the new copy was refused");
         throw new Error("the new disk key's copy was refused");
@@ -171,6 +181,17 @@ export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; ser
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * The account receive key from `.com` (`GET /api/accounts/<u>/account-kem`), verified under the account key this box
+ * pins (`ownerIrkPub`) and its account name. Throws when absent or not signed by that key.
+ */
+export async function fetchAccountKemPub(o: { controlPlaneBaseUrl: string; username: string; ownerIrkPub: Uint8Array; fetchImpl?: typeof fetch }): Promise<Uint8Array> {
+  const url = `${o.controlPlaneBaseUrl.replace(/\/+$/, "")}/api/accounts/${encodeURIComponent(o.username.toLowerCase())}/account-kem`;
+  const res = await (o.fetchImpl ?? fetch)(url, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`the account receive key is not on .com (HTTP ${res.status})`);
+  return verifyAccountKemBinding(await res.json(), { username: o.username, irkPubHex: Buffer.from(o.ownerIrkPub).toString("hex") });
 }
 
 /** The broker's step when the daemon runs unprivileged; as root the same script runs here. */

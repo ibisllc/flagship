@@ -528,13 +528,7 @@ public struct ServerShareOwnerFlow: Sendable {
             throw ServerShareFlowError.noDiskKey
         }
         guard let blob = HexUtil.decode(sealedForOwner), !blob.isEmpty else { throw ServerShareFlowError.noDiskKey }
-        var diskKey: Data?
-        for seed in try await keys.diskKeySeeds(serverDomain) {
-            if let opened = try? SecretSeal.openWithEd25519Seed(blob: blob, recipientEd25519Seed: seed) {
-                diskKey = opened
-                break
-            }
-        }
+        let diskKey = try await DiskDeposit.openCopy(serverDomain: serverDomain, sealed: blob, ed25519Seeds: { try await self.keys.diskKeySeeds(serverDomain) })
         guard let diskKey else { throw ServerShareFlowError.diskKeyUnreadable }
         let sealed = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: memberPub))
         let unlock = ServerShareUnlock(serverDomain: serverDomain, shareId: shareId, memberPubHex: memberPubHex,

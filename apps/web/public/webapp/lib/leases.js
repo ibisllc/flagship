@@ -22,7 +22,7 @@ import { ed25519PubToX25519 } from "./edToMont.js";
 import { accountReadFetch } from "./accountRead.js";
 import { requirePinnedBoxKey } from "./boxKeyPins.js";
 import { bootKeyFor } from "./bootKey.js";
-import { fetchSealedDiskKey } from "./bootApproval.js";
+import { readDiskKey } from "./bootApproval.js";
 import { cachedServingState, readSuspension, retryPendingLocks, servingLockLeaseExpiry } from "./bootSuspension.js";
 
 import { tr } from "./i18n.js";
@@ -114,10 +114,8 @@ export async function enableLongLived(serverFqdn, ttlMs = DEFAULT_LONG_TTL_MS, d
   const bootHex = await (deps.bootKey || bootKeyFor)(session.username, serverFqdn, { fetch: f, comBase, ...deps });
   const stkPubHex = bootHex ?? pinnedStkHex;
 
-  // 2. The disk key `.com` holds sealed for this account's IRK.
-  const sealedRes = await fetchSealedDiskKey(serverFqdn, session.username, { fetch: f, comBase });
-  if (!sealedRes.ok) throw new Error(`no sealed key on file for ${serverFqdn}: ${sealedRes.status}`);
-  const luksKey = await openSealedWithIrk(session.umk, hexToBytes((await sealedRes.json()).sealedKey));
+  // 2. The disk key from `.com`'s copy (hybrid, or a pre-0.5 copy moved on the way; pq-suites.md §24).
+  const luksKey = await readDiskKey(serverFqdn, { umk: session.umk, username: session.username, fetch: f, comBase });
 
   // 3. Re-seal it FOR the box, then sign the lease that pins the box.
   const sealedKeyHex = bytesToHex(await (deps.sealForStk || sealForEd25519Pub)(luksKey, hexToBytes(stkPubHex)));

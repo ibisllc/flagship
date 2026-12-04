@@ -27,15 +27,15 @@ install never qualifies.
 
 | Class | Rows |
 |---|---|
-| IMPL (PQ implemented and tested, or symmetric only) | 18: A1-A6, B1, B12, B14, B15, D1, D2, D3, D12, E2, E8, E9, E10 |
+| IMPL (PQ implemented and tested, or symmetric only) | 21: A1-A6, B1, B5, B12, B14, B15, D1, D2, D3, D7, D8, D12, E2, E8, E9, E10 |
 | EXC (technically unavoidable, evidenced) | 12: A7, A8, A9, A10, A12, B10, B11, C1, D16, D19, D20, D21 (+ the classical part of B2, C4, D18, D22) |
 | n/a (no public-key step) | 1: B13 |
 | Evidence still to collect | 2: C7, C8 |
-| OPEN (a classical step Flagship could replace) | 35: A11, B2 (iOS 26), B3-B9, C2-C6, D4-D11, D13-D15, D17, D18, D22, D23, E1, E3-E7 |
+| OPEN (a classical step Flagship could replace) | 32: A11, B2 (iOS 26), B3, B4, B6-B9, C2-C6, D4-D6, D9-D11, D13-D15, D17, D18, D22, D23, E1, E3-E7 |
 
 Grouped into 19 OPEN work items (B-1 … B-19) and one evidence item (E-1) below; about 55-75 engineer-days in all, most of
 it crossing the webapp, iOS and Android. The two critical ones are B-2 (the account root crosses `/qr-pipe` under X25519)
-and B-12 (`.com` holds every box's disk key sealed under X25519); B-1 (strict from genesis) gates most of the rest.
+and B-12 (`.com` holds every box's disk key sealed under X25519), both fixed on 2026-12-04 (§ OPEN items); B-1 (strict from genesis) gates most of the rest.
 
 ## Probes (reproducible, 2026-12-04, OpenSSL 4.1.0 on macOS)
 
@@ -119,10 +119,10 @@ Key establishment is hybrid wherever the client offers it.
 | D5 | Account-key attestation (share accept), service blessing, relay blessing, directory attestations | `.com` `key.ca-hot` → box, phones, webapp | CA chain | — | Ed25519 | — | classical | `eff.app-access` falls via `key.ca-hot` | **OPEN B-8** |
 | D6 | Assurance policy, server order (+`pqKeyIds`), update/decommission/migrate deposits | owner → box | admin root binding | — | hybrid companion, required strict-only | D1 0113 | hybrid strict-only | — | IMPL (strict) / OPEN B-1 |
 | D7 | SWK / CGK delivery to keyd, and their re-keys | phone → `.com` mailbox / re-key lane → box keyd | owner key pinned in `owner.json`; receive key vouched for by the STK's hybrid key | **X-Wing seal to keyd's receive key** (`boxKem.ts`, pq-suites §23; D1 0181) | Ed25519 owner / admin-root signature (hybrid admin-root half on re-keys) | D1 consume-once | hybrid content | no verified receive key: nothing is sealed, the phone retries; a box without keyd takes no delivery; the X25519 form is refused | IMPL (B-11; TS + Rust keyd differential-tested; native tests written). Owner signature still classical: B-4 |
-| D8 | Install-time LUKS key deposit (`sealed-luks-key`) | box installer (`install-helper.ts:343`) → `.com` → phones | IRK / BAK | **X25519 seal** | — | D1 | **classical** | `.com` holds every disk key under X25519 | **OPEN B-12 (critical)** |
+| D8 | Install-time LUKS key deposit (`sealed-luks-key`) | box installer (`install-helper.ts seal-deposit`), box keyslot change (`diskRekey.ts`) → `.com` → phones, webapp | account receive key (X-Wing, derived from the UMK) vouched for by the IRK (`flagship/account-kem-binding/v1`, D1 0182) | **X-Wing seal** `flagship/luks-deposit/v2` (`diskDeposit.ts`, pq-suites §24) | IRK consent on a re-seal and on the one move | D1 | hybrid | `.com` refuses an X25519 copy (`deposit-not-hybrid`); a pre-0.5 copy is served (`form: classical`) only until 2027-06-30 for the one move to the hybrid form, then 410 `deposit-classical-expired` | IMPL (B-12; vectors `disk-deposit`; native tests written, not run on the Mac yet). Residual: a copy harvested before the move stays openable by a future quantum attacker until the keyslot passphrase changes |
 | D9 | Phone → box unlock reply | phone → premount / Go helper / Rust boot | boot-key binding v3 under STK hybrid | X-Wing to a per-boot reply key | owner hybrid | — | hybrid; **v1 still chosen when the box is not strict** (`chooseReplyVersion`) and always from the webapp | strict box refuses v1 (`strict-refuses-v1`) | IMPL (v2) / **OPEN B-1** (v1 fallback) |
 | D10 | Auto-unlock lease | phone → `.com` → box | lease KEM key (TPM or software) | X-Wing | owner hybrid | `.com` rows | hybrid v3; v2 classical outside strict | expiry on time floor (D3) | IMPL (v3) / OPEN B-1 |
-| D11 | Share boot copy (co-manager unlock) | owner → co-manager | share member key | X25519 seal | Ed25519 share-unlock signature | D1 | **classical** | — | **OPEN B-12** |
+| D11 | Share boot copy (co-manager unlock) | owner → co-manager | share member key | X25519 seal | Ed25519 share-unlock signature | D1 | **classical** | — | **OPEN B-12b** (design in pq-suites §24 "Not in this step") |
 | D12 | Boot request (box → `.com` boot service) | boot key → worker, phone | boot key v1 gate; v2 hybrid request | — | Ed25519 boot-auth at `.com`; hybrid `secret-request/v2` checked by the phone | D1 0114 | hybrid to the phone | `.com` gate is classical (mailbox only) | IMPL (authority is the phone's check) |
 | D13 | Tunnel hello, route claim, RCK | box STK / IRK → relay, `.com` | STK, RCK | TLS to :8443 (hybrid negotiated, classical accepted) | Ed25519 hello (`signTunnelHelloV2`), RCK Ed25519 | — | classical auth | a forged hello steals a name's routing, and with it TLS-ALPN-01 issuance for that name | **OPEN B-13** |
 | D14 | Relay mesh links, relay feed seal | relay ↔ relay, `.com` → relay | relay blessing (D5) | X25519 (`relayMesh.ts`, `relayFeedSeal.ts`) | Ed25519 | — | classical | only ciphertext of box TLS crosses | **OPEN B-13** |
@@ -140,7 +140,7 @@ Key establishment is hybrid wherever the client offers it.
 
 | # | Surface | Producer → verifier | Key est. | Authentication | At rest | PQ | Missing key / old state | Class |
 |---|---|---|---|---|---|---|---|---|
-| E1 | Disk unlock | D8, D9, D10, D11 | see rows | see rows | LUKS2 AES (sym) | hybrid (v2/v3) + classical (D8, D11, v1) | — | **OPEN B-12, B-1** |
+| E1 | Disk unlock | D8, D9, D10, D11 | see rows | see rows | LUKS2 AES (sym) | hybrid (D8, v2/v3) + classical (D11, v1) | — | **OPEN B-12b, B-1** |
 | E2 | Server backups `.flagship` file | box → owner, restore | — | AEAD | passcode slot (Argon2id) + account slot (UMK, sym) | sym | — | IMPL (sym) |
 | E3 | Peer backup bricks / mail | box ↔ box via relay mailbox | X25519 (`peerBackupMail.ts`) | — | bricks under PBK (sym) | bricks sym / mail classical | — | IMPL (bricks) / **OPEN B-17** (mail, box-only) |
 | E4 | Vault | box (writer) / owner → `.com` R2 | — | Ed25519 owner and writer keys (`vault.ts`) | archive keys (sym) | sym content / classical control | a forger can delete or list, not read | IMPL (content) / **OPEN B-18** (control) |
@@ -173,7 +173,7 @@ Each needs a retest at every release or platform/provider update; reviewer: Q01 
 | Id | What | Fix | Size |
 |---|---|---|---|
 | B-1 | Strict only after an owner-signed change; v1 unlock replies, v2 leases, classical grants and orders accepted on every box not yet strict (all of production) | §13.4: provision bindings before the first protected operation; boxes born strict; remove `legacyPolicyState` as the default for new installs; phones stop choosing v1/v2; webapp answers unlock v2 | 6-10 days, all clients + box + `.com`, gym |
-| B-2 | Device pairing carries the UMK under X25519 | X-Wing seal on the `/qr-pipe` legs (X-Wing exists in web `voiciCore.js`, Swift `CFlagshipPQ`, Kotlin BouncyCastle), shared vectors | 3-4 days, web + iOS + Android |
+| B-2 | ~~Device pairing carries the UMK under X25519~~ | **Done 2026-12-04** (`6950d2b13`): X-Wing seal of the bundle inside the SAS-verified leg, pq-suites §22 | — |
 | B-3 | Remote ticket and Studio pairing under X25519 | same construction as B-2 | 2-3 days incl. Studio (Mac/Windows/Linux) |
 | B-4 | IRK classical authority (re-pair, device admission at `.com`, lock clear, RCK, DNS broker, debug grant) | route each through `verifyCriticalSignature` with the `account-irk` binding, as the box already does under strict | 4-5 days, `.com` + box + clients |
 | B-5 | Browser-wide transport authority on strict boxes | per-order hybrid signatures from the webapp (`lib/pqSign.js` exists for a bound admin key); drop `TransportAuthority.browser` | 3-4 days webapp + box; Remote needs its own answer |
@@ -182,8 +182,9 @@ Each needs a retest at every release or platform/provider update; reviewer: Q01 
 | B-8 | `key.ca-hot` artifacts: plan attestations, account-key attestation, service/relay blessing, directory attestations | move each to `verifyCaHybridArtifact` (the pattern of D1-D3) | 2-3 days (plan attestations already scheduled for the B4 cutover) |
 | B-9 | D1 backup encrypted to age X25519 | age ≥1.3 hybrid ML-KEM-768+X25519 recipient (verify on the runner), owner makes the key | 0.5 day + owner |
 | B-10 | UMK copy in iCloud Keychain / Block Store | decide: own wrap or no sync | decision + 2 days |
-| B-11 | SWK/CGK delivery sealed to STK X25519 | X-Wing to the box's keyd hybrid key; owner signature hybrid | 3 days, phones + keyd (TS, Rust) |
-| B-12 | LUKS deposit and share boot copy sealed X25519 | X-Wing to the IRK/BAK and share member hybrid keys (phones hold ML-DSA seeds; KEM seeds needed) | 4-5 days, installer + all clients; re-deposit existing keys |
+| B-11 | ~~SWK/CGK delivery sealed to STK X25519~~ | **Done 2026-12-04** (`f1ee7f4df`): X-Wing to keyd's receive key, pq-suites §23; owner signature still classical (B-4) | — |
+| B-12 | ~~LUKS deposit sealed X25519~~ | **Done 2026-12-04**: X-Wing to the account receive key, one move of pre-0.5 copies until 2027-06-30, pq-suites §24 | — |
+| B-12b | Share boot copy (D11) sealed X25519 to the share member key | per-share member X-Wing key in the acceptance (pq-suites §24 "Not in this step") | 2-3 days, box + `.com` + all clients |
 | B-13 | Tunnel hello, RCK, relay mesh, relay feed, DNS broker | hybrid hello under the `box-stk` binding, hybrid RCK; Rust relay verifies | 4-6 days, box + Rust relay + `.com` |
 | B-14 | OHTTP HPKE X25519 | HPKE with X-Wing KEM (TS gateway/client, Go helper, Swift, Kotlin) | 3-4 days |
 | B-15 | Push inner seal X25519 | X-Wing seal (fits the 4 KB APNs payload) | 2 days |

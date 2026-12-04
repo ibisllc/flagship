@@ -679,14 +679,13 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     expect(b).toContain("head -c 64 /dev/urandom > \"$LUKS_KEY\"");
     expect(b).toContain("cryptsetup luksAddKey");
     expect(b).toContain("cryptsetup luksRemoveKey");
-    // seal-for-bak + sign-sealed-key + POST to sealed-luks-key, like install.sh.
-    expect(b).toContain("install-helper.ts seal-for-bak");
-    // Seal to the account IRK (userPubKey) — a phone-rederivable, recovery-
-    // surviving key — NOT phoneDelegatedPubKey (whose private half the phone
-    // discards, which made phone-approval unlock fail to unseal).
+    // seal-deposit + sign-sealed-key + POST to sealed-luks-key, like install.sh.
+    expect(b).toContain("install-helper.ts seal-deposit");
+    // Sealed to the account receive key the account key (userPubKey) vouches for on `.com` (pq-suites.md §24), so
+    // the binding is checked under the IRK, NOT phoneDelegatedPubKey (whose private half the phone discards).
     expect(b).toContain('USER_PUB_HEX="$(jq -r .authCode.userPubKey "$BLOB_JSON")"');
-    expect(b).toContain("--bak-ed25519-pub \"$USER_PUB_HEX\"");
-    expect(b).not.toContain("--bak-ed25519-pub \"$PHONE_DELEGATED_PUBKEY\"");
+    expect(b).toContain('--irk-pub "$USER_PUB_HEX"');
+    expect(b).not.toContain("PHONE_DELEGATED_PUBKEY\" \\");
     expect(b).toContain("install-helper.ts sign-sealed-key");
     expect(b).toContain("/sealed-luks-key");
     // Plaintext key shredded after sealing — never persisted.
@@ -978,7 +977,7 @@ describe("install-time LUKS key — random per install, removed and verified bef
   it("orders add key < seal + upload < remove < assert < shred", () => {
     const b = encBootstrap();
     const add = b.indexOf("cryptsetup luksAddKey");
-    const seal = b.indexOf("install-helper.ts seal-for-bak");
+    const seal = b.indexOf("install-helper.ts seal-deposit");
     const upload = b.indexOf("/sealed-luks-key");
     const preCheck = b.indexOf('cryptsetup open --test-passphrase --key-file "$LUKS_KEY"');
     const remove = b.indexOf("cryptsetup luksRemoveKey");
@@ -1340,7 +1339,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      "e84bfb67801b1fc76bb3407faf3ed8570dee3a582a4c333f4c1382b0902ec764",
+      "d0a5c03a485731c4ce13b982bce75feea9f8b76c74aa9f305f379c22a991d08a",
     );
   });
 

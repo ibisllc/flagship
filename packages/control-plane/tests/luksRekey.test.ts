@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sha256 } from "@noble/hashes/sha256";
-import { canonicalLuksRekeyConfirm, ed, signRekey } from "@flagship/protocol";
+import { accountKemPublicKey, canonicalLuksRekeyConfirm, ed, sealDiskDeposit, signRekey } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleRekeySealedLuksKey } from "../src/luksKeys.js";
 
@@ -21,8 +21,10 @@ async function world(keyEpoch = 1) {
   return { s, deps: { servers: s.servers, usernames: s.usernames, luksKeys: s.luksKeys, now: () => NOW } };
 }
 
+/** The copy sealed again, hybrid to the new account receive key (pq-suites.md §24). */
+const HYBRID = sealDiskDeposit({ accountKemPub: accountKemPublicKey(new Uint8Array(32).fill(0x72)), serverDomain: HOST, diskKey: new Uint8Array(64).fill(7), issuedAt: 1 });
 function body(opts: { signer?: Uint8Array; epoch?: number; sealed?: Uint8Array; digestOf?: Uint8Array } = {}) {
-  const sealed = opts.sealed ?? new Uint8Array(80).fill(7);
+  const sealed = opts.sealed ?? HYBRID;
   const confirm = { serverDomain: HOST, toEpoch: opts.epoch ?? 1, sealedKeyDigestHex: hex(sha256(opts.digestOf ?? sealed)), issuedAt: NOW };
   return { confirm, sealedKey: hex(sealed), signatureHex: signRekey(canonicalLuksRekeyConfirm(confirm), (m: Uint8Array) => ed.sign(m, opts.signer ?? NEW_IRK)) };
 }
@@ -33,9 +35,11 @@ describe("sealing the disk key again after an account-key change", () => {
     expect((await handleRekeySealedLuksKey(deps, HOST, body({ signer: OLD_IRK }))).status).toBe(403);
     expect((await handleRekeySealedLuksKey(deps, HOST, body({ epoch: 2 }))).status).toBe(409);
     expect((await handleRekeySealedLuksKey(deps, HOST, body({ digestOf: new Uint8Array(80) }))).status).toBe(403);
+    // A copy sealed again with the X25519 form is refused.
+    expect((await handleRekeySealedLuksKey(deps, HOST, body({ sealed: new Uint8Array(1200).fill(7) }))).status).toBe(400);
     expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe("cd".repeat(60));
     expect((await handleRekeySealedLuksKey(deps, HOST, body())).status).toBe(200);
-    expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe("07".repeat(80));
+    expect((await s.luksKeys.getSealed(HOST))?.sealedKeyHex).toBe(hex(HYBRID));
   });
 
   it("is refused on an account whose key never changed", async () => {

@@ -108,6 +108,11 @@ class SecretRequestCoordinator(
     private val ownerPq: suspend (IrkMaterial) -> OwnerPqSigner? = { null },
     /** Whether the server's policy (as this phone replays it) is strict. */
     private val strictFor: (String) -> Boolean = { false },
+    /**
+     * The account receive keys' X-Wing seeds (current account root first, pq-suites.md §24): `.com`'s copy of a disk
+     * key is sealed to one of them. Empty (the default) opens only a pre-0.5 copy.
+     */
+    private val accountKemSeeds: suspend () -> List<ByteArray> = { emptyList() },
 ) {
     /** The owner key's hybrid public key and a signer for it. */
     class OwnerPqSigner(val publicKey: ByteArray, val sign: BootUnlockV2.OwnerSigner)
@@ -669,12 +674,27 @@ class SecretRequestCoordinator(
         val sealedBlob = HexUtil.decode(sealedLuks.sealedKey)?.takeIf { it.isNotEmpty() }
             ?: throw CoordinatorException.NoSealedLuksKey
 
-        // Android has no per-server BAK; the installer seals the LUKS key
-        // against the phone's IRK pub, so the IRK seed opens it.
-        val luksKey = try {
-            SecretSeal.openWithEd25519Seed(sealedBlob, material.seed)
-        } catch (_: Throwable) {
-            throw CoordinatorException.LuksUnsealFailed
+        // The hybrid copy (pq-suites.md §24) opens with the account receive key. A pre-0.5 X25519 copy opens with
+        // the account key's seed and is then moved to the hybrid form, once (the one migration read `.com` allows
+        // until its deadline).
+        val dd = com.flagshipserver.app.core.pq.DiskDeposit
+        val luksKey = if (dd.isHybrid(sealedBlob)) {
+            accountKemSeeds().firstNotNullOfOrNull { seed -> runCatching { dd.open(seed, verified.serverDomain, sealedBlob) }.getOrNull() }
+                ?: throw CoordinatorException.LuksUnsealFailed
+        } else {
+            val opened = try {
+                SecretSeal.openWithEd25519Seed(sealedBlob, material.seed)
+            } catch (_: Throwable) {
+                throw CoordinatorException.LuksUnsealFailed
+            }
+            accountKemSeeds().firstOrNull()?.let { kemSeed ->
+                runCatching {
+                    // The box seals its next copy (a keyslot change) to the account receive key: publish it too.
+                    mailbox.putAccountKem(username, dd.bindingJson(username, kemSeed, material.seed, now()))
+                    mailbox.postSealedLuksKeyHybrid(verified.serverDomain, dd.migrationBody(verified.serverDomain, opened, sealedBlob, kemSeed, material.seed, now()))
+                }
+            }
+            opened
         }
 
         // Boot unlock v2 (pq-suites.md §19): the box's policy, not the request, decides whether a

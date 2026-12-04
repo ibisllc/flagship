@@ -367,11 +367,12 @@ else
     echo "[flagship-bootstrap] WARNING: no signing priv at $ADMIN_ROOT_PRIV_FILE or $DEMO_IRK_PRIV_FILE; cannot mint entitlements"
 fi
 
-# 7. Seal LUKS key for the phone (sealForRecipient — Ed25519→X25519
-#    birational map, same as the Alpine install.sh path).
+# 7. Seal the LUKS key for the account's devices, quantum-safe (pq-suites.md §24): to the account receive key
+#    .com keeps for the demo account, verified under the account key the recipe names.
 SEALED_LUKS_KEY_HEX="$(flagship-tsx scripts/install-helper.ts \\
-    seal-for-bak \\
-    --bak-ed25519-pub "$PHONE_DELEGATED_PUBKEY" \\
+    seal-deposit \\
+    --control-plane "$CTRL_BASE" --username "$USERNAME" --irk-pub "$USER_IRK_PUB" --server-domain "$SERVER_DOMAIN" \\
+    --wait-ms 120000 \\
     --in "$LUKS_KEY" | tr -d '\\n' || echo '')"
 shred -u "$LUKS_KEY" 2>/dev/null || rm -f "$LUKS_KEY"
 

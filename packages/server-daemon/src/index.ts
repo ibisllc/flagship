@@ -460,7 +460,7 @@ import {
   resolvePinnedAccountKeys,
 } from "./accountKeyRotationConsumer.js";
 import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
-import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
+import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, fetchAccountKemPub, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -6181,7 +6181,8 @@ async function wireRuntimeSurfaces(deps: {
                 {
                   journalPath: defaultDiskRekeyJournalPath(dataDir),
                   runner: hostDiskKeyslotRunner,
-                  ownerIrkPub: () => cfg.irkPublicKey,
+                  serverFqdn: env.serverFqdn!,
+                  accountKemPub: () => fetchAccountKemPub({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, username: cfg.userId, ownerIrkPub: cfg.irkPublicKey }),
                   deposit: (sealed) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, sealed, signAsBox: (m) => custodian.signAsBox(m) }),
                   log: (m) => console.log(m),
                 },

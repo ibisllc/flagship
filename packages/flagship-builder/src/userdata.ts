@@ -1241,7 +1241,7 @@ ${heredocWrite({ path: WIFI_PREMOUNT_PATH, content: buildWifiPremountScript(ssid
  *
  *   A. RE-KEY: generate a fresh `head -c 64 /dev/urandom` LUKS key (install.sh's
  *      pattern), add it as a new key slot, remove the install-time key.
- *   B. SEAL + UPLOAD: seal the random key for the phone (seal-for-bak, exactly
+ *   B. SEAL + UPLOAD: seal the random key for the account (seal-deposit, exactly
  *      as install.sh) and POST it to `.com`'s sealed-luks-key endpoint, so the
  *      phone can authorize future boots and `.com` only ever holds ciphertext.
  *   C. BAKE HELPER + INITRAMFS HOOK: build /opt/flagship/installer/unseal-helper
@@ -1378,19 +1378,18 @@ cryptsetup luksAddKey "$ROOT_LUKS_PART" "$LUKS_KEY" --key-file "$LUKS_BURN_KEYFI
 #    install-time key, so a seal/upload failure leaves the box still openable
 #    (recoverable) instead of bricked. .com stores ciphertext only.
 #
-#    Seal to the account IRK (the blob's authCode.userPubKey) — a key the phone
-#    can re-derive at unlock time (Keystore.deriveIRK) AND that survives cloud
-#    recovery. NOT phoneDelegatedPubKey: the phone generates that per-server
-#    keypair at create-time and DISCARDS the private half, so a disk key sealed
-#    to it could NEVER be unsealed by any phone (the bug that made phone-approval
-#    unlock fail with "couldn't unseal the disk key with this phone's keys").
+#    Seal to the account's quantum-safe receive key (pq-suites.md §24): an X-Wing key every device of the
+#    account derives from the account root (so it survives cloud recovery), fetched from .com and verified
+#    under the account key the recipe names (authCode.userPubKey, covered by the recipe's signature).
 report_phase sealing
 USER_PUB_HEX="$(jq -r .authCode.userPubKey "$BLOB_JSON")"
-SEALED_LUKS_KEY_HEX="$(flagship-tsx scripts/install-helper.ts seal-for-bak \\
-    --bak-ed25519-pub "$USER_PUB_HEX" \\
+SEAL_CONTROL_BASE="$(echo "$REGISTRATION_URL" | sed -E 's#/api/(server|orgs/[0-9a-f]{32}/servers)/register$##')"
+SEALED_LUKS_KEY_HEX="$(flagship-tsx scripts/install-helper.ts seal-deposit \\
+    --control-plane "$SEAL_CONTROL_BASE" --username "$USERNAME" --irk-pub "$USER_PUB_HEX" \\
+    --server-domain "$SERVER_DOMAIN" \\
     --in "$LUKS_KEY" | tr -d '\\n')"
 if [ -z "$SEALED_LUKS_KEY_HEX" ]; then
-    echo "[flagship-bootstrap] FATAL: seal-for-bak produced nothing — keeping the install-time key + plaintext key (recoverable), aborting"
+    echo "[flagship-bootstrap] FATAL: seal-deposit produced nothing — keeping the install-time key + plaintext key (recoverable), aborting"
     exit 1
 fi
 NOW_MS=$(date +%s%3N)
