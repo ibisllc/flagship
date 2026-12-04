@@ -1306,14 +1306,14 @@ except a connector's is strict from its first operation.
 - **Demo accounts**: provisioning binds the admin root (derived ML-DSA seed, as before) and now the provisioner
   device; the account key is left to the first device that holds it (a reviewer's phone binds it). The demo update
   order carries the admin root's hybrid half.
-- **Not yet provisioned before the first protected operation** (open, B-1 continues): a fresh box's first unlock
-  precedes its daemon, so it has no v2 material and no STK binding on `.com` yet; the installer must make the boot
-  key's ML-DSA half and lease key, have the STK sign the box-stk binding and the v3 boot binding, write
-  `flagship-owner-pq.pub` and `strict`, all before the first reboot (needs the account key's binding on `.com` at
-  create). The webapp must bind and hold the account key's ML-DSA half (passkey custody, like the admin root's) to
-  answer v2. Until then: phones refuse a new box's first unlock (`box-has-no-v2`), the webapp's v1 answer is the only
-  one a box without v2 material takes (a classical first unlock), and every box with v2 material refuses the webapp.
-  The installer step must land before the next phone store build ships.
+- **Provisioned before the first reboot** (`server-daemon/src/installPq.ts`, `install-helper.ts provision-pq`, run by
+  the bootstrap right after the boot key's binding): the STK's ML-DSA key bound on `.com` (keyd's seed if it has one,
+  else a fresh one beside the STK that `flagship-keyd migrate` moves in), the boot key's v2 material in software
+  custody (the daemon reseals to the TPM after the first approved boot), the account key's hybrid key verified under
+  the recipe's account key, and `strict`, all before the initrd is built. It waits up to 2 minutes for the account
+  key's binding; without one (an account made on the webapp, until the webapp derives the account key's ML-DSA half,
+  owner decision Q-B1-1 (c)) the box installs with a classical first unlock. The daemon writes `strict` only beside
+  the owner's key: an explicit `strict` without v2 material would refuse the only reply anyone could send.
 
 ## 22. Device pairing v2 (`packages/protocol/src/devicePairingPq.ts`, 0.5 gate B-2)
 
