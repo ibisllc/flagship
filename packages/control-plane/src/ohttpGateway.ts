@@ -164,7 +164,7 @@ export async function handleOhttpGateway(request: Request, deps: OhttpGatewayDep
     const present = [
       request.headers.has(OHTTP_RELAY_CANARY_HEADER) && "canary",
       request.headers.has("forwarded") && "forwarded",
-      request.headers.has("x-real-ip") && "real-ip",
+      request.headers.get("x-real-ip") === "192.0.2.203" ? "real-ip-canary" : request.headers.has("x-real-ip") && "real-ip",
       (request.headers.get("x-forwarded-for") ?? "").includes(",") && "forwarded-chain",
     ].filter(Boolean);
     if (present.length) headers.set(OHTTP_GYM_LEAK_DETAILS_HEADER, present.join(","));

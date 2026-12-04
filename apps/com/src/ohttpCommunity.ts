@@ -313,7 +313,7 @@ export async function checkCommunityRelay(
   try {
     res = await timed(deps.fetch, r.url, {
       method: "POST",
-      headers: { "content-type": OHTTP_REQUEST_MEDIA_TYPE, [OHTTP_RELAY_CANARY_HEADER]: randomHex(8) },
+      headers: { "content-type": OHTTP_REQUEST_MEDIA_TYPE, [OHTTP_RELAY_CANARY_HEADER]: randomHex(8), ...(deps.apex === "gym.flagshipserver.com" ? { "x-real-ip": "192.0.2.203" } : {}) },
       body: encapsulated,
     });
   } catch {
@@ -329,7 +329,7 @@ export async function checkCommunityRelay(
     if (answer.status !== 200 || j.ok !== true || j.n !== nonce) return withPlace({ ok: false, detail: "forward-wrong-answer" });
     if (j.leak === true) {
       const details = deps.apex === "gym.flagshipserver.com" && typeof j.leakDetails === "string" &&
-        /^(canary|forwarded|real-ip|forwarded-chain)(,(canary|forwarded|real-ip|forwarded-chain))*$/.test(j.leakDetails)
+        /^(canary|forwarded|real-ip|real-ip-canary|forwarded-chain)(,(canary|forwarded|real-ip|real-ip-canary|forwarded-chain))*$/.test(j.leakDetails)
         ? `:${j.leakDetails}` : "";
       return withPlace({ ok: false, detail: `leaks-headers${details}` });
     }
