@@ -106,6 +106,43 @@ pricing of plan changes separately. Before reducing benefits or raising prices, 
 grandfathering explicitly. Update store product prices separately where required. A device cannot acquire
 new executable functionality without a software update, but can enable a capability it already understands.
 
+**Design review and shipping criteria.** Adopt centrally resolved rights for existing features. The benefit
+is that one policy change can update the offer, enforcement and UI together. A hard-coded egress meter
+beside a configurable advertised allowance is already a concrete reason to do this. The cost is a new
+policy authority and more failure modes during renewal and outages. Use a single resolver inside the
+authenticated control plane. Issue a signed snapshot where another component must verify a decision
+independently or offline. Reuse an existing authenticated operation when it already binds the current
+caller to the subject and request. Use a distinct proof only where that binding is missing.
+
+Before enabling automatic spend under mutable prices, address these durability and consent issues:
+
+- Personal redemption in `blindVouchers.ts` reads the tier, records spent nullifiers, then writes an absolute
+  end date through `grantTier`. Those writes can separate on interruption, and two independent spends can
+  calculate from the same old end date. Commit spent markers and the credit together, conditional on the
+  account version. Provide an idempotent retry result without creating a persistent link to the original
+  voucher purchase. Test simultaneous spends and interruption before and after durable commit.
+- A spend currently names the target account and plan. Preserve the ability to gift credit while requiring
+  the beneficiary's authorization for an operation that changes its existing plan or converts prepaid time.
+  Let the wallet specify a minimum credit or maximum effective price with its spend. Refuse a changed quote
+  before consuming value. A public catalog refresh alone is insufficient consent to a higher auto-pay rate.
+- Vault included issuance signs blinded requests, marks the month issued and returns the signatures. A lost
+  reply can strand the month's grant. Support an authenticated retry for the identical blinded batch and
+  reject a different second batch. Keep grant redemption unlinkable. A redeemed allowance is capacity,
+  not authority to read or write objects. Retain vault owner and writer checks at their existing endpoints.
+- A copied entitlement must grant no additional service access or capacity. Define whether each limit
+  applies per account, org, vault or box. Enforce shared scarce resources with atomic reservations or the
+  existing meter at the service boundary. Two boxes can each satisfy a local count check while together
+  exceeding an account-wide cap. Describe box-only limits as cooperative when independent accounting is
+  infeasible or would reveal private app usage. Local data export and recovery must work during a billing outage.
+
+For the first cut, exercise one centrally metered allowance and one box feature through the full policy
+change, rotation and outage paths before converting the remaining gates. Retain the existing blind Vault
+allowance for that trial. Its bounded transferability is a product decision. A general anonymous credential
+system would add complexity without removing the possibility of deliberate credential sharing. Check live
+rights expansion with a Free account, then a reduction with existing data, pending writes and two active
+devices. A policy rollback needs a fresh higher revision; it must preserve money already spent and resources
+already reserved. Apply the published Vault retention policy separately from entitlement refresh failures.
+
 **Enforcement inventory and ordered work.**
 
 1. Add the validated policy storage, atomic update/admin operations and capability resolver shared by
@@ -131,7 +168,7 @@ new executable functionality without a software update, but can enable a capabil
    display separate from server authorization. Refresh the generated web bundle and sign its shell at release.
 6. Preserve Vault's blinded included-space issuance in `vault.ts`: determine the block count from resolved
    rights at issue time and issue once per account and period with atomic, retry-safe accounting. Redeem the
-   blinded tokens using the vault-specific owner and writer keys already in the design. Never send the account
+   unblinded grants against the vault ID. Use vault-specific owner and writer keys for protected Vault operations. Never send the account
    entitlement to Vault. **Tradeoff:** these blind tokens are bearer instruments and are transferable. Account
    proof of possession at issuance prevents another account claiming the allocation, but the owner can give a
    token away. Strict non-transferability at redemption plus account-to-vault unlinkability requires a
