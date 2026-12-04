@@ -242,16 +242,32 @@ async function dohAnswers(f: FetchFn, name: string, type: "A" | "AAAA" | "TXT"):
   return (j.Answer ?? []).filter((a) => a.type === want).map((a) => a.data);
 }
 
+class RelayPlacementError extends Error {
+  constructor(readonly stage: "address" | "asn") {
+    super(`dns-${stage}`);
+  }
+}
+
 /** Where a relay runs: its first address's prefix and ASN. Throws when it can't be found. */
 export async function placeRelay(f: FetchFn, host: string): Promise<{ ipPrefix: string; asn: string }> {
-  let addr = (await dohAnswers(f, host, "A"))[0];
-  if (!addr) addr = (await dohAnswers(f, host, "AAAA"))[0];
-  if (!addr) throw new Error("no address");
+  let addr: string | undefined;
+  try {
+    addr = (await dohAnswers(f, host, "A"))[0];
+    if (!addr) addr = (await dohAnswers(f, host, "AAAA"))[0];
+  } catch {
+    throw new RelayPlacementError("address");
+  }
+  if (!addr) throw new RelayPlacementError("address");
   const ipPrefix = ipPrefixOf(addr);
   const q = cymruQueryName(addr);
-  if (!ipPrefix || !q) throw new Error("bad address");
-  const asn = (await dohAnswers(f, q, "TXT")).map(asnFromCymruTxt).find((x): x is string => !!x);
-  if (!asn) throw new Error("no asn");
+  if (!ipPrefix || !q) throw new RelayPlacementError("address");
+  let asn: string | undefined;
+  try {
+    asn = (await dohAnswers(f, q, "TXT")).map(asnFromCymruTxt).find((x): x is string => !!x);
+  } catch {
+    throw new RelayPlacementError("asn");
+  }
+  if (!asn) throw new RelayPlacementError("asn");
   return { ipPrefix, asn };
 }
 
@@ -271,8 +287,8 @@ export async function checkCommunityRelay(
   if (!r.placedAt || deps.now - r.placedAt > PLACEMENT_MAX_AGE_MS || !r.ipPrefix || !r.asn) {
     try {
       placement = await placeRelay(deps.fetch, u.hostname);
-    } catch {
-      return { ok: false, detail: "dns" };
+    } catch (error) {
+      return { ok: false, detail: error instanceof RelayPlacementError ? error.message : "dns" };
     }
   }
   const asn = placement?.asn ?? r.asn;

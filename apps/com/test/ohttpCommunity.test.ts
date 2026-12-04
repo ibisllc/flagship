@@ -186,6 +186,26 @@ describe("community relay checks and the signed list", () => {
     });
   });
 
+  it.each([
+    ["A", "dns-address"],
+    ["TXT", "dns-asn"],
+  ])("records which DNS lookup failed without exposing its input", async (failedType, expected) => {
+    const t = Date.now();
+    const env = makeEnv();
+    const relay: FakeRelay = { url: "https://dns-test.example.org/", key: opKey(9), ip: "198.51.100.9", asn: "64500" };
+    await route(post("/api/ohttp/relays/register", registration(relay.url, relay.key, "", t)), env);
+    const network = world(env, [relay], () => t);
+    const fetch = async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.hostname === "cloudflare-dns.com" && u.searchParams.get("type") === failedType) throw new Error("private diagnostic");
+      return network(url, init);
+    };
+    await runOhttpCommunityCron(env, new Date(t), fetch);
+    const response = await route(new Request(`https://flagshipserver.com/api/ohttp/relays/${communityRelayId(relay.url)}`), env);
+    const status = await response.json() as { lastCheck: { ok: boolean; detail: string } };
+    expect(status.lastCheck).toMatchObject({ ok: false, detail: expected });
+  });
+
   it("serves no list in register mode, and an expired list is not served", async () => {
     const t = Date.UTC(2026, 11, 1);
     const env = makeEnv({ OHTTP_COMMUNITY: "register" });
