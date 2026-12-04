@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ed, verifyCaSignedPlanAttestation, type PlanAttestation } from "@flagship/protocol";
+import { ed, type PlanAttestation } from "@flagship/protocol";
+import { verifyCaSignedPlanAttestation } from "../../protocol/src/planAttestation.js";
 import type { TierStorage, TierSubscriptionRecord } from "@flagship/storage";
 import { handlePlanAttestation } from "../src/planAttestation.js";
 import { grantTier } from "../src/tierGrant.js";
@@ -35,6 +36,9 @@ describe("handlePlanAttestation", () => {
     expect(a).toMatchObject({ username: "alice", tier: "free", paidUntil: 0, issuedAt: now });
     expect(a.expiresAt - a.issuedAt).toBe(26 * 3_600_000);
     expect(verifyCaSignedPlanAttestation(a, chain, now + 1, PIN)).toEqual({ ok: true });
+    expect(verifyCaSignedPlanAttestation(a, chain, now - 60_000, PIN)).toEqual({ ok: true });
+    expect(verifyCaSignedPlanAttestation(a, chain, now - 60_001, PIN)).toEqual({ ok: false, reason: "artifact-expired" });
+    expect(verifyCaSignedPlanAttestation(a, chain, a.expiresAt, PIN)).toEqual({ ok: false, reason: "artifact-expired" });
     expect(r.headers?.["cache-control"]).toBe("private, no-store");
   });
 

@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { adoptLocalNamesSql, dropStandbysSql, hbaLine, parsePairInfo, primarySettingsSql, standbyGrantSql } from "../../src/appSync/postgresOps.js";
+import { dockerExec } from "../../../privd/src/policy.js";
+import { createPgSyncOps, adoptLocalNamesSql, dropStandbysSql, hbaLine, parsePairInfo, primarySettingsSql, standbyGrantSql } from "../../src/appSync/postgresOps.js";
 
 const pw = "A".repeat(24);
 describe("app sync SQL builders", () => {
+  it("allows primary setup SQL commands through the broker's Docker policy", async () => {
+    const commands: string[][] = [];
+    const ops = createPgSyncOps({
+      network: "flagship-apps",
+      cmd: {
+        run: async (_program, args) => {
+          if (args.includes("sh")) throw new Error("reached HBA update");
+          dockerExec({ argv: args });
+          commands.push(args);
+        },
+      },
+    });
+    await expect(ops.preparePrimary("a".repeat(24), pw, [], 128)).rejects.toThrow("reached HBA update");
+    expect(commands.some((args) => args.includes("--set=ON_ERROR_STOP=1"))).toBe(true);
+  });
+
   it("builds a standby's grant", () => {
     const sql = standbyGrantSql({ role: "flagship_repl_ab", slot: "flagship_slot_ab", password: pw }).join("\n");
     expect(sql).toContain(`ALTER ROLE "flagship_repl_ab" WITH REPLICATION LOGIN PASSWORD '${pw}'`);

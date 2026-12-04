@@ -32,6 +32,7 @@ export const TAG_PLAN_ATTESTATION = "flagship/plan-attestation/v1";
 
 /** Re-fetched every few hours; a day and a bit gives slack. */
 export const PLAN_ATTESTATION_TTL_MS = 26 * 60 * 60_000;
+export const PLAN_ATTESTATION_CLOCK_SKEW_MS = 60_000;
 
 export const PLAN_TIERS = ["free", "hobby", "maker"] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
@@ -151,7 +152,7 @@ export function verifyCaSignedPlanAttestation(
 ): { ok: true } | { ok: false; reason: CaArtifactReject } {
   const gate = authorizedCaKeysOrFailClosed(chain, now, pinnedMandateHash);
   if (!gate.ok) return gate;
-  if (!(now >= a.issuedAt && now < a.expiresAt)) return { ok: false, reason: "artifact-expired" };
+  if (a.issuedAt > now + PLAN_ATTESTATION_CLOCK_SKEW_MS || now >= a.expiresAt) return { ok: false, reason: "artifact-expired" };
   let msg: Bytes;
   try {
     msg = canonicalPlanAttestation(a);
@@ -300,7 +301,7 @@ export function verifyCaSignedOrgPlanAttestation(
 ): { ok: true } | { ok: false; reason: CaArtifactReject } {
   const gate = authorizedCaKeysOrFailClosed(chain, now, pinnedMandateHash);
   if (!gate.ok) return gate;
-  if (!(now >= a.issuedAt && now < a.expiresAt)) return { ok: false, reason: "artifact-expired" };
+  if (a.issuedAt > now + PLAN_ATTESTATION_CLOCK_SKEW_MS || now >= a.expiresAt) return { ok: false, reason: "artifact-expired" };
   let msg: Bytes;
   try {
     msg = canonicalOrgPlanAttestation(a);

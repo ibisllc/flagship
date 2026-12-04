@@ -59,6 +59,12 @@ describe("org plan vectors", () => {
     expect(td.decode(canonicalOrgPlanAttestation(V.attestation.body))).toBe(V.attestation.canonical);
     const kp = { privateKey: hexToBytes(V.attestation.caSeedHex), publicKey: hexToBytes(V.attestation.caPubHex) };
     expect(signOrgPlanAttestation(V.attestation.body, kp as never)).toEqual(V.attestation.signed);
+    const chain = { authorizedCaKeys: () => [V.attestation.caPubHex] };
+    const pin = "cd".repeat(32);
+    const signed = V.attestation.signed;
+    expect(verifyCaSignedOrgPlanAttestation(signed, chain as never, signed.issuedAt - 60_000, pin)).toEqual({ ok: true });
+    expect(verifyCaSignedOrgPlanAttestation(signed, chain as never, signed.issuedAt - 60_001, pin)).toEqual({ ok: false, reason: "artifact-expired" });
+    expect(verifyCaSignedOrgPlanAttestation(signed, chain as never, signed.expiresAt, pin)).toEqual({ ok: false, reason: "artifact-expired" });
     const parsed = parseOrgPlanAttestation(V.attestation.signed)!;
     expect(parsed).toEqual(V.attestation.signed);
     expect(ed.verify(hexToBytes(parsed.signatures[0]!.sig), canonicalOrgPlanAttestation(parsed), hexToBytes(parsed.signedBy))).toBe(true);

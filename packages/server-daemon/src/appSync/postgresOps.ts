@@ -133,7 +133,7 @@ export interface PgSyncDeps {
 
 /** Run statements as the instance admin over its socket. */
 async function psql(d: PgSyncDeps, key: string, adminPassword: string, sql: string[], db = "postgres"): Promise<string> {
-  const args = ["exec", "-i", "-e", "PGPASSWORD", dedicatedContainer(key), "psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-tA", "-U", DEDICATED_ADMIN_USER, "-d", db, "-h", "/var/run/postgresql"];
+  const args = ["exec", "-i", "-e", "PGPASSWORD", dedicatedContainer(key), "psql", "--set=ON_ERROR_STOP=1", "-X", "-q", "-tA", "-U", DEDICATED_ADMIN_USER, "-d", db, "-h", "/var/run/postgresql"];
   const env = { ...minimalEnv(), PGPASSWORD: adminPassword };
   const input = sql.map((s) => `${s};`).join("\n") + "\n";
   if (d.cmd.capture) return (await d.cmd.capture("docker", args, { input, env })).stdout.trim();
