@@ -543,7 +543,9 @@ fn exec_env_ok(s: &str) -> bool {
 const SYNC_HBA_SCRIPT: &str = r#"f=/var/lib/postgresql/18/docker/pg_hba.conf && sed -i '/^# flagship-app-sync begin$/,/^# flagship-app-sync end$/d' "$f" && printf '%s\n' '# flagship-app-sync begin' "$@" '# flagship-app-sync end' >> "$f""#;
 
 fn is_sync_hba_exec(a: &[String]) -> bool {
-    static LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^host replication flagship_repl_[0-9a-f]{16} all scram-sha-256$").unwrap());
+    static LINE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^host replication flagship_repl_[0-9a-f]{16} all scram-sha-256$").unwrap()
+    });
     a.len() >= 6
         && at(a, 0) == "exec"
         && DEDICATED_PG_CONTAINER.is_match(at(a, 1))
@@ -1399,32 +1401,78 @@ const SYNC_CLONE_SCRIPT: &str = r#"host="$1"; port="$2"; role="$3"; slot="$4"; e
 const SYNC_DEMOTE_SCRIPT: &str = r#"if [ -d /var/lib/postgresql/18/docker ]; then rm -rf "/var/lib/postgresql/18/pre-demote-$1" && mv /var/lib/postgresql/18/docker "/var/lib/postgresql/18/pre-demote-$1"; fi"#;
 
 fn is_sync_pg_helper(a: &[String]) -> bool {
-    static MOUNT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^type=volume,src=flagship-pgdata-[0-9a-f]{24},dst=/var/lib/postgresql$").unwrap());
+    static MOUNT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^type=volume,src=flagship-pgdata-[0-9a-f]{24},dst=/var/lib/postgresql$")
+            .unwrap()
+    });
     static HOST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-fA-F.:]+$").unwrap());
-    static ROLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^flagship_repl_[0-9a-f]{16}$").unwrap());
+    static ROLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^flagship_repl_[0-9a-f]{16}$").unwrap());
     static PORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[1-9][0-9]{0,4}$").unwrap());
     static TERM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)$").unwrap());
     let clone = at(a, 3) == "flagship-apps";
-    let mut prefix = vec!["run", "--rm", "--network", if clone { "flagship-apps" } else { "none" }];
-    if clone { prefix.extend(["-e", "PGPASSWORD"]); }
-    prefix.extend(["--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE",
-        "--cap-add", "FOWNER", "--cap-add", "SETUID", "--cap-add", "SETGID",
-        "--security-opt", "no-new-privileges", "--mount"]);
-    if !prefix.iter().enumerate().all(|(i, value)| at(a, i) == *value) { return false; }
+    let mut prefix = vec![
+        "run",
+        "--rm",
+        "--network",
+        if clone { "flagship-apps" } else { "none" },
+    ];
+    if clone {
+        prefix.extend(["-e", "PGPASSWORD"]);
+    }
+    prefix.extend([
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "CHOWN",
+        "--cap-add",
+        "DAC_OVERRIDE",
+        "--cap-add",
+        "FOWNER",
+        "--cap-add",
+        "SETUID",
+        "--cap-add",
+        "SETGID",
+        "--security-opt",
+        "no-new-privileges",
+        "--mount",
+    ]);
+    if !prefix
+        .iter()
+        .enumerate()
+        .all(|(i, value)| at(a, i) == *value)
+    {
+        return false;
+    }
     let i = prefix.len();
-    if !MOUNT.is_match(at(a, i)) || at(a, i + 1) != "--entrypoint" || at(a, i + 2) != "sh"
-        || at(a, i + 3) != DEDICATED_PG_IMAGE || at(a, i + 4) != "-c" { return false; }
+    if !MOUNT.is_match(at(a, i))
+        || at(a, i + 1) != "--entrypoint"
+        || at(a, i + 2) != "sh"
+        || at(a, i + 3) != DEDICATED_PG_IMAGE
+        || at(a, i + 4) != "-c"
+    {
+        return false;
+    }
     if clone {
         let role = at(a, i + 9);
         let port = at(a, i + 8);
-        a.len() == i + 11 && at(a, i + 5) == SYNC_CLONE_SCRIPT && at(a, i + 6) == "flagship-sync-clone"
-            && HOST.is_match(at(a, i + 7)) && PORT.is_match(port)
-            && port.parse::<u32>().is_ok_and(|n| n <= 65535) && ROLE.is_match(role)
+        a.len() == i + 11
+            && at(a, i + 5) == SYNC_CLONE_SCRIPT
+            && at(a, i + 6) == "flagship-sync-clone"
+            && HOST.is_match(at(a, i + 7))
+            && PORT.is_match(port)
+            && port.parse::<u32>().is_ok_and(|n| n <= 65535)
+            && ROLE.is_match(role)
             && at(a, i + 10) == role.replacen("flagship_repl_", "flagship_slot_", 1)
     } else {
         let term = at(a, i + 7);
-        a.len() == i + 8 && at(a, i + 5) == SYNC_DEMOTE_SCRIPT && at(a, i + 6) == "flagship-sync-demote"
-            && TERM.is_match(term) && term.parse::<u64>().is_ok_and(|n| n <= 9_007_199_254_740_991)
+        a.len() == i + 8
+            && at(a, i + 5) == SYNC_DEMOTE_SCRIPT
+            && at(a, i + 6) == "flagship-sync-demote"
+            && TERM.is_match(term)
+            && term
+                .parse::<u64>()
+                .is_ok_and(|n| n <= 9_007_199_254_740_991)
     }
 }
 
@@ -1445,7 +1493,9 @@ pub fn validate_docker_args_with(a: &[String], gpu: GpuClaimReader<'_>) -> Resul
         }
     }
     if let Some(sub @ ("run" | "create")) = first {
-        if is_sync_pg_helper(a) { return Ok(()); }
+        if is_sync_pg_helper(a) {
+            return Ok(());
+        }
         let run = parse_run_argv(a)?;
         // The files helper's flags are checked one by one in is_files_helper_run; it alone runs
         // as uid 0 under runc.
