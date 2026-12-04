@@ -19,19 +19,20 @@ install never qualifies.
   *classical*; *sym* = symmetric only (PQ-neutral at these sizes); *n/a* = no public-key step.
   **Class:** IMPL = PQ implemented and tested (unit or vector level unless said); **EXC** = technically unavoidable,
   evidenced; WITHHELD = operation not offered; **OPEN** = a classical step Flagship could replace (blocks sign-off).
-- **"Strict-only"** marks a row that is hybrid only once the box's installation scope is strict. Strict is still an
-  owner-signed change an admin phone signs after enrolment (pq-suites.md §21), not a genesis property: until §13.4 lands,
-  those rows are OPEN for every box that has not been moved (`legacy` rollout, `compatibility` profile).
+- **"Strict-only"** marks a row that is hybrid only once the box's installation scope is strict. Since 2026-12-04
+  (B-1, pq-suites.md §21.4) every scope but a connector's is strict from genesis (`effectivePolicy`), so a
+  strict-only row is hybrid on every box; what B-1 still leaves open is provisioning before the first protected
+  operation (a fresh box's first unlock, the webapp's account-key half).
 
 ## Summary (68 rows)
 
 | Class | Rows |
 |---|---|
-| IMPL (PQ implemented and tested, or symmetric only) | 21: A1-A6, B1, B5, B12, B14, B15, D1, D2, D3, D7, D8, D12, E2, E8, E9, E10 |
+| IMPL (PQ implemented and tested, or symmetric only) | 25: A1-A6, B1, B5, B8, B12, B14, B15, D1, D2, D3, D6, D7, D8, D10, D12, E2, E6, E8, E9, E10 |
 | EXC (technically unavoidable, evidenced) | 12: A7, A8, A9, A10, A12, B10, B11, C1, D16, D19, D20, D21 (+ the classical part of B2, C4, D18, D22) |
 | n/a (no public-key step) | 1: B13 |
 | Evidence still to collect | 2: C7, C8 |
-| OPEN (a classical step Flagship could replace) | 32: A11, B2 (iOS 26), B3, B4, B6-B9, C2-C6, D4-D6, D9-D11, D13-D15, D17, D18, D22, D23, E1, E3-E7 |
+| OPEN (a classical step Flagship could replace) | 28: A11, B2 (iOS 26), B3, B4, B6, B7, B9, C2-C6, D4, D5, D9, D11, D13-D15, D17, D18, D22, D23, E1, E3-E5, E7 |
 
 Grouped into 19 OPEN work items (B-1 … B-19) and one evidence item (E-1) below; about 55-75 engineer-days in all, most of
 it crossing the webapp, iOS and Android. The two critical ones are B-2 (the account root crosses `/qr-pipe` under X25519)
@@ -82,18 +83,18 @@ Key establishment is hybrid wherever the client offers it.
 | B1 | UMK on phones | phone keystore | device | — | biometric | iOS Keychain device-only / Android Keystore AES (sym) | sym | — | IMPL (sym) |
 | B2 | iOS Secure Enclave wrap of UMK/admin root | SE P-256 ECDH | device | P-256 | — | device-only Keychain | classical | needs the device-only blob | **EXC-2** on iOS 18-25 (SE offers only P-256 key agreement); iOS 26+: OPEN (SE ML-KEM available; ~1 d iOS) |
 | B3 | iCloud Keychain / Google Block Store copy of wrapped UMK | Apple / Google E2EE | vendor | vendor classical | — | vendor | classical | — | **OPEN-decision B-10** (Flagship can add its own PQ/symmetric wrap or stop syncing; vendor E2EE alone is not evidence of a boundary) |
-| B4 | Account creation, admin root, founding grant | phone → `.com` → box | admin-root binding (first ML-DSA key wins) | TLS (A/C) | Ed25519 + hybrid companion (`pqAuthorityRecords.ts`) | D1 | hybrid companions sent; **enforced strict-only** | a box not strict takes classical grants | **OPEN B-1** (§13.4 genesis strict) |
+| B4 | Account creation, admin root, founding grant | phone → `.com` → box | admin-root binding (first ML-DSA key wins) | TLS (A/C) | Ed25519 + hybrid companion (`pqAuthorityRecords.ts`) | D1 | hybrid companions sent (phones); boxes strict from genesis (B-1, pq-suites §21.4): a grant without a verified companion does not count | webapp founding grant has no companion; a new box registers its hybrid bindings only after its first unlock | **OPEN B-1** (provisioning before the first protected operation: webapp companion + account-key binding, installer bindings) |
 | B5 | Device pairing (`/qr-pipe`, carries the UMK) | admin device → new device | 6-digit SAS over X25519, committing to the incoming's X-Wing key | X25519 leg key around an **X-Wing seal** of the bundle (`devicePairingPq.ts`, pq-suites §22; web, iOS, Android) | SAS (classical) | — | hybrid content | a v1 (X25519-only) hello is refused (`bad-hello-key`) | IMPL (B-2, vectors `device-pairing-relay.json`; native tests written, not run on the Mac yet) |
 | B6 | Remote (browser companion ticket) | phone → browser | QR + SAS | X25519 seal (`remote-ticket/v1`) | phone approval | — | classical | ticket is one-use, but its session authority is classical | **OPEN B-3** |
 | B7 | Studio / builder pairing | Studio ↔ phone | QR + SAS | X25519 (`builderPairing.ts`) | SAS | — | classical | carries IRK authority (`env.builder-pairing -> key.irk`) | **OPEN B-3** |
-| B8 | Device grants, admin-root rotation | admin root → box device book | pinned admin root | n/a | v1 Ed25519 + hybrid companion | D1 0138 | hybrid **strict-only** | outside strict a companion that is absent counts as absent | **OPEN B-1** |
+| B8 | Device grants, admin-root rotation | admin root → box device book | pinned admin root | n/a | v1 Ed25519 + hybrid companion | D1 0138 | hybrid; every box strict from genesis (B-1) | an absent companion = the device is not counted | IMPL (B-1, 2026-12-04) |
 | B9 | IRK uses: re-pair recovery, `.com` device admission, DNS broker, RCK, lock clear, SWK carrier | IRK → `.com` / box | IRK | n/a | Ed25519 | — | classical | `eff.recovery`, `eff.device-enroll`, `eff.lock-clear` fall | **OPEN B-4** |
 | B10 | Passkey recovery | authenticator PRF → escrow | passkey | — | WebAuthn ES256 assertion | escrow AES-256-GCM under PRF (sym) | sym content; classical assertion | — | **EXC-5** (WebAuthn: no PQ COSE algorithm in platform authenticators) for the assertion; escrow IMPL (sym) |
 | B11 | Passkey sync provider (iCloud / Google Password Manager) | vendor | vendor | vendor classical | — | vendor | classical | PRF secret synced by vendor | **EXC-5** |
 | B12 | `.flagshipkey` keyfile, recovery passphrase, backup passcode | Argon2id + AES-256-GCM | user secret | — | — | file | sym | — | IMPL (sym) |
 | B13 | Account read token, admin secret, inference HMAC | `.com` HMAC | server secret | — | HMAC | — | sym | — | n/a |
 | B14 | Org authority, seats, key ring, directory, connectors | org admins → `.com`, boxes | org root | X-Wing for directory/key ring (`orgKeyRing.ts`, `orgDirectory.ts`) | hybrid | D1 | hybrid | — | IMPL |
-| B15 | Assurance policy chain | admin root / admin device → `.com`, box, phones | pinned admin root binding | n/a | hybrid only | D1 0112, box file | hybrid; **no downgrade** (`ee9f58951`) | unreadable state = strict (fail closed) | IMPL (downgrade withdrawn; strict-from-genesis still OPEN B-1) |
+| B15 | Assurance policy chain | admin root / admin device → `.com`, box, phones | pinned admin root binding | n/a | hybrid only | D1 0112, box file | hybrid; **no downgrade** (`ee9f58951`) | unreadable state = strict (fail closed) | IMPL (downgrade withdrawn; strict from genesis 2026-12-04: `effectivePolicy`, pq-suites §21.4) |
 
 ### C. Owner sessions, browsers and first visit
 
@@ -101,7 +102,7 @@ Key establishment is hybrid wherever the client offers it.
 |---|---|---|---|---|---|---|---|---|---|
 | C1 | First visit: webapp, Remote, voi.ci, `/status`, recovery page | Cloudflare edge → browser | WebPKI | hybrid when offered (probe) | ECDSA P-256 cert | — | hybrid KEX / classical auth | a browser without ML-KEM gets X25519 | **EXC-1** (auth). Initial JS delivery has no independent verifier: a key served by the same first page cannot authenticate it. Shell *updates* are hybrid (A5) |
 | C2 | Owner actions in the webapp (orders to the box) | browser → box | admin root / paired session | box TLS hybrid KEX | classical order signatures, or the `browser` transport authority on a strict box (`pqAuthority.ts` `TransportAuthority`) | — | classical authority | strict box accepts any classical order from a live paired browser while the signed change carried `browser-without-pq-authentication` | **OPEN B-5** (the browser-wide grant §13.4 removes; the webapp can already sign hybrid with a bound admin key: `lib/pqSign.js`) |
-| C3 | Phone/tablet ↔ box (relay, LAN, direct, overlay) | app → box | pinned box cert hash from STK-signed status (TOFU), PQ session | TLS: platform (iOS 26 URLSession offers hybrid; iOS 18-25 and Android unproven) + `flagship/pq-session/v1` X-Wing **strict-only** | hybrid PQ session strict-only | — | hybrid strict-only | not strict: classical TLS + classical pin | IMPL (strict) / **OPEN B-1** |
+| C3 | Phone/tablet ↔ box (relay, LAN, direct, overlay) | app → box | pinned box cert hash from STK-signed status (TOFU), PQ session | TLS: platform (iOS 26 URLSession offers hybrid; iOS 18-25 and Android unproven) + `flagship/pq-session/v1` X-Wing **strict-only** | hybrid PQ session strict-only | — | hybrid; every server strict from genesis (B-1): phones tunnel every server they replayed a policy for | the box still admits a plain paired session under the browser exception | IMPL (B-1) / **OPEN B-5** (browser exception lets a plain paired session through) |
 | C4 | Visitors to apps (public box pages, members, invites, knock) | browser → box | WebPKI (LE) | hybrid when offered | ECDSA cert; per-app Ed25519 visitor key | — | hybrid KEX / classical auth | — | **EXC-1** (auth, reads). Member sign-in signatures (`app-aid`): OPEN B-6 |
 | C5 | voi.ci page index and piece uploads | admin root / IRK → readers' browsers | account key | — | **Ed25519** (`voiciPage.ts` header) | R2 | classical | a forged index rewrites a public page | **OPEN B-7** |
 | C6 | voi.ci messages / conversation | sender → owner | inbox key | X-Wing seal (`voiciMessages.ts`) | hybrid for sealed content; thread statement Ed25519 (`flagship-web/src/verify.js` `verifyThreadItem`) | R2 | hybrid content / classical thread statement | — | IMPL (content) / **OPEN B-7** (statements) |
@@ -117,11 +118,11 @@ Key establishment is hybrid wherever the client offers it.
 | D3 | CA-signed time (`/api/time`, `/api/auth-time`) | `.com` → box clock floor, AuthClock | A4 | — | hybrid only since `619ebef10` | `/boot` floor | hybrid | classical answer `pq-required`; clock stays on floor / unsynced | IMPL (needs A4 ceremony before the box release) |
 | D4 | Plan attestation v1, org plan attestation | `.com` CA Ed25519 → box, apps | CA chain | — | Ed25519 | — | classical | consumers fall back to it while rights are unknown | **OPEN B-8** (B4 cutover list in §10) |
 | D5 | Account-key attestation (share accept), service blessing, relay blessing, directory attestations | `.com` `key.ca-hot` → box, phones, webapp | CA chain | — | Ed25519 | — | classical | `eff.app-access` falls via `key.ca-hot` | **OPEN B-8** |
-| D6 | Assurance policy, server order (+`pqKeyIds`), update/decommission/migrate deposits | owner → box | admin root binding | — | hybrid companion, required strict-only | D1 0113 | hybrid strict-only | — | IMPL (strict) / OPEN B-1 |
+| D6 | Assurance policy, server order (+`pqKeyIds`), update/decommission/migrate deposits | owner → box | admin root binding | — | hybrid companion, required strict-only | D1 0113 | hybrid; required from genesis (B-1); phones always sign it | webapp signs it only with a bound admin-root half, else refuses with a sentence | IMPL (B-1, 2026-12-04) |
 | D7 | SWK / CGK delivery to keyd, and their re-keys | phone → `.com` mailbox / re-key lane → box keyd | owner key pinned in `owner.json`; receive key vouched for by the STK's hybrid key | **X-Wing seal to keyd's receive key** (`boxKem.ts`, pq-suites §23; D1 0181) | Ed25519 owner / admin-root signature (hybrid admin-root half on re-keys) | D1 consume-once | hybrid content | no verified receive key: nothing is sealed, the phone retries; a box without keyd takes no delivery; the X25519 form is refused | IMPL (B-11; TS + Rust keyd differential-tested; native tests written). Owner signature still classical: B-4 |
 | D8 | Install-time LUKS key deposit (`sealed-luks-key`) | box installer (`install-helper.ts seal-deposit`), box keyslot change (`diskRekey.ts`) → `.com` → phones, webapp | account receive key (X-Wing, derived from the UMK) vouched for by the IRK (`flagship/account-kem-binding/v1`, D1 0182) | **X-Wing seal** `flagship/luks-deposit/v2` (`diskDeposit.ts`, pq-suites §24) | IRK consent on a re-seal and on the one move | D1 | hybrid | `.com` refuses an X25519 copy (`deposit-not-hybrid`); a pre-0.5 copy is served (`form: classical`) only until 2027-06-30 for the one move to the hybrid form, then 410 `deposit-classical-expired` | IMPL (B-12; vectors `disk-deposit`; native tests written, not run on the Mac yet). Residual: a copy harvested before the move stays openable by a future quantum attacker until the keyslot passphrase changes |
-| D9 | Phone → box unlock reply | phone → premount / Go helper / Rust boot | boot-key binding v3 under STK hybrid | X-Wing to a per-boot reply key | owner hybrid | — | hybrid; **v1 still chosen when the box is not strict** (`chooseReplyVersion`) and always from the webapp | strict box refuses v1 (`strict-refuses-v1`) | IMPL (v2) / **OPEN B-1** (v1 fallback) |
-| D10 | Auto-unlock lease | phone → `.com` → box | lease KEM key (TPM or software) | X-Wing | owner hybrid | `.com` rows | hybrid v3; v2 classical outside strict | expiry on time floor (D3) | IMPL (v3) / OPEN B-1 |
+| D9 | Phone → box unlock reply | phone → premount / Go helper / Rust boot | boot-key binding v3 under STK hybrid | X-Wing to a per-boot reply key | owner hybrid | — | hybrid; phones send only v2 (B-1); every box with v2 material refuses v1 whatever the policy file says | a fresh box has no v2 material before its first daemon run, so its first unlock is v1 (webapp only; phones refuse); the webapp answers v1 only | IMPL (phones, box) / **OPEN B-1** (installer provisions v2 before the first reboot; webapp v2) |
+| D10 | Auto-unlock lease | phone → `.com` → box | lease KEM key (TPM or software) | X-Wing | owner hybrid | `.com` rows | hybrid v3 only from phones (B-1); a box with v2 material refuses v2 | expiry on time floor (D3) | IMPL (B-1, 2026-12-04) |
 | D11 | Share boot copy (co-manager unlock) | owner → co-manager | share member key | X25519 seal | Ed25519 share-unlock signature | D1 | **classical** | — | **OPEN B-12b** (design in pq-suites §24 "Not in this step") |
 | D12 | Boot request (box → `.com` boot service) | boot key → worker, phone | boot key v1 gate; v2 hybrid request | — | Ed25519 boot-auth at `.com`; hybrid `secret-request/v2` checked by the phone | D1 0114 | hybrid to the phone | `.com` gate is classical (mailbox only) | IMPL (authority is the phone's check) |
 | D13 | Tunnel hello, route claim, RCK | box STK / IRK → relay, `.com` | STK, RCK | TLS to :8443 (hybrid negotiated, classical accepted) | Ed25519 hello (`signTunnelHelloV2`), RCK Ed25519 | — | classical auth | a forged hello steals a name's routing, and with it TLS-ALPN-01 issuance for that name | **OPEN B-13** |
@@ -145,7 +146,7 @@ Key establishment is hybrid wherever the client offers it.
 | E3 | Peer backup bricks / mail | box ↔ box via relay mailbox | X25519 (`peerBackupMail.ts`) | — | bricks under PBK (sym) | bricks sym / mail classical | — | IMPL (bricks) / **OPEN B-17** (mail, box-only) |
 | E4 | Vault | box (writer) / owner → `.com` R2 | — | Ed25519 owner and writer keys (`vault.ts`) | archive keys (sym) | sym content / classical control | a forger can delete or list, not read | IMPL (content) / **OPEN B-18** (control) |
 | E5 | Live sync rows + files mirror (replication stream) | standby ↔ primary | box TLS (Node 24 client offers hybrid; ingress prefers it; not required) | STK Ed25519 hello + SCRAM | Postgres on LUKS | hybrid KEX in practice / classical hello | — | **OPEN B-19** (require hybrid KEX + hybrid hello; both ends Flagship) |
-| E6 | Access sync, gossip | box ↔ box | PQ session strict-only (`pqStrictGuard`); CGK MAC (sym) | hybrid strict-only | — | hybrid strict-only | — | IMPL (strict) / OPEN B-1 |
+| E6 | Access sync, gossip | box ↔ box | PQ session strict-only (`pqStrictGuard`); CGK MAC (sym) | hybrid strict-only | — | hybrid; strict from genesis (B-1); siblings need the hybrid server order | — | IMPL (B-1, 2026-12-04) |
 | E7 | App copy, LAN direct | box ↔ box | box TLS; relay under strict | STK-signed `lan-hint` | — | as E5 | — | OPEN B-19 |
 | E8 | Overlay (QUIC) | box ↔ peer | QUIC with STK-vouched P-256 cert (outer) | inner box TLS + PQ session | — | inner as C3 | — | IMPL via inner (outer is path only) |
 | E9 | Rescue / offline control | phone ↔ box (LAN) | hybrid (`ver.rescue-hello`) | hybrid | — | hybrid | — | IMPL |
@@ -172,7 +173,7 @@ Each needs a retest at every release or platform/provider update; reviewer: Q01 
 
 | Id | What | Fix | Size |
 |---|---|---|---|
-| B-1 | Strict only after an owner-signed change; v1 unlock replies, v2 leases, classical grants and orders accepted on every box not yet strict (all of production) | §13.4: provision bindings before the first protected operation; boxes born strict; remove `legacyPolicyState` as the default for new installs; phones stop choosing v1/v2; webapp answers unlock v2 | 6-10 days, all clients + box + `.com`, gym |
+| B-1 | ~~Strict only after an owner-signed change~~ **Partly done 2026-12-04**: every scope but a connector's is strict from genesis on the box, `.com`'s clients and the phones (`effectivePolicy`, pq-suites §21.4); phones send only v2 replies and v3 leases; a box with v2 material refuses v1 whatever its policy file says. **Left:** the installer provisions the box-stk binding, the boot key's ML-DSA half, the lease key, the v3 binding, the owner key and `strict` before the first reboot; the webapp binds and holds the account key's ML-DSA half and answers v2 (owner question Q-B1-1 first); webapp founding-grant companion; the gym's ISO approver answers v2 | installer (preseed engine, install-helper, appliance specializer), webapp custody + bootApproval, gym | 3-5 days left |
 | B-2 | ~~Device pairing carries the UMK under X25519~~ | **Done 2026-12-04** (`6950d2b13`): X-Wing seal of the bundle inside the SAS-verified leg, pq-suites §22 | — |
 | B-3 | Remote ticket and Studio pairing under X25519 | same construction as B-2 | 2-3 days incl. Studio (Mac/Windows/Linux) |
 | B-4 | IRK classical authority (re-pair, device admission at `.com`, lock clear, RCK, DNS broker, debug grant) | route each through `verifyCriticalSignature` with the `account-irk` binding, as the box already does under strict | 4-5 days, `.com` + box + clients |
@@ -205,7 +206,8 @@ Each needs a retest at every release or platform/provider update; reviewer: Q01 
   builds on this Mac).
 - **Still present:** the browser-wide grant (`browser-without-pq-authentication` signed into every default strict change,
   `TransportAuthority.browser`, `pqStrictGuard`'s browser pass): B-5.
-- **Still present:** the v1/v2 fallbacks chosen by the phones outside strict (`chooseReplyVersion`, `chooseLeaseVersion`)
-  and the webapp's v1-only unlock answer: B-1.
-- **Still present:** `legacyPolicyState` as every new installation's starting state, `defaultStrictEligible` as the only
-  way to strict: B-1.
+- **Removed (B-1, 2026-12-04):** the phones' v1/v2 fallbacks (`chooseReplyVersion` / `chooseLeaseVersion` choose only
+  v2/v3 in TS, Swift, Kotlin); `legacyPolicyState` as what a box enforces (it is only the replay's start;
+  `effectivePolicy` is enforced); a policy file saying `compat` (or none) beside v2 material.
+- **Still present:** the webapp's v1-only unlock answer, and a fresh box's first unlock before any v2 material exists: B-1
+  (installer provisioning, webapp custody).

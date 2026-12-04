@@ -1062,14 +1062,16 @@ boot-key binding. Phones verify it again under the STK binding they pinned.
 
 ### 19.3 Downgrade
 
-The box's unlock policy file (`/boot/flagship-unlock-policy`, `strict` or `compat`, written by the
-daemon from its own policy replay) decides, never the reply. Strict refuses every v1 reply and v1
-lease (`strict-refuses-v1`) in the Go helper, the Rust compat CLI and the Rust `unlock` flow; no
-file is compat; any other content is strict once v2 material exists. A phone sends v2 when the box's
-material and the request's `pq` verify and it holds the account key's ML-DSA half; outside strict it
-falls back to v1; under strict it refuses (`box-has-no-v2`, `phone-cannot-sign-hybrid`). The webapp
-holds no PQ key, so it answers v1 and tells the owner to use the phone; a strict box refuses that
-reply itself. Watch quick approve does not apply to a strict server (it holds no account key).
+The box decides, never the reply. **Strict from genesis (0.5 gate B-1, §21.4):** once the box holds any v2
+material (`/boot/flagship-owner-pq.pub`) every reply and lease must be v2 (`strict-refuses-v1`) in the Go helper,
+the Rust compat CLI and the Rust `unlock` flow, whatever `/boot/flagship-unlock-policy` says or whether it exists;
+without v2 material only an explicit `strict` is strict (only a v1 reply could exist). The daemon still writes
+`strict` beside the material. A phone sends only v2: without the box's verified material, the request's verified
+`pq` or the account key's ML-DSA half it refuses (`box-has-no-v2`, `phone-cannot-sign-hybrid`) and sends nothing;
+it never falls back to v1, and it deposits only v3 leases (`chooseReplyVersion` / `chooseLeaseVersion` in TS,
+Swift and Kotlin; vectors `replyChoice`, `leaseChoice`, `policy`). The webapp holds no account-key ML-DSA half
+yet, so its v1 answer is refused by every box with v2 material (open: §21.4). Watch quick approve and the
+co-manager's share boot reply (D11) are v1 and so refused too (open: §21.4, B-12b).
 Expiry reads the clock raised to `/boot/flagship-time-floor` in both helpers.
 
 What a file on /boot cannot give: integrity. Whoever holds the powered-off disk can delete the
@@ -1272,6 +1274,46 @@ admin, with the losses screen (§15).~~ **0.5 (§13 gate): no downgrade path.** 
 `compatibilityWithdrawn`), the box stops its replay at one issued on or after `COMPATIBILITY_WITHDRAWN_AT`
 (2026-12-05), and the webapp has no Turn off. The phones' leave-strict screens are still in the iOS and Android
 code (refused by `.com` if used) and go with their next build (0.5-RESUME §10, PQ inventory).
+
+### 21.4 Strict from genesis (0.5 gate B-1)
+
+0.5 PQ gate (0.5-RESUME §13.4): strict is no longer an owner-signed change applied after enrolment; every scope
+except a connector's is strict from its first operation.
+
+- **The rule** (`assurancePolicy.ts` `genesisStrict`, `effectivePolicy`, `effectiveAcknowledgedLoss`; webapp, Swift
+  and Kotlin ports). The owner's chain is still replayed exactly as before (§11.3, §15, the no-downgrade cut-over of
+  §21.3): it is history and the anti-rollback floor, and its head says what the owner acknowledged. What is enforced
+  is `effectivePolicy(replayed)`: strict and enforced for every installation, service, data and device scope, at any
+  generation, including a pre-0.5 chain whose head left strict. A connector's scope (`<server>:ai-<provider>`) stays
+  the owner's choice of an outside service. `legacyPolicyState` remains only the replay's starting point.
+- **Browsers until B-5.** A scope strict from genesis with no strict change of its own carries the default change's
+  one acknowledged loss (`GENESIS_ACKNOWLEDGED_LOSS` = `browser-without-pq-authentication`), so the webapp and Remote
+  keep the labelled classical path they had under the default change. An owner's own strict change that said "only
+  the Flagship app" still closes it. Gate B-5 removes the exception.
+- **Box** (`assurancePolicySync.ts`): `policy()` returns the effective policy (so `gateSigner`, the device book's
+  companion rule, the PQ-channel guard, the sibling rule, `/boot`'s unlock file and every `strictInForce` site are
+  strict from the first boot); `replayedState()` is the chain's own state; `browsersAllowed()` reads the effective
+  loss. Unreadable state is still strict without the browser exception.
+- **Unlock** (§19.3): v2 replies and v3 leases only, on every client and every box with v2 material.
+- **Phones**: every server reads strict (`isStrict`, `anyStrict`), so every sensitive order and deposit carries the
+  signer's hybrid half, requests to a server whose policy the phone has replayed go over the PQ channel, and the
+  Quantum-safe screen offers no Turn on or Turn off. The default-strict sweep (§21) still runs: it signs grant
+  companions, the hybrid server order with `pqKeyIds` and a generation-1 change, all of which strict boxes need.
+- **`.com`** keeps its chain state as stored (the intake of the sweep's change is unchanged). Its box-report gates
+  (daemon status, health) still follow the stored chain: a box whose keyd is down falls back to a classical health
+  report, and genesis-strict there is B-13's (box classical authority). Recovery's passkey-only rule
+  (`accountUnderStrict`) also follows the stored chain: decision pending (0.5-RESUME §10, 2026-12-04 B-1 entry).
+- **Demo accounts**: provisioning binds the admin root (derived ML-DSA seed, as before) and now the provisioner
+  device; the account key is left to the first device that holds it (a reviewer's phone binds it). The demo update
+  order carries the admin root's hybrid half.
+- **Not yet provisioned before the first protected operation** (open, B-1 continues): a fresh box's first unlock
+  precedes its daemon, so it has no v2 material and no STK binding on `.com` yet; the installer must make the boot
+  key's ML-DSA half and lease key, have the STK sign the box-stk binding and the v3 boot binding, write
+  `flagship-owner-pq.pub` and `strict`, all before the first reboot (needs the account key's binding on `.com` at
+  create). The webapp must bind and hold the account key's ML-DSA half (passkey custody, like the admin root's) to
+  answer v2. Until then: phones refuse a new box's first unlock (`box-has-no-v2`), the webapp's v1 answer is the only
+  one a box without v2 material takes (a classical first unlock), and every box with v2 material refuses the webapp.
+  The installer step must land before the next phone store build ships.
 
 ## 22. Device pairing v2 (`packages/protocol/src/devicePairingPq.ts`, 0.5 gate B-2)
 
