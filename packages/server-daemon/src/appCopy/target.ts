@@ -19,7 +19,6 @@
  * A failure leaves nothing: the install drops the stores it made, and the
  * copy removes the image it loaded, the env it wrote and its downloads.
  */
-import { SYNC_DIRECT_ACCESS } from "../appSync/directAccessRule.js";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
@@ -114,11 +113,6 @@ export interface AppCopyTargetOptions extends SensitiveAuthority {
   resolveSourceKey?: (serverFqdn: string) => Promise<Uint8Array | null>;
   /** This box's own LAN addresses (to prefer a source address on the same subnet). */
   ownLanAddresses?: () => string[];
-  /**
-   * The account's apps with a live direct name (fshp.app). Direct access has no failover, so such an app is not
-   * copied to another server (docs/app-sync-and-failover.md §10). Null when not known.
-   */
-  directApps?: () => ReadonlySet<string> | null;
   /** Whether `bytes` of app may come onto this server (the backup policy's limit): null, or why not. */
   admitIncoming?: (bytes: number) => string | null;
   pollMs?: number;
@@ -559,7 +553,6 @@ export function buildAppCopyTarget(opts: AppCopyTargetOptions) {
       return err(403, "invalid signature");
     }
     if (opts.platform.byServiceId(grant.serviceId)) return err(409, "the app is already on this server");
-    if (opts.directApps?.()?.has(grant.serviceId)) return err(409, SYNC_DIRECT_ACCESS, { code: "sync-direct-access" });
     if (opts.store.active(grant.serviceId)) return err(409, "the app is already being copied here");
     const signature = body.signature.toLowerCase();
     if (!(await opts.ledger.claim(`${grant.sourceServer}|${grant.serviceId}|${grant.issuedAt}|${signature}`))) {

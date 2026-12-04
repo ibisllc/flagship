@@ -181044,47 +181044,6 @@
         }
       }
     },
-    "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta app tiene un nombre directo, y el acceso directo no tiene conmutación por error. Desactiva su nombre directo para usar la sincronización en vivo o copias en otros servidores."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette app a un nom direct, et l'accès direct n'a pas de basculement. Désactivez son nom direct pour utiliser la synchronisation en direct ou des copies sur d'autres serveurs."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese App hat einen direkten Namen, und direkter Zugriff hat kein Failover. Schalte ihren direkten Namen aus, um Live-Synchronisierung oder Kopien auf anderen Servern zu nutzen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este app tem um nome direto, e o acesso direto não tem failover. Desative o nome direto dele para usar a sincronização ao vivo ou cópias em outros servidores."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このアプリにはダイレクト名があり、ダイレクトアクセスにはフェイルオーバーがありません。ライブ同期や他のサーバーでのコピーを使うには、ダイレクト名をオフにしてください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此应用有直连名称，而直连访问没有故障转移。要使用实时同步或在其他服务器上的副本，请关闭它的直连名称。"
-          }
-        }
-      }
-    },
     "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": {
       "extractionState": "manual",
       "localizations": {
@@ -181122,47 +181081,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在等待 flagshipserver.com 确认此服务器为写入此应用数据的服务器。"
-          }
-        }
-      }
-    },
-    "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta app funciona en más de un servidor. El acceso directo no tiene conmutación por error: quita sus copias de los otros servidores (y desactiva la sincronización en vivo) para darle un nombre directo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette app tourne sur plusieurs serveurs. L'accès direct n'a pas de basculement : retirez ses copies des autres serveurs (et désactivez la synchronisation en direct) pour lui donner un nom direct."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese App läuft auf mehr als einem Server. Direkter Zugriff hat kein Failover: Entferne ihre Kopien auf anderen Servern (und schalte die Live-Synchronisierung aus), um ihr einen direkten Namen zu geben."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este app roda em mais de um servidor. O acesso direto não tem failover: remova as cópias dele nos outros servidores (e desative a sincronização ao vivo) para dar a ele um nome direto."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このアプリは複数のサーバーで動いています。ダイレクトアクセスにはフェイルオーバーがありません。ダイレクト名を付けるには、他のサーバーのコピーを削除してください（ライブ同期もオフにしてください）。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此应用在多台服务器上运行。直连访问没有故障转移：请删除它在其他服务器上的副本（并关闭实时同步），才能给它一个直连名称。"
           }
         }
       }

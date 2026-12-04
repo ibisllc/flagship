@@ -222,11 +222,9 @@ describe("each server's own status and the switch", () => {
     expect(s.blockedMessage(null)).toBe("");
   });
 
-  it("direct access has no failover: the refusal and the waiting master read in the owner's words", async () => {
+  it("the waiting master reads in the owner's words; direct access no longer refuses sync (owner, 2026-12-04)", async () => {
     const s = await loadSync();
-    const D = "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.";
-    expect(s.blockedMessage(D)).toBe(s.SYNC_DIRECT_ACCESS);
-    expect(s.syncRefusalMessage(err(409, { error: D, code: "sync-direct-access" }))).toBe(s.SYNC_DIRECT_ACCESS);
+    expect(s.SYNC_DIRECT_ACCESS).toBeUndefined();
     expect(s.blockedMessage("Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.")).toBe(s.SYNC_WAITING_CROWN);
   });
 
@@ -309,9 +307,9 @@ describe("the app page and the shell", () => {
     expect(page).toMatch(/sendAppSyncOrder\(\{[^}]*servers: state\.servers[^}]*signWithIrk: sensitiveSigner\(\)/);
   });
 
-  it("the shell precaches the lib at v303", () => {
+  it("the shell precaches the lib at v304", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/appSync.js"');
-    expect(sw).toContain('SHELL_VERSION = "v303"');
+    expect(sw).toContain('SHELL_VERSION = "v304"');
   });
 });

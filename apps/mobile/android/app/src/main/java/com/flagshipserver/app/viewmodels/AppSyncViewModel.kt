@@ -186,15 +186,13 @@ class AppSyncViewModel(
         private const val BOX_BLOCKED_PLAN = "Live sync for another app isn't part of this account's plan."
         private const val BOX_BLOCKED_PLAN_UNKNOWN = "This server can't check this account's plan right now. Live sync for this app starts once it can."
         private const val BOX_BLOCKED_DATABASE = "This app keeps its data in the server's shared database: give it its own database first."
-        // Direct access has no failover: the box's and .com's `sync-direct-access` sentence, and a master waiting for the crown.
-        private const val BOX_DIRECT_ACCESS = "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers."
+        // A master waiting for .com's crown (docs/app-sync-and-failover.md §10).
         private const val BOX_WAITING_CROWN = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data."
 
         fun blockedText(sentence: String): String = when (sentence) {
             BOX_BLOCKED_PLAN -> FSStrings.get(R.string.app_sync_plan_refused)
             BOX_BLOCKED_PLAN_UNKNOWN -> FSStrings.get(R.string.app_sync_plan_unknown)
             BOX_BLOCKED_DATABASE -> FSStrings.get(R.string.app_sync_needs_own_database)
-            BOX_DIRECT_ACCESS -> FSStrings.get(R.string.app_sync_direct_access)
             BOX_WAITING_CROWN -> FSStrings.get(R.string.app_sync_waiting_crown)
             else -> sentence
         }

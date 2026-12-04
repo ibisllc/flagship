@@ -35,7 +35,6 @@ export const SYNC_PLAN_UNKNOWN = tr("This server can't check this account's plan
 export const SYNC_OWN_DATABASE = tr("This app keeps its data in the server's shared database. Give it its own database first.");
 export const SYNC_NEEDS_UPDATE = tr("This server needs an update for live sync.");
 export const SYNC_NOT_PAIRED = tr("This device isn't paired with that server.");
-export const SYNC_DIRECT_ACCESS = tr("This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.");
 export const SYNC_WAITING_CROWN = tr("Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.");
 export const SYNC_MIRROR_NOTE = tr("A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.");
 
@@ -47,7 +46,6 @@ const BOX_BLOCKED = new Map([
   ["Live sync for another app isn't part of this account's plan.", () => SYNC_PLAN_REFUSED], // i18n: keep
   ["This server can't check this account's plan right now. Live sync for this app starts once it can.", () => SYNC_PLAN_UNKNOWN], // i18n: keep
   ["This app keeps its data in the server's shared database: give it its own database first.", () => SYNC_OWN_DATABASE], // i18n: keep
-  ["This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.", () => SYNC_DIRECT_ACCESS], // i18n: keep
   ["Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.", () => SYNC_WAITING_CROWN], // i18n: keep
 ]);
 
@@ -88,7 +86,6 @@ function boxSays(e) {
 export function syncRefusalMessage(e) {
   if (e?.status === 0) return SYNC_NOT_PAIRED;
   if (e?.status === 404) return SYNC_NEEDS_UPDATE;
-  if (e?.body && typeof e.body === "object" && e.body.code === "sync-direct-access") return SYNC_DIRECT_ACCESS;
   const said = boxSays(e);
   return said ? blockedMessage(said) : e instanceof Error && e.message ? e.message : String(e);
 }

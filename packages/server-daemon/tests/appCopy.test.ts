@@ -156,8 +156,6 @@ function platformFor(box: typeof srcBox, nameKey: string, startOk = true) {
 
 interface WorldOpts {
   /** The account's apps with a direct name, as the target and the source know them. */
-  targetDirect?: string[];
-  sourceDirect?: string[];
   adminRootPub?: Uint8Array;
   targetCgk?: Uint8Array | null;
   sourceOps?: Partial<AppCopyOps>;
@@ -216,7 +214,6 @@ async function world(o: WorldOpts = {}) {
     containerName: (id) => `flagship-${id}`,
     ops: sOps.ops,
     resolveCallerKey: async (id) => keys[id] ?? null,
-    ...(o.sourceDirect ? { directApps: () => new Set(o.sourceDirect) } : {}),
     workDir: join(dir, "out"),
     sourceDir: join(dir, "src-clones"),
     envKey: (info) => srcBox.deriveAppCopyEnvKey(info),
@@ -243,7 +240,6 @@ async function world(o: WorldOpts = {}) {
     ...authority,
     serverFqdn: DST,
     platform: dst.platform,
-    ...(o.targetDirect ? { directApps: () => new Set(o.targetDirect) } : {}),
     dataProvisioner: dst.provisioner,
     store,
     ops: tOps.ops,
@@ -667,16 +663,6 @@ describe("the owner's order on the target (POST /api/screens/services/copy)", ()
     expect(again).toMatchObject({ status: 409, json: { error: "the app is already on this server" } });
   });
 
-  it("an app with a direct name is not copied: the target refuses with the code, the source refuses its bundle", async () => {
-    const w = await world({ targetDirect: [SERVICE] });
-    const r = await call(w, "POST", COPY_PATH, grant());
-    expect(r).toMatchObject({ status: 409, json: { code: "sync-direct-access" } });
-    const v = await world({ sourceDirect: [SERVICE] });
-    expect((await call(v, "POST", COPY_PATH, grant())).status).toBe(202);
-    await v.target.settle();
-    expect(v.store.list()[0]).toMatchObject({ state: "failed" });
-    expect(v.dst.platform.byServiceId(SERVICE)).toBeFalsy();
-  });
 
   it("a used order can't start a second copy (replay after a failure)", async () => {
     const w = await world({ targetOps: { restoreDatabase: async () => Promise.reject(new Error("pg_restore: boom")) } });

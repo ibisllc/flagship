@@ -4769,7 +4769,6 @@ async function wireRuntimeSurfaces(deps: {
     const ops = realAppCopyOps();
     const envKey = custodian.hasCgk ? (info: Uint8Array) => custodian.deriveAppCopyEnvKey(info) : null;
     const source = buildAppCopySource({
-      directApps: () => runtime.directNames?.directApps() ?? null,
       ...authority,
       serverFqdn: env.serverFqdn,
       app: (id) => runtime.servicePlatform?.byServiceId(id),
@@ -4794,7 +4793,6 @@ async function wireRuntimeSurfaces(deps: {
     const store = new AppCopyStore(join(dataDir, "data", "app-copies.json"));
     const interrupted = await store.load();
     const target = buildAppCopyTarget({
-      directApps: () => runtime.directNames?.directApps() ?? null,
       ...authority,
       serverFqdn: env.serverFqdn,
       platform,
@@ -4934,7 +4932,6 @@ async function wireRuntimeSurfaces(deps: {
             },
           }
         : {}),
-      directApps: () => runtime.directNames?.directApps() ?? null,
     });
     await appSync.start();
     runtime.addHandler((req) => appSync.peerHandle(req));

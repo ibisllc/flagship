@@ -135,7 +135,7 @@ describe("POST /api/app-sync/crown", () => {
     expect(body(r)).toMatchObject({ granted: true, crown: { username: "bob", holder: "x.bob.flagship.services" } });
     expect(await w.crowns.get("alice", SID)).toMatchObject({ holder: H });
   });
-  it("refuses the crown for an app with a direct name (direct access has no failover)", async () => {
+  it("crowns an app with a direct name (direct access and sync go together, owner 2026-12-04)", async () => {
     const w = await setup();
     await w.storage.directAccess.putNameIfNewer({
       name: "notes--alice",
@@ -150,9 +150,7 @@ describe("POST /api/app-sync/crown", () => {
       now: 1,
     });
     const r = await w.claim(H, 1);
-    expect(r.status).toBe(409);
-    expect(r.body).toMatchObject({ code: "sync-direct-access" });
-    expect(await w.crowns.get("alice", SID)).toBeNull();
+    expect(body(r)).toMatchObject({ granted: true, crown: { holder: H, term: 1 } });
   });
 });
 

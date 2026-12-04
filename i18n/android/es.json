@@ -4716,7 +4716,5 @@
   "device_signed_in_push_body": "Se añadió un dispositivo nuevo a tu cuenta con tu archivo de clave o con la recuperación.",
   "device_signed_in_activity": "Se añadió un dispositivo nuevo con tu archivo de clave o con la recuperación",
   "activity_boot_private_relay_detail": "En el último arranque, este servidor no pudo usar el relé privado. Pidió directamente a Flagship que lo desbloqueara, revelándole su dirección. El servidor arrancó con normalidad. Si vuelve a ocurrir, comprueba el relé privado o cambia el proxy del servidor.",
-  "app_sync_direct_access": "Esta app tiene un nombre directo, y el acceso directo no tiene conmutación por error. Desactiva su nombre directo para usar la sincronización en vivo o copias en otros servidores.",
-  "app_sync_waiting_crown": "Esperando a que flagshipserver.com confirme este servidor como el que escribe los datos de esta app.",
-  "da_refusal_has_copies": "Esta app funciona en más de un servidor. El acceso directo no tiene conmutación por error: quita sus copias de los otros servidores (y desactiva la sincronización en vivo) para darle un nombre directo."
+  "app_sync_waiting_crown": "Esperando a que flagshipserver.com confirme este servidor como el que escribe los datos de esta app."
 }

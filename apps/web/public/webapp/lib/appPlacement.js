@@ -42,7 +42,6 @@ export const COPYING = tr("Copying…");
 export const COPY_NEEDS_UPDATE = tr("This server needs an update to receive copies.");
 export const COPY_ALREADY = tr("This server already has this app, or is copying it now.");
 export const COPY_REFUSED = tr("This server refused the copy.");
-export const SYNC_DIRECT_ACCESS = tr("This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.");
 export const COPY_STARTED = tr("Copying the app. It appears on that server when it's ready.");
 export const REMOVE_CONFIRM_TITLE = tr("Remove from this server?");
 export const CREATE_APP_HERE = tr("Create app here");
@@ -308,7 +307,6 @@ function boxSays(e) {
 /** The owner-facing words for a refused copy. */
 export function copyErrorMessage(e) {
   if (e?.status === 404) return COPY_NEEDS_UPDATE;
-  if (e?.body && typeof e.body === "object" && e.body.code === "sync-direct-access") return SYNC_DIRECT_ACCESS;
   if (e?.status === 409) return COPY_ALREADY;
   if (e?.status === 403) {
     const why = boxSays(e);

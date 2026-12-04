@@ -683,7 +683,8 @@
 //  v301: live sync's crown (the server that writes an app's data) and the direct-access refusal for sync and copies.
 //  v302: a spend refused at the voucher key's supply ceiling (voucher-key-exhausted) keeps the vouchers and says why.
 //  v303: live sync's plan refusals no longer name tiers (the rights policy decides), and "can't check the plan" is its own sentence.
-const SHELL_VERSION = "v303";
+//  v304: direct access no longer refuses live sync or copies (the direct name follows the crown): its two refusal sentences are gone.
+const SHELL_VERSION = "v304";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

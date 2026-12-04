@@ -68,7 +68,6 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
           return new Response("{}", { status: 403 });
         }
         if (h.term === 0) return Response.json({ granted: state.row?.holder === h.from, crown: sign(state.row) });
-        if (state.direct) return Response.json({ code: "sync-direct-access", error: "direct" }, { status: 409 });
         const d = decideCrownClaim(state.row, { term: h.term, holder: h.from, at: now() }, now());
         if (d.kind === "refuse") return Response.json({ granted: false, crown: sign(state.row) });
         state.row = d.row;
@@ -81,7 +80,7 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
   };
 }
 
-function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown>; com?: { direct?: boolean; down?: boolean }; directApps?: string[]; running?: Map<string, boolean>; syncApps?: () => number | "unlimited" | null; syncAppsRunning?: () => number | "unlimited" | null | "ended" } = {}) {
+function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown>; com?: { direct?: boolean; down?: boolean }; running?: Map<string, boolean>; syncApps?: () => number | "unlimited" | null; syncAppsRunning?: () => number | "unlimited" | null | "ended" } = {}) {
   let t = 1_800_000_000_000;
   const com = fakeCom(() => t, o.com);
   const svc = buildAppSyncService({
@@ -100,7 +99,6 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     stopApp: async (id) => void o.running?.set(id, false),
     startApp: async (id) => void o.running?.set(id, true),
     crown: com.crown,
-    ...(o.directApps ? { directApps: () => new Set(o.directApps) } : {}),
     network: "flagship-apps",
     gateway: () => null,
     portFor: async () => 40000,
@@ -350,22 +348,4 @@ describe("app sync service: the crown (docs/app-sync-and-failover.md §10)", () 
   });
 });
 
-describe("app sync service: direct access forgoes sync (owner, 2026-12-04)", () => {
-  it("refuses turning sync on for an app with a direct name, with the code", async () => {
-    const m = make({ directApps: [SID] });
-    const r = await send(m.svc, order(m.now()));
-    expect(r!.status).toBe(409);
-    expect(JSON.parse(String(r!.body))).toMatchObject({ code: "sync-direct-access" });
-    expect((await send(m.svc, order(m.now() + 1, { enabled: false })))!.status).toBe(200);
-  });
-  it("holds the switch back when .com refuses the crown for a direct-access app", async () => {
-    const m = make({ com: { direct: true } });
-    await send(m.svc, order(m.now()));
-    await m.svc.manager.tick();
-    expect(m.svc.manager.writeLead(SID)).toBe(false);
-    await m.svc.manager.tick();
-    const v = JSON.parse(String((await m.svc.screensHandle(`/api/screens/app-sync/status/${SID}`, "GET", { method: "GET", path: "", headers: {}, body: Buffer.alloc(0) }, { companion: false }))!.body));
-    expect(v.writeLead).toBe(false);
-  });
-});
 

@@ -4,9 +4,6 @@
 // hello on the channel `crown`, signed with its server key as `.com`'s directory holds it. The answer is signed with
 // the CA's hybrid key (caKeyPq.ts), so a box can check it and relay it to its peers; without that key `.com` grants
 // nothing (`crown-issuer-unavailable`), and no box writes.
-//
-// An app with a direct name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md) gets no crown: direct
-// access has no failover, so such an app forgoes sync for now (`sync-direct-access`).
 import {
   APP_SYNC_CLAIM_MAX_SKEW_MS,
   APP_SYNC_CROWN_STALE_MS,
@@ -63,10 +60,6 @@ function fromHex(h: string): Uint8Array {
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(h.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
-
-/** The sentence a box and the apps show when sync or a copy meets a direct name. */
-export const SYNC_DIRECT_ACCESS_SENTENCE =
-  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.";
 
 /** Whether the account has a live (on, not suspended) direct name for the app. */
 export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "getName"> | undefined, username: string, serviceId: string): Promise<boolean> {
@@ -137,9 +130,6 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
   if (hello.term === 0) {
     const cur = await deps.crowns.get(username, hello.serviceId);
     return answer({ granted: !!cur && cur.holder === holder, crown: sign(cur) });
-  }
-  if (await appHasDirectName(deps.directAccess, username, hello.serviceId)) {
-    return refuse(409, "sync-direct-access", SYNC_DIRECT_ACCESS_SENTENCE);
   }
   // A renewal counts from the time the box signed it, so a replayed request never keeps a crown alive longer.
   const at = Math.min(now, hello.issuedAt);

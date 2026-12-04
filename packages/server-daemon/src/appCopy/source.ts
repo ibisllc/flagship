@@ -16,7 +16,6 @@
  * while its files folder is read. The folder is deleted when the target says
  * `done`, after 30 idle minutes, and at every start of the daemon.
  */
-import { SYNC_DIRECT_ACCESS } from "../appSync/directAccessRule.js";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, open, rm, stat, writeFile } from "node:fs/promises";
@@ -55,8 +54,6 @@ export interface AppCopySourceOptions extends SensitiveAuthority {
   /** The container an app runs as (paused while its files folder is read). */
   containerName: (serviceId: string) => string;
   ops: AppCopyOps;
-  /** The account's apps with a live direct name: such an app is never copied out (docs/app-sync-and-failover.md §10). */
-  directApps?: () => ReadonlySet<string> | null;
   /** A caller's directory-bound identity key (`.com`), null when unknown or revoked. */
   resolveCallerKey: (serverId: string) => Promise<Bytes | null>;
   /** Where bundles are made; emptied at start. */
@@ -292,7 +289,6 @@ export function buildAppCopySource(opts: AppCopySourceOptions) {
       if (Math.abs(now() - grant.issuedAt) > EXPORT_GRANT_MAX_AGE_MS) return err(403, "the order is stale: sign it again");
       const app = opts.app(grant.serviceId);
       if (!app) return err(404, "that app isn't on this server");
-      if (opts.directApps?.()?.has(grant.serviceId)) return json(409, { error: SYNC_DIRECT_ACCESS, code: "sync-direct-access" });
       if (!(await opts.ledger.claim(key))) return err(409, "this signed order was already used: sign it again");
       s = {
         key,

@@ -4357,7 +4357,5 @@
   "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor.",
   "Region": "Região",
   "Host": "Host",
-  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": "Este app tem um nome direto, e o acesso direto não tem failover. Desative o nome direto dele para usar a sincronização ao vivo ou cópias em outros servidores.",
-  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": "Aguardando o flagshipserver.com confirmar este servidor como o que grava os dados deste app.",
-  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": "Este app roda em mais de um servidor. O acesso direto não tem failover: remova as cópias dele nos outros servidores (e desative a sincronização ao vivo) para dar a ele um nome direto."
+  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": "Aguardando o flagshipserver.com confirmar este servidor como o que grava os dados deste app."
 }

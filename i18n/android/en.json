@@ -19350,16 +19350,8 @@
     "en": "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.",
     "ctx": "BoxEventLabels.kt"
   },
-  "app_sync_direct_access": {
-    "en": "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.",
-    "ctx": "box's or .com's 409 sync-direct-access (live sync or a copy refused for an app with a direct name)"
-  },
   "app_sync_waiting_crown": {
     "en": "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.",
     "ctx": "AppSyncViewModel: a master waiting for .com's crown"
-  },
-  "da_refusal_has_copies": {
-    "en": "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.",
-    "ctx": "api/DirectNamesClient.kt (refusal: direct-access-has-copies)"
   }
 }

@@ -30,7 +30,6 @@ import {
   type AppSyncOrder,
   type Bytes,
 } from "@flagship/protocol";
-import { SYNC_DIRECT_ACCESS } from "./directAccessRule.js";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import { hybridOrderSignature } from "../pqAuthority.js";
 import { sameAccount } from "../appCopy/wire.js";
@@ -51,10 +50,6 @@ export const TICK_MS = 20_000;
 export const FILES_EVERY_MS = 60_000;
 /** A server that left the app keeps its replication slot this long (then its slot stops holding WAL). */
 export const GRANT_KEEP_MS = 7 * 24 * 3_600_000;
-/** How long `.com`'s refusal of a crown for a direct-access app holds the switch back before asking again. */
-export const DIRECT_REFUSAL_KEEP_MS = 10 * 60_000;
-
-export { SYNC_DIRECT_ACCESS };
 
 /** The box's held-back sentences for the plan, matched by the apps to their own translations (never tier names:
  *  what each plan includes comes from the rights policy). */
@@ -110,8 +105,6 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
     post(path: string, body: string): Promise<Response>;
     verify(c: AppSyncCrown): boolean;
   };
-  /** The account's apps with a live direct name (fshp.app; directNames.ts), null when not known. */
-  directApps?: () => ReadonlySet<string> | null;
   note(kind: string, detail: string, opts: { ok?: boolean }): void;
   cmd: import("../serviceRunner.js").CommandRunner;
   log?: (m: string) => void;
@@ -144,20 +137,12 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
   const lastSwitch = new Map<string, SyncSwitch>();
-  /** `.com` refused the crown for these apps because they have a direct name (when). */
-  const directRefused = new Map<string, number>();
 
   /** A crown from `.com` or a peer, checked: this account, this app, the CA's signature. */
   function crownOf(raw: unknown, serviceId: string): Crown | null {
     const c = parseAppSyncCrown(raw);
     if (!c || !opts.crown || c.username !== opts.username || c.serviceId !== serviceId) return null;
     return opts.crown.verify(c) ? { term: c.term, holder: c.holder, raw: c } : null;
-  }
-
-  function directBlocked(serviceId: string): boolean {
-    if (opts.directApps?.()?.has(serviceId)) return true;
-    const at = directRefused.get(serviceId);
-    return at !== undefined && now() - at < DIRECT_REFUSAL_KEEP_MS;
   }
 
   /** The owner's order as the box's own orders are checked: admin root when pinned, else the owner IRK. */
@@ -269,11 +254,6 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
         const sig = await opts.crown.signHybrid(appSyncCrownRequestBytes(h));
         const body = JSON.stringify({ hello: h, pqSignature: { suite: "hybrid-ed25519-mldsa65/v1", signature: toHex(sig) } });
         const r = await opts.crown.post(APP_SYNC_CROWN_PATH, body);
-        if (r.status === 409) {
-          const b = (await r.json().catch(() => ({}))) as { code?: unknown };
-          if (b.code === "sync-direct-access") directRefused.set(serviceId, now());
-          return null;
-        }
         if (!r.ok) return null;
         const a = (await r.json()) as { granted?: unknown; crown?: unknown };
         const crown = a.crown == null ? null : crownOf(a.crown, serviceId);
@@ -356,7 +336,6 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       const source: SyncSwitch["source"] = s.order ? "owner" : opts.appSwitch(s.serviceId) ? "app" : "none";
       const asked = s.order ? s.order.enabled : source === "app";
       if (!asked) return { on: false, source };
-      if (directBlocked(s.serviceId)) return { on: false, source, blocked: SYNC_DIRECT_ACCESS };
       if (!localStores(s.serviceId) && opts.credentials(s.serviceId)?.postgres) {
         return { on: false, source, blocked: "This app keeps its data in the server's shared database: give it its own database first." };
       }
@@ -557,8 +536,6 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
         return json(403, { error: "This server needs the quantum-safe signature on this order: approve it from the Flagship app on an admin phone.", code: "order-signature" });
       }
       if (!parseServiceId(order.serviceId) || !opts.installed(order.serviceId)) return json(409, { error: "the app isn't installed on this server" });
-      // Direct access has no failover: an app with a direct name forgoes sync for now (owner, 2026-12-04).
-      if (order.enabled && directBlocked(order.serviceId)) return json(409, { error: SYNC_DIRECT_ACCESS, code: "sync-direct-access" });
       const { state, changed } = await manager.adopt(order, body.signature.toLowerCase(), body.pqSignature);
       if (!changed) return json(409, { error: "a newer order is already in place" });
       lastSwitch.set(state.serviceId, await ops.switchFor(state));
