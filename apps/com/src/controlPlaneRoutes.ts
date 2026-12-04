@@ -3327,6 +3327,7 @@ export async function tryControlPlane(
           servers: storage.servers,
           crowns: storage.syncCrowns,
           directAccess: storage.directAccess,
+          pqTrust: storage.pqTrust,
           hosts: [apex, new URL(request.url).hostname],
           syncApps: (u, now) => accountLimit({ rights: new D1RightsPolicyStorage(env.DB), tiers: storage.tiers, orgs: storage.orgs }, u, "sync.apps", now),
         },

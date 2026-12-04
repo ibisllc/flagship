@@ -30,6 +30,24 @@ import type { Bytes } from "./types.js";
 
 export const TAG_APP_SYNC_CROWN = "flagship/app-sync-crown/v2";
 export const TAG_APP_SYNC_HELLO = "flagship/app-sync-hello/v1";
+/**
+ * The box's crown request to `.com` (0.5 runbook §11 B3): the `crown` hello, signed hybrid only (the STK's Ed25519 and
+ * its ML-DSA-65 half, keyd `sign.hybrid`) under its own tag, so a sibling hello can never be replayed as a request.
+ * `.com` verifies it under the server's STK binding (D1 0111) with the strict profile: a classical signature never
+ * gets a crown.
+ */
+export const TAG_APP_SYNC_CROWN_REQUEST = "flagship/app-sync-crown-request/v1";
+
+/** `flagship/app-sync-crown-request/v1|<the crown hello's canonical bytes>`. */
+export function appSyncCrownRequestBytes(h: AppSyncHello): Uint8Array {
+  if (h.channel !== "crown") throw new Error("app-sync crown request: the hello's channel must be crown");
+  const hello = appSyncHelloBytes(h);
+  const head = new TextEncoder().encode(`${TAG_APP_SYNC_CROWN_REQUEST}|`);
+  const out = new Uint8Array(head.length + hello.length);
+  out.set(head, 0);
+  out.set(hello, head.length);
+  return out;
+}
 export const APP_SYNC_CROWN_PATH = "/api/app-sync/crown";
 /** A crown dated further ahead than this is refused (the clocks of `.com` and the box). */
 export const APP_SYNC_CROWN_CLOCK_SKEW_MS = 60_000;

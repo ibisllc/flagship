@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { appSyncHelloBytes, ed, parseAppSyncCrown, verifyCaSignedAppSyncCrown, type AppSyncHello } from "@flagship/protocol";
+import {
+  appSyncCrownRequestBytes,
+  appSyncHelloBytes,
+  canonicalPqKeyBinding,
+  ed,
+  hybridSigKeygen,
+  hybridSign,
+  parseAppSyncCrown,
+  TAG_APP_SYNC_CROWN_REQUEST,
+  verifyCaSignedAppSyncCrown,
+  type AppSyncHello,
+} from "@flagship/protocol";
+import { handlePutPqKeyBinding } from "../src/pqKeyBindings.js";
 import { InMemoryStorage, InMemorySyncCrownStorage, type SyncCrownRow } from "@flagship/storage";
 import { handleAppSyncCrown, type AppSyncCrownAnswer } from "../src/appSyncCrown.js";
 
@@ -15,24 +27,52 @@ const C = "cabin.alice.flagship.services";
 const SID = "alice--notes";
 const keys: Record<string, Uint8Array> = { [H]: new Uint8Array(32).fill(1), [C]: new Uint8Array(32).fill(2), "x.bob.flagship.services": new Uint8Array(32).fill(3) };
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+/** Each box's two keys as keyd holds them: the STK seed and its ML-DSA-65 seed. */
+const secretOf = (k: Uint8Array) => Uint8Array.from([...k, ...new Uint8Array(32).fill(k[0]! + 0x40)]);
+/** keyd `sign.hybrid` over the crown request (hybrid only). */
+const crownSig = (hello: AppSyncHello, k: Uint8Array) => {
+  // A malformed hello (wrong channel) still gets a signature, so the refusal under test is .com's own.
+  const bytes = hello.channel === "crown" ? appSyncCrownRequestBytes(hello) : new TextEncoder().encode(`${TAG_APP_SYNC_CROWN_REQUEST}|x`);
+  return { suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(secretOf(k), TAG_APP_SYNC_CROWN_REQUEST, bytes)) };
+};
 
 async function setup() {
   let t = 1_800_000_000_000;
   const storage = new InMemoryStorage();
   for (const [d, k] of Object.entries(keys)) {
     await storage.servers.put({ serverDomain: d, username: d.split(".")[1]!, identityPubKeyHex: hex(ed.getPublicKey(k)), registeredAt: 1 });
+    // The box's STK binding (D1 0111), as keyd sends it at start-up.
+    const st = { role: "box-stk" as const, subjectId: d, ed25519PubHex: hex(ed.getPublicKey(k)), mldsaPubHex: hex(hybridSigKeygen(k, secretOf(k).subarray(32)).publicKey.subarray(32)), issuedAt: t - 60_000 };
+    const binding = { v: 1 as const, ...st, signature: hex(hybridSign(secretOf(k), "flagship/pq-key-binding/v1", canonicalPqKeyBinding(st))) };
+    expect((await handlePutPqKeyBinding({ servers: storage.servers, pqTrust: storage.pqTrust, now: () => t }, d, binding)).status).toBe(200);
   }
   const crowns = new InMemorySyncCrownStorage();
-  const deps = { ca, servers: storage.servers, crowns, directAccess: storage.directAccess, hosts: ["flagshipserver.com"], now: () => t };
+  const deps = { ca, servers: storage.servers, crowns, directAccess: storage.directAccess, pqTrust: storage.pqTrust, hosts: ["flagshipserver.com"], now: () => t };
   const claim = async (from: string, term: number, over: Partial<AppSyncHello> = {}, key = keys[from]!) => {
     const hello: AppSyncHello = { from, to: "flagshipserver.com", serviceId: SID, channel: "crown", orderIssuedAt: 0, term, issuedAt: t, ...over };
-    return handleAppSyncCrown(deps, { hello, signature: hex(ed.sign(appSyncHelloBytes(hello), key)) });
+    return handleAppSyncCrown(deps, { hello, pqSignature: crownSig(hello, key) });
   };
   return { storage, crowns, deps, claim, advance: (ms: number) => (t += ms), now: () => t };
 }
 const body = (r: { body: unknown }) => r.body as AppSyncCrownAnswer;
 
 describe("POST /api/app-sync/crown", () => {
+  it("is hybrid only (0.5 runbook §11 B3): a classical signature, a sibling hello's or a box without its binding gets nothing", async () => {
+    const w = await setup();
+    const hello: AppSyncHello = { from: H, to: "flagshipserver.com", serviceId: SID, channel: "crown", orderIssuedAt: 0, term: 1, issuedAt: w.now() };
+    // The old classical form.
+    expect((await handleAppSyncCrown(w.deps, { hello, signature: hex(ed.sign(appSyncHelloBytes(hello), keys[H]!)) })).status).toBe(400);
+    expect((await handleAppSyncCrown(w.deps, { hello, pqSignature: { suite: "ed25519/v1", signature: hex(ed.sign(appSyncCrownRequestBytes(hello), keys[H]!)) } })).body).toMatchObject({ code: "bad-signature" });
+    // A hybrid signature over the sibling hello (another tag) is not a crown request.
+    const sibling = { suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(secretOf(keys[H]!), "flagship/app-sync-hello/v1", appSyncHelloBytes(hello))) };
+    expect((await handleAppSyncCrown(w.deps, { hello, pqSignature: sibling })).body).toMatchObject({ code: "bad-signature" });
+    // Another box's two keys.
+    expect((await handleAppSyncCrown(w.deps, { hello, pqSignature: crownSig(hello, keys[C]!) })).body).toMatchObject({ code: "bad-signature" });
+    // No binding on record: no crown.
+    expect((await handleAppSyncCrown({ ...w.deps, pqTrust: undefined }, { hello, pqSignature: crownSig(hello, keys[H]!) })).body).toMatchObject({ code: "crown-needs-hybrid" });
+    expect((await handleAppSyncCrown(w.deps, { hello, pqSignature: crownSig(hello, keys[H]!) })).status).toBe(200);
+  });
+
   it("grants the first crown, CA-signed, and the holder renews it", async () => {
     const w = await setup();
     const r = await w.claim(H, 1);
@@ -127,7 +167,7 @@ describe("POST /api/app-sync/crown — the plan's sync.apps right (0.5 runbook �
     const deps = { ...w.deps, syncApps: (u: string, now: number) => accountLimit({ rights, tiers }, u, "sync.apps", now) };
     const claim = async (sid: string, term: number, from = H) => {
       const hello: AppSyncHello = { from, to: "flagshipserver.com", serviceId: sid, channel: "crown", orderIssuedAt: 0, term, issuedAt: w.now() };
-      return handleAppSyncCrown(deps, { hello, signature: hex(ed.sign(appSyncHelloBytes(hello), keys[from]!)) });
+      return handleAppSyncCrown(deps, { hello, pqSignature: crownSig(hello, keys[from]!) });
     };
     // Free: no app may start syncing.
     expect((await claim(SID, 1)).body).toMatchObject({ code: "sync-plan-limit", limit: 0 });

@@ -1391,6 +1391,99 @@
    "evidence": [
     "packages/protocol/src/rescue.ts:117"
    ]
+  },
+  {
+   "id": "key.ca-pq",
+   "kind": "key",
+   "label": "CA hybrid key (feature rights, sync crowns)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com Worker secrets FLAGSHIP_CA_PRIV_HEX + FLAGSHIP_CA_MLDSA_SEED_HEX; the ca-track holder's statement in .maintainers/ca-pq",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/caKeyPq.ts:183",
+    "packages/protocol/src/caKeyPq.ts:191"
+   ],
+   "notes": "The same Ed25519 CA key as key.ca-hot plus an ML-DSA-65 half, named by the ca-track holder's hybrid statement (flagship/ca-key-pq/v1); verifiers accept only the hybrid signature under the strict profile."
+  },
+  {
+   "id": "key.stk-pq",
+   "kind": "key",
+   "label": "STK with its ML-DSA-65 half (keyd sign.hybrid)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": "flagship-keyd; the binding at .com (D1 0111 box-stk)",
+   "pq": "hybrid",
+   "owner": "unassigned (Rust/platform)",
+   "evidence": [
+    "packages/server-daemon/src/keydCustodian.ts:138",
+    "packages/control-plane/src/appSyncCrown.ts:113"
+   ]
+  },
+  {
+   "id": "art.feature-rights",
+   "kind": "artifact",
+   "label": "Signed feature rights (flagship/feature-rights/v1)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com issues per account/org and audience; the box keeps the newest (rightsCheck.ts)",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/featureRightsDocument.ts:158",
+    "packages/protocol/src/featureRightsDocument.ts:216"
+   ]
+  },
+  {
+   "id": "art.app-sync-crown",
+   "kind": "artifact",
+   "label": "Live sync write lease, the crown (flagship/app-sync-crown/v2)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com D1 app_sync_crowns; held by the writing box",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/appSyncCrown.ts:160",
+    "packages/protocol/src/appSyncCrown.ts:208"
+   ],
+   "gate": "all",
+   "notes": "Granted only when the CA signs it AND the requesting box's hybrid crown request (flagship/app-sync-crown-request/v1) verifies under its 0111 binding."
+  },
+  {
+   "id": "eff.paid-features",
+   "kind": "effect",
+   "label": "A box turns on or keeps a paid feature (sync, cluster backup, proxy, per-server lists, co-manager cap)",
+   "algorithms": [],
+   "location": "server-daemon gates",
+   "pq": "n/a",
+   "owner": "unassigned (Rust/platform)",
+   "evidence": [
+    "packages/server-daemon/src/rightsCheck.ts:160",
+    "packages/server-daemon/src/rightsCheck.ts:176"
+   ],
+   "notes": "Cooperative: the owner controls the box. Flagship-operated resources (crown, egress, domains, Vault) check independently at .com."
+  },
+  {
+   "id": "eff.sync-write",
+   "kind": "effect",
+   "label": "A box writes a synced app's data",
+   "algorithms": [],
+   "location": "server-daemon appSync",
+   "pq": "n/a",
+   "owner": "unassigned (Rust/platform)",
+   "evidence": [
+    "packages/server-daemon/src/appSync/service.ts:178"
+   ]
   }
  ],
  "edges": [
@@ -2351,6 +2444,58 @@
    ],
    "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
    "profile": "compatibility"
+  },
+  {
+   "from": "key.ca-pq",
+   "to": "art.feature-rights",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/featureRightsDocument.ts:158"
+   ]
+  },
+  {
+   "from": "key.ca-pq",
+   "to": "art.app-sync-crown",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/appSyncCrown.ts:160"
+   ],
+   "group": "ca"
+  },
+  {
+   "from": "key.stk-pq",
+   "to": "art.app-sync-crown",
+   "type": "authorizes",
+   "evidence": [
+    "packages/control-plane/src/appSyncCrown.ts:121"
+   ],
+   "group": "request",
+   "notes": "Hybrid only: keyd signs the request only with both keys; .com verifies under the strict profile."
+  },
+  {
+   "from": "art.feature-rights",
+   "to": "eff.paid-features",
+   "type": "authorizes",
+   "evidence": [
+    "packages/server-daemon/src/rightsCheck.ts:160"
+   ]
+  },
+  {
+   "from": "art.app-sync-crown",
+   "to": "eff.sync-write",
+   "type": "authorizes",
+   "evidence": [
+    "packages/server-daemon/src/appSync/service.ts:178"
+   ]
+  },
+  {
+   "from": "key.ca-hot",
+   "to": "eff.paid-features",
+   "type": "authorizes",
+   "evidence": [
+    "packages/server-daemon/src/index.ts:6730"
+   ],
+   "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook §10, the v1 fallbacks list)."
   }
  ],
  "targets": [

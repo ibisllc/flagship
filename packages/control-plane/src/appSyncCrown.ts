@@ -10,9 +10,10 @@
 import {
   APP_SYNC_CLAIM_MAX_SKEW_MS,
   APP_SYNC_CROWN_STALE_MS,
-  appSyncHelloBytes,
+  GENESIS_DIGEST,
+  TAG_APP_SYNC_CROWN_REQUEST,
+  appSyncCrownRequestBytes,
   decideCrownClaim,
-  ed,
   parseAppSyncHello,
   parseServiceId,
   signAppSyncCrown,
@@ -22,7 +23,8 @@ import {
   type CaHybridSigner,
   type CrownRow,
 } from "@flagship/protocol";
-import type { DirectAccessStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
+import type { DirectAccessStorage, PqTrustStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
+import { gateBoxMessage, verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import type { HandlerResponseWithHeaders } from "./types.js";
 
 export interface AppSyncCrownDeps {
@@ -37,6 +39,9 @@ export interface AppSyncCrownDeps {
    * never does. Absent: no limit here (the boxes' own check still applies).
    */
   syncApps?: (username: string, now: number) => Promise<number | "unlimited" | null>;
+  /** The servers' STK bindings (D1 0111): a crown request is verified hybrid under the requesting server's. Absent:
+   *  no request verifies (no crown without the box's ML-DSA key). */
+  pqTrust?: Pick<PqTrustStorage, "forServer">;
   /** The host names a crown request may be addressed to (`.com`'s control apex). */
   hosts: readonly string[];
   now?: () => number;
@@ -93,21 +98,36 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
   if (!ca) return refuse(503, "crown-issuer-unavailable", "Live sync can't be granted right now. Try again later.");
   const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const hello = b ? parseAppSyncHello(b.hello) : null;
-  const sigHex = b && typeof b.signature === "string" ? b.signature.toLowerCase() : "";
-  if (!hello || hello.channel !== "crown" || !/^[0-9a-f]{128}$/.test(sigHex)) return refuse(400, "malformed", "That crown request can't be read.");
+  const pqSignature = b?.pqSignature;
+  if (!hello || hello.channel !== "crown" || !pqSignature || typeof pqSignature !== "object") return refuse(400, "malformed", "That crown request can't be read.");
   if (!deps.hosts.map((h) => h.toLowerCase()).includes(hello.to.toLowerCase())) return refuse(403, "wrong-host", "That crown request is for another host.");
   if (Math.abs(now - hello.issuedAt) > APP_SYNC_CLAIM_MAX_SKEW_MS) return refuse(403, "stale", "That crown request is too old: check the server's clock.");
   const id = parseServiceId(hello.serviceId);
   if (!id) return refuse(400, "malformed", "That crown request names no app.");
   const server = await deps.servers.get(hello.from.toLowerCase());
   if (!server || server.revokedAt) return refuse(403, "unknown-server", "That server isn't registered.");
-  let verified = false;
+  // Hybrid only (0.5 runbook §11 B3): the STK's Ed25519 and its ML-DSA-65 half bound under it (0111), strict profile.
+  const domain = server.serverDomain.toLowerCase();
+  const stk = server.identityPubKeyHex.toLowerCase();
+  const pq = deps.pqTrust ? await deps.pqTrust.forServer(domain).catch(() => null) : null;
+  const binding = pq ? verifiedStoredStkBinding(pq.stkBinding, domain, stk, now) : null;
+  if (!binding) return refuse(403, "crown-needs-hybrid", "This server has no quantum-safe key on record, so it can't write synced data yet.");
+  let message: Uint8Array;
   try {
-    verified = ed.verify(fromHex(sigHex), appSyncHelloBytes(hello), fromHex(server.identityPubKeyHex));
+    message = appSyncCrownRequestBytes(hello);
   } catch {
-    verified = false;
+    return refuse(400, "malformed", "That crown request can't be read.");
   }
-  if (!verified) return refuse(403, "bad-signature", "That crown request isn't signed by the server.");
+  const refused = gateBoxMessage({
+    message,
+    purpose: TAG_APP_SYNC_CROWN_REQUEST,
+    classicalSignatureHex: "",
+    pqSignature,
+    stkPubHex: stk,
+    binding,
+    policy: { scope: { kind: "installation", id: domain }, profile: "strict", rollout: "enforced", generation: 0, headDigest: GENESIS_DIGEST, enforcedEver: true },
+  });
+  if (refused) return refuse(403, "bad-signature", "That crown request isn't signed by the server.");
   const username = server.username.toLowerCase();
   const holder = server.serverDomain.toLowerCase();
   const sign = (r: SyncCrownRow | null): AppSyncCrown | null =>

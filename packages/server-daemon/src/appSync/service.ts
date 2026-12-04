@@ -20,6 +20,7 @@ import { join } from "node:path";
 import {
   ed,
   APP_SYNC_CROWN_PATH,
+  appSyncCrownRequestBytes,
   appSyncOrderCanonicalBytes,
   parseAppSyncCrown,
   type AppSyncCrown,
@@ -104,6 +105,8 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
    */
   crown?: {
     host: string;
+    /** keyd's hybrid signature (Ed25519 + ML-DSA-65) over a crown request; null on a box without the ML-DSA key. */
+    signHybrid: ((msg: Uint8Array) => Uint8Array | Promise<Uint8Array>) | null;
     post(path: string, body: string): Promise<Response>;
     verify(c: AppSyncCrown): boolean;
   };
@@ -258,8 +261,13 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       const s = manager.states.get(serviceId);
       if (!s) return null;
       try {
+        if (!opts.crown.signHybrid) {
+          log(`[app-sync] ${serviceId}: this server has no quantum-safe key, so .com can't crown it`);
+          return null;
+        }
         const h: SyncHello = { from: opts.self, to: opts.crown.host, serviceId, channel: "crown", orderIssuedAt: s.order?.issuedAt ?? 0, term, issuedAt: now() };
-        const body = JSON.stringify({ hello: h, signature: toHex(await opts.signAsBox(syncHelloBytes(h))) });
+        const sig = await opts.crown.signHybrid(appSyncCrownRequestBytes(h));
+        const body = JSON.stringify({ hello: h, pqSignature: { suite: "hybrid-ed25519-mldsa65/v1", signature: toHex(sig) } });
         const r = await opts.crown.post(APP_SYNC_CROWN_PATH, body);
         if (r.status === 409) {
           const b = (await r.json().catch(() => ({}))) as { code?: unknown };

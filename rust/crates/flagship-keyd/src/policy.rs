@@ -55,6 +55,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/push-relay/v1",
     "flagship/app-copy-fetch/v1",
     "flagship/app-sync-hello/v1",
+    "flagship/app-sync-crown-request/v1",
     "flagship/cluster-backup-frame/v1",
     "flagship/pb-http/v1",
     "flagship/app-release/v1",
@@ -193,6 +194,7 @@ pub const HYBRID_ONLY_PURPOSES: &[&str] = &[
     "flagship/pq-session-accept/v1",
     "flagship/pq-session-finish/v1",
     "flagship/box-claim-receipt/v1",
+    "flagship/app-sync-crown-request/v1",
 ];
 
 fn receipt_text_ok(s: &str) -> bool {

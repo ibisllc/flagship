@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  appSyncCrownRequestBytes,
+  hybridSigKeygen,
+  hybridSign,
+  hybridVerify,
+  TAG_APP_SYNC_CROWN_REQUEST,
   appSyncHelloBytes,
   decideCrownClaim,
   ed,
@@ -32,6 +37,9 @@ const caChain = { authorizedCaKeys: () => [K.caEd25519PubHex as string] };
 const caOpts = { holderBindings: [K.holderBinding], pinnedMandateHash: "cd".repeat(32), caLeasePqPin: K.pin };
 const signedCrowns = new Map<string, AppSyncCrown>();
 const boxKey = new Uint8Array(32).fill(3);
+/** keyd's two box keys: the STK seed and its ML-DSA-65 seed (the crown request is hybrid only). */
+const boxSecret = Uint8Array.from([...boxKey, ...new Uint8Array(32).fill(0x43)]);
+const boxHybridPub = hybridSigKeygen(boxKey, boxSecret.subarray(32)).publicKey;
 
 /** A stand-in for `.com`'s crown route: the same compare-and-set rule, CA-signed answers, the box's hello checked. */
 function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}) {
@@ -51,9 +59,14 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
       host: "flagshipserver.com",
       post: async (_path: string, body: string) => {
         if (state.down) throw new Error("unreachable");
-        const b = JSON.parse(body) as { hello: unknown; signature: string };
+        const b = JSON.parse(body) as { hello: unknown; pqSignature?: { suite?: string; signature?: string } };
         const h = parseAppSyncHello(b.hello)!;
-        if (!ed.verify(Buffer.from(b.signature, "hex"), appSyncHelloBytes(h), ed.getPublicKey(boxKey))) return new Response("{}", { status: 403 });
+        try {
+          if (b.pqSignature?.suite !== "hybrid-ed25519-mldsa65/v1") throw new Error("not hybrid");
+          hybridVerify(boxHybridPub, TAG_APP_SYNC_CROWN_REQUEST, appSyncCrownRequestBytes(h), Buffer.from(b.pqSignature.signature ?? "", "hex"));
+        } catch {
+          return new Response("{}", { status: 403 });
+        }
         if (h.term === 0) return Response.json({ granted: state.row?.holder === h.from, crown: sign(state.row) });
         if (state.direct) return Response.json({ code: "sync-direct-access", error: "direct" }, { status: 409 });
         const d = decideCrownClaim(state.row, { term: h.term, holder: h.from, at: now() }, now());
@@ -62,6 +75,7 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
         return Response.json({ granted: true, crown: sign(state.row) });
       },
       verify: (c: AppSyncCrown) => verifyCaSignedAppSyncCrown(c, caChain, c.issuedAt, caOpts).ok,
+      signHybrid: (m: Uint8Array) => hybridSign(boxSecret, TAG_APP_SYNC_CROWN_REQUEST, m),
     },
     sign,
   };

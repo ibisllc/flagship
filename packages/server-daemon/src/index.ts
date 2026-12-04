@@ -4912,6 +4912,8 @@ async function wireRuntimeSurfaces(deps: {
         ? {
             crown: {
               host: new URL(env.controlPlaneBaseUrl).hostname,
+              // Hybrid only (keyd `sign.hybrid`, `flagship/app-sync-crown-request/v1`): no ML-DSA key, no crown.
+              signHybrid: deps.stkHybridSigner,
               post: (path: string, body: string) =>
                 fetch(`${env.controlPlaneBaseUrl!.replace(/\/+$/, "")}${path}`, {
                   method: "POST",

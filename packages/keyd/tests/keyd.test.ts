@@ -457,6 +457,10 @@ describe("hybrid signing (architecture v2)", () => {
     expect(checkSign(receipt(), pub, BOX_SIGN_PURPOSES, { mldsaPubHex: ml })).toBe("flagship/box-claim-receipt/v1");
     expect(checkSign(receipt({ mode: "code", bkb: "11".repeat(32) }), pub, BOX_SIGN_PURPOSES, { mldsaPubHex: ml })).toBe("flagship/box-claim-receipt/v1");
     expect(() => checkSign(receipt(), pub, BOX_SIGN_PURPOSES)).toThrow(/both of its keys/);
+    // The sync crown request to .com is hybrid only too (0.5 runbook §11 B3).
+    const crown = m("flagship/app-sync-crown-request/v1|flagship/app-sync-hello/v1|home.alice.flagship.services|flagshipserver.com|alice--notes|crown|0|1|1790000000000");
+    expect(checkSign(crown, pub, BOX_SIGN_PURPOSES, { mldsaPubHex: ml })).toBe("flagship/app-sync-crown-request/v1");
+    expect(() => checkSign(crown, pub, BOX_SIGN_PURPOSES)).toThrow(/both of its keys/);
     for (const bad of [
       receipt({ stk: "ef".repeat(32) + ml }),
       receipt({ mode: "other" }),

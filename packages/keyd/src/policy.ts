@@ -76,6 +76,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/app-copy-fetch/v1",
   // Live app sync: a standby's hello to its primary (packages/server-daemon/src/appSync/wire.ts).
   "flagship/app-sync-hello/v1",
+  // Live app sync: the box asking .com for an app's write lease (protocol appSyncCrown.ts). Hybrid only.
+  "flagship/app-sync-crown-request/v1",
   // Cluster backup: a source box's frames to the sibling holding its copy (protocol clusterBackup.ts).
   "flagship/cluster-backup-frame/v1",
   "flagship/pb-http/v1",
@@ -113,6 +115,7 @@ export const HYBRID_ONLY_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/pq-session-accept/v1",
   "flagship/pq-session-finish/v1",
   "flagship/box-claim-receipt/v1",
+  "flagship/app-sync-crown-request/v1",
 ]);
 
 /** The only workload-key derivations keyd hands to the daemon (both unsalted). */
