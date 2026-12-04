@@ -4657,6 +4657,8 @@
   "app_sync_rule": "Der Server, der die App ausführt, kopiert ihre Daten auf jeden anderen Server, der sie hat. Fällt dieser Server aus, übernimmt ein anderer mit den Daten.",
   "app_sync_from_app": "Von der Definition der App eingeschaltet",
   "app_sync_plan": "Teil von Pro (eine App) und Pro Max (alle Apps).",
+  "app_sync_plan_refused": "Live-Synchronisierung für eine weitere App ist im Tarif dieses Kontos nicht enthalten.",
+  "app_sync_plan_unknown": "Dieser Server kann den Tarif dieses Kontos gerade nicht prüfen. Die Live-Synchronisierung für diese App startet, sobald er es kann.",
   "app_sync_ok": "OK",
   "app_sync_admin_only": "Nur ein Admin-Gerät dieses Kontos kann die Live-Synchronisierung ändern.",
   "app_sync_sending": "Wird gesendet…",

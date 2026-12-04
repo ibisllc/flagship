@@ -223,7 +223,7 @@ describe("vault", () => {
     const rights = new InMemoryRightsPolicyStorage({ policyJson: rightsPolicyText(SEED_RIGHTS_POLICY), digest: rightsPolicyDigest(SEED_RIGHTS_POLICY), activatesAt: 0, publishedAt: 0, publishedBy: "seed", note: "", reactivates: null });
     const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
     p.plans.pro["vault.included-blocks"] = 2;
-    await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops" }, w.clock.now);
+    await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops", maxAheadDays: 35 }, w.clock.now);
     const readTokens = { demoUsers: { get: async () => ({ username: "alice", createdAt: 1 }) }, usernames: { get: async () => ({ username: "alice", claimedAt: 0, isDemo: true }) } } as never;
     const supply = new InMemoryVoucherSupplyStorage();
     const deps = { vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: keys, readTokens, supply, rights, now: () => w.clock.now };

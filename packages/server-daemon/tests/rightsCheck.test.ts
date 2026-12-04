@@ -26,8 +26,10 @@ const body = (o: Partial<FeatureRightsBody> = {}): FeatureRightsBody => ({
   graceUntil: 0,
   issuedAt: T0,
   expiresAt: T0 + 26 * HOUR,
+  runningUntil: T0 + 26 * HOUR,
   rights: { ...(SEED_RIGHTS_POLICY.plans.free as Record<string, number | string | boolean>) },
   ...o,
+  runningUntil: o.runningUntil ?? o.expiresAt ?? T0 + 26 * HOUR,
 });
 
 function box(now: { t: number }, served: { doc: unknown }) {
@@ -110,6 +112,31 @@ describe("RightsCheck", () => {
     await b.refresh();
     expect(b.state()).toBe("unknown");
     expect(b.limit("sync.apps")).toBeNull();
+  });
+
+  it("offline past expiry: running features keep the held rights until runningUntil, new ones wait; across a restart too", async () => {
+    const now = { t: T0 + HOUR };
+    const pro = { ...(SEED_RIGHTS_POLICY.plans.pro as Record<string, number | string | boolean>) };
+    const served = { doc: signFeatureRights(body({ plan: "pro", paidThrough: T0 + 5 * HOUR, graceUntil: T0 + 8 * HOUR, expiresAt: T0 + 8 * HOUR, runningUntil: T0 + 5 * HOUR + 7 * 24 * HOUR, rights: pro }), ca) as unknown };
+    const w = box(now, served);
+    const b = w.make();
+    await b.refresh();
+    served.doc = null;
+    now.t = T0 + 3 * 24 * HOUR;
+    await b.refresh();
+    // New paid work needs a fresh document; running work keeps going.
+    expect(b.state()).toBe("unknown");
+    expect(b.limit("sync.apps")).toBeNull();
+    expect(b.runningLimit("sync.apps")).toBe(1);
+    expect(b.runningFlag("outbound-proxy")).toBe(true);
+    expect(b.runningEnded()).toBe(false);
+    const restarted = w.make();
+    await restarted.load();
+    expect(restarted.runningLimit("cluster-backup.servers")).toBe(3);
+    expect(restarted.limit("cluster-backup.servers")).toBeNull();
+    now.t = T0 + 5 * HOUR + 7 * 24 * HOUR;
+    expect(b.runningLimit("sync.apps")).toBeNull();
+    expect(b.runningEnded()).toBe(true);
   });
 
   it("concurrent refreshes share one fetch", async () => {

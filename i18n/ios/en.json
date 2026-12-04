@@ -18665,6 +18665,14 @@
     "en": "Live sync is part of Pro (one app) and Pro Max (every app).",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:34"
   },
+  "Live sync for another app isn't part of this account's plan.": {
+    "en": "Live sync for another app isn't part of this account's plan.",
+    "ctx": "AppSyncViewModels.swift box held-back sentence"
+  },
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": {
+    "en": "This server can't check this account's plan right now. Live sync for this app starts once it can.",
+    "ctx": "AppSyncViewModels.swift box held-back sentence"
+  },
   "This app keeps its data in the server's shared database. Give it its own database first.": {
     "en": "This app keeps its data in the server's shared database. Give it its own database first.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift:35"

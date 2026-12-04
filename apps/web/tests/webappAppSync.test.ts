@@ -154,7 +154,7 @@ describe("sending the order", () => {
   it("a switch held back is still accepted; each refusal is in the owner's words", async () => {
     const s = await loadSync();
     const { clientFor } = fakeBoxes({
-      [HOME]: () => view({ on: false, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." }),
+      [HOME]: () => view({ on: false, blocked: "Live sync for another app isn't part of this account's plan." }),
       [CABIN]: () => {
         throw err(409, { error: "a newer order is already in place" });
       },
@@ -163,7 +163,7 @@ describe("sending the order", () => {
       },
     });
     const out = await s.sendAppSyncOrder({ serviceId: "alice--notes", enabled: true, servers: [HOME, CABIN, VPS, "attic.alice.flagship.services"], umk: new Uint8Array(32), signWithIrk: signWithSeed, clientFor, now: () => NOW });
-    expect(out.results[0]).toMatchObject({ ok: true, view: { on: false, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." } });
+    expect(out.results[0]).toMatchObject({ ok: true, view: { on: false, blocked: "Live sync for another app isn't part of this account's plan." } });
     expect(out.results.slice(1).map((r: { error: string }) => r.error)).toEqual(["a newer order is already in place", s.SYNC_NEEDS_UPDATE, s.SYNC_NOT_PAIRED]);
     expect(s.resultsSummary(out.results).errors[0]).toBe("cabin: a newer order is already in place");
   });
@@ -216,7 +216,7 @@ describe("each server's own status and the switch", () => {
 
   it("shows the box's held-back sentences in the owner's words", async () => {
     const s = await loadSync();
-    expect(s.blockedMessage("Live sync is part of Pro (one app) and Pro Max (every app).")).toBe(s.SYNC_PLAN_REFUSED);
+    expect(s.blockedMessage("Live sync for another app isn't part of this account's plan.")).toBe(s.SYNC_PLAN_REFUSED);
     expect(s.blockedMessage("This app keeps its data in the server's shared database: give it its own database first.")).toBe(s.SYNC_OWN_DATABASE);
     expect(s.blockedMessage("something new")).toBe("something new");
     expect(s.blockedMessage(null)).toBe("");
@@ -309,9 +309,9 @@ describe("the app page and the shell", () => {
     expect(page).toMatch(/sendAppSyncOrder\(\{[^}]*servers: state\.servers[^}]*signWithIrk: sensitiveSigner\(\)/);
   });
 
-  it("the shell precaches the lib at v302", () => {
+  it("the shell precaches the lib at v303", () => {
     const sw = source("service-worker.js");
     expect(sw).toContain('"/lib/appSync.js"');
-    expect(sw).toContain('SHELL_VERSION = "v302"');
+    expect(sw).toContain('SHELL_VERSION = "v303"');
   });
 });

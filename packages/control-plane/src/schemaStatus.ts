@@ -215,6 +215,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0177",
   // Vault's included-space issue, retry-safe: the claimed batch's digest.
   "0178",
+  // Rights policy revision 2: Business gets cluster backup like Pro Max.
+  "0179",
 ];
 
 export interface SchemaStatusDeps {

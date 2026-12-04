@@ -95,9 +95,11 @@ async function build() {
     graceUntil: T0 + 13 * 86_400_000,
     issuedAt: T0,
     expiresAt: T0 + 26 * 3_600_000,
+    // Offline, running features keep these rights until paidThrough + 7 days.
+    runningUntil: T0 + 17 * 86_400_000,
     rights: { ...(SEED_RIGHTS_POLICY.plans.pro as Record<string, number | boolean | string>), "future.thing": 7 },
   };
-  const free: FeatureRightsBody = { ...pro, plan: "free", paidThrough: 0, graceUntil: 0, rights: { ...(SEED_RIGHTS_POLICY.plans.free as Record<string, number | boolean | string>) } };
+  const free: FeatureRightsBody = { ...pro, plan: "free", paidThrough: 0, graceUntil: 0, runningUntil: T0 + 26 * 3_600_000, rights: { ...(SEED_RIGHTS_POLICY.plans.free as Record<string, number | boolean | string>) } };
   const org: FeatureRightsBody = {
     ...pro,
     subjectKind: "org",
@@ -136,7 +138,20 @@ async function build() {
       { why: "a CA hybrid key the holder never named", doc: { ...proDoc, caPq: forgedCaPq }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience }, reason: "ca-pq-holder-unknown" },
       { why: "an older format", doc: { ...proDoc, version: 2 }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience }, reason: "rights-version" },
       { why: "a validity longer than allowed", doc: { ...proDoc, expiresAt: T0 + 28 * 3_600_000 }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience }, reason: "rights-malformed" },
+      { why: "past its expiry and its runningUntil, even for a running feature", doc: proDoc, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience, allowRunning: true }, now: pro.runningUntil, reason: "rights-expired" },
+      { why: "a moved runningUntil", doc: { ...proDoc, runningUntil: pro.runningUntil + 86_400_000 }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience, allowRunning: true }, reason: "ca-pq-signature" },
+      { why: "a runningUntil before the expiry", doc: { ...proDoc, runningUntil: pro.expiresAt - 1 }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience }, reason: "rights-malformed" },
       { why: "a duplicate-looking bad id", doc: { ...proDoc, rights: { ...proDoc.rights, "Sync.apps": 1 } }, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience }, reason: "rights-malformed" },
+    ],
+    running: [
+      {
+        why: "expired but before runningUntil: accepted only for features already running (fresh false)",
+        doc: proDoc,
+        expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience, allowRunning: true },
+        now: pro.expiresAt + 86_400_000,
+        fresh: false,
+      },
+      { why: "in date: fresh", doc: proDoc, expect: { subjectKind: "account", subjectId: "alice", audience: pro.audience, allowRunning: true }, now: T0 + 3_600_000, fresh: true },
     ],
     updates: [
       { why: "first document", held: null, next: { incarnation: 5, keyEpoch: 1, policyRevision: 3, issuedAt: 100 }, refusal: null },

@@ -43,7 +43,7 @@ import type {
 import { authorizeActiveDevice, type AccountDirectoryDeps, type DirectoryAuthorization } from "./accountDirectory.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
 import { egressTopUpBytes, meterPeriodKey, meterRecord, METER_RESOURCES } from "./meter.js";
-import { activeRightsPolicy } from "./rightsPolicy.js";
+import { activeRightsPolicy, spendMaxAheadDays } from "./rightsPolicy.js";
 import { checkOrgSpend, creditOrgSeats } from "./orgPlan.js";
 import type { OrgDeps } from "./orgs.js";
 import { handleVaultVoucherRedeem, type VaultRedeemDeps } from "./vault.js";
@@ -248,7 +248,10 @@ export function planEndAfterSpend(
  * Overage: exactly `overage.blockUnits` vouchers on a paid plan, all or nothing; adds `overage.blockGb` to this
  * month's egress allowance.
  */
-export async function handleVoucherRedeem(deps: VoucherRedeemDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+export async function handleVoucherRedeem(rawDeps: VoucherRedeemDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  // While a reduction of the rights is pending, no spend may reach past its notice gap (rightsPolicy.ts
+  // effectiveMaxAheadDays): raising maxAheadDays in the config can't carry old-benefit time past the reduction.
+  const deps = await withSpendMaxAhead(rawDeps);
   if (isObj(body) && "org" in body) return handleOrgVoucherRedeem(deps, body);
   if (isObj(body) && "vault" in body) {
     return deps.vault ? handleVaultVoucherRedeem({ ...deps.vault, ...(deps.now ? { now: deps.now } : {}) }, body) : refuse(404, "vault-off");
@@ -291,6 +294,14 @@ function randomOp(): string {
 function storedReply(row: SpendOpRow): HandlerResponseWithHeaders {
   const r = JSON.parse(row.result) as { status: number; body: unknown };
   return { status: r.status, body: r.body, headers: NO_STORE };
+}
+
+async function withSpendMaxAhead(deps: VoucherRedeemDeps): Promise<VoucherRedeemDeps> {
+  if (!deps.rights) return deps;
+  const days = await spendMaxAheadDays(deps.rights, deps.config.maxAheadDays, (deps.now ?? Date.now)());
+  if (days === deps.config.maxAheadDays) return deps;
+  const config = { ...deps.config, maxAheadDays: days };
+  return { ...deps, config, ...(deps.vault ? { vault: { ...deps.vault, config: { ...deps.vault.config, maxAheadDays: Math.min(days, deps.vault.config.maxAheadDays) } } } : {}) };
 }
 
 /**

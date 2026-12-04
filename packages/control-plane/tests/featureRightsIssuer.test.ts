@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PAYMENTS_CONFIG, SEED_RIGHTS_POLICY, rightsPolicyDigest, rightsPolicyText, verifyFeatureRights } from "@flagship/protocol";
 import { InMemoryOrgStorage, InMemoryRightsPolicyStorage, InMemoryTierStorage, InMemoryUsernameStorage } from "@flagship/storage";
 import {
+  publishRightsPolicy,
   caHybridFromEnv,
   handleOrgFeatureRights,
   handlePersonalFeatureRights,
@@ -94,6 +95,45 @@ describe("GET /api/users/<u>/feature-rights", () => {
     expect((await handlePersonalFeatureRights(w.deps(NOW + 1), "alice", BOX)).body).toMatchObject({ code: "rights-policy-unavailable" });
     expect((await handlePersonalFeatureRights({ ...w.deps(), ca: null }, "alice", BOX)).body).toMatchObject({ code: "rights-issuer-unavailable" });
     expect((await handlePersonalFeatureRights(w.deps(), "nobody", BOX)).status).toBe(404);
+  });
+});
+
+describe("offline running rights and the reduction notice (owner, 2026-12-04)", () => {
+  it("signs runningUntil = paid-through + 7 days for a paid plan, the expiry for Free", async () => {
+    const w = world();
+    await w.usernames.put({ username: "alice", irkPubHex: "11".repeat(32), claimedAt: 1 } as never);
+    await w.tiers.put({ username: "alice", tier: "hobby", currentPeriodEnd: NOW + 20 * DAY, updatedAt: 1 });
+    const pro = doc(await handlePersonalFeatureRights(w.deps(), "alice", BOX));
+    expect(pro.runningUntil).toBe(NOW + 27 * DAY);
+    // Past its expiry a box may keep running features on it, never start new ones.
+    const later = NOW + 5 * DAY;
+    expect(verifyFeatureRights(pro, { subjectKind: "account", subjectId: "alice", audience: BOX, now: later, ...verifyOpts })).toEqual({ ok: false, reason: "rights-expired" });
+    const run = verifyFeatureRights(pro, { subjectKind: "account", subjectId: "alice", audience: BOX, now: later, allowRunning: true, ...verifyOpts });
+    expect(run.ok && run.value.fresh).toBe(false);
+    expect(verifyFeatureRights(pro, { subjectKind: "account", subjectId: "alice", audience: BOX, now: NOW + 27 * DAY, allowRunning: true, ...verifyOpts }).ok).toBe(false);
+    await w.tiers.put({ username: "alice", tier: "free", updatedAt: 2 } as never);
+    const free = doc(await handlePersonalFeatureRights(w.deps(), "alice", BOX));
+    expect(free.runningUntil).toBe(free.expiresAt);
+  });
+
+  it("shows a published reduction of the account's plan (unsigned) until it activates; other plans' changes don't show", async () => {
+    const w = world();
+    await w.usernames.put({ username: "alice", irkPubHex: "11".repeat(32), claimedAt: 1 } as never);
+    await w.tiers.put({ username: "alice", tier: "hobby", currentPeriodEnd: NOW + 20 * DAY, updatedAt: 1 });
+    const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
+    p.plans.pro["sync.apps"] = 0;
+    expect(await publishRightsPolicy(w.rights, { prevRevision: 1, policy: p, publishedBy: "ops", activatesAt: NOW + 37 * DAY, maxAheadDays: 35 }, NOW)).toMatchObject({ ok: true });
+    const d = doc(await handlePersonalFeatureRights(w.deps(NOW + DAY), "alice", BOX));
+    expect(d.pendingChange).toEqual({ revision: 2, activatesAt: NOW + 37 * DAY, rights: [{ id: "sync.apps", from: 1, to: 0 }] });
+    expect(d.rights["sync.apps"]).toBe(1);
+    // The notice is not signed: the document verifies with or without it.
+    expect(verifyFeatureRights(d, { subjectKind: "account", subjectId: "alice", audience: BOX, now: NOW + DAY, ...verifyOpts }).ok).toBe(true);
+    await w.tiers.put({ username: "alice", tier: "free", updatedAt: 2 } as never);
+    expect(doc(await handlePersonalFeatureRights(w.deps(NOW + DAY), "alice", BOX)).pendingChange).toBeUndefined();
+    await w.tiers.put({ username: "alice", tier: "hobby", currentPeriodEnd: NOW + 60 * DAY, updatedAt: 3 });
+    const after = doc(await handlePersonalFeatureRights(w.deps(NOW + 37 * DAY), "alice", BOX));
+    expect(after.pendingChange).toBeUndefined();
+    expect(after.rights["sync.apps"]).toBe(0);
   });
 });
 

@@ -4392,6 +4392,8 @@
   "Live copy": "975c2f509517",
   "A new device was added to your account with your key file or recovery.": "58c119824e55",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "5fa74d63fb16",
+  "Live sync for another app isn't part of this account's plan.": "aba44b0a54d5",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "75c5ecfe036b",
   "This app keeps its data in the server's shared database. Give it its own database first.": "9c6df10d0e19",
   "A new device was added with your key file or recovery": "3d6abfe57d68",
   "Domain saved. Flagship checks its records and tells you when it works.": "ae8f84705027",

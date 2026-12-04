@@ -55,6 +55,11 @@ export const DIRECT_REFUSAL_KEEP_MS = 10 * 60_000;
 
 export { SYNC_DIRECT_ACCESS };
 
+/** The box's held-back sentences for the plan, matched by the apps to their own translations (never tier names:
+ *  what each plan includes comes from the rights policy). */
+export const SYNC_PLAN_REFUSED = "Live sync for another app isn't part of this account's plan.";
+export const SYNC_PLAN_UNKNOWN = "This server can't check this account's plan right now. Live sync for this app starts once it can.";
+
 
 export interface AppSyncServiceOptions extends SensitiveAuthority {
   self: string;
@@ -86,8 +91,12 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown.
    *  Used only when `syncApps` is absent. */
   tier(): "free" | "hobby" | "maker" | "business" | null;
-  /** The signed `sync.apps` right (rightsCheck.ts): how many apps may sync; null while the rights are unknown. */
+  /** The signed `sync.apps` right (rightsCheck.ts): how many apps may sync; null while the rights are unknown (no
+   *  fresh document). Judges turning sync on for an app that isn't syncing yet. */
   syncApps?(): number | "unlimited" | null;
+  /** The same right for an app ALREADY syncing: the held document's until its signed `runningUntil` (offline, owner
+   *  2026-12-04), "ended" once that has passed with no fresh document, null when none is held. */
+  syncAppsRunning?(): number | "unlimited" | null | "ended";
   refreshPlan?(): Promise<unknown>;
   /**
    * The crown at `.com` (docs/app-sync-and-failover.md §10): its host (the hello's `to`), the POST, and the CA check
@@ -159,18 +168,22 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
 
   /**
    * Whether the plan leaves room for this app to sync: the signed `sync.apps` right counts the other apps already
-   * syncing (Free 0, Pro 1, Pro Max and Business every app in the seed policy). Null when unknown: never stops a
-   * running sync.
+   * syncing. An app already syncing keeps going on the held rights until their `runningUntil` (offline, owner
+   * 2026-12-04); turning it on for another app needs a fresh document. `unknown`: no signed answer either way (then the
+   * v1 tier decides while it is still read, until the rights cutover); a running sync is never stopped by `unknown`.
    */
-  function planAllows(serviceId: string): boolean | null {
+  function planAllows(serviceId: string): boolean | "unknown" {
     const others = [...manager.states.values()].filter((x) => x.serviceId !== serviceId && x.role !== "off").length;
+    const running = (manager.states.get(serviceId)?.role ?? "off") !== "off";
     if (opts.syncApps) {
-      const limit = opts.syncApps();
-      if (limit === null) return null;
-      return limit === "unlimited" || others < limit;
+      const fresh = opts.syncApps();
+      const limit = fresh !== null ? fresh : running ? (opts.syncAppsRunning?.() ?? null) : null;
+      if (limit === "ended") return "unknown";
+      if (limit !== null) return limit === "unlimited" || others < limit;
     }
+    // v1 fallback (removed at the rights cutover): the tier from the v1 plan attestation.
     const t = opts.tier();
-    if (t === null) return null;
+    if (t === null) return running ? true : "unknown";
     if (t === "free") return false;
     if (t === "hobby") return others === 0;
     return true;
@@ -339,8 +352,10 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       if (!localStores(s.serviceId) && opts.credentials(s.serviceId)?.postgres) {
         return { on: false, source, blocked: "This app keeps its data in the server's shared database: give it its own database first." };
       }
-      if (planAllows(s.serviceId) === false && opts.refreshPlan) await opts.refreshPlan().catch(() => {});
-      if (planAllows(s.serviceId) === false) return { on: false, source, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." };
+      if (planAllows(s.serviceId) !== true && opts.refreshPlan) await opts.refreshPlan().catch(() => {});
+      const allowed = planAllows(s.serviceId);
+      if (allowed === false) return { on: false, source, blocked: SYNC_PLAN_REFUSED };
+      if (allowed === "unknown") return { on: false, source, blocked: SYNC_PLAN_UNKNOWN };
       return { on: true, source };
     },
     save: async () => save(),

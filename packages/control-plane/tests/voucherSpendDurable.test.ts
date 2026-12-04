@@ -179,7 +179,7 @@ describe("durable voucher spending (D1)", () => {
     const w = await world();
     await spend(w.deps, await w.mint(1), { op: op("7") });
     const row = await db!.prepare("SELECT * FROM voucher_spend_ops WHERE op = ?1").bind(op("7")).first<Record<string, unknown>>();
-    expect(row).toMatchObject({ username: U, for_what: "pro", rights_revision: 1 });
+    expect(row).toMatchObject({ username: U, for_what: "pro", rights_revision: 2 });
     expect(Object.keys(row!).sort()).toEqual(["created_at", "for_what", "op", "result", "rights_revision", "username"]);
   });
 });

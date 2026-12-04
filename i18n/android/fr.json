@@ -4657,6 +4657,8 @@
   "app_sync_rule": "Le serveur qui fait tourner l’app copie ses données sur chaque autre serveur qui l’a. Si ce serveur tombe, un autre prend le relais avec les données.",
   "app_sync_from_app": "Activé par la définition de l’app",
   "app_sync_plan": "Inclus dans Pro (une app) et Pro Max (toutes les apps).",
+  "app_sync_plan_refused": "La synchronisation en direct d’une autre app n’est pas incluse dans le forfait de ce compte.",
+  "app_sync_plan_unknown": "Ce serveur ne peut pas vérifier le forfait de ce compte pour le moment. La synchronisation en direct de cette app démarrera dès qu’il le pourra.",
   "app_sync_ok": "OK",
   "app_sync_admin_only": "Seul un appareil administrateur de ce compte peut modifier la synchronisation en direct.",
   "app_sync_sending": "Envoi…",

@@ -137,6 +137,10 @@ export function buildOutboundProxyHttp(deps: OutboundProxyHttpDeps) {
       const why = await deps.net.probe(setting, target.host, target.port);
       if (why) return jres(422, { error: why });
     }
+    // Recheck the signed rights right before applying: the probe takes time, and a refresh may have landed meanwhile.
+    if (p.kind !== "none" && !proxyAvailable(deps.plan)) {
+      return jres(403, { code: "pro-required", error: "An outbound proxy is part of Pro. You can still turn this one off." });
+    }
     try {
       await deps.store.save(next);
     } catch (e) {

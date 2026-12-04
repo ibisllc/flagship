@@ -30,7 +30,8 @@ export const SYNC_FROM_APP = tr("Turned on by the app's definition");
 export const SYNC_NEEDS_TWO = tr("It starts once the app is on a second server: tick one under Runs on.");
 export const SYNC_COMPANION = tr("Only the owner's devices can change this.");
 export const SYNC_ADMIN_ONLY = tr("Only an admin device can change this.");
-export const SYNC_PLAN_REFUSED = tr("Live sync is part of Pro (one app) and Pro Max (every app).");
+export const SYNC_PLAN_REFUSED = tr("Live sync for another app isn't part of this account's plan.");
+export const SYNC_PLAN_UNKNOWN = tr("This server can't check this account's plan right now. Live sync for this app starts once it can.");
 export const SYNC_OWN_DATABASE = tr("This app keeps its data in the server's shared database. Give it its own database first.");
 export const SYNC_NEEDS_UPDATE = tr("This server needs an update for live sync.");
 export const SYNC_NOT_PAIRED = tr("This device isn't paired with that server.");
@@ -43,7 +44,8 @@ const SOURCES = new Set(["owner", "app", "none"]);
 
 // The box's own sentences for `blocked`, shown in the owner's language.
 const BOX_BLOCKED = new Map([
-  ["Live sync is part of Pro (one app) and Pro Max (every app).", () => SYNC_PLAN_REFUSED], // i18n: keep
+  ["Live sync for another app isn't part of this account's plan.", () => SYNC_PLAN_REFUSED], // i18n: keep
+  ["This server can't check this account's plan right now. Live sync for this app starts once it can.", () => SYNC_PLAN_UNKNOWN], // i18n: keep
   ["This app keeps its data in the server's shared database: give it its own database first.", () => SYNC_OWN_DATABASE], // i18n: keep
   ["This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.", () => SYNC_DIRECT_ACCESS], // i18n: keep
   ["Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.", () => SYNC_WAITING_CROWN], // i18n: keep

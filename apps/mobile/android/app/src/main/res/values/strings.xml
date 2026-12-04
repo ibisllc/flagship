@@ -4666,6 +4666,8 @@
     <string name="app_sync_rule">The server that runs the app copies its data to every other server that has it. If that server goes down, another one takes over with the data.</string>
     <string name="app_sync_from_app">Turned on by the app\'s definition</string>
     <string name="app_sync_plan">Part of Pro (one app) and Pro Max (every app).</string>
+    <string name="app_sync_plan_refused">Live sync for another app isn\'t part of this account\'s plan.</string>
+    <string name="app_sync_plan_unknown">This server can\'t check this account\'s plan right now. Live sync for this app starts once it can.</string>
     <string name="app_sync_ok">OK</string>
     <string name="app_sync_admin_only">Only an admin device of this account can change live sync.</string>
     <string name="app_sync_sending">Sending…</string>

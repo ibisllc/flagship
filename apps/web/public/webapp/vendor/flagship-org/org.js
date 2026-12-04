@@ -8104,7 +8104,9 @@ var PQ_BINDING_ROLES = [
   "boot-key",
   "release-key",
   "org-seat-admin",
-  "org-seat-member"
+  "org-seat-member",
+  // `.com`'s CA signing key (caKeyPq.ts): its ML-DSA half, named by the ca-track holder's hybrid statement.
+  "ca-key"
 ];
 var PQ_BINDING_MAX_SKEW_MS = 5 * 60 * 1e3;
 var ED25519_SIG_LEN = 64;

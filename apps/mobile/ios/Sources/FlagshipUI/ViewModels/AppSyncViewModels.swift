@@ -31,7 +31,8 @@ public enum AppSyncCopy {
     public static let copying = String(localized: "Copying…")
     public static let off = String(localized: "Off")
 
-    public static let planRefused = String(localized: "Live sync is part of Pro (one app) and Pro Max (every app).")
+    public static let planRefused = String(localized: "Live sync for another app isn't part of this account's plan.")
+    public static let planUnknown = String(localized: "This server can't check this account's plan right now. Live sync for this app starts once it can.")
     public static let ownDatabase = String(localized: "This app keeps its data in the server's shared database. Give it its own database first.")
     /// Direct access has no failover: an app with a direct name forgoes sync and copies (`sync-direct-access`).
     public static let directAccess = String(localized: "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.")
@@ -40,7 +41,8 @@ public enum AppSyncCopy {
 
     /// The box's own English sentences for `blocked` (packages/server-daemon appSync), matched exactly and shown in
     /// the owner's language (webapp `BOX_BLOCKED`); anything else as the box wrote it.
-    static let boxPlanRefused = "Live sync is part of Pro (one app) and Pro Max (every app)."
+    static let boxPlanRefused = "Live sync for another app isn't part of this account's plan."
+    static let boxPlanUnknown = "This server can't check this account's plan right now. Live sync for this app starts once it can."
     static let boxOwnDatabase = "This app keeps its data in the server's shared database: give it its own database first."
     static let boxDirectAccess = "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers."
     static let boxWaitingCrown = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data."
@@ -48,6 +50,7 @@ public enum AppSyncCopy {
     public static func blockedMessage(_ blocked: String) -> String {
         switch blocked {
         case boxPlanRefused: return planRefused
+        case boxPlanUnknown: return planUnknown
         case boxOwnDatabase: return ownDatabase
         case boxDirectAccess: return directAccess
         case boxWaitingCrown: return waitingCrown

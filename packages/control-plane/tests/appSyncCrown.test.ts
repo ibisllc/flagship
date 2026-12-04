@@ -141,7 +141,7 @@ describe("POST /api/app-sync/crown â€” the plan's sync.apps right (0.5 runbook Â
     // The owner publishes Pro with two synced apps: the next request sees it.
     const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
     p.plans.pro["sync.apps"] = 2;
-    expect((await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops" }, w.now())).ok).toBe(true);
+    expect((await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops", maxAheadDays: 35 }, w.now())).ok).toBe(true);
     expect(body(await claim("alice--chat", 1)).granted).toBe(true);
   });
 });

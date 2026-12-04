@@ -1,0 +1,10 @@
+-- Rights policy revision 2 (owner, 2026-12-04): Business gets cluster backup like Pro Max (every server in server
+-- order). Published as a new revision on top of the 0176 seed, which stays as applied (docs/payments-privacy-and-rails.md
+-- "configurable feature rights"). An expansion only: no right goes down, so no notice is owed.
+--
+-- policy_json is the canonical JSON of @flagship/protocol RIGHTS_POLICY_REVISION_2; digest is rightsPolicyDigest over it.
+-- Re-runnable: inserts revision 2 only while revision 1 is the newest (a deployment that already published a revision 2
+-- by hand keeps it; the operator then publishes this change through POST /api/admin/rights-policy instead).
+INSERT INTO rights_policies (revision, policy_json, digest, activates_at, published_at, published_by, note, reactivates)
+  SELECT 2, '{"plans":{"business":{"cluster-backup.servers":"unlimited","egress.monthly-bytes-per-seat":107374182400,"org.directory-connectors":true,"sync.apps":"unlimited"},"free":{"access-lists.per-server":false,"ai.monthly-tokens":1000000,"cluster-backup.servers":0,"co-manager.shares":5,"custom-domains.count":0,"egress.monthly-bytes":26843545600,"outbound-proxy":false,"sync.apps":0,"vault.included-blocks":0,"voici.name-claims":10,"voici.names":5},"pro":{"access-lists.per-server":true,"ai.monthly-tokens":5000000,"cluster-backup.servers":3,"co-manager.shares":10,"custom-domains.count":1,"egress.monthly-bytes":268435456000,"outbound-proxy":true,"sync.apps":1,"vault.included-blocks":1,"voici.name-claims":100,"voici.names":25},"pro-max":{"access-lists.per-server":true,"ai.monthly-tokens":20000000,"cluster-backup.servers":"unlimited","co-manager.shares":25,"custom-domains.count":"unlimited","egress.monthly-bytes":536870912000,"outbound-proxy":true,"sync.apps":"unlimited","vault.included-blocks":4,"voici.name-claims":500,"voici.names":100}},"v":1}', 'e67d3688d7d4cb759830e92b60f9918d31c44325d51b13839baf458089559cb3', 0, 0, 'migration-0179', 'Business gets cluster backup on every server, like Pro Max', NULL
+  WHERE (SELECT MAX(revision) FROM rights_policies) = 1;

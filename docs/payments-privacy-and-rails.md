@@ -196,6 +196,37 @@ limits. Check existing paid-through time and voucher balances remain intact acro
 rotation and reclaim paths; maximum offline allowance; notice and grandfathering for reductions; and whether
 the owner accepts transferable blind Vault grants or wants a separately reviewed unlinkable credential.
 
+### Owner decisions, 2026-12-04: offline, reductions, Business cluster backup
+
+**Offline.** A box keeps paid features that are ALREADY RUNNING (live sync of an app that syncs, cluster backup to the
+holder it already has, a proxy in use, existing shares) on the last valid signed rights it holds until the account's
+paid-through + 7 days, even when the 27-hour document has expired and `.com` can't be reached. The document signs this
+end as `runningUntil` (`FEATURE_RIGHTS_RUNNING_AFTER_PAID_MS`; Free and a lapsed org: `runningUntil = expiresAt`; an
+operator comp with no end: the document's expiry + 7 days). Starting anything NEW (sync for another app, a new cluster
+holder, a new proxy, a new share or domain) still needs a fresh, unexpired document. Expiry is never Free, and no data
+is ever touched: past `runningUntil` a running sync is held back with "can't check the plan" (data and copies stay).
+Box: `RightsCheck.runningLimit/runningFlag/runningEnded` (`rightsCheck.ts`); verifier: `verifyFeatureRights(..., {
+allowRunning: true })` returns `fresh: false` for such a document.
+
+**Reductions.** Plans are bought month by month and a spend never puts a plan more than `maxAheadDays` (35,
+`paymentsConfig.ts`) ahead; wallet vouchers are plain currency, not bound to benefits. So no per-purchase revision
+tracking: a policy revision that lowers any right (a smaller finite limit, unlimited to finite, a flag off, a removed
+capability or plan) is published only if it activates at least the payments config's current `maxAheadDays` + 2 days
+after publication (`publishRightsPolicy`: 409 `reduction-too-soon` with `earliest`; exactly at the boundary is
+accepted). Every plan bought before the publication then ends before the reduction applies. Non-reducing revisions are
+unchanged (they may activate at once). From publication until activation the reduction is shown to the apps: the
+public `GET /api/rights/policy` carries `pendingChange` (`revision`, `publishedAt`, `activatesAt`, `reductions[]` of
+`{plan, id, from, to}`), and each feature-rights document carries an unsigned `pendingChange` for its own plan. Raising
+`maxAheadDays` in `PAYMENTS_CONFIG` (an environment secret, so there is no publish to refuse) can't bypass this: while
+a reduction is pending every spend's lead limit is `min(configured, (activatesAt − publishedAt) in days − 2)`
+(`effectiveMaxAheadDays`, applied once at the top of `handleVoucherRedeem` for personal, org and Vault spends), and a
+publish under a raised config needs the raised notice.
+
+**Business cluster backup.** Business gets cluster backup like Pro Max (every server in server order). Published as
+rights policy revision 2 by D1 **0179** (`RIGHTS_POLICY_REVISION_2`, digest `e67d3688…59cb3`), on top of the 0176
+seed, which is not edited. An org's box reads the ORG's signed rights for cluster backup and never falls back to the
+operating account's personal plan (`clusterBackup/source.ts` `orgBox`).
+
 ### Rights inventory — as enforced on `release/0.5`, 2026-12-04
 
 The seed for the policy catalog (§11 A of the 0.5 resume runbook). Every number is the one the code enforces today;
@@ -209,7 +240,7 @@ the ones `packages/protocol/src/featureRights.ts` declares.
 | `egress.monthly-bytes-per-seat` | limit, bytes a month per paid seat | org (pooled) | – | – | – | 100 GiB | `.com` `orgEgressBytesFor` (config `business.egressGbPerSeat`) | org Plan screen | throttled like Free |
 | `ai.monthly-tokens` | limit, tokens a month | account | 1,000,000 | 5,000,000 | 20,000,000 | – | `.com` `llmPromo.ts` `meterCheck("ai-tokens")` before a free-AI pass | counts only, no plan text | no new free-AI pass until the month resets (placeholder numbers, `meter.ts`) |
 | `sync.apps` | limit, apps with live sync on | account (cooperative, box) | 0 | 1 | unlimited | unlimited (every org box is treated as entitled) | box `appSync/service.ts` `planAllows` | sync switch refusal sentence | the switch is held back; data and the copy stay; an unknown plan never stops a running sync |
-| `cluster-backup.servers` | limit, the first N servers in server order | account (cooperative, box) | 0 | 3 | unlimited | 0 (org boxes read the personal account plan) | box `clusterBackup/source.ts` + `protocol/clusterBackup.ts` `clusterMembers` | Backups section state `needs-pro` / `outside-plan` | sending stops; copies already held stay with the holder |
+| `cluster-backup.servers` | limit, the first N servers in server order | account (cooperative, box) | 0 | 3 | unlimited | unlimited since revision 2 (0179; org boxes read the org's rights) | box `clusterBackup/source.ts` + `protocol/clusterBackup.ts` `clusterMembers` | Backups section state `needs-pro` / `outside-plan` | sending stops; copies already held stay with the holder |
 | `custom-domains.count` | limit, domains | account | 0 | 1 | unlimited | – | `.com` `customDomainEntitlement.ts` (`customDomain.ts`, verifier, redirections) | domain screens, refusal strings | a lapsed domain is parked for 30 days (`CUSTOM_DOMAIN_GRACE_MS`), then released |
 | `co-manager.shares` | limit, active shares (one person on one server) | account (`.com` + box) | 5 | 10 | 25 | – (the `enterprise` row, unlimited, is unreachable) | `.com` `serverShares.ts`, box `shares/coManagerCap.ts`, both `protocol/coManagerCap.ts` | refusal `co-manager-cap` with `plan` and `cap` | every existing share stays; none added until under the cap |
 | `access-lists.per-server` | flag | account (box) | off | on | on | – | box `accessScope.ts` `PlanCheck.state() === "pro"` | the per-server list option | a verified lapse merges every app into its lead server's list, with a push |
@@ -233,7 +264,7 @@ client yet. Every user-visible sentence goes through `i18n/<surface>/*.json` (ow
 
 | Route | Auth | Answer |
 |---|---|---|
-| `GET /api/rights/policy` | none | `{ revision, digest, activatesAt, policy: { v: 1, plans: { free, pro, "pro-max", business } } }`; 503 `rights-policy-unavailable`. Describe each plan from this (not from hard-coded text: Free's 25 GB is `plans.free["egress.monthly-bytes"]`). Unsigned: display only. |
+| `GET /api/rights/policy` | none | `{ revision, digest, activatesAt, policy: { v: 1, plans: { free, pro, "pro-max", business } }, pendingChange? }`; 503 `rights-policy-unavailable`. `pendingChange` (from a reduction's publication until it activates): `{ revision, publishedAt, activatesAt, reductions: [{ plan, id, from, to }] }` (`to` null = removed). Describe each plan from this (not from hard-coded text: Free's 25 GB is `plans.free["egress.monthly-bytes"]`). Unsigned: display only. |
 | `GET /api/users/<u>/feature-rights` | account read token (`authorization: Bearer`) | The signed `FeatureRights` document (featureRightsDocument.ts) with `audience` = the token's signer (`d:<deviceId>`, `irk`, `demo`). 503 `rights-issuer-unavailable` / `rights-policy-unavailable`; 401 as every read. |
 | `GET /api/orgs/<id>/feature-rights` | org read token | The org's document (`plan` `business` or `business-lapsed`, `org.seats`, audience `o:<seatId>` or `s:<box>`). |
 | `POST /api/vouchers/redeem` (account form) | none, or body `auth` | New body fields, all optional for old wallets: `op` (32 lowercase hex, random per spend, reused on retry), `quote` (`{ unitMs, maxPaidUntil }` for a plan, `{ blockGb, blockUnits }` for overage: the numbers the wallet showed), `auth` (an account read token, required when the spend converts the account's running plan to another plan). |
@@ -242,7 +273,11 @@ client yet. Every user-visible sentence goes through `i18n/<surface>/*.json` (ow
 **Showing rights.** Verify the document as the box does (`verifyFeatureRights`: CA lease chain, `caPq` statement under
 the pinned ca-track key, hybrid signature, subject, time; vectors `test-vectors/feature-rights`, `ca-key-pq`), then
 show `rights` (known capability ids only), `plan`, `paidThrough` and `graceUntil` ("paid until", "kept until" during the
-grace), and `expiresAt` only as freshness. Refresh after a spend, at app start and when an answer says a right was
+grace), and `expiresAt` only as freshness. `runningUntil` (signed) is the box's offline end for features already running;
+the apps don't need to show it. **Notice of a reduction:** when the document carries `pendingChange` (unsigned, display
+only: `{ revision, activatesAt, rights: [{ id, from, to }] }` for the document's own plan), show "On {date} your plan
+changes: {right}: {from} → {to}" (one line per right, values described as the plan cards are) until `activatesAt`; never
+use it for a decision. Refresh after a spend, at app start and when an answer says a right was
 refused. Offline: show the held document until `expiresAt`, then "can't check your plan right now"; never show Free
 for an unknown state. Unknown capability ids: ignore.
 
@@ -250,13 +285,17 @@ for an unknown state. Unknown capability ids: ignore.
 again), `over-spending-cap`, `conversion-needs-account` (switching plans needs this account's device), `op-mismatch`,
 `spend-busy` (try again), `voucher-key-exhausted` (existing), `rights-policy-unavailable`, `rights-issuer-unavailable`,
 `crown-issuer-unavailable`, `sync-plan-limit` (`limit`, `syncing`: "Live sync for another app isn't part of this
-plan"), `org-plan-right`. The box's sync refusal sentence ("Live sync is part of Pro (one app) and Pro Max (every
-app)") must become plan-neutral ("Live sync for another app isn't part of your plan") since the policy can change.
+plan"), `org-plan-right`, and for the operator tool only `reduction-too-soon` (`earliest`). The box's held-back
+sentences are plan-neutral since 2026-12-04 and already mapped in the three apps (webapp `BOX_BLOCKED`, iOS
+`AppSyncStrings.blockedMessage`, Android `AppSyncViewModel.blockedText`; shell v303): "Live sync for another app isn't
+part of this account's plan." and "This server can't check this account's plan right now. Live sync for this app
+starts once it can."
 
 **Strings needed** (all surfaces, 7 languages): plan cards from the policy ("{n} GB a month", "{n} apps with live
 sync" / "Every app", "{n} custom domains" / "Unlimited custom domains", "{n} people to share with", "{n} GB of Vault
 included"), "Paid until {date}", "Kept until {date}", "Checking your plan…", "Can't check your plan right now", the
-refusal sentences above, and "The price changed: {new}. Pay this instead?".
+refusal sentences above, and "The price changed: {new}. Pay this instead?", and the reduction notice "On {date} your plan changes" with one line per
+right.
 
 **Parity.** Rows to add: `feature-rights-display`, `voucher-spend-op` (op + quote + auth), `rights-refusals`. The
 Swift, Kotlin and webapp readers of `feature-rights` and `ca-key-pq` vectors are allowlisted until then

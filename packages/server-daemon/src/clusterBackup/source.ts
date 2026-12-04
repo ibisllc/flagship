@@ -84,6 +84,11 @@ export interface ClusterSourceOptions {
   /** The signed `cluster-backup.servers` right (the first N servers in server order); null while unknown, then the
    *  tier above decides as before. */
   clusterServers?: () => number | "unlimited" | null;
+  /** The same right for sending that is ALREADY running (to the holder it already has): the held document's until its
+   *  signed `runningUntil` (offline, owner 2026-12-04). A new holder needs `clusterServers`. */
+  clusterServersRunning?: () => number | "unlimited" | null;
+  /** An org's box: its rights are the org's (`clusterServers`), never the operating account's personal plan. */
+  orgBox?: boolean;
   refreshPlan?: () => Promise<unknown>;
   /** This box and the account's other live servers, in server order; null while `.com` hasn't answered yet. */
   servers: () => string[] | null;
@@ -222,22 +227,35 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
         await save();
         return (state = "off");
       }
-      let signed = opts.clusterServers?.() ?? null;
-      let p = opts.plan();
-      if (signed !== "unlimited" && (signed === null || signed === 0) && p !== "hobby" && p !== "maker" && opts.refreshPlan) {
+      // The org's box reads only the org's signed rights; a personal box falls back to the v1 tier while its signed
+      // rights are unknown (v1 fallback, removed at the rights cutover).
+      const planNow = (): PlanTier | "unknown" => (opts.orgBox ? "unknown" : opts.plan());
+      let fresh = opts.clusterServers?.() ?? null;
+      let p = planNow();
+      if (fresh !== "unlimited" && (fresh === null || fresh === 0) && p !== "hobby" && p !== "maker" && opts.refreshPlan) {
         await opts.refreshPlan().catch(() => {});
-        p = opts.plan();
-        signed = opts.clusterServers?.() ?? null;
+        p = planNow();
+        fresh = opts.clusterServers?.() ?? null;
       }
       if (p !== "unknown") s.lastTier = p;
-      const tier = p === "unknown" ? s.lastTier : p;
-      if (signed === 0 || (signed === null && tier !== "hobby" && tier !== "maker")) {
+      const tier = opts.orgBox ? null : p === "unknown" ? s.lastTier : p;
+      /** Who may take part now: the fresh right; for the holder already in use, the running one; else the v1 tier. */
+      const membersNow = (forHolder: string | null): string[] | "none" | null => {
+        const f = opts.clusterServers?.() ?? null;
+        const running = forHolder !== null && forHolder === s.holder;
+        const signed = f ?? (running ? (opts.clusterServersRunning?.() ?? null) : null);
+        if (signed === 0 || (signed === null && tier !== "hobby" && tier !== "maker")) return "none";
+        const servers = opts.servers();
+        if (!servers) return null;
+        return signed === null ? clusterMembers(servers, tier as string) : signed === "unlimited" ? [...servers] : servers.slice(0, signed);
+      };
+      const first = membersNow(s.holder);
+      if (first === "none") {
         await save();
         return (state = "needs-pro");
       }
-      const servers = opts.servers();
-      if (!servers) return state;
-      const members = signed === null ? clusterMembers(servers, tier as string) : signed === "unlimited" ? [...servers] : servers.slice(0, signed);
+      if (!first) return state;
+      const members = first;
       if (!members.includes(self)) {
         await save();
         return (state = "outside-plan");
@@ -249,6 +267,12 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
         return (state = "needs-another-server");
       }
       if (s.holder !== chosen) {
+        // A new holder is a new cluster peer: it needs a fresh signed answer, not only the running one.
+        const asNew = membersNow(chosen);
+        if (asNew === "none" || !asNew || !asNew.includes(chosen) || !asNew.includes(self)) {
+          await save();
+          return state;
+        }
         if (s.holder) {
           s.toRelease = [...new Set([...s.toRelease, s.holder])].filter((h) => h !== chosen);
           opts.note?.("server.cluster.moved", `This server's copy now goes to ${chosen}.`);
@@ -271,6 +295,12 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
       if (current || !due) {
         state = s.lastError && t - s.lastAttemptAt < DAY ? "failing" : "ok";
       } else {
+        // Recheck the signed rights right before sending (the document may have run out while the bundle was read).
+        const still = membersNow(chosen);
+        if (still === "none" || !still || !still.includes(self) || !still.includes(chosen)) {
+          await save();
+          return (state = still === "none" ? "needs-pro" : state);
+        }
         state = "sending";
         sending = b.archiveId;
         s.lastAttemptAt = t;

@@ -4659,6 +4659,8 @@
     <string name="app_sync_rule">O servidor que executa o app copia os dados dele para cada outro servidor que o tem. Se esse servidor cair, outro assume com os dados.</string>
     <string name="app_sync_from_app">Ativado pela definição do app</string>
     <string name="app_sync_plan">Parte do Pro (um app) e do Pro Max (todos os apps).</string>
+    <string name="app_sync_plan_refused">A sincronização ao vivo de outro app não está incluída no plano desta conta.</string>
+    <string name="app_sync_plan_unknown">Este servidor não consegue verificar o plano desta conta agora. A sincronização ao vivo deste app começa assim que for possível.</string>
     <string name="app_sync_ok">OK</string>
     <string name="app_sync_admin_only">Somente um dispositivo administrador desta conta pode alterar a sincronização ao vivo.</string>
     <string name="app_sync_sending">Enviando…</string>

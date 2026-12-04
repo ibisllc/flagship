@@ -19105,6 +19105,14 @@
     "en": "Part of Pro (one app) and Pro Max (every app).",
     "ctx": "AppSyncSection.kt plan line and the server's 402 refusal"
   },
+  "app_sync_plan_refused": {
+    "en": "Live sync for another app isn't part of this account's plan.",
+    "ctx": "AppSyncViewModel.kt the box's held-back sentence: the plan has no room for another app"
+  },
+  "app_sync_plan_unknown": {
+    "en": "This server can't check this account's plan right now. Live sync for this app starts once it can.",
+    "ctx": "AppSyncViewModel.kt the box's held-back sentence: the plan can't be checked now"
+  },
   "app_sync_ok": {
     "en": "OK",
     "ctx": "AppSyncSection.kt dismiss a message"

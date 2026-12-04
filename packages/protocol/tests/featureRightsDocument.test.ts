@@ -47,6 +47,12 @@ describe("the signed feature-rights document (flagship/feature-rights/v1)", () =
   it.each(V.refused as Array<{ why: string; doc: unknown; expect: any; now?: number; reason: string }>)("refuses $why", (r) => {
     expect(verifyFeatureRights(r.doc, { ...r.expect, ...base, now: r.now ?? V.now })).toEqual({ ok: false, reason: r.reason });
   });
+  it.each(V.running as Array<{ why: string; doc: unknown; expect: any; now: number; fresh: boolean }>)("running: $why", (r) => {
+    const v = verifyFeatureRights(r.doc, { ...r.expect, ...base, now: r.now });
+    expect(v.ok && v.value.fresh).toBe(r.fresh);
+    expect(v.ok).toBe(true);
+    if (!r.fresh) expect(verifyFeatureRights(r.doc, { ...r.expect, allowRunning: false, ...base, now: r.now })).toEqual({ ok: false, reason: "rights-expired" });
+  });
   it.each(V.updates as Array<{ why: string; held: any; next: any; refusal: string | null }>)("update rule: $why", (u) => {
     expect(rightsUpdateRefusal(u.held, u.next)).toBe(u.refusal);
   });

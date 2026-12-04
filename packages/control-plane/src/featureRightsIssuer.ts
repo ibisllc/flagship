@@ -8,12 +8,15 @@
 // never a classical document.
 
 import {
+  FEATURE_RIGHTS_RUNNING_AFTER_PAID_MS,
   FEATURE_RIGHTS_TTL_MS,
   caHybridSecret,
   rightsPlanOfTier,
   signFeatureRights,
   type CaHybridSigner,
   type FeatureRightsDocument,
+  type FeatureRightsPendingChange,
+  type RightsPlan,
   type PaymentsConfig,
   type Rights,
   type RightsPlanLabel,
@@ -22,7 +25,7 @@ import type { OrgStorage, RightsPolicyStorage, TierStorage, UsernameStorage } fr
 import { ed } from "@flagship/protocol";
 import { PLAN_GRACE_MS } from "./meter.js";
 import { orgPlanOf } from "./orgPlan.js";
-import { activeRightsPolicy, resolvePlanRights } from "./rightsPolicy.js";
+import { activeRightsPolicy, pendingRightsReduction, resolvePlanRights } from "./rightsPolicy.js";
 import type { HandlerResponseWithHeaders } from "./types.js";
 
 /** The CA's hybrid signer (`CaHybridSigner` in @flagship/protocol). */
@@ -53,6 +56,24 @@ export function caHybridFromEnv(env: { FLAGSHIP_CA_PRIV_HEX?: string; FLAGSHIP_C
   const caPq = caKeys.find((k) => (k as { caEd25519PubHex?: unknown } | null)?.caEd25519PubHex === pub) as CaHybridSigner["caPq"] | undefined;
   if (!caPq || caPq.binding?.ed25519PubHex !== pub) return null;
   return { edSeed, mldsaSeed, caPq };
+}
+
+/** The pending reduction of `plan`'s rights (unsigned, display only), from its publication until it activates. */
+async function pendingFor(store: RightsPolicyStorage, plan: RightsPlan, now: number): Promise<FeatureRightsPendingChange | null> {
+  const p = await pendingRightsReduction(store, now).catch(() => null);
+  const mine = p?.reductions.filter((r) => r.plan === plan) ?? [];
+  if (!p || mine.length === 0) return null;
+  return { revision: p.revision, activatesAt: p.activatesAt, rights: mine.map((r) => ({ id: r.id, from: r.from, to: r.to })) };
+}
+
+/**
+ * Offline, features already running keep these rights until paid-through + 7 days (owner, 2026-12-04); a paid tier
+ * with no end (an operator's comp) gets 7 days past the document; Free and a lapsed org get nothing past expiry.
+ */
+function runningUntilOf(paid: boolean, paidThrough: number, expiresAt: number): number {
+  if (!paid) return expiresAt;
+  const base = paidThrough > 0 ? paidThrough : expiresAt;
+  return Math.max(expiresAt, base + FEATURE_RIGHTS_RUNNING_AFTER_PAID_MS);
 }
 
 const NO_STORE = { "cache-control": "private, no-store" };
@@ -100,6 +121,7 @@ export async function handlePersonalFeatureRights(deps: PersonalRightsDeps, rawU
   const rights = resolvePlanRights(policy.active.policy, plan);
   // A tier without an end (an admin comp) has no grace to cap at.
   const cap = eff.graceUntil > 0 ? eff.graceUntil : Number.MAX_SAFE_INTEGER;
+  const expiresAt = Math.min(now + FEATURE_RIGHTS_TTL_MS, cap);
   const doc = signFeatureRights(
     {
       subjectKind: "account",
@@ -113,12 +135,14 @@ export async function handlePersonalFeatureRights(deps: PersonalRightsDeps, rawU
       paidThrough: eff.paidThrough,
       graceUntil: eff.graceUntil,
       issuedAt: now,
-      expiresAt: Math.min(now + FEATURE_RIGHTS_TTL_MS, cap),
+      expiresAt,
+      runningUntil: runningUntilOf(plan !== "free", eff.paidThrough, expiresAt),
       rights: rights as Record<string, number | string | boolean>,
     },
     deps.ca,
   );
-  return { status: 200, body: doc, headers: NO_STORE };
+  const pending = await pendingFor(deps.rights, plan, now);
+  return { status: 200, body: pending ? { ...doc, pendingChange: pending } : doc, headers: NO_STORE };
 }
 
 export interface OrgRightsDeps {
@@ -148,6 +172,7 @@ export async function handleOrgFeatureRights(deps: OrgRightsDeps, orgId: string,
   const graceUntil = lapsed ? 0 : st.status === "paid" ? st.paidUntil + deps.payments.graceHours * 3_600_000 : st.trialEndsAt;
   const plan: RightsPlanLabel = lapsed ? "business-lapsed" : "business";
   const keyEpoch = (await deps.orgs.listObjects(orgId, "authority")).length;
+  const expiresAt = Math.min(now + FEATURE_RIGHTS_TTL_MS, graceUntil > now ? graceUntil : now + FEATURE_RIGHTS_TTL_MS);
   const doc = signFeatureRights(
     {
       subjectKind: "org",
@@ -161,10 +186,12 @@ export async function handleOrgFeatureRights(deps: OrgRightsDeps, orgId: string,
       paidThrough,
       graceUntil: Math.max(graceUntil, paidThrough),
       issuedAt: now,
-      expiresAt: Math.min(now + FEATURE_RIGHTS_TTL_MS, graceUntil > now ? graceUntil : now + FEATURE_RIGHTS_TTL_MS),
+      expiresAt,
+      runningUntil: runningUntilOf(!lapsed, paidThrough, expiresAt),
       rights: rights as Record<string, number | string | boolean>,
     },
     deps.ca,
   );
-  return { status: 200, body: doc, headers: NO_STORE };
+  const pending = lapsed ? null : await pendingFor(deps.rights, "business", now);
+  return { status: 200, body: pending ? { ...doc, pendingChange: pending } : doc, headers: NO_STORE };
 }

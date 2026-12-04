@@ -4,7 +4,7 @@
  * with the CA's hybrid key (caKeyPq.ts): Ed25519 + ML-DSA-65, no classical-only form. Free is signed too.
  *
  *   flagship/feature-rights/v1|<subjectKind>|<subjectId>|<incarnation>|<keyEpoch>|<audience>|<plan>
- *     |<policyRevision>|<policyDigest>|<paidThrough>|<graceUntil>|<issuedAt>|<expiresAt>|<rights>
+ *     |<policyRevision>|<policyDigest>|<paidThrough>|<graceUntil>|<issuedAt>|<expiresAt>|<runningUntil>|<rights>
  *
  * - subjectKind `account` | `org`; subjectId the username (account) or org id; `incarnation` what a rename keeps and
  *   a reclaim of the name changes (the account's `claimedAt`; an org's `createdAt`), so a reclaimed name never
@@ -15,6 +15,9 @@
  * - `paidThrough` the end of paid time (0 for Free); `graceUntil` = paidThrough + the grace (0 for Free): the one
  *   effective-plan rule. A paid document never outlives its grace (`expiresAt <= graceUntil`), so after the grace
  *   the box must fetch a fresh one (Free); offline it holds none and treats paid rights as unknown.
+ * - `runningUntil` (owner, 2026-12-04): offline, a holder keeps paid features ALREADY RUNNING on these rights until
+ *   then, after `expiresAt`, while `.com` can't be reached: paidThrough + 7 days for a paid plan, `expiresAt` for Free
+ *   or a lapsed org. Starting anything new still needs an unexpired document. Never a downgrade, never data touched.
  * - `rights`: `id=value` pairs sorted by id, joined by `;`; a value is a decimal limit, `unlimited`, `true` or
  *   `false`. Unknown ids are signed and carried but grant nothing (an older verifier ignores them).
  *
@@ -32,6 +35,8 @@ export const FEATURE_RIGHTS_KIND = "FeatureRights" as const;
 export const FEATURE_RIGHTS_TTL_MS = 26 * 60 * 60_000;
 export const FEATURE_RIGHTS_MAX_TTL_MS = 27 * 60 * 60_000;
 export const FEATURE_RIGHTS_CLOCK_SKEW_MS = 60_000;
+/** How long past paid-through a paid plan's running features outlast an expired document offline (owner, 2026-12-04). */
+export const FEATURE_RIGHTS_RUNNING_AFTER_PAID_MS = 7 * 86_400_000;
 
 export type RightsSubjectKind = "account" | "org";
 export type RightsPlanLabel = "free" | "pro" | "pro-max" | "business" | "business-lapsed";
@@ -49,6 +54,8 @@ export interface FeatureRightsBody {
   graceUntil: number;
   issuedAt: number;
   expiresAt: number;
+  /** Until when features already running may keep running on these rights after `expiresAt` (offline). */
+  runningUntil: number;
   /** Raw values by id, known and unknown alike (all are signed). */
   rights: Record<string, string | number | boolean>;
 }
@@ -60,6 +67,17 @@ export interface FeatureRightsDocument extends FeatureRightsBody {
   signature: string;
   /** The CA's hybrid key and the ca-track holder's statement for it. */
   caPq: CaKeyPqWire;
+  /**
+   * NOT signed, display only: a published reduction of this plan's rights still waiting for its activation
+   * (rightsPolicy.ts pendingRightsReduction), so the apps can give notice. Never used for a decision.
+   */
+  pendingChange?: FeatureRightsPendingChange;
+}
+
+export interface FeatureRightsPendingChange {
+  revision: number;
+  activatesAt: number;
+  rights: Array<{ id: string; from: string | number | boolean; to: string | number | boolean | null }>;
 }
 
 const ACCOUNT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -107,12 +125,14 @@ export function canonicalFeatureRights(b: FeatureRightsBody): Bytes {
     ["graceUntil", b.graceUntil],
     ["issuedAt", b.issuedAt],
     ["expiresAt", b.expiresAt],
+    ["runningUntil", b.runningUntil],
   ] as const) {
     if (!isNat(v)) throw new Error(`${TAG_FEATURE_RIGHTS}: bad ${k}`);
   }
   if (b.policyRevision < 1) throw new Error(`${TAG_FEATURE_RIGHTS}: bad policyRevision`);
   if (b.expiresAt <= b.issuedAt || b.expiresAt - b.issuedAt > FEATURE_RIGHTS_MAX_TTL_MS) throw new Error(`${TAG_FEATURE_RIGHTS}: bad validity`);
   if (b.graceUntil < b.paidThrough) throw new Error(`${TAG_FEATURE_RIGHTS}: grace before paid end`);
+  if (b.runningUntil < b.expiresAt) throw new Error(`${TAG_FEATURE_RIGHTS}: runningUntil before expiry`);
   return new TextEncoder().encode(
     [
       TAG_FEATURE_RIGHTS,
@@ -128,6 +148,7 @@ export function canonicalFeatureRights(b: FeatureRightsBody): Bytes {
       b.graceUntil,
       b.issuedAt,
       b.expiresAt,
+      b.runningUntil,
       canonicalRights(b.rights),
     ].join("|"),
   );
@@ -136,7 +157,23 @@ export function canonicalFeatureRights(b: FeatureRightsBody): Bytes {
 /** `.com`'s issue: the CA's two seeds sign; `caPq` is the CA key's material that travels with it. */
 export function signFeatureRights(b: FeatureRightsBody, ca: CaHybridSigner, opts: { deterministic?: boolean } = {}): FeatureRightsDocument {
   const sig = signAsCaHybrid(ca.edSeed, ca.mldsaSeed, TAG_FEATURE_RIGHTS, canonicalFeatureRights(b), opts);
-  return { kind: FEATURE_RIGHTS_KIND, version: 1, ...b, rights: { ...b.rights }, suite: "hybrid-ed25519-mldsa65/v1", signature: sig, caPq: ca.caPq };
+  const body: FeatureRightsBody = {
+    subjectKind: b.subjectKind,
+    subjectId: b.subjectId,
+    incarnation: b.incarnation,
+    keyEpoch: b.keyEpoch,
+    audience: b.audience,
+    plan: b.plan,
+    policyRevision: b.policyRevision,
+    policyDigest: b.policyDigest,
+    paidThrough: b.paidThrough,
+    graceUntil: b.graceUntil,
+    issuedAt: b.issuedAt,
+    expiresAt: b.expiresAt,
+    runningUntil: b.runningUntil,
+    rights: { ...b.rights },
+  };
+  return { kind: FEATURE_RIGHTS_KIND, version: 1, ...body, suite: "hybrid-ed25519-mldsa65/v1", signature: sig, caPq: ca.caPq };
 }
 
 export type FeatureRightsRefusal =
@@ -151,6 +188,8 @@ export type FeatureRightsRefusal =
 
 export interface VerifiedFeatureRights {
   doc: FeatureRightsDocument;
+  /** False when accepted past `expiresAt` under `allowRunning` (only running features may use it). */
+  fresh: boolean;
   /** Only the capabilities this verifier knows, with well-typed values. */
   rights: Rights;
 }
@@ -164,6 +203,8 @@ export interface FeatureRightsExpectation {
   authorizedCaKeys: readonly string[];
   holderBindings: readonly unknown[];
   pin?: CaLeasePqPin;
+  /** Accept an expired document until its `runningUntil` (then `fresh: false`): for features already running. */
+  allowRunning?: boolean;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -186,7 +227,8 @@ export function verifyFeatureRights(raw: unknown, expect: FeatureRightsExpectati
   if (d.subjectKind !== expect.subjectKind || d.subjectId !== expect.subjectId) return { ok: false, reason: "rights-subject" };
   if (expect.audience !== undefined && d.audience !== expect.audience) return { ok: false, reason: "rights-audience" };
   if (d.issuedAt > expect.now + FEATURE_RIGHTS_CLOCK_SKEW_MS) return { ok: false, reason: "rights-not-yet-valid" };
-  if (expect.now >= d.expiresAt) return { ok: false, reason: "rights-expired" };
+  const fresh = expect.now < d.expiresAt;
+  if (!fresh && !(expect.allowRunning && expect.now < d.runningUntil)) return { ok: false, reason: "rights-expired" };
   const sig = verifyCaHybridArtifact({
     message: msg,
     purpose: TAG_FEATURE_RIGHTS,
@@ -202,7 +244,7 @@ export function verifyFeatureRights(raw: unknown, expect: FeatureRightsExpectati
   for (const [id, v] of Object.entries(d.rights)) {
     if (isCapabilityId(id) && isRightValue(id as CapabilityId, v)) rights[id as CapabilityId] = v as RightValue;
   }
-  return { ok: true, value: { doc: d, rights } };
+  return { ok: true, value: { doc: d, fresh, rights } };
 }
 
 /** What a holder keeps to refuse a rollback: the newest document it accepted. */

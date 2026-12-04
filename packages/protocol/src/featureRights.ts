@@ -135,6 +135,60 @@ export const SEED_RIGHTS_POLICY: RightsPolicy = {
   },
 };
 
+/**
+ * Revision 2 (owner, 2026-12-04): Business gets cluster backup like Pro Max (every server). Published by migration
+ * 0179 as a new revision; revision 1 (the seed) stays as it was applied. An expansion only, so it needs no notice.
+ */
+export const RIGHTS_POLICY_REVISION_2: RightsPolicy = {
+  v: 1,
+  plans: {
+    ...SEED_RIGHTS_POLICY.plans,
+    business: { ...SEED_RIGHTS_POLICY.plans.business, "cluster-backup.servers": "unlimited" },
+  },
+};
+
+/** The policy the migrations leave active (tests and the vectors start from it). */
+export const CURRENT_RIGHTS_POLICY: RightsPolicy = RIGHTS_POLICY_REVISION_2;
+
+/** A limit's order: unlimited above every number. */
+function limitRank(v: RightValue | undefined): number {
+  if (v === "unlimited") return Number.POSITIVE_INFINITY;
+  if (v === true) return 1;
+  if (v === false || v === undefined) return 0;
+  return v;
+}
+
+export interface RightReduction {
+  plan: RightsPlan;
+  id: CapabilityId;
+  from: RightValue;
+  /** Null when the capability is gone from the plan. */
+  to: RightValue | null;
+}
+
+/**
+ * Every right `next` lowers against `prev`, per plan: a smaller finite limit, unlimited to finite, a flag turned off,
+ * or a capability or plan removed. Empty when `next` only keeps or raises. A reduction must be announced: it may
+ * activate no sooner than the payments config's `maxAheadDays` + 2 days after publication (rightsPolicy.ts).
+ */
+export function rightsReductionDetails(prev: RightsPolicy, next: RightsPolicy): RightReduction[] {
+  const out: RightReduction[] = [];
+  for (const plan of (Object.keys(prev.plans) as RightsPlan[]).sort()) {
+    const a = prev.plans[plan];
+    const b = (next.plans as Partial<Record<RightsPlan, Rights>>)[plan];
+    for (const id of (Object.keys(a) as CapabilityId[]).sort()) {
+      const has = !!b && Object.prototype.hasOwnProperty.call(b, id);
+      if (!has || limitRank(b![id]) < limitRank(a[id])) out.push({ plan, id, from: a[id] as RightValue, to: has ? (b![id] as RightValue) : null });
+    }
+  }
+  return out;
+}
+
+/** The lowered rights as `<plan>/<capability>`, sorted. */
+export function rightsReductions(prev: RightsPolicy, next: RightsPolicy): string[] {
+  return rightsReductionDetails(prev, next).map((r) => `${r.plan}/${r.id}`).sort();
+}
+
 export function isLimitValue(v: unknown): v is LimitValue {
   return v === "unlimited" || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
 }

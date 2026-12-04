@@ -485,6 +485,21 @@ describe("the outbound proxy store and endpoint", () => {
     expect(plan.refreshes).toBe(before + 1);
   });
 
+  it("rechecks the signed rights right before applying (a refresh during the probe said Free)", async () => {
+    const plan: { current: "pro" | "free" | "unknown" } = { current: "pro" };
+    const e = endpoint(null, NOW, plan);
+    e.net.probe = async () => {
+      plan.current = "free";
+      return null;
+    };
+    const p = order();
+    const r = await e.post({ proxy: p, signature: signBoxProxy(p, irk) });
+    expect(r?.status).toBe(403);
+    expect(JSON.parse(String(r?.body)).code).toBe("pro-required");
+    expect(e.activated).toEqual([]);
+    expect(e.store.current()).toBeNull();
+  });
+
   it("keeps the old setting when the new proxy fails its test", async () => {
     const e = endpoint("Can't reach the proxy.");
     const p = order();

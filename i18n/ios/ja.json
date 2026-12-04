@@ -4396,6 +4396,8 @@
   "Live copy": "ライブコピー",
   "A new device was added to your account with your key file or recovery.": "キーファイルまたはクラウドリカバリーを使って、新しいデバイスがアカウントに追加されました。",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "ライブ同期は Pro（アプリ1つ）と Pro Max（すべてのアプリ）に含まれます。",
+  "Live sync for another app isn't part of this account's plan.": "別のアプリのライブ同期は、このアカウントのプランに含まれていません。",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "このサーバーは現在、このアカウントのプランを確認できません。確認でき次第、このアプリのライブ同期が始まります。",
   "This app keeps its data in the server's shared database. Give it its own database first.": "このアプリはサーバーの共有データベースにデータを保存しています。先に専用のデータベースを用意してください。",
   "A new device was added with your key file or recovery": "キーファイルまたはクラウドリカバリーで新しいデバイスが追加されました",
   "Domain saved. Flagship checks its records and tells you when it works.": "ドメインを保存しました。Flagship がレコードを確認し、使えるようになったらお知らせします。",

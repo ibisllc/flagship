@@ -4885,9 +4885,20 @@ async function wireRuntimeSurfaces(deps: {
       network: "flagship-apps",
       gateway: () => sandboxGateway("flagship-apps"),
       portFor: (k) => runtime.appRuntimes.ports.portFor(k),
-      tier: () => (cfg.orgId ? "business" : (accountPlanRef.current?.tier() ?? null)),
-      // The signed `sync.apps` right (rightsCheck.ts); unknown until the first document verifies.
+      // v1 fallback while the signed rights are unknown (removed at the rights cutover): an unknown v1 plan is null.
+      tier: () => {
+        if (cfg.orgId) return "business";
+        const p = accountPlanRef.current;
+        return !p || p.state() === "unknown" ? null : p.tier();
+      },
+      // The signed `sync.apps` right (rightsCheck.ts): fresh to turn sync on, held until runningUntil to keep it on.
       syncApps: () => featureRightsRef.current?.limit("sync.apps") ?? null,
+      syncAppsRunning: () => {
+        const r = featureRightsRef.current;
+        if (!r) return null;
+        const v = r.runningLimit("sync.apps");
+        return v === null && r.runningEnded() ? "ended" : v;
+      },
       refreshPlan: async () => {
         await featureRightsRef.current?.refreshSoon(60_000);
         if (!cfg.orgId) await accountPlanRef.current?.refreshSoon(60_000);
@@ -5229,9 +5240,13 @@ async function wireRuntimeSurfaces(deps: {
       },
       // The signed `cluster-backup.servers` right (the first N servers in server order) when known.
       clusterServers: () => featureRightsRef.current?.limit("cluster-backup.servers") ?? null,
+      // Sending already under way keeps the held rights until their runningUntil (offline, owner 2026-12-04).
+      clusterServersRunning: () => featureRightsRef.current?.runningLimit("cluster-backup.servers") ?? null,
+      // An org's box reads the org's rights (Business), never the operating account's personal plan.
+      orgBox: Boolean(cfg?.orgId),
       refreshPlan: async () => {
         await featureRightsRef.current?.refreshSoon(60_000);
-        await accountPlanRef.current?.refreshSoon(60_000);
+        if (!cfg?.orgId) await accountPlanRef.current?.refreshSoon(60_000);
       },
       servers: () => clusterPeersRef.current?.allInOrder() ?? null,
       newestBundle: () => serverArchiveService.newestSavedBundle(),

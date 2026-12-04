@@ -19,7 +19,7 @@ describe("rights gates at .com", () => {
     const rights = seed();
     const tiers = new InMemoryTierStorage();
     expect(await customDomainAllowance(tiers, "alice", NOW, rights)).toEqual({ tier: "free", limit: 0 });
-    await publishRightsPolicy(rights, { prevRevision: 1, policy: changed((p) => (p.plans.free["custom-domains.count"] = 1)), publishedBy: "ops" }, NOW);
+    await publishRightsPolicy(rights, { prevRevision: 1, policy: changed((p) => (p.plans.free["custom-domains.count"] = 1)), publishedBy: "ops", maxAheadDays: 35 }, NOW);
     expect(await customDomainAllowance(tiers, "alice", NOW, rights)).toEqual({ tier: "free", limit: 1 });
     await tiers.put({ username: "alice", tier: "maker", currentPeriodEnd: NOW + 86_400_000, updatedAt: 1 });
     expect((await customDomainAllowance(tiers, "alice", NOW, rights)).limit).toBe(Number.POSITIVE_INFINITY);
@@ -39,7 +39,7 @@ describe("rights gates at .com", () => {
   it("voi.ci names: the page shows the policy's limit and budget", async () => {
     const rights = seed();
     const tiers = new InMemoryTierStorage();
-    await publishRightsPolicy(rights, { prevRevision: 1, policy: changed((p) => { p.plans.free["voici.names"] = 7; p.plans.free["voici.name-claims"] = 12; }), publishedBy: "ops" }, NOW);
+    await publishRightsPolicy(rights, { prevRevision: 1, policy: changed((p) => { p.plans.free["voici.names"] = 7; p.plans.free["voici.name-claims"] = 12; }), publishedBy: "ops", maxAheadDays: 35 }, NOW);
     const names = { getLiveByService: async () => null, countLive: async () => 0, claimsForUser: async () => [], changesForService: async () => [], lastChangeForService: async () => null, listChangesForService: async () => [] };
     const st = await voiciLinkState({ voiciNames: names as never, tiers, rights, now: () => NOW }, "alice", "alice--notes").catch((e) => e);
     if (st instanceof Error) throw st;

@@ -4295,6 +4295,8 @@
   "Only the owner's devices can change this.": "Seuls les appareils du propriétaire peuvent modifier ceci.",
   "Only an admin device can change this.": "Seul un appareil administrateur peut modifier ceci.",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "La synchronisation en direct est incluse dans Pro (une app) et Pro Max (toutes les apps).",
+  "Live sync for another app isn't part of this account's plan.": "La synchronisation en direct d’une autre app n’est pas incluse dans le forfait de ce compte.",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "Ce serveur ne peut pas vérifier le forfait de ce compte pour le moment. La synchronisation en direct de cette app démarrera dès qu’il le pourra.",
   "This app keeps its data in the server's shared database. Give it its own database first.": "Cette app garde ses données dans la base de données partagée du serveur. Donnez-lui d’abord sa propre base de données.",
   "This server needs an update for live sync.": "Ce serveur doit être mis à jour pour la synchronisation en direct.",
   "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.": "Une copie en direct reproduit chaque modification, erreurs comprises. Ce sont les sauvegardes qui vous protègent d’une mauvaise modification.",

@@ -4658,6 +4658,8 @@
     <string name="app_sync_rule">アプリを実行しているサーバーが、そのアプリがあるほかのすべてのサーバーにデータをコピーします。そのサーバーが停止すると、別のサーバーがデータごと引き継ぎます。</string>
     <string name="app_sync_from_app">アプリの定義でオンになっています</string>
     <string name="app_sync_plan">Pro(アプリ 1 つ)と Pro Max(すべてのアプリ)に含まれます。</string>
+    <string name="app_sync_plan_refused">別のアプリのライブ同期は、このアカウントのプランに含まれていません。</string>
+    <string name="app_sync_plan_unknown">このサーバーは現在、このアカウントのプランを確認できません。確認でき次第、このアプリのライブ同期が始まります。</string>
     <string name="app_sync_ok">OK</string>
     <string name="app_sync_admin_only">このアカウントの管理者デバイスだけがライブ同期を変更できます。</string>
     <string name="app_sync_sending">送信中…</string>

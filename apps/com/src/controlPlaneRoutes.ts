@@ -4235,7 +4235,7 @@ export async function tryControlPlane(
     const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
     if (auth) return finishPlain(auth);
     const rp = new D1RightsPolicyStorage(env.DB);
-    return finish(method === "GET" ? await handleRightsPolicyAdminRead(rp, Date.now()) : await handleRightsPolicyPublish(rp, await readJson(request), Date.now()));
+    return finish(method === "GET" ? await handleRightsPolicyAdminRead(rp, Date.now()) : await handleRightsPolicyPublish(rp, await readJson(request), Date.now(), paymentsConfigFromEnv(env.PAYMENTS_CONFIG).maxAheadDays));
   }
   if (method === "GET" && ROUTE_RE.RIGHTS_POLICY_PUBLIC.test(path)) {
     return finish(await handleRightsPolicyPublic(new D1RightsPolicyStorage(env.DB), Date.now()));

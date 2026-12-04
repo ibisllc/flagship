@@ -4295,6 +4295,8 @@
   "Only the owner's devices can change this.": "これを変更できるのはオーナーのデバイスだけです。",
   "Only an admin device can change this.": "これを変更できるのは管理者デバイスだけです。",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "ライブ同期は Pro（アプリ1つ）と Pro Max（すべてのアプリ）に含まれます。",
+  "Live sync for another app isn't part of this account's plan.": "別のアプリのライブ同期は、このアカウントのプランに含まれていません。",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "このサーバーは現在、このアカウントのプランを確認できません。確認でき次第、このアプリのライブ同期が始まります。",
   "This app keeps its data in the server's shared database. Give it its own database first.": "このアプリはサーバーの共有データベースにデータを保存しています。先に専用のデータベースを用意してください。",
   "This server needs an update for live sync.": "このサーバーでライブ同期を使うには更新が必要です。",
   "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.": "ライブコピーは誤りも含めてすべての変更を反映します。誤った変更から守るのはバックアップです。",

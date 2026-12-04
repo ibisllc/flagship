@@ -4570,6 +4570,8 @@
   "app_sync_rule": "439d45262b6b",
   "app_sync_from_app": "4a3e3c5929ab",
   "app_sync_plan": "8a66e69adf85",
+  "app_sync_plan_refused": "aba44b0a54d5",
+  "app_sync_plan_unknown": "75c5ecfe036b",
   "app_sync_ok": "98c4922bb641",
   "app_sync_admin_only": "0795e1fccf77",
   "app_sync_sending": "bb2e3496f3e0",

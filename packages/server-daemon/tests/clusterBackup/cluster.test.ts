@@ -60,8 +60,23 @@ async function world(): Promise<World> {
   return { holders, live, t, notes };
 }
 
-function source(w: World, self: string, b: () => SavedBundle | null, opts: { enabled?: () => boolean; plan?: () => PlanTier | "unknown"; refreshPlan?: () => Promise<unknown> } = {}) {
+function source(
+  w: World,
+  self: string,
+  b: () => SavedBundle | null,
+  opts: {
+    enabled?: () => boolean;
+    plan?: () => PlanTier | "unknown";
+    refreshPlan?: () => Promise<unknown>;
+    clusterServers?: () => number | "unlimited" | null;
+    clusterServersRunning?: () => number | "unlimited" | null;
+    orgBox?: boolean;
+  } = {},
+) {
   return buildClusterSource({
+    ...(opts.clusterServers ? { clusterServers: opts.clusterServers } : {}),
+    ...(opts.clusterServersRunning ? { clusterServersRunning: opts.clusterServersRunning } : {}),
+    ...(opts.orgBox ? { orgBox: true } : {}),
     statePath: join(dirs[0]!, `${self}-source.json`),
     self,
     enabled: opts.enabled ?? (() => true),
@@ -158,6 +173,55 @@ describe("cluster backup", () => {
     // Plan unknown keeps the last verified answer.
     tier = "unknown";
     expect(await s0.tick()).toBe("ok");
+  });
+
+  it("an org's box reads only the org's signed rights, never the personal plan (Business: every server)", async () => {
+    const w = await world();
+    let org: number | "unlimited" | null = null;
+    const s3 = source(w, servers[3]!, () => bundle(10), { plan: () => "maker", orgBox: true, clusterServers: () => org });
+    // The personal Pro Max plan doesn't count on an org box; unknown org rights wait.
+    expect(await s3.tick()).toBe("needs-pro");
+    org = "unlimited";
+    expect(await s3.tick()).toBe("ok");
+  });
+
+  it("offline (owner, 2026-12-04): sending to the holder it has keeps going on the running rights; a new holder needs fresh ones", async () => {
+    const w = await world();
+    let fresh: number | "unlimited" | null = "unlimited";
+    let running: number | "unlimited" | null = "unlimited";
+    let cur = bundle(10);
+    const s0 = source(w, servers[0]!, () => cur, { plan: () => "unknown", clusterServers: () => fresh, clusterServersRunning: () => running });
+    expect(await s0.tick()).toBe("ok");
+    const first = (await s0.status()).holder!;
+    fresh = null;
+    cur = bundle(11);
+    w.t.now += 8 * DAY;
+    expect(await s0.tick()).toBe("ok");
+    expect((await s0.status()).sentArchiveId).toBe(cur.archiveId);
+    // The holder goes away: moving to another one is a new peer and waits for a fresh document.
+    w.live.delete(first);
+    w.t.now += 8 * DAY;
+    await s0.tick();
+    expect((await s0.status()).holder).toBe(first);
+    fresh = "unlimited";
+    await s0.tick();
+    expect((await s0.status()).holder).not.toBe(first);
+    // Past runningUntil (no fresh, no running): nothing more is sent, the copies stay with their holder.
+    fresh = null;
+    running = null;
+    expect(await s0.tick()).toBe("needs-pro");
+  });
+
+  it("rechecks the signed rights right before a send", async () => {
+    const w = await world();
+    let fresh: number | "unlimited" | null = "unlimited";
+    const s0 = source(w, servers[0]!, () => {
+      // The document runs out while the newest bundle is read.
+      fresh = 0;
+      return bundle(12);
+    }, { plan: () => "unknown", clusterServers: () => fresh });
+    expect(await s0.tick()).toBe("needs-pro");
+    expect((await s0.status()).sentArchiveId).toBeNull();
   });
 
   it("refreshes a stale Free plan before attempting a cluster backup", async () => {

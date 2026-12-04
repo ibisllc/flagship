@@ -4295,6 +4295,8 @@
   "Only the owner's devices can change this.": "只有所有者的设备可以更改此项。",
   "Only an admin device can change this.": "只有管理员设备可以更改此项。",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "实时同步包含在 Pro（一个应用）和 Pro Max（所有应用）中。",
+  "Live sync for another app isn't part of this account's plan.": "此账户的套餐不包含另一个应用的实时同步。",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "此服务器暂时无法检查此账户的套餐。一旦可以检查，此应用的实时同步就会开始。",
   "This app keeps its data in the server's shared database. Give it its own database first.": "此应用的数据保存在服务器的共享数据库中。请先为它设置独立的数据库。",
   "This server needs an update for live sync.": "此服务器需要更新才能使用实时同步。",
   "A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.": "实时副本会同步每一处更改，包括错误。能保护你免受错误更改影响的是备份。",

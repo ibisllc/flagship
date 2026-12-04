@@ -4396,6 +4396,8 @@
   "Live copy": "实时副本",
   "A new device was added to your account with your key file or recovery.": "有新设备通过你的密钥文件或账户恢复加入了你的账户。",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "实时同步包含在 Pro（一个应用）和 Pro Max（所有应用）中。",
+  "Live sync for another app isn't part of this account's plan.": "此账户的套餐不包含另一个应用的实时同步。",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "此服务器暂时无法检查此账户的套餐。一旦可以检查，此应用的实时同步就会开始。",
   "This app keeps its data in the server's shared database. Give it its own database first.": "此应用的数据保存在服务器的共享数据库中。请先为它设置独立的数据库。",
   "A new device was added with your key file or recovery": "有新设备通过密钥文件或账户恢复加入",
   "Domain saved. Flagship checks its records and tells you when it works.": "域名已保存。Flagship 会检查它的记录，生效后通知你。",

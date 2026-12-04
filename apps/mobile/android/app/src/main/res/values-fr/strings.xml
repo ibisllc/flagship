@@ -4659,6 +4659,8 @@
     <string name="app_sync_rule">Le serveur qui fait tourner l’app copie ses données sur chaque autre serveur qui l’a. Si ce serveur tombe, un autre prend le relais avec les données.</string>
     <string name="app_sync_from_app">Activé par la définition de l’app</string>
     <string name="app_sync_plan">Inclus dans Pro (une app) et Pro Max (toutes les apps).</string>
+    <string name="app_sync_plan_refused">La synchronisation en direct d’une autre app n’est pas incluse dans le forfait de ce compte.</string>
+    <string name="app_sync_plan_unknown">Ce serveur ne peut pas vérifier le forfait de ce compte pour le moment. La synchronisation en direct de cette app démarrera dès qu’il le pourra.</string>
     <string name="app_sync_ok">OK</string>
     <string name="app_sync_admin_only">Seul un appareil administrateur de ce compte peut modifier la synchronisation en direct.</string>
     <string name="app_sync_sending">Envoi…</string>

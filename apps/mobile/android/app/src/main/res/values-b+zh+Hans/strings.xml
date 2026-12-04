@@ -4658,6 +4658,8 @@
     <string name="app_sync_rule">运行此应用的服务器会把它的数据复制到其他每台装有它的服务器。如果那台服务器宕机,另一台会带着数据接管。</string>
     <string name="app_sync_from_app">由应用的定义开启</string>
     <string name="app_sync_plan">包含在 Pro(一个应用)和 Pro Max(所有应用)中。</string>
+    <string name="app_sync_plan_refused">此账户的套餐不包含另一个应用的实时同步。</string>
+    <string name="app_sync_plan_unknown">此服务器暂时无法检查此账户的套餐。一旦可以检查，此应用的实时同步就会开始。</string>
     <string name="app_sync_ok">好</string>
     <string name="app_sync_admin_only">只有此账户的管理员设备可以更改实时同步设置。</string>
     <string name="app_sync_sending">正在发送…</string>

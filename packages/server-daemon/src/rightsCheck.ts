@@ -4,9 +4,10 @@
  * chain and the CA's hybrid key (featureRightsDocument.ts), refreshed every three hours with jitter and at once
  * after a spend, a plan change, a rotation or a reconnect (callers ask with `refreshSoon`).
  *
- * Offline: the held document counts until its signed expiry, then every right is unknown: paid work that would start
- * waits, nothing that exists is stopped or deleted (callers decide per feature). An unreachable `.com` is never a
- * downgrade. A document never replaces the held one with an older key epoch, policy revision or issue time, or
+ * Offline: the held document counts until its signed expiry for anything NEW (`limit`, `flag`); paid features
+ * already running keep the held rights until the document's signed `runningUntil` (paid-through + 7 days, owner
+ * 2026-12-04; `runningLimit`, `runningFlag`). Past that every right is unknown: nothing that exists is deleted
+ * (callers decide per feature). An unreachable `.com` is never a downgrade. A document never replaces the held one with an older key epoch, policy revision or issue time, or
  * another incarnation (rightsUpdateRefusal); the mark of the newest accepted one survives restarts, so a replayed old
  * document can't roll the box back. Writes are whole-file and fsynced (durableFile.ts).
  */
@@ -69,6 +70,7 @@ export class RightsCheck {
   }
 
   private verify(raw: unknown): { doc: FeatureRightsDocument; rights: Rights } | null {
+    // Running features may use a document past its expiry (until runningUntil); `state()` tells fresh from not.
     const gate = this.opts.pinnedMandateHash !== undefined
       ? authorizedCaKeysOrFailClosed(this.opts.chain(), this.now(), this.opts.pinnedMandateHash)
       : authorizedCaKeysOrFailClosed(this.opts.chain(), this.now());
@@ -83,6 +85,7 @@ export class RightsCheck {
       now: this.now(),
       authorizedCaKeys: gate.keys,
       holderBindings: this.opts.holderBindings(),
+      allowRunning: true,
       ...(this.opts.caLeasePqPin ? { pin: this.opts.caLeasePqPin } : {}),
     });
     if (!v.ok) {
@@ -166,10 +169,39 @@ export class RightsCheck {
     return v === null ? null : v === true;
   }
 
-  /** The plan label and policy revision of the held document (status pages). */
-  summary(): { plan: string; policyRevision: number; expiresAt: number } | null {
+  /**
+   * One right for a feature ALREADY RUNNING: the fresh document's, else the held one's until its signed
+   * `runningUntil` even when `.com` can't be reached, then null (unknown). Never for starting anything new.
+   */
+  runningRight(id: CapabilityId): RightValue | null {
+    if (this.state() === "known") return this.right(id);
     const d = this.held?.doc;
-    return d ? { plan: d.plan, policyRevision: d.policyRevision, expiresAt: d.expiresAt } : null;
+    if (!d || this.now() >= d.runningUntil) return null;
+    const v = this.held!.rights[id];
+    return v === undefined ? (false as RightValue) : v;
+  }
+
+  runningLimit(id: CapabilityId): LimitValue | null {
+    const v = this.runningRight(id);
+    if (v === null) return null;
+    return typeof v === "number" || v === "unlimited" ? v : 0;
+  }
+
+  runningFlag(id: CapabilityId): boolean | null {
+    const v = this.runningRight(id);
+    return v === null ? null : v === true;
+  }
+
+  /** True once even the running grace of the held document has passed (held document, but nothing left to use). */
+  runningEnded(): boolean {
+    const d = this.held?.doc;
+    return !!d && this.now() >= d.runningUntil;
+  }
+
+  /** The plan label and policy revision of the held document (status pages). */
+  summary(): { plan: string; policyRevision: number; expiresAt: number; runningUntil: number } | null {
+    const d = this.held?.doc;
+    return d ? { plan: d.plan, policyRevision: d.policyRevision, expiresAt: d.expiresAt, runningUntil: d.runningUntil } : null;
   }
 
   onChange(cb: () => void): void {

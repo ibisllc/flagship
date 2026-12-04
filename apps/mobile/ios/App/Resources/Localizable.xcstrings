@@ -180265,6 +180265,88 @@
         }
       }
     },
+    "Live sync for another app isn't part of this account's plan.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sincronización en vivo de otra app no está incluida en el plan de esta cuenta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La synchronisation en direct d’une autre app n’est pas incluse dans le forfait de ce compte."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Synchronisierung für eine weitere App ist im Tarif dieses Kontos nicht enthalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sincronização ao vivo de outro app não está incluída no plano desta conta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のアプリのライブ同期は、このアカウントのプランに含まれていません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账户的套餐不包含另一个应用的实时同步。"
+          }
+        }
+      }
+    },
+    "This server can't check this account's plan right now. Live sync for this app starts once it can.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este servidor no puede comprobar el plan de esta cuenta en este momento. La sincronización en vivo de esta app empezará en cuanto pueda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce serveur ne peut pas vérifier le forfait de ce compte pour le moment. La synchronisation en direct de cette app démarrera dès qu’il le pourra."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Server kann den Tarif dieses Kontos gerade nicht prüfen. Die Live-Synchronisierung für diese App startet, sobald er es kann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este servidor não consegue verificar o plano desta conta agora. A sincronização ao vivo deste app começa assim que for possível."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサーバーは現在、このアカウントのプランを確認できません。確認でき次第、このアプリのライブ同期が始まります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此服务器暂时无法检查此账户的套餐。一旦可以检查，此应用的实时同步就会开始。"
+          }
+        }
+      }
+    },
     "This app keeps its data in the server's shared database. Give it its own database first.": {
       "extractionState": "manual",
       "localizations": {

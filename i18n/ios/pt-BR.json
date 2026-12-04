@@ -4398,6 +4398,8 @@
   "Live copy": "Cópia ao vivo",
   "A new device was added to your account with your key file or recovery.": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.",
   "Live sync is part of Pro (one app) and Pro Max (every app).": "A sincronização ao vivo faz parte do Pro (um app) e do Pro Max (todos os apps).",
+  "Live sync for another app isn't part of this account's plan.": "A sincronização ao vivo de outro app não está incluída no plano desta conta.",
+  "This server can't check this account's plan right now. Live sync for this app starts once it can.": "Este servidor não consegue verificar o plano desta conta agora. A sincronização ao vivo deste app começa assim que for possível.",
   "This app keeps its data in the server's shared database. Give it its own database first.": "Este app guarda os dados no banco de dados compartilhado do servidor. Primeiro dê a ele um banco de dados próprio.",
   "A new device was added with your key file or recovery": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação",
   "Domain saved. Flagship checks its records and tells you when it works.": "Domínio salvo. O Flagship verifica os registros e avisa você quando funcionar.",
