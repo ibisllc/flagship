@@ -30,7 +30,7 @@ import {
 } from "@flagship/protocol";
 import { AccessPrincipals, AccountDeviceBook } from "../src/accessPrincipals.js";
 import { AccessJournal } from "../src/accessJournal.js";
-import { AccessScopes, PlanCheck, type ProState } from "../src/accessScope.js";
+import { AccessScopes, PlanCheck, signedListPlan, type ProState } from "../src/accessScope.js";
 import { buildListScopeHttp } from "../src/accessScopeHttp.js";
 import { buildAccessSync, deriveAccessSyncKey, type AccessSync } from "../src/accessSync.js";
 import { buildServiceAccessHttp, ServiceAccessStore, type ServiceAccessHttp } from "../src/serviceAccess.js";
@@ -494,5 +494,28 @@ describe("PlanCheck", () => {
     const q = check(() => null, clock, dir);
     await q.load();
     expect(q.state()).toBe("pro");
+  });
+});
+
+describe("separate lists per server from the signed rights (signedListPlan)", () => {
+  it("a known signed right decides; unknown falls back to the v1 plan; refresh asks both", async () => {
+    let flag: boolean | null = null;
+    let v1: "pro" | "free" | "unknown" = "free";
+    const asked: string[] = [];
+    const plan = signedListPlan(
+      () => ({ flag: () => flag, refreshSoon: async () => void asked.push("rights") }),
+      { state: () => v1, refreshSoon: async () => (asked.push("v1"), v1) } as never,
+    );
+    expect(plan.state()).toBe("free");
+    flag = true;
+    expect(plan.state()).toBe("pro");
+    flag = false;
+    v1 = "pro";
+    expect(plan.state()).toBe("free");
+    flag = null;
+    v1 = "unknown";
+    expect(await plan.refreshSoon(0)).toBe("unknown");
+    expect(asked).toEqual(["rights", "v1"]);
+    expect(signedListPlan(() => null, { state: () => "pro", refreshSoon: async () => "pro" } as never).state()).toBe("pro");
   });
 });

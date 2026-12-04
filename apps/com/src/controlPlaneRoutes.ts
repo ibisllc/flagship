@@ -4880,6 +4880,7 @@ export async function tryControlPlane(
       servers: storage.servers,
       daemonStatus: storage.daemonStatus,
       meter: new D1MeterStorage(env.DB),
+      rights: new D1RightsPolicyStorage(env.DB),
       tiers: storage.tiers,
       endpoint: parseBlessedInferenceEndpoint(env.FLAGSHIP_INFERENCE_ENDPOINT),
       tokenSecret: env.FLAGSHIP_INFERENCE_TOKEN_SECRET,
@@ -4914,6 +4915,7 @@ export async function tryControlPlane(
           demoLlmLedger: storage.demoLlmLedger,
           // The monthly "ai-tokens" allowance (metering core).
           meter: new D1MeterStorage(env.DB),
+          rights: new D1RightsPolicyStorage(env.DB),
           // Both the endpoint AND the signing secret must be present for
           // a `flagship` issue; missing either ⇒ the handler's 503.
           inferenceEndpoint: inferenceSecret ? inferenceEndpoint : null,

@@ -38,6 +38,7 @@ import type {
   DemoLlmLedgerStorage,
   LlmPromoStorage,
   MeterStorage,
+  RightsPolicyStorage,
   TierName,
   TierStorage,
   UsernameStorage,
@@ -91,6 +92,9 @@ export interface LlmPromoDeps {
    * status reports the allowance. Absent ⇒ only the call caps apply.
    */
   meter?: MeterStorage;
+  /** The feature-rights policy: the "ai-tokens" allowance is its `ai.monthly-tokens` for the account's plan (the
+   *  compiled table only while it can't be read, as the egress meter). */
+  rights?: RightsPolicyStorage;
 }
 
 /** The "ai-tokens" allowance as clients see it: counts only. */
@@ -218,7 +222,7 @@ export async function handleLlmPromoIssue(
   // issue needs at least one token left; outstanding credentials can still
   // overshoot by their per-call caps before the next report lands.
   if (deps.meter) {
-    const ai = await meterCheck({ meter: deps.meter, tiers: deps.tiers, now: () => now }, r.username, "ai-tokens", 1);
+    const ai = await meterCheck({ meter: deps.meter, tiers: deps.tiers, now: () => now, ...(deps.rights ? { rights: deps.rights } : {}) }, r.username, "ai-tokens", 1);
     if (ai.action === "stop") {
       return {
         status: 429,
@@ -332,6 +336,8 @@ export interface LlmPromoUsageDeps {
    *  early. `tiers` resolves the allowance (absent ⇒ free). */
   meter?: MeterStorage;
   tiers?: TierStorage;
+  /** The feature-rights policy (`ai.monthly-tokens`), as for the issue. */
+  rights?: RightsPolicyStorage;
 }
 
 const NO_TIERS: TierStorage = { get: async () => undefined, put: async () => {} };
@@ -383,7 +389,7 @@ export async function handleLlmPromoUsage(
   );
   if (!deps.meter) return ok({ ok: true });
   const ai = await meterRecord(
-    { meter: deps.meter, tiers: deps.tiers ?? NO_TIERS, now: () => now },
+    { meter: deps.meter, tiers: deps.tiers ?? NO_TIERS, now: () => now, ...(deps.rights ? { rights: deps.rights } : {}) },
     v.username,
     "ai-tokens",
     body.inputTokens + body.outputTokens,
@@ -406,7 +412,7 @@ export async function handleLlmPromoStatus(
   const daily = await deps.llmPromo.getDaily(username, today);
   const lifetime = await deps.llmPromo.getLifetime(username);
   const ai = deps.meter
-    ? await meterCheck({ meter: deps.meter, tiers: deps.tiers, now: () => now }, username, "ai-tokens", 1)
+    ? await meterCheck({ meter: deps.meter, tiers: deps.tiers, now: () => now, ...(deps.rights ? { rights: deps.rights } : {}) }, username, "ai-tokens", 1)
     : null;
   return ok({
     tier,

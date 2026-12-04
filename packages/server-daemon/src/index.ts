@@ -485,7 +485,7 @@ import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { OrgReadToken } from "./orgReadToken.js";
 import { TrustedClock, setTrustedClock, trustedNow } from "./trustedClock.js";
 import { warnIfSharedApplianceDiskKey } from "./applianceDiskKey.js";
-import { AccessScopes, PlanCheck, type ProState } from "./accessScope.js";
+import { AccessScopes, PlanCheck, signedListPlan, type ProState } from "./accessScope.js";
 import { buildListScopeHttp } from "./accessScopeHttp.js";
 
 /**
@@ -6742,9 +6742,13 @@ async function wireOwnerHandlers(deps: {
       ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
       username: cfg.userId,
     };
+    // Separate lists per server: the signed `access-lists.per-server` right when known (fresh only: a verified "off"
+    // merges the lists, an expired document is unknown and merges nothing), else the v1 plan (until the rights cutover).
+    const listPlan = signedListPlan(() => featureRightsRef.current, plan);
+    const listPlanState = () => listPlan.state();
     const scopes = new AccessScopes({
       path: `${accessDataDir}/data/flagship-access/access-scope.json`,
-      plan,
+      plan: listPlan,
       verify: (order, sigHex) => {
         let sig: Uint8Array;
         try {
@@ -6816,15 +6820,16 @@ async function wireOwnerHandlers(deps: {
         deps.notifyListsMerged?.();
       });
     };
-    plan.onChange(onPlan);
+    plan.onChange(() => onPlan(listPlanState()));
+    featureRightsRef.current?.onChange(() => onPlan(listPlanState()));
     // What the box already knew at boot (a lapse it saw before a restart).
-    onPlan(plan.state());
+    onPlan(listPlanState());
     plan.start();
     deps.accessSyncRef.current = sync;
     deps.listScopeRef.current = buildListScopeHttp({
       selfFqdn: env.serverFqdn,
       scopes,
-      plan,
+      plan: listPlan,
       sync: () => deps.accessSyncRef.current,
       peers: () => deps.accessPeersRef.current as (AccessPeers & { inOrder?(r: string): string[] }) | null,
       installed: (ref) => installedIds().includes(ref),

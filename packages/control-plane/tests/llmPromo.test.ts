@@ -407,7 +407,7 @@ describe("/api/llm-promo — ai-tokens through the metering core", () => {
       SECRET,
     );
   }
-  async function world() {
+  async function world(rights?: import("@flagship/storage").RightsPolicyStorage) {
     const usernames = new InMemoryUsernameStorage();
     const irk = makeIrk(); await seed(usernames, "alice", irk);
     const llmPromo = new InMemoryLlmPromoStorage();
@@ -421,7 +421,7 @@ describe("/api/llm-promo — ai-tokens through the metering core", () => {
     const issue = async () => {
       const claim = makeRequest();
       return handleLlmPromoIssue(
-        { llmPromo, tiers, usernames, meter, mintProviderKey },
+        { llmPromo, tiers, usernames, meter, mintProviderKey, ...(rights ? { rights } : {}) },
         { request: claim, signature: bytesToHex(signLlmPromoIssue(claim, irk)) },
       );
     };
@@ -445,6 +445,23 @@ describe("/api/llm-promo — ai-tokens through the metering core", () => {
     const llmPromo = new InMemoryLlmPromoStorage();
     const r = await handleLlmPromoUsage({ llmPromo, verifyToken }, { token: await tokenFor("alice"), inputTokens: 1, outputTokens: 1 });
     expect(r.body).toEqual({ ok: true });
+  });
+
+  it("the allowance is the rights policy's ai.monthly-tokens: a published raise lets the next issue through", async () => {
+    const { InMemoryRightsPolicyStorage } = await import("@flagship/storage");
+    const { SEED_RIGHTS_POLICY, rightsPolicyDigest, rightsPolicyText } = await import("@flagship/protocol");
+    const rights = new InMemoryRightsPolicyStorage({ policyJson: rightsPolicyText(SEED_RIGHTS_POLICY), digest: rightsPolicyDigest(SEED_RIGHTS_POLICY), activatesAt: 0, publishedAt: 0, publishedBy: "seed", note: "", reactivates: null });
+    const { llmPromo, tiers, meter, issue } = await world(rights);
+    await meter.add("alice", "ai-tokens", month(), FREE_TOKENS, Date.now());
+    expect((await issue()).status).toBe(429);
+    const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
+    p.plans.free["ai.monthly-tokens"] = FREE_TOKENS * 2;
+    const { publishRightsPolicy } = await import("../src/index.js");
+    expect((await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops", maxAheadDays: 35 }, Date.now())).ok).toBe(true);
+    expect((await issue()).status).toBe(200);
+    const token = await tokenFor("alice");
+    const r = await handleLlmPromoUsage({ llmPromo, verifyToken, meter, tiers, rights }, { token, inputTokens: 1, outputTokens: 0 });
+    expect((r.body as { aiTokens: { allowance: number } }).aiTokens.allowance).toBe(FREE_TOKENS * 2);
   });
 
   it("issues while tokens remain", async () => {
