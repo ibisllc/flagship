@@ -164,6 +164,11 @@ export interface DaemonRuntimeOptions {
    */
   dataDir?: string;
   /**
+   * Live sync's write fence: why an app must not start on this server now (it holds only a copy, or leads without
+   * `.com`'s crown), or null. Consulted by every app start, the boot restore included.
+   */
+  appStartGate?: (serviceId: string) => string | null;
+  /**
    * Renewal window in ms. The runtime re-issues the cert when the live
    * one has less than this remaining. Same value gates the startup
    * "reuse-disk-cert" decision and the periodic renewal scheduler.
@@ -632,6 +637,8 @@ export interface DaemonRuntime {
   outboundRelay: import("./tunnel/relayFetch.js").OutboundConnector;
   /** Drop the tunnel and dial again now (the outbound proxy changed). */
   reconnectTunnel(): void;
+  /** The box's direct names (fshp.app) and the account's apps that offer direct access; null without direct access. */
+  directNames?: DirectNames | null;
   /** LAN-direct listener; null when `lanDirect` wasn't requested. */
   lan: import("./lanDirect.js").LanListener | null;
   /** The overlay's UDP path; null when not requested or its binary isn't available. */
@@ -1595,6 +1602,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
   // ServicePlatform is wired only when host IRK + SWK are supplied.
   // One runner for container apps, app groups and WASI apps (appRuntimes.ts, P04/P05).
   const appRunner = new RuntimeRouter(realCommandRunner, {}, { onLog: (m) => console.warn(m) });
+  if (opts.appStartGate) appRunner.setStartGate(opts.appStartGate);
   if (opts.rustCore) {
     const { createBoxCoreOwnership } = await import("./rustStack/coreOwnershipBox.js");
     const { setCoreOwnership } = await import("./rustStack/coreOwnership.js");
@@ -2088,6 +2096,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       openOutbound: (host, port) => tunnel.openOutbound(host, port),
     },
     reconnectTunnel: () => tunnel.reconnect(),
+    directNames,
     lan,
     overlayUdp,
     siblingRouter,

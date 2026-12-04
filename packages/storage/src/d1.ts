@@ -39,6 +39,7 @@ import {
   RENAMED_SERVER_URL_COLUMNS,
 } from "./accountRename.js";
 import { D1RelayHealthStorage, type RelayHealthStorage } from "./relayHealth.js";
+import { D1SyncCrownStorage, type SyncCrownStorage } from "./syncCrowns.js";
 import { D1BoxProxyLaneStorage, type BoxProxyLaneStorage } from "./boxProxyLane.js";
 import { D1VaultStorage, type VaultStorage } from "./vault.js";
 import type {
@@ -5548,6 +5549,7 @@ export class D1Storage implements Storage {
   voiciCalls: VoiciCallStorage;
   voiciComments: VoiciCommentsStorage;
   relayHealth: RelayHealthStorage;
+  syncCrowns: SyncCrownStorage;
   boxProxyLane: BoxProxyLaneStorage;
   /** Flagship Vault (migration 0171). */
   vault: VaultStorage;
@@ -5625,6 +5627,7 @@ export class D1Storage implements Storage {
     this.voiciCalls = new D1VoiciCallStorage(db);
     this.voiciComments = new D1VoiciCommentsStorage(db);
     this.relayHealth = new D1RelayHealthStorage(db);
+    this.syncCrowns = new D1SyncCrownStorage(db);
     this.boxProxyLane = new D1BoxProxyLaneStorage(db);
     this.vault = new D1VaultStorage(db);
     this.directAccess = new D1DirectAccessStorage(db);

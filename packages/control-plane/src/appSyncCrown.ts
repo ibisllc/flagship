@@ -1,0 +1,115 @@
+// `POST /api/app-sync/crown` (docs/app-sync-and-failover.md §10): live sync's write lease. A box that leads an app
+// (holds its main name) asks for the crown at a term; `.com` grants it by one compare-and-set per account, app and
+// term (`decideCrownClaim`), or answers with the crown it holds. Term 0 only asks. The request is the box's app-sync
+// hello on the channel `crown`, signed with its server key as `.com`'s directory holds it. The answer is signed with
+// the CA hot key, like the plan attestation, so a box can check it and relay it to its peers.
+//
+// An app with a direct name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md) gets no crown: direct
+// access has no failover, so such an app forgoes sync for now (`sync-direct-access`).
+import {
+  APP_SYNC_CLAIM_MAX_SKEW_MS,
+  APP_SYNC_CROWN_STALE_MS,
+  appSyncHelloBytes,
+  decideCrownClaim,
+  ed,
+  parseAppSyncHello,
+  parseServiceId,
+  signAppSyncCrown,
+  type AppSyncCrown,
+  type CrownRow,
+} from "@flagship/protocol";
+import type { DirectAccessStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
+import type { CaIssuer } from "./pubkeyCert.js";
+import type { HandlerResponseWithHeaders } from "./types.js";
+
+export interface AppSyncCrownDeps {
+  ca: CaIssuer;
+  servers: Pick<ServerStorage, "get">;
+  crowns: SyncCrownStorage;
+  directAccess?: Pick<DirectAccessStorage, "getName">;
+  /** The host names a crown request may be addressed to (`.com`'s control apex). */
+  hosts: readonly string[];
+  now?: () => number;
+  staleMs?: number;
+}
+
+export interface AppSyncCrownAnswer {
+  granted: boolean;
+  /** The crown `.com` holds for the app after this request (null: none yet). */
+  crown: AppSyncCrown | null;
+  /** Why a claim was not granted. */
+  reason?: "stale-term" | "held";
+}
+
+const refuse = (status: number, code: string, error: string): HandlerResponseWithHeaders => ({ status, body: { error, code } });
+
+function fromHex(h: string): Uint8Array {
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/** The sentence a box and the apps show when sync or a copy meets a direct name. */
+export const SYNC_DIRECT_ACCESS_SENTENCE =
+  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.";
+
+/** Whether the account has a live (on, not suspended) direct name for the app. */
+export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "getName"> | undefined, username: string, serviceId: string): Promise<boolean> {
+  const id = parseServiceId(serviceId);
+  if (!directAccess || !id) return false;
+  const rec = await directAccess.getName(`${id.slug}--${id.creator}`.toLowerCase());
+  return !!rec && rec.enabled && !rec.suspendedAt && rec.username.toLowerCase() === username.toLowerCase();
+}
+
+export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
+  const now = (deps.now ?? Date.now)();
+  const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  const hello = b ? parseAppSyncHello(b.hello) : null;
+  const sigHex = b && typeof b.signature === "string" ? b.signature.toLowerCase() : "";
+  if (!hello || hello.channel !== "crown" || !/^[0-9a-f]{128}$/.test(sigHex)) return refuse(400, "malformed", "That crown request can't be read.");
+  if (!deps.hosts.map((h) => h.toLowerCase()).includes(hello.to.toLowerCase())) return refuse(403, "wrong-host", "That crown request is for another host.");
+  if (Math.abs(now - hello.issuedAt) > APP_SYNC_CLAIM_MAX_SKEW_MS) return refuse(403, "stale", "That crown request is too old: check the server's clock.");
+  const id = parseServiceId(hello.serviceId);
+  if (!id) return refuse(400, "malformed", "That crown request names no app.");
+  const server = await deps.servers.get(hello.from.toLowerCase());
+  if (!server || server.revokedAt) return refuse(403, "unknown-server", "That server isn't registered.");
+  let verified = false;
+  try {
+    verified = ed.verify(fromHex(sigHex), appSyncHelloBytes(hello), fromHex(server.identityPubKeyHex));
+  } catch {
+    verified = false;
+  }
+  if (!verified) return refuse(403, "bad-signature", "That crown request isn't signed by the server.");
+  const username = server.username.toLowerCase();
+  const holder = server.serverDomain.toLowerCase();
+  const sign = (r: SyncCrownRow | null): AppSyncCrown | null =>
+    r ? signAppSyncCrown({ username, serviceId: hello.serviceId, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, deps.ca.keypair) : null;
+  const answer = (a: AppSyncCrownAnswer): HandlerResponseWithHeaders => ({ status: 200, body: a, headers: { "cache-control": "private, no-store" } });
+
+  if (hello.term === 0) {
+    const cur = await deps.crowns.get(username, hello.serviceId);
+    return answer({ granted: !!cur && cur.holder === holder, crown: sign(cur) });
+  }
+  if (await appHasDirectName(deps.directAccess, username, hello.serviceId)) {
+    return refuse(409, "sync-direct-access", SYNC_DIRECT_ACCESS_SENTENCE);
+  }
+  // A renewal counts from the time the box signed it, so a replayed request never keeps a crown alive longer.
+  const at = Math.min(now, hello.issuedAt);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = await deps.crowns.get(username, hello.serviceId);
+    const curRow: CrownRow | null = cur ? { term: cur.term, holder: cur.holder, grantedAt: cur.grantedAt, confirmedAt: cur.confirmedAt } : null;
+    const d = decideCrownClaim(curRow, { term: hello.term, holder, at }, now, deps.staleMs ?? APP_SYNC_CROWN_STALE_MS);
+    if (d.kind === "refuse") return answer({ granted: false, crown: sign(cur), reason: d.reason });
+    const next: SyncCrownRow = { username, serviceId: hello.serviceId, ...d.row };
+    const done =
+      d.kind === "insert"
+        ? await deps.crowns.insert(next)
+        : d.kind === "renew"
+          ? await deps.crowns.renew(username, hello.serviceId, d.row.term, holder, d.row.confirmedAt)
+          : await deps.crowns.replace(cur!, next);
+    if (done) return answer({ granted: true, crown: sign(d.kind === "renew" ? { ...cur!, confirmedAt: d.row.confirmedAt } : next) });
+    // Another claim changed the row between the read and the write: decide again on what it left.
+  }
+  const cur = await deps.crowns.get(username, hello.serviceId);
+  return answer({ granted: false, crown: sign(cur), reason: "held" });
+}

@@ -306,6 +306,8 @@ export type RateLimitEndpoint =
   | "vault"
   // The outbound proxy's lane (boxProxyLane.ts): an app leaves an order, a box reports or polls (STK-signed).
   | "box-proxy-lane"
+  // Live sync's crown (appSyncCrown.ts): a leading box renews every 30 s per synced app (STK-signed hello).
+  | "app-sync-crown"
   | "voucher-wallet"
   | "vouchers-test-issue"
   // The voucher rails (voucherRails.ts): a paid issue checks a proof with Apple's chain, Stripe or Google and signs up
@@ -694,6 +696,8 @@ export const LIMITS: Record<RateLimitEndpoint, AxisLimit[]> = {
   ],
   // A box polls every ~2 min while its proxy fails; relayed calls are keyed by the server they name.
   "box-proxy-lane": [{ axis: "ip", limit: 60, windowSec: 600 }],
+  // Twenty renewals per app in ten minutes from a leading box; a home address may hold a few boxes and apps.
+  "app-sync-crown": [{ axis: "ip", limit: 300, windowSec: 600 }],
   "vouchers-test-issue": [{ axis: "ip", limit: 10, windowSec: 3600 }],
   "vouchers-paid-issue": [
     { axis: "ip", limit: 30, windowSec: 60 },
@@ -1005,6 +1009,7 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:serving-policy|renewal-delegations)$/.test(pathname)) return "serving-signed";
   if (m === "POST" && /^\/api\/orgs\/[0-9a-f]{32}\/read-token$/.test(pathname)) return "org-read-token";
   if (/^\/api\/orgs(?:\/|$)/.test(pathname)) return m === "GET" ? "org-read" : "org-write";
+  if (m === "POST" && pathname === "/api/app-sync/crown") return "app-sync-crown";
   if (m === "POST" && pathname === "/api/certificates/orders") return "issuance-order";
   if (m === "GET" && /^\/api\/certificates\/orders\/[0-9a-f]{32}$/.test(pathname)) return "issuance-poll";
   if (m === "POST" && pathname === "/api/certificates/revoked") return "issuance-revoked";

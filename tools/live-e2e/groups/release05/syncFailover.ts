@@ -8,6 +8,13 @@
 // `pyapp.<user>.<apex>`. home is started again: it sees the higher term, stops the app, sets its data aside and
 // re-clones as home2's standby.
 //
+// The crown (docs/app-sync-and-failover.md §10): `.com` crowns the leader per app and term, and only the crowned box
+// writes. The group checks the crown at each step (home crowned at the start; home2 crowned at the higher term after
+// the take-over; the returning home learns home2's crown and never writes again) and samples both boxes through the
+// take-over and the rejoin: at no sample may both say they write. A real network partition (both boxes up, each
+// unable to reach the other) needs a firewall on the boxes the fleet doesn't open; it is covered by the manager's
+// in-memory partition tests.
+//
 // Clean-up: the sync order off on both boxes, the copy uninstalled from whichever box holds it as a standby. Needs the
 // app's own database on both boxes (new boxes have one); a box without it answers 409 sync-needs-own-database: SKIP.
 import { bytesToHex } from "@noble/hashes/utils";
@@ -73,6 +80,22 @@ export const syncFailover: Group = {
         s,
       );
     const status = async (b: Box, s: Record<string, string>) => (await http(`https://${b.fqdn}/api/screens/app-sync/status/${encodeURIComponent(serviceId)}`, { headers: s })).json;
+    /** One box's view for a sample: what it says, or why it didn't answer (never a bare null). */
+    const look = async (b: Box, s: Record<string, string>): Promise<{ ok: true; v: Record<string, any> } | { ok: false; why: string }> => {
+      const r = await tryHttp(`https://${b.fqdn}/api/screens/app-sync/status/${encodeURIComponent(serviceId)}`, { headers: s }, 15_000);
+      return r.status === 200 && r.json ? { ok: true, v: r.json } : { ok: false, why: `${r.status} ${short(r.text, 120)}` };
+    };
+    const brief = (v: Record<string, any>) => `${v.role}@${v.term} writeLead=${v.writeLead} crown=${v.crownHolder ?? "none"}@${v.crownTerm ?? "-"}${v.lastError ? ` (${short(v.lastError, 80)})` : ""}`;
+    const writers: string[] = [];
+    /** Single-writer guard: both boxes sampled; refuses a sample where both say they write. */
+    const sampleWriters = async (sessions: { h: Record<string, string>; c: Record<string, string> }) => {
+      const [h, c] = await Promise.all([look(home, sessions.h), look(home2, sessions.c)]);
+      const hw = h.ok && h.v.writeLead === true;
+      const cw = c.ok && c.v.writeLead === true;
+      writers.push(`${hw ? "H" : "-"}${cw ? "C" : "-"}`);
+      assert(!(hw && cw), `two writers: home ${h.ok ? brief(h.v) : h.why}; home2 ${c.ok ? brief(c.v) : c.why}`);
+      return { h, c };
+    };
 
     const copied = await rec.check("the python app is on both boxes (copied home → home2)", async () => {
       const list = await http(`https://${home2.fqdn}/api/services`);
@@ -117,6 +140,14 @@ export const syncFailover: Group = {
         }),
       );
       if (!paired) return;
+      const crowned = await rec.check(".com crowned home (the one writer); home2 holds a copy and doesn't write", async () => {
+        const h = await status(home, s1);
+        const c = await status(home2, s2);
+        assert(h?.writeLead === true && h.crownHolder === home.fqdn && h.crownTerm === h.term, `home: ${brief(h ?? {})}`);
+        assert(c?.writeLead === false, `home2: ${brief(c ?? {})}`);
+        return `crown ${h.crownHolder}@${h.crownTerm}; home2 learnt it: ${c.crownHolder ?? "not yet"}`;
+      });
+      if (!crowned) return;
       const marker = `sync-${Date.now()}`;
       await rec.check("new rows and a new file written on home", async () => {
         const w = await http(`https://${PY_APP}.${home.fqdn}/write?text=${marker}`);
@@ -134,9 +165,12 @@ export const syncFailover: Group = {
       if (!pulled) return;
       const took = await rec.check("home2 takes over: primary at a higher term, the app's main name serves the newest rows and file", async () => {
         const t = await until("the take-over", 12, async () => {
+          await sampleWriters({ h: s1, c: s2 });
           const c = await status(home2, s2);
-          return c?.role === "primary" ? c : null;
+          return c?.role === "primary" && c.writeLead === true ? c : null;
         });
+        // `.com` crowns home2 only at a higher term than home's, once home's crown went unrenewed for 90 s.
+        assert(t.crownHolder === home2.fqdn && t.crownTerm === t.term && t.term > 1, `home2: ${brief(t)}`);
         const r = await until("the main name", 6, async () => {
           const x = await tryHttp(`${mainUrl}/read`);
           return x.status === 200 && x.json?.rows?.includes(marker) ? x : null;
@@ -145,12 +179,33 @@ export const syncFailover: Group = {
         return `term ${t.term}; ${mainUrl} serves ${marker}`;
       });
       if (!took) return;
-      await rec.check("home comes back: it sees the higher term, stops the app and re-clones as home2's standby", async () => {
-        await startIfStopped(home.serverId!);
-        return until("home's step-down", 25, async () => {
-          const h = await status(home, s1).catch(() => null);
-          return h?.role === "standby" && h.cloned && h.primary === home2.fqdn ? `term ${h.term}, standby of home2` : null;
-        });
+      await rec.check("home comes back: it learns home2's higher crown, never writes, keeps its data aside and re-clones as home2's standby", async () => {
+        // The VM may still be shutting down ("already running"): press the button once it has really stopped.
+        let powered = "";
+        for (const end = Date.now() + 4 * 60_000; powered !== "started" && Date.now() < end; await sleep(5_000)) powered = await startIfStopped(home.serverId!, 10_000);
+        rec.log(`home power: ${powered}`);
+        let sh = s1;
+        let last = "home never answered";
+        const deadline = Date.now() + 25 * 60_000;
+        while (Date.now() < deadline) {
+          const { h } = await sampleWriters({ h: sh, c: s2 });
+          if (!h.ok) {
+            last = `home: ${h.why}`;
+            // A session a restart lost: pair again (the box answers 401 once it is up).
+            if (/^401\b/.test(h.why)) sh = await sess(home).catch(() => sh);
+          } else {
+            last = `home: ${brief(h.v)}`;
+            assert(h.v.writeLead !== true || h.v.crownHolder === home.fqdn, `home writes without the crown: ${last}`);
+            if (h.v.role === "standby" && h.v.cloned && h.v.primary === home2.fqdn) {
+              assert(h.v.crownHolder === home2.fqdn, `home follows home2 without its crown: ${last}`);
+              const app = await tryHttp(`https://${PY_APP}.${home.fqdn}/read`);
+              assert(app.status !== 200, "the app answers on the returned home");
+              return `term ${h.v.term}, standby of home2; samples ${writers.join(" ")}`;
+            }
+          }
+          await sleep(10_000);
+        }
+        throw new Error(`home's step-down: not within 25 min (last: ${last}; samples ${writers.join(" ")})`);
       });
     } finally {
       await rec.check("clean-up: sync off on both boxes", async () => {

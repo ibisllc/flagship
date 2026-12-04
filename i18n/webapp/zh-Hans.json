@@ -4353,5 +4353,8 @@
   "A new device was added with your key file or recovery": "有新设备通过密钥文件或账户恢复加入",
   "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。",
   "Region": "区域",
-  "Host": "主机"
+  "Host": "主机",
+  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": "此应用有直连名称，而直连访问没有故障转移。要使用实时同步或在其他服务器上的副本，请关闭它的直连名称。",
+  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": "正在等待 flagshipserver.com 确认此服务器为写入此应用数据的服务器。",
+  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": "此应用在多台服务器上运行。直连访问没有故障转移：请删除它在其他服务器上的副本（并关闭实时同步），才能给它一个直连名称。"
 }

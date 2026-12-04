@@ -205,6 +205,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0172",
   // Marketplace bundles, takedowns and reports (docs/marketplace.md).
   "0173",
+  // Live sync's write lease, the crown (docs/app-sync-and-failover.md §10).
+  "0174",
 ];
 
 export interface SchemaStatusDeps {

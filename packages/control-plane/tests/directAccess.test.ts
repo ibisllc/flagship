@@ -207,6 +207,21 @@ describe("direct names", () => {
     expect(((await handlePostDirectName(h.deps, U, priv)).body as { code: string }).code).toBe("private-address");
   });
 
+  it("refuses a direct name for an app on two servers (direct access has no failover), allows it on one, and always allows off", async () => {
+    const h = await harness();
+    const BOX2 = `cabin.${U}.flagship.services`;
+    await h.storage.servers.put({ serverDomain: BOX2, username: U, identityPubKeyHex: hex(key(12).publicKey), registeredAt: 1 });
+    const runs: Record<string, string[] | undefined> = { [BOX]: ["game"], [BOX2]: ["game"] };
+    const daemonStatus = { get: async (d: string) => (runs[d] ? ({ reportJson: JSON.stringify({ runsServices: runs[d] }) } as never) : undefined) };
+    const deps = { ...h.deps, daemonStatus };
+    const r = await handlePostDirectName(deps, U, signedName(nameOrder(), h.admin));
+    expect(r.status).toBe(409);
+    expect((r.body as { code: string }).code).toBe("direct-access-has-copies");
+    expect((await handlePostDirectName(deps, U, signedName(nameOrder({ enabled: false, issuedAt: NOW + 1 }), h.admin))).status).toBe(200);
+    runs[BOX2] = ["other"];
+    expect((await handlePostDirectName(deps, U, signedName(nameOrder({ issuedAt: NOW + 2 }), h.admin))).status).toBe(200);
+  });
+
   it("publishes the box's addresses with a pinned CAA, follows its updates, and withdraws on off", async () => {
     const h = await harness();
     const order = accessOrder();

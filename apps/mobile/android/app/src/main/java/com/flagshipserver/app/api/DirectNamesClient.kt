@@ -135,6 +135,7 @@ object DirectAccessText {
         "taken" -> FSStrings.get(R.string.da_refusal_taken)
         "unknown-name" -> FSStrings.get(R.string.da_refusal_unknown_name)
         "probe-too-soon" -> FSStrings.get(R.string.da_refusal_probe_too_soon)
+        "direct-access-has-copies" -> FSStrings.get(R.string.da_refusal_has_copies)
         else -> fallback?.takeIf { it.isNotEmpty() } ?: FSStrings.get(R.string.da_refusal_generic)
     }
 

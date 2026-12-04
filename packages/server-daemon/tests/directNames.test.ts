@@ -194,6 +194,8 @@ describe("the names the box serves", () => {
     expect(changes).toEqual([[NAME]]);
     await h.d.refreshNames();
     expect(changes.length).toBe(1);
+    // Every verified, live direct name of the account marks its app as one that forgoes sync and copies, wherever it is.
+    expect([...h.d.directApps()!].sort()).toEqual(["alice--elsewhere", "alice--game"]);
   });
 
   it("keeps what it had when .com can't be read", async () => {

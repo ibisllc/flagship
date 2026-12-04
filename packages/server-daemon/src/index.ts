@@ -27,6 +27,7 @@ import {
   verifyRolloverAttestation,
   verifyServerShareRevoke,
   verifyAppListScope,
+  verifyCaSignedAppSyncCrown,
   type Keypair,
   type ServerRevokeBySelf,
   type ServerShareRevoke,
@@ -318,6 +319,7 @@ import { journalRolloversAttested, readCaChain } from "./shares/memberRollover.j
 import { checkShareAcceptAdmin } from "./shares/acceptAdmin.js";
 import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js";
 import { caTrustChainFromFolder } from "./releaseVerifier.js";
+import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
 import { buildShareUpdate } from "./shares/shareUpdate.js";
 import { ShareInviteStore, buildShareInvites, defaultShareInviteStorePath } from "./shares/shareInvites.js";
 import {
@@ -2500,8 +2502,14 @@ async function main(): Promise<void> {
       console.warn(`[docker] ${why}; restarting the daemon to set up again`);
       setTimeout(() => process.exit(0), 1000);
     });
+    const syncHeldAtBoot = heldAtBoot(dataDir);
     runtime = await startDaemonRuntime({
       ...(directAccess ? { directAccess } : {}),
+      // Live sync's write fence (docs/app-sync-and-failover.md §10): a copy, or a master without the crown, never starts.
+      appStartGate: (id) => {
+        const sync = appSyncRef.current;
+        return (sync ? sync.holdStopped(id) : syncHeldAtBoot.has(id)) ? HELD_REASON : null;
+      },
       // The overlay's UDP path (docs/overlay-network.md §9): only with the release's pinned QUIC binary.
       ...(() => {
         const bin = pinnedOverlayBinary(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship");
@@ -4725,6 +4733,7 @@ async function wireRuntimeSurfaces(deps: {
     const ops = realAppCopyOps();
     const envKey = custodian.hasCgk ? (info: Uint8Array) => custodian.deriveAppCopyEnvKey(info) : null;
     const source = buildAppCopySource({
+      directApps: () => runtime.directNames?.directApps() ?? null,
       ...authority,
       serverFqdn: env.serverFqdn,
       app: (id) => runtime.servicePlatform?.byServiceId(id),
@@ -4749,6 +4758,7 @@ async function wireRuntimeSurfaces(deps: {
     const store = new AppCopyStore(join(dataDir, "data", "app-copies.json"));
     const interrupted = await store.load();
     const target = buildAppCopyTarget({
+      directApps: () => runtime.directNames?.directApps() ?? null,
       ...authority,
       serverFqdn: env.serverFqdn,
       platform,
@@ -4846,6 +4856,32 @@ async function wireRuntimeSurfaces(deps: {
       note: (kind, detail, o) => deps.activityLog.note(kind, detail, o),
       cmd: realCommandRunnerStatic,
       log: (m) => console.log(m),
+      // The crown (docs/app-sync-and-failover.md §10): asked of `.com` with the box's signed hello, checked through the
+      // CA chain the plan attestation uses.
+      ...(env.controlPlaneBaseUrl
+        ? {
+            crown: {
+              host: new URL(env.controlPlaneBaseUrl).hostname,
+              post: (path: string, body: string) =>
+                fetch(`${env.controlPlaneBaseUrl!.replace(/\/+$/, "")}${path}`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body,
+                  signal: AbortSignal.timeout(20_000),
+                }),
+              verify: (c: import("@flagship/protocol").AppSyncCrown) => {
+                let chain = null;
+                try {
+                  chain = caTrustChainFromFolder({ gitRepoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship" });
+                } catch {
+                  chain = null;
+                }
+                return verifyCaSignedAppSyncCrown(c, chain, Date.now()).ok;
+              },
+            },
+          }
+        : {}),
+      directApps: () => runtime.directNames?.directApps() ?? null,
     });
     await appSync.start();
     runtime.addHandler((req) => appSync.peerHandle(req));

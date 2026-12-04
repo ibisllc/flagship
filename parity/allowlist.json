@@ -860,6 +860,21 @@
       "check": "test-vectors",
       "key": "web:cluster-backup",
       "reason": "Cluster backup frames and holder placement are box to box only (docs/plans-and-backup-offer.md §10.3): the source box signs the frames and picks the holders, and the holder verifies them under the source box key. No client signs, verifies or places a cluster copy; the apps only show the box-reported status."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:app-sync-crown",
+      "reason": "Live sync's crown is between .com and the boxes only (docs/app-sync-and-failover.md §10): .com signs it, boxes check and relay it. No phone, watch or browser makes or reads a crown; the apps only show the box's status and the sync-direct-access refusal."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:app-sync-crown",
+      "reason": "Live sync's crown is between .com and the boxes only (docs/app-sync-and-failover.md §10): .com signs it, boxes check and relay it. No phone, watch or browser makes or reads a crown; the apps only show the box's status and the sync-direct-access refusal."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:app-sync-crown",
+      "reason": "Live sync's crown is between .com and the boxes only (docs/app-sync-and-failover.md §10): .com signs it, boxes check and relay it. No phone, watch or browser makes or reads a crown; the apps only show the box's status and the sync-direct-access refusal."
     }
   ]
 }

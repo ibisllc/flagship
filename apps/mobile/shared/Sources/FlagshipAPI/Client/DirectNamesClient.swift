@@ -143,6 +143,7 @@ public enum DirectAccessText {
         case "taken": return String(localized: "That name belongs to another account.")
         case "unknown-name": return String(localized: "This name isn't on this account.")
         case "probe-too-soon": return String(localized: "This name was checked a moment ago. Try again in a minute.")
+        case "direct-access-has-copies": return String(localized: "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.")
         default:
             if let fallback, !fallback.isEmpty { return fallback }
             return String(localized: "Direct access couldn't be changed. Try again.")

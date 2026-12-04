@@ -4712,5 +4712,8 @@
   "keyfile_admin_root_not_kept": "A chave de administrador deste arquivo não é a desta conta, então este dispositivo não a guardou.",
   "device_signed_in_push_body": "Um novo dispositivo foi adicionado à sua conta com seu arquivo de chave ou pela recuperação.",
   "device_signed_in_activity": "Um novo dispositivo foi adicionado com seu arquivo de chave ou pela recuperação",
-  "activity_boot_private_relay_detail": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor."
+  "activity_boot_private_relay_detail": "Na última inicialização, este servidor não conseguiu usar o relay privado. Ele solicitou o desbloqueio diretamente ao Flagship, revelando seu endereço ao Flagship. O servidor iniciou normalmente. Se isso continuar acontecendo, verifique o relay privado ou altere o proxy do servidor.",
+  "app_sync_direct_access": "Este app tem um nome direto, e o acesso direto não tem failover. Desative o nome direto dele para usar a sincronização ao vivo ou cópias em outros servidores.",
+  "app_sync_waiting_crown": "Aguardando o flagshipserver.com confirmar este servidor como o que grava os dados deste app.",
+  "da_refusal_has_copies": "Este app roda em mais de um servidor. O acesso direto não tem failover: remova as cópias dele nos outros servidores (e desative a sincronização ao vivo) para dar a ele um nome direto."
 }

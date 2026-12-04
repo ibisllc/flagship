@@ -4715,4 +4715,7 @@
     <string name="device_signed_in_push_body">Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung zu deinem Konto hinzugefügt.</string>
     <string name="device_signed_in_activity">Ein neues Gerät wurde mit deiner Schlüsseldatei oder über die Wiederherstellung hinzugefügt</string>
     <string name="activity_boot_private_relay_detail">Beim letzten Start konnte dieser Server das private Relay nicht nutzen. Er bat Flagship direkt um die Entsperrung und gab dabei seine Adresse preis. Er startete normal. Wenn das wiederholt passiert, prüfe das private Relay oder ändere den Proxy des Servers.</string>
+    <string name="app_sync_direct_access">Diese App hat einen direkten Namen, und direkter Zugriff hat kein Failover. Schalte ihren direkten Namen aus, um Live-Synchronisierung oder Kopien auf anderen Servern zu nutzen.</string>
+    <string name="app_sync_waiting_crown">Warte darauf, dass flagshipserver.com diesen Server als den bestätigt, der die Daten dieser App schreibt.</string>
+    <string name="da_refusal_has_copies">Diese App läuft auf mehr als einem Server. Direkter Zugriff hat kein Failover: Entferne ihre Kopien auf anderen Servern (und schalte die Live-Synchronisierung aus), um ihr einen direkten Namen zu geben.</string>
 </resources>

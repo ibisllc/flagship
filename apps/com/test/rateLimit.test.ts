@@ -36,6 +36,7 @@ describe("rateLimit — endpoint detection", () => {
     expect(endpointFor("POST", "/api/username/claim")).toBe("username-claim");
     expect(endpointFor("POST", "/api/auth-code/issue")).toBe("auth-code-issue");
     expect(endpointFor("POST", "/api/server/register")).toBe("server-register");
+    expect(endpointFor("POST", "/api/app-sync/crown")).toBe("app-sync-crown");
     expect(endpointFor("POST", "/api/account/name-change")).toBe("name-dibs");
     expect(endpointFor("POST", "/api/account/name-change/quote")).toBe("name-change-quote");
     // The metadata GET has its own budget; the passphrase-gated fetch and the DELETE share the guessing budget.

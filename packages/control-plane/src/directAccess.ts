@@ -38,6 +38,7 @@ import {
 } from "@flagship/protocol";
 import { buildCaaIssueValue } from "@flagship/services-zone";
 import type {
+  DaemonStatusStorage,
   DeviceCapabilityGrantStorage,
   DirectCertificate,
   DirectAccessRecord,
@@ -67,6 +68,8 @@ export interface DirectAccessDeps {
   servers: ServerStorage;
   directAccess: DirectAccessStorage;
   grants?: DeviceCapabilityGrantStorage;
+  /** The boxes' heartbeats: which apps each one runs (a direct name is refused for an app on two servers). */
+  daemonStatus?: Pick<DaemonStatusStorage, "get">;
   now?: () => number;
   /** The direct domain. Default `fshp.app`. */
   directApex?: string;
@@ -266,6 +269,9 @@ export async function handlePostDirectName(deps: DirectAccessDeps, username: str
   if (!(await authorizeDirectOrder(deps, user, (pub) => verifyDirectNameOrder(order, hexToBytes(signed.signatureHex), pub, apex), now))) {
     return refuse(403, "not-admin", "Direct name orders must be signed by an admin device of this account.");
   }
+  if (order.enabled && (await serversRunningApp(deps, u, kind.slug)) >= 2) {
+    return refuse(409, "direct-access-has-copies", DIRECT_ACCESS_HAS_COPIES_SENTENCE);
+  }
   const put = await deps.directAccess.putNameIfNewer({
     name: label,
     username: u,
@@ -284,6 +290,30 @@ export async function handlePostDirectName(deps: DirectAccessDeps, username: str
       : refuse(409, "replayed", "A newer order for this direct name is already stored.");
   }
   return ok({ ok: true, name: order.name });
+}
+
+/**
+ * Direct access has no failover (docs/app-sync-and-failover.md §10): an app with a direct name forgoes live sync and
+ * copies on other servers, so a direct name is refused for an app that already runs on two of the account's servers.
+ */
+export const DIRECT_ACCESS_HAS_COPIES_SENTENCE =
+  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.";
+
+/** The account's live servers whose own heartbeat says they run the app (a box too old to say isn't counted). */
+export async function serversRunningApp(deps: Pick<DirectAccessDeps, "servers" | "daemonStatus">, username: string, slug: string): Promise<number> {
+  if (!deps.daemonStatus) return 0;
+  const live = (await deps.servers.listForUser(username)).filter((s) => !s.revokedAt);
+  let n = 0;
+  for (const s of live) {
+    const row = await deps.daemonStatus.get(s.serverDomain).catch(() => undefined);
+    try {
+      const r = row?.reportJson ? (JSON.parse(row.reportJson) as { runsServices?: unknown }) : {};
+      if (Array.isArray(r.runsServices) && r.runsServices.includes(slug)) n++;
+    } catch {
+      /* a corrupt row says nothing */
+    }
+  }
+  return n;
 }
 
 // ── what the zone should hold ─────────────────────────────────────────────

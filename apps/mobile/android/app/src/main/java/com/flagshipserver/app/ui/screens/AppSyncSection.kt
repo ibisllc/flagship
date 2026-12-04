@@ -113,7 +113,7 @@ private fun StatusRow(row: AppSyncViewModel.Row) {
     val status = (row.seen as? AppSyncViewModel.Seen.Answered)?.status
     val error: String? = when (val s = row.sent) {
         is AppSyncViewModel.Sent.Failed -> s.reason
-        else -> (row.seen as? AppSyncViewModel.Seen.Unknown)?.reason ?: status?.lastError?.takeIf { it.isNotEmpty() }
+        else -> (row.seen as? AppSyncViewModel.Seen.Unknown)?.reason ?: status?.lastError?.takeIf { it.isNotEmpty() }?.let(AppSyncViewModel::blockedText)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

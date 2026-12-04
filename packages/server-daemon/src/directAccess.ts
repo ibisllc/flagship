@@ -278,7 +278,12 @@ export class DirectAccessController {
    * applies to its direct-access orders. The box serves a direct name only when this holds (directNames.ts).
    */
   verifyNameOrder(order: DirectNameOrder, signatureHex: string, pqSignature?: unknown): boolean {
-    if (!HEX_SIG.test(signatureHex) || order.serverDomain.toLowerCase() !== this.opts.serverDomain.toLowerCase()) return false;
+    return order.serverDomain.toLowerCase() === this.opts.serverDomain.toLowerCase() && this.verifyAccountNameOrder(order, signatureHex, pqSignature);
+  }
+
+  /** The owner's order for a name of this account on any of its servers (live sync reads which apps offer direct access). */
+  verifyAccountNameOrder(order: DirectNameOrder, signatureHex: string, pqSignature?: unknown): boolean {
+    if (!HEX_SIG.test(signatureHex)) return false;
     const a = this.opts.authority();
     try {
       return authorizeSensitiveOrder({

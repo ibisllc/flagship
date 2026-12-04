@@ -14,6 +14,7 @@ import { ed, signInstallService, signUninstallService, verifyInstallService, ver
 import { swkOps } from "./helpers/keyCustody.js";
 import { ServicePlatform } from "../src/servicePlatform.js";
 import { AppRunner, type CommandRunner } from "../src/serviceRunner.js";
+import { RuntimeRouter } from "../src/appRuntimes.js";
 import { DataProvisioner, InMemoryFilesAdmin, InMemoryPostgresAdmin } from "../src/dataLayer/index.js";
 import { InMemoryAppAuthTokens } from "../src/serviceAuthToken.js";
 import { InMemoryInstalledServicesStore, SealedInstalledServicesStore } from "../src/installedServicesStore.js";
@@ -39,7 +40,7 @@ const MANIFEST = JSON.stringify({
   browser: { domains: ["example.com"] },
 });
 
-function world(registry: InMemoryInstalledServicesStore | SealedInstalledServicesStore, swkBytes: Uint8Array, tokens = new InMemoryAppAuthTokens()) {
+function world(registry: InMemoryInstalledServicesStore | SealedInstalledServicesStore, swkBytes: Uint8Array, tokens = new InMemoryAppAuthTokens(), gate: ((id: string) => string | null) | null = null) {
   const calls: string[] = [];
   let failing = 0;
   const cmd: CommandRunner = {
@@ -58,7 +59,11 @@ function world(registry: InMemoryInstalledServicesStore | SealedInstalledService
   const platform = new ServicePlatform({
     host: { username: HOST, irkPub: irk.publicKey },
     swk: swkOps(swkBytes),
-    appRunner: new AppRunner(cmd),
+    appRunner: gate ? (() => {
+      const r = new RuntimeRouter(cmd);
+      r.setStartGate(gate);
+      return r;
+    })() : new AppRunner(cmd),
     dataProvisioner: new DataProvisioner({
       postgres: new InMemoryPostgresAdmin(),
       files: new InMemoryFilesAdmin(),
@@ -117,6 +122,22 @@ describe("installed services across a daemon restart", () => {
     const r = await after.platform.restore({ retries: 3, retryDelayMs: 0 });
     expect(r.restored).toEqual(["alice--notes"]);
     expect(after.platform.byLabel("notes")).toBeDefined();
+  });
+
+  it("live sync's write fence: a held app stays registered and stopped at the restore, and starts once the gate opens", async () => {
+    const swk = crypto.getRandomValues(new Uint8Array(32));
+    const registry = new InMemoryInstalledServicesStore();
+    await install(world(registry, swk));
+    let held = true;
+    const after = world(registry, swk, new InMemoryAppAuthTokens(), () => (held ? "live sync holds this app stopped" : null));
+    const r = await after.platform.restore({ retries: 3, retryDelayMs: 0 });
+    expect(r).toEqual({ restored: [], failed: [] });
+    expect(after.platform.byLabel("notes")).toBeDefined();
+    expect(after.calls.some((c) => c.includes(" run "))).toBe(false);
+    expect(await after.platform.restartService("alice--notes")).toMatchObject({ ok: false });
+    held = false;
+    expect(await after.platform.restartService("alice--notes")).toEqual({ ok: true });
+    expect(after.calls.some((c) => c.startsWith("docker run"))).toBe(true);
   });
 
   it("forgets an uninstalled service", async () => {

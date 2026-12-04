@@ -4353,5 +4353,8 @@
   "A new device was added with your key file or recovery": "Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération",
   "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur.",
   "Region": "Région",
-  "Host": "Hôte"
+  "Host": "Hôte",
+  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": "Cette app a un nom direct, et l'accès direct n'a pas de basculement. Désactivez son nom direct pour utiliser la synchronisation en direct ou des copies sur d'autres serveurs.",
+  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": "En attente que flagshipserver.com confirme ce serveur comme celui qui écrit les données de cette app.",
+  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": "Cette app tourne sur plusieurs serveurs. L'accès direct n'a pas de basculement : retirez ses copies des autres serveurs (et désactivez la synchronisation en direct) pour lui donner un nom direct."
 }

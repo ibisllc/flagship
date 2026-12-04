@@ -37,6 +37,8 @@ export function directNameService(fqdn: string, apex = DIRECT_APEX): { creator: 
 
 export class DirectNames {
   private held: string[] = [];
+  /** The account's apps (serviceIds) with a live, verified direct name on any of its servers. */
+  private accountApps: ReadonlySet<string> = new Set();
   private read = false;
   private lastPushed: string | null = null;
   private readonly listeners = new Set<(names: readonly string[]) => void>();
@@ -58,6 +60,14 @@ export class DirectNames {
   /** Whether `.com`'s list has been read at least once since start (before it, `names()` is empty, not "none"). */
   ready(): boolean {
     return this.read;
+  }
+
+  /**
+   * Apps of the account that offer direct access (on any server). Direct access has no failover, so such an app
+   * forgoes live sync and copies on other servers (docs/app-sync-and-failover.md §10). Null before the first read.
+   */
+  directApps(): ReadonlySet<string> | null {
+    return this.read ? this.accountApps : null;
   }
 
   has(fqdn: string): boolean {
@@ -161,17 +171,22 @@ export class DirectNames {
       if (took && !took.ok) this.log(`the direct access order .com holds was not taken (${took.code})`);
     }
     const next: string[] = [];
+    const apps = new Set<string>();
     for (const raw of Array.isArray(body.names) ? body.names : []) {
       const n = raw as { order?: unknown; signatureHex?: unknown; pqSignature?: unknown; suspended?: unknown };
       const order = parseDirectNameOrder(n.order);
       if (!order || !order.enabled || n.suspended || typeof n.signatureHex !== "string") continue;
-      if (order.serverDomain.toLowerCase() !== me || !directNameService(order.name, this.apex)) continue;
-      if (!this.o.controller.verifyNameOrder(order, n.signatureHex.toLowerCase(), n.pqSignature)) {
-        this.log(`${order.name}: its order doesn't verify under this account's admin key; not serving it`);
+      const svc = directNameService(order.name, this.apex);
+      if (!svc) continue;
+      const mine = order.serverDomain.toLowerCase() === me;
+      if (!this.o.controller.verifyAccountNameOrder(order, n.signatureHex.toLowerCase(), n.pqSignature)) {
+        if (mine) this.log(`${order.name}: its order doesn't verify under this account's admin key; not serving it`);
         continue;
       }
-      if (!next.includes(order.name)) next.push(order.name);
+      apps.add(`${svc.creator}--${svc.slug}`);
+      if (mine && !next.includes(order.name)) next.push(order.name);
     }
+    this.accountApps = apps;
     next.sort();
     if (first || next.join("\n") !== this.held.join("\n")) {
       this.held = next;

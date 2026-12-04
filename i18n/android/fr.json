@@ -4712,5 +4712,8 @@
   "keyfile_admin_root_not_kept": "La clé d’administration de ce fichier n’est pas celle de ce compte, donc cet appareil ne l’a pas gardée.",
   "device_signed_in_push_body": "Un nouvel appareil a été ajouté à votre compte avec votre fichier de clé ou par la récupération.",
   "device_signed_in_activity": "Un nouvel appareil a été ajouté avec votre fichier de clé ou par la récupération",
-  "activity_boot_private_relay_detail": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur."
+  "activity_boot_private_relay_detail": "Lors de son dernier démarrage, ce serveur n’a pas pu utiliser le relais privé. Il a demandé directement à Flagship de le déverrouiller, lui révélant son adresse. Le serveur a démarré normalement. Si cela se reproduit, vérifiez le relais privé ou changez le proxy du serveur.",
+  "app_sync_direct_access": "Cette app a un nom direct, et l'accès direct n'a pas de basculement. Désactivez son nom direct pour utiliser la synchronisation en direct ou des copies sur d'autres serveurs.",
+  "app_sync_waiting_crown": "En attente que flagshipserver.com confirme ce serveur comme celui qui écrit les données de cette app.",
+  "da_refusal_has_copies": "Cette app tourne sur plusieurs serveurs. L'accès direct n'a pas de basculement : retirez ses copies des autres serveurs (et désactivez la synchronisation en direct) pour lui donner un nom direct."
 }

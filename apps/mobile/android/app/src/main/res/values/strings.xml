@@ -4722,4 +4722,7 @@
     <string name="device_signed_in_push_body">A new device was added to your account with your key file or recovery.</string>
     <string name="device_signed_in_activity">A new device was added with your key file or recovery</string>
     <string name="activity_boot_private_relay_detail">At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.</string>
+    <string name="app_sync_direct_access">This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.</string>
+    <string name="app_sync_waiting_crown">Waiting for flagshipserver.com to confirm this server as the one that writes this app\'s data.</string>
+    <string name="da_refusal_has_copies">This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.</string>
 </resources>

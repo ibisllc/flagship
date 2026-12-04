@@ -76,6 +76,8 @@ export function directRefusalText(code, fallback = null) {
       return tr("That name belongs to another account.");
     case "unknown-name":
       return tr("This name isn't on this account.");
+    case "direct-access-has-copies":
+      return tr("This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.");
     case "probe-too-soon":
       return tr("This name was checked a moment ago. Try again in a minute.");
     case "locked":

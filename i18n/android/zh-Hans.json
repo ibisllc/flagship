@@ -4711,5 +4711,8 @@
   "keyfile_admin_root_not_kept": "此文件中的管理员密钥不是该账户的管理员密钥，因此此设备没有保留它。",
   "device_signed_in_push_body": "有新设备通过你的密钥文件或账户恢复加入了你的账户。",
   "device_signed_in_activity": "有新设备通过密钥文件或账户恢复加入",
-  "activity_boot_private_relay_detail": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。"
+  "activity_boot_private_relay_detail": "上次启动时，此服务器无法使用私有中继，因此直接向 Flagship 请求解锁，并向 Flagship 暴露了自己的地址。服务器已正常启动。如果反复发生，请检查私有中继或更改服务器的代理。",
+  "app_sync_direct_access": "此应用有直连名称，而直连访问没有故障转移。要使用实时同步或在其他服务器上的副本，请关闭它的直连名称。",
+  "app_sync_waiting_crown": "正在等待 flagshipserver.com 确认此服务器为写入此应用数据的服务器。",
+  "da_refusal_has_copies": "此应用在多台服务器上运行。直连访问没有故障转移：请删除它在其他服务器上的副本（并关闭实时同步），才能给它一个直连名称。"
 }

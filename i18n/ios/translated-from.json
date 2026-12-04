@@ -4407,5 +4407,8 @@
   "Your key-file request is pending": "7d086caf0400",
   "This device asked to take over the account with its key file. Finish it once the wait is over, or cancel it.": "81ec9346d350",
   "Open the request": "6689fc5ee0dd",
-  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "3ec98cd681a1"
+  "At its last start-up, this server could not use the private relay. It asked Flagship to unlock it directly, revealing its address to Flagship. It started normally. If this keeps happening, check the private relay or change the server’s proxy.": "3ec98cd681a1",
+  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": "ec22e879ab39",
+  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": "29258dc33c98",
+  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": "ad60822aa2a4"
 }

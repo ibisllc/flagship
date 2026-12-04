@@ -1359,6 +1359,11 @@ export class ServicePlatform {
           await (typeof runner.resume === "function" ? runner.resume(t.spec) : runner.restart(t.spec));
           restored.push(t.app.serviceId);
         } catch (e) {
+          // Live sync holds this app stopped here (a copy, or a leader without the crown): not a failure, no retry.
+          if ((e as { code?: unknown }).code === "app-held") {
+            this.deps.onLog?.(`[service-platform] ${t.app.serviceId} stays stopped: ${(e as Error).message}`);
+            continue;
+          }
           if (attempt === retries) {
             this.deps.onLog?.(`[service-platform] could not start ${t.app.serviceId}: ${(e as Error).message}`);
           }

@@ -255,6 +255,7 @@ import {
   handleUsageStatus,
   handleUserAllowance,
   handlePlanAttestation,
+  handleAppSyncCrown,
   handlePostProxyOrder,
   handleGetProxyOrder,
   handlePostProxyAlert,
@@ -3275,6 +3276,16 @@ export async function tryControlPlane(
       accountId,
       { device: directoryAuthorization(request, accountId, path), body: await readJson(request) },
     ));
+  }
+  // Live sync's write lease (docs/app-sync-and-failover.md §10): the box's signed hello on the channel `crown`.
+  if (path === "/api/app-sync/crown" && method === "POST") {
+    const apex = env.CONTROL_APEX ?? "flagshipserver.com";
+    return finish(
+      await handleAppSyncCrown(
+        { ca, servers: storage.servers, crowns: storage.syncCrowns, directAccess: storage.directAccess, hosts: [apex, new URL(request.url).hostname] },
+        await readJson(request),
+      ),
+    );
   }
   if (path === "/api/direct-access/address" && method === "POST") {
     const r = await handlePostDirectAddress(directAccessDeps(env, storage), await readJson(request));

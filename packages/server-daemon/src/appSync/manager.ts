@@ -9,6 +9,11 @@
  *   4. A master that sees a higher term stops the app, sets its data aside and copies from the new master.
  *   5. Switch off: every server keeps the data it has and runs the app on its own, as without sync.
  *
+ * The crown (§10): only the server `.com` crowned for the app at its term writes. A leader asks for the crown before
+ * it promotes or starts the app; without it the app stays stopped and its data is kept. A crowned server keeps the
+ * crown until it learns of a crown at a higher term (from `.com` or a peer carrying the signed crown), then steps
+ * down: rule 4. Crowns are lazy: one that `.com` can't be asked about stays.
+ *
  * Every effect goes through `SyncOps`, so this file only decides.
  */
 import type { AppSyncOrder } from "@flagship/protocol";
@@ -32,13 +37,29 @@ export interface AppSyncState {
   primary?: string;
   /** Why the switch is off or what last went wrong. */
   lastError?: string;
+  /** The newest crown this server has seen for the app (verified; `raw` is the signed crown, relayed to peers). */
+  crown?: Crown;
   changedAt: number;
+}
+
+export interface Crown {
+  term: number;
+  holder: string;
+  raw?: unknown;
+}
+
+/** `.com`'s answer to a crown request: whether this server got it, and the crown `.com` holds now. */
+export interface CrownAnswer {
+  granted: boolean;
+  crown: Crown | null;
 }
 
 export interface PeerView {
   server: string;
   role: SyncRole;
   term: number;
+  /** The newest crown the peer has seen (already verified by the caller). */
+  crown?: Crown;
 }
 
 export interface SyncSwitch {
@@ -56,6 +77,11 @@ export interface SyncOps {
   members(serviceId: string): string[];
   /** The switch for the app now: the owner's order, else the app's definition, then the plan. */
   switchFor(s: AppSyncState): Promise<SyncSwitch>;
+  /**
+   * Ask `.com` for the crown at `term` (0: only ask what it holds). Null when `.com` can't be reached or its answer
+   * doesn't verify: then nothing changes (leases are lazy).
+   */
+  claimCrown(serviceId: string, term: number): Promise<CrownAnswer | null>;
   /** Ask a peer how it sees the app; null when it doesn't answer. */
   peerState(server: string, serviceId: string, s: AppSyncState): Promise<PeerView | null>;
   /** Master: make this server's instance ready to feed its copies. */
@@ -84,17 +110,39 @@ export interface ManagerOptions {
 }
 
 export const DEFAULT_TAKEOVER_AFTER_MS = 60_000;
+/** How often a primary renews (or checks) its crown at `.com`; `.com` treats a crown unrenewed for 90 s as stale. */
+export const CROWN_CHECK_MS = 30_000;
+/** `lastError` of a master that has no crown yet (the status shows it). */
+export const NOT_CROWNED = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.";
 
 export function createSyncManager(opts: ManagerOptions) {
   const now = opts.now ?? (() => Date.now());
   const takeoverAfter = opts.takeoverAfterMs ?? DEFAULT_TAKEOVER_AFTER_MS;
   const states = new Map<string, AppSyncState>();
   const ops = opts.ops;
+  const crownCheckedAt = new Map<string, number>();
+  /** Apps whose crown this process has asked `.com` about at least once (reached or not): until then, no writes. */
+  const asked = new Set<string>();
 
   const set = async (s: AppSyncState, patch: Partial<AppSyncState>): Promise<void> => {
     Object.assign(s, patch, { changedAt: now() });
     await ops.save(s);
   };
+
+  /** Keep a crown when it is newer than the one held (a strictly higher term). */
+  async function learn(s: AppSyncState, c: Crown | null | undefined): Promise<void> {
+    if (!c || !Number.isSafeInteger(c.term) || c.term < 1) return;
+    if (s.crown && c.term <= s.crown.term) return;
+    await set(s, { crown: { term: c.term, holder: c.holder, ...(c.raw !== undefined ? { raw: c.raw } : {}) } });
+  }
+
+  /** This server writes the app: master at the crown's term, and the crown names it. */
+  const crowned = (s: AppSyncState): boolean =>
+    s.role === "primary" && !!s.crown && s.crown.holder === opts.self && s.crown.term === s.term;
+
+  /** A crown names another server at this server's term or later, or any server at a higher term. */
+  const lostCrown = (s: AppSyncState): boolean =>
+    !!s.crown && (s.crown.term > s.term || (s.crown.holder !== opts.self && s.crown.term >= s.term));
 
   /** The member answering as master at the highest term, and the highest term any member reported. */
   async function findPrimary(s: AppSyncState, members: string[]): Promise<{ primary: PeerView | null; maxTerm: number }> {
@@ -103,10 +151,21 @@ export function createSyncManager(opts: ManagerOptions) {
     for (const server of members) {
       const v = await ops.peerState(server, s.serviceId, s).catch(() => null);
       if (!v) continue;
+      await learn(s, v.crown);
       maxTerm = Math.max(maxTerm, v.term);
       if (v.role === "primary" && (!primary || v.term > primary.term)) primary = v;
     }
     return { primary, maxTerm };
+  }
+
+  async function askCrown(s: AppSyncState, term: number): Promise<CrownAnswer | null> {
+    const r = await ops.claimCrown(s.serviceId, term).catch(() => null);
+    asked.add(s.serviceId);
+    if (r) {
+      crownCheckedAt.set(s.serviceId, now());
+      await learn(s, r.crown);
+    }
+    return r;
   }
 
   async function tickOne(s: AppSyncState): Promise<void> {
@@ -126,38 +185,61 @@ export function createSyncManager(opts: ManagerOptions) {
       return;
     }
     const members = ops.members(s.serviceId).filter((m) => m !== opts.self);
+    const holds = ops.holdsRoute(s.serviceId);
+    const { primary: peer, maxTerm } = await findPrimary(s, members);
 
-    if (ops.holdsRoute(s.serviceId)) {
-      const { primary: peer, maxTerm } = await findPrimary(s, members);
-      // Rule 4: a master at a higher term elsewhere wins, even while this server still holds the name.
-      if (s.role === "primary" && peer && peer.term > s.term) return demote(s, peer.term);
-      if (s.role !== "primary") {
-        if (peer && !s.cloned) return;
-        // Rule 3: never promote under a term a member already used.
-        s.term = maxTerm;
-        if (s.cloned && (s.role === "standby" || s.role === "cloning")) {
-          await ops.promote(s.serviceId);
-          const term = s.term + 1;
-          await set(s, { role: "primary", term, primary: opts.self, lastError: undefined });
-          ops.event?.(s.serviceId, "promoted", `this server took over the app with its data (term ${term})`);
-        } else {
-          // The leader when the switch goes on: its own data is the master copy.
-          await set(s, { role: "primary", term: Math.max(1, s.term), primary: opts.self, lastError: undefined });
-        }
+    if (s.role === "primary") {
+      // Renew while leading; otherwise only ask (renewing would keep the crown from the server that now leads).
+      // The first look after a start always asks: a server that was away learns of a newer crown before it writes.
+      const firstLook = !asked.has(s.serviceId);
+      if (firstLook || !crowned(s) || now() - (crownCheckedAt.get(s.serviceId) ?? 0) >= CROWN_CHECK_MS) await askCrown(s, holds ? s.term : 0);
+      // Rule 4: a higher crown, or a master at a higher term, wins, even while this server still holds the name.
+      if (lostCrown(s)) return demote(s, s.crown!.term);
+      if (peer && peer.term > s.term) return demote(s, peer.term);
+      if (!crowned(s)) {
+        // Master without the crown (state from before the crown, or `.com` not reached yet): the app stays stopped
+        // and the data stays; it starts once `.com` crowns this server.
+        await ops.stopApp(s.serviceId).catch(() => {});
+        if (s.lastError !== NOT_CROWNED) await set(s, { lastError: NOT_CROWNED });
+        return;
+      }
+      // Held at start (or until crowned): the crown stands (lazy, also when `.com` wasn't reached), so it runs now.
+      if (s.lastError === NOT_CROWNED || firstLook) {
+        if (s.lastError === NOT_CROWNED) await set(s, { lastError: undefined });
         await ops.startApp(s.serviceId);
       }
-      await ops.preparePrimary(s.serviceId, members);
+      if (holds) await ops.preparePrimary(s.serviceId, members);
       return;
     }
 
-    // Not the leader.
-    const { primary, maxTerm } = await findPrimary(s, members);
-    if (s.role === "primary") {
-      if (primary && primary.term >= s.term) return demote(s, primary.term);
-      return; // the name moved but nobody is master at a higher term yet: keep serving what this server holds
+    if (holds && !(peer && !s.cloned)) {
+      // A copy (or the leader when the switch goes on) asks for the crown before it writes anything.
+      const crownedElsewhere = !!s.crown && s.crown.holder !== opts.self;
+      const isCopy = s.cloned && (s.role === "standby" || s.role === "cloning");
+      // A server whose data isn't a copy of the crowned master's never takes the crown from it.
+      if (isCopy || !crownedElsewhere) {
+        // Rule 3: never under a term a member or a crown already used.
+        const seen = Math.max(maxTerm, s.term, s.crown?.term ?? 0);
+        const term = isCopy ? seen + 1 : s.crown && s.crown.holder === opts.self ? s.crown.term : Math.max(1, seen);
+        const r = await askCrown(s, term);
+        if (r?.granted && r.crown && r.crown.holder === opts.self && r.crown.term === term) {
+          if (isCopy) await ops.promote(s.serviceId);
+          await set(s, { role: "primary", term, primary: opts.self, lastError: undefined });
+          if (isCopy) ops.event?.(s.serviceId, "promoted", `this server took over the app with its data (term ${term})`);
+          await ops.startApp(s.serviceId);
+          await ops.preparePrimary(s.serviceId, members);
+          return;
+        }
+        // Not crowned: follow the crowned master below when it answers; otherwise wait, data kept.
+      }
     }
-    if (!primary) return; // no master answers: wait for leadership to settle
-    await set(s, { primary: primary.server, primarySeenAt: now(), term: maxTerm });
+    // With the switch on, only the crowned master writes: an app still running here on its own stops (data kept).
+    if (s.role === "off") await ops.stopApp(s.serviceId).catch(() => {});
+
+    // A copy: it follows only the master the newest crown names (any master while no crown is known yet).
+    const primary = peer && peer.role === "primary" && (!s.crown || (peer.server === s.crown.holder && peer.term >= s.crown.term)) ? peer : null;
+    if (!primary) return; // no crowned master answers: wait for leadership and the crown to settle
+    await set(s, { primary: primary.server, primarySeenAt: now(), term: Math.max(maxTerm, s.term) });
     if (!s.cloned) {
       await set(s, { role: "cloning" });
       try {
@@ -220,6 +302,16 @@ export function createSyncManager(opts: ManagerOptions) {
       }
     },
     /** Rule 2: whether this server may stand for the app's leadership. */
+    /** Take a crown a peer or `.com` handed over (already verified). */
+    async learnCrown(serviceId: string, c: Crown): Promise<void> {
+      const s = states.get(serviceId);
+      if (s) await learn(s, c);
+    },
+    /** Whether this server may write the app now: master, and the crown it holds names it at its term. */
+    writeLead(serviceId: string): boolean {
+      const s = states.get(serviceId);
+      return !!s && crowned(s) && asked.has(serviceId);
+    },
     inElection(serviceId: string): boolean {
       const s = states.get(serviceId);
       if (!s || s.role === "off" || s.role === "primary") return true;
@@ -228,7 +320,7 @@ export function createSyncManager(opts: ManagerOptions) {
     },
     view(serviceId: string): PeerView | null {
       const s = states.get(serviceId);
-      return s ? { server: opts.self, role: s.role, term: s.term } : null;
+      return s ? { server: opts.self, role: s.role, term: s.term, ...(s.crown ? { crown: s.crown } : {}) } : null;
     },
   };
 }

@@ -4625,5 +4625,8 @@
   "keyfile_admin_root_not_kept": "955134c83f4a",
   "device_signed_in_push_body": "58c119824e55",
   "device_signed_in_activity": "3d6abfe57d68",
-  "activity_boot_private_relay_detail": "3ec98cd681a1"
+  "activity_boot_private_relay_detail": "3ec98cd681a1",
+  "app_sync_direct_access": "ec22e879ab39",
+  "app_sync_waiting_crown": "29258dc33c98",
+  "da_refusal_has_copies": "ad60822aa2a4"
 }

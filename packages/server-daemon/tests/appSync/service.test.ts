@@ -2,7 +2,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ed, signAppSyncOrder, type AppSyncOrder } from "@flagship/protocol";
+import {
+  appSyncHelloBytes,
+  decideCrownClaim,
+  ed,
+  parseAppSyncHello,
+  signAppSyncCrown,
+  signAppSyncOrder,
+  type AppSyncCrown,
+  type AppSyncOrder,
+  type CrownRow,
+} from "@flagship/protocol";
 import { buildAppSyncService } from "../../src/appSync/service.js";
 import { syncHelloBytes, type SyncHello } from "../../src/appSync/wire.js";
 
@@ -14,8 +24,38 @@ const cabinKey = new Uint8Array(32).fill(9);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const creds = (profile: "dedicated" | undefined) => ({ creator: "alice", slug: "notes", postgres: { main: { url: "postgresql://r:pw-aaaaaaaaaaaaaaaa@h:1/d", database: "d", role: "r", ...(profile ? { profile } : {}) } } });
 
-function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown> } = {}) {
+const caKey = { privateKey: new Uint8Array(32).fill(11), publicKey: ed.getPublicKey(new Uint8Array(32).fill(11)) };
+const boxKey = new Uint8Array(32).fill(3);
+
+/** A stand-in for `.com`'s crown route: the same compare-and-set rule, CA-signed answers, the box's hello checked. */
+function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}) {
+  const state: { row: CrownRow | null; direct: boolean; down: boolean } = { row: null, direct: o.direct ?? false, down: o.down ?? false };
+  const sign = (r: CrownRow | null) => (r ? signAppSyncCrown({ username: "alice", serviceId: SID, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, caKey) : null);
+  return {
+    state,
+    crown: {
+      host: "flagshipserver.com",
+      post: async (_path: string, body: string) => {
+        if (state.down) throw new Error("unreachable");
+        const b = JSON.parse(body) as { hello: unknown; signature: string };
+        const h = parseAppSyncHello(b.hello)!;
+        if (!ed.verify(Buffer.from(b.signature, "hex"), appSyncHelloBytes(h), ed.getPublicKey(boxKey))) return new Response("{}", { status: 403 });
+        if (h.term === 0) return Response.json({ granted: state.row?.holder === h.from, crown: sign(state.row) });
+        if (state.direct) return Response.json({ code: "sync-direct-access", error: "direct" }, { status: 409 });
+        const d = decideCrownClaim(state.row, { term: h.term, holder: h.from, at: now() }, now());
+        if (d.kind === "refuse") return Response.json({ granted: false, crown: sign(state.row) });
+        state.row = d.row;
+        return Response.json({ granted: true, crown: sign(state.row) });
+      },
+      verify: (c: AppSyncCrown) => ed.verify(Buffer.from(c.signatures[0]!.sig, "hex"), new TextEncoder().encode(["flagship/app-sync-crown/v1", c.username, c.serviceId, c.term, c.holder, c.issuedAt].join("|")), caKey.publicKey),
+    },
+    sign,
+  };
+}
+
+function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown>; com?: { direct?: boolean; down?: boolean }; directApps?: string[]; running?: Map<string, boolean> } = {}) {
   let t = 1_800_000_000_000;
+  const com = fakeCom(() => t, o.com);
   const svc = buildAppSyncService({
     self: H,
     dataDir: mkdtempSync(join(tmpdir(), "appsync-")),
@@ -29,8 +69,10 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     ensureInstance: async () => {},
     credentials: () => creds("profile" in o ? o.profile : "dedicated"),
     installed: (id) => id === SID,
-    stopApp: async () => {},
-    startApp: async () => {},
+    stopApp: async (id) => void o.running?.set(id, false),
+    startApp: async (id) => void o.running?.set(id, true),
+    crown: com.crown,
+    ...(o.directApps ? { directApps: () => new Set(o.directApps) } : {}),
     network: "flagship-apps",
     gateway: () => null,
     portFor: async () => 40000,
@@ -44,8 +86,12 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     log: () => {},
     now: () => t,
   });
-  return { svc, advance: (ms: number) => (t += ms), now: () => t };
+  return { svc, com, advance: (ms: number) => (t += ms), now: () => t };
 }
+const helloReq = (m: ReturnType<typeof make>, over: Partial<SyncHello> = {}, key = cabinKey, channel = "state") => {
+  const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 0, term: 0, issuedAt: m.now(), ...over };
+  return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), key)) })) };
+};
 const order = (now: number, over: Partial<AppSyncOrder> = {}): AppSyncOrder => ({ serviceId: SID, enabled: true, issuedAt: now, ...over });
 const post = (o: AppSyncOrder, sig = hex(signAppSyncOrder(o, owner))) => ({ method: "POST", path: "/api/screens/app-sync/order", headers: {}, body: Buffer.from(JSON.stringify({ order: o, signature: sig })) });
 const send = (svc: ReturnType<typeof make>["svc"], o: AppSyncOrder, sig?: string) => svc.screensHandle("/api/screens/app-sync/order", "POST", post(o, sig), { companion: false });
@@ -106,10 +152,6 @@ describe("app sync service: a peer's hello", () => {
     await m.svc.manager.tick();
     return m;
   }
-  const helloReq = (m: ReturnType<typeof make>, over: Partial<SyncHello> = {}, key = cabinKey, channel = "state") => {
-    const h: SyncHello = { from: C, to: H, serviceId: SID, channel: channel as SyncHello["channel"], orderIssuedAt: 0, term: 0, issuedAt: m.now(), ...over };
-    return { method: "POST", path: `/api/app-sync/peer/${channel}`, headers: {}, body: Buffer.from(JSON.stringify({ hello: h, signature: hex(ed.sign(syncHelloBytes(h), key)) })) };
-  };
   it("answers a signed hello from a server the order names", async () => {
     const m = await primary();
     const r = await m.svc.peerHandle(helloReq(m));
@@ -212,3 +254,67 @@ describe("app sync service under strict quantum-safe protection", () => {
     expect(m.svc.manager.states.get(SID)?.orderPq).toEqual(pq);
   });
 });
+
+describe("app sync service: the crown (docs/app-sync-and-failover.md §10)", () => {
+  it("the leader writes only once .com crowned it; peers get the signed crown in the state answer", async () => {
+    const running = new Map<string, boolean>();
+    const m = make({ running });
+    await send(m.svc, order(m.now()));
+    await m.svc.manager.tick();
+    expect(m.com.state.row).toMatchObject({ term: 1, holder: H });
+    expect(m.svc.manager.writeLead(SID)).toBe(true);
+    expect(m.svc.holdStopped(SID)).toBe(false);
+    expect(running.get(SID)).toBe(true);
+    const v = JSON.parse(String((await m.svc.peerHandle(helloReq(m)))!.body));
+    expect(v.crown).toMatchObject({ kind: "AppSyncCrown", term: 1, holder: H });
+  });
+  it("a leader .com doesn't crown keeps the app stopped, its data kept, and serves no copies", async () => {
+    const running = new Map<string, boolean>();
+    const m = make({ running });
+    m.com.state.row = { term: 1, holder: C, grantedAt: m.now(), confirmedAt: m.now() };
+    await send(m.svc, order(m.now()));
+    await m.svc.manager.tick();
+    expect(m.svc.manager.writeLead(SID)).toBe(false);
+    expect(m.svc.holdStopped(SID)).toBe(true);
+    expect(running.get(SID)).not.toBe(true);
+    expect((await m.svc.peerHandle(helloReq(m, {}, cabinKey, "pair")))!.status).toBe(409);
+  });
+  it("a crown that doesn't verify is ignored (a forged peer or .com answer)", async () => {
+    const m = make({ holds: false, peer: () => ({ server: C, role: "primary", term: 5, crown: { ...m.com.sign({ term: 5, holder: C, grantedAt: 1, confirmedAt: 1 })!, holder: H } }) });
+    await send(m.svc, order(m.now()));
+    await m.svc.manager.tick();
+    expect(m.svc.manager.states.get(SID)?.crown).toBeUndefined();
+  });
+  it("an old master learns the higher crown from .com on its first look and steps down", async () => {
+    const running = new Map<string, boolean>();
+    const m = make({ running });
+    await send(m.svc, order(m.now()));
+    await m.svc.manager.tick();
+    m.com.state.row = { term: 2, holder: C, grantedAt: m.now(), confirmedAt: m.now() };
+    m.advance(31_000);
+    await m.svc.manager.tick();
+    expect(m.svc.manager.states.get(SID)).toMatchObject({ role: "standby", term: 2, crown: { term: 2, holder: C } });
+    expect(m.svc.holdStopped(SID)).toBe(true);
+    expect(running.get(SID)).toBe(false);
+  });
+});
+
+describe("app sync service: direct access forgoes sync (owner, 2026-12-04)", () => {
+  it("refuses turning sync on for an app with a direct name, with the code", async () => {
+    const m = make({ directApps: [SID] });
+    const r = await send(m.svc, order(m.now()));
+    expect(r!.status).toBe(409);
+    expect(JSON.parse(String(r!.body))).toMatchObject({ code: "sync-direct-access" });
+    expect((await send(m.svc, order(m.now() + 1, { enabled: false })))!.status).toBe(200);
+  });
+  it("holds the switch back when .com refuses the crown for a direct-access app", async () => {
+    const m = make({ com: { direct: true } });
+    await send(m.svc, order(m.now()));
+    await m.svc.manager.tick();
+    expect(m.svc.manager.writeLead(SID)).toBe(false);
+    await m.svc.manager.tick();
+    const v = JSON.parse(String((await m.svc.screensHandle(`/api/screens/app-sync/status/${SID}`, "GET", { method: "GET", path: "", headers: {}, body: Buffer.alloc(0) }, { companion: false }))!.body));
+    expect(v.writeLead).toBe(false);
+  });
+});
+

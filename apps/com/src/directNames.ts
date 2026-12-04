@@ -30,7 +30,7 @@ export interface DirectNamesEnv {
   ISSUANCE_ACME_DIRECTORY?: string;
 }
 
-type DirectStorage = Pick<Storage, "usernames" | "servers" | "directAccess" | "deviceCapabilityGrants">;
+type DirectStorage = Pick<Storage, "usernames" | "servers" | "directAccess" | "deviceCapabilityGrants"> & Partial<Pick<Storage, "daemonStatus">>;
 
 export function directAccessDeps(env: DirectNamesEnv, storage: DirectStorage): DirectAccessDeps {
   return {
@@ -38,6 +38,7 @@ export function directAccessDeps(env: DirectNamesEnv, storage: DirectStorage): D
     servers: storage.servers,
     directAccess: storage.directAccess,
     grants: storage.deviceCapabilityGrants,
+    ...(storage.daemonStatus ? { daemonStatus: storage.daemonStatus } : {}),
     ...(env.DIRECT_APEX ? { directApex: env.DIRECT_APEX } : {}),
   };
 }

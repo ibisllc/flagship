@@ -33,16 +33,24 @@ public enum AppSyncCopy {
 
     public static let planRefused = String(localized: "Live sync is part of Pro (one app) and Pro Max (every app).")
     public static let ownDatabase = String(localized: "This app keeps its data in the server's shared database. Give it its own database first.")
+    /// Direct access has no failover: an app with a direct name forgoes sync and copies (`sync-direct-access`).
+    public static let directAccess = String(localized: "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.")
+    /// A master waiting for `.com`'s crown (docs/app-sync-and-failover.md §10).
+    public static let waitingCrown = String(localized: "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.")
 
     /// The box's own English sentences for `blocked` (packages/server-daemon appSync), matched exactly and shown in
     /// the owner's language (webapp `BOX_BLOCKED`); anything else as the box wrote it.
     static let boxPlanRefused = "Live sync is part of Pro (one app) and Pro Max (every app)."
     static let boxOwnDatabase = "This app keeps its data in the server's shared database: give it its own database first."
+    static let boxDirectAccess = "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers."
+    static let boxWaitingCrown = "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data."
 
     public static func blockedMessage(_ blocked: String) -> String {
         switch blocked {
         case boxPlanRefused: return planRefused
         case boxOwnDatabase: return ownDatabase
+        case boxDirectAccess: return directAccess
+        case boxWaitingCrown: return waitingCrown
         default: return blocked
         }
     }
@@ -88,7 +96,7 @@ public enum AppSyncCopy {
         case 404: return needsUpdate
         case 403 where reason?.contains("stale") == true: return clock
         default:
-            if let reason { return reason }
+            if let reason { return blockedMessage(reason) }
             return ScreensClientError.plainLanguage(forStatus: status)
         }
     }
@@ -245,7 +253,7 @@ public final class AppSyncController {
     }
 
     public func lastProblem(for fqdn: String) -> String? {
-        row(fqdn)?.view?.lastError.map(AppSyncCopy.lastProblem)
+        row(fqdn)?.view?.lastError.map { AppSyncCopy.lastProblem(AppSyncCopy.blockedMessage($0)) }
     }
 
     // MARK: Input

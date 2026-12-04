@@ -76,7 +76,23 @@ export class RuntimeRouter extends AppRunner {
     };
   }
 
+  private startGate: ((serviceId: string) => string | null) | null = null;
+
+  /**
+   * Live sync's write fence (appSync/service.ts `holdStopped`): an app this server holds only a copy of, or leads
+   * without the crown, never starts, whatever asks (a restart, an update, the boot restore). The gate answers why.
+   */
+  setStartGate(fn: ((serviceId: string) => string | null) | null): void {
+    this.startGate = fn;
+  }
+
+  private checkStart(serviceId: string): void {
+    const why = this.startGate?.(serviceId) ?? null;
+    if (why) throw Object.assign(new Error(why), { code: "app-held" });
+  }
+
   override async deploy(spec: AppSpec): Promise<string[]> {
+    this.checkStart(spec.serviceId);
     const kind = runtimeKindOf(spec);
     if (kind === "wasi") {
       if (!this.wasi) throw new Error("this server cannot run WebAssembly apps yet: update the server first");
@@ -108,6 +124,7 @@ export class RuntimeRouter extends AppRunner {
 
   /** After a daemon restart: a plain container app may be adopted as it runs; the rest restart. */
   override async resume(spec: AppSpec): Promise<void> {
+    this.checkStart(spec.serviceId);
     if (runtimeKindOf(spec) !== "oci") return this.restart(spec);
     await super.resume(spec);
     this.kinds.set(spec.serviceId, "oci");

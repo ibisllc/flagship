@@ -167,3 +167,76 @@ Open: a promoted
 standby issues its own custom-domain certificate (the export/import in `acme/customDomainCert.ts` has no transport);
 the Pro one-app limit is counted per server from the orders it holds; an app still on the shared database must move to
 its own first (no migration tool); not yet run on arch-v2's Podman path or through the Rust broker.
+
+## 10. The crown: one writer per app (owner, 2026-12-04)
+
+Leadership (§2: who holds the app's main name, chosen by gossip and the relay) is unchanged. On top of it `.com`
+grants a write lease, **the crown**, to the elected leader, and **only the crowned server writes** the app's data:
+its app runs, its database takes writes, it serves pairing, the replication stream and the files mirror to copies. A
+leader without the crown keeps the app stopped and its data untouched. This closes the partition found on 2026-12-04
+(0.5-RESUME §10: with peers unreachable, both boxes became primary).
+
+**Wire.** The box asks with its app-sync hello (§4, keyd purpose `flagship/app-sync-hello/v1`, signed by its STK) on
+the channel `crown`, addressed to `.com`'s host: `POST /api/app-sync/crown` `{hello, signature}` with
+
+    flagship/app-sync-hello/v1|<from>|<to = .com host>|<serviceId>|crown|<orderIssuedAt>|<term>||<issuedAt>
+
+`term` is the term asked for; 0 only asks what `.com` holds. `.com` checks the server in its directory (not revoked),
+the signature, the host and the time (±5 min), and answers `{granted, crown, reason?}`, `crown` being the crown it
+holds after the request, signed with the CA hot key (the plan attestation's chain):
+
+    flagship/app-sync-crown/v1|<username>|<serviceId>|<term>|<holder>|<issuedAt>
+
+`issuedAt` is when that term was granted. A crown has no expiry: it stands until a crown at a higher term replaces it.
+Boxes verify it with `verifyCaSignedAppSyncCrown` (pin, ca-track chain, live CaEndorsement lease) and relay it to each
+other in the state answer (`crown`), so a peer can tell a returning box about a newer crown. Protocol:
+`packages/protocol/src/appSyncCrown.ts`, vectors `test-vectors/app-sync-crown/`. Rate limit `app-sync-crown` (per
+address, 300 in 10 minutes).
+
+**D1** (migration 0174): `app_sync_crowns(username, service_id, term, holder, granted_at, confirmed_at)`, one row per
+account and app. **The compare-and-set rule** (`decideCrownClaim`, the same function the tests and vectors pin):
+
+- no row: insert (the first crown);
+- same term and same holder: renew (`confirmed_at` moves forward to the time the box signed the request, never past
+  `.com`'s clock, so a replay never extends it);
+- a higher term from the holder itself, or from another server once the holder has not renewed for **90 s**: replace,
+  guarded by the old `(term, holder, confirmed_at)`, so of two concurrent claims exactly one wins;
+- anything else (a lower or equal term, or a live holder): refused, and the caller is told the crown `.com` holds.
+
+**What a box does** (`appSync/manager.ts`):
+
+- **Leader, not crowned** (a copy that won the name, or the leader when the switch goes on): asks for the crown at one
+  term above any it has seen (the leader at switch-on: term 1, or its own crown's term after a restart). Granted:
+  promote the copy, start the app, feed the copies. Refused or `.com` unreachable: the app stays stopped, the data
+  stays, it keeps following the crowned master if it answers. A server whose data is not a copy of the crowned
+  master's never asks for the crown over it.
+- **Crowned master:** renews every 30 s while it holds the name; without the name it only asks (renewing would keep
+  the crown from the new leader). It steps down (rule 4: app stopped, data set aside as `pre-demote-<term>`, re-clone
+  from the crowned master) as soon as it learns of a crown naming another server at its term or above, from `.com` or
+  from a peer. Leases are lazy: when `.com` can't be asked, the holder of the newest crown it knows stays the writer.
+- **After a restart:** the boot restore keeps every app the saved sync state tracks stopped (`appSync/bootHold.ts`,
+  enforced in `RuntimeRouter` for every start: restore, restart, update); the first look asks `.com`, then starts a
+  still-crowned master's app (also when `.com` can't be reached), or steps down.
+- **Copy:** follows only the master the newest crown names.
+- The status (`/api/screens/app-sync/status/<id>`) adds `writeLead`, `crownTerm`, `crownHolder`; a master waiting for
+  the crown says so in `lastError`.
+
+What remains possible: a crowned master cut off from both `.com` and its peers keeps writing while `.com` crowns a
+leader that reaches it after 90 s (the owner's lazy rule; `.com` is assumed up). Its writes after that point stay in its
+set-aside data when it steps down. Two servers that both reach `.com` never write at once.
+
+**Direct access forgoes sync** (owner, 2026-12-04). Without `.com` a user has only direct-to-box access, which has no
+failover, so an app with a direct name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md) has no sync
+and no copies on other servers for now. Enforced:
+
+- `.com` refuses the crown for such an app (409 `sync-direct-access`) and refuses turning on a direct name for an app
+  that two of the account's servers report running (`runsServices`, 409 `direct-access-has-copies`);
+- the box refuses the owner's sync order "on" (409 `sync-direct-access`) and holds the switch back with the same
+  sentence; the copy target refuses a copy order and the copy source refuses to bundle such an app (409
+  `sync-direct-access`). The box learns the account's direct names from `.com`'s list, checking each owner order itself
+  (`DirectNames.directApps`);
+- the webapp, iOS and Android show the sentence in the owner's language. LAN-direct and the owner devices' direct path
+  are transports for the owner's own devices, not an app's direct access, and are not gated.
+
+Open: the crown is signed by `.com`'s classical CA key only (the CA has no ML-DSA half; 0.5-RESUME §13), and the box's
+request is its classical STK signature.

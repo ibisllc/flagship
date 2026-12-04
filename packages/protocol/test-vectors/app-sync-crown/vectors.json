@@ -1,0 +1,294 @@
+{
+  "about": "flagship/app-sync-crown/v1: live sync's write lease, signed by .com's CA (docs/app-sync-and-failover.md §10), and the box's request, an app-sync hello on the channel `crown`. Canonical bytes are the UTF-8 of canonicalUtf8. `claims` pins the compare-and-set rule (decideCrownClaim, stale window 90000 ms). Generated from packages/protocol/src/appSyncCrown.ts.",
+  "caSeedHex": "4343434343434343434343434343434343434343434343434343434343434343",
+  "caPublicKeyHex": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+  "crowns": [
+    {
+      "body": {
+        "username": "alice",
+        "serviceId": "alice--notes",
+        "term": 1,
+        "holder": "home.alice.flagship.services",
+        "issuedAt": 1800000000000
+      },
+      "canonicalUtf8": "flagship/app-sync-crown/v1|alice|alice--notes|1|home.alice.flagship.services|1800000000000",
+      "signed": {
+        "kind": "AppSyncCrown",
+        "version": 1,
+        "username": "alice",
+        "serviceId": "alice--notes",
+        "term": 1,
+        "holder": "home.alice.flagship.services",
+        "issuedAt": 1800000000000,
+        "signedBy": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "signatures": [
+          {
+            "pubkey": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+            "sig": "3977f63c180d77c2979332f7108bdbc77e545c75ecee10813e49838a75015367079fc75cf05b9db82ba75a956fb8d6f59e8e6acb979248b30ddf38202d1ffb03"
+          }
+        ]
+      }
+    },
+    {
+      "body": {
+        "username": "alice",
+        "serviceId": "alice--notes",
+        "term": 2,
+        "holder": "cabin.alice.flagship.services",
+        "issuedAt": 1800000091000
+      },
+      "canonicalUtf8": "flagship/app-sync-crown/v1|alice|alice--notes|2|cabin.alice.flagship.services|1800000091000",
+      "signed": {
+        "kind": "AppSyncCrown",
+        "version": 1,
+        "username": "alice",
+        "serviceId": "alice--notes",
+        "term": 2,
+        "holder": "cabin.alice.flagship.services",
+        "issuedAt": 1800000091000,
+        "signedBy": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "signatures": [
+          {
+            "pubkey": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+            "sig": "786df8ef483c99a674050fded7576e2ff8eee864f32e774529f1027f132814ae110b6c89f335873254801d2f5d8612c4dd8c0843b01cdbf07cae2c1e4154c803"
+          }
+        ]
+      }
+    }
+  ],
+  "refusedCrowns": [
+    {
+      "why": "term 0",
+      "body": {
+        "username": "alice",
+        "serviceId": "alice--notes",
+        "term": 0,
+        "holder": "home.alice.flagship.services",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "why": "a | in the serviceId",
+      "body": {
+        "username": "alice",
+        "serviceId": "alice--no|tes",
+        "term": 1,
+        "holder": "home.alice.flagship.services",
+        "issuedAt": 1800000000000
+      }
+    },
+    {
+      "why": "uppercase username",
+      "body": {
+        "username": "Alice",
+        "serviceId": "alice--notes",
+        "term": 1,
+        "holder": "home.alice.flagship.services",
+        "issuedAt": 1800000000000
+      }
+    }
+  ],
+  "hello": {
+    "boxSeedHex": "4444444444444444444444444444444444444444444444444444444444444444",
+    "boxPublicKeyHex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+    "hello": {
+      "from": "cabin.alice.flagship.services",
+      "to": "flagshipserver.com",
+      "serviceId": "alice--notes",
+      "channel": "crown",
+      "orderIssuedAt": 1799999990000,
+      "term": 2,
+      "issuedAt": 1800000091000
+    },
+    "canonicalUtf8": "flagship/app-sync-hello/v1|cabin.alice.flagship.services|flagshipserver.com|alice--notes|crown|1799999990000|2||1800000091000",
+    "signatureHex": "47f909789373fad16d693607dca71f113f1b3de58098c12a29afc9f618bc8ad5bd8c79e38cdb177948133ce322060dbf5d0634ea82d388dd981064a93e493603"
+  },
+  "claims": [
+    {
+      "why": "first crown",
+      "cur": null,
+      "claim": {
+        "term": 1,
+        "holder": "H",
+        "at": 100
+      },
+      "now": 100,
+      "decision": {
+        "kind": "insert",
+        "row": {
+          "term": 1,
+          "holder": "H",
+          "grantedAt": 100,
+          "confirmedAt": 100
+        }
+      }
+    },
+    {
+      "why": "holder renews",
+      "cur": {
+        "term": 1,
+        "holder": "H",
+        "grantedAt": 100,
+        "confirmedAt": 100
+      },
+      "claim": {
+        "term": 1,
+        "holder": "H",
+        "at": 130
+      },
+      "now": 130,
+      "decision": {
+        "kind": "renew",
+        "row": {
+          "term": 1,
+          "holder": "H",
+          "grantedAt": 100,
+          "confirmedAt": 130
+        }
+      }
+    },
+    {
+      "why": "a replayed renewal never moves confirmedAt back",
+      "cur": {
+        "term": 1,
+        "holder": "H",
+        "grantedAt": 100,
+        "confirmedAt": 200
+      },
+      "claim": {
+        "term": 1,
+        "holder": "H",
+        "at": 150
+      },
+      "now": 210,
+      "decision": {
+        "kind": "renew",
+        "row": {
+          "term": 1,
+          "holder": "H",
+          "grantedAt": 100,
+          "confirmedAt": 200
+        }
+      }
+    },
+    {
+      "why": "another server while the holder is fresh",
+      "cur": {
+        "term": 1,
+        "holder": "H",
+        "grantedAt": 100,
+        "confirmedAt": 100000
+      },
+      "claim": {
+        "term": 2,
+        "holder": "C",
+        "at": 190000
+      },
+      "now": 190000,
+      "decision": {
+        "kind": "refuse",
+        "reason": "held"
+      }
+    },
+    {
+      "why": "another server once the holder is stale (90 s)",
+      "cur": {
+        "term": 1,
+        "holder": "H",
+        "grantedAt": 100,
+        "confirmedAt": 100000
+      },
+      "claim": {
+        "term": 2,
+        "holder": "C",
+        "at": 190001
+      },
+      "now": 190001,
+      "decision": {
+        "kind": "replace",
+        "row": {
+          "term": 2,
+          "holder": "C",
+          "grantedAt": 190001,
+          "confirmedAt": 190001
+        }
+      }
+    },
+    {
+      "why": "a lower term",
+      "cur": {
+        "term": 3,
+        "holder": "C",
+        "grantedAt": 1,
+        "confirmedAt": 1
+      },
+      "claim": {
+        "term": 2,
+        "holder": "H",
+        "at": 500000
+      },
+      "now": 500000,
+      "decision": {
+        "kind": "refuse",
+        "reason": "stale-term"
+      }
+    },
+    {
+      "why": "the same term from another server",
+      "cur": {
+        "term": 3,
+        "holder": "C",
+        "grantedAt": 1,
+        "confirmedAt": 1
+      },
+      "claim": {
+        "term": 3,
+        "holder": "H",
+        "at": 500000
+      },
+      "now": 500000,
+      "decision": {
+        "kind": "refuse",
+        "reason": "stale-term"
+      }
+    },
+    {
+      "why": "the holder raises its own term",
+      "cur": {
+        "term": 1,
+        "holder": "H",
+        "grantedAt": 1,
+        "confirmedAt": 400000
+      },
+      "claim": {
+        "term": 2,
+        "holder": "H",
+        "at": 400010
+      },
+      "now": 400010,
+      "decision": {
+        "kind": "replace",
+        "row": {
+          "term": 2,
+          "holder": "H",
+          "grantedAt": 400010,
+          "confirmedAt": 400010
+        }
+      }
+    },
+    {
+      "why": "term 0 is never granted",
+      "cur": null,
+      "claim": {
+        "term": 0,
+        "holder": "H",
+        "at": 1
+      },
+      "now": 1,
+      "decision": {
+        "kind": "refuse",
+        "reason": "stale-term"
+      }
+    }
+  ]
+}

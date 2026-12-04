@@ -34,6 +34,8 @@ export const SYNC_PLAN_REFUSED = tr("Live sync is part of Pro (one app) and Pro 
 export const SYNC_OWN_DATABASE = tr("This app keeps its data in the server's shared database. Give it its own database first.");
 export const SYNC_NEEDS_UPDATE = tr("This server needs an update for live sync.");
 export const SYNC_NOT_PAIRED = tr("This device isn't paired with that server.");
+export const SYNC_DIRECT_ACCESS = tr("This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.");
+export const SYNC_WAITING_CROWN = tr("Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.");
 export const SYNC_MIRROR_NOTE = tr("A live copy mirrors every change, mistakes included. Backups are what protect you from a bad change.");
 
 const ROLES = new Set(["off", "primary", "standby", "cloning", "demoting"]);
@@ -43,6 +45,8 @@ const SOURCES = new Set(["owner", "app", "none"]);
 const BOX_BLOCKED = new Map([
   ["Live sync is part of Pro (one app) and Pro Max (every app).", () => SYNC_PLAN_REFUSED], // i18n: keep
   ["This app keeps its data in the server's shared database: give it its own database first.", () => SYNC_OWN_DATABASE], // i18n: keep
+  ["This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.", () => SYNC_DIRECT_ACCESS], // i18n: keep
+  ["Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.", () => SYNC_WAITING_CROWN], // i18n: keep
 ]);
 
 function toHex(bytes) {
@@ -82,7 +86,9 @@ function boxSays(e) {
 export function syncRefusalMessage(e) {
   if (e?.status === 0) return SYNC_NOT_PAIRED;
   if (e?.status === 404) return SYNC_NEEDS_UPDATE;
-  return boxSays(e) ?? (e instanceof Error && e.message ? e.message : String(e));
+  if (e?.body && typeof e.body === "object" && e.body.code === "sync-direct-access") return SYNC_DIRECT_ACCESS;
+  const said = boxSays(e);
+  return said ? blockedMessage(said) : e instanceof Error && e.message ? e.message : String(e);
 }
 
 /** `blocked` in the owner's words: the box's known sentences translated, anything else as the box wrote it. */
@@ -136,7 +142,7 @@ export function readView(v) {
     term: typeof v.term === "number" ? v.term : 0,
     primary: typeof v.primary === "string" ? v.primary : null,
     cloned: v.cloned === true,
-    lastError: typeof v.lastError === "string" && v.lastError ? v.lastError : null,
+    lastError: typeof v.lastError === "string" && v.lastError ? blockedMessage(v.lastError) : null,
     changedAt: typeof v.changedAt === "number" ? v.changedAt : null,
   };
 }

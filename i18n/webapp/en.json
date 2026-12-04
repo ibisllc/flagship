@@ -17708,5 +17708,17 @@
   "Host": {
     "en": "Host",
     "ctx": "webapp/views/boot-approval.js"
+  },
+  "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.": {
+    "en": "This app has a direct name, and direct access has no failover. Turn off its direct name to use live sync or copies on other servers.",
+    "ctx": "webapp/lib/appPlacement.js:45"
+  },
+  "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.": {
+    "en": "Waiting for flagshipserver.com to confirm this server as the one that writes this app's data.",
+    "ctx": "webapp/lib/appSync.js:38"
+  },
+  "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.": {
+    "en": "This app runs on more than one server. Direct access has no failover: remove its copies on other servers (and turn off live sync) to give it a direct name.",
+    "ctx": "webapp/lib/directNames.js:80"
   }
 }

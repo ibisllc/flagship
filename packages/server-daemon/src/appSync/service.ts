@@ -19,13 +19,17 @@ import { pipeline } from "node:stream/promises";
 import { join } from "node:path";
 import {
   ed,
+  APP_SYNC_CROWN_PATH,
   appSyncOrderCanonicalBytes,
+  parseAppSyncCrown,
+  type AppSyncCrown,
   parseAppSyncOrder,
   parseServiceId,
   verifyAppSyncOrder,
   type AppSyncOrder,
   type Bytes,
 } from "@flagship/protocol";
+import { SYNC_DIRECT_ACCESS } from "./directAccessRule.js";
 import { authorizeSensitiveOrder } from "../adminAuthorityLocal.js";
 import { hybridOrderSignature } from "../pqAuthority.js";
 import { sameAccount } from "../appCopy/wire.js";
@@ -34,7 +38,7 @@ import { writeFileDurable } from "../durableFile.js";
 import type { SensitiveAuthority } from "../egress/approvals.js";
 import type { HttpRequest, HttpResponse, UpgradeRequest } from "../runtime.js";
 import type { AppDataCredentials } from "../dataLayer/provisioner.js";
-import { createSyncManager, type AppSyncState, type PeerView, type SyncOps, type SyncSwitch } from "./manager.js";
+import { createSyncManager, type AppSyncState, type Crown, type CrownAnswer, type PeerView, type SyncOps, type SyncSwitch } from "./manager.js";
 import { dedicatedKey } from "../dataLayer/dedicated.js";
 import { createPgSyncOps, parsePairInfo, type LocalStore, type PairInfo, type StandbyGrant } from "./postgresOps.js";
 import { afterRound, archiveArgs, manifestArgs, parseManifest, parseManifestJson, parsePathsBody, pathsBody, planRound, removeArgs, unpackArgs, type FilesManifest } from "./filesMirror.js";
@@ -46,6 +50,11 @@ export const TICK_MS = 20_000;
 export const FILES_EVERY_MS = 60_000;
 /** A server that left the app keeps its replication slot this long (then its slot stops holding WAL). */
 export const GRANT_KEEP_MS = 7 * 24 * 3_600_000;
+/** How long `.com`'s refusal of a crown for a direct-access app holds the switch back before asking again. */
+export const DIRECT_REFUSAL_KEEP_MS = 10 * 60_000;
+
+export { SYNC_DIRECT_ACCESS };
+
 
 export interface AppSyncServiceOptions extends SensitiveAuthority {
   self: string;
@@ -77,6 +86,17 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown. */
   tier(): "free" | "hobby" | "maker" | "business" | null;
   refreshPlan?(): Promise<unknown>;
+  /**
+   * The crown at `.com` (docs/app-sync-and-failover.md §10): its host (the hello's `to`), the POST, and the CA check
+   * of a crown (`.com`'s or a peer's). Absent: this server never gets the crown, so it never writes a synced app.
+   */
+  crown?: {
+    host: string;
+    post(path: string, body: string): Promise<Response>;
+    verify(c: AppSyncCrown): boolean;
+  };
+  /** The account's apps with a live direct name (fshp.app; directNames.ts), null when not known. */
+  directApps?: () => ReadonlySet<string> | null;
   note(kind: string, detail: string, opts: { ok?: boolean }): void;
   cmd: import("../serviceRunner.js").CommandRunner;
   log?: (m: string) => void;
@@ -109,6 +129,21 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
   const lastSwitch = new Map<string, SyncSwitch>();
+  /** `.com` refused the crown for these apps because they have a direct name (when). */
+  const directRefused = new Map<string, number>();
+
+  /** A crown from `.com` or a peer, checked: this account, this app, the CA's signature. */
+  function crownOf(raw: unknown, serviceId: string): Crown | null {
+    const c = parseAppSyncCrown(raw);
+    if (!c || !opts.crown || c.username !== opts.username || c.serviceId !== serviceId) return null;
+    return opts.crown.verify(c) ? { term: c.term, holder: c.holder, raw: c } : null;
+  }
+
+  function directBlocked(serviceId: string): boolean {
+    if (opts.directApps?.()?.has(serviceId)) return true;
+    const at = directRefused.get(serviceId);
+    return at !== undefined && now() - at < DIRECT_REFUSAL_KEEP_MS;
+  }
 
   /** The owner's order as the box's own orders are checked: admin root when pinned, else the owner IRK. */
   /** The owner's order as the box's own orders are checked; under strict the hybrid signature is required (pqAuthority.ts). */
@@ -192,18 +227,46 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
 
   const ops: SyncOps = {
     holdsRoute: (id) => opts.holdsRoute(id),
+    async claimCrown(serviceId, term): Promise<CrownAnswer | null> {
+      if (!opts.crown) return null;
+      const s = manager.states.get(serviceId);
+      if (!s) return null;
+      try {
+        const h: SyncHello = { from: opts.self, to: opts.crown.host, serviceId, channel: "crown", orderIssuedAt: s.order?.issuedAt ?? 0, term, issuedAt: now() };
+        const body = JSON.stringify({ hello: h, signature: toHex(await opts.signAsBox(syncHelloBytes(h))) });
+        const r = await opts.crown.post(APP_SYNC_CROWN_PATH, body);
+        if (r.status === 409) {
+          const b = (await r.json().catch(() => ({}))) as { code?: unknown };
+          if (b.code === "sync-direct-access") directRefused.set(serviceId, now());
+          return null;
+        }
+        if (!r.ok) return null;
+        const a = (await r.json()) as { granted?: unknown; crown?: unknown };
+        const crown = a.crown == null ? null : crownOf(a.crown, serviceId);
+        if (a.crown != null && !crown) {
+          log(`[app-sync] ${serviceId}: .com's crown didn't verify; ignored`);
+          return null;
+        }
+        return { granted: a.granted === true && !!crown && crown.holder === opts.self, crown };
+      } catch (e) {
+        log(`[app-sync] ${serviceId}: couldn't ask .com for the crown: ${(e as Error).message}`);
+        return null;
+      }
+    },
     async peerState(server, serviceId, s) {
       try {
         const r = await peerCall(server, s, "state", s.order ? { order: s.order, orderSignature: s.orderSignature, ...(s.orderPq ? { orderPq: s.orderPq } : {}) } : {});
         if (!r.ok) return null;
-        const v = (await r.json()) as Partial<PeerView> & { order?: unknown; orderSignature?: unknown; orderPq?: unknown };
+        const v = (await r.json()) as Partial<Omit<PeerView, "crown">> & { order?: unknown; orderSignature?: unknown; orderPq?: unknown; crown?: unknown };
         if (typeof v.term !== "number" || typeof v.role !== "string") return null;
         // The owner's newest order travels between servers: take it when it verifies and is newer.
         const o = parseAppSyncOrder(v.order);
         if (o && o.serviceId === serviceId && typeof v.orderSignature === "string" && (!s.order || o.issuedAt > s.order.issuedAt) && verifyOwnerOrder(o, v.orderSignature, v.orderPq)) {
           await manager.adopt(o, v.orderSignature.toLowerCase(), v.orderPq);
         }
-        return { server, role: v.role as PeerView["role"], term: v.term };
+        // A peer relays the newest crown it holds; it counts only when the CA's signature checks out here.
+        const crown = v.crown == null ? null : crownOf(v.crown, serviceId);
+        return { server, role: v.role as PeerView["role"], term: v.term, ...(crown ? { crown } : {}) };
       } catch {
         return null;
       }
@@ -259,6 +322,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       const source: SyncSwitch["source"] = s.order ? "owner" : opts.appSwitch(s.serviceId) ? "app" : "none";
       const asked = s.order ? s.order.enabled : source === "app";
       if (!asked) return { on: false, source };
+      if (directBlocked(s.serviceId)) return { on: false, source, blocked: SYNC_DIRECT_ACCESS };
       if (!localStores(s.serviceId) && opts.credentials(s.serviceId)?.postgres) {
         return { on: false, source, blocked: "This app keeps its data in the server's shared database: give it its own database first." };
       }
@@ -334,7 +398,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       ok = false;
     }
     if (!ok) return { ok: false, status: 403, reason: "invalid signature" };
-    if (channel !== "state" && s.role !== "primary") return { ok: false, status: 409, reason: "this server isn't the app's master" };
+    // Only the crowned master serves its data (pairing, files, the replication stream).
+    if (channel !== "state" && !manager.writeLead(s.serviceId)) return { ok: false, status: 409, reason: "this server isn't the app's master" };
     return { ok: true, h, s };
   }
 
@@ -373,7 +438,10 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       await manager.adopt(offered.order, offered.signature, offered.pq);
       lastSwitch.set(s.serviceId, await ops.switchFor(s));
     }
-    if (channel === "state") return json(200, { ...manager.view(s.serviceId), ...(s.order ? { order: s.order, orderSignature: s.orderSignature, ...(s.orderPq ? { orderPq: s.orderPq } : {}) } : {}) });
+    if (channel === "state") {
+      const { crown: _held, ...v } = manager.view(s.serviceId) ?? { crown: undefined };
+      return json(200, { ...v, ...(s.crown?.raw ? { crown: s.crown.raw } : {}), ...(s.order ? { order: s.order, orderSignature: s.orderSignature, ...(s.orderPq ? { orderPq: s.orderPq } : {}) } : {}) });
+    }
     if (channel === "pair") {
       const inst = await opts.instance(s.serviceId);
       const grant = persisted.grants[s.serviceId]?.[h.from];
@@ -453,6 +521,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
         return json(403, { error: "This server needs the quantum-safe signature on this order: approve it from the Flagship app on an admin phone.", code: "order-signature" });
       }
       if (!parseServiceId(order.serviceId) || !opts.installed(order.serviceId)) return json(409, { error: "the app isn't installed on this server" });
+      // Direct access has no failover: an app with a direct name forgoes sync for now (owner, 2026-12-04).
+      if (order.enabled && directBlocked(order.serviceId)) return json(409, { error: SYNC_DIRECT_ACCESS, code: "sync-direct-access" });
       const { state, changed } = await manager.adopt(order, body.signature.toLowerCase(), body.pqSignature);
       if (!changed) return json(409, { error: "a newer order is already in place" });
       lastSwitch.set(state.serviceId, await ops.switchFor(state));
@@ -484,10 +554,23 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       primary: s.role === "primary" ? opts.self : (s.primary ?? null),
       cloned: s.cloned,
       lastError: s.lastError ?? null,
+      /** This server writes the app now (master with `.com`'s crown). */
+      writeLead: manager.writeLead(s.serviceId),
+      crownTerm: s.crown?.term ?? null,
+      crownHolder: s.crown?.holder ?? null,
       changedAt: s.changedAt,
     };
   }
 
+
+  /** The write fence: a copy, a demotion, or a master without the crown keeps the app stopped. */
+  function held(serviceId: string): boolean {
+    const s = manager.states.get(serviceId);
+    if (!s) return false;
+    if (s.role === "standby" || s.role === "cloning" || s.role === "demoting") return true;
+    if (s.role === "off") return lastSwitch.get(serviceId)?.on === true;
+    return !manager.writeLead(serviceId);
+  }
 
   async function tick(): Promise<void> {
     if (ticking) return;
@@ -532,14 +615,11 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     /** Gossip asks before standing for an app (manager.ts `inElection`). */
     inElection: (serviceId: string) => manager.inElection(serviceId),
     /** Whether the platform must keep an app stopped (a standby). */
-    holdStopped: (serviceId: string) => {
-      const s = manager.states.get(serviceId);
-      return !!s && (s.role === "standby" || s.role === "cloning" || s.role === "demoting");
-    },
+    holdStopped: (serviceId: string) => held(serviceId),
     /** The same, by the app's own database instance key (the whole-server dump's view). */
     holdStoppedInstance: (key: string) => {
       for (const s of manager.states.values()) {
-        if (s.role !== "standby" && s.role !== "cloning" && s.role !== "demoting") continue;
+        if (!held(s.serviceId)) continue;
         const id = parseServiceId(s.serviceId);
         if (id && dedicatedKey(id.creator, id.slug) === key) return true;
       }

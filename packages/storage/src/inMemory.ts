@@ -1,4 +1,5 @@
 import { InMemoryAdminRootRecoveryStorage } from "./adminRootRecoveries.js";
+import { InMemorySyncCrownStorage } from "./syncCrowns.js";
 import { InMemoryServerShareStorage } from "./serverShares.js";
 import { InMemoryServerOrderStorage } from "./serverOrders.js";
 import { InMemoryServerBootKeyStorage } from "./serverBootKeys.js";
@@ -2719,6 +2720,7 @@ export class InMemoryDeviceCapabilityGrantStorage
 
 export class InMemoryStorage implements Storage {
   names = new InMemoryNameRegistryStorage();
+  syncCrowns = new InMemorySyncCrownStorage();
   demoUsers = new InMemoryDemoUsersStorage();
   usernames = new InMemoryUsernameStorage(this.names, this.demoUsers);
   schemaVersion = new InMemorySchemaVersionStorage();
