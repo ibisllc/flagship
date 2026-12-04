@@ -2546,6 +2546,12 @@ async function main(): Promise<void> {
         const sync = appSyncRef.current;
         return (sync ? sync.holdStopped(id) : syncHeldAtBoot.has(id)) ? HELD_REASON : null;
       },
+      // The same fence for visitors: a synced app's server-specific and direct names answer the cluster page here.
+      clusterElsewhere: (id) => {
+        const sync = appSyncRef.current;
+        return sync ? sync.holdStopped(id) : syncHeldAtBoot.has(id);
+      },
+      clusterApps: () => appSyncRef.current?.clusterApps() ?? new Set<string>(),
       // The overlay's UDP path (docs/overlay-network.md §9): only with the release's pinned QUIC binary.
       ...(() => {
         const bin = pinnedOverlayBinary(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship");

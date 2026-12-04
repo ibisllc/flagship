@@ -1,31 +1,31 @@
 {
   "That direct access order can't be read.": {
     "en": "That direct access order can't be read.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:328"
+    "ctx": "packages/server-daemon/src/directAccess.ts:333"
   },
   "Direct access takes only public addresses. Private, local and reserved addresses can't be used.": {
     "en": "Direct access takes only public addresses. Private, local and reserved addresses can't be used.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:332"
+    "ctx": "packages/server-daemon/src/directAccess.ts:337"
   },
   "That direct access order isn't valid ({0}).": {
     "en": "That direct access order isn't valid ({0}).",
-    "ctx": "packages/server-daemon/src/directAccess.ts:334"
+    "ctx": "packages/server-daemon/src/directAccess.ts:339"
   },
   "That direct access order is for another server.": {
     "en": "That direct access order is for another server.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:336"
+    "ctx": "packages/server-daemon/src/directAccess.ts:341"
   },
   "This server takes direct access orders only from an admin device of this account.": {
     "en": "This server takes direct access orders only from an admin device of this account.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:340"
+    "ctx": "packages/server-daemon/src/directAccess.ts:345"
   },
   "That direct access order is older than the last change. Try again.": {
     "en": "That direct access order is older than the last change. Try again.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:343"
+    "ctx": "packages/server-daemon/src/directAccess.ts:348"
   },
   "This device's clock is too far from the server's. Check the time and try again.": {
     "en": "This device's clock is too far from the server's. Check the time and try again.",
-    "ctx": "packages/server-daemon/src/directAccess.ts:347"
+    "ctx": "packages/server-daemon/src/directAccess.ts:352"
   },
   "You've been invited · Flagship": {
     "en": "You've been invited · Flagship",
@@ -129,47 +129,35 @@
   },
   "This is a Flagship server.": {
     "en": "This is a Flagship server.",
-    "ctx": "packages/server-daemon/src/runtime.ts:955"
+    "ctx": "packages/server-daemon/src/runtime.ts:986"
   },
   "online": {
     "en": "online",
-    "ctx": "packages/server-daemon/src/runtime.ts:956"
+    "ctx": "packages/server-daemon/src/runtime.ts:987"
   },
   "It runs on private hardware and answers to its owner's keys — not to a cloud.": {
     "en": "It runs on private hardware and answers to its owner's keys — not to a cloud.",
-    "ctx": "packages/server-daemon/src/runtime.ts:957"
+    "ctx": "packages/server-daemon/src/runtime.ts:988"
   },
   "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.": {
     "en": "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.",
-    "ctx": "packages/server-daemon/src/runtime.ts:958"
+    "ctx": "packages/server-daemon/src/runtime.ts:989"
   },
   "TLS terminates on this server. Flagship relays ciphertext it cannot read.": {
     "en": "TLS terminates on this server. Flagship relays ciphertext it cannot read.",
-    "ctx": "packages/server-daemon/src/runtime.ts:961"
+    "ctx": "packages/server-daemon/src/runtime.ts:992"
   },
   "Get yours at": {
     "en": "Get yours at",
-    "ctx": "packages/server-daemon/src/runtime.ts:962"
+    "ctx": "packages/server-daemon/src/runtime.ts:993"
   },
-  "No app here · Flagship": {
-    "en": "No app here · Flagship",
-    "ctx": "packages/server-daemon/src/runtime.ts:2620"
+  "Not served here · Flagship": {
+    "en": "Not served here · Flagship",
+    "ctx": "packages/server-daemon/src/runtime.ts:2798"
   },
-  "No app here yet.": {
-    "en": "No app here yet.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2633"
-  },
-  "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.": {
-    "en": "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2634"
-  },
-  "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.": {
-    "en": "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.",
-    "ctx": "packages/server-daemon/src/runtime.ts:2635"
-  },
-  "More on multiplexing →": {
-    "en": "More on multiplexing →",
-    "ctx": "packages/server-daemon/src/runtime.ts:2635"
+  "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.": {
+    "en": "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.",
+    "ctx": "packages/server-daemon/src/runtime.ts:2808"
   },
   "Download a server backup — Flagship": {
     "en": "Download a server backup — Flagship",

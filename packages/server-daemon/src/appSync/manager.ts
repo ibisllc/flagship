@@ -52,6 +52,8 @@ export interface Crown {
 export interface CrownAnswer {
   granted: boolean;
   crown: Crown | null;
+  /** `direct-preferred`: the app has a direct name and a direct-capable sibling takes the crown first. */
+  reason?: string;
 }
 
 export interface PeerView {
@@ -110,6 +112,12 @@ export interface ManagerOptions {
 }
 
 export const DEFAULT_TAKEOVER_AFTER_MS = 60_000;
+/**
+ * How long a copy stays out of the app's election after `.com` answered `direct-preferred` (a direct-capable sibling
+ * should lead, so the app's direct name keeps working): longer than `.com`'s own window (DIRECT_PREFER_WINDOW_MS,
+ * 120 s), so when the sibling never takes over, this copy's next claim is granted.
+ */
+export const DIRECT_DEFER_MS = 150_000;
 /** How often a primary renews (or checks) its crown at `.com`; `.com` treats a crown unrenewed for 90 s as stale. */
 export const CROWN_CHECK_MS = 30_000;
 /** `lastError` of a master that has no crown yet (the status shows it). */
@@ -123,6 +131,9 @@ export function createSyncManager(opts: ManagerOptions) {
   const crownCheckedAt = new Map<string, number>();
   /** Apps whose crown this process has asked `.com` about at least once (reached or not): until then, no writes. */
   const asked = new Set<string>();
+  /** Apps this copy stands down for until then: `.com` prefers a direct-capable sibling for the crown. */
+  const deferredUntil = new Map<string, number>();
+  const deferred = (id: string) => (deferredUntil.get(id) ?? 0) > now();
 
   const set = async (s: AppSyncState, patch: Partial<AppSyncState>): Promise<void> => {
     Object.assign(s, patch, { changedAt: now() });
@@ -212,7 +223,7 @@ export function createSyncManager(opts: ManagerOptions) {
       return;
     }
 
-    if (holds && !(peer && !s.cloned)) {
+    if (holds && !(peer && !s.cloned) && !deferred(s.serviceId)) {
       // A copy (or the leader when the switch goes on) asks for the crown before it writes anything.
       const crownedElsewhere = !!s.crown && s.crown.holder !== opts.self;
       const isCopy = s.cloned && (s.role === "standby" || s.role === "cloning");
@@ -222,6 +233,10 @@ export function createSyncManager(opts: ManagerOptions) {
         const seen = Math.max(maxTerm, s.term, s.crown?.term ?? 0);
         const term = isCopy ? seen + 1 : s.crown && s.crown.holder === opts.self ? s.crown.term : Math.max(1, seen);
         const r = await askCrown(s, term);
+        if (r?.reason === "direct-preferred") {
+          deferredUntil.set(s.serviceId, now() + DIRECT_DEFER_MS);
+          ops.log?.(`[app-sync] ${s.serviceId}: a server with direct access takes over first; standing down for a moment`);
+        }
         if (r?.granted && r.crown && r.crown.holder === opts.self && r.crown.term === term) {
           if (isCopy) await ops.promote(s.serviceId);
           await set(s, { role: "primary", term, primary: opts.self, lastError: undefined });
@@ -315,7 +330,7 @@ export function createSyncManager(opts: ManagerOptions) {
     inElection(serviceId: string): boolean {
       const s = states.get(serviceId);
       if (!s || s.role === "off" || s.role === "primary") return true;
-      if (!s.cloned) return false;
+      if (!s.cloned || deferred(serviceId)) return false;
       return s.primarySeenAt === undefined || now() - s.primarySeenAt > takeoverAfter;
     },
     view(serviceId: string): PeerView | null {

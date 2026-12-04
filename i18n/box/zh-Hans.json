@@ -37,11 +37,6 @@
   "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.": "如果你是所有者，可以在 <strong>Flagship 应用</strong>中选择这里显示的内容。",
   "TLS terminates on this server. Flagship relays ciphertext it cannot read.": "TLS 在此服务器上终结。Flagship 只转发它无法读取的密文。",
   "Get yours at": "获取你的：",
-  "No app here · Flagship": "这里没有应用 · Flagship",
-  "No app here yet.": "这里还没有应用。",
-  "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.": "URL <code>{0}</code> 目前没有指向任何应用。此用户名的所有者可以决定由哪个安装（如果有）来认领它。",
-  "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.": "完整形式（<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>）始终可以访问。",
-  "More on multiplexing →": "详细了解多路复用 →",
   "Download a server backup — Flagship": "下载服务器备份 — Flagship",
   "Download a server backup": "下载服务器备份",
   "Scan this with the Flagship app on your phone and approve with Face ID. The app shows the same code:": "用手机上的 Flagship 应用扫描此码，并用 Face ID 批准。应用中会显示相同的代码：",
@@ -106,5 +101,7 @@
   "That setting can't be read.": "无法读取该设置。",
   "That setting is for another server.": "该设置是给另一台服务器的。",
   "This server takes this setting only from an admin device of this account.": "此服务器只接受本账户管理员设备发出的此设置。",
-  "That setting is older than the last change. Try again.": "该设置早于上一次更改。请重试。"
+  "That setting is older than the last change. Try again.": "该设置早于上一次更改。请重试。",
+  "Not served here · Flagship": "此处不提供 · Flagship",
+  "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.": "此应用以集群方式运行，此服务器目前不提供它。请在 {0} 打开。"
 }

@@ -3,7 +3,7 @@ import { CATALOGS, languageFor, t, tj } from "../src/i18n/index.js";
 import { buildInvitePage } from "../src/invitePage.js";
 import { denialResponse } from "../src/serviceAccessGate.js";
 import { movingPage } from "../src/serverArchive/migratePause.js";
-import { disambiguationResponse, defaultApexPage } from "../src/runtime.js";
+import { clusterElsewhereResponse, defaultApexPage } from "../src/runtime.js";
 import { invitePage } from "../src/inviteHandler.js";
 import { renderDownloadPage } from "../src/serverArchive/downloadPage.js";
 
@@ -45,7 +45,7 @@ describe("box page language", () => {
       "You're invited": "Te han invitado",
       "Access restricted · Flagship": "Acceso restringido · Flagship",
       "This app is moving to a new server": "Esta app se está mudando",
-      "No app here yet.": "Aquí todavía no hay ninguna app.",
+      "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.": "Esta app funciona en clúster y este servidor no la está sirviendo ahora. Ábrela en {0}.",
       "This is a Flagship server.": "Este es un servidor de Flagship.",
       "Download a server backup": "Descargar una copia",
       "You've been invited.": "Te han invitado.",
@@ -62,7 +62,7 @@ describe("box page language", () => {
     expect(denialResponse(decision, { accept: "text/html", ...es }).body).toContain("Acceso restringido");
     expect(denialResponse(decision, { accept: "text/html" }).body).toContain("Access restricted");
     expect(movingPage("es").body).toContain("Esta app se está mudando");
-    expect(disambiguationResponse("x.box.test", "es").body).toContain("Aquí todavía no hay ninguna app.");
+    expect(clusterElsewhereResponse("https://x.alice.box.test", "/", "es").body).toContain("Esta app funciona en clúster");
     expect(defaultApexPage("box.test", "es")).toContain("Este es un servidor de Flagship.");
     expect(invitePage("es").body).toContain("Te han invitado.");
     const dl = renderDownloadPage({ appLink: "https://x/y", code: "123456", fileName: "a.flagship", sizeText: "1 GB", statusUrl: "/s", fileUrl: "/f", expiresText: "later" }, "es");

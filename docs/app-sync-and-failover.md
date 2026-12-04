@@ -4,7 +4,7 @@ Owner decisions of 2026-12-01: an app can keep a **hot standby** of its data on 
 Postgres streaming replication (it must survive schema changes and an AI builder's rough operations), with the files
 folder mirrored; the app's main Flagship name moves to a standby when the main server goes down. Custom domains fail
 over through the relay (a CNAME to the app's main Flagship name); `x.fshp.app` names stay fixed to one server and app
-and are never re-pointed. A bare domain redirects to `www`. Plans: live sync for 1 app on Pro, unlimited from Pro Max;
+and are never re-pointed (superseded 2026-12-04 for synced apps: the direct name follows the crown, §10). A bare domain redirects to `www`. Plans: live sync for 1 app on Pro, unlimited from Pro Max;
 custom-domain failover for the domains the plan includes. Buying a domain links out to a registrar; reselling is later
 (after legal review). Owner, 2026-12-01: consider selling domains at a healthy markup for privacy-minded users. The
 model that fits is a **proxy registration** (as Njalla does): Flagship is the registrant of record, the customer holds a
@@ -225,18 +225,52 @@ What remains possible: a crowned master cut off from both `.com` and its peers k
 leader that reaches it after 90 s (the owner's lazy rule; `.com` is assumed up). Its writes after that point stay in its
 set-aside data when it steps down. Two servers that both reach `.com` never write at once.
 
-**Direct access forgoes sync** (owner, 2026-12-04). Without `.com` a user has only direct-to-box access, which has no
-failover, so an app with a direct name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md) has no sync
-and no copies on other servers for now. Enforced:
+**Direct access in a cluster** (owner, 2026-12-04, second decision of the day; it replaces "direct access forgoes
+sync", which refused the combination). The serving lead is the write lead is the crowned server. An app with a direct
+name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md §9) syncs and is copied like any other app: the
+refusals `sync-direct-access` and `direct-access-has-copies` are gone from `.com`, the box's sync order, both ends of a
+copy and the three apps.
 
-- `.com` refuses the crown for such an app (409 `sync-direct-access`) and refuses turning on a direct name for an app
-  that two of the account's servers report running (`runsServices`, 409 `direct-access-has-copies`);
-- the box refuses the owner's sync order "on" (409 `sync-direct-access`) and holds the switch back with the same
-  sentence; the copy target refuses a copy order and the copy source refuses to bundle such an app (409
-  `sync-direct-access`). The box learns the account's direct names from `.com`'s list, checking each owner order itself
-  (`DirectNames.directApps`);
-- the webapp, iOS and Android show the sentence in the owner's language. LAN-direct and the owner devices' direct path
-  are transports for the owner's own devices, not an app's direct access, and are not gated.
+- **The direct name points at the crowned server**, and only while it is direct-capable (the owner's direct-access
+  order for it is on and gives addresses). `.com` repoints the records when it moves the crown (`onCrownMoved`: the
+  name is marked pending in the same request and written in its background; the cron retries). With the crown on a
+  server that isn't direct-capable the name has no records (reason `crown-not-direct`), never the relay; they come back
+  when a direct-capable server holds the crown. An app is "in a cluster" while its crown was renewed within a day
+  (`DIRECT_CLUSTER_ACTIVE_MS`); outside one the name follows its order's server as before. TTL 60 s (Cloudflare's
+  lowest for a DNS-only record); resolvers that ignore TTLs may keep the old address a little longer, and that server
+  answers the cluster page (below).
+- **Failover prefers a direct-capable sibling.** When a server that isn't direct-capable claims a higher term from a
+  stale holder, `.com` answers `{granted: false, reason: "direct-preferred"}` while another server of the account that
+  has the app (its heartbeat's `runsServices`) and is direct-capable reported within 11 minutes
+  (`DIRECT_SIBLING_ALIVE_MS`, two 5-minute heartbeats and slack). The refused copy stays out of the app's election for
+  150 s (`DIRECT_DEFER_MS`), so gossip hands the name to the next candidate. The preference is bounded: `.com` applies
+  it only within 2 minutes after the crown went stale (`DIRECT_PREFER_WINDOW_MS`), so if the direct-capable sibling
+  never stands (not a complete copy, cut off from its peers), the first claimant gets the crown at its next try. Worst
+  case: about 90 s + 150 s without a writer. The lazy rule and the 90 s rule are unchanged. The first crown (no row yet)
+  has no preference: it goes to the leader at switch-on.
+- **No redirects anywhere.** The canonical address (`<app>.<user>.<apex>`, through the relay) is always served by the
+  crowned server, even when that server also holds the direct link; the direct link is only the crowned direct-capable
+  server, directly. A server-specific address (`<app>.<server>.<user>.<apex>`) with sync off answers as that server's
+  own copy. With sync on and this server not the write lead (a copy, a master waiting for the crown, the boot hold), it
+  answers HTTP **409** with a small page in the visitor's language ("This app runs as a cluster and this server isn't
+  serving it right now. Open it at <canonical link>.", box-page catalog) and `Link: <canonical>; rel="canonical"`; the
+  same for the direct name reaching a server that isn't the lead (a stale resolver). Not 421 (browsers retry it on
+  another connection), not 503 (nothing is down), not 200 (it isn't the app). The request's path is kept on the
+  canonical link. `runtime.ts` `clusterElsewhereAddress` decides; the Rust ingress's decision answers `daemon` for it,
+  so the daemon serves the page.
+- **409 hardening.** A server-specific address for an app NOT installed on that server answers the same page with the
+  canonical link derived from the requested name (it replaced the old "No app here" 404), so a prober can't tell "not
+  here" from "here, not leading". Nothing depended on the 404: the owner's apps, Studio and box-to-box calls use the
+  server's own name, the sibling handshake upgrade still works on every name, and no test or gym group asked an
+  uninstalled app's server-specific name.
+- **Certificates ahead of the crown.** A direct-capable box holds the direct names of the apps synced on it wherever
+  their order points (`DirectNames` `clusterApps`), admits them at the TLS gate and orders each name's `direct`
+  certificate; `.com`'s issuance allows it (`mayHoldClusterDirectName`) while the app's crown is active, the box is a
+  live server of the account with direct access on and its heartbeat reports the app, and the owner's name order
+  verifies. So a copy serves HTTPS for the name the moment it is crowned. The one delay: a copy orders the certificate
+  at its next names round (every 5 minutes) after the first crown exists and its heartbeat lists the app, then DNS-01
+  takes a minute or two; a failover inside that first window serves the name only once the certificate arrives. Each
+  copy uses one certificate of the direct domain's weekly budget (docs/direct-access-and-domains.md §4).
 
 Open: the crown is signed by `.com`'s classical CA key only (the CA has no ML-DSA half; 0.5-RESUME §13), and the box's
 request is its classical STK signature.

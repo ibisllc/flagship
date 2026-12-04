@@ -19,7 +19,7 @@ function world(servers: string[]) {
   const appRunning = new Map<string, boolean>();
   const sw: { current: SyncSwitch } = { current: { on: true, source: "owner" } };
   /** `.com`: the crown row (the D1 compare-and-set) and which servers can reach it. Per-server route views allow a partition. */
-  const com: { row: CrownRow | null; reach: Set<string>; claims: string[] } = { row: null, reach: new Set(servers), claims: [] };
+  const com: { row: CrownRow | null; reach: Set<string>; claims: string[]; prefer: string | null; preferUntil: number } = { row: null, reach: new Set(servers), claims: [], prefer: null, preferUntil: 0 };
   const routeView = new Map<string, boolean>();
   const opsOf = new Map<string, SyncOps>();
   for (const self of servers) {
@@ -32,6 +32,10 @@ function world(servers: string[]) {
         if (term === 0) return { granted: com.row?.holder === self, crown: crownOf(com.row) };
         const d = decideCrownClaim(com.row, { term, holder: self, at: clock }, clock);
         if (d.kind === "refuse") return { granted: false, crown: crownOf(com.row) };
+        // `.com`'s direct-name preference on failover (control-plane appSyncCrown.ts), for a bounded window.
+        if (d.kind === "replace" && com.prefer && com.prefer !== self && clock < com.preferUntil) {
+          return { granted: false, crown: crownOf(com.row), reason: "direct-preferred" };
+        }
         com.row = d.row;
         return { granted: true, crown: crownOf(com.row) };
       },
@@ -149,6 +153,51 @@ describe("app sync manager (docs/app-sync-and-failover.md §2)", () => {
     expect(w.st(C)).toMatchObject({ role: "primary", term: 2 });
     expect(w.com.row).toMatchObject({ term: 2, holder: C });
     expect(w.log).toContain(`${C} promote`);
+    expect(w.appRunning.get(C)).toBe(true);
+  });
+
+  it("direct-preferred: a copy without direct access stands down so a direct-capable copy takes the crown; later it may", async () => {
+    const w = world([H, C, V]);
+    await w.adoptAll();
+    w.route.holder = H;
+    await w.tickUp();
+    await w.tickUp();
+    w.kill(H);
+    w.advance(91_000);
+    // C won the name, but `.com` prefers V (direct-capable) for a while.
+    w.com.prefer = V;
+    w.com.preferUntil = 1_000_000 + 91_000 + 120_000;
+    w.route.holder = C;
+    await w.tickUp();
+    expect(w.st(C)).toMatchObject({ role: "standby" });
+    expect(w.managers.get(C)!.inElection(SID)).toBe(false);
+    expect(w.appRunning.get(C)).toBe(false);
+    // Gossip moves the name to V, which is crowned at once; C copies from it.
+    w.route.holder = V;
+    await w.tickUp();
+    await w.tickUp();
+    expect(w.st(V)).toMatchObject({ role: "primary", term: 2 });
+    expect(w.com.row).toMatchObject({ holder: V, term: 2 });
+    expect(w.st(C)).toMatchObject({ role: "standby", primary: V });
+  });
+
+  it("direct-preferred is bounded: with the preferred copy never claiming, the other copy is crowned after the wait", async () => {
+    const w = world([H, C]);
+    await w.adoptAll();
+    w.route.holder = H;
+    await w.tickUp();
+    await w.tickUp();
+    w.kill(H);
+    w.advance(91_000);
+    w.com.prefer = V;
+    w.com.preferUntil = 1_000_000 + 91_000 + 120_000;
+    w.route.holder = C;
+    await w.tickUp();
+    expect(w.st(C).role).toBe("standby");
+    w.advance(151_000);
+    expect(w.managers.get(C)!.inElection(SID)).toBe(true);
+    await w.tickUp();
+    expect(w.st(C)).toMatchObject({ role: "primary", term: 2 });
     expect(w.appRunning.get(C)).toBe(true);
   });
 

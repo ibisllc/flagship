@@ -71,7 +71,7 @@ async function controller() {
   return c;
 }
 
-function harness(c: DirectAccessController, names: unknown[], opts: { pushStatus?: number } = {}) {
+function harness(c: DirectAccessController, names: unknown[], opts: { pushStatus?: number; clusterApps?: () => ReadonlySet<string> } = {}) {
   const posted: Array<{ update: DirectAddressUpdate; signatureHex: string; directAccess: { order: DirectAccessOrder } }> = [];
   const reads: string[] = [];
   const d = new DirectNames({
@@ -90,6 +90,7 @@ function harness(c: DirectAccessController, names: unknown[], opts: { pushStatus
       return new Response(JSON.stringify({ ok: true }), { status: opts.pushStatus ?? 200 });
     }) as typeof fetch,
     log: () => {},
+    ...(opts.clusterApps ? { clusterApps: opts.clusterApps } : {}),
   });
   return { d, posted, reads };
 }
@@ -194,6 +195,20 @@ describe("the names the box serves", () => {
     expect(changes).toEqual([[NAME]]);
     await h.d.refreshNames();
     expect(changes.length).toBe(1);
+  });
+
+  it("holds the direct name of an app synced here wherever its order points, only while direct access is on (it follows the crown)", async () => {
+    const c = await controller();
+    const synced = new Set<string>();
+    const elsewhere = nameEntry(nameOrder({ serverDomain: "cabin.alice.flagship.services" }));
+    const h = harness(c, [elsewhere], { clusterApps: () => synced });
+    expect(await h.d.refreshNames()).toEqual([]);
+    synced.add("alice--game");
+    expect(await h.d.refreshNames()).toEqual([NAME]);
+    // Direct access off on this box: not direct-capable, so it doesn't hold the name of another server.
+    const off = { ...accessOrder(), enabled: false, addresses: [], prefixes: [], issuedAt: NOW + 1 };
+    expect((await c.take({ order: off, signatureHex: hex(signDirectAccessOrder(off, admin)) })).ok).toBe(true);
+    expect(await h.d.refreshNames()).toEqual([]);
   });
 
   it("keeps what it had when .com can't be read", async () => {

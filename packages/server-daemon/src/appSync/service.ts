@@ -255,13 +255,17 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
         const body = JSON.stringify({ hello: h, pqSignature: { suite: "hybrid-ed25519-mldsa65/v1", signature: toHex(sig) } });
         const r = await opts.crown.post(APP_SYNC_CROWN_PATH, body);
         if (!r.ok) return null;
-        const a = (await r.json()) as { granted?: unknown; crown?: unknown };
+        const a = (await r.json()) as { granted?: unknown; crown?: unknown; reason?: unknown };
         const crown = a.crown == null ? null : crownOf(a.crown, serviceId);
         if (a.crown != null && !crown) {
           log(`[app-sync] ${serviceId}: .com's crown didn't verify; ignored`);
           return null;
         }
-        return { granted: a.granted === true && !!crown && crown.holder === opts.self, crown };
+        return {
+          granted: a.granted === true && !!crown && crown.holder === opts.self,
+          crown,
+          ...(typeof a.reason === "string" ? { reason: a.reason } : {}),
+        };
       } catch (e) {
         log(`[app-sync] ${serviceId}: couldn't ask .com for the crown: ${(e as Error).message}`);
         return null;
@@ -629,6 +633,8 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     inElection: (serviceId: string) => manager.inElection(serviceId),
     /** Whether the platform must keep an app stopped (a standby). */
     holdStopped: (serviceId: string) => held(serviceId),
+    /** The apps whose sync switch is on here (a direct-capable copy holds their direct names: directNames.ts). */
+    clusterApps: (): ReadonlySet<string> => new Set([...lastSwitch].filter(([, sw]) => sw.on).map(([id]) => id)),
     /** The same, by the app's own database instance key (the whole-server dump's view). */
     holdStoppedInstance: (key: string) => {
       for (const s of manager.states.values()) {

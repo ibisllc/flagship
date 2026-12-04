@@ -191,7 +191,8 @@ would meet the same answer. Plan for life without it:
   stragglers on an old address.
 - **App moves to another box:** the owner re-points the name (the app can offer
   it as part of the move); nothing re-points it automatically. Leader names
-  (`<svc>.<user>`) stay relay-only.
+  (`<svc>.<user>`) stay relay-only. Exception (owner, 2026-12-04): an app in a
+  live-sync cluster has its name follow the crown (§9).
 - **Several apps on one box:** each name points at the box address; the box routes
   by SNI to the app and holds a certificate per name.
 - **Names pointing at a non-Flagship host.** With owner-set A/AAAA records, a name
@@ -397,3 +398,35 @@ outside probe, withdrawal on name off and on direct access off (the box stops li
 `fshp.gym.flagship.services` (gym branch seam), never `fshp.app`. Found: a `??--` label (two-character slug) can never get a
 certificate (R-LDH), now refused; the box now also hands `.com` the owner's off order. **A withdrawn or not-yet-published name
 falls to any wildcard on the direct apex**: production's old proxied `*.fshp.app` must be deleted before launch (step 6).
+
+## 9. Direct names in a cluster (0.5; owner, 2026-12-04)
+
+Live sync and copies are allowed for an app with a direct name (the earlier "direct access forgoes sync" refusals are
+gone). The rules, as built (docs/app-sync-and-failover.md §10 has the crown side):
+
+- **The name follows the crown.** While the app is in a cluster (its crown renewed within a day), the name's records are
+  the crowned server's own verified direct addresses (its direct-access order and newest address update), whatever
+  server and addresses the name order lists; outside a cluster, §8's rules as before. The owner's name order still
+  has to verify (it is the owner's consent to the name existing); the crown only chooses which of the account's own
+  direct-capable servers it points at. Explicit addresses in a name order (a company's own hosts) are used only
+  outside a cluster: a synced app is served only by its crowned server.
+- **Direct-capable** = the server's direct-access order is on and gives addresses. With the crown on a server that
+  isn't, the name has **no records** (`crown-not-direct`): the direct link stops working, it never falls back to the
+  relay; the records come back when a direct-capable server holds the crown. CAA stays pinned to the issuance account
+  as for any name.
+- **Repointing:** `.com` marks the name pending in the crown request that moved the crown and writes the zone in that
+  request's background; the hourly cron retries a failed write; the crowned server's address updates mark the name too.
+  TTL 60 s.
+- **Failover preference:** a claimant that isn't direct-capable is refused `direct-preferred` for up to 2 minutes after
+  the crown went stale while a direct-capable sibling with the app is alive (a heartbeat within 11 minutes); it stands
+  down 150 s so gossip elects the next server.
+- **Certificates:** every direct-capable copy holds the name's certificate ahead of the crown (issuance:
+  `mayHoldClusterDirectName`), so a new lead serves HTTPS at once. A name turned off keeps its certificates until they
+  expire, as before.
+- **A server that isn't the lead** answers the direct name (a stale resolver) and its server-specific name with the
+  409 cluster page linking the canonical relay name; no redirect.
+- **Gym:** gym boxes on UpCloud have public IPv6, and the `direct-access` group proves one box serving a direct name;
+  the `sync-failover` group's boxes don't turn direct access on, so the failover of the direct link is unit-tested
+  (`packages/control-plane/tests/directCrown.test.ts`, `apps/com/test/directNames.test.ts`, the manager's
+  `direct-preferred` tests) and the live check is left for a gym batch that runs `direct-access` and `sync-failover` on
+  the same two boxes.

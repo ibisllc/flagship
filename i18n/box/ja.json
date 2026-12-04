@@ -37,11 +37,6 @@
   "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.": "所有者の方は、<strong>Flagship アプリ</strong>からここに表示する内容を選べます。",
   "TLS terminates on this server. Flagship relays ciphertext it cannot read.": "TLS はこのサーバーで終端します。Flagship は読み取れない暗号文を中継するだけです。",
   "Get yours at": "あなたも手に入れましょう：",
-  "No app here · Flagship": "ここにアプリはありません · Flagship",
-  "No app here yet.": "ここにはまだアプリがありません。",
-  "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.": "URL <code>{0}</code> は現在どのアプリにも割り当てられていません。このユーザー名の所有者が、どのインストール（あれば）に割り当てるかを決められます。",
-  "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.": "長い形式（<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>）は常にアクセスできます。",
-  "More on multiplexing →": "マルチプレクシングの詳細 →",
   "Download a server backup — Flagship": "サーバーのバックアップをダウンロード — Flagship",
   "Download a server backup": "サーバーのバックアップをダウンロード",
   "Scan this with the Flagship app on your phone and approve with Face ID. The app shows the same code:": "スマートフォンの Flagship アプリでこれをスキャンし、Face ID で承認してください。アプリにも同じコードが表示されます：",
@@ -106,5 +101,7 @@
   "That setting can't be read.": "その設定を読み取れません。",
   "That setting is for another server.": "その設定は別のサーバー用です。",
   "This server takes this setting only from an admin device of this account.": "このサーバーは、このアカウントの管理者デバイスからのみこの設定を受け付けます。",
-  "That setting is older than the last change. Try again.": "その設定は前回の変更より古いものです。もう一度お試しください。"
+  "That setting is older than the last change. Try again.": "その設定は前回の変更より古いものです。もう一度お試しください。",
+  "Not served here · Flagship": "ここでは提供されていません · Flagship",
+  "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.": "このアプリはクラスターとして動作しており、このサーバーは現在提供していません。{0} で開いてください。"
 }

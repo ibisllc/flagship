@@ -97,6 +97,14 @@ export interface OpaqueTlsOptions {
 
 export interface DaemonRuntimeOptions {
   /**
+   * Live sync (docs/app-sync-and-failover.md §10): true while the app is synced and this server isn't its write lead
+   * (a copy, or a master waiting for the crown). Its server-specific name (`<app>.<server>.<user>`) and its direct
+   * name then answer the neutral 409 cluster page instead of the app; the canonical name is the lead's.
+   */
+  clusterElsewhere?: (serviceId: string) => boolean;
+  /** The apps live sync is on for here: a direct-capable box also holds their direct names (directNames.ts). */
+  clusterApps?: () => ReadonlySet<string>;
+  /**
    * The Rust controller on an arch-v2 box (rustStack/coreOwnership.ts): app containers on the live
    * network and the model server are reconciled by core. `mode` is the owner's reconciler setting.
    */
@@ -1090,6 +1098,13 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
         },
       });
   const lanPorts = new LanIngressPorts();
+  /**
+   * The canonical address when this server must not serve `app` under `sni` now: a synced app this server isn't the
+   * write lead of, asked for by its server-specific name or its direct name. The canonical (relay) name is the
+   * lead's, so it is always served (by the lead) and never gets this page. Null: serve it.
+   */
+  const clusterElsewhereFor = (sni: string, app: InstalledService): string | null =>
+    clusterElsewhereAddress(sni, app, opts.serverFqdn, (id) => opts.clusterElsewhere?.(id) ?? false, (n) => directNamesRef.current?.has(n) ?? false);
   const onSecureConnection = (socket: TLSSocket) => {
     if (socket.alpnProtocol === "acme-tls/1") {
       socket.end();
@@ -1106,10 +1121,13 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
     // leftmost label, so resolve either and look the app up by it.
     const leftmost =
       leftmostLabel(sni, opts.serverFqdn) ?? tier2ServiceLabel(sni, opts.serverFqdn);
-    const app = leftmost && servicePlatformRef.current
+    const found = leftmost && servicePlatformRef.current
       ? servicePlatformRef.current.byLabel(leftmost)
       : directApp(sni, directNamesRef.current, servicePlatformRef.current) ??
         customDomainApp(sni, customDomainsRef.current, servicePlatformRef.current);
+    // A synced app this server doesn't serve now: its server-specific and direct names get the cluster page below.
+    const elsewhere = found ? clusterElsewhereFor(sni, found) : null;
+    const app = elsewhere ? undefined : found;
     if (app) {
       // App traffic streams (SSE, downloads, uploads) and passes WebSocket
       // upgrades through, decided like any request (docs/app-apis.md §1).
@@ -1152,7 +1170,14 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
       const ownFqdn = opts.serverFqdn.toLowerCase();
       const isOwnHost = sni === ownFqdn;
       const inBoxZone = sni.endsWith(`.${ownFqdn}`);
-      if (!isOwnHost && inBoxZone) return disambiguationResponse(sni, languageFor(req.headers));
+      if (elsewhere) return clusterElsewhereResponse(elsewhere, req.path, languageFor(req.headers));
+      // A server-specific name with no app here gets the SAME page, its canonical link derived from the name, so a
+      // prober can't tell "not installed here" from "installed, not serving" (owner, 2026-12-04).
+      if (!isOwnHost && inBoxZone) {
+        const canonical = canonicalAppAddress(sni.slice(0, sni.indexOf(".")), opts.serverFqdn);
+        if (canonical) return clusterElsewhereResponse(canonical, req.path, languageFor(req.headers));
+        return { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...NO_FRAME_HEADERS }, body: "" };
+      }
       // CORS for the daemon's own /api/* surface only (NOT the app-proxy
       // path above, which serves the user's own apps). The browser webapp
       // is a different origin (web.<control-apex>) and calls the box's API
@@ -1212,10 +1237,12 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
           enabled: decide.enabled,
           appForSni: (sni) => {
             const label = leftmostLabel(sni, opts.serverFqdn) ?? tier2ServiceLabel(sni, opts.serverFqdn);
-            return label && servicePlatformRef.current
+            const found = label && servicePlatformRef.current
               ? servicePlatformRef.current.byLabel(label)
               : directApp(sni, directNamesRef.current, servicePlatformRef.current) ??
                   customDomainApp(sni, customDomainsRef.current, servicePlatformRef.current);
+            // Not served here (sync on, not the lead): the daemon answers the cluster page (onSecureConnection).
+            return found && clusterElsewhereFor(sni.toLowerCase(), found) ? undefined : found;
           },
           // routedHost as on the TS path: the access authority, the origin check and the app's Host follow the SNI.
           options: (app, sni) =>
@@ -1282,6 +1309,7 @@ export async function startDaemonRuntime(opts: DaemonRuntimeOptions): Promise<Da
           serverFqdn: opts.serverFqdn,
           signAsBox: (m) => opts.custodian.signAsBox(m),
           readFetch: (url, init) => directNamesReader.fetch(url, init),
+          ...(opts.clusterApps ? { clusterApps: opts.clusterApps } : {}),
         })
       : null;
   directNamesRef.current = directNames;
@@ -2718,40 +2746,77 @@ function listLiveSiblings(
 }
 
 /**
- * Disambiguation HTTP response served when the SNI is under the box's
- * own wildcard cert (`*.<server>.<user>`) but no app has claimed it.
- * The .services fallback per N0f. Exported for test reachability.
+ * Where a visitor of `app` under `sni` must go instead, or null to serve it here: a synced app this server isn't the
+ * write lead of (`elsewhere`), asked for by its server-specific name (`<app>.<server>.<user>`) or its direct name. The
+ * canonical relay name (`<app>.<user>`) and custom domains are routed to the lead, so they are always served.
  */
-export function disambiguationResponse(sni: string, lang = "en"): HttpResponse {
-  const safe = sni.replace(/[<>"&]/g, (c) =>
-    ({ "<": "&lt;", ">": "&gt;", '"': "&quot;", "&": "&amp;" }[c] ?? c),
-  );
+export function clusterElsewhereAddress(
+  sni: string,
+  app: Pick<InstalledService, "serviceId" | "urlLabel">,
+  serverFqdn: string,
+  elsewhere: (serviceId: string) => boolean,
+  isDirectName: (sni: string) => boolean,
+): string | null {
+  if (!elsewhere(app.serviceId)) return null;
+  const perServer = leftmostLabel(sni, serverFqdn) !== null;
+  if (!perServer && !isDirectName(sni)) return null;
+  return canonicalAppAddress(app.urlLabel, serverFqdn);
+}
+
+/**
+ * The app's canonical address, `https://<label>.<user>.<apex>` (the relay name the write lead serves), for the box's
+ * own account. Null when the label or the box's name doesn't fit.
+ */
+export function canonicalAppAddress(label: string, serverFqdn: string): string | null {
+  const zone = userZoneOf(serverFqdn);
+  const l = label.toLowerCase();
+  if (!zone || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) return null;
+  return `https://${l}.${zone}`;
+}
+
+/**
+ * The cluster page (owner, 2026-12-04): a synced app this server isn't serving now, or a server-specific name with no
+ * app here at all (the same page, so the two can't be told apart). HTTP 409, not a redirect: never 421 (browsers
+ * retry it on another connection), 503 (it isn't down) or 200 (it isn't the app). The canonical address is in the
+ * page and in `Link: <…>; rel="canonical"`. The request's path is kept, encoded by the URL parser.
+ */
+export function clusterElsewhereResponse(canonical: string, path = "/", lang = "en"): HttpResponse {
+  let href = canonical;
+  try {
+    const p = path.startsWith("/") && !path.startsWith("//") ? path : "/";
+    href = new URL(p, canonical).href;
+  } catch {
+    /* the bare canonical address */
+  }
+  const esc = (v: string) => v.replace(/[<>"&']/g, (c) => ({ "<": "&lt;", ">": "&gt;", '"': "&quot;", "&": "&amp;", "'": "&#39;" })[c] ?? c);
+  const link = `<a href="${esc(href)}">${esc(canonical.replace(/^https:\/\//, ""))}</a>`;
   const html = `<!doctype html>
 <html lang="${lang}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${t(lang, "No app here · Flagship")}</title>
+    <title>${t(lang, "Not served here · Flagship")}</title>
     <meta name="robots" content="noindex">
+    <link rel="canonical" href="${esc(href)}">
     <style>
       :root { --bg:#0a0a0a; --fg:#eee; --muted:#888; --accent:#7ad; }
       body { font-family: ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 4rem 1.5rem; max-width: 640px; margin: 0 auto; line-height: 1.55; }
-      h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
-      .lede { color: var(--muted); margin-bottom: 1.5rem; }
-      code { font-family: ui-monospace, monospace; color: var(--accent); }
-      .help { margin-top: 2rem; color: var(--muted); font-size: .9rem; }
-      .help a { color: var(--accent); }
+      a { color: var(--accent); word-break: break-all; }
     </style>
   </head>
   <body>
-    <h1>${t(lang, "No app here yet.")}</h1>
-    <p class="lede">${t(lang, "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.", safe)}</p>
-    <p class="help">${t(lang, "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.")} <a href="https://flagshipserver.com/docs/multiplexing">${t(lang, "More on multiplexing →")}</a></p>
+    <p>${t(lang, "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.", link)}</p>
   </body>
 </html>`;
   return {
-    status: 404,
-    headers: { "content-type": "text/html; charset=utf-8", ...VARY_LANGUAGE, ...NO_FRAME_HEADERS },
+    status: 409,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      link: `<${href.replace(/[<>\s]/g, encodeURIComponent)}>; rel="canonical"`,
+      ...VARY_LANGUAGE,
+      ...NO_FRAME_HEADERS,
+    },
     body: html,
   };
 }

@@ -37,11 +37,6 @@
   "If you're the owner, you can choose what appears here from the <strong>Flagship app</strong>.": "Si eres el propietario, puedes elegir qué aparece aquí desde la <strong>app de Flagship</strong>.",
   "TLS terminates on this server. Flagship relays ciphertext it cannot read.": "TLS termina en este servidor. Flagship retransmite texto cifrado que no puede leer.",
   "Get yours at": "Consigue el tuyo en",
-  "No app here · Flagship": "Aquí no hay ninguna app · Flagship",
-  "No app here yet.": "Aquí todavía no hay ninguna app.",
-  "The URL <code>{0}</code> isn't pointing at an app right now. The owner of this username can decide which install — if any — claims it.": "La URL <code>{0}</code> no apunta a ninguna app ahora mismo. El propietario de este nombre de usuario puede decidir qué instalación, si alguna, la reclama.",
-  "The long form (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) is always reachable.": "La forma larga (<code>&lt;app&gt;.&lt;server&gt;.&lt;user&gt;.flagship.services</code>) siempre está accesible.",
-  "More on multiplexing →": "Más sobre multiplexación →",
   "Download a server backup — Flagship": "Descargar una copia de seguridad del servidor — Flagship",
   "Download a server backup": "Descargar una copia de seguridad del servidor",
   "Scan this with the Flagship app on your phone and approve with Face ID. The app shows the same code:": "Escanea esto con la app de Flagship en tu teléfono y aprueba con Face ID. La app muestra el mismo código:",
@@ -106,5 +101,7 @@
   "That setting can't be read.": "No se puede leer ese ajuste.",
   "That setting is for another server.": "Ese ajuste es para otro servidor.",
   "This server takes this setting only from an admin device of this account.": "Este servidor solo acepta este ajuste desde un dispositivo de administración de esta cuenta.",
-  "That setting is older than the last change. Try again.": "Ese ajuste es anterior al último cambio. Inténtalo de nuevo."
+  "That setting is older than the last change. Try again.": "Ese ajuste es anterior al último cambio. Inténtalo de nuevo.",
+  "Not served here · Flagship": "No se sirve aquí · Flagship",
+  "This app runs as a cluster and this server isn't serving it right now. Open it at {0}.": "Esta app funciona en clúster y este servidor no la está sirviendo ahora. Ábrela en {0}."
 }

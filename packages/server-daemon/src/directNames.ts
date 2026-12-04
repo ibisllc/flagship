@@ -25,6 +25,12 @@ export interface DirectNamesOptions {
   readFetch: (url: string, init?: RequestInit) => Promise<Response>;
   fetchImpl?: typeof fetch;
   directApex?: string;
+  /**
+   * The apps (service ids) live sync is on for here (appSync). With direct access on, this box also holds the direct
+   * names of those apps wherever their order points: the name follows the crown (docs/app-sync-and-failover.md §10),
+   * so every direct-capable copy admits it, routes it and holds its certificate ahead of taking the crown.
+   */
+  clusterApps?: () => ReadonlySet<string>;
   log?: (m: string) => void;
 }
 
@@ -161,13 +167,14 @@ export class DirectNames {
       if (took && !took.ok) this.log(`the direct access order .com holds was not taken (${took.code})`);
     }
     const next: string[] = [];
+    const cluster = this.o.controller.order() ? (this.o.clusterApps?.() ?? new Set<string>()) : new Set<string>();
     for (const raw of Array.isArray(body.names) ? body.names : []) {
       const n = raw as { order?: unknown; signatureHex?: unknown; pqSignature?: unknown; suspended?: unknown };
       const order = parseDirectNameOrder(n.order);
       if (!order || !order.enabled || n.suspended || typeof n.signatureHex !== "string") continue;
       const svc = directNameService(order.name, this.apex);
       if (!svc) continue;
-      const mine = order.serverDomain.toLowerCase() === me;
+      const mine = order.serverDomain.toLowerCase() === me || cluster.has(`${svc.creator}--${svc.slug}`);
       if (!this.o.controller.verifyAccountNameOrder(order, n.signatureHex.toLowerCase(), n.pqSignature)) {
         if (mine) this.log(`${order.name}: its order doesn't verify under this account's admin key; not serving it`);
         continue;
