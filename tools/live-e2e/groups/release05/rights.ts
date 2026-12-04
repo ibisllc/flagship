@@ -3,18 +3,23 @@
 //
 // The gym CA is hybrid (scripts/gym-ca-pq.mjs): `.com` crowns and issues account A a `flagship/feature-rights/v1`
 // document that a gym box accepts and whose classical-only copy it refuses. Then a policy revision changes a right with
-// no deploy and no new box binaries: Free's `sync.apps` 0 → 1 (the gym admin publish). Under the old revision A's box
-// (A is Free here) holds the python app's sync switch back with "part of Pro"; after the publish `.com`'s next document
-// carries the new revision, the box picks it up at its next refresh (the heartbeat's revision hint) and lets the switch
-// on, and `.com` crowns the box for the app under the new right (the crown counts `sync.apps` where a box can't
-// change it). An expired document is not Free: the box's own rights holder (rightsCheck.ts) says unknown, with no limit.
-// A reduced benefit keeps the old right for time already paid (owner decision 2026-12-04; marked expected-to-fail until
-// that code lands): a fresh account pays for Pro, Pro's `co-manager.shares` is lowered, and its document must still
-// grant the old number.
+// no deploy and no new box binaries: Free's `sync.apps` goes up by one (the gym admin publish). On a gym where Free
+// still syncs no app, A's box (A is Free here) first holds the python app's sync switch back; after the publish `.com`'s
+// next document carries the new revision, the box picks it up at its next refresh (the heartbeat's revision hint) and
+// lets the switch on, and `.com` crowns the box for the app under the new right (the crown counts `sync.apps` where a
+// box can't change it). An expired document is not Free: the box's own rights holder (rightsCheck.ts) says unknown.
 //
-// The policy is global to the gym: this group runs alone in its phase and puts the revision it found back in force at
-// the end (a crashed run's leftovers, labelled `gym-rights-harness`, are undone at the start). The sync switch is
-// turned off again, so sync-failover (phase 3) starts as before.
+// Reductions (owner, 2026-12-04): a revision that lowers a right is published only if it activates at least
+// `maxAheadDays` + 2 days after publication. So this group never "restores" by lowering: the raise is LEFT RAISED (a
+// raise is never a reduction), and a later run raises again from where it is (the held-back step runs only while Free is
+// at 0). The adopted rule is checked live: lowering at once is refused `reduction-too-soon` with its earliest time and
+// nothing is published. The announced reduction itself (`pendingChange` on the public policy and in A's document, and
+// spends that never reach past it) needs a scheduled revision that then waits days in the gym's one global policy and
+// blocks every immediate revision until it activates; it runs only with GYM_RIGHTS_SCHEDULE_REDUCTION=1 (its unit tests:
+// packages/control-plane/tests rights policy). A run while such a harness reduction is waiting skips the publishes.
+//
+// The policy is global to the gym: this group runs alone in its phase. The sync switch is turned off again, so
+// sync-failover (phase 3) starts as before.
 import { bytesToHex } from "@noble/hashes/utils";
 import { appSyncOrderCanonicalBytes, signAppSyncOrder, type AppSyncOrder } from "@flagship/protocol";
 import { deriveDemoAdminRootMldsaSeed } from "@flagship/control-plane";
@@ -24,26 +29,23 @@ import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
 import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import {
   adminPolicy,
-  baselineRevision,
   crownIssuer,
   describeRights,
   fetchRights,
   gymCaMaterial,
   heldAcrossExpiry,
+  pendingHarnessRevision,
+  publicPolicy,
   publishPolicy,
-  restorePolicy,
   withRight,
   type GymCaMaterial,
 } from "../../lib/rightsFlow.js";
 import { PY_APP } from "../runtimes.js";
 import type { Group } from "../types.js";
 
-/** What lands the prepaid-benefit rule (owner decision 2026-12-04, being implemented). */
-const PREPAID_RULE = "the prepaid-benefit code lands (a reduction applies to new decisions; paid time keeps its rights)";
-
 export const rightsPolicy: Group = {
   name: "rights-policy",
-  title: "signed feature rights: the gym CA is hybrid; a policy revision (Free sync 0 → 1) reaches .com's documents and A's box without a deploy; an expired document is not Free; a reduced benefit keeps paid time's rights",
+  title: "signed feature rights: the gym CA is hybrid; a raised right reaches .com's documents and A's box without a deploy; an expired document is not Free; lowering at once is refused (reduction-too-soon)",
   needs: ["A1"],
   phase: 2.7,
   parallel: false,
@@ -66,14 +68,13 @@ export const rightsPolicy: Group = {
     if (!hybrid || !m) return;
     const mat = m as GymCaMaterial;
 
-    // The revision to restore at the end; a crashed run's own revisions are undone first.
-    const start = await adminPolicy();
-    const base = baselineRevision(start);
-    if (base === null) {
-      rec.skip("rights policy revisions", `every revision on the gym was published by this harness (${short(start.history)}): nothing to restore to`);
+    // A reduction this harness scheduled (GYM_RIGHTS_SCHEDULE_REDUCTION=1) waits days; until it activates no revision may
+    // activate now, so the publishes are skipped.
+    const waitingReduction = pendingHarnessRevision(await adminPolicy());
+    if (waitingReduction !== null) {
+      rec.skip("rights policy revisions", `the harness's scheduled reduction r${waitingReduction} is still waiting: no revision can activate before it`);
       return;
     }
-    if (start.active && start.history.find((h) => h.revision === base)?.digest !== start.active.digest) rec.log(`undoing a crashed run's policy: ${await restorePolicy(base)}`);
 
     const installed = (await http(`https://${home.fqdn}/api/services`)).text.includes(serviceId);
     if (!installed) {
@@ -91,24 +92,32 @@ export const rightsPolicy: Group = {
 
     let revised: number | null = null;
     try {
-      const freeHeld = await rec.check("under the policy in force Free syncs no app: A (Free) asks for sync and its box holds the switch back", async () => {
-        const policy = (await adminPolicy()).active?.policy;
-        assert(policy, "no active rights policy on the gym");
-        if (policy.plans.free["sync.apps"] !== 0) throw new SkipError(`Free already syncs ${policy.plans.free["sync.apps"]} app(s) on the gym`);
-        const f = await fetchRights(A);
-        if (f.doc?.plan !== "free") throw new SkipError(`account A is ${f.doc?.plan ?? `unknown (${f.status})`} here, not Free`);
+      const f0 = await fetchRights(A);
+      if (f0.doc?.plan !== "free") {
+        rec.skip("rights policy revisions", `account A is ${f0.doc?.plan ?? `unknown (${f0.status})`} here, not Free`);
+        return;
+      }
+      const freeSync = (await adminPolicy()).active?.policy.plans.free["sync.apps"];
+      assert(typeof freeSync === "number", `Free sync.apps on the gym: ${short(freeSync)}`);
+      if (freeSync === 0) {
+        const freeHeld = await rec.check("under the policy in force Free syncs no app: A (Free) asks for sync and its box holds the switch back", async () => {
+          const r = await send(true);
+          assert(r.status === 200, `order ${r.status}: ${short(r.text)}`);
+          const v = await status();
+          assert(v.on === false && /isn't part of this account's plan/.test(String(v.blocked)), `status: ${short(v)}`);
+          return `blocked: ${short(v.blocked, 80)}`;
+        });
+        if (!freeHeld) return;
+      } else {
+        rec.skip("under the policy in force Free syncs no app: the box holds the switch back", `Free already syncs ${freeSync} app(s): an earlier run raised it and left it raised (lowering is a reduction with ${"`maxAheadDays`"} + 2 days' notice)`);
         const r = await send(true);
         assert(r.status === 200, `order ${r.status}: ${short(r.text)}`);
-        const v = await status();
-        assert(v.on === false && /Pro/.test(String(v.blocked)), `status: ${short(v)}`);
-        return `blocked: ${short(v.blocked, 80)}`;
-      });
-      if (!freeHeld) return;
+      }
 
-      const published = await rec.check("a policy revision gives Free one synced app (the gym admin publish; nothing redeployed)", async () => {
+      const published = await rec.check(`a policy revision raises Free's synced apps ${freeSync} → ${freeSync + 1} (the gym admin publish; nothing redeployed; left raised)`, async () => {
         const v = await adminPolicy();
         const newest = Math.max(...v.history.map((h) => h.revision));
-        const r = await publishPolicy({ prevRevision: newest, policy: withRight(v.active!.policy, "free", "sync.apps", 1), note: "gym rights group: Free sync.apps 0 -> 1" });
+        const r = await publishPolicy({ prevRevision: newest, policy: withRight(v.active!.policy, "free", "sync.apps", freeSync + 1), note: `gym rights group: Free sync.apps ${freeSync} -> ${freeSync + 1}` });
         assert(r.status === 200 && r.revision, `publish ${r.status}: ${short(r.text)}`);
         revised = r.revision;
         return `r${r.revision} active`;
@@ -116,11 +125,11 @@ export const rightsPolicy: Group = {
       if (!published || revised === null) return;
       const r1 = revised as number;
 
-      const issued = await rec.check(".com's next document carries the new revision: Free, sync.apps 1, hybrid-signed", async () => {
+      const issued = await rec.check(".com's next document carries the new revision: Free, the raised sync.apps, hybrid-signed", async () => {
         const f = await fetchRights(A);
         const d = describeRights(f.doc, mat, A.username);
         assert(d.ok, d.why);
-        assert(f.doc!.policyRevision === r1 && f.doc!.plan === "free" && f.doc!.rights["sync.apps"] === 1, `document r${f.doc!.policyRevision} ${f.doc!.plan} sync.apps ${f.doc!.rights["sync.apps"]}`);
+        assert(f.doc!.policyRevision === r1 && f.doc!.plan === "free" && f.doc!.rights["sync.apps"] === freeSync + 1, `document r${f.doc!.policyRevision} ${f.doc!.plan} sync.apps ${f.doc!.rights["sync.apps"]}`);
         return d.why;
       });
 
@@ -139,47 +148,63 @@ export const rightsPolicy: Group = {
           const f = await fetchRights(A);
           assert(f.doc, `feature-rights ${f.status}`);
           const h = await heldAcrossExpiry(f.doc, mat, "sync.apps");
-          assert(h.before.state === "known" && h.before.limit === 1, `in date: ${short(h.before)}`);
+          assert(h.before.state === "known" && h.before.limit === freeSync + 1, `in date: ${short(h.before)}`);
           assert(h.after.state === "unknown" && h.after.limit === null, `after expiry: ${short(h.after)}`);
-          return `in date sync.apps 1; after ${new Date(f.doc.expiresAt).toISOString()} unknown, limit null (rightsCheck.ts over the live document; no 26 h wait)`;
+          return `in date sync.apps ${freeSync + 1}; after ${new Date(f.doc.expiresAt).toISOString()} unknown, limit null (rightsCheck.ts over the live document; no 26 h wait)`;
         });
       }
 
-      // A reduced benefit (owner decision 2026-12-04): time already paid keeps the rights it was bought with.
-      let payer: Awaited<ReturnType<typeof createRealAccount>> | null = null;
-      let bought = 0;
-      const paid = await rec.check("a fresh account pays for Pro under the current revision", async () => {
-        payer = await createRealAccount();
-        const r = await redeemDirect(payer.username, "pro", await rawTestVouchers(3));
-        assert(r.status === 200, `pro redeem ${r.status}: ${short(r.text)}`);
-        const f = await fetchRights(payer);
-        assert(f.doc?.plan === "pro", `document ${f.status} ${f.doc?.plan}`);
-        bought = Number(f.doc.rights["co-manager.shares"]);
-        assert(Number.isInteger(bought) && bought > 1, `Pro co-manager.shares ${f.doc.rights["co-manager.shares"]}`);
-        return `${payer.username}: Pro until ${new Date(f.doc.paidThrough).toISOString()}, co-manager.shares ${bought}`;
+      // Reductions (owner, 2026-12-04): published only with maxAheadDays + 2 days' notice.
+      const tooSoon = await rec.check("lowering a right at once is refused reduction-too-soon, with the earliest allowed time; nothing is published", async () => {
+        const before = await adminPolicy();
+        const newest = Math.max(...before.history.map((h) => h.revision));
+        const r = await publishPolicy({ prevRevision: newest, policy: withRight(before.active!.policy, "free", "sync.apps", freeSync), note: "gym rights group: a reduction at once (must be refused)" });
+        assert(r.status === 409 && r.code === "reduction-too-soon", `publish ${r.status}: ${short(r.text)}`);
+        assert(r.earliest !== null && r.earliest > Date.now() + 2 * 86_400_000, `earliest ${r.earliest}`);
+        const after = await adminPolicy();
+        assert(Math.max(...after.history.map((h) => h.revision)) === newest, "a revision was published");
+        return `refused; earliest ${new Date(r.earliest!).toISOString()}`;
       });
-      if (paid && payer) {
-        const p = payer as Awaited<ReturnType<typeof createRealAccount>>;
-        const reduced = await rec.check("a later revision lowers Pro's co-manager links by two", async () => {
+
+      if (process.env.GYM_RIGHTS_SCHEDULE_REDUCTION !== "1") {
+        rec.skip("an announced reduction: pendingChange on the public policy and in A's document, spends capped at its notice", "set GYM_RIGHTS_SCHEDULE_REDUCTION=1: it leaves a scheduled reduction in the gym's global policy for maxAheadDays + 2 days (no revision may activate before it); unit-tested in packages/control-plane");
+      } else if (tooSoon) {
+        let announced: { revision: number; activatesAt: number } | null = null;
+        await rec.check("the same reduction scheduled at its earliest time is published, and pendingChange shows it on the public policy and in A's document", async () => {
           const v = await adminPolicy();
           const newest = Math.max(...v.history.map((h) => h.revision));
-          const r = await publishPolicy({ prevRevision: newest, policy: withRight(v.active!.policy, "pro", "co-manager.shares", bought - 2), note: "gym rights group: Pro co-manager.shares reduced" });
-          assert(r.status === 200 && r.revision, `publish ${r.status}: ${short(r.text)}`);
-          return `r${r.revision}: Pro co-manager.shares ${bought - 2}`;
+          const lower = withRight(v.active!.policy, "free", "sync.apps", freeSync);
+          const probe = await publishPolicy({ prevRevision: newest, policy: lower, note: "probe" });
+          assert(probe.code === "reduction-too-soon" && probe.earliest, `probe ${probe.status}: ${short(probe.text)}`);
+          const r = await publishPolicy({ prevRevision: newest, policy: lower, activatesAt: probe.earliest! + 60_000, note: `gym rights group: Free sync.apps back to ${freeSync}, announced` });
+          assert(r.status === 200 && r.revision, `scheduled ${r.status}: ${short(r.text)}`);
+          announced = { revision: r.revision, activatesAt: probe.earliest! + 60_000 };
+          const pub = await publicPolicy();
+          assert(pub.status === 200 && pub.json?.pendingChange?.revision === r.revision, `public policy: ${short(pub.json)}`);
+          const f = await fetchRights(A);
+          assert((f.doc as Record<string, any> | null)?.pendingChange?.revision === r.revision, `A's document: ${short(f.doc)}`);
+          return `r${r.revision} activates ${new Date(announced.activatesAt).toISOString()}; announced on both`;
         });
-        if (reduced) {
-          await rec.expectFail("the reduction doesn't reach time already paid: the paying account's document still grants the old number", PREPAID_RULE, async () => {
-            const f = await fetchRights(p);
-            assert(f.doc, `feature-rights ${f.status}`);
-            assert(f.doc.rights["co-manager.shares"] === bought, `document r${f.doc.policyRevision} grants ${f.doc.rights["co-manager.shares"]}, paid under ${bought}`);
-            return `r${f.doc.policyRevision} still grants ${bought}`;
+        const a = announced as { revision: number; activatesAt: number } | null;
+        if (a) {
+          await rec.check("spends are capped at the notice: paying Pro again and again never reaches past the announced reduction", async () => {
+            const payer = await createRealAccount();
+            let until = 0;
+            for (let i = 0; i < 60; i++) {
+              const r = await redeemDirect(payer.username, "pro", await rawTestVouchers(5));
+              if (r.status === 409 && r.json?.code === "plan-paid-ahead") return `stopped at ${new Date(until).toISOString()} (reduction at ${new Date(a.activatesAt).toISOString()})`;
+              assert(r.status === 200, `redeem ${r.status}: ${short(r.text)}`);
+              until = Number(r.json.paidUntil);
+              assert(until <= a.activatesAt, `paid until ${new Date(until).toISOString()}, past the reduction at ${new Date(a.activatesAt).toISOString()}`);
+            }
+            throw new Error(`never refused (paid until ${new Date(until).toISOString()})`);
           });
         }
       }
     } finally {
-      await rec.check("clean-up: sync off on A's box, and the gym's policy back to the revision this group found", async () => {
+      await rec.check("clean-up: sync off on A's box (the raised right stays: a raise is never a reduction)", async () => {
         const off = await send(false).catch((e: Error) => ({ status: 0, text: e.message }));
-        return `sync off ${off.status}; ${await restorePolicy(base)}`;
+        return `sync off ${off.status}`;
       });
     }
   },

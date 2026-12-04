@@ -314,7 +314,10 @@ async function main(): Promise<number> {
             ? { provisionExtras: { swkHex: bytesToHex(deriveSWK({ seed: acct.keys.umk }, `home.${acct.username}.${SERVICES}`)), backupIntervalMs: 60_000 } }
             : s === "B3"
               ? { installerGitRef: await updateFromCommit() }
-              : {};
+              : s === "A2"
+                ? // A public IPv6 (free on UpCloud): sync-failover makes home2 direct-capable for the direct link's failover.
+                  { provisionExtras: { ipv6: true } }
+                : {};
           const b = await addBox(acct, SLOT_NAME[s], extras);
           saveFleet(dir, accounts);
           return `${b.fqdn} (${b.serverId})`;

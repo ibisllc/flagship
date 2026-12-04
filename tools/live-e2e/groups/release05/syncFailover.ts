@@ -17,18 +17,46 @@
 // unable to reach the other) needs a firewall on the boxes the fleet doesn't open; it is covered by the manager's
 // in-memory partition tests.
 //
-// Clean-up: the sync order off on both boxes, the copy uninstalled from whichever box holds it as a standby. Needs the
-// app's own database on both boxes (new boxes have one); a box without it answers 409 sync-needs-own-database: SKIP.
+// The crown request is hybrid (0.5 runbook §11 B3): each box signs it with keyd's ML-DSA key, which `.com` checks
+// under the box's STK binding. The group first checks both boxes bound that key at `.com` (an arch-v2 box's keyd makes
+// it at its first start); a classic-stack pass (GYM_BOX_STACK=classic: no keyd) SKIPs.
+//
+// The direct link in a cluster (owner, 2026-12-04; docs/app-sync-and-failover.md §10): home2 is provisioned with a
+// public IPv6 (shared-run gives A2 one) and turns direct access on for its /64; home doesn't. The app's direct name
+// (`<app>--<user>.<direct apex>`) is ordered for home. While the crown is on home (not direct-capable) the name has
+// no records (`crown-not-direct`, never the relay), and home2 holds the name's certificate ahead of the crown. After the
+// take-over the name follows the crown to home2: AAAA = home2's IPv6 at the zone's name servers and `.com`'s outside
+// probe reaches it over HTTPS. The standby's server-specific name answers 409 with `Link: <canonical>`. Without an
+// IPv6 on home2 the direct-link checks SKIP (the rules are unit-tested in control-plane directCrown.test.ts).
+//
+// Clean-up: the sync order off on both boxes, the direct name off and home2's direct access off, the copy uninstalled
+// from whichever box holds it as a standby. Needs the app's own database on both boxes (new boxes have one); a box
+// without it answers 409 sync-needs-own-database: SKIP.
 import { bytesToHex } from "@noble/hashes/utils";
-import { appSyncOrderCanonicalBytes, signAppCopyGrant, signAppSyncOrder, type AppCopyGrant, type AppSyncOrder } from "@flagship/protocol";
+import {
+  appSyncOrderCanonicalBytes,
+  canonicalIp,
+  formatIp,
+  parseIp,
+  signAppCopyGrant,
+  signAppSyncOrder,
+  signDirectAccessOrder,
+  signDirectNameOrder,
+  type AppCopyGrant,
+  type AppSyncOrder,
+  type DirectAccessOrder,
+  type DirectNameOrder,
+} from "@flagship/protocol";
+import { accountReadHeaders } from "../../readToken.js";
+import { authoritative } from "../directAccess.js";
 import { deriveDemoAdminRootMldsaSeed } from "@flagship/control-plane";
 import { pair, type Box } from "../../lib/fleet.js";
 import { depositCgk, waitGossiping } from "../../lib/cgk.js";
-import { KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
+import { CONTROL, KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
 import { crownIssuer, describeRights, fetchRights, gymCaMaterial } from "../../lib/rightsFlow.js";
-import { hardStop, startIfStopped } from "../../lib/upcloudVm.js";
+import { hardStop, serverAddresses, startIfStopped } from "../../lib/upcloudVm.js";
 import { PY_APP } from "../runtimes.js";
 import type { Group } from "../types.js";
 
@@ -64,6 +92,24 @@ export const syncFailover: Group = {
       return "gossip active on both boxes";
     });
     if (!gossiping) return;
+    const hybridBoxes = await rec.check("both boxes hold keyd's ML-DSA key (their STK binding is at .com), so they can sign a hybrid crown request", async () => {
+      const missing: string[] = [];
+      for (const b of [home, home2]) {
+        let ok = false;
+        for (let i = 0; i < 20 && !ok; i++) {
+          const r = await tryHttp(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/pq-key-binding`, {}, 15_000);
+          ok = r.status === 200 && typeof r.json?.mldsaPubHex === "string";
+          if (!ok) await sleep(15_000);
+        }
+        if (!ok) missing.push(b.fqdn);
+      }
+      if (missing.length > 0 && (process.env.GYM_BOX_STACK ?? "arch-v2") === "classic") {
+        throw new SkipError(`classic stack: no keyd, so no ML-DSA key and no crown (${missing.join(", ")})`);
+      }
+      assert(missing.length === 0, `no STK binding at .com for ${missing.join(", ")}: keyd has no identity-mldsa.key (provision A1/A2 on arch-v2)`);
+      return "both bound";
+    });
+    if (!hybridBoxes) return;
     const sess = async (b: Box) => ({ "x-flagship-session": await pair(A, b) });
     const s1 = await sess(home);
     const s2 = await sess(home2);
@@ -128,6 +174,23 @@ export const syncFailover: Group = {
       });
     });
     if (!copied) return;
+    // The direct link (owner, 2026-12-04): only home2 is direct-capable.
+    const readHeaders = () => accountReadHeaders(CONTROL, A.username, A.keys.irk);
+    const directView = async (): Promise<any> => {
+      const r = await http(`https://${CONTROL}/api/accounts/${A.username}/direct-access`, { headers: await readHeaders() });
+      assert(r.status === 200, `direct-access view ${r.status}: ${short(r.text)}`);
+      return r.json;
+    };
+    let direct: { name: string; label: string; v6: string; apex: string } | null = null;
+    const sendAccess = async (o: DirectAccessOrder) => {
+      const signed = { order: o, signatureHex: bytesToHex(signDirectAccessOrder(o, A.keys.adminRoot)) };
+      const toBox = await postJson(`https://${home2.fqdn}/api/screens/direct-access`, signed, s2);
+      const toCom = await postJson(`https://${CONTROL}/api/accounts/${A.username}/direct-access`, signed);
+      return { toBox, toCom };
+    };
+    const sendName = (o: DirectNameOrder, apex: string) =>
+      postJson(`https://${CONTROL}/api/accounts/${A.username}/direct-names`, { order: o, signatureHex: bytesToHex(signDirectNameOrder(o, A.keys.adminRoot, apex)) });
+    const nameRow = async (name: string) => ((await directView()).names ?? []).find((n: any) => n.name === name);
     try {
       const pro = await rec.check("account A is Pro (gym vouchers): live sync is part of Pro", async () => {
         const r = await redeemDirect(A.username, "pro", await rawTestVouchers(3));
@@ -150,8 +213,10 @@ export const syncFailover: Group = {
           const c = await status(home2, s2);
           if (h?.role === "primary" && c?.role === "standby" && c?.cloned) {
             const app = await tryHttp(`https://${PY_APP}.${home2.fqdn}/read`);
-            assert(app.status !== 200, "the app answers on the standby");
-            return `term ${h.term}; home2 standby of ${c.primary}`;
+            assert(app.status === 409, `the standby's server-specific name answered ${app.status}, not the cluster page's 409`);
+            const link = app.headers.get("link") ?? "";
+            assert(link === `<${mainUrl}/read>; rel="canonical"`, `Link: ${link}`);
+            return `term ${h.term}; home2 standby of ${c.primary}; its own name answers 409 → ${mainUrl}`;
           }
           return null;
         }),
@@ -165,6 +230,33 @@ export const syncFailover: Group = {
         return `crown ${h.crownHolder}@${h.crownTerm}; home2 learnt it: ${c.crownHolder ?? "not yet"}`;
       });
       if (!crowned) return;
+
+      const directReady = await rec.check("direct link: home2 (public IPv6) turns direct access on, the app's direct name is ordered; with the crown on home (no direct access) the name has no records, and home2 holds its certificate ahead of the crown", async () => {
+        const raw = home2.ipv6 ?? (home2.serverId ? (await serverAddresses(home2.serverId)).publicV6[0] : undefined);
+        if (!raw) throw new SkipError("home2 has no public IPv6 (shared-run provisions A2 with one): the direct-link failover is unit-tested instead");
+        const v6 = canonicalIp(raw) ?? raw;
+        const net = Uint8Array.from(parseIp(v6)!.bytes);
+        net.fill(0, 8);
+        const o: DirectAccessOrder = { serverDomain: home2.fqdn, enabled: true, addresses: [], prefixes: [`${formatIp({ family: 6, bytes: net })}/64`], port: 443, issuedAt: Date.now() };
+        const { toBox, toCom } = await sendAccess(o);
+        assert(toBox.status === 200 && toBox.json?.directAccess?.on === true, `home2 ${toBox.status}: ${short(toBox.text)}`);
+        assert(toCom.status === 200 || (toCom.status === 409 && toCom.json?.code === "replayed"), `.com ${toCom.status}: ${short(toCom.text)}`);
+        const apex = String((await directView()).apex ?? "");
+        assert(apex && apex !== "fshp.app" && !apex.endsWith(".fshp.app"), `the gym .com names ${apex}: it would publish into production's zone`);
+        const label = `${PY_APP}--${A.username}`;
+        const name = `${label}.${apex}`;
+        const n = await sendName({ name, serverDomain: home.fqdn, enabled: true, addresses: [], caa: "pin", issuedAt: Date.now() }, apex);
+        assert(n.status === 200, `direct name ${n.status}: ${short(n.text)}`);
+        direct = { name, label, v6, apex };
+        const row = await until("the name withheld and home2's certificate", 25, async () => {
+          const s = ((await directView()).servers ?? []).find((x: any) => x.serverDomain === home2.fqdn);
+          const r = await nameRow(name);
+          const held = (r?.holders ?? []).some((c: any) => c.serverDomain === home2.fqdn);
+          return s?.on && (s.boxAddresses ?? []).includes(v6) && r?.state === "empty" && r.reason === "crown-not-direct" && held ? r : null;
+        });
+        return `${name}: no records (crown on home); home2 reported ${v6} and holds a certificate until ${new Date(row.holders.find((c: any) => c.serverDomain === home2.fqdn).notAfter).toISOString()}`;
+      });
+
       const marker = `sync-${Date.now()}`;
       await rec.check("new rows and a new file written on home", async () => {
         const w = await http(`https://${PY_APP}.${home.fqdn}/write?text=${marker}`);
@@ -196,6 +288,24 @@ export const syncFailover: Group = {
         return `term ${t.term}; ${mainUrl} serves ${marker}`;
       });
       if (!took) return;
+      if (directReady && direct) {
+        const d = direct as { name: string; label: string; v6: string; apex: string };
+        await rec.check("the direct name follows the crown to home2: AAAA = home2's IPv6 at the zone's name servers, and .com's outside probe reaches it over HTTPS", async () => {
+          await until("the name published to home2", 10, async () => {
+            const r = await nameRow(d.name);
+            return r?.state === "published" && (r.published ?? []).some((x: any) => x.type === "AAAA" && x.content === d.v6) ? r : null;
+          });
+          const aaaa = await authoritative(d.name, "AAAA");
+          assert(aaaa.length === 1 && aaaa[0] === d.v6, `AAAA ${short(aaaa)}`);
+          const probe = await until("the outside probe", 5, async () => {
+            const r = await http(`https://${CONTROL}/api/accounts/${A.username}/direct-names/${d.label}/probe`, { method: "POST", headers: await readHeaders() }, 60_000);
+            if (r.status === 429) return null;
+            assert(r.status === 200, `probe ${r.status}: ${short(r.text)}`);
+            return r.json?.reachable === true ? r.json : null;
+          });
+          return `AAAA ${aaaa[0]}; probe ${probe.https?.status ?? "reachable"}`;
+        });
+      }
       await rec.check("home comes back: it learns home2's higher crown, never writes, keeps its data aside and re-clones as home2's standby", async () => {
         // The VM may still be shutting down ("already running"): press the button once it has really stopped.
         let powered = "";
@@ -216,7 +326,7 @@ export const syncFailover: Group = {
             if (h.v.role === "standby" && h.v.cloned && h.v.primary === home2.fqdn) {
               assert(h.v.crownHolder === home2.fqdn, `home follows home2 without its crown: ${last}`);
               const app = await tryHttp(`https://${PY_APP}.${home.fqdn}/read`);
-              assert(app.status !== 200, "the app answers on the returned home");
+              assert(app.status === 409 && (app.headers.get("link") ?? "").startsWith(`<${mainUrl}/`), `the returned home's own name: ${app.status} ${app.headers.get("link") ?? ""}`);
               return `term ${h.v.term}, standby of home2; samples ${writers.join(" ")}`;
             }
           }
@@ -225,11 +335,18 @@ export const syncFailover: Group = {
         throw new Error(`home's step-down: not within 25 min (last: ${last}; samples ${writers.join(" ")})`);
       });
     } finally {
-      await rec.check("clean-up: sync off on both boxes", async () => {
+      await rec.check("clean-up: sync off on both boxes; the direct name and home2's direct access off", async () => {
         const o = order(false);
         const a = await send(home, s1, o).catch((e: Error) => ({ status: 0, text: e.message }));
         const b = await send(home2, s2, o).catch((e: Error) => ({ status: 0, text: e.message }));
-        return `home ${a.status}, home2 ${b.status}`;
+        let d = "no direct link";
+        const dl = direct as { name: string; apex: string } | null;
+        if (dl) {
+          const n = await sendName({ name: dl.name, serverDomain: home.fqdn, enabled: false, addresses: [], caa: "pin", issuedAt: Date.now() }, dl.apex).catch((e: Error) => ({ status: 0, text: e.message }));
+          const off = await sendAccess({ serverDomain: home2.fqdn, enabled: false, addresses: [], prefixes: [], port: 443, issuedAt: Date.now() }).catch(() => null);
+          d = `name off ${n.status}, home2 direct access off ${off?.toBox.status ?? 0}`;
+        }
+        return `home ${a.status}, home2 ${b.status}; ${d}`;
       });
     }
   },

@@ -627,6 +627,9 @@ function nameView(row: DirectNameRecord, apex: string, certificates: DirectCerti
     probe: row.probeJson ? { at: row.probeAt ?? null, ...(safeJson(row.probeJson) as object) } : null,
     // The box's certificate for the name, issued as soon as the owner's order verified, before any record exists.
     certificate: cert ? { notAfter: cert.notAfter } : null,
+    // Every server of the account holding a certificate for the name: in a cluster each direct-capable copy holds one
+    // ahead of the crown (mayHoldClusterDirectName).
+    holders: certificates.filter((c) => c.fqdn === fqdn).map((c) => ({ serverDomain: c.serverDomain, notAfter: c.notAfter })),
     // The signed order itself, so a box (and an app) checks the owner's signature instead of trusting this list.
     order,
     signatureHex: row.signatureHex,

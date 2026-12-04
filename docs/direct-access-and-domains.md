@@ -425,8 +425,9 @@ gone). The rules, as built (docs/app-sync-and-failover.md §10 has the crown sid
   expire, as before.
 - **A server that isn't the lead** answers the direct name (a stale resolver) and its server-specific name with the
   409 cluster page linking the canonical relay name; no redirect.
-- **Gym:** gym boxes on UpCloud have public IPv6, and the `direct-access` group proves one box serving a direct name;
-  the `sync-failover` group's boxes don't turn direct access on, so the failover of the direct link is unit-tested
-  (`packages/control-plane/tests/directCrown.test.ts`, `apps/com/test/directNames.test.ts`, the manager's
-  `direct-preferred` tests) and the live check is left for a gym batch that runs `direct-access` and `sync-failover` on
-  the same two boxes.
+- **Gym:** gym boxes can be direct-capable (UpCloud gives a public IPv6 on request; the `direct-access` group proved one
+  box serving a direct name). `shared-run` now provisions A2 (home2) with a public IPv6, and `sync-failover` turns
+  direct access on for home2 only: with the crown on home the name has no records and home2 holds its certificate
+  ahead of the crown; after the take-over the name's AAAA is home2's address and `.com`'s outside probe reaches it.
+  The `.com` side of the rules is unit-tested in `packages/control-plane/tests/directCrown.test.ts` and
+  `apps/com/test/directNames.test.ts`, the box's stand-down in the manager's `direct-preferred` tests.

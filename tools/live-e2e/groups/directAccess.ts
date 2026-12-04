@@ -66,7 +66,7 @@ async function zoneRecordsAt(name: string): Promise<string[]> {
 }
 
 /** The zone's authoritative name servers answer without any resolver cache (the zone's negative TTL is long). */
-async function authoritative(name: string, type: "A" | "AAAA" | "CAA"): Promise<string[]> {
+export async function authoritative(name: string, type: "A" | "AAAA" | "CAA"): Promise<string[]> {
   const zone = name.split(".").slice(-2).join(".");
   const ns = (await localSh(`dig +short NS ${zone} | head -1`)).stdout.trim();
   assert(ns, `no NS for ${zone}`);

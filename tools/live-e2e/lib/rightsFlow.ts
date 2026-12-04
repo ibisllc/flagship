@@ -114,7 +114,7 @@ export function describeRights(doc: FeatureRightsDocument | null, m: GymCaMateri
 
 export interface AdminPolicyView {
   active: { revision: number; digest: string; policy: RightsPolicy } | null;
-  history: { revision: number; digest: string; publishedBy: string; note: string; reactivates: number | null }[];
+  history: { revision: number; digest: string; publishedBy: string; note: string; reactivates: number | null; activatesAt?: number }[];
 }
 
 export async function adminPolicy(): Promise<AdminPolicyView> {
@@ -126,13 +126,37 @@ export async function adminPolicy(): Promise<AdminPolicyView> {
 /** The label every revision this harness publishes carries, so a crashed run's leftovers can be found and undone. */
 export const GYM_RIGHTS_LABEL = "gym-rights-harness";
 
-export async function publishPolicy(body: { prevRevision: number; policy?: RightsPolicy; reactivate?: number; note: string }): Promise<{ status: number; revision: number | null; text: string }> {
+export async function publishPolicy(body: {
+  prevRevision: number;
+  policy?: RightsPolicy;
+  reactivate?: number;
+  activatesAt?: number;
+  note: string;
+}): Promise<{ status: number; revision: number | null; code: string | null; earliest: number | null; text: string }> {
   const r = await http(`https://${CONTROL}/api/admin/rights-policy`, {
     method: "POST",
     headers: { "content-type": "application/json", ...adminHeaders() },
     body: JSON.stringify({ ...body, publishedBy: GYM_RIGHTS_LABEL }),
   });
-  return { status: r.status, revision: typeof r.json?.revision === "number" ? r.json.revision : null, text: r.text };
+  return {
+    status: r.status,
+    revision: typeof r.json?.revision === "number" ? r.json.revision : null,
+    code: typeof r.json?.code === "string" ? r.json.code : null,
+    earliest: typeof r.json?.earliest === "number" ? r.json.earliest : null,
+    text: r.text,
+  };
+}
+
+/** `GET /api/rights/policy` (public): the active policy and, while a reduction is announced, its `pendingChange`. */
+export async function publicPolicy(): Promise<{ status: number; json: Any }> {
+  const r = await http(`https://${CONTROL}/api/rights/policy`);
+  return { status: r.status, json: r.json };
+}
+
+/** A revision of the gym's policy waiting to activate that this harness published (a scheduled reduction). */
+export function pendingHarnessRevision(view: AdminPolicyView, now = Date.now()): number | null {
+  const waiting = view.history.filter((h) => h.publishedBy === GYM_RIGHTS_LABEL && typeof h.activatesAt === "number" && h.activatesAt > now);
+  return waiting.length ? Math.max(...waiting.map((h) => h.revision)) : null;
 }
 
 /** A copy of `policy` with one plan's right changed. */
@@ -150,18 +174,6 @@ export function withRight(policy: RightsPolicy, plan: keyof RightsPolicy["plans"
 export function baselineRevision(view: AdminPolicyView): number | null {
   const theirs = view.history.filter((h) => h.publishedBy !== GYM_RIGHTS_LABEL).map((h) => h.revision);
   return theirs.length ? Math.max(...theirs) : null;
-}
-
-/** Puts `revision`'s rights back in force (as a new revision that reactivates it), unless they already are. */
-export async function restorePolicy(revision: number): Promise<string> {
-  const v = await adminPolicy();
-  const base = v.history.find((h) => h.revision === revision);
-  assert(base, `no revision ${revision} to restore`);
-  if (v.active?.digest === base.digest) return `r${v.active.revision} already has r${revision}'s rights`;
-  const newest = Math.max(0, ...v.history.map((h) => h.revision));
-  const r = await publishPolicy({ prevRevision: newest, reactivate: revision, note: `restore r${revision} after the gym rights group` });
-  assert(r.status === 200, `restore r${revision}: ${r.status} ${short(r.text)}`);
-  return `r${r.revision} reactivates r${revision}`;
 }
 
 /**

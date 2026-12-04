@@ -17,7 +17,7 @@ import {
   type FeatureRightsDocument,
 } from "@flagship/protocol";
 import { describe, expect, it } from "vitest";
-import { baselineRevision, checkRights, classicalOnly, describeRights, gymCaMaterialFrom, heldAcrossExpiry, withRight, GYM_RIGHTS_LABEL, type AdminPolicyView } from "../lib/rightsFlow.js";
+import { baselineRevision, pendingHarnessRevision, checkRights, classicalOnly, describeRights, gymCaMaterialFrom, heldAcrossExpiry, withRight, GYM_RIGHTS_LABEL, type AdminPolicyView } from "../lib/rightsFlow.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = () => new Uint8Array(randomBytes(32));
@@ -51,7 +51,7 @@ async function universe(opts: { companion?: boolean; statement?: boolean } = {})
   };
   const now = Date.now();
   const doc = signFeatureRights(
-    { subjectKind: "account", subjectId: "gymuser", incarnation: 1, keyEpoch: 0, audience: "s:home.gymuser.example.test", plan: "free", policyRevision: 3, policyDigest: "ab".repeat(32), paidThrough: 0, graceUntil: 0, issuedAt: now - 1000, expiresAt: now + 3_600_000, rights: { ...SEED_RIGHTS_POLICY.plans.free, "sync.apps": 1 } },
+    { subjectKind: "account", subjectId: "gymuser", incarnation: 1, keyEpoch: 0, audience: "s:home.gymuser.example.test", plan: "free", policyRevision: 3, policyDigest: "ab".repeat(32), paidThrough: 0, graceUntil: 0, issuedAt: now - 1000, expiresAt: now + 3_600_000, runningUntil: now + 3_600_000, rights: { ...SEED_RIGHTS_POLICY.plans.free, "sync.apps": 1 } },
     { edSeed: kSeed, mldsaSeed: caMldsa, caPq },
   );
   return { blessing, doc, K };
@@ -103,5 +103,14 @@ describe("policy helpers", () => {
     const view = (history: AdminPolicyView["history"]): AdminPolicyView => ({ active: null, history });
     expect(baselineRevision(view([h(1, "seed"), h(2, "owner"), h(3, GYM_RIGHTS_LABEL), h(4, GYM_RIGHTS_LABEL)]))).toBe(2);
     expect(baselineRevision(view([h(1, GYM_RIGHTS_LABEL)]))).toBeNull();
+  });
+
+  it("finds a reduction this harness scheduled that hasn't activated (no revision may activate before it)", () => {
+    const now = 1_000_000;
+    const h = (revision: number, publishedBy: string, activatesAt: number) => ({ revision, digest: String(revision), publishedBy, note: "", reactivates: null, activatesAt });
+    const view = (history: AdminPolicyView["history"]): AdminPolicyView => ({ active: null, history });
+    expect(pendingHarnessRevision(view([h(1, "seed", 0), h(2, GYM_RIGHTS_LABEL, now - 1)]), now)).toBeNull();
+    expect(pendingHarnessRevision(view([h(1, "seed", 0), h(2, GYM_RIGHTS_LABEL, now + 5)]), now)).toBe(2);
+    expect(pendingHarnessRevision(view([h(1, "owner", now + 5)]), now)).toBeNull();
   });
 });
