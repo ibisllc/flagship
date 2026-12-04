@@ -801,9 +801,11 @@ both halves for every request.
      must decrypt and echo the nonce. The relay can neither read nor forge it.
    - **No leaked caller headers:** `.com` puts a canary header
      (`x-flagship-relay-canary`) on its outer request. The gateway tells the
-     probe whether the relay passed it on, or added `forwarded`, `x-real-ip`
-     or a second `x-forwarded-for` entry. Any of these fails the check
-     (`leaks-headers`).
+     probe whether the relay passed it on, or added `forwarded`, an
+     `x-real-ip` other than the relay's own address (Cloudflare sets
+     `x-real-ip` to the connecting address on every request, overwriting the
+     caller's) or a second `x-forwarded-for` entry. Any of these fails the
+     check (`leaks-headers`).
    - **Where it runs:** A and AAAA through DNS-over-HTTPS, and the ASN through
      Team Cymru's DNS (`origin.asn.cymru.com`), refreshed daily. A relay on
      Cloudflare's network (AS13335, which catches an orange-clouded name the

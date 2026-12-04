@@ -33,9 +33,22 @@ const MAX_ENCAPSULATED = 64 * 1024;
 export const OHTTP_OUTER_LEAK_HEADER = "x-flagship-ohttp-outer-leak";
 export const OHTTP_GYM_LEAK_DETAILS_HEADER = "x-flagship-ohttp-gym-leak-details";
 
-/** Did the relay pass on what its caller sent? Cloudflare adds one `x-forwarded-for` entry itself. */
+/**
+ * An `x-real-ip` that is not the address Cloudflare saw connect. Cloudflare's edge sets `x-real-ip` itself on every
+ * request to the Worker, overwriting any the caller sent, to the immediate peer (`cf-connecting-ip`, the relay); the
+ * gym measured it on a direct call carrying no headers (0.5-RESUME §10, 2026-12-04). Only a different value names
+ * someone behind the relay.
+ */
+function realIpBeyondPeer(h: Headers): boolean {
+  const v = h.get("x-real-ip");
+  if (v === null) return false;
+  const peer = h.get("cf-connecting-ip");
+  return peer === null || v.trim() !== peer.trim();
+}
+
+/** Did the relay pass on what its caller sent? Cloudflare adds one `x-forwarded-for` entry and `x-real-ip` itself. */
 export function relayLeaksCallerHeaders(h: Headers): boolean {
-  if (h.has(OHTTP_RELAY_CANARY_HEADER) || h.has("forwarded") || h.has("x-real-ip")) return true;
+  if (h.has(OHTTP_RELAY_CANARY_HEADER) || h.has("forwarded") || realIpBeyondPeer(h)) return true;
   return (h.get("x-forwarded-for") ?? "").includes(",");
 }
 
@@ -164,7 +177,7 @@ export async function handleOhttpGateway(request: Request, deps: OhttpGatewayDep
     const present = [
       request.headers.has(OHTTP_RELAY_CANARY_HEADER) && "canary",
       request.headers.has("forwarded") && "forwarded",
-      request.headers.get("x-real-ip") === "192.0.2.203" ? "real-ip-canary" : request.headers.has("x-real-ip") && "real-ip",
+      request.headers.get("x-real-ip") === "192.0.2.203" ? "real-ip-canary" : realIpBeyondPeer(request.headers) && "real-ip",
       (request.headers.get("x-forwarded-for") ?? "").includes(",") && "forwarded-chain",
     ].filter(Boolean);
     if (present.length) headers.set(OHTTP_GYM_LEAK_DETAILS_HEADER, present.join(","));

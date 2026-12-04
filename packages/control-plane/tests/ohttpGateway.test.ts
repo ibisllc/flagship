@@ -18,6 +18,7 @@ import {
   ohttpKeysResponse,
   privateRelayStatus,
   RELAY_DOWN_MESSAGE,
+  relayLeaksCallerHeaders,
   runRelayProbe,
   utcDay,
 } from "../src/index.js";
@@ -109,6 +110,15 @@ describe("the OHTTP gateway", () => {
     expect(inner.headers.get("cf-connecting-ip")).toBeNull();
     expect(inner.headers.get(RELAY_FALLBACK_HEADER)).toBeNull();
     expect(inner.headers.get("x-test")).toBe("ok");
+  });
+
+  it("takes Cloudflare's own x-real-ip (the connecting relay) as no leak, any other value as one", () => {
+    const h = (pairs: Record<string, string>) => new Headers(pairs);
+    expect(relayLeaksCallerHeaders(h({ "cf-connecting-ip": "198.51.100.7", "x-real-ip": "198.51.100.7", "x-forwarded-for": "198.51.100.7" }))).toBe(false);
+    expect(relayLeaksCallerHeaders(h({ "cf-connecting-ip": "198.51.100.7", "x-real-ip": "203.0.113.5" }))).toBe(true);
+    expect(relayLeaksCallerHeaders(h({ "x-real-ip": "203.0.113.5" }))).toBe(true);
+    expect(relayLeaksCallerHeaders(h({ "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": "203.0.113.5, 198.51.100.7" }))).toBe(true);
+    expect(relayLeaksCallerHeaders(h({ "cf-connecting-ip": "198.51.100.7", forwarded: "for=203.0.113.5" }))).toBe(true);
   });
 
   it("reports only gym probe header categories and strips spoofed details", async () => {
