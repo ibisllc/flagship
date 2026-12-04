@@ -96,6 +96,16 @@ describe("the arch-v2 default (owner, 2026-11-02): Rust owners once they qualify
     const again = await run(r.saved!, facts());
     expect(again.saved).toMatchObject({ reconciler: "rust", proxy: "rust", proxyAllow: ["10.89.0.0/24"] });
   });
+  it("waits while a build is going live (the restart would fail it), then takes the owners", async () => {
+    let saved: RustOwnership | null = null;
+    const save = async (n: RustOwnership) => void (saved = n);
+    const logs: string[] = [];
+    expect(await autoCutover({ current: () => DEFAULT_OWNERSHIP, facts: async () => facts(), save, now: () => 7, busy: () => "a build is going live", log: (m) => logs.push(m) })).toBe(false);
+    expect(saved).toBeNull();
+    expect(logs.join()).toMatch(/waits: a build is going live/);
+    expect(await autoCutover({ current: () => DEFAULT_OWNERSHIP, facts: async () => facts(), save, now: () => 8, busy: () => null })).toBe(true);
+    expect(saved).toMatchObject({ reconciler: "rust", proxy: "rust" });
+  });
   it("in the first half hour waits to take both together, so a new box restarts once for them", async () => {
     const waiting = facts({ core: { ok: true, mode: "serve", live: false, agreePasses: 1, lastShadow: "agree", at: 1 } });
     let saved: RustOwnership | null = null;

@@ -3019,7 +3019,15 @@ async function main(): Promise<void> {
     if (rustOnBox && rustOwnership.chosenBy === "default") {
       const holdOneUntil = Date.now() + 30 * 60_000;
       const tryCutover = () =>
-        void autoCutover({ current: () => rustOwnership, facts: ownershipFacts, save: (o) => saveOwnership(o), log: (m) => console.log(m), holdOneUntil })
+        void autoCutover({
+          current: () => rustOwnership,
+          facts: ownershipFacts,
+          save: (o) => saveOwnership(o),
+          log: (m) => console.log(m),
+          holdOneUntil,
+          // The restart would fail a build going live (the gym's runtimes group lost one to it).
+          busy: () => (buildBusyRef.current?.() ? "a build is being staged or going live" : null),
+        })
           .then((changed) => {
             if (!changed) return;
             restarts.request("[rust-ownership] every component starts under the new setting");
@@ -3965,6 +3973,9 @@ async function archiveKeyCustody(): Promise<KeydArchiveCustody | null> {
   }
 }
 
+/** Whether a build is being staged or going live (set once the build orchestrator exists; read by the Rust cut-over). */
+const buildBusyRef: { current: (() => boolean) | null } = { current: null };
+
 async function wireRuntimeSurfaces(deps: {
   directAccess: DirectAccessController | null;
   strangerDirect: StrangerDirectController | null;
@@ -4480,6 +4491,7 @@ async function wireRuntimeSurfaces(deps: {
     process.once("SIGTERM", () => void buildOrchestrator.flush());
     buildNameHoldersRef.current = buildOrchestrator;
     buildEditingRef.current = () => buildOrchestrator.editingServiceIds();
+    buildBusyRef.current = () => buildOrchestrator.busy();
     runtime.addHandler(
       buildBuildModesHttpHandlers({
         orchestrator: buildOrchestrator,

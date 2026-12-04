@@ -743,6 +743,13 @@ export class BuildOrchestrator {
     return undefined;
   }
 
+  /** A build the AI is staging or that is going live: a daemon restart now fails it (restore marks it interrupted). */
+  busy(): boolean {
+    if (this.goingLive.size > 0) return true;
+    for (const st of this.states.values()) if (st.adapt?.status === "running") return true;
+    return false;
+  }
+
   /** Whether the box still holds this build (it can be resumed or discarded). */
   isOpen(buildId: string): boolean {
     const st = this.states.get(buildId);

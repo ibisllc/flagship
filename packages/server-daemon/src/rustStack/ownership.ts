@@ -302,9 +302,16 @@ export async function autoCutover(o: {
   /** Until then one owner is not taken alone while the other still waits: each move restarts the daemon, and a new
    *  box took the proxy and then the reconciler minutes apart (two of its first-boot restarts). */
   holdOneUntil?: number;
+  /** What the restart would break right now (a build going live), or null: the move waits for the next try. */
+  busy?: () => string | null;
 }): Promise<boolean> {
   const cur = o.current();
   if (cur.chosenBy !== "default") return false;
+  const busy = o.busy?.() ?? null;
+  if (busy) {
+    o.log?.(`[rust-ownership] arch-v2 default waits: ${busy}`);
+    return false;
+  }
   const f = await o.facts();
   if (f.stack !== "arch-v2" || f.engine !== "podman") return false;
   const reconciler = cur.reconciler === "rust" || cutoverBlockers({ reconciler: "rust", proxy: cur.proxy }, cur, f).length === 0 ? "rust" : "shadow";

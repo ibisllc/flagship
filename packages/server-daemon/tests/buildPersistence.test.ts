@@ -129,7 +129,10 @@ describe("git and IDE builds across a restart", () => {
     });
     const r = await a.o.createGit({ gitUrl: "https://github.com/a/shopping" });
     if (!("buildId" in r)) throw new Error("no build");
+    expect(a.o.busy()).toBe(false);
     expect(a.o.startAdaptGit(r.buildId)).toEqual({ ok: true });
+    // The Rust cut-over waits on this: a restart now would fail the build.
+    expect(a.o.busy()).toBe(true);
     await a.o.flush();
     const live = await a.o.createMcp();
     if (!("buildId" in live)) throw new Error("no build");
@@ -142,6 +145,7 @@ describe("git and IDE builds across a restart", () => {
 
     const b = daemon(s);
     expect(await b.o.restore()).toBe(2);
+    expect(b.o.busy()).toBe(false);
     expect(b.o.state(r.buildId)!.adapt).toEqual({ status: "failed", reason: INTERRUPTED_AI_REASON });
     expect(b.o.state(live.buildId)!.adapt).toEqual({ status: "failed", reason: INTERRUPTED_GO_LIVE_REASON });
     // Its files are kept, so the owner can deploy it again.
