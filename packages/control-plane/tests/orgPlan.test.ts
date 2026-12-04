@@ -22,10 +22,11 @@ import {
   type OrgSeatRole,
   type Voucher,
   deriveOrgInviteKeys,
+  signBlindedVoucher,
 } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryOrgStorage, InMemoryStorage, InMemoryTierStorage } from "@flagship/storage";
+import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryOrgStorage, InMemoryStorage, InMemoryTierStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import { ed } from "../../protocol/src/edSync.js";
-import { handleVoucherExchange, handleVoucherIssue, handleVoucherRedeem, voucherSigningKeysFromEnv, type VoucherRedeemDeps } from "../src/blindVouchers.js";
+import { handleVoucherExchange, handleVoucherRedeem, voucherSigningKeysFromEnv, type VoucherRedeemDeps } from "../src/blindVouchers.js";
 import { meterRecord } from "../src/meter.js";
 import { isOhttpTargetAllowed } from "../src/ohttpGateway.js";
 import { handleOrgPlanAttestation, handleOrgPlanGet, handleOrgWalletGet, handleOrgWalletPut, orgEgressBytesFor, orgPlanGate } from "../src/orgPlan.js";
@@ -60,15 +61,14 @@ const keys = voucherSigningKeysFromEnv(JSON.stringify([{ jwk: voucherKeyFile.jwk
 const vkey = keys[0]!.pub;
 function mint(n: number): Voucher[] {
   const reqs = Array.from({ length: n }, () => newVoucherRequest(vkey));
-  const r = handleVoucherIssue({ keys, config: cfg }, { k: vkey.keyId, blinded: reqs.map((q) => q.blinded) });
-  const sigs = (r.body as { sigs: string[] }).sigs;
+  const sigs = reqs.map((q) => signBlindedVoucher(keys[0]!.sk, q.blinded));
   return reqs.map((q, i) => finalizeVoucher(vkey, q.pending, sigs[i]!));
 }
 
 interface World {
   clock: { now: number };
   od: OrgDeps & { store: InMemoryOrgStorage };
-  rd: VoucherRedeemDeps;
+  rd: VoucherRedeemDeps & { supply: InMemoryVoucherSupplyStorage };
   wallets: InMemoryBlindVoucherStorage;
 }
 async function world(): Promise<World> {
@@ -79,7 +79,8 @@ async function world(): Promise<World> {
   clock.now = T0;
   expect((await handleOrgAuthorityAppend(od, ORG, { entry: chain.entries[1] })).status).toBe(200);
   const wallets = new InMemoryBlindVoucherStorage();
-  const rd: VoucherRedeemDeps = {
+  const rd: VoucherRedeemDeps & { supply: InMemoryVoucherSupplyStorage } = {
+    supply: new InMemoryVoucherSupplyStorage(),
     keys,
     config: cfg,
     store: wallets,

@@ -19,6 +19,8 @@
  *                    even ticks      a window of the CT scan (CT_USERS_PER_TICK
  *                                    users, so every user in turn)
  *                    odd ticks       one of three small groups, each every hour
+ *                    00:10 UTC       the daily voucher spend-rate alarm (alone; voucherSupply.ts: yesterday's
+ *                                    spends per key against its 28-day baseline and its float; alarm only)
  *                    00:30 UTC       the daily adapter publish (alone)
  *                    00:40 UTC       the daily private-relay probe (alone; feat/outbound-proxy)
  *                    00:50 UTC       the daily vault sweep (alone; vaultRoutes.ts: lapses, deletions, stale uploads)
@@ -60,7 +62,8 @@ export type CronJobId =
   | "relay-probe"
   | "ohttp-community"
   | "direct-names"
-  | "vault-sweep";
+  | "vault-sweep"
+  | "voucher-rate-alarm";
 
 export interface CronPlan {
   jobs: CronJobId[];
@@ -105,6 +108,7 @@ export function cronPlan(cron: string, scheduledTime: number): CronPlan {
     const d = new Date(scheduledTime);
     const hour = d.getUTCHours();
     const minute = d.getUTCMinutes();
+    if (hour === 0 && minute >= 10 && minute < 20) return { jobs: ["voucher-rate-alarm"] };
     if (hour === 0 && minute >= 30 && minute < 40) return { jobs: ["adapter-publish"] };
     if (hour === 0 && minute >= 40 && minute < 50) return { jobs: ["relay-probe"] };
     if (hour === 0 && minute >= 50) return { jobs: ["vault-sweep"] };

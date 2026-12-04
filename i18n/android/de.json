@@ -4234,6 +4234,7 @@
   "payments_error_not_available": "Zahlungen sind gerade nicht verfügbar.",
   "payments_error_unavailable": "Flagship ist nicht erreichbar. Versuche es gleich noch einmal.",
   "payments_error_generic": "Das hat nicht geklappt. Versuche es noch einmal.",
+  "payments_error_key_exhausted": "Flagship hat das Einlösen dieser Gutscheine für eine Sicherheitsprüfung angehalten. Sie bleiben in deinem Guthaben; versuche es später erneut.",
   "payments_days_left": {
     "one": "Noch %1$s Tag, bezahlt bis %2$s",
     "other": "Noch %1$s Tage, bezahlt bis %2$s"

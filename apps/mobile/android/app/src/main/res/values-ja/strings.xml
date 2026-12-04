@@ -4236,6 +4236,7 @@
     <string name="payments_error_not_available">現在、支払いは利用できません。</string>
     <string name="payments_error_unavailable">Flagship に接続できませんでした。しばらくしてからもう一度お試しください。</string>
     <string name="payments_error_generic">うまくいきませんでした。もう一度お試しください。</string>
+    <string name="payments_error_key_exhausted">安全確認のため、Flagship はこれらのバウチャーの使用を一時停止しました。残高には残っています。しばらくしてからもう一度お試しください。</string>
     <plurals name="payments_days_left">
         <item quantity="one">残り %1$s 日（%2$s まで支払い済み）</item>
         <item quantity="other">残り %1$s 日（%2$s まで支払い済み）</item>

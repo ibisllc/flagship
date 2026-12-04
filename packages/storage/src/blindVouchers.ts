@@ -3,10 +3,15 @@
  * account, no address, the day only) and the sealed wallet each account's devices sync.
  */
 import type { D1Database } from "./d1.js";
+import { d1CappedSpend, type InMemoryVoucherSupplyStorage, type SpendOutcome, type SpendResult } from "./voucherSupply.js";
 
 export interface BlindVoucherStorage {
-  /** Record each nullifier as spent; true where this call spent it, false where it was already spent. */
-  spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string): Promise<boolean[]>;
+  /**
+   * Record each nullifier as spent, in one D1 batch with the key's supply ceiling (migration 0175): `won` where this
+   * call spent it, `spent` where it was spent before, `exhausted` where its key has no unspent supply left (nothing
+   * recorded). Also the touched keys' supply and any alarm raised for the first time today.
+   */
+  spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string): Promise<SpendResult>;
   /** Put back nullifiers this request spent (an all-or-nothing spend that failed part way). */
   unspend(nullifiers: readonly string[]): Promise<void>;
   isSpent(nullifier: string): Promise<boolean>;
@@ -19,13 +24,23 @@ export interface BlindVoucherStorage {
 export class D1BlindVoucherStorage implements BlindVoucherStorage {
   constructor(private readonly db: D1Database) {}
 
-  async spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string): Promise<boolean[]> {
-    if (items.length === 0) return [];
+  async spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string): Promise<SpendResult> {
     // Won = the row this statement inserted came back. Not `meta.changes`: inside a D1 batch it isn't the one
     // statement's count (the live gym, 2026-11-17: of three fresh vouchers one was credited and two reported spent).
-    const sql = "INSERT INTO voucher_nullifiers (nullifier, key_id, spent_day) VALUES (?1, ?2, ?3) ON CONFLICT(nullifier) DO NOTHING RETURNING nullifier";
-    const res = await this.db.batch(items.map((i) => this.db.prepare(sql).bind(i.nullifier, i.keyId, day)));
-    return res.map((r, n) => (r.results ?? []).some((row) => (row as { nullifier?: unknown }).nullifier === items[n]!.nullifier));
+    // The insert happens only while the key has room; the 0175 trigger then counts it, so a later item of the same
+    // batch sees the new total.
+    return d1CappedSpend(
+      this.db,
+      {
+        insert:
+          "INSERT INTO voucher_nullifiers (nullifier, key_id, spent_day) SELECT ?1, ?2, ?3 " +
+          "WHERE EXISTS (SELECT 1 FROM voucher_key_supply WHERE key_id = ?2 AND spent < signed) " +
+          "ON CONFLICT(nullifier) DO NOTHING RETURNING nullifier",
+        exists: "SELECT 1 AS x FROM voucher_nullifiers WHERE nullifier = ?1",
+      },
+      items.map((i) => ({ id: i.nullifier, keyId: i.keyId, bind: [i.nullifier, i.keyId, day] })),
+      day,
+    );
   }
 
   async unspend(nullifiers: readonly string[]): Promise<void> {
@@ -63,15 +78,25 @@ export class InMemoryBlindVoucherStorage implements BlindVoucherStorage {
   readonly spent = new Map<string, { keyId: string; day: string }>();
   readonly wallets = new Map<string, { version: number; blob: string }>();
 
-  async spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string) {
-    return items.map((i) => {
-      if (this.spent.has(i.nullifier)) return false;
+  /** With a supply store the ceiling applies, as in D1; without one (older tests) every key has room. */
+  constructor(readonly supply?: InMemoryVoucherSupplyStorage) {}
+
+  async spend(items: ReadonlyArray<{ nullifier: string; keyId: string }>, day: string): Promise<SpendResult> {
+    const outcomes: SpendOutcome[] = items.map((i) => {
+      if (this.spent.has(i.nullifier)) return "spent";
+      if (this.supply && !this.supply.take(i.keyId, day)) return "exhausted";
       this.spent.set(i.nullifier, { keyId: i.keyId, day });
-      return true;
+      return "won";
     });
+    if (!this.supply) return { outcomes, supply: [], alarms: [] };
+    return { outcomes, ...(await this.supply.settle(items.map((i, n) => ({ keyId: i.keyId, outcome: outcomes[n]! })), day)) };
   }
   async unspend(nullifiers: readonly string[]) {
-    for (const n of nullifiers) this.spent.delete(n);
+    for (const n of nullifiers) {
+      const row = this.spent.get(n);
+      if (row && this.supply) this.supply.give(row.keyId);
+      this.spent.delete(n);
+    }
   }
   async isSpent(nullifier: string) {
     return this.spent.has(nullifier);

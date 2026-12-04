@@ -357,7 +357,8 @@ async function spendAndRecord(cfg, cur, forWhat, vouchers, deps) {
     refused = e.code;
     if (e.code === "voucher-spent" && Array.isArray(e.body?.spent)) drop = e.body.spent;
     else if (e.code === "bad-voucher" && typeof e.body?.nullifier === "string") drop = [e.body.nullifier];
-    else if (e.code === "plan-paid-ahead" || e.code === "overage-needs-plan" || e.code === "overage-block-size") drop = [];
+    // voucher-key-exhausted: the key is at its supply ceiling (a safety stop at `.com`); nothing was spent, keep them.
+    else if (e.code === "plan-paid-ahead" || e.code === "overage-needs-plan" || e.code === "overage-block-size" || e.code === "voucher-key-exhausted") drop = [];
     else if (e.code === "relay-waiting") {
       // Nothing left the browser: try the relay again later (5 min doubling, at most 6 h).
       const r = relayStateOf(deps);

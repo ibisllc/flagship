@@ -21,7 +21,7 @@ import {
   type PbRootRow,
 } from "@flagship/control-plane";
 import { PB_NETWORK_DEFAULT, parsePbNetwork, rsaPrivateKeyFromJwk, type PbNetwork, type RsaPrivateKey } from "@flagship/protocol";
-import { D1Storage, type D1Database } from "@flagship/storage";
+import { D1Storage, D1VoucherSupplyStorage, d1CappedSpend, type D1Database } from "@flagship/storage";
 
 export interface PeerBackupNetEnv {
   DB?: D1Database;
@@ -84,9 +84,39 @@ export class D1PbNetStore implements PbNetStore {
     const r = await this.db.prepare("SELECT COALESCE(SUM(slots), 0) AS n FROM pb_leases WHERE pik_pub_hex = ? AND expires_at > ?").bind(pik, now).first<{ n: number }>();
     return Number(r?.n ?? 0);
   }
-  async spendSerial(h: string, pik: string, at: number) {
-    const r = await this.db.prepare("INSERT OR IGNORE INTO pb_token_serials (serial_sha256, pik_pub_hex, spent_at) VALUES (?, ?, ?)").bind(h, pik, at).run();
-    return Number((r as { meta?: { changes?: number } }).meta?.changes ?? 0) > 0;
+  /**
+   * The token key's supply row, made once: tokens signed before the counter existed (D1 0175) are taken as the
+   * issues still in the token window (`pb_token_issue`, 30 days), so a box's legacy tokens stay spendable. Spends
+   * from before 0175 carry no key id and don't count against it: a one-time slack of at most one window's issues.
+   */
+  private seed(keyId: string, minus = 0) {
+    return this.db
+      .prepare(
+        "INSERT OR IGNORE INTO voucher_key_supply (key_id, purpose, signed, spent) " +
+          "SELECT ?1, 'peer-backup', MAX(0, COALESCE((SELECT SUM(count) FROM pb_token_issue), 0) - ?2), 0",
+      )
+      .bind(keyId, minus);
+  }
+  async spendSerials(hs: readonly string[], pik: string, at: number, keyId: string) {
+    // The insert happens only while the token key has room; the 0175 trigger counts it toward `spent`.
+    return d1CappedSpend(
+      this.db,
+      {
+        insert:
+          "INSERT INTO pb_token_serials (serial_sha256, pik_pub_hex, spent_at, key_id) SELECT ?1, ?2, ?3, ?4 " +
+          "WHERE EXISTS (SELECT 1 FROM voucher_key_supply WHERE key_id = ?4 AND spent < signed) " +
+          "ON CONFLICT(serial_sha256) DO NOTHING RETURNING serial_sha256",
+        exists: "SELECT 1 AS x FROM pb_token_serials WHERE serial_sha256 = ?1",
+      },
+      hs.map((h) => ({ id: h, keyId, bind: [h, pik, at, keyId] })),
+      new Date(at).toISOString().slice(0, 10),
+      [this.seed(keyId)],
+    );
+  }
+  async addSigned(keyId: string, n: number) {
+    // recordIssue already wrote this call's issue, so the seed leaves it out; addSigned then counts it.
+    await this.seed(keyId, n).run();
+    return new D1VoucherSupplyStorage(this.db).addSigned(keyId, "peer-backup", n);
   }
   async tokensIssuedSince(serverDomain: string, since: number) {
     const r = await this.db.prepare("SELECT COALESCE(SUM(count), 0) AS n FROM pb_token_issue WHERE server_domain = ? AND issued_at >= ?").bind(serverDomain, since).first<{ n: number }>();

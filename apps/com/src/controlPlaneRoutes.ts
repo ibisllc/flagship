@@ -268,6 +268,7 @@ import {
   handleVoucherRedeem,
   handleIssueNameGrant,
   handleVoucherExchange,
+  handleVoucherSupplyReport,
   handleOrgPlanGet,
   handleOrgPlanAttestation,
   handleOrgWalletGet,
@@ -388,7 +389,7 @@ import {
   handleOrgVeto,
   voiciIndexKey,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -1090,6 +1091,7 @@ const ROUTE_RE = {
   PAYMENTS_CONFIG: /^\/api\/payments\/config$/,
   VOUCHERS_REDEEM: /^\/api\/vouchers\/redeem$/,
   VOUCHERS_ISSUE_ADMIN: /^\/api\/admin\/vouchers\/issue$/,
+  VOUCHERS_SUPPLY_ADMIN: /^\/api\/admin\/vouchers\/supply$/,
   VOUCHERS_TEST_ISSUE: /^\/api\/vouchers\/test-issue$/,
   VOUCHER_WALLET: /^\/api\/accounts\/([^/]+)\/voucher-wallet$/,
   VOUCHERS_PAID_ISSUE: /^\/api\/vouchers\/paid-issue$/,
@@ -4192,6 +4194,7 @@ export async function tryControlPlane(
     ROUTE_RE.PAYMENTS_CONFIG.test(path) ||
     ROUTE_RE.VOUCHERS_REDEEM.test(path) ||
     ROUTE_RE.VOUCHERS_ISSUE_ADMIN.test(path) ||
+    ROUTE_RE.VOUCHERS_SUPPLY_ADMIN.test(path) ||
     ROUTE_RE.VOUCHERS_TEST_ISSUE.test(path) ||
     ROUTE_RE.VOUCHER_WALLET.test(path) ||
     ROUTE_RE.VOUCHERS_PAID_ISSUE.test(path) ||
@@ -4233,7 +4236,12 @@ export async function tryControlPlane(
     }
     // An org wallet's exchange after its key rotated: spends old vouchers, blind-signs as many fresh ones.
     if (method === "POST" && ROUTE_RE.VOUCHERS_EXCHANGE.test(path)) {
-      return finish(await handleVoucherExchange({ keys: voucherKeys, config: paymentsConfig, store: new D1BlindVoucherStorage(env.DB) }, await readJson(request)));
+      return finish(
+        await handleVoucherExchange(
+          { keys: voucherKeys, config: paymentsConfig, store: new D1BlindVoucherStorage(env.DB), supply: new D1VoucherSupplyStorage(env.DB) },
+          await readJson(request),
+        ),
+      );
     }
     if (method === "POST" && ROUTE_RE.VOUCHERS_APPLE_NOTIFICATIONS.test(path)) {
       return finishPlain(await handleAppleNotification(rails, await readJson(request)));
@@ -4242,11 +4250,17 @@ export async function tryControlPlane(
     if (method === "POST" && ROUTE_RE.VOUCHERS_ISSUE_ADMIN.test(path)) {
       const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
       if (auth) return finishPlain(auth);
-      return finish(handleVoucherIssue({ keys: voucherKeys, config: paymentsConfig }, await readJson(request)));
+      return finish(await handleVoucherIssue({ keys: voucherKeys, config: paymentsConfig, supply: new D1VoucherSupplyStorage(env.DB) }, await readJson(request)));
+    }
+    // The per-key supply ceiling (voucherSupply.ts): signed and spent per key and the recent alarms, for `npm run ops -- vouchers`.
+    if (method === "GET" && ROUTE_RE.VOUCHERS_SUPPLY_ADMIN.test(path)) {
+      const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
+      if (auth) return finishPlain(auth);
+      return finish(await handleVoucherSupplyReport(new D1VoucherSupplyStorage(env.DB), Date.now(), Number(new URL(request.url).searchParams.get("days") ?? 14)));
     }
     if (method === "POST" && ROUTE_RE.VOUCHERS_TEST_ISSUE.test(path)) {
       if (!testIssue) return finishPlain({ status: 404, body: { error: "issue-off", code: "issue-off" } });
-      return finish(handleVoucherIssue({ keys: voucherKeys, config: paymentsConfig }, await readJson(request), 30));
+      return finish(await handleVoucherIssue({ keys: voucherKeys, config: paymentsConfig, supply: new D1VoucherSupplyStorage(env.DB) }, await readJson(request), 30));
     }
     // Spending: no credential and nothing about the caller kept; also reachable through the OHTTP relay.
     if (method === "POST" && ROUTE_RE.VOUCHERS_REDEEM.test(path)) {

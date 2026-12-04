@@ -4236,6 +4236,7 @@
     <string name="payments_error_not_available">Les paiements ne sont pas disponibles pour le moment.</string>
     <string name="payments_error_unavailable">Impossible de joindre Flagship. Réessayez dans un instant.</string>
     <string name="payments_error_generic">Cela n\'a pas fonctionné. Réessayez.</string>
+    <string name="payments_error_key_exhausted">Flagship a suspendu l\'utilisation de ces bons pour une vérification de sécurité. Ils restent dans votre solde ; réessayez plus tard.</string>
     <plurals name="payments_days_left">
         <item quantity="one">%1$s jour restant, payé jusqu\'au %2$s</item>
         <item quantity="other">%1$s jours restants, payé jusqu\'au %2$s</item>

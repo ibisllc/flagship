@@ -15,10 +15,10 @@
  *     33 ms): .github/workflows/model-capabilities.yml.
  */
 
-import { paymentsConfigFromEnv } from "@flagship/control-plane";
+import { paymentsConfigFromEnv, runVoucherRateAlarm } from "@flagship/control-plane";
 import { runVaultSweepCron, type VaultEnv } from "./vaultRoutes.js";
 import type { D1Database } from "@flagship/storage";
-import { D1Storage } from "@flagship/storage";
+import { D1Storage, D1VoucherSupplyStorage } from "@flagship/storage";
 import {
   buildPushForwarder,
   wrapForwarderAsV12Fanout,
@@ -198,6 +198,8 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return env.DB ? runDirectNamesCron(env, new D1Storage(env.DB)) : null;
     case "vault-sweep":
       return runVaultSweepCron(env, env.DB, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), now);
+    case "voucher-rate-alarm":
+      return env.DB ? runVoucherRateAlarm(new D1VoucherSupplyStorage(env.DB), now.getTime()) : null;
   }
 }
 

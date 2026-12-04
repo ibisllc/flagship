@@ -4168,6 +4168,7 @@
   "payments_error_not_available": "6194fff216ad",
   "payments_error_unavailable": "476107cd86de",
   "payments_error_generic": "31207960755c",
+  "payments_error_key_exhausted": "2e2dba6d63c2",
   "payments_days_left": "97412ec7b28d",
   "payments_balance_months": "e6e436a97527",
   "payments_privacy_relay_waiting": "1f045d854395",

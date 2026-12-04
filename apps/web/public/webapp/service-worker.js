@@ -681,7 +681,8 @@
 //        content-free device-signed-in push and its Activity entry.
 //  v300: localize the Activity explanation when a server unlocks without its private relay.
 //  v301: live sync's crown (the server that writes an app's data) and the direct-access refusal for sync and copies.
-const SHELL_VERSION = "v301";
+//  v302: a spend refused at the voucher key's supply ceiling (voucher-key-exhausted) keeps the vouchers and says why.
+const SHELL_VERSION = "v302";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

@@ -14,9 +14,10 @@ import {
   signNameDibsInitiate,
   signNameDibsVerify,
   type Keypair,
+  signBlindedVoucher,
 } from "@flagship/protocol";
 import { InMemoryBlindVoucherStorage, InMemoryStorage, InMemoryVoucherStorage } from "@flagship/storage";
-import { handleVoucherIssue, voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
+import { voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { handleNameChange, handleNameChangeQuote, SIGNUP_RENAME_WINDOW_MS, type NameChangeDeps } from "../src/nameChange.js";
 import { resolveVoiciPath } from "../src/voici.js";
 import { handleIssueNameGrant, nameGrantHash } from "../src/nameGrant.js";
@@ -55,8 +56,7 @@ const blindKey = blindKeys[0]!.pub;
 /** `n` blind $1 vouchers, issued and unblinded as an app does after a purchase. */
 function mintBlind(n: number): Voucher[] {
   const reqs = Array.from({ length: n }, () => newVoucherRequest(blindKey));
-  const r = handleVoucherIssue({ keys: blindKeys, config: DEFAULT_PAYMENTS_CONFIG }, { k: blindKey.keyId, blinded: reqs.map((q) => q.blinded) });
-  const sigs = (r.body as { sigs: string[] }).sigs;
+  const sigs = reqs.map((q) => signBlindedVoucher(blindKeys[0]!.sk, q.blinded));
   return reqs.map((q, i) => finalizeVoucher(blindKey, q.pending, sigs[i]!));
 }
 
@@ -315,7 +315,7 @@ describe("paying with blind $1 vouchers", () => {
     const r = await handleNameChange(deps, renameWithVouchers("acme-tools", v));
     expect(r.status).toBe(200);
     expect(await storage.usernames.get("acme-tools")).toBeDefined();
-    expect(await blindStore.spend([{ nullifier: voucherNullifier(v[0]!), keyId: v[0]!.k }], "2026-11-01")).toEqual([false]);
+    expect((await blindStore.spend([{ nullifier: voucherNullifier(v[0]!), keyId: v[0]!.k }], "2026-11-01")).outcomes).toEqual(["spent"]);
   });
 
   it("refuses the wrong count, a bad voucher and a spent one, spending nothing", async () => {
@@ -329,7 +329,7 @@ describe("paying with blind $1 vouchers", () => {
     const r = await handleNameChange(deps, renameWithVouchers("acme-tools", v));
     expect(r).toMatchObject({ status: 409, body: { code: "voucher-spent", spent: [voucherNullifier(v[9]!)] } });
     // The other nine were put back.
-    expect(await blindStore.spend([{ nullifier: voucherNullifier(v[0]!), keyId: v[0]!.k }], "2026-11-01")).toEqual([true]);
+    expect((await blindStore.spend([{ nullifier: voucherNullifier(v[0]!), keyId: v[0]!.k }], "2026-11-01")).outcomes).toEqual(["won"]);
     expect(await storage.usernames.get("fresh-poppy")).toBeDefined();
   });
 

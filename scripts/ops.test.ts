@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WorkerTail } from "../tools/live-e2e/lib/workerTail.js";
-import { checkHealth, formatDns, formatMesh, meshView, relaysFromDirectory, formatHealth, formatServices, formatSlow, formatVoici, formatWorkers, parseArgs, probeWildcard, rowsFromAnalytics, type DnsLookup, type ServicesStats } from "./ops.js";
+import { checkHealth, formatDns, formatMesh, meshView, relaysFromDirectory, formatHealth, formatServices, formatSlow, formatVoici, formatVouchers, formatWorkers, parseArgs, probeWildcard, rowsFromAnalytics, type DnsLookup, type ServicesStats } from "./ops.js";
 
 describe("ops", () => {
   it("reads its arguments", () => {
@@ -143,5 +143,23 @@ describe("ops", () => {
     expect(late.hints.join(" ")).toMatch(/30 h old/);
     expect(late.hints.join(" ")).toMatch(/no abuse key/);
     expect(formatVoici({ ...base, abuseKey: { epoch: 2, notAfter: now + 86_400_000 } }).hints.join(" ")).toMatch(/ends within 14 days/);
+  });
+
+  it("shows the voucher supply per key and turns a ceiling hit into a hint", () => {
+    const base = { now: 0, days: 14, keys: [{ keyId: "0123456789abcdef", purpose: "voucher", signed: 100, spent: 91 }], alarms: [] };
+    expect(parseArgs(["vouchers"]).command).toBe("vouchers");
+    const calm = formatVouchers(base);
+    expect(calm.hints).toEqual([]);
+    expect(calm.lines.join("\n")).toContain("91 of 100 spent (91%), 9 left");
+    const hit = formatVouchers({
+      ...base,
+      alarms: [
+        { day: "2026-12-04", keyId: "0123456789abcdef", kind: "exhausted", spent: 100, signed: 100, detail: 2 },
+        { day: "2026-12-03", keyId: "0123456789abcdef", kind: "rate", spent: 90, signed: 100, detail: 40 },
+      ],
+    });
+    expect(hit.lines.join("\n")).toContain("refused 2 spend(s) at the ceiling");
+    expect(hit.hints.join(" ")).toMatch(/possible break/);
+    expect(hit.hints.join(" ")).toMatch(/alarm only/);
   });
 });

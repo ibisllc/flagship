@@ -18,13 +18,15 @@
  *   npm run ops -- outbound           where boxes' AI calls leave (npm run outbound-hosts)
  *   npm run ops -- voici              voi.ci reports, bans, takedowns, Messages enrollments, the abuse key; warns when
  *                                     a report is older than 24 h (Apple's expectation) or the abuse key is ending
+ *   npm run ops -- vouchers           the blind-token supply ceiling (docs/pq-vouchers-research.md §3.3): signed and spent
+ *                                     per key, and the last 14 days' alarms (90 %, refused at the ceiling, spend rate)
  *   npm run ops -- mesh               every relay in the directory (docs/runbooks/relay-mesh.md): ready or why
  *                                     not, head age, directory version, bridges, attachments, account moves
  *
  * Env: FLAGSHIP_BASE_URL (default https://flagshipserver.com), FLAGSHIP_SERVICES_URL (default
  * https://flagship.services); USAGE_REPORT_SECRET for `services`; CLOUDFLARE_API_TOKEN (Account
  * Analytics: Read) and CLOUDFLARE_ACCOUNT_ID for `workers`; wrangler login for `slow`;
- * FLAGSHIP_ADMIN_SECRET for `limits`, `outbound` and `voici`; `mesh` reads the directory from
+ * FLAGSHIP_ADMIN_SECRET for `limits`, `outbound`, `voici` and `vouchers`; `mesh` reads the directory from
  * FLAGSHIP_RELAY_FEED_URL (default https://feed.<host of FLAGSHIP_BASE_URL>/v1) and each relay's stats
  * with USAGE_REPORT_SECRET (health alone without it).
  */
@@ -56,7 +58,7 @@ export function parseArgs(argv: string[]): Options {
     else if (a === "-h" || a === "--help") o.command = "help";
     else throw new Error(`unknown argument: ${a}`);
   }
-  if (!["all", "health", "services", "dns", "workers", "slow", "limits", "outbound", "mesh", "voici", "help"].includes(o.command)) {
+  if (!["all", "health", "services", "dns", "workers", "slow", "limits", "outbound", "mesh", "voici", "vouchers", "help"].includes(o.command)) {
     throw new Error(`unknown command: ${o.command}`);
   }
   if (!Number.isInteger(o.hours) || o.hours < 1 || o.hours > 72) throw new Error("--hours takes a whole number from 1 to 72");
@@ -507,6 +509,45 @@ async function voiciReport(com: string, env: NodeJS.ProcessEnv): Promise<{ lines
   return formatVoici(r.body as VoiciStats);
 }
 
+/* -------------------------------------------------------------- vouchers */
+
+export interface VoucherSupplyReport {
+  now: number;
+  days: number;
+  keys: Array<{ keyId: string; purpose: string; signed: number; spent: number }>;
+  alarms: Array<{ day: string; keyId: string; kind: "near" | "exhausted" | "rate"; spent: number; signed: number; detail: number }>;
+}
+
+export function formatVouchers(r: VoucherSupplyReport): { lines: string[]; hints: string[] } {
+  const pct = (k: { signed: number; spent: number }) => (k.signed > 0 ? Math.floor((k.spent * 100) / k.signed) : 0);
+  const lines = ["Blind-token supply (per key; nothing about accounts):"];
+  if (r.keys.length === 0) lines.push("  no key has signed anything yet");
+  for (const k of r.keys) lines.push(`  ${k.purpose.padEnd(14)} ${k.keyId.padEnd(20)} ${k.spent} of ${k.signed} spent (${pct(k)}%), ${Math.max(0, k.signed - k.spent)} left`);
+  lines.push(`Alarms, last ${r.days} days: ${r.alarms.length === 0 ? "none" : ""}`);
+  for (const a of r.alarms) {
+    const what = a.kind === "near" ? `at ${pct(a)}% of its supply` : a.kind === "exhausted" ? `refused ${a.detail} spend(s) at the ceiling` : `${a.detail} spends in the day`;
+    lines.push(`  ${a.day} ${a.kind.padEnd(9)} ${a.keyId} ${what}`);
+  }
+  const hints: string[] = [];
+  const exhausted = r.alarms.filter((a) => a.kind === "exhausted");
+  if (exhausted.length > 0) {
+    hints.push(
+      `A voucher key hit its supply ceiling (${[...new Set(exhausted.map((a) => a.keyId))].join(", ")}): spends under it are refused. Treat it as a possible break of the key (docs/pq-vouchers-research.md §7): freeze, investigate, rotate.`,
+    );
+  }
+  if (r.alarms.some((a) => a.kind === "rate")) hints.push("A voucher key spent far faster than its baseline: look at it before the float runs out (alarm only, nothing was refused).");
+  return { lines, hints };
+}
+
+async function vouchersReport(com: string, env: NodeJS.ProcessEnv): Promise<{ lines: string[]; hints: string[] } | string> {
+  if (!env.FLAGSHIP_ADMIN_SECRET) return "Voucher supply needs FLAGSHIP_ADMIN_SECRET.";
+  const r = await getJson(`${com}/api/admin/vouchers/supply?days=14`, { "x-admin-secret": env.FLAGSHIP_ADMIN_SECRET });
+  if ("error" in r) return `Voucher supply: ${r.error}`;
+  if (r.status === 404) return "Voucher supply: not on this .com yet (needs the deploy with D1 0175).";
+  if (r.status !== 200) return `Voucher supply: HTTP ${r.status}`;
+  return formatVouchers(r.body as VoucherSupplyReport);
+}
+
 /* ------------------------------------------------------------------ main */
 
 function delegate(script: string, args: string[] = []): void {
@@ -533,7 +574,7 @@ async function main(): Promise<void> {
   const all = o.command === "all";
 
   if (o.command === "help") {
-    console.log("usage: npm run ops -- [health | services | dns | workers [--hours N] [--script NAME] | slow [--seconds N] | limits | outbound | mesh | voici]");
+    console.log("usage: npm run ops -- [health | services | dns | workers [--hours N] [--script NAME] | slow [--seconds N] | limits | outbound | mesh | voici | vouchers]");
     return;
   }
   if (all || o.command === "health") {
@@ -558,6 +599,7 @@ async function main(): Promise<void> {
   if (o.command === "slow") out(await slowReport(o));
   if (o.command === "mesh") out(await meshReport(com, process.env));
   if (o.command === "voici") out(await voiciReport(com, process.env));
+  if (o.command === "vouchers") out(await vouchersReport(com, process.env));
   if (o.command === "limits") delegate("./rate-limit-report.mjs");
   if (o.command === "outbound") delegate("./outbound-hosts.mjs");
 

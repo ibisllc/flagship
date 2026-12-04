@@ -26,12 +26,13 @@ import {
   type PaymentsConfig,
   type Voucher,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, MeterStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage } from "@flagship/storage";
+import type { BlindVoucherStorage, MeterStorage, TierStorage, VaultObjectRecord, VaultRecord, VaultStorage, VoucherSupplyStorage } from "@flagship/storage";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
 import type { VoucherSigningKey } from "./blindVouchers.js";
 import { effectiveTierOf, meterRecord, PLAN_GRACE_MS } from "./meter.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 import type { VaultObjectStore } from "./vaultObjectStore.js";
+import { exhaustedRefusal, noteSpend, splitSpend } from "./voucherSupply.js";
 
 const DAY_MS = 86_400_000;
 const GB = 1024 ** 3;
@@ -338,9 +339,12 @@ export async function handleVaultVoucherRedeem(deps: VaultRedeemDeps, body: Reco
     }
   }
   const items = vouchers.map((x) => ({ nullifier: voucherNullifier(x), keyId: x.k }));
-  const won = await deps.store.spend(items, new Date(now).toISOString().slice(0, 10));
-  const fresh = items.filter((_, i) => won[i]).map((i) => i.nullifier);
-  const spent = items.filter((_, i) => !won[i]).map((i) => i.nullifier);
+  const res = await deps.store.spend(items, new Date(now).toISOString().slice(0, 10));
+  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
+  if (noteSpend(res)) {
+    await deps.store.unspend(fresh);
+    return exhaustedRefusal(exhausted);
+  }
   if (fresh.length === 0) return refuse(409, "voucher-spent", { spent });
   if (included) {
     await deps.vaults.setIncluded(v.vaultId, fresh.length, now + cfg.monthDays * DAY_MS);
@@ -362,7 +366,16 @@ export async function handleVaultVoucherRedeem(deps: VaultRedeemDeps, body: Reco
  * redeemed against the vault with no credential, so `.com` can't tell which vault an account's space went to.
  */
 export async function handleVaultIncludedIssue(
-  deps: { vaults: VaultStorage; tiers: TierStorage; config: PaymentsConfig; includedKeys: VoucherSigningKey[]; readTokens: AccountReadTokenDeps; now?: () => number },
+  deps: {
+    vaults: VaultStorage;
+    tiers: TierStorage;
+    config: PaymentsConfig;
+    includedKeys: VoucherSigningKey[];
+    readTokens: AccountReadTokenDeps;
+    /** The supply ceiling: included-space keys count under their own purpose. */
+    supply: VoucherSupplyStorage;
+    now?: () => number;
+  },
   username: string,
   authorization: string | null,
   body: unknown,
@@ -389,6 +402,7 @@ export async function handleVaultIncludedIssue(
     }
   }
   if (!(await deps.vaults.markIncludedIssued(u, monthOf(now), now))) return refuse(409, "already-issued");
+  if (!(await deps.supply.addSigned(key.pub.keyId, "vault-included", sigs.length))) return refuse(409, "no-key");
   return ok({ k: key.pub.keyId, sigs, blocks }, NO_STORE);
 }
 

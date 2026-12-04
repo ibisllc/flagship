@@ -6,7 +6,7 @@
 // - Redeeming needs no account credential (anyone may pay anyone's bill) and nothing about the caller is stored: the
 //   nullifier table holds the nullifier, its key and the day, never the account. The route takes no cookie and no
 //   authorization header, so it can be sent through the OHTTP relay unchanged (ohttpGateway.ts allows it).
-// - Issuing stores nothing at all (the rails will add an order hash, never an account).
+// - Issuing stores nothing about who: only the key's signed count (voucherSupply.ts, the per-key supply ceiling).
 // - Refusals carry a machine `code`; the apps turn it into a sentence from their i18n catalogs.
 import {
   PLAN_TIER,
@@ -27,7 +27,7 @@ import {
   type Voucher,
   type VoucherPublicKey,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, MeterStorage, TierStorage, UsernameStorage } from "@flagship/storage";
+import type { BlindVoucherStorage, MeterStorage, TierStorage, UsernameStorage, VoucherSupplyStorage } from "@flagship/storage";
 import { authorizeActiveDevice, type AccountDirectoryDeps, type DirectoryAuthorization } from "./accountDirectory.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
 import { egressTopUpBytes, meterRecord } from "./meter.js";
@@ -36,6 +36,7 @@ import type { OrgDeps } from "./orgs.js";
 import { grantTier } from "./tierGrant.js";
 import { handleVaultVoucherRedeem, type VaultRedeemDeps } from "./vault.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
+import { exhaustedRefusal, noteSpend, splitSpend } from "./voucherSupply.js";
 
 const DAY_MS = 86_400_000;
 const GB = 1024 * 1024 * 1024;
@@ -70,7 +71,8 @@ export type VoucherRefusal =
   | "org-seats"
   | "org-seats-below-live"
   | "wrong-amount"
-  | "vault-off";
+  | "vault-off"
+  | "voucher-key-exhausted";
 
 function refuse(status: number, code: VoucherRefusal, extra: Record<string, unknown> = {}): HandlerResponseWithHeaders {
   return { status, body: { error: code, code, ...extra }, headers: { "cache-control": "no-store" } };
@@ -147,13 +149,13 @@ export function paymentsConfigFromEnv(raw: string | undefined): PaymentsConfig {
 
 /**
  * Sign blinded requests: `{k, blinded: [base64...]}` → `{k, sigs: [base64...]}`. The route decides who may call it
- * (admin secret, or the gym's test issue with `testCap`). Nothing is stored.
+ * (admin secret, or the gym's test issue with `testCap`). Stores only the key's signed count (the supply ceiling).
  */
-export function handleVoucherIssue(
-  deps: { keys: VoucherSigningKey[]; config: PaymentsConfig; now?: () => number },
+export async function handleVoucherIssue(
+  deps: { keys: VoucherSigningKey[]; config: PaymentsConfig; supply: VoucherSupplyStorage; now?: () => number },
   body: unknown,
   testCap?: number,
-): HandlerResponseWithHeaders {
+): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
   if (!isObj(body) || typeof body.k !== "string" || !Array.isArray(body.blinded) || body.blinded.length === 0) return refuse(400, "malformed");
   const cap = Math.min(deps.config.maxPerRequest, testCap ?? Number.MAX_SAFE_INTEGER);
@@ -169,6 +171,7 @@ export function handleVoucherIssue(
       return refuse(400, "malformed");
     }
   }
+  if (!(await deps.supply.addSigned(key.pub.keyId, "voucher", sigs.length))) return refuse(409, "no-key");
   return ok({ k: key.pub.keyId, sigs }, { "cache-control": "no-store" });
 }
 
@@ -264,9 +267,12 @@ export async function handleVoucherRedeem(deps: VoucherRedeemDeps, body: unknown
   }
 
   const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
-  const won = await deps.store.spend(items, utcDay(now));
-  const fresh = items.filter((_, i) => won[i]).map((i) => i.nullifier);
-  const spent = items.filter((_, i) => !won[i]).map((i) => i.nullifier);
+  const res = await deps.store.spend(items, utcDay(now));
+  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
+  if (noteSpend(res)) {
+    await deps.store.unspend(fresh);
+    return exhaustedRefusal(exhausted);
+  }
 
   if (what === "overage") {
     if (spent.length > 0) {
@@ -319,9 +325,12 @@ export async function spendVouchersExactly(
   const vouchers = verifiedVouchers(deps, raw, now);
   if (!Array.isArray(vouchers)) return { ok: false, response: vouchers };
   const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
-  const won = await deps.store.spend(items, utcDay(now));
-  const fresh = items.filter((_, i) => won[i]).map((i) => i.nullifier);
-  const spent = items.filter((_, i) => !won[i]).map((i) => i.nullifier);
+  const res = await deps.store.spend(items, utcDay(now));
+  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
+  if (noteSpend(res)) {
+    await deps.store.unspend(fresh);
+    return { ok: false, response: exhaustedRefusal(exhausted) };
+  }
   if (spent.length > 0) {
     await deps.store.unspend(fresh);
     return { ok: false, response: refuse(409, "voucher-spent", { spent }) };
@@ -355,9 +364,12 @@ async function handleOrgVoucherRedeem(deps: VoucherRedeemDeps, body: Record<stri
   if (what === "overage" && vouchers.length !== cfg.overage.blockUnits) return refuse(400, "overage-block-size", { units: cfg.overage.blockUnits });
 
   const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
-  const won = await deps.store.spend(items, utcDay(now));
-  const fresh = items.filter((_, i) => won[i]).map((i) => i.nullifier);
-  const spent = items.filter((_, i) => !won[i]).map((i) => i.nullifier);
+  const res = await deps.store.spend(items, utcDay(now));
+  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
+  if (noteSpend(res)) {
+    await deps.store.unspend(fresh);
+    return exhaustedRefusal(exhausted);
+  }
   if (what === "overage") {
     if (spent.length > 0) {
       await deps.store.unspend(fresh);
@@ -384,7 +396,10 @@ async function handleOrgVoucherRedeem(deps: VoucherRedeemDeps, body: Record<stri
  * after its key rotates, so an admin who left can't spend vouchers they could read. Nothing is stored but the
  * nullifiers, as for any spend.
  */
-export async function handleVoucherExchange(deps: Pick<VoucherRedeemDeps, "keys" | "config" | "store" | "now">, body: unknown): Promise<HandlerResponseWithHeaders> {
+export async function handleVoucherExchange(
+  deps: Pick<VoucherRedeemDeps, "keys" | "config" | "store" | "now"> & { supply: VoucherSupplyStorage },
+  body: unknown,
+): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
   if (!isObj(body) || body.v !== 1 || typeof body.k !== "string" || !Array.isArray(body.vouchers) || !Array.isArray(body.blinded)) return refuse(400, "malformed");
   if (body.blinded.length !== body.vouchers.length) return refuse(400, "malformed");
@@ -394,22 +409,28 @@ export async function handleVoucherExchange(deps: Pick<VoucherRedeemDeps, "keys"
   if (!key) return refuse(409, "no-key");
   const vouchers = verifiedVouchers(deps, body.vouchers, now);
   if (!Array.isArray(vouchers)) return vouchers;
-  const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
-  const won = await deps.store.spend(items, utcDay(now));
-  const fresh = items.filter((_, i) => won[i]).map((i) => i.nullifier);
-  const spent = items.filter((_, i) => !won[i]).map((i) => i.nullifier);
-  if (spent.length > 0) {
-    await deps.store.unspend(fresh);
-    return refuse(409, "voucher-spent", { spent });
-  }
   const sigs: string[] = [];
   for (const b of body.blinded as string[]) {
     try {
       sigs.push(signBlindedVoucher(key.sk, b));
     } catch {
-      await deps.store.unspend(fresh);
       return refuse(400, "malformed");
     }
+  }
+  const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
+  const res = await deps.store.spend(items, utcDay(now));
+  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
+  if (noteSpend(res)) {
+    await deps.store.unspend(fresh);
+    return exhaustedRefusal(exhausted);
+  }
+  if (spent.length > 0) {
+    await deps.store.unspend(fresh);
+    return refuse(409, "voucher-spent", { spent });
+  }
+  if (!(await deps.supply.addSigned(key.pub.keyId, "voucher", sigs.length))) {
+    await deps.store.unspend(fresh);
+    return refuse(409, "no-key");
   }
   return ok({ k: key.pub.keyId, sigs }, { "cache-control": "no-store" });
 }

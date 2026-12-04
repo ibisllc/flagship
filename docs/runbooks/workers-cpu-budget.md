@@ -267,6 +267,7 @@ scripts/cron-profile.ts` prints the table.
 | OpenRouter capability table | parse ~350 models, upsert them | 6 / 1 / 33.4 ms | **moved**: `.github/workflows/model-capabilities.yml` (same `refreshModelCapabilities`) |
 | CT monitoring | crt.sh, 2 queries per user, owner push on an unexpected certificate | 76 / 150 / 35.6 ms (grows with users) | **windowed**: 4 users per even 10-minute tick (14 subrequests, 2.9 ms), all users in about 6 h at 75 accounts |
 | Adapter publish (daily) | GitHub commit of the queued repo adapters | 10 / 0 / 4.6 ms idle, 25 subrequests with 4 new files | **alone at 00:30 UTC**, reads batched (idle 4 / 0 / 2.4 ms), at most 4 new files and 4 reviews a day (was 100 and 40) |
+| Voucher spend-rate alarm (daily) | yesterday's spends per key against its 28-day baseline and its unspent float (`voucherSupply.ts`); alarm only | 3 D1 calls + one per new alarm / 0 | alone at 00:10 UTC (takes one minor-group tick) |
 | Adapter insight (Monday) | private weekly note on retired adapters | 0 idle (AI call when there is something) | alone, Monday 01:30 UTC |
 | Username suggestion refill | up to 64 candidate names, each a D1 read and a DoH lookup | 28 / 24 / 12.9 ms per 12 candidates | **capped**: 2 candidates a run, every 40 minutes (10 / 4 / 4.6 ms with its group) |
 | Demo provisioning poller | promote provisioned demo servers | 1 / 0 / 0.5 ms | fits: every tick |

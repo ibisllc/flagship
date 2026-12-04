@@ -300,6 +300,7 @@ public enum PlanDisplay {
         case "too-many": return String(localized: "That's more than one request can carry. Try again with less.")
         case "overage-needs-plan": return String(localized: "Extra traffic needs Pro or Pro Max.")
         case "no-device-key", "forbidden": return String(localized: "This device can't change the plan. Unlock Flagship on an admin device.")
+        case "voucher-key-exhausted": return String(localized: "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.")
         default: return String(localized: "Something went wrong. Try again.")
         }
     }

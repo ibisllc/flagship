@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { D1Storage, type D1Database } from "@flagship/storage";
+import { D1Storage, D1VoucherSupplyStorage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { D1PbNetStore, handlePeerBackupNetRoute } from "../src/peerBackupNetworkRoutes.js";
 import { SIM_NETWORK, Sim } from "../../../packages/control-plane/tests/peerBackupSim.js";
@@ -71,9 +71,10 @@ describe("peer backup routes on .com", () => {
     const store = new D1PbNetStore(db);
     expect((await store.listHolders()).length).toBe(10);
     expect(await store.latestRoot(owner.serverId)).toMatchObject({ generation: 1, revision: 1 });
-    // A spent serial can't be spent again.
-    expect(await store.spendSerial("ab".repeat(32), "cd".repeat(32), 1)).toBe(true);
-    expect(await store.spendSerial("ab".repeat(32), "ef".repeat(32), 2)).toBe(false);
+    // A spent serial can't be spent again (the token key signed for the boxes above, so it has room).
+    const keyId = (await new D1VoucherSupplyStorage(db).list()).find((r) => r.purpose === "peer-backup")!.keyId;
+    expect((await store.spendSerials(["ab".repeat(32)], "cd".repeat(32), 1, keyId)).outcomes).toEqual(["won"]);
+    expect((await store.spendSerials(["ab".repeat(32)], "ef".repeat(32), 2, keyId)).outcomes).toEqual(["spent"]);
   });
 
   it("keeps the newest eight roots of a server", async () => {

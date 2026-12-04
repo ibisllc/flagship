@@ -3,6 +3,7 @@
  * payment id, never an account.
  */
 import type { D1Database } from "./d1.js";
+import type { InMemoryVoucherSupplyStorage } from "./voucherSupply.js";
 
 export interface VoucherPaymentRow {
   paymentHash: string;
@@ -16,7 +17,10 @@ export interface VoucherPaymentRow {
 
 export interface VoucherPaymentStorage {
   get(paymentHash: string): Promise<VoucherPaymentRow | null>;
-  /** Insert unless a row exists; returns the stored row (this one when it won). */
+  /**
+   * Insert unless a row exists; returns the stored row (this one when it won). A new `signed` row counts its units
+   * toward the key's supply in the same statement (migration 0175 trigger), so a retry never counts twice.
+   */
   claim(row: VoucherPaymentRow): Promise<VoucherPaymentRow>;
   /** Mark refunded; writes a refused row (units 0) when nothing was signed yet. */
   markRefunded(paymentHash: string, rail: string, day: string): Promise<void>;
@@ -64,6 +68,8 @@ export class D1VoucherPaymentStorage implements VoucherPaymentStorage {
 
 export class InMemoryVoucherPaymentStorage implements VoucherPaymentStorage {
   readonly rows = new Map<string, VoucherPaymentRow>();
+  /** With a supply store, a new signed payment counts its units there (the D1 trigger's job). */
+  constructor(readonly supply?: InMemoryVoucherSupplyStorage) {}
   async get(paymentHash: string) {
     return this.rows.get(paymentHash) ?? null;
   }
@@ -71,6 +77,7 @@ export class InMemoryVoucherPaymentStorage implements VoucherPaymentStorage {
     const cur = this.rows.get(row.paymentHash);
     if (cur) return cur;
     this.rows.set(row.paymentHash, row);
+    if (this.supply && row.state === "signed" && row.units > 0 && row.keyId) await this.supply.addSigned(row.keyId, "voucher", row.units);
     return row;
   }
   async markRefunded(paymentHash: string, rail: string, day: string) {

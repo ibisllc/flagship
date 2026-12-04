@@ -71,6 +71,8 @@ export function planErrorText(code) {
       return tr("That payment couldn't be added to this balance.");
     case "rail-unreachable":
       return tr("The payment service didn't answer. Your purchase is kept; try again in a moment.");
+    case "voucher-key-exhausted":
+      return tr("Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.");
     default:
       return tr("Something went wrong. Try again.");
   }

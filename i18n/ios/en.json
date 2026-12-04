@@ -16541,6 +16541,10 @@
     "en": "This device can't change the plan. Unlock Flagship on an admin device.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/PaymentsCenter.swift:182"
   },
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": {
+    "en": "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Services/PaymentsCenter.swift (PlanDisplay.error) and ViewModels/VaultText.swift: a spend refused at the voucher key's supply ceiling"
+  },
   "Plan": {
     "en": "Plan",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/PlanScreen.swift:43"

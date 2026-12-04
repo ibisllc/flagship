@@ -3874,6 +3874,7 @@
   "That's more than one request can carry. Try again with less.": "1回のリクエストで送れる量を超えています。少なくしてもう一度お試しください。",
   "Extra traffic needs Pro or Pro Max.": "追加の通信量には Pro または Pro Max が必要です。",
   "This device can't change the plan. Unlock Flagship on an admin device.": "このデバイスではプランを変更できません。管理者デバイスで Flagship のロックを解除してください。",
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": "安全確認のため、Flagship はこれらのバウチャーの使用を一時停止しました。残高には残っています。しばらくしてからもう一度お試しください。",
   "Plan": "プラン",
   "Unlock Flagship to see and change your plan.": "プランを表示・変更するには Flagship のロックを解除してください。",
   "Only an admin device of this account can change the plan or spend the balance.": "プランの変更や残高の利用は、このアカウントの管理者デバイスだけが行えます。",

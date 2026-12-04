@@ -61,6 +61,7 @@ object PaymentsCopy {
         "overage-needs-plan" -> FSStrings.get(R.string.payments_error_overage_needs_plan)
         "no-key", "issue-off", "rail-off" -> FSStrings.get(R.string.payments_error_not_available)
         "unavailable" -> FSStrings.get(R.string.payments_error_unavailable)
+        "voucher-key-exhausted" -> FSStrings.get(R.string.payments_error_key_exhausted)
         else -> FSStrings.get(R.string.payments_error_generic)
     }
 

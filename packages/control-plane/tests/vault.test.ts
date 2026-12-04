@@ -19,10 +19,11 @@ import {
   type Keypair,
   type VaultOp,
   type Voucher,
+  signBlindedVoucher,
 } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVaultStorage } from "@flagship/storage";
+import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVaultStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import { ed } from "../../protocol/src/edSync.js";
-import { handleVoucherIssue, handleVoucherRedeem, voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
+import { handleVoucherRedeem, voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { meterCheck } from "../src/meter.js";
 import { handleVaultIncludedIssue, handleVaultOpen, handleVaultRequest, handleVaultWriter, vaultSweep, type VaultDeps } from "../src/vault.js";
 import type { VaultObjectStore } from "../src/vaultObjectStore.js";
@@ -46,8 +47,7 @@ const keys = voucherSigningKeysFromEnv(JSON.stringify([{ jwk: voucherKeyFile.jwk
 
 function mint(n: number): Voucher[] {
   const reqs = Array.from({ length: n }, () => newVoucherRequest(keys[0]!.pub));
-  const r = handleVoucherIssue({ keys, config: cfg }, { k: keys[0]!.pub.keyId, blinded: reqs.map((x) => x.blinded) });
-  const sigs = (r.body as { sigs: string[] }).sigs;
+  const sigs = reqs.map((x) => signBlindedVoucher(keys[0]!.sk, x.blinded));
   return reqs.map((x, i) => finalizeVoucher(keys[0]!.pub, x.pending, sigs[i]!));
 }
 
@@ -184,8 +184,11 @@ describe("vault", () => {
     const demo = { get: async () => ({ username: "alice", createdAt: 1 }) } as never;
     const readTokens = { demoUsers: demo, usernames: { get: async () => ({ username: "alice", claimedAt: 0, isDemo: true }) } } as never;
     const reqs = Array.from({ length: cfg.vault.includedBlocks["pro-max"] }, () => newVoucherRequest(included[0]!.pub));
+    // The supply ceiling: the included-space key counts under its own purpose, and its spends check against it.
+    const supply = new InMemoryVoucherSupplyStorage();
+    const store = new InMemoryBlindVoucherStorage(supply);
     const issue = (n: number) =>
-      handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, now: () => w.clock.now }, "alice", null, {
+      handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, supply, now: () => w.clock.now }, "alice", null, {
         k: included[0]!.pub.keyId,
         blinded: reqs.slice(0, n).map((r) => r.blinded),
       });
@@ -195,13 +198,14 @@ describe("vault", () => {
     expect((await issue(4)).body).toMatchObject({ code: "already-issued" });
     const tokens = reqs.map((x, i) => finalizeVoucher(included[0]!.pub, x.pending, (r.body as { sigs: string[] }).sigs[i]!));
     const red = await handleVoucherRedeem(
-      { keys, config: cfg, store: w.vouchers, tiers: w.tiers, usernames: { get: async () => undefined }, meter: w.meter, vault: { vaults: w.vaults, config: cfg, voucherKeys: [], includedKeys: included, store: w.vouchers }, now: () => w.clock.now },
+      { keys, config: cfg, store, tiers: w.tiers, usernames: { get: async () => undefined }, meter: w.meter, vault: { vaults: w.vaults, config: cfg, voucherKeys: [], includedKeys: included, store }, now: () => w.clock.now },
       { v: 1, vault: vaultId, for: "vault-included", vouchers: tokens },
     );
     expect((red.body as { vault: { capacityBytes: number } }).vault.capacityBytes).toBe(4 * 50 * GB);
+    expect(await supply.get(included[0]!.pub.keyId)).toEqual({ keyId: included[0]!.pub.keyId, purpose: "vault-included", signed: 4, spent: 4 });
     // A free account gets none.
     await w.tiers.put({ username: "bob", tier: "free" } as never);
-    const free = await handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, now: () => w.clock.now }, "bob", null, { k: included[0]!.pub.keyId, blinded: [] });
+    const free = await handleVaultIncludedIssue({ vaults: w.vaults, tiers: w.tiers, config: cfg, includedKeys: included, readTokens, supply, now: () => w.clock.now }, "bob", null, { k: included[0]!.pub.keyId, blinded: [] });
     expect(free.body).toMatchObject({ code: "no-included-space" });
   });
 

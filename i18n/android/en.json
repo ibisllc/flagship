@@ -17418,6 +17418,10 @@
     "en": "That didn't work. Try again.",
     "ctx": "plan and payments (Settings)"
   },
+  "payments_error_key_exhausted": {
+    "en": "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.",
+    "ctx": "plan and payments (Settings): a spend refused at the voucher key's supply ceiling"
+  },
   "payments_days_left": {
     "en": {
       "one": "%1$s day left, paid until %2$s",

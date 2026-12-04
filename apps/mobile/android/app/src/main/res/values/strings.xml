@@ -4243,6 +4243,7 @@
     <string name="payments_error_not_available">Payments aren\'t available right now.</string>
     <string name="payments_error_unavailable">Couldn\'t reach Flagship. Try again in a moment.</string>
     <string name="payments_error_generic">That didn\'t work. Try again.</string>
+    <string name="payments_error_key_exhausted">Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.</string>
     <plurals name="payments_days_left">
         <item quantity="one">%1$s day left, paid until %2$s</item>
         <item quantity="other">%1$s days left, paid until %2$s</item>

@@ -3815,6 +3815,7 @@
   "That payment was refunded or disputed, so it added nothing.": "この支払いは返金または異議申し立てされたため、何も追加されませんでした。",
   "That payment couldn't be added to this balance.": "この支払いをこの残高に追加できませんでした。",
   "The payment service didn't answer. Your purchase is kept; try again in a moment.": "決済サービスから応答がありませんでした。購入は保持されています。しばらくしてからもう一度お試しください。",
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": "安全確認のため、Flagship はこれらのバウチャーの使用を一時停止しました。残高には残っています。しばらくしてからもう一度お試しください。",
   "Pay by card with Stripe. Stripe sees your card; Flagship sees that vouchers were bought, never which account they go to.": "Stripe でカード払い。Stripe にはカードがわかりますが、Flagship にわかるのはバウチャーが購入されたことだけで、どのアカウントに使われるかはわかりません。",
   "Buy {0}": "{0} を購入",
   "Vouchers don't expire and aren't refunded.": "バウチャーに有効期限はなく、返金もされません。",

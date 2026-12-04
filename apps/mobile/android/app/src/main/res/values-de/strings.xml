@@ -4236,6 +4236,7 @@
     <string name="payments_error_not_available">Zahlungen sind gerade nicht verfügbar.</string>
     <string name="payments_error_unavailable">Flagship ist nicht erreichbar. Versuche es gleich noch einmal.</string>
     <string name="payments_error_generic">Das hat nicht geklappt. Versuche es noch einmal.</string>
+    <string name="payments_error_key_exhausted">Flagship hat das Einlösen dieser Gutscheine für eine Sicherheitsprüfung angehalten. Sie bleiben in deinem Guthaben; versuche es später erneut.</string>
     <plurals name="payments_days_left">
         <item quantity="one">Noch %1$s Tag, bezahlt bis %2$s</item>
         <item quantity="other">Noch %1$s Tage, bezahlt bis %2$s</item>

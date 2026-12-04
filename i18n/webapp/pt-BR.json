@@ -3815,6 +3815,7 @@
   "That payment was refunded or disputed, so it added nothing.": "Esse pagamento foi reembolsado ou contestado, então não adicionou nada.",
   "That payment couldn't be added to this balance.": "Não foi possível adicionar esse pagamento a este saldo.",
   "The payment service didn't answer. Your purchase is kept; try again in a moment.": "O serviço de pagamento não respondeu. Sua compra está guardada; tente novamente daqui a pouco.",
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": "O Flagship pausou o uso destes vouchers para uma verificação de segurança. Eles continuam no seu saldo; tente de novo mais tarde.",
   "Pay by card with Stripe. Stripe sees your card; Flagship sees that vouchers were bought, never which account they go to.": "Pague com cartão pelo Stripe. O Stripe vê seu cartão; a Flagship vê que vales foram comprados, nunca para qual conta eles vão.",
   "Buy {0}": "Comprar {0}",
   "Vouchers don't expire and aren't refunded.": "Os vales não expiram e não são reembolsados.",

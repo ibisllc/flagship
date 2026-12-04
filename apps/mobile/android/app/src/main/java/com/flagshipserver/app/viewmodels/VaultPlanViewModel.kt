@@ -148,6 +148,7 @@ class VaultPlanViewModel(private val service: VaultService, private val payments
             "vault-taken" -> FSStrings.get(R.string.vault_error_taken)
             "no-included-space" -> FSStrings.get(R.string.vault_error_no_included)
             "already-issued" -> FSStrings.get(R.string.vault_error_already_issued)
+            "voucher-key-exhausted" -> FSStrings.get(R.string.payments_error_key_exhausted)
             "rate-limited" -> FSStrings.get(R.string.vault_error_rate_limited)
             else -> FSStrings.get(R.string.vault_error_generic, code)
         }

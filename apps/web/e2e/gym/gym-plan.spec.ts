@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import { DEFAULT_PAYMENTS_CONFIG } from "@flagship/protocol";
-import { InMemoryVoucherPaymentStorage } from "@flagship/storage";
+import { InMemoryVoucherPaymentStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import {
   handlePaidIssue,
   handlePaymentsConfig,
@@ -83,8 +83,8 @@ function payments(m: Mock, opts: { stripe?: boolean } = {}): { wallet: { version
     const r = await handlePaidIssue(rails, c.body);
     return { status: r.status, json: r.body };
   });
-  m.post("/api/vouchers/test-issue", (c) => {
-    const r = handleVoucherIssue({ keys, config: DEFAULT_PAYMENTS_CONFIG }, c.body, 30);
+  m.post("/api/vouchers/test-issue", async (c) => {
+    const r = await handleVoucherIssue({ keys, config: DEFAULT_PAYMENTS_CONFIG, supply: new InMemoryVoucherSupplyStorage() }, c.body, 30);
     return { status: r.status, json: r.body };
   });
   m.on("PUT", "/api/accounts/smoketest/voucher-wallet", (c) => {

@@ -3874,6 +3874,7 @@
   "That's more than one request can carry. Try again with less.": "超出了单次请求可承载的数量。请减少后重试。",
   "Extra traffic needs Pro or Pro Max.": "额外流量需要 Pro 或 Pro Max。",
   "This device can't change the plan. Unlock Flagship on an admin device.": "此设备无法更改套餐。请在管理员设备上解锁 Flagship。",
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": "为进行安全检查，Flagship 已暂停使用这些代金券。它们仍在你的余额中；请稍后再试。",
   "Plan": "套餐",
   "Unlock Flagship to see and change your plan.": "解锁 Flagship 以查看和更改你的套餐。",
   "Only an admin device of this account can change the plan or spend the balance.": "只有此账户的管理员设备才能更改套餐或使用余额。",

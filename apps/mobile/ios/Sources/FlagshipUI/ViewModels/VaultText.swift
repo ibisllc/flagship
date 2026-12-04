@@ -113,6 +113,7 @@ public enum VaultText {
         case "no-included-space": return String(localized: "Your plan has no vault space included.")
         case "already-issued": return String(localized: "This month's included vault space was already taken.")
         case "rate-limited": return String(localized: "Too many tries. Try again in a few minutes.")
+        case "voucher-key-exhausted": return String(localized: "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.")
         default: return String(localized: "The vault couldn't do that (\(code)).")
         }
     }

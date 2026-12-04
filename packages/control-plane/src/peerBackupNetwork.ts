@@ -37,9 +37,11 @@ import {
   type PbSpend,
   type RsaPrivateKey,
 } from "@flagship/protocol";
-import type { ServerStorage } from "@flagship/storage";
+import type { ServerStorage, SpendResult } from "@flagship/storage";
+import { InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import { bytesToHex, hexToBytes } from "./hex.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
+import { noteSpend, pbSupplyKeyId, VOUCHER_KEY_EXHAUSTED } from "./voucherSupply.js";
 
 export const PB_FRESHNESS_MS = 10 * 60_000;
 export const PB_CHECKIN_LIVE_MS = 24 * 60 * 60_000;
@@ -114,8 +116,13 @@ export interface PbNetStore {
   /** Set a lease's slots and expiry (opening or renewing it). */
   putLease(pikPubHex: string, leaseId: string, slots: number, expiresAt: number): Promise<void>;
   liveLeaseSlots(pikPubHex: string, now: number): Promise<number>;
-  /** False when the serial was already spent. */
-  spendSerial(serialSha256Hex: string, pikPubHex: string, at: number): Promise<boolean>;
+  /**
+   * Spend serials (SHA-256 hex) under the token key `keyId`, in one batch with the key's supply ceiling
+   * (voucherSupply.ts): `won`, `spent` before, or `exhausted` (nothing recorded).
+   */
+  spendSerials(serialSha256Hex: readonly string[], pikPubHex: string, at: number, keyId: string): Promise<SpendResult>;
+  /** Count `n` tokens signed under the token key; false when that key id is recorded for another purpose. */
+  addSigned(keyId: string, n: number): Promise<boolean>;
   tokensIssuedSince(serverDomain: string, since: number): Promise<number>;
   /** Record `count` tokens issued at `at` only if the total since `since` stays within `cap`, in one write.
    *  The window's new total, or null when refused. */
@@ -155,10 +162,19 @@ export class InMemoryPbNetStore implements PbNetStore {
     for (const l of this.leases.values()) if (l.pik === pik && l.expiresAt > now) n += l.slots;
     return n;
   }
-  async spendSerial(h: string, pik: string) {
-    if (this.serials.has(h)) return false;
-    this.serials.set(h, pik);
-    return true;
+  readonly supply = new InMemoryVoucherSupplyStorage();
+  async spendSerials(hs: readonly string[], pik: string, at: number, keyId: string): Promise<SpendResult> {
+    const day = new Date(at).toISOString().slice(0, 10);
+    const outcomes = hs.map((h) => {
+      if (this.serials.has(h)) return "spent" as const;
+      if (!this.supply.take(keyId, day)) return "exhausted" as const;
+      this.serials.set(h, pik);
+      return "won" as const;
+    });
+    return { outcomes, ...(await this.supply.settle(hs.map((_, n) => ({ keyId, outcome: outcomes[n]! })), day)) };
+  }
+  async addSigned(keyId: string, n: number) {
+    return this.supply.addSigned(keyId, "peer-backup", n);
   }
   private issuedSince(d: string, since: number) {
     return this.issues.filter((i) => i.serverDomain === d && i.at >= since).reduce((n, i) => n + i.count, 0);
@@ -631,6 +647,9 @@ export async function handlePbTokens(d: PbNetDeps, body: PbTokensBody): Promise<
       return malformed("a blinded token is out of range");
     }
   }
+  if (!(await d.store.addSigned(pbSupplyKeyId(d.tokenKey), signatures.length))) {
+    return { status: 503, body: { error: NOT_SET_UP } };
+  }
   return ok({ signatures, allowance, used });
 }
 
@@ -668,21 +687,40 @@ export async function handlePbRedeem(d: PbNetDeps, body: PbRedeemBody): Promise<
   const row = await d.store.holderByServer(v.serverDomain);
   if (!row || row.pikPubHex !== pik) return forbidden("that peer identity isn't this server's");
   const now = nowOf(d);
-  const results: Array<{ serialHex: string; ok: boolean; reason?: string }> = [];
+  const results: Array<{ serialHex: string; ok: boolean; reason?: string }> = spends.map((s) => ({ serialHex: s.serialHex, ok: false, reason: "invalid" }));
   const perLease = new Map<string, number>();
-  for (const s of spends) {
+  // Verify every spend first, then spend the valid ones in one batch with the token key's supply ceiling. A serial
+  // twice in one request counts once (the second is "spent").
+  const valid: number[] = [];
+  const seen = new Set<string>();
+  spends.forEach((s, i) => {
     const prepared = blindPrepare(pbTokenMessage(s.serialHex), hexToBytes(s.prefixHex));
-    if (!rsaPssVerify(d.tokenKey, prepared, hexToBytes(s.sigHex))) {
-      results.push({ serialHex: s.serialHex, ok: false, reason: "invalid" });
-      continue;
+    if (!rsaPssVerify(d.tokenKey, prepared, hexToBytes(s.sigHex))) return;
+    if (seen.has(s.serialHex)) {
+      results[i] = { serialHex: s.serialHex, ok: false, reason: "spent" };
+      return;
     }
-    const fresh = await d.store.spendSerial(bytesToHex(sha256(hexToBytes(s.serialHex))), pik, now);
-    if (!fresh) {
-      results.push({ serialHex: s.serialHex, ok: false, reason: "spent" });
-      continue;
-    }
-    results.push({ serialHex: s.serialHex, ok: true });
-    perLease.set(s.leaseId, (perLease.get(s.leaseId) ?? 0) + 1);
+    seen.add(s.serialHex);
+    valid.push(i);
+  });
+  if (valid.length > 0) {
+    const res = await d.store.spendSerials(
+      valid.map((i) => bytesToHex(sha256(hexToBytes(spends[i]!.serialHex)))),
+      pik,
+      now,
+      pbSupplyKeyId(d.tokenKey),
+    );
+    noteSpend(res);
+    valid.forEach((i, n) => {
+      const s = spends[i]!;
+      const o = res.outcomes[n];
+      if (o === "won") {
+        results[i] = { serialHex: s.serialHex, ok: true };
+        perLease.set(s.leaseId, (perLease.get(s.leaseId) ?? 0) + 1);
+      } else {
+        results[i] = { serialHex: s.serialHex, ok: false, reason: o === "spent" ? "spent" : VOUCHER_KEY_EXHAUSTED };
+      }
+    });
   }
   for (const [leaseId, slots] of perLease) await d.store.putLease(pik, leaseId, slots, now + d.network.leaseMs);
   return ok({ results });

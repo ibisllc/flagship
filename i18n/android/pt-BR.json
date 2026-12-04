@@ -4234,6 +4234,7 @@
   "payments_error_not_available": "Pagamentos não estão disponíveis no momento.",
   "payments_error_unavailable": "Não foi possível acessar o Flagship. Tente de novo em instantes.",
   "payments_error_generic": "Não funcionou. Tente de novo.",
+  "payments_error_key_exhausted": "O Flagship pausou o uso destes vouchers para uma verificação de segurança. Eles continuam no seu saldo; tente de novo mais tarde.",
   "payments_days_left": {
     "one": "Falta %1$s dia, pago até %2$s",
     "other": "Faltam %1$s dias, pago até %2$s"

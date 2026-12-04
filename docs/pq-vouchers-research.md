@@ -1,6 +1,6 @@
 # Post-quantum vouchers: research and recommendation
 
-Status: research, 2026-12-04. No code changes. Feeds `docs/runbooks/0.5-RESUME.md` §13 item 6.
+Status: research, 2026-12-04; the §8 mitigations are built (see §8). Feeds `docs/runbooks/0.5-RESUME.md` §13 item 6.
 
 Owner decision (2026-12-04): payments ship in 0.5 with the existing RFC 9474 blind-RSA vouchers. This page answers
 the follow-up question: how do the vouchers become post-quantum (PQ) safe, and what do we do until then?
@@ -219,6 +219,8 @@ When a candidate qualifies (section 7):
 - At every release, under the §13 item 2 rule that exceptions are retested each release.
 
 ## 8. Work for 0.5 (small, no new crypto)
+Status 2026-12-04: the first three bullets are built (D1 0175, `packages/control-plane/src/voucherSupply.ts`, `npm run ops -- vouchers`; the exception is recorded in `docs/runbooks/0.5-RESUME.md` §10). The OHTTP item stays open under §13 item 5.
+
 - `.com`: per-key signed counter, checked in the same D1 batch as the nullifier insert (`blindVouchers.ts`
   redeem, `vault.ts` grant redeem, peer-backup redeem). Alarm at 90 % and freeze at 100 %, with refusal code
   `voucher-key-exhausted` (i18n sentence in every app). Rate alarm cron.

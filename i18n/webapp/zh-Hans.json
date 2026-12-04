@@ -3815,6 +3815,7 @@
   "That payment was refunded or disputed, so it added nothing.": "该付款已退款或被提出争议，因此没有增加任何余额。",
   "That payment couldn't be added to this balance.": "无法将该付款加入此余额。",
   "The payment service didn't answer. Your purchase is kept; try again in a moment.": "支付服务没有响应。你的购买已保留，请稍后重试。",
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": "为进行安全检查，Flagship 已暂停使用这些代金券。它们仍在你的余额中；请稍后再试。",
   "Pay by card with Stripe. Stripe sees your card; Flagship sees that vouchers were bought, never which account they go to.": "通过 Stripe 用银行卡付款。Stripe 能看到你的卡；Flagship 只能看到有代金券被购买，永远不知道它们用于哪个账户。",
   "Buy {0}": "购买 {0}",
   "Vouchers don't expire and aren't refunded.": "代金券不会过期，也不予退款。",

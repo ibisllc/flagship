@@ -28,7 +28,7 @@ describe("cronPlan — who runs when", () => {
       expect(jobs.length).toBeGreaterThan(0);
       const heavy = jobs.filter((j) => j === "ct-scan" || j === "adapter-publish" || j === "adapter-insights");
       expect(heavy.length).toBeLessThanOrEqual(1);
-      if (!(jobs.length === 1 && (jobs[0] === "adapter-publish" || jobs[0] === "adapter-insights" || jobs[0] === "relay-probe" || jobs[0] === "vault-sweep" || jobs[0] === "ohttp-community"))) expect(jobs).toContain("demo");
+      if (!(jobs.length === 1 && (jobs[0] === "adapter-publish" || jobs[0] === "adapter-insights" || jobs[0] === "relay-probe" || jobs[0] === "vault-sweep" || jobs[0] === "voucher-rate-alarm" || jobs[0] === "ohttp-community"))) expect(jobs).toContain("demo");
     }
   });
 
@@ -42,8 +42,14 @@ describe("cronPlan — who runs when", () => {
     }
     expect(counts.get("adapter-publish")).toBe(1);
     expect(counts.get("adapter-insights")).toBe(1); // 2026-10-19 is a Monday
-    expect(counts.get("demo")).toBeGreaterThanOrEqual(128); // less the odd-hour community relay ticks
+    expect(counts.get("demo")).toBeGreaterThanOrEqual(127); // less the odd-hour community relay ticks and the daily solo jobs
+    expect(counts.get("voucher-rate-alarm")).toBe(1);
     expect(counts.get("ohttp-community")).toBe(12);
+  });
+
+  it("the voucher spend-rate alarm runs alone at 00:10 UTC daily", () => {
+    expect(cronPlan(TEN_MINUTE_CRON, at(0, 10)).jobs).toEqual(["voucher-rate-alarm"]);
+    expect(cronPlan(TEN_MINUTE_CRON, at(1, 10)).jobs).not.toContain("voucher-rate-alarm");
   });
 
   it("adapter publish is at 00:30 UTC daily; the insight only on Monday 01:30", () => {

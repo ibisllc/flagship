@@ -15553,6 +15553,10 @@
     "en": "The payment service didn't answer. Your purchase is kept; try again in a moment.",
     "ctx": "webapp/views/plan.js (the web shop, docs/payments-privacy-and-rails.md §11)"
   },
+  "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": {
+    "en": "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.",
+    "ctx": "webapp/views/plan.js (a spend refused at the voucher key's supply ceiling, docs/pq-vouchers-research.md §3.3)"
+  },
   "Pay by card with Stripe. Stripe sees your card; Flagship sees that vouchers were bought, never which account they go to.": {
     "en": "Pay by card with Stripe. Stripe sees your card; Flagship sees that vouchers were bought, never which account they go to.",
     "ctx": "webapp/views/plan.js (the web shop, docs/payments-privacy-and-rails.md §11)"

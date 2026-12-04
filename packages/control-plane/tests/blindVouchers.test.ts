@@ -9,10 +9,11 @@ import {
   finalizeVoucher,
   newVoucherRequest,
   planUnitMs,
+  signBlindedVoucher,
   voucherNullifier,
   type Voucher,
 } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage } from "@flagship/storage";
+import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import {
   handlePaymentsConfig,
   handleVoucherIssue,
@@ -36,9 +37,7 @@ const MAX = planUnitMs(cfg, "pro-max");
 
 function mint(n: number): Voucher[] {
   const reqs = Array.from({ length: n }, () => newVoucherRequest(key));
-  const r = handleVoucherIssue({ keys, config: cfg }, { k: key.keyId, blinded: reqs.map((q) => q.blinded) });
-  expect(r.status).toBe(200);
-  const sigs = (r.body as { sigs: string[] }).sigs;
+  const sigs = reqs.map((q) => signBlindedVoucher(keys[0]!.sk, q.blinded));
   return reqs.map((q, i) => finalizeVoucher(key, q.pending, sigs[i]!));
 }
 
@@ -66,13 +65,15 @@ describe("payments config and issuing", () => {
     expect(JSON.stringify(body)).not.toContain(keyFile.jwk.d);
   });
 
-  it("refuses an unknown key, too many requests and a retired key", () => {
-    expect(handleVoucherIssue({ keys, config: cfg }, { k: "0".repeat(16), blinded: ["AA=="] }).status).toBe(409);
+  it("refuses an unknown key, too many requests and a retired key", async () => {
+    const supply = new InMemoryVoucherSupplyStorage();
+    expect((await handleVoucherIssue({ keys, config: cfg, supply }, { k: "0".repeat(16), blinded: ["AA=="] })).status).toBe(409);
     const many = Array.from({ length: 31 }, () => newVoucherRequest(key).blinded);
-    expect(handleVoucherIssue({ keys, config: cfg }, { k: key.keyId, blinded: many }).status).toBe(400);
-    expect(handleVoucherIssue({ keys, config: cfg }, { k: key.keyId, blinded: many.slice(0, 11) }, 10).status).toBe(400);
+    expect((await handleVoucherIssue({ keys, config: cfg, supply }, { k: key.keyId, blinded: many })).status).toBe(400);
+    expect((await handleVoucherIssue({ keys, config: cfg, supply }, { k: key.keyId, blinded: many.slice(0, 11) }, 10)).status).toBe(400);
     const retired = [{ ...keys[0]!, issueUntil: NOW - 1 }];
-    expect(handleVoucherIssue({ keys: retired, config: cfg, now: () => NOW }, { k: key.keyId, blinded: [many[0]] }).status).toBe(409);
+    expect((await handleVoucherIssue({ keys: retired, config: cfg, supply, now: () => NOW }, { k: key.keyId, blinded: [many[0]] })).status).toBe(409);
+    expect(await supply.list()).toEqual([]);
   });
 });
 

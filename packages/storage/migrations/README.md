@@ -58,6 +58,7 @@ Bare `ALTER TABLE ... ADD COLUMN` (apply-once; re-run ⇒ `duplicate column name
 | `0158_voici_ring_tag.sql`        | `voici_ring_backs.ring_tag_key` |
 | `0160_totp_pending_and_outcomes.sql` | `usernames.totp_pending_secret_encrypted`, `usernames.totp_pending_at` (the ALTERs are last; the CREATE and UPDATE above them re-run cleanly) |
 | `0164_account_key_rotations.sql` | `usernames.key_epoch`, `device_identities.key_origin` (the ALTERs are last; the CREATEs above them re-run cleanly) |
+| `0175_voucher_key_supply.sql` | `pb_token_serials.key_id` (the ALTER is second to last; everything above re-runs cleanly, and the trigger after it exists from the first run) |
 | `0165_admin_root_attestation.sql` | `usernames.admin_root_attestation_json` |
 | `0168_name_change_orders.sql` | `name_changes.request_json`, `name_changes.signature_hex` (the ALTERs are last; the CREATE INDEX above them re-runs cleanly) |
 

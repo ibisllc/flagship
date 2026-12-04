@@ -4,6 +4,7 @@ import {
   handlePbTokens,
   InMemoryPbNetStore,
   PB_TOKEN_STARTER,
+  pbSupplyKeyId,
   type PbHolderRow,
   type PbNetDeps,
   type PbNetStore,
@@ -98,6 +99,19 @@ describe.each(stores)("peer backup token cap (%s)", (_name, make) => {
     expect(await d.store.tokensIssuedSince(DOMAIN, 0)).toBe(6);
   });
 
+  it("counts what it signs, and spends under the token key stop at that count (the supply ceiling)", async () => {
+    const d = await deps(make());
+    expect((await handlePbTokens(d, body(3))).status).toBe(200);
+    const k = pbSupplyKeyId(tokenKey);
+    const serials = Array.from({ length: 4 }, (_, i) => `${i}`.repeat(64));
+    const r = await d.store.spendSerials(serials, "cc".repeat(32), NOW, k);
+    expect(r.outcomes).toEqual(["won", "won", "won", "exhausted"]);
+    expect(r.supply).toEqual([{ keyId: k, purpose: "peer-backup", signed: 3, spent: 3 }]);
+    expect(r.alarms.map((a) => a.kind).sort()).toEqual(["exhausted", "near"]);
+    // A serial spent before stays "spent" even with the key at its ceiling.
+    expect((await d.store.spendSerials([serials[0]!], "cc".repeat(32), NOW, k)).outcomes).toEqual(["spent"]);
+  });
+
   it("refuses an out-of-range blinded token before reserving", async () => {
     const d = await deps(make());
     const b = body(2);
@@ -105,5 +119,20 @@ describe.each(stores)("peer backup token cap (%s)", (_name, make) => {
     const r = await handlePbTokens(d, { ...b, signatureHex: Buffer.from(ed.sign(canonicalPbTokens(DOMAIN, 2, pbBlindedDigest(b.blindedHex), NOW), stkPriv)).toString("hex") });
     expect(r.status).toBe(400);
     expect(await d.store.tokensIssuedSince(DOMAIN, 0)).toBe(0);
+  });
+});
+
+describe("peer backup supply seed (D1)", () => {
+  it("tokens issued before the counter existed stay spendable, up to the issues in the window", async () => {
+    const db = createSqliteD1() as unknown as D1Database;
+    await db.prepare("INSERT INTO pb_token_issue (server_domain, issued_at, count) VALUES (?1, ?2, 2)").bind(DOMAIN, NOW - 1000).run();
+    const store = new D1PbNetStore(db);
+    const k = pbSupplyKeyId(tokenKey);
+    const r = await store.spendSerials(["1".repeat(64), "2".repeat(64), "3".repeat(64)], "cc".repeat(32), NOW, k);
+    expect(r.outcomes).toEqual(["won", "won", "exhausted"]);
+    // A later issue counts once, not again through the seed.
+    expect(await store.addSigned(k, 1)).toBe(true);
+    expect(r.supply[0]).toMatchObject({ signed: 2, spent: 2 });
+    expect((await store.spendSerials(["3".repeat(64)], "cc".repeat(32), NOW, k)).supply[0]).toMatchObject({ signed: 3, spent: 3 });
   });
 });

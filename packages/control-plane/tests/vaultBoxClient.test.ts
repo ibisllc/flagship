@@ -18,10 +18,11 @@ import {
   signVaultOpen,
   signVaultWriter,
   vaultUnitMs,
+  signBlindedVoucher,
 } from "@flagship/protocol";
 import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVaultStorage } from "@flagship/storage";
 import { buildVaultClient } from "../../server-daemon/src/vault/vaultClient.js";
-import { handleVoucherIssue, voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
+import { voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { handleVaultOpen, handleVaultRequest, handleVaultVoucherRedeem, handleVaultWriter, vaultSweep, type VaultDeps } from "../src/vault.js";
 import type { VaultObjectStore } from "../src/vaultObjectStore.js";
 
@@ -91,7 +92,7 @@ describe("box vault client against .com", () => {
     expect(notes).toEqual(["server.vault.full"]);
     // Pay for one block; the next try (an hour later) uploads two padded 64 MiB parts.
     const reqs = [newVoucherRequest(keys[0]!.pub)];
-    const sigs = (handleVoucherIssue({ keys, config: cfg }, { k: keys[0]!.pub.keyId, blinded: reqs.map((r) => r.blinded) }).body as { sigs: string[] }).sigs;
+    const sigs = reqs.map((r) => signBlindedVoucher(keys[0]!.sk, r.blinded));
     await handleVaultVoucherRedeem({ vaults, config: cfg, voucherKeys: keys, includedKeys: [], store: new InMemoryBlindVoucherStorage(), now: () => clock.now }, { v: 1, vault: vaultId, for: "vault", blocks: 1, vouchers: [finalizeVoucher(keys[0]!.pub, reqs[0]!.pending, sigs[0]!)] });
     clock.now += 2 * 60 * 60_000;
     expect(await client.tick()).toBe("ok");

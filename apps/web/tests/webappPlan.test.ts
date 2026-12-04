@@ -14,7 +14,7 @@ import {
   encodeOhttpKeyConfig,
   ohttpGatewayKey,
 } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVoucherPaymentStorage } from "@flagship/storage";
+import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryTierStorage, InMemoryVoucherPaymentStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import {
   handlePaidIssue,
   handlePaymentsConfig,
@@ -41,7 +41,9 @@ const GB = 1024 ** 3;
 const U = "plucky-avocet";
 
 function fakeCom(now: () => number, opts: { remainingBytes?: number } = {}) {
-  const store = new InMemoryBlindVoucherStorage();
+  // The supply ceiling end to end: purchases and test issues count, every spend checks.
+  const supply = new InMemoryVoucherSupplyStorage();
+  const store = new InMemoryBlindVoucherStorage(supply);
   const tiers = new InMemoryTierStorage();
   const meter = new InMemoryMeterStorage();
   const wallet: { version: number; blob: unknown | null } = { version: 0, blob: null };
@@ -51,7 +53,7 @@ function fakeCom(now: () => number, opts: { remainingBytes?: number } = {}) {
   const rails: VoucherRailsDeps = {
     keys,
     config: DEFAULT_PAYMENTS_CONFIG,
-    payments: new InMemoryVoucherPaymentStorage(),
+    payments: new InMemoryVoucherPaymentStorage(supply),
     now,
     stripe: {
       secretKey: "rk_test_webapp",
@@ -100,7 +102,7 @@ function fakeCom(now: () => number, opts: { remainingBytes?: number } = {}) {
       return json(r.status, r.body);
     }
     if (path === "/api/vouchers/test-issue") {
-      const r = handleVoucherIssue({ keys, config: DEFAULT_PAYMENTS_CONFIG, now }, body, 30);
+      const r = await handleVoucherIssue({ keys, config: DEFAULT_PAYMENTS_CONFIG, supply, now }, body, 30);
       return json(r.status, r.body);
     }
     if (path === "/api/vouchers/redeem") {
@@ -373,7 +375,7 @@ describe("webapp plan: wiring", () => {
     expect(read("index.html")).toContain('id="plan-lists-warning"');
     const sw = read("service-worker.js");
     for (const f of ["/lib/vouchers.js", "/lib/plan.js", "/views/plan.js"]) expect(sw).toContain(`"${f}"`);
-    expect(sw).toContain('SHELL_VERSION = "v301"');
+    expect(sw).toContain('SHELL_VERSION = "v302"');
   });
 });
 

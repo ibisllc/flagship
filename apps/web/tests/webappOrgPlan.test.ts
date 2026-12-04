@@ -5,12 +5,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { finalizeVoucher, newVoucherRequest, orgKemKeyPair, deriveOrgSeatKemSeed, signOrgSeatKem, type Voucher } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryOrgStorage, InMemoryStorage, InMemoryTierStorage, InMemoryVoucherPaymentStorage } from "@flagship/storage";
+import { finalizeVoucher, newVoucherRequest, signBlindedVoucher, orgKemKeyPair, deriveOrgSeatKemSeed, signOrgSeatKem, type Voucher } from "@flagship/protocol";
+import { InMemoryBlindVoucherStorage, InMemoryMeterStorage, InMemoryOrgStorage, InMemoryStorage, InMemoryTierStorage, InMemoryVoucherPaymentStorage, InMemoryVoucherSupplyStorage } from "@flagship/storage";
 import { handleOrgAuthorityAppend, handleOrgAuthorityGet, handleOrgCeremonies, handleOrgCreate, handleOrgSeatsGet } from "../../../packages/control-plane/src/orgs.js";
 import { handleOrgKeyRingPost, handleOrgKeysGet, handleOrgSeatKem, handleOrgServersList, type OrgServerDeps } from "../../../packages/control-plane/src/orgServers.js";
 import { handleOrgPlanGet, handleOrgWalletGet, handleOrgWalletPut } from "../../../packages/control-plane/src/orgPlan.js";
-import { handlePaymentsConfig, handleVoucherExchange, handleVoucherIssue, handleVoucherRedeem, voucherSigningKeysFromEnv } from "../../../packages/control-plane/src/blindVouchers.js";
+import { handlePaymentsConfig, handleVoucherExchange, handleVoucherRedeem, voucherSigningKeysFromEnv } from "../../../packages/control-plane/src/blindVouchers.js";
 import { handleBatchIssue, handleStripeBatchCheckout, stripeRailFromEnv } from "../../../packages/control-plane/src/voucherRails.js";
 import { DEFAULT_PAYMENTS_CONFIG } from "@flagship/protocol";
 import { DATABASES, makeIndexedDBShim, makeLocalStorage } from "./support/idbShim";
@@ -44,8 +44,7 @@ let org: any, op: any, kc: any, mw: any, view: any;
 
 function mint(n: number): Voucher[] {
   const reqs = Array.from({ length: n }, () => newVoucherRequest(vkey));
-  const r = handleVoucherIssue({ keys, config: cfg }, { k: vkey.keyId, blinded: reqs.map((q) => q.blinded) });
-  return reqs.map((q, i) => finalizeVoucher(vkey, q.pending, (r.body as any).sigs[i]));
+  return reqs.map((q) => finalizeVoucher(vkey, q.pending, signBlindedVoucher(keys[0]!.sk, q.blinded)));
 }
 
 describe("org plan vectors through the bundled protocol", () => {
@@ -97,9 +96,13 @@ describe("the org's Plan in the webapp", () => {
     const kem = orgKemKeyPair(deriveOrgSeatKemSeed(UMK, ORG));
     const st = { orgId: ORG, seatId: A.seatId, kemKeyId: kem.kemKeyId, issuedAt: NOW };
     expect((await handleOrgSeatKem(d, ORG, { statement: st, kemPubHex: hex(kem.kemPub), signature: signOrgSeatKem(st, aSeeds) })).status).toBe(200);
-    const wallets = new InMemoryBlindVoucherStorage();
-    const payments = new InMemoryVoucherPaymentStorage();
-    const redeem = { keys, config: cfg, store: wallets, tiers: new InMemoryTierStorage(), usernames: { async get() { return undefined; } }, meter: new InMemoryMeterStorage(), orgs: d, now: () => clock.now };
+    // One supply for the whole shop: the batch's payment counts its units, every spend checks the ceiling. The
+    // vouchers the test mints directly (mint) are counted by hand below, as an admin issue would.
+    const supply = new InMemoryVoucherSupplyStorage();
+    await supply.addSigned(vkey.keyId, "voucher", 10_000);
+    const wallets = new InMemoryBlindVoucherStorage(supply);
+    const payments = new InMemoryVoucherPaymentStorage(supply);
+    const redeem = { supply, keys, config: cfg, store: wallets, tiers: new InMemoryTierStorage(), usernames: { async get() { return undefined; } }, meter: new InMemoryMeterStorage(), orgs: d, now: () => clock.now };
     let session: any = null;
     const stripe = {
       ...stripeRailFromEnv({ STRIPE_SECRET_KEY: "rk_test_web", ...(opts.bank ? { STRIPE_BANK_TRANSFER: "1" } : {}) })!,

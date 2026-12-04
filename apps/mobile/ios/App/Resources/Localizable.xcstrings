@@ -158904,6 +158904,47 @@
         }
       }
     },
+    "Flagship paused spending these vouchers for a safety check. They stay in your balance; try again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flagship ha pausado el gasto de estos vales por una comprobación de seguridad. Siguen en tu saldo; vuelve a intentarlo más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flagship a suspendu l'utilisation de ces bons pour une vérification de sécurité. Ils restent dans votre solde ; réessayez plus tard."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flagship hat das Einlösen dieser Gutscheine für eine Sicherheitsprüfung angehalten. Sie bleiben in deinem Guthaben; versuche es später erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Flagship pausou o uso destes vouchers para uma verificação de segurança. Eles continuam no seu saldo; tente de novo mais tarde."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全確認のため、Flagship はこれらのバウチャーの使用を一時停止しました。残高には残っています。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为进行安全检查，Flagship 已暂停使用这些代金券。它们仍在你的余额中；请稍后再试。"
+          }
+        }
+      }
+    },
     "Plan": {
       "extractionState": "manual",
       "localizations": {
