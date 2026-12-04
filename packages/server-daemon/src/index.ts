@@ -4840,6 +4840,9 @@ async function wireRuntimeSurfaces(deps: {
       gateway: () => sandboxGateway("flagship-apps"),
       portFor: (k) => runtime.appRuntimes.ports.portFor(k),
       tier: () => (cfg.orgId ? "business" : (accountPlanRef.current?.tier() ?? null)),
+      refreshPlan: async () => {
+        if (!cfg.orgId) await accountPlanRef.current?.refreshSoon(60_000);
+      },
       note: (kind, detail, o) => deps.activityLog.note(kind, detail, o),
       cmd: realCommandRunnerStatic,
       log: (m) => console.log(m),

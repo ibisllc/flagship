@@ -76,6 +76,7 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   installedApps(): string[];
   /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown. */
   tier(): "free" | "hobby" | "maker" | "business" | null;
+  refreshPlan?(): Promise<unknown>;
   note(kind: string, detail: string, opts: { ok?: boolean }): void;
   cmd: import("../serviceRunner.js").CommandRunner;
   log?: (m: string) => void;
@@ -260,6 +261,7 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
       if (!localStores(s.serviceId) && opts.credentials(s.serviceId)?.postgres) {
         return { on: false, source, blocked: "This app keeps its data in the server's shared database: give it its own database first." };
       }
+      if (planAllows(s.serviceId) === false && opts.refreshPlan) await opts.refreshPlan().catch(() => {});
       if (planAllows(s.serviceId) === false) return { on: false, source, blocked: "Live sync is part of Pro (one app) and Pro Max (every app)." };
       return { on: true, source };
     },

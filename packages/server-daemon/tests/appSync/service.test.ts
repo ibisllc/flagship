@@ -14,7 +14,7 @@ const cabinKey = new Uint8Array(32).fill(9);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const creds = (profile: "dedicated" | undefined) => ({ creator: "alice", slug: "notes", postgres: { main: { url: "postgresql://r:pw-aaaaaaaaaaaaaaaa@h:1/d", database: "d", role: "r", ...(profile ? { profile } : {}) } } });
 
-function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean } = {}) {
+function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicated"; holds?: boolean; peer?: (url: string) => unknown; appSwitch?: boolean; refreshPlan?: () => Promise<unknown> } = {}) {
   let t = 1_800_000_000_000;
   const svc = buildAppSyncService({
     self: H,
@@ -35,6 +35,7 @@ function make(o: { tier?: "free" | "hobby" | "maker" | null; profile?: "dedicate
     gateway: () => null,
     portFor: async () => 40000,
     tier: () => ("tier" in o ? o.tier! : "maker"),
+    refreshPlan: o.refreshPlan,
     members: (id) => (id === SID ? [C] : []),
     appSwitch: () => o.appSwitch ?? false,
     installedApps: () => [SID],
@@ -77,6 +78,18 @@ describe("app sync service: the owner's order", () => {
     const v = JSON.parse(String(r!.body));
     expect(v.on).toBe(false);
     expect(v.blocked).toMatch(/shared database/);
+  });
+  it("refreshes a stale Free plan before deciding whether sync can start", async () => {
+    const options: { tier: "free" | "hobby"; refreshPlan?: () => Promise<void> } = { tier: "free" };
+    options.refreshPlan = async () => { options.tier = "hobby"; };
+    const m = make(options);
+    const response = await send(m.svc, order(m.now()));
+    expect(JSON.parse(String(response!.body))).toMatchObject({ on: true });
+  });
+  it("keeps sync blocked when refreshing the Free plan fails", async () => {
+    const m = make({ tier: "free", refreshPlan: async () => { throw new Error("offline"); } });
+    const response = await send(m.svc, order(m.now()));
+    expect(JSON.parse(String(response!.body))).toMatchObject({ on: false });
   });
   it("is part of Pro: Free holds it back", async () => {
     const m = make({ tier: "free" });
