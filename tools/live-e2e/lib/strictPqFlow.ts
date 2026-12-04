@@ -193,7 +193,10 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
       return `strict at generation 1 (rollout ${after.rollout}); acknowledged: ${DEFAULT_STRICT_ACKNOWLEDGED_LOSS.join(", ")}`;
     },
 
-    /** Leaving strict: a classical-only leave is refused, the hybrid one (naming every loss) is taken. */
+    /**
+     * No way back (0.5-RESUME §13, `ee9f58951`): a leave is refused whichever way it is signed, the hybrid one with
+     * `compatibility-withdrawn`, and the scope stays strict.
+     */
     async leaveStrict(scope: PolicyScope, peers: readonly string[]): Promise<string> {
       const { state } = await this.state(scope);
       if (state.profile !== "strict") throw new Error(`the scope is ${state.profile}`);
@@ -214,10 +217,11 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
       const classical = { ...c, suite: "ed25519/v1" as const };
       const weak = await post(classical, { suite: "ed25519/v1", signature: hex(ed25519.sign(canonicalAssurancePolicyChange(classical), o.adminRootSeed)) });
       if (weak.status === 200) throw new Error("a classical-only leave was taken");
-      want(await post(c, sign(c)), 200, "the hybrid leave");
+      const hybridLeave = want(await post(c, sign(c)), 403, "the hybrid leave");
+      if (hybridLeave.body?.error !== "compatibility-withdrawn") throw new Error(`the hybrid leave: ${JSON.stringify(hybridLeave.body).slice(0, 160)}`);
       const after = (await this.state(scope)).state;
-      if (after.profile !== "compatibility" || after.generation !== c.generation) throw new Error(`after leaving: ${JSON.stringify(after)}`);
-      return `classical-only leave ${weak.status}; the hybrid leave taken (generation ${after.generation}, compatibility, never moved back by the default)`;
+      if (after.profile !== "strict" || after.generation !== state.generation) throw new Error(`after the refused leave: ${JSON.stringify(after)}`);
+      return `classical-only leave ${weak.status}; the hybrid leave 403 compatibility-withdrawn (still strict at generation ${after.generation})`;
     },
   };
 }

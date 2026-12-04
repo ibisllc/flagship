@@ -224,8 +224,7 @@ export const strictPq: Group = {
       }
     } finally {
       if (strict) {
-        const left = await rec.check("leaving strict: a classical-only leave refused, the hybrid leave taken", () => flow.leaveStrict(scope, peers));
-        if (left) await rec.check("home takes classical orders again (the plain journal read)", async () => `answered ${await until(b, (x) => x === 200, "home stayed strict")}`);
+        await rec.check("no way back: a leave is refused whichever way it is signed, and home stays strict", () => flow.leaveStrict(scope, peers));
       }
     }
 

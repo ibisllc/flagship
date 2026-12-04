@@ -5,8 +5,8 @@
  *   1. POST /api/secret-requests on `.com` with an IRK-signed mailbox claim: the account's pending requests.
  *   2. Keep only this server's, signed by the key they name (the STK, or the boot key a disk unlock is signed
  *      with; the lane's own box, so the binding to the directory STK is reported, not enforced).
- *   3. unlock-key: GET the disk key `.com` holds sealed to the IRK (`/sealed-luks-key`, read token), open it
- *      with the IRK seed, seal it to the request's key bound to (nonce, purpose), POST it to the boot worker
+ *   3. unlock-key: GET the disk key `.com` holds (`/sealed-luks-key`, read token), open it with the account
+ *      receive key (pq-suites.md §24; a pre-0.5 X25519 copy with the IRK seed), seal it to the request's key bound to (nonce, purpose), POST it to the boot worker
  *      under an owner-IRK `Flagship-Boot-v1` header. entitlement: answer with an admin-root-signed
  *      RootEntitlement carrier. After the first unlock, deposit the entitlement too (consent to boot is
  *      consent to serve), as the apps do.
@@ -18,6 +18,8 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import {
   buildAutoUnlockLeaseV2,
   buildSealedSecretResponse,
+  isHybridDeposit,
+  openDiskDeposit,
   openSealedFromEd25519Recipient,
   signAutoUnlockLeaseV2,
   signBootAuth,
@@ -245,7 +247,10 @@ export class BootApprover {
     const headers = await accountReadHeaders(CONTROL, this.acct.username, this.acct.keys.irk);
     const r = await tryHttp(`https://${CONTROL}/api/server/${encodeURIComponent(this.serverDomain)}/sealed-luks-key`, { headers }, 20_000);
     assert(r.status === 200 && typeof r.json?.sealedKey === "string", `sealed-luks-key ${r.status}: ${short(r.text)}`);
-    return openSealedFromEd25519Recipient(hexToBytes(r.json.sealedKey), this.acct.keys.irk.privateKey);
+    const sealed = hexToBytes(r.json.sealedKey);
+    return isHybridDeposit(sealed)
+      ? openDiskDeposit({ umkSeed: this.acct.keys.umk, serverDomain: this.serverDomain, sealed })
+      : openSealedFromEd25519Recipient(sealed, this.acct.keys.irk.privateKey);
   }
 
   private async post(req: PendingBootRequest, sealedHex: string): Promise<void> {

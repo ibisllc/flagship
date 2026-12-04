@@ -178,6 +178,7 @@ export const keyRotation: Group = {
         assert(/^[0-9a-f]{64}$/.test(stk), "no identityPubKey for R1");
         const sent = await sendServerRekeys({
           control: `https://${CONTROL}`,
+          username: R.username,
           serverDomain: b.fqdn,
           stkHex: stk,
           toEpoch: rflow.toEpoch,

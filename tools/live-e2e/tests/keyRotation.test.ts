@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { deriveCGK, deriveSWK, signClaimUsername, verifyAppAidRolloverSignatures, verifyShareMemberRolloverSignatures } from "@flagship/protocol";
+import { accountKemPublicKey, deriveCGK, deriveSWK, openDiskDeposit, sealDiskDeposit, signClaimUsername, verifyAppAidRolloverSignatures, verifyShareMemberRolloverSignatures } from "@flagship/protocol";
 import { checkRekey } from "../../../packages/server-daemon/src/serverRekeyConsumer.js";
 import { appAidRolloverFor, appRolloverKeyPub, sendServerRekeys, shareRolloverFor, shareRolloverKeyPub, webappRekeyBuilders } from "../lib/rekeyClient.js";
 import { route, type RouteEnv } from "../../../apps/com/src/route.js";
@@ -12,6 +12,7 @@ import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1
 import { memoryRateLimits } from "../../../apps/com/test/rateLimitFakes.js";
 import { keyRotationFlow } from "../lib/keyRotationFlow.js";
 import { accountReadHeadersVia } from "../lib/strictPqTestSupport.js";
+import { boxKemFixture } from "../../../apps/web/tests/helpers/boxKemFixture.js";
 import { RELEASE_05_GROUPS } from "../groups/release05/index.js";
 import { GROUPS } from "../groups/index.js";
 import { keyRotation } from "../groups/release05/keyRotation.js";
@@ -92,16 +93,21 @@ describe("account key rotation on .com (the key-rotation gym group's account hal
     const domain = "home.r1x.gym.flagship.services";
     const stkSeed = new Uint8Array(32).fill(5);
     const stkHex = hex(ed25519.getPublicKey(stkSeed));
+    const fx = boxKemFixture(domain, stkSeed);
     const oldUmk = new Uint8Array(32).fill(1);
     const newUmk = new Uint8Array(32).fill(2);
     const root = kp(new Uint8Array(32).fill(3));
     const oldIrk = kp(new Uint8Array(32).fill(4));
     const newIrk = kp(new Uint8Array(32).fill(6));
     const diskKey = new Uint8Array(randomBytes(64));
-    let sealedOnCom = hex(C.sealToBox(diskKey, oldIrk.publicKey));
+    let sealedOnCom = hex(sealDiskDeposit({ accountKemPub: accountKemPublicKey(oldUmk), serverDomain: domain, diskKey, issuedAt: 1 }));
     const posted: Array<{ path: string; body: any }> = [];
-    const com = (async (input: string | URL, init?: RequestInit) => {
+    const com = fx.fetchFor(async (input: string | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
+      if (init?.method === "PUT" && path === "/api/accounts/r1x/account-kem") {
+        posted.push({ path, body: JSON.parse(String(init.body)) });
+        return new Response("{}", { status: 200 });
+      }
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body));
         posted.push({ path, body });
@@ -111,20 +117,23 @@ describe("account key rotation on .com (the key-rotation gym group's account hal
       if (path.endsWith("/sealed-luks-key")) return new Response(JSON.stringify({ sealedKey: sealedOnCom }));
       return new Response("{}", { status: 404 });
     }) as typeof fetch;
-    const out = await sendServerRekeys({ control: "https://gym.flagshipserver.com", serverDomain: domain, stkHex, toEpoch: 1, oldUmk, newUmk, adminRootSeed: root.privateKey, oldIrkSeed: oldIrk.privateKey, newIrkSeed: newIrk.privateKey, families: ["cgk", "swk", "disk"], readHeaders: async () => ({}), fetchImpl: com });
+    const out = await sendServerRekeys({ control: "https://gym.flagshipserver.com", username: "r1x", serverDomain: domain, stkHex, toEpoch: 1, oldUmk, newUmk, adminRootSeed: root.privateKey, oldIrkSeed: oldIrk.privateKey, newIrkSeed: newIrk.privateKey, families: ["cgk", "swk", "disk"], readHeaders: async () => ({}), fetchImpl: com });
     expect(out).toEqual({ sent: ["cgk", "swk", "disk"], diskCopy: "resealed" });
-    // The copy on .com now opens with the new account key only.
-    expect(hex(C.openSealedToEd25519(Buffer.from(sealedOnCom, "hex"), newIrk.privateKey))).toBe(hex(diskKey));
-    expect(() => C.openSealedToEd25519(Buffer.from(sealedOnCom, "hex"), oldIrk.privateKey)).toThrow();
+    // The new account key vouched for the new receive key first, and the copy on .com now opens with it only.
+    expect(posted.find((p) => p.path.endsWith("/account-kem"))?.body.irkPubHex).toBe(hex(newIrk.publicKey));
+    expect(hex(openDiskDeposit({ umkSeed: newUmk, serverDomain: domain, sealed: Buffer.from(sealedOnCom, "hex") }))).toBe(hex(diskKey));
+    expect(() => openDiskDeposit({ umkSeed: oldUmk, serverDomain: domain, sealed: Buffer.from(sealedOnCom, "hex") })).toThrow();
     const carriers = posted.filter((p) => p.path.endsWith("/rekey-deposit")).map((p) => C.parseRekeyCarrier(p.body.deposit));
     const pin = { epoch: 1, irkPubHex: hex(newIrk.publicKey), aidPubHex: null, adminRootPubHex: hex(root.publicKey), laneConsumed: 1, lastDigestHex: null, updatedAt: Date.now(), rekeyDue: ["cgk", "swk", "disk"] };
     for (const c of carriers) expect(checkRekey(c, { serverDomain: domain, username: "r1x", pin, adminRootPub: root.publicKey, ownerIrkPub: newIrk.publicKey, pq: null })).toBe("ok");
+    // Each carrier opens only at the box's receive key, under its own purpose (keyd's check).
+    const K = await import(new URL("../../../apps/web/public/webapp/lib/boxKem.js", import.meta.url).href);
     const cgk = carriers.find((c: { kind: string }) => c.kind === "cgk-rekey");
-    expect(hex(C.openSealedToEd25519(Buffer.from(cgk.rekey.sealedHex, "hex"), stkSeed))).toBe(hex(deriveCGK(newUmk)));
+    expect(hex(K.openAtBox({ kemSeed: fx.kemSeed, purpose: K.PURPOSE_CGK_REKEY_SEAL, serverDomain: domain, toEpoch: 1, sealed: Buffer.from(cgk.rekey.sealedHex, "hex") }))).toBe(hex(deriveCGK(newUmk)));
     const swk = carriers.find((c: { kind: string }) => c.kind === "swk-rekey");
-    expect(hex(C.openSealedToEd25519(Buffer.from(swk.rekey.sealedHex, "hex"), stkSeed))).toBe(hex(deriveSWK({ seed: newUmk }, domain)));
+    expect(hex(K.openAtBox({ kemSeed: fx.kemSeed, purpose: K.PURPOSE_SWK_REKEY_SEAL, serverDomain: domain, toEpoch: 1, sealed: Buffer.from(swk.rekey.sealedHex, "hex") }))).toBe(hex(deriveSWK({ seed: newUmk }, domain)));
     // A server with no disk copy on .com gets no disk re-key.
-    const none = await sendServerRekeys({ control: "https://gym.flagshipserver.com", serverDomain: domain, stkHex, toEpoch: 1, oldUmk, newUmk, adminRootSeed: root.privateKey, oldIrkSeed: oldIrk.privateKey, newIrkSeed: newIrk.privateKey, families: ["disk"], readHeaders: async () => ({}), fetchImpl: (async () => new Response("{}", { status: 404 })) as typeof fetch });
+    const none = await sendServerRekeys({ control: "https://gym.flagshipserver.com", username: "r1x", serverDomain: domain, boxKemPubHex: hex(fx.kemPub), stkHex, toEpoch: 1, oldUmk, newUmk, adminRootSeed: root.privateKey, oldIrkSeed: oldIrk.privateKey, newIrkSeed: newIrk.privateKey, families: ["disk"], readHeaders: async () => ({}), fetchImpl: (async () => new Response("{}", { status: 404 })) as typeof fetch });
     expect(none).toEqual({ sent: [], diskCopy: "none" });
   });
 

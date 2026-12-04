@@ -2,12 +2,28 @@
 // without it a box runs no leadership gossip (its /api/leads stays
 // gossipActive:false with no leads) and no box-to-box access sync. The gym
 // deposits it, as the owner's phone does after a box registers; each box
-// restarts once it has the key.
+// restarts once it has the key. The CGK is hybrid-sealed to the box's X-Wing
+// receive key (pq-suites.md §23), verified under the box's STK binding first.
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { buildCgkDelivery, cgkDeliveryToCarrierHex, deriveCGK, signDeviceEndpointClaim } from "@flagship/protocol";
+import { buildCgkDelivery, cgkDeliveryToCarrierHex, deriveCGK, signDeviceEndpointClaim, verifyBoxKemBinding, verifyPqKeyBinding } from "@flagship/protocol";
 import { pods, type Account, type Box } from "./fleet.js";
 import { CONTROL, SERVICES, assert, postJson, short, sleep, tryHttp } from "./harness.js";
+
+/**
+ * The box's receive key from `.com`, verified as a phone does: the box-stk binding under the STK `/pods` names, then
+ * the receive key under that binding. Throws when either is missing or wrong (nothing is sealed to an unverified key).
+ */
+export async function verifiedBoxKem(serverDomain: string, stkHex: string): Promise<Uint8Array> {
+  const d = serverDomain.toLowerCase();
+  const get = async (path: string) => {
+    const r = await tryHttp(`https://${CONTROL}/api/server/${encodeURIComponent(d)}/${path}`, {}, 20_000);
+    assert(r.status === 200, `${path} ${d} ${r.status}: ${short(r.text)}`);
+    return r.json;
+  };
+  const stkBinding = verifyPqKeyBinding(await get("pq-key-binding"), { role: "box-stk", subjectId: d, ed25519PubHex: stkHex.toLowerCase(), now: Date.now() });
+  return verifyBoxKemBinding(await get("box-kem"), { serverDomain: d, stkBinding });
+}
 
 export async function depositCgk(A: Account, boxes: Box[]): Promise<void> {
   const list = await pods(A.username);
@@ -19,7 +35,7 @@ export async function depositCgk(A: Account, boxes: Box[]): Promise<void> {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: b.fqdn,
       cgk,
-      boxIdentityPub: Buffer.from(stkHex, "hex"),
+      boxKemPub: await verifiedBoxKem(b.fqdn, stkHex),
       irk: A.keys.irk,
       issuedAt: now,
     });

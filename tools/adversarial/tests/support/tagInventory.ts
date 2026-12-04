@@ -365,4 +365,13 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/voici-owner-comment/v1": "vectors: test-vectors/voici-comments ownerChecks (voiciCommentsVectors.test.ts)",
   "flagship/voici-comment-delete/v1": "vectors: test-vectors/voici-comments deleteChecks (voiciCommentsVectors.test.ts)",
   "flagship/voici-comment-follow/v1": "vectors: test-vectors/voici-comments follow (voiciCommentsVectors.test.ts, valid case only); .com handleVoiciCommentFollow checks it under the delegated browser key (bad-signature), exercised in control-plane voiciComments.test.ts follows",
+  // ---- live sync's write lease, the crown (docs/app-sync-and-failover.md §10; test-vectors/app-sync-crown)
+  "flagship/app-sync-crown/v2": "vectors: test-vectors/app-sync-crown (protocol appSyncCrown.test.ts: a changed holder or term, another CA, no chain, a crown from the future, a classical or v1 crown, malformed); CA hybrid only (verifyCaHybridArtifact under the strict profile), so no classical form to forge",
+  "flagship/app-sync-crown-request/v1": "vectors: a box's hybrid-only request (STK + ML-DSA-65, keyd sign.hybrid) over the crown hello's bytes; control-plane appSyncCrown.test.ts refuses a classical signature, a sibling hello's signature, a box without its binding, a forged, foreign-host, stale or unknown request",
+  "flagship/app-sync-hello/v1": "vectors: test-vectors/app-sync-crown hello bytes + test-vectors/app-sync; the box-to-box hello (keyd box purpose, boxPurposes.test.ts shape check; appSync/service.test.ts refuses a hello from a server not in the order); its crown form is only ever signed under app-sync-crown-request/v1",
+  // ---- the CA's own hybrid key (caKeyPq.ts; test-vectors/ca-key-pq)
+  "flagship/ca-key-pq/v1": "vectors: test-vectors/ca-key-pq (featureRightsDocument.test.ts: the holder's statement for the CA binding verifies, nothing verifies without a ca-track pin; featureRightsIssuer.test.ts needs the statement for exactly this CA key); hybrid only, signed by the ca-track holder under CA_LEASE_PQ_PIN",
+  // ---- configurable feature rights (docs/payments-privacy-and-rails.md; test-vectors/feature-rights)
+  "flagship/feature-rights/v1": "vectors: test-vectors/feature-rights accepted/refused/running/updates (featureRightsDocument.test.ts; box rightsCheck.test.ts: another box's copy or a changed one grants nothing, rollback refused); CA hybrid only (verifyCaHybridArtifact), no classical form",
+  "flagship/rights-policy/v1": "hash: the rights policy's digest domain (SHA-256 over the tag and canonical JSON; featureRights.test.ts pins the seed's digest, migration 0176); not signed itself, the signed feature-rights document names it",
 };

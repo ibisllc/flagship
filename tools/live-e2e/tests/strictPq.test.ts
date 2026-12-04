@@ -61,7 +61,7 @@ async function realAccount() {
 }
 
 describe("strict by default on .com (the strict-pq gym group's account half)", () => {
-  it("readiness, the default strict change hybrid by the admin root, classical refused, leaving strict", async () => {
+  it("readiness, the default strict change hybrid by the admin root, classical refused, no way back", async () => {
     const { f, username, irk, root, device } = await realAccount();
     const flow = strictPqFlow({ control: `https://${APEX}`, controlApex: APEX, username, irkSeed: irk.privateKey, adminRootSeed: root.privateKey, fetchImpl: f, readHeaders: () => accountReadHeadersVia(f, APEX, username, irk) });
     const scope = { kind: "device" as const, id: DEVICE_ID };
@@ -74,7 +74,7 @@ describe("strict by default on .com (the strict-pq gym group's account half)", (
     expect((await flow.state(scope)).evidence.recoveryChecked).toBe(true);
     expect(await flow.classicalRefused(scope, [])).toMatch(/^classical-only 403/);
     expect(await flow.goStrict(scope, [])).toMatch(/^strict at generation 1/);
-    expect(await flow.leaveStrict(scope, [])).toMatch(/^classical-only leave 403; the hybrid leave taken \(generation 2/);
+    expect(await flow.leaveStrict(scope, [])).toMatch(/^classical-only leave 403; the hybrid leave 403 compatibility-withdrawn \(still strict at generation 1\)$/);
     await expect(flow.goStrict(scope, [])).rejects.toThrow(/not eligible for the default/);
   });
 
