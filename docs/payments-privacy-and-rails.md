@@ -257,8 +257,15 @@ spending rules stay in `PAYMENTS_CONFIG` (§11 of the runbook keeps them apart f
 
 ### Client contract for the rights UI (0.5 runbook §11 B6; server side built 2026-12-04)
 
-What the iOS, Android and webapp job builds against. The server side is on `release/0.5`; nothing here is in a
-client yet. Every user-visible sentence goes through `i18n/<surface>/*.json` (owner rule); the codes are not strings.
+What the iOS, Android and webapp job builds against. The server side is on `release/0.5`; the clients were built
+2026-12-04 (webapp `lib/featureRights.js` + `lib/rightsText.js`, shell v305; iOS `FlagshipCore/FeatureRights.swift` +
+`FlagshipUI/Services/RightsText.swift`; Android `core/FeatureRights.kt` + `ui/screens/RightsText.kt`; parity rows
+`feature-rights-display`, `voucher-spend-op`, `rights-refusals`). As built: a client verifies under the CA key its own
+maintainer-chain check authorizes and the `caLeasePq.bindings` of `/api/maintainer-blessing`, with no audience (display);
+it keeps the newest verified document per subject (never an older one) and shows it until `expiresAt`; the price a device
+agreed to is kept on that device (a raise, served or refused `quote-changed`, waits for "Pay the new price"); an op is
+kept with the exact vouchers it names until `.com` answers, and an unanswered one goes again first at the next tick.
+Every user-visible sentence goes through `i18n/<surface>/*.json` (owner rule); the codes are not strings.
 
 **Routes**
 
@@ -298,9 +305,9 @@ included"), "Paid until {date}", "Kept until {date}", "Checking your plan…", "
 refusal sentences above, and "The price changed: {new}. Pay this instead?", and the reduction notice "On {date} your plan changes" with one line per
 right.
 
-**Parity.** Rows to add: `feature-rights-display`, `voucher-spend-op` (op + quote + auth), `rights-refusals`. The
-Swift, Kotlin and webapp readers of `feature-rights` and `ca-key-pq` vectors are allowlisted until then
-(`parity/allowlist.json`). Bump the web shell (next: v303 per the runbook) and sign it at release.
+**Parity.** Rows `feature-rights-display`, `voucher-spend-op` (op + quote + auth), `rights-refusals` (added
+2026-12-04); the Swift, Kotlin and webapp readers of the `feature-rights` and `ca-key-pq` vectors exist and their
+allowlist entries are gone. Web shell v305; sign it at release.
 
 Status: **design 2026-11-13; payments steps 1-3 built 2026-11-17** on
 `0.4/payments` (voucher core, phone-held wallet with trickle spending, Plan

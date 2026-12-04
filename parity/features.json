@@ -7414,6 +7414,168 @@
           ]
         }
       }
+    },
+    {
+      "id": "feature-rights-display",
+      "title": "Signed feature rights: the account's (and an org's) flagship/feature-rights/v1 document verified on the device under the maintainer chain's CA key and the ca-track holder's statement for the CA's hybrid key; Plan and the feature screens (live sync, cluster backup, custom domains, sharing, proxy, Vault, Business seats) show the limits, paid/kept dates, a pending reduction (on Plan and once as a notice) and \"can't check your plan\" or \"update the app\", never Free for an unknown state",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/FeatureRights.swift",
+              "public static func verify"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Services/RightsText.swift",
+              "public static func planLine"
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Screens/PlanScreen.swift",
+              "plan-rights-reduction"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/FeatureRights.kt",
+              "fun verify"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/RightsText.kt",
+              "fun PlanRightCaption"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/PlanScreen.kt",
+              "plan-rights-reduction"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/featureRights.js",
+              "export async function verifyFeatureRights"
+            ],
+            [
+              "apps/web/public/webapp/lib/rightsText.js",
+              "export function planRightCaption"
+            ],
+            [
+              "apps/web/public/webapp/views/plan.js",
+              "export async function refreshRightsAndNotice"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "voucher-spend-op",
+      "title": "Every paid spend (personal plan, overage, org seats, Vault blocks, account rename) names an op kept until .com answers, so a retry after a lost reply or a restart goes again under it; the plan spend sends the agreed quote and its cap, a conversion its read token, and a raised price waits for the owner (\"The price changed: … Pay this instead?\")",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/VoucherWalletEngine.swift",
+              "func spendOp"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/OrgPaymentsCom.swift",
+              "public enum SpendOps"
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/AccountNameChange.swift",
+              "flagship.rename.op."
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/payments/PaymentsCenter.kt",
+              "private fun spendOp"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/payments/OrgPaymentsCenter.kt",
+              "\"op\" to JsonPrimitive\\(op\\)"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/LiveNameChoiceOps.kt",
+              "renameOps"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/lib/plan.js",
+              "function spendOpFor"
+            ],
+            [
+              "apps/web/public/webapp/lib/plan.js",
+              "export function acceptPriceChange"
+            ],
+            [
+              "apps/web/public/webapp/lib/chooseName.js",
+              "op: rec.op"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "rights-refusals",
+      "title": "The rights and spend refusals in the owner's words: quote-changed, over-spending-cap, conversion-needs-account, op-mismatch / spend-busy, rights-policy-unavailable / rights-issuer-unavailable, org-plan-right, and .com's crown refusals a box passes on (sync-plan-limit, crown-issuer-unavailable)",
+      "ref": "ios",
+      "surfaces": {
+        "ios": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/Services/PaymentsCenter.swift",
+              "case \"conversion-needs-account\""
+            ],
+            [
+              "apps/mobile/ios/Sources/FlagshipUI/ViewModels/AppSyncViewModels.swift",
+              "comCrownUnavailable"
+            ]
+          ]
+        },
+        "android": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/ui/screens/PlanScreen.kt",
+              "\"conversion-needs-account\" ->"
+            ],
+            [
+              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/viewmodels/AppSyncViewModel.kt",
+              "COM_CROWN_UNAVAILABLE"
+            ]
+          ]
+        },
+        "web": {
+          "status": "present",
+          "anchors": [
+            [
+              "apps/web/public/webapp/views/plan.js",
+              "case \"conversion-needs-account\":"
+            ],
+            [
+              "apps/web/public/webapp/lib/appSync.js",
+              "SYNC_CROWN_UNAVAILABLE"
+            ]
+          ]
+        }
+      }
     }
   ]
 }
