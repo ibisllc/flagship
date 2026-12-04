@@ -19,6 +19,7 @@ export * from "./names.js";
 export * from "./accountRename.js";
 export * from "./relayHealth.js";
 export * from "./syncCrowns.js";
+export * from "./rightsPolicies.js";
 export * from "./boxProxyLane.js";
 export * from "./boxClaims.js";
 export * from "./orgs.js";

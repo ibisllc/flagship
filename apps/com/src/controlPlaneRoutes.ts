@@ -269,6 +269,9 @@ import {
   handleIssueNameGrant,
   handleVoucherExchange,
   handleVoucherSupplyReport,
+  handleRightsPolicyAdminRead,
+  handleRightsPolicyPublish,
+  handleRightsPolicyPublic,
   handleOrgPlanGet,
   handleOrgPlanAttestation,
   handleOrgWalletGet,
@@ -389,7 +392,7 @@ import {
   handleOrgVeto,
   voiciIndexKey,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -1092,6 +1095,8 @@ const ROUTE_RE = {
   VOUCHERS_REDEEM: /^\/api\/vouchers\/redeem$/,
   VOUCHERS_ISSUE_ADMIN: /^\/api\/admin\/vouchers\/issue$/,
   VOUCHERS_SUPPLY_ADMIN: /^\/api\/admin\/vouchers\/supply$/,
+  RIGHTS_POLICY_ADMIN: /^\/api\/admin\/rights-policy$/,
+  RIGHTS_POLICY_PUBLIC: /^\/api\/rights\/policy$/,
   VOUCHERS_TEST_ISSUE: /^\/api\/vouchers\/test-issue$/,
   VOUCHER_WALLET: /^\/api\/accounts\/([^/]+)\/voucher-wallet$/,
   VOUCHERS_PAID_ISSUE: /^\/api\/vouchers\/paid-issue$/,
@@ -4181,6 +4186,17 @@ export async function tryControlPlane(
         await readJson(request),
       ),
     );
+  }
+
+  // ── Feature rights policy (docs/payments-privacy-and-rails.md "configurable feature rights"; rightsPolicy.ts) ──
+  if (ROUTE_RE.RIGHTS_POLICY_ADMIN.test(path) && (method === "GET" || method === "POST")) {
+    const auth = authorizeAdmin({ expected: env.FLAGSHIP_ADMIN_SECRET, provided: request.headers.get("x-admin-secret") });
+    if (auth) return finishPlain(auth);
+    const rp = new D1RightsPolicyStorage(env.DB);
+    return finish(method === "GET" ? await handleRightsPolicyAdminRead(rp, Date.now()) : await handleRightsPolicyPublish(rp, await readJson(request), Date.now()));
+  }
+  if (method === "GET" && ROUTE_RE.RIGHTS_POLICY_PUBLIC.test(path)) {
+    return finish(await handleRightsPolicyPublic(new D1RightsPolicyStorage(env.DB), Date.now()));
   }
 
   // ── Flagship Vault (docs/plans-and-backup-offer.md §10.4; vaultRoutes.ts) ──

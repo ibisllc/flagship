@@ -146,6 +146,7 @@ export * from "./abuseNotice.js";
 export * from "./appListScope.js";
 export * from "./planAttestation.js";
 export * from "./paymentsConfig.js";
+export * from "./featureRights.js";
 export * from "./voucher.js";
 export * from "./voucherWallet.js";
 export * from "./voucherRails.js";
