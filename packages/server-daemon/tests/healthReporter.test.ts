@@ -4,7 +4,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { canonicalBoxHealthReport, ed, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { canonicalBoxHealthReport, ed, hybridSigKeygen, hybridVerify, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { signHealthWithBootKey } from "../src/healthBootSign.js";
 import {
   HEALTH_SCRIPT_PATH,
   HEALTH_TIMER_PATH,
@@ -111,6 +112,55 @@ describe("box health reporter", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("keyd down on a box with a boot key: the boot key signs hybrid (B-1, Q-B1-3)", () => {
+    async function run(node: string): Promise<Record<string, unknown> | null> {
+      const dir = mkdtempSync("/tmp/hb-");
+      try {
+        const stub = (name: string, body: string) => {
+          writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`);
+          chmodSync(join(dir, name), 0o755);
+        };
+        stub("node", node);
+        stub("openssl", "head -c 64 /dev/zero");
+        stub("systemctl", "echo 0");
+        stub("ss", "echo \"ESTAB 0 0 10.0.0.2:41000 1.2.3.4:8443\"");
+        stub("curl", `while [ $# -gt 0 ]; do [ "$1" = --data ] && printf '%s' "$2" > ${join(dir, "body")}; shift; done`);
+        writeFileSync(join(dir, "boot.js"), "");
+        writeFileSync(join(dir, "r.sh"), buildHealthReportScript({
+          ...ARGS, keyPath: "/boot/flagship-boot-key.pem", nodePath: join(dir, "node"), keydEntry: join(dir, "absent.js"),
+          keydSocket: join(dir, "absent.sock"), bootSignEntry: join(dir, "boot.js"),
+        }));
+        execFileSync("bash", [join(dir, "r.sh")], { env: { PATH: `${dir}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin` }, stdio: "ignore" });
+        return existsSync(join(dir, "body")) ? (JSON.parse(readFileSync(join(dir, "body"), "utf8")) as Record<string, unknown>) : null;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("sends the boot key's classical and hybrid signatures from the node signer", async () => {
+      const sig = "ab".repeat(64);
+      const hybrid = "cd".repeat(3373);
+      const body = await run(`[ "$3" = /boot/flagship-boot-key.pem ] && [ "$4" = /boot/flagship-boot-mldsa.key ] && printf '%s' '${JSON.stringify({ signature: sig, hybrid })}'`);
+      expect(body).toMatchObject({ signature: sig, pqSignature: { suite: "hybrid-ed25519-mldsa65/v1", signature: hybrid } });
+    });
+
+    it("uses openssl, classical only, when node cannot sign either", async () => {
+      expect(await run("exit 1")).toEqual({ report: expect.any(String), signature: "00".repeat(64) });
+    });
+
+    it("signHealthWithBootKey: both halves verify under the boot key's hybrid key", () => {
+      const bootSeed = new Uint8Array(32).fill(0x41);
+      const mldsa = "42".repeat(32);
+      const tagged = canonicalBoxHealthReport('{"v":1}');
+      const out = signHealthWithBootKey(tagged, bootSeed, mldsa);
+      expect(ed.verify(Buffer.from(out.signature, "hex"), tagged, ed.getPublicKey(bootSeed))).toBe(true);
+      const pk = hybridSigKeygen(bootSeed, Buffer.from(mldsa, "hex")).publicKey;
+      expect(() => hybridVerify(pk, TAG_BOX_HEALTH, tagged, Buffer.from(out.hybrid!, "hex"))).not.toThrow();
+      expect(signHealthWithBootKey(tagged, bootSeed, null).hybrid).toBeUndefined();
+      expect(() => signHealthWithBootKey(new TextEncoder().encode("x"), bootSeed, mldsa)).toThrow();
+    });
   });
 
   describe("strict servers: the timer asks keyd for a hybrid signature", () => {

@@ -18,7 +18,10 @@ import { HYBRID_SIG_LEN, TAG_BOX_HEALTH } from "@flagship/protocol";
  * It asks keyd first (`flagship-keyd sign-health`, keyd healthSign.ts): the STK signs, and keyd's ML-DSA half adds
  * a hybrid `pqSignature`, which a strict installation requires (`.com` refuses a classical-only report there). keyd
  * is its own unit, so a failing daemon does not stop it; when keyd cannot answer (not installed, down, or the
- * checkout's node_modules broken) the timer falls back to the boot key (or the STK PEM), classical only.
+ * checkout's node_modules broken) the timer falls back to the boot key: hybrid with the boot key's ML-DSA half
+ * (`healthBootSign.js`, which `.com` takes under the boot key's v3 material, 0.5 gate B-1 Q-B1-3), and only when node
+ * cannot run either, classical through openssl (refused where `.com` holds the installation strict: the report is lost, not
+ * downgraded). A box without a boot key signs with the STK PEM, classical only.
  */
 export const HEALTH_SCRIPT_PATH = "/usr/local/sbin/flagship-health-report.sh";
 export const HEALTH_SERVICE_PATH = "/etc/systemd/system/flagship-health.service";
@@ -42,6 +45,9 @@ export function healthKeyPath(exists: (p: string) => boolean = existsSync): stri
 export const HEALTH_NODE_PATH = "/usr/local/bin/node";
 export const HEALTH_KEYD_ENTRY = "/opt/flagship/packages/keyd/dist/main.js";
 export const HEALTH_KEYD_SOCKET = "/run/flagship-keyd/keyd.sock";
+/** The boot-key signer for the keyd-down fallback (healthBootSign.ts) and the boot key's ML-DSA seed (pq-suites §19.1). */
+export const HEALTH_BOOT_SIGN_ENTRY = "/opt/flagship/packages/server-daemon/dist/healthBootSign.js";
+export const BOOT_MLDSA_PATH = "/boot/flagship-boot-mldsa.key";
 
 export function buildHealthReportScript(args: {
   controlPlaneBaseUrl: string;
@@ -50,6 +56,8 @@ export function buildHealthReportScript(args: {
   nodePath?: string;
   keydEntry?: string;
   keydSocket?: string;
+  bootSignEntry?: string;
+  bootMldsaPath?: string;
   /** curl config naming the outbound proxy (docs/outbound-proxy.md), used when present. */
   proxyCurlrcPath?: string;
 }): string {
@@ -61,7 +69,10 @@ export function buildHealthReportScript(args: {
   const node = args.nodePath ?? HEALTH_NODE_PATH;
   const entry = args.keydEntry ?? HEALTH_KEYD_ENTRY;
   const socket = args.keydSocket ?? HEALTH_KEYD_SOCKET;
-  for (const p of [key, node, entry, socket]) if (!/^\/[A-Za-z0-9._\/-]+$/.test(p)) throw new Error("unsafe key path");
+  const bootEntry = args.bootSignEntry ?? HEALTH_BOOT_SIGN_ENTRY;
+  const bootMldsa = args.bootMldsaPath ?? BOOT_MLDSA_PATH;
+  const bootKey = key.endsWith("/flagship-boot-key.pem");
+  for (const p of [key, node, entry, socket, bootEntry, bootMldsa]) if (!/^\/[A-Za-z0-9._\/-]+$/.test(p)) throw new Error("unsafe key path");
   const curlrc = args.proxyCurlrcPath ?? "/var/flagship/outbound-proxy.curlrc";
   if (!/^\/[A-Za-z0-9._/-]+$/.test(curlrc)) throw new Error("unsafe proxy config path");
   return `#!/bin/bash
@@ -100,7 +111,18 @@ if [ -S ${socket} ] && [ -x ${node} ] && [ -f ${entry} ]; then
 fi
 if [ \${#sig} -ne 128 ]; then
   pq=""
-  sig=$(openssl pkeyutl -sign -inkey ${key} -rawin -in "$tmp" | xxd -p | tr -d '\\n')
+${bootKey ? `  if [ -x ${node} ] && [ -f ${bootEntry} ]; then
+    signed=$(timeout 20 ${node} ${bootEntry} "$tmp" ${key} ${bootMldsa} 2>/dev/null) || signed=""
+    sig=$(printf '%s' "$signed" | jq -r '.signature // empty' 2>/dev/null) || sig=""
+    pq=$(printf '%s' "$signed" | jq -r '.hybrid // empty' 2>/dev/null) || pq=""
+    case "$sig" in *[!0-9a-f]*) sig="" ;; esac
+    case "$pq" in *[!0-9a-f]*) pq="" ;; esac
+    [ \${#pq} -eq ${HYBRID_SIG_LEN * 2} ] || pq=""
+  fi
+` : ""}  if [ \${#sig} -ne 128 ]; then
+    pq=""
+    sig=$(openssl pkeyutl -sign -inkey ${key} -rawin -in "$tmp" | xxd -p | tr -d '\\n')
+  fi
 fi
 [ \${#sig} -eq 128 ] || exit 0
 if [ -n "$pq" ]; then

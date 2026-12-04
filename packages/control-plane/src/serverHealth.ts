@@ -1,4 +1,4 @@
-import { canonicalBoxHealthReport, ed, strictInForce, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { canonicalBoxHealthReport, ed, strictInForce, TAG_BOX_HEALTH, verifyBootPq, verifyPqKeyBinding, type VerifiedPqKeyBinding } from "@flagship/protocol";
 import type { AuthCodeStorage, DaemonStatusStorage, PqTrustStorage, ServerBootKeyStorage, ServerHealthStorage, ServerStorage } from "@flagship/storage";
 import { currentBootKeyBinding } from "./bootKeys.js";
 import { MIN_BOX_LEVEL, parseBoxLevel } from "./boxUpdateRequired.js";
@@ -88,9 +88,36 @@ export interface ServerHealthDeps {
   serverBootKeys?: ServerBootKeyStorage;
   /** The stored heartbeat: a box that reported `boxLevel` >= 3 signs tagged reports, so its untagged ones are refused. */
   daemonStatus?: Pick<DaemonStatusStorage, "get">;
-  /** The critical-signature gate's inputs (installation policy, the STK's hybrid binding). */
-  pqTrust?: Pick<PqTrustStorage, "forServer">;
+  /** The critical-signature gate's inputs (installation policy, the STK's hybrid binding) and, for a boot-key report,
+   *  the boot key's v3 material (its ML-DSA half, vouched for by the STK's hybrid key). */
+  pqTrust?: Pick<PqTrustStorage, "forServer"> & Partial<Pick<PqTrustStorage, "getBootHybrid" | "getBootPq">>;
   now?: () => number;
+}
+
+/**
+ * The boot key's hybrid binding for a boot-key health report (0.5 gate B-1, owner answer Q-B1-3): the v3 material
+ * `.com` stored for the current boot key, verified again under the stored box-stk binding of the current STK, and the
+ * boot key's own `boot-key` binding in it. Null when either is missing or no longer verifies (the report is then
+ * classical, and refused where the installation is strict).
+ */
+function bootKeyHybridBinding(
+  bootPqWire: unknown,
+  stkBindingRec: Parameters<typeof verifiedStoredStkBinding>[0],
+  domain: string,
+  stkHex: string,
+  bootHex: string,
+  now: number,
+): VerifiedPqKeyBinding | null {
+  if (!bootPqWire) return null;
+  const stkBinding = verifiedStoredStkBinding(stkBindingRec, domain, stkHex, now);
+  if (!stkBinding) return null;
+  try {
+    verifyBootPq(bootPqWire, { serverDomain: domain, bootPubHex: bootHex, stkBinding, now });
+    const w = bootPqWire as { bootBinding: unknown; bootMldsaPubHex: string };
+    return verifyPqKeyBinding(w.bootBinding, { role: "boot-key", subjectId: domain, ed25519PubHex: bootHex, mldsaPubHex: w.bootMldsaPubHex, now });
+  } catch {
+    return null;
+  }
 }
 
 /** Marks a stored report that arrived tagged: from then on the server's untagged reports are refused. */
@@ -142,7 +169,13 @@ export async function handlePostServerHealth(
   const stkHex = server.identityPubKeyHex.toLowerCase();
   // Read together (one D1 batch on the Worker).
   const [boot, pq, prev] = await Promise.all([
-    deps.serverBootKeys ? currentBootKeyBinding({ servers: deps.servers, serverBootKeys: deps.serverBootKeys }, domain) : Promise.resolve(null),
+    deps.serverBootKeys
+      ? currentBootKeyBinding({
+          servers: deps.servers,
+          serverBootKeys: deps.serverBootKeys,
+          ...(deps.pqTrust?.getBootHybrid && deps.pqTrust.getBootPq ? { pqTrust: deps.pqTrust as PqTrustStorage } : {}),
+        }, domain)
+      : Promise.resolve(null),
     deps.pqTrust ? deps.pqTrust.forServer(domain) : Promise.resolve(null),
     deps.serverHealth.get(domain),
   ]);
@@ -161,8 +194,10 @@ export async function handlePostServerHealth(
         classicalSignatureHex: body.signature,
         pqSignature: body.pqSignature,
         stkPubHex: signer,
-        // Only the STK has a hybrid binding; a boot-key report has none (so strict refuses it).
-        binding: signer === stkHex ? verifiedStoredStkBinding(pq!.stkBinding, domain, stkHex, now) : null,
+        // The STK's hybrid binding, or for a boot-key report the boot key's ML-DSA half the STK vouched for (v3).
+        binding: signer === stkHex
+          ? verifiedStoredStkBinding(pq!.stkBinding, domain, stkHex, now)
+          : bootKeyHybridBinding((boot?.wire as { pq?: unknown } | undefined)?.pq, pq!.stkBinding, domain, stkHex, signer, now),
         policy,
       });
       if (refused) return forbidden(`signature refused: ${refused}`);

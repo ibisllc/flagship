@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canonicalBoxHealthReport, canonicalPqKeyBinding, ed, hybridSigKeygen, hybridSign, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { bootKeyBindingToWire, canonicalBoxHealthReport, canonicalPqKeyBinding, ed, hybridSealKeygen, hybridSigKeygen, hybridSign, signBootKeyBinding, signBootKeyBindingV3, signPqKeyBinding, TAG_BOX_HEALTH } from "@flagship/protocol";
+import { handlePutBootKey } from "../src/bootKeys.js";
 import { InMemoryStorage } from "@flagship/storage";
 import { handleGetUserPods, handlePostServerHealth } from "../src/index.js";
 import { handlePutPqKeyBinding } from "../src/pqKeyBindings.js";
@@ -145,5 +146,37 @@ describe("tagged box health reports (B2 #2)", () => {
     const pqSignature = { suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(secret, TAG_BOX_HEALTH, canonicalBoxHealthReport(r))) };
     const res = await handlePostServerHealth(gated, DOMAIN, { report: r, signature: tagged(r), pqSignature });
     expect(res.status).toBe(200);
+  });
+
+  it("takes a strict installation's boot-key report signed hybrid with the boot key's ML-DSA half (keyd down, B-1 Q-B1-3)", async () => {
+    const { storage, deps } = await setup();
+    const pqSeed = new Uint8Array(32).fill(0x2b);
+    const secret = Uint8Array.from([...sk, ...pqSeed]);
+    const st = { role: "box-stk" as const, subjectId: DOMAIN, ed25519PubHex: hex(pub), mldsaPubHex: hex(hybridSigKeygen(sk, pqSeed).publicKey.subarray(32)), issuedAt: NOW - 60_000 };
+    const stkBinding = { v: 1 as const, ...st, signature: hex(hybridSign(secret, "flagship/pq-key-binding/v1", canonicalPqKeyBinding(st))) };
+    expect((await handlePutPqKeyBinding({ servers: storage.servers, pqTrust: storage.pqTrust, now: () => NOW }, DOMAIN, stkBinding)).status).toBe(200);
+    const bootSeed = new Uint8Array(32).fill(0x3c);
+    const boot = hybridSigKeygen(bootSeed, new Uint8Array(32).fill(0x3d));
+    const bootPubHex = hex(boot.publicKey.subarray(0, 32));
+    const b = { serverDomain: DOMAIN, bootPubHex, issuedAt: NOW - 30_000 };
+    const bootBinding = signPqKeyBinding({ role: "boot-key", subjectId: DOMAIN, ed25519PubHex: bootPubHex, mldsaPubHex: hex(boot.publicKey.subarray(32)), issuedAt: NOW - 30_000 }, (m) => hybridSign(boot.secretKey, "flagship/pq-key-binding/v1", m));
+    const statement = { serverDomain: DOMAIN, bootPubHex, bootMldsaPubHex: hex(boot.publicKey.subarray(32)), leaseKemPubHex: hex(hybridSealKeygen(new Uint8Array(32).fill(0x3e)).publicKey), custody: "software" as const, issuedAt: NOW - 30_000 };
+    const pq = { v: 1, ...statement, bootBinding, stkSignature: hex(signBootKeyBindingV3(statement, (m) => hybridSign(secret, "flagship/boot-key-binding/v3", m))) };
+    const put = await handlePutBootKey({ servers: storage.servers, serverBootKeys: storage.serverBootKeys, pqTrust: storage.pqTrust, now: () => NOW },
+      DOMAIN, { ...bootKeyBindingToWire(b, signBootKeyBinding(b, { privateKey: sk, publicKey: pub })), pq });
+    expect(put.status).toBe(200);
+    await storage.pqTrust.putPolicy({ scopeKind: "installation", scopeId: DOMAIN, profile: "strict", rollout: "enforced", generation: 1, headDigest: "00".repeat(32), enforcedEver: true, updatedAt: NOW });
+    const gated = { ...deps, serverBootKeys: storage.serverBootKeys, pqTrust: storage.pqTrust };
+    const r = report();
+    const t = canonicalBoxHealthReport(r);
+    const bootSig = hex(ed.sign(t, bootSeed));
+    // Classical only: refused (strict needs the hybrid half).
+    expect((await handlePostServerHealth(gated, DOMAIN, { report: r, signature: bootSig })).body).toMatchObject({ error: "signature refused: strict-requires-hybrid" });
+    // A hybrid half by another ML-DSA key: refused.
+    const other = Uint8Array.from([...bootSeed, ...new Uint8Array(32).fill(0x44)]);
+    const wrong = { suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(other, TAG_BOX_HEALTH, t)) };
+    expect((await handlePostServerHealth(gated, DOMAIN, { report: r, signature: bootSig, pqSignature: wrong })).status).toBe(403);
+    const pqSignature = { suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(boot.secretKey, TAG_BOX_HEALTH, t)) };
+    expect((await handlePostServerHealth(gated, DOMAIN, { report: r, signature: bootSig, pqSignature })).status).toBe(200);
   });
 });
