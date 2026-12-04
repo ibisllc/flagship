@@ -81,6 +81,7 @@ export interface ClusterSourceOptions {
   enabled: () => boolean;
   /** The plan as the box can prove it: the tier, or "unknown" with no in-date attestation. */
   plan: () => PlanTier | "unknown";
+  refreshPlan?: () => Promise<unknown>;
   /** This box and the account's other live servers, in server order; null while `.com` hasn't answered yet. */
   servers: () => string[] | null;
   newestBundle: () => Promise<SavedBundle | null>;
@@ -218,7 +219,11 @@ export function buildClusterSource(opts: ClusterSourceOptions) {
         await save();
         return (state = "off");
       }
-      const p = opts.plan();
+      let p = opts.plan();
+      if (p !== "hobby" && p !== "maker" && opts.refreshPlan) {
+        await opts.refreshPlan().catch(() => {});
+        p = opts.plan();
+      }
       if (p !== "unknown") s.lastTier = p;
       const tier = p === "unknown" ? s.lastTier : p;
       if (tier !== "hobby" && tier !== "maker") {

@@ -5151,6 +5151,7 @@ async function wireRuntimeSurfaces(deps: {
         const p = accountPlanRef.current;
         return !p || p.state() === "unknown" ? "unknown" : p.tier();
       },
+      refreshPlan: async () => { await accountPlanRef.current?.refreshSoon(60_000); },
       servers: () => clusterPeersRef.current?.allInOrder() ?? null,
       newestBundle: () => serverArchiveService.newestSavedBundle(),
       signAsBox: (m) => custodian.signAsBox(m),

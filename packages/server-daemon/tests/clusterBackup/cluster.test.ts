@@ -60,12 +60,13 @@ async function world(): Promise<World> {
   return { holders, live, t, notes };
 }
 
-function source(w: World, self: string, b: () => SavedBundle | null, opts: { enabled?: () => boolean; plan?: () => PlanTier | "unknown" } = {}) {
+function source(w: World, self: string, b: () => SavedBundle | null, opts: { enabled?: () => boolean; plan?: () => PlanTier | "unknown"; refreshPlan?: () => Promise<unknown> } = {}) {
   return buildClusterSource({
     statePath: join(dirs[0]!, `${self}-source.json`),
     self,
     enabled: opts.enabled ?? (() => true),
     plan: opts.plan ?? (() => "maker"),
+    refreshPlan: opts.refreshPlan,
     servers: () => servers.filter((s) => w.live.has(s)),
     newestBundle: async () => b(),
     signAsBox: (m) => ed.sign(m, keys.get(self)!.sk),
@@ -157,6 +158,16 @@ describe("cluster backup", () => {
     // Plan unknown keeps the last verified answer.
     tier = "unknown";
     expect(await s0.tick()).toBe("ok");
+  });
+
+  it("refreshes a stale Free plan before attempting a cluster backup", async () => {
+    const w = await world();
+    let tier: PlanTier = "free";
+    const s = source(w, servers[0]!, () => bundle(10), {
+      plan: () => tier,
+      refreshPlan: async () => { tier = "maker"; },
+    });
+    expect(await s.tick()).toBe("ok");
   });
 
   it("drops a copy whose source hasn't reached it for 90 days, and warns a source with no good copy", async () => {
