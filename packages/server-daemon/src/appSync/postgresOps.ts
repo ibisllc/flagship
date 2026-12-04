@@ -10,6 +10,8 @@ import { DEDICATED_ADMIN_USER, DEDICATED_PG_IMAGE, dedicatedContainer, dedicated
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 const SECRET = /^[A-Za-z0-9_-]{16,128}$/;
 const PGDATA = "/var/lib/postgresql/18/docker";
+const SYNC_CLONE_SCRIPT = "host=\"$1\"; port=\"$2\"; role=\"$3\"; slot=\"$4\"; export host port role slot; find /var/lib/postgresql/18 -mindepth 1 -maxdepth 1 -name 'pre-demote-*' -mtime +7 -exec rm -rf {} + && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && { su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast' || { rm -rf /var/lib/postgresql/18/pre-demote-* && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast'; }; } && rm -rf /var/lib/postgresql/18/docker && mv /var/lib/postgresql/18/docker.cloning /var/lib/postgresql/18/docker";
+const SYNC_DEMOTE_SCRIPT = "if [ -d /var/lib/postgresql/18/docker ]; then rm -rf \"/var/lib/postgresql/18/pre-demote-$1\" && mv /var/lib/postgresql/18/docker \"/var/lib/postgresql/18/pre-demote-$1\"; fi";
 
 function ident(v: string, what: string): string {
   if (!IDENT.test(v)) throw new Error(`app-sync: bad ${what}`);
@@ -165,25 +167,16 @@ export function createPgSyncOps(d: PgSyncDeps) {
      * `host:port`; the instance then starts as a standby of it (`-R` writes standby.signal and primary_conninfo).
      */
     async cloneFrom(key: string, pair: PairInfo, host: string, port: number): Promise<void> {
-      if (!/^[0-9a-fA-F.:]+$/.test(host) || !Number.isInteger(port)) throw new Error("app-sync: bad listener address");
-      if (!parsePairInfo(pair)) throw new Error("app-sync: bad pairing");
+      if (!/^[0-9a-fA-F.:]+$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("app-sync: bad listener address");
+      if (!parsePairInfo(pair) || !/^flagship_repl_[0-9a-f]{16}$/.test(pair.role) || pair.slot !== pair.role.replace("flagship_repl_", "flagship_slot_")) throw new Error("app-sync: bad pairing");
       const container = dedicatedContainer(key);
       await d.cmd.run("docker", ["stop", "-t", "30", container]).catch(() => {});
       // A demoted primary's data is kept aside for a week (pre-demote-<term>); it shares the volume, so a clone that runs
       // out of room drops those copies and tries once more rather than fail the standby.
-      const backup = `su postgres -s /bin/sh -c 'pg_basebackup -h ${host} -p ${port} -U ${pair.role} -D ${PGDATA}.cloning -R -X stream -S ${pair.slot} --checkpoint=fast'`;
-      const fresh = `rm -rf ${PGDATA}.cloning && mkdir -p ${PGDATA}.cloning && chown postgres:postgres ${PGDATA}.cloning`;
-      const script = [
-        "find /var/lib/postgresql/18 -mindepth 1 -maxdepth 1 -name 'pre-demote-*' -mtime +7 -exec rm -rf {} +",
-        fresh,
-        `{ ${backup} || { rm -rf /var/lib/postgresql/18/pre-demote-* && ${fresh} && ${backup}; }; }`,
-        `rm -rf ${PGDATA}`,
-        `mv ${PGDATA}.cloning ${PGDATA}`,
-      ].join(" && ");
       const env = { ...minimalEnv(), PGPASSWORD: pair.password };
       await d.cmd.run(
         "docker",
-        ["run", "--rm", "--network", d.network, "-e", "PGPASSWORD", "--mount", `type=volume,src=${dedicatedVolume(key)},dst=/var/lib/postgresql`, "--entrypoint", "sh", d.image ?? DEDICATED_PG_IMAGE, "-c", script],
+        ["run", "--rm", "--network", d.network, "-e", "PGPASSWORD", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--cap-add", "SETUID", "--cap-add", "SETGID", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=${dedicatedVolume(key)},dst=/var/lib/postgresql`, "--entrypoint", "sh", d.image ?? DEDICATED_PG_IMAGE, "-c", SYNC_CLONE_SCRIPT, "flagship-sync-clone", host, String(port), pair.role, pair.slot],
         { env, timeoutMs: 6 * 60 * 60_000 },
       );
       await d.cmd.run("docker", ["start", container]);
@@ -198,11 +191,10 @@ export function createPgSyncOps(d: PgSyncDeps) {
 
     /** Stop the instance and keep its data aside as `pre-demote-<term>` (swept after a week). */
     async demote(key: string, term: number): Promise<void> {
-      if (!Number.isSafeInteger(term)) throw new Error("app-sync: bad term");
+      if (!Number.isSafeInteger(term) || term < 0) throw new Error("app-sync: bad term");
       const container = dedicatedContainer(key);
       await d.cmd.run("docker", ["stop", "-t", "30", container]).catch(() => {});
-      const script = `if [ -d ${PGDATA} ]; then rm -rf /var/lib/postgresql/18/pre-demote-${term} && mv ${PGDATA} /var/lib/postgresql/18/pre-demote-${term}; fi`;
-      await d.cmd.run("docker", ["run", "--rm", "--network", "none", "--mount", `type=volume,src=${dedicatedVolume(key)},dst=/var/lib/postgresql`, "--entrypoint", "sh", d.image ?? DEDICATED_PG_IMAGE, "-c", script]);
+      await d.cmd.run("docker", ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--cap-add", "SETUID", "--cap-add", "SETGID", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=${dedicatedVolume(key)},dst=/var/lib/postgresql`, "--entrypoint", "sh", d.image ?? DEDICATED_PG_IMAGE, "-c", SYNC_DEMOTE_SCRIPT, "flagship-sync-demote", String(term)]);
     },
   };
 }

@@ -655,6 +655,31 @@ function isDedicatedPostgresRun(sub: string, run: ParsedRun): boolean {
   return mounts.size === 2 && seen.has("runtime") && seen.has("cap-drop") && seen.has("security-opt") && seen.has("memory") && seen.has("pids-limit");
 }
 
+const SYNC_CLONE_SCRIPT = "host=\"$1\"; port=\"$2\"; role=\"$3\"; slot=\"$4\"; export host port role slot; find /var/lib/postgresql/18 -mindepth 1 -maxdepth 1 -name 'pre-demote-*' -mtime +7 -exec rm -rf {} + && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && { su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast' || { rm -rf /var/lib/postgresql/18/pre-demote-* && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast'; }; } && rm -rf /var/lib/postgresql/18/docker && mv /var/lib/postgresql/18/docker.cloning /var/lib/postgresql/18/docker";
+const SYNC_DEMOTE_SCRIPT = "if [ -d /var/lib/postgresql/18/docker ]; then rm -rf \"/var/lib/postgresql/18/pre-demote-$1\" && mv /var/lib/postgresql/18/docker \"/var/lib/postgresql/18/pre-demote-$1\"; fi";
+
+function isSyncPgHelper(a: readonly string[]): boolean {
+  const clone = a[3] === "flagship-apps";
+  const prefix = ["run", "--rm", "--network", clone ? "flagship-apps" : "none",
+    ...(clone ? ["-e", "PGPASSWORD"] : []), "--cap-drop", "ALL",
+    "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+    "--cap-add", "SETUID", "--cap-add", "SETGID", "--security-opt", "no-new-privileges", "--mount"];
+  if (!prefix.every((value, i) => a[i] === value)) return false;
+  const i = prefix.length;
+  if (!/^type=volume,src=flagship-pgdata-[0-9a-f]{24},dst=\/var\/lib\/postgresql$/.test(a[i] ?? "")) return false;
+  if (a[i + 1] !== "--entrypoint" || a[i + 2] !== "sh" || a[i + 3] !== DEDICATED_PG_IMAGE || a[i + 4] !== "-c") return false;
+  if (clone) {
+    const role = a[i + 9] ?? "";
+    const port = a[i + 8] ?? "";
+    return a.length === i + 11 && a[i + 5] === SYNC_CLONE_SCRIPT && a[i + 6] === "flagship-sync-clone" &&
+      /^[0-9a-fA-F.:]+$/.test(a[i + 7] ?? "") && /^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535 &&
+      /^flagship_repl_[0-9a-f]{16}$/.test(role) && a[i + 10] === role.replace("flagship_repl_", "flagship_slot_");
+  }
+  const term = a[i + 7] ?? "";
+  return a.length === i + 8 && a[i + 5] === SYNC_DEMOTE_SCRIPT && a[i + 6] === "flagship-sync-demote" &&
+    /^(0|[1-9][0-9]*)$/.test(term) && Number.isSafeInteger(Number(term));
+}
+
 /** Every rule that keeps a container from being the host. Throws on the first violation. */
 export function validateDockerArgs(a: readonly string[], gpu: GpuClaimReader = NO_GPU_CLAIMS): void {
   for (let i = 0; i < a.length; i++) {
@@ -666,6 +691,7 @@ export function validateDockerArgs(a: readonly string[], gpu: GpuClaimReader = N
     }
   }
   if (a[0] === "run" || a[0] === "create") {
+    if (isSyncPgHelper(a)) return;
     const run = parseRunArgv(a);
     // The files helper's flags are checked one by one in isFilesHelperRun; it alone runs as uid 0 under runc.
     if (isFilesHelperRun(a) || isDedicatedPostgresRun(a[0], run)) return;

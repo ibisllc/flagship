@@ -4,7 +4,7 @@
  * broker against the same file, and the live check runs the Rust binary on it). Every case the
  * privd tests use, the hostile ones, and each docker case again under Podman.
  */
-import { FILES_HELPER_IMAGE, FOLDER_FINGERPRINT_SCRIPT, type GpuRunClaim } from "../src/policy.js";
+import { DEDICATED_PG_IMAGE, FILES_HELPER_IMAGE, FOLDER_FINGERPRINT_SCRIPT, type GpuRunClaim } from "../src/policy.js";
 
 export interface CorpusCase {
   name: string;
@@ -556,6 +556,24 @@ docker(...syncHbaBase, "host replication postgres all scram-sha-256");
 docker(...syncHbaBase, "host replication flagship_repl_0123456789abcdef all scram-sha-256; id");
 docker(...syncHbaBase.map((x) => x.replace("sed -i", "sed -i; id")));
 docker(...syncHbaBase.map((x) => x.replace("flagship-pgd-", "other-")));
+
+
+const syncCloneScript = "host=\"$1\"; port=\"$2\"; role=\"$3\"; slot=\"$4\"; export host port role slot; find /var/lib/postgresql/18 -mindepth 1 -maxdepth 1 -name 'pre-demote-*' -mtime +7 -exec rm -rf {} + && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && { su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast' || { rm -rf /var/lib/postgresql/18/pre-demote-* && rm -rf /var/lib/postgresql/18/docker.cloning && mkdir -p /var/lib/postgresql/18/docker.cloning && chown postgres:postgres /var/lib/postgresql/18/docker.cloning && su postgres -s /bin/sh -c 'pg_basebackup -h \"$host\" -p \"$port\" -U \"$role\" -D /var/lib/postgresql/18/docker.cloning -R -X stream -S \"$slot\" --checkpoint=fast'; }; } && rm -rf /var/lib/postgresql/18/docker && mv /var/lib/postgresql/18/docker.cloning /var/lib/postgresql/18/docker";
+const syncDemoteScript = "if [ -d /var/lib/postgresql/18/docker ]; then rm -rf \"/var/lib/postgresql/18/pre-demote-$1\" && mv /var/lib/postgresql/18/docker \"/var/lib/postgresql/18/pre-demote-$1\"; fi";
+const syncHelperFlags = ["--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--cap-add", "SETUID", "--cap-add", "SETGID", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=flagship-pgdata-${"a".repeat(24)},dst=/var/lib/postgresql`, "--entrypoint", "sh", DEDICATED_PG_IMAGE, "-c"];
+const syncClone = ["run", "--rm", "--network", "flagship-apps", "-e", "PGPASSWORD", ...syncHelperFlags, syncCloneScript, "flagship-sync-clone", "127.0.0.1", "40000", "flagship_repl_0123456789abcdef", "flagship_slot_0123456789abcdef"];
+const syncDemote = ["run", "--rm", "--network", "none", ...syncHelperFlags, syncDemoteScript, "flagship-sync-demote", "7"];
+docker(...syncClone);
+docker(...syncDemote);
+docker(...syncClone.map((x) => x.replace("type=volume", "type=bind")));
+docker(...syncClone.map((x) => x === "127.0.0.1" ? "127.0.0.1;id" : x));
+docker(...syncClone.map((x) => x === "40000" ? "65536" : x));
+docker(...syncClone.map((x) => x === "flagship_slot_0123456789abcdef" ? "flagship_slot_ffffffffffffffff" : x));
+docker(...syncClone.map((x) => x === "flagship-apps" ? "host" : x));
+docker(...syncClone.map((x) => x === "CHOWN" ? "SYS_ADMIN" : x));
+docker(...syncClone.map((x) => x === syncCloneScript ? syncCloneScript + "; id" : x));
+docker(...syncDemote.map((x) => x === "7" ? "7;id" : x));
+docker(...syncDemote.map((x) => x === "7" ? "9007199254740992" : x));
 
 /** Every docker and docker.file case again, under Podman. */
 export const CORPUS: CorpusCase[] = [

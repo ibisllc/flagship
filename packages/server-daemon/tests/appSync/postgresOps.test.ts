@@ -23,6 +23,31 @@ describe("app sync SQL builders", () => {
     expect(() => dockerExec({ argv: shell.map((arg) => arg.replace("sed -i", "sed -i; id")) })).toThrow();
   });
 
+  it("allows only the fixed clone and demotion helpers through the broker", async () => {
+    const commands: string[][] = [];
+    const ops = createPgSyncOps({
+      network: "flagship-apps",
+      cmd: { run: async (_program, args) => { dockerExec({ argv: args }); commands.push(args); } },
+    });
+    const pair = {
+      role: "flagship_repl_0123456789abcdef",
+      slot: "flagship_slot_0123456789abcdef",
+      password: pw,
+      adminPassword: pw,
+      stores: { main: { db: "db_x", role: "role_x" } },
+    };
+    await ops.cloneFrom("a".repeat(24), pair, "127.0.0.1", 40000);
+    await ops.demote("a".repeat(24), 7);
+    const clone = commands.find((args) => args.includes("flagship-sync-clone"))!;
+    const demote = commands.find((args) => args.includes("flagship-sync-demote"))!;
+    expect(clone).toBeDefined();
+    expect(demote).toBeDefined();
+    expect(() => dockerExec({ argv: clone.map((arg) => arg.replace("type=volume", "type=bind")) })).toThrow();
+    expect(() => dockerExec({ argv: clone.map((arg) => arg === "127.0.0.1" ? "127.0.0.1;id" : arg) })).toThrow();
+    expect(() => dockerExec({ argv: clone.map((arg) => arg === "flagship_slot_0123456789abcdef" ? "flagship_slot_ffffffffffffffff" : arg) })).toThrow();
+    expect(() => dockerExec({ argv: demote.map((arg) => arg === "7" ? "7;id" : arg) })).toThrow();
+  });
+
   it("builds a standby's grant", () => {
     const sql = standbyGrantSql({ role: "flagship_repl_ab", slot: "flagship_slot_ab", password: pw }).join("\n");
     expect(sql).toContain(`ALTER ROLE "flagship_repl_ab" WITH REPLICATION LOGIN PASSWORD '${pw}'`);
