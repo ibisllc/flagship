@@ -69,7 +69,7 @@ object PqIdentityUpgrade {
         val user = a.username.lowercase()
         val out = ArrayList<PqIdentityBinder.Identity>(3)
         val irk = KeystoreIrkAccess().resolve(FSStrings.get(R.string.protect_your_account_keys))
-        out += PqIdentityBinder.Identity("account-irk", user, irk.pubHex) { m -> irk.signer.sign(m) }
+        out += PqIdentityBinder.Identity("account-irk", user, irk.pubHex, irkSeed = irk.seed) { m -> irk.signer.sign(m) }
         val rootSeed = Keystore.adminRootSeed()
         if (rootSeed != null && rootSeed.size == 32) {
             val root = Ed25519Sign(rootSeed)

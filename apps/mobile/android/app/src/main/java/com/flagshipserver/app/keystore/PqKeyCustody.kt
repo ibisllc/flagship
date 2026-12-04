@@ -20,8 +20,8 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Post-quantum identity keys on this phone (architecture v2 milestone 2; owner decision
  * 2026-10-23). Android's Keystore has no ML-DSA (checked on the android-36 SDK), so each
- * identity's ML-DSA-65 key is a software key: a 32-byte seed from the OS RNG, never derived from
- * the UMK or any other key, wrapped by an AES-256-GCM Android Keystore key (StrongBox when the
+ * identity's ML-DSA-65 key is a software key: a 32-byte seed from the OS RNG (except the account key's, derived
+ * from the IRK's own seed so every device of the account holds it, pq-suites.md §25), wrapped by an AES-256-GCM Android Keystore key (StrongBox when the
  * phone has one) that releases only after biometric-or-credential authentication. The seed is
  * unwrapped for one signature and wiped. It is never exported, escrowed, put in a pairing bundle
  * or in a recovery record: a lost phone loses its PQ keys, and a new key is bound only through
@@ -190,6 +190,31 @@ class PqKeyStore(
         )
         persistence.save(key(role, subjectId), json.encodeToString(Entry.serializer(), e))
         return e
+    }
+
+    /**
+     * The account key's entry under its derived ML-DSA half (pq-suites.md §25, Q-B1-1 (c)): the seed comes from the
+     * IRK's own seed, so every device holding the IRK holds the same key. A random key from before 0.5 stays only while
+     * `.com` holds it (BOUND); an unsent one is replaced by the derived key; a record of the derived key bound by
+     * another device gets its seed. Null when another device's (pre-0.5, random) key is bound for this IRK: a
+     * signature under the derived key would be refused until the account's next IRK is bound.
+     */
+    @Synchronized
+    fun adoptAccountIrk(subjectId: String, ed25519PubHex: String, irkSeed: ByteArray, now: Long): Entry? {
+        val ed = ed25519PubHex.lowercase()
+        val ml = com.flagshipserver.app.core.pq.AccountIrkPq.mldsaSeed(irkSeed)
+        try {
+            val pub = PqHex.encode(PqHybrid.mldsa65PublicKey(ml))
+            val e = entry("account-irk", subjectId)?.takeIf { it.ed25519PubHex == ed }
+            if (e != null && e.mldsaPubHex == pub && e.wrappedSeedHex.isNotEmpty()) return e
+            if (e != null && e.mldsaPubHex != pub && e.bindingState != BindingState.UNSENT) return e.takeIf { it.wrappedSeedHex.isNotEmpty() }
+            val state = if (e != null && e.mldsaPubHex == pub && e.bindingState == BindingState.BOUND_ELSEWHERE) BindingState.BOUND else BindingState.UNSENT
+            val fresh = importSeed("account-irk", subjectId, ed, ml, now).copy(state = state.name)
+            persistence.save(key("account-irk", subjectId), json.encodeToString(Entry.serializer(), fresh))
+            return fresh
+        } finally {
+            ml.fill(0)
+        }
     }
 
     @Synchronized

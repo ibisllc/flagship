@@ -66,7 +66,9 @@ object QuantumSafetyService {
      */
     fun ownerPqSigner(username: String, irk: com.flagshipserver.app.core.IrkMaterial): com.flagshipserver.app.core.SecretRequestCoordinator.OwnerPqSigner? {
         val keys = pqKeys ?: return null
-        val entry = keys.entry("account-irk", username.lowercase()) ?: return null
+        // The derived half (§25), or a pre-0.5 key this phone bound; null when another device's old key is bound.
+        val entry = runCatching { keys.adoptAccountIrk(username.lowercase(), irk.pubHex, irk.seed, System.currentTimeMillis()) }.getOrNull()
+            ?: return null
         if (entry.ed25519PubHex != irk.pubHex.lowercase()) return null
         val pub = PqHex.decode(entry.ed25519PubHex + entry.mldsaPubHex) ?: return null
         return com.flagshipserver.app.core.SecretRequestCoordinator.OwnerPqSigner(pub) { purpose, payload ->

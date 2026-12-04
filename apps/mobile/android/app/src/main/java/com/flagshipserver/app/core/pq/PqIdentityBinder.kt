@@ -117,6 +117,8 @@ class PqIdentityBinder(
         val role: String,
         val subjectId: String,
         val ed25519PubHex: String,
+        /** The account key's Ed25519 seed (role `account-irk` only): its ML-DSA half is derived from it (§25). */
+        val irkSeed: ByteArray? = null,
         val edSign: (ByteArray) -> ByteArray,
     )
 
@@ -124,6 +126,12 @@ class PqIdentityBinder(
 
     suspend fun bindAll(username: String, identities: List<Identity>): Map<String, Outcome> {
         val user = username.lowercase()
+        // The account key's derived half (§25): put its entry in place first, so a key another device bound under
+        // the same derivation is recognised as ours and an unsent random key from before 0.5 is replaced.
+        for (id in identities) {
+            val seed = id.irkSeed ?: continue
+            if (id.role == "account-irk") runCatching { store.adoptAccountIrk(id.subjectId, id.ed25519PubHex, seed, now()) }
+        }
         val todo = identities.filter { id ->
             val e = store.entry(id.role, id.subjectId)
             !(e != null && e.ed25519PubHex == id.ed25519PubHex.lowercase() && e.bindingState != PqKeyStore.BindingState.UNSENT)
@@ -161,7 +169,9 @@ class PqIdentityBinder(
             }
         }
         val entry = try {
-            store.getOrCreate(id.role, id.subjectId, ed, now())
+            // The account key's derived entry is put in place by bindAll; never a random key in its stead.
+            if (id.irkSeed != null) mine?.takeIf { it.wrappedSeedHex.isNotEmpty() } ?: return Outcome.DEFERRED
+            else store.getOrCreate(id.role, id.subjectId, ed, now())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

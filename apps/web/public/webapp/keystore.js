@@ -473,6 +473,22 @@ export async function deriveIrkWithHkdf(umkSeed, salt, info) {
   return { privateKey, publicKey: await jwkPubFromSeed(seed) };
 }
 
+/** The raw 32-byte Ed25519 seed of the IRK at `version` (default: the current one, in its scheme). Only for the
+ *  account key's derived ML-DSA half (lib/accountIrkPq.js, pq-suites.md §25); the caller wipes it. */
+export async function irkSeedVersioned(umkSeed, version = currentIrkVersion()) {
+  if (!Number.isInteger(version) || version < 1) throw new Error("irk version must be a positive integer");
+  const scheme = version === currentIrkVersion() ? currentIrkScheme() : OWN_IRK_SCHEME;
+  const s = IRK_SCHEMES[scheme];
+  const fill = (t) => t.split("{n}").join(String(version));
+  const baseKey = await crypto.subtle.importKey("raw", umkSeed, "HKDF", false, ["deriveBits"]);
+  const enc = new TextEncoder();
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode(fill(s.salt)), info: enc.encode(fill(s.info)) },
+    baseKey,
+    256,
+  ));
+}
+
 /** Derive the IRK at a specific rotation version. v1 == {@link
  *  deriveIrkFromSeed} (the registered key). A takeover rotates to the
  *  next version so the NEW device key signs the re-pair while the OLD

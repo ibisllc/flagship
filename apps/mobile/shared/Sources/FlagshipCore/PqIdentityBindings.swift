@@ -7,10 +7,12 @@ import FlagshipAPI
 /// bindings on `.com` (docs/architecture-v2/pq-suites.md §9).
 ///
 /// Each identity's ML-DSA key is made on the device that holds the identity, fresh from the OS
-/// RNG, and never leaves it: never derived from the UMK, exported, escrowed, or put in a pairing
-/// bundle or recovery record. `.com` keeps the first ML-DSA key per Ed25519 key, so the IRK and
-/// admin root are bound by whichever device holds them first; other devices act under strict
-/// through their own `device` binding. A recovery that restores a root classically therefore
+/// RNG, and never leaves it: never exported, escrowed, or put in a pairing bundle or recovery
+/// record. The one exception is the account key (IRK): its ML-DSA seed is derived from the IRK's
+/// own seed (pq-suites.md §25, `AccountIrkPq`), so every device that holds the account root signs
+/// as the account key. `.com` keeps the first ML-DSA key per Ed25519 key, so the admin root is
+/// bound by whichever device holds it first; other devices act under strict through their own
+/// `device` binding. A recovery that restores a root classically therefore
 /// cannot rebind it (409), and a rotated IRK is only accepted once the re-pair's wait/veto has
 /// completed (until then `.com` refuses it and this device retries at a later unlock).
 
@@ -38,6 +40,10 @@ public struct PqIdentity: Sendable {
         self.role = role; self.subjectId = subjectId.lowercased(); self.edKey = edKey
     }
     public var edPubHex: String { PqBin.hex(PqBytes(edKey.publicKey.rawRepresentation)) }
+    /// For the account key: the ML-DSA public key derived from its seed (pq-suites.md §25); nil for other roles.
+    public var derivedAccountIrkMldsaPubHex: String? {
+        role == .accountIrk ? try? AccountIrkPq.mldsaPubHex(irkSeed: PqBytes(edKey.rawRepresentation)) : nil
+    }
 }
 
 /// A PQ key the store holds for one identity.
@@ -323,6 +329,12 @@ public actor PqIdentityBinder {
     public func run(username: String, identities: [PqIdentity], remote: PqAccountBindings? = nil) async -> [PqBindingRole: PqBindingStatus] {
         var out: [PqBindingRole: PqBindingStatus] = [:]
         for id in identities {
+            // The account key's derived half (§25): another device may have bound the same key, so a "bound elsewhere"
+            // seen before is checked again against what `.com` serves.
+            if id.role == .accountIrk, store.status(for: id) == .boundElsewhere, let other = Self.remoteWire(remote, for: id),
+               other.ed25519PubHex == id.edPubHex, other.mldsaPubHex == id.derivedAccountIrkMldsaPubHex {
+                store.setStatus(.pending, for: id)
+            }
             if let s = store.status(for: id), s != .pending { out[id.role] = s; continue }
             if let other = Self.remoteWire(remote, for: id), other.ed25519PubHex == id.edPubHex {
                 if let held = await store.key(for: id), held.mldsaPubHex == other.mldsaPubHex {
@@ -390,7 +402,8 @@ public final class InMemoryPqIdentityKeyStore: PqIdentityKeyStore, @unchecked Se
     private func keySync(_ identity: PqIdentity) -> PqHeldKey? {
         lock.lock(); defer { lock.unlock() }
         guard available else { return nil }
-        let seed = seeds[k(identity)] ?? PqHybrid.randomSeed()
+        let derived = identity.role == .accountIrk ? try? AccountIrkPq.mldsaSeed(irkSeed: PqBytes(identity.edKey.rawRepresentation)) : nil
+        let seed = seeds[k(identity)] ?? derived ?? PqHybrid.randomSeed()
         seeds[k(identity)] = seed
         guard let pub = try? PqHybrid.mldsa65PublicKey(seed: seed) else { return nil }
         return PqHeldKey(mldsaPubHex: PqBin.hex(pub), custody: .hardwareWrapped) { m, ctx in

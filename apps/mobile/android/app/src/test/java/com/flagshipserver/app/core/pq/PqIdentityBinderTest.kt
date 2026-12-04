@@ -112,6 +112,41 @@ class PqIdentityBinderTest {
         assertEquals(PqKeyStore.BindingState.BOUND_ELSEWHERE, other.entry("account-irk", "alice")!!.bindingState)
     }
 
+    private fun derivedIrk() = PqIdentityBinder.Identity("account-irk", "alice", edPub, irkSeed = edSeed) { m -> PqHybrid.ed25519Sign(edSeed, m) }
+
+    @Test
+    fun theDerivedAccountKeyIsTheSameOnEveryDevice() = runBlocking {
+        // pq-suites.md §25: the second device recognises the first device's binding as its own key and can sign.
+        val client = FakeClient()
+        val first = PqKeyStore(MemPersistence(), FakeWrapper(), profile = { "a" })
+        assertEquals(PqIdentityBinder.Outcome.BOUND, PqIdentityBinder(first, client) { clock }.bindAll("alice", listOf(derivedIrk()))["account-irk"])
+        assertEquals(AccountIrkPq.mldsaPubHex(edSeed), client.stored["account-irk|alice"]!!.mldsaPubHex)
+        val second = PqKeyStore(MemPersistence(), FakeWrapper(), profile = { "a" })
+        assertEquals(PqIdentityBinder.Outcome.BOUND, PqIdentityBinder(second, client) { clock + 1 }.bindAll("alice", listOf(derivedIrk()))["account-irk"])
+        val e = second.entry("account-irk", "alice")!!
+        assertEquals(PqKeyStore.BindingState.BOUND, e.bindingState)
+        assertEquals(AccountIrkPq.mldsaPubHex(edSeed), e.mldsaPubHex)
+        assertEquals(1, client.puts)
+    }
+
+    @Test
+    fun aPreZeroFiveRandomKeyBoundElsewhereIsNeverSignedWithTheDerivedOne() = runBlocking {
+        val client = FakeClient()
+        PqIdentityBinder(PqKeyStore(MemPersistence(), FakeWrapper(), profile = { "a" }), client) { clock }.bindAll("alice", listOf(irk()))
+        val other = PqKeyStore(MemPersistence(), FakeWrapper(), profile = { "a" })
+        assertEquals(PqIdentityBinder.Outcome.BOUND_ELSEWHERE, PqIdentityBinder(other, client) { clock + 1 }.bindAll("alice", listOf(derivedIrk()))["account-irk"])
+        assertEquals(null, other.adoptAccountIrk("alice", edPub, edSeed, clock + 2))
+    }
+
+    @Test
+    fun anUnsentRandomKeyIsReplacedByTheDerivedOne() = runBlocking {
+        val store = PqKeyStore(MemPersistence(), FakeWrapper(), profile = { "a" })
+        store.getOrCreate("account-irk", "alice", edPub, clock)
+        val client = FakeClient()
+        assertEquals(PqIdentityBinder.Outcome.BOUND, PqIdentityBinder(store, client) { clock }.bindAll("alice", listOf(derivedIrk()))["account-irk"])
+        assertEquals(AccountIrkPq.mldsaPubHex(edSeed), client.stored["account-irk|alice"]!!.mldsaPubHex)
+    }
+
     @Test
     fun aLostRaceIsRecordedNotRetried() = runBlocking {
         val client = FakeClient()

@@ -234,7 +234,10 @@ class RotateAccountKeyViewModel(
                     hybrid = keys.adminHybrid(username, rootSeed, rootPub),
                 )
             }
-            val irkMl = if (authority.hybrid != null) ByteArray(32).also(rng::nextBytes) else null
+            // The new IRK's ML-DSA half is derived from its seed (pq-suites.md §25), so every kept device holds it.
+            val irkMl = if (authority.hybrid != null) {
+                com.flagshipserver.app.core.pq.AccountIrkPq.mldsaSeed(AccountKeyRotation.irkSeed(newUmk, AccountKeyRotation.IrkScheme.ANDROID))
+            } else null
             val built = AccountKeyRotationFlow.build(AccountKeyRotationFlow.Inputs(
                 username = username, fromEpoch = keys.epoch(), oldIrkPubHex = requireNotNull(keys.irkPubHex()),
                 oldUmk = oldUmk, newUmk = newUmk, scheme = AccountKeyRotation.IrkScheme.ANDROID, plan = p, authority = authority,

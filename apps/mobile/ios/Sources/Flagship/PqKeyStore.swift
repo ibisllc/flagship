@@ -6,7 +6,8 @@ import FlagshipCore
 import FlagshipAPI
 
 /// The iPhone's ML-DSA-65 keys for its identities (architecture v2; docs/architecture-v2/
-/// pq-suites.md §9). Each key is made here, fresh from the OS RNG, and never leaves the device.
+/// pq-suites.md §9). Each key is made here, fresh from the OS RNG, and never leaves the device, except the
+/// account key's (IRK's), which is derived from the IRK's own seed (§25) so every device of the account holds it.
 ///
 /// - The `device` role on iOS 26+ (a Secure Enclave and an app-lock context at hand) gets a
 ///   `SecureEnclave.MLDSA65` key: non-exportable, used only with the context the user
@@ -72,6 +73,7 @@ public final class PqKeyStore: PqIdentityKeyStore, @unchecked Sendable {
     public func key(for id: PqIdentity) async -> PqHeldKey? { keySync(id) }
 
     private func keySync(_ id: PqIdentity) -> PqHeldKey? {
+        if id.role == .accountIrk { return accountIrkRecord(id).flatMap { held($0, id) } }
         if let r = load(id) { return held(r, id) }
         let ctx = Keystore.sessionAuthContext
         if id.role == .device, let ctx, let r = makeEnclaveKey(id, ctx) {
@@ -88,6 +90,29 @@ public final class PqKeyStore: PqIdentityKeyStore, @unchecked Sendable {
         save(r, id)
         remember(seed, id)
         return held(r, id)
+    }
+
+    /// The account key's ML-DSA half is derived from the IRK's seed (pq-suites.md §25, Q-B1-1 (c)), so every device
+    /// that holds the IRK holds the same key. A random key from before 0.5 is kept only while `.com` holds it (bound);
+    /// an unbound one is replaced by the derived key. When another device's key is bound for this IRK (a pre-0.5
+    /// random key) nothing is returned: a signature under the derived key would be refused, until the account's next
+    /// IRK (an account-key change) is bound to its derived key.
+    private func accountIrkRecord(_ id: PqIdentity) -> Record? {
+        let existing = load(id)
+        guard let ml = try? AccountIrkPq.mldsaSeed(irkSeed: [UInt8](id.edKey.rawRepresentation)),
+              let pub = try? PqHybrid.mldsa65PublicKey(seed: ml) else { return existing }
+        let pubHex = HexUtil.encode(Data(pub))
+        if let r = existing, r.mldsaPubHex == pubHex || r.status == .bound { return r }
+        if existing == nil, status(for: id) == .boundElsewhere { return nil }
+        let seed = Data(ml)
+        guard let sealed = try? Keystore.pqSealSeed(seed, aad: aad(id)) else { return nil }
+        let r = Record(role: id.role.rawValue, subjectId: id.subjectId, ed25519PubHex: id.edPubHex,
+                       mldsaPubHex: pubHex, custody: .hardwareWrapped, sealedSeed: sealed.sealed,
+                       ephemeralPub: sealed.ephemeralPub, enclaveKey: nil, status: .pending,
+                       createdAt: Int64(Date().timeIntervalSince1970 * 1000))
+        save(r, id)
+        remember(seed, id)
+        return r
     }
 
     private func makeEnclaveKey(_ id: PqIdentity, _ ctx: LAContext) -> Record? {
