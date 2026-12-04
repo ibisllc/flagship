@@ -1198,6 +1198,8 @@ keep `key.irk` a classical source.
 
 ## 21. Strict by default (0.5)
 
+**Release decision updated 2026-12-03.** This section describes the earlier implementation. Follow the [mandatory PQ release gate](../runbooks/0.5-RESUME.md#13-post-quantum-release-gate) for 0.5. Its per-operation evidence requirement supersedes the blanket exceptions and opt-out below.
+
 Owner decision 2026-11-27: every server runs strict, with two labelled classical exceptions the owner can avoid:
 browsers (the webapp and Remote) and AI providers (Flagship Inference and the owner's own keys). DRAFT like the
 rest of this file; "quantum-safe" is a product term until the external review (Q01).

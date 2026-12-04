@@ -358,6 +358,7 @@ over once "let's start 0.5" is said.
   "Per-app identity"; vectors `test-vectors/app-account-id` (TS, webapp, Swift, Kotlin). Box unchanged. Members
   re-join through a fresh invite (release notes). Ships with the store builds and the webapp.
 
+- **Release requirement updated 2026-12-03.** Implement [the mandatory PQ gate](runbooks/0.5-RESUME.md#13-post-quantum-release-gate). The following describes the previous implementation.
 - **Quantum-safe strict on for every server** (owner, 2026-11-27: "everything PQ-safe in 0.5"; "PQ" is a marketing
   term until the external audit). **Built on `release/0.5` (2026-11-28)**, `docs/architecture-v2/pq-suites.md` §21.
   Strict with two labelled classical exceptions the owner can avoid: browsers (webapp, Remote) and AI providers
