@@ -31,6 +31,12 @@ export interface AppSyncCrownDeps {
   servers: Pick<ServerStorage, "get">;
   crowns: SyncCrownStorage;
   directAccess?: Pick<DirectAccessStorage, "getName">;
+  /**
+   * The account's signed-policy `sync.apps` right (rightsResolver: its effective plan, or its org's Business), or null
+   * when the policy can't be read. A new app's first crown counts against it; a running app's renewal or failover
+   * never does. Absent: no limit here (the boxes' own check still applies).
+   */
+  syncApps?: (username: string, now: number) => Promise<number | "unlimited" | null>;
   /** The host names a crown request may be addressed to (`.com`'s control apex). */
   hosts: readonly string[];
   now?: () => number;
@@ -64,6 +70,9 @@ export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "
   const rec = await directAccess.getName(`${id.slug}--${id.creator}`.toLowerCase());
   return !!rec && rec.enabled && !rec.suspendedAt && rec.username.toLowerCase() === username.toLowerCase();
 }
+
+/** An app counts as syncing while its crown was renewed within this long. */
+export const APP_SYNC_ACTIVE_MS = 24 * 3_600_000;
 
 // A renewal answers with the same crown again and again: one ML-DSA signature per crown body, kept per isolate.
 const signedCrowns = new Map<string, AppSyncCrown>();
@@ -114,6 +123,20 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
   }
   // A renewal counts from the time the box signed it, so a replayed request never keeps a crown alive longer.
   const at = Math.min(now, hello.issuedAt);
+  // The plan's `sync.apps` right, enforced here where boxes can't change it: an app that isn't syncing now (no crown
+  // renewed within a day) may start only while the account syncs fewer apps than its right. Running apps keep going.
+  if (deps.syncApps) {
+    const since = now - APP_SYNC_ACTIVE_MS;
+    const cur = await deps.crowns.get(username, hello.serviceId);
+    if (!cur || cur.confirmedAt < since) {
+      const limit = await deps.syncApps(username, now);
+      if (limit === null) return refuse(503, "rights-policy-unavailable", "Live sync can't start right now. Try again later.");
+      const others = (await deps.crowns.listForUserSince(username, since)).filter((r) => r.serviceId !== hello.serviceId).length;
+      if (limit !== "unlimited" && others >= limit) {
+        return { status: 403, body: { error: "Live sync for another app isn't part of this plan.", code: "sync-plan-limit", limit, syncing: others } };
+      }
+    }
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await deps.crowns.get(username, hello.serviceId);
     const curRow: CrownRow | null = cur ? { term: cur.term, holder: cur.holder, grantedAt: cur.grantedAt, confirmedAt: cur.confirmedAt } : null;

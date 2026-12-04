@@ -22,7 +22,7 @@
  *     this server.
  */
 
-import type { BoxProxyAlert, BoxProxyLaneStorage } from "@flagship/storage";
+import type { BoxProxyAlert, BoxProxyLaneStorage, RightsPolicyStorage } from "@flagship/storage";
 import { proxyAlertsByServer } from "./boxProxyLane.js";
 import {
   canonicalDaemonStatusReport,
@@ -55,6 +55,7 @@ import { readServerOrder } from "./serverOrder.js";
 import { parseBoxLevel, updateRequiredFor, type UpdateRequiredView } from "./boxUpdateRequired.js";
 import { gateBoxMessage, installationPolicy, verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import { effectiveTierOf } from "./meter.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import {
   forbidden,
   malformed,
@@ -63,6 +64,8 @@ import {
 } from "./types.js";
 
 export interface PodInventoryDeps {
+  /** The feature-rights policy: its active revision rides back on the heartbeat as a hint to fetch fresh rights. */
+  rights?: RightsPolicyStorage;
   /** The outbound proxy's fallback lane: `proxyAlert` per server (docs/outbound-proxy.md "Failure handling"). */
   boxProxyLane?: BoxProxyLaneStorage;
   daemonStatus: DaemonStatusStorage;
@@ -809,7 +812,7 @@ export async function handlePostDaemonStatus(
 
   // The owner's server order rides back to the box (docs/server-order.md); the
   // box re-verifies it under its pinned authority before using it.
-  const [serverOrder, doorbell, serving, tier] = await Promise.all([
+  const [serverOrder, doorbell, serving, tier, rightsRevision] = await Promise.all([
     deps.serverOrders
       ? readServerOrder(deps.serverOrders, server.username).catch(() => null)
       : Promise.resolve(null),
@@ -818,6 +821,10 @@ export async function handlePostDaemonStatus(
     deps.tiers
       ? effectiveTierOf(deps.tiers, server.username, (deps.now ?? (() => Date.now()))()).catch(() => null)
       : Promise.resolve(null),
+    deps.rights
+      ? activeRightsPolicy(deps.rights, (deps.now ?? (() => Date.now()))()).then((a) => (a.ok ? a.active.revision : null)).catch(() => null)
+      : Promise.resolve(null),
   ]);
-  return ok({ ok: true, serverOrder, ...(doorbell ? { doorbell } : {}), ...(serving ? { serving } : {}), ...(tier ? { tier } : {}) });
+  // `tier` and `rightsRevision` are hints only: the box fetches its signed rights when they differ from what it holds.
+  return ok({ ok: true, serverOrder, ...(doorbell ? { doorbell } : {}), ...(serving ? { serving } : {}), ...(tier ? { tier } : {}), ...(rightsRevision ? { rightsRevision } : {}) });
 }

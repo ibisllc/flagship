@@ -115,3 +115,33 @@ describe("POST /api/app-sync/crown", () => {
     expect(await w.crowns.get("alice", SID)).toBeNull();
   });
 });
+
+describe("POST /api/app-sync/crown — the plan's sync.apps right (0.5 runbook §11 B4)", () => {
+  it("counts a new app's first crown against the signed policy; renewals and failover never; a policy change applies at once", async () => {
+    const { InMemoryRightsPolicyStorage, InMemoryTierStorage } = await import("@flagship/storage");
+    const { SEED_RIGHTS_POLICY, rightsPolicyDigest, rightsPolicyText } = await import("@flagship/protocol");
+    const { accountLimit, publishRightsPolicy } = await import("../src/index.js");
+    const rights = new InMemoryRightsPolicyStorage({ policyJson: rightsPolicyText(SEED_RIGHTS_POLICY), digest: rightsPolicyDigest(SEED_RIGHTS_POLICY), activatesAt: 0, publishedAt: 0, publishedBy: "seed", note: "", reactivates: null });
+    const tiers = new InMemoryTierStorage();
+    const w = await setup();
+    const deps = { ...w.deps, syncApps: (u: string, now: number) => accountLimit({ rights, tiers }, u, "sync.apps", now) };
+    const claim = async (sid: string, term: number, from = H) => {
+      const hello: AppSyncHello = { from, to: "flagshipserver.com", serviceId: sid, channel: "crown", orderIssuedAt: 0, term, issuedAt: w.now() };
+      return handleAppSyncCrown(deps, { hello, signature: hex(ed.sign(appSyncHelloBytes(hello), keys[from]!)) });
+    };
+    // Free: no app may start syncing.
+    expect((await claim(SID, 1)).body).toMatchObject({ code: "sync-plan-limit", limit: 0 });
+    // Pro: one app.
+    await tiers.put({ username: "alice", tier: "hobby", currentPeriodEnd: w.now() + 86_400_000, updatedAt: 1 });
+    expect(body(await claim(SID, 1)).granted).toBe(true);
+    expect((await claim("alice--chat", 1)).body).toMatchObject({ code: "sync-plan-limit", limit: 1, syncing: 1 });
+    // The running app renews and fails over whatever the count.
+    w.advance(91_000);
+    expect(body(await claim(SID, 2, C)).granted).toBe(true);
+    // The owner publishes Pro with two synced apps: the next request sees it.
+    const p = JSON.parse(JSON.stringify(SEED_RIGHTS_POLICY));
+    p.plans.pro["sync.apps"] = 2;
+    expect((await publishRightsPolicy(rights, { prevRevision: 1, policy: p, publishedBy: "ops" }, w.now())).ok).toBe(true);
+    expect(body(await claim("alice--chat", 1)).granted).toBe(true);
+  });
+});

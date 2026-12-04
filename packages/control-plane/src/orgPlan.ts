@@ -31,8 +31,10 @@ import {
   type OrgWalletWrite,
   type PaymentsConfig,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, OrgRecord, OrgStorage } from "@flagship/storage";
+import { limitNumber } from "@flagship/protocol";
+import type { BlindVoucherStorage, OrgRecord, OrgStorage, RightsPolicyStorage } from "@flagship/storage";
 import { loadOrg, type OrgDeps } from "./orgs.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import type { CaIssuer } from "./pubkeyCert.js";
 import { malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -233,11 +235,22 @@ export async function creditOrgSeats(deps: OrgDeps, orgId: string, seats: number
 }
 
 /** MeterDeps.orgEgressBytes for `.com`: an org name's pooled Business egress while it is on trial or paid. */
-export function orgEgressBytesFor(orgs: Pick<OrgStorage, "getOrgByName">, cfg: PaymentsConfig): (account: string, nowMs: number) => Promise<number | null> {
+export function orgEgressBytesFor(
+  orgs: Pick<OrgStorage, "getOrgByName">,
+  cfg: PaymentsConfig,
+  rights?: RightsPolicyStorage,
+): (account: string, nowMs: number) => Promise<number | null> {
   return async (account, nowMs) => {
     const org = await orgs.getOrgByName(account.toLowerCase());
     if (!org) return null;
-    const gb = orgEgressGb(cfg, orgPlanOf(cfg, org, nowMs));
+    const st = orgPlanOf(cfg, org, nowMs);
+    if (st.status === "lapsed") return null;
+    // Business's per-seat egress is a right (`egress.monthly-bytes-per-seat`); without the policy, the config's.
+    if (rights) {
+      const a = await activeRightsPolicy(rights, nowMs).catch(() => null);
+      if (a?.ok) return Math.min(Number.MAX_SAFE_INTEGER, st.seatLimit * limitNumber(a.active.policy.plans.business["egress.monthly-bytes-per-seat"]));
+    }
+    const gb = orgEgressGb(cfg, st);
     return gb === null ? null : gb * 1024 ** 3;
   };
 }

@@ -20,6 +20,8 @@ export interface SyncCrownStorage {
   /** Replaces `expected` with `next` only while the row still is `expected` (term, holder, confirmedAt). */
   replace(expected: SyncCrownRow, next: SyncCrownRow): Promise<boolean>;
   listForHolder(holder: string): Promise<SyncCrownRow[]>;
+  /** The account's crowns renewed at or after `since` (the apps it syncs now: the `sync.apps` count). */
+  listForUserSince(username: string, since: number): Promise<SyncCrownRow[]>;
 }
 
 interface D1Like {
@@ -110,6 +112,14 @@ export class D1SyncCrownStorage implements SyncCrownStorage {
     const r = await this.db.prepare("SELECT * FROM app_sync_crowns WHERE holder = ?1 ORDER BY service_id").bind(holder).all<Row>();
     return (r.results ?? []).map(rowOf);
   }
+
+  async listForUserSince(username: string, since: number) {
+    const r = await this.db
+      .prepare("SELECT * FROM app_sync_crowns WHERE username = ?1 AND confirmed_at >= ?2 ORDER BY service_id")
+      .bind(username.toLowerCase(), since)
+      .all<Row>();
+    return (r.results ?? []).map(rowOf);
+  }
 }
 
 export class InMemorySyncCrownStorage implements SyncCrownStorage {
@@ -147,5 +157,9 @@ export class InMemorySyncCrownStorage implements SyncCrownStorage {
 
   async listForHolder(holder: string) {
     return [...this.rows.values()].filter((r) => r.holder === holder).map((r) => ({ ...r }));
+  }
+
+  async listForUserSince(username: string, since: number) {
+    return [...this.rows.values()].filter((r) => r.username === username.toLowerCase() && r.confirmedAt >= since).map((r) => ({ ...r }));
   }
 }

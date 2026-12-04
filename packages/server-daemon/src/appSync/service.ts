@@ -83,8 +83,11 @@ export interface AppSyncServiceOptions extends SensitiveAuthority {
   appSwitch(serviceId: string): boolean;
   /** Installed apps here (for the definition's switch). */
   installedApps(): string[];
-  /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown. */
+  /** The account's plan tier: free, hobby (Pro), maker (Pro Max), business (an org's server); null when unknown.
+   *  Used only when `syncApps` is absent. */
   tier(): "free" | "hobby" | "maker" | "business" | null;
+  /** The signed `sync.apps` right (rightsCheck.ts): how many apps may sync; null while the rights are unknown. */
+  syncApps?(): number | "unlimited" | null;
   refreshPlan?(): Promise<unknown>;
   /**
    * The crown at `.com` (docs/app-sync-and-failover.md §10): its host (the hello's `to`), the POST, and the CA check
@@ -154,12 +157,22 @@ export function buildAppSyncService(opts: AppSyncServiceOptions) {
     return authorizeSensitiveOrder({ ...authority, order, signature: Buffer.from(signatureHex, "hex"), verify: verifyAppSyncOrder, ...(hybrid ? { hybrid } : {}) });
   }
 
-  /** Pro takes one app, Pro Max and Business every app; null when the plan isn't known (never stops a running sync). */
+  /**
+   * Whether the plan leaves room for this app to sync: the signed `sync.apps` right counts the other apps already
+   * syncing (Free 0, Pro 1, Pro Max and Business every app in the seed policy). Null when unknown: never stops a
+   * running sync.
+   */
   function planAllows(serviceId: string): boolean | null {
+    const others = [...manager.states.values()].filter((x) => x.serviceId !== serviceId && x.role !== "off").length;
+    if (opts.syncApps) {
+      const limit = opts.syncApps();
+      if (limit === null) return null;
+      return limit === "unlimited" || others < limit;
+    }
     const t = opts.tier();
     if (t === null) return null;
     if (t === "free") return false;
-    if (t === "hobby") return ![...manager.states.values()].some((x) => x.serviceId !== serviceId && x.role !== "off");
+    if (t === "hobby") return others === 0;
     return true;
   }
 

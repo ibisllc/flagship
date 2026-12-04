@@ -147,7 +147,8 @@ export async function postDaemonStatus(args: {
    *  each under its pinned admin key (servingStore.ts). */
   onServing?: (raw: unknown) => void;
   /** Receives the account's plan from the reply ("free", "hobby", "maker"). */
-  onAccountTier?: (tier: string) => void;
+  /** `.com`'s unsigned hints: the account's tier and the active rights-policy revision (fetch signed rights on a change). */
+  onAccountTier?: (tier: string, rightsRevision?: number) => void;
   /**
    * `issuedAt` of the server order this box ranks by (0 = none). UNSIGNED
    * and advisory like `leadsServices`: `.com` relays it on /pods as the
@@ -254,11 +255,13 @@ export async function postDaemonStatus(args: {
     if (resp?.ok && (args.onServerOrder || args.onDoorbell || args.onServing || args.onAccountTier)) {
       const reply = (await Promise.resolve()
         .then(() => resp.json())
-        .catch(() => null)) as { serverOrder?: unknown; doorbell?: unknown; serving?: unknown; tier?: unknown } | null;
+        .catch(() => null)) as { serverOrder?: unknown; doorbell?: unknown; serving?: unknown; tier?: unknown; rightsRevision?: unknown } | null;
       if (reply?.serverOrder && args.onServerOrder) args.onServerOrder(reply.serverOrder);
       if (reply?.doorbell && args.onDoorbell) args.onDoorbell(reply.doorbell);
       if (reply?.serving && args.onServing) args.onServing(reply.serving);
-      if (typeof reply?.tier === "string" && args.onAccountTier) args.onAccountTier(reply.tier);
+      if (typeof reply?.tier === "string" && args.onAccountTier) {
+        args.onAccountTier(reply.tier, typeof reply.rightsRevision === "number" ? reply.rightsRevision : undefined);
+      }
     } else if (resp && !resp.ok) {
       const body = await resp.text().catch(() => "");
       console.error(
@@ -354,7 +357,8 @@ export function startDaemonStatusHeartbeat(args: {
    *  each under its pinned admin key (servingStore.ts). */
   onServing?: (raw: unknown) => void;
   /** Receives the account's plan from each reply (see postDaemonStatus). */
-  onAccountTier?: (tier: string) => void;
+  /** `.com`'s unsigned hints: the account's tier and the active rights-policy revision (fetch signed rights on a change). */
+  onAccountTier?: (tier: string, rightsRevision?: number) => void;
   /** `issuedAt` of the held server order, re-read each beat (see postDaemonStatus). */
   readOrderIssuedAt?: () => number;
   /** Whether this box waits for its backup, re-read each beat. */

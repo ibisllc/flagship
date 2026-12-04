@@ -54,8 +54,9 @@ import {
   type MeterDeps as CoreDeps,
   type MeterVerdict as CoreVerdict,
 } from "@ibisllc/billing-metering";
-import { DEFAULT_PAYMENTS_CONFIG } from "@flagship/protocol";
-import type { MeterStorage, TierName, TierStorage, TierSubscriptionRecord } from "@flagship/storage";
+import { DEFAULT_PAYMENTS_CONFIG, limitNumber, type RightsPolicy } from "@flagship/protocol";
+import type { MeterStorage, RightsPolicyStorage, TierName, TierStorage, TierSubscriptionRecord } from "@flagship/storage";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import type { MeterPlan, OverAllowancePolicy } from "@ibisllc/billing-metering";
 
 export {
@@ -140,6 +141,9 @@ export interface MeterDeps {
   tiers: TierStorage;
   now?: () => number;
   resources?: Partial<MeterCatalog<MeterResource, TierName>>;
+  /** The feature-rights policy: the egress and AI-token allowances come from its active revision (an explicit
+   *  `resources` entry still wins, for tests). Absent: the compiled table, which is the seed revision. */
+  rights?: RightsPolicyStorage;
   /** An org's pooled Business egress allowance in bytes (seats × egressGbPerSeat), null when the name is not an org
    *  on trial or paid (docs/plans-and-backup-offer.md "As built"). Asked only once an account is over Free's 25 GB. */
   orgEgressBytes?: (account: string, nowMs: number) => Promise<number | null>;
@@ -181,9 +185,46 @@ async function effectiveTiersOf(
   return new Map(usernames.map((u) => [u, tierFrom(recs.get(u), nowMsValue)]));
 }
 
-function core(deps: MeterDeps): CoreDeps<MeterResource, TierName> {
+/** The metered allowances a policy sets: `egress.monthly-bytes` and `ai.monthly-tokens` per personal plan. */
+export function meterResourcesFromPolicy(p: RightsPolicy): Partial<MeterCatalog<MeterResource, TierName>> {
+  const byTier = (id: "egress.monthly-bytes" | "ai.monthly-tokens") => ({
+    free: limitNumber(p.plans.free[id]),
+    hobby: limitNumber(p.plans.pro[id]),
+    maker: limitNumber(p.plans["pro-max"][id]),
+  });
+  const e = byTier("egress.monthly-bytes");
+  const a = byTier("ai.monthly-tokens");
   return {
-    catalog: { ...METER_RESOURCES, ...deps.resources },
+    egress: {
+      ...METER_RESOURCES.egress,
+      plans: { free: { allowance: e.free, over: "throttle" }, hobby: { allowance: e.hobby, over: "throttle" }, maker: { allowance: e.maker, over: "throttle" } },
+    },
+    "ai-tokens": {
+      ...METER_RESOURCES["ai-tokens"],
+      plans: { free: { allowance: a.free, over: "stop" }, hobby: { allowance: a.hobby, over: "stop" }, maker: { allowance: a.maker, over: "stop" } },
+    },
+  };
+}
+
+// The last policy this isolate read, for the meter only: the relay's byte reports must be judged even while the
+// policy row can't be read, and judging them against an older revision (or the compiled seed) never throttles
+// everyone nor grants past what some revision granted. Decisions that hand out something new fail closed instead.
+let lastMeterPolicy: { revision: number; digest: string; resources: Partial<MeterCatalog<MeterResource, TierName>> } | null = null;
+
+async function policyResources(deps: MeterDeps): Promise<Partial<MeterCatalog<MeterResource, TierName>>> {
+  if (!deps.rights) return {};
+  const a = await activeRightsPolicy(deps.rights, (deps.now ?? Date.now)()).catch(() => null);
+  if (a?.ok) {
+    if (lastMeterPolicy?.digest !== a.active.digest) lastMeterPolicy = { revision: a.active.revision, digest: a.active.digest, resources: meterResourcesFromPolicy(a.active.policy) };
+    return lastMeterPolicy.resources;
+  }
+  console.warn(`[rights-policy] meter: ${a ? a.detail : "read failed"}; judging against ${lastMeterPolicy ? `revision ${lastMeterPolicy.revision}` : "the compiled seed"}`);
+  return lastMeterPolicy?.resources ?? {};
+}
+
+function core(deps: MeterDeps, policy: Partial<MeterCatalog<MeterResource, TierName>> = {}): CoreDeps<MeterResource, TierName> {
+  return {
+    catalog: { ...METER_RESOURCES, ...policy, ...deps.resources },
     store: deps.meter,
     planOf: (account, nowMs) => effectiveTierOf(deps.tiers, account, nowMs),
     plansOf: (accounts, nowMs) => effectiveTiersOf(deps.tiers, accounts, nowMs),
@@ -197,7 +238,7 @@ function withTier(v: CoreVerdict<MeterResource, TierName>): MeterVerdict {
 
 /** Egress bytes the account bought as prepaid top-ups this month. */
 export async function egressTopUpBytes(deps: MeterDeps, account: string): Promise<number> {
-  return (await coreCheck(core(deps), account.toLowerCase(), "egress-topup")).used;
+  return (await coreCheck(core(deps, await policyResources(deps)), account.toLowerCase(), "egress-topup")).used;
 }
 
 /** An egress verdict judged again with the month's top-ups added. The hot paths (record, relay batches) read the
@@ -226,7 +267,7 @@ export async function meterRecord(
   amount: number,
   need = 0,
 ): Promise<MeterVerdict> {
-  return withTopUp(deps, withTier(await coreRecord(core(deps), account.toLowerCase(), resource, amount, need)), need);
+  return withTopUp(deps, withTier(await coreRecord(core(deps, await policyResources(deps)), account.toLowerCase(), resource, amount, need)), need);
 }
 
 /** Judge the account's current usage plus `need` more, without recording. */
@@ -236,7 +277,7 @@ export async function meterCheck(
   resource: MeterResource,
   need = 0,
 ): Promise<MeterVerdict> {
-  return withTopUp(deps, withTier(await coreCheck(core(deps), account.toLowerCase(), resource, need)), need, true);
+  return withTopUp(deps, withTier(await coreCheck(core(deps, await policyResources(deps)), account.toLowerCase(), resource, need)), need, true);
 }
 
 /** Record a batch of usage reported by an edge (the relay) and judge every
@@ -247,7 +288,7 @@ export async function meterReportBatch(
   deps: MeterDeps,
   report: { batchId?: string; items: Array<{ account: string; resource: MeterResource; amount: number }> },
 ): Promise<{ duplicate: boolean; verdicts: MeterVerdict[] }> {
-  const r = await coreReport(core(deps), {
+  const r = await coreReport(core(deps, await policyResources(deps)), {
     ...(report.batchId !== undefined ? { batchId: report.batchId } : {}),
     items: report.items.map((it) => ({ ...it, account: it.account.toLowerCase() })),
   });

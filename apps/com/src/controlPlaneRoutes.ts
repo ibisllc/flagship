@@ -276,6 +276,7 @@ import {
   handleOrgFeatureRights,
   caHybridFromEnv,
   rightsAudienceOf,
+  accountLimit,
   handleOrgPlanGet,
   handleOrgPlanAttestation,
   handleOrgWalletGet,
@@ -1537,7 +1538,7 @@ export async function tryControlPlane(
   if (method === "POST" && ROUTE_RE.USAGE_REPORT.test(path)) {
     return finishPlain(
       await handleUsageReport(
-        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers, orgEgressBytes: orgEgressBytesFor(storage.orgs, paymentsConfigFromEnv(env.PAYMENTS_CONFIG)) },
+        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers, rights: new D1RightsPolicyStorage(env.DB), orgEgressBytes: orgEgressBytesFor(storage.orgs, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), new D1RightsPolicyStorage(env.DB)) },
         request.headers.get("x-usage-secret"),
         env.USAGE_REPORT_SECRET,
         await readJson(request),
@@ -1547,7 +1548,7 @@ export async function tryControlPlane(
   if (method === "GET" && ROUTE_RE.USAGE_STATUS.test(path)) {
     return finishPlain(
       await handleUsageStatus(
-        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers, orgEgressBytes: orgEgressBytesFor(storage.orgs, paymentsConfigFromEnv(env.PAYMENTS_CONFIG)) },
+        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers, rights: new D1RightsPolicyStorage(env.DB), orgEgressBytes: orgEgressBytesFor(storage.orgs, paymentsConfigFromEnv(env.PAYMENTS_CONFIG), new D1RightsPolicyStorage(env.DB)) },
         request.headers.get("x-usage-secret"),
         env.USAGE_REPORT_SECRET,
         url.searchParams.get("username"),
@@ -1562,7 +1563,7 @@ export async function tryControlPlane(
     if (gate) return gate;
     return finishRead(
       await handleUserAllowance(
-        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers },
+        { meter: new D1MeterStorage(env.DB), tiers: storage.tiers, rights: new D1RightsPolicyStorage(env.DB) },
         decodeURIComponent(m[1]!),
       ),
     );
@@ -3320,7 +3321,14 @@ export async function tryControlPlane(
     const apex = env.CONTROL_APEX ?? "flagshipserver.com";
     return finish(
       await handleAppSyncCrown(
-        { ca: caHybridFromEnv(env, workerCaKeysPq()), servers: storage.servers, crowns: storage.syncCrowns, directAccess: storage.directAccess, hosts: [apex, new URL(request.url).hostname] },
+        {
+          ca: caHybridFromEnv(env, workerCaKeysPq()),
+          servers: storage.servers,
+          crowns: storage.syncCrowns,
+          directAccess: storage.directAccess,
+          hosts: [apex, new URL(request.url).hostname],
+          syncApps: (u, now) => accountLimit({ rights: new D1RightsPolicyStorage(env.DB), tiers: storage.tiers, orgs: storage.orgs }, u, "sync.apps", now),
+        },
         await readJson(request),
       ),
     );
@@ -3742,6 +3750,7 @@ export async function tryControlPlane(
               server,
             ),
           tiers: storage.tiers,
+          rights: new D1RightsPolicyStorage(env.DB),
         },
         await readJson(request),
       ),

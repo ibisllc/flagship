@@ -319,6 +319,7 @@ import { journalRolloversAttested, readCaChain } from "./shares/memberRollover.j
 import { checkShareAcceptAdmin } from "./shares/acceptAdmin.js";
 import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js";
 import { caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
+import { RightsCheck } from "./rightsCheck.js";
 import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
 import { buildShareUpdate } from "./shares/shareUpdate.js";
 import { ShareInviteStore, buildShareInvites, defaultShareInviteStorePath } from "./shares/shareInvites.js";
@@ -496,6 +497,8 @@ const doorbellRef: { current: Doorbell | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
+/** The signed feature rights of this box's account or org (rightsCheck.ts), once fetched. */
+const featureRightsRef: { current: RightsCheck | null } = { current: null };
 /** Live app sync (appSync/service.ts), once built. */
 const appSyncRef: { current: import("./appSync/service.js").AppSyncService | null } = { current: null };
 /** The owner's connector choices under strict (pqChannel wiring sets it once the policy is replayed). */
@@ -1893,6 +1896,31 @@ async function main(): Promise<void> {
     await orgPlan.load();
     orgPlan.start();
     setCurrentOrgPlan(orgPlan);
+    // The org's signed feature rights (rightsCheck.ts): Business from the org's own plan, issued to this box only.
+    if (env.serverFqdn) {
+      const orgRights = new RightsCheck({
+        path: join(dataDir, "org-feature-rights.json"),
+        subjectKind: "org",
+        subjectId: cfg.orgId,
+        audience: `s:${env.serverFqdn.toLowerCase()}`,
+        chain: () => {
+          try {
+            return caTrustChainFromFolder({ gitRepoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship" });
+          } catch {
+            return null;
+          }
+        },
+        holderBindings: () => caHolderBindingsFromFolder(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship"),
+        fetchRights: async () => {
+          const r = await orgReadFetch(`${(env.controlPlaneBaseUrl ?? "").replace(/\/+$/, "")}/api/orgs/${cfg.orgId}/feature-rights`, { signal: AbortSignal.timeout(20_000) });
+          return r.ok ? await r.json() : null;
+        },
+        log: (m) => console.warn(m),
+      });
+      await orgRights.load();
+      orgRights.start();
+      featureRightsRef.current = orgRights;
+    }
     const orgSync = await startOrgAuthoritySync({
       admitNewSeat: (issuedAt, live) => orgPlan.admitsNewSeat(issuedAt, live),
       orgId: cfg.orgId,
@@ -2410,6 +2438,14 @@ async function main(): Promise<void> {
     readStkHybrid: () => stkHybridRef.current,
     controlPlaneBaseUrl: env.controlPlaneBaseUrl!,
     onDoorbell: (raw: unknown) => doorbellRef.current?.update(raw),
+    // Unsigned hints: a plan or policy revision other than the signed rights held means fetch them now (rate-limited).
+    onAccountTier: (tier: string, rightsRevision?: number) => {
+      const r = featureRightsRef.current;
+      const held = r?.summary();
+      const plan = tier === "hobby" ? "pro" : tier === "maker" ? "pro-max" : tier;
+      const stale = !held || r!.state() === "unknown" || (rightsRevision !== undefined && rightsRevision !== held.policyRevision) || (!held.plan.startsWith("business") && held.plan !== plan);
+      if (r && stale) void r.refreshSoon(5 * 60_000).catch(() => {});
+    },
     ...(servingStore ? { onServing: (raw: unknown) => void servingStore.offer(raw, ".com") } : {}),
     ...(serverOrder
       ? {
@@ -4850,7 +4886,10 @@ async function wireRuntimeSurfaces(deps: {
       gateway: () => sandboxGateway("flagship-apps"),
       portFor: (k) => runtime.appRuntimes.ports.portFor(k),
       tier: () => (cfg.orgId ? "business" : (accountPlanRef.current?.tier() ?? null)),
+      // The signed `sync.apps` right (rightsCheck.ts); unknown until the first document verifies.
+      syncApps: () => featureRightsRef.current?.limit("sync.apps") ?? null,
       refreshPlan: async () => {
+        await featureRightsRef.current?.refreshSoon(60_000);
         if (!cfg.orgId) await accountPlanRef.current?.refreshSoon(60_000);
       },
       note: (kind, detail, o) => deps.activityLog.note(kind, detail, o),
@@ -6638,6 +6677,32 @@ async function wireOwnerHandlers(deps: {
     });
     await plan.load();
     accountPlanRef.current = plan;
+    // The account's signed feature rights (rightsCheck.ts), issued to this box only; an org box has its org's.
+    if (!cfg.orgId && env.serverFqdn) {
+      const rights = new RightsCheck({
+        path: `${accessDataDir}/data/flagship-access/feature-rights.json`,
+        subjectKind: "account",
+        subjectId: cfg.userId,
+        audience: `s:${env.serverFqdn.toLowerCase()}`,
+        chain: () => {
+          try {
+            return caTrustChainFromFolder({ gitRepoPath: selfRepo });
+          } catch {
+            return null;
+          }
+        },
+        holderBindings: () => caHolderBindingsFromFolder(selfRepo),
+        fetchRights: async () => {
+          const base = env.controlPlaneBaseUrl.replace(/\/+$/, "");
+          const r = await planReader.fetch(`${base}/api/users/${encodeURIComponent(cfg.userId)}/feature-rights`);
+          return r.ok ? await r.json() : null;
+        },
+        log: (m) => console.warn(m),
+      });
+      await rights.load();
+      rights.start();
+      featureRightsRef.current = rights;
+    }
     // The outbound proxy is Pro (docs/outbound-proxy.md): the same CA-signed attestation gates it.
     outboundProxy?.setPlan({ state: () => plan.state(), refresh: () => plan.refresh() });
     const scopeAuthority = {
