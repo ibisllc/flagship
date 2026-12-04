@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { canonicalCaEndorsement } from "@ibisllc/maintainers";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { classifyReleaseEndorsements, gateCaLeasesPq, mldsa65PublicKey, signBoxArtifact, signReleasePqBinding, signRuntimeManifest, verifyBoxArtifact, verifyRuntimeManifest, type ReleasePqPin } from "@flagship/protocol";
+import { classifyReleaseEndorsements, gateCaLeasesPq, makeCaKeyBinding, verifyCaKeyPq, mldsa65PublicKey, signBoxArtifact, signReleasePqBinding, signRuntimeManifest, verifyBoxArtifact, verifyRuntimeManifest, type ReleasePqPin } from "@flagship/protocol";
 import * as K from "./pq-release-key.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "..");
@@ -197,6 +197,25 @@ describe("pq-release-key ceremony (fake YubiKeys)", () => {
     const pin = { version: 1 as const, keyIds: [keyId], legacyLeases: [] };
     expect(gateCaLeasesPq([lease] as never, bundle, { pin, now: Date.now() }).accepted).toHaveLength(1);
     expect(gateCaLeasesPq([lease] as never, { bindings: bundle.bindings, endorsements: [] }, { pin, now: Date.now() }).accepted).toHaveLength(0);
+  });
+
+  it("signCaKeyStatement names the CA's hybrid key under the ca-track key, checked and bundled for the Worker", async () => {
+    process.env.FLAGSHIP_PQ_FAKE_PIN = "123456";
+    const caEd = new Uint8Array(32).fill(0x61);
+    const caMl = new Uint8Array(32).fill(0x62);
+    const caBinding = makeCaKeyBinding(caEd, caMl, Date.now());
+    const r = await K.signCaKeyStatement({
+      root: p(".maintainers"),
+      caBinding,
+      signingKey: `file:${p("ed.hex")}`,
+      vault: K.vaultFromFlags({ fakeYubikey: p("yk") }),
+      keyFile: p("key.age"),
+    });
+    const bundle = JSON.parse(fs.readFileSync(p(".maintainers", "ca-pq", "bundle.json"), "utf8"));
+    expect(bundle.caKeys).toEqual([r.wire]);
+    const pin = { version: 1 as const, keyIds: [keyId], legacyLeases: [] };
+    const v = verifyCaKeyPq(r.wire, { authorizedCaKeys: [caBinding.ed25519PubHex], holderBindings: bundle.bindings, pin, now: Date.now() });
+    expect(v.ok).toBe(true);
   });
 
   it("sign-box-artifact adds the companion and binding a pinned verifier needs", () => {

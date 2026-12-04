@@ -934,8 +934,41 @@ export function writeCaPqBundle(root) {
     return fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
   };
   const file = path.join(root, "ca-pq", "bundle.json");
-  fs.writeFileSync(file, JSON.stringify({ bindings: read("bindings"), endorsements: read("endorsements") }, null, 2) + "\n");
+  fs.writeFileSync(file, JSON.stringify({ bindings: read("bindings"), endorsements: read("endorsements"), caKeys: read("ca-keys") }, null, 2) + "\n");
   return file;
+}
+
+/**
+ * The ca-track holder's statement for the CA's hybrid key (caKeyPq.ts, 0.5 runbook §13): the CA's `ca-key` binding
+ * (made with the CA's two fresh seeds) is named by a hybrid signature of the holder (YubiKey Ed25519 PIN + touch, the
+ * release ML-DSA seed opened with a YubiKey). Checked with the verifier boxes and the Worker run, under a pin naming
+ * the holder key, then written to <root>/ca-pq/ca-keys/<ca pub>.json and the bundle.
+ */
+export async function signCaKeyStatement({ root, caBinding, authorizedCaKeys, signingKey, vault, keyFile, out = () => {}, now = Date.now() }) {
+  const { CA_LEASE_PQ_BINDING_SUBJECT, signCaKeyPq, verifyCaKeyPq } = await import("@flagship/protocol");
+  const ed = await loadEd25519Signer(signingKey);
+  out("Opening the release ML-DSA key: PIN and touch on a YubiKey.");
+  return withSeed(vault, keyFile, async (seed) => {
+    const mldsaPubHex = Buffer.from(mldsa65PublicKey(seed)).toString("hex");
+    const bdir = caPqDir(root, "bindings");
+    const holderBindings = fs.existsSync(bdir)
+      ? fs.readdirSync(bdir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(bdir, f), "utf8")))
+      : [];
+    const holder = holderBindings.find((b) => b.ed25519PubHex === ed.pubHex && b.mldsaPubHex === mldsaPubHex && b.subjectId === CA_LEASE_PQ_BINDING_SUBJECT);
+    if (!holder) throw new Error("no ca-track binding for this YubiKey and release key: sign a lease companion first (sign-ca-lease)");
+    out("Signing the CA key statement: approve on the YubiKey (PIN, then touch).");
+    const wire = await signCaKeyPq(caBinding, { ed25519PubHex: ed.pubHex, mldsaPubHex }, ed.sign, seed, now);
+    const { pqKeyId, pqBindingPublicKey, SUITE_HYBRID_SIG_ED25519_MLDSA65_V1 } = await import("@flagship/protocol");
+    const holderKeyId = Buffer.from(pqKeyId(SUITE_HYBRID_SIG_ED25519_MLDSA65_V1, pqBindingPublicKey(holder))).toString("hex");
+    const pin = { version: 1, keyIds: [holderKeyId], legacyLeases: [] };
+    const v = verifyCaKeyPq(wire, { authorizedCaKeys: authorizedCaKeys ?? [caBinding.ed25519PubHex], holderBindings: [holder], now, pin });
+    if (!v.ok) throw new Error(`the new CA key statement does not verify (${v.reason}); nothing written`);
+    const file = path.join(caPqDir(root, "ca-keys"), `${caBinding.ed25519PubHex}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(wire, null, 2) + "\n");
+    writeCaPqBundle(root);
+    return { file, wire };
+  });
 }
 
 /**

@@ -875,6 +875,36 @@
       "check": "test-vectors",
       "key": "web:app-sync-crown",
       "reason": "Live sync's crown is between .com and the boxes only (docs/app-sync-and-failover.md §10): .com signs it, boxes check and relay it. No phone, watch or browser makes or reads a crown; the apps only show the box's status and the sync-direct-access refusal."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:feature-rights",
+      "reason": "The signed feature-rights document is verified by boxes today; the iOS, Android and webapp verifiers come with the 0.5 rights UI (runbook §11 B6, client contract in docs/payments-privacy-and-rails.md), which must read these vectors before showing a right from a document."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:ca-key-pq",
+      "reason": "The CA's hybrid key statement is checked wherever a CA artifact is verified; the phones and the webapp verify one only once the 0.5 rights UI does (runbook §11 B6), which must read these vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:feature-rights",
+      "reason": "The signed feature-rights document is verified by boxes today; the iOS, Android and webapp verifiers come with the 0.5 rights UI (runbook §11 B6, client contract in docs/payments-privacy-and-rails.md), which must read these vectors before showing a right from a document."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:ca-key-pq",
+      "reason": "The CA's hybrid key statement is checked wherever a CA artifact is verified; the phones and the webapp verify one only once the 0.5 rights UI does (runbook §11 B6), which must read these vectors."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:feature-rights",
+      "reason": "The signed feature-rights document is verified by boxes today; the iOS, Android and webapp verifiers come with the 0.5 rights UI (runbook §11 B6, client contract in docs/payments-privacy-and-rails.md), which must read these vectors before showing a right from a document."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:ca-key-pq",
+      "reason": "The CA's hybrid key statement is checked wherever a CA artifact is verified; the phones and the webapp verify one only once the 0.5 rights UI does (runbook §11 B6), which must read these vectors."
     }
   ]
 }

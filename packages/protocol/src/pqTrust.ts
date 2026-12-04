@@ -50,6 +50,8 @@ export const PQ_BINDING_ROLES = [
   "release-key",
   "org-seat-admin",
   "org-seat-member",
+  // `.com`'s CA signing key (caKeyPq.ts): its ML-DSA half, named by the ca-track holder's hybrid statement.
+  "ca-key",
 ] as const;
 export type PqBindingRole = (typeof PQ_BINDING_ROLES)[number];
 /** How far ahead of the verifier's clock a binding may be dated. */

@@ -224,6 +224,14 @@ export function caTrustChainFromFolder(
 }
 
 /**
+ * The ca-track holder's PQ bindings (`.maintainers/ca-pq/bindings/*.json`), which a CA artifact's hybrid key
+ * statement must verify under (caKeyPq.ts). Empty when the folder is missing: then no hybrid CA artifact verifies.
+ */
+export function caHolderBindingsFromFolder(gitRepoPath: string): unknown[] {
+  return readJsonDir(path.join(gitRepoPath, ".maintainers", "ca-pq", "bindings"));
+}
+
+/**
  * Walk the local git repo's first-parent chain backward from
  * `endorsement.commitHash` and confirm that the visited commits are
  * exactly `endorsement.intermediateCommits` in the documented order,

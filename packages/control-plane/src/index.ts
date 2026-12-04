@@ -71,6 +71,7 @@ export * from "./voucher.js";
 export * from "./planAttestation.js";
 export * from "./appSyncCrown.js";
 export * from "./rightsPolicy.js";
+export * from "./featureRightsIssuer.js";
 export * from "./stripe.js";
 export * from "./appPurchase.js";
 export * from "./developer.js";

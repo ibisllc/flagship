@@ -3,10 +3,12 @@
  * is chosen as always; `.com` crowns the leader with one compare-and-set per account, app and term, and only the
  * crowned server writes the app's data.
  *
- *   flagship/app-sync-crown/v1|<username>|<serviceId>|<term>|<holder>|<issuedAt>
+ *   flagship/app-sync-crown/v2|<username>|<serviceId>|<term>|<holder>|<issuedAt>
  *
- * Signed by `.com`'s CA key, verified by boxes through the same chain as the plan attestation (baked pin, ca-track
- * chain, live CaEndorsement lease). It carries no expiry on purpose: a crown stands until a crown at a higher term
+ * Signed by `.com`'s CA with its hybrid key (Ed25519 + ML-DSA-65, caKeyPq.ts; 0.5 runbook §13), verified by boxes
+ * through the same chain as the plan attestation (baked pin, ca-track chain, live CaEndorsement lease), then the
+ * ca-track holder's statement for the CA's hybrid key and `verifyCriticalSignature` under the strict profile. v1
+ * (Ed25519 only) was never deployed and is refused. It carries no expiry on purpose: a crown stands until a crown at a higher term
  * replaces it (leases are lazy, the owner's rule of 2026-12-04). A peer may relay a crown; it proves itself.
  *
  * A box asks for a crown with an app-sync hello (the same signed shape the boxes use with each other,
@@ -15,17 +17,18 @@
  *
  *   flagship/app-sync-hello/v1|<from>|<to>|<serviceId>|<channel>|<orderIssuedAt>|<term>|<digest>|<issuedAt>
  */
-import { ed } from "./edSync.js";
 import { legacyFieldGuard } from "./canonicalBase.js";
+import type { CaLeasePqPin } from "./caLeasePq.js";
+import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqRefusal, type CaKeyPqWire } from "./caKeyPq.js";
 import {
   authorizedCaKeysOrFailClosed,
   MAINTAINER_PINNED_MANDATE_HASH,
   type CaArtifactReject,
   type CaTrustChain,
 } from "./maintainerCa.js";
-import type { Bytes, Keypair } from "./types.js";
+import type { Bytes } from "./types.js";
 
-export const TAG_APP_SYNC_CROWN = "flagship/app-sync-crown/v1";
+export const TAG_APP_SYNC_CROWN = "flagship/app-sync-crown/v2";
 export const TAG_APP_SYNC_HELLO = "flagship/app-sync-hello/v1";
 export const APP_SYNC_CROWN_PATH = "/api/app-sync/crown";
 /** A crown dated further ahead than this is refused (the clocks of `.com` and the box). */
@@ -111,27 +114,16 @@ export interface AppSyncCrownBody {
 
 export interface AppSyncCrown extends AppSyncCrownBody {
   kind: "AppSyncCrown";
-  version: 1;
-  /** lower-hex CA pubkey that signed. */
-  signedBy: string;
-  signatures: { pubkey: string; sig: string }[];
+  version: 2;
+  suite: "hybrid-ed25519-mldsa65/v1";
+  /** The CA's hybrid signature, lower hex. */
+  signature: string;
+  /** The CA's hybrid key and the ca-track holder's statement for it. */
+  caPq: CaKeyPqWire;
 }
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const HOST_RE = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
-
-function hexToBytes(h: string): Bytes {
-  if (h.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(h)) throw new Error("invalid hex");
-  const out = new Uint8Array(h.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(h.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function bytesToHex(b: Bytes): string {
-  let s = "";
-  for (const x of b) s += x.toString(16).padStart(2, "0");
-  return s;
-}
 
 export function canonicalAppSyncCrown(b: AppSyncCrownBody): Bytes {
   if (!USERNAME_RE.test(b.username)) throw new Error(`${TAG_APP_SYNC_CROWN}: bad username`);
@@ -147,19 +139,19 @@ export function canonicalAppSyncCrown(b: AppSyncCrownBody): Bytes {
   );
 }
 
-export function signAppSyncCrown(body: AppSyncCrownBody, caKeypair: Keypair): AppSyncCrown {
-  const sig = ed.sign(canonicalAppSyncCrown(body), caKeypair.privateKey);
-  const signedBy = bytesToHex(caKeypair.publicKey);
+export function signAppSyncCrown(body: AppSyncCrownBody, ca: CaHybridSigner, opts: { deterministic?: boolean } = {}): AppSyncCrown {
+  const signature = signAsCaHybrid(ca.edSeed, ca.mldsaSeed, TAG_APP_SYNC_CROWN, canonicalAppSyncCrown(body), opts);
   return {
     kind: "AppSyncCrown",
-    version: 1,
+    version: 2,
     username: body.username,
     serviceId: body.serviceId,
     term: body.term,
     holder: body.holder,
     issuedAt: body.issuedAt,
-    signedBy,
-    signatures: [{ pubkey: signedBy, sig: bytesToHex(sig) }],
+    suite: "hybrid-ed25519-mldsa65/v1",
+    signature,
+    caPq: ca.caPq,
   };
 }
 
@@ -167,25 +159,20 @@ export function signAppSyncCrown(body: AppSyncCrownBody, caKeypair: Keypair): Ap
 export function parseAppSyncCrown(v: unknown): AppSyncCrown | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const r = v as Record<string, unknown>;
-  if (r.kind !== "AppSyncCrown" || r.version !== 1) return null;
-  if (typeof r.username !== "string" || typeof r.serviceId !== "string" || typeof r.holder !== "string" || typeof r.signedBy !== "string") return null;
-  if (typeof r.term !== "number" || typeof r.issuedAt !== "number" || !Array.isArray(r.signatures)) return null;
-  const signatures: { pubkey: string; sig: string }[] = [];
-  for (const s of r.signatures) {
-    const e = s as Record<string, unknown> | null;
-    if (!e || typeof e.pubkey !== "string" || typeof e.sig !== "string") return null;
-    signatures.push({ pubkey: e.pubkey, sig: e.sig });
-  }
+  if (r.kind !== "AppSyncCrown" || r.version !== 2 || r.suite !== "hybrid-ed25519-mldsa65/v1") return null;
+  if (typeof r.username !== "string" || typeof r.serviceId !== "string" || typeof r.holder !== "string" || typeof r.signature !== "string") return null;
+  if (typeof r.term !== "number" || typeof r.issuedAt !== "number" || !r.caPq || typeof r.caPq !== "object") return null;
   const c: AppSyncCrown = {
     kind: "AppSyncCrown",
-    version: 1,
+    version: 2,
     username: r.username,
     serviceId: r.serviceId,
     term: r.term,
     holder: r.holder,
     issuedAt: r.issuedAt,
-    signedBy: r.signedBy,
-    signatures,
+    suite: "hybrid-ed25519-mldsa65/v1",
+    signature: r.signature,
+    caPq: r.caPq as CaKeyPqWire,
   };
   try {
     canonicalAppSyncCrown(c);
@@ -196,17 +183,17 @@ export function parseAppSyncCrown(v: unknown): AppSyncCrown | null {
 }
 
 /**
- * The CA chokepoint for a crown, as for the plan attestation: the baked pin, an authorized CA key at `now`, a
- * signature by `signedBy`. No expiry (a crown is replaced, never timed out); a crown dated ahead of `now` by more
- * than the skew is refused.
+ * The CA chokepoint for a crown: the baked pin and an authorized CA key at `now` (the lease chain), then the CA's
+ * hybrid key (the ca-track holder's statement, `holderBindings` beside the leases) and the hybrid signature, strict.
+ * No expiry (a crown is replaced, never timed out); a crown dated ahead of `now` by more than the skew is refused.
  */
 export function verifyCaSignedAppSyncCrown(
   c: AppSyncCrown,
   chain: CaTrustChain | null,
   now: number,
-  pinnedMandateHash: string = MAINTAINER_PINNED_MANDATE_HASH,
-): { ok: true } | { ok: false; reason: CaArtifactReject } {
-  const gate = authorizedCaKeysOrFailClosed(chain, now, pinnedMandateHash);
+  opts: { holderBindings: readonly unknown[]; pinnedMandateHash?: string; caLeasePqPin?: CaLeasePqPin },
+): { ok: true } | { ok: false; reason: CaArtifactReject | CaKeyPqRefusal | "ca-pq-signature" } {
+  const gate = authorizedCaKeysOrFailClosed(chain, now, opts.pinnedMandateHash ?? MAINTAINER_PINNED_MANDATE_HASH);
   if (!gate.ok) return gate;
   if (c.issuedAt > now + APP_SYNC_CROWN_CLOCK_SKEW_MS) return { ok: false, reason: "artifact-expired" };
   let msg: Bytes;
@@ -215,18 +202,17 @@ export function verifyCaSignedAppSyncCrown(
   } catch {
     return { ok: false, reason: "signature-unverified" };
   }
-  const authorized = new Set(gate.keys.map((k) => k.toLowerCase()));
-  const signedBy = c.signedBy.toLowerCase();
-  for (const entry of c.signatures) {
-    const pub = entry.pubkey.toLowerCase();
-    if (!authorized.has(pub) || pub !== signedBy) continue;
-    try {
-      if (ed.verify(hexToBytes(entry.sig), msg, hexToBytes(pub))) return { ok: true };
-    } catch {
-      /* try the next */
-    }
-  }
-  return { ok: false, reason: "signature-unverified" };
+  const v = verifyCaHybridArtifact({
+    message: msg,
+    purpose: TAG_APP_SYNC_CROWN,
+    signatureHex: c.signature,
+    caPq: c.caPq,
+    authorizedCaKeys: gate.keys,
+    holderBindings: opts.holderBindings,
+    now,
+    ...(opts.caLeasePqPin ? { pin: opts.caLeasePqPin } : {}),
+  });
+  return v.ok ? { ok: true } : v;
 }
 
 /** Whether crown `a` replaces crown `b` for the same app: a strictly higher term. */

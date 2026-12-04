@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
   parseAppSyncHello,
   signAppSyncCrown,
   signAppSyncOrder,
+  verifyCaSignedAppSyncCrown,
   type AppSyncCrown,
   type AppSyncOrder,
   type CrownRow,
@@ -24,13 +25,26 @@ const cabinKey = new Uint8Array(32).fill(9);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const creds = (profile: "dedicated" | undefined) => ({ creator: "alice", slug: "notes", postgres: { main: { url: "postgresql://r:pw-aaaaaaaaaaaaaaaa@h:1/d", database: "d", role: "r", ...(profile ? { profile } : {}) } } });
 
-const caKey = { privateKey: new Uint8Array(32).fill(11), publicKey: ed.getPublicKey(new Uint8Array(32).fill(11)) };
+// The CA's hybrid key and the ca-track holder of the shared vectors (tools/feature-rights-vectors.ts).
+const K = JSON.parse(readFileSync(new URL("../../../protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+const caKey = { edSeed: Uint8Array.from(Buffer.from(K.caEd25519SeedHex, "hex")), mldsaSeed: Uint8Array.from(Buffer.from(K.caMldsaSeedHex, "hex")), caPq: K.caPq };
+const caChain = { authorizedCaKeys: () => [K.caEd25519PubHex as string] };
+const caOpts = { holderBindings: [K.holderBinding], pinnedMandateHash: "cd".repeat(32), caLeasePqPin: K.pin };
+const signedCrowns = new Map<string, AppSyncCrown>();
 const boxKey = new Uint8Array(32).fill(3);
 
 /** A stand-in for `.com`'s crown route: the same compare-and-set rule, CA-signed answers, the box's hello checked. */
 function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}) {
   const state: { row: CrownRow | null; direct: boolean; down: boolean } = { row: null, direct: o.direct ?? false, down: o.down ?? false };
-  const sign = (r: CrownRow | null) => (r ? signAppSyncCrown({ username: "alice", serviceId: SID, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, caKey) : null);
+  const sign = (r: CrownRow | null) => {
+    if (!r) return null;
+    const k = `${r.term}|${r.holder}|${r.grantedAt}`;
+    const hit = signedCrowns.get(k);
+    if (hit) return hit;
+    const c = signAppSyncCrown({ username: "alice", serviceId: SID, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, caKey);
+    signedCrowns.set(k, c);
+    return c;
+  };
   return {
     state,
     crown: {
@@ -47,7 +61,7 @@ function fakeCom(now: () => number, o: { direct?: boolean; down?: boolean } = {}
         state.row = d.row;
         return Response.json({ granted: true, crown: sign(state.row) });
       },
-      verify: (c: AppSyncCrown) => ed.verify(Buffer.from(c.signatures[0]!.sig, "hex"), new TextEncoder().encode(["flagship/app-sync-crown/v1", c.username, c.serviceId, c.term, c.holder, c.issuedAt].join("|")), caKey.publicKey),
+      verify: (c: AppSyncCrown) => verifyCaSignedAppSyncCrown(c, caChain, c.issuedAt, caOpts).ok,
     },
     sign,
   };

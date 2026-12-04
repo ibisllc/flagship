@@ -83,7 +83,8 @@ export function canonicalCaLeaseV2(e: CaEndorsement, v1Digest: string, keyIdHex:
   return new TextEncoder().encode([TAG_CA_LEASE_V2, e.endorsementId, v1Digest, String(e.signedBy).toLowerCase(), keyIdHex].join("|"));
 }
 
-function bindingsFor(wires: readonly unknown[], pin: CaLeasePqPin, now: number): Map<string, VerifiedPqKeyBinding> {
+/** The ca-track holder's verified hybrid keys (bindings whose key id the pin names), by key id. */
+export function caTrackBindings(wires: readonly unknown[], pin: CaLeasePqPin, now: number): Map<string, VerifiedPqKeyBinding> {
   const pinned = new Set(pin.keyIds.map((k) => k.toLowerCase()));
   const out = new Map<string, VerifiedPqKeyBinding>();
   for (const raw of wires) {
@@ -131,7 +132,7 @@ export function gateCaLeasesPq<E extends CaEndorsement>(
 ): CaLeasePqVerdict<E> {
   const pin = opts.pin ?? CA_LEASE_PQ_PIN;
   if (!caLeasePqPinConfigured(pin)) return { pinned: false, accepted: [...leases], refused: [] };
-  const bindings = bindingsFor(material?.bindings ?? [], pin, opts.now);
+  const bindings = caTrackBindings(material?.bindings ?? [], pin, opts.now);
   const companions = Array.isArray(material?.endorsements) ? material!.endorsements : [];
   const out: CaLeasePqVerdict<E> = { pinned: true, accepted: [], refused: [] };
   for (const e of leases) {

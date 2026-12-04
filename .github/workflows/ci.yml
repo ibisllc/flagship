@@ -97,6 +97,12 @@ jobs:
         if: matrix.shard == 1
         run: npx tsx tools/account-key-rotation-vectors.ts --check
 
+      # The CA's hybrid key, signed feature rights and the hybrid sync crown (caKeyPq.ts, featureRightsDocument.ts,
+      # appSyncCrown.ts): deterministic, so every port can reproduce them.
+      - name: Feature-rights and CA-key vectors are fresh
+        if: matrix.shard == 1
+        run: npx tsx tools/feature-rights-vectors.ts --check
+
       # Restore into a running server (docs/restore-into-server.md §4): the stage, plan and undo orders.
       - name: Restore-merge vectors are fresh
         if: matrix.shard == 1

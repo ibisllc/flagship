@@ -321,6 +321,8 @@ export interface RouteEnv extends OhttpEnv {
   DB?: import("@flagship/storage").D1Database;
   /** CA private key for /api/users/:username/pubkey-cert (Worker secret). */
   FLAGSHIP_CA_PRIV_HEX?: string;
+  /** The CA's ML-DSA-65 seed (hex), the PQ half of its signing key (caKeyPq.ts). */
+  FLAGSHIP_CA_MLDSA_SEED_HEX?: string;
   FLAGSHIP_CA_ISSUER?: string;
   /**
    * Blessed Debian base-ISO manifest (JSON string) served by

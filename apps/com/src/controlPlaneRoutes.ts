@@ -272,6 +272,10 @@ import {
   handleRightsPolicyAdminRead,
   handleRightsPolicyPublish,
   handleRightsPolicyPublic,
+  handlePersonalFeatureRights,
+  handleOrgFeatureRights,
+  caHybridFromEnv,
+  rightsAudienceOf,
   handleOrgPlanGet,
   handleOrgPlanAttestation,
   handleOrgWalletGet,
@@ -407,6 +411,7 @@ import {
   caEnforceFromEnv,
   activeCaLeaseNotAfterMs,
   caTrustChainPublicMaterial,
+  workerCaKeysPq,
 } from "./caTrustChainLoader.js";
 import { createDemoCreateSettings, createDemoServerRouter, demoCreateMissingConfig } from "./demoCloud.js";
 import { createUpCloudClient, parseUpCloudLabels } from "./upcloud.js";
@@ -440,6 +445,8 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   DIBS_WINDOW_END?: string;
   DB?: D1Database;
   FLAGSHIP_CA_PRIV_HEX?: string;
+  /** The CA's ML-DSA-65 seed (hex), the PQ half of its signing key (caKeyPq.ts). */
+  FLAGSHIP_CA_MLDSA_SEED_HEX?: string;
   FLAGSHIP_CA_ISSUER?: string;
   /**
    * #30 maintainer→CA gate mode — the SINGLE documented switch.
@@ -828,6 +835,7 @@ const ROUTE_RE = {
   USAGE_STATUS: /^\/api\/usage\/status$/,
   USER_ALLOWANCE: /^\/api\/users\/([^/]+)\/allowance$/,
   USER_PLAN_ATTESTATION: /^\/api\/users\/([^/]+)\/plan-attestation$/,
+  USER_FEATURE_RIGHTS: /^\/api\/users\/([^/]+)\/feature-rights$/,
   // Overlay discovery (docs/overlay-network.md §5): the account's servers' current endpoints.
   USER_OVERLAY: /^\/api\/users\/([^/]+)\/overlay$/,
   USER_PURCHASES: /^\/api\/users\/([^/]+)\/purchases$/,
@@ -1560,6 +1568,20 @@ export async function tryControlPlane(
     );
   }
 
+  // The account's feature rights (featureRightsIssuer.ts), hybrid-signed by the CA, for the token's signer only.
+  if (method === "GET" && (m = path.match(ROUTE_RE.USER_FEATURE_RIGHTS))) {
+    const u = decodeURIComponent(m[1]!);
+    const check = await requireAccountRead(accountReadTokenDeps(storage, env), u, request.headers.get("authorization"));
+    if (!check.ok) return finish(check.response);
+    return finishRead(
+      await handlePersonalFeatureRights(
+        { ca: caHybridFromEnv(env, workerCaKeysPq()), rights: new D1RightsPolicyStorage(env.DB), tiers: storage.tiers, usernames: storage.usernames },
+        u,
+        rightsAudienceOf(check.sub),
+      ),
+    );
+  }
+
   // The account's plan, CA-signed, for its boxes (docs/service-access-gating.md
   // "Separate lists per server (Pro)"): gated like /pods by the read token.
   if (method === "GET" && (m = path.match(ROUTE_RE.USER_PLAN_ATTESTATION))) {
@@ -1810,6 +1832,15 @@ export async function tryControlPlane(
         if (!check.ok) return finish(check.response);
         if (sub === "voucher-wallet") return finishRead(await handleOrgWalletGet({ ...od, wallets: new D1BlindVoucherStorage(env.DB) }, orgId));
         if (sub === "plan-attestation") return finishRead(await handleOrgPlanAttestation({ ...od, ca }, orgId));
+        if (sub === "feature-rights") {
+          return finishRead(
+            await handleOrgFeatureRights(
+              { ca: caHybridFromEnv(env, workerCaKeysPq()), rights: new D1RightsPolicyStorage(env.DB), orgs: storage.orgs, payments: paymentsConfigFromEnv(env.PAYMENTS_CONFIG) },
+              orgId,
+              rightsAudienceOf(check.claims.sub),
+            ),
+          );
+        }
         if (sub === "authority") return finishRead(await handleOrgAuthorityGet(rtd, orgId));
         if (sub === "seats") return finishRead(await handleOrgSeatsGet(rtd, orgId));
         if (sub === "ceremonies") return finishRead(await handleOrgCeremonies(rtd, orgId));
@@ -3289,7 +3320,7 @@ export async function tryControlPlane(
     const apex = env.CONTROL_APEX ?? "flagshipserver.com";
     return finish(
       await handleAppSyncCrown(
-        { ca, servers: storage.servers, crowns: storage.syncCrowns, directAccess: storage.directAccess, hosts: [apex, new URL(request.url).hostname] },
+        { ca: caHybridFromEnv(env, workerCaKeysPq()), servers: storage.servers, crowns: storage.syncCrowns, directAccess: storage.directAccess, hosts: [apex, new URL(request.url).hostname] },
         await readJson(request),
       ),
     );

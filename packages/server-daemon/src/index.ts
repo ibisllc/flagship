@@ -318,7 +318,7 @@ import { ShareStore, defaultShareStorePath, memberKey } from "./shares/shareStor
 import { journalRolloversAttested, readCaChain } from "./shares/memberRollover.js";
 import { checkShareAcceptAdmin } from "./shares/acceptAdmin.js";
 import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js";
-import { caTrustChainFromFolder } from "./releaseVerifier.js";
+import { caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
 import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
 import { buildShareUpdate } from "./shares/shareUpdate.js";
 import { ShareInviteStore, buildShareInvites, defaultShareInviteStorePath } from "./shares/shareInvites.js";
@@ -4876,7 +4876,8 @@ async function wireRuntimeSurfaces(deps: {
                 } catch {
                   chain = null;
                 }
-                return verifyCaSignedAppSyncCrown(c, chain, Date.now()).ok;
+                const repo = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
+                return verifyCaSignedAppSyncCrown(c, chain, Date.now(), { holderBindings: caHolderBindingsFromFolder(repo) }).ok;
               },
             },
           }

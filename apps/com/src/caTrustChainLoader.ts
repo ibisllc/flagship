@@ -68,6 +68,12 @@ const CA_TRACK_MANDATES: Mandate[] = [
 ];
 
 const CA_LEASE_PQ: CaLeasePqMaterial = caLeasePqBundle as CaLeasePqMaterial;
+
+/** The ca-track statements for the CA's hybrid keys (`.maintainers/ca-pq/ca-keys/`, caKeyPq.ts), from the bundle. */
+export function workerCaKeysPq(): readonly unknown[] {
+  const k = (caLeasePqBundle as { caKeys?: unknown }).caKeys;
+  return Array.isArray(k) ? k : [];
+}
 const RAW_CA_ENDORSEMENTS: CaEndorsement[] = caEndorsementsBundle as CaEndorsement[];
 // Gated once per isolate, on the first request: a Worker's clock reads 0 at module load.
 let gatedCaEndorsements: CaEndorsement[] | null = null;

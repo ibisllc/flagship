@@ -2,7 +2,8 @@
 // (holds its main name) asks for the crown at a term; `.com` grants it by one compare-and-set per account, app and
 // term (`decideCrownClaim`), or answers with the crown it holds. Term 0 only asks. The request is the box's app-sync
 // hello on the channel `crown`, signed with its server key as `.com`'s directory holds it. The answer is signed with
-// the CA hot key, like the plan attestation, so a box can check it and relay it to its peers.
+// the CA's hybrid key (caKeyPq.ts), so a box can check it and relay it to its peers; without that key `.com` grants
+// nothing (`crown-issuer-unavailable`), and no box writes.
 //
 // An app with a direct name (`<slug>--<creator>.fshp.app`, docs/direct-access-and-domains.md) gets no crown: direct
 // access has no failover, so such an app forgoes sync for now (`sync-direct-access`).
@@ -15,15 +16,18 @@ import {
   parseAppSyncHello,
   parseServiceId,
   signAppSyncCrown,
+  canonicalAppSyncCrown,
   type AppSyncCrown,
+  type AppSyncCrownBody,
+  type CaHybridSigner,
   type CrownRow,
 } from "@flagship/protocol";
 import type { DirectAccessStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
-import type { CaIssuer } from "./pubkeyCert.js";
 import type { HandlerResponseWithHeaders } from "./types.js";
 
 export interface AppSyncCrownDeps {
-  ca: CaIssuer;
+  /** The CA's hybrid signer; null when `.com` has no ML-DSA seed or no ca-track statement for its key. */
+  ca: CaHybridSigner | null;
   servers: Pick<ServerStorage, "get">;
   crowns: SyncCrownStorage;
   directAccess?: Pick<DirectAccessStorage, "getName">;
@@ -61,8 +65,23 @@ export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "
   return !!rec && rec.enabled && !rec.suspendedAt && rec.username.toLowerCase() === username.toLowerCase();
 }
 
+// A renewal answers with the same crown again and again: one ML-DSA signature per crown body, kept per isolate.
+const signedCrowns = new Map<string, AppSyncCrown>();
+
+function signCrownCached(body: AppSyncCrownBody, ca: CaHybridSigner): AppSyncCrown {
+  const key = `${ca.caPq.caKeyId}|${new TextDecoder().decode(canonicalAppSyncCrown(body))}`;
+  const hit = signedCrowns.get(key);
+  if (hit) return hit;
+  const c = signAppSyncCrown(body, ca);
+  if (signedCrowns.size >= 512) signedCrowns.clear();
+  signedCrowns.set(key, c);
+  return c;
+}
+
 export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown): Promise<HandlerResponseWithHeaders> {
   const now = (deps.now ?? Date.now)();
+  const ca = deps.ca;
+  if (!ca) return refuse(503, "crown-issuer-unavailable", "Live sync can't be granted right now. Try again later.");
   const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const hello = b ? parseAppSyncHello(b.hello) : null;
   const sigHex = b && typeof b.signature === "string" ? b.signature.toLowerCase() : "";
@@ -83,7 +102,7 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
   const username = server.username.toLowerCase();
   const holder = server.serverDomain.toLowerCase();
   const sign = (r: SyncCrownRow | null): AppSyncCrown | null =>
-    r ? signAppSyncCrown({ username, serviceId: hello.serviceId, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, deps.ca.keypair) : null;
+    r ? signCrownCached({ username, serviceId: hello.serviceId, term: r.term, holder: r.holder, issuedAt: r.grantedAt }, ca) : null;
   const answer = (a: AppSyncCrownAnswer): HandlerResponseWithHeaders => ({ status: 200, body: a, headers: { "cache-control": "private, no-store" } });
 
   if (hello.term === 0) {

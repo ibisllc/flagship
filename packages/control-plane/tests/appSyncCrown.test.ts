@@ -1,12 +1,15 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { appSyncHelloBytes, ed, parseAppSyncCrown, verifyCaSignedAppSyncCrown, type AppSyncHello } from "@flagship/protocol";
 import { InMemoryStorage, InMemorySyncCrownStorage, type SyncCrownRow } from "@flagship/storage";
 import { handleAppSyncCrown, type AppSyncCrownAnswer } from "../src/appSyncCrown.js";
 
-const sk = new Uint8Array(32).fill(0x42);
-const ca = { keypair: { privateKey: sk, publicKey: ed.getPublicKey(sk) }, issuer: "test-ca" };
-const chain = { authorizedCaKeys: () => [Buffer.from(ca.keypair.publicKey).toString("hex")] };
-const PIN = "cd".repeat(32);
+// The CA's hybrid key and the ca-track holder of the shared vectors (tools/feature-rights-vectors.ts).
+const K = JSON.parse(readFileSync(new URL("../../protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url), "utf8"));
+const fromHex = (s: string) => Uint8Array.from(Buffer.from(s, "hex"));
+const ca = { edSeed: fromHex(K.caEd25519SeedHex), mldsaSeed: fromHex(K.caMldsaSeedHex), caPq: K.caPq };
+const chain = { authorizedCaKeys: () => [K.caEd25519PubHex as string] };
+const PIN = { holderBindings: [K.holderBinding], pinnedMandateHash: "cd".repeat(32), caLeasePqPin: K.pin };
 const H = "home.alice.flagship.services";
 const C = "cabin.alice.flagship.services";
 const SID = "alice--notes";

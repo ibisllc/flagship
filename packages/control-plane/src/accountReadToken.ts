@@ -228,7 +228,8 @@ export async function requireServerRead(
   return await requireAccountRead(deps, reg.username, authorization, thisServerOnly(domain));
 }
 
-export type AccountReadCheck = { ok: true; demo: boolean } | { ok: false; response: HandlerResponseWithHeaders };
+/** `sub`: who minted the token (`d:<deviceId>`, `irk`, `s:<serverDomain>`), absent for a demo account. */
+export type AccountReadCheck = { ok: true; demo: boolean; sub?: string } | { ok: false; response: HandlerResponseWithHeaders };
 
 /**
  * Gate a read of `username`'s private state on the request's
@@ -260,7 +261,7 @@ export async function requireAccountRead(
     }
     return denied;
   }
-  return { ok: true, demo: false };
+  return { ok: true, demo: false, sub: claims.sub };
 }
 
 async function signerStillCurrent(deps: AccountReadTokenDeps, c: AccountReadTokenClaims): Promise<boolean> {

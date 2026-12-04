@@ -25,7 +25,8 @@
  *   6. Pipe the seed via stdin to `npx wrangler secret put
  *      FLAGSHIP_CA_PRIV_HEX` in `apps/com`. Confirm with the user
  *      first (the only step that touches Cloudflare).
- *   5b. With --pq: sign the lease's PQ companion (pq-suites.md §16.3) with the release
+ *   5b. With --pq: sign the lease's PQ companion (pq-suites.md §16.3) and give the new CA its hybrid key
+ *      (a fresh ML-DSA seed, the CA binding, the holder's statement: caKeyPq.ts; secret FLAGSHIP_CA_MLDSA_SEED_HEX) with the release
  *      ML-DSA key (scripts/pq-release-key.mjs sign-ca-lease: PIN + touch), into
  *      `.maintainers/ca-pq/`. Needed once CA_LEASE_PQ_PIN names a key; before that a
  *      companion is harmless.
@@ -518,7 +519,8 @@ async function main() {
   fs.writeFileSync(bundlePath, bundleContent + "\n");
   p(C.g(`  ✓ bundle.json regenerated (${JSON.parse(bundleContent).length} endorsement(s))\n`));
 
-  // ---- Step 5b: the lease's PQ companion (pq-suites.md §16.3)
+  // ---- Step 5b: the lease's PQ companion (pq-suites.md §16.3) and the CA's hybrid key
+  let mldsaSeedHex = null;
   if (opts.pq) {
     p(C.b("▶ Step 5b — sign the lease's PQ companion\n"));
     const K = await import("./pq-release-key.mjs");
@@ -532,6 +534,22 @@ async function main() {
         out: (m) => p(C.dim(`  ${m}`)),
       });
       p(C.g(`  ✓ PQ companion written (${path.relative(opts.maintainersDir, r.file)}, key id ${r.keyId.slice(0, 16)}…)\n`));
+      // The CA's own hybrid key (caKeyPq.ts): a fresh ML-DSA seed beside the new Ed25519 seed, the CA's binding
+      // signed by both, and the holder's statement naming it.
+      const P = await import("@flagship/protocol");
+      const mldsa = new Uint8Array(32);
+      crypto.getRandomValues(mldsa);
+      mldsaSeedHex = Buffer.from(mldsa).toString("hex");
+      const caBinding = P.makeCaKeyBinding(Buffer.from(seedHex, "hex"), mldsa, Date.now());
+      const k = await K.signCaKeyStatement({
+        root: opts.maintainersDir,
+        caBinding,
+        signingKey: opts.signingKey,
+        vault: K.vaultFromFlags({}),
+        keyFile: opts.pqKeyFile ?? K.DEFAULT_KEY_FILE,
+        out: (m) => p(C.dim(`  ${m}`)),
+      });
+      p(C.g(`  ✓ CA hybrid key statement written (${path.relative(opts.maintainersDir, k.file)})\n`));
     } catch (e) {
       p(C.r(`  ✗ PQ companion not signed: ${e.message}. Cloudflare untouched; re-run with --pq when the key is at hand.`));
       return 1;
@@ -550,7 +568,8 @@ async function main() {
       return 1;
     }
   }
-  const ok = await putWranglerSecret(opts.comDir, "FLAGSHIP_CA_PRIV_HEX", seedHex);
+  const ok = (await putWranglerSecret(opts.comDir, "FLAGSHIP_CA_PRIV_HEX", seedHex))
+    && (!mldsaSeedHex || (await putWranglerSecret(opts.comDir, "FLAGSHIP_CA_MLDSA_SEED_HEX", mldsaSeedHex)));
   if (!ok) {
     p(C.r("  ✗ wrangler secret put FAILED — Worker key unchanged."));
     p(C.r("    The in-memory seed is now lost; re-run the whole script to mint a fresh key."));
