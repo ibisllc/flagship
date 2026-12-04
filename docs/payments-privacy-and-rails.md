@@ -23,6 +23,142 @@ to Vault requests without a privacy-preserving design and verification. Preserve
 the new policy is live. Audit every tier-based gate, all clients, organization plans, policy propagation,
 release compatibility and the effects of changing prices on already-purchased time.
 
+### Implementation plan — 0.5, 2026-12-03
+
+**Status:** design only. The owner permits a breaking change for existing clients and boxes. The engineering
+team should remove the v1 authorization path at the coordinated cutover, not erase accounts or wallet balances.
+No claim below means that configurable rights have already shipped.
+
+**Trust and scope.** A person with root on their own box can bypass its local gate; signing prevents forgery to
+honest boxes and independently controlled services. A signed bearer document can be copied, so each
+Flagship-operated service that relies on it must authenticate a currently authorized principal and bind its
+request to the entitlement's account or organization. Shared credentials or an owner deliberately allowing
+another party to act as them cannot be distinguished cryptographically. The entitlement is account-level
+and must never be exposed to apps or visitors, because it would let separate apps correlate the owner.
+Feature IDs and policy values must not carry owner identity into AI prompts or model-visible logs.
+
+**Policy catalog.** Add one typed, validated server-side policy document, with a monotonic revision, activation
+time and complete rights for Free, Pro, Pro Max and Business. Put the active policy and revision in an atomic,
+durable control-plane record. Updates are authenticated, audited, validated before publication and activated
+atomically; avoid relying on a cached Worker environment update as an instantaneous global switch. Keep
+`PAYMENTS_CONFIG` for price and spending numbers until the same revisioned administration path owns those
+values. An invalid, incomplete or stale policy is an operational failure, never an implicit grant. Record
+the policy revision used at each decision. Seed the catalog with the exact existing rights.
+
+Use named, versioned capabilities, each with a type and unit. At minimum cover app sync's active app count,
+cluster backup and its eligible peer count, custom-domain count, co-manager share count, separate per-server
+access lists, outbound proxy, included Vault blocks, public egress and AI allowances, and the Business
+features and seat limits currently enforced by org plan gates. Represent a limit as an explicit finite
+nonnegative integer or an explicit unlimited tag. Missing or malformed rights cannot mean unlimited.
+Keep the three account ranks and their security rules independent of payment. Audit all tier comparisons,
+plan helpers and client assumptions before declaring the list complete. Prices and capability rights are
+separate policy fields so changing one never silently changes the other.
+
+**Wire format and issuer.** Introduce a new tagged protocol version with explicit subject kind (account or
+organization), a stable account or org identifier, the current authorized account-key binding or org authority
+epoch, plan label for display, paid-through timestamp, issued-at, expiry, policy revision and the complete
+typed capability set. Specify canonical UTF-8 bytes, ordering, integer ranges and domain separation before
+coding; reject duplicates, unknown versions, malformed fields and overlong validity. Unknown capability names
+may be ignored by an older verifier but never create authorization. The CA signs the exact canonical bytes
+using the existing maintainer pin, CA chain and live lease. Sign free entitlements as well as paid ones.
+The issuer reads subscription state, authoritative current identity and one atomic active policy snapshot.
+It must not accidentally pair rights from one revision with another revision number under concurrent updates.
+Paid-through, grace and expiry are distinct fields with one documented effective-plan rule across issuer,
+meter and box; today `effectiveTierOf` applies 72-hour grace while `PlanCheck.tier()` compares the raw
+paid-through time, which can disagree.
+
+**Identity and replay.** Personal issuance must obtain the current authenticated account key from the
+authoritative username record and bind the account incarnation as well as the username, so reclaiming a
+name cannot revive an old entitlement. Explicitly define whether the stable subject is a new immutable ID
+or an already anchored account root after examining rename, reclaim and legacy rows; never assume a username
+alone is an immutable identity. Validate a box's existing membership and read-token flow and the current
+STK before returning its account rights. For services receiving an entitlement, authenticate the caller
+with a fresh signed challenge that includes audience, operation, request digest, expiry and nonce, then
+check authority against the current membership and the entitlement subject. Reject nonce reuse, wrong
+audience, a transferred token for another subject, removed devices and boxes, and an old identity epoch.
+Do not put an account-wide identifier on app-facing or visitor-facing channels.
+
+Account-key rotation must atomically update the binding or follow the verified rotation chain already used by
+boxes; a newly removed device must not obtain fresh rights. Ensure an old but unexpired entitlement cannot
+authorize a new request after revocation on Flagship infrastructure by checking current identity epoch or
+revocation state. Boxes offline during rotation retain only their locally verified state until refreshed.
+Prevent rollback of a cached entitlement using persisted subject incarnation, policy revision, issue time and
+identity epoch; specify how the box accepts a legitimate policy rollback as a *new higher revision*. Protect
+against concurrent refresh overwriting newer state and against clock skew or rollback. Persist atomically.
+
+**Refresh, offline and changes.** Reuse the box's authenticated `BoxReadToken` fetch and CA verification,
+with a provisional three-hour refresh and 26-hour entitlement lifetime matching v1. Refresh immediately
+after a successful spend, plan change, authority rotation, reconnect or policy-change notification, with
+backoff and jitter. A notification is only a hint; the signed fetch is authoritative. During an outage keep
+the last valid entitlement only until its signed expiry. On expiry report unknown, block new uses of paid
+Flagship resources and keep existing data and already-created user access intact. Per-feature transitions
+must explicitly specify how running work stops or remains available; cluster copies, backups and app data
+must never be deleted by a lapse. Keep receipt of free rights possible after reconnect. Do not interpret an
+unreachable server as a signed downgrade to Free. The exact maximum offline grace and customer notice policy
+remain owner decisions; current v1 grace is a starting assumption, not a new owner decision.
+
+Policy changes take effect for new online authorization immediately after atomic activation and for boxes
+when they obtain a fresh entitlement, at latest when their previously signed entitlement expires. Offline
+boxes cannot receive a change. Existing prepaid time is a stored absolute end and must not be rewritten
+when price changes. A new voucher spend uses the policy active at the transaction's linearization point;
+persist the revision with its receipt for audit, ensure retry and concurrent spend idempotency, and define
+pricing of plan changes separately. Before reducing benefits or raising prices, decide notice and any
+grandfathering explicitly. Update store product prices separately where required. A device cannot acquire
+new executable functionality without a software update, but can enable a capability it already understands.
+
+**Enforcement inventory and ordered work.**
+
+1. Add the validated policy storage, atomic update/admin operations and capability resolver shared by
+   `.com` decisions and the attestation issuer. Wire price numbers to actual enforcement as well as display:
+   `packages/control-plane/src/meter.ts` currently hard-codes egress and AI tier tables, while
+   `paymentsConfig.ts` publishes configurable included GB. Reconcile all quota paths and relay batch checks.
+2. Implement canonical personal and organization entitlement protocols, shared vectors and rejection cases
+   in `packages/protocol/src/planAttestation.ts` and consumers. Preserve independent account and org
+   subjects. Business rights derive from org plan state, seat count and org authority, never a personal
+   account's paid status. Enforce admin-only rank changes and current organization protections independently.
+3. Update `packages/control-plane/src/planAttestation.ts`, `orgPlan.ts`, routes and storage to sign
+   resolved rights from the authenticated subject. Replace tier gates in `customDomainEntitlement.ts`,
+   `customDomain.ts`, `customDomainVerifier.ts`, `customDomainRedirections.ts`, `serverShares.ts`,
+   `orgServers.ts`, `orgs.ts`, `orgConnectors.ts` and metering with the shared resolver. Keep custom
+   domain suspension grace, existing shares and the relay's quota behavior explicit.
+4. Replace tier-derived checks in box `accessScope.ts`, `accessScopeHttp.ts`,
+   `appSync/service.ts`, `clusterBackup/source.ts`, `shares/coManagerCap.ts`,
+   `outboundProxy/http.ts`, `orgPlanCheck.ts` and their `index.ts` wiring. Pass precise typed
+   entitlements, including Business rights, into sync instead of treating every org as unconditionally
+   entitled. Audit the remaining repository and feature branches for all tier and price checks.
+5. Update web, iOS, Android, watch and Studio displays and tests to show the effective signed limits and
+   server refusals, with localized generic feature descriptions that do not promise an old tier. Keep UI
+   display separate from server authorization. Refresh the generated web bundle and sign its shell at release.
+6. Preserve Vault's blinded included-space issuance in `vault.ts`: determine the block count from resolved
+   rights at issue time and issue once per account and period with atomic, retry-safe accounting. Redeem the
+   blinded tokens using the vault-specific owner and writer keys already in the design. Never send the account
+   entitlement to Vault. **Tradeoff:** these blind tokens are bearer instruments and are transferable. Account
+   proof of possession at issuance prevents another account claiming the allocation, but the owner can give a
+   token away. Strict non-transferability at redemption plus account-to-vault unlinkability requires a
+   separately designed and reviewed anonymous credential, or a conscious privacy tradeoff. Do not claim the
+   existing mechanism supplies both. Free users may still buy Vault blocks, per the current owner decision.
+7. Coordinate a breaking rollout: build signed releases and migrations, deploy the policy and issuer, publish
+   updated phones and boxes, then enforce the new format in every independently hosted service in the deploy
+   order. Existing clients can fail at cutover as authorized, but no bulk account wipe. Give clear update
+   notice, preserve wallet balances, paid-through dates, encrypted Vault objects and existing access records.
+   Re-sign, publish, verify current keys and exercise rollback before changing production policy. A rollback
+   restores implementation and policy under a higher revision; it must not restore spent vouchers or reduce
+   persisted epochs.
+
+**Verification and release gates.** Add protocol vectors across TS, Swift and Kotlin for valid/invalid
+signatures, changed rights, different subjects, key rotation, reclaimed name, expired/future token, duplicate
+or malformed capability, old revision and wrong audience. Verify policy changes propagate without updating
+devices, Free-to-paid-to-Free transitions, offline/reconnect, expiry and clock rollback, interrupted writes,
+concurrent redeem/policy change and rollback. Test one set of real client entry points for each changed
+surface. In the gym use a single fleet to exercise authenticated issuance, changing policy for Free/Pro/Pro
+Max/Business, resource-side authorization and account rotation; isolate groups whose fixtures mutate the
+same app. Test Vault's blind issuance, redemption and unlinkability separately, including replay and issuance
+limits. Check existing paid-through time and voucher balances remain intact across the price change.
+
+**Decisions needed before production:** stable identity/epoch representation after inspecting the actual
+rotation and reclaim paths; maximum offline allowance; notice and grandfathering for reductions; and whether
+the owner accepts transferable blind Vault grants or wants a separately reviewed unlinkable credential.
+
 Status: **design 2026-11-13; payments steps 1-3 built 2026-11-17** on
 `0.4/payments` (voucher core, phone-held wallet with trickle spending, Plan
 screens); steps 4 and 5 (the Stripe web shop, App Store and Play in-app
