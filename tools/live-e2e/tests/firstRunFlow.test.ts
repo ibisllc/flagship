@@ -1,7 +1,7 @@
 // lib/firstRunFlow.ts and Recorder.expectFail: the first-run step log, the passphrase recovery wrap, and the signed
 // recovery record the harness writes.
 import { randomBytes } from "node:crypto";
-import { ed, verifyRecoveryRecord } from "@flagship/protocol";
+import { ed, verifyRecoveryRecord, verifyRecoveryRecordAdmin } from "@flagship/protocol";
 import { describe, expect, it } from "vitest";
 import { appAccountKeys } from "../lib/fleet.js";
 import { Steps, passphraseSecrets, recoveryUpload, unwrapSecret, wrapSecret } from "../lib/firstRunFlow.js";
@@ -64,6 +64,9 @@ describe("recovery through the passphrase", () => {
     const up = recoveryUpload(acct, "pass phrase", Buffer.from(adminRoot.publicKey).toString("hex"));
     expect(verifyRecoveryRecord(up.claim, Buffer.from(up.signature, "hex"), irk.publicKey)).toBe(true);
     expect(up.claim.adminRoot.change).toBe("replace");
+    // .com refuses a record on an admin-pinned account without the admin root's signature (admin-key-required).
+    expect(verifyRecoveryRecordAdmin(up.claim, Buffer.from(up.adminSignature!, "hex"), adminRoot.publicKey)).toBe(true);
+    expect(recoveryUpload(acct, "pass phrase", "none").adminSignature).toBeUndefined();
     const back = unwrapSecret(passphraseSecrets("pass phrase").wrapKey, Buffer.from(up.wrappedUmk, "base64"), "umk");
     expect(Buffer.from(appAccountKeys(back).irk.publicKey)).toEqual(Buffer.from(irk.publicKey));
   });

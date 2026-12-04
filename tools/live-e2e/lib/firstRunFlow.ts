@@ -21,6 +21,7 @@ import {
   openBackupWithAccountKey,
   parseBackupFile,
   signRecoveryRecord,
+  verifyRecoveryRecordAdmin,
   type Keypair,
   type RecoveryRecordV2,
 } from "@flagship/protocol";
@@ -112,9 +113,18 @@ export function recoveryUpload(acct: Pick<Account, "username" | "keys">, passphr
   return {
     claim,
     signature: bytesToHex(signRecoveryRecord(claim, acct.keys.irk)),
+    // An account that pins an admin root also needs the admin's signature over the same bytes (webauthnRecovery.ts).
+    ...(adminRootPubHex === "none" ? {} : { adminSignature: bytesToHex(signRecoveryRecordAsAdmin(claim, acct.keys.adminRoot)) }),
     wrappedUmk: wrappedUmk.toString("base64"),
     wrappedAdminRoot: wrappedAdminRoot.toString("base64"),
   };
+}
+
+/** The admin root's signature over the record's canonical bytes (the same bytes the IRK signs). */
+export function signRecoveryRecordAsAdmin(claim: RecoveryRecordV2, adminRoot: Keypair): Uint8Array {
+  const sig = signRecoveryRecord(claim, adminRoot);
+  if (!verifyRecoveryRecordAdmin(claim, sig, adminRoot.publicKey)) throw new Error("admin recovery signature does not verify");
+  return sig;
 }
 
 /** First device: writes the account's recovery record. */
