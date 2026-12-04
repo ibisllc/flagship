@@ -61,6 +61,7 @@ Bare `ALTER TABLE ... ADD COLUMN` (apply-once; re-run ⇒ `duplicate column name
 | `0175_voucher_key_supply.sql` | `pb_token_serials.key_id` (the ALTER is second to last; everything above re-runs cleanly, and the trigger after it exists from the first run) |
 | `0165_admin_root_attestation.sql` | `usernames.admin_root_attestation_json` |
 | `0168_name_change_orders.sql` | `name_changes.request_json`, `name_changes.signature_hex` (the ALTERs are last; the CREATE INDEX above them re-runs cleanly) |
+| `0177_voucher_spend_ops.sql` | `tier_subscriptions.last_op` (the ALTER is last; the CREATEs above it re-run cleanly) |
 
 Apply-once `RENAME COLUMN` (re-run ⇒ `no such column`):
 

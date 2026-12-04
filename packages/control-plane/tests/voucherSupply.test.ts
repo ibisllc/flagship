@@ -10,6 +10,7 @@ import {
   D1BlindVoucherStorage,
   D1VoucherPaymentStorage,
   D1VoucherSupplyStorage,
+  D1VoucherSpendTxnStorage,
   InMemoryBlindVoucherStorage,
   InMemoryMeterStorage,
   InMemoryTierStorage,
@@ -160,7 +161,8 @@ describe("the supply ceiling on D1 under concurrency", () => {
   it("parallel redeems near the ceiling never spend more than was signed", async () => {
     db = createSqliteD1();
     const supply = new D1VoucherSupplyStorage(db);
-    const d = redeemDeps(new D1BlindVoucherStorage(db), supply);
+    // The Worker's adapters: the D1 spend transaction (0177) over the same database.
+    const d = { ...redeemDeps(new D1BlindVoucherStorage(db), supply), spends: new D1VoucherSpendTxnStorage(db) };
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const real = await issue(supply, 7);
     // 7 signed; 12 spends of 1 to 3 vouchers each race for them (forged ones too).

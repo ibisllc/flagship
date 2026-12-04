@@ -119,9 +119,16 @@ describe("redeeming", () => {
     expect((await redeem(e, mint(1))).body).toMatchObject({ paidUntil: NOW + PRO });
   });
 
-  it("converts the time left on a plan switch", async () => {
+  it("converts the time left on a plan switch, only with the account's authorization", async () => {
     const d = deps();
     await d.tiers.put({ username: "plucky-avocet", tier: "hobby", currentPeriodEnd: NOW + 6 * DAY, updatedAt: 1 });
+    // A gift can add time; switching the account's plan needs a read token of the account. Nothing is spent first.
+    expect((await redeem(d, mint(1), "pro-max")).body).toMatchObject({ code: "conversion-needs-account" });
+    expect(d.store.spent.size).toBe(0);
+    d.readTokens = {
+      demoUsers: { get: async () => ({ username: "plucky-avocet", createdAt: 1 }) },
+      usernames: { get: async () => ({ username: "plucky-avocet", claimedAt: 0, isDemo: true }) },
+    } as never;
     expect((await redeem(d, mint(1), "pro-max")).body).toMatchObject({ plan: "pro-max", paidUntil: NOW + 3 * DAY + MAX });
     expect((await d.tiers.get("plucky-avocet"))?.tier).toBe("maker");
     expect(planEndAfterSpend(cfg, { plan: "pro-max", paidUntil: NOW + 3 * DAY }, "pro", 0, NOW)).toBe(NOW + 6 * DAY);

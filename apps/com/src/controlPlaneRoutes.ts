@@ -392,7 +392,7 @@ import {
   handleOrgVeto,
   voiciIndexKey,
 } from "@flagship/control-plane";
-import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1BlindVoucherStorage, D1VoucherPaymentStorage, D1VoucherSupplyStorage, D1RightsPolicyStorage, D1VoucherSpendTxnStorage, D1Storage, D1DemoUsersStorage, D1MeterStorage, D1VoucherStorage, D1StripeEventStore, D1AppPurchaseStorage, D1AppSalesStorage, RequestD1, type D1Database } from "@flagship/storage";
 import {
   routeBoot,
   AUTH_HEADER,
@@ -4289,6 +4289,9 @@ export async function tryControlPlane(
             tiers: storage.tiers,
             usernames: storage.usernames,
             meter: new D1MeterStorage(env.DB),
+            spends: new D1VoucherSpendTxnStorage(env.DB),
+            readTokens: accountReadTokenDeps(storage, env),
+            rights: new D1RightsPolicyStorage(env.DB),
             orgs: { orgs: storage.orgs, usernames: storage.usernames, payments: paymentsConfig },
             ...(() => {
               const vault = vaultRedeemDeps(env, env.DB, paymentsConfig, voucherKeys);

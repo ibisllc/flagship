@@ -67,6 +67,8 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   // ring-back channel (whose phones a call-back rings) belong to the account.
   ["voici_call_settings", "username"],
   ["voucher_wallets", "username"],
+  // A spend's stored reply (0177): a retry after a lost reply under the new name finds it.
+  ["voucher_spend_ops", "username"],
   // Flagship Vault: which months the account took its included-space tokens (one batch a month).
   ["vault_included_issued", "username"],
   ["voici_ring_backs", "username"],

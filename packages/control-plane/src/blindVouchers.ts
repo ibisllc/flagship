@@ -27,16 +27,28 @@ import {
   type Voucher,
   type VoucherPublicKey,
 } from "@flagship/protocol";
-import type { BlindVoucherStorage, MeterStorage, TierStorage, UsernameStorage, VoucherSupplyStorage } from "@flagship/storage";
+import type {
+  BlindVoucherStorage,
+  MeterStorage,
+  RightsPolicyStorage,
+  SpendCommit,
+  SpendCommitOutcome,
+  SpendOpRow,
+  TierSnapshot,
+  TierStorage,
+  UsernameStorage,
+  VoucherSpendTxnStorage,
+  VoucherSupplyStorage,
+} from "@flagship/storage";
 import { authorizeActiveDevice, type AccountDirectoryDeps, type DirectoryAuthorization } from "./accountDirectory.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, ACCOUNT_READ_HEADERS, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
-import { egressTopUpBytes, meterRecord } from "./meter.js";
+import { egressTopUpBytes, meterPeriodKey, meterRecord, METER_RESOURCES } from "./meter.js";
+import { activeRightsPolicy } from "./rightsPolicy.js";
 import { checkOrgSpend, creditOrgSeats } from "./orgPlan.js";
 import type { OrgDeps } from "./orgs.js";
-import { grantTier } from "./tierGrant.js";
 import { handleVaultVoucherRedeem, type VaultRedeemDeps } from "./vault.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
-import { exhaustedRefusal, noteSpend, splitSpend } from "./voucherSupply.js";
+import { exhaustedRefusal, logSupplyAlarms, noteSpend, splitSpend } from "./voucherSupply.js";
 
 const DAY_MS = 86_400_000;
 const GB = 1024 * 1024 * 1024;
@@ -72,7 +84,12 @@ export type VoucherRefusal =
   | "org-seats-below-live"
   | "wrong-amount"
   | "vault-off"
-  | "voucher-key-exhausted";
+  | "voucher-key-exhausted"
+  | "op-mismatch"
+  | "quote-changed"
+  | "over-spending-cap"
+  | "conversion-needs-account"
+  | "spend-busy";
 
 function refuse(status: number, code: VoucherRefusal, extra: Record<string, unknown> = {}): HandlerResponseWithHeaders {
   return { status, body: { error: code, code, ...extra }, headers: { "cache-control": "no-store" } };
@@ -186,6 +203,13 @@ export interface VoucherRedeemDeps {
   orgs?: OrgDeps;
   /** Flagship Vault: a spend may name a vault (`vault`) instead; absent while the vault is off. */
   vault?: VaultRedeemDeps;
+  /** The durable spend (D1 migration 0177): nullifiers, credit and reply in one transaction. Absent (tests): a
+   *  serialized stand-in over `store`, `tiers` and `meter` with the same observable outcome. */
+  spends?: VoucherSpendTxnStorage;
+  /** Read tokens: a spend that converts the account's existing plan time needs one from the account (body `auth`). */
+  readTokens?: AccountReadTokenDeps;
+  /** The feature-rights policy: its active revision is kept with each spend's receipt. */
+  rights?: RightsPolicyStorage;
   now?: () => number;
 }
 
@@ -252,42 +276,188 @@ export async function handleVoucherRedeem(deps: VoucherRedeemDeps, body: unknown
     vouchers.push(v);
   }
   if (!(await deps.usernames.get(username))) return refuse(404, "unknown-account");
+  return redeemForAccount(deps, body, username, what, vouchers, now);
+}
 
-  const rec = await deps.tiers.get(username);
-  const curPlan = rec ? planOfTier(rec.tier) : null;
-  const current = { plan: curPlan, paidUntil: curPlan ? Math.floor(rec?.currentPeriodEnd ?? 0) : 0 };
-  const graceMs = cfg.graceHours * 3_600_000;
-  const active = current.plan !== null && current.paidUntil + graceMs >= now;
+const OP_RE = /^[0-9a-f]{32}$/;
+const NO_STORE = { "cache-control": "no-store" };
 
+function randomOp(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function storedReply(row: SpendOpRow): HandlerResponseWithHeaders {
+  const r = JSON.parse(row.result) as { status: number; body: unknown };
+  return { status: r.status, body: r.body, headers: NO_STORE };
+}
+
+/**
+ * The personal plan or overage spend, durable (0.5 runbook §11 B2). The wallet names the operation with a random
+ * `op` (32 hex; one is made up when absent, so an old wallet still gets an atomic spend but no retry); a retry of the
+ * same `op` after a lost reply gets the stored reply and spends nothing more. Everything a refusal depends on is
+ * checked before anything is spent: the quote the wallet agreed to (`quote`), its own cap (`quote.maxPaidUntil`), the
+ * lead limit, the plan state and, when the spend would convert the account's existing plan time to another plan, a
+ * read token of the account (`auth`): a gift can add time but only the account can change its plan. Then one
+ * transaction spends the vouchers and writes the credit, compare-and-set on the account row it read; a concurrent
+ * change makes it read again.
+ */
+async function redeemForAccount(
+  deps: VoucherRedeemDeps,
+  body: Record<string, unknown>,
+  username: string,
+  what: PaidPlan | "overage",
+  vouchers: Voucher[],
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
+  const cfg = deps.config;
+  if (body.op !== undefined && (typeof body.op !== "string" || !OP_RE.test(body.op))) return refuse(400, "malformed");
+  const op = (body.op as string | undefined) ?? randomOp();
+  const quote = body.quote;
+  if (quote !== undefined && !isObj(quote)) return refuse(400, "malformed");
+  const q = (quote ?? {}) as Record<string, unknown>;
+  for (const k of ["unitMs", "maxPaidUntil", "blockGb", "blockUnits"]) {
+    if (q[k] !== undefined && !(typeof q[k] === "number" && Number.isSafeInteger(q[k]) && (q[k] as number) > 0)) return refuse(400, "malformed");
+  }
+  const txn = deps.spends ?? standInTxn(deps);
+
+  const prior = await txn.getOp(op);
+  if (prior) return prior.username === username && prior.forWhat === what ? storedReply(prior) : refuse(409, "op-mismatch");
+
+  // Quotes first: a changed price never consumes value.
   if (what === "overage") {
-    if (!active) return refuse(409, "overage-needs-plan");
-    if (vouchers.length !== cfg.overage.blockUnits) return refuse(400, "overage-block-size", { units: cfg.overage.blockUnits });
-  } else if (planEndAfterSpend(cfg, current, what, 0, now) - now > cfg.maxAheadDays * DAY_MS) {
-    return refuse(409, "plan-paid-ahead", { paidUntil: current.paidUntil });
+    if ((q.blockGb !== undefined && cfg.overage.blockGb < (q.blockGb as number)) || (q.blockUnits !== undefined && cfg.overage.blockUnits > (q.blockUnits as number))) {
+      return refuse(409, "quote-changed", { blockGb: cfg.overage.blockGb, blockUnits: cfg.overage.blockUnits });
+    }
+  } else if (q.unitMs !== undefined && planUnitMs(cfg, what) < (q.unitMs as number)) {
+    return refuse(409, "quote-changed", { unitMs: planUnitMs(cfg, what) });
   }
 
   const items = vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k }));
-  const res = await deps.store.spend(items, utcDay(now));
-  const { fresh, spent, exhausted } = splitSpend(items, res.outcomes);
-  if (noteSpend(res)) {
-    await deps.store.unspend(fresh);
-    return exhaustedRefusal(exhausted);
-  }
+  const graceMs = cfg.graceHours * 3_600_000;
+  let authorized = false;
+  // Each lost race means another spend committed, so this ends; the bound only stops a pathological loop.
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const snap = await txn.tierSnapshot(username);
+    const curPlan = snap ? planOfTier(snap.tier) : null;
+    const current = { plan: curPlan, paidUntil: curPlan ? Math.floor(snap?.currentPeriodEnd ?? 0) : 0 };
+    const active = current.plan !== null && current.paidUntil + graceMs >= now;
 
-  if (what === "overage") {
-    if (spent.length > 0) {
-      await deps.store.unspend(fresh);
-      return refuse(409, "voucher-spent", { spent });
+    if (what === "overage") {
+      if (!active) return refuse(409, "overage-needs-plan");
+      if (vouchers.length !== cfg.overage.blockUnits) return refuse(400, "overage-block-size", { units: cfg.overage.blockUnits });
+    } else {
+      if (planEndAfterSpend(cfg, current, what, 0, now) - now > cfg.maxAheadDays * DAY_MS) return refuse(409, "plan-paid-ahead", { paidUntil: current.paidUntil });
+      // Converting the time left to another plan changes what the account has: only the account may.
+      if (active && current.plan !== what && current.paidUntil > now && !authorized) {
+        const auth = typeof body.auth === "string" ? `Bearer ${body.auth}` : null;
+        if (!deps.readTokens || !(await requireAccountRead(deps.readTokens, username, auth, ACCOUNT_KEY_HOLDERS_ONLY)).ok) {
+          return refuse(403, "conversion-needs-account");
+        }
+        authorized = true;
+      }
     }
-    await meterRecord({ meter: deps.meter, tiers: deps.tiers, now: () => now }, username, "egress-topup", cfg.overage.blockGb * GB);
-    const topUpBytes = await egressTopUpBytes({ meter: deps.meter, tiers: deps.tiers, now: () => now }, username);
-    return ok({ ok: true, for: what, credited: fresh.length, spent, topUpBytes }, { "cache-control": "no-store" });
-  }
 
-  if (fresh.length === 0) return refuse(409, "voucher-spent", { spent });
-  const paidUntil = planEndAfterSpend(cfg, current, what, fresh.length, now);
-  await grantTier({ tiers: deps.tiers, now: () => now }, { username, tier: PLAN_TIER[what], durationDays: 0, absolutePeriodEnd: paidUntil, allowPastEnd: true });
-  return ok({ ok: true, for: what, credited: fresh.length, spent, plan: what, paidUntil }, { "cache-control": "no-store" });
+    const spentNow = await txn.spentAmong(items.map((i) => i.nullifier));
+    const fresh = items.filter((i) => !spentNow.has(i.nullifier));
+    const spent = items.filter((i) => spentNow.has(i.nullifier)).map((i) => i.nullifier);
+    if (what === "overage" && spent.length > 0) return refuse(409, "voucher-spent", { spent });
+    if (fresh.length === 0) return refuse(409, "voucher-spent", { spent });
+
+    const rightsRevision = deps.rights ? await activeRightsPolicy(deps.rights, now).then((a) => (a.ok ? a.active.revision : null)) : null;
+    let commit: SpendCommit;
+    if (what === "overage") {
+      const amount = cfg.overage.blockGb * GB;
+      const topUpBytes = (await egressTopUpBytes({ meter: deps.meter, tiers: deps.tiers, now: () => now }, username)) + amount;
+      const reply = { status: 200, body: { ok: true, for: what, credited: fresh.length, spent, topUpBytes } };
+      commit = {
+        op, username, forWhat: what, at: now, day: utcDay(now), rightsRevision, fresh, result: JSON.stringify(reply),
+        meter: { account: username, resource: "egress-topup", period: meterPeriodKey(METER_RESOURCES["egress-topup"].period, now), amount },
+      };
+    } else {
+      const paidUntil = planEndAfterSpend(cfg, current, what, fresh.length, now);
+      if (q.maxPaidUntil !== undefined && paidUntil > (q.maxPaidUntil as number)) return refuse(409, "over-spending-cap", { paidUntil });
+      const reply = { status: 200, body: { ok: true, for: what, credited: fresh.length, spent, plan: what, paidUntil } };
+      commit = {
+        op, username, forWhat: what, at: now, day: utcDay(now), rightsRevision, fresh, result: JSON.stringify(reply),
+        tier: { expect: snap, next: { tier: PLAN_TIER[what], currentPeriodEnd: paidUntil } },
+      };
+    }
+    const out: SpendCommitOutcome = await txn.commit(commit);
+    if (out.ok) {
+      logSupplyAlarms(out.alarms);
+      const r = JSON.parse(commit.result) as { status: number; body: unknown };
+      return { status: r.status, body: r.body, headers: NO_STORE };
+    }
+    if (out.alarms) logSupplyAlarms(out.alarms);
+    if (out.reason === "op-exists") {
+      const row = await txn.getOp(op);
+      if (row) return row.username === username && row.forWhat === what ? storedReply(row) : refuse(409, "op-mismatch");
+    }
+    if (out.reason === "exhausted") return exhaustedRefusal(out.exhausted ?? []);
+  }
+  return refuse(409, "spend-busy");
+}
+
+// ── the stand-in transaction (no D1: tests and in-memory deps) ─────────────
+
+const standIns = new WeakMap<object, VoucherSpendTxnStorage>();
+
+/** Serialized, so it has the D1 transaction's observable outcome: all of a spend or none of it. */
+class StandInSpendTxn implements VoucherSpendTxnStorage {
+  private readonly ops = new Map<string, SpendOpRow>();
+  private readonly lastOps = new Map<string, string>();
+  private chain: Promise<unknown> = Promise.resolve();
+  constructor(private readonly d: Pick<VoucherRedeemDeps, "store" | "tiers" | "meter">) {}
+
+  async tierSnapshot(username: string): Promise<TierSnapshot | null> {
+    const r = await this.d.tiers.get(username);
+    return r ? { tier: r.tier, currentPeriodEnd: r.currentPeriodEnd ?? null, updatedAt: r.updatedAt, lastOp: this.lastOps.get(username) ?? null } : null;
+  }
+  async getOp(op: string) {
+    return this.ops.get(op) ?? null;
+  }
+  async spentAmong(nullifiers: readonly string[]) {
+    const out = new Set<string>();
+    for (const n of nullifiers) if (await this.d.store.isSpent(n)) out.add(n);
+    return out;
+  }
+  commit(c: SpendCommit): Promise<SpendCommitOutcome> {
+    const run = this.chain.then(() => this.commitNow(c));
+    this.chain = run.catch(() => {});
+    return run;
+  }
+  private async commitNow(c: SpendCommit): Promise<SpendCommitOutcome> {
+    if (this.ops.has(c.op)) return { ok: false, reason: "op-exists" };
+    if (c.tier) {
+      const s = await this.tierSnapshot(c.username);
+      const e = c.tier.expect;
+      const same = s === null || e === null ? s === e : s.tier === e.tier && s.currentPeriodEnd === e.currentPeriodEnd && s.updatedAt === e.updatedAt && s.lastOp === e.lastOp;
+      if (!same) return { ok: false, reason: "race" };
+    }
+    const res = await this.d.store.spend(c.fresh, c.day);
+    const won = c.fresh.filter((_, i) => res.outcomes[i] === "won").map((f) => f.nullifier);
+    if (won.length !== c.fresh.length) {
+      await this.d.store.unspend(won);
+      if (res.outcomes.includes("spent")) return { ok: false, reason: "race", alarms: res.alarms };
+      return { ok: false, reason: "exhausted", exhausted: c.fresh.filter((_, i) => res.outcomes[i] === "exhausted").map((f) => f.nullifier), alarms: res.alarms };
+    }
+    if (c.tier) {
+      const prev = await this.d.tiers.get(c.username);
+      await this.d.tiers.put({ ...(prev ?? {}), username: c.username, tier: c.tier.next.tier as "hobby" | "maker", currentPeriodEnd: c.tier.next.currentPeriodEnd, updatedAt: c.at });
+      this.lastOps.set(c.username, c.op);
+    }
+    if (c.meter) await meterRecord({ meter: this.d.meter, tiers: this.d.tiers, now: () => c.at }, c.meter.account, c.meter.resource as "egress-topup", c.meter.amount);
+    this.ops.set(c.op, { op: c.op, username: c.username, forWhat: c.forWhat, result: c.result, rightsRevision: c.rightsRevision, createdAt: c.at });
+    return { ok: true, alarms: res.alarms };
+  }
+}
+
+function standInTxn(deps: VoucherRedeemDeps): VoucherSpendTxnStorage {
+  let t = standIns.get(deps.store);
+  if (!t) standIns.set(deps.store, (t = new StandInSpendTxn(deps)));
+  return t;
 }
 
 /** Parse and verify every voucher of a spend (no store access): the vouchers, or a refusal. */

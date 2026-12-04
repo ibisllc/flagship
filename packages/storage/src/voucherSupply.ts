@@ -58,7 +58,7 @@ export interface VoucherSupplyStorage {
 }
 
 type SupplyRaw = { key_id: string; purpose: string; signed: number; spent: number };
-type AlarmRaw = { day: string; key_id: string; kind: string; spent: number; signed: number; detail: number };
+export type AlarmRaw = { day: string; key_id: string; kind: string; spent: number; signed: number; detail: number };
 
 const supplyFromRaw = (r: SupplyRaw): VoucherKeySupply => ({
   keyId: r.key_id,
@@ -66,7 +66,7 @@ const supplyFromRaw = (r: SupplyRaw): VoucherKeySupply => ({
   signed: Number(r.signed),
   spent: Number(r.spent),
 });
-const alarmFromRaw = (r: AlarmRaw): VoucherSupplyAlarm => ({
+export const alarmFromRaw = (r: AlarmRaw): VoucherSupplyAlarm => ({
   day: r.day,
   keyId: r.key_id,
   kind: r.kind as VoucherAlarmKind,
@@ -77,11 +77,11 @@ const alarmFromRaw = (r: AlarmRaw): VoucherSupplyAlarm => ({
 
 export const isNearCeiling = (s: { signed: number; spent: number }): boolean => s.signed > 0 && s.spent * 10 >= s.signed * 9;
 
-const NEAR_ALARM_SQL =
+export const NEAR_ALARM_SQL =
   "INSERT OR IGNORE INTO voucher_supply_alarms (day, key_id, kind, spent, signed, detail) " +
   "SELECT ?1, key_id, 'near', spent, signed, 0 FROM voucher_key_supply WHERE key_id = ?2 AND signed > 0 AND spent * 10 >= signed * 9 " +
   "RETURNING day, key_id, kind, spent, signed, detail";
-const EXHAUSTED_ALARM_SQL =
+export const EXHAUSTED_ALARM_SQL =
   "INSERT OR IGNORE INTO voucher_supply_alarms (day, key_id, kind, spent, signed, detail) VALUES (?1, ?2, 'exhausted', " +
   "COALESCE((SELECT spent FROM voucher_key_supply WHERE key_id = ?2), 0), COALESCE((SELECT signed FROM voucher_key_supply WHERE key_id = ?2), 0), ?3) " +
   "RETURNING day, key_id, kind, spent, signed, detail";
