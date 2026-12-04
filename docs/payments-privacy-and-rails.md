@@ -1,5 +1,28 @@
 # Payments: rails, privacy and the recommended mix
 
+## Owner decision — configurable feature rights
+
+The owner chose signed, account-bound feature entitlements on 2026-12-03. This is planned work, not yet
+implemented. This decision supersedes the older instructions below to keep the tier-only plan attestation
+unchanged. Anonymous payment vouchers still pay for plan time. A separately signed entitlement records the
+effective feature rights and limits, the paid-through time and the shorter entitlement expiry. The issuer
+derives the rights from a changeable server-side policy when issuing each entitlement. A device fetches and
+verifies the entitlement, and uses its rights for features it already implements. Unknown rights are ignored
+and unsupported features require a software update.
+
+Bind the entitlement to the account's cryptographic identity, with proof of possession at independently
+controlled services. Design for account-key rotation, account name reuse, replay and concurrent refresh.
+Preserve verification through the existing CA trust chain and define a safe migration from v1 attestations
+before enforcing the new format. Free accounts need signed rights too. Keep paid-through time distinct from
+entitlement expiry and specify offline behavior and the effect on already-paid customers before rollout.
+
+A user controls their own box and can change its local feature checks. Flagship-operated services independently
+verify authorization before supplying their resources. Vault's current blinded included-space grants and
+vault-specific identity must retain their unlinkability to the account. Do not attach the account entitlement
+to Vault requests without a privacy-preserving design and verification. Preserve the existing limits until
+the new policy is live. Audit every tier-based gate, all clients, organization plans, policy propagation,
+release compatibility and the effects of changing prices on already-purchased time.
+
 Status: **design 2026-11-13; payments steps 1-3 built 2026-11-17** on
 `0.4/payments` (voucher core, phone-held wallet with trickle spending, Plan
 screens); steps 4 and 5 (the Stripe web shop, App Store and Play in-app
