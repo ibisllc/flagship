@@ -96,6 +96,9 @@ class JoinDeviceViewModel(
     /** Our ephemeral X25519 session (for the SAS + kEnc). */
     private val session = QrSession.fresh()
 
+    /** Device pairing v2: an X-Wing key for this pairing only; the account root comes back sealed to it. */
+    private val pairingKem = com.flagshipserver.app.core.pq.DevicePairingPq.freshPairingKem()
+
     /** Our FRESH device identity keypair (Ed25519). The admit binds its
      *  pubkey; we generate it independent of any profile so the join is a
      *  genuinely new device. */
@@ -115,10 +118,11 @@ class JoinDeviceViewModel(
     suspend fun start() {
         _phase.value = JoinDevicePhase.Connecting
         try {
-            val hello = session.phonePubKey + deviceKeyPair.publicKey + requireNotNull(HexUtil.decode(deviceId))
+            val helloKey = com.flagshipserver.app.core.pq.DevicePairingPq.joinHelloKey(session.phonePubKey, pairingKem.publicKey)
+            val hello = helloKey + deviceKeyPair.publicKey + requireNotNull(HexUtil.decode(deviceId))
             relay.attachSession(session, joinLink.adminPubKey)
             relay.connectAndHello(joinLink.sid, hello)
-            val matchCode = session.pair(joinLink.adminPubKey)
+            val matchCode = session.pairV2(joinLink.adminPubKey, pairingKem.publicKey)
             _phase.value = JoinDevicePhase.VerifySas(matchCode)
         } catch (t: Throwable) {
             _phase.value = JoinDevicePhase.Failed(humanize(t))
@@ -139,7 +143,15 @@ class JoinDeviceViewModel(
             val (ct, nonce) = relay.awaitDelivery()
             // AEAD-open under the relay kEnc. A bad tag throws — that's a
             // MitM / wrong-peer; we surface it as a failure (NOT a join).
-            val plain = session.open(ct, nonce)
+            val inner = session.open(ct, nonce)
+            val plain = com.flagshipserver.app.core.pq.DevicePairingPq.openBundle(
+                kemSeed = pairingKem.secretKey,
+                adminX25519 = joinLink.adminPubKey,
+                incomingX25519 = session.phonePubKey,
+                deviceIdHex = deviceId,
+                sealed = inner,
+            )
+            pairingKem.secretKey.fill(0)
             val bundle = PairingBundle.fromJsonBytes(plain)
 
             // 1. The admit MUST bind OUR fresh device pubkey — a captured

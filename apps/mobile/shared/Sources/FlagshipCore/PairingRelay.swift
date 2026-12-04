@@ -48,15 +48,15 @@ public protocol PairingRelayClient: Sendable {
     /// Admin role, live transport: same as `adminAwaitDevicePubkey(sid:aeadKey:)`
     /// but hands over the QR's ephemeral X25519 private key so a network
     /// relay can derive the leg-1 AEAD key itself and open the incoming
-    /// device's sealed hello. Returns the same 80 bytes: X25519 handshake
-    /// key (32) || Ed25519 device key (32) || device id (16).
+    /// device's sealed hello. Returns the hello key (X25519 (32) || X-Wing
+    /// (1216), `DevicePairingPq.helloKeyLen`) || Ed25519 device key (32) || device id (16).
     func adminAwaitDevicePubkey(
         sid: String,
         adminPrivateKey: Curve25519.KeyAgreement.PrivateKey
     ) async throws -> Data
 
-    /// Incoming role, live transport: the raw 80-byte device payload
-    /// (handshake key || device key || device id), the handshake public key
+    /// Incoming role, live transport: the raw device payload
+    /// (hello key || device key || device id), the hello key
     /// the relay must announce as `phonePk`, and the AEAD key derived from it.
     /// A network relay seals the web-shaped JSON hello under `aeadKey`
     /// itself, because that frame also carries the return-channel

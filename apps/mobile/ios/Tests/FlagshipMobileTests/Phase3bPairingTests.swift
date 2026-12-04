@@ -115,10 +115,11 @@ final class Phase3bPairingTests: XCTestCase {
         // Drive start() — it shows the QR + awaits the incoming pubkey.
         let startTask = Task { await vm.start() }
         // Feed the admin the incoming device's pairing payload, in the wire
-        // order JoinAccountViewModel sends: X25519 handshake key (32) ‖
+        // order JoinAccountViewModel sends: hello key (X25519 (32) ‖ X-Wing (1216)) ‖
         // Ed25519 signing key (32) ‖ device id (16).
         let incomingHandshake = Curve25519.KeyAgreement.PrivateKey()
-        var payload = incomingHandshake.publicKey.rawRepresentation
+        var payload = try DevicePairingPq.joinHelloKey(
+            x25519: incomingHandshake.publicKey.rawRepresentation, kem: DevicePairingPq.PairingKem.fresh().publicKey)
         payload.append(incomingDeviceKey.publicKey.rawRepresentation)
         payload.append(try XCTUnwrap(HexUtil.decode(deviceId)))
         relay.provideRawIncomingPubkey(payload)

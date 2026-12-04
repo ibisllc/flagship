@@ -68,6 +68,10 @@ public final class URLSessionPairingSocketFactory: PairingSocketFactory, @unchec
 /// Live `/qr-pipe` transport for cross-device pairing (Add a device / Join an
 /// account). Byte-for-byte the choreography of `webapp/lib/pairingRelay.js`:
 ///
+/// Device pairing v2 (pq-suites.md §22): the incoming's `phonePk` is its X25519 key followed by an
+/// X-Wing key made for this pairing, the leg key and code commit to it (`DevicePairingPq`), and the
+/// bundle inside the leg key is hybrid-sealed to it. The returned "handshake key" is that hello key.
+///
 ///   leg 1 (sid from the QR)   admin = role browser, incoming = role phone.
 ///     The incoming's ONE deliver carries, sealed under the SAS-verified key,
 ///     { devicePubHex, deviceId, returnSid, returnPkB64u }.
@@ -110,10 +114,13 @@ public final class LivePairingRelayClient: PairingRelayClient, @unchecked Sendab
                 let frame = try await Self.nextFrame(socket)
                 switch frame.kind {
                 case "peer-hello":
-                    guard let pk = frame.phonePk.flatMap(Base64URL.decode), pk.count == 32,
-                          let material = try? QrRelay.deriveMaterial(
-                              phonePrivateKey: adminPrivateKey,
-                              browserPublicKey: pk
+                    // Device pairing v2: the hello key is X25519 || X-Wing; a v1 (32-byte) hello is refused.
+                    guard let pk = frame.phonePk.flatMap(Base64URL.decode),
+                          let hello = try? DevicePairingPq.splitHelloKey(pk),
+                          let material = try? DevicePairingPq.material(
+                              privateKey: adminPrivateKey,
+                              peerX25519: hello.x25519,
+                              kemPublicKey: hello.kem
                           )
                     else { continue }
                     handshakePk = pk
@@ -201,10 +208,11 @@ public final class LivePairingRelayClient: PairingRelayClient, @unchecked Sendab
         aeadKey: SymmetricKey,
         devicePubRaw: Data
     ) async throws -> (ciphertextBase64Url: String, nonceBase64Url: String) {
-        guard devicePubRaw.count == 80, handshakePublicKey.count == 32 else {
+        let helloLen = DevicePairingPq.helloKeyLen
+        guard devicePubRaw.count == helloLen + 48, handshakePublicKey.count == helloLen else {
             throw PairingRelayError.transport("malformed device payload")
         }
-        let devicePubHex = HexUtil.encode(devicePubRaw.dropFirst(32).prefix(32))
+        let devicePubHex = HexUtil.encode(devicePubRaw.dropFirst(helloLen).prefix(32))
         let deviceIdHex = HexUtil.encode(devicePubRaw.suffix(16))
 
         return try await closingOnError { () async throws -> (ciphertextBase64Url: String, nonceBase64Url: String) in

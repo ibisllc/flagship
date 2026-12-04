@@ -3,8 +3,12 @@
 // Wire-compatible with apps/web/public/webapp/lib/pairingRelay.js: the DO
 // relays one phone-role frame per session, so the pairing runs on two legs.
 //
+// Device pairing v2 (pq-suites.md §22): the incoming's hello key is its X25519 key followed by an
+// X-Wing key made for this pairing; the leg key and code commit to it, and the bundle inside the leg
+// key is hybrid-sealed to it (DevicePairingPq). A 32-byte (v1) hello is refused.
+//
 //   leg 1 (sid from the QR): admin = browser, incoming = phone. The incoming
-//     hellos with its ephemeral X25519 key, then spends its one deliver on
+//     hellos with its hello key, then spends its one deliver on
 //     { devicePubHex, deviceId, returnSid, returnPkB64u } sealed under the
 //     leg-1 key.
 //   leg 2 (returnSid, minted by the incoming): incoming = browser (listening
@@ -13,6 +17,7 @@
 
 package com.flagshipserver.app.core
 
+import com.flagshipserver.app.core.pq.DevicePairingPq
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
@@ -160,10 +165,14 @@ class LiveAdminPairingRelay(
             val f = sock.next()
             when (f.kind) {
                 "peer-hello" -> {
-                    val pk = f.phonePk?.let(Base64URL::decode)
-                    if (pk == null || pk.size != 32) throw PairingRelayError.RelayErr("malformed hello")
+                    val pk = f.phonePk?.let(Base64URL::decode) ?: throw PairingRelayError.RelayErr("malformed hello")
+                    val hello = try {
+                        DevicePairingPq.splitHelloKey(pk)
+                    } catch (_: DevicePairingPq.DevicePairingException) {
+                        throw PairingRelayError.RelayErr("malformed hello")
+                    }
                     peerPk = pk
-                    keys.pair(pk)
+                    keys.pairV2(hello.x25519, hello.kem)
                 }
                 "peer-deliver" -> {
                     val pk = peerPk ?: throw PairingRelayError.RelayErr("deliver before hello")
@@ -248,10 +257,12 @@ class LiveIncomingPairingRelay(
     override suspend fun connectAndHello(sid: String, hello: ByteArray) {
         val keys = session ?: error("pairing session not attached")
         val peer = adminPub ?: error("pairing session not attached")
-        require(hello.size == 80) { "hello must be x25519 pub || device pub || device id" }
+        val helloLen = DevicePairingPq.HELLO_KEY_LEN
+        require(hello.size == helloLen + 48) { "hello must be hello key || device pub || device id" }
         close()
-        val devicePubHex = HexUtil.encode(hello.copyOfRange(32, 64))
-        val deviceIdHex = HexUtil.encode(hello.copyOfRange(64, 80))
+        val helloKey = hello.copyOfRange(0, helloLen)
+        val devicePubHex = HexUtil.encode(hello.copyOfRange(helloLen, helloLen + 32))
+        val deviceIdHex = HexUtil.encode(hello.copyOfRange(helloLen + 32, helloLen + 48))
 
         val rSid = freshSid()
         val back = PairingSocket(client, pipeUrl(host(), secure(), rSid, "browser"))
@@ -265,9 +276,9 @@ class LiveIncomingPairingRelay(
         sock.open()
         sock.send {
             put("kind", "hello")
-            put("phonePk", Base64URL.encode(hello.copyOfRange(0, 32)))
+            put("phonePk", Base64URL.encode(helloKey))
         }
-        keys.pair(peer)
+        keys.pairV2(peer, DevicePairingPq.splitHelloKey(helloKey).kem)
         while (true) {
             val f = sock.next()
             when (f.kind) {

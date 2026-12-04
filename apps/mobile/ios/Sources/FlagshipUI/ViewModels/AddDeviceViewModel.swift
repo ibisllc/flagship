@@ -91,6 +91,9 @@ public final class AddDeviceViewModel {
 
     private var ephemeralSk: Curve25519.KeyAgreement.PrivateKey?
     private var aeadKey: SymmetricKey?
+    /// Device pairing v2: the incoming device's X25519 handshake key and its X-Wing pairing key.
+    private var incomingHandshakePub: Data?
+    private var incomingKemPub: [UInt8]?
     private var sid: String?
     private var incomingDevicePubHex: String?
     private var incomingDeviceId: String?
@@ -147,20 +150,21 @@ public final class AddDeviceViewModel {
                 sid: session,
                 adminPrivateKey: sk
             )
-            guard devicePubRaw.count == 80 else {
+            let helloLen = DevicePairingPq.helloKeyLen
+            guard devicePubRaw.count == helloLen + 48,
+                  let hello = try? DevicePairingPq.splitHelloKey(Data(devicePubRaw.prefix(helloLen)))
+            else {
                 phase = .failed(String(localized: "The other device sent an invalid key."))
                 return
             }
-            let publicKey = Data(devicePubRaw.prefix(32))
-            let deviceSigningPublicKey = Data(devicePubRaw.dropFirst(32).prefix(32))
+            let deviceSigningPublicKey = Data(devicePubRaw.dropFirst(helloLen).prefix(32))
             let deviceIdBytes = Data(devicePubRaw.suffix(16))
-            // Derive the real shared material against the incoming device
-            // pubkey — the SAS the human compares + the AEAD seal key.
-            let material = try QrRelay.deriveMaterial(
-                phonePrivateKey: sk,
-                browserPublicKey: publicKey
-            )
+            // Derive the real shared material against the incoming device's hello key (v2: the code
+            // commits to its X-Wing pairing key) — the SAS the human compares + the AEAD seal key.
+            let material = try DevicePairingPq.material(privateKey: sk, peerX25519: hello.x25519, kemPublicKey: hello.kem)
             aeadKey = material.aeadKey
+            incomingHandshakePub = hello.x25519
+            incomingKemPub = hello.kem
             incomingDevicePubHex = HexUtil.encode(deviceSigningPublicKey)
             incomingDeviceId = HexUtil.encode(deviceIdBytes)
             phase = .confirmMatch(qrUrl: qr, matchCode: material.matchCode, gateExpired: false)
@@ -188,7 +192,8 @@ public final class AddDeviceViewModel {
     public func confirmMatch() async {
         guard case .confirmMatch(_, _, true) = phase,
               let sid, let aeadKey, let devicePubHex = incomingDevicePubHex,
-              let deviceId = incomingDeviceId
+              let deviceId = incomingDeviceId, let adminSk = ephemeralSk,
+              let incomingHandshake = incomingHandshakePub, let incomingKem = incomingKemPub
         else { return }
         phase = .admitting
         do {
@@ -260,7 +265,16 @@ public final class AddDeviceViewModel {
                 admitSignerPubHex: HexUtil.encode(admitSigner.publicKey.rawRepresentation)
             )
             let payload = try bundle.encoded()
-            let sealed = try QrRelay.seal(payload: payload, with: aeadKey)
+            // The account root is hybrid-sealed (X-Wing) to the new device's pairing key, inside the leg key.
+            let inner = try DevicePairingPq.sealBundle(
+                kemPublicKey: incomingKem,
+                adminX25519: adminSk.publicKey.rawRepresentation,
+                incomingX25519: incomingHandshake,
+                deviceIdHex: deviceId,
+                bundle: payload,
+                issuedAt: UInt64(issuedAt)
+            )
+            let sealed = try QrRelay.seal(payload: inner, with: aeadKey)
             try await relay.adminDeliverBundle(
                 sid: sid,
                 ciphertextBase64Url: sealed.ciphertextBase64Url,

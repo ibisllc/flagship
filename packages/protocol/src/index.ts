@@ -122,6 +122,7 @@ export * from "./releasePqPin.js";
 export * from "./caLeasePq.js";
 export * from "./caKeyPq.js";
 export * from "./bootUnlockV2.js";
+export * from "./devicePairingPq.js";
 export * from "./signedTime.js";
 export * from "./deviceRevocationList.js";
 export * from "./archV2Switch.js";

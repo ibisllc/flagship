@@ -21,6 +21,7 @@ import com.flagshipserver.app.core.PairingBundle
 import com.flagshipserver.app.core.PairingGrant
 import com.flagshipserver.app.core.DeviceCapabilityGrant
 import com.flagshipserver.app.core.QrSession
+import com.flagshipserver.app.core.pq.DevicePairingPq
 import com.flagshipserver.app.keystore.Keystore
 import com.google.crypto.tink.subtle.Ed25519Sign
 import kotlinx.coroutines.flow.first
@@ -121,10 +122,18 @@ class JoinDeviceViewModelTest {
         // The admin completes its half of the ECDH symmetric pair — both
         // sides now hold the same kEnc + the same matchCode.
         val helloPub = relay.admin.awaitPeerHello("sid-test")
-        assertEquals("hello is x25519 pub || device pub || device id", 80, helloPub.size)
-        adminEphemeral.pair(helloPub.copyOfRange(0, 32))
+        assertEquals("hello is hello key || device pub || device id", H + 48, helloPub.size)
+        DevicePairingPq.splitHelloKey(helloPub.copyOfRange(0, H)).let { adminEphemeral.pairV2(it.x25519, it.kem) }
 
         return Stage(server, relay, app, adminUmk, adminIrkSeed, adminEphemeral, vm)
+    }
+
+    /** Device pairing v2: the hello key's length, and the admin's inner hybrid seal to the incoming's pairing key. */
+    private val H = DevicePairingPq.HELLO_KEY_LEN
+
+    private fun pqSeal(stage: Stage, helloPub: ByteArray, deviceId: String, bundle: ByteArray): ByteArray {
+        val hello = DevicePairingPq.splitHelloKey(helloPub.copyOfRange(0, H))
+        return DevicePairingPq.sealBundle(hello.kem, stage.adminEphemeral.phonePubKey, hello.x25519, deviceId, bundle, 10_000L)
     }
 
     private fun bundleFor(stage: Stage, admit: DeviceAdmit): PairingBundle {
@@ -154,14 +163,12 @@ class JoinDeviceViewModelTest {
     @Test fun happyPath_admitsAndSurfacesQuarantine() = runTest {
         val s = runUpToVerifySas()
         val helloPub = s.relay.admin.awaitPeerHello("sid-test")
-        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(32, 64))
-        val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(H, H + 32))
+        val deviceId = HexUtil.encode(helloPub.copyOfRange(H + 32, H + 48))
 
         // Admin signs the admit + seals the bundle.
         val admit = DeviceAdmit(account, deviceId, devicePubHex.lowercase(), 10_000L)
-        val sealed = s.adminEphemeral.seal(
-            bundleFor(s, admit).toJsonBytes(),
-        )
+        val sealed = s.adminEphemeral.seal(pqSeal(s, helloPub, deviceId, bundleFor(s, admit).toJsonBytes()))
         s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
 
         // Drive the join.
@@ -186,10 +193,10 @@ class JoinDeviceViewModelTest {
     @Test fun joinWithoutAPushToken_sendsNoRegistration() = runTest {
         val s = runUpToVerifySas(pushToken = null)
         val helloPub = s.relay.admin.awaitPeerHello("sid-test")
-        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(32, 64))
-        val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(H, H + 32))
+        val deviceId = HexUtil.encode(helloPub.copyOfRange(H + 32, H + 48))
         val admit = DeviceAdmit(account, deviceId, devicePubHex.lowercase(), 10_000L)
-        val sealed = s.adminEphemeral.seal(bundleFor(s, admit).toJsonBytes())
+        val sealed = s.adminEphemeral.seal(pqSeal(s, helloPub, deviceId, bundleFor(s, admit).toJsonBytes()))
         s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
         s.vm.confirmDisplayName("Reviewer Android")
         s.vm.verifyAndJoin()
@@ -207,10 +214,10 @@ class JoinDeviceViewModelTest {
             Keystore.wipeAllProfiles()
             val s = runUpToVerifySas(creator)
             val helloPub = s.relay.admin.awaitPeerHello("sid-test")
-            val devicePubHex = HexUtil.encode(helloPub.copyOfRange(32, 64))
-            val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+            val devicePubHex = HexUtil.encode(helloPub.copyOfRange(H, H + 32))
+            val deviceId = HexUtil.encode(helloPub.copyOfRange(H + 32, H + 48))
             val admit = DeviceAdmit(account, deviceId, devicePubHex.lowercase(), 10_000L)
-            val sealed = s.adminEphemeral.seal(bundleFor(s, admit).toJsonBytes())
+            val sealed = s.adminEphemeral.seal(pqSeal(s, helloPub, deviceId, bundleFor(s, admit).toJsonBytes()))
             s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
             s.vm.confirmDisplayName("Reviewer Android")
             s.vm.verifyAndJoin()
@@ -234,12 +241,10 @@ class JoinDeviceViewModelTest {
         s.server.admitShouldRejectProof = true
 
         val helloPub = s.relay.admin.awaitPeerHello("sid-test")
-        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(32, 64))
-        val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+        val devicePubHex = HexUtil.encode(helloPub.copyOfRange(H, H + 32))
+        val deviceId = HexUtil.encode(helloPub.copyOfRange(H + 32, H + 48))
         val admit = DeviceAdmit(account, deviceId, devicePubHex.lowercase(), 10_000L)
-        val sealed = s.adminEphemeral.seal(
-            bundleFor(s, admit).toJsonBytes(),
-        )
+        val sealed = s.adminEphemeral.seal(pqSeal(s, helloPub, deviceId, bundleFor(s, admit).toJsonBytes()))
         s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
 
         s.vm.confirmDisplayName("Reviewer Android")
@@ -265,11 +270,9 @@ class JoinDeviceViewModelTest {
         // it BEFORE calling .com (no network in the failure branch).
         val wrongDevicePub = "ab".repeat(32)
         val helloPub = s.relay.admin.awaitPeerHello("sid-test")
-        val deviceId = HexUtil.encode(helloPub.copyOfRange(64, 80))
+        val deviceId = HexUtil.encode(helloPub.copyOfRange(H + 32, H + 48))
         val admit = DeviceAdmit(account, deviceId, wrongDevicePub, 10_000L)
-        val sealed = s.adminEphemeral.seal(
-            bundleFor(s, admit).toJsonBytes(),
-        )
+        val sealed = s.adminEphemeral.seal(pqSeal(s, helloPub, deviceId, bundleFor(s, admit).toJsonBytes()))
         s.relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
 
         s.vm.confirmDisplayName("Reviewer Android")

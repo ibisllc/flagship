@@ -180,20 +180,26 @@ final class LivePairingRelayTests: XCTestCase {
         let incomingSk = Curve25519.KeyAgreement.PrivateKey()
         let signingPub = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
         let deviceIdBytes: Data
+        let kem: DevicePairingPq.PairingKem
 
+        /// Device pairing v2: X25519 || X-Wing.
+        var helloKey: Data {
+            try! DevicePairingPq.joinHelloKey(x25519: incomingSk.publicKey.rawRepresentation, kem: kem.publicKey)
+        }
         var devicePubRaw: Data {
-            incomingSk.publicKey.rawRepresentation + signingPub + deviceIdBytes
+            helloKey + signingPub + deviceIdBytes
         }
         func material() throws -> QrRelay.DerivedMaterial {
-            try QrRelay.deriveMaterial(
-                phonePrivateKey: incomingSk,
-                browserPublicKey: adminSk.publicKey.rawRepresentation
+            try DevicePairingPq.material(
+                privateKey: incomingSk,
+                peerX25519: adminSk.publicKey.rawRepresentation,
+                kemPublicKey: kem.publicKey
             )
         }
     }
 
     private func makeFixture() throws -> Fixture {
-        Fixture(deviceIdBytes: try XCTUnwrap(HexUtil.decode(deviceId)))
+        Fixture(deviceIdBytes: try XCTUnwrap(HexUtil.decode(deviceId)), kem: try DevicePairingPq.PairingKem.fresh())
     }
 
     private func waitUntil(_ what: String, timeout: TimeInterval = 2, _ condition: () -> Bool) async throws {
@@ -220,7 +226,7 @@ final class LivePairingRelayTests: XCTestCase {
         let incomingTask = Task {
             try await incoming.incomingSendPubkeyAwaitBundle(
                 sid: sid,
-                handshakePublicKey: fx.incomingSk.publicKey.rawRepresentation,
+                handshakePublicKey: fx.helloKey,
                 aeadKey: mat.aeadKey,
                 devicePubRaw: fx.devicePubRaw
             )
@@ -229,10 +235,8 @@ final class LivePairingRelayTests: XCTestCase {
         let received = try await adminTask.value
         XCTAssertEqual(received, fx.devicePubRaw, "admin sees handshake || device key || device id")
 
-        let adminMat = try QrRelay.deriveMaterial(
-            phonePrivateKey: fx.adminSk,
-            browserPublicKey: Data(received.prefix(32))
-        )
+        let hello = try DevicePairingPq.splitHelloKey(Data(received.prefix(DevicePairingPq.helloKeyLen)))
+        let adminMat = try DevicePairingPq.material(privateKey: fx.adminSk, peerX25519: hello.x25519, kemPublicKey: hello.kem)
         XCTAssertEqual(adminMat.matchCode, mat.matchCode, "both screens show the same SAS")
         XCTAssertEqual(adminMat.matchCode.count, 6)
 
@@ -270,7 +274,7 @@ final class LivePairingRelayTests: XCTestCase {
         let incomingTask = Task {
             try await incoming.incomingSendPubkeyAwaitBundle(
                 sid: sid,
-                handshakePublicKey: fx.incomingSk.publicKey.rawRepresentation,
+                handshakePublicKey: fx.helloKey,
                 aeadKey: mat.aeadKey,
                 devicePubRaw: fx.devicePubRaw
             )
@@ -279,7 +283,7 @@ final class LivePairingRelayTests: XCTestCase {
         let helloText = try await browser.receive()
         let hello = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(helloText.utf8)) as? [String: Any])
         XCTAssertEqual(hello["kind"] as? String, "peer-hello")
-        XCTAssertEqual(hello["phonePk"] as? String, Base64URL.encode(fx.incomingSk.publicKey.rawRepresentation))
+        XCTAssertEqual(hello["phonePk"] as? String, Base64URL.encode(fx.helloKey))
 
         let deliverText = try await browser.receive()
         let deliver = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(deliverText.utf8)) as? [String: Any])
@@ -320,7 +324,7 @@ final class LivePairingRelayTests: XCTestCase {
         let incomingTask = Task {
             try await incoming.incomingSendPubkeyAwaitBundle(
                 sid: sid,
-                handshakePublicKey: fx.incomingSk.publicKey.rawRepresentation,
+                handshakePublicKey: fx.helloKey,
                 aeadKey: mat.aeadKey,
                 devicePubRaw: fx.devicePubRaw
             )
@@ -369,7 +373,7 @@ final class LivePairingRelayTests: XCTestCase {
         do {
             _ = try await incoming.incomingSendPubkeyAwaitBundle(
                 sid: "sid-nobody",
-                handshakePublicKey: fx.incomingSk.publicKey.rawRepresentation,
+                handshakePublicKey: fx.helloKey,
                 aeadKey: try fx.material().aeadKey,
                 devicePubRaw: fx.devicePubRaw
             )
@@ -391,7 +395,7 @@ final class LivePairingRelayTests: XCTestCase {
 
         let phone = try hub.connect(sid: sid, role: "phone")
         try await phone.send(LivePairingRelayClient.json([
-            "kind": "hello", "phonePk": Base64URL.encode(fx.incomingSk.publicKey.rawRepresentation),
+            "kind": "hello", "phonePk": Base64URL.encode(fx.helloKey),
         ]))
         let ackFrame = try await phone.receive()
         XCTAssertTrue(ackFrame.contains("ack"))
@@ -448,7 +452,7 @@ final class LivePairingRelayTests: XCTestCase {
 
         let phone = try hub.connect(sid: sid, role: "phone")
         try await phone.send(LivePairingRelayClient.json([
-            "kind": "hello", "phonePk": Base64URL.encode(fx.incomingSk.publicKey.rawRepresentation),
+            "kind": "hello", "phonePk": Base64URL.encode(fx.helloKey),
         ]))
         _ = try await phone.receive()
         let sealed = try QrRelay.seal(
@@ -507,14 +511,16 @@ final class LivePairingRelayTests: XCTestCase {
 
         let handshake = Curve25519.KeyAgreement.PrivateKey()
         let signing = Curve25519.Signing.PrivateKey()
-        let mat = try QrRelay.deriveMaterial(phonePrivateKey: handshake, browserPublicKey: session.adminPublicKey)
-        let raw = handshake.publicKey.rawRepresentation + signing.publicKey.rawRepresentation
+        let kem = try DevicePairingPq.PairingKem.fresh()
+        let helloKey = try DevicePairingPq.joinHelloKey(x25519: handshake.publicKey.rawRepresentation, kem: kem.publicKey)
+        let mat = try DevicePairingPq.material(privateKey: handshake, peerX25519: session.adminPublicKey, kemPublicKey: kem.publicKey)
+        let raw = helloKey + signing.publicKey.rawRepresentation
             + (try XCTUnwrap(HexUtil.decode(deviceId)))
         let incoming = LivePairingRelayClient(factory: hub)
         let bundleTask = Task {
             try await incoming.incomingSendPubkeyAwaitBundle(
                 sid: session.sid,
-                handshakePublicKey: handshake.publicKey.rawRepresentation,
+                handshakePublicKey: helloKey,
                 aeadKey: mat.aeadKey,
                 devicePubRaw: raw
             )
@@ -528,11 +534,15 @@ final class LivePairingRelayTests: XCTestCase {
         guard case .admitted = vm.phase else { return XCTFail("phase \(vm.phase)") }
 
         let frame = try await bundleTask.value
-        let plain = try XCTUnwrap(LivePairingRelayClient.aeadOpen(
+        let inner = try XCTUnwrap(LivePairingRelayClient.aeadOpen(
             key: mat.aeadKey,
             ciphertextBase64Url: frame.ciphertextBase64Url,
             nonceBase64Url: frame.nonceBase64Url
         ))
+        let plain = try DevicePairingPq.openBundle(
+            kemSeed: kem.seed, adminX25519: session.adminPublicKey,
+            incomingX25519: handshake.publicKey.rawRepresentation, deviceIdHex: deviceId, sealed: inner
+        )
         let bundle = try PairingBundle.decode(plain)
         XCTAssertEqual(bundle.admit.username, "acme")
         XCTAssertEqual(bundle.admit.newDevicePubHex, HexUtil.encode(signing.publicKey.rawRepresentation))
@@ -555,42 +565,62 @@ final class LivePairingRelayTests: XCTestCase {
         throw NSError(domain: "fixture", code: 1)
     }
 
-    func test_goldenVectors_matchWebCrypto() throws {
+    func test_goldenVectors_matchWebAndProtocol() throws {
         let v = try loadVectors()
-        let adminSk = try Curve25519.KeyAgreement.PrivateKey(
-            rawRepresentation: try XCTUnwrap(HexUtil.decode(v["adminPrivHex"] as! String))
-        )
-        let incomingSk = try Curve25519.KeyAgreement.PrivateKey(
-            rawRepresentation: try XCTUnwrap(HexUtil.decode(v["incomingPrivHex"] as! String))
-        )
+        let hex = { (k: String) throws -> Data in try XCTUnwrap(HexUtil.decode(v[k] as! String)) }
+        let adminSk = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: try hex("adminPrivHex"))
+        let incomingSk = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: try hex("incomingPrivHex"))
         XCTAssertEqual(Base64URL.encode(adminSk.publicKey.rawRepresentation), v["adminPubB64u"] as? String)
         XCTAssertEqual(Base64URL.encode(incomingSk.publicKey.rawRepresentation), v["incomingPubB64u"] as? String)
+        let kem = try DevicePairingPq.PairingKem(seed: [UInt8](try hex("incomingKemSeedHex")))
+        XCTAssertEqual(HexUtil.encode(Data(kem.publicKey)), v["incomingKemPubHex"] as? String)
+        let helloKey = try DevicePairingPq.joinHelloKey(x25519: incomingSk.publicKey.rawRepresentation, kem: kem.publicKey)
+        XCTAssertEqual(Base64URL.encode(helloKey), v["helloKeyB64u"] as? String)
+        XCTAssertEqual(HexUtil.encode(Data(PqHybrid.pqKeyId(suite: PqHybrid.suiteHybridSealV1, publicKey: kem.publicKey))), v["kemKeyIdHex"] as? String)
 
-        let fromAdmin = try QrRelay.deriveMaterial(
-            phonePrivateKey: adminSk, browserPublicKey: incomingSk.publicKey.rawRepresentation
-        )
-        let fromIncoming = try QrRelay.deriveMaterial(
-            phonePrivateKey: incomingSk, browserPublicKey: adminSk.publicKey.rawRepresentation
-        )
+        let hello = try DevicePairingPq.splitHelloKey(helloKey)
+        let fromAdmin = try DevicePairingPq.material(privateKey: adminSk, peerX25519: hello.x25519, kemPublicKey: hello.kem)
+        let fromIncoming = try DevicePairingPq.material(
+            privateKey: incomingSk, peerX25519: adminSk.publicKey.rawRepresentation, kemPublicKey: kem.publicKey)
         XCTAssertEqual(fromAdmin.matchCode, v["sas"] as? String)
         XCTAssertEqual(fromIncoming.matchCode, v["sas"] as? String)
-        let kEnc = fromAdmin.aeadKey.withUnsafeBytes { Data($0) }
-        XCTAssertEqual(HexUtil.encode(kEnc), v["kEncHex"] as? String)
+        XCTAssertEqual(HexUtil.encode(fromAdmin.aeadKey.withUnsafeBytes { Data($0) }), v["kEncHex"] as? String)
 
-        for name in ["leg1Payload", "bundle"] {
-            let entry = try XCTUnwrap(v[name] as? [String: Any])
-            let plaintext = Data((entry["plaintext"] as! String).utf8)
-            let ct = entry["ciphertextB64u"] as! String
-            let nonceB64 = entry["nonceB64u"] as! String
+        let leg1 = try XCTUnwrap(v["leg1Payload"] as? [String: Any])
+        XCTAssertEqual(
+            LivePairingRelayClient.aeadOpen(key: fromIncoming.aeadKey, ciphertextBase64Url: leg1["ciphertextB64u"] as! String,
+                                            nonceBase64Url: leg1["nonceB64u"] as! String),
+            Data((leg1["plaintext"] as! String).utf8))
 
-            XCTAssertEqual(
-                LivePairingRelayClient.aeadOpen(key: fromIncoming.aeadKey, ciphertextBase64Url: ct, nonceBase64Url: nonceB64),
-                plaintext, "\(name) opens"
-            )
+        let b = try XCTUnwrap(v["bundle"] as? [String: Any])
+        let deviceIdHex = v["deviceIdHex"] as! String
+        let inner = try DevicePairingPq.sealBundle(
+            kemPublicKey: kem.publicKey, adminX25519: adminSk.publicKey.rawRepresentation,
+            incomingX25519: incomingSk.publicKey.rawRepresentation, deviceIdHex: deviceIdHex,
+            bundle: Data((b["plaintext"] as! String).utf8), issuedAt: (b["issuedAt"] as! NSNumber).uint64Value,
+            eseed: [UInt8](try XCTUnwrap(HexUtil.decode(b["eseedHex"] as! String))))
+        XCTAssertEqual(HexUtil.encode(inner), b["innerSealedHex"] as? String, "the inner hybrid seal is byte-identical")
+        let opened = try XCTUnwrap(LivePairingRelayClient.aeadOpen(
+            key: fromIncoming.aeadKey, ciphertextBase64Url: b["ciphertextB64u"] as! String, nonceBase64Url: b["nonceB64u"] as! String))
+        XCTAssertEqual(opened, inner)
+        let plain = try DevicePairingPq.openBundle(
+            kemSeed: kem.seed, adminX25519: adminSk.publicKey.rawRepresentation,
+            incomingX25519: incomingSk.publicKey.rawRepresentation, deviceIdHex: deviceIdHex, sealed: opened)
+        XCTAssertEqual(String(decoding: plain, as: UTF8.self), b["plaintext"] as? String)
 
-            let nonce = try AES.GCM.Nonce(data: try XCTUnwrap(Base64URL.decode(nonceB64)))
-            let sealed = try AES.GCM.seal(plaintext, using: fromAdmin.aeadKey, nonce: nonce)
-            XCTAssertEqual(Base64URL.encode(sealed.ciphertext + sealed.tag), ct, "\(name) seals byte-identically")
+        for r in try XCTUnwrap(v["refusals"] as? [[String: Any]]) {
+            let name = r["name"] as! String
+            if let h = r["helloKeyB64u"] as? String {
+                XCTAssertThrowsError(try DevicePairingPq.splitHelloKey(try XCTUnwrap(Base64URL.decode(h))), name)
+                continue
+            }
+            let admin = (r["adminX25519PubHex"] as? String).flatMap(HexUtil.decode) ?? adminSk.publicKey.rawRepresentation
+            let sealed = (r["innerSealedHex"] as? String).flatMap(HexUtil.decode) ?? opened
+            XCTAssertThrowsError(try DevicePairingPq.openBundle(
+                kemSeed: kem.seed, adminX25519: admin, incomingX25519: incomingSk.publicKey.rawRepresentation,
+                deviceIdHex: (r["deviceIdHex"] as? String) ?? deviceIdHex, sealed: sealed), name) { e in
+                XCTAssertEqual((e as? PqHybridError)?.description, r["code"] as? String, name)
+            }
         }
     }
 }

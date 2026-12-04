@@ -245,12 +245,13 @@ class DevicePairingFlowTest {
         )
         incomingVm.start()  // buffers the incoming hello in the relay
 
-        // The attacker reads the incoming's hello: [x25519 pub || device pub].
+        // The attacker reads the incoming's hello: [hello key (x25519 || x-wing) || device pub || device id].
         val hello = relay.admin.awaitPeerHello("sid-evil")
-        val peerX25519 = hello.copyOfRange(0, 32)
-        val devicePubHex = HexUtil.encode(hello.copyOfRange(32, 64))
-        val deviceId = HexUtil.encode(hello.copyOfRange(64, 80))
-        attackerSession.pair(peerX25519)  // same kEnc as the incoming
+        val h = com.flagshipserver.app.core.pq.DevicePairingPq.HELLO_KEY_LEN
+        val peerHello = com.flagshipserver.app.core.pq.DevicePairingPq.splitHelloKey(hello.copyOfRange(0, h))
+        val devicePubHex = HexUtil.encode(hello.copyOfRange(h, h + 32))
+        val deviceId = HexUtil.encode(hello.copyOfRange(h + 32, h + 48))
+        attackerSession.pairV2(peerHello.x25519, peerHello.kem)  // same kEnc as the incoming
 
         val attackerKey = Ed25519Sign(Ed25519Sign.KeyPair.newKeyPair().privateKey)
         val admit = DeviceAdmit(account, deviceId, devicePubHex, 5_000L)
@@ -271,7 +272,11 @@ class DevicePairingFlowTest {
                 ),
             )),
         )
-        val sealed = attackerSession.seal(forged.toJsonBytes())
+        val sealed = attackerSession.seal(
+            com.flagshipserver.app.core.pq.DevicePairingPq.sealBundle(
+                peerHello.kem, attackerSession.phonePubKey, peerHello.x25519, deviceId, forged.toJsonBytes(), 5_000L,
+            ),
+        )
         relay.admin.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
 
         incomingVm.confirmDisplayName("Reviewer Android")

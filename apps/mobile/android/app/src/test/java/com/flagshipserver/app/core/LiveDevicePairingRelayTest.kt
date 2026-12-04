@@ -9,8 +9,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import com.flagshipserver.app.core.pq.DevicePairingPq
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -40,8 +42,13 @@ class LiveDevicePairingRelayTest {
 
     private fun incoming() = LiveIncomingPairingRelay(client, host = { relay.host }, secure = { false })
 
+    /** The incoming device's X-Wing pairing key (device pairing v2); one incoming device per test. */
+    private val kem = DevicePairingPq.freshPairingKem()
+
+    private fun helloKey(session: QrSession) = DevicePairingPq.joinHelloKey(session.phonePubKey, kem.publicKey)
+
     private fun hello(session: QrSession, devicePub: ByteArray = ByteArray(32) { (it + 1).toByte() }, deviceId: ByteArray = ByteArray(16) { (0xf0 + it).toByte() }) =
-        session.phonePubKey + devicePub + deviceId
+        helloKey(session) + devicePub + deviceId
 
     private fun <T> blocking(block: suspend kotlinx.coroutines.CoroutineScope.() -> T): T =
         runBlocking { withTimeout(30_000) { block() } }
@@ -78,16 +85,19 @@ class LiveDevicePairingRelayTest {
         incomingRelay.connectAndHello(sid, sent)
         val received = adminHello.await()
 
-        assertArrayEquals("admin sees x25519 || device pub || device id", sent, received)
-        val incomingSas = incomingKeys.pair(adminKeys.phonePubKey)
+        assertArrayEquals("admin sees hello key || device pub || device id", sent, received)
+        val incomingSas = incomingKeys.pairV2(adminKeys.phonePubKey, kem.publicKey)
         assertEquals(adminKeys.matchCode, incomingSas)
         assertEquals(6, incomingSas.length)
 
         val bundle = """{"umkSeedHex":"${"cd".repeat(32)}"}""".toByteArray()
-        val sealed = adminKeys.seal(bundle)
+        val deviceIdHex = HexUtil.encode(ByteArray(16) { (0xf0 + it).toByte() })
+        val inner = DevicePairingPq.sealBundle(kem.publicKey, adminKeys.phonePubKey, incomingKeys.phonePubKey, deviceIdHex, bundle, 1L)
+        val sealed = adminKeys.seal(inner)
         adminRelay.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
         val (ct, nonce) = incomingRelay.awaitDelivery()
-        assertArrayEquals(bundle, incomingKeys.open(ct, nonce))
+        val opened = DevicePairingPq.openBundle(kem.secretKey, adminKeys.phonePubKey, incomingKeys.phonePubKey, deviceIdHex, incomingKeys.open(ct, nonce))
+        assertArrayEquals(bundle, opened)
 
         val leg1Deliver = relay.frameLog.single { it.startsWith("$sid/phone:") && "\"deliver\"" in it }
         assertFalse("the relay must only ever see ciphertext", "devicePubHex" in leg1Deliver)
@@ -116,7 +126,7 @@ class LiveDevicePairingRelayTest {
         assertEquals(32, Base64URL.decode(obj["returnPkB64u"]!!.jsonPrimitive.content)!!.size)
         val helloFrame = relay.frameLog.single { it.startsWith("$sid/phone:") && "\"hello\"" in it }
         assertEquals(
-            Base64URL.encode(incomingKeys.phonePubKey),
+            Base64URL.encode(helloKey(incomingKeys)),
             Json.parseToJsonElement(helloFrame.substringAfter(":")).jsonObject["phonePk"]!!.jsonPrimitive.content,
         )
         adminRelay.close()
@@ -163,7 +173,7 @@ class LiveDevicePairingRelayTest {
         awaitBrowser(sid)
         incomingRelay.connectAndHello(sid, hello(incomingKeys))
         adminHello.await()
-        incomingKeys.pair(adminKeys.phonePubKey)
+        incomingKeys.pairV2(adminKeys.phonePubKey, kem.publicKey)
 
         val sealed = adminKeys.seal("""{"umkSeedHex":"00"}""".toByteArray())
         val ct = Base64URL.decode(sealed.ciphertextB64u)!!.also { it[0] = (it[0].toInt() xor 1).toByte() }
@@ -209,12 +219,12 @@ class LiveDevicePairingRelayTest {
         val adminHello = async(Dispatchers.IO) { adminRelay.awaitPeerHello(sid) }
         awaitBrowser(sid)
 
-        val phoneKeys = QrSession.fresh().also { it.pair(adminKeys.phonePubKey) }
+        val phoneKeys = QrSession.fresh().also { it.pairV2(adminKeys.phonePubKey, kem.publicKey) }
         val sock = PairingSocket(client, "ws://${relay.host}/qr-pipe/$sid?role=phone")
         sock.open()
         sock.send {
             put("kind", JsonPrimitive("hello"))
-            put("phonePk", JsonPrimitive(Base64URL.encode(phoneKeys.phonePubKey)))
+            put("phonePk", JsonPrimitive(Base64URL.encode(helloKey(phoneKeys))))
         }
         assertEquals("ack", sock.next().kind)
         val sealed = phoneKeys.seal(
@@ -238,12 +248,12 @@ class LiveDevicePairingRelayTest {
         val sid = "sid-malformed"
         val adminHello = async(Dispatchers.IO) { runCatching { adminRelay.awaitPeerHello(sid) } }
         awaitBrowser(sid)
-        val phoneKeys = QrSession.fresh().also { it.pair(adminKeys.phonePubKey) }
+        val phoneKeys = QrSession.fresh().also { it.pairV2(adminKeys.phonePubKey, kem.publicKey) }
         val sock = PairingSocket(client, "ws://${relay.host}/qr-pipe/$sid?role=phone")
         sock.open()
         sock.send {
             put("kind", JsonPrimitive("hello"))
-            put("phonePk", JsonPrimitive(Base64URL.encode(phoneKeys.phonePubKey)))
+            put("phonePk", JsonPrimitive(Base64URL.encode(helloKey(phoneKeys))))
         }
         sock.next()
         val sealed = phoneKeys.seal("""{"devicePubHex":"zz","deviceId":"short","returnSid":"r","returnPkB64u":"k"}""".toByteArray())
@@ -285,26 +295,83 @@ class LiveDevicePairingRelayTest {
         relay = FakeQrRelayServer().also { it.start() }
     }
 
-    @Test fun goldenVectors_kotlinDerivesWhatTheWebDerived() {
+    @Test fun aV1HelloIsRefusedByTheAdmin() = blocking {
+        val adminKeys = QrSession.fresh()
+        val adminRelay = admin().also { it.attachSession(adminKeys) }
+        val sid = "sid-v1"
+        val adminHello = async(Dispatchers.IO) { runCatching { adminRelay.awaitPeerHello(sid) } }
+        awaitBrowser(sid)
+        val sock = PairingSocket(client, "ws://${relay.host}/qr-pipe/$sid?role=phone")
+        sock.open()
+        sock.send {
+            put("kind", JsonPrimitive("hello"))
+            put("phonePk", JsonPrimitive(Base64URL.encode(QrSession.fresh().phonePubKey)))
+        }
+        assertTrue(adminHello.await().exceptionOrNull() is PairingRelayError.RelayErr)
+        sock.close()
+        adminRelay.close()
+    }
+
+    @Test fun goldenVectors_kotlinDerivesWhatTheWebAndProtocolDerived() {
         val v = Json.parseToJsonElement(vectorsFile().readText()).jsonObject
         fun str(k: String) = v[k]!!.jsonPrimitive.content
-        val admin = QrSession.fromPrivateKey(requireNotNull(HexUtil.decode(str("adminPrivHex"))))
-        val incoming = QrSession.fromPrivateKey(requireNotNull(HexUtil.decode(str("incomingPrivHex"))))
+        fun hex(k: String) = requireNotNull(HexUtil.decode(str(k)))
+        val admin = QrSession.fromPrivateKey(hex("adminPrivHex"))
+        val incoming = QrSession.fromPrivateKey(hex("incomingPrivHex"))
         assertEquals(str("adminPubB64u"), Base64URL.encode(admin.phonePubKey))
         assertEquals(str("incomingPubB64u"), Base64URL.encode(incoming.phonePubKey))
+        val pkem = com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(hex("incomingKemSeedHex"))
+        assertEquals(str("incomingKemPubHex"), HexUtil.encode(pkem.publicKey))
+        val helloKey = DevicePairingPq.joinHelloKey(incoming.phonePubKey, pkem.publicKey)
+        assertEquals(str("helloKeyB64u"), Base64URL.encode(helloKey))
+        val split = DevicePairingPq.splitHelloKey(helloKey)
 
-        assertEquals(str("sas"), admin.pair(incoming.phonePubKey))
-        assertEquals(str("sas"), incoming.pair(admin.phonePubKey))
+        assertEquals(str("sas"), admin.pairV2(split.x25519, split.kem))
+        assertEquals(str("sas"), incoming.pairV2(admin.phonePubKey, pkem.publicKey))
 
-        for (name in listOf("leg1Payload", "bundle")) {
-            val sealed = v[name]!!.jsonObject
-            val plain = incoming.open(sealed["ciphertextB64u"]!!.jsonPrimitive.content, sealed["nonceB64u"]!!.jsonPrimitive.content)
-            assertEquals(sealed["plaintext"]!!.jsonPrimitive.content, plain.decodeToString())
-            admin.open(sealed["ciphertextB64u"]!!.jsonPrimitive.content, sealed["nonceB64u"]!!.jsonPrimitive.content)
+        val leg1 = v["leg1Payload"]!!.jsonObject
+        assertEquals(
+            leg1["plaintext"]!!.jsonPrimitive.content,
+            incoming.open(leg1["ciphertextB64u"]!!.jsonPrimitive.content, leg1["nonceB64u"]!!.jsonPrimitive.content).decodeToString(),
+        )
+
+        val b = v["bundle"]!!.jsonObject
+        fun bs(k: String) = b[k]!!.jsonPrimitive.content
+        val deviceIdHex = str("deviceIdHex")
+        val inner = DevicePairingPq.sealBundle(
+            pkem.publicKey, admin.phonePubKey, incoming.phonePubKey, deviceIdHex,
+            bs("plaintext").toByteArray(), bs("issuedAt").toLong(), requireNotNull(HexUtil.decode(bs("eseedHex"))),
+        )
+        assertEquals("the inner hybrid seal is byte-identical", bs("innerSealedHex"), HexUtil.encode(inner))
+        val opened = incoming.open(bs("ciphertextB64u"), bs("nonceB64u"))
+        assertArrayEquals(inner, opened)
+        val plain = DevicePairingPq.openBundle(pkem.secretKey, admin.phonePubKey, incoming.phonePubKey, deviceIdHex, opened)
+        assertEquals(bs("plaintext"), plain.decodeToString())
+
+        for (r in v["refusals"]!!.jsonArray) {
+            val o = r.jsonObject
+            fun f(k: String) = o[k]?.jsonPrimitive?.content
+            val code = try {
+                val hk = f("helloKeyB64u")
+                if (hk != null) {
+                    DevicePairingPq.splitHelloKey(requireNotNull(Base64URL.decode(hk)))
+                } else {
+                    DevicePairingPq.openBundle(
+                        pkem.secretKey,
+                        f("adminX25519PubHex")?.let { requireNotNull(HexUtil.decode(it)) } ?: admin.phonePubKey,
+                        incoming.phonePubKey,
+                        f("deviceIdHex") ?: deviceIdHex,
+                        f("innerSealedHex")?.let { requireNotNull(HexUtil.decode(it)) } ?: opened,
+                    )
+                }
+                "accepted"
+            } catch (e: DevicePairingPq.DevicePairingException) {
+                e.code
+            } catch (e: com.flagshipserver.app.core.pq.PqHybridException) {
+                e.code
+            }
+            assertEquals(f("name"), f("code"), code)
         }
-
-        val leg1 = (Json.parseToJsonElement(v["leg1Payload"]!!.jsonObject["plaintext"]!!.jsonPrimitive.content) as JsonObject)
-        assertEquals(setOf("devicePubHex", "deviceId", "returnSid", "returnPkB64u"), leg1.keys)
     }
 
     private fun vectorsFile(): File {

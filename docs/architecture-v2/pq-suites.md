@@ -1272,3 +1272,31 @@ admin, with the losses screen (§15).~~ **0.5 (§13 gate): no downgrade path.** 
 `compatibilityWithdrawn`), the box stops its replay at one issued on or after `COMPATIBILITY_WITHDRAWN_AT`
 (2026-12-05), and the webapp has no Turn off. The phones' leave-strict screens are still in the iOS and Android
 code (refused by `.com` if used) and go with their next build (0.5-RESUME §10, PQ inventory).
+
+## 22. Device pairing v2 (`packages/protocol/src/devicePairingPq.ts`, 0.5 gate B-2)
+
+The pairing bundle carries the account root (UMK). Before 0.5 it crossed `/qr-pipe` under an AES key from one
+X25519 exchange, so a recorded relay transcript opened once X25519 falls. Now:
+
+- **Hello.** The incoming device makes a fresh X-Wing key for this pairing only (OS RNG, never stored) and announces
+  `phonePk = base64url(X25519 handshake key (32) || X-Wing key (1216))`. The relay DO checks only base64url, so its
+  wire is unchanged. A 32-byte hello (v1) is refused (`bad-hello-key`): there is no classical pairing left.
+- **Leg key and code.** `ss = X25519(own, peer)`, `kid = keyId(0x0001, X-Wing key)`;
+  `kEnc = HKDF-SHA256(ss, salt "flagship/qr/v2", info "flagship/qr/enc/v2" || kid, 32)`,
+  `sas = HKDF-SHA256(ss, salt "flagship/qr/v2", info "flagship/qr/sas/v2" || kid, 4) mod 10^6`. The code the human
+  compares therefore commits to the X-Wing key; an all-zero `ss` is refused.
+- **Leg 1** (incoming → admin): `{ devicePubHex, deviceId, returnSid, returnPkB64u }` under `kEnc` (public data only).
+- **Leg 2** (admin → incoming): `AES-GCM(kEnc, hybridSeal(X-Wing key, purpose flagship/device-pairing-bundle/v2,
+  sender = SHA-256(admin X25519 key), context [admin X25519 key, incoming X25519 key, utf8(deviceId)], bundle))`.
+  The outer layer keeps the SAS-checked (classical) authentication of the admin; the inner seal makes the content
+  quantum-safe: reading the bundle from a transcript needs X25519 broken for the leg key AND X25519 + ML-KEM-768 for
+  the seal. The bundle's grant still carries its own hybrid companion (§20.2).
+- **Where.** Every direction runs the same code: web (`lib/pairingRelay.js`), iOS (`FlagshipCore/DevicePairingPq.swift`,
+  `LivePairingRelayClient`, Add a device / Join an account), Android (`core/pq/DevicePairingPq.kt`,
+  `LiveDevicePairingRelay`, `QrSession.pairV2`). Vectors: `test-vectors/device-pairing-relay.json`
+  (`tools/device-pairing-relay-vectors.mjs`; TS protocol, web and node:crypto agree; Swift `LivePairingRelayTests`,
+  Kotlin `LiveDevicePairingRelayTest` reproduce the code, the inner seal byte for byte and every refusal).
+- **Not covered here.** Remote's companion ticket and Studio's builder pairing still use the v1 leg (B-3).
+- **Q01.** 27. The admin's authenticity toward the incoming stays the SAS over a classical exchange (now committing to
+  the X-Wing key). Is that acceptable for a ceremony whose secrets are sealed PQ, or must the admin also sign the
+  hello with its hybrid key?

@@ -151,11 +151,17 @@ public final class JoinAccountViewModel {
         let pushSigningKey = Curve25519.Signing.PrivateKey()
         let devicePubHex = HexUtil.encode(pushSigningKey.publicKey.rawRepresentation)
 
+        // Device pairing v2: a fresh X-Wing key for this pairing only; the account root comes back sealed to it.
         let material: QrRelay.DerivedMaterial
+        let pairingKem: DevicePairingPq.PairingKem
+        let helloKey: Data
         do {
-            material = try QrRelay.deriveMaterial(
-                phonePrivateKey: handshakeSk,
-                browserPublicKey: session.adminPublicKey
+            pairingKem = try DevicePairingPq.PairingKem.fresh()
+            helloKey = try DevicePairingPq.joinHelloKey(x25519: handshakeSk.publicKey.rawRepresentation, kem: pairingKem.publicKey)
+            material = try DevicePairingPq.material(
+                privateKey: handshakeSk,
+                peerX25519: session.adminPublicKey,
+                kemPublicKey: pairingKem.publicKey
             )
         } catch {
             phase = .failed(String(localized: "Couldn't establish a secure channel. \(HumanError.humanize(error))"))
@@ -165,7 +171,7 @@ public final class JoinAccountViewModel {
         // Seal + send our handshake/device pubkey (the admin derives the
         // same shared secret from it AND binds it in the admit). The Mock
         // bridge hands the admin the raw pubkey so its await resolves.
-        var devicePubRaw = handshakeSk.publicKey.rawRepresentation
+        var devicePubRaw = helloKey
         devicePubRaw.append(pushSigningKey.publicKey.rawRepresentation)
         devicePubRaw.append(deviceIdBytes)
         do {
@@ -175,13 +181,14 @@ public final class JoinAccountViewModel {
             phase = .awaitingBundle(matchCode: material.matchCode)
             let bundleFrame = try await relay.incomingSendPubkeyAwaitBundle(
                 sid: session.sid,
-                handshakePublicKey: handshakeSk.publicKey.rawRepresentation,
+                handshakePublicKey: helloKey,
                 aeadKey: material.aeadKey,
                 devicePubRaw: devicePubRaw
             )
             await processBundle(
                 frame: bundleFrame,
                 aeadKey: material.aeadKey,
+                pairing: (kemSeed: pairingKem.seed, adminX25519: session.adminPublicKey, myX25519: handshakeSk.publicKey.rawRepresentation),
                 pushSigningKey: pushSigningKey,
                 devicePubHex: devicePubHex,
                 deviceId: deviceId
@@ -199,6 +206,7 @@ public final class JoinAccountViewModel {
     private func processBundle(
         frame: (ciphertextBase64Url: String, nonceBase64Url: String),
         aeadKey: SymmetricKey,
+        pairing: (kemSeed: [UInt8], adminX25519: Data, myX25519: Data),
         pushSigningKey: Curve25519.Signing.PrivateKey,
         devicePubHex: String,
         deviceId: String
@@ -218,7 +226,14 @@ public final class JoinAccountViewModel {
                 phase = .failed(String(localized: "The pairing data was malformed."))
                 return
             }
-            let plaintext = try Self.aeadOpen(ciphertextAndTag: ct, nonce: nonceData, key: aeadKey)
+            let inner = try Self.aeadOpen(ciphertextAndTag: ct, nonce: nonceData, key: aeadKey)
+            let plaintext = try DevicePairingPq.openBundle(
+                kemSeed: pairing.kemSeed,
+                adminX25519: pairing.adminX25519,
+                incomingX25519: pairing.myX25519,
+                deviceIdHex: deviceId,
+                sealed: inner
+            )
             bundle = try PairingBundle.decode(plaintext)
         } catch {
             phase = .failed(String(localized: "Couldn't decrypt the pairing data — the codes may not have matched."))

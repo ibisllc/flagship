@@ -155,6 +155,10 @@ class AddDeviceViewModel(
     private var incomingDevicePubHex: String? = null
     private var incomingDeviceId: String? = null
 
+    /** Device pairing v2: the incoming device's X25519 handshake key and X-Wing pairing key. */
+    private var incomingHandshake: ByteArray? = null
+    private var incomingKem: ByteArray? = null
+
     /** The join URL rendered as the QR. */
     val joinUrl: String by lazy {
         sid = sessionIdGen()
@@ -172,15 +176,18 @@ class AddDeviceViewModel(
         try {
             relay.attachSession(session)
             val helloBytes = relay.awaitPeerHello(sid)
-            require(helloBytes.size == 80) {
-                "peer hello must be 80 bytes (x25519 pub || device pub || device id)"
+            val helloLen = com.flagshipserver.app.core.pq.DevicePairingPq.HELLO_KEY_LEN
+            require(helloBytes.size == helloLen + 48) {
+                "peer hello must be hello key (x25519 || x-wing) || device pub || device id"
             }
-            val peerX25519 = helloBytes.copyOfRange(0, 32)
-            val peerDevicePub = helloBytes.copyOfRange(32, 64)
-            val peerDeviceId = helloBytes.copyOfRange(64, 80)
+            val hello = com.flagshipserver.app.core.pq.DevicePairingPq.splitHelloKey(helloBytes.copyOfRange(0, helloLen))
+            val peerDevicePub = helloBytes.copyOfRange(helloLen, helloLen + 32)
+            val peerDeviceId = helloBytes.copyOfRange(helloLen + 32, helloLen + 48)
             incomingDevicePubHex = HexUtil.encode(peerDevicePub)
             incomingDeviceId = HexUtil.encode(peerDeviceId)
-            val matchCode = session.pair(peerX25519)
+            incomingHandshake = hello.x25519
+            incomingKem = hello.kem
+            val matchCode = session.pairV2(hello.x25519, hello.kem)
             _phase.value = AddDevicePhase.ConfirmSas(matchCode, gateExpired = false)
             // Un-gate Confirm after the anti-double-tap window (parity with
             // iOS). Don't clobber a phase that has already moved on.
@@ -278,7 +285,16 @@ class AddDeviceViewModel(
                     grantCompanion(if (byRoot) "admin-root" else "account-irk", grantBytes, grantSigner, pub)
                 },
             )
-            val sealed = session.seal(bundle.toJsonBytes())
+            // The account root is hybrid-sealed (X-Wing) to the new device's pairing key, inside the leg key.
+            val inner = com.flagshipserver.app.core.pq.DevicePairingPq.sealBundle(
+                kemPublicKey = requireNotNull(incomingKem) { "incoming pairing key missing" },
+                adminX25519 = session.phonePubKey,
+                incomingX25519 = requireNotNull(incomingHandshake) { "incoming handshake key missing" },
+                deviceIdHex = deviceId,
+                bundle = bundle.toJsonBytes(),
+                issuedAt = admit.issuedAt,
+            )
+            val sealed = session.seal(inner)
             relay.deliver(sealed.ciphertextB64u, sealed.nonceB64u)
             _phase.value = AddDevicePhase.Delivered
         } catch (t: Throwable) {
