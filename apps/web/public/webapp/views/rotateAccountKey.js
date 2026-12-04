@@ -10,7 +10,6 @@ import { formatWhen } from "../lib/dateFormat.js";
 import { accountReadFetch } from "../lib/accountRead.js";
 import { screensFetchForPod } from "../lib/api.js";
 import { controlApex } from "../lib/apex.js";
-import { strictInForce } from "../lib/assurancePolicy.js";
 import { isAdminRootKey } from "../lib/keyCustody.js";
 import { hasCloudRecovery } from "../lib/recovery.js";
 import { settleOwnDevice } from "../lib/recoveredDevice.js";
@@ -116,15 +115,9 @@ async function accountPods(username) {
   return (await getJson(`${controlApex()}/api/users/${encodeURIComponent(username)}/pods`).catch(() => null))?.pods ?? [];
 }
 
-/** True when any of the account's servers is under strict (`.com` would then ask for the hybrid companion). */
-async function anyServerStrict(username, pods) {
-  for (const p of pods) {
-    const fqdn = String(p.serverDomain ?? "").toLowerCase();
-    if (!fqdn || p.revokedAt) continue;
-    const served = await getJson(`${controlApex()}/api/accounts/${encodeURIComponent(username)}/assurance-policy/installation/${encodeURIComponent(fqdn)}`).catch(() => null);
-    if (served?.state && strictInForce(served.state)) return true;
-  }
-  return false;
+/** True when the account has a live server: every server is strict from genesis (0.5 PQ gate B-1), so `.com` asks for the hybrid companion. */
+async function anyServerStrict(_username, pods) {
+  return pods.some((p) => String(p.serverDomain ?? "") && !p.revokedAt);
 }
 
 /**

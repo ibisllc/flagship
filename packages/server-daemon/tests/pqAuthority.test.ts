@@ -151,28 +151,67 @@ describe("the box replays the owner's chain", () => {
     chain = [];
     expect(await w.sync.refresh()).toMatchObject({ profile: "strict", generation: 1 });
     chain = [entry(one), entry(back)];
-    expect(await w.sync.refresh()).toMatchObject({ profile: "compatibility", generation: 2, enforcedEver: true });
+    // A pre-0.5 leave is history: the chain moves to generation 2, the box stays strict (B-1).
+    expect(await w.sync.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 2 });
+    expect(w.sync.replayedState()).toMatchObject({ profile: "compatibility", generation: 2, enforcedEver: true });
     const restarted = await world(() => [], w.statePath);
-    expect(restarted.sync.policy()).toMatchObject({ profile: "compatibility", generation: 2 });
+    expect(restarted.sync.replayedState()).toMatchObject({ profile: "compatibility", generation: 2 });
+    expect(restarted.sync.policy()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 2 });
+  });
+
+  it("strict from genesis (B-1): strict and enforced with no chain at all, browsers under the genesis exception; a connector's scope stays the owner's choice", async () => {
+    const w = await world(() => []);
+    expect(w.sync.policy()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 0 });
+    expect(await w.sync.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 0 });
+    expect(w.sync.replayedState()).toMatchObject({ profile: "compatibility", rollout: "legacy", generation: 0 });
+    expect(w.sync.browsersAllowed()).toBe(true);
+    const connector = new AssurancePolicySync({
+      path: join(mkdtempSync(join(tmpdir(), "pqpol-")), "assurance-connector.json"),
+      account: U,
+      serverDomain: S,
+      scope: { kind: "connector", id: `${S}:ai-openai` },
+      fetchChain: async () => ({ chain: [] }),
+      adminRootHex: () => admin.pub,
+      isAdminDevice: () => false,
+      bindingFor: () => null,
+      ownEvidence: () => ({ stkBound: true, bootKeyHybrid: true }),
+    });
+    await connector.load();
+    expect(connector.policy()).toMatchObject({ profile: "compatibility", rollout: "legacy" });
+  });
+
+  it("an owner's strict change that said only the Flagship app closes the browser exception", async () => {
+    const w = await world(() => [entry(one)]);
+    await w.sync.refresh();
+    expect(w.sync.browsersAllowed()).toBe(false);
+    const w2 = await world(() => [entry(change({ acknowledgedLoss: ["browser-without-pq-authentication"] }))]);
+    await w2.sync.refresh();
+    expect(w2.sync.browsersAllowed()).toBe(true);
   });
 
   it("no downgrade path: a change to compatibility issued at or after the cut-over stops the replay (0.5-RESUME §13)", async () => {
     const late = change({ prior: "strict", next: "compatibility", generation: 2, prevDigest: assurancePolicyDigest(one), acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: COMPATIBILITY_WITHDRAWN_AT });
     const w = await world(() => [entry(one), entry(late)]);
     expect(await w.sync.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 1 });
+    expect(w.sync.replayedState()).toMatchObject({ profile: "strict", generation: 1 });
   });
 
   it("stops at a change it cannot verify: a forged one, a classical strict signer, a non-admin", async () => {
     const forged = entry(one);
     forged.signature.signature = entry(change({ issuedAt: T + 1 })).signature.signature;
-    expect((await (await world(() => [forged])).sync.refresh()).profile).toBe("compatibility");
-    expect((await (await world(() => [entry(change({ suite: "ed25519/v1" }))])).sync.refresh()).profile).toBe("compatibility");
-    expect((await (await world(() => [entry(change({ signerKeyId: irk.pub }), irk)])).sync.refresh()).profile).toBe("compatibility");
-    expect((await (await world(() => [entry(change({ account: "bob" }))])).sync.refresh()).generation).toBe(0);
+    const replayed = async (chain: unknown[]) => {
+      const w = await world(() => chain);
+      await w.sync.refresh();
+      return w.sync.replayedState();
+    };
+    expect((await replayed([forged])).generation).toBe(0);
+    expect((await replayed([entry(change({ suite: "ed25519/v1" }))])).generation).toBe(0);
+    expect((await replayed([entry(change({ signerKeyId: irk.pub }), irk)])).generation).toBe(0);
+    expect((await replayed([entry(change({ account: "bob" }))])).generation).toBe(0);
     // A valid prefix is still taken.
     const tail = entry(back);
     tail.signature.signature = entry(change({ issuedAt: T + 2 })).signature.signature;
-    expect(await (await world(() => [entry(one), tail])).sync.refresh()).toMatchObject({ profile: "strict", generation: 1 });
+    expect(await replayed([entry(one), tail])).toMatchObject({ profile: "strict", generation: 1 });
   });
 
   it("reads an unreadable state file as strict until a chain that verifies a change arrives", async () => {
@@ -188,7 +227,8 @@ describe("the box replays the owner's chain", () => {
     chain = [forged];
     expect(await w.sync.refresh()).toMatchObject({ profile: "strict", rollout: "enforced" });
     chain = [entry(one), entry(back)];
-    expect(await w.sync.refresh()).toMatchObject({ profile: "compatibility", generation: 2 });
+    expect(await w.sync.refresh()).toMatchObject({ profile: "strict", generation: 2 });
+    expect(w.sync.replayedState()).toMatchObject({ profile: "compatibility", generation: 2 });
   });
 
   it("keeps a second copy of the state: a damaged file falls back to it, never to legacy", async () => {
@@ -226,7 +266,8 @@ describe("the box replays the owner's chain", () => {
     chain = [entry(one), entry(back)];
     expect(await sync.refresh()).toMatchObject({ profile: "strict", generation: 1 });
     chain = [entry(one), entry(byRoot, admin)];
-    expect(await sync.refresh()).toMatchObject({ profile: "compatibility", generation: 2 });
+    expect(await sync.refresh()).toMatchObject({ profile: "strict", generation: 2 });
+    expect(sync.replayedState()).toMatchObject({ profile: "compatibility", generation: 2 });
   });
 });
 
@@ -235,11 +276,11 @@ describe("sensitive orders under strict", () => {
   const verify = (o: Uint8Array, sig: Uint8Array, pub: Uint8Array) => ed.verify(sig, o, pub);
   const base = { order, verify, ownerIrkPub: irk.pubBytes, adminRootPub: admin.pubBytes, username: U, now: T };
 
-  it("needs the signer's hybrid signature once the installation is strict", async () => {
+  it("needs the signer's hybrid signature from genesis (B-1), before and after the owner's chain", async () => {
     const w = await world(() => [entry(change())]);
     const ctx = { policy: () => w.sync.policy(), bindingFor: (p: string) => w.b.pqBindingFor(p) };
     const classical = { ...base, signature: admin.edSign(order), pq: ctx };
-    expect(authorizeSensitiveOrder(classical)).toBe(true);
+    expect(authorizeSensitiveOrder(classical)).toBe(false);
     await w.sync.refresh();
     expect(authorizeSensitiveOrder(classical)).toBe(false);
     setPqAuthority(ctx);
@@ -250,7 +291,7 @@ describe("sensitive orders under strict", () => {
     expect(authorizeSensitiveOrder({ ...base, signature: admin.edSign(order), hybrid: { ...hybrid, envelope: { ...hybrid.envelope, signature: dev.hybrid(order) } } })).toBe(false);
   });
 
-  it("restore-into-server orders: classical only until strict, then the admin root's hybrid half, else needs-hybrid", async () => {
+  it("restore-into-server orders: the admin root's hybrid half from genesis (B-1), else needs-hybrid", async () => {
     const w = await world(() => [entry(change())]);
     const pq = { policy: () => w.sync.policy(), bindingFor: (p: string) => w.b.pqBindingFor(p) };
     const a = { ownerIrkPub: irk.pubBytes, adminRootPub: admin.pubBytes, username: U, verify, pq };
@@ -260,7 +301,7 @@ describe("sensitive orders under strict", () => {
       appRestoreUndoCanonicalBytes({ serverDomain: S, restoreId: "01".repeat(16), serviceId: "alice--notes", action: "undo", issuedAt: T }),
       appRestoreUndoCanonicalBytes({ serverDomain: S, restoreId: "01".repeat(16), serviceId: "alice--notes", action: "discard", issuedAt: T }),
     ];
-    for (const o of orders) expect(authorizeRestoreOrder(a, o, admin.edSign(o), undefined)).toBe(true);
+    for (const o of orders) expect(authorizeRestoreOrder(a, o, admin.edSign(o), undefined)).toBe("needs-hybrid");
     await w.sync.refresh();
     for (const [i, o] of orders.entries()) {
       const pqSignature = { suite: "hybrid-ed25519-mldsa65/v1", signature: admin.hybrid(o) };

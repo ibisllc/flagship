@@ -369,3 +369,37 @@ export function defaultStrictChange(args: {
     issuedAt: args.issuedAt,
   };
 }
+
+/**
+ * Strict from genesis (0.5 PQ gate B-1, pq-suites.md §21.4). Every scope except a connector's is strict from its
+ * first operation, whether or not an owner ever signed a change: the chain above is still replayed (it is history,
+ * and its head says what the owner acknowledged), but what is enforced is {@link effectivePolicy}. A connector's
+ * scope stays the owner's choice of an outside service (an AI provider must read the prompt).
+ *
+ * Until gate B-5 removes it, a scope strict from genesis carries the same one acknowledged loss as the default strict
+ * change ({@link DEFAULT_STRICT_ACKNOWLEDGED_LOSS}: browsers may still reach it over the labelled classical path).
+ */
+export const GENESIS_ACKNOWLEDGED_LOSS: readonly ProtectionLossCode[] = DEFAULT_STRICT_ACKNOWLEDGED_LOSS;
+
+/** Whether `scope` is strict from genesis (every kind but a connector). */
+export function genesisStrict(scope: PolicyScope): boolean {
+  return scope.kind !== "connector";
+}
+
+/**
+ * The policy in force for a replayed state: strict and enforced for every genesis-strict scope, whatever its chain
+ * says; a connector's scope as replayed. Never weaker than `s`.
+ */
+export function effectivePolicy(s: PolicyState): PolicyState {
+  if (!genesisStrict(s.scope) || strictInForce(s)) return s;
+  return { ...s, profile: "strict", rollout: "enforced", enforcedEver: true };
+}
+
+/**
+ * What the owner acknowledged for the policy in force: the head change's losses when the chain itself reached strict,
+ * else (strict from genesis, or a connector outside strict) the genesis losses / none.
+ */
+export function effectiveAcknowledgedLoss(s: PolicyState, headLoss: readonly string[]): readonly string[] {
+  if (strictInForce(s)) return headLoss;
+  return genesisStrict(s.scope) ? GENESIS_ACKNOWLEDGED_LOSS : [];
+}

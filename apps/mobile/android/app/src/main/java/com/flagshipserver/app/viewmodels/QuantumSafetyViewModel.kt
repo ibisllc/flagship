@@ -61,7 +61,8 @@ class QuantumSafetyViewModel(
         val readiness: QuantumSafety.Readiness?,
         val apps: List<AppChoice> = emptyList(),
     ) {
-        val strict: Boolean get() = replayed?.strict == true
+        /** Strict from genesis (0.5 PQ gate B-1): every server is strict whether or not a change was signed. */
+        val strict: Boolean get() = true
     }
 
     /** One app's own scope on a strict server: strict there means only the Flagship app reaches it. */

@@ -54,6 +54,11 @@ export function deriveDemoAdminRootMldsaSeed(kek: Uint8Array, username: string):
   return deriveSeed(kek, username, USER_SALT, "admin-root-mldsa");
 }
 
+/** The demo primary device's ML-DSA-65 seed, bound at provisioning (B-1). */
+export function deriveDemoPrimaryDeviceMldsaSeed(kek: Uint8Array, username: string): Uint8Array {
+  return deriveSeed(kek, username, DEVICE_SALT, "primary-device-mldsa");
+}
+
 export function deriveDemoPrimaryDeviceKey(kek: Uint8Array, username: string): Keypair {
   return keypair(deriveSeed(kek, username, DEVICE_SALT, "primary-device"));
 }

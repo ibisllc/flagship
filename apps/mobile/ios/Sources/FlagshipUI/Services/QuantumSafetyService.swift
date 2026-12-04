@@ -26,8 +26,10 @@ public enum QuantumSafetyService {
         let user = username.lowercased()
         account = (user, deviceId.lowercased())
         let t = PqBoxChannelTunnel(
+            // Strict from genesis (B-1): every server this device has replayed a policy for is strict, so its requests
+            // go over the quantum-safe channel; an unknown host (no replayed scope) is not a server of the account.
             isStrict: { host in store.replayed(account: user, scope: PolicyScope(kind: .installation, id: host))
-                .map { AssurancePolicy.strictInForce($0.state) } ?? false },
+                .map { AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy($0.state)) } ?? false },
             responder: { host in BoxKeyPins.shared.verifiedBoxPqBinding(username: user, serverDomain: host) },
             identity: { await deviceIdentity(username: user, deviceId: deviceId.lowercased()) })
         tunnel = t
@@ -70,10 +72,10 @@ public enum QuantumSafetyService {
         }
     }
 
-    /// Whether this device replays the server's installation policy as strict.
+    /// Whether the server's installation is strict: always, from genesis (0.5 PQ gate B-1); an installation scope is
+    /// never a connector's.
     public static func isStrict(username: String, serverDomain: String) -> Bool {
-        guard let r = store.replayed(account: username, scope: PolicyScope(kind: .installation, id: serverDomain.lowercased())) else { return false }
-        return AssurancePolicy.strictInForce(r.state)
+        AssurancePolicy.genesisStrict(PolicyScope(kind: .installation, id: serverDomain.lowercased()))
     }
 
     /// The hybrid half of a sensitive order deposited through `.com` (decommission, migration, an
@@ -91,9 +93,9 @@ public enum QuantumSafetyService {
         return await pqSignature(canonical: canonical, edKey: edKey, role: role, username: username)
     }
 
-    /// True when any server this device holds for the account is strict: sensitive orders then
-    /// carry the signer's hybrid signature too.
-    public static func anyStrict(username: String) -> Bool { store.anyStrict(account: username) }
+    /// True when any server of the account is strict: always, from genesis (0.5 PQ gate B-1), so sensitive orders
+    /// always carry the signer's hybrid signature too.
+    public static func anyStrict(username: String) -> Bool { true }
 
     /// The hybrid signature over an order's canonical bytes by `edKey` (the admin root or the
     /// IRK) and its ML-DSA key on this device; nil when this device holds no PQ half for it.

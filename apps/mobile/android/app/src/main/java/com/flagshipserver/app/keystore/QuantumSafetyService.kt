@@ -52,11 +52,13 @@ object QuantumSafetyService {
         activate(null, null)
     }
 
-    fun anyStrict(username: String): Boolean = store?.anyStrict(username) == true
+    /** True when any server of the account is strict: always, from genesis (0.5 PQ gate B-1). */
+    @Suppress("UNUSED_PARAMETER")
+    fun anyStrict(username: String): Boolean = true
 
-    /** Whether this phone replays the server's installation policy as strict. */
+    /** Whether the server's installation is strict: always, from genesis (B-1); an installation scope is never a connector's. */
     fun isStrict(username: String, serverDomain: String): Boolean =
-        store?.replayed(username.lowercase(), com.flagshipserver.app.core.pq.AssurancePolicy.Scope("installation", serverDomain.lowercase()))?.strict == true
+        com.flagshipserver.app.core.pq.AssurancePolicy.genesisStrict(com.flagshipserver.app.core.pq.AssurancePolicy.Scope("installation", serverDomain.lowercase()))
 
     /**
      * Boot unlock v2: the account key's (IRK) hybrid half on this phone as the coordinator's owner

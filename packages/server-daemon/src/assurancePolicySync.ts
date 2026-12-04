@@ -17,6 +17,11 @@
  * continue the chain. A second copy of the state (`<path>.floor`) is kept beside the first; when
  * both are unreadable the box reads as strict and leaves that only for a non-empty chain that
  * verifies, never for an empty one.
+ *
+ * Strict from genesis (0.5 PQ gate B-1, pq-suites.md §21.4): what the box enforces is `effectivePolicy` of the
+ * replayed state, so every scope but a connector's is strict before any owner change, and a pre-0.5 chain whose head
+ * left strict is enforced strict too. The replayed state is still kept and persisted as it is (the chain's
+ * history and anti-rollback floor).
  */
 import { readFile } from "node:fs/promises";
 import {
@@ -33,6 +38,8 @@ import {
   applyPolicyChange,
   compatibilityWithdrawn,
   COMPATIBILITY_WITHDRAWN_AT,
+  effectiveAcknowledgedLoss,
+  effectivePolicy,
   legacyPolicyState,
   verifyCriticalSignature,
   type AssurancePolicyCarry,
@@ -104,21 +111,30 @@ export class AssurancePolicySync {
     this.now = opts.now ?? Date.now;
   }
 
-  /** The policy in force. While the stored state is unreadable: strict and enforced. */
+  /**
+   * The policy in force: strict and enforced from genesis for every scope but a connector's (B-1), and while the
+   * stored state is unreadable.
+   */
   policy(): PolicyState {
     if (this.failClosed) return { ...this.state, profile: "strict", rollout: "enforced", enforcedEver: true };
+    return effectivePolicy(this.state);
+  }
+
+  /** The chain's own replayed state (history; what the next change must follow). */
+  replayedState(): PolicyState {
     return this.state;
   }
 
   /**
-   * Whether a browser (WebPKI TLS, no PQ channel) may still reach this scope: always outside
-   * strict; under strict only when the owner's signed change to strict said so.
+   * Whether a browser (WebPKI TLS, no PQ channel) may still reach this scope: always outside strict (a connector's
+   * scope); under strict only when the owner's signed change to strict said so, or, for a scope strict from genesis
+   * with no change of its own, under the genesis exception (browsers, until gate B-5).
    */
   browsersAllowed(): boolean {
     if (this.failClosed) return false;
-    const s = this.state;
+    const s = this.policy();
     if (!(s.profile === "strict" && (s.rollout === "enforced" || s.rollout === "retired"))) return true;
-    return this.headLoss.includes(BROWSER_LOSS);
+    return effectiveAcknowledgedLoss(this.state, this.headLoss).includes(BROWSER_LOSS);
   }
 
   async load(): Promise<void> {

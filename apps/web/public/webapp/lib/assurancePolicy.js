@@ -78,6 +78,27 @@ export function strictInForce(s) {
   return s?.profile === "strict" && (s.rollout === "enforced" || s.rollout === "retired");
 }
 
+// Strict from genesis (0.5 PQ gate B-1; packages/protocol/src/assurancePolicy.ts, same rules): every scope but a
+// connector's is strict and enforced before any owner change; the replayed chain is history. Until gate B-5 a scope
+// strict from genesis keeps the browser exception the default strict change carried.
+export const GENESIS_ACKNOWLEDGED_LOSS = Object.freeze(["browser-without-pq-authentication"]);
+
+export function genesisStrict(scope) {
+  return scope?.kind !== "connector";
+}
+
+/** The policy in force for a replayed state (never weaker than it). */
+export function effectivePolicy(s) {
+  if (!s || !genesisStrict(s.scope) || strictInForce(s)) return s;
+  return { ...s, profile: "strict", rollout: "enforced", enforcedEver: true };
+}
+
+/** What the owner acknowledged for the policy in force: the head's losses, or the genesis ones. */
+export function effectiveAcknowledgedLoss(s, headLoss) {
+  if (strictInForce(s)) return headLoss ?? [];
+  return s && genesisStrict(s.scope) ? GENESIS_ACKNOWLEDGED_LOSS : [];
+}
+
 /** `check(msg, change)` → { suiteVerified, signerActive }, as in the TS original. */
 export function applyPolicyChange(state, change, check) {
   if (change.scope.kind !== state.scope.kind || change.scope.id !== state.scope.id) refuse("wrong-scope", "the change is for another scope");

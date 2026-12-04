@@ -6,6 +6,9 @@ import type {
   ServerStorage,
 } from "@flagship/storage";
 import {
+  canonicalUpdateOrder,
+  hybridSign,
+  messagePurpose,
   signPhoneOrder,
   signShareKeyAttestationRequest,
   signUpdateOrder,
@@ -13,7 +16,7 @@ import {
   type PhoneOrder,
   type UpdateOrder,
 } from "@flagship/protocol";
-import { deriveDemoAdminRoot, deriveDemoDelegatedKey } from "./demoIdentity.js";
+import { deriveDemoAdminRoot, deriveDemoAdminRootMldsaSeed, deriveDemoDelegatedKey } from "./demoIdentity.js";
 import { bytesToHex, HEX64 } from "./hex.js";
 import {
   conflict,
@@ -271,8 +274,13 @@ export async function handleOrderDemoUpdate(
     issuedAt: now,
   };
   const signature = bytesToHex(signUpdateOrder(order, admin));
+  // Every box is strict from genesis (0.5 PQ gate B-1): the order carries the demo admin root's hybrid half, under the
+  // ML-DSA key demo provisioning bound for it.
+  const canonical = canonicalUpdateOrder(order);
+  const adminHybrid = new Uint8Array([...admin.privateKey, ...deriveDemoAdminRootMldsaSeed(deps.demoIrkKek, uname)]);
+  const pqSignature = { suite: "hybrid-ed25519-mldsa65/v1", signature: bytesToHex(hybridSign(adminHybrid, messagePurpose(canonical), canonical)) };
   const carrierHex = bytesToHex(
-    new TextEncoder().encode(JSON.stringify({ order, signature })),
+    new TextEncoder().encode(JSON.stringify({ order, signature, pqSignature })),
   );
   const expiresAt = now + (deps.ttlMs ?? DEMO_UPDATE_TTL_MS);
 

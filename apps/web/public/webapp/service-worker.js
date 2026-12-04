@@ -692,7 +692,8 @@
 //  v307: device pairing v2 (0.5 PQ gate B-2): the account root crosses /qr-pipe hybrid-sealed (X-Wing) to the new device's pairing key.
 //  v308: the box's receive key (0.5 PQ gate B-11): the SWK, the CGK and their re-keys are hybrid-sealed (X-Wing) to a key the box's STK vouches for (lib/boxKem.js).
 //  v309: v309: the disk key's copy on .com is hybrid-sealed to the account receive key; a pre-0.5 copy is moved once (pq-suites §24)
-const SHELL_VERSION = "v309";
+//  v310: strict from genesis (0.5 PQ gate B-1): every server reads strict before any change; no "Turn on" is offered.
+const SHELL_VERSION = "v310";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

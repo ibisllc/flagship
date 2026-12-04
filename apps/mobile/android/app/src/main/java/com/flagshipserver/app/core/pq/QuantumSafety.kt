@@ -28,8 +28,14 @@ object QuantumSafety {
         PqHex.encode(MessageDigest.getInstance("SHA-256").digest(peers.map { it.lowercase() }.distinct().sorted().joinToString("|").toByteArray()))
 
     data class Replayed(val state: AssurancePolicy.PolicyState, val headLoss: List<String>) {
-        val strict: Boolean get() = AssurancePolicy.strictInForce(state)
-        val browsersAllowed: Boolean get() = !strict || BROWSER_LOSS in headLoss
+        /** Strict from genesis (B-1): every scope but a connector's is strict whatever its chain says. */
+        val strict: Boolean get() = AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(state))
+        /** The head's own answer when the chain reached strict; else the genesis exception (browsers, until B-5). */
+        val browsersAllowed: Boolean get() = when {
+            !strict -> true
+            AssurancePolicy.strictInForce(state) -> BROWSER_LOSS in headLoss
+            else -> BROWSER_LOSS in AssurancePolicy.GENESIS_ACKNOWLEDGED_LOSS
+        }
     }
 
     /**

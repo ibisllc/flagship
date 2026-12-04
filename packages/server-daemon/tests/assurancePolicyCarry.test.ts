@@ -126,7 +126,9 @@ describe("a strict box through its account's rename", () => {
     // A change after the carry chains to it as usual.
     const next: AssurancePolicyChange = { ...strict, account: NEW, scope: { kind: "installation", id: S_NEW }, prior: "strict", next: "compatibility", generation: 3, prevDigest: after.policy().headDigest, acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: T + 80_000 };
     chain = [changeEntry(strict), carryEntry(), changeEntry(next)];
-    expect(await after.refresh()).toMatchObject({ profile: "compatibility", generation: 3 });
+    // A pre-0.5 leave continues the chain (history); the box stays strict from genesis (B-1).
+    expect(await after.refresh()).toMatchObject({ profile: "strict", generation: 3 });
+    expect(after.replayedState()).toMatchObject({ profile: "compatibility", generation: 3 });
   });
 
   it("follows a carry an admin phone signed as its admin device, only while the box holds it as one", async () => {
@@ -148,6 +150,7 @@ describe("a strict box through its account's rename", () => {
     expect(await fresh.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 2 });
     const other = sync("bob", "home.bob.flagship.services", () => chain, join(mkdtempSync(join(tmpdir(), "pqcarry-")), "assurance-policy.json"));
     await other.load();
-    expect(await other.refresh()).toMatchObject({ profile: "compatibility", generation: 0 });
+    expect(await other.refresh()).toMatchObject({ profile: "strict", generation: 0 });
+    expect(other.replayedState()).toMatchObject({ profile: "compatibility", generation: 0 });
   });
 });

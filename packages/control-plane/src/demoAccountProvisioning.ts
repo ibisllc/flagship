@@ -12,7 +12,7 @@ import type { AuthCodeStorage, DemoAccountProvisioningStorage, DemoUsersStorage,
 import { bytesToHex } from "./hex.js";
 import { validateUserLabel } from "./labels.js";
 import {
-  deriveDemoAdminRoot, deriveDemoAdminRootMldsaSeed, deriveDemoDelegatedKey, deriveDemoPrimaryDeviceId, deriveDemoPrimaryDeviceKey,
+  deriveDemoAdminRoot, deriveDemoAdminRootMldsaSeed, deriveDemoDelegatedKey, deriveDemoPrimaryDeviceMldsaSeed, deriveDemoPrimaryDeviceId, deriveDemoPrimaryDeviceKey,
   deriveDemoRckKey, deriveDemoUmk, deriveDemoUserAid, deriveDemoUserIrk,
 } from "./demoIdentity.js";
 import { buildCloudConfigUserData, installBlobJsonShortString } from "./demoCloudConfig.js";
@@ -192,6 +192,16 @@ export async function handleCreateDemoAccount(
     await deps.pqTrust.putBinding({
       ...st, signatureHex: bytesToHex(hybridSign(adminHybrid, TAG_PQ_KEY_BINDING, canonicalPqKeyBinding(st))), storedAt: issuedAt,
     });
+    // Strict from genesis (0.5 PQ gate B-1): the primary (provisioner) device is bound too, under an ML-DSA key derived
+    // from the demo KEK like the admin root's, so a demo box counts it from its first boot. The account key (IRK) is
+    // left to the first device that holds it, as for any account: a device signing into the demo account (a store
+    // reviewer's phone) binds it and then signs hybrid as the account key.
+    {
+      const mldsaSeed = deriveDemoPrimaryDeviceMldsaSeed(deps.demoIrkKek, username);
+      const hybrid = new Uint8Array([...primaryDevice.privateKey, ...mldsaSeed]);
+      const b = { role: "device" as const, subjectId: deviceId, ed25519PubHex: bytesToHex(primaryDevice.publicKey), mldsaPubHex: bytesToHex(mldsa65PublicKey(mldsaSeed)), issuedAt };
+      await deps.pqTrust.putBinding({ ...b, signatureHex: bytesToHex(hybridSign(hybrid, TAG_PQ_KEY_BINDING, canonicalPqKeyBinding(b))), storedAt: issuedAt });
+    }
     // The account receive key the box's installer seals the disk key's copy to (pq-suites.md §24).
     if (deps.pqTrust.putAccountKem) {
       const kem = signAccountKemBinding({ username, umkSeed: umk, irkPubHex: bytesToHex(irk.publicKey), issuedAt, irkSign: (m) => ed.sign(m, irk.privateKey) });

@@ -60,12 +60,14 @@ class QuantumSafetyTest {
         assertTrue(r1.browsersAllowed)
         val off = signed(QuantumSafety.compatibilityChange(account, scope, r1.state, QuantumSafety.LEAVING_STRICT_LOSS, listOf(server), "admin-root", root, 200))
         val r2 = QuantumSafety.replay(scope, account, listOf(on, off), r1.state, trust)
-        assertFalse(r2.strict)
+        // A pre-0.5 leave is history: the chain is at compatibility, the server stays strict from genesis (B-1).
+        assertEquals("compatibility", r2.state.profile)
+        assertTrue(r2.strict)
         val store = QuantumSafety.Store(Mem())
         store.adopt(account, r2)
         assertThrows(PolicyException::class.java) { store.adopt(account, r1) }
         assertEquals(r2.state, store.replayed(account, scope)?.state)
-        assertFalse(store.anyStrict(account))
+        assertTrue(store.anyStrict(account))
         store.forget(account)
         assertNull(store.replayed(account, scope))
         // Without the trusted binding the change does not verify: no strict state from a forged chain.
@@ -97,8 +99,22 @@ class QuantumSafetyTest {
         assertNull(QuantumSafety.defaultStrictChange(account, scope, on.state, listOf(server), "admin-root", root, 200))
         // The owner left strict: the default never puts it back.
         val off = QuantumSafety.replay(scope, account, listOf(signed(c), signed(QuantumSafety.compatibilityChange(account, scope, on.state, QuantumSafety.LEAVING_STRICT_LOSS, listOf(server), "admin-root", root, 300))), on.state, trust)
-        assertFalse(off.strict)
+        assertTrue(off.strict)
         assertFalse(QuantumSafety.defaultStrictEligible(off.state))
+    }
+
+    @Test
+    fun strictFromGenesisEveryScopeButAConnectors() {
+        for (kind in listOf("installation", "service", "data", "device")) {
+            val legacy = AssurancePolicy.legacyState(AssurancePolicy.Scope(kind, server))
+            assertTrue(AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(legacy)))
+            val r = QuantumSafety.Replayed(legacy, emptyList())
+            assertTrue(r.strict)
+            assertTrue(r.browsersAllowed)
+        }
+        val connector = AssurancePolicy.legacyState(AssurancePolicy.Scope("connector", "$server:ai-openai"))
+        assertFalse(AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(connector)))
+        assertFalse(QuantumSafety.Replayed(connector, emptyList()).strict)
     }
 
     @Test

@@ -109,6 +109,19 @@ final class QuantumSafetyTests: XCTestCase {
         XCTAssertFalse(QuantumSafety.defaultStrictEligible(left.state))
     }
 
+    func testStrictFromGenesisEveryScopeButAConnectors() {
+        for kind in [PolicyScopeKind.installation, .service, .data, .device] {
+            let legacy = AssurancePolicy.legacyState(PolicyScope(kind: kind, id: server))
+            XCTAssertTrue(AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(legacy)))
+            XCTAssertTrue(QuantumSafety.Replayed(state: legacy, headLoss: []).browsersAllowed)
+        }
+        let connector = AssurancePolicy.legacyState(PolicyScope(kind: .connector, id: "\(server):ai-openai"))
+        XCTAssertFalse(AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(connector)))
+        let store = QuantumSafety.Store(defaults: UserDefaults(suiteName: "qs-\(UUID())")!)
+        try? store.adopt(account: account, QuantumSafety.Replayed(state: AssurancePolicy.legacyState(PolicyScope(kind: .installation, id: server)), headLoss: []))
+        XCTAssertTrue(store.anyStrict(account: account))
+    }
+
     func testReadinessWaitsForEveryDevicesRecord() {
         var r = QuantumSafety.Readiness(devicesBound: 2, devices: 2, thisDeviceBound: true, thisDeviceIsAdmin: true, recoveryChecked: true, serverBound: true,
                                         devicesWithoutRecord: 1)

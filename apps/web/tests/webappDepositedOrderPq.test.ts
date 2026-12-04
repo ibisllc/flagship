@@ -33,11 +33,8 @@ describe("deposited orders from the browser", () => {
     }
   });
 
-  it("asks .com for the server's policy and reads only an enforced strict one as strict", async () => {
-    const answer = (state: unknown, ok = true) => ({ accountReadFetch: async () => ({ ok, json: async () => ({ state }) }), apex: "https://com" });
-    expect(await as.serverIsStrict("alice", "h", answer({ profile: "strict", rollout: "enforced" }))).toBe(true);
-    expect(await as.serverIsStrict("alice", "h", answer({ profile: "strict", rollout: "prepared" }))).toBe(false);
-    expect(await as.serverIsStrict("alice", "h", answer(null, false))).toBe(false);
-    expect(await as.serverIsStrict("alice", "h", { accountReadFetch: async () => { throw new Error("offline"); } })).toBe(false);
+  it("every server is strict from genesis (B-1): no answer from .com, a compatibility head or none at all reads strict", async () => {
+    expect(await as.serverIsStrict("alice", "h")).toBe(true);
+    expect(await as.serverIsStrict("alice", "other.alice.flagship.services")).toBe(true);
   });
 });

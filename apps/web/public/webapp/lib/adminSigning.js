@@ -18,8 +18,6 @@ import { nameChoicePendingFor } from "./chooseName.js";
 import { SENSITIVE_TAGS, canonicalTag, sensitiveSigner } from "./adminRoot.js";
 import { hybridEnvelope, signPqKeyBinding } from "./pqSign.js";
 import { isAdminByGrant } from "./adminByGrant.js";
-import { strictInForce } from "./assurancePolicy.js";
-import { accountReadFetch } from "./accountRead.js";
 import { userError } from "./humanError.js";
 import { tr } from "./i18n.js";
 
@@ -31,17 +29,12 @@ import { tr } from "./i18n.js";
 export const STRICT_NEEDS_PQ_SENTENCE = () =>
   tr("This server is under quantum-safe protection and takes this only signed quantum-safe, which a browser can't do with its own key. Use an admin phone, or a browser that holds the admin key.");
 
-/** Whether `.com` serves a strict, enforced installation policy for `serverDomain` (false when it can't tell). */
-export async function serverIsStrict(username, serverDomain, deps = {}) {
-  const f = deps.accountReadFetch ?? accountReadFetch;
-  try {
-    const r = await f(`${deps.apex ?? controlApex()}/api/accounts/${encodeURIComponent(String(username).toLowerCase())}/assurance-policy/installation/${encodeURIComponent(String(serverDomain).toLowerCase())}`, { cache: "no-store" });
-    if (!r.ok) return false;
-    const served = await r.json();
-    return !!served?.state && strictInForce(served.state);
-  } catch {
-    return false;
-  }
+/**
+ * Whether `serverDomain` is under strict protection: always, from genesis (0.5 PQ gate B-1); an installation scope is
+ * never a connector's. Kept as a function so callers read as before.
+ */
+export async function serverIsStrict(_username, _serverDomain) {
+  return true;
 }
 
 /**

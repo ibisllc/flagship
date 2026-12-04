@@ -52,3 +52,31 @@ describe("strict by default", () => {
     expect(compatibilityWithdrawn({ next: "strict", scope })).toBe(false);
   });
 });
+
+describe("strict from genesis (0.5 PQ gate B-1)", () => {
+  it("every scope but a connector's is strict and enforced before any change, with the browser exception until B-5", async () => {
+    const { effectivePolicy, effectiveAcknowledgedLoss, genesisStrict, GENESIS_ACKNOWLEDGED_LOSS } = await import("../src/assurancePolicy.js");
+    for (const kind of ["installation", "service", "data", "device"] as const) {
+      const s = legacyPolicyState({ kind, id: "home.plucky-avocet" });
+      expect(genesisStrict(s.scope)).toBe(true);
+      const e = effectivePolicy(s);
+      expect(strictInForce(e)).toBe(true);
+      expect(e.generation).toBe(0);
+      expect(effectiveAcknowledgedLoss(s, [])).toEqual(["browser-without-pq-authentication"]);
+    }
+    expect(GENESIS_ACKNOWLEDGED_LOSS).toEqual(DEFAULT_STRICT_ACKNOWLEDGED_LOSS);
+    const connector = legacyPolicyState({ kind: "connector", id: "home.plucky-avocet:ai-openai" });
+    expect(strictInForce(effectivePolicy(connector))).toBe(false);
+    expect(effectiveAcknowledgedLoss(connector, [])).toEqual([]);
+  });
+
+  it("a chain that reached strict keeps its own acknowledged losses; a pre-0.5 compatibility head is still enforced strict", async () => {
+    const { effectivePolicy, effectiveAcknowledgedLoss } = await import("../src/assurancePolicy.js");
+    const on = applyPolicyChange(prepared(), defaultStrictChange(args(prepared()))!, ok);
+    expect(effectivePolicy(on)).toEqual(on);
+    expect(effectiveAcknowledgedLoss(on, [])).toEqual([]);
+    const left = { ...on, profile: "compatibility" as const, generation: 2 };
+    expect(strictInForce(effectivePolicy(left))).toBe(true);
+    expect(effectivePolicy(left).generation).toBe(2);
+  });
+});

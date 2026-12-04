@@ -111,6 +111,18 @@ object AssurancePolicy {
 
     fun acceptsClassicalOnly(s: PolicyState): Boolean = !strictInForce(s)
 
+    // Strict from genesis (0.5 PQ gate B-1; packages/protocol/src/assurancePolicy.ts, same rules): every scope but a
+    // connector's is strict and enforced before any owner change; the replayed chain is history. Until gate B-5 a
+    // scope strict from genesis keeps the browser exception the default strict change carried.
+    val GENESIS_ACKNOWLEDGED_LOSS = listOf("browser-without-pq-authentication")
+
+    /** Whether `scope` is strict from genesis (every kind but a connector). */
+    fun genesisStrict(scope: Scope): Boolean = scope.kind != "connector"
+
+    /** The policy in force for a replayed state: strict and enforced for a genesis-strict scope. Never weaker than `s`. */
+    fun effectivePolicy(s: PolicyState): PolicyState =
+        if (!genesisStrict(s.scope) || strictInForce(s)) s else s.copy(profile = "strict", rollout = "enforced", enforcedEver = true)
+
     data class SignatureVerdict(val suiteVerified: Boolean, val signerActive: Boolean)
 
     /** Verifies the change's signature with the suite it names, and whether the signer is active. */

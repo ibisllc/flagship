@@ -90,7 +90,7 @@ public struct QuantumSafetyScreen: View {
 
     @ViewBuilder
     private func strictDetails(_ s: QuantumSafetyViewModel.ServerRow, c: FSColors) -> some View {
-        Text(s.replayed?.browsersAllowed == true
+        Text(s.replayed?.browsersAllowed ?? true
              ? String(localized: "Browsers can still reach it. A browser uses post-quantum key exchange, but the server's identity is proven with a classical certificate.")
              : String(localized: "Only the Flagship app reaches it. Browsers are refused."))
             .font(FS.font.caption()).foregroundColor(c.textMuted).fixedSize(horizontal: false, vertical: true)
@@ -103,9 +103,6 @@ public struct QuantumSafetyScreen: View {
                 .font(FS.font.caption()).foregroundColor(c.textMuted).fixedSize(horizontal: false, vertical: true)
             ForEach(s.apps) { a in appRow(s.fqdn, a, c: c) }
         }
-        Button("Turn off…", role: .destructive) { confirmLeave = s.fqdn }
-            .disabled(viewModel.busy)
-            .accessibilityIdentifier("qs-turn-off-\(s.fqdn)")
     }
 
     @ViewBuilder

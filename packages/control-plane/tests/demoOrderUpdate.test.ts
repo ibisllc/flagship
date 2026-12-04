@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { verifyUpdateOrder, type UpdateOrder } from "@flagship/protocol";
+import { canonicalUpdateOrder, hybridSigKeygen, hybridVerify, messagePurpose, verifyUpdateOrder, type UpdateOrder } from "@flagship/protocol";
 import { InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
-import { deriveDemoAdminRoot } from "../src/demoIdentity.js";
+import { deriveDemoAdminRoot, deriveDemoAdminRootMldsaSeed } from "../src/demoIdentity.js";
 import { handleOrderDemoUpdate } from "../src/demoUsers.js";
 import { bytesToHex, hexToBytes } from "../src/hex.js";
 
@@ -87,8 +87,13 @@ describe("handleOrderDemoUpdate", () => {
     const carrier = JSON.parse(new TextDecoder().decode(hexToBytes(row!.sealedHex))) as {
       order: UpdateOrder;
       signature: string;
+      pqSignature: { suite: string; signature: string };
     };
     expect(carrier.order).toEqual(body.order);
+    // Strict from genesis (B-1): the hybrid half under the demo admin root's derived ML-DSA key the box checks.
+    const { publicKey: rootHybrid } = hybridSigKeygen(admin.privateKey, deriveDemoAdminRootMldsaSeed(KEK, USERNAME));
+    expect(carrier.pqSignature.suite).toBe("hybrid-ed25519-mldsa65/v1");
+    expect(() => hybridVerify(rootHybrid, messagePurpose(canonicalUpdateOrder(carrier.order)), canonicalUpdateOrder(carrier.order), hexToBytes(carrier.pqSignature.signature))).not.toThrow();
     expect(
       verifyUpdateOrder(carrier.order, hexToBytes(carrier.signature), admin.publicKey),
     ).toBe(true);

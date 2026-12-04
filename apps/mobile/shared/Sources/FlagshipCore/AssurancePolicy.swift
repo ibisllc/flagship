@@ -166,6 +166,20 @@ public enum AssurancePolicy {
 
     public static func acceptsClassicalOnly(_ s: PolicyState) -> Bool { !strictInForce(s) }
 
+    // Strict from genesis (0.5 PQ gate B-1; packages/protocol/src/assurancePolicy.ts, same rules): every scope but a
+    // connector's is strict and enforced before any owner change; the replayed chain is history. Until gate B-5 a
+    // scope strict from genesis keeps the browser exception the default strict change carried.
+    public static let genesisAcknowledgedLoss = ["browser-without-pq-authentication"]
+
+    /// Whether `scope` is strict from genesis (every kind but a connector).
+    public static func genesisStrict(_ scope: PolicyScope) -> Bool { scope.kind != .connector }
+
+    /// The policy in force for a replayed state: strict and enforced for a genesis-strict scope. Never weaker than `s`.
+    public static func effectivePolicy(_ s: PolicyState) -> PolicyState {
+        if !genesisStrict(s.scope) || strictInForce(s) { return s }
+        return PolicyState(scope: s.scope, profile: .strict, rollout: .enforced, generation: s.generation, headDigest: s.headDigest, enforcedEver: true)
+    }
+
     /// Verifies the change's signature with the suite it names, and whether the signer is an
     /// active, unrevoked native authority of the account. `suiteVerified` only for the suite named.
     public typealias SignatureCheck = (_ msg: [UInt8], _ change: AssurancePolicyChange) -> (suiteVerified: Bool, signerActive: Bool)

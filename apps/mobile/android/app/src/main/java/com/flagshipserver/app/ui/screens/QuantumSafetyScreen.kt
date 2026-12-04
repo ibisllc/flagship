@@ -123,7 +123,7 @@ fun QuantumSafetyScreen(nav: NavController) {
                             }
                             if (r.strict) {
                                 Text(
-                                    if (r.replayed?.browsersAllowed == true) stringResource(R.string.browsers_can_still_reach_it_a)
+                                    if (r.replayed?.browsersAllowed ?: true) stringResource(R.string.browsers_can_still_reach_it_a)
                                     else stringResource(R.string.only_the_flagship_app_reaches_it),
                                     style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted,
                                 )
@@ -143,7 +143,6 @@ fun QuantumSafetyScreen(nav: NavController) {
                                         }
                                     }
                                 }
-                                FSDangerButton(stringResource(R.string.turn_off_2), onClick = { confirmLeave = r.fqdn }, enabled = !busy)
                             } else if (r.readiness?.ready != true) {
                                 Text(stringResource(R.string.not_ready_yet), style = MaterialTheme.typography.bodyMedium)
                                 r.readiness?.missing?.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = FS.colors.textMuted) }

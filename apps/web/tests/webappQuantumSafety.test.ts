@@ -36,8 +36,16 @@ describe("webapp quantum-safe protection view", () => {
     const r = v.replayServed(scope, chain, root, b);
     expect(r.state.profile).toBe("strict");
     expect(v.describePolicy(r.state, r.headLoss, true).line).toMatch(/^Strict\. Browsers can still reach it/);
-    // Without the binding nothing verifies: the browser never shows strict on its own say-so.
+    // Without the binding nothing verifies: the browser never shows a change on its own say-so.
     expect(v.replayServed(scope, chain, root, null).state.generation).toBe(0);
+  });
+
+  it("strict from genesis (B-1): a server with no change reads strict, browsers under the exception, and offers no Turn on", async () => {
+    const v = await view();
+    expect(v.describePolicy(s0, [], true).line).toMatch(/^Strict\. Browsers can still reach it/);
+    expect(v.controlsFor(s0)).toBe("");
+    const connector = legacyPolicyState({ kind: "connector", id: "home.alice.flagship.services:ai-openai" });
+    expect(v.describePolicy(connector, [], true).line).toMatch(/^Compatibility\./);
   });
 
   it("says the browser cannot change strict, and is wired into Settings and the shell", async () => {

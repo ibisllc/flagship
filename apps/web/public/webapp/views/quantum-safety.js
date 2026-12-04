@@ -15,7 +15,7 @@ import { getSession } from "../lib/state.js";
 import { escapeHtml } from "../lib/util.js";
 import { controlApex } from "../lib/apex.js";
 import { accountReadFetch } from "../lib/accountRead.js";
-import { replayPolicyChain, strictInForce, TAG_ASSURANCE_POLICY, TAG_ASSURANCE_POLICY_CARRY } from "../lib/assurancePolicy.js";
+import { effectiveAcknowledgedLoss, effectivePolicy, replayPolicyChain, strictInForce, TAG_ASSURANCE_POLICY, TAG_ASSURANCE_POLICY_CARRY } from "../lib/assurancePolicy.js";
 import { canonicalNameChangeBytes } from "../lib/nameChange.js";
 import { ed25519 } from "../vendor/noble-post-quantum/pq-verify.js";
 import { verifyCriticalSignature, verifyPqKeyBinding } from "../lib/pqBinding.js";
@@ -35,10 +35,11 @@ export const WEB_CANNOT_CHANGE =
 
 /** What a row says about one server's policy. Exported for tests. */
 export function describePolicy(state, headLoss, verified) {
-  const strict = !!state && strictInForce(state);
+  // Strict from genesis (0.5 PQ gate B-1): every server and app is strict whether or not a change was ever signed.
+  const strict = !!state && strictInForce(effectivePolicy(state));
   const source = verified ? tr("Checked on this browser.") : tr("As reported by flagshipserver.com; this browser could not check it.");
   if (!strict) return { strict, line: tr("Compatibility. {0}", source) };
-  const browsers = (headLoss ?? []).includes(BROWSER_LOSS)
+  const browsers = effectiveAcknowledgedLoss(state, headLoss).includes(BROWSER_LOSS)
     ? tr("Browsers can still reach it (post-quantum key exchange, classical certificate).")
     : tr("Only the Flagship app reaches it; this browser is refused.");
   return { strict, line: tr("Strict. {0} {1}", browsers, source) };
@@ -153,7 +154,7 @@ async function render() {
 
 /** The buttons for one server's state. Exported for tests. */
 export function controlsFor(state) {
-  if (strictInForce(state)) return "";
+  if (strictInForce(effectivePolicy(state))) return "";
   if (state.enforcedEver) return `<p class="note">${tr("Turning strict on again needs a fresh check of every device, a rekey and a tested recovery. Do it from the Flagship app on an admin phone.")}</p>`;
   return `<p class="note">${tr("Can browsers still reach this server once it's strict?")}</p>
     <button data-qs-on="browsers">${tr("Turn on, browsers may reach it")}</button>

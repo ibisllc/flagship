@@ -41,8 +41,13 @@ public enum QuantumSafety {
         /// What the owner acknowledged in the change in force.
         public let headLoss: [String]
 
-        /// Under strict, whether a browser may still reach the scope (the owner's answer).
-        public var browsersAllowed: Bool { !AssurancePolicy.strictInForce(state) || headLoss.contains(QuantumSafety.browserLoss) }
+        /// Under strict, whether a browser may still reach the scope: the owner's answer when the chain reached strict,
+        /// else (strict from genesis, B-1) the genesis exception, browsers until gate B-5; always outside strict.
+        public var browsersAllowed: Bool {
+            if !AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(state)) { return true }
+            if AssurancePolicy.strictInForce(state) { return headLoss.contains(QuantumSafety.browserLoss) }
+            return AssurancePolicy.genesisAcknowledgedLoss.contains(QuantumSafety.browserLoss)
+        }
     }
 
     /// Replays `chain` from legacy and adopts it over `current`. Each change must be signed by
@@ -133,13 +138,14 @@ public enum QuantumSafety {
             for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(p) { defaults.removeObject(forKey: k) }
         }
 
-        /// True when any scope this device holds for the account is strict in force.
+        /// True when any scope this device holds for the account is strict in force (strict from genesis, B-1: any
+        /// held server or app scope).
         public func anyStrict(account: String) -> Bool {
             lock.lock(); defer { lock.unlock() }
             let p = "\(Self.prefix)\(account.lowercased())|"
             return defaults.dictionaryRepresentation().contains { k, v in
                 guard k.hasPrefix(p), let d = v as? Data, let s = try? JSONDecoder().decode(Saved.self, from: d) else { return false }
-                return AssurancePolicy.strictInForce(s.state)
+                return AssurancePolicy.strictInForce(AssurancePolicy.effectivePolicy(s.state))
             }
         }
     }

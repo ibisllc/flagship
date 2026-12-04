@@ -19,7 +19,8 @@ public final class QuantumSafetyViewModel {
         /// This server's apps and each one's browser answer (strict servers only).
         public var apps: [AppChoice] = []
         public var id: String { fqdn }
-        public var strict: Bool { replayed.map { AssurancePolicy.strictInForce($0.state) } ?? false }
+        /// Strict from genesis (0.5 PQ gate B-1): every server is strict whether or not a change was signed.
+        public var strict: Bool { true }
     }
 
     /// One app's own scope (`<server>:<service id>`): strict there means only the Flagship app

@@ -71,6 +71,12 @@ describe("atomic demo account provisioning", () => {
       scopes: JSON.parse(g!.scopesJson) as DeviceScope[], issuedAt: g!.issuedAt, expiresAt: g!.expiresAt };
     expect(() => verifyDeviceGrantPq({ grant, pq: JSON.parse(g!.pqSignatureJson!), signerPubHex: user!.adminRootPubHex!, signerBinding: b,
       policy: legacyPolicyState({ kind: "installation", id: "x" }) })).not.toThrow();
+    // Strict from genesis (B-1): the provisioner device is bound too, so a demo box counts it from its first boot.
+    const d = await storage.pqTrust.getBinding("device", g!.deviceId);
+    expect(() => verifyPqKeyBinding({ v: 1, role: d!.role, subjectId: d!.subjectId, ed25519PubHex: d!.ed25519PubHex, mldsaPubHex: d!.mldsaPubHex, issuedAt: d!.issuedAt, signature: d!.signatureHex },
+      { role: "device", subjectId: g!.deviceId, ed25519PubHex: g!.devicePubHex, now })).not.toThrow();
+    // The account key is left to the first device that holds it (a reviewer's phone binds it).
+    expect(await storage.pqTrust.getBinding("account-irk", body.username)).toBeNull();
   });
 
   it("builds the box on the container stack the request names (the release gym runs both)", async () => {
