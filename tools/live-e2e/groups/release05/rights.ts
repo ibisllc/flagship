@@ -24,7 +24,8 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { appSyncOrderCanonicalBytes, signAppSyncOrder, type AppSyncOrder } from "@flagship/protocol";
 import { deriveDemoAdminRootMldsaSeed } from "@flagship/control-plane";
 import { createRealAccount, pair, type Box } from "../../lib/fleet.js";
-import { KEK, SkipError, assert, http, postJson, short, sleep } from "../../lib/harness.js";
+import { depositCgk, waitGossiping } from "../../lib/cgk.js";
+import { KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
 import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import {
@@ -81,6 +82,17 @@ export const rightsPolicy: Group = {
       rec.skip("rights policy revisions", `${PY_APP} is not on ${home.fqdn} (the runtimes group installs it)`);
       return;
     }
+    // Only the box holding the app's main name (`<app>.<user>`) asks `.com` for the crown (appSync/manager.ts
+    // `holdsRoute`), and a box claims that name only as the leadership-gossip leader, which needs the account's gossip
+    // key. Gym boxes have no phone to deposit it (run 4 waited 15 min at role=off with no crown), so deposit it here.
+    const gossiping = await rec.check("A's box holds the account gossip key, so it leads its apps' main names (only the name's holder asks for the crown)", async () => {
+      const r = await tryHttp(`https://${home.fqdn}/api/leads`, {}, 15_000).catch(() => null);
+      if (r?.json?.gossipActive === true) return "already gossiping";
+      await depositCgk(A, [home]);
+      assert(await waitGossiping([home]), "the box did not enable gossip");
+      return "gossip key deposited; gossip active";
+    });
+    if (!gossiping) return;
     const s = { "x-flagship-session": await pair(A, home) };
     assert(A.demo && KEK, "rights-policy needs the demo account's KEK to sign the admin root's hybrid half");
     const rootHybrid = hybridKeyFor(A.keys.adminRoot.privateKey, deriveDemoAdminRootMldsaSeed(Buffer.from(KEK, "hex"), A.username));
@@ -137,7 +149,7 @@ export const rightsPolicy: Group = {
         let last = "";
         for (const end = Date.now() + 15 * 60_000; Date.now() < end; await sleep(15_000)) {
           const v = await status();
-          last = `on=${v.on} blocked=${short(v.blocked, 40)} role=${v.role}@${v.term} writeLead=${v.writeLead} crown=${v.crownHolder ?? "none"}`;
+          last = `on=${v.on} blocked=${short(v.blocked, 40)} role=${v.role}@${v.term} writeLead=${v.writeLead} crown=${v.crownHolder ?? "none"}${v.lastError ? ` (${short(v.lastError, 80)})` : ""}`;
           if (v.on === true && !v.blocked && v.writeLead === true && v.crownHolder === home.fqdn) return last;
         }
         throw new Error(`not within 15 min (last: ${last})`);
