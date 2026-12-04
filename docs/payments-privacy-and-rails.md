@@ -196,6 +196,34 @@ limits. Check existing paid-through time and voucher balances remain intact acro
 rotation and reclaim paths; maximum offline allowance; notice and grandfathering for reductions; and whether
 the owner accepts transferable blind Vault grants or wants a separately reviewed unlinkable credential.
 
+### Rights inventory — as enforced on `release/0.5`, 2026-12-04
+
+The seed for the policy catalog (§11 A of the 0.5 resume runbook). Every number is the one the code enforces today;
+nothing here changes a price or an allowance. Internal tiers: Free `free`, Pro `hobby`, Pro Max `maker`; Business is an
+org plan (`orgs.plan_tier = business`). "Unlimited" is the explicit tag, never a missing value. The capability ids are
+the ones `packages/protocol/src/featureRights.ts` declares.
+
+| Capability id | Type, unit | Subject (scope) | Free | Pro | Pro Max | Business | Enforced at | Shown in the apps | On downgrade or lapse |
+|---|---|---|---|---|---|---|---|---|---|
+| `egress.monthly-bytes` | limit, bytes a calendar month | account (org: pooled) | 25 GiB | 250 GiB | 500 GiB | none per account (see next row) | `.com` `meter.ts` `METER_RESOURCES.egress` judged on every relay batch (`meterReportBatch`); the `.services` relay throttles | webapp/iOS/Android Plan: Free's "25 GB" is hard-coded text, paid from `/api/payments/config` `plans.*.includedGb` | throttled to 256 kbit/s past the allowance plus prepaid top-ups; never cut |
+| `egress.monthly-bytes-per-seat` | limit, bytes a month per paid seat | org (pooled) | – | – | – | 100 GiB | `.com` `orgEgressBytesFor` (config `business.egressGbPerSeat`) | org Plan screen | throttled like Free |
+| `ai.monthly-tokens` | limit, tokens a month | account | 1,000,000 | 5,000,000 | 20,000,000 | – | `.com` `llmPromo.ts` `meterCheck("ai-tokens")` before a free-AI pass | counts only, no plan text | no new free-AI pass until the month resets (placeholder numbers, `meter.ts`) |
+| `sync.apps` | limit, apps with live sync on | account (cooperative, box) | 0 | 1 | unlimited | unlimited (every org box is treated as entitled) | box `appSync/service.ts` `planAllows` | sync switch refusal sentence | the switch is held back; data and the copy stay; an unknown plan never stops a running sync |
+| `cluster-backup.servers` | limit, the first N servers in server order | account (cooperative, box) | 0 | 3 | unlimited | 0 (org boxes read the personal account plan) | box `clusterBackup/source.ts` + `protocol/clusterBackup.ts` `clusterMembers` | Backups section state `needs-pro` / `outside-plan` | sending stops; copies already held stay with the holder |
+| `custom-domains.count` | limit, domains | account | 0 | 1 | unlimited | – | `.com` `customDomainEntitlement.ts` (`customDomain.ts`, verifier, redirections) | domain screens, refusal strings | a lapsed domain is parked for 30 days (`CUSTOM_DOMAIN_GRACE_MS`), then released |
+| `co-manager.shares` | limit, active shares (one person on one server) | account (`.com` + box) | 5 | 10 | 25 | – (the `enterprise` row, unlimited, is unreachable) | `.com` `serverShares.ts`, box `shares/coManagerCap.ts`, both `protocol/coManagerCap.ts` | refusal `co-manager-cap` with `plan` and `cap` | every existing share stays; none added until under the cap |
+| `access-lists.per-server` | flag | account (box) | off | on | on | – | box `accessScope.ts` `PlanCheck.state() === "pro"` | the per-server list option | a verified lapse merges every app into its lead server's list, with a push |
+| `outbound-proxy` | flag | account (box) | off | on | on | – | box `outboundProxy/http.ts` `proxyAvailable` (only a verified Free refuses) | the proxy row, "part of Pro" | a running proxy keeps working; a new one is refused once Free is verified |
+| `vault.included-blocks` | limit, 50-GB blocks a month | account at blind issuance only (the vault never sees the account) | 0 | 1 | 4 | – | `.com` `vault.ts` `handleVaultIncludedIssue` (`config.vault.includedBlocks`; issued before marking the month: a lost reply strands it) | Vault screen "{n} GB included" | blocks end with the month; Vault read-only after 30 days unpaid, deleted after 60 (`vault.readOnlyDays`/`deleteAfterDays`) |
+| `voici.names` | limit, custom voi.ci names held | account | 5 | 25 | 100 | – | `.com` `voiciNames.ts` `VOICI_NAME_LIMITS` | link field `limit` | names held stay; no new one over the limit |
+| `voici.name-claims` | limit, claims a rolling 30 days | account | 10 | 100 | 500 | – | `.com` `voiciNames.ts` `VOICI_CLAIM_BUDGETS` | link field `nextChangeAt` | budget shrinks at once |
+| `org.seats` | limit, live seats | org | – | – | – | the org's paid seats, or its trial `seat_limit` (10 for 30 days); min billed 3 | `.com` `orgPlanGate("new-seat")` | org seats screen | lapse: no new seats; existing seats kept |
+| `org.lapse-gated` | flag set: new seat, raise role, add server, add admin, start connector | org | – | – | – | on while paid or in trial | `.com` `orgs.ts`, `orgServers.ts`, `orgConnectors.ts` | refusal `org-plan-lapsed` | removal, freezes, offboarding, export, log, directory, connector pause/retire and existing apps keep working |
+
+Grace: personal plans keep their tier 72 h past `currentPeriodEnd` at `.com` (`PLAN_GRACE_MS`, not overridable),
+but the box's `PlanCheck.tier()` compared the raw `paidUntil`: the signed rights carry one `graceUntil`. Prices and
+spending rules stay in `PAYMENTS_CONFIG` (§11 of the runbook keeps them apart from rights).
+
 Status: **design 2026-11-13; payments steps 1-3 built 2026-11-17** on
 `0.4/payments` (voucher core, phone-held wallet with trickle spending, Plan
 screens); steps 4 and 5 (the Stripe web shop, App Store and Play in-app
