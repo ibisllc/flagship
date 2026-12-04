@@ -301,9 +301,11 @@ export async function addBox(acct: Account, serverName: string, opts: AddBoxOpti
 
 export async function pods(username: string): Promise<any[]> {
   const irk = realAccounts.get(username);
-  const headers = irk ? await accountReadHeaders(CONTROL, username, irk).catch((): Record<string, string> => ({})) : {};
+  const headers = irk ? await accountReadHeaders(CONTROL, username, irk) : {};
   const r = await tryHttp(`https://${CONTROL}/api/users/${encodeURIComponent(username)}/pods`, { headers });
-  return Array.isArray(r.json?.pods) ? r.json.pods : [];
+  if (r.status !== 200) throw new Error(`server inventory refused: HTTP ${r.status}`);
+  if (!Array.isArray(r.json?.pods)) throw new Error("server inventory returned an invalid response");
+  return r.json.pods;
 }
 
 /** Polls until the box is in /pods and serves HTTPS 200 (≤ minutes). */

@@ -13,7 +13,7 @@ export async function accountReadHeaders(
   username: string,
   irk: Keypair,
 ): Promise<Record<string, string>> {
-  const key = `${control}|${username}`;
+  const key = `${control}|${username}|${bytesToHex(irk.publicKey)}`;
   const hit = cache.get(key);
   if (hit && Date.now() < hit.expiresAt - 60_000) return { authorization: `Bearer ${hit.token}` };
   const issuedAt = Date.now();
