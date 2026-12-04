@@ -12,8 +12,15 @@
  * nonce is the one it sent. `.com` can lie about the time only as far as its CA key is trusted,
  * and a replayed answer fails the nonce. The box keeps a monotonic floor of the newest time it
  * accepted, so its clock is never read earlier than that, after a restart too.
+ *
+ * 0.5 (post-quantum release gate, 0.5-RESUME §13): the answer also carries `pq`, the CA's hybrid
+ * signature over the same bytes (purpose `flagship/signed-time/v1`) with the CA's `ca-key-pq`
+ * statement, and a box takes the time only through `verifyCaHybridArtifact` (classical never
+ * passes). The Ed25519 `signature` stays for boxes from before 0.5 and is removed with them.
  */
 import { ed } from "./edSync.js";
+import type { CaLeasePqPin } from "./caLeasePq.js";
+import { signAsCaHybrid, verifyCaHybridArtifact, type CaHybridSigner, type CaKeyPqRefusal, type CaKeyPqWire } from "./caKeyPq.js";
 import { authorizedCaKeysOrFailClosed, type CaTrustChain } from "./maintainerCa.js";
 import type { Bytes } from "./types.js";
 
@@ -24,6 +31,20 @@ export interface SignedTimeWire {
   timeMs: number;
   keyHex: string;
   signature: string;
+  /** The CA's hybrid signature over the same bytes and its `ca-key-pq` statement (0.5). */
+  pq?: CaTimePq;
+}
+
+/** The CA's hybrid half of a signed time (signed-time/v1 and auth-time/v1 alike). */
+export interface CaTimePq {
+  signature: string;
+  caPq: CaKeyPqWire;
+}
+
+/** What a verifier needs to check the CA's hybrid half: the ca-track bindings beside the leases, and the pin in tests. */
+export interface CaTimePqTrust {
+  holderBindings: readonly unknown[];
+  caLeasePqPin?: CaLeasePqPin;
 }
 
 const HEX32 = /^[0-9a-f]{64}$/;
@@ -34,20 +55,60 @@ export function canonicalSignedTime(nonceHex: string, timeMs: number): Bytes {
   return new TextEncoder().encode([TAG_SIGNED_TIME, nonceHex, timeMs].join("|"));
 }
 
-export function signSignedTime(nonceHex: string, timeMs: number, caPriv: Bytes): SignedTimeWire {
-  const sig = ed.sign(canonicalSignedTime(nonceHex, timeMs), caPriv);
-  return { nonce: nonceHex, timeMs, keyHex: toHex(ed.getPublicKey(caPriv)), signature: toHex(sig) };
+/**
+ * `.com`'s answer. With `caHybrid` (the CA's hybrid signer) it carries `pq`; without it the answer is classical only
+ * and a 0.5 box refuses it (`pq-required`).
+ */
+export function signSignedTime(nonceHex: string, timeMs: number, caPriv: Bytes, caHybrid?: CaHybridSigner | null): SignedTimeWire {
+  const msg = canonicalSignedTime(nonceHex, timeMs);
+  const sig = ed.sign(msg, caPriv);
+  const wire: SignedTimeWire = { nonce: nonceHex, timeMs, keyHex: toHex(ed.getPublicKey(caPriv)), signature: toHex(sig) };
+  if (caHybrid) wire.pq = { signature: signAsCaHybrid(caHybrid.edSeed, caHybrid.mldsaSeed, TAG_SIGNED_TIME, msg), caPq: caHybrid.caPq };
+  return wire;
 }
 
-export type SignedTimeRefusal = "malformed" | "nonce" | "key-not-authorized" | "signature";
+export type SignedTimeRefusal = "malformed" | "nonce" | "key-not-authorized" | "signature" | "pq-required" | CaKeyPqRefusal | "ca-pq-signature";
 
-/** The authenticated time, or why it is refused. `chain` is the box's baked-pin CA chain. */
+/**
+ * The CA's hybrid half of a time answer, checked under the strict profile; null when it verifies and names the same CA
+ * key the classical half used (`keyHex`), else why not.
+ */
+export function caTimePqRefusal(
+  pq: unknown,
+  message: Bytes,
+  purpose: string,
+  keyHex: string,
+  authorizedCaKeys: readonly string[],
+  at: number,
+  trust: CaTimePqTrust,
+): "pq-required" | CaKeyPqRefusal | "ca-pq-signature" | null {
+  const p = pq as Partial<CaTimePq> | null | undefined;
+  if (!p || typeof p !== "object" || typeof p.signature !== "string" || !/^(?:[0-9a-f]{2})+$/.test(p.signature)) return "pq-required";
+  const v = verifyCaHybridArtifact({
+    message,
+    purpose,
+    signatureHex: p.signature,
+    caPq: p.caPq,
+    authorizedCaKeys,
+    holderBindings: trust.holderBindings,
+    now: at,
+    ...(trust.caLeasePqPin ? { pin: trust.caLeasePqPin } : {}),
+  });
+  if (!v.ok) return v.reason;
+  return v.caEd25519PubHex.toLowerCase() === keyHex.toLowerCase() ? null : "ca-pq-not-authorized";
+}
+
+/**
+ * The authenticated time, or why it is refused. `chain` is the box's baked-pin CA chain; `trust` the ca-track
+ * bindings the CA's hybrid half is checked under (required: a classical-only answer is refused).
+ */
 export function verifySignedTime(
   wire: unknown,
   nonceHex: string,
   chain: CaTrustChain | null,
-  pinnedMandateHash?: string,
+  trust: CaTimePqTrust & { pinnedMandateHash?: string },
 ): { ok: true; timeMs: number } | { ok: false; code: SignedTimeRefusal } {
+  const pinnedMandateHash = trust.pinnedMandateHash;
   if (!wire || typeof wire !== "object") return { ok: false, code: "malformed" };
   const w = wire as Partial<SignedTimeWire>;
   if (typeof w.nonce !== "string" || typeof w.timeMs !== "number" || typeof w.keyHex !== "string" || typeof w.signature !== "string") {
@@ -67,7 +128,9 @@ export function verifySignedTime(
   } catch {
     good = false;
   }
-  return good ? { ok: true, timeMs: w.timeMs } : { ok: false, code: "signature" };
+  if (!good) return { ok: false, code: "signature" };
+  const pq = caTimePqRefusal(w.pq, canonicalSignedTime(nonceHex, w.timeMs), TAG_SIGNED_TIME, w.keyHex, gate.keys, w.timeMs, trust);
+  return pq === null ? { ok: true, timeMs: w.timeMs } : { ok: false, code: pq };
 }
 
 function toHex(b: Bytes): string {

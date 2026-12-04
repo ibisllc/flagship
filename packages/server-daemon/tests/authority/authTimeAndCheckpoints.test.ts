@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,8 +8,13 @@ import { ed, signAuthTime, type CaTrustChain } from "@flagship/protocol";
 import { AuthClock, AuthTimeSource, FreshnessLeases, LocalCheckpoints, CURRENT_WITHIN_MS } from "../../src/authority/index.js";
 
 const PIN_CHAIN = (keys: string[]) => ({ authorizedCaKeys: () => keys }) as unknown as CaTrustChain;
-const priv = new Uint8Array(32).fill(7);
+// The CA's hybrid key (test-vectors/ca-key-pq): a 0.5 box takes the stamp only with its hybrid half.
+const K = JSON.parse(readFileSync(fileURLToPath(new URL("../../../protocol/test-vectors/ca-key-pq/vectors.json", import.meta.url)), "utf8"));
+const unhex = (s: string) => Uint8Array.from(Buffer.from(s, "hex"));
+const priv = unhex(K.caEd25519SeedHex);
 const ca = { privateKey: priv, publicKey: ed.getPublicKey(priv) };
+const HY = { edSeed: priv, mldsaSeed: unhex(K.caMldsaSeedHex), caPq: K.caPq };
+const B = 1_800_000_000_000;
 const caHex = Buffer.from(ca.publicKey).toString("hex");
 const NONCE = "0123456789abcdef0123456789abcdef";
 
@@ -15,45 +22,53 @@ let mono = 1_000;
 const clock = () => new AuthClock({ mono: () => mono });
 
 function answering(nowMs: number, over: Record<string, unknown> = {}) {
-  return (async () => ({ ok: true, status: 200, json: async () => ({ stamp: { ...signAuthTime(NONCE, nowMs, ca), ...over } }) })) as unknown as typeof fetch;
+  return (async () => ({ ok: true, status: 200, json: async () => ({ stamp: { ...signAuthTime(NONCE, nowMs, ca, HY), ...over } }) })) as unknown as typeof fetch;
 }
 
 describe("AuthTimeSource", () => {
   const mk = (c: AuthClock, fetchImpl: typeof fetch, chain: CaTrustChain | null = PIN_CHAIN([caHex])) =>
-    new AuthTimeSource({ controlPlaneBaseUrl: "https://flagshipserver.com", clock: c, chain: () => chain, mono: () => mono, fetchImpl, nonce: () => NONCE });
+    new AuthTimeSource({ controlPlaneBaseUrl: "https://flagshipserver.com", clock: c, chain: () => chain, holderBindings: () => [K.holderBinding], caLeasePqPin: K.pin, mono: () => mono, fetchImpl, nonce: () => NONCE });
 
   it("anchors the clock to a verified answer and counts forward on the monotonic clock", async () => {
     mono = 1_000;
     const c = clock();
-    const r = await mk(c, answering(5_000_000)).refresh();
-    expect(r).toEqual({ ok: true, nowMs: 5_000_000 });
+    const r = await mk(c, answering(B + 5_000_000)).refresh();
+    expect(r).toEqual({ ok: true, nowMs: B + 5_000_000 });
     mono += 2_500;
-    expect(c.now()).toBe(5_002_500);
+    expect(c.now()).toBe(B + 5_002_500);
   });
 
   it("changes nothing for an unverifiable, wrong-nonce, replayed-old or unreachable answer", async () => {
     mono = 1_000;
     const c = clock();
-    expect((await mk(c, answering(9, { signature: "00".repeat(64) })).refresh()).ok).toBe(false);
-    expect((await mk(c, answering(9), null).refresh()).ok).toBe(false);
-    const other = { ...signAuthTime("f".repeat(32), 9, ca) };
+    expect((await mk(c, answering(B + 9, { signature: "00".repeat(64) })).refresh()).ok).toBe(false);
+    expect((await mk(c, answering(B + 9), null).refresh()).ok).toBe(false);
+    const other = { ...signAuthTime("f".repeat(32), B + 9, ca, HY) };
     expect((await mk(c, (async () => ({ ok: true, json: async () => ({ stamp: other }) })) as unknown as typeof fetch).refresh()).ok).toBe(false);
     expect((await mk(c, (async () => { throw new Error("offline"); }) as unknown as typeof fetch).refresh()).ok).toBe(false);
+    expect(c.synced).toBe(false);
+  });
+
+  it("a classical-only stamp from the authorized CA key leaves the clock unsynced (0.5 post-quantum gate)", async () => {
+    mono = 1_000;
+    const c = clock();
+    const classical = (async () => ({ ok: true, json: async () => ({ stamp: signAuthTime(NONCE, B + 9, ca) }) })) as unknown as typeof fetch;
+    expect(await mk(c, classical).refresh()).toEqual({ ok: false, reason: "pq-required" });
     expect(c.synced).toBe(false);
   });
 
   it("a stamp older than what the clock already knows cannot wind it back", async () => {
     mono = 1_000;
     const c = clock();
-    await mk(c, answering(5_000_000)).refresh();
-    await mk(c, answering(1_000)).refresh();
-    expect(c.now()).toBe(5_000_000);
+    await mk(c, answering(B + 5_000_000)).refresh();
+    await mk(c, answering(B + 1_000)).refresh();
+    expect(c.now()).toBe(B + 5_000_000);
   });
 
   it("a slow answer is not trusted to place the stamp", async () => {
     mono = 1_000;
     const c = clock();
-    const slow = (async () => { mono += 20_000; return { ok: true, json: async () => ({ stamp: signAuthTime(NONCE, 5, ca) }) }; }) as unknown as typeof fetch;
+    const slow = (async () => { mono += 20_000; return { ok: true, json: async () => ({ stamp: signAuthTime(NONCE, B + 5, ca, HY) }) }; }) as unknown as typeof fetch;
     expect(await mk(c, slow).refresh()).toEqual({ ok: false, reason: "slow-answer" });
     expect(c.synced).toBe(false);
   });

@@ -5,7 +5,8 @@ import {
   SHARE_KEY_ATTESTATION_REQUEST_SKEW_MS,
   signAccountKeyAttestation,
   signAuthTime,
-  verifyAuthTime,
+  authorizedCaKeysOrFailClosed,
+  type CaHybridSigner,
   signUserPubKeyBinding,
   verifyCaSignedAccountKeyAttestation,
   verifyCaSignedUserPubKeyBinding,
@@ -228,16 +229,23 @@ export async function handleShareKeyAttestation(
  * (SECURITY-HARDENING-PLAN.md 18.5, N07). A box anchors its privileged deadlines to this instead of
  * its own clock. Names nobody, learns nothing about the caller, and is never cached.
  */
+/**
+ * `GET /api/auth-time`. With the CA's hybrid signer (`caHybrid`, after the CA's PQ ceremony) the stamp carries the
+ * hybrid half a 0.5 box requires; without it only boxes from before 0.5 can use the answer.
+ */
 export async function handleAuthTime(
-  deps: Pick<PubkeyCertDeps, "ca" | "caGate" | "now">,
+  deps: Pick<PubkeyCertDeps, "ca" | "caGate" | "now"> & { caHybrid?: CaHybridSigner | null },
   nonceHex: string | null,
 ): Promise<HandlerResponseWithHeaders> {
   if (!nonceHex || !/^[0-9a-f]{32}$/.test(nonceHex)) return malformed("nonce must be 32 lowercase hex");
   const now = (deps.now ?? (() => Date.now()))();
-  const stamp = signAuthTime(nonceHex, now, deps.ca.keypair);
-  const gateResp = evaluateCaGate(deps.caGate, "AuthTime", "-", now, () =>
-    verifyAuthTime(stamp, nonceHex, deps.caGate!.caTrustChain),
-  );
+  const stamp = signAuthTime(nonceHex, now, deps.ca.keypair, deps.caHybrid);
+  // The gate asks whether this CA key is maintainer-authorized now; the box checks the hybrid half itself.
+  const gateResp = evaluateCaGate(deps.caGate, "AuthTime", "-", now, () => {
+    const g = authorizedCaKeysOrFailClosed(deps.caGate!.caTrustChain, now);
+    if (!g.ok) return g;
+    return g.keys.map((k) => k.toLowerCase()).includes(stamp.signedBy) ? { ok: true as const } : { ok: false as const, reason: "signature-unverified" };
+  });
   if (gateResp) return gateResp;
   return ok({ stamp }, { "cache-control": "no-store" });
 }

@@ -5,7 +5,7 @@
  * from its last anchor and, with none, stays unsynced (time-sensitive authority pauses).
  */
 import { randomBytes } from "node:crypto";
-import { parseAuthTime, verifyAuthTime, type CaTrustChain } from "@flagship/protocol";
+import { parseAuthTime, verifyAuthTime, type CaLeasePqPin, type CaTrustChain } from "@flagship/protocol";
 import type { AuthClock } from "./authClock.js";
 
 /** A round trip longer than this is not trusted to place the stamp. */
@@ -16,6 +16,11 @@ export interface AuthTimeSourceOptions {
   clock: AuthClock;
   /** The CA trust chain this box ships with (re-read each time: a lease can be renewed). */
   chain: () => CaTrustChain | null;
+  /** The ca-track bindings the CA's hybrid half is checked under; a classical-only stamp is refused (0.5). */
+  holderBindings: () => readonly unknown[];
+  /** Tests: the CA lease PQ pin and the maintainer pin. */
+  caLeasePqPin?: CaLeasePqPin;
+  pinnedMandateHash?: string;
   mono: () => number;
   fetchImpl?: typeof fetch;
   nonce?: () => string;
@@ -46,7 +51,11 @@ export class AuthTimeSource {
     if (rtt > MAX_AUTH_TIME_RTT_MS) return this.fail("slow-answer");
     const stamp = parseAuthTime(body?.stamp);
     if (!stamp) return this.fail("malformed");
-    const verdict = verifyAuthTime(stamp, nonce, this.o.chain());
+    const verdict = verifyAuthTime(stamp, nonce, this.o.chain(), {
+      holderBindings: this.o.holderBindings(),
+      ...(this.o.caLeasePqPin ? { caLeasePqPin: this.o.caLeasePqPin } : {}),
+      ...(this.o.pinnedMandateHash !== undefined ? { pinnedMandateHash: this.o.pinnedMandateHash } : {}),
+    });
     if (!verdict.ok) return this.fail(verdict.reason);
     // The stamp was made somewhere inside the round trip, so the earliest honest reading is its own
     // time; the clock lags real time by at most the round trip, which never extends a deadline by more.

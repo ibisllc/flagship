@@ -1001,6 +1001,16 @@ clock set back cannot revive an expired auto-unlock lease. Without an answer it 
 raised to the floor (`status().source`). Since milestone 6 the Go `flagship-unseal` helper reads it too
 (`--time-floor-file`).
 
+**0.5 (§13 gate): hybrid only.** Both time answers (`signed-time/v1` from `POST /api/time` and the
+N07 `auth-time/v1` stamp from `GET /api/auth-time`) also carry `pq: { signature, caPq }`: the CA's
+hybrid signature over the same bytes (purpose = the tag) and its `ca-key-pq/v1` statement (the
+same CA hybrid key as feature rights and crowns). The box verifies it with `verifyCaHybridArtifact`
+under the ca-track bindings in its checkout, and the hybrid key must be the CA key the classical
+half named; a classical-only answer is `pq-required` and changes nothing (the clock stays on the
+floor, the AuthClock unsynced). `.com` signs the hybrid half only once `FLAGSHIP_CA_MLDSA_SEED_HEX`
+and the statement exist (the CA PQ ceremony), so that ceremony must precede the endorsed 0.5 box
+release; the Ed25519 `signature` stays only for boxes from before 0.5.
+
 ## 18. Android: one prompt per session for hybrid signatures
 
 The ML-DSA seeds are wrapped under a session KEK (software AES-256-GCM, `0x02 || iv || ct`,

@@ -334,27 +334,40 @@ const NONCE = "0123456789abcdef".repeat(4);
 const NONCE_A = "0123456789abcdef".repeat(2);
 
 describe("AT-ENV-25 CA-signed time (signed-time/v1, auth-time/v1)", () => {
-  const chain = chainOf([toHex(caKp.publicKey)]);
+  // The CA's hybrid key and its ca-track statement (test-vectors/ca-key-pq): a box takes the time only with the hybrid half.
+  const K = JSON.parse(readFileSync(join(VECTORS, "ca-key-pq/vectors.json"), "utf8"));
+  const caT = { privateKey: fromHex(K.caEd25519SeedHex), publicKey: ed25519.getPublicKey(fromHex(K.caEd25519SeedHex)) };
+  const hy = { edSeed: caT.privateKey, mldsaSeed: fromHex(K.caMldsaSeedHex), caPq: K.caPq };
+  const trust = { holderBindings: [K.holderBinding], caLeasePqPin: K.pin, pinnedMandateHash: PIN };
+  const chain = chainOf([toHex(caT.publicKey)]);
+  const T = 1_800_000_000_000;
 
-  it("AT-ENV-25a control: each verifies under an authorized CA key", () => {
-    expect(P.verifyAuthTime(P.signAuthTime(NONCE_A, 1_760_000_000_000, caKp), NONCE_A, chain, PIN).ok).toBe(true);
-    expect(P.verifySignedTime(P.signSignedTime(NONCE, 1_760_000_000_000, caKp.privateKey), NONCE, chain, PIN).ok).toBe(true);
+  it("AT-ENV-25a control: each verifies under an authorized CA key with its hybrid half", () => {
+    expect(P.verifyAuthTime(P.signAuthTime(NONCE_A, T, caT, hy), NONCE_A, chain, trust).ok).toBe(true);
+    expect(P.verifySignedTime(P.signSignedTime(NONCE, T, caT.privateKey, hy), NONCE, chain, trust).ok).toBe(true);
   });
 
-  it("AT-ENV-25b an auth-time signature is refused as a signed-time answer and vice versa (catches: cross-protocol reuse of the CA time signature)", () => {
-    const a = P.signAuthTime(NONCE_A, 1_760_000_000_000, caKp);
-    const s = P.signSignedTime(NONCE, 1_760_000_000_000, caKp.privateKey);
-    expect(P.verifySignedTime({ ...s, signature: a.signature }, NONCE, chain, PIN).ok).toBe(false);
-    expect(P.verifyAuthTime({ ...a, signature: s.signature }, NONCE_A, chain, PIN).ok).toBe(false);
+  it("AT-ENV-25b an auth-time signature is refused as a signed-time answer and vice versa, classical or hybrid half (catches: cross-protocol reuse of the CA time signature)", () => {
+    const a = P.signAuthTime(NONCE_A, T, caT, hy);
+    const s = P.signSignedTime(NONCE, T, caT.privateKey, hy);
+    expect(P.verifySignedTime({ ...s, signature: a.signature }, NONCE, chain, trust).ok).toBe(false);
+    expect(P.verifyAuthTime({ ...a, signature: s.signature }, NONCE_A, chain, trust).ok).toBe(false);
+    expect(P.verifySignedTime({ ...s, pq: a.pq }, NONCE, chain, trust).ok).toBe(false);
+    expect(P.verifyAuthTime({ ...a, pq: s.pq! }, NONCE_A, chain, trust).ok).toBe(false);
   });
 
   it("AT-ENV-25c a self-signed answer (key not in the CA chain), another nonce or a moved time is refused (catches: a forged clock)", () => {
     const rogue = { privateKey: seed(41), publicKey: ed25519.getPublicKey(seed(41)) };
-    expect(P.verifySignedTime(P.signSignedTime(NONCE, 1_760_000_000_000, rogue.privateKey), NONCE, chain, PIN).ok).toBe(false);
-    const s = P.signSignedTime(NONCE, 1_760_000_000_000, caKp.privateKey);
-    expect(P.verifySignedTime(s, "f".repeat(32), chain, PIN).ok).toBe(false);
-    expect(P.verifySignedTime({ ...s, timeMs: s.timeMs + 1 }, NONCE, chain, PIN).ok).toBe(false);
-    expect(P.verifySignedTime(s, NONCE, null, PIN).ok).toBe(false);
+    expect(P.verifySignedTime(P.signSignedTime(NONCE, T, rogue.privateKey), NONCE, chain, trust).ok).toBe(false);
+    const s = P.signSignedTime(NONCE, T, caT.privateKey, hy);
+    expect(P.verifySignedTime(s, "f".repeat(32), chain, trust).ok).toBe(false);
+    expect(P.verifySignedTime({ ...s, timeMs: s.timeMs + 1 }, NONCE, chain, trust).ok).toBe(false);
+    expect(P.verifySignedTime(s, NONCE, null, trust).ok).toBe(false);
+  });
+
+  it("AT-ENV-25d a classical-only answer from the authorized CA key is refused (catches: a quantum forger of the CA's Ed25519 key setting a box's clock)", () => {
+    expect(P.verifySignedTime(P.signSignedTime(NONCE, T, caT.privateKey), NONCE, chain, trust)).toEqual({ ok: false, code: "pq-required" });
+    expect(P.verifyAuthTime(P.signAuthTime(NONCE_A, T, caT), NONCE_A, chain, trust)).toEqual({ ok: false, reason: "pq-required" });
   });
 });
 

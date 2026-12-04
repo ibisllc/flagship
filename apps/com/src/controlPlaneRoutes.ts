@@ -2124,7 +2124,7 @@ export async function tryControlPlane(
   }
   // The CA's signed "now" for one caller's nonce: a box's authenticated clock (N07).
   if (method === "GET" && ROUTE_RE.AUTH_TIME.test(path)) {
-    return finish(await handleAuthTime({ ca, caGate }, url.searchParams.get("nonce")));
+    return finish(await handleAuthTime({ ca, caGate, caHybrid: caHybridFromEnv(env, workerCaKeysPq()) }, url.searchParams.get("nonce")));
   }
   if (method === "GET" && ROUTE_RE.CA_CERT.test(path)) {
     return finish(handleCaCert({ ca, usernames: storage.usernames }));
@@ -2135,7 +2135,7 @@ export async function tryControlPlane(
   // suspected party — a rogue `.com` cannot forge a chain hashing to the
   // baked pin.
   if (method === "POST" && ROUTE_RE.SIGNED_TIME.test(path)) {
-    return finishPlain(handleSignedTime({ ca }, await readJson(request)));
+    return finishPlain(handleSignedTime({ ca, caHybrid: caHybridFromEnv(env, workerCaKeysPq()) }, await readJson(request)));
   }
   if (method === "GET" && ROUTE_RE.MAINTAINER_BLESSING.test(path)) {
     return finish(

@@ -1691,6 +1691,7 @@ async function main(): Promise<void> {
           return null;
         }
       },
+      holderBindings: () => caHolderBindingsFromFolder(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship"),
       floorPath: `${dataDir}/time-floor.json`,
       bootFloorPath: hasBootKey() ? "/boot/flagship-time-floor" : null,
       log: (m) => console.log(m),
@@ -6871,6 +6872,7 @@ async function wireOwnerHandlers(deps: {
             return null;
           }
         },
+        holderBindings: () => caHolderBindingsFromFolder(process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship"),
         mono: () => Number(process.hrtime.bigint() / 1_000_000n),
         log: (m) => console.log(m),
       });

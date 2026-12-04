@@ -16,13 +16,19 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { verifySignedTime, type CaTrustChain } from "@flagship/protocol";
+import { verifySignedTime, type CaLeasePqPin, type CaTrustChain } from "@flagship/protocol";
 import { writeFileDurable } from "./durableFile.js";
 
 export interface TrustedClockOptions {
   comBaseUrl: string;
   /** The box's baked-pin CA chain (releaseVerifier `caTrustChainFromFolder`). */
   chain: () => CaTrustChain | null;
+  /** The ca-track bindings the CA's hybrid half is checked under (`caHolderBindingsFromFolder`); a classical-only answer is refused. */
+  holderBindings: () => readonly unknown[];
+  /** Tests: the CA lease PQ pin. */
+  caLeasePqPin?: CaLeasePqPin;
+  /** Tests: the maintainer pin. */
+  pinnedMandateHash?: string;
   /** `<dataDir>/time-floor.json` on the encrypted disk. */
   floorPath: string;
   /** `/boot/flagship-time-floor`, for the boot client; null where the box has none. */
@@ -101,7 +107,11 @@ export class TrustedClock {
       this.lastRefusal = `unreachable: ${(e as Error).message}`;
       return false;
     }
-    const v = verifySignedTime(body, nonce, this.opts.chain());
+    const v = verifySignedTime(body, nonce, this.opts.chain(), {
+      holderBindings: this.opts.holderBindings(),
+      ...(this.opts.caLeasePqPin ? { caLeasePqPin: this.opts.caLeasePqPin } : {}),
+      ...(this.opts.pinnedMandateHash !== undefined ? { pinnedMandateHash: this.opts.pinnedMandateHash } : {}),
+    });
     if (!v.ok) {
       this.lastRefusal = v.code;
       this.opts.log?.(`[time] refused the time from .com (${v.code})`);

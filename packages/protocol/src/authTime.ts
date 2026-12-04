@@ -10,9 +10,15 @@
  * CaEndorsement lease). The chain is asked at the stamp's own time: the nonce stops replays, so a
  * stamp can only be as old as the request that fetched it, and the box needs no trusted clock to
  * verify the one thing that gives it one.
+ *
+ * 0.5 (0.5-RESUME §13): the stamp also carries `pq`, the CA's hybrid signature over the same bytes with its
+ * `ca-key-pq` statement, and `verifyAuthTime` requires it (classical never passes); the Ed25519 `signature` stays only
+ * for boxes from before 0.5.
  */
 import { ed } from "./edSync.js";
+import { signAsCaHybrid, type CaHybridSigner, type CaKeyPqRefusal } from "./caKeyPq.js";
 import { authorizedCaKeysOrFailClosed, MAINTAINER_PINNED_MANDATE_HASH, type CaArtifactReject, type CaTrustChain } from "./maintainerCa.js";
+import { caTimePqRefusal, type CaTimePq, type CaTimePqTrust } from "./signedTime.js";
 import type { Bytes, Keypair } from "./types.js";
 
 export const TAG_AUTH_TIME = "flagship/auth-time/v1";
@@ -28,6 +34,8 @@ export interface AuthTimeStamp {
   nowMs: number;
   signedBy: string;
   signature: string;
+  /** The CA's hybrid half (0.5). */
+  pq?: CaTimePq;
 }
 
 export function canonicalAuthTime(nonceHex: string, nowMs: number): Bytes {
@@ -36,15 +44,18 @@ export function canonicalAuthTime(nonceHex: string, nowMs: number): Bytes {
   return new TextEncoder().encode([TAG_AUTH_TIME, nonceHex, String(nowMs)].join("|"));
 }
 
-export function signAuthTime(nonceHex: string, nowMs: number, ca: Keypair): AuthTimeStamp {
-  return {
+export function signAuthTime(nonceHex: string, nowMs: number, ca: Keypair, caHybrid?: CaHybridSigner | null): AuthTimeStamp {
+  const msg = canonicalAuthTime(nonceHex, nowMs);
+  const stamp: AuthTimeStamp = {
     kind: "AuthTime",
     version: 1,
     nonceHex,
     nowMs,
     signedBy: toHex(ca.publicKey),
-    signature: toHex(ed.sign(canonicalAuthTime(nonceHex, nowMs), ca.privateKey)),
+    signature: toHex(ed.sign(msg, ca.privateKey)),
   };
+  if (caHybrid) stamp.pq = { signature: signAsCaHybrid(caHybrid.edSeed, caHybrid.mldsaSeed, TAG_AUTH_TIME, msg), caPq: caHybrid.caPq };
+  return stamp;
 }
 
 export function parseAuthTime(v: unknown): AuthTimeStamp | null {
@@ -54,6 +65,7 @@ export function parseAuthTime(v: unknown): AuthTimeStamp | null {
   if (typeof r.nonceHex !== "string" || typeof r.nowMs !== "number" || typeof r.signedBy !== "string" || typeof r.signature !== "string") return null;
   if (!HEX64.test(r.signedBy) || !HEX128.test(r.signature)) return null;
   const a: AuthTimeStamp = { kind: "AuthTime", version: 1, nonceHex: r.nonceHex, nowMs: r.nowMs, signedBy: r.signedBy, signature: r.signature };
+  if (r.pq !== undefined) a.pq = r.pq as CaTimePq;
   try {
     canonicalAuthTime(a.nonceHex, a.nowMs);
   } catch {
@@ -62,13 +74,17 @@ export function parseAuthTime(v: unknown): AuthTimeStamp | null {
   return a;
 }
 
-/** The stamp answers THIS request (same nonce) and is signed by a CA key the chain authorizes at its own time. */
+/**
+ * The stamp answers THIS request (same nonce) and is signed by a CA key the chain authorizes at its own time, with the
+ * CA's hybrid half (`trust`: the ca-track bindings it is checked under; a classical-only stamp is refused).
+ */
 export function verifyAuthTime(
   a: AuthTimeStamp,
   expectedNonceHex: string,
   chain: CaTrustChain | null,
-  pinnedMandateHash: string = MAINTAINER_PINNED_MANDATE_HASH,
-): { ok: true } | { ok: false; reason: CaArtifactReject | "wrong-nonce" } {
+  trust: CaTimePqTrust & { pinnedMandateHash?: string },
+): { ok: true } | { ok: false; reason: CaArtifactReject | "wrong-nonce" | "pq-required" | CaKeyPqRefusal | "ca-pq-signature" } {
+  const pinnedMandateHash = trust.pinnedMandateHash ?? MAINTAINER_PINNED_MANDATE_HASH;
   if (a.nonceHex !== expectedNonceHex) return { ok: false, reason: "wrong-nonce" };
   const gate = authorizedCaKeysOrFailClosed(chain, a.nowMs, pinnedMandateHash);
   if (!gate.ok) return gate;
@@ -77,7 +93,10 @@ export function verifyAuthTime(
   for (const k of gate.keys) {
     if (!HEX64.test(k)) continue;
     try {
-      if (ed.verify(sig, bytes, fromHex(k))) return { ok: true };
+      if (ed.verify(sig, bytes, fromHex(k))) {
+        const pq = caTimePqRefusal(a.pq, bytes, TAG_AUTH_TIME, k, gate.keys, a.nowMs, trust);
+        return pq === null ? { ok: true } : { ok: false, reason: pq };
+      }
     } catch {
       /* try the next key */
     }
