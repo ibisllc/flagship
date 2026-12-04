@@ -24,6 +24,12 @@
  *                         --boot-key-pub <hex> --issued-at <ms> > body.json
  *       The STK-signed binding for PUT /api/server/:host/boot-key.
  *
+ *   provision-pq (--priv-hex <stk hex> | --keyd-socket <path>) --server-domain <fqdn> --username <u>
+ *                --irk-pub <hex> --control-plane <https base> [--boot-dir /boot] [--data-dir /var/flagship]
+ *       Strict from genesis (0.5 PQ gate B-1; server-daemon installPq.ts): before the first reboot, bind the
+ *       STK's ML-DSA key on .com, make and send the boot key's v2 material, write the owner's hybrid key and
+ *       `strict` to /boot. Prints a JSON summary; exits non-zero on any refusal.
+ *
  *   pkcs8-from-hex --priv-hex <hex> > out.pem
  *       Stand-alone PKCS8 PEM emission from an existing raw priv hex.
  *
@@ -452,6 +458,53 @@ async function ohttpPost(argv: string[]): Promise<void> {
   process.exitCode = res.status >= 200 && res.status < 300 ? 0 : 22;
 }
 
+async function provisionPq(argv: string[]): Promise<void> {
+  const need = (n: string) => {
+    const v = optArg(argv, n);
+    if (!v) throw new Error(`provision-pq: ${n} is required`);
+    return v;
+  };
+  const serverDomain = need("--server-domain").toLowerCase();
+  const { provisionInstallPq, rawStkHybridSigner, stkMldsaSeed } = await import("../packages/server-daemon/src/installPq.js");
+  const { bootPqPaths } = await import("../packages/server-daemon/src/bootPq.js");
+  const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
+  const privHex = optArg(argv, "--priv-hex");
+  let stkPubHex: string;
+  let stk: (m: Uint8Array) => Uint8Array;
+  let stkHybrid: (m: Uint8Array) => Uint8Array;
+  let mldsaPubHex: string;
+  if (privHex) {
+    const seed = hexToBytes(privHex);
+    stkPubHex = bytesToHex(ed.getPublicKey(seed));
+    stk = (m) => ed.sign(m, seed);
+    const { seedHex } = await stkMldsaSeed({ identityDir: `${dataDir}/identity`, keydStateDir: optArg(argv, "--keyd-state") ?? "/var/lib/flagship-keyd" });
+    ({ signer: stkHybrid, mldsaPubHex } = rawStkHybridSigner(seed, seedHex));
+  } else {
+    // keyd already holds the STK and its ML-DSA key: it signs both bindings itself.
+    const socketPath = need("--keyd-socket");
+    const { KeydSyncClient } = await import("@flagship/keyd");
+    const client = new KeydSyncClient({ socketPath, component: "install-helper" });
+    stkPubHex = String(client.connect().publicKey).toLowerCase();
+    stk = (m) => hexToBytes(String(client.call("sign", { msg: bytesToHex(m) }).sig));
+    stkHybrid = (m) => hexToBytes(String(client.call("sign.hybrid", { msg: bytesToHex(m) }).sig));
+    mldsaPubHex = String(client.call("pq.status", {}).mldsaPublicKey ?? "");
+    if (!/^[0-9a-f]+$/.test(mldsaPubHex)) throw new Error("provision-pq: flagship-keyd holds no ML-DSA key");
+  }
+  const r = await provisionInstallPq({
+    serverDomain,
+    username: need("--username"),
+    irkPubHex: need("--irk-pub"),
+    stkPubHex,
+    stk,
+    stkHybrid,
+    mldsaPubHex,
+    controlPlaneBaseUrl: need("--control-plane"),
+    paths: bootPqPaths(dataDir, optArg(argv, "--boot-dir") ?? "/boot"),
+    log: (m) => console.error(m),
+  });
+  process.stdout.write(`${JSON.stringify(r)}\n`);
+}
+
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv;
   switch (cmd) {
@@ -471,6 +524,8 @@ async function main(): Promise<void> {
       return genBootKey(rest);
     case "sign-boot-key-binding":
       return void (await signBootKeyBindingCmd(rest));
+    case "provision-pq":
+      return void (await provisionPq(rest));
     case "pkcs8-from-hex":
       return pkcs8FromHex(rest);
     case "sign-server-register":
@@ -483,7 +538,7 @@ async function main(): Promise<void> {
       return mintEntitlements(rest);
     default:
       console.error(
-        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
+        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
       );
       process.exit(2);
   }

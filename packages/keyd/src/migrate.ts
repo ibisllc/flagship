@@ -13,8 +13,11 @@ export interface MigrateResult {
   missing: string[];
 }
 
-const SOURCES: Array<{ name: "identity" | "swk" | "cgk"; from: string[] }> = [
+const SOURCES: Array<{ name: "identity" | "identity-mldsa" | "swk" | "cgk"; from: string[] }> = [
   { name: "identity", from: ["identity/identity.priv.hex"] },
+  // The STK's ML-DSA seed the installer made and bound on `.com` before the first reboot (server-daemon installPq.ts,
+  // strict from genesis), so keyd signs with the key `.com` already holds instead of making another.
+  { name: "identity-mldsa", from: ["identity/identity-mldsa.priv.hex"] },
   { name: "swk", from: ["swk.hex"] },
   { name: "cgk", from: ["cgk.hex"] },
 ];

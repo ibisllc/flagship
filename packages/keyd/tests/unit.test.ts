@@ -65,7 +65,7 @@ describe("key migration", () => {
   it("moves each key into the keyd directory 0400 and removes the readable copy", () => {
     setup();
     const r = migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") });
-    expect(r).toEqual({ moved: ["identity", "swk"], alreadyThere: [], missing: ["cgk"] });
+    expect(r).toEqual({ moved: ["identity", "swk"], alreadyThere: [], missing: ["identity-mldsa", "cgk"] });
     expect(readFileSync(join(dir, "keyd/identity.key"), "utf8").trim()).toBe(KEY);
     expect(statSync(join(dir, "keyd/identity.key")).mode & 0o777).toBe(0o400);
     expect(existsSync(join(dir, "legacy/identity/identity.priv.hex"))).toBe(false);
@@ -76,6 +76,11 @@ describe("key migration", () => {
     setup();
     migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") });
     expect(migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") })).toMatchObject({ moved: [], alreadyThere: ["identity", "swk"] });
+
+    // The installer's STK ML-DSA seed (strict from genesis) moves in beside the STK.
+    writeFileSync(join(dir, "legacy/identity/identity-mldsa.priv.hex"), "ab".repeat(32) + "\n");
+    expect(migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") }).moved).toEqual(["identity-mldsa"]);
+    expect(readFileSync(join(dir, "keyd/identity-mldsa.key"), "utf8").trim()).toBe("ab".repeat(32));
     writeFileSync(join(dir, "legacy/swk.hex"), "ee".repeat(32) + "\n");
     expect(() => migrateKeyFiles({ legacyDir: join(dir, "legacy"), keydDir: join(dir, "keyd") })).toThrow(/differs/);
     expect(existsSync(join(dir, "legacy/swk.hex"))).toBe(true);

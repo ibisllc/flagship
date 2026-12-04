@@ -731,6 +731,12 @@ describe("the locked default — LUKS path details (EXPERIMENTAL, needs live val
     // The STK is not on /boot: only the boot key, and its binding goes to .com.
     expect(b).toContain("install-helper.ts gen-boot-key");
     expect(b).toContain('"${CONTROL_PLANE_BASE}/api/server/${SERVER_DOMAIN}/boot-key"');
+    // Strict from genesis (B-1): the v2 boot material, the STK's hybrid binding, the owner's key and "strict" exist
+    // before the first reboot: after the boot key's binding, before the initrd is built (the hook copies the files).
+    expect(b).toContain('install-helper.ts provision-pq "${ID_ARGS[@]}"');
+    expect(b).toContain('--irk-pub "$USER_PUB_HEX"');
+    expect(b.indexOf("install-helper.ts provision-pq")).toBeGreaterThan(b.indexOf("/api/server/${SERVER_DOMAIN}/boot-key"));
+    expect(b.indexOf("install-helper.ts provision-pq")).toBeLessThan(b.indexOf("if ! update-initramfs -u"));
     // Rebuild the initrd (fatally) before the install-time key is removed.
     expect(b).toContain("if ! update-initramfs -u");
     expect(b.indexOf("if ! update-initramfs -u")).toBeLessThan(b.indexOf("cryptsetup luksRemoveKey"));
@@ -1339,7 +1345,7 @@ describe("#27 root-cause fixes — op-mode staging, initramfs DNS, wired net-ens
       // names an outbound proxy.
       // Re-pinned 2026-11-15 (org servers + retail first boot): the bootstrap reads an org recipe's code serial, strips
       // the org registration route and writes an org config (orgId + genesis, no IRK).
-      "d0a5c03a485731c4ce13b982bce75feea9f8b76c74aa9f305f379c22a991d08a",
+      "3df9ef326123f4e784992df2efb5947a2249585d74dd1a5f674aeb8c0da91ecb",
     );
   });
 

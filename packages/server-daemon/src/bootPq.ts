@@ -202,6 +202,10 @@ export async function syncBootUnlockFiles(p: BootPqPaths, s: { ownerHybridPub: U
     changed = true;
   };
   if (s.ownerHybridPub && s.ownerHybridPub.length === 1984) await write(p.ownerPq, `${Buffer.from(s.ownerHybridPub).toString("hex")}\n`, 0o644);
-  await write(p.policy, s.strict ? "strict\n" : "compat\n", 0o644);
+  // An explicit `strict` refuses every v1 reply even without v2 material (bootUnlockV2.ts parseUnlockPolicy), so it is
+  // written only once the owner's hybrid key is on /boot: a box whose account key has no hybrid binding yet would
+  // otherwise refuse the only reply anyone could send it. With the key present the helpers are strict anyway.
+  const ownerOnBoot = (s.ownerHybridPub && s.ownerHybridPub.length === 1984) || existsSync(p.ownerPq);
+  await write(p.policy, s.strict && ownerOnBoot ? "strict\n" : "compat\n", 0o644);
   return changed;
 }
