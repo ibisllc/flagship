@@ -1016,6 +1016,26 @@ describe("issuance: direct names on the direct domain", () => {
     }
   });
 
+  it("a direct-capable copy of an app in a cluster holds the name's certificate ahead of the crown", async () => {
+    const w = await setup();
+    try {
+      directZone(w);
+      // The name's order names another server of the account; this box is a copy of the synced app.
+      await withName(w, { server: `cabin.alice.${APEX}` });
+      expect((await ask(w, { cls: "direct", names: [NAME], directName: LABEL })).json.code).toBe("issuance-direct-name");
+      const asked: string[] = [];
+      w.deps.directCluster = async (label, server) => {
+        asked.push(`${label}@${server}`);
+        return true;
+      };
+      const { done } = await issue(w, { cls: "direct", names: [NAME], directName: LABEL });
+      expect(done).toMatchObject({ status: "issued", class: "direct", names: [NAME] });
+      expect(asked[0]).toBe(`${LABEL}@${SERVER}`);
+    } finally {
+      w.close();
+    }
+  });
+
   it("asks only for the held name, and refuses when the direct zone isn't configured", async () => {
     const w = await setup();
     try {

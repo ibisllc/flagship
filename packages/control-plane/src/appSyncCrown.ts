@@ -4,6 +4,10 @@
 // hello on the channel `crown`, signed with its server key as `.com`'s directory holds it. The answer is signed with
 // the CA's hybrid key (caKeyPq.ts), so a box can check it and relay it to its peers; without that key `.com` grants
 // nothing (`crown-issuer-unavailable`), and no box writes.
+//
+// An app with a direct name (`<slug>--<creator>.fshp.app`) syncs like any other; its name follows the crown
+// (directAccess.ts). When the crown fails over, a server that isn't direct-capable is kept from it for a short window
+// while a direct-capable sibling is alive (`direct-preferred`), so the direct link keeps working where it can.
 import {
   APP_SYNC_CLAIM_MAX_SKEW_MS,
   APP_SYNC_CROWN_STALE_MS,
@@ -20,7 +24,8 @@ import {
   type CaHybridSigner,
   type CrownRow,
 } from "@flagship/protocol";
-import type { DirectAccessStorage, PqTrustStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
+import type { PqTrustStorage, ServerStorage, SyncCrownRow, SyncCrownStorage } from "@flagship/storage";
+import { DIRECT_PREFER_WINDOW_MS, type DirectCrownPreference } from "./directAccess.js";
 import { gateBoxMessage, verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import type { HandlerResponseWithHeaders } from "./types.js";
 
@@ -29,7 +34,10 @@ export interface AppSyncCrownDeps {
   ca: CaHybridSigner | null;
   servers: Pick<ServerStorage, "get">;
   crowns: SyncCrownStorage;
-  directAccess?: Pick<DirectAccessStorage, "getName">;
+  /** The direct-name preference on failover (directAccess.ts `directCrownPreference`). Absent: none. */
+  direct?: Pick<DirectCrownPreference, "preferredOver">;
+  /** Called after the crown moved to another server (or was first granted): the app's direct name follows it. */
+  onCrownMoved?: (username: string, serviceId: string, holder: string) => Promise<void>;
   /**
    * The account's signed-policy `sync.apps` right (rightsResolver: its effective plan, or its org's Business), or null
    * when the policy can't be read. A new app's first crown counts against it; a running app's renewal or failover
@@ -49,8 +57,8 @@ export interface AppSyncCrownAnswer {
   granted: boolean;
   /** The crown `.com` holds for the app after this request (null: none yet). */
   crown: AppSyncCrown | null;
-  /** Why a claim was not granted. */
-  reason?: "stale-term" | "held";
+  /** Why a claim was not granted. `direct-preferred`: a direct-capable sibling takes it first; stand down a moment. */
+  reason?: "stale-term" | "held" | "direct-preferred";
 }
 
 const refuse = (status: number, code: string, error: string): HandlerResponseWithHeaders => ({ status, body: { error, code } });
@@ -59,14 +67,6 @@ function fromHex(h: string): Uint8Array {
   const out = new Uint8Array(h.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(h.slice(i * 2, i * 2 + 2), 16);
   return out;
-}
-
-/** Whether the account has a live (on, not suspended) direct name for the app. */
-export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "getName"> | undefined, username: string, serviceId: string): Promise<boolean> {
-  const id = parseServiceId(serviceId);
-  if (!directAccess || !id) return false;
-  const rec = await directAccess.getName(`${id.slug}--${id.creator}`.toLowerCase());
-  return !!rec && rec.enabled && !rec.suspendedAt && rec.username.toLowerCase() === username.toLowerCase();
 }
 
 /** An app counts as syncing while its crown was renewed within this long. */
@@ -152,6 +152,11 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
     const curRow: CrownRow | null = cur ? { term: cur.term, holder: cur.holder, grantedAt: cur.grantedAt, confirmedAt: cur.confirmedAt } : null;
     const d = decideCrownClaim(curRow, { term: hello.term, holder, at }, now, deps.staleMs ?? APP_SYNC_CROWN_STALE_MS);
     if (d.kind === "refuse") return answer({ granted: false, crown: sign(cur), reason: d.reason });
+    const staleMs = deps.staleMs ?? APP_SYNC_CROWN_STALE_MS;
+    if (d.kind === "replace" && cur && cur.holder !== holder && deps.direct && now < cur.confirmedAt + staleMs + DIRECT_PREFER_WINDOW_MS) {
+      const preferred = await deps.direct.preferredOver(username, hello.serviceId, holder, cur.holder, now).catch(() => null);
+      if (preferred) return answer({ granted: false, crown: sign(cur), reason: "direct-preferred" });
+    }
     const next: SyncCrownRow = { username, serviceId: hello.serviceId, ...d.row };
     const done =
       d.kind === "insert"
@@ -159,7 +164,10 @@ export async function handleAppSyncCrown(deps: AppSyncCrownDeps, body: unknown):
         : d.kind === "renew"
           ? await deps.crowns.renew(username, hello.serviceId, d.row.term, holder, d.row.confirmedAt)
           : await deps.crowns.replace(cur!, next);
-    if (done) return answer({ granted: true, crown: sign(d.kind === "renew" ? { ...cur!, confirmedAt: d.row.confirmedAt } : next) });
+    if (done) {
+      if (d.kind !== "renew" && (!cur || cur.holder !== holder) && deps.onCrownMoved) await deps.onCrownMoved(username, hello.serviceId, holder).catch(() => undefined);
+      return answer({ granted: true, crown: sign(d.kind === "renew" ? { ...cur!, confirmedAt: d.row.confirmedAt } : next) });
+    }
     // Another claim changed the row between the read and the write: decide again on what it left.
   }
   const cur = await deps.crowns.get(username, hello.serviceId);

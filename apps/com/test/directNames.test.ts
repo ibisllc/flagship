@@ -17,7 +17,7 @@ import { D1Storage, type D1Database } from "@flagship/storage";
 import type { DirectZoneDns, DirectZoneRecord } from "@flagship/control-plane";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
-import { directCaaAccountUri, fetchProber, runDirectNamesCron } from "../src/directNames.js";
+import { directCaaAccountUri, directNameFollowsCrown, fetchProber, runDirectNamesCron } from "../src/directNames.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const U = "alice";
@@ -84,6 +84,31 @@ describe("direct access routes", () => {
       const read = await tryControlPlane(new Request(`${ORIGIN}/api/accounts/${U}/direct-access`), w.env);
       expect(read!.status).toBe(401);
       expect((await w.post(`/api/accounts/${U}/direct-names/game--${U}/probe`, {})).status).toBe(401);
+    } finally {
+      w.close();
+    }
+  });
+
+  it("repoints the name in the crown's step: a crown on a server without direct access leaves it answering nothing", async () => {
+    const w = await setup();
+    try {
+      const CABIN = `cabin.${U}.flagship.services`;
+      await w.storage.servers.put({ serverDomain: CABIN, username: U, identityPubKeyHex: hex(kp(10).publicKey), registeredAt: 1 });
+      const a = accessOrder();
+      expect((await w.post(`/api/accounts/${U}/direct-access`, { order: a, signatureHex: hex(signDirectAccessOrder(a, ADMIN)) })).status).toBe(200);
+      const n = nameOrder();
+      expect((await w.post(`/api/accounts/${U}/direct-names`, { order: n, signatureHex: hex(signDirectNameOrder(n, ADMIN)) })).status).toBe(200);
+      const zone = new Zone();
+      await runDirectNamesCron(w.env, w.storage, zone);
+      expect(zone.records.filter((r) => r.type === "A").map((r) => r.content)).toEqual(["81.2.69.142"]);
+      // The crown lands on cabin (no direct access): the name's records go, in the same step.
+      expect(await w.storage.syncCrowns.insert({ username: U, serviceId: `${U}--game`, term: 1, holder: CABIN, grantedAt: now(), confirmedAt: now() })).toBe(true);
+      // (No direct zone token in this env: the name is marked, and the cron below writes it.)
+      await directNameFollowsCrown(w.env, w.storage, U, `${U}--game`);
+      expect((await w.storage.directAccess.getName(`game--${U}`))?.publishState).toBe("pending");
+      await runDirectNamesCron(w.env, w.storage, zone);
+      expect(zone.records.filter((r) => r.name === `game--${U}.fshp.app`)).toEqual([]);
+      expect((await w.storage.directAccess.getName(`game--${U}`))?.publishReason).toBe("crown-not-direct");
     } finally {
       w.close();
     }

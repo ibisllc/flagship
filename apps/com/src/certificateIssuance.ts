@@ -102,6 +102,11 @@ export interface IssuanceDeps {
   /** Quiet spell after an order sharing a challenge name ends (CHALLENGE_QUIET_MS). */
   challengeQuietMs?: number;
   waitUntil?(p: Promise<unknown>): void;
+  /**
+   * Whether `server` may hold the certificate of the direct name `label` because the app is in a cluster
+   * (control-plane `mayHoldClusterDirectName`): every direct-capable copy holds one ahead of taking the crown.
+   */
+  directCluster?(label: string, server: string, now: number): Promise<boolean>;
 }
 
 const RE_ORDER = /^\/api\/certificates\/orders\/([0-9a-f]{32})$/;
@@ -257,7 +262,13 @@ async function authorize(
   if (row.revoked_at != null) return { ok: false, code: "issuance-revoked" };
   if (row.reg_gen !== r.regGen) return { ok: false, code: "issuance-reg-gen" };
   if (r.class === "control") return { ok: true, value: { names: issuanceNames({ class: "control", account: r.account, apex, server: label }) } };
-  if (r.class === "direct") return authorizeDirect(db, r);
+  if (r.class === "direct") {
+    const own = await authorizeDirect(db, r);
+    if (own.ok || !r.direct || !deps.directCluster) return own;
+    return (await deps.directCluster(r.direct.label, r.server, now).catch(() => false))
+      ? { ok: true, value: { names: [`${r.direct.label}.${r.direct.apex}`] } }
+      : own;
+  }
 
   let accountWildcard = false;
   if (r.grant) {

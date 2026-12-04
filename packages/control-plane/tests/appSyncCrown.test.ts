@@ -183,3 +183,38 @@ describe("POST /api/app-sync/crown — the plan's sync.apps right (0.5 runbook �
     expect(body(await claim("alice--chat", 1)).granted).toBe(true);
   });
 });
+
+describe("POST /api/app-sync/crown — an app with a direct name (owner, 2026-12-04)", () => {
+  it("defers a takeover while a direct-capable sibling is preferred, for a bounded window, and reports every move", async () => {
+    const w = await setup();
+    const moved: string[] = [];
+    let preferred: string | null = "barn.alice.flagship.services";
+    const deps = {
+      ...w.deps,
+      direct: { preferredOver: async () => preferred },
+      onCrownMoved: async (_u: string, sid: string, holder: string) => void moved.push(`${sid}@${holder}`),
+    };
+    const claim = (from: string, term: number) => {
+      const hello: AppSyncHello = { from, to: "flagshipserver.com", serviceId: SID, channel: "crown", orderIssuedAt: 0, term, issuedAt: w.now() };
+      return handleAppSyncCrown(deps, { hello, pqSignature: crownSig(hello, keys[from]!) });
+    };
+    expect(body(await claim(H, 1)).granted).toBe(true);
+    expect(moved).toEqual([`${SID}@${H}`]);
+    // A renewal moves nothing.
+    w.advance(10_000);
+    expect(body(await claim(H, 1)).granted).toBe(true);
+    expect(moved.length).toBe(1);
+    // The holder goes quiet; the claimant isn't direct-capable while a direct-capable sibling is alive.
+    w.advance(91_000);
+    expect(body(await claim(C, 2))).toMatchObject({ granted: false, reason: "direct-preferred", crown: { holder: H, term: 1 } });
+    // Past the window, it gets the crown anyway: nothing waits forever for a sibling that never asks.
+    w.advance(120_000);
+    expect(body(await claim(C, 2))).toMatchObject({ granted: true, crown: { holder: C, term: 2 } });
+    expect(moved).toEqual([`${SID}@${H}`, `${SID}@${C}`]);
+    // No sibling preferred: a takeover goes ahead at once.
+    preferred = null;
+    w.advance(91_000);
+    expect(body(await claim(H, 3)).granted).toBe(true);
+    expect(moved.at(-1)).toBe(`${SID}@${H}`);
+  });
+});

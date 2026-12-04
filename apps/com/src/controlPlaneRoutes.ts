@@ -165,6 +165,8 @@ import {
   handlePostDirectAccessOrder,
   handlePostDirectAddress,
   handlePostDirectName,
+  directCrownPreference,
+  mayHoldClusterDirectName,
   handleProbeDirectName,
   handleAdminUsernameReclaim,
   handleServerRevokeBySelf,
@@ -423,7 +425,7 @@ import { SERVING_ACCOUNT_ROUTES, servingForBox, tryServingRoute, type ServingEnv
 import { PHONE_ROUTE_PREFIX, tryPhoneRouteRoute } from "./phoneRoute.js";
 import { tryIssuanceRoute } from "./certificateIssuance.js";
 import { outcomeOf, recordTotpOutcome, type TotpOutcomeEndpoint } from "./totpOutcomeLog.js";
-import { directAccessDeps, fetchProber, publishPendingNow, type DirectNamesEnv } from "./directNames.js";
+import { directAccessDeps, directNameFollowsCrown, fetchProber, publishPendingNow, type DirectNamesEnv } from "./directNames.js";
 
 export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
   /** The private relay (apps/com/src/ohttpRoutes.ts): gateway keys and the relays the apps are told about. */
@@ -1527,6 +1529,8 @@ export async function tryControlPlane(
     const issued = await tryIssuanceRoute(request, env, {
       usernames: storage.usernames,
       grants: storage.deviceCapabilityGrants,
+      // A direct-capable copy of an app in a cluster holds the name's certificate ahead of the crown.
+      directCluster: (label, server, now) => mayHoldClusterDirectName(directAccessDeps(env, storage), label, server, now),
       ...(options.waitUntil ? { waitUntil: options.waitUntil } : {}),
     });
     if (issued) return issued;
@@ -3326,7 +3330,9 @@ export async function tryControlPlane(
           ca: caHybridFromEnv(env, workerCaKeysPq()),
           servers: storage.servers,
           crowns: storage.syncCrowns,
-          directAccess: storage.directAccess,
+          // An app with a direct name: the name follows the crown, and failover prefers a direct-capable server.
+          direct: directCrownPreference(directAccessDeps(env, storage)),
+          onCrownMoved: (u, serviceId) => directNameFollowsCrown(env, storage, u, serviceId, options.waitUntil),
           pqTrust: storage.pqTrust,
           hosts: [apex, new URL(request.url).hostname],
           syncApps: (u, now) => accountLimit({ rights: new D1RightsPolicyStorage(env.DB), tiers: storage.tiers, orgs: storage.orgs }, u, "sync.apps", now),

@@ -18,6 +18,11 @@
  * The zone is reconciled per name (`reconcileDirectName`): what the rows say against what the zone holds, by
  * (type, content). Every check is redone at reconcile time, so an admin-root rotation, a removed or transferred box
  * or a deleted account withdraws the records on the next pass.
+ *
+ * An app in a cluster (live sync: its crown renewed within a day, docs/app-sync-and-failover.md §10) has its direct
+ * name follow the crown (owner, 2026-12-04): the records hold the crowned server's own verified direct addresses, and
+ * none while the crown is on a server that isn't direct-capable (never the relay). `.com` repoints the name when it
+ * moves the crown, and prefers a direct-capable sibling when the crown fails over (`directCrownPreference`).
  */
 import {
   canonicalIp,
@@ -37,6 +42,7 @@ import {
   type DirectNameOrder,
 } from "@flagship/protocol";
 import { buildCaaIssueValue } from "@flagship/services-zone";
+import { parseServiceId } from "@flagship/protocol";
 import type {
   DaemonStatusStorage,
   DeviceCapabilityGrantStorage,
@@ -45,6 +51,8 @@ import type {
   DirectAccessStorage,
   DirectNameRecord,
   ServerStorage,
+  SyncCrownRow,
+  SyncCrownStorage,
   UsernameRecord,
   UsernameStorage,
 } from "@flagship/storage";
@@ -68,8 +76,10 @@ export interface DirectAccessDeps {
   servers: ServerStorage;
   directAccess: DirectAccessStorage;
   grants?: DeviceCapabilityGrantStorage;
-  /** The boxes' heartbeats: which apps each one runs (a direct name is refused for an app on two servers). */
+  /** The boxes' heartbeats: which apps each one runs and when it last reported (the crown's failover preference). */
   daemonStatus?: Pick<DaemonStatusStorage, "get">;
+  /** Live sync's crowns: a name of an app in a cluster follows the crowned server. Absent: no app is in a cluster. */
+  crowns?: Pick<SyncCrownStorage, "get" | "listForHolder">;
   now?: () => number;
   /** The direct domain. Default `fshp.app`. */
   directApex?: string;
@@ -176,8 +186,13 @@ async function takeAccessOrder(deps: DirectAccessDeps, username: string, signed:
 }
 
 async function markServerNames(deps: DirectAccessDeps, serverDomain: string, now: number): Promise<void> {
-  const names = await deps.directAccess.listNamesForServer(serverDomain);
-  await deps.directAccess.markPending(names.map((n) => n.name), now);
+  const names = (await deps.directAccess.listNamesForServer(serverDomain)).map((n) => n.name);
+  // The names of the apps this server holds the crown for follow it too, wherever their order points.
+  for (const c of deps.crowns ? await deps.crowns.listForHolder(serverDomain.toLowerCase()).catch(() => []) : []) {
+    const label = directLabelForService(c.serviceId);
+    if (label && !names.includes(label)) names.push(label);
+  }
+  await deps.directAccess.markPending(names, now);
 }
 
 export async function handlePostDirectAccessOrder(deps: DirectAccessDeps, username: string, body: unknown): Promise<HandlerResponseWithHeaders> {
@@ -289,6 +304,128 @@ export async function handlePostDirectName(deps: DirectAccessDeps, username: str
   return ok({ ok: true, name: order.name });
 }
 
+// ── the crown: a direct name in a cluster ─────────────────────────────────
+
+/** An app counts as in a cluster (live sync on) while its crown was renewed within this long (as for `sync.apps`). */
+export const DIRECT_CLUSTER_ACTIVE_MS = 24 * 3_600_000;
+/** A sibling counts as alive for the crown's preference while its last heartbeat (every 5 min) is this recent. */
+export const DIRECT_SIBLING_ALIVE_MS = 11 * 60_000;
+/**
+ * How long after the crown went stale `.com` keeps it from a server that isn't direct-capable while a direct-capable
+ * sibling is alive: enough for the claimant to stand down and the sibling to win the name and ask (manager.ts).
+ * After it, anyone may take the crown, so a sibling that never asks can't keep the app down.
+ */
+export const DIRECT_PREFER_WINDOW_MS = 120_000;
+
+/** The direct label of an app (`<slug>--<creator>`), or null for a malformed service id. */
+export function directLabelForService(serviceId: string): string | null {
+  const id = parseServiceId(serviceId);
+  return id ? `${id.slug}--${id.creator}`.toLowerCase() : null;
+}
+
+/** The app (service id `<creator>--<slug>`) a derived direct label names, or null. */
+export function serviceForDirectLabel(label: string): string | null {
+  const kind = directNameKind(label);
+  return kind && kind.kind === "derived" ? `${kind.creator}--${kind.slug}` : null;
+}
+
+/** Whether the account has a live (on, not suspended) direct name for the app. */
+export async function appHasDirectName(directAccess: Pick<DirectAccessStorage, "getName"> | undefined, username: string, serviceId: string): Promise<boolean> {
+  const label = directLabelForService(serviceId);
+  if (!directAccess || !label) return false;
+  const rec = await directAccess.getName(label);
+  return !!rec && rec.enabled && !rec.suspendedAt && rec.username.toLowerCase() === username.toLowerCase();
+}
+
+/** The crown an app in a cluster holds (renewed within DIRECT_CLUSTER_ACTIVE_MS), or null. */
+export async function activeCrown(deps: Pick<DirectAccessDeps, "crowns">, username: string, serviceId: string, now: number): Promise<SyncCrownRow | null> {
+  const c = deps.crowns ? await deps.crowns.get(username.toLowerCase(), serviceId).catch(() => null) : null;
+  return c && now - c.confirmedAt <= DIRECT_CLUSTER_ACTIVE_MS ? c : null;
+}
+
+/**
+ * A server's verified direct-access state (`verifiedAccess`), when it is a live server of the account. Direct-capable
+ * (it can carry the direct name) = the owner's order is on and gives addresses (the box's newest update inside it, or
+ * the order's exact addresses): what direct mode publishes.
+ */
+export async function serverDirectAccess(
+  deps: DirectAccessDeps,
+  user: UsernameRecord,
+  serverDomain: string,
+  now: number,
+): Promise<DesiredInput["access"]> {
+  const s = await liveServer(deps, user.username, serverDomain);
+  if (!s) return null;
+  return verifiedAccess(deps, user, s.identityPubKeyHex, await deps.directAccess.getOrder(s.serverDomain.toLowerCase()), now);
+}
+
+export function accessAddresses(access: DesiredInput["access"]): string[] {
+  if (!access || !access.order.enabled) return [];
+  return access.update ? access.update.addresses : access.order.addresses;
+}
+
+async function heartbeat(deps: Pick<DirectAccessDeps, "daemonStatus">, serverDomain: string): Promise<{ at: number; runs: string[] | null }> {
+  const row = await deps.daemonStatus?.get(serverDomain).catch(() => undefined);
+  let runs: string[] | null = null;
+  try {
+    const r = row?.reportJson ? (JSON.parse(row.reportJson) as { runsServices?: unknown }) : {};
+    if (Array.isArray(r.runsServices)) runs = r.runsServices.filter((x): x is string => typeof x === "string");
+  } catch {
+    /* a corrupt row says nothing */
+  }
+  return { at: row?.lastReported ?? 0, runs };
+}
+
+/**
+ * The crown's failover preference (owner, 2026-12-04): for an app with a direct name, a server that isn't
+ * direct-capable doesn't take the crown from a stale holder while a direct-capable sibling of the account that has
+ * the app is alive (heartbeat within DIRECT_SIBLING_ALIVE_MS). Returns that sibling, or null when the claim may go
+ * ahead. The holder and the claimant are never the sibling.
+ */
+export function directCrownPreference(deps: DirectAccessDeps) {
+  return {
+    async preferredOver(username: string, serviceId: string, claimant: string, holder: string, now: number): Promise<string | null> {
+      if (!(await appHasDirectName(deps.directAccess, username, serviceId))) return null;
+      const user = await deps.usernames.get(username.toLowerCase());
+      if (!user) return null;
+      if (accessAddresses(await serverDirectAccess(deps, user, claimant, now)).length > 0) return null;
+      const slug = parseServiceId(serviceId)?.slug;
+      const others = (await deps.servers.listForUser(username.toLowerCase())).filter(
+        (s) => !s.revokedAt && ![claimant.toLowerCase(), holder.toLowerCase()].includes(s.serverDomain.toLowerCase()),
+      );
+      for (const s of others) {
+        const hb = await heartbeat(deps, s.serverDomain);
+        if (now - hb.at > DIRECT_SIBLING_ALIVE_MS || !slug || !hb.runs?.includes(slug)) continue;
+        if (accessAddresses(await serverDirectAccess(deps, user, s.serverDomain, now)).length > 0) return s.serverDomain.toLowerCase();
+      }
+      return null;
+    },
+  };
+}
+
+export type DirectCrownPreference = ReturnType<typeof directCrownPreference>;
+
+/**
+ * Whether a server may hold a certificate for an app's direct name because the app is in a cluster (owner,
+ * 2026-12-04: each direct-capable copy serves the name at once after taking the crown, so it holds the certificate
+ * ahead): the name is live and the owner's order verifies, the app's crown is active, and the server is a live server
+ * of the account with direct access on that reports the app.
+ */
+export async function mayHoldClusterDirectName(deps: DirectAccessDeps, label: string, serverDomain: string, now: number): Promise<boolean> {
+  const row = await deps.directAccess.getName(label.toLowerCase());
+  const serviceId = serviceForDirectLabel(label.toLowerCase());
+  if (!row || !serviceId || !row.enabled || row.suspendedAt) return false;
+  if (!(await activeCrown(deps, row.username, serviceId, now))) return false;
+  const user = await deps.usernames.get(row.username);
+  if (!user) return false;
+  const name = parseDirectNameOrder(safeJson(row.orderJson));
+  if (!name || !(await authorizeDirectOrder(deps, user, (pub) => verifyDirectNameOrder(name, hexToBytes(row.signatureHex), pub, apexOf(deps)), now))) return false;
+  const access = await serverDirectAccess(deps, user, serverDomain, now);
+  if (!access || !access.order.enabled) return false;
+  const slug = parseServiceId(serviceId)?.slug;
+  return !!slug && !!(await heartbeat(deps, serverDomain.toLowerCase())).runs?.includes(slug);
+}
+
 // ── what the zone should hold ─────────────────────────────────────────────
 
 export type DesiredReason =
@@ -299,7 +436,9 @@ export type DesiredReason =
   | "order-unverified"
   | "direct-access-off"
   | "no-addresses"
-  | "caa-account-unknown";
+  | "caa-account-unknown"
+  /** The app is in a cluster and its crown is on a server that isn't direct-capable: the name answers nothing. */
+  | "crown-not-direct";
 
 export interface DesiredInput {
   name: DirectNameOrder;
@@ -308,6 +447,11 @@ export interface DesiredInput {
   access: { order: DirectAccessOrder; update: DirectAddressUpdate | null } | null;
   /** The issuance service's ACME account URL, for the pinned CAA. */
   caaAccountUri: string | null;
+  /**
+   * The app is in a cluster: the name follows the crowned server, whose verified state `access` is (its order's own
+   * addresses are not used), and has no record while that server isn't direct-capable.
+   */
+  crownHolder?: string;
 }
 
 /** The records a name should have, or the reason it has none. Pure. */
@@ -315,7 +459,8 @@ export function desiredDirectRecords(i: DesiredInput): { records: DesiredRecord[
   const none = (reason: DesiredReason) => ({ records: [], reason });
   if (i.suspended) return none("suspended");
   if (!i.name.enabled) return none("off");
-  let addresses = i.name.addresses;
+  let addresses = i.crownHolder ? accessAddresses(i.access) : i.name.addresses;
+  if (i.crownHolder && addresses.length === 0) return none("crown-not-direct");
   if (addresses.length === 0) {
     if (!i.access || !i.access.order.enabled) return none("direct-access-off");
     addresses = i.access.update ? i.access.update.addresses : i.access.order.addresses;
@@ -358,11 +503,19 @@ export async function directNameState(
   const user = await deps.usernames.get(row.username);
   if (!user) return { reason: "account-gone" };
   if (!name.enabled && !row.suspendedAt) return { input: { name, suspended: false, access: null, caaAccountUri } };
-  const server = await liveServer(deps, row.username, name.serverDomain);
-  if (!server) return { reason: "server-gone" };
+  // An app in a cluster: the name follows the crown (the order's own server may be gone or a copy now).
+  const serviceId = serviceForDirectLabel(row.name);
+  const crown = serviceId ? await activeCrown(deps, row.username, serviceId, now) : null;
+  const server = crown ? null : await liveServer(deps, row.username, name.serverDomain);
+  if (!crown && !server) return { reason: "server-gone" };
   if (!(await authorizeDirectOrder(deps, user, (pub) => verifyDirectNameOrder(name, hexToBytes(row.signatureHex), pub, apex), now))) {
     return { reason: "order-unverified" };
   }
+  if (crown) {
+    const access = await serverDirectAccess(deps, user, crown.holder, now);
+    return { input: { name, suspended: !!row.suspendedAt, access, caaAccountUri, crownHolder: crown.holder } };
+  }
+  if (!server) return { reason: "server-gone" };
   let access: DesiredInput["access"] = null;
   if (name.addresses.length === 0) access = await verifiedAccess(deps, user, server.identityPubKeyHex, await deps.directAccess.getOrder(name.serverDomain), now);
   return { input: { name, suspended: !!row.suspendedAt, access, caaAccountUri } };

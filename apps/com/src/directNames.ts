@@ -9,6 +9,7 @@
  */
 import {
   CloudflareDnsClient,
+  directLabelForService,
   LETS_ENCRYPT_PRODUCTION,
   reconcileDirectName,
   runDirectNamesPublish,
@@ -30,7 +31,7 @@ export interface DirectNamesEnv {
   ISSUANCE_ACME_DIRECTORY?: string;
 }
 
-type DirectStorage = Pick<Storage, "usernames" | "servers" | "directAccess" | "deviceCapabilityGrants"> & Partial<Pick<Storage, "daemonStatus">>;
+type DirectStorage = Pick<Storage, "usernames" | "servers" | "directAccess" | "deviceCapabilityGrants"> & Partial<Pick<Storage, "daemonStatus" | "syncCrowns">>;
 
 export function directAccessDeps(env: DirectNamesEnv, storage: DirectStorage): DirectAccessDeps {
   return {
@@ -39,6 +40,7 @@ export function directAccessDeps(env: DirectNamesEnv, storage: DirectStorage): D
     directAccess: storage.directAccess,
     grants: storage.deviceCapabilityGrants,
     ...(storage.daemonStatus ? { daemonStatus: storage.daemonStatus } : {}),
+    ...(storage.syncCrowns ? { crowns: storage.syncCrowns } : {}),
     ...(env.DIRECT_APEX ? { directApex: env.DIRECT_APEX } : {}),
   };
 }
@@ -73,6 +75,26 @@ export async function publishPendingNow(env: DirectNamesEnv, storage: DirectStor
   if (!deps) return;
   const rows = (await storage.directAccess.listNamesForUser(username)).filter((r) => r.publishState === "pending").slice(0, 4);
   for (const row of rows) await reconcileDirectName(deps, row);
+}
+
+/**
+ * The crown moved (docs/app-sync-and-failover.md §10): the app's direct name follows it in the same step. The name is
+ * marked pending at once (so the cron retries a failed write) and reconciled in the background of the crown request.
+ */
+export async function directNameFollowsCrown(
+  env: DirectNamesEnv,
+  storage: DirectStorage,
+  username: string,
+  serviceId: string,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<void> {
+  const label = directLabelForService(serviceId);
+  const row = label ? await storage.directAccess.getName(label) : null;
+  if (!row || row.username !== username.toLowerCase()) return;
+  await storage.directAccess.markPending([row.name], Date.now());
+  const p = publishPendingNow(env, storage, username).catch(() => undefined);
+  if (waitUntil) waitUntil(p);
+  else await p;
 }
 
 /** The cron job "direct-names". */
