@@ -15,6 +15,7 @@ import {
   parsePlanAttestation,
   signPlanAttestation,
   verifyCaSignedPlanAttestation,
+  PLAN_ATTESTATION_CLOCK_SKEW_MS,
   type PlanAttestation,
   type PlanAttestationBody,
 } from "../src/planAttestation.js";
@@ -101,7 +102,9 @@ describe("plan-attestation vectors", () => {
 
   it("refuses an expired or not yet issued attestation", () => {
     expect(verifyCaSignedPlanAttestation(base, chain, base.expiresAt, PIN)).toEqual({ ok: false, reason: "artifact-expired" });
-    expect(verifyCaSignedPlanAttestation(base, chain, base.issuedAt - 1, PIN)).toEqual({ ok: false, reason: "artifact-expired" });
+    // Up to a minute of clock skew is accepted (a phone or box running slightly behind); beyond it, not yet issued.
+    expect(verifyCaSignedPlanAttestation(base, chain, base.issuedAt - PLAN_ATTESTATION_CLOCK_SKEW_MS, PIN).ok).toBe(true);
+    expect(verifyCaSignedPlanAttestation(base, chain, base.issuedAt - PLAN_ATTESTATION_CLOCK_SKEW_MS - 1, PIN)).toEqual({ ok: false, reason: "artifact-expired" });
   });
 
   it("refuses an edited attestation", () => {
