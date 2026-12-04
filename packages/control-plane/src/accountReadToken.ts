@@ -243,9 +243,18 @@ export async function requireAccountRead(
 ): Promise<AccountReadCheck> {
   const u = username.toLowerCase();
   const [demo, user] = await Promise.all([deps.demoUsers.get(u), deps.usernames.get(u)]);
-  if (currentDemoRow(demo, user)) return { ok: true, demo: true };
+  const isDemo = currentDemoRow(demo, user);
   const denied = { ok: false as const, response: unauthorized("an account read token is required") };
   const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
+  // A demo account reads without a token, but a valid one still names its signer: reads issued to the signer
+  // (the feature-rights document's audience) need it, or a demo account's box refuses its own rights.
+  if (isDemo) {
+    if (!match || !deps.secret) return { ok: true, demo: true };
+    const c = await decode(match[1]!, deps.secret);
+    const t = (deps.now ?? (() => Date.now()))();
+    if (!c || c.u !== u || t >= c.exp || (opts.allow && !opts.allow(c.sub)) || !(await signerStillCurrent(deps, c))) return { ok: true, demo: true };
+    return { ok: true, demo: true, sub: c.sub };
+  }
   if (!match || !deps.secret) return denied;
   const claims = await decode(match[1]!, deps.secret);
   const now = (deps.now ?? (() => Date.now()))();

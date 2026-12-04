@@ -16,6 +16,7 @@ import {
   requireServerRead,
   type AccountReadTokenDeps,
 } from "../src/accountReadToken.js";
+import { rightsAudienceOf } from "../src/featureRightsIssuer.js";
 
 const U = "plucky-avocet";
 const NOW = 1_900_000_000_000;
@@ -183,6 +184,19 @@ describe("reading with an account read token", () => {
     const h = await harness(null);
     await h.storage.demoUsers.insert({ username: U } as DemoUserRecord);
     await h.storage.usernames.setDemo(U, true);
+    expect(await read(h.deps)).toEqual({ ok: true, demo: true });
+  });
+
+  it("names a demo account's token signer, so a document issued to its box carries the box's audience", async () => {
+    const h = await harness();
+    await h.storage.demoUsers.insert({ username: U } as DemoUserRecord);
+    await h.storage.usernames.setDemo(U, true);
+    const byBox = (await mint(h.deps, { body: boxBody(h.stk) })).token!;
+    expect(byBox).toMatch(/^art1\./);
+    expect(await read(h.deps, byBox)).toEqual({ ok: true, demo: true, sub: `s:${DOMAIN}` });
+    const r = await read(h.deps, byBox);
+    expect(rightsAudienceOf(r.ok ? r.sub : undefined)).toBe(`s:${DOMAIN}`);
+    expect(await read(h.deps, "art1.garbage")).toEqual({ ok: true, demo: true });
     expect(await read(h.deps)).toEqual({ ok: true, demo: true });
   });
 
