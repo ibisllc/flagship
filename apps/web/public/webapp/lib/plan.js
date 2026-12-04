@@ -323,7 +323,11 @@ export async function redeemVouchers(username, forWhat, vouchers, deps = {}) {
       { config: deps.ohttp ?? null, mayGoDirect: (reason) => reason === "unconfigured" || ohttpSpendMayGoDirect(kind, lapseInMs), fetch: c.fetch },
     );
   } catch (e) {
-    if (e instanceof RelayUnavailableError) throw new PlanError("relay-waiting", { reason: e.reason });
+    if (e instanceof RelayUnavailableError) {
+      // Nothing left the browser, so there is no reply to lose: the op goes too.
+      clearSpendOp(c, scope);
+      throw new PlanError("relay-waiting", { reason: e.reason });
+    }
     // A lost reply: the spend may have gone through. The same vouchers go again under the same op, which `.com`
     // answers with the stored reply and spends nothing more.
     throw e;
