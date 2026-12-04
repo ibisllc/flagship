@@ -153,11 +153,11 @@ export const vaultCluster: Group = {
         await flow.addWriter(view.writerPub, slots[0]!);
         const cfg = await postJson(`https://${src.fqdn}/api/screens/vault/config`, { vaultId: flow.vaultId, slot: slots[0] }, s1);
         assert(cfg.status === 200, `vault config ${cfg.status}: ${short(cfg.text)}`);
-        const p = await setPolicy(A, src, s1, "cluster", true);
-        assert(p.status === 200, `policy with the vault ${p.status}: ${short(p.text)}`);
         const keys = await depositKeys(A, src, s1, 1);
         assert(keys.status === 200, `keys ${keys.status}`);
         const e = await backUpNow(src, s1);
+        const p = await setPolicy(A, src, s1, "cluster", true);
+        assert(p.status === 200, `policy with the vault ${p.status}: ${short(p.text)}`);
         for (let i = 0; i < 60; i++) {
           const o = (await flow.objects()).find((x) => x.slot === slots[0] && x.object === e.archiveId);
           if (o) {

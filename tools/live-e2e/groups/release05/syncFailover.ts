@@ -14,6 +14,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { appSyncOrderCanonicalBytes, signAppCopyGrant, signAppSyncOrder, type AppCopyGrant, type AppSyncOrder } from "@flagship/protocol";
 import { deriveDemoAdminRootMldsaSeed } from "@flagship/control-plane";
 import { pair, type Box } from "../../lib/fleet.js";
+import { depositCgk, waitGossiping } from "../../lib/cgk.js";
 import { KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
@@ -47,6 +48,12 @@ export const syncFailover: Group = {
     const serviceId = `${A.username}--${PY_APP}`;
     const apex = home.fqdn.split(".").slice(2).join(".");
     const mainUrl = `https://${PY_APP}.${A.username}.${apex}`;
+    const gossiping = await rec.check("both boxes receive the account gossip key and restart", async () => {
+      await depositCgk(A, [home, home2]);
+      assert(await waitGossiping([home, home2]), "the boxes did not both enable gossip");
+      return "gossip active on both boxes";
+    });
+    if (!gossiping) return;
     const sess = async (b: Box) => ({ "x-flagship-session": await pair(A, b) });
     const s1 = await sess(home);
     const s2 = await sess(home2);
