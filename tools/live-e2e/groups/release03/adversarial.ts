@@ -23,6 +23,7 @@ import {
   signServiceEnvChange,
   signUninstallService,
   signUpdateOrder,
+  canonicalUpdateOrder,
   withRule,
   type AppAccessGrant,
   type AppRankOrder,
@@ -36,6 +37,7 @@ import {
 } from "@flagship/protocol";
 import { classifyEgressProbe, classifyKeepAlivePair, isRefusal, rawHttps, sansConfined, signatureVariants, wsOutcome, ZERO_SIG, type SignatureVariant } from "../../lib/adversarial.js";
 import { pair, pods, type Account, type Box } from "../../lib/fleet.js";
+import { depositPq } from "../../lib/hybridOrders.js";
 import { CONTROL, SERVICES, SkipError, assert, certInfo, http, postJson, short, sleep, tryHttp, type Resp } from "../../lib/harness.js";
 import { echoedFlagshipHeaders, installWhoami, setMode, waitServing } from "../gating.js";
 import { PY_APP } from "../runtimes.js";
@@ -468,8 +470,10 @@ export const adversarial: Group = {
         // artifact download, so nothing is installed; the nonce is burned on admission.
         const order: UpdateOrder = { serverDomain: fqdn, targetCommit: randomBytes(20).toString("hex"), fromCommit: current, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
         const signature = hex(signUpdateOrder(order, adminRoot));
+        // Strict from genesis (B-1): the honest order carries the admin root's hybrid half, or the box never admits it.
+        const pq = await depositPq(A, canonicalUpdateOrder(order));
         const deposit = () =>
-          postJson(`https://${CONTROL}/api/server/${encodeURIComponent(fqdn)}/update`, { ...mailboxAuth(A), deposit: { serverDomain: fqdn, requestNonceHex: randomBytes(32).toString("hex") }, order, signature });
+          postJson(`https://${CONTROL}/api/server/${encodeURIComponent(fqdn)}/update`, { ...mailboxAuth(A), deposit: { serverDomain: fqdn, requestNonceHex: randomBytes(32).toString("hex") }, order, signature, ...pq });
         const d1 = await deposit();
         assert(d1.status === 200, `first deposit ${d1.status}: ${short(d1.text)}`);
         const t8 = order.targetCommit.slice(0, 8);

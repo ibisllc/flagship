@@ -6,8 +6,11 @@
  *   2. Keep only this server's, signed by the key they name (the STK, or the boot key a disk unlock is signed
  *      with; the lane's own box, so the binding to the directory STK is reported, not enforced).
  *   3. unlock-key: GET the disk key `.com` holds (`/sealed-luks-key`, read token), open it with the account
- *      receive key (pq-suites.md §24; a pre-0.5 X25519 copy with the IRK seed), seal it to the request's key bound to (nonce, purpose), POST it to the boot worker
- *      under an owner-IRK `Flagship-Boot-v1` header. entitlement: answer with an admin-root-signed
+ *      receive key (pq-suites.md §24; a pre-0.5 X25519 copy with the IRK seed), answer with a v2 reply (strict from
+ *      genesis, B-1: the box's v2 material verified under its STK binding, the request's v2 extension under the boot
+ *      key's hybrid key, the reply hybrid-sealed to the per-boot reply key and signed by the account key's hybrid
+ *      key), POST it to the boot worker under an owner-IRK `Flagship-Boot-v1` header. A request without v2 (a box
+ *      whose daemon has not run and whose installer made none) gets the classical v1 answer, as the webapp's. entitlement: answer with an admin-root-signed
  *      RootEntitlement carrier. After the first unlock, deposit the entitlement too (consent to boot is
  *      consent to serve), as the apps do.
  *
@@ -15,9 +18,16 @@
  */
 import { randomBytes } from "node:crypto";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   buildAutoUnlockLeaseV2,
+  buildBootReplyV2,
   buildSealedSecretResponse,
+  sealLeaseV3,
+  verifiedBootKey,
+  verifyBootPq,
+  verifySecretRequestV2,
+  type VerifiedBootPq,
   isHybridDeposit,
   openDiskDeposit,
   openSealedFromEd25519Recipient,
@@ -27,10 +37,13 @@ import {
   signDeviceEndpointClaim,
   signRootEntitlement,
   verifySecretRequest,
+  hybridSign,
+  signAccountKemBinding,
   type RootEntitlement,
   type SecretPurpose,
 } from "@flagship/protocol";
 import { accountReadHeaders } from "../readToken.js";
+import { bindingWire, boxBinding, hybridKeyFor, type HybridKey } from "./pqPhone.js";
 import type { Account } from "./fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "./harness.js";
 
@@ -121,12 +134,62 @@ export class BootApprover {
   /** The key the box's last start-up request was signed with (its boot key on a LUKS box). */
   lastRequestKey: string | null = null;
 
-  constructor(private readonly acct: Account, private readonly serverDomain: string, private readonly log: (s: string) => void = () => undefined) {}
+  /** The account key's hybrid key (Ed25519 IRK ‖ a fresh ML-DSA seed), bound on `.com` by `bindAccountKey`. */
+  readonly irkHybrid: HybridKey;
+  private accountKeyBound = false;
+
+  constructor(private readonly acct: Account, private readonly serverDomain: string, private readonly log: (s: string) => void = () => undefined) {
+    this.irkHybrid = hybridKeyFor(acct.keys.irk.privateKey);
+  }
+
+  /**
+   * Binds the account key's ML-DSA half on `.com` (first key per Ed25519 key wins), as the creating phone does at
+   * create: the installer waits for it to write the owner's key to /boot. Call before the box installs. False when
+   * another key already holds the account key (then no v2 reply can be signed here).
+   */
+  async bindAccountKey(): Promise<boolean> {
+    if (this.accountKeyBound) return true;
+    const r = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(this.acct.username)}/pq-key-bindings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(bindingWire("account-irk", this.acct.username, this.irkHybrid)),
+    }, 20_000);
+    this.accountKeyBound = r.status === 200 || r.status === 201;
+    if (!this.accountKeyBound) this.log(`approver: the account key's hybrid binding ${r.status}: ${short(r.text)}`);
+    // The account receive key the installer seals the disk key's copy to (pq-suites.md §24), as the creating device
+    // publishes it before a recipe exists.
+    const kem = signAccountKemBinding({ username: this.acct.username, umkSeed: this.acct.keys.umk, irkPubHex: bytesToHex(this.acct.keys.irk.publicKey), issuedAt: Date.now(), irkSign: (m) => ed25519.sign(m, this.acct.keys.irk.privateKey) });
+    const k = await http(`https://${CONTROL}/api/accounts/${encodeURIComponent(this.acct.username)}/account-kem`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(kem),
+    }, 20_000);
+    if (k.status !== 200) this.log(`approver: the account receive key ${k.status}: ${short(k.text)}`);
+    return this.accountKeyBound;
+  }
+
+  /** The box's v2 material, verified as a phone does: the STK binding under `/pods`' STK, the boot key under the STK. */
+  async material(): Promise<VerifiedBootPq | null> {
+    const headers = await accountReadHeaders(CONTROL, this.acct.username, this.acct.keys.irk);
+    const pods = await tryHttp(`https://${CONTROL}/api/users/${encodeURIComponent(this.acct.username)}/pods`, { headers }, 20_000);
+    const stk = ((pods.json?.pods ?? []) as Array<{ serverDomain?: string; identityPubKey?: string }>).find((p) => p.serverDomain === this.serverDomain)?.identityPubKey?.toLowerCase();
+    if (!stk) return null;
+    const stkBinding = await boxBinding(`https://${CONTROL}`, this.serverDomain, stk).catch(() => null);
+    const w = await tryHttp(`https://${CONTROL}/api/server/${encodeURIComponent(this.serverDomain)}/boot-key`, {}, 20_000);
+    if (!stkBinding || w.status !== 200 || !w.json?.pq) return null;
+    const bootPubHex = verifiedBootKey(w.json, { serverDomain: this.serverDomain, stkPubHex: stk });
+    if (!bootPubHex) return null;
+    return verifyBootPq(w.json.pq, { serverDomain: this.serverDomain, bootPubHex, stkBinding, now: Date.now() });
+  }
+
+  private ownerSign = (purpose: string, payload: Uint8Array): Uint8Array => hybridSign(this.irkHybrid.secretKey, purpose, payload);
 
   start(everyMs = 8_000): void {
     if (this.running) return;
     this.running = true;
     this.loop = (async () => {
+      // What the creating phone does at create: the installer waits for both before it seals and reboots.
+      await this.bindAccountKey().catch((e) => this.log(`approver: binding the account key: ${(e as Error).message}`));
       while (this.running) {
         await this.tick().catch((e) => this.log(`approver: ${(e as Error).message}`));
         await sleep(everyMs);
@@ -156,7 +219,19 @@ export class BootApprover {
   async depositLease(bootPubHex: string, hours = 6): Promise<string> {
     const now = Date.now();
     const leaseId = randomBytes(16).toString("hex");
-    const lease = buildAutoUnlockLeaseV2({ serverDomain: this.serverDomain, stkPub: hexToBytes(bootPubHex), leaseId, luksKey: await this.diskKey(), issuedAt: now, expiresAt: now + hours * 3_600_000 });
+    const diskKey = await this.diskKey();
+    const lease = buildAutoUnlockLeaseV2({ serverDomain: this.serverDomain, stkPub: hexToBytes(bootPubHex), leaseId, luksKey: diskKey, issuedAt: now, expiresAt: now + hours * 3_600_000 });
+    // Strict from genesis (B-1): the sealed key is a v3 lease (hybrid-sealed to the box's lease key, signed by the
+    // account key's hybrid key inside); the outer v2 JSON and its classical signature are what the worker checks.
+    const material = await this.material();
+    if (!material || !(await this.bindAccountKey())) throw new Error("no v3 lease: the box has no verified v2 material or the account key is not bound here");
+    lease.sealedKey = sealLeaseV3({
+      lease: { serverDomain: this.serverDomain, bootPubHex, leaseId, issuedAt: lease.issuedAt, expiresAt: lease.expiresAt },
+      leaseKemPublicKey: material.leaseKemPublicKey,
+      diskKey,
+      ownerHybridPublicKey: this.irkHybrid.publicKey,
+      sign: this.ownerSign,
+    });
     const r = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(this.serverDomain)}/unlock-key/lease-v2`, {
       lease: { serverDomain: this.serverDomain, stkPub: bootPubHex, leaseId, sealedKey: bytesToHex(lease.sealedKey), issuedAt: lease.issuedAt, expiresAt: lease.expiresAt },
       signature: bytesToHex(signAutoUnlockLeaseV2(lease, this.acct.keys.irk)),
@@ -227,8 +302,9 @@ export class BootApprover {
       }
       try {
         if (req.purpose === "unlock-key") {
-          await this.post(req, sealedUnlockReply(await this.diskKey(), req));
-          ev("answered", req.pq ? "classical reply to a hybrid request" : "");
+          const v2 = req.pq ? await this.v2Reply(req) : null;
+          await this.post(req, v2 ?? sealedUnlockReply(await this.diskKey(), req));
+          ev("answered", v2 ? "v2 (hybrid)" : "v1: the box had no v2 material");
           await this.depositEntitlement().catch((e) => this.log(`approver: entitlement deposit: ${(e as Error).message}`));
         } else if (req.purpose === "entitlement") {
           await this.post(req, entitlementCarrierHex(this.acct.username, req.stkPub, this.serverDomain, this.acct.keys.adminRoot));
@@ -241,6 +317,26 @@ export class BootApprover {
         ev("refused", (e as Error).message);
       }
     }
+  }
+
+  /** The v2 reply to a request that carries the v2 extension; throws when its material or signature does not verify. */
+  private async v2Reply(req: PendingBootRequest): Promise<string> {
+    const material = await this.material();
+    if (!material) throw new Error("box-has-no-v2: the request carries v2 but the box's material does not verify");
+    if (!(await this.bindAccountKey())) throw new Error("phone-cannot-sign-hybrid: the account key is bound to another ML-DSA key");
+    const replyKem = verifySecretRequestV2(
+      { serverDomain: req.serverDomain, bootPubHex: req.stkPub, purpose: req.purpose, nonceHex: req.requestNonceHex, issuedAt: req.issuedAt },
+      req.pq,
+      material,
+    );
+    const sealed = buildBootReplyV2({
+      ctx: { serverDomain: req.serverDomain, bootPubHex: req.stkPub, nonceHex: req.requestNonceHex, replyKemPubHex: bytesToHex(replyKem) },
+      diskKey: await this.diskKey(),
+      ownerHybridPublicKey: this.irkHybrid.publicKey,
+      sign: this.ownerSign,
+      issuedAt: Date.now(),
+    });
+    return bytesToHex(sealed);
   }
 
   private async diskKey(): Promise<Uint8Array> {

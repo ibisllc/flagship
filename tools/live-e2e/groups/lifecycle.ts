@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
+  canonicalServerDecommission,
   signReleaseServerName,
   signRevocation,
   signServerDecommission,
@@ -18,6 +19,7 @@ import {
 import { pods } from "../lib/fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/harness.js";
 import type { Group } from "./types.js";
+import { depositPq } from "../lib/hybridOrders.js";
 import { mailboxAuth } from "./update.js";
 
 export const lifecycle: Group = {
@@ -60,8 +62,10 @@ export const lifecycle: Group = {
       stk = String((await row())?.identityPubKey ?? "").toLowerCase();
       assert(/^[0-9a-f]{64}$/.test(stk), `no identityPubKey for home2`);
       const order: ServerDecommission = { podCanonical: b.fqdn, retiredStkPubHex: stk, finalBackup: false, diskDisposition: "wipe-now", backupEpoch: 0, nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
+      // Strict from genesis (B-1): the admin root's order carries its hybrid half, or the box refuses to wipe.
+      const pq = await depositPq(A, canonicalServerDecommission(order));
       const send = (signer = A.keys.adminRoot) =>
-        postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/decommission`, { ...mailboxAuth(A), order, signature: bytesToHex(signServerDecommission(order, signer)) });
+        postJson(`https://${CONTROL}/api/server/${encodeURIComponent(b.fqdn)}/decommission`, { ...mailboxAuth(A), order, signature: bytesToHex(signServerDecommission(order, signer)), ...(signer === A.keys.adminRoot ? pq : {}) });
       const byIrk = await send(A.keys.irk);
       assert(byIrk.status === 403, `IRK-signed order ${byIrk.status}: ${short(byIrk.text)}`);
       const r = await send();

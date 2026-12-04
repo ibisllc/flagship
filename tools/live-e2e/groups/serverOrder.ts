@@ -4,6 +4,7 @@
 // order is reversed and acknowledged again.
 import { randomBytes } from "node:crypto";
 import { signServerOrder, type ServerOrder } from "@flagship/protocol";
+import { hybridServerOrder } from "../lib/hybridOrders.js";
 import { pair, pods } from "../lib/fleet.js";
 import { CONTROL, assert, http, postJson, short, sleep } from "../lib/harness.js";
 import type { Group } from "./types.js";
@@ -42,17 +43,19 @@ export const serverOrder: Group = {
     });
 
     const apply = async (stks: string[], label: string): Promise<void> => {
-      const order = mkOrder(stks);
-      const signature = signServerOrder(order, A.keys.adminRoot);
+      // Strict from genesis (B-1): signed hybrid by the admin root with each sibling's PQ key id, or the boxes drop
+      // each other as siblings.
+      const byStk = new Map([[stk1, b1.fqdn], [stk2, b2.fqdn]]);
+      const { order, signature, pqSignature } = await hybridServerOrder(A, mkOrder(stks), stks.map((stk) => ({ stk, fqdn: byStk.get(stk)! })));
       await rec.check(`${label}: .com stores the admin-root-signed order`, async () => {
-        const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature });
+        const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature, pqSignature });
         assert(r.status === 200, `got ${r.status}: ${short(r.text)}`);
         return "stored";
       });
       await rec.check(`${label}: each box adopts it (POST /api/screens/server-order)`, async () => {
         for (const [b, s] of [[b1, s1], [b2, s2]] as const) {
           // Adopting the same signed order twice is a no-op, so a Fly backhaul reset may be retried (gym 18).
-          const r = await postJson(`https://${b.fqdn}/api/screens/server-order`, { order, signature }, { "x-flagship-session": s }, 30_000, { idempotent: true });
+          const r = await postJson(`https://${b.fqdn}/api/screens/server-order`, { order, signature, pqSignature }, { "x-flagship-session": s }, 30_000, { idempotent: true });
           assert(r.status === 200 && r.json?.heldIssuedAt === order.issuedAt, `${b.serverName}: ${r.status} ${short(r.text)}`);
         }
         return "both hold it";

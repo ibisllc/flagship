@@ -15,7 +15,8 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { bytesToHex } from "@noble/hashes/utils";
-import { signUpdateOrder, type UpdateOrder } from "@flagship/protocol";
+import { canonicalUpdateOrder, signUpdateOrder, type UpdateOrder } from "@flagship/protocol";
+import { depositPq } from "../../lib/hybridOrders.js";
 import { pair } from "../../lib/fleet.js";
 import { CONTROL, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { classifyGuardJournal, rustRolledBack } from "../../lib/updateGuard.js";
@@ -98,6 +99,8 @@ export const updateRollback: Group = {
           deposit: { serverDomain: b.fqdn, requestNonceHex: randomBytes(32).toString("hex") },
           order,
           signature: bytesToHex(signUpdateOrder(order, acct.keys.adminRoot)),
+          // Strict from genesis (B-1): the box admits an update order only with the admin root's hybrid half.
+          ...(await depositPq(acct, canonicalUpdateOrder(order))),
         });
         assert(r.status === 200, `${r.status}: ${short(r.text)}`);
         return `expires ${r.json?.expiresAt}`;

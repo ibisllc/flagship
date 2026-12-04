@@ -8,6 +8,8 @@
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
 import {
+  canonicalServerDecommission,
+  canonicalServerMigrationOrder,
   archiveKeysDigest,
   deriveServerArchiveKey,
   mintArchiveKeys,
@@ -34,6 +36,7 @@ import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/h
 import { installWhoami, waitServing } from "./gating.js";
 import { mailboxAuth } from "./update.js";
 import type { Group } from "./types.js";
+import { depositPq } from "../lib/hybridOrders.js";
 
 const SLUG = "moved";
 
@@ -119,9 +122,11 @@ export const migrate: Group = {
     });
     if (!ready) return;
 
-    const order = (signer = acct.keys.adminRoot) => {
+    const order = async (signer = acct.keys.adminRoot) => {
       const o: ServerMigrationOrder = { serverDomain: x.fqdn, oldStkPubHex: oldStk, diskDisposition: "wipe-after-handoff", nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { ...mailboxAuth(acct), order: o, signature: bytesToHex(signServerMigrationOrder(o, signer)) });
+      // Strict from genesis (B-1): the admin root's order carries its hybrid half.
+      const pq = signer === acct.keys.adminRoot ? await depositPq(acct, canonicalServerMigrationOrder(o)) : {};
+      return postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration`, { ...mailboxAuth(acct), order: o, signature: bytesToHex(signServerMigrationOrder(o, signer)), ...pq });
     };
     const started = await rec.check("the owner starts the migration (admin-root signed; the IRK is refused) and home2 attaches", async () => {
       const byIrk = await order(acct.keys.irk);
@@ -195,7 +200,7 @@ export const migrate: Group = {
       const ok = await control("confirm-ready");
       assert(ok.status === 200, `confirm-ready ${ok.status}: ${short(ok.text)}`);
       const d: ServerDecommission = { podCanonical: x.fqdn, retiredStkPubHex: oldStk, finalBackup: true, diskDisposition: "wipe-after-handoff", backupEpoch: Date.now(), nonce: randomBytes(32).toString("hex"), issuedAt: Date.now() };
-      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { ...mailboxAuth(acct), order: d, signature: bytesToHex(signServerDecommission(d, acct.keys.adminRoot)) });
+      const f = await postJson(`https://${CONTROL}/api/server/${encodeURIComponent(x.fqdn)}/migration/freeze`, { ...mailboxAuth(acct), order: d, signature: bytesToHex(signServerDecommission(d, acct.keys.adminRoot)), ...(await depositPq(acct, canonicalServerDecommission(d))) });
       assert(f.status === 200, `freeze ${f.status}: ${short(f.text)}`);
       return "freezing";
     });

@@ -15,12 +15,10 @@ import {
   signAccountDirectoryRequest,
   signDeviceEndpointClaim,
   signInstallService,
-  signServerOrder,
   signServiceRename,
   signUninstallService,
   type InstallServiceRequest,
   type Keypair,
-  type ServerOrder,
   type ServiceRename,
   type UninstallServiceRequest,
 } from "@flagship/protocol";
@@ -30,6 +28,7 @@ import { CONTROL, assert, http, postJson, short, sleep, tryHttp } from "../lib/h
 import { currentTail } from "../lib/workerTail.js";
 import { whoamiManifest } from "./core.js";
 import type { Group } from "./types.js";
+import { hybridServerOrder } from "../lib/hybridOrders.js";
 
 /** Heartbeat 5 min; the rename poll is allowed to be this much slower than before (1 min -> 5 min), plus the reconcile. */
 const RENAME_BUDGET_MS = 7 * 60_000;
@@ -159,9 +158,9 @@ export const freePlan: Group = {
         return { r, ms: Date.now() - t0 };
       })();
       await sleep(1000);
-      const order: ServerOrder = { user: A.username, stks: [stk], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
+      const body = await hybridServerOrder(A, { user: A.username, stks: [stk], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") }, [{ fqdn: b.fqdn, stk }]);
       const t0 = Date.now();
-      const post = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature: signServerOrder(order, A.keys.adminRoot) });
+      const post = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, body);
       assert(post.status === 200, `server-order ${post.status}: ${short(post.text)}`);
       const { r } = await held;
       const delay = Date.now() - t0;

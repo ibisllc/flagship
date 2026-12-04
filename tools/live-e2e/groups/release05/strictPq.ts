@@ -18,7 +18,8 @@
 // `finally`); home3 is not used after it.
 import { randomBytes } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { deriveDemoAdminRootMldsaSeed, deriveDemoPrimaryDeviceId } from "@flagship/control-plane";
+import { deriveDemoPrimaryDeviceId } from "@flagship/control-plane";
+import { adminRootHybrid } from "../../lib/hybridOrders.js";
 import {
   backupPolicyOrderFor,
   canonicalServerDecommission,
@@ -80,8 +81,9 @@ export const strictPq: Group = {
       username: A.username,
       irkSeed: A.keys.irk.privateKey,
       adminRootSeed: A.keys.adminRoot.privateKey,
-      // A demo account's admin root was bound at provisioning under a derived ML-DSA key.
-      ...(A.demo && kek ? { adminRootMldsaSeed: deriveDemoAdminRootMldsaSeed(kek, A.username) } : {}),
+      // The admin root's ML-DSA half the other groups sign with (lib/hybridOrders.ts): a demo account's derived one
+      // (bound at provisioning), a real account's bound once per run, so this flow and they agree on one key.
+      adminRootMldsaSeed: (await adminRootHybrid(A)).secretKey.slice(32),
     });
     const deviceId = A.demo && kek ? deriveDemoPrimaryDeviceId(kek, A.username) : REAL_PRIMARY_DEVICE_ID;
     let peers: string[] = [b.fqdn];

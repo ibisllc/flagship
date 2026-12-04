@@ -22,7 +22,6 @@ import {
   signPhoneOrder,
   signRedeemServiceInvite,
   signRevokeServiceInvite,
-  signServerOrder,
   type CreateServiceInvite,
   type Keypair,
   type KnockAuthorization,
@@ -36,6 +35,7 @@ import { CONTROL, assert, cookieVal, http, postJson, short, sleep, tryHttp } fro
 import { installWhoami, setMode, waitServing } from "./gating.js";
 import type { Box } from "../lib/fleet.js";
 import type { Group } from "./types.js";
+import { hybridServerOrder } from "../lib/hybridOrders.js";
 
 export const oneList: Group = {
   name: "one-list",
@@ -107,12 +107,13 @@ export const oneList: Group = {
     const ready = await rec.check("the same app on both boxes, home first in the server order (home leads)", async () => {
       const list = await pods(A.username);
       const stk = (b: Box) => String(list.find((p) => p.serverDomain === b.fqdn)?.identityPubKey ?? "").toLowerCase();
-      const order: ServerOrder = { user: A.username, stks: [stk(b1), stk(b2)], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
-      const signature = signServerOrder(order, A.keys.adminRoot);
-      const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature });
+      const draft: ServerOrder = { user: A.username, stks: [stk(b1), stk(b2)], issuedAt: Date.now(), nonce: randomBytes(32).toString("hex") };
+      // Strict from genesis (B-1): hybrid, with each sibling's PQ key id, or the boxes drop each other.
+      const { order, signature, pqSignature } = await hybridServerOrder(A, draft, [{ fqdn: b1.fqdn, stk: stk(b1) }, { fqdn: b2.fqdn, stk: stk(b2) }]);
+      const r = await postJson(`https://${CONTROL}/api/accounts/${A.username}/server-order`, { order, signature, pqSignature });
       assert(r.status === 200, `server order ${r.status}: ${short(r.text)}`);
       for (const [b, s] of [[b1, s1], [b2, s2]] as const) {
-        const a = await postJson(`https://${b.fqdn}/api/screens/server-order`, { order, signature }, { "x-flagship-session": s });
+        const a = await postJson(`https://${b.fqdn}/api/screens/server-order`, { order, signature, pqSignature }, { "x-flagship-session": s });
         assert(a.status === 200, `${b.serverName} order ${a.status}`);
         await installWhoami(A, b, slug, { enabled: true, default_role: "member" });
         await waitServing(`https://${slug}.${b.fqdn}/`);
