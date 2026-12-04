@@ -9,6 +9,8 @@ export const SWK = new Uint8Array(32).fill(0x11);
 export const CGK = new Uint8Array(32).fill(0x22);
 /** The STK's ML-DSA-65 seed (`identity-mldsa.key`). */
 export const PQ_SEED = new Uint8Array(32).fill(0x33);
+/** The box's X-Wing receive-key seed (`identity-kem.key`, boxKem.ts). */
+export const KEM_SEED = new Uint8Array(32).fill(0x34);
 /** A pairing order as the owner's phone seals it: the one kind of message `unseal` returns. */
 export const PAIRING_ORDER = new TextEncoder().encode(
   JSON.stringify({ request: { type: "add-paired-session", serverId: "home.alice.flagship.services", token: "t", issuedAt: 1 }, signature: "aa" }),
@@ -21,7 +23,7 @@ export function tmp(): { dir: string; sock: string; cleanup: () => void } {
 
 export async function startInProcess(init: Partial<KeydServiceInit> = {}, extra: Partial<ConstructorParameters<typeof KeydServer>[0]> = {}) {
   const t = tmp();
-  const service = new KeydService({ identitySeed: SEED, swk: SWK, cgk: CGK, ...init });
+  const service = new KeydService({ identitySeed: SEED, kemSeed: KEM_SEED, swk: SWK, cgk: CGK, ...init });
   const server = new KeydServer({ socketPath: t.sock, service, auditPath: join(t.dir, "audit.log"), ...extra });
   await server.start();
   return { ...t, service, server, audit: join(t.dir, "audit.log"), stop: async () => (await server.stop(), t.cleanup()) };

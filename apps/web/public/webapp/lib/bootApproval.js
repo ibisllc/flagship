@@ -48,6 +48,7 @@ import { pinnedStk, pinServerKey, sealingStk, noteKeyChanged, forgetFirstContact
 import { classifyFirstContact, grantAppNames, refusalText, KEY_CHANGED } from "./firstContact.js";
 
 import { tr } from "./i18n.js";
+import { fetchVerifiedBoxKem, sealToBox, PURPOSE_CGK_DELIVERY_V2, PURPOSE_SWK_DELIVERY_V2 } from "./boxKem.js";
 
 const TAG_DEVICE_ENDPOINT_CLAIM = "flagship/device-endpoint-claim/v1";
 const TAG_SECRET_REQUEST = "flagship/secret-request/v1";
@@ -709,22 +710,21 @@ export async function depositEntitlement(args, deps = {}) {
  * SWK delivery (secret-free recipe, docs/recipe-delivery-and-remote-install.md).
  * Mirror of @flagship/protocol `buildSwkDelivery` + `swkDeliveryToCarrierHex`.
  *
- * Seal the 32-byte SWK FOR the box's Ed25519 identity pub (via `sealForBoxStk`,
- * the same ed→x25519 seal the pairing/disk-key flows use) and IRK-sign the
- * wrapper binding `(serverDomain, sealed, issuedAt)`:
+ * Seal the 32-byte SWK to the box's X-Wing receive key (lib/boxKem.js, pq-suites.md §23) and IRK-sign
+ * the wrapper binding `(serverDomain, sealed, issuedAt)`:
  *
- *   flagship/swk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+ *   flagship/swk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
  *
  * Returns the carrier hex (UTF-8 JSON {serverDomain, sealed, issuedAt, signature}
  * → hex), byte-identical to the TS so the box parses + verifies + unseals it.
  *
- * @param {{ serverDomain: string, swk: Uint8Array, boxIdentityPub: Uint8Array,
+ * @param {{ serverDomain: string, swk: Uint8Array, boxKemPub: Uint8Array,
  *   issuedAt: number, signWithIrk: Function, umk: Uint8Array }} args
  */
-export async function buildSwkDeliveryCarrier({ serverDomain, swk, boxIdentityPub, issuedAt, signWithIrk, umk }) {
+export async function buildSwkDeliveryCarrier({ serverDomain, swk, boxKemPub, issuedAt, signWithIrk, umk }) {
   if (swk.length !== 32) throw new Error(tr("SWK must be 32 bytes"));
-  if (boxIdentityPub.length !== 32) throw new Error("box identity pubkey must be 32 bytes");
-  const sealed = await sealForBoxStk(swk, boxIdentityPub);
+  // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+  const sealed = sealToBox({ boxKemPub, purpose: PURPOSE_SWK_DELIVERY_V2, serverDomain, plaintext: swk, issuedAt });
   // Field guard: serverDomain must never contain '|' or control chars (mirrors
   // legacyFieldGuard) — true for every real FQDN; assert it defensively.
   if (/[|\u0000-\u001f\u007f]/.test(serverDomain)) {
@@ -732,7 +732,7 @@ export async function buildSwkDeliveryCarrier({ serverDomain, swk, boxIdentityPu
   }
   const sealedHex = bytesToHex(sealed);
   const canonical = te(
-    ["flagship/swk-delivery/v1", serverDomain, sealedHex, issuedAt].join("|"),
+    ["flagship/swk-delivery/v2", serverDomain, sealedHex, issuedAt].join("|"),
   );
   const sig = await signWithIrk(umk, canonical);
   const json = JSON.stringify({
@@ -769,7 +769,7 @@ export async function depositSwk(args, deps = {}) {
   const carrierHex = await buildSwkDeliveryCarrier({
     serverDomain: args.serverDomain,
     swk: hexToBytes(args.swkHex),
-    boxIdentityPub: hexToBytes(stkPubHex),
+    boxKemPub: await fetchVerifiedBoxKem({ comBase, serverDomain: args.serverDomain, stkPubHex, fetch: f }),
     issuedAt: now,
     signWithIrk: sign,
     umk: session.umk,
@@ -813,22 +813,21 @@ export async function depositSwk(args, deps = {}) {
  * Phase 6). The EXACT twin of `buildSwkDeliveryCarrier` — only the tag + payload
  * differ. Mirror of @flagship/protocol `buildCgkDelivery` + `cgkDeliveryToCarrierHex`.
  *
- * Seal the 32-byte CGK FOR the box's Ed25519 identity pub (via `sealForBoxStk`, the
- * same ed→x25519 seal the SWK/pairing flows use) and IRK-sign the wrapper binding
- * `(serverDomain, sealed, issuedAt)`:
+ * Seal the 32-byte CGK to the box's X-Wing receive key (lib/boxKem.js, pq-suites.md §23) and IRK-sign
+ * the wrapper binding `(serverDomain, sealed, issuedAt)`:
  *
- *   flagship/cgk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+ *   flagship/cgk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
  *
  * Returns the carrier hex (UTF-8 JSON {serverDomain, sealed, issuedAt, signature}
  * → hex), byte-identical to the TS so the box parses + verifies + unseals it.
  *
- * @param {{ serverDomain: string, cgk: Uint8Array, boxIdentityPub: Uint8Array,
+ * @param {{ serverDomain: string, cgk: Uint8Array, boxKemPub: Uint8Array,
  *   issuedAt: number, signWithIrk: Function, umk: Uint8Array }} args
  */
-export async function buildCgkDeliveryCarrier({ serverDomain, cgk, boxIdentityPub, issuedAt, signWithIrk, umk }) {
+export async function buildCgkDeliveryCarrier({ serverDomain, cgk, boxKemPub, issuedAt, signWithIrk, umk }) {
   if (cgk.length !== 32) throw new Error(tr("CGK must be 32 bytes"));
-  if (boxIdentityPub.length !== 32) throw new Error("box identity pubkey must be 32 bytes");
-  const sealed = await sealForBoxStk(cgk, boxIdentityPub);
+  // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+  const sealed = sealToBox({ boxKemPub, purpose: PURPOSE_CGK_DELIVERY_V2, serverDomain, plaintext: cgk, issuedAt });
   // Field guard: serverDomain must never contain '|' or control chars (mirrors
   // legacyFieldGuard) — true for every real FQDN; assert it defensively.
   if (/[| -]/.test(serverDomain)) {
@@ -836,7 +835,7 @@ export async function buildCgkDeliveryCarrier({ serverDomain, cgk, boxIdentityPu
   }
   const sealedHex = bytesToHex(sealed);
   const canonical = te(
-    ["flagship/cgk-delivery/v1", serverDomain, sealedHex, issuedAt].join("|"),
+    ["flagship/cgk-delivery/v2", serverDomain, sealedHex, issuedAt].join("|"),
   );
   const sig = await signWithIrk(umk, canonical);
   const json = JSON.stringify({
@@ -875,7 +874,7 @@ export async function depositCgk(args, deps = {}) {
   const carrierHex = await buildCgkDeliveryCarrier({
     serverDomain: args.serverDomain,
     cgk: hexToBytes(args.cgkHex),
-    boxIdentityPub: hexToBytes(stkPubHex),
+    boxKemPub: await fetchVerifiedBoxKem({ comBase, serverDomain: args.serverDomain, stkPubHex, fetch: f }),
     issuedAt: now,
     signWithIrk: sign,
     umk: session.umk,

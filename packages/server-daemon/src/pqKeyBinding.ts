@@ -5,7 +5,7 @@
  * possession of each. `.com` stores it under the registered STK; clients verify it under the
  * STK they pinned and pin the ML-DSA key too.
  */
-import { signPqKeyBinding, verifyPqKeyBinding, type HybridMsgSigner, type VerifiedPqKeyBinding } from "@flagship/protocol";
+import { signBoxKemBinding, signPqKeyBinding, verifyPqKeyBinding, type HybridMsgSigner, type VerifiedPqKeyBinding } from "@flagship/protocol";
 
 export async function ensureStkPqBinding(args: {
   serverDomain: string;
@@ -39,4 +39,35 @@ export async function ensureStkPqBinding(args: {
   const put = await f(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(wire) });
   if (!put.ok) throw new Error(`pq key binding refused: HTTP ${put.status}`);
   return { status: "bound", binding: verifyPqKeyBinding(wire, expect) };
+}
+
+/**
+ * The box's X-Wing receive key (packages/protocol/src/boxKem.ts, pq-suites.md §23), vouched for by
+ * the STK's hybrid key and kept on `.com` (`PUT|GET /api/server/:host/box-kem`): phones seal the
+ * SWK, the CGK and re-keys to it. Sent again when `.com` holds none, another key, or another STK.
+ */
+export async function ensureBoxKemBinding(args: {
+  serverDomain: string;
+  stkPubHex: string;
+  kemPubHex: string;
+  stkHybrid: HybridMsgSigner;
+  controlPlaneBaseUrl: string;
+  now?: () => number;
+  fetch?: typeof fetch;
+}): Promise<"ok" | "bound"> {
+  const f = args.fetch ?? fetch;
+  const domain = args.serverDomain.toLowerCase();
+  const stkPubHex = args.stkPubHex.toLowerCase();
+  const url = `${args.controlPlaneBaseUrl.replace(/\/+$/, "")}/api/server/${encodeURIComponent(domain)}/box-kem`;
+  const res = await f(url, { headers: { accept: "application/json" } });
+  if (res.ok) {
+    const cur = (await res.json().catch(() => null)) as { stkPubHex?: unknown; kemPubHex?: unknown } | null;
+    if (cur && cur.stkPubHex === stkPubHex && cur.kemPubHex === args.kemPubHex) return "ok";
+  } else if (res.status !== 404) {
+    throw new Error(`receive key check failed: HTTP ${res.status}`);
+  }
+  const wire = signBoxKemBinding({ serverDomain: domain, stkPubHex, kemPubHex: args.kemPubHex, issuedAt: (args.now ?? Date.now)() }, (m) => args.stkHybrid(m));
+  const put = await f(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(wire) });
+  if (!put.ok) throw new Error(`receive key refused: HTTP ${put.status}`);
+  return "bound";
 }

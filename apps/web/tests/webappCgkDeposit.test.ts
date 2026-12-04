@@ -5,8 +5,10 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   deriveIRK,
   carrierHexToCgkDelivery,
+  hybridSealKeygen,
   openAndVerifyCgkDelivery,
 } from "@flagship/protocol";
+import { boxKemFixture } from "./helpers/boxKemFixture.js";
 // The browser-shipping modules — importing the SAME files we serve to clients
 // means these tests guard the exact bytes the webapp produces.
 import { _internal } from "../public/webapp/lib/bootApproval.js";
@@ -33,7 +35,7 @@ const buildCgkDeliveryCarrier = (_internal as unknown as {
   buildCgkDeliveryCarrier: (a: {
     serverDomain: string;
     cgk: Uint8Array;
-    boxIdentityPub: Uint8Array;
+    boxKemPub: Uint8Array;
     issuedAt: number;
     signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>;
     umk: Uint8Array;
@@ -64,7 +66,7 @@ describe("webapp CGK-delivery carrier verifies under @flagship/protocol", () => 
     const irkSeed = new Uint8Array(32).fill(0x07);
     const irkPub = ed25519.getPublicKey(irkSeed);
     const boxSeed = new Uint8Array(32).fill(0x09);
-    const boxPub = ed25519.getPublicKey(boxSeed);
+    const boxKemPub = hybridSealKeygen(boxSeed).publicKey;
     const serverDomain = "kitchen.alice.flagship.services";
     const cgk = new Uint8Array(32).map((_, i) => (i * 5 + 1) & 0xff);
     const issuedAt = 1_750_000_000_000;
@@ -75,7 +77,7 @@ describe("webapp CGK-delivery carrier verifies under @flagship/protocol", () => 
     const carrierHex = await buildCgkDeliveryCarrier({
       serverDomain,
       cgk,
-      boxIdentityPub: boxPub,
+      boxKemPub,
       issuedAt,
       signWithIrk,
       umk: new Uint8Array(0),
@@ -88,7 +90,7 @@ describe("webapp CGK-delivery carrier verifies under @flagship/protocol", () => 
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irkPub,
-      boxIdentityPriv: boxSeed,
+      boxKemSeed: boxSeed,
       serverDomain,
     });
     expect(opened).not.toBeNull();
@@ -101,7 +103,7 @@ describe("webapp CGK-delivery carrier verifies under @flagship/protocol", () => 
         delivery: parsed!.delivery,
         signature: parsed!.signature,
         ownerIrkPub: otherPub,
-        boxIdentityPriv: boxSeed,
+        boxKemSeed: boxSeed,
         serverDomain,
       }),
     ).toBeNull();
@@ -125,10 +127,11 @@ describe("webapp depositCgk — deposit body + carrier round-trip", () => {
     const cgkHex = await k.deriveCgkFromSeed(seed);
 
     let captured: { url: string; body: Record<string, unknown> } | null = null;
-    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-      captured = { url, body: JSON.parse(String(init.body)) };
+    const box = boxKemFixture(serverDomain, boxSeed);
+    const fetchMock = vi.fn(box.fetchFor(async (url: string, init?: RequestInit) => {
+      captured = { url, body: JSON.parse(String(init?.body)) };
       return { ok: true, json: async () => ({ ok: true }) } as unknown as Response;
-    });
+    }));
 
     // Sealed only to the key this device pinned (docs/first-contact.md).
     (await import(pathToFileURL(resolve(__dirname, "../public/webapp/lib/serverPins.js")).href)).pinServerKey(serverDomain, toHex(boxPub));
@@ -151,7 +154,7 @@ describe("webapp depositCgk — deposit body + carrier round-trip", () => {
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub,
-      boxIdentityPriv: boxSeed,
+      boxKemSeed: boxSeed,
       serverDomain,
     });
     expect(opened).not.toBeNull();

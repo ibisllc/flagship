@@ -203,6 +203,7 @@ export const NOT_RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: s
   ["server_boot_keys", "server_domain", "the box's binding is signed over the name it was made for; kept there and found through server_renames until the box binds its boot key again under the new name"],
   ["server_boot_key_hybrid", "server_domain", "signed over the old name, like server_boot_keys"],
   ["server_boot_key_pq", "server_domain", "signed over the old name, like server_boot_keys"],
+  ["server_box_kem", "server_domain", "the box's receive key is vouched for over the old name, like server_boot_keys; the box sends it again under the new one"],
   ["direct_access_orders", "server_domain", "owner-signed over the old box name (see the account list)"],
   ["direct_names", "server_domain", "owner-signed over the old box name (see the account list)"],
   ["server_renames", "old_domain", "the name the server had: the alias itself"],

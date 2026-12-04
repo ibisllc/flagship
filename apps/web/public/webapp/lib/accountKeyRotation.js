@@ -18,6 +18,7 @@ import { ed25519, hkdf, sha256, x25519, gcm } from "../vendor/noble-post-quantum
 import { hybridOpen, hybridSeal, hybridSealWithRandomness, parseHybridSealPublicKey, pqKeyId } from "./voiciCore.js";
 import { PqBindingError, verifyCriticalSignature, verifyPqKeyBinding } from "./pqBinding.js";
 import { isAcceptableEd25519PublicKey, verifyEd25519Sync } from "./edKey.js";
+import { sealToBox as sealToBoxKem, PURPOSE_CGK_REKEY_SEAL, PURPOSE_DISK_REKEY_SEAL, PURPOSE_SWK_REKEY_SEAL } from "./boxKem.js";
 
 export const TAG_ACCOUNT_KEY_ROTATION = "flagship/account-key-rotation/v1";
 export const TAG_ACCOUNT_KEY_ROTATION_V2 = "flagship/account-key-rotation/v2";
@@ -486,27 +487,32 @@ export function openSealedToEd25519(blob, edSeed) {
   return openFromEd25519(blob, edSeed);
 }
 
-/** A box's CGK re-key, sealed to its identity and signed by the admin root (seed). */
-export function buildCgkRekey({ serverDomain, toEpoch, cgk, boxIdentityPub, issuedAt, adminRootSeed, randomness }) {
+/** A box's CGK re-key, hybrid-sealed to its receive key (lib/boxKem.js) and signed by the admin root (seed). */
+export function buildCgkRekey({ serverDomain, toEpoch, cgk, boxKemPub, issuedAt, adminRootSeed, randomness = {} }) {
   need(cgk instanceof Uint8Array && cgk.length === 32, "cgk");
-  const rekey = { serverDomain: String(serverDomain).toLowerCase(), toEpoch, sealedHex: hex(sealToBox(cgk, boxIdentityPub, randomness)), issuedAt };
+  const d = String(serverDomain).toLowerCase();
+  const sealed = sealToBoxKem({ boxKemPub, purpose: PURPOSE_CGK_REKEY_SEAL, serverDomain: d, toEpoch, plaintext: cgk, issuedAt, eseed: randomness.eseed });
+  const rekey = { serverDomain: d, toEpoch, sealedHex: hex(sealed), issuedAt };
   return { kind: "cgk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonicalCgkRekey(rekey)) };
 }
 
 /** A box's SWK re-key: the replaced key's commitment, the new one sealed to the box, signed by the admin root. */
-export function buildSwkRekey({ serverDomain, toEpoch, oldSwk, newSwk, boxIdentityPub, issuedAt, adminRootSeed, randomness }) {
+export function buildSwkRekey({ serverDomain, toEpoch, oldSwk, newSwk, boxKemPub, issuedAt, adminRootSeed, randomness = {} }) {
   need(newSwk instanceof Uint8Array && newSwk.length === 32, "swk");
-  const rekey = { serverDomain: String(serverDomain).toLowerCase(), toEpoch, oldSwkCommitHex: swkCommitHex(oldSwk), sealedHex: hex(sealToBox(newSwk, boxIdentityPub, randomness)), issuedAt };
+  const d = String(serverDomain).toLowerCase();
+  const sealed = sealToBoxKem({ boxKemPub, purpose: PURPOSE_SWK_REKEY_SEAL, serverDomain: d, toEpoch, plaintext: newSwk, issuedAt, eseed: randomness.eseed });
+  const rekey = { serverDomain: d, toEpoch, oldSwkCommitHex: swkCommitHex(oldSwk), sealedHex: hex(sealed), issuedAt };
   return { kind: "swk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonicalSwkRekey(rekey)) };
 }
 
 /**
- * The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin
+ * The disk's keyslot change: the passphrase the disk opens with now, hybrid-sealed to the box's receive key, signed by the admin
  * root and confirmed by the new account key (`newIrkSeed`) over the same bytes.
  */
-export function buildDiskRekey({ serverDomain, toEpoch, diskKey, boxIdentityPub, issuedAt, adminRootSeed, newIrkSeed, randomness }) {
+export function buildDiskRekey({ serverDomain, toEpoch, diskKey, boxKemPub, issuedAt, adminRootSeed, newIrkSeed, randomness = {} }) {
   const d = String(serverDomain).toLowerCase();
-  const rekey = { serverDomain: d, toEpoch, sealedHex: hex(sealToBox(diskRekeyKeyPlain(d, toEpoch, diskKey), boxIdentityPub, randomness)), issuedAt };
+  const sealed = sealToBoxKem({ boxKemPub, purpose: PURPOSE_DISK_REKEY_SEAL, serverDomain: d, plaintext: diskRekeyKeyPlain(d, toEpoch, diskKey), issuedAt, eseed: randomness.eseed });
+  const rekey = { serverDomain: d, toEpoch, sealedHex: hex(sealed), issuedAt };
   const canonical = canonicalDiskRekey(rekey);
   return { kind: "disk-rekey", rekey, signatureHex: signEd(adminRootSeed, canonical), confirmHex: signEd(newIrkSeed, canonical) };
 }
@@ -516,7 +522,7 @@ export function parseRekeyCarrier(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw.rekey;
   if (!r || typeof r !== "object" || typeof raw.signatureHex !== "string" || !/^[0-9a-f]{128}$/.test(raw.signatureHex)) return null;
-  if (!isUint(r.toEpoch) || r.toEpoch < 1 || !isUint(r.issuedAt) || typeof r.sealedHex !== "string" || !HEX.test(r.sealedHex) || r.sealedHex.length > 2048) return null;
+  if (!isUint(r.toEpoch) || r.toEpoch < 1 || !isUint(r.issuedAt) || typeof r.sealedHex !== "string" || !HEX.test(r.sealedHex) || r.sealedHex.length > 8192) return null;
   let out;
   if (raw.kind === "cgk-rekey") out = { kind: raw.kind, rekey: { serverDomain: r.serverDomain, toEpoch: r.toEpoch, sealedHex: r.sealedHex, issuedAt: r.issuedAt }, signatureHex: raw.signatureHex };
   else if (raw.kind === "disk-rekey" && typeof raw.confirmHex === "string" && /^[0-9a-f]{128}$/.test(raw.confirmHex)) {

@@ -1300,3 +1300,36 @@ X25519 exchange, so a recorded relay transcript opened once X25519 falls. Now:
 - **Q01.** 27. The admin's authenticity toward the incoming stays the SAS over a classical exchange (now committing to
   the X-Wing key). Is that acceptable for a ceremony whose secrets are sealed PQ, or must the admin also sign the
   hello with its hybrid key?
+
+## 23. The box's receive key (`packages/protocol/src/boxKem.ts`, 0.5 gate B-11)
+
+Before 0.5 the owner's SWK, CGK, their re-keys after an account-key change and the disk passphrase of a keyslot change
+were sealed to the STK's X25519 form, so `.com`'s deposit lanes held material that opens once X25519 falls.
+
+- **Key.** keyd makes an X-Wing seed once, next to the STK and its ML-DSA seed (`identity-kem.key`, OS RNG; TS
+  `packages/keyd`, Rust `flagship-keyd`, both backends read the same file; `reset` makes a new one). `pq.status`
+  answers `kemPublicKey`. Custody label: software, keyd's state on the encrypted root.
+- **Binding.** `flagship/box-kem-binding/v1|<serverDomain>|<stkPubHex>|<kemKeyIdHex>|<issuedAt>`, hybrid-only purpose
+  signed by keyd's `sign.hybrid` (keyd signs it only for its own STK and its own receive key). Wire
+  `{ v: 1, serverDomain, stkPubHex, kemPubHex, issuedAt, signature }`. The daemon sends it after the STK binding
+  (`ensureBoxKemBinding`): `PUT /api/server/:host/box-kem`, stored by `.com` only when it verifies under the stored
+  box-stk binding of the server's current STK (D1 **0181** `server_box_kem`), served publicly by GET while it names that
+  STK. Phones and the webapp fetch both bindings and verify the box-stk binding under the STK they pinned, then the
+  receive key under it (`fetchVerified`; codes `kem-malformed`, `kem-stk`, `kem-signature`); nothing is sealed to a
+  box whose receive key did not verify (the deposit markers stay for the next pass).
+- **Seals.** `flagship/hybrid-seal/v1` to the receive key, sender id 32 zero bytes, context `[utf8(serverDomain)]`
+  plus the decimal epoch for re-keys: purposes `flagship/swk-delivery/v2`, `flagship/cgk-delivery/v2` (first
+  delivery; the IRK signs `flagship/<swk|cgk>-delivery/v2|<domain>|<hex(sealed)>|<issuedAt>`),
+  `flagship/swk-rekey-seal/v1`, `flagship/cgk-rekey-seal/v1` (re-keys; the admin root's `*-rekey/v1` signatures are
+  unchanged, over the new sealed bytes), `flagship/disk-rekey-seal/v1` (the passphrase for a keyslot change; its
+  plaintext names the epoch). keyd opens each only under its own purpose and its own server name, so a seal cannot
+  be replayed as another kind, to another box or (re-keys) for another epoch. The X25519 forms are refused
+  (`provision.*` takes no sealed blob shorter than a hybrid seal; the old `*-delivery/v1` tag no longer verifies).
+- **Not in this step.** The owner's signatures over deliveries are still the IRK's Ed25519 (B-4); the pairing order
+  (`unseal` purpose `pairing-order`) and a granted ACME account key are still sealed to the STK's X25519 form.
+  A box without keyd (developer runs) has no receive key and takes no delivery.
+- **Vectors.** `test-vectors/box-kem/vectors.json` (`tools/box-kem-vectors.ts`: binding, every seal, refusals, an SWK
+  delivery carrier); `test-vectors/server-rekey/vectors.json` now seals to `boxKemPubHex`. Checked by the protocol
+  package, TS keyd, the Rust keyd through the differential test (`packages/keyd/tests/rustBackend.test.ts`), `.com`,
+  the webapp, Swift (`BoxKemVectorTests`, `ServerRekeyVectorTests`) and Kotlin (`BoxKemVectorsTest`,
+  `ServerRekeyVectorsTest`).

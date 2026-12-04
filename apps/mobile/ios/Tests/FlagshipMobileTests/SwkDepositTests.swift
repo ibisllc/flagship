@@ -168,6 +168,7 @@ final class SwkDepositCoordinatorTests: XCTestCase {
     }
 
     private func coordinator(store: PendingSwkDepositStore, mailbox: MockSecretMailboxClient, hasSession: Bool = true) -> SwkDepositCoordinator {
+        try! BoxKemTestFixture(serverDomain: serverDomain, stkSeed: boxSeed).serve(on: mailbox)
         let irk = ownerIrk()
         let swkHex = HexUtil.encode(swk)
         return SwkDepositCoordinator(
@@ -215,16 +216,32 @@ final class SwkDepositCoordinatorTests: XCTestCase {
         XCTAssertTrue(ownerIrk().publicKey.isValidSignature(
             parsed.signature, for: try SwkDelivery.canonicalBytes(delivery)
         ))
-        // Unseal to the exact SWK with the box X25519 priv.
-        let x25519Priv = Curve25519Map.edwardsSeedToMontgomery(boxSeed)
-        let opened = try SecretSeal.openWithX25519(blob: parsed.sealed, recipientX25519Priv: x25519Priv)
-        XCTAssertEqual(HexUtil.encode(opened), HexUtil.encode(swk))
+        // Open to the exact SWK with the box's receive-key seed (keyd does this on a box).
+        let opened = try BoxKem.openAtBox(kemSeed: [UInt8](boxSeed), purpose: BoxKem.purposeSwkDelivery, serverDomain: serverDomain, sealed: [UInt8](parsed.sealed))
+        XCTAssertEqual(HexUtil.encode(Data(opened)), HexUtil.encode(swk))
 
         // Idempotency: marked deposited, and a second pass does NOT re-deposit.
         XCTAssertTrue(store.isDeposited(for: serverDomain))
         await coordinator(store: store, mailbox: mailbox)
             .depositIfNeeded(serverDomain: serverDomain, identityPubKeyHex: boxIdentityPubHex())
         XCTAssertEqual(mailbox.swkDeposits.count, 1, "no double-deposit")
+    }
+
+    func test_noVerifiedReceiveKey_sealsNothing_staysPending() async {
+        let store = freshStore()
+        store.markPending(for: serverDomain)
+        let mailbox = MockSecretMailboxClient()
+        let coord = coordinator(store: store, mailbox: mailbox)
+        // `.com` has no receive key for the box (an older box): nothing is sealed, the marker stays.
+        mailbox.boxKems[serverDomain] = nil
+        await coord.depositIfNeeded(serverDomain: serverDomain, identityPubKeyHex: boxIdentityPubHex())
+        XCTAssertTrue(mailbox.swkDeposits.isEmpty)
+        XCTAssertTrue(store.isPending(for: serverDomain))
+        // A receive key vouched for by another STK is refused the same way.
+        let other = try! BoxKemTestFixture(serverDomain: serverDomain, stkSeed: Data(repeating: 0x0a, count: 32))
+        mailbox.boxKems[serverDomain] = other.kemJson
+        await coord.depositIfNeeded(serverDomain: serverDomain, identityPubKeyHex: boxIdentityPubHex())
+        XCTAssertTrue(mailbox.swkDeposits.isEmpty)
     }
 
     func test_coldSessionDefersDeposit_noPrompt_staysPending() async {
@@ -278,6 +295,7 @@ final class SwkDepositCoordinatorTests: XCTestCase {
         let mailbox = MockSecretMailboxClient()
         let irk = ownerIrk()
         let cgk = Data(repeating: 0x55, count: 32)
+        try BoxKemTestFixture(serverDomain: serverDomain, stkSeed: boxSeed).serve(on: mailbox)
         let coord = SwkDepositCoordinator(
             username: "alice", mailbox: mailbox, store: swkStore, cgkStore: cgkStore,
             hasSessionKey: { true },
@@ -299,9 +317,8 @@ final class SwkDepositCoordinatorTests: XCTestCase {
         XCTAssertTrue(irk.publicKey.isValidSignature(
             parsed.signature, for: try CgkDelivery.canonicalBytes(delivery)
         ))
-        let x25519Priv = Curve25519Map.edwardsSeedToMontgomery(boxSeed)
-        let opened = try SecretSeal.openWithX25519(blob: parsed.sealed, recipientX25519Priv: x25519Priv)
-        XCTAssertEqual(HexUtil.encode(opened), HexUtil.encode(cgk))
+        let opened = try BoxKem.openAtBox(kemSeed: [UInt8](boxSeed), purpose: BoxKem.purposeCgkDelivery, serverDomain: serverDomain, sealed: [UInt8](parsed.sealed))
+        XCTAssertEqual(HexUtil.encode(Data(opened)), HexUtil.encode(cgk))
 
         // Idempotency: marked deposited, second pass does not re-deposit.
         XCTAssertTrue(cgkStore.isDeposited(for: serverDomain))
@@ -362,6 +379,7 @@ final class SwkDepositMigrationContractTests: XCTestCase {
         resolution: MigrationSwkResolution,
         derived: DerivedBox
     ) -> SwkDepositCoordinator {
+        for d in [provisionalDomain, migratingDomain] { try! BoxKemTestFixture(serverDomain: d, stkSeed: boxSeed).serve(on: mailbox) }
         let irk = ownerIrk()
         return SwkDepositCoordinator(
             username: "alice",
@@ -428,6 +446,7 @@ final class SwkDepositMigrationContractTests: XCTestCase {
         let cgkStore = freshCgkStore()
         cgkStore.markPending(for: provisionalDomain)
         let mailbox = MockSecretMailboxClient()
+        try BoxKemTestFixture(serverDomain: provisionalDomain, stkSeed: boxSeed).serve(on: mailbox)
         let irk = ownerIrk()
         let coord = SwkDepositCoordinator(
             username: "alice", mailbox: mailbox, store: store, cgkStore: cgkStore,
@@ -570,6 +589,7 @@ final class SwkDepositPinTests: XCTestCase {
     private let box = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x09, count: 32))
 
     private func coordinator(_ mailbox: MockSecretMailboxClient, pins: ServerKeyPins) -> SwkDepositCoordinator {
+        try! BoxKemTestFixture(serverDomain: domain, stkSeed: Data(repeating: 0x09, count: 32)).serve(on: mailbox)
         let suite = "flagship.swkPin.tests.\(UUID().uuidString)"
         let store = PendingSwkDepositStore(defaults: UserDefaults(suiteName: suite)!)
         store.markPending(for: domain)

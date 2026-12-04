@@ -3,8 +3,8 @@
  *
  * A removed device that held the old UMK can still compute every key derived from it. The keys a
  * server holds that come from the UMK are the account's gossip key (CGK) and the server's own
- * workload key (SWK); each is replaced by the same derivation under the new UMK, sealed to the box
- * identity and signed by the admin root (`flagship/cgk-rekey/v1`, `flagship/swk-rekey/v1`,
+ * workload key (SWK); each is replaced by the same derivation under the new UMK, hybrid-sealed to the
+ * box's receive key (boxKem.ts, pq-suites.md §23) and signed by the admin root (`flagship/cgk-rekey/v1`, `flagship/swk-rekey/v1`,
  * accountKeyRotation.ts). An SWK re-key names the key it replaces by a commitment, so a box applies
  * it only on top of the key it holds:
  *
@@ -20,7 +20,8 @@
  *
  * The disk's keyslot (`flagship/disk-rekey/v1`, kind `disk-rekey`): a removed device may have kept the
  * disk passphrase, so the box puts a fresh one in a new keyslot and kills the old one. The admin device
- * sends the passphrase the disk opens with now (from `.com`'s copy), sealed to the box as
+ * sends the passphrase the disk opens with now (from `.com`'s copy), hybrid-sealed to the box's receive key
+ * (purpose flagship/disk-rekey-seal/v1, context [serverDomain]) as
  *
  *   UTF-8 "flagship/disk-rekey-key/v1|<serverDomain>|<toEpoch>|<diskKeyHex>"
  *
@@ -31,7 +32,7 @@
 import { sha256 } from "@noble/hashes/sha256";
 import { resolveMsgSigner, type MsgSigner } from "./canonicalBase.js";
 import { canonicalCgkRekey, canonicalDiskRekey, canonicalSwkRekey, type CgkRekey, type DiskRekey, type SwkRekey } from "./accountKeyRotation.js";
-import { sealForEd25519Recipient } from "./encryption.js";
+import { PURPOSE_CGK_REKEY_SEAL, PURPOSE_DISK_REKEY_SEAL, PURPOSE_SWK_REKEY_SEAL, sealToBox } from "./boxKem.js";
 import type { Bytes } from "./types.js";
 
 export const TAG_SWK_COMMIT = "flagship/swk-commit/v1";
@@ -93,28 +94,32 @@ export function parseDiskRekeyKeyPlain(plain: Bytes, serverDomain: string, toEpo
 }
 
 /** Phone side: the disk re-key for one box: the passphrase it opens with now, sealed to it; admin root and new IRK sign. */
-export function buildDiskRekey(args: { serverDomain: string; toEpoch: number; diskKey: Bytes; boxIdentityPub: Bytes; issuedAt: number; adminRoot: MsgSigner; newIrk: MsgSigner }): RekeyCarrier {
+export function buildDiskRekey(args: { serverDomain: string; toEpoch: number; diskKey: Bytes; boxKemPub: Bytes; issuedAt: number; adminRoot: MsgSigner; newIrk: MsgSigner }): RekeyCarrier {
   const serverDomain = args.serverDomain.toLowerCase();
-  const rekey: DiskRekey = { serverDomain, toEpoch: args.toEpoch, sealedHex: toHex(sealForEd25519Recipient(diskRekeyKeyPlain(serverDomain, args.toEpoch, args.diskKey), args.boxIdentityPub)), issuedAt: args.issuedAt };
+  const sealed = sealToBox({ boxKemPub: args.boxKemPub, purpose: PURPOSE_DISK_REKEY_SEAL, serverDomain, plaintext: diskRekeyKeyPlain(serverDomain, args.toEpoch, args.diskKey), issuedAt: args.issuedAt });
+  const rekey: DiskRekey = { serverDomain, toEpoch: args.toEpoch, sealedHex: toHex(sealed), issuedAt: args.issuedAt };
   const canonical = canonicalDiskRekey(rekey);
   return { kind: "disk-rekey", rekey, signatureHex: toHex(resolveMsgSigner(args.adminRoot)(canonical)), confirmHex: toHex(resolveMsgSigner(args.newIrk)(canonical)) };
 }
 
-/** Phone side: the CGK re-key for one box, sealed to its identity and signed by the admin root. */
-export function buildCgkRekey(args: { serverDomain: string; toEpoch: number; cgk: Bytes; boxIdentityPub: Bytes; issuedAt: number; adminRoot: MsgSigner }): RekeyCarrier {
+/** Phone side: the CGK re-key for one box, sealed to its receive key and signed by the admin root. */
+export function buildCgkRekey(args: { serverDomain: string; toEpoch: number; cgk: Bytes; boxKemPub: Bytes; issuedAt: number; adminRoot: MsgSigner }): RekeyCarrier {
   if (args.cgk.length !== 32) throw new Error("CGK must be 32 bytes");
-  const rekey: CgkRekey = { serverDomain: args.serverDomain.toLowerCase(), toEpoch: args.toEpoch, sealedHex: toHex(sealForEd25519Recipient(args.cgk, args.boxIdentityPub)), issuedAt: args.issuedAt };
+  const serverDomain = args.serverDomain.toLowerCase();
+  const sealed = sealToBox({ boxKemPub: args.boxKemPub, purpose: PURPOSE_CGK_REKEY_SEAL, serverDomain, toEpoch: args.toEpoch, plaintext: args.cgk, issuedAt: args.issuedAt });
+  const rekey: CgkRekey = { serverDomain, toEpoch: args.toEpoch, sealedHex: toHex(sealed), issuedAt: args.issuedAt };
   return { kind: "cgk-rekey", rekey, signatureHex: toHex(resolveMsgSigner(args.adminRoot)(canonicalCgkRekey(rekey))) };
 }
 
 /** Phone side: the SWK re-key for one box (the old key's commitment, the new key sealed to the box). */
-export function buildSwkRekey(args: { serverDomain: string; toEpoch: number; oldSwk: Bytes; newSwk: Bytes; boxIdentityPub: Bytes; issuedAt: number; adminRoot: MsgSigner }): RekeyCarrier {
+export function buildSwkRekey(args: { serverDomain: string; toEpoch: number; oldSwk: Bytes; newSwk: Bytes; boxKemPub: Bytes; issuedAt: number; adminRoot: MsgSigner }): RekeyCarrier {
   if (args.newSwk.length !== 32) throw new Error("SWK must be 32 bytes");
+  const serverDomain = args.serverDomain.toLowerCase();
   const rekey: SwkRekey = {
-    serverDomain: args.serverDomain.toLowerCase(),
+    serverDomain,
     toEpoch: args.toEpoch,
     oldSwkCommitHex: swkCommitHex(args.oldSwk),
-    sealedHex: toHex(sealForEd25519Recipient(args.newSwk, args.boxIdentityPub)),
+    sealedHex: toHex(sealToBox({ boxKemPub: args.boxKemPub, purpose: PURPOSE_SWK_REKEY_SEAL, serverDomain, toEpoch: args.toEpoch, plaintext: args.newSwk, issuedAt: args.issuedAt })),
     issuedAt: args.issuedAt,
   };
   return { kind: "swk-rekey", rekey, signatureHex: toHex(resolveMsgSigner(args.adminRoot)(canonicalSwkRekey(rekey))) };
@@ -134,7 +139,7 @@ export function parseRekeyCarrier(raw: unknown): RekeyCarrier | null {
   const serverDomain = typeof r.serverDomain === "string" ? r.serverDomain : null;
   const toEpoch = num(r.toEpoch);
   const issuedAt = num(r.issuedAt);
-  const sealedHex = typeof r.sealedHex === "string" && HEX.test(r.sealedHex) && r.sealedHex.length <= 2048 ? r.sealedHex : null;
+  const sealedHex = typeof r.sealedHex === "string" && HEX.test(r.sealedHex) && r.sealedHex.length <= 8192 ? r.sealedHex : null;
   if (!serverDomain || toEpoch === null || toEpoch < 1 || issuedAt === null || !sealedHex) return null;
   let pqSignature: RekeyPqSignature | undefined;
   if (o.pqSignature !== undefined && o.pqSignature !== null) {

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { deriveBackupManifestKey, deriveServiceSecret, ed, hybridSigKeygen, hybridVerify, openSealedFromEd25519Recipient, sealForEd25519Recipient, sealLlmPayload } from "@flagship/protocol";
+import { boxKemKeyIdHex, deriveBackupManifestKey, deriveServiceSecret, ed, hybridSealKeygen, hybridSigKeygen, hybridVerify, openSealedFromEd25519Recipient, sealForEd25519Recipient, sealLlmPayload, sealToBox, type BoxSealPurpose } from "@flagship/protocol";
 import { BOX_SIGN_PURPOSES, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydError, MAX_FRAME_BYTES, RateLimiter, checkSign, encodeFrame } from "../src/index.js";
 const unhex = (v: unknown) => Uint8Array.from(Buffer.from(String(v), "hex"));
-import { CGK, PAIRING_ORDER, PQ_SEED, SEED, SWK, startInProcess } from "./helpers.js";
+import { CGK, KEM_SEED, PAIRING_ORDER, PQ_SEED, SEED, SWK, startInProcess } from "./helpers.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -47,9 +47,13 @@ const OWNER_SEED = new Uint8Array(32).fill(0x42);
 const OTHER_SEED = new Uint8Array(32).fill(0x43);
 const OWNER_PUB = ed.getPublicKey(OWNER_SEED);
 const OWNER_FQDN = "home.alice.flagship.services";
+const KEM_PUB = hybridSealKeygen(KEM_SEED).publicKey;
+/** A hybrid seal to the box's receive key (boxKem.ts), as a phone makes one. */
+const toBox = (pt: Uint8Array, purpose: BoxSealPurpose, domain = OWNER_FQDN, kemPub = KEM_PUB) =>
+  sealToBox({ boxKemPub: kemPub, purpose, serverDomain: domain, plaintext: pt, issuedAt: 1 });
 /** An owner-signed SWK/CGK delivery as the daemon hands it to keyd (swkDelivery.ts / cgkDelivery.ts). */
 function delivery(which: "swk" | "cgk", sealed: Uint8Array, signer = OWNER_SEED, domain = OWNER_FQDN, issuedAt = 1_760_000_000_000) {
-  const msg = enc(`flagship/${which}-delivery/v1|${domain}|${hex(sealed)}|${issuedAt}`);
+  const msg = enc(`flagship/${which}-delivery/v2|${domain}|${hex(sealed)}|${issuedAt}`);
   return { sealed: hex(sealed), serverDomain: domain, issuedAt, signature: hex(ed.sign(msg, signer)) };
 }
 
@@ -59,7 +63,7 @@ it("without a pinned owner key or a ceremony, nothing fills an empty slot", asyn
     const c = new KeydClient({ socketPath: k.sock, component: "test" });
     await c.connect();
     await expect(c.call("provision.swk", { key: hex(SWK), ceremony: hex(new Uint8Array(32)) })).rejects.toMatchObject({ code: "forbidden" });
-    await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB)))).rejects.toMatchObject({ code: "forbidden", message: "no owner key is pinned for this box" });
+    await expect(c.call("provision.cgk", delivery("cgk", toBox(CGK, "flagship/cgk-delivery/v2")))).rejects.toMatchObject({ code: "forbidden", message: "no owner key is pinned for this box" });
     expect((await c.call("status")).hasSwk).toBe(false);
     c.close();
   } finally {
@@ -167,7 +171,7 @@ describe("the server", () => {
   });
 
   it("opens a blob sealed to the box and fails closed on a different one", async () => {
-    const k = await startInProcess();
+    const k = await startInProcess({ owner: { irkPubHex: hex(OWNER_PUB), serverFqdn: OWNER_FQDN } });
     try {
       const c = new KeydClient({ socketPath: k.sock, component: "test" });
       await c.connect();
@@ -182,12 +186,16 @@ describe("the server", () => {
       await expect(c.call("unseal", { blob: hex(blob) })).rejects.toMatchObject({ code: "bad-request" });
       await expect(c.call("unseal", { blob: hex(blob), purpose: "swk" })).rejects.toMatchObject({ code: "forbidden" });
       expect(openSealedFromEd25519Recipient(blob, SEED)).toEqual(PAIRING_ORDER);
-      // A disk re-key's passphrase comes out under its own purpose only, and only in its fixed shape.
+      // A disk re-key's passphrase comes out under its own purpose only, hybrid-sealed to the receive key for this box
+      // (pq-suites.md §23), and only in its fixed shape. The X25519 form is refused.
       const disk = enc(`flagship/disk-rekey-key/v1|home.alice.flagship.services|2|${"ab".repeat(64)}`);
-      expect(unhex((await c.call("unseal", { blob: hex(sealForEd25519Recipient(disk, PUB)), purpose: "disk-rekey-key" })).plain)).toEqual(disk);
-      await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(disk, PUB)), purpose: "pairing-order" })).rejects.toMatchObject({ code: "forbidden" });
+      const DISK = "flagship/disk-rekey-seal/v1" as const;
+      expect(unhex((await c.call("unseal", { blob: hex(toBox(disk, DISK)), purpose: "disk-rekey-key" })).plain)).toEqual(disk);
+      await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(disk, PUB)), purpose: "disk-rekey-key" })).rejects.toMatchObject({ code: "failed" });
+      await expect(c.call("unseal", { blob: hex(toBox(disk, DISK, "home.mallory.flagship.services")), purpose: "disk-rekey-key" })).rejects.toMatchObject({ code: "failed" });
+      await expect(c.call("unseal", { blob: hex(toBox(disk, DISK)), purpose: "pairing-order" })).rejects.toMatchObject({ code: "failed" });
       for (const pt of [PAIRING_ORDER, SWK, enc(`flagship/disk-rekey-key/v1|home.alice.flagship.services|2|${"ab".repeat(8)}`), enc(`flagship/disk-rekey-key/v1|Home|2|${"ab".repeat(64)}`)]) {
-        await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(pt, PUB)), purpose: "disk-rekey-key" })).rejects.toMatchObject({ code: "forbidden" });
+        await expect(c.call("unseal", { blob: hex(toBox(pt, DISK)), purpose: "disk-rekey-key" })).rejects.toMatchObject({ code: "forbidden" });
       }
       c.close();
     } finally {
@@ -304,19 +312,23 @@ describe("the server", () => {
       await expect(c.call("provision.swk", { key: "00", ceremony: hex(TOKEN) })).rejects.toMatchObject({ code: "bad-request" });
       expect(saved).toEqual(["swk"]);
       // The owner's sealed delivery: signed under the pinned owner key for this box, opened by keyd.
-      const good = delivery("cgk", sealForEd25519Recipient(CGK, PUB));
+      const CGKD = "flagship/cgk-delivery/v2" as const;
+      const good = delivery("cgk", toBox(CGK, CGKD));
       await expect(c.call("provision.cgk", { sealed: good.sealed })).rejects.toMatchObject({ code: "bad-request" });
-      await expect(c.call("provision.cgk", { ...good, signature: delivery("cgk", sealForEd25519Recipient(CGK, PUB), OTHER_SEED).signature })).rejects.toMatchObject({ code: "forbidden", message: "the owner did not sign this delivery for this box" });
-      await expect(c.call("provision.cgk", delivery("swk", sealForEd25519Recipient(CGK, PUB)))).rejects.toMatchObject({ code: "forbidden" });
-      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB), OWNER_SEED, "home.mallory.flagship.services"))).rejects.toMatchObject({ code: "forbidden" });
+      await expect(c.call("provision.cgk", { ...good, signature: delivery("cgk", toBox(CGK, CGKD), OTHER_SEED).signature })).rejects.toMatchObject({ code: "forbidden", message: "the owner did not sign this delivery for this box" });
+      await expect(c.call("provision.cgk", delivery("swk", toBox(CGK, CGKD)))).rejects.toMatchObject({ code: "forbidden" });
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(CGK, CGKD), OWNER_SEED, "home.mallory.flagship.services"))).rejects.toMatchObject({ code: "forbidden" });
       await expect(c.call("provision.cgk", { ...good, issuedAt: -1 })).rejects.toMatchObject({ code: "bad-request" });
-      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(enc("short"), PUB)))).rejects.toMatchObject({ code: "failed" });
-      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, ed.getPublicKey(new Uint8Array(32).fill(9)))))).rejects.toMatchObject({ code: "failed" });
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(enc("short"), CGKD)))).rejects.toMatchObject({ code: "failed" });
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(CGK, CGKD, OWNER_FQDN, hybridSealKeygen(new Uint8Array(32).fill(9)).publicKey)))).rejects.toMatchObject({ code: "failed" });
+      // An SWK seal handed in as the CGK, and the X25519 (v1) form, are refused.
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(CGK, "flagship/swk-delivery/v2")))).rejects.toMatchObject({ code: "failed" });
+      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB)))).rejects.toMatchObject({ code: "bad-request" });
       await expect(c.call("provision.cgk", { key: hex(CGK), ...good })).rejects.toMatchObject({ code: "bad-request" });
       await expect(c.call("provision.cgk", {})).rejects.toMatchObject({ code: "bad-request" });
       expect(await c.call("provision.cgk", good)).toEqual({ stored: true });
       expect(await c.call("provision.cgk", good)).toEqual({ stored: false, already: true });
-      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(SWK, PUB)))).rejects.toMatchObject({ code: "forbidden", message: "cgk is already provisioned" });
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(SWK, CGKD)))).rejects.toMatchObject({ code: "forbidden", message: "cgk is already provisioned" });
       await expect(c.call("unseal", { blob: hex(sealForEd25519Recipient(CGK, PUB)), purpose: "pairing-order" })).rejects.toMatchObject({ code: "forbidden" });
       expect(saved).toEqual(["swk", "cgk"]);
       now += 1;
@@ -397,7 +409,14 @@ describe("hybrid signing (architecture v2)", () => {
     try {
       const c = new KeydClient({ socketPath: k.sock, component: "t" });
       await c.connect();
-      expect(await c.call("pq.status")).toEqual({ publicKey: pub, mldsaPublicKey: ml });
+      expect(await c.call("pq.status")).toEqual({ publicKey: pub, mldsaPublicKey: ml, kemPublicKey: hex(KEM_PUB) });
+      // The STK vouches for its own receive key with both keys (boxKem.ts), and for no other.
+      const kemMsg = enc(`flagship/box-kem-binding/v1|home.alice.flagship.services|${pub}|${boxKemKeyIdHex(KEM_PUB)}|1`);
+      const kemSig = Uint8Array.from(Buffer.from(String((await c.call("sign.hybrid", { msg: hex(kemMsg) })).sig), "hex"));
+      expect(() => hybridVerify(pk, "flagship/box-kem-binding/v1", kemMsg, kemSig)).not.toThrow();
+      const otherKem = boxKemKeyIdHex(hybridSealKeygen(new Uint8Array(32).fill(9)).publicKey);
+      await expect(c.call("sign.hybrid", { msg: hex(enc(`flagship/box-kem-binding/v1|home.alice.flagship.services|${pub}|${otherKem}|1`)) })).rejects.toMatchObject({ code: "forbidden" });
+      await expect(c.call("sign", { msg: hex(kemMsg) })).rejects.toMatchObject({ code: "forbidden" });
       const msg = enc("flagship/daemon-status/v1|a|b");
       const sig = Uint8Array.from(Buffer.from(String((await c.call("sign.hybrid", { msg: hex(msg) })).sig), "hex"));
       expect(() => hybridVerify(pk, "flagship/daemon-status/v1", msg, sig)).not.toThrow();

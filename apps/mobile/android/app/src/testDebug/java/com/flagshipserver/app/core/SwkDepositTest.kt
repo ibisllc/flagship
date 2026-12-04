@@ -85,8 +85,9 @@ class SwkDepositTest {
         hasSession: Boolean = true,
         /** The key this phone pinned for the server (docs/first-contact.md); null = not blessed yet. */
         pinned: String? = boxPubHex,
-    ) =
-        SwkDepositCoordinator(
+    ): SwkDepositCoordinator {
+        BoxKemTestFixture(serverDomain, boxSeed).serve(mailbox)
+        return SwkDepositCoordinator(
             username = "alice",
             mailbox = mailbox,
             store = store,
@@ -101,6 +102,24 @@ class SwkDepositTest {
             hasSessionKey = { hasSession },
             pinnedStk = { d -> if (d == serverDomain) pinned?.let(HexUtil::decode) else null },
         )
+    }
+
+    @Test
+    fun noVerifiedReceiveKeySealsNothingStaysPending() = runBlocking {
+        val store = freshStore()
+        store.markPending(serverDomain)
+        val mailbox = MockSecretMailboxClient()
+        val c = coordinator(store, mailbox)
+        // `.com` has no receive key for the box (an older box): nothing is sealed, the marker stays.
+        mailbox.boxKems = emptyMap()
+        c.depositIfNeeded(serverDomain, boxPubHex)
+        assertTrue(mailbox.swkDeposits.isEmpty())
+        assertTrue(store.isPending(serverDomain))
+        // A receive key vouched for by another STK is refused the same way.
+        mailbox.boxKems = mapOf(serverDomain to BoxKemTestFixture(serverDomain, ByteArray(32) { 10 }).kem)
+        c.depositIfNeeded(serverDomain, boxPubHex)
+        assertTrue(mailbox.swkDeposits.isEmpty())
+    }
 
     @Test
     fun nothingIsSealedBeforeThePinOrToAKeyOtherThanThePin() = runBlocking {
@@ -163,7 +182,7 @@ class SwkDepositTest {
         val issuedAt = obj["issuedAt"]!!.jsonPrimitive.content.toLong()
         val delivery = SwkDelivery.Delivery(serverDomain, sealed, issuedAt)
         Ed25519Verify(irkKp.publicKey).verify(sig, SwkDelivery.canonicalBytes(delivery))
-        val opened = SecretSeal.openWithEd25519Seed(sealed, boxSeed)
+        val opened = com.flagshipserver.app.core.pq.BoxKem.openAtBox(boxSeed, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_SWK_DELIVERY, serverDomain, null, sealed)
         assertEquals(HexUtil.encode(swk), HexUtil.encode(opened))
 
         // Idempotent: marked deposited, second pass does not re-deposit.

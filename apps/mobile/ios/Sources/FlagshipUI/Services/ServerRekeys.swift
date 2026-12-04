@@ -30,20 +30,27 @@ public enum ServerRekeys {
     /// Set by the shell (AccountKeyRotationBar); nil on a mock run.
     nonisolated(unsafe) public static var deps: Deps?
 
-    struct Target { let serverDomain: String; let boxPub: [UInt8] }
+    struct Target { let serverDomain: String; let boxPub: [UInt8]; let boxKemPub: [UInt8]? }
 
     private static let outboxKey = "flagship.serverRekeys.v1"
     private static let resealKey = "flagship.diskKeyReseal.v1"
 
-    /// The live servers with a key this device pinned (nothing is sealed to an unpinned key).
+    /// The live servers with a key this device pinned (nothing is sealed to an unpinned key), with the receive key
+    /// verified under it when `.com` has one (pq-suites.md §23). Re-keys go only to a server with a receive key; one
+    /// without keeps reporting them due (`resendDue`).
     static func targets(username: String) async -> [Target] {
-        guard let pods = try? await deps?.mailbox.fetchPods(username: username.lowercased()).pods else { return [] }
+        guard let mailbox = deps?.mailbox, let pods = try? await mailbox.fetchPods(username: username.lowercased()).pods else { return [] }
         let pins = ServerKeyPins()
-        return pods.filter { $0.revokedAt == nil }.compactMap { p in
+        var out: [Target] = []
+        for p in pods where p.revokedAt == nil {
             let d = p.serverDomain.lowercased()
-            guard let pin = pins.pinnedStk(d), pin.count == 32 else { return nil }
-            return Target(serverDomain: d, boxPub: Array(pin))
+            guard let pin = pins.pinnedStk(d), pin.count == 32 else { continue }
+            let kem = try? await BoxKem.fetchVerified(serverDomain: d, stkPub: pin,
+                                                      fetchBinding: { try await mailbox.fetchBoxPqKeyBinding(serverDomain: d) },
+                                                      fetchKem: { try await mailbox.fetchBoxKem(serverDomain: d) })
+            out.append(Target(serverDomain: d, boxPub: Array(pin), boxKemPub: kem))
         }
+        return out
     }
 
     /// The re-keys per server for the hop to `toEpoch`; `adminRoot` is the root the servers pin after it. `families`
@@ -57,22 +64,23 @@ public enum ServerRekeys {
         let sign: AccountKeyRotation.Signer = { Array(try adminRoot.signature(for: Data($0))) }
         var out: [[String: Any]] = []
         for t in targets {
+            guard let boxKemPub = t.boxKemPub else { continue }
             let want = families?[t.serverDomain] ?? ["cgk", "swk", "disk"]
             if want.contains("cgk") {
                 out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.cgkRekeyCarrier(
-                    serverDomain: t.serverDomain, toEpoch: toEpoch, cgk: Array(cgk), boxIdentityPub: t.boxPub, issuedAt: issuedAt,
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, cgk: Array(cgk), boxKemPub: boxKemPub, issuedAt: issuedAt,
                     adminRoot: sign, hybrid: hybrid)])
             }
             if want.contains("swk"), let oldUmk,
                let oldSwk = ServerKeys.deriveSwk(umkSeed: Data(oldUmk), serverId: t.serverDomain),
                let newSwk = ServerKeys.deriveSwk(umkSeed: Data(newUmk), serverId: t.serverDomain) {
                 out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.swkRekeyCarrier(
-                    serverDomain: t.serverDomain, toEpoch: toEpoch, oldSwk: Array(oldSwk), newSwk: Array(newSwk), boxIdentityPub: t.boxPub,
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, oldSwk: Array(oldSwk), newSwk: Array(newSwk), boxKemPub: boxKemPub,
                     issuedAt: issuedAt, adminRoot: sign, hybrid: hybrid)])
             }
             if want.contains("disk"), let diskKey = diskKeys[t.serverDomain], let newIrk {
                 out.append(["serverDomain": t.serverDomain, "carrier": try AccountKeyRotation.diskRekeyCarrier(
-                    serverDomain: t.serverDomain, toEpoch: toEpoch, diskKey: diskKey, boxIdentityPub: t.boxPub, issuedAt: issuedAt,
+                    serverDomain: t.serverDomain, toEpoch: toEpoch, diskKey: diskKey, boxKemPub: boxKemPub, issuedAt: issuedAt,
                     adminRoot: sign, newIrk: { Array(try newIrk.signature(for: Data($0))) }, hybrid: hybrid)])
             }
         }

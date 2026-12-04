@@ -71,6 +71,13 @@ const ORG_BOX_PURPOSES = new Set(["flagship/org-box-kem/v1", "flagship/org-box-l
 const APP_SYNC_BOX_PURPOSES = new Set(["flagship/app-sync-hello/v1", "flagship/app-sync-crown-request/v1"]);
 
 /**
+ * The box's receive key (packages/protocol/src/boxKem.ts): signBoxKemBinding takes keyd's sign.hybrid as a callback
+ * (packages/server-daemon/src/pqKeyBinding.ts ensureBoxKemBinding), which this scan cannot follow;
+ * packages/keyd/tests/keyd.test.ts signs one through keyd's policy and refuses another key's.
+ */
+const RECEIVE_KEY_BOX_PURPOSES = new Set(["flagship/box-kem-binding/v1"]);
+
+/**
  * Canonical bytes the box only hashes into a message it signs under another tag, never signs on their own: the
  * punch offer's SHA-256 is the last field of the app-copy fetch envelope (appCopy/wire.ts), so keyd sees
  * flagship/app-copy-fetch/v1. The scan follows the digest helper into the offer's builder and reads its tag.
@@ -110,7 +117,7 @@ describe("box signing purposes", () => {
   });
 
   it("lists nothing the box does not sign", () => {
-    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t));
+    const idle = [...BOX_SIGN_PURPOSES].filter((t) => !signed.has(t) && !UNWIRED_BOX_PURPOSES.has(t) && !SESSION_BOX_PURPOSES.has(t) && !RESCUE_BOX_PURPOSES.has(t) && !ISSUANCE_BOX_PURPOSES.has(t) && !MESH_BOX_PURPOSES.has(t) && !HEALTH_BOX_PURPOSES.has(t) && !ORG_BOX_PURPOSES.has(t) && !APP_SYNC_BOX_PURPOSES.has(t) && !RECEIVE_KEY_BOX_PURPOSES.has(t));
     expect(idle).toEqual([]);
     for (const t of NOT_BOX_PURPOSES) expect(BOX_SIGN_PURPOSES.has(t), t).toBe(false);
   });

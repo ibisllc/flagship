@@ -6,6 +6,8 @@ import { Worker } from "node:worker_threads";
 /** keyd in a worker thread so a synchronous client on this thread can block while it answers. */
 export async function startKeydWorker(keys: {
   seed: Uint8Array;
+  /** The box's X-Wing receive-key seed (boxKem.ts); default: the identity seed's bytes (tests only). */
+  kemSeed?: Uint8Array;
   swk?: Uint8Array;
   cgk?: Uint8Array;
   owner?: { irkPubHex: string; serverFqdn: string };
@@ -22,6 +24,7 @@ export async function startKeydWorker(keys: {
       const k = await import(workerData.dist);
       const service = new k.KeydService({
         identitySeed: Uint8Array.from(workerData.seed),
+        kemSeed: Uint8Array.from(workerData.kemSeed),
         swk: workerData.swk ? Uint8Array.from(workerData.swk) : undefined,
         cgk: workerData.cgk ? Uint8Array.from(workerData.cgk) : undefined,
         owner: workerData.owner,
@@ -34,7 +37,7 @@ export async function startKeydWorker(keys: {
     })();`;
   const worker = new Worker(code, {
     eval: true,
-    workerData: { dist, sock, seed: [...keys.seed], swk: keys.swk ? [...keys.swk] : null, cgk: keys.cgk ? [...keys.cgk] : null, owner: keys.owner ?? null, dir, caKeys: keys.caKeys !== undefined },
+    workerData: { dist, sock, seed: [...keys.seed], kemSeed: [...(keys.kemSeed ?? keys.seed)], swk: keys.swk ? [...keys.swk] : null, cgk: keys.cgk ? [...keys.cgk] : null, owner: keys.owner ?? null, dir, caKeys: keys.caKeys !== undefined },
   });
   await new Promise<void>((resolve, reject) => {
     worker.once("message", () => resolve());

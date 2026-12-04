@@ -105,8 +105,20 @@ class SwkDepositCoordinator(
         try {
             val (irk, irkPubHex, swkHex) =
                 deriveIrkAndSwk(swkServerId, FSStrings.get(R.string.authorize_to_run_apps, serverDomain))
+            // The SWK and the CGK go only to the box's receive key, verified under its STK binding (pq-suites.md §23).
+            // Without it (an older box, `.com` lacking it) nothing is sealed and the markers stay for the next pass.
+            val boxKemPub: ByteArray? = if (swkOwed || cgkOwed) {
+                runCatching {
+                    com.flagshipserver.app.core.pq.BoxKem.fetchVerified(
+                        serverDomain, HexUtil.encode(boxIdentityPub),
+                        mailbox.fetchPqKeyBinding(serverDomain), mailbox.fetchBoxKem(serverDomain),
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
 
-            if (swkOwed) {
+            if (swkOwed && boxKemPub != null) {
                 val swk = HexUtil.decode(swkHex)
                 if (swk != null && swk.size == 32) {
                     val body = SwkDelivery.buildDeposit(
@@ -114,6 +126,7 @@ class SwkDepositCoordinator(
                         serverDomain = serverDomain,
                         swk = swk,
                         boxIdentityPub = boxIdentityPub,
+                        boxKemPub = boxKemPub,
                         irk = irk,
                         irkPubHex = irkPubHex,
                     )
@@ -140,7 +153,7 @@ class SwkDepositCoordinator(
             // biometric (the IRK is already in hand). The CGK is per-CLOUD (no
             // serverId), sealed to THIS box's registered identity. Best-effort:
             // a box without a CGK just doesn't gossip yet (never bricked).
-            if (cgkOwed) {
+            if (cgkOwed && boxKemPub != null) {
                 val cgkHex = deriveCgkHex()
                 val cgk = HexUtil.decode(cgkHex)
                 if (cgk != null && cgk.size == 32) {
@@ -149,6 +162,7 @@ class SwkDepositCoordinator(
                         serverDomain = serverDomain,
                         cgk = cgk,
                         boxIdentityPub = boxIdentityPub,
+                        boxKemPub = boxKemPub,
                         irk = irk,
                         irkPubHex = irkPubHex,
                     )

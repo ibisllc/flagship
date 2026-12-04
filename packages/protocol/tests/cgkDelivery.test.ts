@@ -12,25 +12,27 @@ import { deriveIRK } from "../src/keys.js";
 import { deriveCGK } from "../src/cloudGossip.js";
 import { ed } from "../src/edSync.js";
 import { hex } from "../src/canonicalBase.js";
+import { hybridSealKeygen } from "../src/pqHybrid.js";
+import { boxKemKeyIdHex } from "../src/boxKem.js";
 
 // Fixed seeds → cross-platform vector. The owner IRK is derived from a pinned
 // UMK; the box identity is a pinned Ed25519 seed; the CGK is deriveCGK over the
 // same pinned UMK seed. Swift/Kotlin/webapp twins reproduce these.
 const UMK = { seed: new Uint8Array(32).fill(7) };
-const BOX_IDENTITY_SEED = new Uint8Array(32).fill(9);
+const BOX_KEM_SEED = new Uint8Array(32).fill(9);
 const SERVER_DOMAIN = "kitchen.alice.flagship.services";
 const ISSUED_AT = 1_750_000_000_000;
 
 const irk = deriveIRK(UMK);
 const cgk = deriveCGK(UMK.seed);
-const boxIdentityPub = ed.getPublicKey(BOX_IDENTITY_SEED);
+const boxKemPub = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 
 describe("CGK-delivery envelope", () => {
   it("round-trips: phone seals + signs, box verifies + unseals the exact CGK", () => {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: SERVER_DOMAIN,
       cgk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -41,7 +43,7 @@ describe("CGK-delivery envelope", () => {
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: BOX_IDENTITY_SEED,
+      boxKemSeed: BOX_KEM_SEED,
       serverDomain: SERVER_DOMAIN,
     });
     expect(opened).not.toBeNull();
@@ -62,7 +64,7 @@ describe("CGK-delivery envelope", () => {
     const sig = signCgkDelivery(delivery, irk);
 
     expect(hex(irk.publicKey)).toEqual(PINNED_IRK_PUB);
-    expect(hex(boxIdentityPub)).toEqual(PINNED_BOX_IDENTITY_PUB);
+    expect(boxKemKeyIdHex(boxKemPub)).toEqual(PINNED_BOX_KEM_KEY_ID);
     expect(hex(cgk)).toEqual(PINNED_CGK);
     expect(hex(sig)).toEqual(PINNED_SIGNATURE);
     expect(verifyCgkDelivery(delivery, sig, irk.publicKey)).toBe(true);
@@ -72,7 +74,7 @@ describe("CGK-delivery envelope", () => {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: SERVER_DOMAIN,
       cgk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -82,7 +84,7 @@ describe("CGK-delivery envelope", () => {
         delivery,
         signature,
         ownerIrkPub: wrongIrk.publicKey,
-        boxIdentityPriv: BOX_IDENTITY_SEED,
+        boxKemSeed: BOX_KEM_SEED,
         serverDomain: SERVER_DOMAIN,
       }),
     ).toBeNull();
@@ -92,7 +94,7 @@ describe("CGK-delivery envelope", () => {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: SERVER_DOMAIN,
       cgk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -102,7 +104,7 @@ describe("CGK-delivery envelope", () => {
         delivery,
         signature,
         ownerIrkPub: irk.publicKey,
-        boxIdentityPriv: wrongBoxSeed,
+        boxKemSeed: wrongBoxSeed,
         serverDomain: SERVER_DOMAIN,
       }),
     ).toBeNull();
@@ -112,7 +114,7 @@ describe("CGK-delivery envelope", () => {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: SERVER_DOMAIN,
       cgk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -121,7 +123,7 @@ describe("CGK-delivery envelope", () => {
         delivery,
         signature,
         ownerIrkPub: irk.publicKey,
-        boxIdentityPriv: BOX_IDENTITY_SEED,
+        boxKemSeed: BOX_KEM_SEED,
         serverDomain: "evil.bob.flagship.services",
       }),
     ).toBeNull();
@@ -131,7 +133,7 @@ describe("CGK-delivery envelope", () => {
     const { delivery, signature } = buildCgkDelivery({
       serverDomain: SERVER_DOMAIN,
       cgk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -142,7 +144,7 @@ describe("CGK-delivery envelope", () => {
         delivery: tampered,
         signature,
         ownerIrkPub: irk.publicKey,
-        boxIdentityPriv: BOX_IDENTITY_SEED,
+        boxKemSeed: BOX_KEM_SEED,
         serverDomain: SERVER_DOMAIN,
       }),
     ).toBeNull();
@@ -162,15 +164,14 @@ describe("CGK-delivery envelope", () => {
 // Pinned cross-platform vector constants (captured from this implementation; the
 // Swift/Kotlin/webapp twins must reproduce these byte-for-byte).
 //   UMK seed = 32×0x07 → deriveIRK + deriveCGK
-//   box identity seed = 32×0x09 → Ed25519 pub
+//   box receive-key seed = 32×0x09 → X-Wing key id
 //   fixed sealed blob = (i*7+3)&0xff over 76 bytes
 //   serverDomain = "kitchen.alice.flagship.services", issuedAt = 1750000000000
 const PINNED_IRK_PUB =
   "3e4a50e7afdfae54c86e1ccd70a8691d48155e9613cbdbf4d17bad5b6ba68045";
-const PINNED_BOX_IDENTITY_PUB =
-  "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618";
+const PINNED_BOX_KEM_KEY_ID = "785982e53b76f02694383d2dde7e144988654fe28b276ac29301e73f0feba949";
 const PINNED_CGK =
   "1d8e3bc393a91de22edec0b862a0539856bdc73b42ab60a26d7d51fbb091badd";
 const PINNED_SIGNATURE =
-  "147205c68400bbce5ac3f92d853ca6745715d7d7d092991eaad7cb769ee6b037" +
-  "7f39497865292f667b3d5e3b94454d3517dd81f6d622e3cbcf375c1d44417a0f";
+  "dbaf87f11d8fe0a92f30eded25512824f6685e366baa574ae4371dd9f498bb8a" +
+  "4e0e655ec895870a7a3fb1c65c72ec5da6eb9bfb9d4d42da1a89ffbbbf3a1f0e";

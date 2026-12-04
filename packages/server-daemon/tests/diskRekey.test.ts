@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildDiskRekey, ed, openSealedFromEd25519Recipient, type RekeyCarrier } from "@flagship/protocol";
+import { buildDiskRekey, ed, hybridSealKeygen, openAtBox, openSealedFromEd25519Recipient, type RekeyCarrier } from "@flagship/protocol";
 import { AccountKeyEpochGate, type AccountKeyPin, type AccountKeyPinStore } from "../src/accountKeyRotationConsumer.js";
 import { changeDiskKeyslot, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
 import { pollServerRekeys, withDiskRekey, type ServerRekeyApply } from "../src/serverRekeyConsumer.js";
@@ -17,6 +17,8 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (n: number) => new Uint8Array(32).fill(n);
 const FQDN = "home.alice.flagship.services";
 const BOX = { seed: seed(0x31), pub: ed.getPublicKey(seed(0x31)) };
+const BOX_KEM_SEED = seed(0x32);
+const BOX_KEM = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 const ROOT = { seed: seed(0x32), pub: ed.getPublicKey(seed(0x32)) };
 const IRK = { seed: seed(0x34), pub: ed.getPublicKey(seed(0x34)) };
 const OLD = new Uint8Array(64).fill(0x51);
@@ -161,7 +163,7 @@ describe("the disk re-key through the consumer", () => {
     return s;
   };
   const disk = (confirmSeed = IRK.seed, diskKey = OLD) =>
-    buildDiskRekey({ serverDomain: FQDN, toEpoch: 1, diskKey, boxIdentityPub: BOX.pub, issuedAt: 12, adminRoot: (m) => ed.sign(m, ROOT.seed), newIrk: (m) => ed.sign(m, confirmSeed) });
+    buildDiskRekey({ serverDomain: FQDN, toEpoch: 1, diskKey, boxKemPub: BOX_KEM, issuedAt: 12, adminRoot: (m) => ed.sign(m, ROOT.seed), newIrk: (m) => ed.sign(m, confirmSeed) });
 
   async function poll(carrier: RekeyCarrier) {
     const t = setup();
@@ -171,7 +173,7 @@ describe("the disk re-key through the consumer", () => {
     const base: ServerRekeyApply = { apply: async () => "stored" };
     const applier = withDiskRekey(base, {
       serverDomain: FQDN,
-      openSealed: (b) => openSealedFromEd25519Recipient(b, BOX.seed),
+      openSealed: (b) => openAtBox({ kemSeed: BOX_KEM_SEED, purpose: "flagship/disk-rekey-seal/v1", serverDomain: FQDN, sealed: b }),
       change: (req) => changeDiskKeyslot(t.o, req),
     });
     let served = false;

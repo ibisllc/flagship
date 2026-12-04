@@ -10,7 +10,7 @@ import org.junit.Test
  * Pins the Kotlin SwkDelivery envelope to the EXACT cross-platform vector in
  * packages/protocol/tests/swkDelivery.test.ts:
  *   UMK seed = 32×0x07 → deriveIRK → pub 3e4a50e7…
- *   box identity seed = 32×0x09 → Ed25519 pub fd172438…
+ *   box receive-key seed = 32×0x09 → X-Wing key id 785982e5…
  *   fixed sealed blob = (i*7+3)&0xff over 76 bytes
  *   serverDomain = "kitchen.alice.flagship.services", issuedAt = 1750000000000
  *   → signature 660cf5eb…a8867a0f
@@ -24,11 +24,12 @@ class SwkDeliveryVectorTest {
 
     private val pinnedIrkPub =
         "3e4a50e7afdfae54c86e1ccd70a8691d48155e9613cbdbf4d17bad5b6ba68045"
-    private val pinnedBoxIdentityPub =
-        "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+    /** The box receive-key id (X-Wing of seed 32×0x09; pq-suites.md §23). */
+    private val pinnedBoxKemKeyId =
+        "785982e53b76f02694383d2dde7e144988654fe28b276ac29301e73f0feba949"
     private val pinnedSignature =
-        "660cf5eb0be65b17d5e57208b0d130ab3d9dd074f6623cf8c45c6d4055c6e06f" +
-        "27403cd87a5247b3476b8985d2a99dafb1dd2aea4feed8732e4bf7e7a8867a0f"
+        "b97674cc08fb3cb33379eec308640c121324a8112536114f0076def32830142c" +
+        "39a0d2e233c07b1417cc1d4c288645bd2f07c972878cfcf63d7bed39627cf804"
 
     private val umk = ByteArray(32) { 7 }
     private val boxSeed = ByteArray(32) { 9 }
@@ -46,9 +47,9 @@ class SwkDeliveryVectorTest {
     }
 
     @Test
-    fun pinnedBoxIdentityPub() {
-        val pub = Ed25519Sign.KeyPair.newKeyPairFromSeed(boxSeed).publicKey
-        assertEquals(pinnedBoxIdentityPub, HexUtil.encode(pub))
+    fun pinnedBoxKemKeyId() {
+        val kem = com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(boxSeed).publicKey
+        assertEquals(pinnedBoxKemKeyId, com.flagshipserver.app.core.pq.BoxKem.keyIdHex(kem))
     }
 
     @Test
@@ -57,7 +58,7 @@ class SwkDeliveryVectorTest {
         val delivery = SwkDelivery.Delivery(serverDomain, fixedSealed, issuedAt)
         val canonical = SwkDelivery.canonicalBytes(delivery)
         assertEquals(
-            "flagship/swk-delivery/v1|$serverDomain|${HexUtil.encode(fixedSealed)}|$issuedAt",
+            "flagship/swk-delivery/v2|$serverDomain|${HexUtil.encode(fixedSealed)}|$issuedAt",
             String(canonical, Charsets.UTF_8),
         )
         // Tink Ed25519Sign is deterministic (RFC 8032) so we can assert the
@@ -72,12 +73,12 @@ class SwkDeliveryVectorTest {
     @Test
     fun sealRoundTripOpensExactSwk() {
         val swk = ServerKeys.deriveSwk(umk, serverId)
-        val boxPub = Ed25519Sign.KeyPair.newKeyPairFromSeed(boxSeed).publicKey
+        val boxKem = com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(boxSeed).publicKey
         val kp = irkKeyPair()
-        val (delivery, sig) = SwkDelivery.build(serverDomain, swk, boxPub, Ed25519Sign(kp.privateKey), issuedAt)
+        val (delivery, sig) = SwkDelivery.build(serverDomain, swk, boxKem, Ed25519Sign(kp.privateKey), issuedAt)
         Ed25519Verify(kp.publicKey).verify(sig, SwkDelivery.canonicalBytes(delivery))
-        // The box opens with its identity seed (ed→x25519 map).
-        val opened = SecretSeal.openWithEd25519Seed(delivery.sealed, boxSeed)
+        // The box (keyd) opens with its receive-key seed.
+        val opened = com.flagshipserver.app.core.pq.BoxKem.openAtBox(boxSeed, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_SWK_DELIVERY, serverDomain, null, delivery.sealed)
         assertEquals(HexUtil.encode(swk), HexUtil.encode(opened))
         // Carrier round-trips (non-empty hex JSON).
         val carrier = SwkDelivery.carrierHex(delivery, sig)

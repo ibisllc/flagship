@@ -690,7 +690,8 @@
 //  v306: no downgrade path (0.5 post-quantum gate): Quantum-safe protection has no "Turn off" (.com and the box refuse a
 //        change back to compatibility), and the browser's admin note says it can turn strict on.
 //  v307: device pairing v2 (0.5 PQ gate B-2): the account root crosses /qr-pipe hybrid-sealed (X-Wing) to the new device's pairing key.
-const SHELL_VERSION = "v307";
+//  v308: the box's receive key (0.5 PQ gate B-11): the SWK, the CGK and their re-keys are hybrid-sealed (X-Wing) to a key the box's STK vouches for (lib/boxKem.js).
+const SHELL_VERSION = "v308";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -764,6 +765,7 @@ const OPTIONAL_SHELL = [
   "/lib/edToMont.js",
   "/lib/bootApproval.js",
   "/lib/boxKeyPins.js",
+  "/lib/boxKem.js",
   "/lib/bootKey.js",
   "/lib/pqBinding.js",
   "/lib/keyCustody.js",

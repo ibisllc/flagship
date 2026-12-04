@@ -1,5 +1,6 @@
 package com.flagshipserver.app.core
 
+import com.flagshipserver.app.core.pq.BoxKem
 import com.flagshipserver.app.core.pq.PqHex
 import com.flagshipserver.app.core.pq.PqHybrid
 import com.flagshipserver.app.core.pq.PqVectors
@@ -38,14 +39,14 @@ class ServerRekeyVectorsTest {
             val r = want.o("rekey")
             val seal = case.o("seal")
             val built = if (want.s("kind") == "cgk-rekey") {
-                AccountKeyRotation.cgkRekeyCarrier(r.s("serverDomain"), r["toEpoch"]!!.jsonPrimitive.long, seal.b("plainHex"), keys.b("boxPubHex"),
-                    r["issuedAt"]!!.jsonPrimitive.long, sign, null, seal.b("ephSeedHex"), seal.b("nonceHex"))
+                AccountKeyRotation.cgkRekeyCarrier(r.s("serverDomain"), r["toEpoch"]!!.jsonPrimitive.long, seal.b("plainHex"), keys.b("boxKemPubHex"),
+                    r["issuedAt"]!!.jsonPrimitive.long, sign, null, seal.b("eseedHex"))
             } else {
-                AccountKeyRotation.swkRekeyCarrier(r.s("serverDomain"), r["toEpoch"]!!.jsonPrimitive.long, case.b("oldSwkHex"), seal.b("plainHex"), keys.b("boxPubHex"),
-                    r["issuedAt"]!!.jsonPrimitive.long, sign, null, seal.b("ephSeedHex"), seal.b("nonceHex"))
+                AccountKeyRotation.swkRekeyCarrier(r.s("serverDomain"), r["toEpoch"]!!.jsonPrimitive.long, case.b("oldSwkHex"), seal.b("plainHex"), keys.b("boxKemPubHex"),
+                    r["issuedAt"]!!.jsonPrimitive.long, sign, null, seal.b("eseedHex"))
             }
             assertEquals(want, Json.parseToJsonElement(built.toString()))
-            val opened = SecretSeal.openWithEd25519Seed(PqHex.decode(r.s("sealedHex"))!!, keys.b("boxSeedHex"))
+            val opened = BoxKem.openAtBox(keys.b("boxKemSeedHex"), seal.s("purpose"), r.s("serverDomain"), seal["toEpoch"]!!.jsonPrimitive.long, PqHex.decode(r.s("sealedHex"))!!)
             assertEquals(seal.s("plainHex"), PqHex.encode(opened))
         }
     }
@@ -60,8 +61,8 @@ class ServerRekeyVectorsTest {
             val seal = case.o("seal")
             val epoch = r["toEpoch"]!!.jsonPrimitive.long
             assertEquals(seal.s("plainHex"), PqHex.encode(AccountKeyRotation.diskRekeyKeyPlain(r.s("serverDomain"), epoch, case.b("diskKeyHex"))))
-            val built = AccountKeyRotation.diskRekeyCarrier(r.s("serverDomain"), epoch, case.b("diskKeyHex"), keys.b("boxPubHex"), r["issuedAt"]!!.jsonPrimitive.long,
-                { m -> PqHybrid.ed25519Sign(root, m) }, { m -> PqHybrid.ed25519Sign(irk, m) }, null, seal.b("ephSeedHex"), seal.b("nonceHex"))
+            val built = AccountKeyRotation.diskRekeyCarrier(r.s("serverDomain"), epoch, case.b("diskKeyHex"), keys.b("boxKemPubHex"), r["issuedAt"]!!.jsonPrimitive.long,
+                { m -> PqHybrid.ed25519Sign(root, m) }, { m -> PqHybrid.ed25519Sign(irk, m) }, null, seal.b("eseedHex"))
             assertEquals(want, Json.parseToJsonElement(built.toString()))
             assertEquals(case.s("canonical"), String(AccountKeyRotation.canonicalDiskRekey(r.s("serverDomain"), epoch, r.s("sealedHex"), r["issuedAt"]!!.jsonPrimitive.long), Charsets.UTF_8))
         }
@@ -75,12 +76,19 @@ class ServerRekeyVectorsTest {
         assertTrue(ServerRekeys.dueFamilies(mapOf("a.x" to st(3, listOf("cgk"))), 3, setOf("a.x")).isEmpty())
         val box = ByteArray(32) { 0x71 }
         val disk = ByteArray(64) { 0x72 }
-        val items = ServerRekeys.build(listOf(ServerRekeys.Target("a.x", PqHybrid.ed25519PublicKey(box))), 3, null, ByteArray(32) { 2 }, 9,
-            { m -> PqHybrid.ed25519Sign(ByteArray(32) { 3 }, m) }, null, families = due, diskKeys = mapOf("a.x" to disk),
+        val kemSeed = ByteArray(32) { 0x73 }
+        val items = ServerRekeys.build(listOf(ServerRekeys.Target("home.alice.flagship.services", PqHybrid.ed25519PublicKey(box), PqHybrid.hybridSealKeygen(kemSeed).publicKey)), 3, null, ByteArray(32) { 2 }, 9,
+            { m -> PqHybrid.ed25519Sign(ByteArray(32) { 3 }, m) }, null, families = mapOf("home.alice.flagship.services" to due["a.x"]!!), diskKeys = mapOf("home.alice.flagship.services" to disk),
             newIrk = { m -> PqHybrid.ed25519Sign(ByteArray(32) { 4 }, m) })
         assertEquals(listOf("cgk-rekey", "disk-rekey"), items.map { it.carrier["kind"]!!.jsonPrimitive.content })
         val sealed = PqHex.decode(items[1].carrier.o("rekey").s("sealedHex"))!!
-        assertEquals("flagship/disk-rekey-key/v1|a.x|3|${PqHex.encode(disk)}", String(SecretSeal.openWithEd25519Seed(sealed, box), Charsets.UTF_8))
+        assertEquals(
+            "flagship/disk-rekey-key/v1|home.alice.flagship.services|3|${PqHex.encode(disk)}",
+            String(BoxKem.openAtBox(kemSeed, BoxKem.PURPOSE_DISK_REKEY, "home.alice.flagship.services", null, sealed), Charsets.UTF_8),
+        )
+        // A server without a verified receive key gets no re-key.
+        assertTrue(ServerRekeys.build(listOf(ServerRekeys.Target("home.alice.flagship.services", PqHybrid.ed25519PublicKey(box))), 3, null, ByteArray(32) { 2 }, 9,
+            { m -> PqHybrid.ed25519Sign(ByteArray(32) { 3 }, m) }, null).isEmpty())
     }
 
     @Test

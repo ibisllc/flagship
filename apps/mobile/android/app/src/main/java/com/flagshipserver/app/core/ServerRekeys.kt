@@ -26,7 +26,8 @@ import java.security.MessageDigest
  *    is rebuilt from what each server still reports due ([dueFamilies], AccountKeyService.resendDue).
  */
 object ServerRekeys {
-    data class Target(val serverDomain: String, val boxPub: ByteArray)
+    /** [boxKemPub]: the box's receive key verified under its STK binding (pq-suites.md §23); re-keys go only to a server with one. */
+    data class Target(val serverDomain: String, val boxPub: ByteArray, val boxKemPub: ByteArray? = null)
     data class Item(val serverDomain: String, val carrier: JsonObject)
 
     /** Live servers with a key this device pinned (nothing is sealed to an unpinned key). */
@@ -49,18 +50,19 @@ object ServerRekeys {
     ): List<Item> {
         val cgk = CloudGossip.deriveCGK(newUmk)
         return targets.flatMap { t ->
+            val kem = t.boxKemPub ?: return@flatMap emptyList<Item>()
             val want = families?.get(t.serverDomain) ?: setOf("cgk", "swk", "disk")
             val out = mutableListOf<Item>()
-            if ("cgk" in want) out += Item(t.serverDomain, AccountKeyRotation.cgkRekeyCarrier(t.serverDomain, toEpoch, cgk, t.boxPub, issuedAt, adminRoot, hybrid))
+            if ("cgk" in want) out += Item(t.serverDomain, AccountKeyRotation.cgkRekeyCarrier(t.serverDomain, toEpoch, cgk, kem, issuedAt, adminRoot, hybrid))
             if ("swk" in want && oldUmk != null) {
                 val oldSwk = ServerKeys.deriveSwk(oldUmk, t.serverDomain)
                 val newSwk = ServerKeys.deriveSwk(newUmk, t.serverDomain)
-                out += Item(t.serverDomain, AccountKeyRotation.swkRekeyCarrier(t.serverDomain, toEpoch, oldSwk, newSwk, t.boxPub, issuedAt, adminRoot, hybrid))
+                out += Item(t.serverDomain, AccountKeyRotation.swkRekeyCarrier(t.serverDomain, toEpoch, oldSwk, newSwk, kem, issuedAt, adminRoot, hybrid))
                 oldSwk.fill(0); newSwk.fill(0)
             }
             val disk = diskKeys[t.serverDomain]
             if ("disk" in want && disk != null && newIrk != null) {
-                out += Item(t.serverDomain, AccountKeyRotation.diskRekeyCarrier(t.serverDomain, toEpoch, disk, t.boxPub, issuedAt, adminRoot, newIrk, hybrid))
+                out += Item(t.serverDomain, AccountKeyRotation.diskRekeyCarrier(t.serverDomain, toEpoch, disk, kem, issuedAt, adminRoot, newIrk, hybrid))
             }
             out
         }.also { cgk.fill(0) }

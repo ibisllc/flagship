@@ -11,26 +11,28 @@ import {
 import { deriveIRK, deriveSWK } from "../src/keys.js";
 import { ed } from "../src/edSync.js";
 import { hex } from "../src/canonicalBase.js";
+import { hybridSealKeygen } from "../src/pqHybrid.js";
+import { boxKemKeyIdHex } from "../src/boxKem.js";
 
 // Fixed seeds → cross-platform vector. The owner IRK is derived from a pinned
 // UMK; the box identity is a pinned Ed25519 seed; the SWK is deriveSWK over the
 // same pinned UMK + a fixed serverId. Swift/Kotlin twins reproduce these.
 const UMK = { seed: new Uint8Array(32).fill(7) };
-const BOX_IDENTITY_SEED = new Uint8Array(32).fill(9);
+const BOX_KEM_SEED = new Uint8Array(32).fill(9);
 const SERVER_DOMAIN = "kitchen.alice.flagship.services";
 const SERVER_ID = "srv-vector-1";
 const ISSUED_AT = 1_750_000_000_000;
 
 const irk = deriveIRK(UMK);
 const swk = deriveSWK(UMK, SERVER_ID);
-const boxIdentityPub = ed.getPublicKey(BOX_IDENTITY_SEED);
+const boxKemPub = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 
 describe("SWK-delivery envelope", () => {
   it("round-trips: phone seals + signs, box verifies + unseals the exact SWK", () => {
     const { delivery, signature } = buildSwkDelivery({
       serverDomain: SERVER_DOMAIN,
       swk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -41,7 +43,7 @@ describe("SWK-delivery envelope", () => {
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: BOX_IDENTITY_SEED,
+      boxKemSeed: BOX_KEM_SEED,
       serverDomain: SERVER_DOMAIN,
     });
     expect(opened).not.toBeNull();
@@ -63,8 +65,8 @@ describe("SWK-delivery envelope", () => {
 
     // Pinned IRK pubkey (derived from UMK fill(7)).
     expect(hex(irk.publicKey)).toEqual(PINNED_IRK_PUB);
-    // Pinned box identity pubkey (Ed25519 of seed fill(9)).
-    expect(hex(boxIdentityPub)).toEqual(PINNED_BOX_IDENTITY_PUB);
+    // Pinned box receive-key id (X-Wing of seed fill(9)).
+    expect(boxKemKeyIdHex(boxKemPub)).toEqual(PINNED_BOX_KEM_KEY_ID);
     // Pinned signature over the canonical bytes of the fixed-sealed delivery.
     expect(hex(sig)).toEqual(PINNED_SIGNATURE);
     expect(verifySwkDelivery(delivery, sig, irk.publicKey)).toBe(true);
@@ -74,7 +76,7 @@ describe("SWK-delivery envelope", () => {
     const { delivery, signature } = buildSwkDelivery({
       serverDomain: SERVER_DOMAIN,
       swk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -83,7 +85,7 @@ describe("SWK-delivery envelope", () => {
       delivery,
       signature,
       ownerIrkPub: wrongIrk.publicKey,
-      boxIdentityPriv: BOX_IDENTITY_SEED,
+      boxKemSeed: BOX_KEM_SEED,
       serverDomain: SERVER_DOMAIN,
     });
     expect(opened).toBeNull();
@@ -93,7 +95,7 @@ describe("SWK-delivery envelope", () => {
     const { delivery, signature } = buildSwkDelivery({
       serverDomain: SERVER_DOMAIN,
       swk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -102,7 +104,7 @@ describe("SWK-delivery envelope", () => {
       delivery,
       signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: wrongBoxSeed,
+      boxKemSeed: wrongBoxSeed,
       serverDomain: SERVER_DOMAIN,
     });
     expect(opened).toBeNull();
@@ -112,7 +114,7 @@ describe("SWK-delivery envelope", () => {
     const { delivery, signature } = buildSwkDelivery({
       serverDomain: SERVER_DOMAIN,
       swk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -120,7 +122,7 @@ describe("SWK-delivery envelope", () => {
       delivery,
       signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: BOX_IDENTITY_SEED,
+      boxKemSeed: BOX_KEM_SEED,
       serverDomain: "evil.bob.flagship.services",
     });
     expect(opened).toBeNull();
@@ -130,7 +132,7 @@ describe("SWK-delivery envelope", () => {
     const { delivery, signature } = buildSwkDelivery({
       serverDomain: SERVER_DOMAIN,
       swk,
-      boxIdentityPub,
+      boxKemPub,
       irk,
       issuedAt: ISSUED_AT,
     });
@@ -141,7 +143,7 @@ describe("SWK-delivery envelope", () => {
         delivery: tampered,
         signature,
         ownerIrkPub: irk.publicKey,
-        boxIdentityPriv: BOX_IDENTITY_SEED,
+        boxKemSeed: BOX_KEM_SEED,
         serverDomain: SERVER_DOMAIN,
       }),
     ).toBeNull();
@@ -161,13 +163,12 @@ describe("SWK-delivery envelope", () => {
 // Pinned cross-platform vector constants (captured from this implementation;
 // the Swift/Kotlin twins must reproduce these byte-for-byte).
 //   UMK seed = 32×0x07 → deriveIRK
-//   box identity seed = 32×0x09 → Ed25519 pub
+//   box receive-key seed = 32×0x09 → X-Wing key id
 //   fixed sealed blob = (i*7+3)&0xff over 76 bytes
 //   serverDomain = "kitchen.alice.flagship.services", issuedAt = 1750000000000
 const PINNED_IRK_PUB =
   "3e4a50e7afdfae54c86e1ccd70a8691d48155e9613cbdbf4d17bad5b6ba68045";
-const PINNED_BOX_IDENTITY_PUB =
-  "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618";
+const PINNED_BOX_KEM_KEY_ID = "785982e53b76f02694383d2dde7e144988654fe28b276ac29301e73f0feba949";
 const PINNED_SIGNATURE =
-  "660cf5eb0be65b17d5e57208b0d130ab3d9dd074f6623cf8c45c6d4055c6e06f" +
-  "27403cd87a5247b3476b8985d2a99dafb1dd2aea4feed8732e4bf7e7a8867a0f";
+  "b97674cc08fb3cb33379eec308640c121324a8112536114f0076def32830142c" +
+  "39a0d2e233c07b1417cc1d4c288645bd2f07c972878cfcf63d7bed39627cf804";

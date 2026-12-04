@@ -30,14 +30,16 @@ fn reset_leaves_only_a_fresh_identity() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, vec!["identity-mldsa.key", "identity.key"]);
+    assert_eq!(names, vec!["identity-kem.key", "identity-mldsa.key", "identity.key"]);
     let id = read_key_file(&dir.join("identity.key")).unwrap().unwrap();
     let pq = read_key_file(&dir.join("identity-mldsa.key"))
         .unwrap()
         .unwrap();
     assert_ne!(*id, [0x11u8; 32]);
     assert_ne!(*id, *pq);
-    for f in ["identity.key", "identity-mldsa.key"] {
+    let kem = read_key_file(&dir.join("identity-kem.key")).unwrap().unwrap();
+    assert_ne!(*kem, *pq);
+    for f in ["identity.key", "identity-mldsa.key", "identity-kem.key"] {
         let mode = fs::metadata(dir.join(f)).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o400);
     }

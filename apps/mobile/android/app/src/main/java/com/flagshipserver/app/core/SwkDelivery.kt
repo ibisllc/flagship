@@ -10,22 +10,21 @@ import java.security.SecureRandom
  * SWK-delivery envelope for the secret-free recipe
  * (docs/recipe-delivery-and-remote-install.md).
  *
- * The phone seals the 32-byte SWK to the box's Ed25519 identity pubkey (via the
- * ed→x25519 birational map, the same [SecretSeal.sealForEd25519Recipient] the
- * disk-key / pairing flows use) and IRK-signs the wrapper binding
+ * The phone seals the 32-byte SWK to the box's X-Wing receive key ([com.flagshipserver.app.core.pq.BoxKem],
+ * verified under the box's STK binding; pq-suites.md §23) and IRK-signs the wrapper binding
  * `(serverDomain, sealed, issuedAt)`:
  *
- *   flagship/swk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+ *   flagship/swk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
  *
  * The carrier deposited on `.com` is hex-encoded UTF-8 JSON
  * `{serverDomain, sealed, issuedAt, signature}` — byte-identical to the TS
  * `swkDeliveryToCarrierHex`. `.com` holds only opaque ciphertext (I1); the box
- * verifies the owner-IRK signature, then unseals the SWK with its identity key.
+ * verifies the owner-IRK signature, then keyd opens the SWK with its receive key.
  * The pinned cross-platform vector in
  * packages/protocol/tests/swkDelivery.test.ts is reproduced by SwkDeliveryTest.
  */
 object SwkDelivery {
-    const val TAG = "flagship/swk-delivery/v1"
+    const val TAG = com.flagshipserver.app.core.pq.BoxKem.PURPOSE_SWK_DELIVERY
 
     data class Delivery(val serverDomain: String, val sealed: ByteArray, val issuedAt: Long)
 
@@ -45,19 +44,21 @@ object SwkDelivery {
     /** Sign an already-sealed delivery with the owner IRK. */
     fun sign(d: Delivery, irk: Ed25519Sign): ByteArray = irk.sign(canonicalBytes(d))
 
-    /** PHONE side. Seal the 32-byte SWK to the box's Ed25519 identity pubkey and
+    /** PHONE side. Seal the 32-byte SWK to the box's verified X-Wing receive key (pq-suites.md §23) and
      *  IRK-sign the wrapper. Returns the envelope + its signature. */
     fun build(
         serverDomain: String,
         swk: ByteArray,
-        boxIdentityPub: ByteArray,
+        boxKemPub: ByteArray,
         irk: Ed25519Sign,
         issuedAt: Long,
+        eseed: ByteArray? = null,
     ): Pair<Delivery, ByteArray> {
         require(swk.size == 32) { "SWK must be 32 bytes" }
-        require(boxIdentityPub.size == 32) { "box identity pubkey must be 32 bytes" }
-        val sealed = SecretSeal.sealForEd25519Recipient(swk, boxIdentityPub)
-        val delivery = Delivery(serverDomain, sealed, issuedAt)
+        val domain = serverDomain.lowercase()
+        // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+        val sealed = com.flagshipserver.app.core.pq.BoxKem.sealToBox(boxKemPub, TAG, domain, null, swk, issuedAt, eseed)
+        val delivery = Delivery(domain, sealed, issuedAt)
         return delivery to sign(delivery, irk)
     }
 
@@ -88,13 +89,14 @@ object SwkDelivery {
         serverDomain: String,
         swk: ByteArray,
         boxIdentityPub: ByteArray,
+        boxKemPub: ByteArray,
         irk: Ed25519Sign,
         irkPubHex: String,
         now: Long = System.currentTimeMillis(),
         mailboxNonceHex: String = randomHex(32),
         depositNonceHex: String = randomHex(32),
     ): PairingDepositBody {
-        val (delivery, signature) = build(serverDomain, swk, boxIdentityPub, irk, now)
+        val (delivery, signature) = build(serverDomain, swk, boxKemPub, irk, now)
         val carrier = carrierHex(delivery, signature)
         val expiresAt = now + 120_000
         val authSig = DeviceEndpointClaim.sign(

@@ -3,6 +3,7 @@
  * custodian at boot; tests that used to pass a raw SWK / identity keypair now
  * pass the equivalent custodian slice via these thin wrappers.
  */
+import { openAtBox, type BoxSealPurpose } from "@flagship/protocol";
 import { KeyCustodian, type SwkOps, type BoxSigner } from "../../src/keyCustodian.js";
 
 /** A BoxSigner backed by an existing Ed25519 keypair's seed (its privateKey). */
@@ -33,4 +34,9 @@ export function swkOps(swk: Uint8Array): SwkOps {
 export function unsealerFor(identityPriv: Uint8Array): (blob: Uint8Array) => Uint8Array {
   const c = testCustodian({ identityPriv });
   return (blob) => c.unsealToBox(blob);
+}
+
+/** Opens a hybrid seal to a box's receive key (boxKem.ts), as keyd does on a box; tests only. */
+export function kemOpenerFor(kemSeed: Uint8Array, purpose: BoxSealPurpose, serverDomain: string): (sealed: Uint8Array) => Uint8Array {
+  return (sealed) => openAtBox({ kemSeed, purpose, serverDomain, sealed });
 }

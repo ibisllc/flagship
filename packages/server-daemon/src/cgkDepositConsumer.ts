@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { writeFileDurable } from "./durableFile.js";
 import {
   carrierHexToCgkDelivery,
-  openAndVerifyCgkDelivery,
   verifyCgkDelivery,
 } from "@flagship/protocol";
 
@@ -57,11 +56,11 @@ function bytesToHex(b: Uint8Array): string {
 export function decodeAndVerifyCgkCarrier(args: {
   sealedHex: string;
   ownerIrkPub: Uint8Array;
-  /** Custodian-backed unseal (opens a blob sealed to the box identity). */
-  unsealToBox: (blob: Uint8Array) => Uint8Array;
+  /** Tests only: opens the hybrid seal with the box's receive key (keyd does that on a box). */
+  openToBox?: ((sealed: Uint8Array) => Uint8Array) | undefined;
   /**
    * Under flagship-keyd: hand the verified sealed key to keyd, which opens and keeps it, so the
-   * key never enters this process. Used instead of `unsealToBox`; the result is then ADOPTED.
+   * key never enters this process. The result is then ADOPTED. A box without keyd holds no receive key and takes no delivery.
    */
   adoptSealed?: ((sealed: Uint8Array, proof: { serverDomain: string; issuedAt: number; signature: Uint8Array }) => void) | undefined;
   serverDomain: string;
@@ -79,13 +78,16 @@ export function decodeAndVerifyCgkCarrier(args: {
     }
     return ADOPTED;
   }
-  const cgk = openAndVerifyCgkDelivery({
-    delivery: parsed.delivery,
-    signature: parsed.signature,
-    ownerIrkPub: args.ownerIrkPub,
-    unsealToBox: args.unsealToBox,
-    serverDomain: args.serverDomain,
-  });
+  if (!args.openToBox) return null;
+  const d = parsed.delivery;
+  if (d.serverDomain.toLowerCase() !== args.serverDomain.toLowerCase()) return null;
+  if (!verifyCgkDelivery(d, parsed.signature, args.ownerIrkPub)) return null;
+  let cgk: Uint8Array | null;
+  try {
+    cgk = args.openToBox(d.sealed);
+  } catch {
+    return null;
+  }
   if (!cgk || cgk.length !== 32) return null;
   return bytesToHex(cgk);
 }
@@ -121,8 +123,7 @@ export interface ClaimCgkDepositOptions {
   serverDomain: string;
   /** The config-pinned owner IRK pubkey — the only trust anchor. */
   ownerIrkPub: Uint8Array;
-  /** Custodian-backed unseal — opens the CGK carrier sealed to the box identity. */
-  unsealToBox: (blob: Uint8Array) => Uint8Array;
+  openToBox?: ((sealed: Uint8Array) => Uint8Array) | undefined;
   /** Under flagship-keyd: keyd opens and keeps the verified sealed key (see decode…Carrier). */
   adoptSealed?: (sealed: Uint8Array, proof: { serverDomain: string; issuedAt: number; signature: Uint8Array }) => void;
   /** `.com` base URL. */
@@ -190,7 +191,7 @@ export async function claimCgkDeposit(opts: ClaimCgkDepositOptions): Promise<Cgk
   const cgkHex = decodeAndVerifyCgkCarrier({
     sealedHex,
     ownerIrkPub: opts.ownerIrkPub,
-    unsealToBox: opts.unsealToBox,
+    openToBox: opts.openToBox,
     adoptSealed: opts.adoptSealed,
     serverDomain: opts.serverDomain,
   });

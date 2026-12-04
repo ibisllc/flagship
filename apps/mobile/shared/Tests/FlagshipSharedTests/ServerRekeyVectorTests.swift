@@ -38,12 +38,12 @@ final class ServerRekeyVectorTests: XCTestCase {
             let built: [String: Any]
             if s(want["kind"]) == "cgk-rekey" {
                 built = try A.cgkRekeyCarrier(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), cgk: b(seal["plainHex"]),
-                                              boxIdentityPub: b(keys["boxPubHex"]), issuedAt: i64(r["issuedAt"]), adminRoot: sign,
-                                              ephPriv: b(seal["ephSeedHex"]), nonce: b(seal["nonceHex"]))
+                                              boxKemPub: b(keys["boxKemPubHex"]), issuedAt: i64(r["issuedAt"]), adminRoot: sign,
+                                              eseed: b(seal["eseedHex"]))
             } else {
                 built = try A.swkRekeyCarrier(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), oldSwk: b(c["oldSwkHex"]),
-                                              newSwk: b(seal["plainHex"]), boxIdentityPub: b(keys["boxPubHex"]), issuedAt: i64(r["issuedAt"]),
-                                              adminRoot: sign, ephPriv: b(seal["ephSeedHex"]), nonce: b(seal["nonceHex"]))
+                                              newSwk: b(seal["plainHex"]), boxKemPub: b(keys["boxKemPubHex"]), issuedAt: i64(r["issuedAt"]),
+                                              adminRoot: sign, eseed: b(seal["eseedHex"]))
             }
             XCTAssertEqual(s(built["kind"]), s(want["kind"]))
             XCTAssertEqual(NSDictionary(dictionary: o(built["rekey"])), NSDictionary(dictionary: r))
@@ -57,6 +57,9 @@ final class ServerRekeyVectorTests: XCTestCase {
             XCTAssertTrue(A.verifyRekey(canonical, signatureHex: s(want["signatureHex"]), signerPubHex: s(keys["adminRootPubHex"])))
             XCTAssertTrue(A.verifyRekey(canonical, signatureHex: s(built["signatureHex"]), signerPubHex: s(keys["adminRootPubHex"])))
             XCTAssertNil(built["pqSignature"])
+            // keyd opens it with the receive key (purpose, server and epoch in the context).
+            XCTAssertEqual(try BoxKem.openAtBox(kemSeed: b(keys["boxKemSeedHex"]), purpose: s(seal["purpose"]), serverDomain: s(r["serverDomain"]),
+                                                toEpoch: i64(seal["toEpoch"]), sealed: b(r["sealedHex"])), b(seal["plainHex"]))
         }
     }
 
@@ -69,9 +72,9 @@ final class ServerRekeyVectorTests: XCTestCase {
             let want = o(c["carrier"]), r = o(want["rekey"]), seal = o(c["seal"])
             XCTAssertEqual(try A.diskRekeyKeyPlain(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), diskKey: b(c["diskKeyHex"])), b(seal["plainHex"]))
             let built = try A.diskRekeyCarrier(serverDomain: s(r["serverDomain"]), toEpoch: i64(r["toEpoch"]), diskKey: b(c["diskKeyHex"]),
-                                               boxIdentityPub: b(keys["boxPubHex"]), issuedAt: i64(r["issuedAt"]),
+                                               boxKemPub: b(keys["boxKemPubHex"]), issuedAt: i64(r["issuedAt"]),
                                                adminRoot: { Array(try root.signature(for: Data($0))) }, newIrk: { Array(try irk.signature(for: Data($0))) },
-                                               ephPriv: b(seal["ephSeedHex"]), nonce: b(seal["nonceHex"]))
+                                               eseed: b(seal["eseedHex"]))
             XCTAssertEqual(s(built["kind"]), "disk-rekey")
             XCTAssertEqual(NSDictionary(dictionary: o(built["rekey"])), NSDictionary(dictionary: r))
             let canonical = { try A.canonicalDiskRekey(serverDomain: self.s(r["serverDomain"]), toEpoch: self.i64(r["toEpoch"]), sealedHex: self.s(r["sealedHex"]), issuedAt: self.i64(r["issuedAt"])) }
@@ -85,7 +88,7 @@ final class ServerRekeyVectorTests: XCTestCase {
     func testHybridHalfRidesAlong() throws {
         let root = Curve25519.Signing.PrivateKey()
         let c = try A.cgkRekeyCarrier(serverDomain: "home.alice.flagship.services", toEpoch: 2, cgk: [UInt8](repeating: 7, count: 32),
-                                      boxIdentityPub: Array(Curve25519.Signing.PrivateKey().publicKey.rawRepresentation), issuedAt: 1,
+                                      boxKemPub: try PqHybrid.hybridSealKeygen(seed: [UInt8](repeating: 3, count: 32)).publicKey, issuedAt: 1,
                                       adminRoot: { Array(try root.signature(for: Data($0))) }, hybrid: { purpose, _ in Array(purpose.utf8) })
         let pq = o(c["pqSignature"])
         XCTAssertEqual(s(pq["suite"]), "hybrid-ed25519-mldsa65/v1")

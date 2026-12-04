@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as A from "../public/webapp/lib/accountKeyRotation.js";
+import { openAtBox } from "../public/webapp/lib/boxKem.js";
 
 const V = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/test-vectors/server-rekey/vectors.json"), "utf8"));
 const bytes = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
@@ -19,15 +20,15 @@ describe("webapp server re-key vectors", () => {
   it("builds each carrier byte for byte, and the box opens it", () => {
     for (const v of V.carriers) {
       const r = v.carrier.rekey;
-      const randomness = { ephPriv: bytes(v.seal.ephSeedHex), nonce: bytes(v.seal.nonceHex) };
-      const common = { serverDomain: r.serverDomain, toEpoch: r.toEpoch, boxIdentityPub: bytes(V.keys.boxPubHex), issuedAt: r.issuedAt, adminRootSeed: bytes(V.keys.adminRootSeedHex), randomness };
+      const randomness = { eseed: bytes(v.seal.eseedHex) };
+      const common = { serverDomain: r.serverDomain, toEpoch: r.toEpoch, boxKemPub: bytes(V.keys.boxKemPubHex), issuedAt: r.issuedAt, adminRootSeed: bytes(V.keys.adminRootSeedHex), randomness };
       const built = v.carrier.kind === "cgk-rekey"
         ? A.buildCgkRekey({ ...common, cgk: bytes(v.seal.plainHex) })
         : A.buildSwkRekey({ ...common, oldSwk: bytes(v.oldSwkHex), newSwk: bytes(v.seal.plainHex) });
       expect(built).toEqual(v.carrier);
       expect(new TextDecoder().decode(A.rekeyCanonical(built))).toBe(v.canonical);
       expect(A.parseRekeyCarrier(JSON.parse(JSON.stringify(built)))).toEqual(v.carrier);
-      expect(hex(A.openSealedToEd25519(bytes(built.rekey.sealedHex), bytes(V.keys.boxSeedHex)))).toBe(v.seal.plainHex);
+      expect(hex(openAtBox({ kemSeed: bytes(V.keys.boxKemSeedHex), purpose: v.seal.purpose, serverDomain: r.serverDomain, toEpoch: v.seal.toEpoch, sealed: bytes(built.rekey.sealedHex) }))).toBe(v.seal.plainHex);
     }
   });
 
@@ -35,13 +36,13 @@ describe("webapp server re-key vectors", () => {
     for (const v of V.diskCarriers) {
       const r = v.carrier.rekey;
       const built = A.buildDiskRekey({
-        serverDomain: r.serverDomain, toEpoch: r.toEpoch, diskKey: bytes(v.diskKeyHex), boxIdentityPub: bytes(V.keys.boxPubHex), issuedAt: r.issuedAt,
-        adminRootSeed: bytes(V.keys.adminRootSeedHex), newIrkSeed: bytes(V.keys.newIrkSeedHex), randomness: { ephPriv: bytes(v.seal.ephSeedHex), nonce: bytes(v.seal.nonceHex) },
+        serverDomain: r.serverDomain, toEpoch: r.toEpoch, diskKey: bytes(v.diskKeyHex), boxKemPub: bytes(V.keys.boxKemPubHex), issuedAt: r.issuedAt,
+        adminRootSeed: bytes(V.keys.adminRootSeedHex), newIrkSeed: bytes(V.keys.newIrkSeedHex), randomness: { eseed: bytes(v.seal.eseedHex) },
       });
       expect(built).toEqual(v.carrier);
       expect(new TextDecoder().decode(A.rekeyCanonical(built))).toBe(v.canonical);
       expect(A.parseRekeyCarrier(JSON.parse(JSON.stringify(built)))).toEqual(v.carrier);
-      expect(new TextDecoder().decode(A.openSealedToEd25519(bytes(built.rekey.sealedHex), bytes(V.keys.boxSeedHex)))).toBe(v.seal.plain);
+      expect(new TextDecoder().decode(openAtBox({ kemSeed: bytes(V.keys.boxKemSeedHex), purpose: v.seal.purpose, serverDomain: r.serverDomain, sealed: bytes(built.rekey.sealedHex) }))).toBe(v.seal.plain);
     }
   });
 

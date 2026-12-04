@@ -13,11 +13,10 @@ import java.security.SecureRandom
  *
  * The secret-free recipe carries NO CGK; a box runs gossip only once it has a
  * CGK (else gossip stays dark — no brick). The phone seals the 32-byte CGK to
- * the box's Ed25519 identity pubkey (via [SecretSeal.sealForEd25519Recipient] —
- * the same seal the SWK/disk-key flows use) and IRK-signs the wrapper binding
+ * the box's X-Wing receive key ([com.flagshipserver.app.core.pq.BoxKem], pq-suites.md §23) and IRK-signs the wrapper binding
  * `(serverDomain, sealed, issuedAt)`:
  *
- *   flagship/cgk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+ *   flagship/cgk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
  *
  * The CGK is a SECRET (it authenticates + transports gossip frames between
  * siblings) so it is SEALED for the box identity exactly like the SWK — unlike
@@ -32,7 +31,7 @@ import java.security.SecureRandom
  * ([CloudGossip.deriveCGK]).
  */
 object CgkDelivery {
-    const val TAG = "flagship/cgk-delivery/v1"
+    const val TAG = com.flagshipserver.app.core.pq.BoxKem.PURPOSE_CGK_DELIVERY
 
     data class Delivery(val serverDomain: String, val sealed: ByteArray, val issuedAt: Long)
 
@@ -52,19 +51,21 @@ object CgkDelivery {
     /** Sign an already-sealed delivery with the owner IRK. */
     fun sign(d: Delivery, irk: Ed25519Sign): ByteArray = irk.sign(canonicalBytes(d))
 
-    /** PHONE side. Seal the 32-byte CGK to the box's Ed25519 identity pubkey and
+    /** PHONE side. Seal the 32-byte CGK to the box's verified X-Wing receive key (pq-suites.md §23) and
      *  IRK-sign the wrapper. Returns the envelope + its signature. */
     fun build(
         serverDomain: String,
         cgk: ByteArray,
-        boxIdentityPub: ByteArray,
+        boxKemPub: ByteArray,
         irk: Ed25519Sign,
         issuedAt: Long,
+        eseed: ByteArray? = null,
     ): Pair<Delivery, ByteArray> {
         require(cgk.size == 32) { "CGK must be 32 bytes" }
-        require(boxIdentityPub.size == 32) { "box identity pubkey must be 32 bytes" }
-        val sealed = SecretSeal.sealForEd25519Recipient(cgk, boxIdentityPub)
-        val delivery = Delivery(serverDomain, sealed, issuedAt)
+        val domain = serverDomain.lowercase()
+        // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+        val sealed = com.flagshipserver.app.core.pq.BoxKem.sealToBox(boxKemPub, TAG, domain, null, cgk, issuedAt, eseed)
+        val delivery = Delivery(domain, sealed, issuedAt)
         return delivery to sign(delivery, irk)
     }
 
@@ -94,13 +95,14 @@ object CgkDelivery {
         serverDomain: String,
         cgk: ByteArray,
         boxIdentityPub: ByteArray,
+        boxKemPub: ByteArray,
         irk: Ed25519Sign,
         irkPubHex: String,
         now: Long = System.currentTimeMillis(),
         mailboxNonceHex: String = randomHex(32),
         depositNonceHex: String = randomHex(32),
     ): PairingDepositBody {
-        val (delivery, signature) = build(serverDomain, cgk, boxIdentityPub, irk, now)
+        val (delivery, signature) = build(serverDomain, cgk, boxKemPub, irk, now)
         val carrier = carrierHex(delivery, signature)
         val expiresAt = now + 120_000
         val authSig = DeviceEndpointClaim.sign(

@@ -15,7 +15,8 @@ import {
   hybridSign,
   hybridSigKeygen,
   messagePurpose,
-  openSealedFromEd25519Recipient,
+  openAtBox,
+  hybridSealKeygen,
   rekeyCanonical,
   swkCommitHex,
   verifyPqKeyBinding,
@@ -29,6 +30,8 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const seed = (n: number) => new Uint8Array(32).fill(n);
 const FQDN = "home.alice.flagship.services";
 const BOX = { seed: seed(0x31), pub: ed.getPublicKey(seed(0x31)) };
+const BOX_KEM_SEED = seed(0x32);
+const BOX_KEM = hybridSealKeygen(BOX_KEM_SEED).publicKey;
 const ROOT = { seed: seed(0x32), pub: ed.getPublicKey(seed(0x32)) };
 const OTHER = seed(0x33);
 const IRK = ed.getPublicKey(seed(0x34));
@@ -37,8 +40,8 @@ const NEW_SWK = seed(0x42);
 const NEW_CGK = seed(0x43);
 const sign = (s: Uint8Array) => (m: Uint8Array) => ed.sign(m, s);
 
-const cgkRekey = (epoch = 1, signer = ROOT.seed) => buildCgkRekey({ serverDomain: FQDN, toEpoch: epoch, cgk: NEW_CGK, boxIdentityPub: BOX.pub, issuedAt: 10, adminRoot: sign(signer) });
-const swkRekey = (epoch = 1, oldSwk = OLD_SWK) => buildSwkRekey({ serverDomain: FQDN, toEpoch: epoch, oldSwk, newSwk: NEW_SWK, boxIdentityPub: BOX.pub, issuedAt: 11, adminRoot: sign(ROOT.seed) });
+const cgkRekey = (epoch = 1, signer = ROOT.seed) => buildCgkRekey({ serverDomain: FQDN, toEpoch: epoch, cgk: NEW_CGK, boxKemPub: BOX_KEM, issuedAt: 10, adminRoot: sign(signer) });
+const swkRekey = (epoch = 1, oldSwk = OLD_SWK) => buildSwkRekey({ serverDomain: FQDN, toEpoch: epoch, oldSwk, newSwk: NEW_SWK, boxKemPub: BOX_KEM, issuedAt: 11, adminRoot: sign(ROOT.seed) });
 
 function memPin(initial: AccountKeyPin): AccountKeyPinStore & { pin: AccountKeyPin } {
   const s = {
@@ -75,7 +78,8 @@ function memKeys() {
   const files = {
     currentSwk: () => k.swk,
     currentCgk: () => k.cgk,
-    unsealToBox: (b: Uint8Array) => openSealedFromEd25519Recipient(b, BOX.seed),
+    openRekey: (kind: "cgk-rekey" | "swk-rekey", toEpoch: number, b: Uint8Array) =>
+      openAtBox({ kemSeed: BOX_KEM_SEED, purpose: kind === "cgk-rekey" ? "flagship/cgk-rekey-seal/v1" : "flagship/swk-rekey-seal/v1", serverDomain: FQDN, toEpoch, sealed: b }),
     replaceSwk: async (old: Uint8Array, next: Uint8Array) => {
       k.retired.push(old);
       if (k.failNext) {

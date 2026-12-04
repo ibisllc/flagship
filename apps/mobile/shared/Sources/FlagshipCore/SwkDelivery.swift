@@ -6,23 +6,22 @@ import FlagshipAPI
 /// SWK-delivery envelope for the secret-free recipe
 /// (docs/recipe-delivery-and-remote-install.md).
 ///
-/// The phone seals the 32-byte SWK to the box's Ed25519 identity pubkey (via the
-/// standard ed→x25519 birational map, the same `SecretSeal.sealForEd25519Recipient`
-/// the disk-key / pairing flows use) and IRK-signs the wrapper binding
+/// The phone seals the 32-byte SWK to the box's X-Wing receive key (`BoxKem`, verified under
+/// the box's STK binding; pq-suites.md §23) and IRK-signs the wrapper binding
 /// `(serverDomain, sealed, issuedAt)`:
 ///
-///   flagship/swk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+///   flagship/swk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
 ///
 /// The carrier deposited on `.com` is hex-encoded UTF-8 JSON
 /// `{serverDomain, sealed, issuedAt, signature}` — byte-identical to the TS
 /// `swkDeliveryToCarrierHex`. `.com` holds only the opaque ciphertext (I1); the
 /// box verifies the owner-IRK signature under its config-pinned owner IRK, then
-/// unseals the SWK with its identity key. The pinned cross-platform vector in
+/// keyd opens the SWK with its receive key. The pinned cross-platform vector in
 /// `packages/protocol/tests/swkDelivery.test.ts` (UMK 07×32 → IRK 3e4a50e7…,
 /// box seed 09×32 → pub fd172438…, signature 660cf5eb…a8867a0f) is reproduced
 /// byte-for-byte by `SwkDeliveryTests`.
 public enum SwkDelivery {
-    static let tag = "flagship/swk-delivery/v1"
+    static let tag = BoxKem.purposeSwkDelivery
 
     public enum SwkDeliveryError: Error, Equatable {
         case badSwk
@@ -33,7 +32,7 @@ public enum SwkDelivery {
     /// The signed (but not yet hex-serialized) envelope.
     public struct Delivery: Equatable, Sendable {
         public let serverDomain: String
-        /// The SWK SEALED for the box identity (`sealForEd25519Recipient` output).
+        /// The SWK hybrid-sealed (X-Wing, `BoxKem.sealToBox`) to the box's receive key.
         public let sealed: Data
         public let issuedAt: Int64
         public init(serverDomain: String, sealed: Data, issuedAt: Int64) {
@@ -56,20 +55,23 @@ public enum SwkDelivery {
         try irk.signature(for: canonicalBytes(d))
     }
 
-    /// PHONE side. Seal the 32-byte SWK to the box's Ed25519 identity pubkey and
+    /// PHONE side. Seal the 32-byte SWK to the box's verified receive key and
     /// IRK-sign the wrapper. Returns the envelope + its signature; the caller
     /// hex-serializes them into the deposit carrier (`carrierHex`).
     public static func build(
         serverDomain: String,
         swk: Data,
-        boxIdentityPub: Data,
+        boxKemPub: [UInt8],
         irk: Curve25519.Signing.PrivateKey,
-        issuedAt: Int64
+        issuedAt: Int64,
+        eseed: [UInt8]? = nil
     ) throws -> (delivery: Delivery, signature: Data) {
         guard swk.count == 32 else { throw SwkDeliveryError.badSwk }
-        guard boxIdentityPub.count == 32 else { throw SwkDeliveryError.badBoxIdentityPub }
-        let sealed = try SecretSeal.sealForEd25519Recipient(plaintext: swk, recipientEd25519Pub: boxIdentityPub)
-        let delivery = Delivery(serverDomain: serverDomain, sealed: sealed, issuedAt: issuedAt)
+        let domain = serverDomain.lowercased()
+        // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+        let sealed = Data(try BoxKem.sealToBox(boxKemPub: boxKemPub, purpose: tag, serverDomain: domain,
+                                               plaintext: [UInt8](swk), issuedAt: issuedAt, eseed: eseed))
+        let delivery = Delivery(serverDomain: domain, sealed: sealed, issuedAt: issuedAt)
         let signature = try sign(delivery, irk: irk)
         return (delivery, signature)
     }
@@ -102,6 +104,7 @@ public enum SwkDelivery {
         serverDomain: String,
         swk: Data,
         boxIdentityPub: Data,
+        boxKemPub: [UInt8],
         irk: Curve25519.Signing.PrivateKey,
         now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         mailboxNonce: Data = SecretRequestCoordinator.randomNonce(),
@@ -110,7 +113,7 @@ public enum SwkDelivery {
         let built = try build(
             serverDomain: serverDomain,
             swk: swk,
-            boxIdentityPub: boxIdentityPub,
+            boxKemPub: boxKemPub,
             irk: irk,
             issuedAt: now
         )

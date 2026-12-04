@@ -14,11 +14,11 @@ function ownedState(): string {
 }
 
 describe("keyd reset", () => {
-  it("leaves only a fresh STK and ML-DSA seed, readable by the serving keyd", () => {
+  it("leaves only a fresh STK, ML-DSA seed and receive key, readable by the serving keyd", () => {
     const dir = ownedState();
     const old = new KeydService({ identitySeed: readKeyFile(join(dir, "identity.key"))! });
     const r = resetKeydState(dir);
-    expect(readdirSync(dir).sort()).toEqual(["identity-mldsa.key", "identity.key"]);
+    expect(readdirSync(dir).sort()).toEqual(["identity-kem.key", "identity-mldsa.key", "identity.key"]);
     for (const f of readdirSync(dir)) expect(statSync(join(dir, f)).mode & 0o777).toBe(0o400);
     const seed = readKeyFile(join(dir, "identity.key"))!;
     const pq = readKeyFile(join(dir, "identity-mldsa.key"))!;
@@ -26,6 +26,9 @@ describe("keyd reset", () => {
     expect(fresh.publicKeyHex).toBe(r.publicKeyHex);
     expect(fresh.publicKeyHex).not.toBe(old.publicKeyHex);
     expect(Buffer.from(seed).toString("hex")).not.toBe(Buffer.from(pq).toString("hex"));
+    const kem = readKeyFile(join(dir, "identity-kem.key"))!;
+    expect(kem.length).toBe(32);
+    expect(Buffer.from(kem).toString("hex")).not.toBe(Buffer.from(pq).toString("hex"));
   });
 
   it("two resets never give the same key, and an empty or missing folder works", () => {

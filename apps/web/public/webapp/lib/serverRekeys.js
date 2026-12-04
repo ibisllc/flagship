@@ -22,6 +22,7 @@ import { bytesToHex, deriveCgkFromSeed, deriveSwkFromSeed, hexToBytes } from "..
 import { sealingStk } from "./serverPins.js";
 import { accountReadFetch } from "./accountRead.js";
 import { controlApex } from "./apex.js";
+import { fetchVerifiedBoxKem } from "./boxKem.js";
 
 const OUTBOX = "flagship.rekeyOutbox.";
 const lower = (s) => String(s ?? "").toLowerCase();
@@ -54,14 +55,20 @@ function rekeyTargets(pods) {
     if (!serverDomain || p.revokedAt) continue;
     const boxHex = sealingStk(serverDomain, lower(p.identityPubKey ?? ""));
     if (!boxHex) continue;
-    out.push({ serverDomain, boxPub: hexToBytes(boxHex) });
+    out.push({ serverDomain, stkPubHex: boxHex });
   }
   return out;
 }
 
-/** The re-keys of `families` for one server. Null for a family it cannot build (the disk without a copy on `.com`). */
-async function rekeysFor(t, families, { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now }) {
-  const common = { serverDomain: t.serverDomain, toEpoch, boxIdentityPub: t.boxPub, issuedAt: now, adminRootSeed };
+/**
+ * The re-keys of `families` for one server, hybrid-sealed to its receive key (lib/boxKem.js, verified under the
+ * STK this browser pinned). Null for a family it cannot build (the disk without a copy on `.com`).
+ */
+async function rekeysFor(t, families, { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now }, deps = {}) {
+  const boxKemPub = deps.boxKemFor
+    ? await deps.boxKemFor(t)
+    : await fetchVerifiedBoxKem({ comBase: deps.comBase ?? controlApex(), serverDomain: t.serverDomain, stkPubHex: t.stkPubHex, fetch: deps.fetch ?? fetch });
+  const common = { serverDomain: t.serverDomain, toEpoch, boxKemPub, issuedAt: now, adminRootSeed };
   const out = [];
   if (families.includes("cgk")) out.push({ serverDomain: t.serverDomain, carrier: buildCgkRekey({ ...common, cgk: hexToBytes(await deriveCgkFromSeed(newUmk)) }) });
   if (families.includes("swk") && oldUmk) {
@@ -105,8 +112,13 @@ export async function buildServerRekeys({ pods, toEpoch, oldUmk, newUmk, adminRo
   for (const t of rekeyTargets(pods)) {
     let diskKey = null;
     if (username && oldIrkSeed && newIrkSeed) diskKey = await diskKeyOnFile({ username, serverDomain: t.serverDomain, irkSeeds: [oldIrkSeed, newIrkSeed] }, deps).catch(() => null);
-    items.push(...(await rekeysFor(t, ["cgk", "swk", "disk"], { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now })));
-    diskKey?.fill(0);
+    try {
+      items.push(...(await rekeysFor(t, ["cgk", "swk", "disk"], { toEpoch, oldUmk, newUmk, adminRootSeed, newIrkSeed, diskKey, now }, deps)));
+    } catch {
+      // No verified receive key for this server yet: it keeps reporting the re-keys due, and resendDueRekeys sends them.
+    } finally {
+      diskKey?.fill(0);
+    }
   }
   return items;
 }
@@ -131,7 +143,7 @@ export async function resendDueRekeys({ username, statuses, pods, keyEpoch, umk,
     if (!t || waiting.has(domain) || s.status?.trustedEpoch !== keyEpoch || due.length === 0) continue;
     let diskKey = null;
     if (due.includes("disk")) diskKey = await diskKeyOnFile({ username, serverDomain: domain, irkSeeds }, deps).catch(() => null);
-    const items = await rekeysFor(t, due, { toEpoch: keyEpoch, oldUmk: retiredUmks?.[0] ?? null, newUmk: umk, adminRootSeed, newIrkSeed, diskKey, now });
+    const items = await rekeysFor(t, due, { toEpoch: keyEpoch, oldUmk: retiredUmks?.[0] ?? null, newUmk: umk, adminRootSeed, newIrkSeed, diskKey, now }, deps).catch(() => []);
     diskKey?.fill(0);
     if (!items.length) continue;
     queueServerRekeys(username, items);

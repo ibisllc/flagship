@@ -9,7 +9,8 @@
  */
 
 import { hkdfSync } from "node:crypto";
-import { unsealerFor } from "./helpers/keyCustody.js";
+import { kemOpenerFor } from "./helpers/keyCustody.js";
+import { hybridSealKeygen } from "@flagship/protocol";
 import { describe, expect, it } from "vitest";
 import {
   buildCgkDelivery,
@@ -42,7 +43,7 @@ function carrier(opts: { irk: Keypair; boxKey: Keypair; cgk: Uint8Array; domain?
   const { delivery, signature } = buildCgkDelivery({
     serverDomain: opts.domain ?? DOMAIN,
     cgk: opts.cgk,
-    boxIdentityPub: opts.boxKey.publicKey,
+    boxKemPub: hybridSealKeygen(opts.boxKey.privateKey).publicKey,
     irk: opts.irk,
     issuedAt: 1_000,
   });
@@ -85,7 +86,7 @@ function harness(overrides?: { fetchImpl?: typeof fetch; markerStore?: CgkClaimM
     opts: (irk: Keypair, boxKey: Keypair) => ({
       serverDomain: DOMAIN,
       ownerIrkPub: irk.publicKey,
-      unsealToBox: unsealerFor(boxKey.privateKey),
+      openToBox: kemOpenerFor(boxKey.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
       controlPlaneBaseUrl: "https://flagshipserver.com",
       persistCgk: async (h: string) => {
         persisted.push(h);
@@ -111,7 +112,7 @@ describe("decodeAndVerifyCgkCarrier", () => {
       decodeAndVerifyCgkCarrier({
         sealedHex: carrier({ irk, boxKey, cgk: CGK }),
         ownerIrkPub: irk.publicKey,
-        unsealToBox: unsealerFor(boxKey.privateKey),
+        openToBox: kemOpenerFor(boxKey.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBe(hex(CGK));
@@ -126,7 +127,7 @@ describe("decodeAndVerifyCgkCarrier", () => {
       decodeAndVerifyCgkCarrier({
         sealedHex: carrier({ irk, boxKey, cgk: CGK }),
         ownerIrkPub: wrong.publicKey,
-        unsealToBox: unsealerFor(boxKey.privateKey),
+        openToBox: kemOpenerFor(boxKey.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBeNull();
@@ -134,7 +135,7 @@ describe("decodeAndVerifyCgkCarrier", () => {
       decodeAndVerifyCgkCarrier({
         sealedHex: carrier({ irk, boxKey, cgk: CGK }),
         ownerIrkPub: irk.publicKey,
-        unsealToBox: unsealerFor(otherBox.privateKey),
+        openToBox: kemOpenerFor(otherBox.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBeNull();
@@ -143,7 +144,7 @@ describe("decodeAndVerifyCgkCarrier", () => {
         decodeAndVerifyCgkCarrier({
           sealedHex: junk,
           ownerIrkPub: irk.publicKey,
-          unsealToBox: unsealerFor(boxKey.privateKey),
+          openToBox: kemOpenerFor(boxKey.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
           serverDomain: DOMAIN,
         }),
       ).toBeNull();
@@ -218,7 +219,7 @@ describe("claimCgkDeposit", () => {
     const out = await claimCgkDeposit({
       serverDomain: DOMAIN,
       ownerIrkPub: irk.publicKey,
-      unsealToBox: unsealerFor(boxKey.privateKey),
+      openToBox: kemOpenerFor(boxKey.privateKey, "flagship/cgk-delivery/v2", DOMAIN),
       controlPlaneBaseUrl: "https://flagshipserver.com",
       persistCgk: async () => {
         throw new Error("disk full");
@@ -249,10 +250,10 @@ describe("claimCgkDeposit under flagship-keyd", () => {
         throw new Error("the daemon must not unseal");
       };
       // A delivery the owner did not sign never reaches keyd.
-      expect(await claimCgkDeposit({ ...h.opts(irk, boxKey), unsealToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: false, reason: "rejected" });
+      expect(await claimCgkDeposit({ ...h.opts(irk, boxKey), openToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: false, reason: "rejected" });
       expect(remote.hasCgk).toBe(false);
       const good = harness({ fetchImpl: fetchReturning(carrier({ irk, boxKey, cgk: CGK })) });
-      expect(await claimCgkDeposit({ ...good.opts(irk, boxKey), unsealToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: true, cgkHex: ADOPTED });
+      expect(await claimCgkDeposit({ ...good.opts(irk, boxKey), openToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: true, cgkHex: ADOPTED });
       expect(good.persisted).toEqual([]);
       expect(good.restarted).toBe(1);
       expect(remote.deriveAppCopyEnvKey(INFO)).toEqual(new Uint8Array(hkdfSync("sha256", CGK, new Uint8Array(0), INFO, 32)));

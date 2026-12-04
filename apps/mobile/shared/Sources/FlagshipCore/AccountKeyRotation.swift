@@ -477,13 +477,14 @@ public enum AccountKeyRotation {
         return ["suite": "hybrid-ed25519-mldsa65/v1", "signature": PqBin.hex(try hybrid(purpose, canonical))]
     }
 
-    /// A box's CGK re-key carrier, sealed to its identity and signed by the admin root (randomness for vectors only).
-    public static func cgkRekeyCarrier(serverDomain: String, toEpoch: Int64, cgk: [UInt8], boxIdentityPub: [UInt8], issuedAt: Int64,
-                                       adminRoot: Signer, hybrid: HybridSigner? = nil,
-                                       ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+    /// A box's CGK re-key carrier, hybrid-sealed to its receive key (`BoxKem`) and signed by the admin root
+    /// (`eseed` for vectors only).
+    public static func cgkRekeyCarrier(serverDomain: String, toEpoch: Int64, cgk: [UInt8], boxKemPub: [UInt8], issuedAt: Int64,
+                                       adminRoot: Signer, hybrid: HybridSigner? = nil, eseed: [UInt8]? = nil) throws -> [String: Any] {
         guard cgk.count == 32 else { throw Failure("invalid cgk") }
         let d = serverDomain.lowercased()
-        let sealed = PqBin.hex(try sealEd25519(plaintext: cgk, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let sealed = PqBin.hex(try BoxKem.sealToBox(boxKemPub: boxKemPub, purpose: BoxKem.purposeCgkRekey, serverDomain: d, toEpoch: toEpoch,
+                                                     plaintext: cgk, issuedAt: issuedAt, eseed: eseed))
         let canonical = try canonicalCgkRekey(serverDomain: d, toEpoch: toEpoch, sealedHex: sealed, issuedAt: issuedAt)
         var out: [String: Any] = [
             "kind": "cgk-rekey",
@@ -494,14 +495,15 @@ public enum AccountKeyRotation {
         return out
     }
 
-    /// A box's SWK re-key carrier: the replaced key's commitment, the new key sealed to the box, signed by the admin root.
-    public static func swkRekeyCarrier(serverDomain: String, toEpoch: Int64, oldSwk: [UInt8], newSwk: [UInt8], boxIdentityPub: [UInt8],
+    /// A box's SWK re-key carrier: the replaced key's commitment, the new key hybrid-sealed to the box's receive key, signed by the admin root.
+    public static func swkRekeyCarrier(serverDomain: String, toEpoch: Int64, oldSwk: [UInt8], newSwk: [UInt8], boxKemPub: [UInt8],
                                        issuedAt: Int64, adminRoot: Signer, hybrid: HybridSigner? = nil,
-                                       ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+                                       eseed: [UInt8]? = nil) throws -> [String: Any] {
         guard newSwk.count == 32 else { throw Failure("invalid swk") }
         let d = serverDomain.lowercased()
         let commit = try swkCommitHex(oldSwk)
-        let sealed = PqBin.hex(try sealEd25519(plaintext: newSwk, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let sealed = PqBin.hex(try BoxKem.sealToBox(boxKemPub: boxKemPub, purpose: BoxKem.purposeSwkRekey, serverDomain: d, toEpoch: toEpoch,
+                                                     plaintext: newSwk, issuedAt: issuedAt, eseed: eseed))
         let canonical = try canonicalSwkRekey(serverDomain: d, toEpoch: toEpoch, oldSwkCommitHex: commit, sealedHex: sealed, issuedAt: issuedAt)
         var out: [String: Any] = [
             "kind": "swk-rekey",
@@ -518,14 +520,15 @@ public enum AccountKeyRotation {
         return Array("\(tagDiskRekeyKey)|\(serverDomain.lowercased())|\(try uint(toEpoch, "toEpoch"))|\(PqBin.hex(diskKey))".utf8)
     }
 
-    /// The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin root
+    /// The disk's keyslot change: the passphrase the disk opens with now, hybrid-sealed to the box's receive key, signed by the admin root
     /// and confirmed by the new account key (`newIrk`) over the same bytes (`confirmHex`).
-    public static func diskRekeyCarrier(serverDomain: String, toEpoch: Int64, diskKey: [UInt8], boxIdentityPub: [UInt8], issuedAt: Int64,
+    public static func diskRekeyCarrier(serverDomain: String, toEpoch: Int64, diskKey: [UInt8], boxKemPub: [UInt8], issuedAt: Int64,
                                         adminRoot: Signer, newIrk: Signer, hybrid: HybridSigner? = nil,
-                                        ephPriv: [UInt8]? = nil, nonce: [UInt8]? = nil) throws -> [String: Any] {
+                                        eseed: [UInt8]? = nil) throws -> [String: Any] {
         let d = serverDomain.lowercased()
         let plain = try diskRekeyKeyPlain(serverDomain: d, toEpoch: toEpoch, diskKey: diskKey)
-        let sealed = PqBin.hex(try sealEd25519(plaintext: plain, devicePub: boxIdentityPub, ephPriv: ephPriv, nonce: nonce))
+        let sealed = PqBin.hex(try BoxKem.sealToBox(boxKemPub: boxKemPub, purpose: BoxKem.purposeDiskRekey, serverDomain: d,
+                                                     plaintext: plain, issuedAt: issuedAt, eseed: eseed))
         let canonical = try canonicalDiskRekey(serverDomain: d, toEpoch: toEpoch, sealedHex: sealed, issuedAt: issuedAt)
         var out: [String: Any] = [
             "kind": "disk-rekey",

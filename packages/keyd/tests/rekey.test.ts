@@ -3,24 +3,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  hybridSealKeygen,
+  sealToBox,
   buildCgkRekey,
   buildSwkRekey,
   canonicalAccountKeyRotation,
   deriveServiceSecret,
   ed,
   openLlmPayload,
-  sealForEd25519Recipient,
   sealLlmPayload,
   signAdminRootRotation,
   type AccountKeyRotation,
 } from "@flagship/protocol";
 import { KeydClient, fileKeyStore } from "../src/index.js";
-import { CGK, SEED, SWK, startInProcess } from "./helpers.js";
+import { CGK, KEM_SEED, SEED, SWK, startInProcess } from "./helpers.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const unhex = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 const FQDN = "home.alice.flagship.services";
-const BOX_PUB = ed.getPublicKey(SEED);
+void SEED;
+/** The box's receive key (boxKem.ts): re-keys and deliveries are hybrid-sealed to it. */
+const BOX_KEM = hybridSealKeygen(KEM_SEED).publicKey;
 const kp = (b: number) => {
   const privateKey = new Uint8Array(32).fill(b);
   return { privateKey, publicKey: ed.getPublicKey(privateKey) };
@@ -92,7 +95,7 @@ describe("keyd follows an account-key change", () => {
       const newCgk = new Uint8Array(32).fill(0x71);
       const newSwk = new Uint8Array(32).fill(0x72);
       const cgkArgs = (e: number, signer = ROOT) => {
-        const r = buildCgkRekey({ serverDomain: FQDN, toEpoch: e, cgk: newCgk, boxIdentityPub: BOX_PUB, issuedAt: 5, adminRoot: signer });
+        const r = buildCgkRekey({ serverDomain: FQDN, toEpoch: e, cgk: newCgk, boxKemPub: BOX_KEM, issuedAt: 5, adminRoot: signer });
         return { serverDomain: r.rekey.serverDomain, toEpoch: e, sealed: r.rekey.sealedHex, issuedAt: 5, signature: r.signatureHex };
       };
       // Not before keyd followed the change.
@@ -107,7 +110,7 @@ describe("keyd follows an account-key change", () => {
       const before = sealLlmPayload(new TextEncoder().encode("old"), SWK);
       const secretBefore = await c.call("swk.deriveServiceSecret", { serviceId: "notes" });
       const swkArgs = (oldSwk: Uint8Array) => {
-        const r = buildSwkRekey({ serverDomain: FQDN, toEpoch: 1, oldSwk, newSwk, boxIdentityPub: BOX_PUB, issuedAt: 6, adminRoot: ROOT });
+        const r = buildSwkRekey({ serverDomain: FQDN, toEpoch: 1, oldSwk, newSwk, boxKemPub: BOX_KEM, issuedAt: 6, adminRoot: ROOT });
         if (r.kind !== "swk-rekey") throw new Error("kind");
         return { serverDomain: FQDN, toEpoch: 1, oldSwkCommit: r.rekey.oldSwkCommitHex, sealed: r.rekey.sealedHex, issuedAt: 6, signature: r.signatureHex };
       };
@@ -143,9 +146,9 @@ describe("keyd follows an account-key change", () => {
       const second = await startInProcess({ owner, ownerKeyPath: path, swk: undefined, cgk: undefined });
       const c2 = new KeydClient({ socketPath: second.sock, component: "test" });
       await c2.connect();
-      const sealed = sealForEd25519Recipient(CGK, BOX_PUB);
+      const sealed = sealToBox({ boxKemPub: BOX_KEM, purpose: "flagship/cgk-delivery/v2", serverDomain: FQDN, plaintext: CGK, issuedAt: 7 });
       const delivery = (signer: Uint8Array) => {
-        const msg = new TextEncoder().encode(`flagship/cgk-delivery/v1|${FQDN}|${hex(sealed)}|7`);
+        const msg = new TextEncoder().encode(`flagship/cgk-delivery/v2|${FQDN}|${hex(sealed)}|7`);
         return { sealed: hex(sealed), serverDomain: FQDN, issuedAt: 7, signature: hex(ed.sign(msg, signer)) };
       };
       await expect(c2.call("provision.cgk", delivery(IRK0.privateKey))).rejects.toMatchObject({ code: "forbidden" });

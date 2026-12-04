@@ -152,6 +152,11 @@ public protocol SecretMailboxClient: Sendable {
     /// (`flagship/pq-key-binding/v1`, role box-stk) as raw JSON, or nil when `.com` has none.
     /// Verified by the caller under the STK this device pinned (architecture v2).
     func fetchBoxPqKeyBinding(serverDomain: String) async throws -> Data?
+
+    /// GET {com}/api/server/:domain/box-kem — the box's X-Wing receive key, vouched for by the STK's hybrid key
+    /// (`flagship/box-kem-binding/v1`, pq-suites.md §23), as raw JSON, or nil when `.com` has none. Verified by
+    /// the caller (`BoxKem.fetchVerified`) before anything is sealed to it.
+    func fetchBoxKem(serverDomain: String) async throws -> Data?
 }
 
 public extension SecretMailboxClient {
@@ -169,6 +174,7 @@ public extension SecretMailboxClient {
     }
     func fetchBootKeyBinding(serverDomain: String) async throws -> BootKeyBindingWire? { nil }
     func fetchBoxPqKeyBinding(serverDomain: String) async throws -> Data? { nil }
+    func fetchBoxKem(serverDomain: String) async throws -> Data? { nil }
     func fetchReleaseCatalog(currentCommit: String, refresh: Bool) async throws -> ReleaseCatalogResponse {
         throw ScreensClientError.notImplemented("release list")
     }
@@ -1268,6 +1274,20 @@ public final class LiveSecretMailboxClient: SecretMailboxClient, @unchecked Send
         return try JSONDecoder().decode(BootKeyBindingWire.self, from: data)
     }
 
+    public func fetchBoxKem(serverDomain: String) async throws -> Data? {
+        let encoded = serverDomain.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
+        var req = URLRequest(url: baseUrl.appendingPathComponent("/api/server/\(encoded)/box-kem"))
+        req.httpMethod = "GET"
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, resp) = try await urlSession.gatedData(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else {
+            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        return data
+    }
+
     public func fetchBoxPqKeyBinding(serverDomain: String) async throws -> Data? {
         let encoded = serverDomain.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? serverDomain
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/server/\(encoded)/pq-key-binding"))
@@ -1604,6 +1624,11 @@ public final class MockSecretMailboxClient: SecretMailboxClient, @unchecked Send
     }
     /// What `fetchBoxPqKeyBinding` returns (raw JSON), per lowercased domain.
     public var boxPqKeyBindings: [String: Data] = [:]
+    /// What `fetchBoxKem` returns (raw JSON), per lowercased domain.
+    public var boxKems: [String: Data] = [:]
+    public func fetchBoxKem(serverDomain: String) async throws -> Data? {
+        boxKems[serverDomain.lowercased()]
+    }
     public func fetchBoxPqKeyBinding(serverDomain: String) async throws -> Data? {
         boxPqKeyBindings[serverDomain.lowercased()]
     }

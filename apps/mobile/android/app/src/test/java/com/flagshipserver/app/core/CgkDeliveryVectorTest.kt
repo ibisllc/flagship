@@ -11,7 +11,7 @@ import org.junit.Test
  * packages/protocol/tests/cgkDelivery.test.ts (the Swift twin is
  * CgkDeliveryVectorTests.swift):
  *   UMK seed = 32×0x07 → deriveIRK → pub 3e4a50e7…  AND  deriveCGK → 1d8e3bc3…
- *   box identity seed = 32×0x09 → Ed25519 pub fd172438…
+ *   box receive-key seed = 32×0x09 → X-Wing key id 785982e5…
  *   fixed sealed blob = (i*7+3)&0xff over 76 bytes
  *   serverDomain = "kitchen.alice.flagship.services", issuedAt = 1750000000000
  *   → signature 147205c6…44417a0f
@@ -27,13 +27,14 @@ class CgkDeliveryVectorTest {
 
     private val pinnedIrkPub =
         "3e4a50e7afdfae54c86e1ccd70a8691d48155e9613cbdbf4d17bad5b6ba68045"
-    private val pinnedBoxIdentityPub =
-        "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+    /** The box receive-key id (X-Wing of seed 32×0x09; pq-suites.md §23). */
+    private val pinnedBoxKemKeyId =
+        "785982e53b76f02694383d2dde7e144988654fe28b276ac29301e73f0feba949"
     private val pinnedCgk =
         "1d8e3bc393a91de22edec0b862a0539856bdc73b42ab60a26d7d51fbb091badd"
     private val pinnedSignature =
-        "147205c68400bbce5ac3f92d853ca6745715d7d7d092991eaad7cb769ee6b037" +
-        "7f39497865292f667b3d5e3b94454d3517dd81f6d622e3cbcf375c1d44417a0f"
+        "dbaf87f11d8fe0a92f30eded25512824f6685e366baa574ae4371dd9f498bb8a" +
+        "4e0e655ec895870a7a3fb1c65c72ec5da6eb9bfb9d4d42da1a89ffbbbf3a1f0e"
 
     private val umk = ByteArray(32) { 7 }
     private val boxSeed = ByteArray(32) { 9 }
@@ -51,9 +52,9 @@ class CgkDeliveryVectorTest {
     }
 
     @Test
-    fun pinnedBoxIdentityPub() {
-        val pub = Ed25519Sign.KeyPair.newKeyPairFromSeed(boxSeed).publicKey
-        assertEquals(pinnedBoxIdentityPub, HexUtil.encode(pub))
+    fun pinnedBoxKemKeyId() {
+        val kem = com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(boxSeed).publicKey
+        assertEquals(pinnedBoxKemKeyId, com.flagshipserver.app.core.pq.BoxKem.keyIdHex(kem))
     }
 
     /** The deterministic CGK = CloudGossip.deriveCGK(umk.seed) (per cloud, no
@@ -68,7 +69,7 @@ class CgkDeliveryVectorTest {
         val fixedSealed = ByteArray(76) { i -> ((i * 7 + 3) and 0xff).toByte() }
         val delivery = CgkDelivery.Delivery(serverDomain, fixedSealed, issuedAt)
         assertEquals(
-            "flagship/cgk-delivery/v1|$serverDomain|${HexUtil.encode(fixedSealed)}|$issuedAt",
+            "flagship/cgk-delivery/v2|$serverDomain|${HexUtil.encode(fixedSealed)}|$issuedAt",
             String(CgkDelivery.canonicalBytes(delivery), Charsets.UTF_8),
         )
     }
@@ -95,12 +96,12 @@ class CgkDeliveryVectorTest {
     fun sealRoundTripOpensExactCgk() {
         val cgk = CloudGossip.deriveCGK(umk)
         assertEquals(pinnedCgk, HexUtil.encode(cgk))
-        val boxPub = Ed25519Sign.KeyPair.newKeyPairFromSeed(boxSeed).publicKey
+        val boxKem = com.flagshipserver.app.core.pq.PqHybrid.hybridSealKeygen(boxSeed).publicKey
         val kp = irkKeyPair()
-        val (delivery, sig) = CgkDelivery.build(serverDomain, cgk, boxPub, Ed25519Sign(kp.privateKey), issuedAt)
+        val (delivery, sig) = CgkDelivery.build(serverDomain, cgk, boxKem, Ed25519Sign(kp.privateKey), issuedAt)
         Ed25519Verify(kp.publicKey).verify(sig, CgkDelivery.canonicalBytes(delivery))
-        // The box opens with its identity seed (ed→x25519 map).
-        val opened = SecretSeal.openWithEd25519Seed(delivery.sealed, boxSeed)
+        // The box (keyd) opens with its receive-key seed.
+        val opened = com.flagshipserver.app.core.pq.BoxKem.openAtBox(boxSeed, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_CGK_DELIVERY, serverDomain, null, delivery.sealed)
         assertEquals(HexUtil.encode(cgk), HexUtil.encode(opened))
         // Carrier round-trips (non-empty hex JSON).
         assertTrue(CgkDelivery.carrierHex(delivery, sig).isNotEmpty())

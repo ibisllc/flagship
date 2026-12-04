@@ -7,17 +7,23 @@ import FlagshipAPI
 /// The phone's side of the per-server re-keys (ServerRekeys.swift): both carriers per server from the new
 /// account key, and the disk key sealed again to the new account key under its confirmation.
 final class ServerRekeysTests: XCTestCase {
+    /// The box's receive key (pq-suites.md §23): re-keys are hybrid-sealed to it.
+    private let kemSeed = [UInt8](repeating: 0x4b, count: 32)
+    private var kemPub: [UInt8] { try! PqHybrid.hybridSealKeygen(seed: kemSeed).publicKey }
+
     func testBuildsBothReKeysFromTheNewAccountKey() throws {
         let root = Curve25519.Signing.PrivateKey()
         let box = Curve25519.Signing.PrivateKey()
         let oldUmk = [UInt8](repeating: 1, count: 32), newUmk = [UInt8](repeating: 2, count: 32)
-        let items = try ServerRekeys.build(targets: [.init(serverDomain: "home.alice.flagship.services", boxPub: Array(box.publicKey.rawRepresentation))],
+        let items = try ServerRekeys.build(targets: [.init(serverDomain: "home.alice.flagship.services", boxPub: Array(box.publicKey.rawRepresentation), boxKemPub: kemPub)],
                                            toEpoch: 3, oldUmk: oldUmk, newUmk: newUmk, issuedAt: 9, adminRoot: root, hybrid: nil)
         XCTAssertEqual(items.compactMap { ($0["carrier"] as? [String: Any])?["kind"] as? String }, ["cgk-rekey", "swk-rekey"])
         for item in items {
             let c = item["carrier"] as! [String: Any], r = c["rekey"] as! [String: Any]
-            let sealed = HexUtil.decode(r["sealedHex"] as! String)!
-            let opened = try SecretSeal.openWithEd25519Seed(blob: sealed, recipientEd25519Seed: box.rawRepresentation)
+            let sealed = [UInt8](HexUtil.decode(r["sealedHex"] as! String)!)
+            let cgkKind = c["kind"] as? String == "cgk-rekey"
+            let opened = Data(try BoxKem.openAtBox(kemSeed: kemSeed, purpose: cgkKind ? BoxKem.purposeCgkRekey : BoxKem.purposeSwkRekey,
+                                                   serverDomain: "home.alice.flagship.services", toEpoch: 3, sealed: sealed))
             if c["kind"] as? String == "cgk-rekey" {
                 XCTAssertEqual(opened, CloudGossip.deriveCGK(umkSeed: Data(newUmk)))
             } else {
@@ -51,19 +57,20 @@ final class ServerRekeysTests: XCTestCase {
         let root = Curve25519.Signing.PrivateKey(), box = Curve25519.Signing.PrivateKey(), irk = Curve25519.Signing.PrivateKey()
         let d = "home.alice.flagship.services"
         let diskKey = [UInt8](repeating: 0x44, count: 64)
-        let items = try ServerRekeys.build(targets: [.init(serverDomain: d, boxPub: Array(box.publicKey.rawRepresentation))], toEpoch: 3,
+        let items = try ServerRekeys.build(targets: [.init(serverDomain: d, boxPub: Array(box.publicKey.rawRepresentation), boxKemPub: kemPub)], toEpoch: 3,
                                            oldUmk: nil, newUmk: [UInt8](repeating: 2, count: 32), issuedAt: 9, adminRoot: root, hybrid: nil,
                                            families: [d: ["disk"]], diskKeys: [d: diskKey], newIrk: irk)
         XCTAssertEqual(items.count, 1)
         let c = items[0]["carrier"] as! [String: Any], r = c["rekey"] as! [String: Any]
         XCTAssertEqual(c["kind"] as? String, "disk-rekey")
-        let plain = try SecretSeal.openWithEd25519Seed(blob: HexUtil.decode(r["sealedHex"] as! String)!, recipientEd25519Seed: box.rawRepresentation)
+        let plain = Data(try BoxKem.openAtBox(kemSeed: kemSeed, purpose: BoxKem.purposeDiskRekey, serverDomain: d,
+                                              sealed: [UInt8](HexUtil.decode(r["sealedHex"] as! String)!)))
         XCTAssertEqual(String(decoding: plain, as: UTF8.self), "flagship/disk-rekey-key/v1|\(d)|3|\(HexUtil.encode(Data(diskKey)))")
         let canonical = { try AccountKeyRotation.canonicalDiskRekey(serverDomain: d, toEpoch: 3, sealedHex: r["sealedHex"] as! String, issuedAt: 9) }
         XCTAssertTrue(AccountKeyRotation.verifyRekey(canonical, signatureHex: c["signatureHex"] as! String, signerPubHex: HexUtil.encode(root.publicKey.rawRepresentation)))
         XCTAssertTrue(AccountKeyRotation.verifyRekey(canonical, signatureHex: c["confirmHex"] as! String, signerPubHex: HexUtil.encode(irk.publicKey.rawRepresentation)))
         // An SWK re-key needs the retired account key; without it none is built.
-        let swk = try ServerRekeys.build(targets: [.init(serverDomain: d, boxPub: Array(box.publicKey.rawRepresentation))], toEpoch: 3,
+        let swk = try ServerRekeys.build(targets: [.init(serverDomain: d, boxPub: Array(box.publicKey.rawRepresentation), boxKemPub: kemPub)], toEpoch: 3,
                                          oldUmk: nil, newUmk: [UInt8](repeating: 2, count: 32), issuedAt: 9, adminRoot: root, hybrid: nil,
                                          families: [d: ["swk"]])
         XCTAssertTrue(swk.isEmpty)
@@ -80,5 +87,14 @@ final class ServerRekeysTests: XCTestCase {
         ServerRekeys.setOutbox([["serverDomain": "a.x", "carrier": ["kind": "cgk-rekey"]]])
         XCTAssertTrue(ServerRekeys.dueFamilies(statuses: ["a.x": st(3, ["cgk"])], keyEpoch: 3).isEmpty)
         ServerRekeys.setOutbox([])
+    }
+}
+
+extension ServerRekeysTests {
+    func testAServerWithoutAVerifiedReceiveKeyGetsNoReKey() throws {
+        let items = try ServerRekeys.build(targets: [.init(serverDomain: "home.alice.flagship.services", boxPub: [UInt8](repeating: 9, count: 32), boxKemPub: nil)],
+                                           toEpoch: 3, oldUmk: [UInt8](repeating: 1, count: 32), newUmk: [UInt8](repeating: 2, count: 32),
+                                           issuedAt: 9, adminRoot: Curve25519.Signing.PrivateKey(), hybrid: nil)
+        XCTAssertTrue(items.isEmpty)
     }
 }

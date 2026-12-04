@@ -137,6 +137,8 @@ import {
   handlePutBootKey,
   handleGetPqKeyBinding,
   handlePutPqKeyBinding,
+  handleGetBoxKem,
+  handlePutBoxKem,
   handleGetAccountPqKeyBindings,
   handlePutAccountPqKeyBinding,
   handleGetAssurancePolicy,
@@ -930,6 +932,7 @@ const ROUTE_RE = {
   LUKS_SEALED_REKEY: /^\/api\/server\/([^/]+)\/sealed-luks-key\/rekey$/,
   BOOT_KEY: /^\/api\/server\/([^/]+)\/boot-key$/,
   PQ_KEY_BINDING: /^\/api\/server\/([^/]+)\/pq-key-binding$/,
+  BOX_KEM: /^\/api\/server\/([^/]+)\/box-kem$/,
   // Architecture v2 milestone 2: the account's phone-held identities' key bindings and its
   // owner-signed assurance policy chain per scope (docs/architecture-v2/pq-suites.md §11).
   ACCOUNT_PQ_KEY_BINDINGS: /^\/api\/accounts\/([^/]+)\/pq-key-bindings$/,
@@ -2482,6 +2485,11 @@ export async function tryControlPlane(
     return finishPlain(
       method === "PUT" ? await handlePutPqKeyBinding(deps, host, await readJson(request)) : await handleGetPqKeyBinding(deps, host),
     );
+  }
+  if ((method === "PUT" || method === "GET") && (m = path.match(ROUTE_RE.BOX_KEM))) {
+    const deps = { servers: storage.servers, pqTrust: storage.pqTrust };
+    const host = decodeURIComponent(m[1]!);
+    return finishPlain(method === "PUT" ? await handlePutBoxKem(deps, host, await readJson(request)) : await handleGetBoxKem(deps, host));
   }
   // ── Phone-as-unlock-endpoint RELAY (sealed mailbox + box-sealed lease) ──
   {

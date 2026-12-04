@@ -9,6 +9,14 @@ import {
   encryptChunk,
   hybridSign,
   hybridSigKeygen,
+  hybridSealKeygen,
+  boxKemKeyIdHex,
+  openAtBox,
+  PURPOSE_CGK_DELIVERY_V2,
+  PURPOSE_CGK_REKEY_SEAL,
+  PURPOSE_DISK_REKEY_SEAL,
+  PURPOSE_SWK_DELIVERY_V2,
+  PURPOSE_SWK_REKEY_SEAL,
   normalizeHeldRevocations,
   noteRevocation,
   openLlmPayload,
@@ -54,13 +62,15 @@ const MAX_MAC_BYTES = 64 * 1024;
 
 export interface KeyStore {
   /** Persist a provisioned secret (0400, owned by the keyd user). */
-  save(name: "swk" | "cgk" | "identity-mldsa" | "swk-retired", bytes: Uint8Array): void;
+  save(name: "swk" | "cgk" | "identity-mldsa" | "identity-kem" | "swk-retired", bytes: Uint8Array): void;
 }
 
 export interface KeydServiceInit {
   identitySeed: Uint8Array;
   /** The STK's ML-DSA-65 seed (`identity-mldsa.key`); absent means no hybrid signing. */
   pqSeed?: Uint8Array | undefined;
+  /** The box's X-Wing receive-key seed (`identity-kem.key`, boxKem.ts); absent means no sealed key can come in. */
+  kemSeed?: Uint8Array | undefined;
   swk?: Uint8Array | undefined;
   cgk?: Uint8Array | undefined;
   /** SWKs an account-key change replaced (`swk-retired.key`, 32 bytes each, oldest first): opened, never sealed with. */
@@ -116,6 +126,9 @@ export class KeydService {
   readonly #pubHex: string;
   readonly #pqSeed: Uint8Array | null;
   readonly #mldsaPubHex: string | null;
+  readonly #kemSeed: Uint8Array | null;
+  readonly #kemPubHex: string | null;
+  readonly #kemKeyIdHex: string | null;
   #swk: Uint8Array | null;
   #cgk: Uint8Array | null;
   /** Replaced SWKs, oldest first. */
@@ -149,6 +162,11 @@ export class KeydService {
     if (init.pqSeed !== undefined && init.pqSeed.length !== 32) throw new Error("keyd: ML-DSA seed must be 32 bytes");
     this.#pqSeed = init.pqSeed ? init.pqSeed.slice() : null;
     this.#mldsaPubHex = this.#pqSeed ? toHex(hybridSigKeygen(this.#seed, this.#pqSeed).publicKey.subarray(32)) : null;
+    if (init.kemSeed !== undefined && init.kemSeed.length !== 32) throw new Error("keyd: X-Wing seed must be 32 bytes");
+    this.#kemSeed = init.kemSeed ? init.kemSeed.slice() : null;
+    const kemPub = this.#kemSeed ? hybridSealKeygen(this.#kemSeed).publicKey : null;
+    this.#kemPubHex = kemPub ? toHex(kemPub) : null;
+    this.#kemKeyIdHex = kemPub ? boxKemKeyIdHex(kemPub) : null;
     this.#swk = init.swk ? init.swk.slice() : null;
     this.#cgk = init.cgk ? init.cgk.slice() : null;
     this.#swkRetired = [];
@@ -194,6 +212,7 @@ export class KeydService {
   destroy(): void {
     this.#seed.fill(0);
     this.#pqSeed?.fill(0);
+    this.#kemSeed?.fill(0);
     this.#swk?.fill(0);
     this.#cgk?.fill(0);
     this.#swk = null;
@@ -312,14 +331,20 @@ export class KeydService {
       }
       case "pq.status":
         noExtraArgs(a, []);
-        return { result: { publicKey: this.#pubHex, mldsaPublicKey: this.#mldsaPubHexOrThrow() } };
+        return {
+          result: {
+            publicKey: this.#pubHex,
+            mldsaPublicKey: this.#mldsaPubHexOrThrow(),
+            ...(this.#kemPubHex ? { kemPublicKey: this.#kemPubHex } : {}),
+          },
+        };
       case "sign.hybrid": {
         // The same purpose list as `sign`, signed with the STK AND its ML-DSA-65 key
         // (flagship/hybrid-sig/ed25519-mldsa65/v1, purpose = the message's own tag).
         noExtraArgs(a, ["msg"]);
         const msg = hexArg(a, "msg", { min: 1 });
         const mldsaPubHex = this.#mldsaPubHexOrThrow();
-        const purpose = checkSign(msg, this.#pubHex, this.#purposes, { mldsaPubHex });
+        const purpose = checkSign(msg, this.#pubHex, this.#purposes, { mldsaPubHex, ...(this.#kemKeyIdHex ? { kemKeyIdHex: this.#kemKeyIdHex } : {}) });
         if (!validatePurposeTag(purpose)) throw new KeydError("forbidden", "that purpose has no hybrid form");
         const sk = new Uint8Array(64);
         sk.set(this.#seed, 0);
@@ -340,8 +365,15 @@ export class KeydService {
         if (!UNSEAL_PURPOSES.has(purpose)) throw new KeydError("forbidden", "keyd opens no sealed message of that kind");
         let plain: Uint8Array;
         try {
-          plain = openSealedFromEd25519Recipient(blob, this.#seed);
-        } catch {
+          // A disk passphrase comes hybrid-sealed to the receive key (boxKem.ts); a pairing order still to the STK.
+          if (purpose === "disk-rekey-key") {
+            if (!this.#owner) throw new KeydError("forbidden", "no owner key is pinned for this box");
+            plain = openAtBox({ kemSeed: this.#kemSeedOrThrow(), purpose: PURPOSE_DISK_REKEY_SEAL, serverDomain: this.#owner.serverFqdn, sealed: blob });
+          } else {
+            plain = openSealedFromEd25519Recipient(blob, this.#seed);
+          }
+        } catch (e) {
+          if (e instanceof KeydError) throw e;
           throw new KeydError("failed", "could not open the blob");
         }
         if (purpose === "disk-rekey-key" ? !isDiskRekeyKey(plain) : !isPairingOrder(plain)) {
@@ -579,14 +611,14 @@ export class KeydService {
         if ((a.key === undefined) === (a.sealed === undefined)) throw new KeydError("bad-request", "give key or sealed");
         let key: Uint8Array;
         if (a.sealed !== undefined) {
-          const sealed = hexArg(a, "sealed", { min: 44, max: 1024 });
+          const sealed = hexArg(a, "sealed", { min: 1136, max: 4096 });
           const domain = strArg(a, "serverDomain", 253);
           if (typeof a.issuedAt !== "number" || !Number.isSafeInteger(a.issuedAt) || a.issuedAt < 0) {
             throw new KeydError("bad-request", "issuedAt must be a non-negative integer");
           }
           const signature = hexArg(a, "signature", { exact: 64 });
           if (!this.#owner) throw new KeydError("forbidden", "no owner key is pinned for this box");
-          const signed = new TextEncoder().encode(`flagship/${which}-delivery/v1|${domain}|${toHex(sealed)}|${a.issuedAt}`);
+          const signed = new TextEncoder().encode(`flagship/${which}-delivery/v2|${domain}|${toHex(sealed)}|${a.issuedAt}`);
           let ok = false;
           try {
             ok = domain.toLowerCase() === this.#owner.serverFqdn && ed.verify(signature, signed, this.#owner.irkPub);
@@ -595,8 +627,14 @@ export class KeydService {
           }
           if (!ok) throw new KeydError("forbidden", "the owner did not sign this delivery for this box");
           try {
-            key = openSealedFromEd25519Recipient(sealed, this.#seed);
-          } catch {
+            key = openAtBox({
+              kemSeed: this.#kemSeedOrThrow(),
+              purpose: which === "swk" ? PURPOSE_SWK_DELIVERY_V2 : PURPOSE_CGK_DELIVERY_V2,
+              serverDomain: this.#owner.serverFqdn,
+              sealed,
+            });
+          } catch (e) {
+            if (e instanceof KeydError) throw e;
             throw new KeydError("failed", "could not open the sealed key");
           }
           if (key.length !== 32) {
@@ -668,7 +706,7 @@ export class KeydService {
         const state = this.#ownerKey;
         if (!owner?.adminRootPubHex || !state || state.epoch === null) throw new KeydError("forbidden", "keyd has not followed an account-key change");
         const domain = strArg(a, "serverDomain", 253);
-        const sealed = hexArg(a, "sealed", { min: 44, max: 1024 });
+        const sealed = hexArg(a, "sealed", { min: 1136, max: 4096 });
         const signature = hexArg(a, "signature", { exact: 64 });
         const num = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null);
         const toEpoch = num(a.toEpoch);
@@ -683,8 +721,15 @@ export class KeydService {
         if (toEpoch !== state.epoch) throw new KeydError("forbidden", "the re-key is not for the account key keyd holds");
         let key: Uint8Array;
         try {
-          key = openSealedFromEd25519Recipient(sealed, this.#seed);
-        } catch {
+          key = openAtBox({
+            kemSeed: this.#kemSeedOrThrow(),
+            purpose: which === "swk" ? PURPOSE_SWK_REKEY_SEAL : PURPOSE_CGK_REKEY_SEAL,
+            serverDomain: owner.serverFqdn,
+            toEpoch,
+            sealed,
+          });
+        } catch (e) {
+          if (e instanceof KeydError) throw e;
           throw new KeydError("failed", "could not open the sealed key");
         }
         if (key.length !== 32) {
@@ -831,6 +876,11 @@ export class KeydService {
       if (e instanceof KeydError) throw e;
       throw new KeydError("failed", "authentication failed");
     }
+  }
+
+  #kemSeedOrThrow(): Uint8Array {
+    if (!this.#kemSeed) throw new KeydError("not-provisioned", "no receive key provisioned");
+    return this.#kemSeed;
   }
 
   #mldsaPubHexOrThrow(): string {

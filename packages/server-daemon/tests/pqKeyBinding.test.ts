@@ -4,10 +4,10 @@
  * gate on a strict installation.
  */
 import { describe, expect, it } from "vitest";
-import { ed, hybridSigKeygen, hybridSign, messagePurpose } from "@flagship/protocol";
+import { ed, hybridSealKeygen, hybridSigKeygen, hybridSign, messagePurpose, verifyBoxKemBinding, verifyPqKeyBinding } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import { handleGetBootKey, handleGetPqKeyBinding, handlePostDaemonStatus, handlePutBootKey, handlePutPqKeyBinding } from "@flagship/control-plane";
-import { ensureStkPqBinding } from "../src/pqKeyBinding.js";
+import { handleGetBootKey, handleGetBoxKem, handleGetPqKeyBinding, handlePostDaemonStatus, handlePutBootKey, handlePutBoxKem, handlePutPqKeyBinding } from "@flagship/control-plane";
+import { ensureBoxKemBinding, ensureStkPqBinding } from "../src/pqKeyBinding.js";
 import { ensureBootKeyBinding } from "../src/bootKeyFiles.js";
 import { postDaemonStatus } from "../src/daemonStatusHeartbeat.js";
 
@@ -33,14 +33,16 @@ async function com() {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     const put = init?.method === "PUT";
     if (put || init?.method === "POST") puts.push(new URL(url).pathname);
-    const res = url.endsWith("/pq-key-binding")
+    const res = url.endsWith("/box-kem")
+      ? put ? await handlePutBoxKem(pq, S, body) : await handleGetBoxKem(pq, S)
+      : url.endsWith("/pq-key-binding")
       ? put ? await handlePutPqKeyBinding(pq, S, body) : await handleGetPqKeyBinding(pq, S)
       : url.endsWith("/boot-key")
         ? put ? await handlePutBootKey(boot, S, body) : await handleGetBootKey(boot, S)
         : await handlePostDaemonStatus(status, body);
     return new Response(JSON.stringify(res.body), { status: res.status });
   }) as unknown as typeof fetch;
-  return { storage, fetchImpl, puts };
+  return { storage, fetchImpl, puts, pq };
 }
 
 describe("the box's hybrid key on a strict installation", () => {
@@ -65,5 +67,21 @@ describe("the box's hybrid key on a strict installation", () => {
     expect(await c.storage.daemonStatus.get(S)).toBeUndefined();
     await postDaemonStatus({ serverDomain: S, sign: stk, stkHybrid, controlPlaneBaseUrl: BASE, cert, certValidUntil: NaN, appsServed: [], fetchImpl: c.fetchImpl });
     expect((await c.storage.daemonStatus.get(S))?.serverDomain).toBe(S);
+  });
+});
+
+describe("the box's receive key (pq-suites.md §23)", () => {
+  it("is sent once under the bound STK, verifies for a phone, and is sent again for another key", async () => {
+    const c = await com();
+    await ensureStkPqBinding({ serverDomain: S, stkPubHex: hex(stk.publicKey), mldsaPubHex, stkHybrid, controlPlaneBaseUrl: BASE, fetch: c.fetchImpl });
+    const kemPubHex = hex(hybridSealKeygen(new Uint8Array(32).fill(0x3c)).publicKey);
+    const args = { serverDomain: S, stkPubHex: hex(stk.publicKey), kemPubHex, stkHybrid, controlPlaneBaseUrl: BASE, fetch: c.fetchImpl };
+    expect(await ensureBoxKemBinding(args)).toBe("bound");
+    expect(await ensureBoxKemBinding(args)).toBe("ok");
+    const got = await handleGetBoxKem(c.pq, S);
+    const binding = verifyPqKeyBinding((await handleGetPqKeyBinding(c.pq, S)).body, { role: "box-stk", subjectId: S, ed25519PubHex: hex(stk.publicKey), now: Date.now() });
+    expect(hex(verifyBoxKemBinding(got.body, { serverDomain: S, stkBinding: binding }))).toBe(kemPubHex);
+    const other = hex(hybridSealKeygen(new Uint8Array(32).fill(0x3d)).publicKey);
+    expect(await ensureBoxKemBinding({ ...args, kemPubHex: other })).toBe("bound");
   });
 });

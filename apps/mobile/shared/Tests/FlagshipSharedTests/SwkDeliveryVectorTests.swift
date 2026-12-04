@@ -5,7 +5,7 @@ import CryptoKit
 /// Pins the Swift `SwkDelivery` envelope to the EXACT cross-platform vector in
 /// `packages/protocol/tests/swkDelivery.test.ts`:
 ///   UMK seed = 32×0x07 → deriveIRK → pub 3e4a50e7…
-///   box identity seed = 32×0x09 → Ed25519 pub fd172438…
+///   box receive-key seed = 32×0x09 → X-Wing key id 785982e5…
 ///   fixed sealed blob = (i*7+3)&0xff over 76 bytes
 ///   serverDomain = "kitchen.alice.flagship.services", issuedAt = 1750000000000
 ///   → signature 660cf5eb…a8867a0f
@@ -21,11 +21,12 @@ final class SwkDeliveryVectorTests: XCTestCase {
     // Pinned constants (must match the TS test).
     private let pinnedIrkPub =
         "3e4a50e7afdfae54c86e1ccd70a8691d48155e9613cbdbf4d17bad5b6ba68045"
-    private let pinnedBoxIdentityPub =
-        "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+    /// The box receive-key id (X-Wing of seed 32×0x09; pq-suites.md §23).
+    private let pinnedBoxKemKeyId =
+        "785982e53b76f02694383d2dde7e144988654fe28b276ac29301e73f0feba949"
     private let pinnedSignature =
-        "660cf5eb0be65b17d5e57208b0d130ab3d9dd074f6623cf8c45c6d4055c6e06f" +
-        "27403cd87a5247b3476b8985d2a99dafb1dd2aea4feed8732e4bf7e7a8867a0f"
+        "b97674cc08fb3cb33379eec308640c121324a8112536114f0076def32830142c" +
+        "39a0d2e233c07b1417cc1d4c288645bd2f07c972878cfcf63d7bed39627cf804"
 
     /// HKDF-SHA256 with an EMPTY salt — mirrors the protocol `derive` used by
     /// `deriveIRK` (info "flagship.irk.v1") and ServerKeys.
@@ -50,10 +51,9 @@ final class SwkDeliveryVectorTests: XCTestCase {
         XCTAssertEqual(HexUtil.encode(vectorIrk().publicKey.rawRepresentation), pinnedIrkPub)
     }
 
-    func testPinnedBoxIdentityPub() {
-        let boxSeed = Data(repeating: 0x09, count: 32)
-        let pub = try! Curve25519.Signing.PrivateKey(rawRepresentation: boxSeed).publicKey.rawRepresentation
-        XCTAssertEqual(HexUtil.encode(pub), pinnedBoxIdentityPub)
+    func testPinnedBoxKemKeyId() throws {
+        let kem = try PqHybrid.hybridSealKeygen(seed: [UInt8](repeating: 0x09, count: 32)).publicKey
+        XCTAssertEqual(BoxKem.keyIdHex(kem), pinnedBoxKemKeyId)
     }
 
     func testPinnedSignatureOverFixedSealedBlob() throws {
@@ -86,7 +86,7 @@ final class SwkDeliveryVectorTests: XCTestCase {
             serverDomain: serverDomain, sealed: fixedSealed, issuedAt: issuedAt
         )
         let bytes = try SwkDelivery.canonicalBytes(delivery)
-        let expected = "flagship/swk-delivery/v1|\(serverDomain)|\(HexUtil.encode(fixedSealed))|\(issuedAt)"
+        let expected = "flagship/swk-delivery/v2|\(serverDomain)|\(HexUtil.encode(fixedSealed))|\(issuedAt)"
         XCTAssertEqual(String(data: bytes, encoding: .utf8), expected)
     }
 
@@ -97,11 +97,11 @@ final class SwkDeliveryVectorTests: XCTestCase {
         let umk = Data(repeating: 0x07, count: 32)
         let swk = ServerKeys.deriveSwk(umkSeed: umk, serverId: serverId)!
         let boxSeed = Data(repeating: 0x09, count: 32)
-        let boxPub = try! Curve25519.Signing.PrivateKey(rawRepresentation: boxSeed).publicKey.rawRepresentation
+        let boxKem = try PqHybrid.hybridSealKeygen(seed: [UInt8](boxSeed)).publicKey
         let irk = vectorIrk()
 
         let built = try SwkDelivery.build(
-            serverDomain: serverDomain, swk: swk, boxIdentityPub: boxPub, irk: irk, issuedAt: issuedAt
+            serverDomain: serverDomain, swk: swk, boxKemPub: boxKem, irk: irk, issuedAt: issuedAt
         )
         // Signature verifies under the owner IRK.
         XCTAssertTrue(irk.publicKey.isValidSignature(built.signature, for: try SwkDelivery.canonicalBytes(built.delivery)))
@@ -109,9 +109,8 @@ final class SwkDeliveryVectorTests: XCTestCase {
         let carrier = SwkDelivery.carrierHex(delivery: built.delivery, signature: built.signature)
         XCTAssertFalse(carrier.isEmpty)
 
-        // Box-side unseal with the box X25519 priv (mapped from its Ed25519 seed).
-        let x25519Priv = Curve25519Map.edwardsSeedToMontgomery(boxSeed)
-        let opened = try SecretSeal.openWithX25519(blob: built.delivery.sealed, recipientX25519Priv: x25519Priv)
+        // Box-side open with the receive-key seed (keyd does this on a box).
+        let opened = Data(try BoxKem.openAtBox(kemSeed: [UInt8](boxSeed), purpose: BoxKem.purposeSwkDelivery, serverDomain: serverDomain, sealed: [UInt8](built.delivery.sealed)))
         XCTAssertEqual(HexUtil.encode(opened), HexUtil.encode(swk))
     }
 }

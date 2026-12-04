@@ -10,11 +10,10 @@ import FlagshipAPI
 /// The secret-free recipe carries NO CGK; a box runs gossip only once it has a
 /// CGK (else gossip stays dark — no brick). This module is the cryptographic
 /// envelope for delivering it: the phone seals the 32-byte CGK to the box's
-/// Ed25519 identity pubkey (`SecretSeal.sealForEd25519Recipient`, the same seal
-/// the SWK/disk-key flows use) and IRK-signs the wrapper binding
+/// X-Wing receive key (`BoxKem`, pq-suites.md §23) and IRK-signs the wrapper binding
 /// `(serverDomain, sealed, issuedAt)`:
 ///
-///   flagship/cgk-delivery/v1|<serverDomain>|<hex(sealed)>|<issuedAt>
+///   flagship/cgk-delivery/v2|<serverDomain>|<hex(sealed)>|<issuedAt>
 ///
 /// The CGK is a SECRET (it authenticates + transports gossip frames between
 /// siblings), so it is SEALED for the box identity exactly like the SWK — unlike
@@ -30,7 +29,7 @@ import FlagshipAPI
 /// CGK is PER CLOUD, not per server — there is NO serverId in its derivation
 /// (`CloudGossip.deriveCGK(umkSeed:)`).
 public enum CgkDelivery {
-    static let tag = "flagship/cgk-delivery/v1"
+    static let tag = BoxKem.purposeCgkDelivery
 
     public enum CgkDeliveryError: Error, Equatable {
         case badCgk
@@ -41,7 +40,7 @@ public enum CgkDelivery {
     /// The signed (but not yet hex-serialized) envelope.
     public struct Delivery: Equatable, Sendable {
         public let serverDomain: String
-        /// The CGK SEALED for the box identity (`sealForEd25519Recipient` output).
+        /// The CGK hybrid-sealed (X-Wing, `BoxKem.sealToBox`) to the box's receive key.
         public let sealed: Data
         public let issuedAt: Int64
         public init(serverDomain: String, sealed: Data, issuedAt: Int64) {
@@ -64,20 +63,23 @@ public enum CgkDelivery {
         try irk.signature(for: canonicalBytes(d))
     }
 
-    /// PHONE side. Seal the 32-byte CGK to the box's Ed25519 identity pubkey and
+    /// PHONE side. Seal the 32-byte CGK to the box's verified receive key and
     /// IRK-sign the wrapper. Returns the envelope + its signature; the caller
     /// hex-serializes them into the deposit carrier (`carrierHex`).
     public static func build(
         serverDomain: String,
         cgk: Data,
-        boxIdentityPub: Data,
+        boxKemPub: [UInt8],
         irk: Curve25519.Signing.PrivateKey,
-        issuedAt: Int64
+        issuedAt: Int64,
+        eseed: [UInt8]? = nil
     ) throws -> (delivery: Delivery, signature: Data) {
         guard cgk.count == 32 else { throw CgkDeliveryError.badCgk }
-        guard boxIdentityPub.count == 32 else { throw CgkDeliveryError.badBoxIdentityPub }
-        let sealed = try SecretSeal.sealForEd25519Recipient(plaintext: cgk, recipientEd25519Pub: boxIdentityPub)
-        let delivery = Delivery(serverDomain: serverDomain, sealed: sealed, issuedAt: issuedAt)
+        let domain = serverDomain.lowercased()
+        // Hybrid-sealed (X-Wing) to the box's receive key, verified under its STK binding (pq-suites.md §23).
+        let sealed = Data(try BoxKem.sealToBox(boxKemPub: boxKemPub, purpose: tag, serverDomain: domain,
+                                               plaintext: [UInt8](cgk), issuedAt: issuedAt, eseed: eseed))
+        let delivery = Delivery(serverDomain: domain, sealed: sealed, issuedAt: issuedAt)
         let signature = try sign(delivery, irk: irk)
         return (delivery, signature)
     }
@@ -111,6 +113,7 @@ public enum CgkDelivery {
         serverDomain: String,
         cgk: Data,
         boxIdentityPub: Data,
+        boxKemPub: [UInt8],
         irk: Curve25519.Signing.PrivateKey,
         now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         mailboxNonce: Data = SecretRequestCoordinator.randomNonce(),
@@ -119,7 +122,7 @@ public enum CgkDelivery {
         let built = try build(
             serverDomain: serverDomain,
             cgk: cgk,
-            boxIdentityPub: boxIdentityPub,
+            boxKemPub: boxKemPub,
             irk: irk,
             issuedAt: now
         )

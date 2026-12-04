@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   carrierHexToSwkDelivery,
+  hybridSealKeygen,
   openAndVerifySwkDelivery,
 } from "@flagship/protocol";
 // The browser-shipping SWK-delivery internals — importing the SAME file we
@@ -14,7 +15,7 @@ const buildSwkDeliveryCarrier = (_internal as unknown as {
   buildSwkDeliveryCarrier: (a: {
     serverDomain: string;
     swk: Uint8Array;
-    boxIdentityPub: Uint8Array;
+    boxKemPub: Uint8Array;
     issuedAt: number;
     signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>;
     umk: Uint8Array;
@@ -30,7 +31,7 @@ describe("webapp SWK-delivery carrier verifies under @flagship/protocol", () => 
     const irkSeed = new Uint8Array(32).fill(0x07);
     const irkPub = ed25519.getPublicKey(irkSeed);
     const boxSeed = new Uint8Array(32).fill(0x09);
-    const boxPub = ed25519.getPublicKey(boxSeed);
+    const boxKemPub = hybridSealKeygen(boxSeed).publicKey;
     const serverDomain = "kitchen.alice.flagship.services";
     const swk = new Uint8Array(32).map((_, i) => (i * 5 + 1) & 0xff);
     const issuedAt = 1_750_000_000_000;
@@ -41,7 +42,7 @@ describe("webapp SWK-delivery carrier verifies under @flagship/protocol", () => 
     const carrierHex = await buildSwkDeliveryCarrier({
       serverDomain,
       swk,
-      boxIdentityPub: boxPub,
+      boxKemPub,
       issuedAt,
       signWithIrk,
       umk: new Uint8Array(0),
@@ -54,7 +55,7 @@ describe("webapp SWK-delivery carrier verifies under @flagship/protocol", () => 
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irkPub,
-      boxIdentityPriv: boxSeed,
+      boxKemSeed: boxSeed,
       serverDomain,
     });
     expect(opened).not.toBeNull();
@@ -67,7 +68,7 @@ describe("webapp SWK-delivery carrier verifies under @flagship/protocol", () => 
         delivery: parsed!.delivery,
         signature: parsed!.signature,
         ownerIrkPub: otherPub,
-        boxIdentityPriv: boxSeed,
+        boxKemSeed: boxSeed,
         serverDomain,
       }),
     ).toBeNull();

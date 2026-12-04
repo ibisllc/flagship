@@ -13,8 +13,8 @@ use crate::crypto::{Key32, gcm_open, gcm_seal, hkdf32, hmac_sha256, open_sealed,
 use crate::files::save_key_file;
 use crate::obj;
 use crate::policy::{
-    BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, check_sign, check_sign_with,
-    is_disk_rekey_key, is_pairing_order, is_service_id,
+    BOX_SIGN_PURPOSES, SWK_HKDF_LABELS, UNSEAL_PURPOSES, box_kem_binding_ok, check_sign,
+    check_sign_with, is_disk_rekey_key, is_pairing_order, is_service_id,
 };
 use crate::tls::{
     ActivateSlot, Clock, TLS_SLOTS, TlsKeys, is_ecdhe_params, system_clock,
@@ -24,7 +24,7 @@ use crate::wire::{
     Args, ErrorCode, HexBounds, KEYD_PROTOCOL_VERSION, KeydError, KeydResult, PEM_MAX, hex_arg,
     no_extra_args, pem_arg, str_arg, string_list, to_hex,
 };
-use flagship_crypto::HybridSigningKey;
+use flagship_crypto::{HybridSealSecretKey, HybridSigningKey};
 use flagship_protocol::parse::{TagNamespace, validate_purpose_tag};
 
 const GOSSIP_TAG: &str = "flagship/gossip/v2|";
@@ -43,6 +43,11 @@ pub struct KeydService {
     /// The STK AND its ML-DSA-65 key (`identity-mldsa.key`), for `sign.hybrid`.
     hybrid: Option<HybridSigningKey>,
     mldsa_pub_hex: Option<String>,
+    /// The box's X-Wing receive key (`identity-kem.key`, boxKem.ts): the SWK, the CGK, their re-keys
+    /// and a disk re-key's passphrase arrive hybrid-sealed to it.
+    kem: Option<HybridSealSecretKey>,
+    kem_pub_hex: Option<String>,
+    kem_key_id_hex: Option<String>,
     swk: Option<Key32>,
     cgk: Option<Key32>,
     /// SWKs an account-key change replaced (`swk-retired.key`), oldest first: opened, never sealed with.
@@ -136,6 +141,9 @@ impl KeydService {
             pub_hex,
             hybrid: None,
             mldsa_pub_hex: None,
+            kem: None,
+            kem_pub_hex: None,
+            kem_key_id_hex: None,
             swk,
             cgk,
             swk_retired: Vec::new(),
@@ -326,10 +334,47 @@ impl KeydService {
         Ok(self)
     }
 
+    /// Adds the box's X-Wing receive-key seed (TS `kemSeed`, boxKem.ts).
+    ///
+    /// # Errors
+    /// A message when the seed does not make a valid key.
+    pub fn with_kem_seed(mut self, kem_seed: &[u8; 32]) -> Result<Self, String> {
+        let key = HybridSealSecretKey::from_seed(kem_seed).map_err(|e| e.to_string())?;
+        self.kem_pub_hex = Some(to_hex(key.public_key().as_bytes()));
+        self.kem_key_id_hex = Some(to_hex(&key.public_key().key_id()));
+        self.kem = Some(key);
+        Ok(self)
+    }
+
+    /// Opens a seal to the receive key (boxKem.ts `openAtBox`): purpose, context `[domain]` or
+    /// `[domain, epoch]`. Any failure past the inputs is "could not open".
+    fn open_at_box(
+        &self,
+        purpose: &str,
+        domain: &str,
+        epoch: Option<u64>,
+        sealed: &[u8],
+        failure: &'static str,
+    ) -> KeydResult<Zeroizing<Vec<u8>>> {
+        let kem = self
+            .kem
+            .as_ref()
+            .ok_or_else(|| KeydError::not_provisioned("no receive key provisioned"))?;
+        let epoch_text = epoch.map(|e| e.to_string());
+        let mut ctx: Vec<&[u8]> = vec![domain.as_bytes()];
+        if let Some(e) = &epoch_text {
+            ctx.push(e.as_bytes());
+        }
+        flagship_crypto::open(kem, purpose, &ctx, sealed)
+            .map(|o| o.plaintext)
+            .map_err(|_| KeydError::failed(failure))
+    }
+
     /// Drop every key (each type zeroizes itself on drop).
     pub fn destroy(&mut self) {
         self.signing = None;
         self.hybrid = None;
+        self.kem = None;
         self.swk = None;
         self.cgk = None;
         if let Some(t) = &mut self.tls {
@@ -625,7 +670,11 @@ impl KeydService {
             "pq.status" => {
                 no_extra_args(a, &[])?;
                 let ml = self.mldsa_pub_hex()?.to_owned();
-                done(obj! { "publicKey" => self.pub_hex.clone(), "mldsaPublicKey" => ml })
+                let mut r = obj! { "publicKey" => self.pub_hex.clone(), "mldsaPublicKey" => ml };
+                if let Some(k) = &self.kem_pub_hex {
+                    r.insert("kemPublicKey".to_owned(), Value::from(k.clone()));
+                }
+                done(r)
             }
             "sign.hybrid" => {
                 // The same purpose list as `sign`, signed with the STK AND its ML-DSA-65 key
@@ -634,6 +683,13 @@ impl KeydService {
                 let msg = hex_arg(a, "msg", HexBounds::min(1))?;
                 let ml = self.mldsa_pub_hex()?;
                 let purpose = check_sign_with(&msg, &self.pub_hex, BOX_SIGN_PURPOSES, Some(ml))?;
+                if purpose == "flagship/box-kem-binding/v1"
+                    && !box_kem_binding_ok(&msg, &self.pub_hex, self.kem_key_id_hex.as_deref())
+                {
+                    return Err(KeydError::forbidden(
+                        "the box vouches only for its own receive key, as the box",
+                    ));
+                }
                 if validate_purpose_tag(&purpose, TagNamespace::Flagship).is_err() {
                     return Err(KeydError::forbidden("that purpose has no hybrid form"));
                 }
@@ -660,8 +716,24 @@ impl KeydService {
                         "keyd opens no sealed message of that kind",
                     ));
                 }
-                let plain = open_sealed(&blob, self.stk()?)
-                    .map_err(|_| KeydError::failed("could not open the blob"))?;
+                // A disk passphrase comes hybrid-sealed to the receive key (boxKem.ts); a pairing order to the STK.
+                let plain = if purpose == "disk-rekey-key" {
+                    let fqdn = self
+                        .owner
+                        .as_ref()
+                        .map(|(_, f)| f.clone())
+                        .ok_or_else(|| KeydError::forbidden("no owner key is pinned for this box"))?;
+                    self.open_at_box(
+                        "flagship/disk-rekey-seal/v1",
+                        &fqdn,
+                        None,
+                        &blob,
+                        "could not open the blob",
+                    )?
+                } else {
+                    open_sealed(&blob, self.stk()?)
+                        .map_err(|_| KeydError::failed("could not open the blob"))?
+                };
                 if purpose == "disk-rekey-key" {
                     if !is_disk_rekey_key(&plain) {
                         return Err(KeydError::forbidden(
@@ -1037,7 +1109,7 @@ impl KeydService {
                     return Err(KeydError::bad_request("give key or sealed"));
                 }
                 let key = if a.contains_key("sealed") {
-                    let sealed = hex_arg(a, "sealed", HexBounds::range(44, 1024))?;
+                    let sealed = hex_arg(a, "sealed", HexBounds::range(1136, 4096))?;
                     let domain = str_arg(a, "serverDomain", 253)?.to_owned();
                     let issued_at = safe_integer(a.get("issuedAt")).ok_or_else(|| {
                         KeydError::bad_request("issuedAt must be a non-negative integer")
@@ -1047,7 +1119,7 @@ impl KeydService {
                         return Err(KeydError::forbidden("no owner key is pinned for this box"));
                     };
                     let signed = format!(
-                        "flagship/{which}-delivery/v1|{domain}|{}|{issued_at}",
+                        "flagship/{which}-delivery/v2|{domain}|{}|{issued_at}",
                         to_hex(&sealed)
                     );
                     let verified = domain.to_lowercase() == *fqdn
@@ -1064,8 +1136,18 @@ impl KeydService {
                             "the owner did not sign this delivery for this box",
                         ));
                     }
-                    let plain = open_sealed(&sealed, self.stk()?)
-                        .map_err(|_| KeydError::failed("could not open the sealed key"))?;
+                    let purpose = if which == "swk" {
+                        "flagship/swk-delivery/v2"
+                    } else {
+                        "flagship/cgk-delivery/v2"
+                    };
+                    let plain = self.open_at_box(
+                        purpose,
+                        fqdn,
+                        None,
+                        &sealed,
+                        "could not open the sealed key",
+                    )?;
                     if plain.len() != 32 {
                         return Err(KeydError::failed("the sealed key is not 32 bytes"));
                     }
@@ -1196,7 +1278,7 @@ impl KeydService {
                 };
                 let fqdn = fqdn.clone();
                 let domain = str_arg(a, "serverDomain", 253)?.to_owned();
-                let sealed = hex_arg(a, "sealed", HexBounds::range(44, 1024))?;
+                let sealed = hex_arg(a, "sealed", HexBounds::range(1136, 4096))?;
                 let signature = hex_arg(a, "signature", HexBounds::exact(64))?;
                 let (Some(to_epoch), Some(issued_at)) = (
                     safe_integer(a.get("toEpoch")),
@@ -1242,8 +1324,18 @@ impl KeydService {
                         "the re-key is not for the account key keyd holds",
                     ));
                 }
-                let plain = open_sealed(&sealed, self.stk()?)
-                    .map_err(|_| KeydError::failed("could not open the sealed key"))?;
+                let purpose = if swk_op {
+                    "flagship/swk-rekey-seal/v1"
+                } else {
+                    "flagship/cgk-rekey-seal/v1"
+                };
+                let plain = self.open_at_box(
+                    purpose,
+                    &fqdn,
+                    Some(to_epoch),
+                    &sealed,
+                    "could not open the sealed key",
+                )?;
                 if plain.len() != 32 {
                     return Err(KeydError::failed("the sealed key is not 32 bytes"));
                 }

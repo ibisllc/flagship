@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCgkDelivery,
+  hybridSealKeygen,
   carrierHexToCgkDelivery,
   ed,
   openAndVerifyCgkDelivery,
@@ -94,7 +95,7 @@ function cgkCarrier(opts: { irk: Keypair; stk: Keypair; cgk?: Uint8Array }): {
   const { delivery, signature } = buildCgkDelivery({
     serverDomain: HOST,
     cgk,
-    boxIdentityPub: opts.stk.publicKey,
+    boxKemPub: hybridSealKeygen(opts.stk.privateKey).publicKey,
     irk: opts.irk,
     issuedAt: Date.now(),
   });
@@ -203,7 +204,7 @@ describe("cgk deposit — box consume-once (public)", () => {
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: stk.privateKey,
+      boxKemSeed: stk.privateKey,
       serverDomain: HOST,
     });
     expect(opened).not.toBeNull();

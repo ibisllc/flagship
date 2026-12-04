@@ -446,7 +446,7 @@ import { runFirstBootUpdate } from "./firstBootUpdate.js";
 import { installHealthReporter } from "./healthReporter.js";
 import { ensureBootKeyBinding, hasBootKey, rebindBootKey, syncOwnerKeyFile, syncServerDomainFile } from "./bootKeyFiles.js";
 import { bootPqPaths, ensureBootPqMaterial, syncBootUnlockFiles } from "./bootPq.js";
-import { ensureStkPqBinding } from "./pqKeyBinding.js";
+import { ensureBoxKemBinding, ensureStkPqBinding } from "./pqKeyBinding.js";
 import { installUpdateGuard } from "./updateGuard.js";
 import { daemonRestarts as restarts } from "./restartCoordinator.js";
 import { buildRenameWatcher } from "./accountRenameRehome.js";
@@ -1618,6 +1618,15 @@ async function main(): Promise<void> {
           });
           if (r.status === "bound") console.log("[pq] the STK's ML-DSA key binding was sent to .com");
           stkHybridRef.current = stkHybrid;
+          // The box's X-Wing receive key (pq-suites.md §23): phones seal the SWK, CGK and re-keys only to it.
+          const kemPubHex = keyd.kemPublicKeyHex();
+          if (kemPubHex) {
+            await ensureBoxKemBinding({ serverDomain, stkPubHex: Buffer.from(identityKeypair.publicKey).toString("hex"), kemPubHex, stkHybrid, controlPlaneBaseUrl: base })
+              .then((k) => k === "bound" && console.log("[pq] the box's receive key was sent to .com"))
+              .catch((e) => console.warn(`[pq] receive key not checked: ${(e as Error).message}`));
+          } else {
+            console.warn("[pq] keyd holds no receive key: the owner's SWK, CGK and re-keys cannot reach this box");
+          }
           stkPqIdentityRef.current = { binding: r.binding, sign: (_purpose, payload) => stkHybrid(payload) };
         } catch (e) {
           console.warn(`[pq] STK key binding not checked: ${(e as Error).message}`);
@@ -1706,8 +1715,8 @@ async function main(): Promise<void> {
     const swkPoller = buildSwkDepositPoller({
       serverDomain: env.serverFqdn,
       ownerIrkPub: cfg.irkPublicKey,
-      unsealToBox: (blob) => custodian.unsealToBox(blob),
-      // Under keyd the verified delivery goes to keyd sealed; the key never enters this process.
+      // Under keyd the verified delivery goes to keyd sealed; the key never enters this process. A box
+      // without keyd holds no receive key (pq-suites.md §23) and takes no delivery.
       ...(keyd ? { adoptSealed: (sealed: Uint8Array, proof: DeliveryProof) => keyd.provisionSwkSealed(sealed, proof) } : {}),
       controlPlaneBaseUrl: env.controlPlaneBaseUrl,
       ...depositReads(),
@@ -1743,7 +1752,6 @@ async function main(): Promise<void> {
     const cgkPoller = buildCgkDepositPoller({
       serverDomain: env.serverFqdn!,
       ownerIrkPub: cfg.irkPublicKey,
-      unsealToBox: (blob) => custodian.unsealToBox(blob),
       ...(keyd ? { adoptSealed: (sealed: Uint8Array, proof: DeliveryProof) => keyd.provisionCgkSealed(sealed, proof) } : {}),
       controlPlaneBaseUrl: env.controlPlaneBaseUrl,
       ...depositReads(),
@@ -6149,7 +6157,9 @@ async function wireRuntimeSurfaces(deps: {
                     const t = existsSync(CGK_HEX_PATH) ? readFileSync(CGK_HEX_PATH, "utf8").trim() : "";
                     return /^[0-9a-f]{64}$/.test(t) ? hexToBytes(t) : null;
                   },
-                  unsealToBox: (blob) => custodian.unsealToBox(blob),
+                  openRekey: () => {
+                    throw new Error("a box without keyd holds no receive key (pq-suites.md §23)");
+                  },
                   replaceSwk: async (oldSwk, newSwk) => {
                     const retired = await readRetiredSwks(SWK_RETIRED_PATH);
                     if (!retired.some((k) => Buffer.from(k).equals(Buffer.from(oldSwk)))) retired.push(oldSwk);

@@ -408,13 +408,13 @@ object AccountKeyRotation {
 
     /** A box's CGK re-key carrier, sealed to its identity and signed by the admin root (randomness for vectors only). */
     fun cgkRekeyCarrier(
-        serverDomain: String, toEpoch: Long, cgk: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        serverDomain: String, toEpoch: Long, cgk: ByteArray, boxKemPub: ByteArray, issuedAt: Long,
         adminRoot: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
-        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+        eseed: ByteArray? = null,
     ): JsonObject {
         need(cgk.size == 32, "cgk")
         val domain = serverDomain.lowercase()
-        val sealed = PqHex.encode(sealEd25519(cgk, boxIdentityPub, ephPriv, nonce))
+        val sealed = PqHex.encode(com.flagshipserver.app.core.pq.BoxKem.sealToBox(boxKemPub, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_CGK_REKEY, domain, toEpoch, cgk, issuedAt, eseed))
         val canonical = canonicalCgkRekey(domain, toEpoch, sealed, issuedAt)
         return buildJsonObject {
             put("kind", "cgk-rekey")
@@ -426,14 +426,14 @@ object AccountKeyRotation {
 
     /** A box's SWK re-key carrier: the replaced key's commitment, the new key sealed to the box, signed by the admin root. */
     fun swkRekeyCarrier(
-        serverDomain: String, toEpoch: Long, oldSwk: ByteArray, newSwk: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        serverDomain: String, toEpoch: Long, oldSwk: ByteArray, newSwk: ByteArray, boxKemPub: ByteArray, issuedAt: Long,
         adminRoot: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
-        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+        eseed: ByteArray? = null,
     ): JsonObject {
         need(newSwk.size == 32, "swk")
         val domain = serverDomain.lowercase()
         val commit = swkCommitHex(oldSwk)
-        val sealed = PqHex.encode(sealEd25519(newSwk, boxIdentityPub, ephPriv, nonce))
+        val sealed = PqHex.encode(com.flagshipserver.app.core.pq.BoxKem.sealToBox(boxKemPub, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_SWK_REKEY, domain, toEpoch, newSwk, issuedAt, eseed))
         val canonical = canonicalSwkRekey(domain, toEpoch, commit, sealed, issuedAt)
         return buildJsonObject {
             put("kind", "swk-rekey")
@@ -452,12 +452,12 @@ object AccountKeyRotation {
     /** The disk's keyslot change: the passphrase the disk opens with now, sealed to the box, signed by the admin root and
      *  confirmed by the new account key ([newIrk]) over the same bytes (`confirmHex`). */
     fun diskRekeyCarrier(
-        serverDomain: String, toEpoch: Long, diskKey: ByteArray, boxIdentityPub: ByteArray, issuedAt: Long,
+        serverDomain: String, toEpoch: Long, diskKey: ByteArray, boxKemPub: ByteArray, issuedAt: Long,
         adminRoot: (ByteArray) -> ByteArray, newIrk: (ByteArray) -> ByteArray, hybrid: ((String, ByteArray) -> ByteArray)? = null,
-        ephPriv: ByteArray? = null, nonce: ByteArray? = null,
+        eseed: ByteArray? = null,
     ): JsonObject {
         val domain = serverDomain.lowercase()
-        val sealed = PqHex.encode(sealEd25519(diskRekeyKeyPlain(domain, toEpoch, diskKey), boxIdentityPub, ephPriv, nonce))
+        val sealed = PqHex.encode(com.flagshipserver.app.core.pq.BoxKem.sealToBox(boxKemPub, com.flagshipserver.app.core.pq.BoxKem.PURPOSE_DISK_REKEY, domain, null, diskRekeyKeyPlain(domain, toEpoch, diskKey), issuedAt, eseed))
         val canonical = canonicalDiskRekey(domain, toEpoch, sealed, issuedAt)
         return buildJsonObject {
             put("kind", "disk-rekey")

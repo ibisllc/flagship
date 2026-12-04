@@ -219,6 +219,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0179",
   // Durable org seat and Vault block spends: the rows' last spend operation.
   "0180",
+  // The box's X-Wing receive key (pq-suites.md §23, 0.5 PQ gate B-11).
+  "0181",
 ];
 
 export interface SchemaStatusDeps {

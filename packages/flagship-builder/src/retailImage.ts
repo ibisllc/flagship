@@ -28,6 +28,7 @@ export const RETAIL_FORBIDDEN_PATHS = [
   ...APPLIANCE_FORBIDDEN_PATHS,
   "/var/lib/flagship-keyd/identity.key",
   "/var/lib/flagship-keyd/identity-mldsa.key",
+  "/var/lib/flagship-keyd/identity-kem.key",
   "/var/lib/flagship-keyd/swk.key",
   "/var/lib/flagship-keyd/cgk.key",
   "/var/lib/flagship-keyd/owner.json",

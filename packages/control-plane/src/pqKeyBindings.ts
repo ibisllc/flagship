@@ -1,4 +1,7 @@
 import {
+  BoxKemError,
+  verifyBoxKemBinding,
+  type BoxKemWire,
   PqTrustError,
   legacyPolicyState,
   pqKeyBindingFromWire,
@@ -164,4 +167,49 @@ export function gateBoxMessage(args: {
   } catch (e) {
     return e instanceof PqTrustError ? e.code : "bad-signature";
   }
+}
+
+/**
+ * The box's X-Wing receive key (packages/protocol/src/boxKem.ts, pq-suites.md §23).
+ *
+ * `PUT /api/server/:host/box-kem`   body = the wire, signed by the STK's hybrid key
+ * `GET /api/server/:host/box-kem`   public: phones verify it under the box-stk binding they verified
+ *
+ * Stored only when it verifies under the stored box-stk binding of the STK the server has now, and
+ * served only while it still names that STK.
+ */
+export async function handlePutBoxKem(deps: PqKeyBindingDeps, host: string, body: unknown): Promise<HandlerResponse> {
+  const now = (deps.now ?? (() => Date.now()))();
+  const domain = host.toLowerCase();
+  if (!deps.pqTrust.putBoxKem) return forbidden("this service does not take receive keys");
+  const reg = await deps.servers.get(domain);
+  if (!reg) return notFound("unknown server");
+  if (reg.revokedAt) return forbidden("server is revoked");
+  const stkBinding = verifiedStoredStkBinding(await deps.pqTrust.getBinding(ROLE, domain), domain, reg.identityPubKeyHex, now);
+  if (!stkBinding) return forbidden("the server's quantum-resistant key is not on file");
+  let kemPub: Uint8Array;
+  try {
+    kemPub = verifyBoxKemBinding(body, { serverDomain: domain, stkBinding });
+  } catch (e) {
+    return forbidden(`the receive key does not verify: ${e instanceof BoxKemError ? e.code : "malformed"}`);
+  }
+  const w = body as BoxKemWire;
+  await deps.pqTrust.putBoxKem({
+    serverDomain: domain,
+    stkPubHex: w.stkPubHex,
+    kemPubHex: Array.from(kemPub, (x) => x.toString(16).padStart(2, "0")).join(""),
+    issuedAt: w.issuedAt,
+    wireJson: JSON.stringify(w),
+    storedAt: now,
+  });
+  return { status: 200, body: { ok: true } };
+}
+
+export async function handleGetBoxKem(deps: PqKeyBindingDeps, host: string): Promise<HandlerResponse> {
+  const domain = host.toLowerCase();
+  const reg = await deps.servers.get(domain);
+  if (!reg || reg.revokedAt || !deps.pqTrust.getBoxKem) return notFound("no receive key on file");
+  const rec = await deps.pqTrust.getBoxKem(domain);
+  if (!rec || rec.stkPubHex !== reg.identityPubKeyHex.toLowerCase()) return notFound("no receive key on file");
+  return { status: 200, body: JSON.parse(rec.wireJson) as unknown };
 }

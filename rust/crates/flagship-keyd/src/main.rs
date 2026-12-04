@@ -103,6 +103,18 @@ fn run() -> Result<(), String> {
                 k
             }
         };
+    // The box's X-Wing receive key (boxKem.ts): the same rule, its own file.
+    let kem_seed =
+        match read_key_file(&state.join("identity-kem.key")).map_err(|e| e.to_string())? {
+            Some(k) => k,
+            None => {
+                let mut k = Zeroizing::new([0u8; 32]);
+                getrandom::fill(k.as_mut()).map_err(|e| format!("random: {e}"))?;
+                save_key_file(&state, "identity-kem", &k)
+                    .map_err(|e| format!("identity-kem.key: {e}"))?;
+                k
+            }
+        };
     let swk = read_key_file(&state.join("swk.key")).map_err(|e| e.to_string())?;
     let cgk = read_key_file(&state.join("cgk.key")).map_err(|e| e.to_string())?;
     let fqdn = load_policy(&state).map_err(|e| format!("policy.json: {e}"))?;
@@ -135,7 +147,8 @@ fn run() -> Result<(), String> {
         None => None,
     };
     let mut service = KeydService::new(&identity, swk, cgk, Some(state.clone()), tls, acme)
-        .with_pq_seed(&pq_seed)?;
+        .with_pq_seed(&pq_seed)?
+        .with_kem_seed(&kem_seed)?;
     if let (Some(irk), Some(f)) = (&owner, &owner_fqdn) {
         service = service.with_owner(irk, f);
         service = service.with_state_dir(state.clone());

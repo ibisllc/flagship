@@ -360,11 +360,19 @@ object AccountKeyService {
     )
     @Volatile var rekeyDeps: RekeyDeps? = null
 
-    /** The live servers with a key this device pinned. */
+    /** The live servers with a key this device pinned, with the receive key verified under it when `.com` has one. */
     suspend fun rekeyTargets(user: String): List<com.flagshipserver.app.core.ServerRekeys.Target> {
-        val pods = rekeyDeps?.mailbox?.fetchPods(user.lowercase())?.pods.orEmpty()
+        val mailbox = rekeyDeps?.mailbox ?: return emptyList()
+        val pods = mailbox.fetchPods(user.lowercase()).pods
         return com.flagshipserver.app.core.ServerRekeys.targets(pods.map { it.serverDomain to (it.revokedAt != null) }) {
             com.flagshipserver.app.core.ServerKeyPins.shared.pinnedStk(it)
+        }.map { t ->
+            val kem = runCatching {
+                com.flagshipserver.app.core.pq.BoxKem.fetchVerified(
+                    t.serverDomain, HexUtil.encode(t.boxPub), mailbox.fetchPqKeyBinding(t.serverDomain), mailbox.fetchBoxKem(t.serverDomain),
+                )
+            }.getOrNull()
+            t.copy(boxKemPub = kem)
         }
     }
 

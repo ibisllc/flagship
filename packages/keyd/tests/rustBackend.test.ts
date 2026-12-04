@@ -30,6 +30,10 @@ import {
   signBootSuspension,
   verifyBootSuspension,
   sealForEd25519Recipient,
+  sealToBox,
+  hybridSealKeygen,
+  boxKemKeyIdHex,
+  type BoxSealPurpose,
   sealGossip,
   sealLlmPayload,
   hybridSigKeygen,
@@ -41,7 +45,7 @@ import { AcmeAccount, FrameReader, KEYD_PROTOCOL_VERSION, KeydClient, KeydServer
 import { KeydAcmeIssuer } from "../../server-daemon/src/acme/keydAcme.js";
 import { keydAcmeApi } from "../../server-daemon/src/keydAsync.js";
 import { MockAcme } from "../../server-daemon/tests/helpers/mockAcme.js";
-import { CGK, PAIRING_ORDER, PQ_SEED, SEED, SWK } from "./helpers.js";
+import { CGK, KEM_SEED, PAIRING_ORDER, PQ_SEED, SEED, SWK } from "./helpers.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BIN = process.env.FLAGSHIP_KEYD_RUST_BIN ?? join(ROOT, "rust/target/debug/flagship-keyd");
@@ -60,6 +64,12 @@ const unhex = (s: unknown) => Uint8Array.from(Buffer.from(String(s), "hex"));
 const PUB = ed.getPublicKey(SEED);
 const HYBRID_PUB = hybridSigKeygen(SEED, PQ_SEED).publicKey;
 const MLDSA_PUB_HEX = hex(HYBRID_PUB.subarray(32));
+const KEM_PUB = hybridSealKeygen(KEM_SEED).publicKey;
+/** A hybrid seal to the box's receive key (boxKem.ts), as a phone makes one. */
+const toBox = (pt: Uint8Array, purpose: BoxSealPurpose, domain = FQDN) => sealToBox({ boxKemPub: KEM_PUB, purpose, serverDomain: domain, plaintext: pt, issuedAt: 1 });
+const SWKD = "flagship/swk-delivery/v2" as const;
+const CGKD = "flagship/cgk-delivery/v2" as const;
+const DISK = "flagship/disk-rekey-seal/v1" as const;
 const P256_PARAMS = Uint8Array.of(3, 0x00, 0x17, 65, 4, ...new Uint8Array(64).fill(5));
 const t13 = (th: Uint8Array) => ({ tls: "1.3", transcriptHash: hex(th) });
 const t12 = (over: Record<string, string> = {}) => ({ tls: "1.2", clientRandom: hex(new Uint8Array(32).fill(1)), serverRandom: hex(new Uint8Array(32).fill(2)), params: hex(P256_PARAMS), ...over });
@@ -80,7 +90,7 @@ const OWNER_SEED = new Uint8Array(32).fill(0x42);
 const OWNER_PUB_HEX = Buffer.from(ed.getPublicKey(OWNER_SEED)).toString("hex");
 /** An owner-signed SWK/CGK delivery as the daemon hands it to keyd. */
 function delivery(which: "swk" | "cgk", sealed: Uint8Array, signer = OWNER_SEED, domain = FQDN, issuedAt: unknown = 1_760_000_000_000) {
-  const msg = new TextEncoder().encode(`flagship/${which}-delivery/v1|${domain}|${Buffer.from(sealed).toString("hex")}|${issuedAt}`);
+  const msg = new TextEncoder().encode(`flagship/${which}-delivery/v2|${domain}|${Buffer.from(sealed).toString("hex")}|${issuedAt}`);
   return { sealed: Buffer.from(sealed).toString("hex"), serverDomain: domain, issuedAt, signature: Buffer.from(ed.sign(msg, signer)).toString("hex") };
 }
 const ceremonyToken = (dir: string) => readFileSync(join(dir, "provision-ceremony.token"), "utf8").trim();
@@ -89,6 +99,7 @@ function stateDir(opts: { swk?: boolean; cgk?: boolean; pq?: boolean; fqdn?: str
   const dir = mkdtempSync(join(tmpdir(), "rkeyd-"));
   writeKey(dir, "identity", SEED);
   if (opts.pq !== false) writeKey(dir, "identity-mldsa", PQ_SEED);
+  writeKey(dir, "identity-kem", KEM_SEED);
   if (opts.swk !== false) writeKey(dir, "swk", SWK);
   if (opts.cgk !== false) writeKey(dir, "cgk", CGK);
   if (opts.fqdn !== null) writeFileSync(join(dir, "policy.json"), JSON.stringify({ serverFqdn: opts.fqdn ?? FQDN }), { mode: 0o400 });
@@ -182,7 +193,7 @@ async function startTs(dir: string | null = null) {
   const t = mkdtempSync(join(tmpdir(), "tkeyd-"));
   const tls = new TlsKeys(ALLOWED, dir ? join(dir, "tls") : null);
   const acme = new AcmeAccount(tls, undefined, dir ? join(dir, "acme-account.key") : null);
-  const service = new KeydService({ identitySeed: SEED, pqSeed: PQ_SEED, swk: SWK, cgk: CGK, tls, acme, owner: { irkPubHex: OWNER_PUB_HEX, serverFqdn: FQDN } });
+  const service = new KeydService({ identitySeed: SEED, pqSeed: PQ_SEED, kemSeed: KEM_SEED, swk: SWK, cgk: CGK, tls, acme, owner: { irkPubHex: OWNER_PUB_HEX, serverFqdn: FQDN } });
   const server = new KeydServer({ socketPath: join(t, "k.sock"), service, rateLimits: OPEN_LIMITS });
   await server.start();
   return { sock: join(t, "k.sock"), tls, stop: async () => (await server.stop(), rmSync(t, { recursive: true, force: true })) };
@@ -321,8 +332,8 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
       expect((await c.call("provision.swk", { key: hex(SWK), ceremony: token })).already).toBe(true);
       await expect(c.call("provision.swk", { key: hex(new Uint8Array(32).fill(7)), ceremony: token })).rejects.toMatchObject({ code: "forbidden", message: "swk is already provisioned" });
       await expect(c.call("provision.swk", { key: "00", ceremony: token })).rejects.toMatchObject({ code: "bad-request" });
-      await expect(c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB), new Uint8Array(32).fill(1)))).rejects.toMatchObject({ code: "forbidden", message: "the owner did not sign this delivery for this box" });
-      expect(await c.call("provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB)))).toEqual({ stored: true });
+      await expect(c.call("provision.cgk", delivery("cgk", toBox(CGK, CGKD), new Uint8Array(32).fill(1)))).rejects.toMatchObject({ code: "forbidden", message: "the owner did not sign this delivery for this box" });
+      expect(await c.call("provision.cgk", delivery("cgk", toBox(CGK, CGKD)))).toEqual({ stored: true });
       expect(readKeyFile(join(k.dir, "cgk.key"))).toEqual(CGK);
       c.close();
       const file = join(k.dir, "swk.key");
@@ -344,10 +355,16 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
       expect(seed).not.toEqual(SEED);
       const pk = hybridSigKeygen(SEED, seed).publicKey;
       const c = await client(k.sock);
-      expect(await c.call("pq.status")).toEqual({ publicKey: hex(PUB), mldsaPublicKey: hex(pk.subarray(32)) });
+      expect(await c.call("pq.status")).toEqual({ publicKey: hex(PUB), mldsaPublicKey: hex(pk.subarray(32)), kemPublicKey: hex(KEM_PUB) });
+      // The receive key's binding: Rust and TS sign it alike, and refuse another key's.
+      const kemMsg = enc(`flagship/box-kem-binding/v1|${FQDN}|${hex(PUB)}|${boxKemKeyIdHex(KEM_PUB)}|1`);
+      const kemSig = unhex((await c.call("sign.hybrid", { msg: hex(kemMsg) })).sig);
+      expect(() => hybridVerify(pk, "flagship/box-kem-binding/v1", kemMsg, kemSig)).not.toThrow();
+      const otherKem = enc(`flagship/box-kem-binding/v1|${FQDN}|${hex(PUB)}|${boxKemKeyIdHex(hybridSealKeygen(new Uint8Array(32).fill(9)).publicKey)}|1`);
+      await expect(c.call("sign.hybrid", { msg: hex(otherKem) })).rejects.toMatchObject({ code: "forbidden", message: "the box vouches only for its own receive key, as the box" });
       // The TS backend reading the same file answers the same key.
-      const ts = new KeydService({ identitySeed: SEED, pqSeed: seed });
-      expect(ts.handle({ op: "pq.status", args: {} } as never).result).toEqual({ publicKey: hex(PUB), mldsaPublicKey: hex(pk.subarray(32)) });
+      const ts = new KeydService({ identitySeed: SEED, pqSeed: seed, kemSeed: KEM_SEED });
+      expect(ts.handle({ op: "pq.status", args: {} } as never).result).toEqual({ publicKey: hex(PUB), mldsaPublicKey: hex(pk.subarray(32)), kemPublicKey: hex(KEM_PUB) });
       const msg = enc("flagship/daemon-status/v1|home|x");
       for (const sig of [unhex((await c.call("sign.hybrid", { msg: hex(msg) })).sig), unhex(ts.handle({ op: "sign.hybrid", args: { msg: hex(msg) } } as never).result.sig)]) {
         expect(sig).toHaveLength(3373);
@@ -504,9 +521,9 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
         ["unseal", { blob: hex(sealForEd25519Recipient(enc('[{"request":{"type":"add-paired-session"},"signature":"a"}]'), PUB)), purpose: "pairing-order" }, true],
         ["unseal", { blob: hex(sealForEd25519Recipient(enc("\ufeff" + new TextDecoder().decode(PAIRING_ORDER)), PUB)), purpose: "pairing-order" }, true],
         ["unseal", { blob: hex(sealForEd25519Recipient(Uint8Array.of(0xff, 0x7b), PUB)), purpose: "pairing-order" }, true],
-        ["unseal", { blob: hex(sealForEd25519Recipient(enc(`flagship/disk-rekey-key/v1|${FQDN}|2|${"ab".repeat(64)}`), PUB)), purpose: "disk-rekey-key" }, true],
-        ["unseal", { blob: hex(sealForEd25519Recipient(enc(`flagship/disk-rekey-key/v1|${FQDN}|02|${"ab".repeat(64)}`), PUB)), purpose: "disk-rekey-key" }, true],
-        ["unseal", { blob: hex(sealForEd25519Recipient(PAIRING_ORDER, PUB)), purpose: "disk-rekey-key" }, true],
+        ["unseal", { blob: hex(toBox(enc(`flagship/disk-rekey-key/v1|${FQDN}|2|${"ab".repeat(64)}`), DISK)), purpose: "disk-rekey-key" }, true],
+        ["unseal", { blob: hex(toBox(enc(`flagship/disk-rekey-key/v1|${FQDN}|02|${"ab".repeat(64)}`), DISK)), purpose: "disk-rekey-key" }, true],
+        ["unseal", { blob: hex(toBox(PAIRING_ORDER, DISK)), purpose: "disk-rekey-key" }, true], ["unseal", { blob: hex(sealForEd25519Recipient(enc(`flagship/disk-rekey-key/v1|${FQDN}|2|${"ab".repeat(64)}`), PUB)), purpose: "disk-rekey-key" }, true],
         ["swk.hkdf", { salt: "", info: "flagship/peer-backup-key/v1" }, true], ["swk.hkdf", { salt: "", info: "flagship.pb-manifest.v1" }, true], ["swk.hkdf", { salt: "aa", info: "flagship.pb-manifest.v1" }, true],
         ["swk.hkdf", { salt: "", info: "flagship.app-secret.v1" }, true], ["swk.hkdf", { salt: "", info: "flagship.chunk.v1" }, true],
         ["swk.deriveServiceSecret", { serviceId: "habit-tracker" }, true], ["swk.deriveServiceSecret", { serviceId: "a--b--c" }, true], ["swk.deriveServiceSecret", { serviceId: "a---b" }, true],
@@ -558,17 +575,17 @@ describe.skipIf(!HAVE_BIN)("the Rust keyd backend", () => {
         ["acme.sign", { kind: "revoke", url: "u", nonce: "n", kid: "k", certificate: "00" }, true], ["acme.sign", { bogus: 1 }, true],
         ["acme.importGranted", { blob: blob(43) }, true], ["acme.importGranted", { blob: blob(60) }, true],
         ["provision.swk", { key: hex(SWK) }, true], ["provision.swk", { key: blob(32) }, true], ["provision.cgk", { key: blob(31) }, true], ["provision.cgk", {}, true],
-        ["provision.swk", { sealed: hex(sealForEd25519Recipient(SWK, PUB)) }, true], ["provision.swk", { sealed: hex(sealForEd25519Recipient(CGK, PUB)) }, true],
-        ["provision.cgk", { sealed: hex(sealForEd25519Recipient(enc("x"), PUB)) }, true], ["provision.cgk", { sealed: blob(44) }, true], ["provision.cgk", { sealed: blob(43) }, true],
+        ["provision.swk", { sealed: hex(toBox(SWK, SWKD)) }, true], ["provision.swk", { sealed: hex(toBox(CGK, SWKD)) }, true],
+        ["provision.cgk", { sealed: hex(toBox(enc("x"), CGKD)) }, true], ["provision.cgk", { sealed: blob(44) }, true], ["provision.cgk", { sealed: blob(43) }, true],
         ["provision.cgk", { key: hex(CGK), sealed: blob(44) }, true], ["provision.cgk", { key: null }, true], ["provision.cgk", { sealed: "zz" }, true],
         ["provision.swk", { key: hex(SWK), ceremony: blob(32) }, true], ["provision.swk", { key: hex(SWK), ceremony: blob(31) }, true], ["provision.swk", { key: hex(SWK), ceremony: blob(32), signature: blob(64) }, true],
-        ["provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB)), true], ["provision.cgk", delivery("swk", sealForEd25519Recipient(CGK, PUB)), true],
-        ["provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB), new Uint8Array(32).fill(1)), true], ["provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB), OWNER_SEED, "home.bob.flagship.services"), true],
-        ["provision.cgk", delivery("cgk", sealForEd25519Recipient(CGK, PUB), OWNER_SEED, FQDN.toUpperCase()), true],
-        ["provision.cgk", delivery("cgk", sealForEd25519Recipient(SWK, PUB)), true], ["provision.cgk", delivery("cgk", sealForEd25519Recipient(enc("x"), PUB)), true],
-        ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), issuedAt: -1 }, true], ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), issuedAt: "1" }, true],
-        ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), issuedAt: 1.5 }, true], ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), serverDomain: "" }, true],
-        ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), signature: blob(63) }, true], ["provision.cgk", { ...delivery("cgk", sealForEd25519Recipient(CGK, PUB)), extra: 1 }, true],
+        ["provision.cgk", delivery("cgk", toBox(CGK, CGKD)), true], ["provision.cgk", delivery("swk", toBox(CGK, CGKD)), true],
+        ["provision.cgk", delivery("cgk", toBox(CGK, CGKD), new Uint8Array(32).fill(1)), true], ["provision.cgk", delivery("cgk", toBox(CGK, CGKD), OWNER_SEED, "home.bob.flagship.services"), true],
+        ["provision.cgk", delivery("cgk", toBox(CGK, CGKD), OWNER_SEED, FQDN.toUpperCase()), true],
+        ["provision.cgk", delivery("cgk", toBox(SWK, CGKD)), true], ["provision.cgk", delivery("cgk", toBox(enc("x"), CGKD)), true],
+        ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), issuedAt: -1 }, true], ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), issuedAt: "1" }, true],
+        ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), issuedAt: 1.5 }, true], ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), serverDomain: "" }, true],
+        ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), signature: blob(63) }, true], ["provision.cgk", { ...delivery("cgk", toBox(CGK, CGKD)), extra: 1 }, true],
       ];
       const frames = [{ id: 1, op: "hello", args: { v: 1, component: "diff" } }, ...cases.map(([op, args], i) => ({ id: i + 2, op, args }))];
       const strip = (r: Record<string, unknown>, whole: boolean) => (whole || r.ok === false ? r : { id: r.id, ok: r.ok });
@@ -1040,10 +1057,10 @@ describe.skipIf(!HAVE_BIN)("an account-key change in the Rust keyd", () => {
       const c = await client(r.sock);
       expect(await c.call("owner.rotate", { events: [event] })).toEqual({ irkPubHex: newIrk, adminRootPubHex: rootHex, epoch: 1, moved: true });
       const signer = (m: Uint8Array) => ed.sign(m, root);
-      const cgk = buildCgkRekey({ serverDomain: FQDN, toEpoch: 1, cgk: new Uint8Array(32).fill(0x71), boxIdentityPub: PUB, issuedAt: 5, adminRoot: signer });
+      const cgk = buildCgkRekey({ serverDomain: FQDN, toEpoch: 1, cgk: new Uint8Array(32).fill(0x71), boxKemPub: KEM_PUB, issuedAt: 5, adminRoot: signer });
       expect(await c.call("rekey.cgk", { serverDomain: FQDN, toEpoch: 1, sealed: cgk.rekey.sealedHex, issuedAt: 5, signature: cgk.signatureHex })).toEqual({ stored: true });
       const before = sealLlmPayload(enc("old"), SWK);
-      const swk = buildSwkRekey({ serverDomain: FQDN, toEpoch: 1, oldSwk: SWK, newSwk: new Uint8Array(32).fill(0x72), boxIdentityPub: PUB, issuedAt: 6, adminRoot: signer });
+      const swk = buildSwkRekey({ serverDomain: FQDN, toEpoch: 1, oldSwk: SWK, newSwk: new Uint8Array(32).fill(0x72), boxKemPub: KEM_PUB, issuedAt: 6, adminRoot: signer });
       const swkArgs = swk.kind === "swk-rekey" ? { serverDomain: FQDN, toEpoch: 1, oldSwkCommit: swk.rekey.oldSwkCommitHex, sealed: swk.rekey.sealedHex, issuedAt: 6, signature: swk.signatureHex } : {};
       expect(await c.call("rekey.swk", swkArgs)).toEqual({ stored: true });
       expect(await c.call("rekey.swk", swkArgs)).toEqual({ stored: false, already: true });

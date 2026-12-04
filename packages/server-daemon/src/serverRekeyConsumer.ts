@@ -284,7 +284,12 @@ export interface InProcessKeyFiles {
   /** The SWK the box holds now (null when it has none). */
   currentSwk(): Uint8Array | null;
   currentCgk(): Uint8Array | null;
-  unsealToBox(blob: Uint8Array): Uint8Array;
+  /**
+   * Opens a re-key hybrid-sealed to the box's receive key (boxKem.ts; purpose per kind, context the
+   * server and the epoch). keyd holds that key on a box, so the daemon's own files cannot: production
+   * passes one that refuses, tests one that holds a test key.
+   */
+  openRekey(kind: "cgk-rekey" | "swk-rekey", toEpoch: number, sealed: Uint8Array): Uint8Array;
   /** Appends the replaced SWK to the retired list, then writes the new one (in that order). */
   replaceSwk(oldSwk: Uint8Array, newSwk: Uint8Array): Promise<void>;
   replaceCgk(newCgk: Uint8Array): Promise<void>;
@@ -294,7 +299,7 @@ export function inProcessRekeyApplier(files: InProcessKeyFiles, swkCommit: (k: U
   return {
     async apply(c) {
       if (c.kind === "disk-rekey") throw new Error("the disk's keyslot is not a key file");
-      const key = files.unsealToBox(Uint8Array.from(Buffer.from(c.rekey.sealedHex, "hex")));
+      const key = files.openRekey(c.kind, c.rekey.toEpoch, Uint8Array.from(Buffer.from(c.rekey.sealedHex, "hex")));
       if (key.length !== 32) throw new Error("the sealed key is not 32 bytes");
       const eq = (a: Uint8Array | null) => a !== null && Buffer.from(a).equals(Buffer.from(key));
       if (c.kind === "cgk-rekey") {

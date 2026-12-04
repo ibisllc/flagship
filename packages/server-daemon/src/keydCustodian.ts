@@ -58,6 +58,7 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   #hasCgk: boolean;
   readonly #keypair: Keypair;
   #mldsaPubHex: string | null | undefined;
+  #kemPubHex: string | null | undefined;
 
   constructor(opts: KeydCustodianOptions) {
     this.#client = new KeydSyncClient({
@@ -113,11 +114,18 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
       try {
         const r = this.#client.call("pq.status", {});
         this.#mldsaPubHex = typeof r.mldsaPublicKey === "string" ? r.mldsaPublicKey : null;
+        this.#kemPubHex = typeof r.kemPublicKey === "string" ? r.kemPublicKey : null;
       } catch {
         this.#mldsaPubHex = null;
+        this.#kemPubHex = null;
       }
     }
     return this.#mldsaPubHex;
+  }
+  /** The box's X-Wing receive key (hex, boxKem.ts), or null when this keyd holds none. */
+  kemPublicKeyHex(): string | null {
+    this.pqPublicKeyHex();
+    return this.#kemPubHex ?? null;
   }
   /** A `master` assertion: keyd signs it only after checking the owner's evidence itself. */
   signMasterIdentity(msg: Bytes, ev: { appId: string; identityPubHex: string; signInPubHex?: string; statement: string; signatureHex: string }): Bytes {

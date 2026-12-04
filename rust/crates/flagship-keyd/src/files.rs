@@ -72,10 +72,13 @@ pub fn reset_state(dir: &Path) -> std::io::Result<()> {
     ensure_dir(dir, 0o700)?;
     let mut seed = Zeroizing::new([0u8; 32]);
     let mut pq = Zeroizing::new([0u8; 32]);
+    let mut kem = Zeroizing::new([0u8; 32]);
     getrandom::fill(seed.as_mut()).map_err(|e| std::io::Error::other(e.to_string()))?;
     getrandom::fill(pq.as_mut()).map_err(|e| std::io::Error::other(e.to_string()))?;
+    getrandom::fill(kem.as_mut()).map_err(|e| std::io::Error::other(e.to_string()))?;
     save_key_file(dir, "identity", &seed)?;
-    save_key_file(dir, "identity-mldsa", &pq)
+    save_key_file(dir, "identity-mldsa", &pq)?;
+    save_key_file(dir, "identity-kem", &kem)
 }
 
 #[derive(Debug)]

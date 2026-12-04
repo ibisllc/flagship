@@ -83,6 +83,12 @@ async function main(): Promise<void> {
     pqSeed = new Uint8Array(randomBytes(32));
     fileKeyStore(STATE).save("identity-mldsa", pqSeed);
   }
+  // The box's X-Wing receive key (boxKem.ts): the same rule, its own file.
+  let kemSeed = readKeyFile(join(STATE, "identity-kem.key"));
+  if (!kemSeed) {
+    kemSeed = new Uint8Array(randomBytes(32));
+    fileKeyStore(STATE).save("identity-kem", kemSeed);
+  }
   const swk = readKeyFile(join(STATE, "swk.key"));
   const cgk = readKeyFile(join(STATE, "cgk.key"));
   const swkRetired = readKeyListFile(join(STATE, "swk-retired.key"));
@@ -100,7 +106,7 @@ async function main(): Promise<void> {
     writeFileSync(tokenPath, Buffer.from(ceremony.token).toString("hex"), { mode: 0o400 });
   }
   const service = new KeydService({
-    identitySeed: identity, pqSeed, swk, cgk, ...(swkRetired ? { swkRetired } : {}), store: fileKeyStore(STATE),
+    identitySeed: identity, pqSeed, kemSeed, swk, cgk, ...(swkRetired ? { swkRetired } : {}), store: fileKeyStore(STATE),
     ownerKeyPath: join(STATE, "owner-key.json"), ...(tls ? { tls } : {}), ...(acme ? { acme } : {}),
     policyPath: join(STATE, "policy.json"),
     archivePoolPath: join(STATE, "archive-keks.json"),
@@ -113,6 +119,7 @@ async function main(): Promise<void> {
   });
   identity.fill(0);
   pqSeed.fill(0);
+  kemSeed.fill(0);
   const server = new KeydServer({ socketPath: SOCKET, service, auditPath: join(STATE, "audit.log") });
   await server.start();
   console.log(`flagship-keyd serving ${SOCKET} for key ${service.publicKeyHex.slice(0, 16)}…`);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSwkDelivery,
+  hybridSealKeygen,
   carrierHexToSwkDelivery,
   ed,
   openAndVerifySwkDelivery,
@@ -95,7 +96,7 @@ function swkCarrier(opts: { irk: Keypair; stk: Keypair; swk?: Uint8Array }): {
   const { delivery, signature } = buildSwkDelivery({
     serverDomain: HOST,
     swk,
-    boxIdentityPub: opts.stk.publicKey,
+    boxKemPub: hybridSealKeygen(opts.stk.privateKey).publicKey,
     irk: opts.irk,
     issuedAt: Date.now(),
   });
@@ -222,7 +223,7 @@ describe("swk deposit — box consume-once (public)", () => {
       delivery: parsed!.delivery,
       signature: parsed!.signature,
       ownerIrkPub: irk.publicKey,
-      boxIdentityPriv: stk.privateKey,
+      boxKemSeed: stk.privateKey,
       serverDomain: HOST,
     });
     expect(opened).not.toBeNull();

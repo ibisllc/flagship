@@ -789,7 +789,7 @@ describe("a new owner gets a new box", () => {
     expect(two.stkPubHex).not.toBe(one.stkPubHex);
     expect(two.receipt.stkHybridPub.slice(64)).not.toBe(one.receipt.stkHybridPub.slice(64));
     expect(readFileSync(join(keydDir, "identity.key"), "utf8")).not.toBe(firstKeyd);
-    expect(readdirSync(keydDir).sort()).toEqual(["identity-mldsa.key", "identity.key"]);
+    expect(readdirSync(keydDir).sort()).toEqual(["identity-kem.key", "identity-mldsa.key", "identity.key"]);
     expect(readdirSync(bootDir)).toEqual(["flagship-unseal"]);
     expect(readdirSync(retailDir).sort()).toEqual(["claim-state.json"]);
     expect(disk.subarray(0, 4).toString("latin1")).not.toBe("AAAA");

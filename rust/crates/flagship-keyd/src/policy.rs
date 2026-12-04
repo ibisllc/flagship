@@ -47,6 +47,7 @@ pub const BOX_SIGN_PURPOSES: &[&str] = &[
     "flagship/pq-key-binding/v1",
     "flagship/boot-key-binding/v2",
     "flagship/boot-key-binding/v3",
+    "flagship/box-kem-binding/v1",
     "flagship/pq-session-accept/v1",
     "flagship/pq-session-finish/v1",
     "flagship/inject/v1",
@@ -191,6 +192,7 @@ pub const HYBRID_ONLY_PURPOSES: &[&str] = &[
     "flagship/pq-key-binding/v1",
     "flagship/boot-key-binding/v2",
     "flagship/boot-key-binding/v3",
+    "flagship/box-kem-binding/v1",
     "flagship/pq-session-accept/v1",
     "flagship/pq-session-finish/v1",
     "flagship/box-claim-receipt/v1",
@@ -235,6 +237,26 @@ fn claim_receipt_ok(msg: &[u8], public_key_hex: &str, mldsa_pub_hex: Option<&str
         && receipt_text_ok(p6)
         && receipt_text_ok(p7)
         && lower_hex_len(p8, 128)
+        && issued_ok
+}
+
+/// `flagship/box-kem-binding/v1|<serverDomain>|<stkPubHex>|<kemKeyIdHex>|<issuedAt>` (boxKem.ts): the box vouches
+/// only for its own receive key, as the box (TS `checkSign`).
+pub fn box_kem_binding_ok(msg: &[u8], public_key_hex: &str, kem_key_id_hex: Option<&str>) -> bool {
+    let Ok(text) = std::str::from_utf8(msg) else {
+        return false;
+    };
+    let p: Vec<&str> = text.split('|').collect();
+    let [_, domain, stk, kid, issued] = p.as_slice() else {
+        return false;
+    };
+    let issued_ok = !issued.is_empty()
+        && issued.len() <= 16
+        && issued.bytes().all(|c| c.is_ascii_digit())
+        && (*issued == "0" || !issued.starts_with('0'));
+    session_domain_ok(domain)
+        && *stk == public_key_hex
+        && kem_key_id_hex.is_some_and(|k| *kid == k)
         && issued_ok
 }
 

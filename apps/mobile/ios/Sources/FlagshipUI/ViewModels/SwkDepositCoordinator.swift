@@ -145,13 +145,23 @@ public struct SwkDepositCoordinator {
         }
         do {
             let (irk, swkHex) = try await deriveIrkAndSwk(swkServerId, String(localized: "Authorize \(serverDomain) to run apps"))
+            // The SWK and the CGK go only to the box's receive key, verified under its STK binding (pq-suites.md §23).
+            // Without it (an older box, `.com` lacking it) nothing is sealed and the markers stay for the next pass.
+            var boxKemPub: [UInt8]?
+            if swkOwed || cgkOwed {
+                boxKemPub = try? await BoxKem.fetchVerified(
+                    serverDomain: serverDomain, stkPub: boxIdentityPub,
+                    fetchBinding: { try await mailbox.fetchBoxPqKeyBinding(serverDomain: serverDomain) },
+                    fetchKem: { try await mailbox.fetchBoxKem(serverDomain: serverDomain) })
+            }
 
-            if swkOwed, let swk = HexUtil.decode(swkHex), swk.count == 32 {
+            if swkOwed, let boxKemPub, let swk = HexUtil.decode(swkHex), swk.count == 32 {
                 let body = try SwkDelivery.buildDeposit(
                     username: username,
                     serverDomain: serverDomain,
                     swk: swk,
                     boxIdentityPub: boxIdentityPub,
+                    boxKemPub: boxKemPub,
                     irk: irk
                 )
                 try await mailbox.depositSwk(serverDomain: serverDomain, body: body)
@@ -175,7 +185,7 @@ public struct SwkDepositCoordinator {
             // biometric (the IRK is already in hand). The CGK is per-CLOUD (no
             // serverId), sealed to THIS box's registered identity. Best-effort:
             // a box without a CGK just doesn't gossip yet (never bricked).
-            if cgkOwed {
+            if cgkOwed, let boxKemPub {
                 let cgkHex = try await deriveCgkHex(String(localized: "Authorize \(serverDomain) to join your cloud"))
                 if let cgk = HexUtil.decode(cgkHex), cgk.count == 32 {
                     let body = try CgkDelivery.buildDeposit(
@@ -183,6 +193,7 @@ public struct SwkDepositCoordinator {
                         serverDomain: serverDomain,
                         cgk: cgk,
                         boxIdentityPub: boxIdentityPub,
+                        boxKemPub: boxKemPub,
                         irk: irk
                     )
                     try await mailbox.depositCgk(serverDomain: serverDomain, body: body)

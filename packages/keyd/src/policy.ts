@@ -65,6 +65,8 @@ export const BOX_SIGN_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/boot-key-binding/v2",
   // Boot unlock v2 (pq-suites.md §19): the STK vouching for the boot key's ML-DSA half and lease key.
   "flagship/boot-key-binding/v3",
+  // The STK vouching for the box's X-Wing receive key (packages/protocol/src/boxKem.ts, pq-suites.md §23).
+  "flagship/box-kem-binding/v1",
   // The PQ session (pq-suites.md §13): the box answers as the responder, and opens box-to-box
   // sessions (access sync) as the initiator. Hybrid only, naming this box.
   "flagship/pq-session-accept/v1",
@@ -112,6 +114,7 @@ export const HYBRID_ONLY_PURPOSES: ReadonlySet<string> = new Set([
   "flagship/pq-key-binding/v1",
   "flagship/boot-key-binding/v2",
   "flagship/boot-key-binding/v3",
+  "flagship/box-kem-binding/v1",
   "flagship/pq-session-accept/v1",
   "flagship/pq-session-finish/v1",
   "flagship/box-claim-receipt/v1",
@@ -193,7 +196,7 @@ export function checkSign(
   msg: Uint8Array,
   publicKeyHex: string,
   allowed: ReadonlySet<string> = BOX_SIGN_PURPOSES,
-  opts?: { mldsaPubHex?: string; masterEvidence?: boolean },
+  opts?: { mldsaPubHex?: string; masterEvidence?: boolean; kemKeyIdHex?: string },
 ): string {
   const hybrid = opts?.mldsaPubHex ? { mldsaPubHex: opts.mldsaPubHex } : undefined;
   if (msg.length === 0 || msg.length > MAX_SIGN_BYTES) throw new KeydError("bad-request", "message size out of range");
@@ -205,6 +208,20 @@ export function checkSign(
     const parts = new TextDecoder().decode(msg).split("|");
     if (parts.length !== 6 || parts[1] !== "box-stk" || parts[3] !== publicKeyHex || parts[4] !== hybrid?.mldsaPubHex) {
       throw new KeydError("forbidden", "the box binds only its own two keys, as the box");
+    }
+  }
+  if (purpose === "flagship/box-kem-binding/v1") {
+    // tag|serverDomain|stkPubHex|kemKeyIdHex|issuedAt: the box vouches only for its own receive key, as the box.
+    const parts = new TextDecoder().decode(msg).split("|");
+    if (
+      parts.length !== 5 ||
+      !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(parts[1]!) ||
+      parts[2] !== publicKeyHex ||
+      !opts?.kemKeyIdHex ||
+      parts[3] !== opts.kemKeyIdHex ||
+      !/^(?:0|[1-9][0-9]{0,15})$/.test(parts[4]!)
+    ) {
+      throw new KeydError("forbidden", "the box vouches only for its own receive key, as the box");
     }
   }
   if (purpose === "flagship/rescue-hello/v1") {

@@ -14,7 +14,8 @@
  *   - swkHex-present path: the consumer is gated off entirely (proven via the helper).
  */
 
-import { unsealerFor } from "./helpers/keyCustody.js";
+import { kemOpenerFor } from "./helpers/keyCustody.js";
+import { hybridSealKeygen } from "@flagship/protocol";
 import { describe, expect, it } from "vitest";
 import {
   buildSwkDelivery,
@@ -54,7 +55,7 @@ function carrier(opts: {
   const { delivery, signature } = buildSwkDelivery({
     serverDomain: opts.domain ?? DOMAIN,
     swk: opts.swk,
-    boxIdentityPub: opts.boxKey.publicKey,
+    boxKemPub: hybridSealKeygen(opts.boxKey.privateKey).publicKey,
     irk: opts.irk,
     issuedAt: 1_000,
   });
@@ -98,7 +99,7 @@ function harness(overrides?: { fetchImpl?: typeof fetch; markerStore?: SwkClaimM
     opts: (irk: Keypair, boxKey: Keypair) => ({
       serverDomain: DOMAIN,
       ownerIrkPub: irk.publicKey,
-      unsealToBox: unsealerFor(boxKey.privateKey),
+      openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
       controlPlaneBaseUrl: "https://flagshipserver.com",
       persistSwk: async (h: string) => {
         persisted.push(h);
@@ -122,7 +123,7 @@ describe("decodeAndVerifySwkCarrier", () => {
     const out = decodeAndVerifySwkCarrier({
       sealedHex: carrier({ irk, boxKey, swk: SWK }),
       ownerIrkPub: irk.publicKey,
-      unsealToBox: unsealerFor(boxKey.privateKey),
+      openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
       serverDomain: DOMAIN,
     });
     expect(out).toBe(hex(SWK));
@@ -136,7 +137,7 @@ describe("decodeAndVerifySwkCarrier", () => {
       decodeAndVerifySwkCarrier({
         sealedHex: carrier({ irk, boxKey, swk: SWK }),
         ownerIrkPub: wrong.publicKey,
-        unsealToBox: unsealerFor(boxKey.privateKey),
+        openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBeNull();
@@ -150,7 +151,7 @@ describe("decodeAndVerifySwkCarrier", () => {
       decodeAndVerifySwkCarrier({
         sealedHex: carrier({ irk, boxKey, swk: SWK }),
         ownerIrkPub: irk.publicKey,
-        unsealToBox: unsealerFor(otherBox.privateKey),
+        openToBox: kemOpenerFor(otherBox.privateKey, "flagship/swk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBeNull();
@@ -163,7 +164,7 @@ describe("decodeAndVerifySwkCarrier", () => {
       decodeAndVerifySwkCarrier({
         sealedHex: carrier({ irk, boxKey, swk: SWK, domain: "evil.bob.flagship.services" }),
         ownerIrkPub: irk.publicKey,
-        unsealToBox: unsealerFor(boxKey.privateKey),
+        openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
         serverDomain: DOMAIN,
       }),
     ).toBeNull();
@@ -177,7 +178,7 @@ describe("decodeAndVerifySwkCarrier", () => {
         decodeAndVerifySwkCarrier({
           sealedHex: junk,
           ownerIrkPub: irk.publicKey,
-          unsealToBox: unsealerFor(boxKey.privateKey),
+          openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
           serverDomain: DOMAIN,
         }),
       ).toBeNull();
@@ -264,7 +265,7 @@ describe("claimSwkDeposit", () => {
     const out = await claimSwkDeposit({
       serverDomain: DOMAIN,
       ownerIrkPub: irk.publicKey,
-      unsealToBox: unsealerFor(boxKey.privateKey),
+      openToBox: kemOpenerFor(boxKey.privateKey, "flagship/swk-delivery/v2", DOMAIN),
       controlPlaneBaseUrl: "https://flagshipserver.com",
       persistSwk: async () => {
         throw new Error("disk full");
@@ -295,10 +296,10 @@ describe("claimSwkDeposit under flagship-keyd", () => {
         throw new Error("the daemon must not unseal");
       };
       // A delivery the owner did not sign never reaches keyd.
-      expect(await claimSwkDeposit({ ...h.opts(irk, boxKey), unsealToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: false, reason: "rejected" });
+      expect(await claimSwkDeposit({ ...h.opts(irk, boxKey), openToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: false, reason: "rejected" });
       expect(remote.hasSwk).toBe(false);
       const good = harness({ fetchImpl: fetchReturning(carrier({ irk, boxKey, swk: SWK })) });
-      expect(await claimSwkDeposit({ ...good.opts(irk, boxKey), unsealToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: true, swkHex: ADOPTED });
+      expect(await claimSwkDeposit({ ...good.opts(irk, boxKey), openToBox: refuse, adoptSealed: adopt })).toEqual({ claimed: true, swkHex: ADOPTED });
       expect(good.persisted).toEqual([]);
       expect(good.restarted).toBe(1);
       expect(remote.deriveServiceSecret("alice--chess")).toEqual(deriveServiceSecret(SWK, "alice--chess"));

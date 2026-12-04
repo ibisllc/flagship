@@ -17,6 +17,11 @@ class MockSecretMailboxClient : SecretMailboxClient {
      *  the registered [directory]. */
     var pendingOrders: List<PendingPodEntry> = emptyList()
     var sealedLuksKeyHex: String? = null
+    /** What [fetchPqKeyBinding] and [fetchBoxKem] return, per lowercased domain (the box's receive key, pq-suites.md §23). */
+    var boxPqKeyBindings: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
+    var boxKems: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
+    override suspend fun fetchPqKeyBinding(serverDomain: String): kotlinx.serialization.json.JsonElement? = boxPqKeyBindings[serverDomain.lowercase()]
+    override suspend fun fetchBoxKem(serverDomain: String): kotlinx.serialization.json.JsonElement? = boxKems[serverDomain.lowercase()]
     var lastPostedAuth: MailboxAuthEnvelope? = null
     var lastPostedResponse: SecretResponseBody? = null
     var usernameForResponses: String = "demo"

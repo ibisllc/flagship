@@ -50,9 +50,11 @@ function writeFreshIdentity(dir: string, random: Random): { publicKeyHex: string
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const seed = random(32);
   const pq = random(32);
+  const kem = random(32);
   try {
     writeKey(dir, "identity", seed);
     writeKey(dir, "identity-mldsa", pq);
+    writeKey(dir, "identity-kem", kem);
     return {
       publicKeyHex: Buffer.from(ed.getPublicKey(seed)).toString("hex"),
       mldsaPubHex: Buffer.from(hybridSigKeygen(seed, pq).publicKey.subarray(32)).toString("hex"),
@@ -60,5 +62,6 @@ function writeFreshIdentity(dir: string, random: Random): { publicKeyHex: string
   } finally {
     seed.fill(0);
     pq.fill(0);
+    kem.fill(0);
   }
 }
