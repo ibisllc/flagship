@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   GENESIS_DIGEST,
   assurancePolicyDigest,
+  COMPATIBILITY_WITHDRAWN_AT,
   canonicalAssurancePolicyChange,
   canonicalPqKeyBinding,
   ed,
@@ -153,6 +154,12 @@ describe("the box replays the owner's chain", () => {
     expect(await w.sync.refresh()).toMatchObject({ profile: "compatibility", generation: 2, enforcedEver: true });
     const restarted = await world(() => [], w.statePath);
     expect(restarted.sync.policy()).toMatchObject({ profile: "compatibility", generation: 2 });
+  });
+
+  it("no downgrade path: a change to compatibility issued at or after the cut-over stops the replay (0.5-RESUME §13)", async () => {
+    const late = change({ prior: "strict", next: "compatibility", generation: 2, prevDigest: assurancePolicyDigest(one), acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: COMPATIBILITY_WITHDRAWN_AT });
+    const w = await world(() => [entry(one), entry(late)]);
+    expect(await w.sync.refresh()).toMatchObject({ profile: "strict", rollout: "enforced", generation: 1 });
   });
 
   it("stops at a change it cannot verify: a forged one, a classical strict signer, a non-admin", async () => {

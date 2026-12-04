@@ -76,8 +76,8 @@ describe("webapp policy signing", () => {
       return { suiteVerified: v.strict === true, signerActive: true };
     });
     expect(ap.strictInForce(next)).toBe(true);
-    const off = await ps.compatibilityChange({ account: "alice", scope, state: next, loss: ps.LEAVING_STRICT_LOSS, peers: [scope.id], signerKeyId: h.pubHex, now: 11 });
-    expect(off.acknowledgedLoss).toEqual([...ps.LEAVING_STRICT_LOSS].sort());
+    // No downgrade path (0.5-RESUME §13): the browser has no change back to compatibility.
+    expect((ps as Record<string, unknown>).compatibilityChange).toBeUndefined();
   });
 
   it("a browser whose ML-DSA half isn't on record can't sign policy", async () => {

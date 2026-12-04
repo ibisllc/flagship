@@ -213,18 +213,19 @@ describe("owner-signed assurance policy", () => {
     const pqSignature = { suite: "hybrid-ed25519-mldsa65/v1", signature: stk.hybrid(canonicalDaemonStatusReport(report)) };
     expect((await handlePostDaemonStatus(status, { request: { ...report }, signature: classical, pqSignature })).status).toBe(200);
 
-    // Leaving strict needs a strict signer and the acknowledged loss.
+    // No downgrade path (0.5-RESUME §13): leaving strict is refused at intake, whatever signs it; the chain is unchanged.
     const back = change({ prior: "strict", next: "compatibility", generation: 2, prevDigest: assurancePolicyDigest(one), acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: T + 10 });
-    expect((await handlePostAssurancePolicyChange(w.deps, U, signed({ ...back, suite: "ed25519/v1" }))).body).toEqual({ error: "strict-requires-hybrid" });
-    expect((await handlePostAssurancePolicyChange(w.deps, U, signed({ ...back, acknowledgedLoss: [] }))).body).toEqual({ error: "loss-not-acknowledged" });
-    expect((await handlePostAssurancePolicyChange(w.deps, U, signed(back))).status).toBe(200);
+    expect((await handlePostAssurancePolicyChange(w.deps, U, signed({ ...back, suite: "ed25519/v1" }))).body).toEqual({ error: "compatibility-withdrawn" });
+    expect((await handlePostAssurancePolicyChange(w.deps, U, signed({ ...back, acknowledgedLoss: [] }))).body).toEqual({ error: "compatibility-withdrawn" });
+    expect((await handlePostAssurancePolicyChange(w.deps, U, signed(back))).body).toEqual({ error: "compatibility-withdrawn" });
 
     const got = (await handleGetAssurancePolicy(w.deps, U, "installation", S)).body as { state: { profile: string; generation: number }; chain: Array<{ change: unknown; signature: { suite: string } }>; evidence: unknown };
-    expect(got.state).toMatchObject({ profile: "compatibility", generation: 2 });
-    expect(got.chain.map((c) => c.change)).toEqual([one, back]);
-    expect(got.chain.map((c) => c.signature.suite)).toEqual(["hybrid-ed25519-mldsa65/v1", "hybrid-ed25519-mldsa65/v1"]);
+    expect(got.state).toMatchObject({ profile: "strict", generation: 1 });
+    expect(got.chain.map((c) => c.change)).toEqual([one]);
+    expect(got.chain.map((c) => c.signature.suite)).toEqual(["hybrid-ed25519-mldsa65/v1"]);
     expect(got.evidence).toEqual({ recoveryChecked: true });
-    expect((await handlePostDaemonStatus(status, { request: { ...report, nonce: "cd" }, signature: hex(signDaemonStatusReport({ ...report, nonce: "cd" }, stk.edSign)) })).status).toBe(200);
+    // Still strict: the box's classical-only report stays refused.
+    expect((await handlePostDaemonStatus(status, { request: { ...report, nonce: "cd" }, signature: hex(signDaemonStatusReport({ ...report, nonce: "cd" }, stk.edSign)) })).body).toMatchObject({ error: "signature refused: strict-requires-hybrid" });
   });
 });
 

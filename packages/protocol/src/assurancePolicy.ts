@@ -154,7 +154,8 @@ export type PolicyErrorCode =
   | "upgrade-required"
   | "no-rename-order"
   | "wrong-account"
-  | "rename-mismatch";
+  | "rename-mismatch"
+  | "compatibility-withdrawn";
 
 export class PolicyError extends Error {
   constructor(
@@ -312,6 +313,21 @@ export function classicalExchangeAllowed(
         x.generation === s.generation,
     );
   return covered(a) && covered(b);
+}
+
+/**
+ * 0.5 post-quantum release gate (0.5-RESUME §13, owner decision 2026-12-03): no user or API downgrade. A change to
+ * `compatibility` ("leave strict") is withdrawn for every scope except a connector's (`<server>:ai-<provider>`): an AI
+ * provider must receive plaintext to do its job, so unblocking one is the owner's choice of an outside service, not a
+ * weaker suite. `.com` refuses such a change at intake; a box stops its replay at one issued at or after
+ * `COMPATIBILITY_WITHDRAWN_AT` (earlier ones in a chain stay history). The state machine above is unchanged, so the
+ * shared vectors still describe the chains that exist.
+ */
+export const COMPATIBILITY_WITHDRAWN_AT = Date.UTC(2026, 11, 5);
+
+/** True when `change` leaves strict on a scope where that is no longer allowed. */
+export function compatibilityWithdrawn(change: Pick<AssurancePolicyChange, "next" | "scope">): boolean {
+  return change.next === "compatibility" && change.scope.kind !== "connector";
 }
 
 /**

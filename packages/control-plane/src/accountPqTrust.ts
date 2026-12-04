@@ -11,6 +11,7 @@ import {
   type NameChange,
   advanceRollout,
   applyPolicyChange,
+  compatibilityWithdrawn,
   assurancePolicyDigest,
   canonicalAssurancePolicyChange,
   legacyPolicyState,
@@ -501,6 +502,8 @@ export async function handlePostAssurancePolicyChange(deps: AccountPqTrustDeps, 
   if (!sig || typeof sig !== "object" || typeof sig.signature !== "string" || typeof sig.suite !== "string") return malformed("malformed signature");
   if (change.account !== u) return forbidden("the change is for another account");
   if (change.scope.id !== change.scope.id.toLowerCase()) return malformed("scope id must be lower case");
+  // No downgrade path (0.5-RESUME §13): leaving strict is withdrawn, except a connector's own scope.
+  if (compatibilityWithdrawn(change)) return forbidden("compatibility-withdrawn");
   const userRec = await deps.usernames.get(u);
   if (!userRec) return notFound("username not registered");
   const owned = await ownScope(deps, u, change.scope);

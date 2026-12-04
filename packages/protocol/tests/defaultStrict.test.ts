@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_STRICT_ACKNOWLEDGED_LOSS,
+  compatibilityWithdrawn,
   advanceRollout,
   applyPolicyChange,
   defaultStrictChange,
@@ -42,5 +43,12 @@ describe("strict by default", () => {
     const left = { ...on, profile: "compatibility" as const, generation: 2 };
     expect(defaultStrictEligible(left)).toBe(false);
     expect(defaultStrictEligible(prepared())).toBe(true);
+  });
+
+  it("no downgrade path: leaving strict is withdrawn except on a connector's own scope (0.5-RESUME §13)", () => {
+    expect(compatibilityWithdrawn({ next: "compatibility", scope })).toBe(true);
+    expect(compatibilityWithdrawn({ next: "compatibility", scope: { kind: "service", id: "home.plucky-avocet:chess" } })).toBe(true);
+    expect(compatibilityWithdrawn({ next: "compatibility", scope: { kind: "connector", id: "home.plucky-avocet:ai-openai" } })).toBe(false);
+    expect(compatibilityWithdrawn({ next: "strict", scope })).toBe(false);
   });
 });

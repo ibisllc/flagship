@@ -31,6 +31,8 @@ import {
   advanceRollout,
   assurancePolicyDigest,
   applyPolicyChange,
+  compatibilityWithdrawn,
+  COMPATIBILITY_WITHDRAWN_AT,
   legacyPolicyState,
   verifyCriticalSignature,
   type AssurancePolicyCarry,
@@ -292,6 +294,11 @@ export class AssurancePolicySync {
       }
       const change = e?.change;
       if (!change || change.account !== c.account || change.scope?.id !== c.scopeId) break;
+      if (compatibilityWithdrawn(change) && change.issuedAt >= COMPATIBILITY_WITHDRAWN_AT) {
+        // No downgrade path (0.5-RESUME §13): `.com` refuses these at intake; a served one stops the replay here.
+        this.opts.log?.(`[assurance] change ${change.generation} refused: compatibility-withdrawn`);
+        break;
+      }
       try {
         if (change.next === "strict") s = this.prepare(s, change, recoveryChecked);
         s = applyPolicyChange(s, change, (msg, x) => this.check(msg, x, sig, s, TAG_ASSURANCE_POLICY));

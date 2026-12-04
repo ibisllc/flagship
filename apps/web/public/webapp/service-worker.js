@@ -687,7 +687,9 @@
 //  v305: the signed feature rights (lib/featureRights.js, lib/rightsText.js): Plan and the feature screens show the
 //        verified limits, the paid and kept dates, a pending reduction, "can't check your plan"; every spend names an
 //        op (retried after a lost reply), the agreed quote and its cap, and a raised price waits for the owner.
-const SHELL_VERSION = "v305";
+//  v306: no downgrade path (0.5 post-quantum gate): Quantum-safe protection has no "Turn off" (.com and the box refuse a
+//        change back to compatibility), and the browser's admin note says it can turn strict on.
+const SHELL_VERSION = "v306";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and

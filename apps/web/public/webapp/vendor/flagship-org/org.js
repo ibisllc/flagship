@@ -8092,6 +8092,7 @@ var GENESIS_DIGEST = "0".repeat(64);
 function strictInForce(s) {
   return s.profile === "strict" && (s.rollout === "enforced" || s.rollout === "retired");
 }
+var COMPATIBILITY_WITHDRAWN_AT = Date.UTC(2026, 11, 5);
 
 // packages/protocol/src/pqTrust.ts
 var TAG_PQ_KEY_BINDING = "flagship/pq-key-binding/v1";

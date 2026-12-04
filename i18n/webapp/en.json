@@ -14749,14 +14749,6 @@
     "en": "flagshipserver.com didn't accept the change ({0}).",
     "ctx": "webapp/lib/policySigning.js:120"
   },
-  "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on or off. Each change asks for your passkey.": {
-    "en": "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on or off. Each change asks for your passkey.",
-    "ctx": "webapp/views/quantum-safety.js:28"
-  },
-  "Turn off quantum-safe protection": {
-    "en": "Turn off quantum-safe protection",
-    "ctx": "webapp/views/quantum-safety.js:140"
-  },
   "Can browsers still reach this server once it's strict?": {
     "en": "Can browsers still reach this server once it's strict?",
     "ctx": "webapp/views/quantum-safety.js:142"
@@ -14784,18 +14776,6 @@
   "Quantum-safe protection is on for {0}. It takes effect when the server next checks in, within 15 minutes.": {
     "en": "Quantum-safe protection is on for {0}. It takes effect when the server next checks in, within 15 minutes.",
     "ctx": "webapp/views/quantum-safety.js:176"
-  },
-  "Turn off quantum-safe protection for {0}?": {
-    "en": "Turn off quantum-safe protection for {0}?",
-    "ctx": "webapp/views/quantum-safety.js:182"
-  },
-  "Classical signatures and classical key exchange will be accepted again, and browsers can reach it. Turning strict on again later needs a fresh check of every device and your recovery.": {
-    "en": "Classical signatures and classical key exchange will be accepted again, and browsers can reach it. Turning strict on again later needs a fresh check of every device and your recovery.",
-    "ctx": "webapp/views/quantum-safety.js:183"
-  },
-  "{0} is back to compatibility.": {
-    "en": "{0} is back to compatibility.",
-    "ctx": "webapp/views/quantum-safety.js:190"
   },
   "Join on this browser": {
     "en": "Join on this browser",
@@ -17892,5 +17872,9 @@
   "Plan kept until {0}": {
     "en": "Plan kept until {0}",
     "ctx": "webapp/lib/rightsText.js:86"
+  },
+  "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on. Each change asks for your passkey.": {
+    "en": "This browser's admin key has its quantum-safe half on record, so it can turn strict protection on. Each change asks for your passkey.",
+    "ctx": "webapp/views/quantum-safety.js:32"
   }
 }

@@ -1,8 +1,9 @@
 // Settings → Quantum-safe protection on the webapp (architecture v2 milestone 4,
 // docs/architecture-v2/pq-suites.md §13.6). A browser whose admin key's ML-DSA half is the one on
-// record (lib/keyCustody.js) turns strict on or off for a server, signed hybrid
-// (lib/policySigning.js); any other browser only shows where each server stands. Returning to
-// strict after a compatibility period stays on the phone (it needs re-entry evidence).
+// record (lib/keyCustody.js) turns strict on for a server, signed hybrid (lib/policySigning.js); any
+// other browser only shows where each server stands. There is no way back to compatibility (0.5
+// post-quantum gate: no downgrade path; `.com` and the box refuse it). Returning to strict after an
+// earlier compatibility period stays on the phone (it needs re-entry evidence).
 //
 // Each server's chain is replayed here with the gate under the admin root this browser holds
 // (lib/assurancePolicy.js, lib/pqBinding.js); a state the browser could not verify is shown as
@@ -23,12 +24,12 @@ import { adminRootPubHex } from "../keystore.js";
 import { tr } from "../lib/i18n.js";
 import { inlineConfirm } from "../lib/modal.js";
 import { toast } from "../lib/toast.js";
-import { LEAVING_STRICT_LOSS, compatibilityChange, policyRefusalText, policySignerProblem, signAndPostPolicyChange, strictChange } from "../lib/policySigning.js";
+import { policyRefusalText, policySignerProblem, signAndPostPolicyChange, strictChange } from "../lib/policySigning.js";
 registerView("view-quantum-safety");
 
 export const BROWSER_LOSS = "browser-without-pq-authentication";
 export const BROWSER_CLASSICAL = tr("A browser reaches your servers with classical protection: quantum-safe servers allow browsers as a labelled exception. The Flagship app is quantum-safe.");
-export const WEB_CAN_CHANGE = tr("This browser's admin key has its quantum-safe half on record, so it can turn strict protection on or off. Each change asks for your passkey.");
+export const WEB_CAN_CHANGE = tr("This browser's admin key has its quantum-safe half on record, so it can turn strict protection on. Each change asks for your passkey.");
 export const WEB_CANNOT_CHANGE =
   tr("This browser signs admin orders quantum-safe when its admin key's quantum-safe half is the one on record, but it can't turn strict protection on or off. Use the Flagship app on an admin phone or tablet.");
 
@@ -152,7 +153,7 @@ async function render() {
 
 /** The buttons for one server's state. Exported for tests. */
 export function controlsFor(state) {
-  if (strictInForce(state)) return `<button class="secondary" data-qs-off>${tr("Turn off quantum-safe protection")}</button>`;
+  if (strictInForce(state)) return "";
   if (state.enforcedEver) return `<p class="note">${tr("Turning strict on again needs a fresh check of every device, a rekey and a tested recovery. Do it from the Flagship app on an admin phone.")}</p>`;
   return `<p class="note">${tr("Can browsers still reach this server once it's strict?")}</p>
     <button data-qs-on="browsers">${tr("Turn on, browsers may reach it")}</button>
@@ -192,19 +193,6 @@ function bindControls(user, rootHex, states, key) {
         );
       });
     }
-    row.querySelector("[data-qs-off]")?.addEventListener("click", async () => {
-      const ok = await inlineConfirm({
-        title: tr("Turn off quantum-safe protection for {0}?", held.name),
-        message: tr("Classical signatures and classical key exchange will be accepted again, and browsers can reach it. Turning strict on again later needs a fresh check of every device and your recovery."),
-        okLabel: tr("Turn off"),
-        danger: true,
-      });
-      if (!ok) return;
-      await run(
-        () => compatibilityChange({ account: user, scope, state: held.state, loss: LEAVING_STRICT_LOSS, peers: [fqdn], signerKeyId: rootHex }),
-        tr("{0} is back to compatibility.", held.name),
-      );
-    });
   }
 }
 

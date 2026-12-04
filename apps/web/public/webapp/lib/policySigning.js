@@ -1,8 +1,10 @@
 // The strict opt-in from the browser (docs/webapp-key-custody.md item 4; pq-suites.md §15): an
 // owner-signed `flagship/assurance-policy/v1` change, hybrid, by the admin root whose ML-DSA half this
-// browser holds bound (lib/keyCustody.js). Port of the phones' QuantumSafety.strictChange /
-// compatibilityChange. Returning to strict after a compatibility period needs re-entry evidence
-// (fresh checks of every device, a rekey and a tested recovery), which only the phone app collects.
+// browser holds bound (lib/keyCustody.js). Port of the phones' QuantumSafety.strictChange. There is
+// no change back to compatibility (0.5 post-quantum gate: no downgrade path; `.com` refuses it with
+// `compatibility-withdrawn`). Returning to strict after an earlier compatibility period needs
+// re-entry evidence (fresh checks of every device, a rekey and a tested recovery), which only the
+// phone app collects.
 
 import { assurancePolicyDigest, canonicalAssurancePolicyChange } from "./assurancePolicy.js";
 import { controlApex } from "./apex.js";
@@ -11,7 +13,6 @@ import { hybridEnvelope } from "./pqSign.js";
 import { tr } from "./i18n.js";
 
 export const BROWSER_LOSS = "browser-without-pq-authentication";
-export const LEAVING_STRICT_LOSS = ["classical-signatures-accepted", "classical-key-exchange-accepted", BROWSER_LOSS];
 
 const enc = new TextEncoder();
 const hexOf = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -34,24 +35,6 @@ export async function strictChange({ account, scope, state, browsersAllowed, pee
     prevDigest: state.headDigest,
     affectedPeersDigest: await affectedPeersDigest(peers),
     acknowledgedLoss: browsersAllowed ? [BROWSER_LOSS] : [],
-    signerKind: "admin-root",
-    signerKeyId: signerKeyId.toLowerCase(),
-    suite: "hybrid-ed25519-mldsa65/v1",
-    issuedAt: now,
-  };
-}
-
-/** The change back to compatibility, naming every loss the owner read and accepted. */
-export async function compatibilityChange({ account, scope, state, loss, peers, signerKeyId, now = Date.now() }) {
-  return {
-    account: account.toLowerCase(),
-    scope,
-    prior: state.profile,
-    next: "compatibility",
-    generation: state.generation + 1,
-    prevDigest: state.headDigest,
-    affectedPeersDigest: await affectedPeersDigest(peers),
-    acknowledgedLoss: [...new Set(loss)].sort(),
     signerKind: "admin-root",
     signerKeyId: signerKeyId.toLowerCase(),
     suite: "hybrid-ed25519-mldsa65/v1",

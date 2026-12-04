@@ -1266,5 +1266,9 @@ device holds. A device no admin phone can sign for stays listed as missing.
 ### 21.3 Labels
 
 Remote, the AI keys screens and Quantum-safe protection say plainly that browsers and AI providers are reached with
-classical protection, as labelled exceptions (webapp, iOS, Android; `i18n/`). Leaving strict stays possible for an
-admin, with the losses screen (§15).
+classical protection, as labelled exceptions (webapp, iOS, Android; `i18n/`). ~~Leaving strict stays possible for an
+admin, with the losses screen (§15).~~ **0.5 (§13 gate): no downgrade path.** `.com` refuses a change to
+`compatibility` for every scope but a connector's (`compatibility-withdrawn`, `assurancePolicy.ts`
+`compatibilityWithdrawn`), the box stops its replay at one issued on or after `COMPATIBILITY_WITHDRAWN_AT`
+(2026-12-05), and the webapp has no Turn off. The phones' leave-strict screens are still in the iOS and Android
+code (refused by `.com` if used) and go with their next build (0.5-RESUME §10, PQ inventory).

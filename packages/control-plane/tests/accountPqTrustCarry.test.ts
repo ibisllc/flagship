@@ -132,7 +132,9 @@ describe("carrying the policy chain across a rename", () => {
     const before = (await handleGetAssurancePolicy(w.deps, NEW, "installation", S_NEW)).body as { state: PolicyState };
     expect(before.state).toMatchObject({ profile: "strict", rollout: "enforced", generation: 1 });
     const plain: AssurancePolicyChange = { ...w.strict, account: NEW, scope: { kind: "installation", id: S_NEW }, prior: "strict", next: "compatibility", generation: 2, prevDigest: state.headDigest, acknowledgedLoss: ["classical-signatures-accepted"], issuedAt: T + 50_000 };
-    expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: plain, signature: { suite: plain.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(plain)) } })).body).toEqual({ error: "carry-required" });
+    expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: plain, signature: { suite: plain.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(plain)) } })).body).toEqual({ error: "compatibility-withdrawn" });
+    const plainStrict: AssurancePolicyChange = { ...plain, next: "strict", acknowledgedLoss: [] };
+    expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: plainStrict, signature: { suite: plainStrict.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(plainStrict)) } })).body).toEqual({ error: "carry-required" });
 
     const carry = carryForRename({ state, order: renameOrder.request, signerKind: "admin-root", signerKeyId: admin.pub, suite: "hybrid-ed25519-mldsa65/v1", issuedAt: T + 50_000 })!;
     expect(carry.scope.id).toBe(S_NEW);
@@ -148,12 +150,13 @@ describe("carrying the policy chain across a rename", () => {
     expect((ok.body as { state: PolicyState }).state).toMatchObject({ scope: { id: S_NEW }, profile: "strict", rollout: "enforced", generation: 2 });
     expect(((await handleGetAssurancePolicyCarries(w.deps, NEW)).body as { carries: unknown[] }).carries).toEqual([]);
 
-    // Served with the order it names, after the old entry; a change then follows the carry as usual.
+    // Served with the order it names, after the old entry; a change then follows the carry.
     const got = (await handleGetAssurancePolicy(w.deps, NEW, "installation", S_NEW)).body as { chain: Array<Record<string, unknown>> };
     expect(got.chain.map((e) => ("carry" in e ? "carry" : "change"))).toEqual(["change", "carry"]);
     expect(got.chain[1]!.renameOrder).toEqual(order);
     const after = { ...plain, prevDigest: (ok.body as { state: PolicyState }).state.headDigest, generation: 3 };
-    expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: after, signature: { suite: after.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(after)) } })).status).toBe(200);
+    // Judged as any change: leaving strict is withdrawn (0.5-RESUME §13).
+    expect((await handlePostAssurancePolicyChange(w.deps, NEW, { change: after, signature: { suite: after.suite, signature: admin.hybrid(canonicalAssurancePolicyChange(after)) } })).body).toEqual({ error: "compatibility-withdrawn" });
   });
 
   it("an admin phone without the admin root's quantum-safe half carries as its own admin device", async () => {
