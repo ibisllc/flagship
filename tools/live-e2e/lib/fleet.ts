@@ -18,6 +18,8 @@ import {
 } from "@flagship/control-plane";
 import {
   deriveAccountDeviceKeySeed,
+  deriveAidSeed,
+  deriveIrkSeedInScheme,
   ed,
   signAuthCode,
   signAuthCodeAdmin,
@@ -155,20 +157,28 @@ export function mintDeviceGrant(acct: Account, deviceId: string, device: Keypair
   });
 }
 
+/** The IRK and AID an app derives from the account key (the webapp's scheme), as a recovered device derives them again. */
+export function appAccountKeys(umk: Uint8Array): { irk: Keypair; aid: Keypair } {
+  return { irk: keypair(deriveIrkSeedInScheme(umk, "web", 1)), aid: keypair(deriveAidSeed(umk)) };
+}
+
 /**
  * A fresh REAL account (not `isDemo`), as an app opens one: a suggested name
  * claimed under a random IRK with an admin root pinned, and its primary device
- * registered under an admin-root-signed `admin` grant. No box yet.
+ * registered under an admin-root-signed `admin` grant. No box yet. With
+ * `appKeys` the IRK and AID derive from the account key as the webapp's do, so a
+ * device that recovers the account key finds the same IRK (first-run).
  */
-export async function createRealAccount(): Promise<Account> {
+export async function createRealAccount(opts: { appKeys?: boolean } = {}): Promise<Account> {
   const umk = new Uint8Array(randomBytes(32));
   const sug = await postJson(`https://${CONTROL}/api/username/suggest`, { deviceKey: bytesToHex(randomBytes(32)) });
   const username: string = sug.json?.name;
   assert(username, `username suggest ${sug.status}: ${short(sug.text)}`);
+  const derived = opts.appKeys ? appAccountKeys(umk) : null;
   const keys: DemoKeys = {
     umk,
-    irk: keypair(randomBytes(32)),
-    aid: keypair(randomBytes(32)),
+    irk: derived?.irk ?? keypair(randomBytes(32)),
+    aid: derived?.aid ?? keypair(randomBytes(32)),
     adminRoot: keypair(randomBytes(32)),
     delegated: keypair(randomBytes(32)),
     rck: keypair(randomBytes(32)),

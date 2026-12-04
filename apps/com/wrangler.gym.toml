@@ -298,6 +298,8 @@ UPCLOUD_EXTRA_LABELS = "flagship-env=gym"
 #   FLAGSHIP_ADMIN_SECRET          gates /api/dev/sample-user/* + the D5 test hooks
 #   UPCLOUD_TOKEN                  the UpCloud API token (~/.config/flagship/upcloud-token)
 #   FLAGSHIP_CA_PRIV_HEX           the gym key K (gymTrustMaterial.ts on the gym branch)
+#   FLAGSHIP_CA_MLDSA_SEED_HEX     the gym CA's ML-DSA half (~/.config/flagship/gym-ca-pq-key.json); put by
+#                                  gym-refresh.sh on every refresh (scripts/gym-ca-pq.mjs seed-hex)
 #   ACCOUNT_READ_TOKEN_SECRET, FLAGSHIP_RECOVERY_PROOF_SECRET, FLAGSHIP_TOTP_KEK,
 #   BOOT_NOTIFY_SECRET, FLAGSHIP_INFERENCE_TOKEN_SECRET   fresh random hex
 #   SERVICES_CONTROL_SECRET, USAGE_REPORT_SECRET  fresh, and the SAME values on

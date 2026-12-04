@@ -176,6 +176,8 @@ export interface CheckResult {
   name: string;
   ok: boolean;
   skipped?: boolean;
+  /** An expected failure (`expectFail`): behaviour decided but not built yet. Counted with the skips, never a pass. */
+  xfail?: boolean;
   detail: string;
   ms: number;
 }
@@ -205,6 +207,26 @@ export class Recorder {
     }
   }
 
+  /**
+   * A check for behaviour that is decided but not built yet (`until` names what lands it). Its failure is recorded as
+   * expected (with the skips, marked `xfail`, never a pass); if it passes, it counts as a pass and says to drop the mark.
+   */
+  async expectFail(name: string, until: string, fn: () => Promise<string | void> | string | void): Promise<boolean> {
+    const t = Date.now();
+    try {
+      const detail = (await fn()) || "";
+      this.results.push({ name, ok: true, detail: `XPASS (marked expected-to-fail until ${until}: drop the mark)${detail ? `; ${detail}` : ""}`, ms: Date.now() - t });
+      this.log(`✓ ${name} — XPASS: drop the expected-to-fail mark (${until})`);
+      return true;
+    } catch (e) {
+      const skipped = e instanceof SkipError;
+      const msg = e instanceof Error ? e.message : String(e);
+      this.results.push({ name, ok: false, skipped: true, ...(skipped ? {} : { xfail: true }), detail: skipped ? msg : `expected failure until ${until}: ${msg}`, ms: Date.now() - t });
+      this.log(`· ${name} — ${skipped ? "SKIPPED" : "XFAIL"}: ${msg}`);
+      return false;
+    }
+  }
+
   skip(name: string, why: string): void {
     this.results.push({ name, ok: false, skipped: true, detail: why, ms: 0 });
     this.log(`· ${name} — SKIPPED: ${why}`);
@@ -218,6 +240,9 @@ export class Recorder {
   }
   get skipped(): number {
     return this.results.filter((r) => r.skipped).length;
+  }
+  get xfailed(): number {
+    return this.results.filter((r) => r.xfail).length;
   }
 }
 

@@ -7,6 +7,9 @@
 #               origin/main in a dedicated worktree (its own node_modules) and
 #               push it (--force-with-lease). A conflict stops the refresh.
 #   2. build    npm ci when the lockfile changed, then tsc -b, in that worktree.
+#   2b. CA PQ   the gym CA's ML-DSA half (scripts/gym-ca-pq.mjs): pin, holder binding, lease companion and CA
+#               statement on the gym branch (committed when missing), the seed as the gym Worker's
+#               FLAGSHIP_CA_MLDSA_SEED_HEX (phase 4). Without it the gym answers crown-issuer-unavailable.
 #   3. D1       apply every missing migration to flagship-state-gym and stamp
 #               the schema_version ledger the deploy gate reads.
 #   4. secrets  every secret name prod's Worker has must exist on the gym
@@ -184,6 +187,30 @@ else
   say "tsc -b clean at $(git -C "$WT" rev-parse --short HEAD)"
 fi
 
+# ── 2b. the gym CA's PQ half ──────────────────────────────────────────────
+# .com issues sync crowns and feature-rights documents only hybrid-signed (caKeyPq.ts). Production gets the CA's ML-DSA
+# half from rotate-and-endorse-ca.mjs --pq; the gym gets the same from scripts/gym-ca-pq.mjs with gym keys only (K, the
+# gym PQ release key, ~/.config/flagship/gym-ca-pq-key.json). Normally a no-op: the material is committed on the gym
+# branch. When it is missing or names another key it is written and committed here (before the box artifact, so gym
+# boxes carry the pin and the holder binding), and the tree is rebuilt.
+phase "2b gym CA PQ half (pin, holder binding, lease companion, CA statement)"
+if [ "$DRY" = "1" ]; then
+  say "DRY-RUN would: node $WT/scripts/gym-ca-pq.mjs ensure --worktree $WT (commit when it changed), then check"
+else
+  ca_pq="$(cd "$WT" && node scripts/gym-ca-pq.mjs ensure --worktree "$WT")" || die "could not make the gym CA's PQ half"
+  say "$ca_pq"
+  if [ "$ca_pq" != "unchanged" ]; then
+    (cd "$WT" && git add .maintainers/ca-pq packages/protocol/src/caLeasePq.ts apps/web/public/webapp/lib/maintainerTrust.js \
+        apps/mobile/shared/Sources/FlagshipCore/CaLeasePq.swift apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/CaLeasePq.kt \
+      && git -c user.name="flagship-gym" -c user.email="gym@flagshipserver.com" commit -q -m "gym: the gym CA's PQ half (scripts/gym-ca-pq.mjs)" \
+        -m "Gym boxes verify hybrid crowns and feature-rights documents under the gym's ca-track holder, as production boxes do under theirs.") \
+      || die "could not commit the gym CA's PQ half"
+    (cd "$WT" && npx tsc -b) || die "tsc -b failed after the gym CA PQ commit"
+    say "committed and rebuilt at $(git -C "$WT" rev-parse --short HEAD)"
+  fi
+  (cd "$WT" && node scripts/gym-ca-pq.mjs check --worktree "$WT") | sed 's/^/  /' || die "the gym CA's PQ half does not verify"
+fi
+
 wr() { (cd "$WT/apps/com" && npx wrangler "$@"); }
 
 # ── 3. D1 ─────────────────────────────────────────────────────────────────
@@ -238,6 +265,10 @@ put_gym_secret() { printf '%s' "$2" | wr secret put "$1" --config "$CFG" >/dev/n
 if [ "$DRY" = "1" ]; then
   say "DRY-RUN would: compare 'wrangler secret list' names (prod vs --config $CFG), set missing gym values, same for Fly"
 else
+  # The gym CA's ML-DSA seed (phase 2b), put on every refresh: the value lives only in the gym key file, and the
+  # statement committed on the gym branch names its public key, so a stale secret would sign what no box accepts.
+  put_gym_secret FLAGSHIP_CA_MLDSA_SEED_HEX "$(cd "$WT" && node scripts/gym-ca-pq.mjs seed-hex)" \
+    && say "set FLAGSHIP_CA_MLDSA_SEED_HEX (the gym CA's ML-DSA seed)" || die "could not set FLAGSHIP_CA_MLDSA_SEED_HEX on the gym Worker"
   prod_names="$(secret_names)"
   gym_names="$(secret_names --config "$CFG")"
   [ -n "$prod_names" ] || die "could not list prod secret names (wrangler not authed?)"

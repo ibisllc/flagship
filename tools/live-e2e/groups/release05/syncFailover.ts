@@ -8,10 +8,12 @@
 // `pyapp.<user>.<apex>`. home is started again: it sees the higher term, stops the app, sets its data aside and
 // re-clones as home2's standby.
 //
-// The crown (docs/app-sync-and-failover.md §10): `.com` crowns the leader per app and term, and only the crowned box
-// writes. The group checks the crown at each step (home crowned at the start; home2 crowned at the higher term after
-// the take-over; the returning home learns home2's crown and never writes again) and samples both boxes through the
-// take-over and the rejoin: at no sample may both say they write. A real network partition (both boxes up, each
+// The crown (docs/app-sync-and-failover.md §10): `.com` crowns the leader per app and term, hybrid-signed by the CA
+// (`flagship/app-sync-crown/v2`, caKeyPq.ts; boxes refuse a classical one), and only the crowned box writes. The group
+// first checks the CA signs hybrid at all (crown issuer up, A's feature-rights document verified as a gym box does),
+// then checks the crown at each step (home crowned at the start; home2 crowned at the higher term after the take-over;
+// the returning home learns home2's crown and never writes again) and samples both boxes through the take-over and
+// the rejoin: at no sample may both say they write. A real network partition (both boxes up, each
 // unable to reach the other) needs a firewall on the boxes the fleet doesn't open; it is covered by the manager's
 // in-memory partition tests.
 //
@@ -25,6 +27,7 @@ import { depositCgk, waitGossiping } from "../../lib/cgk.js";
 import { KEK, SkipError, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
 import { hybridKeyFor, orderPqSignature } from "../../lib/pqPhone.js";
 import { rawTestVouchers, redeemDirect } from "../../lib/payments.js";
+import { crownIssuer, describeRights, fetchRights, gymCaMaterial } from "../../lib/rightsFlow.js";
 import { hardStop, startIfStopped } from "../../lib/upcloudVm.js";
 import { PY_APP } from "../runtimes.js";
 import type { Group } from "../types.js";
@@ -97,6 +100,20 @@ export const syncFailover: Group = {
       return { h, c };
     };
 
+    // Since b785d1423 `.com` signs crowns only hybrid (caKeyPq.ts): without the gym CA's ML-DSA half it answers
+    // crown-issuer-unavailable and no box ever writes. The boxes verify crowns strictly (appSyncCrown.ts), so every
+    // crown a box reports below is a hybrid one it checked; here the issuer itself is checked from outside.
+    const hybridCa = await rec.check(".com signs hybrid: it can crown, and A's feature-rights document verifies at a gym box (its classical-only copy is refused)", async () => {
+      const c = await crownIssuer();
+      assert(c === "available", `crown issuer ${c}`);
+      const f = await fetchRights(A);
+      assert(f.status === 200, `feature-rights ${f.status}: ${short(f.text)}`);
+      const d = describeRights(f.doc, await gymCaMaterial(), A.username);
+      assert(d.ok, d.why);
+      return d.why;
+    });
+    if (!hybridCa) return;
+
     const copied = await rec.check("the python app is on both boxes (copied home → home2)", async () => {
       const list = await http(`https://${home2.fqdn}/api/services`);
       if (list.text.includes(serviceId)) return "already on home2";
@@ -140,7 +157,7 @@ export const syncFailover: Group = {
         }),
       );
       if (!paired) return;
-      const crowned = await rec.check(".com crowned home (the one writer); home2 holds a copy and doesn't write", async () => {
+      const crowned = await rec.check(".com crowned home with a hybrid crown home verified (the one writer); home2 holds a copy and doesn't write", async () => {
         const h = await status(home, s1);
         const c = await status(home2, s2);
         assert(h?.writeLead === true && h.crownHolder === home.fqdn && h.crownTerm === h.term, `home: ${brief(h ?? {})}`);
