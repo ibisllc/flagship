@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "baseCommit": "152ab3d87340c445505bb2d1ab11a35412d144aa",
  "generatedAt": "2026-10-23",
- "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md §6.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs.",
+ "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md §6.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs. Reconciled against release/0.5 on 2026-12-04 for the 0.5 PQ gate (docs/pq-inventory-0.5.md): key.maintainer, the v2 unlock reply and v3 lease are hybrid; their classical predecessors are compatibility edges that stay reachable on every box that is not strict (OPEN under the no-opt-out rule).",
  "notInModel": [
   "Physical access (plaintext /boot/identity.pem, shared VM-appliance volume key, unmeasured initramfs): see evidence-map.md §3; not a classical-crypto break.",
   "Firmware/Secure Boot/TPM/UKI: no code exists, so no nodes; Q06 must add them.",
@@ -422,16 +422,20 @@
    "kind": "key",
    "label": "Maintainer / release key (ca-track holder)",
    "algorithms": [
-    "Ed25519 (YubiKey PIV)"
+    "Ed25519 (YubiKey PIV)",
+    "ML-DSA-65 (software key, YubiKey-encrypted at rest)"
    ],
    "location": "YubiKey slot 9c",
-   "pq": "classical-only",
+   "pq": "hybrid",
    "owner": "unassigned (release/verification)",
    "evidence": [
     "scripts/endorse-release.mjs:35",
-    "release/box-artifact-trust.json:4"
+    "release/box-artifact-trust.json:4",
+    "packages/protocol/src/releasePqPin.ts:14",
+    "packages/protocol/src/boxArtifactPq.ts:39",
+    "packages/protocol/src/caLeasePq.ts:39"
    ],
-   "notes": "Threshold 1. The same key anchors CA endorsement, git endorsements, box artifacts and security notices."
+   "notes": "Threshold 1. The same key anchors CA endorsement, git endorsements, box artifacts and security notices. Reconciled 2026-12-04 (0.5 PQ gate): RELEASE_PQ_PIN, BOX_ARTIFACT_PQ_PIN and CA_LEASE_PQ_PIN all name the release ML-DSA key, so release endorsements (v2), box artifacts (v2 companions) and CA leases (v2) need the hybrid half; pre-cut-over items are listed by digest (legacyManifests / legacyLeases / requirePqAfter) and are lineage only."
   },
   {
    "id": "chan.admin-secret",
@@ -1034,35 +1038,38 @@
   {
    "id": "env.unlock-response",
    "kind": "storage-envelope",
-   "label": "Phone→box unlock response (sealed to directory STK)",
+   "label": "Phone→box unlock reply v2 (hybrid seal to the per-boot X-Wing reply key, owner hybrid signature)",
    "algorithms": [
-    "X25519 ECIES",
-    "HKDF-SHA256",
+    "X-Wing (ML-KEM-768 + X25519) hybrid seal",
+    "Ed25519+ML-DSA-65 owner signature",
     "AES-256-GCM"
    ],
    "location": "boot mailbox rows",
-   "pq": "classical-only",
+   "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/protocol/src/phoneEndpoint.ts:68",
-    "packages/boot-core/src/routes.ts:631"
-   ]
+    "packages/protocol/src/bootUnlockV2.ts:330",
+    "packages/protocol/src/bootUnlockV2.ts:365",
+    "packages/protocol/src/bootUnlockV2.ts:476"
+   ],
+   "notes": "Reconciled 2026-12-04. The v1 reply (X25519 ECIES to the directory STK) is env.unlock-response-v1, refused only on a box whose /boot unlock policy is strict."
   },
   {
    "id": "env.auto-unlock-lease",
    "kind": "storage-envelope",
-   "label": "Auto-unlock lease v2 (key sealed to STK, IRK-signed)",
+   "label": "Auto-unlock lease v3 (hybrid seal to the TPM-or-software lease key, owner hybrid signature)",
    "algorithms": [
-    "X25519 ECIES",
-    "Ed25519"
+    "X-Wing hybrid seal",
+    "Ed25519+ML-DSA-65 owner signature"
    ],
    "location": "boot lease rows",
-   "pq": "classical-only",
+   "pq": "hybrid",
    "owner": "unassigned (security/protocol)",
    "evidence": [
-    "packages/protocol/src/phoneEndpoint.ts:69",
-    "packages/boot-core/src/routes.ts:169"
-   ]
+    "packages/protocol/src/bootUnlockV2.ts:413",
+    "packages/protocol/src/bootUnlockV2.ts:444"
+   ],
+   "notes": "Reconciled 2026-12-04. The v2 lease (X25519 to STK, IRK-signed) is env.auto-unlock-lease-v2, refused only under strict."
   },
   {
    "id": "env.share-unlock",
@@ -1484,6 +1491,58 @@
    "evidence": [
     "packages/server-daemon/src/appSync/service.ts:178"
    ]
+  },
+  {
+   "id": "env.unlock-response-v1",
+   "kind": "storage-envelope",
+   "label": "Phone→box unlock reply v1 (sealed to directory STK)",
+   "algorithms": [
+    "X25519 ECIES",
+    "HKDF-SHA256",
+    "AES-256-GCM"
+   ],
+   "location": "boot mailbox rows",
+   "pq": "classical-only",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/phoneEndpoint.ts:68",
+    "packages/protocol/src/bootUnlockV2.ts:495"
+   ],
+   "notes": "Chosen by a phone when the box is not strict or lacks v2 material; the webapp only answers v1. Under the 0.5 rule (no opt-out) this is a live classical path on every box that is not strict: OPEN until strict holds from genesis (§13.4)."
+  },
+  {
+   "id": "env.auto-unlock-lease-v2",
+   "kind": "storage-envelope",
+   "label": "Auto-unlock lease v2 (key sealed to STK, IRK-signed)",
+   "algorithms": [
+    "X25519 ECIES",
+    "Ed25519"
+   ],
+   "location": ".com boot lease rows",
+   "pq": "classical-only",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/bootUnlockV2.ts:503"
+   ],
+   "notes": "chooseLeaseVersion falls back to v2 outside strict. OPEN with env.unlock-response-v1."
+  },
+  {
+   "id": "art.ca-time",
+   "kind": "artifact",
+   "label": "CA-signed time (signed-time/v1 + auth-time/v1 with the CA hybrid half)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": ".com POST /api/time and GET /api/auth-time; box trustedClock.ts / authTimeSource.ts",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/signedTime.ts:62",
+    "packages/protocol/src/signedTime.ts:105",
+    "packages/protocol/src/authTime.ts:81"
+   ],
+   "notes": "Sets the box's clock floor and AuthClock, which every expiry check reads. 0.5: a classical-only answer is pq-required (619ebef10)."
   }
  ],
  "edges": [
@@ -1722,27 +1781,11 @@
    ]
   },
   {
-   "from": "key.stk",
-   "to": "env.unlock-response",
-   "type": "unwraps",
-   "evidence": [
-    "installer/unseal-helper/internal/unseal/unseal.go:63"
-   ]
-  },
-  {
    "from": "env.unlock-response",
    "to": "data.disk-key",
    "type": "unwraps",
    "evidence": [
     "packages/boot-chain/src/unlockPremount.ts:207"
-   ]
-  },
-  {
-   "from": "key.stk",
-   "to": "env.auto-unlock-lease",
-   "type": "unwraps",
-   "evidence": [
-    "packages/boot-chain/src/unlockPremount.ts:60"
    ]
   },
   {
@@ -1752,15 +1795,6 @@
    "evidence": [
     "packages/boot-chain/src/unlockPremount.ts:207"
    ]
-  },
-  {
-   "from": "svc.com-directory",
-   "to": "env.unlock-response",
-   "type": "replaces",
-   "evidence": [
-    "apps/mobile/shared/Sources/FlagshipAPI/Client/SecretMailboxClient.swift:764"
-   ],
-   "notes": "Phone seals the reply to whatever STK the directory names."
   },
   {
    "from": "chan.com-webpki",
@@ -2496,6 +2530,59 @@
     "packages/server-daemon/src/index.ts:6730"
    ],
    "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook §10, the v1 fallbacks list)."
+  },
+  {
+   "from": "key.stk",
+   "to": "env.unlock-response-v1",
+   "type": "unwraps",
+   "profile": "compatibility",
+   "evidence": [
+    "packages/protocol/src/phoneEndpoint.ts:68"
+   ]
+  },
+  {
+   "from": "env.unlock-response-v1",
+   "to": "data.disk-key",
+   "type": "unwraps",
+   "profile": "compatibility",
+   "evidence": [
+    "packages/protocol/src/bootUnlockV2.ts:476"
+   ]
+  },
+  {
+   "from": "key.stk",
+   "to": "env.auto-unlock-lease-v2",
+   "type": "unwraps",
+   "profile": "compatibility",
+   "evidence": [
+    "packages/protocol/src/bootUnlockV2.ts:503"
+   ]
+  },
+  {
+   "from": "env.auto-unlock-lease-v2",
+   "to": "data.disk-key",
+   "type": "unwraps",
+   "profile": "compatibility",
+   "evidence": [
+    "packages/protocol/src/bootUnlockV2.ts:476"
+   ]
+  },
+  {
+   "from": "svc.com-directory",
+   "to": "env.unlock-response-v1",
+   "type": "replaces",
+   "profile": "compatibility",
+   "evidence": [
+    "packages/boot-core/src/routes.ts:631"
+   ]
+  },
+  {
+   "from": "key.ca-pq",
+   "to": "art.ca-time",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/signedTime.ts:62"
+   ]
   }
  ],
  "targets": [
