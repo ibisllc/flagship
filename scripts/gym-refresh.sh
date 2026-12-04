@@ -39,6 +39,7 @@
 #      GYM_INSTALLER_GIT_REF  the exact commit demo boxes install (default: the commit the gym box
 #                         release from phase 4b names; a branch name is refused since boxes
 #                         install a signed artifact for one exact commit)
+#      GYM_UPDATE_TARGET=0    skip the update target for targeted runs without update groups
 #      GYM_ROLLBACK_TARGET=1  also build the rollback drill release (gym-update-target.sh --flavor broken)
 #                         for the live update-rollback group (one more VM build, ~20 min)
 #      GYM_REFRESH_DRY_RUN=1  same as --dry-run
@@ -314,8 +315,12 @@ elif [ "${GYM_SKIP_BOX_ARTIFACT:-0}" = "1" ]; then
 else
   bash "$REPO/scripts/gym-box-artifact.sh" --worktree "$WT" --arch "${GYM_ARTIFACT_ARCHES:-amd64}" $([ "$push" = "1" ] || echo --no-push) || die "gym box artifact failed"
   # The update group's destination: one newer signed release, kept out of the index until that group runs.
-  bash "$REPO/scripts/gym-update-target.sh" build --worktree "$WT" $([ "$push" = "1" ] || echo --no-push) \
-    || say "no update target built (the live update group will report nothing to update to)"
+  if [ "${GYM_UPDATE_TARGET:-1}" = "1" ] || [ "${GYM_ROLLBACK_TARGET:-0}" = "1" ]; then
+    bash "$REPO/scripts/gym-update-target.sh" build --worktree "$WT" $([ "$push" = "1" ] || echo --no-push) \
+      || say "no update target built (the live update group will report nothing to update to)"
+  else
+    say "GYM_UPDATE_TARGET=0: skipping the update target for this targeted run"
+  fi
   # The update-rollback group's destination (plan G1): a child of the update target whose daemon exits at
   # start, so the guard and the Rust updater must roll it back. One more VM build: opt-in (the release
   # gate's scripts/gym-release-run.sh turns it on).
