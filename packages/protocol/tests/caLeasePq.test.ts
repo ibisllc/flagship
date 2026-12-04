@@ -17,9 +17,11 @@ describe("the CA lease's PQ companion", () => {
     expect(r.accepted.length + r.refused.length).toBe(V.leases.length);
   });
 
-  it("ships with the release key pinned (the 2026-10-26 ceremony); the committed leases count as signed before the cut-over", () => {
+  // GYM BRANCH: the gym pins its own ca-track holder (scripts/gym-ca-pq.mjs) and lists no lease as signed before the
+  // cut-over, so the gym's live lease counts only with its companion.
+  it("ships with the gym's ca-track holder pinned; no lease counts without its companion", () => {
     expect(caLeasePqPinConfigured(CA_LEASE_PQ_PIN)).toBe(true);
-    expect([...CA_LEASE_PQ_PIN.keyIds]).toEqual(["1c07f1ffe8e6e8b89d8b8c8c14544d6f065decfa67ea76ec50c30fadaadb9434"]);
-    expect(CA_LEASE_PQ_PIN.legacyLeases.length).toBeGreaterThan(0);
+    expect([...CA_LEASE_PQ_PIN.keyIds]).toEqual(["841e76ab93d0bc6032bafbad607e3b886db57921aa8701904ac543ac1fd72a45"]);
+    expect(CA_LEASE_PQ_PIN.legacyLeases.length).toBe(0);
   });
 });

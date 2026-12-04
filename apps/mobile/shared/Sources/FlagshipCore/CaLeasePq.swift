@@ -17,8 +17,8 @@ public enum CaLeasePq {
     }
 
     /// Mirrors `CA_LEASE_PQ_PIN` in caLeasePq.ts (a test keeps them equal).
-    // GYM TEST BRANCH ONLY: the gym CA (one classical gym key) has no PQ half, so the pin names no key here.
-    public static let pin = Pin(keyIds: [], legacyLeases: [])
+    // GYM TEST BRANCH ONLY: the gym's ca-track holder (K + the gym PQ release key's ML-DSA half, scripts/gym-ca-pq.mjs).
+    public static let pin = Pin(keyIds: ["841e76ab93d0bc6032bafbad607e3b886db57921aa8701904ac543ac1fd72a45"], legacyLeases: [])
 
     public static func v1Digest(_ e: CaEndorsement) -> String? {
         guard let bytes = try? MaintainersCanonical.canonicalCaEndorsement(e) else { return nil }

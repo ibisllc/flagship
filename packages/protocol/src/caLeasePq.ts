@@ -35,11 +35,11 @@ export interface CaLeasePqPin {
   legacyLeases: readonly string[];
 }
 
-// ⚠️ GYM TEST BRANCH ONLY: the gym CA (one key K) has no PQ companion, so the pin names no key here.
+// GYM TEST BRANCH ONLY: the gym's ca-track holder (K + the gym PQ release key's ML-DSA half, scripts/gym-ca-pq.mjs).
 // BEGIN CA_LEASE_PQ_PIN (generated)
 export const CA_LEASE_PQ_PIN: CaLeasePqPin = Object.freeze({
   version: 1,
-  keyIds: Object.freeze([]) as readonly string[],
+  keyIds: Object.freeze(["841e76ab93d0bc6032bafbad607e3b886db57921aa8701904ac543ac1fd72a45"]) as readonly string[],
   legacyLeases: Object.freeze([]) as readonly string[],
 });
 // END CA_LEASE_PQ_PIN
