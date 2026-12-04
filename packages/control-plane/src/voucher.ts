@@ -112,6 +112,23 @@ export async function consumeNameVoucher(
   return won ? { ok: true, codeHash } : { ok: false, reason: "voucher already redeemed", code: "code-used" };
 }
 
+/** The checks of {@link consumeNameVoucher} without taking the code: for a rename that redeems it in its own batch. */
+export async function checkNameVoucher(
+  deps: Pick<VoucherDeps, "vouchers">,
+  args: { code: string; kind: NameVoucherKind },
+): Promise<{ ok: true; codeHash: string } | { ok: false; reason: string; code: string }> {
+  const codeHash = await sha256Hex(normalizeVoucherCode(args.code));
+  const v = await deps.vouchers.get(codeHash);
+  if (!v) return { ok: false, reason: "invalid voucher code", code: "code-invalid" };
+  if ((v.kind ?? "tier") !== args.kind) {
+    return args.kind === "dibs-claim"
+      ? { ok: false, reason: "this name is held for its .com holder — it needs a dibs claim voucher", code: "code-needs-dibs" }
+      : { ok: false, reason: "this voucher isn't a name-change voucher", code: "code-wrong-kind" };
+  }
+  if (v.redeemedAt !== undefined) return { ok: false, reason: "voucher already redeemed", code: "code-used" };
+  return { ok: true, codeHash };
+}
+
 /** Put a consumed name entitlement back (the rename it paid for failed). */
 export async function releaseNameVoucher(
   deps: Pick<VoucherDeps, "vouchers">,

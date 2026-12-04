@@ -31,6 +31,14 @@
 // and unblinded without `.com` learning who bought them; spending them here tells `.com` only what the rename itself
 // does (this account changed its name and paid). Either payment is taken atomically and put back if the rename fails.
 //
+// Crash-safe payment (0.5 runbook §10): on a store whose rename takes the payment into its own batch
+// (`paymentInBatch`, D1), nothing is taken before the rename. The vouchers are only checked here; their nullifiers
+// (under the supply ceiling), the grant (still unredeemed, then deleted), the code (redeemed by the new name) and the
+// operation's reply go into the rename's one D1 batch, so a crash anywhere leaves either the paid rename or nothing.
+// A rolled-back batch is classified after the fact (a spent nullifier → `voucher-spent`, the grant gone →
+// `grant-used`, the code taken → `code-used`). A retry with the same `op` (32 hex) after a lost reply gets the stored
+// reply and pays nothing more. Other stores keep the pay-then-rename-then-refund flow.
+//
 // The names registry (migration 0127) moves in the rename's own batch (names.ts renameOwnerStatements): the new
 // name is claimed under its look-alike key and the old one is held for 30 days, redirecting to the new name. A
 // first rename within the sign-up window (`SIGNUP_RENAME_WINDOW_MS` of the account's claim) releases the old name at
@@ -43,6 +51,8 @@
 
 import { verifyNameChange, voiciNameProblem, type NameChange, type PaymentsConfig } from "@flagship/protocol";
 import type {
+  VoucherSpendTxnStorage,
+  RenamePayment,
   AuditEventStorage,
   BlindVoucherStorage,
   NameRegistryStorage,
@@ -58,11 +68,11 @@ import type {
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { HEX64, HEX128, equalHex, hexToBytes } from "./hex.js";
 import { validateUserLabel } from "./labels.js";
-import { spendVouchersExactly, unspendVouchers, type VoucherSigningKey } from "./blindVouchers.js";
+import { spendVouchersExactly, unspendVouchers, verifyVouchersExactly, voucherSpendRefusal, type VoucherSigningKey } from "./blindVouchers.js";
 import { checkNameGrant, returnNameGrant, spendNameGrant, takeNameGrant } from "./nameGrant.js";
 import { DIBS_CLAIM_PRICE_USD, dibsWindowState, dotComHold, type DibsFetch, type DibsWindow } from "./nameDibs.js";
 import { OFFER_TTL_MS } from "./usernameClaim.js";
-import { consumeNameVoucher, NAME_CHANGE_PRICE_USD, releaseNameVoucher } from "./voucher.js";
+import { checkNameVoucher, consumeNameVoucher, NAME_CHANGE_PRICE_USD, releaseNameVoucher } from "./voucher.js";
 import { forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 /** One rename per account per this window. */
@@ -93,6 +103,8 @@ export interface NameChangeDeps {
   names?: Pick<NameRegistryStorage, "isTaken">;
   /** Present when blind vouchers may pay (`vouchers` in the body). */
   blind?: NameChangeBlindVouchers;
+  /** The spends' operation rows (0177): a retried rename's stored reply. */
+  spendOps?: Pick<VoucherSpendTxnStorage, "getOp">;
   grants?: DeviceCapabilityGrantStorage;
   auditEvents?: AuditEventStorage;
   window: DibsWindow;
@@ -222,7 +234,18 @@ interface NameChangeBody {
   vouchers?: unknown;
   /** The owner's grant for exactly this name (nameGrant.ts): lifts its dibs hold; a free one also pays. */
   nameGrant?: unknown;
+  /** 32 hex naming this rename: a retry after a lost reply gets the stored reply (crash-safe payment). */
+  op?: unknown;
 }
+
+const OP_RE = /^[0-9a-f]{32}$/;
+
+function randomOp(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const NAME_CHANGE_OP = "name-change";
 
 /** `POST /api/account/name-change` — the rename. */
 export async function handleNameChange(
@@ -242,6 +265,17 @@ export async function handleNameChange(
     !HEX128.test(body.signature)
   ) {
     return malformed("malformed name change");
+  }
+  if (body.op !== undefined && (typeof body.op !== "string" || !OP_RE.test(body.op))) return malformed("malformed name change");
+  const op = (body.op as string | undefined) ?? null;
+  // A retry of a rename that committed: its stored reply (the account has its new name by now).
+  if (op && deps.spendOps) {
+    const prior = await deps.spendOps.getOp(op);
+    if (prior) {
+      return prior.forWhat === NAME_CHANGE_OP && prior.username === r.newUsername.toLowerCase()
+        ? (JSON.parse(prior.result) as { status: number; body: unknown })
+        : { status: 409, body: { error: "this operation id was used for something else", code: "op-mismatch" } };
+    }
   }
   const code = typeof body.voucherCode === "string" && body.voucherCode.trim() !== "" ? body.voucherCode : null;
   const blindVouchers = Array.isArray(body.vouchers) ? body.vouchers : null;
@@ -291,6 +325,10 @@ export async function handleNameChange(
   // A server's names were public (DNS, certificates), so the old name is held as usual once one is live.
   const hasServers = (await deps.servers.listForUser(oldUsername)).some((x) => !x.revokedAt);
   const signupRename = !hasServers && firstRename && now - userRec.claimedAt >= 0 && now - userRec.claimedAt <= SIGNUP_RENAME_WINDOW_MS;
+
+  if (deps.nameChanges.paymentInBatch) {
+    return renamePaidInBatch(deps, { claim, signatureHex: body.signature.toLowerCase(), oldUsername, newUsername, now, signupRename, kind: a.kind, priceUsd: a.priceUsd, grant, code, blindVouchers, op });
+  }
 
   // (1) Pay, then rename; refund if the rename fails. Both spends are atomic,
   // so of two racing requests with one payment only one reaches the rename.
@@ -348,45 +386,138 @@ export async function handleNameChange(
   }
   if (!renamed.ok) {
     await refund();
-    const code = /taken/.test(renamed.reason)
-      ? "taken"
-      : renamed.reason.startsWith("drafts-pending")
-        ? "voici-drafts-pending"
-        : /quantum|voi\.ci|Messages/.test(renamed.reason)
-          ? "rename-unavailable"
-          : "rename-failed";
-    return { status: 409, body: { error: renamed.reason.replace(/^drafts-pending: /, ""), code } };
+    return renameRefusal(renamed.reason);
   }
-  // What lives outside D1 under the old name (the voi.ci page's R2 index) goes dark at once. Best effort.
-  if (deps.afterRename) await deps.afterRename(oldUsername, newUsername).catch(() => {});
-
   if (grant) await spendNameGrant(grantDeps, grant.codeHash);
-  if (a.kind === "dibs-claim") {
-    // The claim row moved with the account (name_dibs_claims.username).
-    await deps.claims.markConsumed(newUsername, newUsername, now);
-  }
-  await deps.offers?.consume(newUsername);
+  await afterCommittedRename(deps, { oldUsername, newUsername, kind: a.kind, now });
+  const history = await deps.nameChanges.history(claim.aidPubHex);
+  return ok(renameReply({ oldUsername, newUsername, kind: a.kind, signupRename, previous: history.map((h) => h.oldUsername) }));
+}
+
+function renameReply(x: { oldUsername: string; newUsername: string; kind: Kind; signupRename: boolean; previous: string[] }) {
+  return {
+    ok: true,
+    oldUsername: x.oldUsername,
+    newUsername: x.newUsername,
+    kind: x.kind,
+    /** True when the old name was released at once (a sign-up rename), false when it is held for 30 days. */
+    oldNameReleased: x.signupRename,
+    /** Every name this account has had, oldest first — private-profile blobs
+     *  are bound to the account id at write time. */
+    previousUsernames: [...new Set(x.previous)],
+  };
+}
+
+/** After the rename committed: what is outside its batch, each best effort (none of it may undo the rename). */
+async function afterCommittedRename(deps: NameChangeDeps, x: { oldUsername: string; newUsername: string; kind: Kind; now: number }): Promise<void> {
+  // What lives outside D1 under the old name (the voi.ci page's R2 index) goes dark at once.
+  if (deps.afterRename) await deps.afterRename(x.oldUsername, x.newUsername).catch(() => {});
+  // The claim row moved with the account (name_dibs_claims.username).
+  if (x.kind === "dibs-claim") await deps.claims.markConsumed(x.newUsername, x.newUsername, x.now).catch(() => {});
+  await deps.offers?.consume(x.newUsername).catch(() => {});
   try {
     await deps.auditEvents?.append({
-      username: newUsername,
+      username: x.newUsername,
       eventKind: "account-renamed",
-      detail: `${oldUsername} → ${newUsername}`,
+      detail: `${x.oldUsername} → ${x.newUsername}`,
       devicePrefix: "",
-      postedAt: now,
+      postedAt: x.now,
     });
   } catch {
     /* the rename is committed; a lost audit row must not undo it */
   }
-  const history = await deps.nameChanges.history(claim.aidPubHex);
-  return ok({
-    ok: true,
-    oldUsername,
-    newUsername,
-    kind: a.kind,
-    /** True when the old name was released at once (a sign-up rename), false when it is held for 30 days. */
-    oldNameReleased: signupRename,
-    /** Every name this account has had, oldest first — private-profile blobs
-     *  are bound to the account id at write time. */
-    previousUsernames: [...new Set(history.map((h) => h.oldUsername))],
-  });
+}
+
+function renameRefusal(reason: string): HandlerResponseWithHeaders {
+  const code = /taken/.test(reason)
+    ? "taken"
+    : reason.startsWith("drafts-pending")
+      ? "voici-drafts-pending"
+      : /quantum|voi\.ci|Messages/.test(reason)
+        ? "rename-unavailable"
+        : "rename-failed";
+  return { status: 409, body: { error: reason.replace(/^drafts-pending: /, ""), code } };
+}
+
+/**
+ * The crash-safe rename (see the header): check every payment without taking it, then one batch renames and pays.
+ */
+async function renamePaidInBatch(
+  deps: NameChangeDeps,
+  x: {
+    claim: NameChange;
+    signatureHex: string;
+    oldUsername: string;
+    newUsername: string;
+    now: number;
+    signupRename: boolean;
+    kind: Kind;
+    priceUsd: number;
+    grant: { codeHash: string; paid: boolean } | null;
+    code: string | null;
+    blindVouchers: unknown[] | null;
+    op: string | null;
+  },
+): Promise<HandlerResponseWithHeaders> {
+  const payment: RenamePayment = {};
+  if (x.grant) payment.grantCodeHash = x.grant.codeHash;
+  if (x.grant?.paid) {
+    // The grant pays for the rename; a code or vouchers sent with it are not taken.
+  } else if (x.code !== null) {
+    const c = await checkNameVoucher(deps, { code: x.code, kind: x.kind });
+    if (!c.ok) return { status: 402, body: { error: c.reason, code: c.code } };
+    payment.code = { codeHash: c.codeHash, kind: x.kind };
+  } else {
+    const units = unitsFor(deps, x.priceUsd);
+    if (units === null || !deps.blind) return { status: 402, body: { error: "vouchers aren't accepted here", code: "vouchers-off" } };
+    const v = verifyVouchersExactly({ ...deps.blind, now: () => x.now }, x.blindVouchers!, units);
+    if (!v.ok) return v.response;
+    payment.nullifiers = { day: v.day, items: v.items };
+  }
+  const previous = [...(await deps.nameChanges.history(x.claim.aidPubHex)).map((h) => h.oldUsername), x.oldUsername];
+  const reply = renameReply({ oldUsername: x.oldUsername, newUsername: x.newUsername, kind: x.kind, signupRename: x.signupRename, previous });
+  // Always an operation row: a batch whose reply was lost is then told apart from vouchers spent by someone else.
+  const op = x.op ?? randomOp();
+  payment.op = { op, forWhat: NAME_CHANGE_OP, result: JSON.stringify({ status: 200, body: reply }) };
+  const renamed = await deps.nameChanges.renameAccount(
+    {
+      aidPubHex: x.claim.aidPubHex,
+      oldUsername: x.oldUsername,
+      newUsername: x.newUsername,
+      at: x.now,
+      oldNameHoldMs: x.signupRename ? 0 : undefined,
+      ...(deps.apex ? { serverApex: deps.apex } : {}),
+      requestJson: JSON.stringify(x.claim),
+      signatureHex: x.signatureHex,
+    },
+    payment,
+  );
+  if (!renamed.ok) {
+    switch (renamed.payment) {
+      case "op-exists": {
+        // The batch committed and only its reply was lost (or the same request raced itself): the stored reply. A
+        // retry naming the op was answered at the top, so this is the request that renamed: finish its after-steps.
+        const prior = deps.spendOps ? await deps.spendOps.getOp(op) : null;
+        if (prior && prior.forWhat === NAME_CHANGE_OP && prior.username === x.newUsername) {
+          if (prior.result === payment.op.result) await afterCommittedRename(deps, { oldUsername: x.oldUsername, newUsername: x.newUsername, kind: x.kind, now: x.now });
+          return JSON.parse(prior.result) as HandlerResponseWithHeaders;
+        }
+        return { status: 409, body: { error: "this operation id was used for something else", code: "op-mismatch" } };
+      }
+      case "voucher-spent":
+        return voucherSpendRefusal("voucher-spent", renamed.spent ?? []);
+      case "exhausted":
+        return voucherSpendRefusal("exhausted");
+      case "grant-used":
+        return { status: 402, body: { error: "this link was already used", code: "grant-used" } };
+      case "code-used":
+        return { status: 402, body: { error: "voucher already redeemed", code: "code-used" } };
+      case "payment-unavailable":
+        return { status: 503, body: { error: "name changes can't be paid for right now", code: "payment-unavailable" } };
+      default:
+        return renameRefusal(renamed.reason);
+    }
+  }
+  await afterCommittedRename(deps, { oldUsername: x.oldUsername, newUsername: x.newUsername, kind: x.kind, now: x.now });
+  return ok(reply);
 }

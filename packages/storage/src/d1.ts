@@ -39,6 +39,7 @@ import {
   RENAMED_SERVER_URL_COLUMNS,
 } from "./accountRename.js";
 import { D1RelayHealthStorage, type RelayHealthStorage } from "./relayHealth.js";
+import { SPEND_OP_KEEP_MS } from "./voucherSpendOps.js";
 import { D1SyncCrownStorage, type SyncCrownStorage } from "./syncCrowns.js";
 import { D1BoxProxyLaneStorage, type BoxProxyLaneStorage } from "./boxProxyLane.js";
 import { D1VaultStorage, type VaultStorage } from "./vault.js";
@@ -184,6 +185,8 @@ import type {
   NameDibsClaimStorage,
   NameChangeRecord,
   NameChangeStorage,
+  RenamePayment,
+  RenamePaymentFailure,
 } from "./types.js";
 
 /**
@@ -5819,9 +5822,13 @@ function serverNameRewrite(col: string, from: string, to: string): string {
 }
 
 export class D1NameChangeStorage implements NameChangeStorage {
+  readonly paymentInBatch = true;
   constructor(private readonly db: D1Database) {}
 
-  async renameAccount(rec: NameChangeRecord): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async renameAccount(
+    rec: NameChangeRecord,
+    payment?: RenamePayment,
+  ): Promise<{ ok: true } | { ok: false; reason: string; payment?: RenamePaymentFailure; spent?: string[] }> {
     const oldName = rec.oldUsername.toLowerCase();
     const newName = rec.newUsername.toLowerCase();
     const prev = await this.db.prepare("SELECT 1 AS hit FROM usernames WHERE username = ?1").bind(oldName).first();
@@ -5847,6 +5854,14 @@ export class D1NameChangeStorage implements NameChangeStorage {
     }
     const others = cols.filter((c) => c !== "username");
     const present = RENAMED_ACCOUNT_COLUMNS.filter(([t]) => tables.has(t));
+    if (payment) {
+      const need = [
+        ...(payment.nullifiers ? ["voucher_nullifiers", "voucher_key_supply", "voucher_spend_guards"] : []),
+        ...(payment.grantCodeHash || payment.code ? ["vouchers", "voucher_spend_guards"] : []),
+        ...(payment.op ? ["voucher_spend_ops"] : []),
+      ];
+      if (need.some((t) => !tables.has(t))) return { ok: false, reason: "payment-unavailable", payment: "payment-unavailable" };
+    }
     const apex = (rec.serverApex ?? "flagship.services").trim().toLowerCase().replace(/^\./, "").replace(/\.$/, "");
     const oldSuffix = `.${oldName}.${apex}`;
     const newSuffix = `.${newName}.${apex}`;
@@ -5986,14 +6001,98 @@ export class D1NameChangeStorage implements NameChangeStorage {
         )
         .bind(rec.aidPubHex.toLowerCase(), oldName, newName, rec.at, rec.requestJson ?? null, rec.signatureHex ?? null),
     );
+    if (payment) stmts.push(...this.paymentStatements(payment, newName, rec.at));
     try {
       await this.db.batch(stmts);
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
+      if (payment) {
+        const why = await this.paymentFailure(payment);
+        if (why) return { ok: false, reason: why.payment, ...why };
+      }
       if (/UNIQUE|PRIMARY KEY|constraint/i.test(msg)) return { ok: false, reason: "name already taken" };
       throw e;
     }
     return { ok: true };
+  }
+
+  /**
+   * The rename's payment, appended to its batch (0.5 runbook §10): the nullifiers under the supply ceiling (as a
+   * voucher spend commits them, voucherSpendOps.ts), the grant (unredeemed, then deleted), the code (redeemed by the
+   * new name), the operation's reply. Any failed condition inserts NULL into the always-empty guard table, which
+   * aborts the whole batch, the rename with it.
+   */
+  private paymentStatements(p: RenamePayment, newName: string, at: number): D1PreparedStatement[] {
+    const db = this.db;
+    const guard = (cond: string) => `INSERT INTO voucher_spend_guards (ok) SELECT CASE WHEN ${cond} THEN 1 END`;
+    const out: D1PreparedStatement[] = [];
+    if (p.nullifiers && p.nullifiers.items.length > 0) {
+      for (const f of p.nullifiers.items) {
+        out.push(
+          db
+            .prepare(
+              "INSERT INTO voucher_nullifiers (nullifier, key_id, spent_day) SELECT ?1, ?2, ?3 " +
+                "WHERE EXISTS (SELECT 1 FROM voucher_key_supply WHERE key_id = ?2 AND spent < signed)",
+            )
+            .bind(f.nullifier, f.keyId, p.nullifiers.day),
+        );
+      }
+      const ids = p.nullifiers.items.map((f) => f.nullifier);
+      const ph = ids.map((_, i) => `?${i + 2}`).join(",");
+      out.push(db.prepare(guard(`(SELECT COUNT(*) FROM voucher_nullifiers WHERE nullifier IN (${ph})) = ?1`)).bind(ids.length, ...ids));
+    }
+    if (p.grantCodeHash) {
+      out.push(
+        db
+          .prepare(guard("EXISTS (SELECT 1 FROM vouchers WHERE code_hash = ?1 AND redeemed_at IS NULL AND kind IN ('name-grant', 'name-grant-paid'))"))
+          .bind(p.grantCodeHash),
+      );
+      out.push(db.prepare("DELETE FROM vouchers WHERE code_hash = ?1").bind(p.grantCodeHash));
+    }
+    if (p.code) {
+      out.push(
+        db
+          .prepare("UPDATE vouchers SET redeemed_at = ?1, redeemed_by = ?2 WHERE code_hash = ?3 AND redeemed_at IS NULL AND IFNULL(kind, 'tier') = ?4")
+          .bind(at, newName, p.code.codeHash, p.code.kind),
+      );
+      out.push(db.prepare(guard("EXISTS (SELECT 1 FROM vouchers WHERE code_hash = ?1 AND redeemed_at = ?2 AND redeemed_by = ?3)")).bind(p.code.codeHash, at, newName));
+    }
+    if (p.op) {
+      out.push(db.prepare("DELETE FROM voucher_spend_ops WHERE created_at < ?1").bind(at - SPEND_OP_KEEP_MS));
+      // Fails on the primary key when the operation committed before.
+      out.push(
+        db
+          .prepare("INSERT INTO voucher_spend_ops (op, username, for_what, result, rights_revision, created_at) VALUES (?1, ?2, ?3, ?4, NULL, ?5)")
+          .bind(p.op.op, newName, p.op.forWhat, p.op.result, at),
+      );
+    }
+    if (p.nullifiers || p.grantCodeHash || p.code) out.push(db.prepare("DELETE FROM voucher_spend_guards").bind());
+    return out;
+  }
+
+  /** Why a batch with a payment rolled back, when the payment was the reason (read after the fact); else null. */
+  private async paymentFailure(p: RenamePayment): Promise<{ payment: RenamePaymentFailure; spent?: string[] } | null> {
+    const db = this.db;
+    if (p.op && (await db.prepare("SELECT 1 AS x FROM voucher_spend_ops WHERE op = ?1").bind(p.op.op).first())) return { payment: "op-exists" };
+    if (p.nullifiers && p.nullifiers.items.length > 0) {
+      const spent: string[] = [];
+      for (const f of p.nullifiers.items) {
+        if (await db.prepare("SELECT 1 AS x FROM voucher_nullifiers WHERE nullifier = ?1").bind(f.nullifier).first()) spent.push(f.nullifier);
+      }
+      if (spent.length > 0) return { payment: "voucher-spent", spent };
+      for (const k of new Set(p.nullifiers.items.map((f) => f.keyId))) {
+        if (!(await db.prepare("SELECT 1 AS x FROM voucher_key_supply WHERE key_id = ?1 AND spent < signed").bind(k).first())) return { payment: "exhausted" };
+      }
+    }
+    if (p.grantCodeHash) {
+      const g = await db.prepare("SELECT 1 AS x FROM vouchers WHERE code_hash = ?1 AND redeemed_at IS NULL").bind(p.grantCodeHash).first();
+      if (!g) return { payment: "grant-used" };
+    }
+    if (p.code) {
+      const c = await db.prepare("SELECT 1 AS x FROM vouchers WHERE code_hash = ?1 AND redeemed_at IS NULL").bind(p.code.codeHash).first();
+      if (!c) return { payment: "code-used" };
+    }
+    return null;
   }
 
   async countSince(aidPubHex: string, since: number): Promise<number> {

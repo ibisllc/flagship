@@ -1654,6 +1654,8 @@ export async function tryControlPlane(
         config: paymentsConfigFromEnv(env.PAYMENTS_CONFIG),
         store: new D1BlindVoucherStorage(env.DB),
       },
+      // A retried rename's stored reply (its payment commits in the rename's batch).
+      spendOps: new D1VoucherSpendTxnStorage(env.DB),
       grants: storage.deviceCapabilityGrants,
       auditEvents: storage.auditEvents,
       window: parseDibsWindow(env.DIBS_WINDOW_START, env.DIBS_WINDOW_END),

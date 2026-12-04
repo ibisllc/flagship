@@ -604,6 +604,27 @@ export async function spendVouchersExactly(
   return { ok: true, nullifiers: fresh };
 }
 
+/**
+ * Exactly `units` valid blind vouchers, checked and NOT spent: their nullifiers for a store that spends them in the
+ * same batch as what they pay for (the rename, D1NameChangeStorage). Spent ones are found by that batch.
+ */
+export function verifyVouchersExactly(
+  deps: Pick<VoucherRedeemDeps, "keys" | "config" | "now">,
+  raw: unknown[],
+  units: number,
+): { ok: true; day: string; items: Array<{ nullifier: string; keyId: string }> } | { ok: false; response: HandlerResponseWithHeaders } {
+  const now = (deps.now ?? Date.now)();
+  if (raw.length !== units) return { ok: false, response: refuse(400, "wrong-amount", { units }) };
+  const vouchers = verifiedVouchers(deps, raw, now);
+  if (!Array.isArray(vouchers)) return { ok: false, response: vouchers };
+  return { ok: true, day: utcDay(now), items: vouchers.map((v) => ({ nullifier: voucherNullifier(v), keyId: v.k })) };
+}
+
+/** The refusals of a spend, for a caller that commits the spend itself (the rename's batch). */
+export function voucherSpendRefusal(code: "voucher-spent" | "exhausted", spent: string[] = []): HandlerResponseWithHeaders {
+  return code === "voucher-spent" ? refuse(409, "voucher-spent", { spent }) : exhaustedRefusal(spent);
+}
+
 /** Put back vouchers {@link spendVouchersExactly} spent, when what they paid for failed. */
 export async function unspendVouchers(store: Pick<BlindVoucherStorage, "unspend">, nullifiers: string[]): Promise<void> {
   if (nullifiers.length > 0) await store.unspend(nullifiers);

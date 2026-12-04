@@ -2077,11 +2077,35 @@ export interface NameChangeRecord {
   signatureHex?: string;
 }
 
+/**
+ * What pays for a rename, committed in the rename's own batch (0.5 runbook §10, "the rename's payment"): either all
+ * of it and the rename, or none of it. Nothing to put back after a crash between paying and renaming.
+ */
+export interface RenamePayment {
+  /** Blind vouchers: their nullifiers go in under the supply ceiling (0175), every one or the batch aborts. */
+  nullifiers?: { day: string; items: ReadonlyArray<{ nullifier: string; keyId: string }> };
+  /** A name grant (nameGrant.ts): must still be unredeemed; its row is deleted, so nothing marks the account. */
+  grantCodeHash?: string;
+  /** A single-use name-change code (voucher.ts): redeemed by the new name, only while unredeemed and of this kind. */
+  code?: { codeHash: string; kind: string };
+  /** The operation and its reply (0177 `voucher_spend_ops`): a retry of `op` after a lost reply reads it. */
+  op?: { op: string; forWhat: string; result: string };
+}
+
+/** Why a rename with a payment rolled back, when the payment was the reason. */
+export type RenamePaymentFailure = "op-exists" | "voucher-spent" | "exhausted" | "grant-used" | "code-used" | "payment-unavailable";
+
 export interface NameChangeStorage {
   /** Atomically move the account `oldUsername` → `newUsername` and record it.
    *  Fails (changing nothing) when the old account is gone or the new name was
-   *  taken in the meantime. */
-  renameAccount(rec: NameChangeRecord): Promise<{ ok: true } | { ok: false; reason: string }>;
+   *  taken in the meantime. With `payment` (only when `paymentInBatch`), the payment commits in the same batch. */
+  renameAccount(
+    rec: NameChangeRecord,
+    payment?: RenamePayment,
+  ): Promise<{ ok: true } | { ok: false; reason: string; payment?: RenamePaymentFailure; spent?: string[] }>;
+  /** True when `renameAccount` takes a `payment` into its own batch (D1). Without it the caller pays first and puts
+   *  the payment back on a failed rename. */
+  readonly paymentInBatch?: boolean;
   /** Renames by this account since `since` (rate limiting). */
   countSince(aidPubHex: string, since: number): Promise<number>;
   /** This account's renames, oldest first. */
