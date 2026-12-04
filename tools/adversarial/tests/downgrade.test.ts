@@ -303,7 +303,9 @@ describe("V01 assurance policy chain (AT-DWN-06..16)", () => {
     expect(await w.sync.refresh()).toMatchObject({ profile: "strict", generation: 1 });
     w.active.delete(dev.pub); // the phone is lost and removed
     chain = [entry(one), entry(two, admin)];
-    expect(await w.sync.refresh()).toMatchObject({ profile: "compatibility", generation: 2 });
+    // The chain continues (a pre-0.5 leave is history); the box stays strict from genesis (B-1).
+    expect(await w.sync.refresh()).toMatchObject({ profile: "strict", generation: 2 });
+    expect(w.sync.replayedState()).toMatchObject({ profile: "compatibility", generation: 2 });
   });
 
   // AT-DWN-16 (fixed): an export authorization names the strict scope and the policy generation in force.
@@ -425,19 +427,22 @@ describe("V01 boot unlock v1 vs v2 (AT-DWN-21..26)", () => {
     expect(openL({ ...lease, maxUses: 3 }, lease.expiresAt)).toBe("lease-expired");
   });
 
-  it("AT-DWN-25 boundary: the phone never downgrades a strict server. No box v2 material, no PQ extension on the request, or no ML-DSA key on this phone each refuse instead of sending v1 (catches: silent v1 fallback)", () => {
-    expect(code(() => chooseReplyVersion({ strict: true, material: false, requestHasPq: false, canSignHybrid: true }))).toBe("box-has-no-v2");
-    expect(code(() => chooseReplyVersion({ strict: true, material: true, requestHasPq: false, canSignHybrid: true }))).toBe("box-has-no-v2");
-    expect(code(() => chooseReplyVersion({ strict: true, material: true, requestHasPq: true, canSignHybrid: false }))).toBe("phone-cannot-sign-hybrid");
-    expect(code(() => chooseLeaseVersion({ strict: true, material: true, canSignHybrid: false }))).toBe("phone-cannot-sign-hybrid");
-    expect(chooseReplyVersion({ strict: false, material: true, requestHasPq: false, canSignHybrid: true })).toBe(1);
+  it("AT-DWN-25 boundary: the phone never sends a classical reply or lease (strict from genesis, B-1). No box v2 material, no PQ extension on the request, or no ML-DSA key on this phone each refuse instead of sending v1 (catches: silent v1 fallback)", () => {
+    expect(code(() => chooseReplyVersion({ material: false, requestHasPq: false, canSignHybrid: true }))).toBe("box-has-no-v2");
+    expect(code(() => chooseReplyVersion({ material: true, requestHasPq: false, canSignHybrid: true }))).toBe("box-has-no-v2");
+    expect(code(() => chooseReplyVersion({ material: true, requestHasPq: true, canSignHybrid: false }))).toBe("phone-cannot-sign-hybrid");
+    expect(code(() => chooseLeaseVersion({ material: true, canSignHybrid: false }))).toBe("phone-cannot-sign-hybrid");
+    expect(code(() => chooseLeaseVersion({ material: false, canSignHybrid: true }))).toBe("box-has-no-v2");
+    expect(chooseReplyVersion({ material: true, requestHasPq: true, canSignHybrid: true })).toBe(2);
+    expect(chooseLeaseVersion({ material: true, canSignHybrid: true })).toBe(3);
   });
 
-  it("AT-DWN-26 boundary: the /boot unlock policy file. Garbage content with v2 material reads strict; an ABSENT file reads compat: KNOWN LIMITATION (pq-suites.md 19.3), /boot is unauthenticated until a measured boot (BO02), so whoever holds the powered-off disk can downgrade", () => {
+  it("AT-DWN-26 boundary: the /boot unlock policy file no longer decides once v2 material exists (B-1): compat, garbage, empty or an ABSENT file all read strict. KNOWN LIMITATION (pq-suites.md 19.3): /boot is unauthenticated until a measured boot (BO02), so whoever holds the powered-off disk can delete the v2 material itself", () => {
     expect(parseUnlockPolicy("strict\n", true)).toBe("strict");
-    expect(parseUnlockPolicy("compat\n", true)).toBe("compat");
+    expect(parseUnlockPolicy("compat\n", true)).toBe("strict");
     expect(parseUnlockPolicy("COMPAT", true)).toBe("strict");
     expect(parseUnlockPolicy("compat\n\n", true)).toBe("strict");
-    expect(parseUnlockPolicy(null, true)).toBe("compat");
+    expect(parseUnlockPolicy(null, true)).toBe("strict");
+    expect(parseUnlockPolicy(null, false)).toBe("compat");
   });
 });

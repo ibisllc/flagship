@@ -477,33 +477,34 @@ export function boxAcceptsVersion(policy: UnlockPolicy, version: 1 | 2): void {
   if (policy === "strict" && version === 1) fail("strict-refuses-v1");
 }
 
-/** Parses `/boot/flagship-unlock-policy`; anything but exactly `compat` (or no file) is strict once any v2 material exists. */
+/**
+ * Parses `/boot/flagship-unlock-policy`. Strict from genesis (0.5 PQ gate B-1, pq-suites.md §19.3): once the box
+ * holds any v2 material every reply and lease must be v2, whatever the file says (there is no way back to compat, and
+ * a deleted or edited file cannot open one). Without v2 material only an explicit `strict` (one trailing newline
+ * allowed) is strict; anything else reads compat, since only a v1 reply could exist at all.
+ */
 export function parseUnlockPolicy(text: string | null, hasV2Material: boolean): UnlockPolicy {
-  if (text === null) return "compat";
-  const t = text.endsWith("\n") ? text.slice(0, -1) : text;
-  if (t === "compat") return "compat";
-  if (t === "strict") return "strict";
-  return hasV2Material ? "strict" : "compat";
+  if (hasV2Material) return "strict";
+  return text === "strict" || text === "strict\n" ? "strict" : "compat";
 }
 
 /**
- * Phone side: which reply to send. `strict` is the server's policy as the phone replays it;
- * `material` is whether the box's v2 material verified; `requestHasPq` whether this request
- * carried a verified v2 extension; `canSignHybrid` whether this device holds the owner key's
- * ML-DSA half.
+ * Phone side: which reply to send. Strict from genesis (B-1): always v2. `material` is whether the box's v2 material
+ * verified; `requestHasPq` whether this request carried a verified v2 extension; `canSignHybrid` whether this device
+ * holds the owner key's ML-DSA half. Without them the phone refuses (`box-has-no-v2`, `phone-cannot-sign-hybrid`)
+ * and sends nothing: no classical reply is ever chosen.
  */
-export function chooseReplyVersion(s: { strict: boolean; material: boolean; requestHasPq: boolean; canSignHybrid: boolean }): 1 | 2 {
-  if (s.material && s.requestHasPq && s.canSignHybrid) return 2;
-  if (!s.strict) return 1;
+export function chooseReplyVersion(s: { material: boolean; requestHasPq: boolean; canSignHybrid: boolean }): 2 {
   if (!s.material || !s.requestHasPq) return fail("box-has-no-v2");
-  return fail("phone-cannot-sign-hybrid");
+  if (!s.canSignHybrid) return fail("phone-cannot-sign-hybrid");
+  return 2;
 }
 
-/** Phone side, for a lease: v3 when the box's material verified and this device signs hybrid. */
-export function chooseLeaseVersion(s: { strict: boolean; material: boolean; canSignHybrid: boolean }): 2 | 3 {
-  if (s.material && s.canSignHybrid) return 3;
-  if (!s.strict) return 2;
-  return fail(s.material ? "phone-cannot-sign-hybrid" : "box-has-no-v2");
+/** Phone side, for a lease: v3 only (B-1); without the box's material or the owner's ML-DSA half nothing is sent. */
+export function chooseLeaseVersion(s: { material: boolean; canSignHybrid: boolean }): 3 {
+  if (!s.material) return fail("box-has-no-v2");
+  if (!s.canSignHybrid) return fail("phone-cannot-sign-hybrid");
+  return 3;
 }
 
 function normCtx(c: ReplyV2Context): ReplyV2Context {

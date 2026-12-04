@@ -547,7 +547,7 @@ class SecretRequestCoordinator(
         // the worker still checks the classical outer signature.
         val owner = if (pqMaterial != null) ownerPq(material) else null
         val leaseVersion = try {
-            BootUnlockV2.chooseLeaseVersion(strict, pqMaterial != null, owner != null)
+            BootUnlockV2.chooseLeaseVersion(pqMaterial != null, owner != null)
         } catch (e: BootUnlockV2.Failure) {
             throw CoordinatorException.QuantumSafe(e.code)
         }
@@ -559,15 +559,15 @@ class SecretRequestCoordinator(
             issuedAt = issuedAt,
             expiresAt = expiresAt,
         )
-        if (leaseVersion == 3 && pqMaterial != null && owner != null) {
-            lease = lease.copy(
-                sealedKey = BootUnlockV2.sealLease(
-                    serverDomain, HexUtil.encode(stkPub), leaseId, issuedAt, expiresAt,
-                    leaseKemPublicKey = pqMaterial.leaseKemPublicKey, diskKey = luksKey,
-                    ownerHybridPublicKey = owner.publicKey, sign = owner.sign,
-                ),
-            )
-        }
+        // Strict from genesis (0.5 PQ gate B-1): only a v3 lease leaves this device; there is no classical v2 sealing.
+        if (leaseVersion != 3 || pqMaterial == null || owner == null) throw CoordinatorException.QuantumSafe("box-has-no-v2")
+        lease = lease.copy(
+            sealedKey = BootUnlockV2.sealLease(
+                serverDomain, HexUtil.encode(stkPub), leaseId, issuedAt, expiresAt,
+                leaseKemPublicKey = pqMaterial.leaseKemPublicKey, diskKey = luksKey,
+                ownerHybridPublicKey = owner.publicKey, sign = owner.sign,
+            ),
+        )
         val wire = BoxSealedLeaseWire(
             serverDomain = lease.serverDomain,
             stkPub = HexUtil.encode(lease.stkPub),
@@ -697,11 +697,11 @@ class SecretRequestCoordinator(
             opened
         }
 
-        // Boot unlock v2 (pq-suites.md §19): the box's policy, not the request, decides whether a
-        // classical reply is still allowed.
+        // Boot unlock v2 (pq-suites.md §19). Strict from genesis (0.5 PQ gate B-1): only a v2 reply leaves this
+        // device; without the box's material or the owner key's ML-DSA half nothing is sent.
         val owner = if (verified.pqMaterial != null) ownerPq(material) else null
         val version = try {
-            BootUnlockV2.chooseReplyVersion(strict, verified.pqMaterial != null, verified.replyKemPub != null, owner != null)
+            BootUnlockV2.chooseReplyVersion(verified.pqMaterial != null, verified.replyKemPub != null, owner != null)
         } catch (e: BootUnlockV2.Failure) {
             throw CoordinatorException.QuantumSafe(e.code)
         }
@@ -713,17 +713,7 @@ class SecretRequestCoordinator(
             )
             return HexUtil.encode(sealed) to luksKey
         }
-        // Re-seal FOR the boot key or STK, nonce/purpose-bound. Hand back the
-        // recovered key so an "auto" approval can deposit a box-sealed lease.
-        val sealedHex = HexUtil.encode(
-            SealedSecretResponse.build(
-                secret = luksKey,
-                stkPub = stkPub,
-                nonceHex = verified.pending.requestNonceHex,
-                purpose = SecretPurpose.UNLOCK_KEY,
-            )
-        )
-        return sealedHex to luksKey
+        throw CoordinatorException.QuantumSafe("box-has-no-v2")
     }
 
     // ---- entitlement ---------------------------------------------------

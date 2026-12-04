@@ -701,7 +701,7 @@
     {
       "text": null,
       "hasV2Material": true,
-      "expect": "compat"
+      "expect": "strict"
     },
     {
       "text": "strict\n",
@@ -711,7 +711,12 @@
     {
       "text": "compat\n",
       "hasV2Material": true,
-      "expect": "compat"
+      "expect": "strict"
+    },
+    {
+      "text": "compat",
+      "hasV2Material": true,
+      "expect": "strict"
     },
     {
       "text": "Strict",
@@ -724,6 +729,21 @@
       "expect": "strict"
     },
     {
+      "text": null,
+      "hasV2Material": false,
+      "expect": "compat"
+    },
+    {
+      "text": "strict\n",
+      "hasV2Material": false,
+      "expect": "strict"
+    },
+    {
+      "text": "compat",
+      "hasV2Material": false,
+      "expect": "compat"
+    },
+    {
       "text": "garbage",
       "hasV2Material": false,
       "expect": "compat"
@@ -731,79 +751,56 @@
   ],
   "replyChoice": [
     {
-      "strict": true,
       "material": true,
       "requestHasPq": true,
       "canSignHybrid": true,
       "expect": "2"
     },
     {
-      "strict": false,
-      "material": true,
-      "requestHasPq": true,
-      "canSignHybrid": true,
-      "expect": "2"
-    },
-    {
-      "strict": false,
-      "material": true,
-      "requestHasPq": true,
-      "canSignHybrid": false,
-      "expect": "1"
-    },
-    {
-      "strict": false,
-      "material": false,
-      "requestHasPq": false,
-      "canSignHybrid": true,
-      "expect": "1"
-    },
-    {
-      "strict": true,
-      "material": false,
-      "requestHasPq": false,
-      "canSignHybrid": true,
-      "expect": "box-has-no-v2"
-    },
-    {
-      "strict": true,
-      "material": true,
-      "requestHasPq": false,
-      "canSignHybrid": true,
-      "expect": "box-has-no-v2"
-    },
-    {
-      "strict": true,
       "material": true,
       "requestHasPq": true,
       "canSignHybrid": false,
       "expect": "phone-cannot-sign-hybrid"
+    },
+    {
+      "material": false,
+      "requestHasPq": false,
+      "canSignHybrid": true,
+      "expect": "box-has-no-v2"
+    },
+    {
+      "material": true,
+      "requestHasPq": false,
+      "canSignHybrid": true,
+      "expect": "box-has-no-v2"
+    },
+    {
+      "material": false,
+      "requestHasPq": true,
+      "canSignHybrid": false,
+      "expect": "box-has-no-v2"
     }
   ],
   "leaseChoice": [
     {
-      "strict": true,
       "material": true,
       "canSignHybrid": true,
       "expect": "3"
     },
     {
-      "strict": false,
-      "material": false,
-      "canSignHybrid": true,
-      "expect": "2"
-    },
-    {
-      "strict": true,
       "material": false,
       "canSignHybrid": true,
       "expect": "box-has-no-v2"
     },
     {
-      "strict": true,
       "material": true,
       "canSignHybrid": false,
       "expect": "phone-cannot-sign-hybrid"
+    },
+    {
+      "material": false,
+      "canSignHybrid": false,
+      "expect": "box-has-no-v2"
     }
   ]
 }

@@ -71,18 +71,15 @@ func IsV2Sealed(b []byte) bool {
 	return len(b) > 21 && b[0] == byte(len(TagEnvelopeV2)) && string(b[1:21]) == TagEnvelopeV2
 }
 
-// ParseUnlockPolicy reads /boot/flagship-unlock-policy as bootUnlockV2.ts does: no file is
-// compat, exactly "compat" or "strict" (one trailing newline allowed) are themselves, anything
-// else is strict once the box holds v2 material.
+// ParseUnlockPolicy reads /boot/flagship-unlock-policy as bootUnlockV2.ts does. Strict from genesis
+// (0.5 PQ gate B-1): once the box holds v2 material every reply and lease must be v2, whatever the file
+// says or whether it exists. Without v2 material only an explicit "strict" (one trailing newline
+// allowed) is strict; anything else reads compat, since only a v1 reply can exist.
 func ParseUnlockPolicy(text []byte, present, hasV2Material bool) string {
-	if !present {
-		return "compat"
+	if hasV2Material {
+		return "strict"
 	}
-	t := strings.TrimSuffix(string(text), "\n")
-	switch {
-	case t == "compat":
-		return "compat"
-	case t == "strict", hasV2Material:
+	if present && strings.TrimSuffix(string(text), "\n") == "strict" {
 		return "strict"
 	}
 	return "compat"

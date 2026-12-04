@@ -189,24 +189,29 @@ for (const c of leaseCases) {
   if (got !== c.expect) throw new Error(`lease ${c.name}: ${got}`);
 }
 
+// Strict from genesis (0.5 PQ gate B-1): with v2 material the file no longer decides; without it only an explicit
+// `strict` is strict (only a v1 reply can exist).
 const policyCases = [
-  { text: null, hasV2Material: true, expect: "compat" },
+  { text: null, hasV2Material: true, expect: "strict" },
   { text: "strict\n", hasV2Material: true, expect: "strict" },
-  { text: "compat\n", hasV2Material: true, expect: "compat" },
+  { text: "compat\n", hasV2Material: true, expect: "strict" },
+  { text: "compat", hasV2Material: true, expect: "strict" },
   { text: "Strict", hasV2Material: true, expect: "strict" },
   { text: "", hasV2Material: true, expect: "strict" },
+  { text: null, hasV2Material: false, expect: "compat" },
+  { text: "strict\n", hasV2Material: false, expect: "strict" },
+  { text: "compat", hasV2Material: false, expect: "compat" },
   { text: "garbage", hasV2Material: false, expect: "compat" },
 ];
 for (const c of policyCases) if (parseUnlockPolicy(c.text, c.hasV2Material) !== c.expect) throw new Error(`policy ${JSON.stringify(c)}`);
 
+// No classical reply or lease is ever chosen (B-1): without the box's material or the owner's ML-DSA half, nothing.
 const choiceCases = [
-  { strict: true, material: true, requestHasPq: true, canSignHybrid: true, expect: "2" },
-  { strict: false, material: true, requestHasPq: true, canSignHybrid: true, expect: "2" },
-  { strict: false, material: true, requestHasPq: true, canSignHybrid: false, expect: "1" },
-  { strict: false, material: false, requestHasPq: false, canSignHybrid: true, expect: "1" },
-  { strict: true, material: false, requestHasPq: false, canSignHybrid: true, expect: "box-has-no-v2" },
-  { strict: true, material: true, requestHasPq: false, canSignHybrid: true, expect: "box-has-no-v2" },
-  { strict: true, material: true, requestHasPq: true, canSignHybrid: false, expect: "phone-cannot-sign-hybrid" },
+  { material: true, requestHasPq: true, canSignHybrid: true, expect: "2" },
+  { material: true, requestHasPq: true, canSignHybrid: false, expect: "phone-cannot-sign-hybrid" },
+  { material: false, requestHasPq: false, canSignHybrid: true, expect: "box-has-no-v2" },
+  { material: true, requestHasPq: false, canSignHybrid: true, expect: "box-has-no-v2" },
+  { material: false, requestHasPq: true, canSignHybrid: false, expect: "box-has-no-v2" },
 ];
 for (const c of choiceCases) {
   let got: string;
@@ -218,10 +223,10 @@ for (const c of choiceCases) {
   if (got !== c.expect) throw new Error(`choice ${JSON.stringify(c)}: ${got}`);
 }
 const leaseChoiceCases = [
-  { strict: true, material: true, canSignHybrid: true, expect: "3" },
-  { strict: false, material: false, canSignHybrid: true, expect: "2" },
-  { strict: true, material: false, canSignHybrid: true, expect: "box-has-no-v2" },
-  { strict: true, material: true, canSignHybrid: false, expect: "phone-cannot-sign-hybrid" },
+  { material: true, canSignHybrid: true, expect: "3" },
+  { material: false, canSignHybrid: true, expect: "box-has-no-v2" },
+  { material: true, canSignHybrid: false, expect: "phone-cannot-sign-hybrid" },
+  { material: false, canSignHybrid: false, expect: "box-has-no-v2" },
 ];
 for (const c of leaseChoiceCases) {
   let got: string;

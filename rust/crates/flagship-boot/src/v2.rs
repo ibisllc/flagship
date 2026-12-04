@@ -93,19 +93,17 @@ pub enum UnlockPolicy {
     Strict,
 }
 
-/// `/boot/flagship-unlock-policy` as `parseUnlockPolicy` reads it: no file is compat; exactly
-/// `compat` or `strict` (one trailing newline) are themselves; anything else is strict once the
-/// box holds v2 material.
+/// `/boot/flagship-unlock-policy` as `parseUnlockPolicy` reads it. Strict from genesis (0.5 PQ gate
+/// B-1): once the box holds v2 material every reply and lease must be v2, whatever the file says or
+/// whether it exists. Without v2 material only an explicit `strict` (one trailing newline) is
+/// strict; anything else reads compat, since only a v1 reply can exist.
 #[must_use]
 pub fn parse_unlock_policy(text: Option<&[u8]>, has_v2_material: bool) -> UnlockPolicy {
-    let Some(t) = text else {
-        return UnlockPolicy::Compat;
-    };
-    let t = t.strip_suffix(b"\n").unwrap_or(t);
-    match t {
-        b"compat" => UnlockPolicy::Compat,
-        b"strict" => UnlockPolicy::Strict,
-        _ if has_v2_material => UnlockPolicy::Strict,
+    if has_v2_material {
+        return UnlockPolicy::Strict;
+    }
+    match text {
+        Some(b"strict" | b"strict\n") => UnlockPolicy::Strict,
         _ => UnlockPolicy::Compat,
     }
 }

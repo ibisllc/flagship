@@ -640,7 +640,7 @@ public final class SecretRequestCoordinator {
         let owner = material != nil ? await ownerPqProvider(irk) : nil
         let leaseVersion: Int
         do {
-            leaseVersion = try BootUnlockV2.chooseLeaseVersion(strict: strict, material: material != nil, canSignHybrid: owner != nil)
+            leaseVersion = try BootUnlockV2.chooseLeaseVersion(material: material != nil, canSignHybrid: owner != nil)
         } catch let e as BootUnlockV2.Failure { throw CoordinatorError.quantumSafe(e.code) }
         var lease = try AutoUnlockLeaseV2.build(
             serverDomain: request.serverDomain,
@@ -650,12 +650,12 @@ public final class SecretRequestCoordinator {
             issuedAt: issuedAt,
             expiresAt: expiresAt
         )
-        if leaseVersion == 3, let material, let owner {
-            lease.sealedKey = Data(try BootUnlockV2.sealLease(
-                serverDomain: request.serverDomain, bootPubHex: HexUtil.encode(request.stkPub), leaseId: leaseId,
-                issuedAt: issuedAt, expiresAt: expiresAt, leaseKemPublicKey: material.leaseKemPublicKey,
-                diskKey: [UInt8](luksKey), ownerHybridPublicKey: owner.publicKey, sign: owner.sign))
-        }
+        // Strict from genesis (0.5 PQ gate B-1): only a v3 lease leaves this device; there is no classical v2 sealing.
+        guard leaseVersion == 3, let material, let owner else { throw CoordinatorError.quantumSafe("box-has-no-v2") }
+        lease.sealedKey = Data(try BootUnlockV2.sealLease(
+            serverDomain: request.serverDomain, bootPubHex: HexUtil.encode(request.stkPub), leaseId: leaseId,
+            issuedAt: issuedAt, expiresAt: expiresAt, leaseKemPublicKey: material.leaseKemPublicKey,
+            diskKey: [UInt8](luksKey), ownerHybridPublicKey: owner.publicKey, sign: owner.sign))
         let sig = try lease.sign(with: irk)
         let depositAuth = try BootAuth.ownerHeader(
             serverDomain: lease.serverDomain,
@@ -719,12 +719,12 @@ public final class SecretRequestCoordinator {
         }
         guard let key = luksKey else { throw CoordinatorError.luksUnsealFailed }
 
-        // Boot unlock v2 (pq-suites.md §19): the box's policy, not the request, decides whether a
-        // classical reply is still allowed.
+        // Boot unlock v2 (pq-suites.md §19). Strict from genesis (0.5 PQ gate B-1): only a v2 reply leaves this
+        // device; without the box's material or the owner key's ML-DSA half nothing is sent.
         let owner: OwnerPqSigner? = (verified?.pqMaterial != nil && irk != nil) ? await ownerPqProvider(irk!) : nil
         let version: Int
         do {
-            version = try BootUnlockV2.chooseReplyVersion(strict: strict, material: verified?.pqMaterial != nil,
+            version = try BootUnlockV2.chooseReplyVersion(material: verified?.pqMaterial != nil,
                                                           requestHasPq: verified?.replyKemPubHex != nil, canSignHybrid: owner != nil)
         } catch let e as BootUnlockV2.Failure { throw CoordinatorError.quantumSafe(e.code) }
         if version == 2, let owner, let replyHex = verified?.replyKemPubHex, let reply = HexUtil.decode(replyHex) {
@@ -733,10 +733,7 @@ public final class SecretRequestCoordinator {
                 replyKemPub: [UInt8](reply), diskKey: [UInt8](key), ownerHybridPublicKey: owner.publicKey, issuedAt: now(), sign: owner.sign)
             return (HexUtil.encode(Data(sealed)), key)
         }
-        // Re-seal FOR the box's STK, nonce/purpose-bound. Also hand back the
-        // recovered key so an "auto" approval can deposit a box-sealed lease.
-        let resp = try SealedSecretResponse.build(secret: key, request: request, now: now)
-        return (HexUtil.encode(resp.sealed), key)
+        throw CoordinatorError.quantumSafe("box-has-no-v2")
     }
 
     // MARK: - entitlement

@@ -156,18 +156,19 @@ public enum BootUnlockV2 {
         return try PqHybrid.hybridSeal(recipientPublicKey: leaseKemPublicKey, options: opts, context: context, plaintext: plaintext)
     }
 
-    /// Which reply to send; throws `box-has-no-v2` or `phone-cannot-sign-hybrid` under strict.
-    public static func chooseReplyVersion(strict: Bool, material: Bool, requestHasPq: Bool, canSignHybrid: Bool) throws -> Int {
-        if material && requestHasPq && canSignHybrid { return 2 }
-        if !strict { return 1 }
+    /// Which reply to send. Strict from genesis (0.5 PQ gate B-1): always v2. Without the box's verified material, a
+    /// verified v2 extension on the request or the owner key's ML-DSA half on this device the phone refuses
+    /// (`box-has-no-v2`, `phone-cannot-sign-hybrid`) and sends nothing: no classical reply is ever chosen.
+    public static func chooseReplyVersion(material: Bool, requestHasPq: Bool, canSignHybrid: Bool) throws -> Int {
         if !material || !requestHasPq { throw fail("box-has-no-v2") }
-        throw fail("phone-cannot-sign-hybrid")
+        if !canSignHybrid { throw fail("phone-cannot-sign-hybrid") }
+        return 2
     }
 
-    /// Which lease to deposit: 3 when the box's material verified and this device signs hybrid.
-    public static func chooseLeaseVersion(strict: Bool, material: Bool, canSignHybrid: Bool) throws -> Int {
-        if material && canSignHybrid { return 3 }
-        if !strict { return 2 }
-        throw fail(material ? "phone-cannot-sign-hybrid" : "box-has-no-v2")
+    /// Which lease to deposit: v3 only (B-1); without the box's material or the owner's ML-DSA half nothing is sent.
+    public static func chooseLeaseVersion(material: Bool, canSignHybrid: Bool) throws -> Int {
+        if !material { throw fail("box-has-no-v2") }
+        if !canSignHybrid { throw fail("phone-cannot-sign-hybrid") }
+        return 3
     }
 }

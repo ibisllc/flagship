@@ -66,13 +66,13 @@ class BootUnlockV2VectorsTest {
     @Test fun downgradeChoices() {
         for (c in v["replyChoice"]!!.jsonArray.map { it.jsonObject }) {
             val got = try {
-                BootUnlockV2.chooseReplyVersion(c["strict"]!!.jsonPrimitive.boolean, c["material"]!!.jsonPrimitive.boolean, c["requestHasPq"]!!.jsonPrimitive.boolean, c["canSignHybrid"]!!.jsonPrimitive.boolean).toString()
+                BootUnlockV2.chooseReplyVersion(c["material"]!!.jsonPrimitive.boolean, c["requestHasPq"]!!.jsonPrimitive.boolean, c["canSignHybrid"]!!.jsonPrimitive.boolean).toString()
             } catch (e: BootUnlockV2.Failure) { e.code }
             assertEquals(s(c, "expect"), got)
         }
         for (c in v["leaseChoice"]!!.jsonArray.map { it.jsonObject }) {
             val got = try {
-                BootUnlockV2.chooseLeaseVersion(c["strict"]!!.jsonPrimitive.boolean, c["material"]!!.jsonPrimitive.boolean, c["canSignHybrid"]!!.jsonPrimitive.boolean).toString()
+                BootUnlockV2.chooseLeaseVersion(c["material"]!!.jsonPrimitive.boolean, c["canSignHybrid"]!!.jsonPrimitive.boolean).toString()
             } catch (e: BootUnlockV2.Failure) { e.code }
             assertEquals(s(c, "expect"), got)
         }

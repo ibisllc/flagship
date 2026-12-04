@@ -178,16 +178,21 @@ object BootUnlockV2 {
         }
     }
 
-    fun chooseReplyVersion(strict: Boolean, material: Boolean, requestHasPq: Boolean, canSignHybrid: Boolean): Int {
-        if (material && requestHasPq && canSignHybrid) return 2
-        if (!strict) return 1
+    /**
+     * Which reply to send. Strict from genesis (0.5 PQ gate B-1): always v2. Without the box's verified material, a
+     * verified v2 extension on the request or the owner key's ML-DSA half on this device the phone refuses
+     * (`box-has-no-v2`, `phone-cannot-sign-hybrid`) and sends nothing: no classical reply is ever chosen.
+     */
+    fun chooseReplyVersion(material: Boolean, requestHasPq: Boolean, canSignHybrid: Boolean): Int {
         if (!material || !requestHasPq) fail("box-has-no-v2")
-        fail("phone-cannot-sign-hybrid")
+        if (!canSignHybrid) fail("phone-cannot-sign-hybrid")
+        return 2
     }
 
-    fun chooseLeaseVersion(strict: Boolean, material: Boolean, canSignHybrid: Boolean): Int {
-        if (material && canSignHybrid) return 3
-        if (!strict) return 2
-        fail(if (material) "phone-cannot-sign-hybrid" else "box-has-no-v2")
+    /** Which lease to deposit: v3 only (B-1); without the box's material or the owner's ML-DSA half nothing is sent. */
+    fun chooseLeaseVersion(material: Boolean, canSignHybrid: Boolean): Int {
+        if (!material) fail("box-has-no-v2")
+        if (!canSignHybrid) fail("phone-cannot-sign-hybrid")
+        return 3
     }
 }

@@ -102,7 +102,7 @@ final class BootUnlockV2VectorTests: XCTestCase {
         for c in v["replyChoice"] as! [[String: Any]] {
             var got = ""
             do {
-                got = String(try BootUnlockV2.chooseReplyVersion(strict: c["strict"] as! Bool, material: c["material"] as! Bool,
+                got = String(try BootUnlockV2.chooseReplyVersion(material: c["material"] as! Bool,
                                                                  requestHasPq: c["requestHasPq"] as! Bool, canSignHybrid: c["canSignHybrid"] as! Bool))
             } catch let e as BootUnlockV2.Failure { got = e.code }
             XCTAssertEqual(got, c["expect"] as? String)
@@ -110,7 +110,7 @@ final class BootUnlockV2VectorTests: XCTestCase {
         for c in v["leaseChoice"] as! [[String: Any]] {
             var got = ""
             do {
-                got = String(try BootUnlockV2.chooseLeaseVersion(strict: c["strict"] as! Bool, material: c["material"] as! Bool, canSignHybrid: c["canSignHybrid"] as! Bool))
+                got = String(try BootUnlockV2.chooseLeaseVersion(material: c["material"] as! Bool, canSignHybrid: c["canSignHybrid"] as! Bool))
             } catch let e as BootUnlockV2.Failure { got = e.code }
             XCTAssertEqual(got, c["expect"] as? String)
         }
