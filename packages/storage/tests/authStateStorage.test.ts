@@ -71,17 +71,27 @@ describe.each(adapters)("AuthStateStorage (%s)", (_name, make) => {
     expect(recs.get("r1")).toBe("{}");
   });
 
-  it("stores the pending recovery and lists it when due", async () => {
+  it("stores the pending recovery and lists it when due or when its reminder is", async () => {
     const s = make();
     const p: RecoveryPendingRow = {
       accountId: A, proposalHash: "p".repeat(64), baseVersion: 3, baseHash: "h".repeat(64), hopJson: "{}",
       firstSeenAt: 100, cancelBy: 190, effectAt: 200, state: "pending", cancelJson: null, cancelledAt: null, updatedAt: 100,
     };
     await s.putRecoveryPending(p);
-    expect(await s.dueRecoveries(199, 10)).toEqual([]);
-    expect((await s.dueRecoveries(200, 10)).map((r) => r.accountId)).toEqual([A]);
+    const BIG = 1_000_000;
+    expect(await s.recoveryTickRows(199, BIG, 10)).toEqual([]);
+    expect((await s.recoveryTickRows(200, BIG, 10)).map((r) => r.accountId)).toEqual([A]);
+    // Still waiting, but a reminder is due 50 after the start: listed, claimed once, then not again until 50 more.
+    expect((await s.recoveryTickRows(150, 50, 10)).map((r) => r.accountId)).toEqual([A]);
+    expect(await s.markRecoveryReminded(A, p.proposalHash, 150, 50)).toBe(true);
+    expect(await s.markRecoveryReminded(A, p.proposalHash, 150, 50)).toBe(false);
+    expect(await s.recoveryTickRows(199, 50, 10)).toEqual([]);
+    // A new proposal on the account starts the count again from its own start.
+    await s.putRecoveryPending({ ...p, proposalHash: "q".repeat(64), firstSeenAt: 120, effectAt: 400 });
+    expect(await s.markRecoveryReminded(A, "q".repeat(64), 170, 50)).toBe(true);
     await s.putRecoveryPending({ ...p, state: "cancelled", cancelJson: "{}", cancelledAt: 150, updatedAt: 150 });
-    expect(await s.dueRecoveries(300, 10)).toEqual([]);
+    expect(await s.recoveryTickRows(300, 50, 10)).toEqual([]);
+    expect(await s.markRecoveryReminded(A, p.proposalHash, 300, 50)).toBe(false);
     expect(await s.recoveryPending(A)).toMatchObject({ state: "cancelled", cancelBy: 190, cancelledAt: 150 });
   });
 

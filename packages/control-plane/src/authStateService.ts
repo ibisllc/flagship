@@ -571,12 +571,13 @@ export async function runRecoveryTick(
   let applied = 0;
   let voided = 0;
   let reminded = 0;
-  for (const row of await deps.store.dueRecoveries(now, limit)) {
-    const r = await applyDue(deps, row, now);
-    if (r === "applied") applied++;
-    else if (r === "voided") voided++;
-  }
-  for (const row of await deps.store.recoveriesToRemind(now, RECOVERY_REMINDER_EVERY_MS, limit)) {
+  for (const row of await deps.store.recoveryTickRows(now, RECOVERY_REMINDER_EVERY_MS, limit)) {
+    if (row.effectAt <= now) {
+      const r = await applyDue(deps, row, now);
+      if (r === "applied") applied++;
+      else if (r === "voided") voided++;
+      continue;
+    }
     if (!(await deps.store.markRecoveryReminded(row.accountId, row.proposalHash, now, RECOVERY_REMINDER_EVERY_MS))) continue;
     reminded++;
     await notify(deps, row.accountId, { kind: "recovery-reminder", proposalHash: row.proposalHash, effectAt: row.effectAt });

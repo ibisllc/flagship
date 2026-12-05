@@ -119,10 +119,11 @@ export interface AuthStateStorage {
 
   recoveryPending(accountId: string): Promise<RecoveryPendingRow | undefined>;
   putRecoveryPending(row: RecoveryPendingRow): Promise<void>;
-  /** Pending records whose delay has run out at `now`. */
-  dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]>;
-  /** Pending records still in their delay whose last reminder (or start) is at least `everyMs` before `now` (§32.3). */
-  recoveriesToRemind(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]>;
+  /**
+   * The recovery tick's one read: pending records whose delay ran out at `now`, plus those still in their delay whose
+   * last reminder (or start) is at least `everyMs` before `now` (§32.3), soonest effect first.
+   */
+  recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]>;
   /** Claims the reminder of that pending record at `now`; false when another tick already took it or it is no longer pending. */
   markRecoveryReminded(accountId: string, proposalHash: string, now: number, everyMs: number): Promise<boolean>;
 
@@ -257,20 +258,13 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
   async putRecoveryPending(row: RecoveryPendingRow): Promise<void> {
     this.pending.set(row.accountId, { ...row });
   }
-  async dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]> {
-    return [...this.pending.values()]
-      .filter((r) => r.state === "pending" && r.effectAt <= now)
-      .sort((a, b) => a.effectAt - b.effectAt)
-      .slice(0, limit)
-      .map((r) => ({ ...r }));
-  }
   private remindable(r: RecoveryPendingRow, now: number, everyMs: number): boolean {
     const last = this.reminded.get(`${r.accountId}|${r.proposalHash}`) ?? r.firstSeenAt;
     return r.state === "pending" && r.effectAt > now && last <= now - everyMs;
   }
-  async recoveriesToRemind(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
+  async recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
     return [...this.pending.values()]
-      .filter((r) => this.remindable(r, now, everyMs))
+      .filter((r) => (r.state === "pending" && r.effectAt <= now) || this.remindable(r, now, everyMs))
       .sort((a, b) => a.effectAt - b.effectAt)
       .slice(0, limit)
       .map((r) => ({ ...r }));
@@ -588,18 +582,11 @@ export class D1AuthStateStorage implements AuthStateStorage {
     const r = await this.db.prepare("DELETE FROM recovery_grants_used WHERE expires_at < ?1").bind(now).run();
     return r.meta?.changes ?? 0;
   }
-  async dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]> {
-    const r = await this.db
-      .prepare(`SELECT ${PENDING_COLS} FROM recovery_pending WHERE state = 'pending' AND effect_at <= ?1 ORDER BY effect_at LIMIT ?2`)
-      .bind(now, limit)
-      .all<PendingDbRow>();
-    return (r.results ?? []).map(pendingRow);
-  }
-  async recoveriesToRemind(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
+  async recoveryTickRows(now: number, everyMs: number, limit: number): Promise<RecoveryPendingRow[]> {
     const r = await this.db
       .prepare(
         `SELECT ${PENDING_COLS} FROM recovery_pending
-         WHERE state = 'pending' AND effect_at > ?1 AND COALESCE(reminded_at, first_seen_at) <= ?1 - ?2
+         WHERE state = 'pending' AND (effect_at <= ?1 OR COALESCE(reminded_at, first_seen_at) <= ?1 - ?2)
          ORDER BY effect_at LIMIT ?3`,
       )
       .bind(now, everyMs, limit)
