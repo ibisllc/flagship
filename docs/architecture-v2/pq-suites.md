@@ -1660,7 +1660,7 @@ the visitor root".) **Owner decision O-14 (2026-12-04):** visitor ids use the sa
 root; every member of every app is re-identified once at the cutover (a member's per-app id changes once; invites
 and grants made before 0.5 are not carried, §26.1).
 
-**Mapping of every other current UMK derivation (pending P15 confirmation; P15 owns it and may move a row only by
+**Mapping of every other current UMK derivation (confirmed by P15, as built 2026-12-05; P15 owned it and could move a row only by
 amending this table):**
 
 | Current derivation (`packages/protocol/src`) | Proposed IKM in 0.5 |
@@ -1674,6 +1674,20 @@ amending this table):**
 | `voucherWallet.ts` | the wallet key itself (unchanged formula on the UMK); **owner decision O-9:** `wallet` is a grantable permission (§28.4) and each granted credential receives its own wrap of the wallet key (`flagship/enrol-secret/v1` name `wallet`, §34.4), like the D3 backup wraps; a credential without `wallet` never sees it |
 | `orgKeyRing.ts` seat KEM seed, `orgAuthority.ts` seat member Ed25519 + ML-DSA seeds | **owner decision O-10:** deleted; org seat keys become per-device credentials scoped to the org (work package P45, plan-v2 Phase G) |
 | `deriveIRK`, `deriveBAK`, `deriveServerArchiveKey`, `deriveAccountKemSeed`, `account-irk-mldsa` | deleted (plan §5) |
+
+**[P15, as built (2026-12-05)]** `packages/protocol/src/subRoots.ts` (webapp `lib/subRoots.js`, Swift `SubRoots.swift`,
+Kotlin `SubRoots.kt`; vectors `sub-roots`) is the one place a device turns what it was delivered into what it holds
+(`heldSubRoots`: delivered sub-roots and wallet key, or, on an admin phone, the sub-roots from its SRK and the wallet key
+from its UMK) and gives each purpose's keys with the sub-root in the UMK's place. Confirmed rows, with one amendment:
+**every voi.ci derivation** (the messages secret, the owner's inbox and signing keys, drafts, messages state, call
+settings; `voiciMessages.ts`, `voiciCallSettings.ts`) starts from the thread-seed root (`use:calls`), not only the thread
+seed. The household key is the sub-root itself (the `flagship/household-key/v1` derivation from the UMK is gone). The
+account profile key is `deriveAccountProfileKey(directory key)` and seals the display name written by
+`com.profile-write`; device and person labels follow §28.1.1. A credential without the `use:*` permission is refused
+with the needs-approval sentence before anything is derived. Members of every app are re-identified once (O-14). The
+device-key (`flagship/account-device-key/v1`), share-member and org-seat derivations that still read a demo profile's
+UMK leave with P22, P29-P33, P42 and P45. An SRK rotation (P27) re-delivers the sub-roots and bumps the profile's key
+version (`PROFILE_KEY_VERSION`, 1 until then).
 
 ### 26.4 Tag registry (new in §26-§35)
 
@@ -3764,6 +3778,14 @@ otherwise; `t` unknown: `unsupported-version`).
    (the KEM secrets are erased; a second proof is `replayed`, §27.4 step 4), and `enrolResult` refuses unless that proof
    was `ok` (`enrol-mismatch`), refuses a second result for it (`replayed`), and refuses unless D's own receipt made its
    head fresh (`auth-state-stale`, §26.7.5). The result frame is sealed with the channel's `afterSas` rule.
+
+**[P15, decided (orchestrator, 2026-12-05)]** The joining phone's request names `admin` (and `restore-unlock`) as its
+ceiling, and that is accepted as built by P07/P08: the approver can grant only a subset of `requested` (step 5's check
+stays), so "Make this an admin phone" works only because the phone asked for it; a phone that did not ask for `admin`
+can never be made one in the same enrolment (the admin adds it later with a `change` hop). The admin's review starts at
+member level (§34.4 P08 note), so naming `admin` in the request grants nothing by itself. After the result a phone
+holding `use:directory` keeps its own sealed name at `.com` (`com.device-label`, §29.5), and every credential registers
+its own push token on its first refresh (`com.push-token`); neither needs the approver.
 
 **[P07, as built (2026-12-05)]** iOS: the phone joins as S (`EnrolJoinV3`) with its own credential
 (`PhoneCredentialStore`, §27.3 label = the weaker half) and asks every `use:*` plus `admin`, `order:*`,
