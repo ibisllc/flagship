@@ -579,10 +579,11 @@ function internalErrorResponse(request: Request, env: RouteEnv, err: unknown): R
 /**
  * The recovery surface's CSP lets it reach only `/api/recovery/` (pq-suites.md §32.5), so the account routes its
  * key-surface admin credential uses are served under that prefix too: `/api/recovery/accounts/<id>/<route>` is the
- * same request as `/api/accounts/<id>/<route>` for the authorization state and the read token, and for
+ * same request as `/api/accounts/<id>/<route>` for the authorization state, the read token and the display name
+ * (written at signup, Q01 P28), and for
  * nothing else.
  */
-const RECOVERY_ACCOUNT_ALIAS = /^\/api\/recovery(\/accounts\/[^/]+\/(?:auth-state|auth-state\/head|read-token))$/;
+const RECOVERY_ACCOUNT_ALIAS = /^\/api\/recovery(\/accounts\/[^/]+\/(?:auth-state|auth-state\/head|read-token|profile))$/;
 export function recoveryAccountAlias(pathname: string): string | null {
   const m = RECOVERY_ACCOUNT_ALIAS.exec(pathname);
   return m ? `/api${m[1]}` : null;

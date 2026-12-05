@@ -125,67 +125,23 @@ describe("the removed browser's screen", () => {
 describe("Trusted devices", () => {
   const view = () => src("views/trusted-devices.js");
 
-  it("offers rename and Remove from account only; no Replace device or Wipe & restart", () => {
+  it("offers rename, managed name, permissions and Remove through the recovery window; no Replace device or Wipe & restart", () => {
     const v = view();
     expect(v).not.toMatch(/replace-device-btn|wipe-restart-btn|renderDangerZone|runWipeRestartCeremony|runReplaceDeviceCeremony/);
     expect(v).toContain('tr("Remove from account")');
-    // Never on this browser itself (Settings, Remove this device, does that).
-    expect(v).toContain('${device.isCurrent ? "" : `<button class="secondary danger" data-remove-device=');
+    expect(v).toContain('tr("Remove this browser")');
+    expect(v).toContain("editWithRecoverySurface");
+    // The legacy directory DELETE and managed-profile routes are gone (Q01 P28).
+    expect(v).not.toMatch(/removeAccountDevice|setManagedDeviceDisplayName|removeManagedDeviceDisplayName|data-remove-device|data-managed-name/);
     // The finalize of a replacement started elsewhere (a recovery) still works.
     expect(v).toContain("completeReplaceDeviceCeremony");
-  });
-
-  it("removes through the signed directory DELETE and never this browser", async () => {
-    const { removeAccountDevice } = await imp("lib/accountDirectory.js");
-    const id = "ffeeddccbbaa99887766554433221100";
-    const profile = { accountId: "bright-maple", deviceId: "00112233445566778899aabbccddeeff" };
-    const session = { umk: new Uint8Array(32) };
-    const calls: Array<{ url: string; method: string }> = [];
-    const deps = {
-      session,
-      profile,
-      baseUrl: "https://com.test",
-      deriveDeviceKey: async () => ({ publicKey: new Uint8Array(32), privateKey: {} }),
-      signDevice: async () => new Uint8Array(64),
-      fetch: async (url: string, init: { method: string }) => (calls.push({ url, method: init.method }), json({ ok: true, deviceId: id })),
-    };
-    expect(await removeAccountDevice(id, deps)).toEqual({ ok: true, deviceId: id });
-    expect(calls).toEqual([{ url: `https://com.test/api/accounts/bright-maple/devices/${id}`, method: "DELETE" }]);
-    await expect(removeAccountDevice(profile.deviceId, deps)).rejects.toThrow();
-    const refused = { ...deps, fetch: async () => json({ error: "not authorized" }, 403) };
-    await expect(removeAccountDevice(id, refused)).rejects.toMatchObject({ status: 403 });
-  });
-
-  it("asks with the device's name, and on a refusal shows why", async () => {
-    let td: Record<string, any>;
-    try {
-      td = await imp("views/trusted-devices.js");
-    } catch {
-      return; // the view needs a DOM; the strings are pinned below
-    }
-    expect(td.REMOVE_DEVICE_COPY.title("Erica's iPad")).toBe("Remove Erica's iPad from your account?");
-    expect(td.REMOVE_DEVICE_COPY.message).toBe("It loses access to your account and your servers. The next time it goes online, Flagship erases your account's keys from it.");
-    expect(td.removeDeviceErrorText({ status: 403 })).toBe("Only an admin device of this account can remove other devices.");
-    expect(td.removeDeviceErrorText(new TypeError("Failed to fetch"))).toMatch(/internet connection/);
-    expect(td.removeDeviceErrorText(new Error("odd"))).toBe("Check your connection and try again.");
-    const asked: Array<{ title: string; message: string }> = [];
-    const alerts: Array<{ title: string; message: string }> = [];
-    const modal = {
-      inlineConfirm: async (o: { title: string; message: string }) => (asked.push(o), true),
-      inlineAlert: async (o: { title: string; message: string }) => void alerts.push(o),
-    };
-    const device = { deviceId: "ff".repeat(16), displayName: "Erica's iPad", platformClass: "ios" };
-    expect(await td.removeDeviceFlow(device, { modal, remove: async () => { throw Object.assign(new Error("not authorized"), { status: 403 }); } })).toBe(false);
-    expect(asked[0]!.title).toBe("Remove Erica's iPad from your account?");
-    expect(alerts).toEqual([{ title: "Couldn't remove the device", message: "Only an admin device of this account can remove other devices." }]);
-    expect(await td.removeDeviceFlow(device, { modal, remove: async () => ({ ok: true }) })).toBe(true);
   });
 
   it("pins the exact words in source", () => {
     const v = view();
     expect(v).toContain('tr("Remove {0} from your account?", name)');
-    expect(v).toContain('tr("Couldn\'t remove the device")');
-    expect(v).toContain('tr("Check your connection and try again.")');
+    expect(v).toContain('tr("Couldn\'t change the device")');
+    expect(v).toContain('tr("This browser doesn\'t keep your account\'s recovery key. Make this change from an admin phone: Settings, Trusted devices.")');
   });
 });
 
@@ -250,7 +206,7 @@ describe("the service worker's device-removed push", () => {
     const sw = src("service-worker.js");
     const branch = sw.slice(sw.indexOf('data.category === "device-removed"'), sw.indexOf("An operator's notice to the account"));
     expect(branch).not.toMatch(/indexedDB|deleteDatabase|localStorage|caches\.delete/);
-    expect(sw).toContain('SHELL_VERSION = "v317"');
+    expect(sw).toContain('SHELL_VERSION = "v318"');
     expect(sw).toContain('"/lib/resetAccountKeysUi.js"');
   });
 });

@@ -264,6 +264,49 @@ export function inlineChoice({ title, message, choices = [] } = {}) {
 }
 
 /**
+ * Inline checklist: title/message, one checkbox per item ({ id, label, checked }) and Cancel / OK. Resolves the ids
+ * left ticked, or null on cancel. OK stays disabled while nothing is ticked.
+ */
+export function inlineChecklist({ title, message, items = [], okLabel = tr("Save"), cancelLabel = tr("Cancel") } = {}) {
+  return new Promise((resolve) => {
+    const host = ensureHost();
+    const overlay = buildOverlay();
+    overlay.innerHTML = `
+      <div class="modal-card" role="document">
+        ${title ? `<h3 class="modal-title">${escapeHtml(title)}</h3>` : ""}
+        ${message ? `<p class="modal-message">${escapeHtml(message)}</p>` : ""}
+        <div class="mt-2">
+          ${items.map((it, i) => `<label class="row mt-1"><input type="checkbox" data-modal-check="${escapeHtml(it.id)}" id="modal-check-${i}" ${it.checked ? "checked" : ""}/> <span>${escapeHtml(it.label)}</span></label>`).join("")}
+        </div>
+        <div class="row-2 mt-3">
+          <button class="secondary" data-modal-cancel>${escapeHtml(cancelLabel)}</button>
+          <button data-modal-ok>${escapeHtml(okLabel)}</button>
+        </div>
+      </div>
+    `;
+    host.appendChild(overlay);
+    document.body.classList.add("modal-open");
+    const checked = () => [...overlay.querySelectorAll("[data-modal-check]")].filter((b) => b.checked).map((b) => b.getAttribute("data-modal-check"));
+    const ok = overlay.querySelector("[data-modal-ok]");
+    const sync = () => (ok.disabled = checked().length === 0);
+    const close = (v) => {
+      overlay.remove();
+      document.body.classList.remove("modal-open");
+      document.removeEventListener("keydown", onKey);
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); close(null); }
+    };
+    for (const b of overlay.querySelectorAll("[data-modal-check]")) b.addEventListener("change", sync);
+    sync();
+    ok.addEventListener("click", () => close(checked()));
+    overlay.querySelector("[data-modal-cancel]").addEventListener("click", () => close(null));
+    document.addEventListener("keydown", onKey);
+  });
+}
+
+/**
  * Inline alert: title/message and one button. Resolves when dismissed.
  */
 export function inlineAlert({ title, message, okLabel = tr("OK") } = {}) {

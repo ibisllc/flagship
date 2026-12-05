@@ -229,31 +229,6 @@ describe("Reset account keys on an account with an admin root", () => {
 });
 
 describe("Remove from account asks first", () => {
-  it("an admin answering Yes goes to the account key change; No removes as before", async () => {
-    let td: Record<string, any>;
-    try {
-      td = await imp("views/trusted-devices.js");
-    } catch {
-      return; // the view needs a DOM; the source is pinned below
-    }
-    const started: string[] = [];
-    const keyChange = {
-      askCouldSomeoneUnlock: async () => "yes",
-      startAccountKeyChange: async (d: { deviceId: string }) => (started.push(d.deviceId), true),
-      BROWSER_ADVICE: "advice",
-      CHANGE_LABEL: "Change account key",
-    };
-    const modal = { inlineChoice: async () => "remove", inlineConfirm: async () => true, inlineAlert: async () => {} };
-    const device = { deviceId: "ff".repeat(16), displayName: "Lost phone", platformClass: "ios" };
-    const removed: string[] = [];
-    expect(await td.removeDeviceFlow(device, { modal, isAdmin: true, keyChange, remove: async (id: string) => void removed.push(id) })).toBe(true);
-    expect(started).toEqual([device.deviceId]);
-    expect(removed).toEqual([]);
-    keyChange.askCouldSomeoneUnlock = async () => "no";
-    expect(await td.removeDeviceFlow(device, { modal, isAdmin: true, keyChange, remove: async (id: string) => void removed.push(id) })).toBe(true);
-    expect(removed).toEqual([device.deviceId]);
-  });
-
   it("pins the question, the summary and the push in source", () => {
     const lib = src("lib/accountKeyChange.js");
     for (const s of [
@@ -270,7 +245,6 @@ describe("Remove from account asks first", () => {
       'tr("Under quantum-safe protection, change the account key from the iPhone or Android app.")',
       'tr("Your account key was changed. Open Flagship to keep using this device.")',
     ]) expect(lib).toContain(s);
-    expect(src("views/trusted-devices.js")).toContain("askCouldSomeoneUnlock");
     const sw = src("service-worker.js");
     expect(sw).toContain('data.category === "account-key-rotated"');
     expect(sw).toContain('postMessage({ type: "ACCOUNT_KEY_CHECK" })');
