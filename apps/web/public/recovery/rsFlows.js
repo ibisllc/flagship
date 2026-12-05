@@ -94,6 +94,31 @@ function checkRequest(msg) {
   return parsed;
 }
 
+/** Kinds the recovery window adds over QR pipe v3 ("Add a device"): browsers, and phones (orchestrator decision
+ * 2026-12-05: the recovery window may add phones, a browser-only owner's first admin phone included). The request
+ * arrives sealed under the channel's keys, which the app origin never holds, so the browser ceiling (a guard against
+ * the app origin) does not apply to it; each kind's own §28.4 limits do. */
+const QR_KINDS = ["browser", "phone"];
+
+/** A request read from the QR pipe v3 channel: a browser (software custody) or a phone. */
+function checkQrRequest(msg) {
+  let parsed;
+  try {
+    parsed = parseEnrolRequest(msg);
+  } catch (e) {
+    throw new SurfaceRefusal(e.code ?? "bad-encoding");
+  }
+  const { record } = parsed.request;
+  if (!QR_KINDS.includes(record.kind) || (record.kind === "browser" && record.custody !== "software")) throw new SurfaceRefusal("enrol-mismatch");
+  return parsed;
+}
+
+/** Narrows what a credential of `kind` asked for to what its kind may hold (§28.4) and the user kept ticked. */
+function keptFor(kind, requested, kept) {
+  if (kind !== "phone") return grantedPermissions(requested, kept);
+  return [...new Set(requested.filter((p) => kept.includes(p)))].sort();
+}
+
 /** The transaction (§32.5 R2): the surface's nonce from `ready`, the app's exact origin and the 10-minute window. */
 function transaction(tx, parsed, deps, channel = null) {
   if (!tx?.surfaceNonce || !tx.appOrigin || !Number.isSafeInteger(tx.readyAt)) throw new SurfaceRefusal("bad-encoding");
@@ -120,12 +145,18 @@ async function proofOf(parsed, accountId, proofFrom, transcript = null) {
   }
 }
 
-/** The secrets by §34.4 name a browser granted `permissions` receives: exactly what §34.5 allows, never the UMK or SRK. */
-function enrolSecretsFor(subRoots, walletKey, permissions) {
+/**
+ * The secrets by §34.4 name a credential of `kind` granted `permissions` receives: exactly what §34.5 allows. A browser
+ * never gets the UMK or SRK; an admin phone gets both (`umkSrk` from the opened key surface).
+ */
+function enrolSecretsFor(subRoots, walletKey, permissions, kind = "browser", umkSrk = null) {
   const out = {};
-  for (const name of enrolSecretsAllowed("browser", permissions)) {
+  for (const name of enrolSecretsAllowed(kind, permissions)) {
     if (name === "wallet") out.wallet = walletKey;
-    else if (subRoots[name]) out[name] = hexToBytes(subRoots[name]);
+    else if (name === "umk" || name === "srk") {
+      if (!umkSrk?.[name]) throw new SurfaceRefusal("enrol-mismatch");
+      out[name] = umkSrk[name].slice();
+    } else if (subRoots[name]) out[name] = hexToBytes(subRoots[name]);
   }
   return out;
 }
@@ -293,9 +324,9 @@ async function enrolOnKeySurface({ saved, parsed, t, proofFrom, confirm, deps, c
   try {
     const challenge = await proofOf(parsed, saved.accountId, proofFrom, transcript);
     t.inWindow();
-    const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username, ...extra });
+    const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username, kind: parsed.request.record.kind, ...extra });
     if (!choice) throw new SurfaceRefusal("cancelled");
-    const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
+    const permissions = keptFor(parsed.request.record.kind, parsed.request.requested, choice.permissions);
     if (permissions.length === 0) throw new SurfaceRefusal("permission-denied");
     t.inWindow();
     prf = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId), challenge: confirmChallenge(t.txId, permissions) });
@@ -315,7 +346,7 @@ async function enrolOnKeySurface({ saved, parsed, t, proofFrom, confirm, deps, c
       approver: { credId: ks.credId, secrets: ks.secrets },
       credId: parsed.credId,
       record: parsed.request.record,
-      secrets: enrolSecretsFor(ks.subRoots, ks.walletKey, permissions),
+      secrets: enrolSecretsFor(ks.subRoots, ks.walletKey, permissions, parsed.request.record.kind, { umk: ks.umk, srk: ks.srk }),
       receipt: surfaceReceipt(posted),
       freshness: "fresh",
       channel,
@@ -359,7 +390,7 @@ export async function runAddDevice({ account, pipe, confirm, deps, tx, apexHost 
     }
     ch = new QrSecureChannel(keys, "displayer", { now: deps.now });
     const transcript = hex(ch.transcript);
-    const parsed = checkRequest(ch.open(await pipe.next()));
+    const parsed = checkQrRequest(ch.open(await pipe.next()));
     const t = transaction(tx, parsed, deps, transcript);
     const proofFrom = async (challengeMsg) => {
       pipe.send(ch.seal(challengeMsg));

@@ -38,6 +38,11 @@ const RP_NAME = "Flagship recovery"; // i18n: keep (saved with the passkey: one 
 const PARENT_ORIGIN = `https://webapp.${APEX_HOST}`;
 
 const PERMISSION_LINES = {
+  admin: tr("Add and remove devices, and change who can do what"),
+  "restore-unlock": tr("Unlock a server's disk after a restore"),
+  "use:household": tr("Use your household's shared key"),
+  "use:calls": tr("Make and receive voi.ci calls and messages"),
+  "use:vault": tr("Open your Vault"),
   "order:apps": tr("Install, change and remove apps"),
   "order:lifecycle": tr("Update, restart, move and delete servers"),
   "order:members": tr("Invite people to apps as members"),
@@ -127,8 +132,8 @@ async function proofFrom(challenge) {
 
 // ── what the user confirms ────────────────────────────────────────────────
 
-function renderRequest(prefix, { fingerprint, label, requested }) {
-  $(`${prefix}-fingerprint`).textContent = tr("Browser \"{0}\", key {1}", label, fingerprint);
+function renderRequest(prefix, { fingerprint, label, requested, kind }) {
+  $(`${prefix}-fingerprint`).textContent = kind === "phone" ? tr("Phone \"{0}\", key {1}", label, fingerprint) : tr("Browser \"{0}\", key {1}", label, fingerprint);
   const list = $(`${prefix}-perms`);
   list.replaceChildren();
   for (const p of requested) {
@@ -172,7 +177,7 @@ async function confirmSignup(req) {
 
 /** "Add a device": the code from the other screen, then the request; both confirmed together. */
 async function confirmAdd(req) {
-  $("add-title").textContent = tr("Add a browser to @{0}", req.username);
+  $("add-title").textContent = req.kind === "phone" ? tr("Add a phone to @{0}", req.username) : tr("Add a browser to @{0}", req.username);
   $("add-sas").textContent = [req.sas.slice(0, 3), req.sas.slice(3)].join(" ");
   renderRequest("add", req);
   show("add-form");

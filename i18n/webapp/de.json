@@ -4490,5 +4490,12 @@
   "Done. The other browser is now part of @{0}.": "Fertig. Der andere Browser gehört jetzt zu @{0}.",
   "I forgot my current passphrase (this browser's recovery key and your passkey are enough)": "Ich habe meine aktuelle Passphrase vergessen (der Wiederherstellungsschlüssel dieses Browsers und dein Passkey genügen)",
   "Code on the other screen:": "Code auf dem anderen Bildschirm:",
-  "The other screen shows the same code": "Der andere Bildschirm zeigt denselben Code"
+  "The other screen shows the same code": "Der andere Bildschirm zeigt denselben Code",
+  "Add and remove devices, and change who can do what": "Geräte hinzufügen und entfernen und festlegen, wer was darf",
+  "Unlock a server's disk after a restore": "Die Festplatte eines Servers nach einer Wiederherstellung entsperren",
+  "Use your household's shared key": "Den gemeinsamen Schlüssel deines Haushalts verwenden",
+  "Make and receive voi.ci calls and messages": "voi.ci-Anrufe und -Nachrichten senden und empfangen",
+  "Open your Vault": "Deinen Tresor öffnen",
+  "Phone \"{0}\", key {1}": "Telefon „{0}“, Schlüssel {1}",
+  "Add a phone to @{0}": "Ein Telefon zu @{0} hinzufügen"
 }

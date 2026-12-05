@@ -4490,5 +4490,12 @@
   "Done. The other browser is now part of @{0}.": "完成。另一个浏览器现已加入 @{0}。",
   "I forgot my current passphrase (this browser's recovery key and your passkey are enough)": "我忘记了当前密码短语（此浏览器的恢复密钥和你的通行密钥就够了）",
   "Code on the other screen:": "另一块屏幕上的代码：",
-  "The other screen shows the same code": "另一块屏幕显示相同的代码"
+  "The other screen shows the same code": "另一块屏幕显示相同的代码",
+  "Add and remove devices, and change who can do what": "添加和移除设备，并决定谁可以做什么",
+  "Unlock a server's disk after a restore": "在恢复后解锁服务器的磁盘",
+  "Use your household's shared key": "使用你家庭的共享密钥",
+  "Make and receive voi.ci calls and messages": "拨打和接听 voi.ci 通话并收发消息",
+  "Open your Vault": "打开你的保险库",
+  "Phone \"{0}\", key {1}": "手机“{0}”，密钥 {1}",
+  "Add a phone to @{0}": "向 @{0} 添加手机"
 }
