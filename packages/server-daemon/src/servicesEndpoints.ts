@@ -135,6 +135,29 @@ async function loadCache(path: string): Promise<ServicesEndpoints | null> {
   }
 }
 
+/** The hub port relays listen on unless `.com`'s endpoints name another (production: always this). */
+export const DEFAULT_HUB_PORT = 8443;
+
+/**
+ * The TCP port of a tunnel-hub URL. A relay's direct name and the health reporter's tunnel check use the port `.com`
+ * names for the hub, so a test fleet whose network drops 8443 can run its relays on another port by config alone.
+ */
+export function hubPortOf(url: string): number {
+  try {
+    const u = new URL(url);
+    if (u.port) return Number(u.port);
+    return u.protocol === "ws:" ? 80 : 443;
+  } catch {
+    return DEFAULT_HUB_PORT;
+  }
+}
+
+/** The hub port in a cached endpoints file (root-run setup steps read the daemon's cache); 8443 when unreadable. */
+export async function cachedHubPort(path: string): Promise<number> {
+  const cached = await loadCache(path);
+  return cached ? hubPortOf(cached.tunnelHub) : DEFAULT_HUB_PORT;
+}
+
 /** Default cache location given a daemon dataDir. */
 export function defaultEndpointsCachePath(dataDir: string): string {
   return join(dataDir, "services-endpoints.json");

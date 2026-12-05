@@ -99,6 +99,13 @@ describe("gym relay Fly profiles", () => {
       expect(strip(t)).not.toMatch(/auto_start_machines = true/);
     });
   }
+
+  for (const f of ["fly.gym.toml", "fly.gym.relay.toml", "fly.gym.mesh.toml", "fly.gym.relay.mesh.toml", "fly.gym.relay-b.toml"]) {
+    it(`${f}: the tunnel hub on 8443 and on 8080 (test clouds that drop outbound 8443)`, () => {
+      const hub = services(read(f)).find((s) => s.internal === 3000);
+      expect(hub?.ports.map((p) => p.port)).toEqual([8443, 8080]);
+    });
+  }
 });
 
 describe("test-only relay switches stay out of production", () => {
@@ -106,6 +113,13 @@ describe("test-only relay switches stay out of production", () => {
     for (const f of ["fly.toml", "fly.relay.toml", "fly.relay.mesh.toml", "fly.mesh.toml"]) {
       expect(readFileSync(join(ROOT, f), "utf8"), f).not.toMatch(/FLAGSHIP_MESH_CLIENT_KEY_BY_PORT/);
     }
+  });
+
+  it("no production Fly profile or Worker config opens the gym's hub port 8080", () => {
+    for (const f of ["fly.toml", "fly.relay.toml", "fly.relay.mesh.toml", "fly.mesh.toml"]) {
+      expect(services(read(f)).flatMap((s) => s.ports.map((p) => p.port)), f).not.toContain(8080);
+    }
+    expect(read("apps/com/wrangler.toml")).not.toMatch(/TUNNEL_HUB_URL = "[^"]*:8080/);
   });
 });
 

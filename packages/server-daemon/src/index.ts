@@ -293,6 +293,7 @@ import { UpdateScheduler } from "./updateScheduler.js";
 import { UpdateServer } from "./updateServer.js";
 import {
   defaultEndpointsCachePath,
+  hubPortOf,
   resolveServicesEndpoints,
 } from "./servicesEndpoints.js";
 import {
@@ -1427,6 +1428,7 @@ async function main(): Promise<void> {
             controlPlaneBaseUrl: env.controlPlaneBaseUrl,
             serverDomain: env.serverFqdn,
             proxyCurlrcPath: `${dataDir}/outbound-proxy.curlrc`,
+            tunnelPort: hubPortOf(resolvedTunnelHub),
             run: (cmd, args) => realUpdateCommandRunner(cmd, args),
             onLog: (m) => console.log(m),
           })
@@ -2369,6 +2371,7 @@ async function main(): Promise<void> {
           regGen: () => servingStore?.view().regGen ?? 1,
           sign: (m) => custodian.signAsBox(m),
           note: (kind, detail, ok) => activityLog.note(kind, detail, { ok }),
+          tunnelPort: hubPortOf(resolvedTunnelHub),
         })
       : null;
   const statusHeartbeatRef: { current: DaemonStatusHeartbeat | null } = { current: null };
