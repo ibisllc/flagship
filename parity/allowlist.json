@@ -297,31 +297,6 @@
       "reason": "Release endorsements are verified only where an update is decided: the box (releaseVerifier.ts), .com's /api/releases catalog, the release scripts and Rust flagship-crypto::release, which read these vectors. Phones and the webapp never verify a release endorsement (pq-suites.md §12.4)."
     },
     {
-      "check": "signed-tags",
-      "key": "web:flagship/auto-unlock-lease/v3",
-      "reason": "Boot unlock v2 (pq-suites.md §19) needs the owner's hybrid signature, and the keyless-web rule keeps PQ private keys out of website JavaScript, so the webapp answers a v2 request classically (it tells the owner to use the phone); a strict box refuses that reply itself. iOS and Android sign v2."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/boot-key-binding/v3",
-      "reason": "Boot unlock v2 (pq-suites.md §19) needs the owner's hybrid signature, and the keyless-web rule keeps PQ private keys out of website JavaScript, so the webapp answers a v2 request classically (it tells the owner to use the phone); a strict box refuses that reply itself. iOS and Android sign v2."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/boot-reply/v2",
-      "reason": "Boot unlock v2 (pq-suites.md §19) needs the owner's hybrid signature, and the keyless-web rule keeps PQ private keys out of website JavaScript, so the webapp answers a v2 request classically (it tells the owner to use the phone); a strict box refuses that reply itself. iOS and Android sign v2."
-    },
-    {
-      "check": "signed-tags",
-      "key": "web:flagship/secret-request/v2",
-      "reason": "Boot unlock v2 (pq-suites.md §19) needs the owner's hybrid signature, and the keyless-web rule keeps PQ private keys out of website JavaScript, so the webapp answers a v2 request classically (it tells the owner to use the phone); a strict box refuses that reply itself. iOS and Android sign v2."
-    },
-    {
-      "check": "test-vectors",
-      "key": "web:boot-unlock-v2",
-      "reason": "Boot unlock v2 (pq-suites.md §19) needs the owner's hybrid signature, and the keyless-web rule keeps PQ private keys out of website JavaScript, so the webapp answers a v2 request classically (it tells the owner to use the phone); a strict box refuses that reply itself. iOS and Android sign v2."
-    },
-    {
       "check": "test-vectors",
       "key": "swift:boot-unseal",
       "reason": "Box-side early-boot unsealing: only the Go helper, the Rust flagship-boot and the TS protocol/boot worker run it, and they read these vectors. Phones and the webapp never unseal a boot reply."

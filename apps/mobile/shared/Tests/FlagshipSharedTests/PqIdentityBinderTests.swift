@@ -53,23 +53,37 @@ final class PqIdentityBinderTests: XCTestCase {
     }
 
     func testAnotherDevicesBindingWinsAndThisOneStops() async throws {
+        // The admin root keeps a fresh ML-DSA key per device (pq-suites §11.2): the first device's binding wins.
+        let (_, admin, _) = ids()
+        let com = MockPqKeyBindingClient()
+        trust(com, [admin])
+        let first = PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com)
+        _ = await first.run(username: "alice", identities: [admin])
+        // Device 2 holds the same root but cannot rebind it: 409, stop.
+        let store2 = InMemoryPqIdentityKeyStore()
+        let second = PqIdentityBinder(store: store2, client: com)
+        var out = await second.run(username: "alice", identities: [admin])
+        XCTAssertEqual(out[.adminRoot], .boundElsewhere)
+        out = await second.run(username: "alice", identities: [admin])
+        XCTAssertEqual(out[.adminRoot], .boundElsewhere)
+        // With .com's view at hand, a third device skips it without making a key.
+        let third = PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com)
+        out = await third.run(username: "alice", identities: [admin], remote: try await com.fetch(username: "alice"))
+        XCTAssertEqual(out[.adminRoot], .boundElsewhere)
+    }
+
+    func testTheAccountKeysDerivedHalfIsTheSameOnEveryDevice() async throws {
+        // pq-suites §25: the account key's ML-DSA half is derived from the IRK seed, so a second device recognises the
+        // first device's binding as its own key.
         let (irk, _, _) = ids()
         let com = MockPqKeyBindingClient()
         trust(com, [irk])
-        // Device 1 binds the IRK.
-        let first = PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com)
-        _ = await first.run(username: "alice", identities: [irk])
-        // Device 2 holds the same IRK (same UMK) but cannot rebind it: 409, stop.
-        let store2 = InMemoryPqIdentityKeyStore()
-        let second = PqIdentityBinder(store: store2, client: com)
-        var out = await second.run(username: "alice", identities: [irk])
-        XCTAssertEqual(out[.accountIrk], .boundElsewhere)
-        out = await second.run(username: "alice", identities: [irk])
-        XCTAssertEqual(out[.accountIrk], .boundElsewhere)
-        // With .com's view at hand, a third device skips it without making a key.
-        let third = PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com)
-        out = await third.run(username: "alice", identities: [irk], remote: try await com.fetch(username: "alice"))
-        XCTAssertEqual(out[.accountIrk], .boundElsewhere)
+        _ = await PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com).run(username: "alice", identities: [irk])
+        let bound = try XCTUnwrap(try await com.fetch(username: "alice")?.accountIrk)
+        XCTAssertEqual(bound.mldsaPubHex, irk.derivedAccountIrkMldsaPubHex)
+        let out = await PqIdentityBinder(store: InMemoryPqIdentityKeyStore(), client: com)
+            .run(username: "alice", identities: [irk], remote: try await com.fetch(username: "alice"))
+        XCTAssertEqual(out[.accountIrk], .bound)
     }
 
     func testCustodyLabelsAreTheOwnersWording() {
