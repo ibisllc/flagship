@@ -1,9 +1,19 @@
 /**
- * AuthStateStorage (migration 0185): the account id binding, the append-on-head guard, checkpoints, the pending
- * recovery record and unlock wraps, against the InMemory adapter and the D1 adapter over a fully migrated node:sqlite.
+ * AuthStateStorage (migrations 0185, 0191): the account id binding, the append-on-head guard, the pending
+ * recovery record, the all-or-nothing commit (head, recovery, history, grant, records v4) and unlock wraps, against the InMemory adapter and the D1 adapter over a fully migrated node:sqlite.
  */
 import { afterAll, describe, expect, it } from "vitest";
-import { D1AuthStateStorage, InMemoryAuthStateStorage, type AuthStateRow, type AuthStateStorage, type RecoveryPendingRow } from "../src/index.js";
+import {
+  D1AuthStateStorage,
+  D1RecoveryRecordV4Storage,
+  InMemoryAuthStateStorage,
+  InMemoryRecoveryRecordV4Storage,
+  type AuthStateRow,
+  type AuthStateStorage,
+  type RecoveryPendingRow,
+  type RecoveryRecordV4Row,
+  type RecoveryRecordV4Storage,
+} from "../src/index.js";
 import { createSqliteD1, type SqliteD1 } from "./support/sqliteD1.js";
 
 const handles: SqliteD1[] = [];
@@ -61,27 +71,18 @@ describe.each(adapters)("AuthStateStorage (%s)", (_name, make) => {
     expect(recs.get("r1")).toBe("{}");
   });
 
-  it("keeps the newest checkpoint per credential", async () => {
-    const s = make();
-    await s.putCheckpoint({ accountId: A, credId: "c1", version: 1, issuedAt: 10, checkpointJson: "a" });
-    await s.putCheckpoint({ accountId: A, credId: "c1", version: 1, issuedAt: 5, checkpointJson: "old" });
-    await s.putCheckpoint({ accountId: A, credId: "c2", version: 2, issuedAt: 20, checkpointJson: "b" });
-    const cps = await s.checkpoints(A);
-    expect(cps.map((c) => c.checkpointJson)).toEqual(["b", "a"]);
-  });
-
   it("stores the pending recovery and lists it when due", async () => {
     const s = make();
     const p: RecoveryPendingRow = {
       accountId: A, proposalHash: "p".repeat(64), baseVersion: 3, baseHash: "h".repeat(64), hopJson: "{}",
-      firstSeenAt: 100, cancelBy: 190, effectAt: 200, retry: false, state: "pending", cancelJson: null, cancelledAt: null, updatedAt: 100,
+      firstSeenAt: 100, cancelBy: 190, effectAt: 200, state: "pending", cancelJson: null, cancelledAt: null, updatedAt: 100,
     };
     await s.putRecoveryPending(p);
     expect(await s.dueRecoveries(199, 10)).toEqual([]);
     expect((await s.dueRecoveries(200, 10)).map((r) => r.accountId)).toEqual([A]);
     await s.putRecoveryPending({ ...p, state: "cancelled", cancelJson: "{}", cancelledAt: 150, updatedAt: 150 });
     expect(await s.dueRecoveries(300, 10)).toEqual([]);
-    expect(await s.recoveryPending(A)).toMatchObject({ state: "cancelled", cancelBy: 190, retry: false, cancelledAt: 150 });
+    expect(await s.recoveryPending(A)).toMatchObject({ state: "cancelled", cancelBy: 190, cancelledAt: 150 });
   });
 
   it("reads the head by name in one call and drops everything of a deleted account", async () => {
@@ -89,14 +90,12 @@ describe.each(adapters)("AuthStateStorage (%s)", (_name, make) => {
     await s.bindAccount(A, "alice", 1);
     await s.appendState(row(1), [{ recordHash: "r1", recordJson: "{}" }]);
     await s.appendState(row(2), []);
-    await s.putCheckpoint({ accountId: A, credId: "c1", version: 2, issuedAt: 10, checkpointJson: "a" });
     expect((await s.headForName("alice"))?.version).toBe(2);
     expect(await s.headForName("bob")).toBeUndefined();
     await s.deleteAccount(A);
     expect(await s.headForName("alice")).toBeUndefined();
     expect(await s.accountIdFor("alice")).toBeUndefined();
     expect(await s.head(A)).toBeUndefined();
-    expect(await s.checkpoints(A)).toEqual([]);
     expect((await s.records(A)).size).toBe(0);
     expect(await s.bindAccount("b".repeat(32), "alice", 2)).toBe(true);
   });
@@ -109,5 +108,121 @@ describe.each(adapters)("AuthStateStorage (%s)", (_name, make) => {
     expect(await s.deleteUnlockWrapsBelow(sid, 2)).toBe(1);
     expect(await s.unlockWrap(sid, "c1")).toBeUndefined();
     expect((await s.unlockWrap(sid, "c2"))?.wrapJson).toBe("w2");
+  });
+});
+
+const withEscrow: Array<[string, () => { s: AuthStateStorage; esc: RecoveryRecordV4Storage }]> = [
+  [
+    "InMemory",
+    () => {
+      const esc = new InMemoryRecoveryRecordV4Storage();
+      return { s: new InMemoryAuthStateStorage(esc), esc };
+    },
+  ],
+  [
+    "D1",
+    () => {
+      const h = createSqliteD1();
+      handles.push(h);
+      return { s: new D1AuthStateStorage(h), esc: new D1RecoveryRecordV4Storage(h) };
+    },
+  ],
+];
+
+const P = "b".repeat(32);
+const escrowRow = (digest: string): RecoveryRecordV4Row => ({
+  accountId: A, personId: P, escrowDigest: digest, state: "staged", recipientKeyId: "c".repeat(32), passkeyCredentialId: "d".repeat(32),
+  passkeyCoseHex: "a1", passkeyAlg: -7, blob: "blob", umkSeal: "seal", umkEpoch: 1, createdAt: 1, updatedAt: 1,
+});
+const pendingRow = (state: RecoveryPendingRow["state"], proposalHash = "p".repeat(64)): RecoveryPendingRow => ({
+  accountId: A, proposalHash, baseVersion: 1, baseHash: row(1).stateHash, hopJson: "{}", firstSeenAt: 100, cancelBy: 190, effectAt: 191,
+  state, cancelJson: null, cancelledAt: null, updatedAt: 100,
+});
+const grant = (grantId: string) => ({ grantId, accountId: A, personId: P, boundTo: "p".repeat(64), usedAt: 10, expiresAt: 3_600_010 });
+
+describe.each(withEscrow)("AuthStateStorage.commit (%s)", (_name, make) => {
+  it("commits the head, the recovery record, history, the grant and the records v4 together", async () => {
+    const { s, esc } = make();
+    await s.appendState(row(1), []);
+    await esc.stage(escrowRow("e".repeat(64)));
+    const ok = await s.commit({
+      accountId: A,
+      state: { row: row(2), prevHash: row(1).stateHash, records: [{ recordHash: "r2", recordJson: "{}" }] },
+      pending: { expect: null, row: pendingRow("pending") },
+      history: [{ accountId: A, proposalHash: "p".repeat(64), kind: "proposal", entryJson: "{}", at: 100 }],
+      grant: grant("g1"),
+      escrow: { retire: [], activate: [{ personId: P, escrowDigest: "e".repeat(64) }], at: 100 },
+    });
+    expect(ok).toBe(true);
+    expect((await s.head(A))?.version).toBe(2);
+    expect((await s.recoveryPending(A))?.state).toBe("pending");
+    expect((await s.recoveryHistory(A)).map((h) => h.kind)).toEqual(["proposal"]);
+    expect(await s.grantUsed("g1")).toBe(true);
+    expect((await esc.active(A, P))?.escrowDigest).toBe("e".repeat(64));
+  });
+
+  it("writes nothing when any precondition fails", async () => {
+    const { s, esc } = make();
+    await s.appendState(row(1), []);
+    await esc.stage(escrowRow("e".repeat(64)));
+    await esc.activate(A, P, "e".repeat(64), 5);
+    await s.commit({ accountId: A, grant: grant("used") });
+    const before = { head: (await s.head(A))?.version, pending: await s.recoveryPending(A) };
+    const tries = [
+      // another writer's head
+      { state: { row: row(2), prevHash: "f".repeat(64), records: [] } },
+      { state: { row: row(3), prevHash: row(1).stateHash, records: [] } },
+      // a recovery the transaction expected pending is not
+      { pending: { expect: "p".repeat(64), row: pendingRow("cancelled") } },
+      // a grant spent before
+      { grant: grant("used") },
+      // a record v4 that is not held
+      { escrow: { retire: [], activate: [{ personId: P, escrowDigest: "9".repeat(64) }], at: 1 } },
+    ];
+    for (const t of tries) {
+      const ok = await s.commit({
+        accountId: A,
+        history: [{ accountId: A, proposalHash: "x".repeat(64), kind: "decision", entryJson: "{}", at: 1 }],
+        escrow: { retire: [P], activate: [], at: 1 },
+        ...t,
+      });
+      expect(ok).toBe(false);
+    }
+    expect({ head: (await s.head(A))?.version, pending: await s.recoveryPending(A) }).toEqual(before);
+    expect(await s.recoveryHistory(A)).toEqual([]);
+    expect(await esc.active(A, P)).toBeDefined();
+  });
+
+  it("lets exactly one of a cancel and an effect commit on a pending recovery", async () => {
+    const { s } = make();
+    await s.appendState(row(1), []);
+    await s.commit({ accountId: A, pending: { expect: null, row: pendingRow("pending") } });
+    expect(await s.commit({ accountId: A, pending: { expect: null, row: pendingRow("pending", "q".repeat(64)) } })).toBe(false);
+    const cancel = await s.commit({
+      accountId: A,
+      state: { row: row(2, { transition: "recovery-retire" }), prevHash: row(1).stateHash, records: [] },
+      pending: { expect: "p".repeat(64), row: pendingRow("cancelled") },
+    });
+    const effect = await s.commit({
+      accountId: A,
+      state: { row: row(3, { transition: "recovery-replace" }), prevHash: row(2).stateHash, records: [] },
+      pending: { expect: "p".repeat(64), row: pendingRow("effective") },
+    });
+    expect([cancel, effect]).toEqual([true, false]);
+    expect((await s.recoveryPending(A))?.state).toBe("cancelled");
+    // a new proposal may start once nothing is pending
+    expect(await s.commit({ accountId: A, pending: { expect: null, row: pendingRow("pending", "q".repeat(64)) } })).toBe(true);
+  });
+
+  it("sweeps expired grants and drops history with the account", async () => {
+    const { s } = make();
+    await s.commit({ accountId: A, grant: grant("g"), history: [{ accountId: A, proposalHash: "p".repeat(64), kind: "proposal", entryJson: "{}", at: 1 }] });
+    expect(await s.sweepGrants(3_600_010)).toBe(0);
+    expect(await s.sweepGrants(3_600_011)).toBe(1);
+    expect(await s.grantUsed("g")).toBe(false);
+    await s.commit({ accountId: A, grant: grant("g2") });
+    await s.deleteAccount(A);
+    expect(await s.recoveryHistory(A)).toEqual([]);
+    expect(await s.grantUsed("g2")).toBe(false);
   });
 });

@@ -30,8 +30,8 @@ const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
 async function signedUp() {
   const storage = new InMemoryStorage();
-  const store = new InMemoryAuthStateStorage();
   const records = new InMemoryRecoveryRecordV4Storage();
+  const store = new InMemoryAuthStateStorage(records);
   const passkeyPolicy = recoveryPasskeyPolicy("flagshipserver.com");
   await storage.usernameOffers.record("quiet-harbour", "k", NOW - 60_000);
   const authState = { store, replay: () => new InMemoryCommandReplayStore(), now: () => NOW, escrow: { records, passkeyPolicy } };

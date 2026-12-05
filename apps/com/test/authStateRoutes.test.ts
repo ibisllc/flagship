@@ -3,7 +3,7 @@
  * public, the chain needs a credential read token, hops are verified on intake (a forged state, a withheld signature
  * and an account-key-signed hop are refused), and the account key (IRK) can no longer mint a read token.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
@@ -37,7 +37,11 @@ async function setup() {
   return { call, env, close: () => sqlite.close() };
 }
 
+/** `.com` takes a hop only within ±SKEW of its clock (§28.3 step 3): run at the vectors' g2 time. */
+const atG2 = () => vi.useFakeTimers({ toFake: ["Date"], now: V.fixtures.hops.g2.body.issuedAt });
+
 describe("authorization-state routes", () => {
+  afterEach(() => vi.useRealTimers());
   it("serves the head publicly, the chain only with a credential's read token", async () => {
     const { call, close } = await setup();
     try {
@@ -58,6 +62,7 @@ describe("authorization-state routes", () => {
   });
 
   it("refuses a forged state, a withheld signature and an account-key-signed request", async () => {
+    atG2();
     const { call, close } = await setup();
     try {
       const forged = clone(V.fixtures.hops.g2);
@@ -95,6 +100,7 @@ describe("authorization-state routes", () => {
   });
 
   it("answers the box's auth-state source (P05) in the shapes it reads", async () => {
+    atG2();
     const { call, env, close } = await setup();
     try {
       expect((await call(`/api/accounts/alice/auth-state`, { body: { hops: [V.fixtures.hops.g2] } }))!.status).toBe(200);

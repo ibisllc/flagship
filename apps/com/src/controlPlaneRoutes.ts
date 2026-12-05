@@ -337,7 +337,7 @@ import {
   handleRecoverySignup,
   handleEscrowChallenge,
   handleEscrowFetch,
-  recoveryRecipientsV4,
+  grantRecipientV4,
   handleCreateDemoAccount,
   handleCleanupDemoAccount,
   handleGetDemoUser,
@@ -402,6 +402,7 @@ import {
   buildAuthStateNotifier,
   handleGetAuthState,
   handleGetAuthStateHead,
+  handleGetRecoveryHistory,
   handleGetRecoveryPending,
   handlePostAuthState,
   handlePostUnlockWraps,
@@ -1194,7 +1195,7 @@ const ROUTE_RE = {
   // The authorization state (pq-suites.md §28, Q01 P04); `:id` is the accountId or the account's name.
   AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
-  AUTH_RECOVERY_CANCEL: /^\/api\/accounts\/([^/]+)\/recovery-cancel$/,
+  AUTH_RECOVERY_HISTORY: /^\/api\/accounts\/([^/]+)\/recovery-history$/,
   HEAD_RECEIPT: /^\/api\/accounts\/([^/]+)\/head-receipt$/,
   AUTH_RECOVERY_PENDING: /^\/api\/accounts\/([^/]+)\/recovery-pending$/,
   // Disk-unlock wraps (pq-suites.md §30.2, Q01 P17): a box deposits its set; a credential reads its own.
@@ -3099,7 +3100,7 @@ export async function tryControlPlane(
 
   // ---- Webapp cloud-shard recovery (WebAuthn PRF) ----
   // Account creation from the recovery surface (pq-suites.md §32.5, owner decision D1): genesis, the first browser
-  // credential's enrolment, its checkpoint and recovery record v4 in one call. Record v3 takes no new writes.
+  // credential's enrolment and recovery record v4 in one call. Record v3 takes no new writes.
   if (method === "POST" && path === "/api/recovery/signup") {
     return finishPlain(
       await handleRecoverySignup(
@@ -3125,7 +3126,8 @@ export async function tryControlPlane(
           records: new D1RecoveryRecordV4Storage(env.DB as D1Database),
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
           challenges: storage.webauthnRecovery,
-          ...(secret ? { challengeSecret: secret } : {}),
+          ...(secret ? { challengeSecret: secret, grantSecret: secret } : {}),
+          totp: { secretFor: (accountId) => recoveryTotpSecretFor(storage, env, accountId), ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}) },
         },
         m[1]!,
         m[2]!,
@@ -3412,7 +3414,7 @@ export async function tryControlPlane(
     return finish(await handleReadUnlockWrap(deps, id, await readJson(request)));
   }
   // The account's authorization state (pq-suites.md §28, §32): head public, chain behind the read token, writes
-  // verified hop by hop; checkpoints and recovery cancels go through the same holder.
+  // verified hop by hop; recovery cancels go through the same holder.
   // Head receipts and the transparency inbox (pq-suites.md §26.7): receipts are public (a version and a hash).
   if ((m = path.match(ROUTE_RE.HEAD_RECEIPT)) && method === "GET") {
     const deps = authStateDeps(storage, env);
@@ -3436,27 +3438,27 @@ export async function tryControlPlane(
   }
   if (
     (m = path.match(ROUTE_RE.AUTH_STATE)) ||
-    (m = path.match(ROUTE_RE.AUTH_RECOVERY_CANCEL)) ||
+    (m = path.match(ROUTE_RE.AUTH_RECOVERY_HISTORY)) ||
     (m = path.match(ROUTE_RE.AUTH_RECOVERY_PENDING))
   ) {
     const deps = authStateDeps(storage, env);
     const id = await resolveAccountId(deps.store, decodeURIComponent(m[1]!));
     if (!id) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
     // Every read here is behind the account's read token (a credential's, or one of its servers' STK token).
-    if (method === "GET" && !ROUTE_RE.AUTH_RECOVERY_CANCEL.test(path)) {
+    if (method === "GET") {
       const username = await deps.store.usernameFor(id);
       if (!username) return finish({ status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { "cache-control": "private, no-store" } });
       const gate = await gateAccountRead(storage, env, request, username);
       if (gate) return gate;
       if (ROUTE_RE.AUTH_STATE.test(path)) return finish(await handleGetAuthState(deps, id, new URL(request.url).searchParams.get("after")));
+      if (ROUTE_RE.AUTH_RECOVERY_HISTORY.test(path)) return finish(await handleGetRecoveryHistory(deps, id));
       return finish(await handleGetRecoveryPending(deps, id));
     }
-    if (ROUTE_RE.AUTH_STATE.test(path)) {
-      if (method === "POST") return finish(await handlePostAuthState(deps, id, await readJson(request)));
-    } else if (method === "POST" && !ROUTE_RE.AUTH_RECOVERY_PENDING.test(path)) {
-      const body = await readJson(request);
-      return finish(await handleRecoveryCancel(deps, id, body));
-    }
+    if (ROUTE_RE.AUTH_STATE.test(path) && method === "POST") return finish(await handlePostAuthState(deps, id, await readJson(request)));
+  }
+  // The factor-proved recovery cancel (pq-suites.md §32.6): an admin person's factors, from the recovery surface.
+  if (path === "/api/recovery/cancel" && method === "POST") {
+    return finish(await handleRecoveryCancel(authStateDeps(storage, env), await readJson(request)));
   }
   // Live sync's write lease (docs/app-sync-and-failover.md §10): the box's signed hello on the channel `crown`.
   if (path === "/api/app-sync/crown" && method === "POST") {
@@ -5617,6 +5619,12 @@ export function receiptKeyCerts(env: ControlPlaneEnv): unknown[] {
   return [...(committedReceiptKeys as { certs: unknown[] }).certs, ...extra];
 }
 
+/** The account's encrypted recovery-code secret while the code check is on (INTERIM until P25 makes it per person). */
+async function recoveryTotpSecretFor(storage: D1Storage, env: ControlPlaneEnv, accountId: string): Promise<string | undefined> {
+  const username = await new D1AuthStateStorage(env.DB as D1Database).usernameFor(accountId);
+  return username ? (await storage.recoveryTotp.get(username))?.secretEncrypted || undefined : undefined;
+}
+
 export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthStateServiceDeps {
   const store = new D1AuthStateStorage(env.DB as D1Database);
   const forwarder = buildOptionalPushForwarder(env);
@@ -5628,11 +5636,8 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
     escrow: { records: new D1RecoveryRecordV4Storage(env.DB as D1Database), passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX) },
     ...(env.HEAD_RECEIPT_KEY && /^[0-9a-f]{128}$/.test(env.HEAD_RECEIPT_KEY) ? { receiptSecret: hexToBytes(env.HEAD_RECEIPT_KEY) } : {}),
-    recoveryRecipients: (accountId) =>
-      recoveryRecipientsV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => {
-        const username = await store.usernameFor(id);
-        return !!username && !!(await storage.recoveryTotp.get(username))?.secretEncrypted;
-      }, accountId),
+    grantRecipient: (accountId, personId) =>
+      grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => !!(await recoveryTotpSecretFor(storage, env, id)), accountId, personId),
     ...(push
       ? {
           notify: async (accountId: string) => {

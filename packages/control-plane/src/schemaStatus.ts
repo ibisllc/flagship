@@ -237,6 +237,9 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0188",
   // Head receipts: the transparency inbox and the signed cancelled decision (pq-suites.md §26.7, Q01 P46).
   "0189",
+  // The authorization-state service R2: checkpoints and the retry column dropped, recovery history and single-use
+  // factor grants (pq-suites.md §28.7, §32.2, §32.3, Q01 P04R).
+  "0191",
 ];
 
 export interface SchemaStatusDeps {

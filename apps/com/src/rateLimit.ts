@@ -1000,7 +1000,7 @@ export function bindingSubject(endpoint: RateLimitEndpoint, pathname: string): s
 export function endpointFor(method: string, pathname: string): RateLimitEndpoint | null {
   const m = method.toUpperCase();
   if (m === "PUT" && /^\/api\/server\/[^/]+\/(?:pq-key-binding|boot-key)$/.test(pathname)) return "pq-binding-put";
-  if (m === "POST" && /^\/api\/accounts\/[^/]+\/(?:auth-state|recovery-cancel)$/.test(pathname)) return "auth-state-post";
+  if (m === "POST" && (/^\/api\/accounts\/[^/]+\/auth-state$/.test(pathname) || pathname === "/api/recovery/cancel")) return "auth-state-post";
   if (m === "POST" && pathname === "/api/transparency/equivocation") return "equivocation-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/assurance-policy$/.test(pathname)) return "assurance-policy-post";
   if (m === "POST" && /^\/api\/accounts\/[^/]+\/serving-leases$/.test(pathname)) return "serving-lease";

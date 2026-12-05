@@ -3,7 +3,8 @@
  * Rows hold what the control plane already verified: this layer checks nothing but its own write guards (one row per
  * version, a version only on top of the head, one accountId per name).
  */
-import type { D1Database } from "./d1.js";
+import type { D1Database, D1PreparedStatement } from "./d1.js";
+import type { InMemoryRecoveryRecordV4Storage } from "./recoveryRecordsV4.js";
 
 export interface AuthStateRow {
   accountId: string;
@@ -12,14 +13,6 @@ export interface AuthStateRow {
   transition: string;
   hopJson: string;
   acceptedAt: number;
-}
-
-export interface AuthCheckpointRow {
-  accountId: string;
-  credId: string;
-  version: number;
-  issuedAt: number;
-  checkpointJson: string;
 }
 
 export type RecoveryPendingRowState = "pending" | "cancelled" | "effective" | "void";
@@ -34,16 +27,52 @@ export interface RecoveryPendingRow {
   /** `hop.body.issuedAt + delay` (§32.3): a cancel must be signed before it. */
   cancelBy: number;
   effectAt: number;
-  /** A retry within 30 days of a cancel: 7-day delay, never cancellable, freezes the state (O-12). */
-  retry: boolean;
   state: RecoveryPendingRowState;
   /** The honoured §32.6 cancel (factor-proved, not a command), kept so boxes can verify and replay it. */
   cancelJson: string | null;
-  /** That command's `issuedAt` (the retry rule reads it). */
+  /** That cancel's `issuedAt`. */
   cancelledAt: number | null;
   updatedAt: number;
   /** The receipt-key-signed `cancelled` decision (§32.3, P46); absent before a cancel or without a receipt key. */
   decisionJson?: string | null;
+}
+
+/** One entry of `.com`'s append-only recovery history (§32.3 R2): a proposal, a cancel or a decision, as kept. */
+export interface RecoveryHistoryRow {
+  accountId: string;
+  proposalHash: string;
+  kind: "proposal" | "cancel" | "decision";
+  entryJson: string;
+  at: number;
+}
+
+/** A spent rp3 factor grant (§32.2 R2): single use, bound to the action it proved. */
+export interface FactorGrantUse {
+  grantId: string;
+  accountId: string;
+  personId: string;
+  /** The proposalHash (start, cancel) or the retire hop's stateHash (standalone retire) it proved. */
+  boundTo: string;
+  usedAt: number;
+  expiresAt: number;
+}
+
+/**
+ * One authorization-state transaction (§28.11, §32.1, §32.3 R2): everything in it commits together or not at all.
+ * It commits only while its preconditions hold: the head is `state.row.version − 1` with hash `state.prevHash`, the
+ * pending recovery is `pending.expect` (null: none pending), the grant was never spent and each record v4 to activate
+ * is held.
+ */
+export interface AuthCommit {
+  accountId: string;
+  /** A new head with the records it introduces (`prevHash` null for a genesis). */
+  state?: { row: AuthStateRow; prevHash: string | null; records: ReadonlyArray<{ recordHash: string; recordJson: string }> };
+  /** The recovery record after this transaction. */
+  pending?: { expect: string | null; row: RecoveryPendingRow };
+  history?: ReadonlyArray<RecoveryHistoryRow>;
+  grant?: FactorGrantUse;
+  /** Recovery records v4: the persons whose rows go (retired factors), the rows that become active. */
+  escrow?: { retire: readonly string[]; activate: ReadonlyArray<{ personId: string; escrowDigest: string }>; at: number };
 }
 
 export interface UnlockWrapRow {
@@ -67,7 +96,7 @@ export interface AuthStateStorage {
   head(accountId: string): Promise<AuthStateRow | undefined>;
   /** The head of the account `username` is bound to, in one read (the read-token check on every gated request). */
   headForName(username: string): Promise<AuthStateRow | undefined>;
-  /** Drops the account's binding, chain, records, checkpoints, pending recovery and unlock wraps (account deletion). */
+  /** Drops the account's binding, chain, records, pending recovery, history, spent grants and unlock wraps (account deletion). */
   deleteAccount(accountId: string): Promise<void>;
   /** Hops with `version > after`, ascending. */
   hopsAfter(accountId: string, after: number): Promise<AuthStateRow[]>;
@@ -77,12 +106,16 @@ export interface AuthStateStorage {
    * (a concurrent writer won, or the version is already held).
    */
   appendState(row: AuthStateRow, records: ReadonlyArray<{ recordHash: string; recordJson: string }>): Promise<boolean>;
+  /** Runs one transaction; false (and nothing written) when a precondition failed. */
+  commit(c: AuthCommit): Promise<boolean>;
   records(accountId: string): Promise<Map<string, string>>;
 
-  /** Keeps the newer of the stored and the offered checkpoint of that credential. */
-  putCheckpoint(row: AuthCheckpointRow): Promise<void>;
-  /** Newest first by issuedAt. */
-  checkpoints(accountId: string): Promise<AuthCheckpointRow[]>;
+  /** The account's recovery history, oldest first. */
+  recoveryHistory(accountId: string): Promise<RecoveryHistoryRow[]>;
+  /** Whether a factor grant was spent. */
+  grantUsed(grantId: string): Promise<boolean>;
+  /** Forgets spent grants that expired before `now` (they are refused by expiry first). */
+  sweepGrants(now: number): Promise<number>;
 
   recoveryPending(accountId: string): Promise<RecoveryPendingRow | undefined>;
   putRecoveryPending(row: RecoveryPendingRow): Promise<void>;
@@ -99,11 +132,14 @@ export interface AuthStateStorage {
 }
 
 export class InMemoryAuthStateStorage implements AuthStateStorage {
+  /** `escrow`: the recovery-record store a commit retires and activates rows in (the D1 store shares the database). */
+  constructor(private readonly escrow?: InMemoryRecoveryRecordV4Storage) {}
+  private readonly history: RecoveryHistoryRow[] = [];
+  private readonly grants = new Map<string, FactorGrantUse>();
   private readonly ids = new Map<string, string>();
   private readonly names = new Map<string, string>();
   private readonly states = new Map<string, AuthStateRow[]>();
   private readonly recs = new Map<string, Map<string, string>>();
-  private readonly cps = new Map<string, Map<string, AuthCheckpointRow>>();
   private readonly pending = new Map<string, RecoveryPendingRow>();
   private readonly wraps = new Map<string, UnlockWrapRow>();
 
@@ -137,8 +173,9 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
     this.ids.delete(accountId);
     this.states.delete(accountId);
     this.recs.delete(accountId);
-    this.cps.delete(accountId);
     this.pending.delete(accountId);
+    for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.accountId === accountId) this.history.splice(i, 1);
+    for (const [k, g] of this.grants) if (g.accountId === accountId) this.grants.delete(k);
     for (const [k, w] of this.wraps) if (w.accountId === accountId) this.wraps.delete(k);
   }
   async head(accountId: string): Promise<AuthStateRow | undefined> {
@@ -164,17 +201,48 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
     this.recs.set(row.accountId, m);
     return true;
   }
+  async commit(c: AuthCommit): Promise<boolean> {
+    if (c.state) {
+      const head = await this.head(c.accountId);
+      if ((head?.version ?? 0) !== c.state.row.version - 1 || (head?.stateHash ?? null) !== c.state.prevHash) return false;
+    }
+    if (c.pending) {
+      const cur = this.pending.get(c.accountId);
+      if ((cur?.state === "pending" ? cur.proposalHash : null) !== c.pending.expect) return false;
+    }
+    if (c.grant && this.grants.has(c.grant.grantId)) return false;
+    if (c.escrow && !this.escrow) throw new Error("InMemoryAuthStateStorage: a commit with escrow writes needs the record store it shares");
+    if (c.escrow && this.escrow) {
+      for (const a of c.escrow.activate) if (!(await this.escrow.get(c.accountId, a.personId, a.escrowDigest))) return false;
+    }
+    if (c.state && !(await this.appendState(c.state.row, c.state.records))) return false;
+    if (c.pending) this.pending.set(c.accountId, { ...c.pending.row });
+    for (const h of c.history ?? []) this.history.push({ ...h });
+    if (c.grant) this.grants.set(c.grant.grantId, { ...c.grant });
+    if (c.escrow && this.escrow) {
+      for (const p of c.escrow.retire) await this.escrow.deletePerson(c.accountId, p);
+      for (const a of c.escrow.activate) await this.escrow.activate(c.accountId, a.personId, a.escrowDigest, c.escrow.at);
+    }
+    return true;
+  }
   async records(accountId: string): Promise<Map<string, string>> {
     return new Map(this.recs.get(accountId) ?? []);
   }
-  async putCheckpoint(row: AuthCheckpointRow): Promise<void> {
-    const m = this.cps.get(row.accountId) ?? new Map<string, AuthCheckpointRow>();
-    const cur = m.get(row.credId);
-    if (!cur || cur.issuedAt < row.issuedAt) m.set(row.credId, { ...row });
-    this.cps.set(row.accountId, m);
+  async recoveryHistory(accountId: string): Promise<RecoveryHistoryRow[]> {
+    return this.history.filter((h) => h.accountId === accountId).map((h) => ({ ...h }));
   }
-  async checkpoints(accountId: string): Promise<AuthCheckpointRow[]> {
-    return [...(this.cps.get(accountId)?.values() ?? [])].sort((a, b) => b.issuedAt - a.issuedAt).map((r) => ({ ...r }));
+  async grantUsed(grantId: string): Promise<boolean> {
+    return this.grants.has(grantId);
+  }
+  async sweepGrants(now: number): Promise<number> {
+    let n = 0;
+    for (const [k, g] of this.grants) {
+      if (g.expiresAt < now) {
+        this.grants.delete(k);
+        n++;
+      }
+    }
+    return n;
   }
   async recoveryPending(accountId: string): Promise<RecoveryPendingRow | undefined> {
     const r = this.pending.get(accountId);
@@ -247,7 +315,6 @@ interface PendingDbRow {
   first_seen_at: number;
   cancel_by: number;
   effect_at: number;
-  retry: number;
   state: RecoveryPendingRowState;
   cancel_json: string | null;
   decision_json: string | null;
@@ -263,7 +330,6 @@ const pendingRow = (r: PendingDbRow): RecoveryPendingRow => ({
   firstSeenAt: r.first_seen_at,
   cancelBy: r.cancel_by,
   effectAt: r.effect_at,
-  retry: r.retry === 1,
   state: r.state,
   cancelJson: r.cancel_json,
   decisionJson: r.decision_json,
@@ -283,7 +349,7 @@ interface WrapDbRow {
 
 const STATE_COLS = "account_id, version, state_hash, transition, hop_json, accepted_at";
 const PENDING_COLS =
-  "account_id, proposal_hash, base_version, base_hash, hop_json, first_seen_at, cancel_by, effect_at, retry, state, cancel_json, cancelled_at, updated_at, decision_json";
+  "account_id, proposal_hash, base_version, base_hash, hop_json, first_seen_at, cancel_by, effect_at, state, cancel_json, cancelled_at, updated_at, decision_json";
 
 export class D1AuthStateStorage implements AuthStateStorage {
   constructor(private readonly db: D1Database) {}
@@ -323,7 +389,7 @@ export class D1AuthStateStorage implements AuthStateStorage {
   }
   async deleteAccount(accountId: string): Promise<void> {
     await this.db.batch(
-      ["auth_state", "auth_records", "auth_checkpoints", "recovery_pending", "unlock_wraps", "account_ids"].map((t) =>
+      ["auth_state", "auth_records", "recovery_pending", "recovery_history", "recovery_grants_used", "unlock_wraps", "account_ids"].map((t) =>
         this.db.prepare(`DELETE FROM ${t} WHERE account_id = ?1`).bind(accountId),
       ),
     );
@@ -379,49 +445,124 @@ export class D1AuthStateStorage implements AuthStateStorage {
       .all<{ record_hash: string; record_json: string }>();
     return new Map((r.results ?? []).map((x) => [x.record_hash, x.record_json]));
   }
-  async putCheckpoint(row: AuthCheckpointRow): Promise<void> {
-    await this.db
-      .prepare(
-        `INSERT INTO auth_checkpoints (account_id, cred_id, version, issued_at, checkpoint_json) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (account_id, cred_id) DO UPDATE SET version = excluded.version, issued_at = excluded.issued_at,
-           checkpoint_json = excluded.checkpoint_json
-         WHERE excluded.issued_at > auth_checkpoints.issued_at`,
-      )
-      .bind(row.accountId, row.credId, row.version, row.issuedAt, row.checkpointJson)
-      .run();
-  }
-  async checkpoints(accountId: string): Promise<AuthCheckpointRow[]> {
-    const r = await this.db
-      .prepare("SELECT account_id, cred_id, version, issued_at, checkpoint_json FROM auth_checkpoints WHERE account_id = ?1 ORDER BY issued_at DESC")
-      .bind(accountId)
-      .all<{ account_id: string; cred_id: string; version: number; issued_at: number; checkpoint_json: string }>();
-    return (r.results ?? []).map((x) => ({
-      accountId: x.account_id,
-      credId: x.cred_id,
-      version: x.version,
-      issuedAt: x.issued_at,
-      checkpointJson: x.checkpoint_json,
-    }));
-  }
   async recoveryPending(accountId: string): Promise<RecoveryPendingRow | undefined> {
     const r = await this.db.prepare(`SELECT ${PENDING_COLS} FROM recovery_pending WHERE account_id = ?1`).bind(accountId).first<PendingDbRow>();
     return r ? pendingRow(r) : undefined;
   }
   async putRecoveryPending(row: RecoveryPendingRow): Promise<void> {
-    await this.db
+    await this.pendingUpsert(row).run();
+  }
+  private pendingUpsert(row: RecoveryPendingRow): D1PreparedStatement {
+    return this.db
       .prepare(
-        `INSERT INTO recovery_pending (${PENDING_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+        `INSERT INTO recovery_pending (${PENDING_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT (account_id) DO UPDATE SET proposal_hash = excluded.proposal_hash, base_version = excluded.base_version,
            base_hash = excluded.base_hash, hop_json = excluded.hop_json, first_seen_at = excluded.first_seen_at,
-           cancel_by = excluded.cancel_by, effect_at = excluded.effect_at, retry = excluded.retry, state = excluded.state,
+           cancel_by = excluded.cancel_by, effect_at = excluded.effect_at, state = excluded.state,
            cancel_json = excluded.cancel_json, cancelled_at = excluded.cancelled_at, updated_at = excluded.updated_at,
            decision_json = excluded.decision_json`,
       )
       .bind(
         row.accountId, row.proposalHash, row.baseVersion, row.baseHash, row.hopJson, row.firstSeenAt, row.cancelBy, row.effectAt,
-        row.retry ? 1 : 0, row.state, row.cancelJson, row.cancelledAt, row.updatedAt, row.decisionJson ?? null,
-      )
-      .run();
+        row.state, row.cancelJson, row.cancelledAt, row.updatedAt, row.decisionJson ?? null,
+      );
+  }
+  async commit(c: AuthCommit): Promise<boolean> {
+    const db = this.db;
+    // The preconditions, as one guard row whose insert fails (NOT NULL) unless all hold; the batch then rolls back.
+    const conds: string[] = [];
+    const args: unknown[] = [c.accountId];
+    const arg = (v: unknown): string => {
+      args.push(v);
+      return `?${args.length}`;
+    };
+    if (c.state) {
+      conds.push(`COALESCE((SELECT MAX(version) FROM auth_state WHERE account_id = ?1), 0) = ${arg(c.state.row.version - 1)}`);
+      conds.push(`(SELECT state_hash FROM auth_state WHERE account_id = ?1 ORDER BY version DESC LIMIT 1) IS ${arg(c.state.prevHash)}`);
+    }
+    if (c.pending) {
+      conds.push(
+        c.pending.expect === null
+          ? "NOT EXISTS (SELECT 1 FROM recovery_pending WHERE account_id = ?1 AND state = 'pending')"
+          : `EXISTS (SELECT 1 FROM recovery_pending WHERE account_id = ?1 AND state = 'pending' AND proposal_hash = ${arg(c.pending.expect)})`,
+      );
+    }
+    for (const a of c.escrow?.activate ?? []) {
+      conds.push(`EXISTS (SELECT 1 FROM recovery_escrow_v4 WHERE account_id = ?1 AND person_id = ${arg(a.personId)} AND escrow_digest = ${arg(a.escrowDigest)})`);
+    }
+    const stmts: D1PreparedStatement[] = [];
+    if (conds.length) {
+      stmts.push(db.prepare(`INSERT INTO auth_commit_guard (ok) SELECT CASE WHEN ${conds.join(" AND ")} THEN 1 ELSE NULL END`).bind(...args));
+      stmts.push(db.prepare("DELETE FROM auth_commit_guard"));
+    }
+    if (c.state) {
+      const row = c.state.row;
+      for (const r of c.state.records) {
+        stmts.push(
+          db
+            .prepare("INSERT INTO auth_records (account_id, record_hash, record_json) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING")
+            .bind(row.accountId, r.recordHash, r.recordJson),
+        );
+      }
+      stmts.push(
+        db
+          .prepare(`INSERT INTO auth_state (${STATE_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
+          .bind(row.accountId, row.version, row.stateHash, row.transition, row.hopJson, row.acceptedAt),
+      );
+    }
+    if (c.pending) stmts.push(this.pendingUpsert(c.pending.row));
+    for (const h of c.history ?? []) {
+      stmts.push(
+        db
+          .prepare("INSERT INTO recovery_history (account_id, proposal_hash, kind, entry_json, at) VALUES (?1, ?2, ?3, ?4, ?5)")
+          .bind(h.accountId, h.proposalHash, h.kind, h.entryJson, h.at),
+      );
+    }
+    if (c.grant) {
+      const g = c.grant;
+      // A grant spent before: the primary key refuses it, and the batch with it.
+      stmts.push(
+        db
+          .prepare("INSERT INTO recovery_grants_used (grant_id, account_id, person_id, bound_to, used_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+          .bind(g.grantId, g.accountId, g.personId, g.boundTo, g.usedAt, g.expiresAt),
+      );
+    }
+    if (c.escrow) {
+      for (const p of c.escrow.retire) {
+        stmts.push(db.prepare("DELETE FROM recovery_escrow_v4 WHERE account_id = ?1 AND person_id = ?2").bind(c.accountId, p));
+      }
+      for (const a of c.escrow.activate) {
+        stmts.push(
+          db
+            .prepare("DELETE FROM recovery_escrow_v4 WHERE account_id = ?1 AND person_id = ?2 AND escrow_digest != ?3")
+            .bind(c.accountId, a.personId, a.escrowDigest),
+          db
+            .prepare("UPDATE recovery_escrow_v4 SET state = 'active', updated_at = ?4 WHERE account_id = ?1 AND person_id = ?2 AND escrow_digest = ?3")
+            .bind(c.accountId, a.personId, a.escrowDigest, c.escrow.at),
+        );
+      }
+    }
+    if (stmts.length === 0) return true;
+    try {
+      await db.batch(stmts);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async recoveryHistory(accountId: string): Promise<RecoveryHistoryRow[]> {
+    const r = await this.db
+      .prepare("SELECT account_id, proposal_hash, kind, entry_json, at FROM recovery_history WHERE account_id = ?1 ORDER BY seq ASC")
+      .bind(accountId)
+      .all<{ account_id: string; proposal_hash: string; kind: RecoveryHistoryRow["kind"]; entry_json: string; at: number }>();
+    return (r.results ?? []).map((x) => ({ accountId: x.account_id, proposalHash: x.proposal_hash, kind: x.kind, entryJson: x.entry_json, at: x.at }));
+  }
+  async grantUsed(grantId: string): Promise<boolean> {
+    return !!(await this.db.prepare("SELECT 1 AS x FROM recovery_grants_used WHERE grant_id = ?1").bind(grantId).first<{ x: number }>());
+  }
+  async sweepGrants(now: number): Promise<number> {
+    const r = await this.db.prepare("DELETE FROM recovery_grants_used WHERE expires_at < ?1").bind(now).run();
+    return r.meta?.changes ?? 0;
   }
   async dueRecoveries(now: number, limit: number): Promise<RecoveryPendingRow[]> {
     const r = await this.db

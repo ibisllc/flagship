@@ -170,17 +170,16 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
 }
 
 /**
- * For `.com`'s rp3 (§32.2): every admin person's recovery passkey and whether its download needs the code. INTERIM until
- * P25: the code flag is the account's (R2 makes TOTP per person).
+ * For `.com`'s rp3 (§32.2 R2): person P's active recovery passkey and whether P's download needs the code; undefined
+ * when P has no active record (factors retired, passkey deleted). INTERIM until P25: the code flag is the account's
+ * (R2 makes TOTP per person).
  */
-export async function recoveryRecipientsV4(
+export async function grantRecipientV4(
   records: RecoveryRecordV4Storage,
   totpRequired: (accountId: string) => Promise<boolean>,
   accountId: string,
-): Promise<Array<{ recipientKeyId: string; totpRequired: boolean }>> {
-  const rows = await records.activeFor(accountId);
-  if (rows.length === 0) return [];
-  const totp = await totpRequired(accountId);
-  return rows.map((row) => ({ recipientKeyId: row.recipientKeyId, totpRequired: totp }));
+  personId: string,
+): Promise<{ recipientKeyId: string; totpRequired: boolean } | undefined> {
+  const row = await records.active(accountId, personId);
+  return row ? { recipientKeyId: row.recipientKeyId, totpRequired: await totpRequired(accountId) } : undefined;
 }
-
