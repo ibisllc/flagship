@@ -138,7 +138,8 @@ async function mintForCredential(
   const entry = state!.head.body.credentials.find((c) => c.id === signer)!;
   const iat = (r.outcome as { iat: number }).iat;
   const claims: AccountReadTokenClaims = { u, sub: `c:${signer}`, k: entry.recordHash, iat, exp: iat + CREDENTIAL_TOKEN_TTL_MS };
-  return ok({ token: await encode(claims, secret), expiresAt: claims.exp }, { ...READ_HEADERS });
+  // The account's current name, for a credential that was enrolled by accountId (a browser that joined over QR pipe v3).
+  return ok({ token: await encode(claims, secret), expiresAt: claims.exp, username: u }, { ...READ_HEADERS });
 }
 
 async function authorizeSigner(

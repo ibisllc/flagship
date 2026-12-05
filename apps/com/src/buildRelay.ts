@@ -42,6 +42,14 @@
  * pattern client-side. See:
  *   memory/project_qr_relay_protocol_v2.md
  *
+ * v3 (QR pipe v3, docs/architecture-v2/pq-suites.md §34; `?v=3` on both upgrades): a two-way dumb pipe for one
+ * session. The displayer connects first as `role=browser` (`{ kind: "accepted" }`), the scanner as `role=phone`
+ * (`{ kind: "accepted" }` to it, `{ kind: "peer-joined" }` to the displayer). Every later text frame that is a JSON
+ * object with a string `t` (the v3 `reveal`/`encap`/`box`/`abort` frames, at most 512 KiB) is forwarded untouched to
+ * the other side. One attempt per session (§34.3 R2): an `abort`, either side leaving or 10 minutes end it for both
+ * (`{ kind: "peer-left" }` / `{ kind: "expired" }`), and the sid is never reused. A v2 upgrade to a v3 session (or
+ * the reverse) is refused.
+ *
  * Runtime shape (free-tier-friendly):
  *   - WebSockets are accepted via `state.acceptWebSocket(ws, [role])`,
  *     not `ws.accept()`. This opts into the Hibernation API: the DO
@@ -57,6 +65,8 @@
  */
 
 const SESSION_TTL_MS = 5 * 60 * 1000;
+const V3_TTL_MS = 10 * 60 * 1000;
+const V3_FRAME_MAX = 512 * 1024;
 const MAX_CIPHERTEXT_BYTES = 64 * 1024;
 const B64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
 
@@ -83,6 +93,8 @@ interface SessionMeta {
    *  is reset; the SAS check on the client side is the authoritative
    *  protection against replay. */
   consumed: boolean;
+  /** "v3" once a `?v=3` peer opened the session (persisted: a woken DO keeps refusing v2 on it). */
+  mode: "v2" | "v3" | null;
 }
 
 /**
@@ -178,6 +190,7 @@ export class BuildRelaySession implements DurableObject {
       sessionId: state.id.toString(),
       createdAt: 0,
       consumed: false,
+      mode: null,
     };
     this.loaded = this.loadOrInit();
   }
@@ -194,6 +207,8 @@ export class BuildRelaySession implements DurableObject {
     const stored = await this.state.storage.get<number>("createdAt");
     if (typeof stored === "number") {
       this.session.createdAt = stored;
+      const mode = await this.state.storage.get<string>("mode");
+      if (mode === "v2" || mode === "v3") this.session.mode = mode;
       return;
     }
     const now = Date.now();
@@ -206,7 +221,7 @@ export class BuildRelaySession implements DurableObject {
     await this.loaded;
     const url = new URL(request.url);
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      return this.handleUpgrade(url);
+      return await this.handleUpgrade(url);
     }
     return new Response(JSON.stringify({ error: "websocket only" }), {
       status: 400,
@@ -243,6 +258,10 @@ export class BuildRelaySession implements DurableObject {
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     await this.loaded;
     const att = readAttachment(ws);
+    if (this.session.mode === "v3") {
+      this.onV3Message(ws, att, message);
+      return;
+    }
     if (att?.role === ROLE_PHONE) {
       await this.onPhoneMessage(ws, message);
       return;
@@ -261,6 +280,10 @@ export class BuildRelaySession implements DurableObject {
   ): Promise<void> {
     await this.loaded;
     const att = readAttachment(ws);
+    if (this.session.mode === "v3") {
+      this.endV3(att?.role === ROLE_BROWSER ? this.getPhoneSocket() : this.getBrowserSocket(), "peer-left");
+      return;
+    }
     if (att?.role === ROLE_BROWSER) this.detachBrowser();
     else if (att?.role === ROLE_PHONE) this.detachPhone();
   }
@@ -273,7 +296,7 @@ export class BuildRelaySession implements DurableObject {
   // Internals.
   // ─────────────────────────────────────────────────────────────────
 
-  private handleUpgrade(url: URL): Response {
+  private async handleUpgrade(url: URL): Promise<Response> {
     const role = url.searchParams.get("role");
     if (role !== ROLE_BROWSER && role !== ROLE_PHONE) {
       return new Response(
@@ -287,10 +310,83 @@ export class BuildRelaySession implements DurableObject {
         { status: 410, headers: { "content-type": "application/json" } },
       );
     }
+    const want = url.searchParams.get("v") === "3" ? "v3" : "v2";
+    if (this.session.mode && this.session.mode !== want) {
+      return new Response(
+        JSON.stringify({ error: "session version mismatch" }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (!this.session.mode) {
+      this.session.mode = want;
+      await this.state.storage.put("mode", want);
+      if (want === "v3") await this.state.storage.setAlarm(this.session.createdAt + V3_TTL_MS);
+    }
     const { client, server } = createWebSocketPair();
-    if (role === ROLE_BROWSER) this.attachBrowser(server);
+    if (want === "v3") {
+      if (role === ROLE_BROWSER) this.attachBrowserV3(server);
+      else this.attachPhoneV3(server);
+    } else if (role === ROLE_BROWSER) this.attachBrowser(server);
     else this.attachPhone(server);
     return makeUpgradeResponse(client);
+  }
+
+  // ── v3: one two-way session (pq-suites.md §34.3) ─────────────────────
+
+  private refuseV3(ws: WebSocket, role: string, payload: unknown): void {
+    this.state.acceptWebSocket(ws, [role]);
+    writeAttachment(ws, { role: role as SocketAttachment["role"] });
+    this.send(ws, payload);
+    queueMicrotask(() => this.closeQuiet(ws));
+  }
+
+  private attachBrowserV3(ws: WebSocket): void {
+    if (this.session.consumed || this.getBrowserSocket()) return this.refuseV3(ws, ROLE_BROWSER, { kind: "rebind" });
+    this.state.acceptWebSocket(ws, [ROLE_BROWSER]);
+    writeAttachment(ws, { role: ROLE_BROWSER });
+    this.send(ws, { kind: "accepted" });
+  }
+
+  private attachPhoneV3(ws: WebSocket): void {
+    if (this.session.consumed) return this.refuseV3(ws, ROLE_PHONE, { kind: "error", reason: "session already consumed" });
+    if (this.getPhoneSocket()) return this.refuseV3(ws, ROLE_PHONE, { kind: "error", reason: "phone slot taken" });
+    const browser = this.getBrowserSocket();
+    if (!browser) return this.refuseV3(ws, ROLE_PHONE, { kind: "peer-missing" });
+    this.state.acceptWebSocket(ws, [ROLE_PHONE]);
+    writeAttachment(ws, { role: ROLE_PHONE });
+    this.send(ws, { kind: "accepted" });
+    this.send(browser, { kind: "peer-joined" });
+  }
+
+  private onV3Message(ws: WebSocket, att: SocketAttachment | undefined, data: string | ArrayBuffer): void {
+    if (this.session.consumed) return;
+    const peer = att?.role === ROLE_BROWSER ? this.getPhoneSocket() : att?.role === ROLE_PHONE ? this.getBrowserSocket() : undefined;
+    if (typeof data !== "string" || data.length > V3_FRAME_MAX) return this.endV3(peer, "error", ws);
+    let t: unknown;
+    try {
+      const o = JSON.parse(data) as unknown;
+      t = o && typeof o === "object" && !Array.isArray(o) ? (o as { t?: unknown }).t : undefined;
+    } catch {
+      t = undefined;
+    }
+    if (typeof t !== "string") return this.endV3(peer, "error", ws);
+    if (!peer) return this.endV3(undefined, "peer-left", ws);
+    // Forward the frame untouched: public key-agreement data or AES-GCM ciphertext only.
+    try {
+      peer.send(data);
+    } catch {
+      return this.endV3(undefined, "peer-left", ws);
+    }
+    if (t === "abort") this.endV3(undefined, "abort");
+  }
+
+  /** Ends a v3 session for both sides: `to` (and `also`) get the reason, then both sockets close. */
+  private endV3(to: WebSocket | undefined, kind: "peer-left" | "error" | "abort", also?: WebSocket): void {
+    if (this.session.consumed) return;
+    this.session.consumed = true;
+    if (to && kind !== "abort") this.send(to, kind === "error" ? { kind: "error", reason: "bad frame" } : { kind: "peer-left" });
+    if (also) this.send(also, kind === "error" ? { kind: "error", reason: "bad frame" } : { kind: "peer-left" });
+    queueMicrotask(() => this.tearDown(`v3:${kind}`));
   }
 
   private attachBrowser(ws: WebSocket): void {
@@ -485,7 +581,7 @@ export class BuildRelaySession implements DurableObject {
 
   private isExpired(): boolean {
     if (this.session.createdAt === 0) return false; // not yet loaded
-    return Date.now() - this.session.createdAt >= SESSION_TTL_MS;
+    return Date.now() - this.session.createdAt >= (this.session.mode === "v3" ? V3_TTL_MS : SESSION_TTL_MS);
   }
 
   /**
@@ -508,6 +604,8 @@ function isB64Url(s: unknown): s is string {
 
 export const _internal = {
   SESSION_TTL_MS,
+  V3_TTL_MS,
+  V3_FRAME_MAX,
   MAX_CIPHERTEXT_BYTES,
   ROLE_BROWSER,
   ROLE_PHONE,

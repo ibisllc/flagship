@@ -622,3 +622,66 @@ describe("QR relay v2 — eager empty-session teardown (P1.3)", () => {
     expect(deleteSpy).not.toHaveBeenCalled();
   });
 });
+
+async function upgradeV3(obj: BuildRelaySession, role: "browser" | "phone"): Promise<FakeSocket> {
+  const req = new Request(`https://do.internal/test?role=${role}&v=3`, { method: "GET", headers: { upgrade: "websocket" } });
+  const resp = (await obj.fetch(req)) as Response & { webSocket?: FakeSocket };
+  if (resp.status !== 101) throw new Error(`upgrade failed: ${resp.status}`);
+  return (resp as any).webSocket as FakeSocket;
+}
+
+describe("QR relay v3 — two-way pipe (pq-suites.md §34)", () => {
+  it("tells the displayer when the scanner joins and forwards frames both ways untouched", async () => {
+    const { obj, state } = makeBound();
+    const d = await upgradeV3(obj, "browser");
+    await d.waitFor((m) => m.kind === "accepted");
+    expect(state.storage._state.alarm).toBe((state.storage._state.kv.get("createdAt") as number) + 10 * 60_000);
+    const s = await upgradeV3(obj, "phone");
+    await s.waitFor((m) => m.kind === "accepted");
+    await d.waitFor((m) => m.kind === "peer-joined");
+    d.push(JSON.stringify({ t: "reveal", ek: "AAAA" }));
+    expect((await s.waitFor((m) => m.t === "reveal")).ek).toBe("AAAA");
+    s.push(JSON.stringify({ t: "encap", ct: "BBBB" }));
+    expect((await d.waitFor((m) => m.t === "encap")).ct).toBe("BBBB");
+    s.push(JSON.stringify({ t: "box", c: "CCCC" }));
+    expect((await d.waitFor((m) => m.t === "box")).c).toBe("CCCC");
+  });
+
+  it("refuses a scanner before the displayer, a second scanner and a v2 peer on a v3 session", async () => {
+    const early = makeBound("early-session-aaaaaaaaaaaaaaaa");
+    const s0 = await upgradeV3(early.obj, "phone");
+    await s0.waitFor((m) => m.kind === "peer-missing");
+    const { obj } = makeBound();
+    const d = await upgradeV3(obj, "browser");
+    await d.waitFor((m) => m.kind === "accepted");
+    await upgradeV3(obj, "phone");
+    const s2 = await upgradeV3(obj, "phone");
+    await s2.waitFor((m) => m.kind === "error" && m.reason === "phone slot taken");
+    const v2 = await obj.fetch(new Request("https://do.internal/test?role=phone", { headers: { upgrade: "websocket" } }));
+    expect(v2.status).toBe(409);
+  });
+
+  it("an abort, a bad frame or a peer leaving ends the session for both, once", async () => {
+    for (const end of ["abort", "bad", "leave"] as const) {
+      const { obj } = makeBound(`end-${end}-aaaaaaaaaaaaaaaaaaaa`);
+      const d = await upgradeV3(obj, "browser");
+      await d.waitFor((m) => m.kind === "accepted");
+      const s = await upgradeV3(obj, "phone");
+      await d.waitFor((m) => m.kind === "peer-joined");
+      if (end === "abort") {
+        s.push(JSON.stringify({ t: "abort" }));
+        await d.waitFor((m) => m.t === "abort");
+      } else if (end === "bad") {
+        s.push(JSON.stringify({ kind: "deliver" }));
+        await d.waitFor((m) => m.kind === "error" && m.reason === "bad frame");
+      } else {
+        s.close();
+        await d.waitFor((m) => m.kind === "peer-left");
+      }
+      await new Promise((r) => setTimeout(r, 10));
+      expect(d.closed).toBe(true);
+      const again = await upgradeV3(obj, "browser");
+      await again.waitFor((m) => m.kind === "rebind");
+    }
+  });
+});
