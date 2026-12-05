@@ -237,33 +237,24 @@ describe("/webapp PWA static surface", () => {
     expect(r.body).toContain("auto-unlock-enable");
   });
 
-  it("/webapp/lib/recovery.js exposes the WebAuthn-PRF recovery surface", async () => {
+  it("/webapp/lib/recovery.js only reads recovery status: no key goes to or comes from the recovery window (Q01 P14)", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/lib/recovery.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("export async function setupCloudRecovery");
-    expect(r.body).toContain("export async function recoverFromCloud");
-    expect(r.body).toContain("export async function deleteCloudRecovery");
     expect(r.body).toContain("export async function hasCloudRecovery");
-    // Canonical bytes pinned to the protocol-side tag.
-    expect(r.body).toContain("buildRecoveryEnvelope");
-    // After Task #73 the webapp delegates every WebAuthn call to the
-    // dedicated sub-origin via window.open + postMessage. The lib file
-    // no longer materialises a PRF wrap of its own — see the dedicated
-    // recoverySubOrigin.test.ts for the sub-origin's surface.
-    expect(r.body).toContain("https://recovery.flagshipserver.com");
-    expect(r.body).toContain("runSubOriginFlow");
+    expect(r.body).toContain("export async function recoveryPasskeyStatus");
+    for (const gone of ["setupCloudRecovery", "recoverFromCloud", "enrollNewRecoveryPasskey", "buildRecoveryEnvelope", "runSubOriginFlow", "umk"]) {
+      expect(r.body).not.toContain(gone);
+    }
   });
 
-  it("/webapp/views/recovery.js wires the cloud-recovery setup + remove buttons", async () => {
+  it("/webapp/views/recovery.js holds no key flow: it shows the status and explains it", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/views/recovery.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("setupCloudRecovery");
-    expect(r.body).toContain("deleteCloudRecovery");
-    expect(r.body).toContain("recoveryPasskeyStatus");
-    expect(r.body).toContain("recovery-cloud-setup");
-    expect(r.body).toContain("recovery-cloud-update");
+    expect(r.body).not.toContain("setupCloudRecovery");
+    expect(r.body).not.toContain("deleteCloudRecovery");
+    expect(r.body).toContain("recovery-cloud-pill");
   });
 
   it("/webapp/views/bootstrap.js is username-first and offers the access pathways", async () => {
@@ -282,8 +273,7 @@ describe("/webapp PWA static surface", () => {
     expect(r.body).toContain("resolveAccount");
     expect(r.body).toContain("accessOptions");
     // Taken-name access pathways still route to the real flows.
-    expect(r.body).toContain("recoverFromCloud"); // recover
-    expect(r.body).toContain("bootstrapFromExistingSeed");
+    expect(r.body).toContain("enrolWithRecoverySurface"); // back in from this browser's recovery window
     expect(r.body).toContain("enterKeyfileSignIn"); // keyfile import, on its own signed-out page
     expect(r.body).toContain("enterJoin"); // scan a pairing code
   });
@@ -398,7 +388,7 @@ describe("/webapp PWA static surface", () => {
     // v56 picks each new app's server, lists a server's apps and copies apps between servers.
     // v57 titles a server's page with its name.
     // v58 shows one status pill per app across its servers, and each server's state on the app page.
-    expect(r.body).toContain('SHELL_VERSION = "v313"');
+    expect(r.body).toContain('SHELL_VERSION = "v314"');
     expect(r.body).toContain("event.data?.json");
     // Must keep the empty-payload fallback (some pushes have no body).
     expect(r.body).toContain("Flagship has an update for you");

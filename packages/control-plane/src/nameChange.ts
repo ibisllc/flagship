@@ -49,7 +49,10 @@
 // An account with servers moves them in the same batch (`<server>.<old>` → `<server>.<new>`; each box follows on the
 // owner's signed order, naming doc §5 "Re-home as built"); its quantum-safe chains are carried by the renaming device.
 
-import { verifyNameChange, voiciNameProblem, type NameChange, type PaymentsConfig } from "@flagship/protocol";
+import { verifyNameChange, voiciNameProblem, type CommandReplayStore, type NameChange, type PaymentsConfig } from "@flagship/protocol";
+import type { AuthStateStorage } from "@flagship/storage";
+import { comAccountCommandState } from "./authStateService.js";
+import { submitComCommand } from "./commandGate.js";
 import type {
   VoucherSpendTxnStorage,
   RenamePayment,
@@ -90,6 +93,8 @@ export interface NameChangeBlindVouchers {
 }
 
 export interface NameChangeDeps {
+  /** The accounts' authorization state and `.com`'s execute-once store, for the command form (0.5 accounts). */
+  authState?: { store: AuthStateStorage; replay: (accountId: string) => CommandReplayStore };
   /** After a committed rename: drops what lives outside D1 under the old name (the voi.ci page's R2 index). */
   afterRename?: (oldUsername: string, newUsername: string) => Promise<void>;
   usernames: UsernameStorage;
@@ -236,6 +241,9 @@ interface NameChangeBody {
   nameGrant?: unknown;
   /** 32 hex naming this rename: a retry after a lost reply gets the stored reply (crash-safe payment). */
   op?: unknown;
+  /** A 0.5 account: a `com.account-rename` command (pq-suites.md §29.5) by a credential of its state, in place of
+   *  `request` + `signature`. */
+  command?: unknown;
 }
 
 const OP_RE = /^[0-9a-f]{32}$/;
@@ -252,6 +260,7 @@ export async function handleNameChange(
   deps: NameChangeDeps,
   body: NameChangeBody | undefined,
 ): Promise<HandlerResponseWithHeaders> {
+  if (body && typeof body === "object" && "command" in body) return handleNameChangeCommand(deps, body);
   const now = nowOf(deps);
   const r = body?.request;
   if (
@@ -306,11 +315,92 @@ export async function handleNameChange(
   );
   if (!authz.ok) return forbidden("invalid signature");
 
+  return renameAfterAuth(deps, { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now, signatureHex: body.signature.toLowerCase() });
+}
+
+/**
+ * The 0.5 form: `{ command, voucherCode | vouchers | nameGrant, op? }`. The command (`com.account-rename`, sensitive,
+ * permission `order:lifecycle`) goes through `.com`'s command gate against the account's authorization state, so a
+ * browser credential renames its account without any account key (Q01 P14). Payment rides beside the command as in
+ * the signed-request form; `op` keeps a paid retry from paying twice.
+ */
+async function handleNameChangeCommand(deps: NameChangeDeps, body: NameChangeBody): Promise<HandlerResponseWithHeaders> {
+  const now = nowOf(deps);
+  const command = body.command as { op?: unknown; payload?: { from?: unknown; to?: unknown } } | null;
+  if (!command || typeof command !== "object" || command.op !== "com.account-rename") {
+    return { status: 400, body: { error: "unsupported-version", code: "unsupported-version", got: String((command as { op?: unknown } | null)?.op) } };
+  }
+  const from = command.payload?.from;
+  const to = command.payload?.to;
+  if (typeof from !== "string" || typeof to !== "string") return malformed("malformed name change");
+  if (body.op !== undefined && (typeof body.op !== "string" || !OP_RE.test(body.op))) return malformed("malformed name change");
+  const op = (body.op as string | undefined) ?? null;
+  if (op && deps.spendOps) {
+    const prior = await deps.spendOps.getOp(op);
+    if (prior) {
+      return prior.forWhat === NAME_CHANGE_OP && prior.username === to.toLowerCase()
+        ? (JSON.parse(prior.result) as { status: number; body: unknown })
+        : { status: 409, body: { error: "this operation id was used for something else", code: "op-mismatch" } };
+    }
+  }
+  const code = typeof body.voucherCode === "string" && body.voucherCode.trim() !== "" ? body.voucherCode : null;
+  const blindVouchers = Array.isArray(body.vouchers) ? body.vouchers : null;
+  const hasGrant = body.nameGrant !== undefined && body.nameGrant !== null;
+  if (code !== null && blindVouchers !== null) return malformed("malformed name change");
+  if (code === null && blindVouchers === null && !hasGrant) return malformed("malformed name change");
+  if (!deps.authState) return { status: 503, body: { error: "authorization state isn't configured" } };
+
+  // The account is the command's accountId (a rename keeps it), so a retry after the rename finds its stored reply.
+  const accountId = (command as { accountId?: unknown }).accountId;
+  if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return { status: 400, body: { error: "bad-encoding", code: "bad-encoding" } };
+  const replay = deps.authState.replay;
+  const store = deps.authState.store;
+  const state = await comAccountCommandState({ store, replay, now: () => now }, accountId);
+  let reply: HandlerResponseWithHeaders | null = null;
+  const r = await submitComCommand({ store: replay, now: () => now }, state, command, async (cmd) => {
+    const oldUsername = from.toLowerCase();
+    const userRec = await deps.usernames.get(oldUsername);
+    if (!userRec || (await store.accountIdFor(oldUsername)) !== accountId) {
+      reply = forbidden("the request isn't bound to this account");
+    } else if (userRec.isDemo || userRec.accountType === "demo") {
+      reply = { status: 403, body: { error: "a demo account can't change its name", code: "demo" } };
+    } else {
+      const claim: NameChange = { aidPubHex: (userRec.aidPubHex ?? userRec.irkPubHex).toLowerCase(), oldUsername: from, newUsername: to, issuedAt: cmd.issuedAt };
+      reply = await renameAfterAuth(deps, { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now, signatureHex: (cmd.sig?.ed ?? "").toLowerCase() });
+    }
+    return { status: reply.status, body: reply.body };
+  });
+  if (!r.ok) {
+    const status = r.code === "auth-state-unknown" ? 404 : r.code === "bad-encoding" || r.code === "unsupported-version" ? 400 : r.code === "nonce-store-failed" ? 503 : 403;
+    return { status, body: { error: r.code, code: r.code, ...(r.got !== undefined ? { got: r.got } : {}) } };
+  }
+  if (reply) return reply;
+  const prior = r.outcome as { status: number; body: unknown } | undefined;
+  return prior ? { status: prior.status, body: prior.body } : { status: 409, body: { error: "in-progress", code: "in-progress" } };
+}
+
+interface AuthorizedRename {
+  body: NameChangeBody;
+  claim: NameChange;
+  oldUsername: string;
+  userRec: { claimedAt: number };
+  code: string | null;
+  blindVouchers: unknown[] | null;
+  hasGrant: boolean;
+  op: string | null;
+  now: number;
+  /** Kept with the rename history (the signed request's signature, or the command's Ed25519 half). */
+  signatureHex: string;
+}
+
+/** Everything after the signer was authorized: cooldown, grant, name checks, payment, the rename, its reply. */
+async function renameAfterAuth(deps: NameChangeDeps, x: AuthorizedRename): Promise<HandlerResponseWithHeaders> {
+  const { body, claim, oldUsername, userRec, code, blindVouchers, hasGrant, op, now } = x;
   if ((await deps.nameChanges.countSince(claim.aidPubHex, now - NAME_CHANGE_COOLDOWN_MS)) > 0) {
     return { status: 429, body: { error: "you can change your name once every 30 days", code: "cooldown" } };
   }
 
-  const newUsername = r.newUsername.toLowerCase();
+  const newUsername = claim.newUsername.toLowerCase();
   const grantDeps = { vouchers: deps.vouchers, now: () => now };
   let grant: { codeHash: string; paid: boolean } | null = null;
   if (hasGrant) {
@@ -319,7 +409,7 @@ export async function handleNameChange(
     grant = g;
     if (!g.paid && code === null && blindVouchers === null) return { status: 402, body: { error: "this name still needs paying for", code: "payment-required" } };
   }
-  const a = await assessName(deps, oldUsername, r.newUsername, { liftDibs: grant !== null });
+  const a = await assessName(deps, oldUsername, claim.newUsername, { liftDibs: grant !== null });
   if (!a.ok) return { status: a.status, body: refusalBody(a) };
   const firstRename = (await deps.nameChanges.countSince(claim.aidPubHex, 0)) === 0;
   // A server's names were public (DNS, certificates), so the old name is held as usual once one is live.
@@ -327,7 +417,7 @@ export async function handleNameChange(
   const signupRename = !hasServers && firstRename && now - userRec.claimedAt >= 0 && now - userRec.claimedAt <= SIGNUP_RENAME_WINDOW_MS;
 
   if (deps.nameChanges.paymentInBatch) {
-    return renamePaidInBatch(deps, { claim, signatureHex: body.signature.toLowerCase(), oldUsername, newUsername, now, signupRename, kind: a.kind, priceUsd: a.priceUsd, grant, code, blindVouchers, op });
+    return renamePaidInBatch(deps, { claim, signatureHex: x.signatureHex, oldUsername, newUsername, now, signupRename, kind: a.kind, priceUsd: a.priceUsd, grant, code, blindVouchers, op });
   }
 
   // (1) Pay, then rename; refund if the rename fails. Both spends are atomic,
@@ -378,7 +468,7 @@ export async function handleNameChange(
       ...(deps.apex ? { serverApex: deps.apex } : {}),
       // Kept so the account's servers and its other devices can follow the rename on the owner's own word.
       requestJson: JSON.stringify(claim),
-      signatureHex: body.signature.toLowerCase(),
+      signatureHex: x.signatureHex,
     });
   } catch (e) {
     await refund();

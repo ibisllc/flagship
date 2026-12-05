@@ -113,7 +113,7 @@ describe("webapp CGK-delivery carrier verifies under @flagship/protocol", () => 
 // ── 3. depositCgk builds the right deposit body + verifiable carrier ─
 describe("webapp depositCgk — deposit body + carrier round-trip", () => {
   it("POSTs the {auth,…,deposit} body to cgk-deposit; carrier opens to the CGK", async () => {
-    const { unlockSession } = await loadState();
+    const { unlockDemoSession: unlockSession } = await loadState();
     const { depositCgk } = await loadBootApproval();
     const k = await loadKeystore();
 

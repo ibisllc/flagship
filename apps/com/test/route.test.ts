@@ -2466,11 +2466,11 @@ describe("framing protection on every host (clickjacking report, 2026-10)", () =
     });
   }
 
-  it("the webapp and remote hosts get the shell CSP: no inline script, no eval", async () => {
+  it("the webapp and remote hosts get the shell CSP: no inline script, no eval, WebAssembly compile only", async () => {
     for (const u of ["https://webapp.flagshipserver.com/", "https://remote.flagshipserver.com/app.js"]) {
       const r = await route(new Request(u), makeEnv());
       const csp = r.headers.get("content-security-policy") ?? "";
-      expect(csp).toContain("script-src 'self';");
+      expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval';");
       expect(csp).not.toMatch(/script-src[^;]*'unsafe-(inline|eval)'/);
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("base-uri 'none'");

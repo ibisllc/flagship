@@ -136,10 +136,6 @@ async function loadProfiles() {
   return import(pathToFileURL(path).href + `?t=${Math.random()}`);
 }
 
-async function loadOpenAccount() {
-  const path = resolve(__dirname, "..", "public", "webapp", "lib", "openAccount.js");
-  return import(pathToFileURL(path).href + `?t=${Math.random()}`);
-}
 
 async function loadLoginTakeover() {
   const path = resolve(__dirname, "..", "public", "webapp", "lib", "loginTakeover.js");
@@ -364,124 +360,6 @@ describe("webapp keystore — per-profile keying (multi-profile device keys)", (
     expect(k._internal.getActiveProfileOverride()).toBeNull();
     // No profiles persisted → DEFAULT.
     expect(k.activeProfileId()).toBe(k.DEFAULT_PROFILE_ID);
-  });
-
-  it("openAccount flow: a second account's UMK lands under ITS OWN record (A intact)", async () => {
-    const k = await loadKeystore();
-    const openAccount = (await loadOpenAccount()).openAccount;
-    const ensureAdminRoot = async (session: { adminRootSeed?: Uint8Array }) => {
-      session.adminRootSeed = new Uint8Array(32).fill(0x44);
-      return "55".repeat(32);
-    };
-    const signWithAdminRoot = async () => new Uint8Array(64).fill(0x66);
-    const signWithDevice = async () => new Uint8Array(64).fill(0x77);
-
-    // First account: bootstrap the device key under DEFAULT (no profile
-    // yet — exactly the live device-key-gen step), then open the account.
-    const seedA = await k.bootstrapNewIdentity(PASS); // DEFAULT record
-    await openAccount("alice", {
-      accountDisplayName: "Alice Account",
-      deviceDisplayName: "This Browser",
-      session: { umk: seedA, irk: await k.deriveIrkFromSeed(seedA) },
-      signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => k.signWithIrk(umk, bytes),
-      ensureAdminRoot,
-      signWithAdminRoot,
-      signWithDevice,
-      bytesToHex: k.bytesToHex,
-      fetch: (() => okJson(200)) as any,
-      persistSeedForProfile: k.persistSeedForProfile,
-      localPassphrase: PASS,
-    });
-    // alice now has her own record AND is the active profile.
-    expect(k.activeProfileId()).toBe("alice");
-    const store = DATABASES.get("flagship-webapp")!.get("keystore")!;
-    expect(store.has("wrappedUmk.alice")).toBe(true);
-
-    // Second account in the same browser: a NEW device key, NEW session.
-    // The live flow generates a fresh seed under whatever's active; here we
-    // simulate a distinct second seed and open under "bob".
-    const seedB = new Uint8Array(32).fill(0x77);
-    await openAccount("bob", {
-      accountDisplayName: "Bob Account",
-      deviceDisplayName: "This Browser",
-      session: { umk: seedB, irk: await k.deriveIrkFromSeed(seedB) },
-      signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => k.signWithIrk(umk, bytes),
-      ensureAdminRoot,
-      signWithAdminRoot,
-      signWithDevice,
-      bytesToHex: k.bytesToHex,
-      fetch: (() => okJson(200)) as any,
-      persistSeedForProfile: k.persistSeedForProfile,
-      localPassphrase: PASS,
-    });
-    expect(k.activeProfileId()).toBe("bob");
-    expect(store.has("wrappedUmk.bob")).toBe(true);
-
-    // Critically: A's record is untouched and unlocks to seedA; B → seedB.
-    expect(Array.from(await k.unlockUmk(PASS, "alice"))).toEqual(Array.from(seedA));
-    expect(Array.from(await k.unlockUmk(PASS, "bob"))).toEqual(Array.from(seedB));
-  });
-
-  it("opening an account keeps the device key under the owner's passphrase and carries the admin root", async () => {
-    const k = await loadKeystore();
-    const openAccount = (await loadOpenAccount()).openAccount;
-    // The cover's Create: a key under DEFAULT, wrapped with the owner's passphrase.
-    const seed = await k.bootstrapNewIdentity(PASS);
-    const adminSeed = await k.generateAdminRoot(seed);
-    await openAccount("carl", {
-      accountDisplayName: "Carl Account",
-      deviceDisplayName: "This Browser",
-      session: { umk: seed, irk: await k.deriveIrkFromSeed(seed), adminRootSeed: adminSeed },
-      signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => k.signWithIrk(umk, bytes),
-      ensureAdminRoot: async () => k.adminRootPubHex(adminSeed),
-      signWithAdminRoot: async () => new Uint8Array(64).fill(0x66),
-      signWithDevice: async () => new Uint8Array(64).fill(0x77),
-      bytesToHex: k.bytesToHex,
-      fetch: (() => okJson(200)) as any,
-      adoptProfileKeys: k.adoptProfileKeys,
-      persistSeedForProfile: k.persistSeedForProfile,
-      // No makePassphrase: what the cover and the wizard pass.
-    });
-    expect(k.activeProfileId()).toBe("carl");
-    // The next load unlocks the account's record with the owner's passphrase…
-    expect(Array.from(await k.unlockUmk(PASS, "carl"))).toEqual(Array.from(seed));
-    // …and finds the admin root there, so it is still an admin device.
-    expect(Array.from((await k.loadAdminRootSeed(seed, "carl"))!)).toEqual(Array.from(adminSeed));
-  });
-
-  it("with no key to carry, opening an account wraps it under a passphrase the owner chooses, never a random one", async () => {
-    const k = await loadKeystore();
-    const openAccount = (await loadOpenAccount()).openAccount;
-    // A session whose key isn't in this browser's keystore: nothing to adopt.
-    const seed = new Uint8Array(32).fill(0x5d);
-    const irk = await k.deriveIrkFromSeed(seed);
-    const deps = (over: Record<string, unknown>) => ({
-      accountDisplayName: "Dana Account",
-      deviceDisplayName: "This Browser",
-      session: { umk: seed, irk },
-      signWithIrk: (umk: Uint8Array, bytes: Uint8Array) => k.signWithIrk(umk, bytes),
-      ensureAdminRoot: async (session: { adminRootSeed?: Uint8Array }) => {
-        session.adminRootSeed = new Uint8Array(32).fill(0x44);
-        return "55".repeat(32);
-      },
-      signWithAdminRoot: async () => new Uint8Array(64).fill(0x66),
-      signWithDevice: async () => new Uint8Array(64).fill(0x77),
-      bytesToHex: k.bytesToHex,
-      fetch: (() => okJson(200)) as any,
-      adoptProfileKeys: k.adoptProfileKeys,
-      persistSeedForProfile: k.persistSeedForProfile,
-      ...over,
-    });
-    // Neither a passphrase nor a way to ask: refused, nothing stored.
-    await expect(openAccount("dana", deps({}))).rejects.toThrow(/passphrase/);
-    expect(DATABASES.get("flagship-webapp")?.get("keystore")?.has("wrappedUmk.dana") ?? false).toBe(false);
-
-    // Asked (typed twice): the next load unlocks with what the owner typed.
-    const titles: string[] = [];
-    const prompt = async (o: { title: string }) => (titles.push(o.title), "dana-chose-this");
-    await openAccount("dana", deps({ prompt }));
-    expect(titles).toEqual(["Lock this browser", "Confirm passphrase"]);
-    expect(Array.from(await k.unlockUmk("dana-chose-this", "dana"))).toEqual(Array.from(seed));
   });
 
   it("runTakeover flow: recovered seed wraps under the taken-over account's record", async () => {

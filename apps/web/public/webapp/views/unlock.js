@@ -1,7 +1,9 @@
 import { unlockUmk, hasWrappedUmk, resetDevice } from "../keystore.js";
 import { $, registerView, show, setSubtitle } from "../lib/router.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
-import { unlockSession, lockSession, getSession } from "../lib/state.js";
+import { unlockDemoSession, lockSession, getSession, setCredentialSession } from "../lib/state.js";
+import { forgetCredential, hasCredential, openCredentialSession } from "../lib/browserSession.js";
+import { humanError } from "../lib/humanError.js";
 import { toast } from "../lib/toast.js";
 import { stopRenewals } from "./home.js";
 import { remove as profileRemove } from "../lib/profilesStore.js";
@@ -16,11 +18,30 @@ import { isDemoProfile } from "../lib/demoAccount.js";
 import { tr } from "../lib/i18n.js";
 registerView("view-unlock");
 
+/** The active profile's credential, when this browser keeps one (a real 0.5 account). */
+async function credentialProfile() {
+  const p = getActiveProfile();
+  return p?.accountId && (await hasCredential(p.accountId).catch(() => false)) ? p : null;
+}
+
 async function handleUnlock() {
+  // A real account opens its credential: no passphrase stands behind it (a PIN lock has its own screen).
+  const cp = await credentialProfile();
+  if (cp) {
+    try {
+      setCredentialSession(await openCredentialSession({ accountId: cp.accountId, username: cp.cloudName }));
+      await dispatchInitialView();
+      toast(tr("Unlocked"));
+    } catch (e) {
+      toast(humanError(e), "err");
+    }
+    return;
+  }
+  // Demo accounts only (operator-held key; P42 moves them to credentials).
   const a = $("unlock-passphrase").value;
   try {
     const seed = await unlockUmk(a);
-    await unlockSession(seed);
+    await unlockDemoSession(seed);
     // The reset rule: restoring via the full passphrase (chosen, or after a
     // forgotten PIN / lockout) clears any PIN — the passphrase is the real
     // key, and the PIN must be re-set deliberately afterwards.
@@ -80,6 +101,8 @@ export async function handleReset() {
     danger: true,
   });
   if (!ok) return;
+  const cp = await credentialProfile();
+  if (cp) await forgetCredential(cp.accountId);
   await resetDevice();
   profileRemove("sessionId");
   // `username` is device-wide-or-pre-profile, so profileRemove also drops
@@ -94,6 +117,9 @@ export async function handleReset() {
 }
 
 export function initUnlockView() {
+  void credentialProfile().then((cp) => {
+    if (cp) $("unlock-passphrase")?.closest(".card")?.classList.add("hidden");
+  });
   $("unlock-go")?.addEventListener("click", handleUnlock);
   // The lock screens' Sign out (the same footer as Welcome): the device
   // reset Settings offers, under the same recovery gate.

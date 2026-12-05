@@ -2206,6 +2206,7 @@ idempotent carries `opId: id16`.
 | `com.assurance-connector` | com | `admin` | yes | R | `{ scope: object (P33 fixes its schema) }` |
 | `com.lease-deposit` | com | `lease:<server>` | no | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int }` |
 | `com.unlock-wraps-read` | com | `unlock:<server>` | no | R | `{ server: sid }` |
+| `com.account-rename` | com | `order:lifecycle` | yes | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
 
 \* `server.backup-now` is listed under `order:lifecycle` but is not sensitive (it changes nothing the owner cannot
 undo).
@@ -2547,7 +2548,7 @@ Pure transition function `recoveryStep(record | null, head, event, now, holder: 
   (`auth-state-fork`).
 - **Routes under the CSP (P12).** The surface reaches `.com` only below `/api/recovery/`: `/api/recovery/signup` and
   the aliases `/api/recovery/accounts/<id>/{auth-state, auth-state/head, checkpoint, read-token}` (the same handlers
-  as `/api/accounts/…`; `<id>` is the username for `read-token`). The surface's CSP adds `'wasm-unsafe-eval'` for the
+  as `/api/accounts/…`; `<id>` is the accountId, also for `read-token`, which takes the accountId or the current name (P14), so a rename never breaks it). The surface's CSP adds `'wasm-unsafe-eval'` for the
   pinned ML-DSA module (WebAssembly compile only).
 
 ## 33. Revocation and UMK rotation

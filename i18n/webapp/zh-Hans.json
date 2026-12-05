@@ -4434,5 +4434,14 @@
   "This browser can then:": "之后此浏览器可以：",
   "Create account": "创建账户",
   "Add a browser": "添加浏览器",
-  "Add this browser": "添加此浏览器"
+  "Add this browser": "添加此浏览器",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "此浏览器已从你的账户中移除。请通过恢复窗口或管理员手机重新添加。",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "此浏览器从不保存你的账户密钥。请使用恢复窗口或管理员手机来完成此操作。",
+  "This browser is now part of {0}.": "此浏览器现已加入 {0}。",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "此浏览器没有 {0} 的恢复密钥。请从管理员手机添加：设置，添加设备。",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PIN 错误次数过多。此浏览器的密钥已被清除：请通过恢复窗口或管理员手机重新添加。",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "你的账户密钥从不会来到此页面。密钥备份在恢复窗口中打开。",
+  "On": "已开启",
+  "Create your account first: it is made in a separate recovery window.": "请先创建账户：账户在单独的恢复窗口中创建。"
 }

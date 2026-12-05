@@ -24,7 +24,8 @@ import { boxClient } from "../lib/api.js";
 import { carryServerPins } from "../lib/serverPins.js";
 import { carryVoiciToNewName, fetchAccountKeys } from "../lib/voiciOwner.js";
 import { carryQuantumSafeToNewName } from "../lib/renameQuantumSafe.js";
-import { publishAccountIrkBinding } from "../lib/accountIrkPq.js";
+import { forgetReadTokens, sessionReadToken, signSessionCommand } from "../lib/browserSession.js";
+import { noAccountKeyMarker } from "../lib/chooseName.js";
 import {
   carryOf,
   renamedServerName,
@@ -444,8 +445,53 @@ function adminSigner(session) {
   };
 }
 
+/**
+ * The same, for a 0.5 account whose session is this browser's credential (Q01 P14): the rename is a
+ * `com.account-rename` command the credential signs, and nothing else is signed over the account name (the
+ * credential and the chain name the accountId), so settling only moves this browser's copy and mints a read token.
+ */
+export function liveCredentialChooseNameIo(session = getSession()) {
+  const cfg = async () => (await loadPaymentsConfig()).config;
+  const marker = noAccountKeyMarker(session.accountId);
+  return {
+    admin: { wipe() {} },
+    session,
+    credentialAccount: true,
+    storage: globalThis.localStorage,
+    fetch: (...a) => globalThis.fetch(...a),
+    now: Date.now,
+    randomUUID: () => crypto.randomUUID(),
+    // A 0.5 name row holds this marker where an account key was (pq-suites.md §32.5); `.com` serves it as `irkPub`.
+    aidPubHex: marker,
+    irkPubHex: marker,
+    signRenameCommand: (payload) => signSessionCommand(session, { op: "com.account-rename", payload }),
+    async moveLocalAccount(oldName, newName) {
+      renameProfile(oldName, newName);
+      renameProfileRecord(oldName, newName);
+      session.username = newName;
+    },
+    async mintReadToken() {
+      forgetReadTokens();
+      await sessionReadToken(session).catch(() => null);
+    },
+    buyPack: (units) => buyWithStripe(units),
+    navigate: (url) => globalThis.location.assign(url),
+    consumeShopReturn: () => consumeShopReturn(),
+    finishShopOrders: () => finishShopOrders(),
+    async takeVouchers(n) {
+      const { wallet } = await loadWallet(await cfg());
+      return takeVouchers(wallet, n);
+    },
+    voucherNullifier,
+    async dropSpentVouchers(nullifiers) {
+      await updateWallet(await cfg(), (w) => markVouchersSpent(w, nullifiers)).catch(() => null);
+    },
+  };
+}
+
 /** This browser's side of lib/chooseName.js. */
 export async function liveChooseNameIo(session = getSession()) {
+  if (session?.credential) return liveCredentialChooseNameIo(session);
   const admin = adminSigner(session);
   const umk = session.umk;
   const cfg = async () => (await loadPaymentsConfig()).config;
@@ -511,7 +557,6 @@ export async function liveChooseNameIo(session = getSession()) {
     async carryQuantumSafe(_oldName, newName) {
       // The account key's binding names the account too: signed again for the new name with its derived ML-DSA half
       // (pq-suites.md §25; `.com` keeps the same key across a rename). Best effort, like the rest of this step.
-      if (session.umk) await publishAccountIrkBinding({ control: controlApex(), username: newName, umkSeed: session.umk }).catch(() => false);
       await admin.open();
       const edSeed = admin.seed();
       if (!edSeed) return null;
@@ -587,7 +632,7 @@ export async function runChosenName(rec) {
 /** After an unlock: finish or drop a choice this browser left (lib/chooseName.js resumeNameChoice). */
 export async function resumeChosenName() {
   const session = getSession();
-  if (!(session?.umk instanceof Uint8Array) || !session?.username || !getActiveProfile()) return null;
+  if (!(session?.umk instanceof Uint8Array || session?.credential) || !session?.username || !getActiveProfile()) return null;
   const io = await liveChooseNameIo(session);
   try {
     return await resumeNameChoice(io);

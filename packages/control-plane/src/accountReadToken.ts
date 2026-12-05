@@ -38,6 +38,7 @@ import { hexToBytes } from "./hex.js";
 import { forbidden, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 const PREFIX = "art1";
+const ACCOUNT_ID_RE = /^[0-9a-f]{32}$/;
 const MAC_CONTEXT = "flagship/account-read-token/v1";
 export const CREDENTIAL_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 export const BOX_TOKEN_TTL_MS = 24 * 60 * 60_000;
@@ -88,7 +89,13 @@ export async function handleMintAccountReadToken(
   input: ReadTokenMintInput,
 ): Promise<HandlerResponseWithHeaders> {
   if (!deps.secret) return { status: 503, body: { error: "read tokens aren't configured" } };
-  const u = username.toLowerCase();
+  // The path names the account by its accountId (32 hex, survives a rename) or by its current name.
+  let u = username.toLowerCase();
+  if (ACCOUNT_ID_RE.test(u)) {
+    const name = deps.authStates ? await deps.authStates.usernameFor(u) : null;
+    if (!name) return { status: 404, body: { error: "account-not-found", code: "account-not-found" }, headers: { ...READ_HEADERS } };
+    u = name.toLowerCase();
+  }
   const now = (deps.now ?? (() => Date.now()))();
   const body = input.body as { command?: unknown } | undefined;
   if (body && typeof body === "object" && "command" in body) return await mintForCredential(deps, deps.secret, u, body.command, now);

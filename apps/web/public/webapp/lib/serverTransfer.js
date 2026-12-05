@@ -746,3 +746,45 @@ export async function __sealToEd25519ForTest(plaintext, recipientEdPubHex) {
   const x = ed25519PubToX25519(hexFromHexString(recipientEdPubHex));
   return sealForBrowserKey(plaintext, bytesToHexStr(x));
 }
+
+/**
+ * GIVER claim-watch: poll until the acquirer claims, then run the admin-root
+ * hand-off, retrying a failed deposit on the poll cadence while `isActive()`
+ * (e.g. the transfer dialog stays open). DOM-free; the view supplies bound
+ * `poll`/`handoff` closures + an `onStatus` renderer.
+ *
+ * @param {{
+ *   poll: () => Promise<{ claimed: boolean, acquirerUsername?: string, acquirerAdminRootPub?: string|null }>,
+ *   handoff: (claim: object) => Promise<{ status: string }>,
+ *   onStatus?: (result: object, claim: object) => void,
+ *   isActive?: () => boolean,
+ *   intervalMs?: number,
+ *   sleep?: (ms: number) => Promise<void>,
+ * }} deps
+ * @returns {Promise<{ status: "deposited"|"skipped"|"failed"|"inactive" }>}
+ */
+export async function watchClaimThenHandoff(deps) {
+  const { poll, handoff, onStatus = () => {}, isActive = () => true } = deps;
+  const intervalMs = deps.intervalMs ?? 5000;
+  const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+
+  let claim = null;
+  while (!claim) {
+    if (!isActive()) return { status: "inactive" };
+    try {
+      const res = await poll();
+      if (res && res.claimed) claim = res;
+    } catch {
+      // transient poll error — keep polling
+    }
+    if (!claim) await sleep(intervalMs);
+  }
+
+  for (;;) {
+    const out = await handoff(claim);
+    onStatus(out, claim);
+    if (out.status !== "failed") return out;
+    if (!isActive()) return out;
+    await sleep(intervalMs);
+  }
+}

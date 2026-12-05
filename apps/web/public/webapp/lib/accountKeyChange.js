@@ -27,7 +27,6 @@ import {
   encryptProfile,
 } from "./accountMetadata.js";
 import { deviceGrantCanonicalBytes } from "./crossDevicePairing.js";
-import { adminRootRotationCanonicalBytes } from "./adminRootRotation.js";
 import { isAdminRootKey, withAdminRoot } from "./keyCustody.js";
 import { tr } from "./i18n.js";
 
@@ -167,12 +166,9 @@ export async function buildRotationRequest({ plan, account, adminRootSeed, direc
   let signingSeed = adminRootSeed;
   let adminRootRotation;
   let newAdminRootSeed = null;
-  if (plan.removedHeldAdmin) {
-    newAdminRootSeed = newRootSeed ?? random(32);
-    const r = { username: u, oldAdminRootPub: oldRootPub, newAdminRootPub: pubOf(newAdminRootSeed), issuedAt: now };
-    adminRootRotation = { rotation: r, signatureHex: signEd(adminRootSeed, adminRootRotationCanonicalBytes(r)) };
-    signingSeed = newAdminRootSeed;
-  }
+  // The shared admin root is retired (Q01 P05, P14): "admin" is a permission of individual credentials, so no root
+  // is rotated here any more.
+  if (plan.removedHeldAdmin) throw Object.assign(new Error("unsupported-version"), { code: "unsupported-version", got: "admin-root-rotation" });
   const signingRootPubHex = pubOf(signingSeed);
   const newIrkSeed = rot.deriveIrkSeedInScheme(newUmk, OWN_SCHEME, 1);
   const newAidSeed = rot.deriveAidSeed(newUmk);
@@ -272,19 +268,8 @@ export function verifyLaneForDevice({ username, lane, pinnedRoot, irkPubHex, aid
   let epoch = null;
   const hops = [];
   for (const ev of lane ?? []) {
-    if (ev?.kind === "admin-root-rotation") {
-      const r = ev.rotation ?? {};
-      if (lower(r.oldAdminRootPubHex) !== root || typeof ev.signatureHex !== "string") continue;
-      let ok = false;
-      try {
-        const msg = adminRootRotationCanonicalBytes({ username: r.username, oldAdminRootPub: lower(r.oldAdminRootPubHex), newAdminRootPub: lower(r.newAdminRootPubHex), issuedAt: r.issuedAt });
-        ok = lower(r.username) === username && verifyEd25519Sync(unhex(root), unhex(lower(ev.signatureHex)), msg);
-      } catch {
-        ok = false;
-      }
-      if (ok) root = lower(r.newAdminRootPubHex);
-      continue;
-    }
+    // An admin-root rotation is no longer followed (the shared root is retired, Q01 P05/P14).
+    if (ev?.kind === "admin-root-rotation") continue;
     if (ev?.kind !== "account-key-rotation" || !ev.rotation) continue;
     const r = ev.rotation;
     if (r.oldIrkPubHex !== irk) continue;

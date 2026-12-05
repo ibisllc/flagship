@@ -99,6 +99,7 @@ const TABLE: Record<string, CommandOpSpec> = {
   "com.assurance-connector": op("com", "admin", R, { scope: { t: "object" } }),
   "com.lease-deposit": op("com", "lease:<server>", R, { server: sid, leaseId: id16, sealedDigest: h32, expiresAt: uint, maxUses: uint }),
   "com.unlock-wraps-read": op("com", "unlock:<server>", R, { server: sid }),
+  "com.account-rename": op("com", "order:lifecycle", R, { from: { t: "str", max: 63 }, to: { t: "str", max: 63 }, opId: id16 }),
 };
 for (const [name, spec] of Object.entries(TABLE)) spec.share = shareAllowed(name, spec);
 export const OPS: Readonly<Record<string, CommandOpSpec>> = Object.freeze(TABLE);
@@ -109,6 +110,7 @@ const SENSITIVE = new Set([
   "server.backup-policy", "server.restore", "server.rescue", "debug.grant", "debug.revoke", "members.rank",
   "members.access-mode", "members.remove", "keys.swk-deliver", "keys.cgk-deliver", "share.update", "recovery.cancel",
   "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp", "com.assurance-connector",
+  "com.account-rename",
 ]);
 
 export function commandIsSensitive(opName: string, payload: Record<string, unknown>): boolean {

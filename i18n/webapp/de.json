@@ -4434,5 +4434,14 @@
   "This browser can then:": "Dieser Browser kann dann:",
   "Create account": "Konto erstellen",
   "Add a browser": "Einen Browser hinzufügen",
-  "Add this browser": "Diesen Browser hinzufügen"
+  "Add this browser": "Diesen Browser hinzufügen",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "Dieser Browser wurde aus deinem Konto entfernt. Füge ihn über dein Wiederherstellungsfenster oder ein Admin-Telefon erneut hinzu.",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "Braucht die Freigabe eines Admin-Geräts. Öffne dein Wiederherstellungsfenster oder ein Admin-Telefon, um es zu erlauben.",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "Dieser Browser hält nie deinen Kontoschlüssel. Nutze dafür dein Wiederherstellungsfenster oder ein Admin-Telefon.",
+  "This browser is now part of {0}.": "Dieser Browser gehört jetzt zu {0}.",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "Dieser Browser hat den Wiederherstellungsschlüssel für {0} nicht. Füge ihn über ein Admin-Telefon hinzu: Einstellungen, Gerät hinzufügen.",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "Zu viele falsche PINs. Der Schlüssel dieses Browsers wurde gelöscht: Füge ihn über dein Wiederherstellungsfenster oder ein Admin-Telefon erneut hinzu.",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "Dein Kontoschlüssel kommt nie auf diese Seite. Schlüssel-Backups öffnen sich in deinem Wiederherstellungsfenster.",
+  "On": "Ein",
+  "Create your account first: it is made in a separate recovery window.": "Erstelle zuerst dein Konto: Es wird in einem eigenen Wiederherstellungsfenster angelegt."
 }

@@ -1669,6 +1669,8 @@ export async function tryControlPlane(
       // A retried rename's stored reply (its payment commits in the rename's batch).
       spendOps: new D1VoucherSpendTxnStorage(env.DB),
       grants: storage.deviceCapabilityGrants,
+      // A 0.5 account renames with a `com.account-rename` command by one of its credentials (Q01 P14).
+      authState: authStateDeps(storage, env),
       auditEvents: storage.auditEvents,
       window: parseDibsWindow(env.DIBS_WINDOW_START, env.DIBS_WINDOW_END),
       fetch: (url: string, init?: Parameters<DibsFetch>[1]) => fetch(url, init),

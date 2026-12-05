@@ -23,6 +23,7 @@
 // or the vouchers back when the rename fails, and bought vouchers stay in the account's wallet.
 
 import { controlApex } from "./apex.js";
+import { sha256Hex } from "./voiciCore.js";
 import { renamedServerName } from "./accountRenamed.js";
 
 export { renamedServerName };
@@ -346,8 +347,28 @@ export async function quoteName(oldName, newName, io, grant = null) {
   return body;
 }
 
-/** `POST /api/account/name-change`, signed by the admin root, paid by `{voucherCode}` or `{vouchers}`. */
+/** What a 0.5 name row holds where an account key was: SHA-256("flagship/no-account-key/v1|" ‖ accountId), hex. */
+export function noAccountKeyMarker(accountId) {
+  return sha256Hex(new TextEncoder().encode(`flagship/no-account-key/v1|${accountId}`));
+}
+
+/**
+ * `POST /api/account/name-change`, paid by `{voucherCode}` or `{vouchers}`. A 0.5 account (`io.signRenameCommand`)
+ * sends a `com.account-rename` command its credential signs; an older account a request signed by its admin root.
+ */
 export async function renameOnCom({ aidPubHex, oldName, newName, payment, grant = null, op = null }, io) {
+  if (io.signRenameCommand) {
+    const opId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const command = await io.signRenameCommand({ from: oldName, to: newName, opId });
+    const r = await io.fetch(`${io.apex ?? controlApex()}/api/account/name-change`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ command, ...payment, ...grantWire(grant), ...(op ? { op } : {}) }),
+    });
+    const body = await json(r);
+    return r.ok ? { ok: true, body } : { ok: false, status: r.status, body };
+  }
   const request = { aidPubHex: aidPubHex.toLowerCase(), oldUsername: oldName, newUsername: newName, issuedAt: io.now() };
   const signature = hex(await io.signAdmin(canonicalNameChangeBytes(request)));
   const r = await io.fetch(`${io.apex ?? controlApex()}/api/account/name-change`, {
@@ -375,6 +396,12 @@ export function canonicalGrantRevokeBytes(r) {
  * stays revoked, and a profile already readable under the new name is left alone.
  */
 export async function settleRenamedAccount({ oldName, newName, deviceId, oldGrantId, oldGrantIds = [], carry = null }, io) {
+  // A 0.5 account: its credentials and chain name the accountId, which a rename keeps; only this browser's copy moves.
+  if (io.credentialAccount) {
+    await io.moveLocalAccount(oldName, newName);
+    await io.mintReadToken(newName);
+    return;
+  }
   const umk = io.session.umk;
   // 1. The key `.com` registered was derived from the old name.
   const seed = await io.deriveAccountDeviceSeed(umk, oldName, deviceId);

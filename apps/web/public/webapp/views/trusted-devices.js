@@ -399,17 +399,9 @@ async function isOwnReplacement(snapshot) {
   }
 }
 
-/** True when this browser started a key-file takeover that `.com` still holds pending; a finished or
- *  cancelled one is forgotten here. */
-async function keyfileTakeoverPending(username, snapshot) {
-  const { pendingKeyfileTakeover, clearPendingKeyfileTakeover } = await import("../lib/keyfileImportTakeover.js");
-  if (!pendingKeyfileTakeover(username)) return false;
-  if (snapshot === null) return true; // `.com` didn't answer: keep it, ask again next time
-  if (!snapshot.pending || snapshot.pending.objectedAt) {
-    clearPendingKeyfileTakeover(username);
-    return false;
-  }
-  return true;
+/** Key-file takeovers ran on the browser-held account key and are gone (Q01 P14): none is ever pending here. */
+async function keyfileTakeoverPending() {
+  return false;
 }
 
 function renderKeyfileTakeoverCard() {

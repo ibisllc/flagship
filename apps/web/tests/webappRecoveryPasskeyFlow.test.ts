@@ -14,15 +14,11 @@ vi.mock("../public/webapp/lib/toast.js", () => ({ toast: vi.fn() }));
 // @ts-expect-error plain browser module
 import * as rec from "../public/webapp/lib/recovery.js";
 // @ts-expect-error plain browser module
-import { maybeAskRecoveryUpdate, RECOVERY_UPDATE_COPY } from "../public/webapp/lib/recoveryUpdate.js";
 // @ts-expect-error plain browser module
-import { recoveryUpdateAsked } from "../public/webapp/lib/recoveryUpdateFlag.js";
 // @ts-expect-error plain browser module
 import { deriveIrkVersioned, bytesToHex } from "../public/webapp/keystore.js";
 // @ts-expect-error plain browser module
-import { canonicalRecoveryRecordBytes } from "../public/webapp/lib/recoveryRecord.js";
 // @ts-expect-error plain browser module
-import { runWipeRestartCeremony } from "../public/webapp/lib/wipeRestartCeremony.js";
 
 const vectors = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/recovery-passkey/vectors.json"), "utf8"));
 const ATT: string = vectors.entries[0].attestationObject;
@@ -74,70 +70,13 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  rec.setRecoveryFlowForTests(null);
   vi.unstubAllGlobals();
 });
 
 const uploads = () => sent.filter((s) => s.url.endsWith("/api/recovery") && s.init?.method === "POST").map((s) => JSON.parse(String(s.init!.body)));
 
-describe("enrolment sends the passkey's attestation beside the signed record", () => {
-  it("setupCloudRecovery posts passkeyAttestationObject from the recovery window", async () => {
-    rec.setRecoveryFlowForTests(async (mode: string) => {
-      expect(mode).toBe("enroll");
-      return { type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), passkeyAttestationObject: ATT };
-    });
-    await rec.setupCloudRecovery("alice");
-    const [body] = uploads();
-    expect(body.passkeyAttestationObject).toBe(ATT);
-    expect(body.claim.credentialIdHex).toBe(CRED);
-    // The attestation rides beside the claim, never inside the signed bytes.
-    expect(new TextDecoder().decode(canonicalRecoveryRecordBytes(body.claim))).not.toContain(ATT);
-    expect(recoveryUpdateAsked("alice")).toBe(true);
-  });
-
-  it("enrollNewRecoveryPasskey hands the attestation to wipe & restart, which sends it", async () => {
-    rec.setRecoveryFlowForTests(async () => ({ type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), passkeyAttestationObject: ATT }));
-    const reg = await rec.enrollNewRecoveryPasskey(new Uint8Array(32).fill(4), "alice");
-    expect(reg.passkeyAttestationObject).toBe(ATT);
-    let body: Record<string, unknown> | null = null;
-    await runWipeRestartCeremony(
-      { username: "alice", umk: SEED, enrollPasskey: async () => reg },
-      {
-        requireOwnerProfile: () => {},
-        fetch: async (_u: string, init: RequestInit) => {
-          body = JSON.parse(String(init.body));
-          return json(200, { ok: true, auditSeq: 1, revokedGrantIds: [] });
-        },
-      },
-    );
-    expect(body!.newPasskeyAttestationObject).toBe(ATT);
-    expect((body!.request as { newCredentialId: string }).newCredentialId).toBe(CRED);
-  });
-});
 
 describe("recovery", () => {
-  it("maps .com's passkey refusals to the shared sentences", async () => {
-    for (const code of ["passkey-required", "passkey-challenge", "passkey-invalid", "passkey-unavailable", "recovery-set-up-again", "recovery-totp-required", "recovery-totp-invalid", "recovery-totp-unavailable"]) {
-      rec.setRecoveryFlowForTests(async () => {
-        const e = new Error("raw") as Error & { code?: string };
-        e.code = code;
-        throw e;
-      });
-      await expect(rec.recoverFromCloud("alice")).rejects.toThrow(rec.RECOVERY_PASSKEY_ERRORS[code]);
-    }
-    expect(rec.RECOVERY_PASSKEY_ERRORS["passkey-invalid"]).toBe("That passkey isn't the one your account recovery uses.");
-  });
-
-  it("hands the recovery window nothing but the mode and the name", async () => {
-    const seen: unknown[] = [];
-    rec.setRecoveryFlowForTests(async (_m: string, payload: unknown) => {
-      seen.push(payload);
-      return { type: "flagship-recovery-recover-result", umk: Array.from(SEED), recordLegacy: true, username: "alice" };
-    });
-    await rec.recoverFromCloud("alice");
-    expect(seen[0]).toEqual({ hintUsername: "alice" });
-    expect(uploads()).toHaveLength(0);
-  });
 
   it("reads a record from before the passkey check as legacy", async () => {
     stored = { credentialId: "aa".repeat(16), passkeyRequired: true, passkeyMissing: true };
@@ -177,45 +116,8 @@ describe("recovery", () => {
     expect(sent.filter((x) => x.url.endsWith("/api/recovery/by-username/bob")).length).toBe(2);
   });
 
-  it("writing a record forgets the read", async () => {
-    stored = null;
-    expect(await rec.hasCloudRecovery("alice")).toBe(false);
-    rec.setRecoveryFlowForTests(async () => ({ type: "flagship-recovery-enroll-result", credentialIdHex: CRED, wrappedUmkB64: b64(48), passkeyAttestationObject: ATT }));
-    await rec.setupCloudRecovery("alice");
-    stored = { credentialId: CRED, passkeyRequired: true };
-    expect(await rec.hasCloudRecovery("alice")).toBe(true);
-  });
 });
 
-describe("the one-time update prompt", () => {
-  it("asks once for a legacy record; Not now is remembered and nothing runs", async () => {
-    const ask = vi.fn(async () => "later");
-    const run = vi.fn();
-    const status = async () => ({ exists: true, legacy: true });
-    expect(await maybeAskRecoveryUpdate("alice", { status, ask, run })).toBe("later");
-    expect(await maybeAskRecoveryUpdate("alice", { status, ask, run })).toBeNull();
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it("Update runs the re-enrolment; a current record or no record asks nothing", async () => {
-    const run = vi.fn(async () => {});
-    expect(await maybeAskRecoveryUpdate("bob", { status: async () => ({ exists: true, legacy: true }), ask: async () => "update", run })).toBe("update");
-    expect(run).toHaveBeenCalledWith("bob");
-    const ask = vi.fn();
-    expect(await maybeAskRecoveryUpdate("carol", { status: async () => ({ exists: true, legacy: false }), ask })).toBeNull();
-    expect(await maybeAskRecoveryUpdate("dave", { status: async () => ({ exists: false, legacy: false }), ask })).toBeNull();
-    expect(ask).not.toHaveBeenCalled();
-  });
-
-  it("uses the shared wording", () => {
-    expect(RECOVERY_UPDATE_COPY.title).toBe("Set up account recovery again");
-    expect(RECOVERY_UPDATE_COPY.body).toBe(
-      "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey once.",
-    );
-    expect([RECOVERY_UPDATE_COPY.update, RECOVERY_UPDATE_COPY.notNow, RECOVERY_UPDATE_COPY.done]).toEqual(["Update", "Not now", "Account recovery updated."]);
-  });
-});
 
 describe("the recovery window (recovery.<apex>)", () => {
   const page = readFileSync(resolve(__dirname, "../public/recovery/recovery.js"), "utf8");

@@ -17,8 +17,10 @@ import { acceptEnrolResult, enrolProve } from "./enrolmentV3.js";
 import { recoveryOrigin } from "./apex.js";
 import { currentLanguage } from "./i18n.js";
 
-/** What a new browser credential asks for: day-to-day orders and unlocks, never admin (§28.4). */
-export const BROWSER_REQUESTED = ["order:apps", "order:lifecycle", "order:members", "unlock:*"];
+/** What a new browser credential asks for: day-to-day orders, unlocks and the voucher wallet (orchestrator decision,
+ *  2026-12-05: the first browser gets `wallet` by default; the user can untick any permission on the surface), never
+ *  admin (§28.4). */
+export const BROWSER_REQUESTED = ["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"];
 const DEFAULT_TIMEOUT_MS = 15 * 60_000;
 
 export class RecoverySurfaceError extends Error {

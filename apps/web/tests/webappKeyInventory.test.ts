@@ -22,7 +22,7 @@ const KNOWN: Record<string, string> = {
   "lib/serverShare.js": "share envelopes",
   "lib/serverShares.js": "share envelopes",
   "lib/identityRollover.js": "identity rollovers after an account-key change: the per-relationship rollover keys and the old and new member keys and app ids, derived from the account keys the browser holds (docs/account-key-rotation.md)",
-  "lib/pinLock.js": "local app-lock wrap key (never leaves the browser, signs nothing)",
+  "lib/pinLock.js": "local app-lock wrap key for the credential's lock key (never leaves the browser, signs nothing)",
   "lib/servingAuthority.js": "the serving renewal key: a non-extractable WebCrypto ECDSA P-256 key in IndexedDB that signs only serving leases, delegated by the admin root; the admin root itself stays in the keystore",
   "lib/directoryKeyDelivery.js": "directory key envelopes",
   "lib/accountMetadata.js": "metadata sealing",
@@ -38,6 +38,7 @@ const KNOWN: Record<string, string> = {
   "lib/orgDirectoryConsole.js": "an org invitation's one-time link key (AES-GCM over the offer and the pseudonym, the same as the phones'); seat keys stay in lib/orgSeat.js and the passkey vault",
   "lib/voiciCallOut.js": "a one-time P-256 visitor session key for a call handed to a voi.ci tab (lives at most 9 minutes; no account key)",
   "lib/accountKeyRotation.js": "account master-key rotation (Phase 1 protocol, not wired to any screen yet): a web admin signs the hop with the admin root it already holds, seals the new UMK to kept devices with a one-shot X25519 key, and a kept browser opens its delivery; owner sign-off pending (2026-11-27)",
+  "lib/browserSession.js": "the webapp session as this browser's credential (Q01 P14): opens the stored credential for one command signature, and its PIN lock layer (a random lock key the PIN wraps); never the UMK",
   "lib/credential.js": "this browser profile's own revocable hybrid credential (owner decision D1, 2026-12-04; q01-plan-v2 P01, pq-suites §27): random seeds, never the UMK, kept under a non-extractable AES-GCM key in IndexedDB and opened for one signature; never granted admin",
   "lib/keyCustody.js":"the admin root and its ML-DSA half sealed under a passkey's PRF output and the account key, opened for one signature (owner, 2026-11-15: webapp custody 1-6, docs/webapp-key-custody.md)",
 };

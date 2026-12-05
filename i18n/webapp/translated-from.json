@@ -4,5 +4,14 @@
   "Comment": "af3f2a0025aa",
   "Couldn't send your comment. Try again.": "4bc17cffa3be",
   "Too many comments. Try again later.": "b5c89f5c31f8",
-  "Author": "ffce3a925d4e"
+  "Author": "ffce3a925d4e",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "6a67e463c950",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "e9a596cc0540",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "521551dc3176",
+  "This browser is now part of {0}.": "eef449344172",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "f567f6e12c48",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "298a4c9b3ec4",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "88959e5014fd",
+  "On": "9cc01faad79c",
+  "Create your account first: it is made in a separate recovery window.": "e99577e4c5dc"
 }

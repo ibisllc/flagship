@@ -4434,5 +4434,14 @@
   "This browser can then:": "Depois, este navegador poderá:",
   "Create account": "Criar conta",
   "Add a browser": "Adicionar um navegador",
-  "Add this browser": "Adicionar este navegador"
+  "Add this browser": "Adicionar este navegador",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "Este navegador foi removido da sua conta. Adicione-o de novo pela sua janela de recuperação ou por um telefone de administração.",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "Precisa da aprovação de um dispositivo de administração. Abra sua janela de recuperação ou um telefone de administração para permitir.",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "Este navegador nunca guarda a chave da sua conta. Use sua janela de recuperação ou um telefone de administração para isso.",
+  "This browser is now part of {0}.": "Este navegador agora faz parte de {0}.",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "Este navegador não guarda a chave de recuperação de {0}. Adicione-o por um telefone de administração: Ajustes, Adicionar um dispositivo.",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PINs errados demais. A chave deste navegador foi apagada: adicione-o de novo pela sua janela de recuperação ou por um telefone de administração.",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "A chave da sua conta nunca chega a esta página. Os backups da chave abrem na sua janela de recuperação.",
+  "On": "Ativada",
+  "Create your account first: it is made in a separate recovery window.": "Crie sua conta primeiro: ela é feita em uma janela de recuperação separada."
 }

@@ -86,10 +86,8 @@ describe("Account security", () => {
     expect(src).toContain("It's worth it if this account is used on shared or company devices.");
     // The Turn on / Turn off buttons are disabled (dimmed) on a device that isn't an admin.
     expect(src).toMatch(/data-account-security-enable-btn\s*\n\s*\$\{state\.busy \|\| !admin \? "disabled" : ""\}/);
-    expect(src).toContain(
-      "Makes a new admin key and removes admin from every other device. They stay signed in as members but can't wipe, transfer or decommission your servers until they recover.",
-    );
-    expect(src).toContain("Servers switch on their next check-in.");
+    // The shared admin root is retired (Q01 P05, P14): no "Rotate admin key" control any more.
+    expect(src).not.toContain("Makes a new admin key");
     expect(src).toContain("Refused while other trusted devices exist.");
     expect(src).not.toContain("Rotating mints a brand-new admin key");
     expect(INDEX).not.toContain("Manage recovery protection and account-level security.");

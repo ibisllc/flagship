@@ -4434,5 +4434,14 @@
   "This browser can then:": "このブラウザーでできること：",
   "Create account": "アカウントを作成",
   "Add a browser": "ブラウザーを追加",
-  "Add this browser": "このブラウザーを追加"
+  "Add this browser": "このブラウザーを追加",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "このブラウザはアカウントから削除されました。回復ウィンドウまたは管理者のスマートフォンからもう一度追加してください。",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "このブラウザがアカウントの鍵を持つことはありません。回復ウィンドウまたは管理者のスマートフォンを使ってください。",
+  "This browser is now part of {0}.": "このブラウザは {0} に追加されました。",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "このブラウザには {0} の回復キーがありません。管理者のスマートフォンから追加してください: 設定、デバイスを追加。",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PIN の入力ミスが多すぎます。このブラウザの鍵は消去されました。回復ウィンドウまたは管理者のスマートフォンからもう一度追加してください。",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "アカウントの鍵がこのページに来ることはありません。鍵のバックアップは回復ウィンドウで開きます。",
+  "On": "オン",
+  "Create your account first: it is made in a separate recovery window.": "まずアカウントを作成してください。アカウントは別の回復ウィンドウで作成されます。"
 }

@@ -44,7 +44,6 @@ import { accountReadFetch } from "./accountRead.js";
 import { BoxKeyChangedError, observePods, requirePinnedBoxKey } from "./boxKeyPins.js";
 import { bootKeyFor, bootPqMaterial, sharedBootKeyFor } from "./bootKey.js";
 import { buildBootReplyV2, verifySecretRequestV2 } from "./bootUnlockV2.js";
-import { accountIrkOwnerSigner } from "./accountIrkPq.js";
 
 import { pinnedStk, pinServerKey, sealingStk, noteKeyChanged, forgetFirstContactSecrets } from "./serverPins.js";
 import { classifyFirstContact, grantAppNames, refusalText, KEY_CHANGED } from "./firstContact.js";
@@ -533,12 +532,12 @@ export function quantumSafeRefusal(code) {
   return Object.assign(new Error(message), { code, userMessage: message });
 }
 
-/** The account key's hybrid signer, when `.com` holds this browser's derived key for it (lib/accountIrkPq.js). */
-export function ownerSignerFor(session, { fetch: f, comBase, now }) {
-  return accountIrkOwnerSigner({
-    umkSeed: session.umk, username: session.username, control: comBase, fetchImpl: f, now,
-    readFetch: (url, init) => accountReadFetch(url, init, { fetch: f, baseUrl: comBase }),
-  });
+/**
+ * The account key's hybrid signer for a v2 reply or a v3 lease. None in the webapp any more: the browser never holds
+ * the account key (Q01 P14, D1), so these refuse until P20 moves them to boot-reply/v3 signed by the credential.
+ */
+export function ownerSignerFor() {
+  return null;
 }
 
 async function respondUnlock(req, deps = {}) {

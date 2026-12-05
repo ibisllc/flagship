@@ -21,6 +21,21 @@ import { handleRecoverySignup } from "../../../packages/control-plane/src/recove
 import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState, handlePostCheckpoint } from "../../../packages/control-plane/src/authStateService.js";
 import { handleMintAccountReadToken } from "../../../packages/control-plane/src/accountReadToken.js";
 import { recoveryPasskeyPolicy } from "../../../packages/control-plane/src/passkeyAssertion.js";
+import { handleNameChange } from "../../../packages/control-plane/src/nameChange.js";
+import { issueVoucher } from "../../../packages/control-plane/src/voucher.js";
+import { InMemoryVoucherStorage } from "@flagship/storage";
+import { OPS } from "../../../packages/protocol/src/commandOps.js";
+import { COMMAND_OP_RULES } from "../public/webapp/lib/command.js";
+import {
+  forgetCredential,
+  lockCredentialWithPin,
+  openCredentialSession,
+  refreshAuthState,
+  saveEnrolment,
+  sessionReadToken,
+  signSessionCommand,
+  unlockCredentialWithPin,
+} from "../public/webapp/lib/browserSession.js";
 
 const ROOT = join(__dirname, "../../..");
 const PV = JSON.parse(readFileSync(join(ROOT, "packages/protocol/test-vectors/recovery-passkey/vectors.json"), "utf8"));
@@ -64,7 +79,7 @@ function com() {
     postHops: (id: string, hops: unknown[]) => handlePostAuthState(authState, id, { hops }),
     postCheckpoint: (id: string, cp: unknown) => handlePostCheckpoint(authState, id, cp),
   };
-  return { storage, store, records, api, serve: (f: typeof served) => (served = f) };
+  return { storage, store, records, api, authState, serve: (f: typeof served) => (served = f) };
 }
 
 /** A platform authenticator: one passkey (the vector's attestation, RP ID recovery.flagshipserver.com), PRF = HMAC. */
@@ -154,10 +169,11 @@ describe("signup on the recovery surface", () => {
   it("makes the account, enrols the webapp's credential and escrows the UMK, handing the app only public data", async () => {
     const w = com();
     const { out, toApp, seen, auth, store } = await signUp(w);
-    expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*"]);
+    expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
     expect(out.state.body.version).toBe(2);
     expect(out.subRoots && Object.keys(out.subRoots).sort()).toEqual(["directoryKey", "householdKey", "threadSeedRoot", "vaultRoot", "visitorRoot"]);
-    expect(out.walletKey).toBeUndefined();
+    // The first browser asks for the wallet by default (orchestrator decision 2026-12-05): its key arrives sealed.
+    expect(out.walletKey).toBeInstanceOf(Uint8Array);
     expect(seen[0]).toMatchObject({ label: "Laptop", username: "quiet-harbour", fingerprint: expect.stringMatching(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/) });
     expect(auth.calls.create).toBe(1);
 
@@ -173,7 +189,9 @@ describe("signup on the recovery surface", () => {
     // The compromised origin's view: nothing secret, no UMK field, no seed.
     const leak = JSON.stringify(toApp);
     for (const secret of [plain.umk, plain.raEdSeed, plain.raMldsaXi, hex(prfOut)]) expect(leak).not.toContain(secret);
-    expect(leak).not.toMatch(/"umk"|"wallet"|adminRoot/);
+    expect(leak).not.toMatch(/"umk"|adminRoot/);
+    // The wallet key travels only sealed to the browser's kemBackup: its plaintext is nowhere in the posts.
+    expect(leak).not.toContain(hex(out.walletKey!));
     expect([...store.m.keys()].sort()).toEqual([`key-surface-name:quiet-harbour`, `key-surface:${out.accountId}`]);
   });
 
@@ -243,5 +261,118 @@ describe("enrolling another browser with the key surface", () => {
     const s = await signCredential(secrets, "flagship/auth-state/v1", new TextEncoder().encode(JSON.stringify(body)));
     const r = await w.api.postHops(first.out.accountId, [{ body, sigs: [{ role: "credential", cred: first.out.credId, ed: s.ed, mldsa: s.mldsa }], records: [] }]);
     expect(r.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+/** IndexedDB stand-in with `del`, as lib/browserSession.js takes it. */
+function kvStandIn() {
+  const m = new Map<string, unknown>();
+  return { get: async (k: string) => structuredClone(m.get(k)), put: async (k: string, v: unknown) => void m.set(k, structuredClone(v)), del: async (k: string) => void m.delete(k), m };
+}
+
+/** `fetch` onto the `.com` handlers the session uses (read token by accountId, the chain after a version). */
+function comFetch(w: ReturnType<typeof com>) {
+  return async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    let r: { status: number; body: unknown };
+    const mint = u.pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/);
+    const chain = u.pathname.match(/^\/api\/accounts\/([^/]+)\/auth-state$/);
+    if (mint) r = await w.api.readToken(decodeURIComponent(mint[1]!), JSON.parse(String(init!.body)).command);
+    else if (chain) r = await handleGetAuthState(w.authState, decodeURIComponent(chain[1]!), u.searchParams.get("after"));
+    else r = { status: 404, body: {} };
+    return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
+  };
+}
+
+describe("the webapp's own credential is its session (Q01 P14)", () => {
+  it("opens from IndexedDB with no account key and signs commands .com accepts, naming the account by its id", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    // Nothing kept here can recover the account: the credential's seeds (under a non-extractable key) and public data.
+    expect([...kv.m.keys()].sort()).toEqual([`authChain:${out.accountId}`, `credential:${out.accountId}`]);
+    expect(JSON.stringify([...kv.m.values()].map((v) => ({ ...(v as object), wrapKey: undefined })))).not.toMatch(/"umk"/);
+    const s = await openCredentialSession({ accountId: out.accountId, username: "quiet-harbour", kv });
+    expect(s.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
+    const token = await sessionReadToken(s, { fetchImpl: comFetch(w) as typeof fetch, apex: "https://flagshipserver.com" });
+    expect(token).toMatch(/^art1\./);
+  });
+
+  it("refuses an order the credential was not granted before opening any key", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    const s = await openCredentialSession({ accountId: out.accountId, kv });
+    // A browser never holds admin (§28.4): an admin op is refused with the sentence, the credential untouched.
+    const opened = { n: 0 };
+    const credential = new Proxy(s.credential, { get: (t, k) => (k === "ct" && opened.n++, (t as never)[k]) });
+    await expect(signSessionCommand({ ...s, credential }, { op: "keys.cgk-deliver", payload: { sealedDigest: "a".repeat(64), epoch: 1 } })).rejects.toMatchObject({ code: "needs-admin-device" });
+    expect(opened.n).toBe(0);
+  });
+
+  it("a PIN wraps the credential: locked it cannot open, the PIN opens it, too many wrong PINs erase it", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    const pinKv = kvStandIn();
+    const pinDeps = { kv: pinKv, pepper: new Uint8Array(32).fill(9), profileId: "p" };
+    await saveEnrolment(out as never, kv);
+    await lockCredentialWithPin(out.accountId, "2468", { kv, pinDeps });
+    await expect(openCredentialSession({ accountId: out.accountId, kv })).rejects.toMatchObject({ code: "locked" });
+    await expect(unlockCredentialWithPin(out.accountId, "1111", { kv, pinDeps })).rejects.toMatchObject({ remaining: 4 });
+    const stored = await unlockCredentialWithPin(out.accountId, "2468", { kv, pinDeps });
+    const s = await openCredentialSession({ accountId: out.accountId, kv, stored });
+    const cmd = await signSessionCommand(s, { op: "com.read-token", payload: { scope: "account" } });
+    expect(cmd.sig.cred).toBe(s.credId);
+    for (let i = 0; i < 4; i++) await unlockCredentialWithPin(out.accountId, "0000", { kv, pinDeps }).catch(() => null);
+    await expect(unlockCredentialWithPin(out.accountId, "0000", { kv, pinDeps })).rejects.toMatchObject({ lockedOut: true });
+    expect(kv.m.has(`credential:${out.accountId}`)).toBe(false);
+    await forgetCredential(out.accountId, { kv });
+  });
+
+  it("refreshes from its own head through .com, verifying what it relays", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    const s = await openCredentialSession({ accountId: out.accountId, kv });
+    // Nothing new: the head stays.
+    const same = await refreshAuthState(s, { fetchImpl: comFetch(w) as typeof fetch, apex: "https://flagshipserver.com", kv });
+    expect(same.authState.stateHash).toBe(s.authState.stateHash);
+  });
+
+  it("renames its account with a com.account-rename command: no account key, payment beside it", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    const s = await openCredentialSession({ accountId: out.accountId, kv });
+    const vouchers = new InMemoryVoucherStorage();
+    const code = (await issueVoucher({ vouchers, now: () => Date.now() }, { kind: "name-change" })).code;
+    const deps = {
+      usernames: w.storage.usernames, nameChanges: w.storage.nameChanges, vouchers, claims: w.storage.nameDibsClaims,
+      servers: w.storage.servers, offers: w.storage.usernameOffers, aliases: w.storage.usernameAliases,
+      window: {}, fetch: async () => ({ ok: true, status: 200, text: async () => "", json: async () => ({ Status: 3 }) }), authState: w.authState,
+    };
+    const command = await signSessionCommand(s, { op: "com.account-rename", payload: { from: "quiet-harbour", to: "brave-otter", opId: "1".repeat(32) } });
+    const r = await handleNameChange(deps as never, { command, voucherCode: code });
+    expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200 });
+    expect((r.body as { newUsername: string }).newUsername).toBe("brave-otter");
+    expect(await w.storage.usernames.get("brave-otter")).toBeTruthy();
+    // The same signed bytes again run nothing twice; a forged signature is refused before any payment.
+    const again = await handleNameChange(deps as never, { command, voucherCode: code });
+    expect(again.status).toBe(200);
+    const forged = { ...command, sig: { ...command.sig, ed: "00".repeat(64) } };
+    const bad = await handleNameChange(deps as never, { command: forged, voucherCode: code });
+    expect(bad.status).toBe(403);
+  });
+});
+
+describe("the webapp's op table", () => {
+  it("names every op of the protocol table with its target, permission and window", () => {
+    expect(Object.keys(COMMAND_OP_RULES).sort()).toEqual(Object.keys(OPS).sort());
+    for (const [op, spec] of Object.entries(OPS)) expect(COMMAND_OP_RULES[op as keyof typeof COMMAND_OP_RULES]).toEqual([spec.target, spec.permission, spec.window]);
   });
 });

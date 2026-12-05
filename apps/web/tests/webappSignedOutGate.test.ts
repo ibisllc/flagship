@@ -135,9 +135,9 @@ describe("signed-out gate", () => {
     expect(r.currentViewId()).toBe("view-bootstrap");
   });
 
-  it("app.js installs the gate: an open account key or a remote session", () => {
+  it("app.js installs the gate: an open credential session (or a demo key) or a remote session", () => {
     const app = read("app.js");
-    expect(app).toMatch(/setAccountGate\(\{\s*signedIn: \(\) => !!getSession\(\)\.umk \|\| isCompanionProfile\(\)/);
+    expect(app).toMatch(/setAccountGate\(\{\s*signedIn: \(\) => isSignedIn\(\) \|\| isCompanionProfile\(\)/);
     // Installed at module load, before boot() shows any view.
     expect(app.indexOf("setAccountGate({")).toBeLessThan(app.indexOf("async function boot()"));
   });

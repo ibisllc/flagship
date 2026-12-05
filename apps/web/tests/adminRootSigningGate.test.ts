@@ -134,29 +134,6 @@ describe("makeSensitiveSigner — the signing gate", () => {
     expect(await ks.verifyWithEd25519Pub(aid.publicKey, sig2, bytes)).toBe(true);
   });
 
-  it("publishes adminRootPub in the username claim when the account has a root", async () => {
-    const { claimUsername } = await load("lib/openAccount.js");
-    const bodies: any[] = [];
-    const fetchMock = async (_url: string, init: any) => {
-      bodies.push(JSON.parse(init.body));
-      return new Response("", { status: 200 });
-    };
-    const irkPub = new Uint8Array(32).fill(2);
-    const sign = async () => new Uint8Array(64);
-    const ADMIN_PUB = "aa".repeat(32);
-
-    await claimUsername("alice", irkPub, sign, {
-      fetch: fetchMock as any,
-      adminRootPubHex: ADMIN_PUB,
-    });
-    expect(bodies[0].adminRootPub).toBe(ADMIN_PUB);
-
-    // Legacy (no admin root) — the field is OMITTED, byte-identical to pre-D.
-    bodies.length = 0;
-    await claimUsername("alice", irkPub, sign, { fetch: fetchMock as any });
-    expect(bodies[0]).not.toHaveProperty("adminRootPub");
-  });
-
   it("canonicalTag reads the tag token before the first separator", async () => {
     const { canonicalTag, SENSITIVE_TAGS } = await loadAdminRoot();
     expect(canonicalTag(te(DECOMMISSION))).toBe("flagship/server-decommission/v1");

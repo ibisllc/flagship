@@ -16,7 +16,7 @@ import {
   depositPairingOrder,
   _internal,
 } from "../public/webapp/lib/bootApproval.js";
-import { unlockSession } from "../public/webapp/lib/state.js";
+import { unlockDemoSession as unlockSession } from "../public/webapp/lib/state.js";
 import { pinServerKey } from "../public/webapp/lib/serverPins.js";
 
 const sealForBoxStk = (_internal as unknown as {

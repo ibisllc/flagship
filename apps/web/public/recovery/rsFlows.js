@@ -13,7 +13,7 @@
 // credential is refused before anything is shown.
 //
 // deps = { api, webauthn, store, now }:
-//   api.signup(body) / api.head(accountId) / api.readToken(username, command) / api.chain(accountId, token) /
+//   api.signup(body) / api.head(accountId) / api.readToken(accountId, command) / api.chain(accountId, token) /
 //   api.postHops(accountId, hops) / api.postCheckpoint(accountId, checkpoint)   → { status, body }
 //   webauthn.create({ accountId, username, first, second }) → { credentialId, attestationObject, prf?: { first, second } }
 //   webauthn.get({ credentialId, first?, second }) → { first?, second }
@@ -167,7 +167,7 @@ async function verifiedChain(deps, saved, ks, now) {
   const pinned = unpinHead(saved.head);
   const pub = okOrThrow(await deps.api.head(saved.accountId));
   const command = await readTokenCommand({ head: { body: { accountId: saved.accountId, version: pub.version }, stateHash: pub.stateHash }, ks, now });
-  const { token } = okOrThrow(await deps.api.readToken(saved.username, command));
+  const { token } = okOrThrow(await deps.api.readToken(saved.accountId, command));
   const { hops } = okOrThrow(await deps.api.chain(saved.accountId, token));
   if (!Array.isArray(hops) || hops.length === 0) throw new SurfaceRefusal("auth-state-unknown");
   const head = chainFrom(null, hops, now);

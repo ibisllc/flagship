@@ -31,38 +31,13 @@ import {
 } from "../lib/totp.js";
 import { canSignAdminOrders } from "../lib/addServerGate.js";
 import { humanError } from "../lib/humanError.js";
-import { runRotateAdminRoot } from "../lib/adminRootRotation.js";
-import { setupCloudRecovery, hasCloudRecovery } from "../lib/recovery.js";
+import { hasCloudRecovery } from "../lib/recovery.js";
 import { RESET_KEYS_COPY, runResetAccountKeys } from "../lib/resetAccountKeysUi.js";
 
 import { tr } from "../lib/i18n.js";
 import { listSeats } from "../lib/orgSeat.js";
 import { adminKeyCustody, custodyErrorText, isLockedKey, withAdminRoot } from "../lib/keyCustody.js";
 registerView("view-account-security");
-
-// Slice D (§5) — the type-to-confirm phrase for the destructive "Rotate admin
-// key" action, and the revoke-semantic warning shown on the sheet.
-const ROTATE_CONFIRM_PHRASE = "ROTATE";
-export const ROTATE_ADMIN_WARNING =
-  tr("Makes a new admin key and removes admin from every other device. They stay signed in as members but can't wipe, transfer or decommission your servers until they recover. Use it if a device is lost or stolen, or to cut off another admin. Servers switch on their next check-in.");
-
-export const ROTATE_REESCROW_FAILED_MESSAGE =
-  tr("Admin key rotated, but your recovery backup wasn't updated — it still holds your OLD admin key. Run recovery setup again from Settings to fix this.");
-
-/**
- * The post-rotation re-escrow the rotation lib runs. Not-enrolled resolves
- * clean (nothing to re-wrap → the lib records "ok"); enrolled-but-failed
- * (popup blocked, WebAuthn cancelled, network) throws so the lib records
- * "failed" and the view can warn that the recovery backup still restores the
- * OLD admin root. Exported for tests.
- */
-export function makeRotationReEscrow(deps = {}) {
-  const enrolled = deps.hasCloudRecovery ?? hasCloudRecovery;
-  const setup = deps.setupCloudRecovery ?? setupCloudRecovery;
-  return async (username) => {
-    if (await enrolled(username)) await setup(username);
-  };
-}
 
 const state = {
   username: "",
@@ -260,33 +235,9 @@ export function renderCodeProtection(inner, { org = holdsOrgSeat(), on = state.a
   `;
 }
 
-/** Slice D — the owner-facing "Rotate admin key" control. Shown only when THIS
- *  device holds the admin master root (a non-admin device can't rotate); a
- *  non-admin device sees an explanatory note instead. */
+/** The retired "Rotate admin key" control: the shared admin root is gone (Q01 P05, P14), so nothing is shown. */
 function renderRotateAdminRoot() {
-  const session = getSession();
-  const isAdmin = !!session.adminRootSeed;
-  if (!isAdmin) {
-    return `
-      <div class="card mt-3" data-account-security-rotate="unavailable">
-        <h3>${tr("Admin key")}</h3>
-        <p class="note small">
-          ${tr("This device isn't an admin device, so it can't rotate the admin key. Rotate from a device that holds admin authority.")}
-        </p>
-      </div>
-    `;
-  }
-  return `
-    <div class="card mt-3" data-account-security-rotate="available">
-      <h3>${tr("Admin key")}</h3>
-      <p class="note small">${escapeHtml(ROTATE_ADMIN_WARNING)}</p>
-      <button class="danger" id="account-security-rotate-admin"
-              data-account-security-rotate-btn
-              ${state.busy ? "disabled" : ""}>
-        ${state.busy ? tr("Working…") : tr("Rotate admin key")}
-      </button>
-    </div>
-  `;
+  return "";
 }
 
 /** Where this browser's admin key lives (docs/webapp-key-custody.md items 1 and 2). Exported for tests. */
@@ -544,63 +495,6 @@ function bindHandlers() {
   document.getElementById("account-security-print")?.addEventListener("click", () => {
     window.print();
   });
-  document.getElementById("account-security-rotate-admin")?.addEventListener("click", async () => {
-    const session = getSession();
-    if (!session.umk || !session.adminRootSeed) {
-      state.failureMessage = session.umk
-        ? tr("This device isn't an admin device.")
-        : tr("Unlock the webapp first.");
-      await renderAccountSecurity();
-      return;
-    }
-    const { inlineConfirm, inlinePrompt } = await import("../lib/modal.js");
-    const ok = await inlineConfirm({
-      title: tr("Rotate admin key?"),
-      message: ROTATE_ADMIN_WARNING,
-      okLabel: tr("Continue"),
-      danger: true,
-    });
-    if (!ok) return;
-    const typed = await inlinePrompt({
-      title: tr("Type ROTATE to confirm"),
-      message: tr("This revokes admin from your other admin devices and cannot be undone. Type {0} to continue.", ROTATE_CONFIRM_PHRASE),
-      placeholder: ROTATE_CONFIRM_PHRASE,
-    });
-    if (!typed || typed.trim().toUpperCase() !== ROTATE_CONFIRM_PHRASE) {
-      if (typed != null) toast(tr("Rotation cancelled — phrase didn't match."), "err");
-      return;
-    }
-    state.busy = true;
-    state.failureMessage = null;
-    await renderAccountSecurity();
-    try {
-      const result = await runRotateAdminRoot({
-        username: session.username,
-        umkSeed: session.umk,
-        currentAdminRootSeed: session.adminRootSeed,
-        session,
-        // Re-escrow the NEW root under the recovery credential — best-effort +
-        // only when recovery is actually enrolled.
-        reEscrow: makeRotationReEscrow(),
-      });
-      if (result.reEscrow === "failed") {
-        // The rotation itself succeeded — but a stale escrow silently restores
-        // the dead root, so the warning must persist past a toast's lifetime.
-        state.failureMessage = ROTATE_REESCROW_FAILED_MESSAGE;
-      } else {
-        toast(tr("Admin key rotated — your other admin devices are no longer admins."), "ok");
-      }
-    } catch (e) {
-      console.error("admin-root rotation failed", e);
-      state.failureMessage = humanError(e);
-    } finally {
-      state.busy = false;
-      await renderAccountSecurity();
-    }
-  });
-}
-
-export function initAccountSecurityView() {
   document.addEventListener("flagship:view-shown", (ev) => {
     if (ev.detail?.id === "view-account-security") {
       renderAccountSecurity().catch(() => {});

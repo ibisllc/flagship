@@ -1508,10 +1508,6 @@
               "export"
             ],
             [
-              "apps/web/public/webapp/lib/keyfileImportTakeover.js",
-              "export async function matchingAdminRoot"
-            ],
-            [
               "apps/web/public/webapp/lib/loginTakeover.js",
               "export async function cancelTakeover"
             ]
@@ -4031,10 +4027,6 @@
             [
               "apps/web/public/webapp/lib/adminByGrant.js",
               "export function isAdminByGrant"
-            ],
-            [
-              "apps/web/public/webapp/lib/recoveryRecord.js",
-              "adminSignature"
             ]
           ]
         }
@@ -4672,21 +4664,9 @@
       "ref": "ios",
       "surfaces": {
         "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/recovery/recovery.js",
-              "attestationObject: attestationField\\(cred\\.response\\.attestationObject\\)"
-            ],
-            [
-              "apps/web/public/webapp/lib/recovery.js",
-              "export const RECOVERY_PASSKEY_ERRORS"
-            ],
-            [
-              "apps/web/public/webapp/lib/recovery.js",
-              "const body = typeof passkeyAttestationObject"
-            ]
-          ]
+          "status": "na",
+          "reason": "Q01 P14: the webapp never holds the account key; recovery passkey enrolment and record v4 live only on the recovery surface (apps/web/public/recovery).",
+          "anchors": []
         },
         "ios": {
           "status": "present",
@@ -4726,13 +4706,9 @@
       "ref": "ios",
       "surfaces": {
         "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/webapp/lib/recoveryUpdate.js",
-              "export async function maybeAskRecoveryUpdate"
-            ]
-          ]
+          "status": "na",
+          "reason": "Q01 P14: the webapp never holds the account key; recovery passkey enrolment and record v4 live only on the recovery surface (apps/web/public/recovery).",
+          "anchors": []
         },
         "ios": {
           "status": "present",

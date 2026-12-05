@@ -82,11 +82,8 @@ import {
   buildTransferLink,
   pollTransferClaim,
   depositRehomeAuth,
-} from "../lib/serverTransfer.js";
-import {
-  runGiverAdminHandoff,
   watchClaimThenHandoff,
-} from "../lib/adminRootTransfer.js";
+} from "../lib/serverTransfer.js";
 import { resolveReplacementContext } from "../lib/serverReplacement.js";
 import {
   BACKUP_EXCLUDES_NOTE,
@@ -1573,18 +1570,9 @@ async function openTransferDialog(body) {
               irkPubHex: bytesToHex(session.irk.publicKey),
               signWithIrk,
             }),
+          // The shared admin root is retired (Q01 P05, P14): no admin-root hand-off any more.
           handoff: (claim) =>
-            session.adminRootSeed
-              ? runGiverAdminHandoff({
-                  serverDomain: serverFqdn,
-                  giverUsername: session.username,
-                  acquirerUsername: claim.acquirerUsername,
-                  acquirerAdminRootPub: claim.acquirerAdminRootPub || "",
-                  transferNonce: out.qr.transferNonce,
-                  adminRootSeed: session.adminRootSeed,
-                  umkSeed: session.umk,
-                })
-              : depositRehomeAuth({
+            depositRehomeAuth({
                   serverDomain: serverFqdn,
                   newServerDomain: claim.newServerDomain,
                   acquirerIrkPubHex: claim.acquirerIrkPub,
@@ -1601,9 +1589,7 @@ async function openTransferDialog(body) {
               handoffEl.classList.add("err-text");
               handoffEl.classList.remove("hidden");
             } else if (res.status === "deposited") {
-              handoffEl.textContent = session.adminRootSeed
-                ? tr("Claimed by {0} — admin key handed off.", claim.acquirerUsername)
-                : tr("Claimed by {0} — re-home authorized.", claim.acquirerUsername);
+              handoffEl.textContent = tr("Claimed by {0} — re-home authorized.", claim.acquirerUsername);
               handoffEl.classList.remove("err-text");
               handoffEl.classList.remove("hidden");
             }

@@ -35,12 +35,12 @@ describe("webapp /views/post-recovery.js — reattach progress view", () => {
     expect(r.body).toContain("totalRewritten");
   });
 
-  it("recovery.js exposes the reattach hook + the html surface declares the button", async () => {
+  it("recovery.js keeps the reattach card hidden + the html surface declares the button", async () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/webapp/views/recovery.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("recovery-open-reattach");
-    expect(r.body).toContain("post-recovery.js");
+    // Re-pair progress after a recovery belongs to the recovery authority now (Q01 P25); the card stays hidden here.
+    expect(r.body).toContain("recovery-reattach-card");
 
     const html = await app.inject({ method: "GET", url: "/webapp/index.html" });
     expect(html.statusCode).toBe(200);

@@ -109,31 +109,4 @@ describe("recovered device: wiring", () => {
     expect(src("views/rotateAccountKey.js")).not.toContain("registerSelfDevice(");
   });
 
-  it("a takeover keeps the former id as evidence, then settles and reports the admin key", () => {
-    expect(src("lib/loginTakeover.js")).toMatch(/rememberFormerDevice\(username\)[\s\S]*generateDeviceId\(\)/);
-    const boot = src("views/bootstrap.js");
-    expect(boot).toMatch(/outcome === "takeover"[\s\S]*settleOwnDevice[\s\S]*reportAdminKeyImport\(\)/);
-    expect(boot).toContain('tr("Your admin key wasn\'t restored")');
-    expect(boot).toContain('okLabel: tr("Try again")');
-  });
-});
-
-describe("recovery: the admin key import is never silent", () => {
-  it("retries a failed import and clears it once stored", async () => {
-    const R = await import("../public/webapp/lib/recovery.js");
-    R.setPendingAdminKeyImportForTests({ umkSeed: new Uint8Array(32), adminRootSeed: new Uint8Array(32).fill(7), username: "alice" });
-    expect(R.adminKeyImportFailed()).toBe(true);
-    const failing = vi.fn(async () => { throw new Error("quota"); });
-    expect(await R.retryAdminKeyImport({ persist: failing })).toBe(false);
-    expect(failing).toHaveBeenCalledTimes(2);
-    expect(R.adminKeyImportFailed()).toBe(true);
-    const ok = vi.fn(async () => {});
-    expect(await R.retryAdminKeyImport({ persist: ok })).toBe(true);
-    expect(R.adminKeyImportFailed()).toBe(false);
-  });
-
-  it("a failed store no longer fails the whole recovery", () => {
-    const src = readFileSync(resolve(__dirname, "../public/webapp/lib/recovery.js"), "utf8");
-    expect(src).toContain("if (!(await importAdminKey(args))) pendingAdminKeyImport = args;");
-  });
 });

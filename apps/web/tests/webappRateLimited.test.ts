@@ -130,32 +130,6 @@ describe("screens show the rate-limited sentence", () => {
   };
   const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-  it("account creation and the username claim reject with it, not 'claim failed (429)'", async () => {
-    const { openAccount, claimUsername } = await load("lib", "openAccount.js");
-    const fetch = vi.fn(async () => limited({ limit: "irk", retryAfterSec: 45 }));
-    const sentence = "Too many tries from this account. Try again in a minute.";
-    await expect(
-      claimUsername("jolly-ranger", session.irk.publicKey, async () => new Uint8Array(64), { fetch, bytesToHex: toHex }),
-    ).rejects.toThrow(sentence);
-    await expect(
-      openAccount("jolly-ranger", {
-        session,
-        fetch,
-        bytesToHex: toHex,
-        accountDisplayName: "Johnson Family",
-        deviceDisplayName: "This browser",
-        signWithIrk: async () => new Uint8Array(64).fill(1),
-        ensureAdminRoot: async () => "aa".repeat(32),
-        deriveAccountDeviceKeyFromSeed: async () => ({ privateKey: {}, publicKey: new Uint8Array(32).fill(3) }),
-        deriveAccountIdFromSeed: async () => ({ publicKey: new Uint8Array(32).fill(4) }),
-        signWithAdminRoot: async () => new Uint8Array(64).fill(5),
-        signWithDevice: async () => new Uint8Array(64).fill(6),
-        generateDeviceId: () => "00112233445566778899aabbccddeeff",
-        randomUUID: () => "550e8400-e29b-41d4-a716-446655440000",
-      }),
-    ).rejects.toThrow(sentence);
-  });
-
   it("sign-in's account lookup and the device admit reject with it", async () => {
     const { resolveAccount } = await load("lib", "accountResolve.js");
     const { postDeviceAdmit } = await load("lib", "crossDevicePairing.js");

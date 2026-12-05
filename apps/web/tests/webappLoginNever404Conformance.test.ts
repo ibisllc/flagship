@@ -39,7 +39,6 @@ function libPath(name: string) {
 }
 const loadResolve = () => import(libPath("accountResolve.js"));
 const loadTakeover = () => import(libPath("loginTakeover.js"));
-const loadOpenAccount = () => import(libPath("openAccount.js"));
 const loadPairing = () => import(libPath("crossDevicePairing.js"));
 
 function jsonResponse(status: number, body: unknown = {}, headers: Record<string, string> = {}) {
@@ -384,31 +383,6 @@ describe("Phase 5 conformance — re-pair complete: every absent state is a tagg
  *    the client treats as SUCCESS (idempotent), not a failure.
  * ════════════════════════════════════════════════════════════════════ */
 
-describe("Phase 5 conformance — open-account claim treats 409 as success", () => {
-  it("a 409 (name already bound to this IRK) returns alreadyClaimed:true, no throw", async () => {
-    const { claimUsername } = await loadOpenAccount();
-    const out = await claimUsername(
-      "harry",
-      new Uint8Array(32).fill(1),
-      async () => new Uint8Array(64).fill(2),
-      { fetch: vi.fn().mockResolvedValue(jsonResponse(409, "already claimed")) as any, bytesToHex: toHex },
-    );
-    expect(out).toEqual({ status: 409, alreadyClaimed: true });
-  });
-
-  it("a 200 is a fresh claim; a 4xx other than 409 throws", async () => {
-    const { claimUsername } = await loadOpenAccount();
-    const ok = await claimUsername(
-      "harry", new Uint8Array(32), async () => new Uint8Array(64),
-      { fetch: vi.fn().mockResolvedValue(jsonResponse(200, { ok: true })) as any, bytesToHex: toHex },
-    );
-    expect(ok.alreadyClaimed).toBe(false);
-    await expect(
-      claimUsername("harry", new Uint8Array(32), async () => new Uint8Array(64),
-        { fetch: vi.fn().mockResolvedValue(jsonResponse(400, "bad")) as any, bytesToHex: toHex }),
-    ).rejects.toThrow(/claim failed \(400\)/);
-  });
-});
 
 /* ════════════════════════════════════════════════════════════════════
  * 8. quarantined (cross-device add) → countdown view-model.

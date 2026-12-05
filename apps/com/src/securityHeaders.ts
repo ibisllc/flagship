@@ -27,7 +27,9 @@ export const OHTTP_RELAY_ORIGINS = ["https://relay.oblivious.network"] as const;
 export function shellCspFor(apex: string, services: string): string {
   return (
     "default-src 'self'; " +
-    "script-src 'self'; " +
+    // 'wasm-unsafe-eval' lets the shell compile its pinned ML-DSA module (lib/mldsaWasm.js); it never allows eval of
+    // script. Without it a browser refuses WebAssembly compilation and the credential cannot sign.
+    "script-src 'self' 'wasm-unsafe-eval'; " +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob:; " +
     "font-src 'self'; " +

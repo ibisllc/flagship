@@ -109,13 +109,10 @@ describe("minting a recipe", () => {
     expect(keystoreSpies.generateAdminRoot).not.toHaveBeenCalled();
   });
 
-  it("only opening the account mints an admin root", () => {
-    expect(src("views/create-server.js")).not.toContain("ensureAdminRoot");
-    const users = ["lib/openAccount.js"];
+  it("no flow that adds a server mints an admin root (a browser never holds admin, Q01 P14)", () => {
     for (const f of ["views/create-server.js", "views/import-backup.js", "views/share-accept.js", "views/transfer-claim.js"]) {
       expect(src(f)).not.toMatch(/ensureAdminRoot|generateAdminRoot/);
     }
-    expect(src(users[0])).toContain("ensureAdminRoot");
   });
 });
 

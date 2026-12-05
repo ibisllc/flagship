@@ -7,7 +7,6 @@ import * as C from "../public/webapp/lib/accountKeyChange.js";
 import * as A from "../public/webapp/lib/accountKeyRotation.js";
 import { hybridSealKeygen } from "../public/webapp/lib/voiciCore.js";
 import { deviceGrantCanonicalBytes } from "../public/webapp/lib/crossDevicePairing.js";
-import { adminRootRotationCanonicalBytes } from "../public/webapp/lib/adminRootRotation.js";
 import { ed25519, hkdf, sha256 } from "../public/webapp/vendor/noble-post-quantum/pq-seal.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -149,16 +148,6 @@ describe("the rotator's request", () => {
     expect(out.body.managedProfiles[0].revision).toBe(2);
   });
 
-  it("changes the admin root first when the removed device held the admin scope", async () => {
-    const { out } = await built({ lostScopes: ["browse", "admin", "view-directory"] });
-    const ar = out.body.adminRootRotation;
-    expect(ar.rotation.oldAdminRootPub).toBe(pub(ROOT));
-    expect(ar.rotation.newAdminRootPub).toBe(pub(seed(10)));
-    expect(ed25519.verify(unhex(ar.signatureHex), adminRootRotationCanonicalBytes(ar.rotation), unhex(pub(ROOT)))).toBe(true);
-    expect(out.body.rotation.adminRootPubHex).toBe(pub(seed(10)));
-    expect(() => P.verifyAccountKeyRotation({ rotation: out.body.rotation, signatures: out.body.signatures, state: state(pub(seed(10))) })).not.toThrow();
-    expect(out.newAdminRootSeed).toEqual(seed(10));
-  });
 });
 
 function laneFor(body: any, extra: any[] = []) {
@@ -177,21 +166,6 @@ describe("the receiver's checks", () => {
   it("refuses a hop signed by a root it never pinned", async () => {
     const { out } = await built();
     expect(() => C.verifyLaneForDevice({ username: U, lane: laneFor(out.body), pinnedRoot: pub(seed(42)), irkPubHex: account.irkPubHex, aidPubHex: account.aidPubHex, self: phone })).toThrow(expect.objectContaining({ code: "wrong-admin-root" }));
-  });
-
-  it("follows an admin-root rotation the pinned root signed", async () => {
-    const { out } = await built({ lostScopes: ["admin"] });
-    const ar = out.body.adminRootRotation;
-    const event = { kind: "admin-root-rotation", seq: 1, rotation: { username: U, oldAdminRootPubHex: ar.rotation.oldAdminRootPub, newAdminRootPubHex: ar.rotation.newAdminRootPub, issuedAt: ar.rotation.issuedAt }, signatureHex: ar.signatureHex };
-    const v = C.verifyLaneForDevice({ username: U, lane: laneFor(out.body, [event]), pinnedRoot: pub(ROOT), irkPubHex: account.irkPubHex, aidPubHex: account.aidPubHex, self: phone });
-    expect(v.adminRootPubHex).toBe(pub(seed(10)));
-    expect(v.hops).toHaveLength(1);
-  });
-
-  it("ignores an admin-root rotation the pinned root did not sign", async () => {
-    const { out } = await built({ lostScopes: ["admin"] });
-    const forged = { kind: "admin-root-rotation", rotation: { username: U, oldAdminRootPubHex: pub(ROOT), newAdminRootPubHex: pub(seed(10)), issuedAt: 1 }, signatureHex: "00".repeat(64) };
-    expect(() => C.verifyLaneForDevice({ username: U, lane: laneFor(out.body, [forged]), pinnedRoot: pub(ROOT), irkPubHex: account.irkPubHex, aidPubHex: account.aidPubHex, self: phone })).toThrow(expect.objectContaining({ code: "wrong-admin-root" }));
   });
 
   it("says not-kept when the hop leaves this device out", async () => {

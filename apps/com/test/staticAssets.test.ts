@@ -201,7 +201,7 @@ describe("the static-only webapp Worker", () => {
       expect(files).toBe(built.length);
       const headers = readFileSync(join(out, "_headers"), "utf8");
       expect(headers).toBe(webappHeadersFile());
-      expect(headers).toContain("Content-Security-Policy: default-src 'self'; script-src 'self'");
+      expect(headers).toContain("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval';");
       expect(headers).toContain("frame-ancestors 'none'");
       expect(headers).toContain("X-Frame-Options: DENY");
       expect(headers).toContain("Referrer-Policy: no-referrer");

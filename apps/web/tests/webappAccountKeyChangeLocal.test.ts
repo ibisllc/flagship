@@ -190,34 +190,6 @@ describe("Reset account keys keeps the admin root", () => {
   });
 });
 
-describe("a new account's device key", () => {
-  it("is random and kept before the account exists", async () => {
-    const { openAccount, resetPendingOpenAccountIdentities } = await imp("lib/openAccount.js");
-    resetPendingOpenAccountIdentities();
-    const persisted: Array<{ id: string; seed: Uint8Array }> = [];
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ created: true }), { status: 200 }));
-    const umk = seed(9);
-    await openAccount("jolly-ranger", {
-      session: { umk, irk: { publicKey: seed(2) }, adminRootSeed: seed(7) },
-      accountDisplayName: "Johnson Family",
-      deviceDisplayName: "This browser",
-      signWithIrk: async () => new Uint8Array(64),
-      ensureAdminRoot: async () => "aa".repeat(32),
-      deriveAccountIdFromSeed: async () => ({ publicKey: seed(4) }),
-      signWithAdminRoot: async () => new Uint8Array(64),
-      signWithDevice: async () => new Uint8Array(64),
-      persistAccountDeviceSeed: async (_u: Uint8Array, _a: string, id: string, s: Uint8Array) => void persisted.push({ id, seed: s }),
-      generateDeviceId: () => "00112233445566778899aabbccddeeff",
-      randomUUID: () => "550e8400-e29b-41d4-a716-446655440000",
-      fetch,
-    });
-    expect(persisted).toHaveLength(1);
-    const body = JSON.parse((fetch.mock.calls[0] as any)[1].body);
-    expect(body.device.devicePubHex).toBe(hex(ed25519.getPublicKey(persisted[0]!.seed)));
-    const derived = hkdf(sha256, umk, new Uint8Array(0), new TextEncoder().encode("flagship/account-device-key/v1|jolly-ranger|00112233445566778899aabbccddeeff"), 32);
-    expect(body.device.devicePubHex).not.toBe(hex(ed25519.getPublicKey(derived)));
-  });
-});
 
 describe("Reset account keys on an account with an admin root", () => {
   it("signs the same wipe-restart bytes with the admin root", async () => {

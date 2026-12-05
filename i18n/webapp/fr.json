@@ -4434,5 +4434,14 @@
   "This browser can then:": "Ce navigateur pourra alors :",
   "Create account": "Créer le compte",
   "Add a browser": "Ajouter un navigateur",
-  "Add this browser": "Ajouter ce navigateur"
+  "Add this browser": "Ajouter ce navigateur",
+  "This browser was removed from your account. Enrol it again from your recovery window or an admin phone.": "Ce navigateur a été retiré de votre compte. Ajoutez-le de nouveau depuis votre fenêtre de récupération ou un téléphone administrateur.",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "Nécessite l'approbation d'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l'autoriser.",
+  "This browser never holds your account key. Use your recovery window or an admin phone for this.": "Ce navigateur ne détient jamais la clé de votre compte. Utilisez votre fenêtre de récupération ou un téléphone administrateur pour cela.",
+  "This browser is now part of {0}.": "Ce navigateur fait maintenant partie de {0}.",
+  "This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.": "Ce navigateur ne conserve pas la clé de récupération de {0}. Ajoutez-le depuis un téléphone administrateur : Réglages, Ajouter un appareil.",
+  "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "Trop de codes PIN erronés. La clé de ce navigateur a été effacée : ajoutez-le de nouveau depuis votre fenêtre de récupération ou un téléphone administrateur.",
+  "Your account key never comes to this page. Key backups open in your recovery window.": "La clé de votre compte ne vient jamais sur cette page. Les sauvegardes de clé s'ouvrent dans votre fenêtre de récupération.",
+  "On": "Activée",
+  "Create your account first: it is made in a separate recovery window.": "Créez d'abord votre compte : il est créé dans une fenêtre de récupération séparée."
 }

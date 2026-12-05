@@ -14,14 +14,6 @@ import { $, registerView, currentViewId, show } from "../lib/router.js";
 import { markVoiciIntroPending } from "../lib/voiciIntro.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { inlineConfirm, inlinePrompt, inlineSuggestUsername } from "../lib/modal.js";
-import {
-  adminKeyImportFailed,
-  forgetAdminKeyImport,
-  recoverFromCloud,
-  retryAdminKeyImport,
-  takeAdminKeyRecoveryNotStarted,
-  takeRecoveryProof,
-} from "../lib/recovery.js";
 import { rememberFormerDeviceId, settleOwnDevice } from "../lib/recoveredDevice.js";
 import {
   activateDemoAccount,
@@ -30,9 +22,8 @@ import {
 } from "../lib/accountResolve.js";
 import { accessOptions } from "../lib/accountAccess.js";
 import { CONNECT_BAD_LINK, readConnectField } from "../lib/connectAccount.js";
-import { loginRealAccount } from "../lib/loginTakeover.js";
 import { addProfile, getActiveProfile, loadProfiles } from "../lib/profiles.js";
-import { unlockSession, getSession } from "../lib/state.js";
+import { unlockSession, getSession, setCredentialSession } from "../lib/state.js";
 import { controlApex } from "../lib/apex.js";
 import { toast } from "../lib/toast.js";
 import { escapeHtml } from "../lib/util.js";
@@ -41,8 +32,8 @@ import { set as profileSet } from "../lib/profilesStore.js";
 import { tr } from "../lib/i18n.js";
 import { isValidName, nameProblemText, voiciNameProblem } from "../lib/nameRules.js";
 import { forgetNameGrant, peekNameGrant, saveNameChoice } from "../lib/chooseName.js";
-import { signUpWithRecoverySurface } from "../lib/recoverySurface.js";
-import { saveBrowserCredential } from "../lib/credential.js";
+import { enrolWithRecoverySurface, signUpWithRecoverySurface } from "../lib/recoverySurface.js";
+import { openCredentialSession, saveEnrolment } from "../lib/browserSession.js";
 import { finishChosenName, inlineChooseOwnName } from "./choose-name.js";
 registerView("view-bootstrap");
 registerView("view-keyfile-signin");
@@ -248,9 +239,11 @@ async function createAccount() {
     const grantNow = grant && wanted?.name === grant.name ? grant : null;
     if (wanted) saveNameChoice({ suggested: chosen, wanted: wanted.name, method: wanted.method, grant: grantNow, stage: "quote" });
     const enrolled = await signUpWithRecoverySurface({ username: chosen, label: labelOf(deviceDisplayName) });
-    await saveBrowserCredential(`credential:${enrolled.accountId}`, enrolled.stored);
+    // The credential, the verified chain and its checkpoint; then this browser's session is that credential.
+    await saveEnrolment(enrolled);
     try { profileSet("username", chosen); } catch { /* swallow */ }
     addProfile({ cloudName: chosen, accountId: enrolled.accountId, credId: enrolled.credId, deviceCapability: null, demoServer: null });
+    setCredentialSession(await openCredentialSession({ accountId: enrolled.accountId, username: chosen, stored: enrolled.stored }));
     let finalName = chosen;
     if (wanted) {
       const done = await finishChosenName({
@@ -425,100 +418,28 @@ async function joinDemo(resolution) {
   }
 }
 
-/** Phase 3 — the real-account (single/multi) login state machine. Drives
- *  the credentialed JOIN off the resolution:
- *    - recovery.present == false → a clean inline STATE (not a 404).
- *    - single → cloud-recovery unwrap → 7-day-grace TAKEOVER → re-pair
- *               initiated → this device gets a fresh opaque deviceId.
- *    - multi  → unwrap + a recovery TOTP / recovery code (the Worker
- *               REQUIRES it for account_type=multi) → 24h-grace TAKEOVER.
- *  (Real WebAuthn-PRF: `recoverFromCloud` is the recovery sub-origin
- *  popup flow. Grace countdown/completion/push/quarantine are
- *  Phase 4.) */
+/**
+ * An existing account, from this browser (Q01 P14): the recovery surface enrols a new credential for this browser
+ * when this browser profile keeps the account's key-surface credential (its recovery passkey, user verification on
+ * the surface). Otherwise an admin phone adds it (Settings, Add a device: QR pipe v3). The account key never comes
+ * here; the surface returns only the public enrolment result.
+ */
 async function recoverRealAccount(resolution) {
   const username = resolution.username;
   try {
-    const result = await loginRealAccount(resolution, {
-      showState: (state) =>
-        inlineConfirm({
-          title: state.title,
-          message: state.message,
-          okLabel: tr("OK"),
-          cancelLabel: tr("Back"),
-        }),
-      confirm: (opts) => inlineConfirm(opts),
-      prompt: (opts) => inlinePrompt(opts),
-      takeoverDeps: {
-        recoverFromCloud,
-        // `.com`'s attestation that the unwrap above cleared the
-        // recovery passphrase gate. The re-pair initiate is refused
-        // without a credential, and on a single-device account this is
-        // the one the user has.
-        takeRecoveryProof,
-        // The registered-key proof (we hold the recovered seed), sent
-        // alongside it — see runTakeover.
-        signWithIrk,
-        // Multi-profile keying: point the keystore at the account being
-        // taken over BEFORE the recovered seed is wrapped, so it lands
-        // under that account's own record (never clobbers another profile).
-        setActiveKeystoreProfile,
-        bootstrapFromExistingSeed,
-        unlockSession,
-        deriveIrkFromSeed,
-        deriveIrkVersioned,
-        signWithIrkVersioned,
-        // The key `.com` holds now, found among every client's derivation of the
-        // recovered seed (an Android- or iOS-made account doesn't hold the web v1).
-        // No answer: runTakeover keeps the web v1, and `.com` still checks it.
-        resolveRegisteredIrk: async (seed, u) => {
-          const { fetchRegisteredIrkPub, findRegisteredIrk } = await import("../lib/irkLineage.js");
-          const pub = await fetchRegisteredIrkPub(u, { baseUrl: controlApex() }).catch(() => null);
-          return pub ? findRegisteredIrk(seed, pub) : null;
-        },
-        // The id this browser held for the account before stays evidence: the device settle adopts it if its
-        // entry is still live, instead of registering another device (docs/multi-device.md "A recovered device").
-        rememberFormerDevice: (u) => rememberFormerDeviceId(u, loadProfiles().profiles.find((p) => p.cloudName === u)?.deviceId),
-        addProfile: (profile) => addProfile(profile),
-        dispatchInitialView,
-        setUsername: (u) => profileSet("username", u),
-      },
-    });
-    if (result.outcome === "takeover") {
-      toast(tr("Taking over {0} — you're now the admin device", username), "ok");
-      await settleOwnDevice({ session: getSession(), profile: getActiveProfile() }).catch(() => null);
-      await reportAdminKeyImport();
-    }
+    const enrolled = await enrolWithRecoverySurface({ account: username, label: labelOf(tr("This browser")) });
+    await saveEnrolment(enrolled);
+    try { profileSet("username", username); } catch { /* swallow */ }
+    addProfile({ cloudName: username, accountId: enrolled.accountId, credId: enrolled.credId, deviceCapability: null, demoServer: null });
+    setCredentialSession(await openCredentialSession({ accountId: enrolled.accountId, username, stored: enrolled.stored }));
+    toast(tr("This browser is now part of {0}.", username), "ok");
+    await dispatchInitialView();
   } catch (e) {
-    toast(failureText(e, tr("Couldn't take over {0}: ", username)), "err");
+    console.error(e);
+    toast(e?.code === "no-key-surface"
+      ? tr("This browser doesn't keep the recovery key for {0}. Add it from an admin phone: Settings, Add a device.", username)
+      : recoverySurfaceText(e), "err");
   }
-}
-
-/** A recovery that brought the admin key back but couldn't store it says so, and offers to try again. */
-export async function reportAdminKeyImport(deps = {}) {
-  const confirm = deps.confirm ?? inlineConfirm;
-  const retry = deps.retry ?? retryAdminKeyImport;
-  while ((deps.failed ?? adminKeyImportFailed)()) {
-    const again = await confirm({
-      title: tr("Your admin key wasn't restored"),
-      message: tr("Your account is back, but this browser couldn't store your admin key from cloud recovery. Until it does, it can't add devices or servers or change admin settings."),
-      okLabel: tr("Try again"),
-      cancelLabel: tr("Later"),
-    });
-    if (!again) {
-      (deps.forget ?? forgetAdminKeyImport)();
-      toast(tr("Your admin key stays in cloud recovery. Recover this account again to bring it to this browser."), "warn");
-      return "later";
-    }
-    if (await retry()) {
-      toast(tr("Admin key restored."), "ok");
-      return "restored";
-    }
-  }
-  if ((deps.notStarted ?? takeAdminKeyRecoveryNotStarted)()) {
-    toast(tr("Asking for your admin key didn't start. Open Trusted devices to ask again."), "warn");
-    return "not-started";
-  }
-  return "none";
 }
 
 export function initBootstrapView() {

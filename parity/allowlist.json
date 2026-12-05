@@ -935,6 +935,61 @@
       "check": "signed-tags",
       "key": "android:flagship/visitor-root/v1",
       "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/account-irk-mldsa/v1",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/admin-root-transfer/v1",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recovery-admin-root-wrap/v1",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recovery-record/v3",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recovery-wrap/v1",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "signed-tags",
+      "key": "ios:flagship/no-account-key/v1",
+      "reason": "Q01 P14: the webapp computes the 0.5 name-row marker to recognise its own account after a rename; the native apps adopt it with their credential sessions (P07/P08)."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/no-account-key/v1",
+      "reason": "Q01 P14: the webapp computes the 0.5 name-row marker to recognise its own account after a rename; the native apps adopt it with their credential sessions (P07/P08)."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:account-irk-pq",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:claim-username",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:irk-lineage",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:recovery-record",
+      "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
     }
   ]
 }

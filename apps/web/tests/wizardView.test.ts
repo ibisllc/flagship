@@ -59,11 +59,6 @@ describe("first-run wizard (#25)", () => {
 });
 
 describe("account-creation taken-name state + trademark claim (Change C)", () => {
-  it("pre-flights availability via checkUsername before opening the account", () => {
-    expect(VIEW_JS).toMatch(/import \{ checkUsername \}/);
-    expect(VIEW_JS).toMatch(/await checkUsername\(username\)/);
-    expect(VIEW_JS).toMatch(/avail\.available === false/);
-  });
 
   it("renders a dedicated taken-name panel (not just a toast)", () => {
     // The wizard renders its step bodies dynamically into the
@@ -80,9 +75,6 @@ describe("account-creation taken-name state + trademark claim (Change C)", () =>
     expect(VIEW_JS).toContain("I hold a trademark to this name");
   });
 
-  it("also shows the taken state when the claim itself comes back conflicted", () => {
-    expect(VIEW_JS).toMatch(/already claimed\|409\|conflict/);
-  });
 });
 
 describe("trademark-claim mailto helper (Change C)", () => {

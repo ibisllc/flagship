@@ -1,12 +1,13 @@
-// Session-scoped derived state for the webapp.
+// Session state for the webapp (Q01 P14; pq-suites.md §27, §28; owner decision D1).
 //
-// Sensitive material (UMK seed, IRK private key) lives only in this
-// module's closure. Never on `window`, never logged. Views import
-// `getSession()` to read; the bootstrap/unlock flow calls `unlock()`
-// to populate; `lock()` clears.
+// A real account's session is this browser profile's own credential (lib/credential.js): its stored form (seeds
+// under a non-extractable AES-GCM key, opened for one signature at a time), the verified authorization state that
+// names it, and the permissions an admin granted it. The webapp never holds the account key (UMK), a recovery PRF
+// output or a disk key: `unlockSession(seed)` refuses (`umk-not-held`), so a flow that still asks for a UMK fails
+// with a sentence instead of running. Demo accounts (operator-held, keyless) keep their derived key through
+// `unlockDemoSession` until P42 reprovisions them on the new protocol.
 
-import { deriveIrkFromSeed, resolveUmkChain } from "../keystore.js";
-import { loadAdminRootKey } from "./keyCustody.js";
+import { deriveIrkFromSeed } from "../keystore.js";
 import {
   get as storeGet,
   set as storeSet,
@@ -15,46 +16,67 @@ import {
 } from "./profilesStore.js";
 import { controlApex } from "./apex.js";
 import { isValidName, nameProblemText, voiciNameProblem } from "./nameRules.js";
+import { userError } from "./humanError.js";
 
 import { tr } from "./i18n.js";
 import { forgetRecoveryRecordState } from "./recoveryRecordCache.js";
-const _session = {
+
+const EMPTY = {
+  username: null,
+  // The credential session (lib/browserSession.js): accountId, own credId, the unlocked stored credential, the
+  // verified head `{ body, stateHash, records }`, this credential's permissions, the newest checkpoint seen.
+  accountId: null,
+  credId: null,
+  credential: null,
+  authState: null,
+  permissions: [],
+  checkpoint: null,
+  // Demo profiles only (operator-held; P42 moves them to credentials).
   umk: null,
   irk: null,
-  username: null,
-  // Slice D: the device-local ADMIN MASTER ROOT when this device holds one,
-  // else null (legacy / non-admin device). Sensitive orders sign with this
-  // instead of the membership IRK (see lib/adminRoot.js). It is a handle
-  // (lib/keyCustody.js): public keys and an `open` that asks for the passkey
-  // for one signature; the seed never stays in memory.
   adminRootSeed: null,
 };
+const _session = { ...EMPTY };
 
 export function getSession() {
   return _session;
 }
 
-export async function unlockSession(seed, username) {
-  // A PIN or an imported key may open an account key this browser has since replaced: follow its links to the
-  // current one (keystore.js resolveUmkChain), so nothing signs with a retired key.
-  try {
-    seed = (await resolveUmkChain(seed)).umk;
-  } catch { /* no keystore: the key as given */ }
+/** A credential session (or a demo key) is open. */
+export function isSignedIn() {
+  return !!_session.credential || _session.umk instanceof Uint8Array;
+}
+
+/** The account key never comes to the app origin (D1): any flow that still hands one over is refused. */
+export async function unlockSession() {
+  throw userError(tr("This browser never holds your account key. Use your recovery window or an admin phone for this."), { code: "umk-not-held" });
+}
+
+/** Demo accounts only: their operator-derived key (keyless by design; P42 replaces it with a credential). */
+export async function unlockDemoSession(seed, username) {
+  Object.assign(_session, EMPTY);
   _session.umk = seed;
   _session.irk = await deriveIrkFromSeed(seed);
-  // Per-profile resolution: prefer the explicit arg, then the active
-  // profile's `username` slot. `username` is marked
-  // deviceWideOrPreProfile in profilesStore.js, so this read also picks
-  // up the legacy flat key for pre-profile first-runs.
   _session.username = username ?? storeGet("username") ?? "";
-  // Slice D: load this device's admin master root (if it holds one) so
-  // sensitive orders sign with it. Best-effort: a legacy/non-admin device
-  // has no record → null → sensitive signers fall back to the owner IRK.
-  try {
-    _session.adminRootSeed = await loadAdminRootKey(() => _session.umk, { userName: adminKeyLabel(_session.username) });
-  } catch {
-    _session.adminRootSeed = null;
-  }
+}
+
+/** Installs an opened credential session (lib/browserSession.js openCredentialSession). */
+export function setCredentialSession(s) {
+  Object.assign(_session, EMPTY, {
+    username: s.username ?? storeGet("username") ?? "",
+    accountId: s.accountId,
+    credId: s.credId,
+    credential: s.credential,
+    authState: s.authState,
+    permissions: [...s.permissions],
+    checkpoint: s.checkpoint ?? null,
+  });
+}
+
+/** A newer verified head for the open session (refresh, or an approval that changed this credential). */
+export function updateCredentialSession(patch) {
+  if (!_session.credential) return;
+  Object.assign(_session, patch);
 }
 
 /** The name the browser's passkey prompt shows for this account's admin key. */
@@ -74,10 +96,7 @@ export function lockSession() {
   for (const fn of lockListeners) {
     try { fn(); } catch { /* a listener must never block locking */ }
   }
-  _session.umk = null;
-  _session.irk = null;
-  _session.username = null;
-  _session.adminRootSeed = null;
+  Object.assign(_session, EMPTY);
   forgetRecoveryRecordState();
 }
 

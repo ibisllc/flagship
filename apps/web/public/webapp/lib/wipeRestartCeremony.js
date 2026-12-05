@@ -271,9 +271,9 @@ export async function runWipeRestartCeremony(args, deps = {}) {
 /** Default passkey-enrollment delegate — dynamically imports
  *  `enrollNewRecoveryPasskey` from lib/recovery.js so the test suite
  *  can short-circuit it without touching the sub-origin popup. */
-async function defaultEnrollPasskey(umk, username) {
-  const { enrollNewRecoveryPasskey } = await import("./recovery.js");
-  return enrollNewRecoveryPasskey(umk, username);
+async function defaultEnrollPasskey() {
+  // A recovery passkey is enrolled only on the recovery surface now, never around a browser-held key (Q01 P14).
+  throw Object.assign(new Error("umk-not-held"), { code: "umk-not-held" });
 }
 
 function makeError(message, code, extra) {

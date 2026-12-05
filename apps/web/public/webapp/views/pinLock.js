@@ -1,24 +1,25 @@
 // Tier-1 "Lock with PIN code" — view wiring (webapp only).
 //
 // Two views:
-//   view-pin-unlock — numeric PIN to re-derive the in-memory key after a
-//     PIN lock, with "Unlock with passphrase instead" as the fallback.
+//   view-pin-unlock — the PIN that opens this browser's credential after a
+//     lock (Q01 P14: the PIN wraps the credential's lock key, never a UMK;
+//     the last wrong try erases the credential, which is then enrolled again).
 //   view-pin-set    — set (new + confirm) or change (current + new +
 //     confirm) the PIN. Reached from Settings.
 //
-// The crypto + store live in lib/pinLock.js; this module is presentation +
-// flow only.
+// The crypto + store live in lib/pinLock.js and lib/browserSession.js; this
+// module is presentation + flow only.
 
 import { $, registerView, show, setSubtitle } from "../lib/router.js";
-import { getSession, unlockSession, lockSession } from "../lib/state.js";
+import { getSession, lockSession, setCredentialSession } from "../lib/state.js";
+import { lockCredentialWithPin, openCredentialSession, removeCredentialPin, unlockCredentialWithPin } from "../lib/browserSession.js";
+import { getActiveProfile } from "../lib/profiles.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { toast } from "../lib/toast.js";
 import { stopRenewals } from "./home.js";
 import {
   hasPin,
-  setPin,
   verifyPin,
-  unlockWithPin,
   isValidPin,
   MIN_PIN_LEN,
   MAX_PIN_LEN,
@@ -79,20 +80,21 @@ async function handleSetPinSave() {
     showErr("pin-set-error", tr("PINs don't match."));
     return;
   }
-  if (setMode === "change") {
-    const current = $("pin-set-current").value;
-    if (!(await verifyPin(current))) {
-      showErr("pin-set-error", tr("Current PIN is incorrect."));
-      return;
-    }
-  }
-  const seed = getSession().umk;
-  if (!seed) {
+  const accountId = getSession().accountId;
+  if (!accountId || !getSession().credential) {
     showErr("pin-set-error", tr("Unlock first."));
     return;
   }
   try {
-    await setPin(next, seed);
+    if (setMode === "change") {
+      const current = $("pin-set-current").value;
+      if (!(await verifyPin(current))) {
+        showErr("pin-set-error", tr("Current PIN is incorrect."));
+        return;
+      }
+      await removeCredentialPin(accountId, current);
+    }
+    await lockCredentialWithPin(accountId, next);
   } catch {
     showErr("pin-set-error", tr("Couldn't save the PIN."));
     return;
@@ -115,17 +117,18 @@ async function handlePinUnlock() {
   hideErr("pin-unlock-error");
   const input = $("pin-unlock-input");
   const val = input.value;
+  const profile = getActiveProfile();
   try {
-    const seed = await unlockWithPin(val);
-    await unlockSession(seed);
+    const stored = await unlockCredentialWithPin(profile?.accountId, val);
+    setCredentialSession(await openCredentialSession({ accountId: profile.accountId, username: profile.cloudName, stored }));
     input.value = "";
     await dispatchInitialView();
     toast(tr("Unlocked"));
   } catch (e) {
     input.value = "";
     if (e && e.lockedOut) {
-      toast(tr("Too many wrong PINs — use your passphrase."), "err");
-      show("view-unlock");
+      toast(tr("Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone."), "err");
+      show("view-bootstrap");
       return;
     }
     const left = e && typeof e.remaining === "number" ? e.remaining : null;
@@ -138,7 +141,8 @@ async function handlePinUnlock() {
 
 export function initPinViews() {
   $("pin-unlock-go")?.addEventListener("click", () => handlePinUnlock().catch(() => {}));
-  $("pin-unlock-passphrase")?.addEventListener("click", () => show("view-unlock"));
+  // No passphrase stands behind the PIN any more: the credential is the key (Q01 P14).
+  $("pin-unlock-passphrase")?.classList.add("hidden");
   $("pin-set-go")?.addEventListener("click", () => handleSetPinSave().catch(() => {}));
   $("pin-set-cancel")?.addEventListener("click", () => show("view-settings-tab"));
 }

@@ -32,7 +32,6 @@ import { registerView, show } from "../lib/router.js";
 import { getSession } from "../lib/state.js";
 import { nameProblemText, voiciNameProblem } from "../lib/nameRules.js";
 import { signWithIrk, bytesToHex, persistSeedForProfile, adoptProfileKeys } from "../keystore.js";
-import { isValidUsername, openAccount } from "../lib/openAccount.js";
 import { checkUsername } from "../lib/usersCheck.js";
 import { trademarkClaimMailto } from "../lib/trademarkClaim.js";
 import { addProfile } from "../lib/profiles.js";
@@ -149,94 +148,11 @@ function renderTakenState(username) {
 }
 
 async function handleOpenAccount() {
-  const input = document.getElementById("wizard-username-input");
-  const username = (input?.value || "").trim().toLowerCase();
-  renderTakenState(null); // clear any prior taken-state on a fresh attempt
-  if (!isValidUsername(username)) {
-    toast(nameProblemText(voiciNameProblem(username) ?? "characters"), "err");
-    input?.focus();
-    return false;
-  }
-  const session = getSession();
-  if (!session.umk || !session.irk) {
-    toast(tr("Generate a device key first"), "err");
-    return false;
-  }
-  const btn = document.getElementById("wizard-go-username");
-  if (btn) btn.disabled = true;
-  // Pre-flight availability so a taken name renders the dedicated
-  // taken-state (with the trademark-claim link) instead of a generic
-  // toast. A network hiccup here is non-fatal — the claim below is the
-  // authoritative gate and is idempotent.
-  try {
-    const avail = await checkUsername(username);
-    if (avail && avail.available === false) {
-      renderTakenState(username);
-      if (btn) btn.disabled = false;
-      input?.focus();
-      return false;
-    }
-  } catch {
-    // ignore — fall through to the claim, which is authoritative.
-  }
-  try {
-    const suggestedAccountName = username.split("-")
-      .map((part) => part ? part[0].toUpperCase() + part.slice(1) : part)
-      .join(" ");
-    const accountDisplayName = await inlinePrompt({
-      title: tr("Name this account"),
-      message: tr("This private name appears above @{0} and is never used in links.", username),
-      initial: suggestedAccountName,
-      validate: (value) => value?.trim() ? null : tr("Enter an account name"),
-    });
-    if (!accountDisplayName) return false;
-    const deviceDisplayName = await inlinePrompt({
-      title: tr("Name this device"),
-      message: tr("This private name applies only inside this Flagship account."),
-      initial: tr("This browser"),
-      validate: (value) => value?.trim() ? null : tr("Enter a device name"),
-    });
-    if (!deviceDisplayName) return false;
-    await openAccount(username, {
-      session,
-      signWithIrk,
-      bytesToHex,
-      setUsername: (u) => {
-        // `username` is device-wide-or-pre-profile → profileSet also writes
-        // the legacy flat key (which keystore.js and a few boot consumers
-        // still read).
-        try { profileSet("username", u); } catch { /* swallow */ }
-        session.username = u;
-      },
-      // Multi-profile keying: store the session UMK under THIS account's
-      // own keystore record so a second account never clobbers the first.
-      adoptProfileKeys,
-      // Asked only when there is no key to carry onto the profile.
-      prompt: inlinePrompt,
-      persistSeedForProfile,
-      addProfile,
-      accountDisplayName,
-      deviceDisplayName,
-      // No dispatchInitialView — the wizard advances to the recovery
-      // step itself. The account is open; the app shell comes after the
-      // remaining (skippable) wizard steps.
-    });
-    toast(tr("Account opened — {0}", username), "ok");
-    return true;
-  } catch (e) {
-    const msg = String(e.message || e);
-    // A claim that comes back "already claimed" (409 from a DIFFERENT
-    // IRK) is the taken-name case — render the dedicated state with the
-    // trademark-claim link rather than a bare toast.
-    if (/already claimed|409|conflict/i.test(msg)) {
-      renderTakenState(username);
-    } else {
-      toast(msg, "err");
-    }
-    return false;
-  } finally {
-    if (btn) btn.disabled = false;
-  }
+  // Accounts are made on the recovery surface (Q01 P12, P14): by the time the wizard runs, this browser's credential
+  // already opened the account. Nothing is claimed here any more.
+  if (getSession().credential) return true;
+  toast(tr("Create your account first: it is made in a separate recovery window."), "err");
+  return false;
 }
 
 /** Cloud backup finished on an earlier Continue (the file is still to do). */
@@ -269,8 +185,7 @@ async function handleSecureAccount() {
   if (btn) btn.disabled = true;
   try {
     if (useCloud) {
-      const { setupCloudRecovery } = await import("../lib/recovery.js");
-      await setupCloudRecovery(username);
+      // Cloud recovery is made with the account on the recovery surface (Q01 P12): nothing to set up here.
       secureCloudDone = true;
       if (cloud) cloud.disabled = true;
       toast(tr("Cloud backup on for {0}", username), "ok");

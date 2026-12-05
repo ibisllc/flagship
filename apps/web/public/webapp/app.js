@@ -75,7 +75,8 @@ import {
   scanIcon,
   flagIcon,
 } from "./lib/icons.js";
-import { getSession, unlockSession } from "./lib/state.js";
+import { getSession, isSignedIn, setCredentialSession, unlockDemoSession } from "./lib/state.js";
+import { credentialIsLocked, hasCredential, openCredentialSession } from "./lib/browserSession.js";
 import { canChangeAccountName } from "./lib/accountRename.js";
 import { dispatchInitialView } from "./lib/deepLink.js";
 import { resolveAccount, resumeDemoAccount } from "./lib/accountResolve.js";
@@ -98,7 +99,6 @@ import { initAppDbView } from "./views/app-db.js";
 import { startAccessAlerts } from "./lib/accessAlerts.js";
 import { startChatAlerts } from "./lib/chatAlerts.js";
 import { startBrowserGrantAlerts } from "./lib/browserGrantAlerts.js";
-import { startRecoveryUpdatePrompt } from "./lib/recoveryUpdate.js";
 import { canSyncPushSetting, startPushSettingSync } from "./lib/pushSetting.js";
 import { canRenewServing, startServingRenewal } from "./lib/servingAuthority.js";
 import { unsubscribeFromWebPush } from "./lib/push.js";
@@ -169,7 +169,7 @@ import { installAdminRootBinding } from "./lib/adminSigning.js";
 // or a remote session the phone opened. Without one, an app view falls back to the lock screen when this browser
 // holds an account, else the welcome page.
 setAccountGate({
-  signedIn: () => !!getSession().umk || isCompanionProfile(),
+  signedIn: () => isSignedIn() || isCompanionProfile(),
   fallback: () => (getActiveProfile() && !isCompanionProfile() ? "view-unlock" : "view-bootstrap"),
 });
 
@@ -753,8 +753,6 @@ async function boot() {
   startChatAlerts({ isUnlocked: sliversUnlocked });
   // An app's request for browser access beyond its manifest (lib/browserGrantAlerts.js), the same way.
   startBrowserGrantAlerts({ isUnlocked: sliversUnlocked });
-  // A cloud-recovery record from before the passkey check: ask once to update it (lib/recoveryUpdate.js).
-  startRecoveryUpdatePrompt({ isUnlocked: sliversUnlocked });
 
   // The Push notifications switch (same doc, "Turning alerts off"): on load
   // and on every return to the foreground, tell each box whether to send
@@ -903,7 +901,7 @@ async function boot() {
     try {
       const resumed = await resumeDemoAccount(demoProfile, {
         unlockUmk,
-        unlockSession,
+        unlockSession: unlockDemoSession,
         resolveAccount,
         resetDevice,
         bootstrapNewIdentity,
@@ -922,7 +920,27 @@ async function boot() {
     }
   }
 
-  if (await hasWrappedUmk()) {
+  // A real account: this browser profile's own credential is the session (Q01 P14). No passphrase: its seeds sit under
+  // a non-extractable key; a PIN, when set, is the lock.
+  const credProfile = getActiveProfile();
+  if (credProfile?.accountId && (await hasCredential(credProfile.accountId).catch(() => false))) {
+    if (await credentialIsLocked(credProfile.accountId).catch(() => false)) {
+      setSubtitle(tr("locked"));
+      show("view-pin-unlock");
+      return;
+    }
+    try {
+      setCredentialSession(await openCredentialSession({ accountId: credProfile.accountId, username: credProfile.cloudName }));
+      await dispatchInitialView();
+    } catch (e) {
+      console.error("credential session failed", e);
+      toast(credentialSessionText(e), "err");
+      show("view-bootstrap");
+    }
+    return;
+  }
+
+  if (getActiveProfile()?.demoServer && (await hasWrappedUmk())) {
     setSubtitle(tr("locked"));
     // Prefer the PIN screen when a PIN is set; the passphrase remains
     // reachable from there via "Unlock with passphrase instead".
@@ -937,6 +955,12 @@ async function boot() {
     setSubtitle(tr("first run"));
     show("view-bootstrap");
   }
+}
+
+/** Why this browser's credential could not open. */
+function credentialSessionText(e) {
+  if (e?.code === "credential-revoked") return tr("This browser was removed from your account. Enrol it again from your recovery window or an admin phone.");
+  return humanError(e);
 }
 
 boot().catch((e) => {
