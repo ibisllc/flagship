@@ -6398,6 +6398,11 @@ async function wireOwnerHandlers(deps: {
         controlOrigin: env.controlPlaneBaseUrl,
         readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
         keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
+        stkHybridPub: () => {
+          if (!(deps.custodian instanceof KeydCustodian)) return null;
+          const ml = deps.custodian.pqPublicKeyHex();
+          return ml ? Buffer.from(deps.custodian.identityKeypair().publicKey).toString("hex") + ml : null;
+        },
         note: (kind, detail, ok) => deps.activityLog?.note(kind, detail, ok ? {} : { ok: false }),
         // O-11 STUB (pq-suites.md §30.7): a rotation invalidates every unattended lease, and only an app holding
         // `lease:<serverId>` can sign a new one. Until the apps re-deposit on their own (the client half, P17 report),

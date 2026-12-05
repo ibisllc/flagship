@@ -15,6 +15,9 @@ import { trustedNow } from "../trustedClock.js";
 
 export const UNLOCK_AUTHORITY_FILE = "flagship-unlock-authority";
 export const UNLOCK_FLOOR_FILE = "flagship-unlock-authority.floor";
+/** The STK's hybrid public key (Ed25519 ‖ ML-DSA-65, hex): what the premount checks the projection's signature under. */
+export const STK_HYBRID_PUB_FILE = "flagship-stk-hybrid.pub";
+const STK_HYBRID_PUB_HEX = /^[0-9a-f]{3968}$/;
 /** setTimeout's ceiling: a later expiry is re-armed when this fires. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -44,6 +47,8 @@ export interface UnlockProjectionWriterOptions {
    */
   onDue?: (head: AuthState) => void;
   counter?: UnlockCounter | null;
+  /** The STK's hybrid public key (hex), written next to the projection; null while keyd holds no ML-DSA key. */
+  stkHybridPub?: () => string | null;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -95,6 +100,13 @@ export class UnlockProjectionWriter {
       this.opts.log?.(`[unlock-authority] keyd refused the projection: ${(e as Error).message}`);
       this.schedule(head);
       return "refused";
+    }
+    const stk = this.opts.stkHybridPub?.() ?? null;
+    if (stk !== null) {
+      if (!STK_HYBRID_PUB_HEX.test(stk)) throw new Error("the STK hybrid public key is not 1984 bytes of hex");
+      const path = join(this.bootDir, STK_HYBRID_PUB_FILE);
+      const held = await readStateFile(path);
+      if (held.kind !== "ok" || held.text.trim() !== stk) await writeFileDurable(path, `${stk}\n`, 0o644);
     }
     await writeFileDurable(join(this.bootDir, UNLOCK_AUTHORITY_FILE), JSON.stringify(r.projection), 0o644);
     if (r.version > (await this.floor())) await writeFileDurable(join(this.bootDir, UNLOCK_FLOOR_FILE), `${r.version}\n`, 0o644);

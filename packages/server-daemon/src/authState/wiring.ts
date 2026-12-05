@@ -29,6 +29,8 @@ export interface StartAuthStateOptions {
   onShareRotated?: (shareGen: number) => void;
   gym?: boolean;
   bootDir?: string;
+  /** The STK's hybrid public key (hex) for `/boot/flagship-stk-hybrid.pub`; null while keyd holds no ML-DSA key. */
+  stkHybridPub?: () => string | null;
 }
 
 export interface RunningAuthState {
@@ -69,6 +71,7 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
       head: () => holder.head(),
       onDue: onHead,
       counter: tpm ? new TpmUnlockCounter(bootDir) : null,
+      ...(o.stkHybridPub ? { stkHybridPub: o.stkHybridPub } : {}),
       log: (m) => console.warn(m),
     });
     writer = w;
