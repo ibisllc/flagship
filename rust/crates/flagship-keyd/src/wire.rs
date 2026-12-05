@@ -49,6 +49,8 @@ pub const OPS: &[&str] = &[
     "provision.cgk",
     "org.pin",
     "org.head",
+    "authority.pin",
+    "authority.project",
     "cgk.orgAdopt",
     "policy.rename",
     "owner.rotate",

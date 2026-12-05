@@ -67,8 +67,8 @@ export interface FixtureServer {
   entry: AuthStateBody["servers"][number];
 }
 
-export function newServer(name: string): FixtureServer {
-  const stk = hybridSigKeygen(randomBytes(32), randomBytes(32));
+export function newServer(name: string, stkSeeds?: { ed: Uint8Array; mldsa: Uint8Array }): FixtureServer {
+  const stk = hybridSigKeygen(stkSeeds?.ed ?? randomBytes(32), stkSeeds?.mldsa ?? randomBytes(32));
   const boot = hybridSigKeygen(randomBytes(32), randomBytes(32));
   return {
     stkSecret: stk.secretKey,
@@ -100,13 +100,16 @@ export class Chain {
   readonly hops: AuthHop[] = [];
   private known = new Set<string>();
 
-  constructor(readonly t0: number) {
+  constructor(
+    readonly t0: number,
+    server?: FixtureServer,
+  ) {
     this.admin = newCred("phone", "hardware", t0);
     this.member = newCred("phone", "hardware-wrapped", t0);
     this.ra = newSigner();
     this.ra2 = newSigner();
     this.proof = newSigner();
-    this.server = newServer("home");
+    this.server = server ?? newServer("home");
     const body: AuthStateBody = {
       v: 1,
       accountId: this.accountId,

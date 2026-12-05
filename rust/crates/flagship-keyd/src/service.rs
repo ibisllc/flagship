@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use ed25519_dalek::Signer;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
 use crate::acme::{AcmeAccount, AcmeRequest};
@@ -81,6 +81,9 @@ pub struct KeydService {
     /// TS `orgPinPath`: the org this box belongs to and the org CGK version keyd holds (`org.json`).
     org_pin_path: Option<PathBuf>,
     org_pin: Option<crate::org_cgk::OrgCgkPin>,
+    /// TS `authorityPinPath`: the account whose chain decides the `/boot` projection (`authority.json`).
+    authority_pin_path: Option<PathBuf>,
+    authority_pin: Option<crate::authority::AuthorityPin>,
 }
 
 impl std::fmt::Debug for KeydService {
@@ -165,6 +168,8 @@ impl KeydService {
             list_at: None,
             org_pin_path: None,
             org_pin: None,
+            authority_pin_path: None,
+            authority_pin: None,
         }
     }
 
@@ -226,6 +231,28 @@ impl KeydService {
             .and_then(|v| crate::org_cgk::check_pin(&v).ok());
         self.org_pin_path = Some(path);
         self
+    }
+
+    /// Where `authority.json` lives (TS `authorityPinPath`); a missing or damaged one pins nothing.
+    #[must_use]
+    pub fn with_authority_pin(mut self, path: PathBuf) -> Self {
+        self.authority_pin = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| crate::authority::check_pin(&v).ok());
+        self.authority_pin_path = Some(path);
+        self
+    }
+
+    fn save_authority_pin(&mut self, pin: crate::authority::AuthorityPin) -> KeydResult<()> {
+        if let Some(path) = &self.authority_pin_path {
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, crate::authority::pin_json(&pin))
+                .and_then(|()| std::fs::rename(&tmp, path))
+                .map_err(|_| KeydError::failed("internal error"))?;
+        }
+        self.authority_pin = Some(pin);
+        Ok(())
     }
 
     fn save_org_pin(&mut self, pin: crate::org_cgk::OrgCgkPin) -> KeydResult<()> {
@@ -718,11 +745,9 @@ impl KeydService {
                 }
                 // A disk passphrase comes hybrid-sealed to the receive key (boxKem.ts); a pairing order to the STK.
                 let plain = if purpose == "disk-rekey-key" {
-                    let fqdn = self
-                        .owner
-                        .as_ref()
-                        .map(|(_, f)| f.clone())
-                        .ok_or_else(|| KeydError::forbidden("no owner key is pinned for this box"))?;
+                    let fqdn = self.owner.as_ref().map(|(_, f)| f.clone()).ok_or_else(|| {
+                        KeydError::forbidden("no owner key is pinned for this box")
+                    })?;
                     self.open_at_box(
                         "flagship/disk-rekey-seal/v1",
                         &fqdn,
@@ -1442,6 +1467,107 @@ impl KeydService {
                 }
                 self.save_org_pin(pin)?;
                 done(obj! { "stored" => true })
+            }
+            "authority.pin" => {
+                // TS `authority.pin`: the account whose chain decides the unlock projection, set once with
+                // the boot ceremony's token; the recipe's head (optional) is where the first chain must reach.
+                no_extra_args(
+                    a,
+                    &[
+                        "accountId",
+                        "genesisHash",
+                        "headVersion",
+                        "headHash",
+                        "ceremony",
+                    ],
+                )?;
+                let token = hex_arg(a, "ceremony", HexBounds::exact(32))?;
+                let now = (self.clock)();
+                let let_in = self.ceremony.as_ref().is_some_and(|(t, not_after)| {
+                    now <= *not_after && crate::crypto::ct_eq(t.as_ref(), &token)
+                });
+                if !let_in {
+                    return Err(KeydError::forbidden(
+                        "the account is pinned only during the boot ceremony",
+                    ));
+                }
+                if a.contains_key("headVersion") != a.contains_key("headHash") {
+                    return Err(KeydError::bad_request(
+                        "headVersion and headHash go together",
+                    ));
+                }
+                let mut fields = Map::new();
+                fields.insert("v".into(), Value::from(1));
+                for k in ["accountId", "genesisHash"] {
+                    if let Some(v) = a.get(k) {
+                        fields.insert(k.into(), v.clone());
+                    }
+                }
+                if let (Some(v), Some(h)) = (a.get("headVersion"), a.get("headHash")) {
+                    let mut head = Map::new();
+                    head.insert("version".into(), v.clone());
+                    head.insert("stateHash".into(), h.clone());
+                    fields.insert("head".into(), Value::Object(head));
+                }
+                let pin = crate::authority::check_pin(&Value::Object(fields))
+                    .map_err(|e| KeydError::bad_request(e.message))?;
+                if let Some(cur) = &self.authority_pin {
+                    if cur.account_id == pin.account_id && cur.genesis_hash == pin.genesis_hash {
+                        return done(obj! { "stored" => false, "already" => true });
+                    }
+                    return Err(KeydError::forbidden(
+                        "this box is already pinned to an account",
+                    ));
+                }
+                self.save_authority_pin(pin)?;
+                done(obj! { "stored" => true })
+            }
+            "authority.project" => {
+                // TS `authority.project`: the /boot unlock projection, from a chain keyd verifies itself.
+                no_extra_args(a, &["chain", "proposal", "shareGen", "shareId"])?;
+                let Some(pin) = self.authority_pin.clone() else {
+                    return Err(KeydError::forbidden("no account is pinned for this box"));
+                };
+                let _ = self.mldsa_pub_hex()?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let server_id = to_hex(&key.verifying_key().key_id());
+                let now = u64::try_from((self.clock)()).unwrap_or(0);
+                let (body, next) =
+                    match crate::authority::project_for_keyd(&pin, &server_id, a, now) {
+                        Ok(x) => x,
+                        Err(e) => {
+                            let malformed = e.code == "malformed";
+                            if let Some(p) = e.pin {
+                                self.save_authority_pin(*p)?;
+                            }
+                            return Err(if malformed {
+                                KeydError::bad_request(e.message)
+                            } else {
+                                KeydError::forbidden(e.code)
+                            });
+                        }
+                    };
+                let canonical = flagship_crypto::auth_state::canonical_json(&body)
+                    .map_err(|_| KeydError::failed("internal error"))?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let sig = key
+                    .sign(
+                        flagship_crypto::auth_state::TAG_UNLOCK_AUTHORITY,
+                        canonical.as_bytes(),
+                    )
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                let version = body.get("version").cloned().unwrap_or(Value::Null);
+                self.save_authority_pin(next)?;
+                let mut projection = Map::new();
+                projection.insert("body".into(), body);
+                projection.insert("sig".into(), Value::from(to_hex(&sig)));
+                done(obj! { "projection" => Value::Object(projection), "version" => version })
             }
             "org.head" => {
                 // TS `org.head`: the org chain the daemon pinned; keyd replays it and moves its head

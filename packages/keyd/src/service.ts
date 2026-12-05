@@ -8,6 +8,9 @@ import {
   ed,
   encryptChunk,
   hybridSign,
+  pqKeyId,
+  canonicalJsonBytes,
+  TAG_UNLOCK_AUTHORITY,
   hybridSigKeygen,
   hybridSealKeygen,
   boxKemKeyIdHex,
@@ -43,6 +46,7 @@ import { TLS_SLOTS, TlsKeys, isEcdheParams, tls12ServerSignedMessage, tls13Serve
 import { KEYD_PROTOCOL_VERSION, KeydError, hexArg, noExtraArgs, pemArg, strArg, toHex, type KeydRequest } from "./wire.js";
 import type { HeldRevocationsState } from "@flagship/protocol";
 import { OrgCgkError, checkOrgCgkPin, verifyOrgCgkAdoption, verifyOrgHeadForKeyd, type OrgCgkPin } from "./orgCgk.js";
+import { AuthorityError, authorityPinJson, checkAuthorityPin, projectForKeyd, type AuthorityPin } from "./authority.js";
 import { OwnerRotateError, applyLaneEvents, canonicalCgkRekeyText, canonicalSwkRekeyText, loadOwnerKeyState, parseLaneEvents, saveOwnerKeyState, verifyRekeyText, type OwnerKeyState } from "./rekey.js";
 
 /** `org.json`, or null when there is none; a damaged one pins nothing (no adoption, fail closed). */
@@ -50,6 +54,15 @@ function loadOrgPin(path: string | null): OrgCgkPin | null {
   if (!path) return null;
   try {
     return checkOrgCgkPin(JSON.parse(readFileSync(path, "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+function loadAuthorityPin(path: string | null): AuthorityPin | null {
+  if (!path) return null;
+  try {
+    return checkAuthorityPin(JSON.parse(readFileSync(path, "utf8")));
   } catch {
     return null;
   }
@@ -112,6 +125,11 @@ export interface KeydServiceInit {
    * boot ceremony's token by `org.pin`). Absent: `cgk.orgAdopt` is refused (orgCgk.ts).
    */
   orgPinPath?: string;
+  /**
+   * The account and genesis this box's unlock projection follows (`authority.json`, pinned with the boot ceremony's
+   * token by `authority.pin`). Absent: `authority.project` is refused (authority.ts).
+   */
+  authorityPinPath?: string;
   now?: () => number;
 }
 
@@ -153,6 +171,8 @@ export class KeydService {
   #listAt: number | null;
   readonly #orgPinPath: string | null;
   #orgPin: OrgCgkPin | null;
+  readonly #authorityPinPath: string | null;
+  #authorityPin: AuthorityPin | null;
 
   constructor(init: KeydServiceInit) {
     if (init.identitySeed.length !== 32) throw new Error("keyd: identity seed must be 32 bytes");
@@ -202,6 +222,8 @@ export class KeydService {
     this.#listAt = loadListAt(this.#revocationListPath);
     this.#orgPinPath = init.orgPinPath ?? null;
     this.#orgPin = loadOrgPin(this.#orgPinPath);
+    this.#authorityPinPath = init.authorityPinPath ?? null;
+    this.#authorityPin = loadAuthorityPin(this.#authorityPinPath);
   }
 
   get publicKeyHex(): string {
@@ -816,6 +838,65 @@ export class KeydService {
         if (held === undefined || head.oarVersion > held) this.#saveOrgPin({ ...this.#orgPin, ...head });
         return { result: { oarVersion: Math.max(head.oarVersion, held ?? 0) } };
       }
+      case "authority.pin": {
+        // The account whose authorization chain decides the unlock projection, set once with the boot ceremony's
+        // token; the recipe's head (optional) is where the first chain must reach.
+        noExtraArgs(a, ["accountId", "genesisHash", "headVersion", "headHash", "ceremony"]);
+        const token = hexArg(a, "ceremony", { exact: 32 });
+        const c = this.#ceremony;
+        if (!c || this.#now() > c.notAfter || !Buffer.from(c.token).equals(Buffer.from(token))) {
+          throw new KeydError("forbidden", "the account is pinned only during the boot ceremony");
+        }
+        let pin: AuthorityPin;
+        try {
+          if ((a.headVersion === undefined) !== (a.headHash === undefined)) throw new AuthorityError("malformed", "headVersion and headHash go together");
+          pin = checkAuthorityPin({
+            v: 1,
+            accountId: a.accountId,
+            genesisHash: a.genesisHash,
+            ...(a.headVersion !== undefined ? { head: { version: a.headVersion, stateHash: a.headHash } } : {}),
+          });
+        } catch (e) {
+          throw new KeydError("bad-request", (e as Error).message);
+        }
+        if (this.#authorityPin) {
+          const same = this.#authorityPin.accountId === pin.accountId && this.#authorityPin.genesisHash === pin.genesisHash;
+          if (same) return { result: { stored: false, already: true } };
+          throw new KeydError("forbidden", "this box is already pinned to an account");
+        }
+        this.#saveAuthorityPin(pin);
+        return { result: { stored: true } };
+      }
+      case "authority.project": {
+        // The /boot unlock projection, from a chain keyd verifies itself from the pinned genesis (authority.ts).
+        noExtraArgs(a, ["chain", "proposal", "shareGen", "shareId"]);
+        if (!this.#authorityPin) throw new KeydError("forbidden", "no account is pinned for this box");
+        const mldsaPubHex = this.#mldsaPubHexOrThrow();
+        const stkPub = Buffer.from(this.#pubHex + mldsaPubHex, "hex");
+        const serverId = toHex(pqKeyId(0x0002, stkPub));
+        let r: ReturnType<typeof projectForKeyd>;
+        try {
+          r = projectForKeyd(this.#authorityPin, serverId, { chain: a.chain, proposal: a.proposal, shareGen: a.shareGen, shareId: a.shareId }, this.#now());
+        } catch (e) {
+          if (e instanceof AuthorityError) {
+            // A proposal seen for the first time on a refused call still starts keyd's own delay.
+            if (e.pin) this.#saveAuthorityPin(e.pin);
+            throw new KeydError(e.code === "malformed" ? "bad-request" : "forbidden", e.code === "malformed" ? e.message : e.code);
+          }
+          throw new KeydError("failed", "internal error");
+        }
+        const sk = new Uint8Array(64);
+        sk.set(this.#seed, 0);
+        sk.set(this.#pqSeed!, 32);
+        let sig: string;
+        try {
+          sig = toHex(hybridSign(sk, TAG_UNLOCK_AUTHORITY, canonicalJsonBytes(r.body)));
+        } finally {
+          sk.fill(0);
+        }
+        this.#saveAuthorityPin(r.pin);
+        return { result: { projection: { body: r.body, sig }, version: r.body.version } };
+      }
       case "cgk.orgAdopt": {
         // A rotated org CGK, only on evidence keyd checks itself (orgCgk.ts): never the daemon's word.
         noExtraArgs(a, ["chain", "ring", "recipients", "approvals", "key", "between"]);
@@ -853,6 +934,15 @@ export class KeydService {
       default:
         throw new KeydError("unknown-op", "unknown operation");
     }
+  }
+
+  #saveAuthorityPin(pin: AuthorityPin): void {
+    if (this.#authorityPinPath) {
+      const tmp = `${this.#authorityPinPath}.tmp`;
+      writeFileSync(tmp, authorityPinJson(pin), { mode: 0o600 });
+      renameSync(tmp, this.#authorityPinPath);
+    }
+    this.#authorityPin = pin;
   }
 
   #saveOrgPin(pin: OrgCgkPin): void {
