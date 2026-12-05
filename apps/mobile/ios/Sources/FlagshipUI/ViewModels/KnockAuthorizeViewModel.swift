@@ -222,6 +222,8 @@ public final class KnockAuthorizeViewModel {
             phase = .authorized
         } catch is NoDeviceKey {
             phase = .failed(Self.noDeviceKeyMessage)
+        } catch let e as SubRootError where e.code == "needs-approval" {
+            phase = .failed(HumanError.needsApprovalCopy)
         } catch ServiceAccessError.knockNotAllowed {
             phase = .failed(String(localized: "You don't have access to this service."))
         } catch ServiceAccessError.knockBadRequest {

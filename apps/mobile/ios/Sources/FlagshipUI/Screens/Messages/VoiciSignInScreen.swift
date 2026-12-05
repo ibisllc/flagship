@@ -57,7 +57,7 @@ final class VoiciSignInViewModel {
                CanonicalJson.sha256Hex(b) == a.sha256, VoiciPage.isVoiciJpeg(b) {
                 avatar = b
             }
-            if let umk = Keystore.messagesUMKIfCached(),
+            if let umk = Keystore.threadSeedRootIfCached(),
                let p = try? VoiciMessages.deriveMessagesPseudonymKey(messagesSecret: VoiciMessages.deriveMessagesSecret(umk: Array(umk)), pageId: r.pageId) {
                 pseudonymName = try? VoiciText.voiciPseudonymName(CanonicalJson.hex(p.publicKey), prefix: String(localized: "Visitor "))
             }
@@ -77,7 +77,7 @@ final class VoiciSignInViewModel {
         phase = .approving
         let r = link.request
         do {
-            let umk = Array(try await Keystore.messagesUMK(reason: String(localized: "Sign in to voi.ci")))
+            let umk = Array(try await Keystore.threadSeedRoot(reason: String(localized: "Sign in to voi.ci")))
             let made = try await VoiciVisitorSession.answer(client: client, username: username, pageId: r.pageId, origin: r.origin,
                                                             delegatePub: r.delegatePub, nonce: r.nonce, ttlMs: MessagesAttestations.ttlMs, umk: umk, now: now())
             let answer = made.answer, del = made.delegation, cred = answer.cred

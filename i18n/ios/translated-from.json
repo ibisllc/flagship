@@ -4521,5 +4521,6 @@
   "What it may do": "196af1063a98",
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "3e6996e9a5b4",
   "No, stop": "2d9a5563d1ae",
-  "Make this an admin phone": "54cb2252cd7b"
+  "Make this an admin phone": "54cb2252cd7b",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "e9a596cc0540"
 }

@@ -48,7 +48,7 @@ public final class OrgPlanModel {
     public init(seat: OrgSeatKeys.Seat, payments: any OrgPaymentsComClient = LiveOrgPaymentsComClient(), orgClient: OrgClient = OrgClient(),
                 keys: OrgSeatKeys = .shared, now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 umk: @escaping (String) async throws -> [UInt8] = { reason in try await Keystore.currentUMK(reason: reason).withUnsafeBytes { Array($0) } },
-                cachedUmk: @escaping () -> [UInt8]? = { Keystore.messagesUMKIfCached().map(Array.init) },
+                cachedUmk: @escaping () -> [UInt8]? = { Keystore.sessionUMKIfCached().map(Array.init) },
                 defaults: UserDefaults = .standard) {
         self.orgId = seat.orgId; self.orgName = seat.orgName; self.seat = seat; self.orgClient = orgClient; self.keys = keys
         self.now = now; self.umk = umk; self.cachedUmk = cachedUmk

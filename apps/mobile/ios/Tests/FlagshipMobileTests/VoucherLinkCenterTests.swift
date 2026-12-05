@@ -15,7 +15,7 @@ final class VoucherLinkCenterTests: XCTestCase {
     private func center(_ m: MockPaymentsComClient, defaults: UserDefaults, admin: Bool = true) -> PaymentsCenter {
         let device = self.device
         let c = PaymentsCenter(defaults: defaults) { u in
-            .init(username: u, isAdmin: admin, umk: { [UInt8](repeating: 7, count: 32) }, device: device)
+            .init(username: u, isAdmin: admin, walletKey: { [UInt8](repeating: 7, count: 32) }, device: device)
         }
         c.now = { [unowned self] in self.clock }
         c.random = { 0.25 }
@@ -52,7 +52,7 @@ final class VoucherLinkCenterTests: XCTestCase {
         // Back online: the next refresh sends the wallet that was kept here.
         m.failAll = nil
         await c.refreshAndTick()
-        let synced = VoucherWalletSync.open(key: VoucherWalletSync.deriveKey(umk: [UInt8](repeating: 7, count: 32)), blob: m.wallets["plucky-avocet"])
+        let synced = VoucherWalletSync.open(key: [UInt8](repeating: 7, count: 32), blob: m.wallets["plucky-avocet"])
         XCTAssertEqual(synced?.balance, 3)
         XCTAssertEqual(c.reviewVoucherLink(l), .refuse(.already))
     }

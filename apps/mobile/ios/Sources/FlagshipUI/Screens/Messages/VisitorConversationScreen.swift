@@ -9,8 +9,8 @@ extension VisitorConversationModel {
     static func live(callee: VoiciCallee, displayName: String, client: any VoiciComClient) -> VisitorConversationModel {
         let store = MessagesStore.shared
         let umk: () async throws -> [UInt8] = {
-            if let cached = Keystore.messagesUMKIfCached() { return Array(cached) }
-            return Array(try await Keystore.messagesUMK(reason: String(localized: "Open your conversation with voi.ci/\(callee.username)")))
+            if let cached = Keystore.threadSeedRootIfCached() { return Array(cached) }
+            return Array(try await Keystore.threadSeedRoot(reason: String(localized: "Open your conversation with voi.ci/\(callee.username)")))
         }
         let deps = Deps(
             client: client,

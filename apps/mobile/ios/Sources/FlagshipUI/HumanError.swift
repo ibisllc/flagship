@@ -1,5 +1,6 @@
 import Foundation
 import FlagshipAPI
+import FlagshipCore
 
 // UX-A + UX-B — the ONE place an iOS surface turns a caught `Error` into a
 // short, plain-language sentence safe to show a normal person, and surfaces
@@ -76,7 +77,12 @@ public enum HumanError {
             return (.offline, offlineCopy)
         }
 
-        // 5. A box or relay failure carried as text or a typed error of its
+        // 5. This credential lacks the permission (Q01 P15: a sub-root it was not delivered, or a command it may not
+        //    sign): an admin device has to allow it first.
+        if let e = error as? SubRootError, e.code == "needs-approval" { return (.requestProblem, needsApprovalCopy) }
+        if let e = error as? CredentialSessionError, e.code == "needs-admin-device" { return (.requestProblem, needsApprovalCopy) }
+
+        // 6. A box or relay failure carried as text or a typed error of its
         //    own: the shared mapper turns "connection closed", "HTTP 503:
         //    error code: 1102" and Foundation's domain lines into sentences.
         return (.unknown, UserErrorText.of(error, fallback: genericCopy))
@@ -85,6 +91,8 @@ public enum HumanError {
     /// The plain-language string only (the common case). Equivalent to
     /// Android's `NetworkErrorHumanizer.humanize(_:)` and the webapp
     /// `humanError(e)`.
+    public static let needsApprovalCopy = String(localized: "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.")
+
     public static func humanize(_ error: Error) -> String {
         classify(error).message
     }

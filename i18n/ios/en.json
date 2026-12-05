@@ -19159,5 +19159,9 @@
   "Make this an admin phone": {
     "en": "Make this an admin phone",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/AddDeviceScreen.swift"
+  },
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": {
+    "en": "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/HumanError.swift"
   }
 }

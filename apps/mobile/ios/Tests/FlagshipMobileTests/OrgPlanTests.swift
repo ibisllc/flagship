@@ -23,7 +23,7 @@ final class OrgPlanTests: XCTestCase {
         mock.now = { [unowned self] in self.clock }
         let device = self.device
         let c = PaymentsCenter(defaults: UserDefaults(suiteName: UUID().uuidString)!, context: { u in
-            .init(username: u, isAdmin: true, umk: { [UInt8](repeating: 7, count: 32) }, device: device)
+            .init(username: u, isAdmin: true, walletKey: { [UInt8](repeating: 7, count: 32) }, device: device)
         }, store: store, vault: MemoryShopVault())
         c.now = { [unowned self] in self.clock }
         c.shop?.destinations = UserDefaults(suiteName: UUID().uuidString)!

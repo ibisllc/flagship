@@ -83,6 +83,34 @@ public struct AuthStateClient: Sendable {
         return (head, b["receipt"].flatMap { $0.isNull ? nil : $0 })
     }
 
+    /// `GET /api/accounts/<id>/profile` (read token): the sealed display name, or nil when none is set.
+    public func profile(accountId: String, token: String) async throws -> JSONValue? {
+        let p = try await call("GET", accountPath(accountId, "profile"), bearer: token)["profile"]
+        return p.flatMap { $0.isNull ? nil : $0 }
+    }
+
+    /// `POST /api/accounts/<id>/profile { command (com.profile-write), profile: { nonceHex, ciphertextHex } }`.
+    public func writeProfile(accountId: String, command: JSONValue, nonceHex: String, ciphertextHex: String) async throws {
+        _ = try await call("POST", accountPath(accountId, "profile"),
+                           body: ["command": command, "profile": ["nonceHex": .string(nonceHex), "ciphertextHex": .string(ciphertextHex)]])
+    }
+
+    /// `POST /api/accounts/<id>/device-label { command (com.device-label), label }`: the signer's own label.
+    public func writeDeviceLabel(accountId: String, command: JSONValue, label: String) async throws {
+        _ = try await call("POST", accountPath(accountId, "device-label"), body: ["command": command, "label": .string(label)])
+    }
+
+    /// `GET /api/accounts/<id>/device-labels` (read token): `{ <credId>: <label hex> }`.
+    public func deviceLabels(accountId: String, token: String) async throws -> [String: String] {
+        let o = try await call("GET", accountPath(accountId, "device-labels"), bearer: token)["labels"]?.object ?? [:]
+        return o.compactMapValues(\.string)
+    }
+
+    /// `POST /api/accounts/<id>/push-token { command (com.push-token), providerToken }`.
+    public func pushToken(accountId: String, command: JSONValue, providerToken: String) async throws {
+        _ = try await call("POST", accountPath(accountId, "push-token"), body: ["command": command, "providerToken": .string(providerToken)])
+    }
+
     /// `GET /api/receipt-keys`: the receipt-key certificates (`[]` while none is certified).
     public func receiptKeyCerts() async throws -> [JSONValue] {
         try await call("GET", "api/receipt-keys")["certs"]?.array ?? []

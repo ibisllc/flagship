@@ -54,16 +54,37 @@ public final class PushRegistrar: PushRegistrarHandle {
     /// The owner's push switch (Settings → Privacy). Off: tokens from APNs
     /// are ignored and nothing is registered.
     private let isEnabled: @MainActor () -> Bool
+    /// On a 0.5 credential profile (Q01 P15) the token is registered for the credential with `com.push-token`.
+    private let credentialDirectory: @MainActor () -> CredentialDirectory?
+    private let defaults: UserDefaults
+    private var lastToken: Data?
+
+    /// The app's registrar, so a phone that just joined can register its token at once.
+    public static weak var current: PushRegistrar?
 
     public init(appState: AppState, client: any FlagshipServerClient,
-                isEnabled: @escaping @MainActor () -> Bool = { true }) {
+                isEnabled: @escaping @MainActor () -> Bool = { true },
+                credentialDirectory: (@MainActor () -> CredentialDirectory?)? = nil,
+                defaults: UserDefaults = .standard) {
         self.appState = appState
         self.client = client
         self.isEnabled = isEnabled
+        self.credentialDirectory = credentialDirectory ?? {
+            PhoneCredentialStore.shared.directory(reason: String(localized: "Register push token with Flagship"))
+        }
+        self.defaults = defaults
     }
 
+    private var credentialTokenKey: String { "flagship.q01.pushToken.\(Keystore.activeProfileId)" }
+
     /// Whether `.com` may still hold a registration for this device.
-    public var isRegistered: Bool { Keystore.pushTokenId() != nil }
+    public var isRegistered: Bool { Keystore.pushTokenId() != nil || defaults.string(forKey: credentialTokenKey) != nil }
+
+    /// Registers the last token iOS gave again (a phone that just joined an account: its credential is new).
+    public func registerAgain() async {
+        defaults.removeObject(forKey: credentialTokenKey)
+        await handle(deviceToken: lastToken)
+    }
 
     /// Push switched off: drop this device's registration on `.com`. Unlike
     /// `revoke()` the token id is kept when `.com` can't be reached, so the
@@ -85,6 +106,16 @@ public final class PushRegistrar: PushRegistrarHandle {
     }
 
     private func revokeRegistration(forgetOnFailure: Bool) async -> Bool {
+        if let token = defaults.string(forKey: credentialTokenKey), let dir = credentialDirectory() {
+            do {
+                try await dir.setPushToken(change: "revoke", platform: "apns", providerToken: token, pushKeyHex: nil)
+            } catch {
+                self.lastError = error
+                if !forgetOnFailure { return false }
+            }
+            defaults.removeObject(forKey: credentialTokenKey)
+            return true
+        }
         guard let tokenId = Keystore.pushTokenId() else { return true }
         do {
             // Revoke is now IRK-signed (SEC): .com verifies the envelope
@@ -119,7 +150,12 @@ public final class PushRegistrar: PushRegistrarHandle {
             // permission flip shouldn't drop us off the relay.
             return
         }
+        lastToken = token
         guard isEnabled() else { return }
+        if let dir = credentialDirectory() {
+            await registerCredential(dir, token: HexUtil.encode(token))
+            return
+        }
         guard let username = appState.currentUser, !username.isEmpty else {
             // Pre-pairing — silently skip; ContentView re-fires once
             // the user finishes onboarding.
@@ -164,6 +200,22 @@ public final class PushRegistrar: PushRegistrarHandle {
             if !isEnabled() { await unregister() }
         } catch {
             self.lastError = error
+        }
+    }
+
+    /// `com.push-token` for this credential, once per token: a new token from iOS registers again.
+    private func registerCredential(_ dir: CredentialDirectory, token: String) async {
+        let old = defaults.string(forKey: credentialTokenKey)
+        if old == token { return }
+        do {
+            if let old { try? await dir.setPushToken(change: "revoke", platform: "apns", providerToken: old, pushKeyHex: nil) }
+            let pub = HexUtil.encode(try Keystore.loadOrCreatePushX25519().publicKey.rawRepresentation)
+            try await dir.setPushToken(platform: "apns", providerToken: token, pushKeyHex: pub)
+            defaults.set(token, forKey: credentialTokenKey)
+            lastError = nil
+            if !isEnabled() { await unregister() }
+        } catch {
+            lastError = error
         }
     }
 }

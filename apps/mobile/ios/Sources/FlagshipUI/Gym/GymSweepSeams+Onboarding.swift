@@ -28,13 +28,14 @@ extension GymSweepSeams {
             UserDefaults.standard.set(runId, forKey: runKey)
         }
         var labels: [String: String] = [:]
+        let visitor = (try? EnrolmentV3.deriveSubRoot(srk: [UInt8](seed), name: SubRoots.visitorRoot)).map { Data($0) } ?? Data()
         // Each app's id on the account hosting it (the zone of its box).
         for (ref, account) in [(gymFriendApp, "trent"), ("bright-maple--plants", "bright-maple")] {
-            if let pub = ServiceInvite.deriveAppAccountIdPub(umkSeed: seed, accountZone: "\(account).\(Endpoints.dataApex)", appRef: ref) {
+            if let pub = ServiceInvite.deriveAppAccountIdPub(umkSeed: visitor, accountZone: "\(account).\(Endpoints.dataApex)", appRef: ref) {
                 labels[HexUtil.encode(pub)] = "the per-app id for \(ref)"
             }
         }
-        if let aid = ServiceInvite.deriveAccountIdPub(umkSeed: seed) {
+        if let aid = ServiceInvite.deriveAccountIdPub(umkSeed: visitor) {
             labels[HexUtil.encode(aid)] = "the account id"
         }
         if let user = app.currentUser?.lowercased(), let deviceId = app.activeProfile?.deviceId,

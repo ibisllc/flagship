@@ -185594,6 +185594,47 @@
           }
         }
       }
+    },
+    "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita la aprobación de un dispositivo de administración. Abre tu ventana de recuperación o un teléfono de administración para permitirlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nécessite l'approbation d'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l'autoriser."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht die Freigabe eines Admin-Geräts. Öffne dein Wiederherstellungsfenster oder ein Admin-Telefon, um es zu erlauben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa da aprovação de um dispositivo de administração. Abra sua janela de recuperação ou um telefone de administração para permitir."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

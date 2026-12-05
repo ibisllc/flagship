@@ -17,7 +17,7 @@ final class VaultPlanModelTests: XCTestCase {
         var redeemed: [JSONValue] = []
         var refuse: String?
         init(umk: [UInt8]?) { self.umk = umk }
-        func umkIfCached() -> [UInt8]? { umk }
+        func vaultRootIfCached() -> [UInt8]? { umk }
         var account: String { "plucky-avocet" }
         func spendForVault(vaultId: String, blocks: Int64, units: Int) async -> String? {
             if let refuse { return refuse }

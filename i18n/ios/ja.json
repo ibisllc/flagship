@@ -4525,5 +4525,6 @@
   "What it may do": "許可する操作",
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "管理者デバイスはデバイスの追加と削除ができ、アカウントの鍵を保持します。完全に管理しているデバイスにだけ許可してください。",
   "No, stop": "いいえ、中止",
-  "Make this an admin phone": "管理者用の電話にする"
+  "Make this an admin phone": "管理者用の電話にする",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。"
 }

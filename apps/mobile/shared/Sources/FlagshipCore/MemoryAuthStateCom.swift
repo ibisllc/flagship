@@ -8,6 +8,10 @@ public final class MemoryAuthStateCom: @unchecked Sendable {
     public private(set) var entries: [JSONValue] = []
     var state: AuthState.State?
     var tokens = 0
+    /// The credential directory routes (Q01 P15): the sealed profile, labels by credential, push tokens by credential.
+    public private(set) var profile: JSONValue?
+    public private(set) var labels: [String: String] = [:]
+    public private(set) var pushTokens: [String: [String: JSONValue]] = [:]
     /// A hop another device publishes just before the next POST (the POST then meets `409 auth-state-conflict`).
     public var raceBeforeNextPost: JSONValue?
     let lock = NSLock()
@@ -60,7 +64,61 @@ public final class MemoryAuthStateCom: @unchecked Sendable {
             }
             return respond(200, ["ok": true, "head": ["version": .int(state!.body["version"]!.safeInt!), "stateHash": .string(state!.stateHash)], "receipt": .null], req)
         }
+        if let r = directory(path: path, body: body, req: req) { return r }
         return respond(404, ["code": "not-found"], req)
+    }
+
+    /// The `.com` command gate for one op (`credentialDirectory.ts`): a known signer whose permissions allow the op.
+    func gate(_ cmd: JSONValue?, op: String) -> String? {
+        guard let cmd, cmd["op"]?.string == op, let signer = cmd["signer"]?.string,
+              let entry = AuthState.credentialIn(state!.body, signer, now: now()) else { return nil }
+        let perms = entry["permissions"]?.array?.compactMap(\.string) ?? []
+        return CommandV1.maySign(perms, op: op, serverId: "*", payload: cmd["payload"]?.object ?? [:]) ? signer : nil
+    }
+
+    func directory(path: String, body: JSONValue?, req: URLRequest) -> (Data, HTTPURLResponse)? {
+        let authed = req.value(forHTTPHeaderField: "authorization")?.hasPrefix("Bearer tok") == true
+        switch (path.split(separator: "/").last.map(String.init) ?? "", req.httpMethod ?? "GET") {
+        case ("profile", "GET"):
+            guard authed else { return respond(401, ["code": "read-token"], req) }
+            return respond(200, ["profile": profile ?? .null], req)
+        case ("profile", "POST"):
+            guard gate(body?["command"], op: "com.profile-write") != nil else { return respond(403, ["code": "permission-denied", "op": "com.profile-write"], req) }
+            let pl = body?["command"]?["payload"]
+            guard let p = body?["profile"], let n = p["nonceHex"]?.string, let c = p["ciphertextHex"]?.string,
+                  (try? SubRoots.profileDigest(nonceHex: n, ciphertextHex: c)) == pl?["profileDigest"]?.string,
+                  let rev = pl?["revision"]?.safeInt, rev == (profile?["revision"]?.safeInt ?? 0) + 1 else {
+                return respond(400, ["code": "bad-encoding"], req)
+            }
+            profile = ["accountId": .string(state!.body["accountId"]?.string ?? ""), "revision": .int(rev),
+                       "keyVersion": pl?["keyVersion"] ?? 1, "nonceHex": .string(n), "ciphertextHex": .string(c)]
+            return respond(200, ["ok": true], req)
+        case ("device-label", "POST"):
+            guard let signer = gate(body?["command"], op: "com.device-label") else { return respond(403, ["code": "permission-denied", "op": "com.device-label"], req) }
+            guard let label = body?["label"]?.string, (try? SubRoots.labelDigest(label)) == body?["command"]?["payload"]?["labelDigest"]?.string else {
+                return respond(400, ["code": "bad-encoding"], req)
+            }
+            labels[signer] = label
+            return respond(200, ["ok": true], req)
+        case ("device-labels", "GET"):
+            guard authed else { return respond(401, ["code": "read-token"], req) }
+            return respond(200, ["labels": .object(labels.mapValues { .string($0) })], req)
+        case ("push-token", "POST"):
+            guard let signer = gate(body?["command"], op: "com.push-token") else { return respond(403, ["code": "permission-denied", "op": "com.push-token"], req) }
+            let pl = body?["command"]?["payload"]
+            guard let token = body?["providerToken"]?.string, (try? SubRoots.pushTokenDigest(token)) == pl?["tokenDigest"]?.string else {
+                return respond(400, ["code": "bad-encoding"], req)
+            }
+            if pl?["change"]?.string == "revoke" {
+                pushTokens[signer]?[token] = nil
+            } else {
+                guard let key = pl?["pushKey"] else { return respond(400, ["code": "bad-encoding"], req) }
+                pushTokens[signer, default: [:]][token] = key
+            }
+            return respond(200, ["ok": true], req)
+        default:
+            return nil
+        }
     }
 }
 

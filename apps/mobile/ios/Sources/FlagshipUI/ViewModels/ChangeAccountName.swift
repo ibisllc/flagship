@@ -230,15 +230,18 @@ public struct AccountRenameCarrier {
     let apex: String
     /// The admin root's hybrid signature over a server order for a strict account, else nil.
     let pqServerOrder: @MainActor (Data, Curve25519.Signing.PrivateKey, String) async -> PqSignatureWire?
+    /// The thread-seed root (`use:calls`, Q01 P15) the voi.ci keys derive from; nil skips the voi.ci reseal.
+    let threadSeedRoot: () -> [UInt8]?
     let now: () -> Int64
 
     public init(voici: (any VoiciComClient)?, mailbox: any SecretMailboxClient, direct: any DirectNamesClient,
                 box: @escaping ServingRenewer.BoxClient, renewer: @escaping @MainActor (String) -> ServingRenewer,
                 apex: String = Endpoints.dataApex,
                 pqServerOrder: @escaping @MainActor (Data, Curve25519.Signing.PrivateKey, String) async -> PqSignatureWire? = { _, _, _ in nil },
+                threadSeedRoot: @escaping () -> [UInt8]? = { Keystore.subRootIfCached(SubRoots.threadSeedRoot) },
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
         self.voici = voici; self.mailbox = mailbox; self.direct = direct; self.box = box; self.renewer = renewer
-        self.apex = apex; self.pqServerOrder = pqServerOrder; self.now = now
+        self.apex = apex; self.pqServerOrder = pqServerOrder; self.threadSeedRoot = threadSeedRoot; self.now = now
     }
 
     @discardableResult
@@ -272,9 +275,10 @@ public struct AccountRenameCarrier {
         if let voici {
             let device = MessagesStore.deviceSigner(username: new, deviceId: rec.deviceId, key: keys.deviceKey)
             out.page = (try? await republishPage(voici, old: old, new: new, adminRoot: keys.adminRoot)) ?? false
-            let umk = Array(keys.umk)
-            out.messages = (try? await resealMessages(voici, old: old, new: new, key: VoiciMessages.deriveMessagesStateKey(umk: umk), device: device)) ?? false
-            out.callHours = (try? await resealCallHours(voici, old: old, new: new, key: VoiciCallSettingsSync.deriveKey(umk: umk), device: device)) ?? false
+            if let thread = threadSeedRoot() {
+                out.messages = (try? await resealMessages(voici, old: old, new: new, key: VoiciMessages.deriveMessagesStateKey(umk: thread), device: device)) ?? false
+                out.callHours = (try? await resealCallHours(voici, old: old, new: new, key: VoiciCallSettingsSync.deriveKey(umk: thread), device: device)) ?? false
+            }
         }
         return out
     }

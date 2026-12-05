@@ -38,7 +38,7 @@ final class VoucherShopStoreKitTests: XCTestCase {
             AccountDirectoryAuthorization(deviceId: "d1", signerPubHex: String(repeating: "a", count: 64), requestId: "r", issuedAt: 1, signatureHex: "s")
         }
         let center = PaymentsCenter(defaults: UserDefaults(suiteName: UUID().uuidString)!, context: { u in
-            .init(username: u, isAdmin: true, umk: { [UInt8](repeating: 7, count: 32) }, device: device)
+            .init(username: u, isAdmin: true, walletKey: { [UInt8](repeating: 7, count: 32) }, device: device)
         }, store: StoreKitVoucherStore(), vault: MemoryShopVault())
         center.configure(client: com, username: "plucky-avocet", deviceId: "d1")
         await center.refreshAndTick()

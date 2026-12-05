@@ -84,7 +84,7 @@ final class VoucherShopTests: XCTestCase {
         store.onFinish = { [unowned com] _ in com.events.append("finish") }
         let device = self.device
         let c = PaymentsCenter(defaults: UserDefaults(suiteName: UUID().uuidString)!, context: { u in
-            .init(username: u, isAdmin: admin, umk: { [UInt8](repeating: 7, count: 32) }, device: device)
+            .init(username: u, isAdmin: admin, walletKey: { [UInt8](repeating: 7, count: 32) }, device: device)
         }, store: store, vault: vault)
         c.now = { [unowned self] in self.clock }
         c.random = { 0.25 }

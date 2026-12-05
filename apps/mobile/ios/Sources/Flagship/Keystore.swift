@@ -514,32 +514,17 @@ public struct Keystore {
         return (irk, HexUtil.encode(cgk))
     }
 
-    /// Stable Account Identity Key (AID) — the NON-rotating account identity
-    /// (`HKDF(umk, "flagship/account-id/v1")`, via `ServiceInvite`), used for
-    /// service-access gating: the friend signs the redeem/visit with it, and an
-    /// author's recorded identity in invites. Distinct from the versioned IRK
-    /// (which signs active orders). Behind one biometric. See
-    /// docs/service-access-gating.md.
+    /// Stable Account Identity Key (AID, `flagship/account-id/v1`) from this credential's visitor root
+    /// (`use:apps`; Q01 P15): the friend signs the redeem/visit with it, and an author's recorded identity in
+    /// invites. One prompt unless the session is unlocked.
     public static func deriveAccountId(reason: String) async throws -> Curve25519.Signing.PrivateKey {
-        let umk = try await unwrappedUMK(reason: reason)
-        let umkData = umk.withUnsafeBytes { Data($0) }
-        guard let aid = ServiceInvite.deriveAccountId(umkSeed: umkData) else {
-            throw KeystoreError.derivationFailed("account identity key (AID)")
-        }
-        return aid
+        try SubRoots.visitorAccountId(try await subRoot(SubRoots.visitorRoot, reason: reason))
     }
 
-    /// The household AEAD key (`HKDF(umk, "flagship/household-key/v1")`, via
-    /// `ServiceInvite`) that seals the `{name, photo?}` invite bundle. Every
-    /// device of the account derives the same key (so a sibling can open it);
-    /// `.com` never holds the UMK → stores ciphertext only.
+    /// The household AEAD key (`use:household`; Q01 P15): this credential's household sub-root itself. It seals the
+    /// `{name, photo?}` invite bundle and share owner notes; every device holding it opens them.
     public static func deriveHouseholdKey(reason: String) async throws -> Data {
-        let umk = try await unwrappedUMK(reason: reason)
-        let umkData = umk.withUnsafeBytes { Data($0) }
-        guard let key = ServiceInvite.deriveHouseholdKey(umkSeed: umkData) else {
-            throw KeystoreError.derivationFailed("household key")
-        }
-        return key
+        Data(try await subRoot(SubRoots.householdKey, reason: reason))
     }
 
     /// The key that seals one server archive (`ServerArchive.deriveKey`):
@@ -603,40 +588,24 @@ public struct Keystore {
         return !hasAdminRoot && hasSessionKey()
     }
 
-    /// Gating v2 (Wave 3) author path: unwrap the UMK ONCE and return the author's
-    /// stable AID PRIVATE key + the household key in one biometric. v2 SIGNS the
-    /// create / revoke / list-query with the AID (not the rotating IRK), so the
-    /// box-as-authority can verify against the stable owner key after an IRK
-    /// rotation. The AID is also the listed/recorded inviter identity.
+    /// Gating v2 author path: the author's stable AID (visitor root) and the household key under one prompt. v2
+    /// SIGNS the create / revoke / list-query with the AID, so the box can verify against the stable owner key.
     public static func deriveInviteAuthorAidKeys(
         reason: String
     ) async throws -> (aid: Curve25519.Signing.PrivateKey, household: Data) {
-        let umk = try await unwrappedUMK(reason: reason)
-        let umkData = umk.withUnsafeBytes { Data($0) }
-        guard let aid = ServiceInvite.deriveAccountId(umkSeed: umkData),
-              let household = ServiceInvite.deriveHouseholdKey(umkSeed: umkData)
-        else {
-            throw KeystoreError.derivationFailed("invite author AID keys")
-        }
-        return (aid, household)
+        let visitor = try await subRoot(SubRoots.visitorRoot, reason: reason)
+        let household = try await subRoot(SubRoots.householdKey, reason: reason)
+        return (try SubRoots.visitorAccountId(visitor), Data(household))
     }
 
-    /// The visitor's id for ONE app on the hosting account
-    /// (`deriveAppAccountId(UMK, accountZone, serviceRef)`) — the
-    /// redeem/visit/knock/accept signer they present to that app (never the
-    /// global AID). One biometric. `accountZone` is the box's
-    /// `<account>.<data apex>`; `appRef` is the app's service id.
+    /// The visitor's id for ONE app on the hosting account (`flagship/app-aid/v2|<zone>|<appRef>` from the visitor
+    /// root): the redeem/visit/knock/accept signer they present to that app (never the global AID).
     public static func deriveAppAccountId(
         accountZone: String,
         appRef: String,
         reason: String
     ) async throws -> Curve25519.Signing.PrivateKey {
-        let umk = try await unwrappedUMK(reason: reason)
-        let umkData = umk.withUnsafeBytes { Data($0) }
-        guard let app = ServiceInvite.deriveAppAccountId(umkSeed: umkData, accountZone: accountZone, appRef: appRef) else {
-            throw KeystoreError.derivationFailed("app account identity key")
-        }
-        return app
+        try SubRoots.visitorAppAccountId(try await subRoot(SubRoots.visitorRoot, reason: reason), accountZone: accountZone, appRef: appRef)
     }
 
     /// Account-level Ed25519 IRK keypair. Signs identity-rotation orders.
@@ -656,18 +625,15 @@ public struct Keystore {
         cachedSessionUmk(activeProfileId)?.withUnsafeBytes { Data($0) }
     }
 
-    /// The UMK for Messages and the voi.ci page (docs/voici-and-messages.md §1): the one this unlocked session holds,
-    /// else one Face ID. Every Messages key derives from it.
-    public static func messagesUMK(reason: String) async throws -> Data {
-        try await unwrappedUMK(reason: reason).withUnsafeBytes { Data($0) }
+    /// The thread-seed root for Messages and the voi.ci page (`use:calls`; Q01 P15): the one this unlocked session
+    /// holds, else one prompt. Every Messages key derives from it with the labels the UMK used.
+    public static func threadSeedRoot(reason: String) async throws -> Data {
+        Data(try await subRoot(SubRoots.threadSeedRoot, reason: reason))
     }
 
-    /// The Messages UMK without a prompt (the unlocked session's), or nil.
-    public static func messagesUMKIfCached() -> Data? {
-        #if DEBUG
-        if let seed = GymSeams.accountRootSeed { return seed }
-        #endif
-        return sessionUMKIfCached()
+    /// The thread-seed root without a prompt (the unlocked session's), or nil.
+    public static func threadSeedRootIfCached() -> Data? {
+        subRootIfCached(SubRoots.threadSeedRoot).map { Data($0) }
     }
 
     /// The account IRK from the UMK this session already holds, or nil.

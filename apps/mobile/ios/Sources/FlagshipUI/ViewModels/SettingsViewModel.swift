@@ -78,6 +78,11 @@ public final class SettingsViewModel {
     private let cacheNames: @MainActor (String, String?) -> Void
     private let now: () -> Int64
     private var directorySnapshot: AccountDirectoryResponse?
+    /// On a 0.5 credential profile (Q01 P15): the directory read and written as credential commands; nil otherwise.
+    private let credentialDirectory: @MainActor (_ reason: String) -> CredentialDirectory?
+    /// Whether reading the credential's sub-roots needs no prompt now.
+    private let credentialRootsOpen: @MainActor () -> Bool
+    private var profileRevision: Int64 = 0
 
     public init(
         client: any ScreensClient,
@@ -85,8 +90,12 @@ public final class SettingsViewModel {
         username: @MainActor @escaping () -> String?,
         profile: @MainActor @escaping () -> Profile? = { nil },
         cacheNames: @MainActor @escaping (String, String?) -> Void = { _, _ in },
+        credentialDirectory: (@MainActor (String) -> CredentialDirectory?)? = nil,
+        credentialRootsOpen: @MainActor @escaping () -> Bool = { PhoneCredentialStore.shared.subRootsOpen },
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
+        self.credentialDirectory = credentialDirectory ?? { reason in PhoneCredentialStore.shared.directory(reason: reason) }
+        self.credentialRootsOpen = credentialRootsOpen
         self.screens = client
         self.server = server
         self.currentUsername = username
@@ -136,6 +145,10 @@ public final class SettingsViewModel {
         guard let username = currentUsername(), !username.isEmpty else {
             trustedDevices = .loaded([])
             pendingRePair = nil
+            return
+        }
+        if let dir = credentialDirectory(String(localized: "View trusted devices")) {
+            await loadCredentialDevices(dir, username: username)
             return
         }
         guard let profile = currentProfile(), profile.deviceId.count == 32 else {
@@ -236,6 +249,34 @@ public final class SettingsViewModel {
         await loadPendingRePair()
     }
 
+    /// The credential's view (Q01 P15): the display name sealed under the directory key, and the verified head's
+    /// credentials with their labels (the entry's own label first, else the one the credential keeps at `.com`).
+    private func loadCredentialDevices(_ dir: CredentialDirectory, username: String) async {
+        if !credentialRootsOpen(), !Self.canPromptNow() {
+            trustedDevicesNeedUnlock = true
+            trustedDevices = .failed(Self.unlockToShowDevices)
+            return
+        }
+        do {
+            let profile = try await dir.readDisplayName()
+            profileRevision = profile.revision
+            accountDisplayName = profile.displayName
+            let devices = await dir.devices().map { d in
+                DirectoryDevice(deviceId: d.credId, displayName: d.displayName ?? EnrolText.kind(d.kind), platformClass: d.kind,
+                                supportCode: "", createdAt: 0, lastSeenAt: 0, isCurrent: d.isCurrent,
+                                isAdministrator: d.permissions.contains("admin"), isRestricted: !d.permissions.contains("use:directory"),
+                                isManaged: false, isLocked: false)
+            }
+            trustedDevices = .loaded(devices.sorted { $0.isCurrent && !$1.isCurrent })
+            cacheNames(profile.displayName ?? username, devices.first(where: { $0.isCurrent })?.displayName)
+        } catch where Keystore.isPromptUnavailable(error) {
+            trustedDevicesNeedUnlock = true
+            trustedDevices = .failed(Self.unlockToShowDevices)
+        } catch {
+            trustedDevices = .failed(HumanError.humanize(error))
+        }
+    }
+
     /// M4 — read the pending re-pair snapshot. Best-effort: a network /
     /// decode failure (or an older Worker, surfaced as `unavailable`)
     /// just leaves the banner hidden rather than erroring the whole
@@ -330,6 +371,14 @@ public final class SettingsViewModel {
 
     @discardableResult
     public func renameAccount(_ displayName: String) async -> Bool {
+        if let dir = credentialDirectory(String(localized: "Rename this account")) {
+            do {
+                profileRevision = try await dir.writeDisplayName(displayName, revision: profileRevision)
+                accountDisplayName = displayName
+                await loadTrustedDevices()
+                return true
+            } catch { return false }
+        }
         guard let username = currentUsername(), let snapshot = directorySnapshot else { return false }
         let expected = snapshot.accountProfile?.revision ?? 0
         let revision = expected + 1
@@ -365,6 +414,13 @@ public final class SettingsViewModel {
 
     @discardableResult
     public func renameCurrentDevice(_ displayName: String) async -> Bool {
+        if let dir = credentialDirectory(String(localized: "Rename this device")) {
+            do {
+                try await dir.writeOwnDeviceLabel(displayName)
+                await loadTrustedDevices()
+                return true
+            } catch { return false }
+        }
         guard let username = currentUsername(), let profile = currentProfile(), let snapshot = directorySnapshot else { return false }
         let expected = snapshot.selfProfiles.first(where: { $0.deviceId == profile.deviceId })?.revision ?? 0
         let revision = expected + 1

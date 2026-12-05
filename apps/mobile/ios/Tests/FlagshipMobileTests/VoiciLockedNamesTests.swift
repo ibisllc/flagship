@@ -182,7 +182,7 @@ final class VoiciLockedNamesTests: XCTestCase {
         // A call to a page (it attached the page's call-back) puts the page in the table at once.
         VoiciCallHistory.shared.record(VoiciCallRecord(callId: "o1", direction: .outgoing, outcome: .answered, peer: .page(username: "brisk-quartz", pageId: pageA),
                                                        video: false, at: Int64(Date().timeIntervalSince1970 * 1000)))
-        let umk = try XCTUnwrap(Keystore.messagesUMKIfCached())
+        let umk = try XCTUnwrap(Keystore.threadSeedRootIfCached())
         let key = try VoiciRings.deriveRingTagKey(messagesSecret: VoiciMessages.deriveMessagesSecret(umk: Array(umk)), pageId: pageA)
         XCTAssertEqual(VoiciLockedNamesStore.load(username: user)?.rings[CanonicalJson.hex(key)]?.u, "brisk-quartz")
         s.setShowNamesWhileLocked(false)

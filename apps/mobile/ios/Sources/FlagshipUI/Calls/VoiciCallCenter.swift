@@ -350,7 +350,7 @@ public final class VoiciCallCenter: NSObject {
     /// doesn't open, or names another page, ends the ring (`ring-back-tag-mismatch`). Before the state blob is read a
     /// hint that doesn't open may still belong to a signed-in page: wait for the next unlock signal.
     private func ringBackAfterUnlock() {
-        guard let locked = lockedRing, locked.answered, let r = ringing, r.hint == nil, Keystore.messagesUMKIfCached() != nil else { return }
+        guard let locked = lockedRing, locked.answered, let r = ringing, r.hint == nil, Keystore.threadSeedRootIfCached() != nil else { return }
         let hint = MessagesStore.shared.openRing(locked.push, alsoPages: locked.cached.map { [$0.pageId] } ?? [])
         if hint == nil, locked.cached == nil, !MessagesStore.shared.stateReadThisSession { return }
         guard let hint, locked.cached.map({ $0.pageId == hint.pageId && $0.username == hint.username }) ?? true else {
@@ -369,11 +369,11 @@ public final class VoiciCallCenter: NSObject {
     /// screen reaches the ring through `unlocked()` instead.
     private func openKeysForRing() {
         guard lockedRing?.answered == true, !openingKeys, mayAskForKeys(), UIApplication.shared.applicationState == .active,
-              Keystore.messagesUMKIfCached() == nil else { return }
+              Keystore.threadSeedRootIfCached() == nil else { return }
         openingKeys = true
         Task {
             defer { openingKeys = false }
-            guard (try? await Keystore.messagesUMK(reason: String(localized: "Unlock Flagship"))) != nil else { return }
+            guard (try? await Keystore.threadSeedRoot(reason: String(localized: "Unlock Flagship"))) != nil else { return }
             unlocked()
         }
     }
@@ -395,8 +395,8 @@ public final class VoiciCallCenter: NSObject {
         openingKeys = true
         Task {
             defer { openingKeys = false }
-            if Keystore.messagesUMKIfCached() == nil {
-                guard (try? await Keystore.messagesUMK(reason: String(localized: "Unlock Flagship"))) != nil else { return }
+            if Keystore.threadSeedRootIfCached() == nil {
+                guard (try? await Keystore.threadSeedRoot(reason: String(localized: "Unlock Flagship"))) != nil else { return }
             }
             unlocked()
             await MessagesStore.shared.refresh()
@@ -619,7 +619,7 @@ public final class VoiciCallCenter: NSObject {
         u.supportsDTMF = false
         // No CallKit here (no registry either, so this is a late delivery from before a switch): nothing to report to.
         guard let provider else { return completion() }
-        guard ringing == nil, session == nil, push == nil, hint != nil || Keystore.messagesUMKIfCached() == nil else {
+        guard ringing == nil, session == nil, push == nil, hint != nil || Keystore.threadSeedRootIfCached() == nil else {
             // A second ring, or a hint none of this account's pages opens: reported, then ended at once.
             voiciCallLog.notice("ring-back not taken: \(hint == nil ? "not-ours" : "busy", privacy: .public)")
             let p = provider

@@ -4525,5 +4525,6 @@
   "What it may do": "它可以做什么",
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "管理员设备可以添加和移除设备，并持有你的账户密钥。只对你完全掌控的设备允许。",
   "No, stop": "否，停止",
-  "Make this an admin phone": "设为管理员手机"
+  "Make this an admin phone": "设为管理员手机",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。"
 }

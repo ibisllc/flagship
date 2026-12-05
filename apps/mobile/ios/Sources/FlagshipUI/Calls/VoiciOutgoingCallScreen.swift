@@ -18,8 +18,8 @@ extension VoiciOutgoingCall {
             socket: LiveVoiciCallRoomSocket(),
             session: { pageId, delegatePub, nonce, ttl in
                 let umk: Data
-                if let cached = Keystore.messagesUMKIfCached() { umk = cached } else {
-                    umk = try await Keystore.messagesUMK(reason: String(localized: "Call voi.ci/\(callee.username)"))
+                if let cached = Keystore.threadSeedRootIfCached() { umk = cached } else {
+                    umk = try await Keystore.threadSeedRoot(reason: String(localized: "Call voi.ci/\(callee.username)"))
                 }
                 return try await VoiciVisitorSession.answer(client: client, username: username, pageId: pageId, origin: Endpoints.voiciOrigin,
                                                             delegatePub: delegatePub, nonce: nonce, ttlMs: ttl, umk: Array(umk),
@@ -27,8 +27,8 @@ extension VoiciOutgoingCall {
             },
             attachRingBack: { pageId in
                 let umk: Data
-                if let cached = Keystore.messagesUMKIfCached() { umk = cached } else {
-                    umk = try await Keystore.messagesUMK(reason: String(localized: "Call voi.ci/\(callee.username)"))
+                if let cached = Keystore.threadSeedRootIfCached() { umk = cached } else {
+                    umk = try await Keystore.threadSeedRoot(reason: String(localized: "Call voi.ci/\(callee.username)"))
                 }
                 try await MessagesStore.shared.attachRingBack(pageId: pageId, umk: Array(umk))
             },
@@ -385,7 +385,7 @@ struct VoiciCallBackPrompt: View {
     /// ID just to show it).
     @MainActor
     static func visitorName(pageId: String) -> String? {
-        guard let umk = Keystore.messagesUMKIfCached(),
+        guard let umk = Keystore.threadSeedRootIfCached(),
               let p = try? VoiciMessages.deriveMessagesPseudonymKey(messagesSecret: VoiciMessages.deriveMessagesSecret(umk: Array(umk)), pageId: pageId)
         else { return nil }
         return try? VoiciText.voiciPseudonymName(CanonicalJson.hex(p.publicKey), prefix: String(localized: "Visitor "))

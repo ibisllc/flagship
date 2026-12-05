@@ -12,7 +12,7 @@ final class VoucherWalletEngineTests: XCTestCase {
 
     private func engine(_ mock: MockPaymentsComClient, admin: Bool = true, rand: Double = 0.5) -> VoucherWalletEngine {
         let key = self.umk
-        let e = VoucherWalletEngine(client: mock, context: .init(username: "plucky-avocet", isAdmin: admin, umk: { key }, device: device),
+        let e = VoucherWalletEngine(client: mock, context: .init(username: "plucky-avocet", isAdmin: admin, walletKey: { key }, device: device),
                                     defaults: UserDefaults(suiteName: UUID().uuidString)!)
         e.now = { [unowned self] in self.clock }
         e.random = { rand }

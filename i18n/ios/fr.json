@@ -4527,5 +4527,6 @@
   "What it may do": "Ce qu’il peut faire",
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": "Un appareil administrateur peut ajouter et retirer des appareils et détient la clé de votre compte. Ne l’autorisez que pour un appareil que vous contrôlez entièrement.",
   "No, stop": "Non, arrêter",
-  "Make this an admin phone": "En faire un téléphone d'administration"
+  "Make this an admin phone": "En faire un téléphone d'administration",
+  "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": "Nécessite l'approbation d'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l'autoriser."
 }
