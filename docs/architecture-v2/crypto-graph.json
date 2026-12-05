@@ -2,9 +2,9 @@
  "schemaVersion": 1,
  "baseCommit": "152ab3d87340c445505bb2d1ab11a35412d144aa",
  "generatedAt": "2026-10-23",
- "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md §6.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs. Reconciled against release/0.5 on 2026-12-04 for the 0.5 PQ gate (docs/pq-inventory-0.5.md): key.maintainer, the v2 unlock reply and v3 lease are hybrid; their classical predecessors are compatibility edges that stay reachable on every box that is not strict (OPEN under the no-opt-out rule).",
+ "description": "Cryptographic dependency graph (IMPLEMENTATION-PLAN.md \u00a76.6), A01 seed. Edge A -[type]-> B: whoever controls A can <type> B. pq is the node's own exposure to a classical-public-key break. Evidence is path:line at baseCommit; entries marked inferred were not read end to end. Owners are placeholders. Checker: scripts/crypto-graph-check.mjs. Reconciled against release/0.5 on 2026-12-04 for the 0.5 PQ gate (docs/pq-inventory-0.5.md): key.maintainer, the v2 unlock reply and v3 lease are hybrid; their classical predecessors are compatibility edges that stay reachable on every box that is not strict (OPEN under the no-opt-out rule).",
  "notInModel": [
-  "Physical access (plaintext /boot/identity.pem, shared VM-appliance volume key, unmeasured initramfs): see evidence-map.md §3; not a classical-crypto break.",
+  "Physical access (plaintext /boot/identity.pem, shared VM-appliance volume key, unmeasured initramfs): see evidence-map.md \u00a73; not a classical-crypto break.",
   "Firmware/Secure Boot/TPM/UKI: no code exists, so no nodes; Q06 must add them.",
   "Symmetric bearer secrets on .com (admin, read-token, inference HMAC) are PQ-neutral but single points of compromise."
  ],
@@ -23,6 +23,30 @@
     "packages/protocol/src/keys.ts:19"
    ],
    "notes": "Every account key below derives from it."
+  },
+  {
+   "id": "key.device-credential",
+   "kind": "key",
+   "label": "Per-device hybrid credential (Ed25519 + ML-DSA-65 signing, X-Wing kemUnlock/kemBackup), pq-suites \u00a727",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65",
+    "X-Wing"
+   ],
+   "location": "made on the device: phone (Secure Enclave ML-DSA on iOS 26+, else an SE/Keystore-wrapped seed), watch, browser profile (IndexedDB, non-extractable AES-GCM wrap), key surface, share",
+   "pq": "hybrid",
+   "owner": "unassigned (native/web)",
+   "evidence": [
+    "packages/protocol/src/credential.ts:196",
+    "packages/protocol/src/credential.ts:286",
+    "packages/protocol/src/credential.ts:424",
+    "rust/crates/flagship-crypto/src/credential.rs:1",
+    "installer/unseal-helper/internal/credential/credential.go:1",
+    "apps/mobile/shared/Sources/FlagshipCore/Credential.swift:244",
+    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/pq/Credential.kt:133",
+    "apps/web/public/webapp/lib/credential.js:314"
+   ],
+   "notes": "Q01 P01: primitives only (record, credId, \u00a727.2 verify order, enrolment PoP + KEM confirmation, custody probe); random keys, never derived from the UMK. Nothing authorizes through it yet: its edges arrive with the auth state (P02), command v1 (P03) and enrolment (P06)."
   },
   {
    "id": "key.ios-se-wrap",
@@ -572,7 +596,7 @@
   {
    "id": "chan.fly-tls",
    "kind": "transport",
-   "label": "Box↔relay tunnel WSS on :8443",
+   "label": "Box\u2194relay tunnel WSS on :8443",
    "algorithms": [
     "ECDHE",
     "WebPKI certificate (Fly)"
@@ -821,7 +845,7 @@
   {
    "id": "chan.box-tls",
    "kind": "transport",
-   "label": "Native/browser↔box TLS (flagship-tlsd)",
+   "label": "Native/browser\u2194box TLS (flagship-tlsd)",
    "algorithms": [
     "ECDHE X25519/P-256 (Go 1.22 defaults: no ML-KEM)",
     "ECDSA P-256 certificate"
@@ -1009,7 +1033,7 @@
    "algorithms": [
     "Ed25519"
    ],
-   "location": "app → box",
+   "location": "app \u2192 box",
    "pq": "classical-only",
    "owner": "unassigned (security/protocol)",
    "evidence": [
@@ -1022,7 +1046,7 @@
    "kind": "storage-envelope",
    "label": "Install-time LUKS key deposit (sealed to IRK)",
    "algorithms": [
-    "X25519 ECIES (Ed25519→X25519)",
+    "X25519 ECIES (Ed25519\u2192X25519)",
     "HKDF-SHA256",
     "AES-256-GCM"
    ],
@@ -1038,7 +1062,7 @@
   {
    "id": "env.unlock-response",
    "kind": "storage-envelope",
-   "label": "Phone→box unlock reply v2 (hybrid seal to the per-boot X-Wing reply key, owner hybrid signature)",
+   "label": "Phone\u2192box unlock reply v2 (hybrid seal to the per-boot X-Wing reply key, owner hybrid signature)",
    "algorithms": [
     "X-Wing (ML-KEM-768 + X25519) hybrid seal",
     "Ed25519+ML-DSA-65 owner signature",
@@ -1182,7 +1206,7 @@
   {
    "id": "data.box-session",
    "kind": "data",
-   "label": "Native↔box session traffic (admin and app data)",
+   "label": "Native\u2194box session traffic (admin and app data)",
    "algorithms": [],
    "location": "in transit",
    "pq": "n/a",
@@ -1495,7 +1519,7 @@
   {
    "id": "env.unlock-response-v1",
    "kind": "storage-envelope",
-   "label": "Phone→box unlock reply v1 (sealed to directory STK)",
+   "label": "Phone\u2192box unlock reply v1 (sealed to directory STK)",
    "algorithms": [
     "X25519 ECIES",
     "HKDF-SHA256",
@@ -1508,7 +1532,7 @@
     "packages/protocol/src/phoneEndpoint.ts:68",
     "packages/protocol/src/bootUnlockV2.ts:495"
    ],
-   "notes": "Chosen by a phone when the box is not strict or lacks v2 material; the webapp only answers v1. Under the 0.5 rule (no opt-out) this is a live classical path on every box that is not strict: OPEN until strict holds from genesis (§13.4)."
+   "notes": "Chosen by a phone when the box is not strict or lacks v2 material; the webapp only answers v1. Under the 0.5 rule (no opt-out) this is a live classical path on every box that is not strict: OPEN until strict holds from genesis (\u00a713.4)."
   },
   {
    "id": "env.auto-unlock-lease-v2",
@@ -1676,7 +1700,7 @@
    "evidence": [
     "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/AdminRootEscrow.kt:6"
    ],
-   "notes": "The escrow holds the Ed25519 seed only; the ML-DSA seed is never escrowed (pq-suites.md §11.2), and a recovered root cannot rebind another ML-DSA key (§11.3) or rotate without the old root's PQ half (§20). Under strict it recovers no authority.",
+   "notes": "The escrow holds the Ed25519 seed only; the ML-DSA seed is never escrowed (pq-suites.md \u00a711.2), and a recovered root cannot rebind another ML-DSA key (\u00a711.3) or rotate without the old root's PQ half (\u00a720). Under strict it recovers no authority.",
    "profile": "compatibility"
   },
   {
@@ -2047,7 +2071,7 @@
     "packages/server-daemon/src/adminAuthorityLocal.ts:79",
     "packages/server-daemon/src/pqAuthority.ts:52"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
    "group": "owner",
    "profile": "compatibility"
   },
@@ -2122,7 +2146,7 @@
     "packages/server-daemon/src/adminAuthorityLocal.ts:79"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "key.admin-root",
@@ -2412,7 +2436,7 @@
     "packages/server-daemon/src/archV2Switch.ts:628-636"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "eff.stack-switch",
@@ -2439,7 +2463,7 @@
     "rust/crates/flagship-gpu/src/owner_approval.rs:40-47"
    ],
    "profile": "compatibility",
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this."
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this."
   },
   {
    "from": "key.admin-root",
@@ -2457,7 +2481,7 @@
     "packages/server-daemon/src/rescue/authority.ts:46",
     "packages/server-daemon/src/rescue/authority.ts:34-44"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
    "profile": "compatibility"
   },
   {
@@ -2476,7 +2500,7 @@
     "packages/server-daemon/src/rescue/authority.ts:46",
     "packages/server-daemon/src/rescue/authority.ts:34-44"
    ],
-   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md §11.2), so a classical break of the IRK does not reach this.",
+   "notes": "Under strict the box takes an IRK-signed order only with the IRK's hybrid signature under its account-irk binding (pqAuthority.ts gateSigner); the IRK's ML-DSA seed is fresh per device, never derived from the UMK or escrowed (pq-suites.md \u00a711.2), so a classical break of the IRK does not reach this.",
    "profile": "compatibility"
   },
   {
@@ -2529,7 +2553,7 @@
    "evidence": [
     "packages/server-daemon/src/index.ts:6730"
    ],
-   "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook §10, the v1 fallbacks list)."
+   "notes": "v1 fallback: the classical plan attestation decides the box's paid gates while the signed rights are unknown; removed at the rights cutover (0.5 runbook \u00a710, the v1 fallbacks list)."
   },
   {
    "from": "key.stk",
