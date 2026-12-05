@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Security
+import LocalAuthentication
 
 /// Per-device hybrid credentials (docs/architecture-v2/pq-suites.md §26.2, §27). Port of
 /// packages/protocol/src/credential.ts: the record and its id, the §27.2 verification order, the §27.4 proof of
@@ -15,9 +16,11 @@ public enum Credential {
     public static let tagEnrolKemConfirm = "flagship/enrol-kem-confirm/v1"
 
     public static let kinds = ["phone", "watch", "browser", "key-surface", "share"]
+    /// Kinds whose record carries a checkpoint key (§27.1, owner decision O-13).
+    public static let checkpointKeyKinds = ["phone", "key-surface"]
 
     static let edPubLen = 32, mldsaPubLen = 1952, kemPubLen = 1216, edSigLen = 64, mldsaSigLen = 3309, credIdLen = 16
-    static let baseKeys = ["createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "v"]
+    static let baseKeys = ["createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "uv", "v"]
 }
 
 /// A §26.5 refusal; `got` names the received value of an `unsupported-version`.
@@ -40,6 +43,18 @@ public enum CredentialCustody: String, CaseIterable, Comparable, Sendable {
     public func meets(_ min: Self) -> Bool { self >= min }
 }
 
+/// §27.1 `uv` (owner decision O-12): a live user verification at every signature, or not.
+public enum CredentialUv: String, CaseIterable, Sendable {
+    case perUse = "per-use"
+    case none
+}
+
+/// The no-prompt checkpoint key of a `phone` or `key-surface` record (§27.1, §28.7).
+public struct CredentialCheckpointKey: Equatable, Sendable {
+    public let edPub: [UInt8]
+    public let mldsaPub: [UInt8]
+}
+
 /// A validated credential record.
 public struct CredentialRecord: Equatable, Sendable {
     public let kind: String
@@ -48,6 +63,8 @@ public struct CredentialRecord: Equatable, Sendable {
     public let kemUnlockPub: [UInt8]
     public let kemBackupPub: [UInt8]?
     public let custody: CredentialCustody
+    public let uv: CredentialUv
+    public let checkpointKey: CredentialCheckpointKey?
     public let createdAt: Int64
     public let credId: [UInt8]
     public let recordHash: [UInt8]
@@ -55,19 +72,23 @@ public struct CredentialRecord: Equatable, Sendable {
     public var credIdHex: String { PqBin.hex(credId) }
     public var recordHashHex: String { PqBin.hex(recordHash) }
 
-    /// The record's canonical JSON (keys sorted; every value is an enum, lowercase hex or an integer).
+    /// The record's canonical JSON (keys sorted; every value is an enum, lowercase hex, an integer or such an object).
     public var canonicalJson: String {
-        var s = "{\"createdAt\":\(createdAt),\"custody\":\"\(custody.rawValue)\",\"edPub\":\"\(PqBin.hex(edPub))\","
+        var s = "{"
+        if let k = checkpointKey { s += "\"checkpointKey\":{\"edPub\":\"\(PqBin.hex(k.edPub))\",\"mldsaPub\":\"\(PqBin.hex(k.mldsaPub))\"}," }
+        s += "\"createdAt\":\(createdAt),\"custody\":\"\(custody.rawValue)\",\"edPub\":\"\(PqBin.hex(edPub))\","
         if let b = kemBackupPub { s += "\"kemBackupPub\":\"\(PqBin.hex(b))\"," }
-        s += "\"kemUnlockPub\":\"\(PqBin.hex(kemUnlockPub))\",\"kind\":\"\(kind)\",\"mldsaPub\":\"\(PqBin.hex(mldsaPub))\",\"v\":1}"
+        s += "\"kemUnlockPub\":\"\(PqBin.hex(kemUnlockPub))\",\"kind\":\"\(kind)\",\"mldsaPub\":\"\(PqBin.hex(mldsaPub))\","
+        s += "\"uv\":\"\(uv.rawValue)\",\"v\":1}"
         return s
     }
 
     /// The record as a JSON object (for a wire body).
     public var json: [String: Any] {
         var o: [String: Any] = ["v": 1, "kind": kind, "edPub": PqBin.hex(edPub), "mldsaPub": PqBin.hex(mldsaPub),
-                                "kemUnlockPub": PqBin.hex(kemUnlockPub), "custody": custody.rawValue, "createdAt": createdAt]
+                                "kemUnlockPub": PqBin.hex(kemUnlockPub), "custody": custody.rawValue, "uv": uv.rawValue, "createdAt": createdAt]
         if let b = kemBackupPub { o["kemBackupPub"] = PqBin.hex(b) }
+        if let k = checkpointKey { o["checkpointKey"] = ["edPub": PqBin.hex(k.edPub), "mldsaPub": PqBin.hex(k.mldsaPub)] }
         return o
     }
 }
@@ -110,7 +131,8 @@ extension Credential {
         guard let kind = o["kind"] as? String else { throw CredentialError("bad-encoding") }
         guard kinds.contains(kind) else { throw CredentialError("unsupported-version", got: kind) }
         let watch = kind == "watch"
-        let want = (watch ? baseKeys : baseKeys + ["kemBackupPub"]).sorted()
+        let hasCkpt = checkpointKeyKinds.contains(kind)
+        let want = (watch ? baseKeys : baseKeys + ["kemBackupPub"] + (hasCkpt ? ["checkpointKey"] : [])).sorted()
         guard o.keys.sorted() == want else { throw CredentialError("bad-encoding") }
         guard let ed = hexField(o, "edPub", edPubLen), let ml = hexField(o, "mldsaPub", mldsaPubLen),
               let ku = hexField(o, "kemUnlockPub", kemPubLen) else { throw CredentialError("bad-encoding") }
@@ -120,16 +142,25 @@ extension Credential {
             kb = b
         }
         guard let cs = o["custody"] as? String, let custody = CredentialCustody(rawValue: cs) else { throw CredentialError("bad-encoding") }
+        guard let us = o["uv"] as? String, let uv = CredentialUv(rawValue: us) else { throw CredentialError("bad-encoding") }
         guard let cn = isIntegerNumber(o["createdAt"]), cn.int64Value >= 0, cn.int64Value <= (1 << 53) - 1 else {
             throw CredentialError("bad-encoding")
+        }
+        var ck: CredentialCheckpointKey? = nil
+        if hasCkpt {
+            guard let c = o["checkpointKey"] as? [String: Any], c.keys.sorted() == ["edPub", "mldsaPub"],
+                  let ced = hexField(c, "edPub", edPubLen), let cml = hexField(c, "mldsaPub", mldsaPubLen) else { throw CredentialError("bad-encoding") }
+            ck = CredentialCheckpointKey(edPub: ced, mldsaPub: cml)
         }
         guard PqPrim.edPoint(ed[...]),
               (try? PqHybrid.parseHybridSealPublicKey(ku)) != nil,
               kb.map({ (try? PqHybrid.parseHybridSealPublicKey($0)) != nil }) ?? true else { throw CredentialError("bad-public-key") }
-        let partial = CredentialRecord(kind: kind, edPub: ed, mldsaPub: ml, kemUnlockPub: ku, kemBackupPub: kb, custody: custody,
-                                       createdAt: cn.int64Value, credId: credentialId(edPub: ed, mldsaPub: ml), recordHash: [])
-        return CredentialRecord(kind: kind, edPub: ed, mldsaPub: ml, kemUnlockPub: ku, kemBackupPub: kb, custody: custody,
-                                createdAt: cn.int64Value, credId: partial.credId, recordHash: recordHash(canonical: partial.canonicalJson))
+        if let k = ck, !PqPrim.edPoint(k.edPub[...]) || k.edPub == ed || k.mldsaPub == ml { throw CredentialError("bad-public-key") }
+        let partial = CredentialRecord(kind: kind, edPub: ed, mldsaPub: ml, kemUnlockPub: ku, kemBackupPub: kb, custody: custody, uv: uv,
+                                       checkpointKey: ck, createdAt: cn.int64Value, credId: credentialId(edPub: ed, mldsaPub: ml), recordHash: [])
+        return CredentialRecord(kind: kind, edPub: ed, mldsaPub: ml, kemUnlockPub: ku, kemBackupPub: kb, custody: custody, uv: uv,
+                                checkpointKey: ck, createdAt: cn.int64Value, credId: partial.credId,
+                                recordHash: recordHash(canonical: partial.canonicalJson))
     }
 
     // MARK: verification (§27.2)
@@ -173,6 +204,18 @@ extension Credential {
         try verifySignature(edPub: r.edPub, mldsaPub: r.mldsaPub, purpose: purpose, payload: payload, sig: sig)
     }
 
+    /// Verifies a bare `{ ed, mldsa }` under the record's checkpoint key (§27.1, §28.7, the enrolment `popCheckpoint`).
+    public static func verifyCheckpointKeySignature(record r: CredentialRecord, purpose: String, payload: [UInt8], sig: Any?) throws {
+        guard let k = r.checkpointKey else { throw CredentialError("signer-unknown") }
+        guard let o = sig as? [String: Any] else { throw CredentialError("signature-missing") }
+        if o["ed"] == nil || (o["ed"] as? String) == "" || o["mldsa"] == nil || (o["mldsa"] as? String) == "" {
+            throw CredentialError("signature-missing")
+        }
+        guard let ed = o["ed"] as? String, let ml = o["mldsa"] as? String else { throw CredentialError("bad-encoding") }
+        try verifySignature(edPub: k.edPub, mldsaPub: k.mldsaPub, purpose: purpose, payload: payload,
+                            sig: ["cred": PqBin.hex(credentialId(edPub: k.edPub, mldsaPub: k.mldsaPub)), "ed": ed, "mldsa": ml])
+    }
+
     // MARK: proof of possession (§27.4)
 
     /// `flagship/enrol-pop/v1|<accountId>|<credId>|<recordHash>|<challenge>|<transcript or none>`.
@@ -210,10 +253,12 @@ extension Credential {
         return kemConfirm(accountId: accountId, credId: credId, challenge: challenge, recordHash: recordHash, ssU: ssU, ssB: ssB)
     }
 
-    /// Approver, step 3: the PoP under the record's own keys over this challenge, transcript and record, then the
-    /// KEM confirmation in constant time.
+    /// Approver, step 3: the PoP under the record's own keys over this challenge, transcript and record, then
+    /// `popCheckpoint` (required exactly when the record has a checkpoint key) by that key over the same statement,
+    /// then the KEM confirmation in constant time.
     public static func verifyEnrolmentProof(record r: CredentialRecord, accountId: [UInt8], challenge: [UInt8], transcript: [UInt8]?,
-                                            ssU: [UInt8], ssB: [UInt8]?, pop: Any?, kemConfirm confirm: [UInt8]) throws {
+                                            ssU: [UInt8], ssB: [UInt8]?, pop: Any?, popCheckpoint: Any? = nil,
+                                            kemConfirm confirm: [UInt8]) throws {
         if (r.kemBackupPub == nil) != (ssB == nil) { throw CredentialError("kem-confirm-failed") }
         let st = popStatement(accountId: accountId, credId: r.credId, recordHash: r.recordHash, challenge: challenge, transcript: transcript)
         do {
@@ -221,6 +266,12 @@ extension Credential {
         } catch let e as CredentialError {
             if e.code == "signature-missing" || e.code == "bad-encoding" { throw e }
             throw CredentialError("pop-bad-signature")
+        }
+        if (r.checkpointKey == nil) != (popCheckpoint == nil) { throw CredentialError("pop-bad-signature") }
+        if r.checkpointKey != nil {
+            do {
+                try verifyCheckpointKeySignature(record: r, purpose: tagEnrolPop, payload: PqBin.utf8(st), sig: popCheckpoint)
+            } catch { throw CredentialError("pop-bad-signature") }
         }
         let want = kemConfirm(accountId: accountId, credId: r.credId, challenge: challenge, recordHash: r.recordHash, ssU: ssU, ssB: ssB)
         if !PqBin.equal(want, confirm) { throw CredentialError("kem-confirm-failed") }
@@ -236,14 +287,27 @@ public struct CredentialCustodyProbe: Equatable, Sendable {
     public let mldsa: CredentialCustody
     /// The Ed25519 half: Apple's Secure Enclave has no Ed25519, so it is at best a seed the enclave wraps.
     public let ed: CredentialCustody
-    /// The record's label: the weaker of the two halves (§27.3).
+    /// The record's label: the weaker of the two halves (§27.3). An enclave ML-DSA key beside an enclave-wrapped
+    /// Ed25519 seed is `hardware-wrapped`, never `hardware`.
     public var label: CredentialCustody { min(mldsa, ed) }
+    /// The record's `uv` (§27.1): `per-use` when both halves sit behind an enclave key whose access control
+    /// (``perUseAccessControl()``) asks for a fresh biometric or passcode at every use (no reuse duration).
+    public let uv: CredentialUv
 
-    public init(mldsa: CredentialCustody, ed: CredentialCustody) { self.mldsa = mldsa; self.ed = ed }
+    public init(mldsa: CredentialCustody, ed: CredentialCustody, uv: CredentialUv = .none) { self.mldsa = mldsa; self.ed = ed; self.uv = uv }
 
     public static func run() -> CredentialCustodyProbe {
         let wrap: CredentialCustody = SecureEnclave.isAvailable ? .hardwareWrapped : .software
-        return CredentialCustodyProbe(mldsa: enclaveMldsaWorks() ? .hardware : wrap, ed: wrap)
+        let perUse = SecureEnclave.isAvailable && perUseAccessControl() != nil &&
+            LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+        return CredentialCustodyProbe(mldsa: enclaveMldsaWorks() ? .hardware : wrap, ed: wrap, uv: perUse ? .perUse : .none)
+    }
+
+    /// The access control every signing-half enclave key is made with when `uv` is `per-use`: the current biometric
+    /// set or the device passcode at each private-key use. The checkpoint key never gets it (it signs with no prompt).
+    public static func perUseAccessControl() -> SecAccessControl? {
+        SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                        [.privateKeyUsage, .userPresence], nil)
     }
 
     static func enclaveMldsaWorks() -> Bool {
@@ -275,19 +339,26 @@ public struct SoftwareCredentialSecrets: CredentialSigner {
     public let mldsaSeed: [UInt8]
     public let kemUnlockSeed: [UInt8]
     public let kemBackupSeed: [UInt8]?
+    /// The checkpoint key's signer (§27.1): present for `phone` and `key-surface`, kept with no user-verification gate.
+    public let checkpoint: SoftwareHybridKey?
     public let edPub: [UInt8]
     public let mldsaPub: [UInt8]
 
-    public init(edSeed: [UInt8], mldsaSeed: [UInt8], kemUnlockSeed: [UInt8], kemBackupSeed: [UInt8]?) throws {
+    public init(edSeed: [UInt8], mldsaSeed: [UInt8], kemUnlockSeed: [UInt8], kemBackupSeed: [UInt8]?,
+                checkpointEdSeed: [UInt8]? = nil, checkpointMldsaSeed: [UInt8]? = nil) throws {
         let (pk, _) = try PqHybrid.hybridSigKeygen(edSeed: edSeed, mldsaSeed: mldsaSeed)
         self.edSeed = edSeed; self.mldsaSeed = mldsaSeed; self.kemUnlockSeed = kemUnlockSeed; self.kemBackupSeed = kemBackupSeed
         edPub = Array(pk[0..<32]); mldsaPub = Array(pk[32...])
+        if let e = checkpointEdSeed, let m = checkpointMldsaSeed { checkpoint = try SoftwareHybridKey(edSeed: e, mldsaSeed: m) } else { checkpoint = nil }
     }
 
-    /// Fresh, independent seeds from the OS RNG (§27.1: nothing derived from the UMK or any account secret).
+    /// Fresh, independent seeds from the OS RNG (§27.1: nothing derived from the UMK or any account secret), with a
+    /// fresh checkpoint key for `phone` and `key-surface`.
     public static func generate(kind: String) throws -> SoftwareCredentialSecrets {
-        try SoftwareCredentialSecrets(edSeed: PqBin.random(32), mldsaSeed: PqBin.random(32), kemUnlockSeed: PqBin.random(32),
-                                      kemBackupSeed: kind == "watch" ? nil : PqBin.random(32))
+        let ckpt = Credential.checkpointKeyKinds.contains(kind)
+        return try SoftwareCredentialSecrets(edSeed: PqBin.random(32), mldsaSeed: PqBin.random(32), kemUnlockSeed: PqBin.random(32),
+                                             kemBackupSeed: kind == "watch" ? nil : PqBin.random(32),
+                                             checkpointEdSeed: ckpt ? PqBin.random(32) : nil, checkpointMldsaSeed: ckpt ? PqBin.random(32) : nil)
     }
 
     public func edSign(_ m: [UInt8]) throws -> [UInt8] {
@@ -300,10 +371,14 @@ public struct SoftwareCredentialSecrets: CredentialSigner {
     }
 
     /// The record of these keys.
-    public func record(kind: String, custody: CredentialCustody, createdAt: Int64) throws -> CredentialRecord {
+    public func record(kind: String, custody: CredentialCustody, uv: CredentialUv, createdAt: Int64) throws -> CredentialRecord {
         guard let ku = PqPrim.xwingPublicKey(kemUnlockSeed) else { throw CredentialError("bad-secret-key") }
         var o: [String: Any] = ["v": 1, "kind": kind, "edPub": PqBin.hex(edPub), "mldsaPub": PqBin.hex(mldsaPub),
-                                "kemUnlockPub": PqBin.hex(ku), "custody": custody.rawValue, "createdAt": createdAt]
+                                "kemUnlockPub": PqBin.hex(ku), "custody": custody.rawValue, "uv": uv.rawValue, "createdAt": createdAt]
+        if Credential.checkpointKeyKinds.contains(kind) {
+            guard let c = checkpoint else { throw CredentialError("bad-secret-key") }
+            o["checkpointKey"] = ["edPub": PqBin.hex(c.edPub), "mldsaPub": PqBin.hex(c.mldsaPub)]
+        }
         if let s = kemBackupSeed {
             guard let kb = PqPrim.xwingPublicKey(s) else { throw CredentialError("bad-secret-key") }
             o["kemBackupPub"] = PqBin.hex(kb)
@@ -312,7 +387,37 @@ public struct SoftwareCredentialSecrets: CredentialSigner {
     }
 }
 
+/// A hybrid key held as two seeds: the checkpoint key (§27.1), which signs checkpoints and `popCheckpoint` with no
+/// prompt.
+public struct SoftwareHybridKey: CredentialSigner {
+    public let edSeed: [UInt8]
+    public let mldsaSeed: [UInt8]
+    public let edPub: [UInt8]
+    public let mldsaPub: [UInt8]
+
+    public init(edSeed: [UInt8], mldsaSeed: [UInt8]) throws {
+        let (pk, _) = try PqHybrid.hybridSigKeygen(edSeed: edSeed, mldsaSeed: mldsaSeed)
+        self.edSeed = edSeed; self.mldsaSeed = mldsaSeed
+        edPub = Array(pk[0..<32]); mldsaPub = Array(pk[32...])
+    }
+
+    public func edSign(_ m: [UInt8]) throws -> [UInt8] {
+        guard let k = try? Curve25519.Signing.PrivateKey(rawRepresentation: edSeed) else { throw CredentialError("bad-secret-key") }
+        return Array(try k.signature(for: m))
+    }
+
+    public func mldsaSign(_ m: [UInt8], context: [UInt8]) throws -> [UInt8] {
+        try PqHybrid.mldsa65Sign(seed: mldsaSeed, message: m, context: context)
+    }
+}
+
 extension Credential {
+    /// Signs with a credential's checkpoint key (§28.7 checkpoints, the enrolment `popCheckpoint`): `{ ed, mldsa }`.
+    public static func signWithCheckpointKey(_ key: CredentialSigner, purpose: String, payload: [UInt8]) throws -> [String: String] {
+        let s = try sign(key, purpose: purpose, payload: payload)
+        return ["ed": s.ed, "mldsa": s.mldsa]
+    }
+
     /// Signs `payload` under `purpose`: both halves sign the same M' (§5.2) and the result is verified before it is
     /// returned, so halves from two credentials never leave here.
     public static func sign(_ signer: CredentialSigner, purpose: String, payload: [UInt8]) throws -> CredentialSig {

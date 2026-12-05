@@ -15,13 +15,19 @@ export const TAG_AUTH_CHECKPOINT = "flagship/auth-checkpoint/v1";
 export const AUTH_SKEW_MS = 300_000;
 export const CHECKPOINT_MAX_AGE_MS = 86_400_000;
 export const RECOVERY_DELAY_SEC = 259_200;
+/** §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled. */
+export const RECOVERY_RETRY_DELAY_MS = 604_800_000;
+export const RECOVERY_RETRY_WINDOW_MS = 2_592_000_000;
+const COMMAND_WINDOW_R = 600_000;
 const ZERO_HASH = "0".repeat(64);
 const SUITE_TAG = "flagship/hybrid-sig/ed25519-mldsa65/v1";
 const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate"];
 const ROLES = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"];
 const KINDS = ["phone", "watch", "browser", "key-surface", "share"];
 const CUSTODY = ["software", "hardware-wrapped", "hardware"];
-const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint)$/;
+const UV = ["per-use", "none"];
+const CHECKPOINT_KEY_KINDS = ["phone", "key-surface"];
+const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint|wallet)$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -180,7 +186,11 @@ function parseBody(b, opts) {
   for (const e of b.credentials) {
     if (!isObj(e)) refuse("bad-encoding");
     if (!KINDS.includes(e.kind)) refuse("unsupported-version", String(e.kind));
-    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions"], ["label", "expiresAt"]);
+    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions", ...(e.kind === "share" ? ["servers"] : [])], ["label", "expiresAt"]);
+    if (e.kind === "share") {
+      const sv = e.servers;
+      if (!Array.isArray(sv) || sv.length === 0 || !sv.every((x) => isLowerHex(x, 32)) || !sorted(sv)) refuse("bad-encoding");
+    }
     if (!isLowerHex(e.id, 16) || !isLowerHex(e.recordHash, 32) || !CUSTODY.includes(e.custody)) refuse("bad-encoding");
     if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.some((p) => !parsePermission(p)) || !sorted(e.permissions)) refuse("bad-encoding");
     if (e.label !== undefined && !(isLowerHex(e.label) && e.label.length >= 56)) refuse("bad-encoding");
@@ -204,7 +214,7 @@ function parseSig(s) {
   for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
   return s;
 }
-const RECORD_KEYS = ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "kemBackupPub", "custody", "createdAt"];
+const RECORD_KEYS = ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "kemBackupPub", "custody", "uv", "checkpointKey", "createdAt"];
 function parseRecord(r) {
   if (!isObj(r)) refuse("bad-encoding");
   if (r.v !== 1) refuse("unsupported-version", String(r.v));
@@ -212,7 +222,13 @@ function parseRecord(r) {
   for (const k of Object.keys(r)) if (!RECORD_KEYS.includes(k)) refuse("bad-encoding");
   if (!isLowerHex(r.edPub, 32) || !isLowerHex(r.mldsaPub, 1952) || !isLowerHex(r.kemUnlockPub, 1216)) refuse("bad-encoding");
   if (r.kind === "watch" ? r.kemBackupPub !== undefined && !isLowerHex(r.kemBackupPub, 1216) : !isLowerHex(r.kemBackupPub, 1216)) refuse("bad-encoding");
-  if (!CUSTODY.includes(r.custody) || !isTime(r.createdAt)) refuse("bad-encoding");
+  if (!CUSTODY.includes(r.custody) || !UV.includes(r.uv) || !isTime(r.createdAt)) refuse("bad-encoding");
+  const ck = r.checkpointKey;
+  if (CHECKPOINT_KEY_KINDS.includes(r.kind)) {
+    if (!isObj(ck)) refuse("bad-encoding");
+    exactKeys(ck, ["edPub", "mldsaPub"]);
+    if (!isLowerHex(ck.edPub, 32) || !isLowerHex(ck.mldsaPub, 1952)) refuse("bad-encoding");
+  } else if (ck !== undefined) refuse("bad-encoding");
   return r;
 }
 const recordId = (r) => credentialId(hexToBytes(r.edPub), hexToBytes(r.mldsaPub));
@@ -277,6 +293,8 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
     for (const id of used) {
       const r = fresh.get(id);
       if (!sigKeyOk(r.edPub, r.mldsaPub)) refuse("bad-public-key");
+      const ck = r.checkpointKey;
+      if (ck && (!sigKeyOk(ck.edPub, ck.mldsaPub) || ck.edPub === r.edPub || ck.mldsaPub === r.mldsaPub)) refuse("bad-public-key");
       parseHybridSealPublicKey(hexToBytes(r.kemUnlockPub));
       if (r.kemBackupPub !== undefined) parseHybridSealPublicKey(hexToBytes(r.kemBackupPub));
     }
@@ -328,8 +346,12 @@ function checkScope(prev, b) {
       if (q.server && q.server !== "*" && !ids.has(q.server)) refuse("auth-state-scope");
       if (c.kind === "browser" && ["admin", "restore-unlock", "checkpoint"].includes(q.name)) refuse("auth-state-scope");
       if (c.kind === "watch" && q.name !== "unlock") refuse("auth-state-scope");
-      if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*") && !["order:apps", "order:members", "order:lifecycle"].includes(q.name)) refuse("auth-state-scope");
+      if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*" && (c.servers ?? []).includes(q.server)) &&
+        !["order:apps", "order:members", "order:lifecycle"].includes(q.name)) refuse("auth-state-scope");
+      if ((q.name === "admin" || q.name === "checkpoint") && !CHECKPOINT_KEY_KINDS.includes(c.kind)) refuse("auth-state-scope");
+      if (q.name === "wallet" && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
     }
+    for (const sv of c.servers ?? []) if (!ids.has(sv)) refuse("auth-state-scope");
   }
   if (prev === null) {
     if (b.umkEpoch !== 1) refuse("auth-state-scope");
@@ -360,7 +382,11 @@ export function verifyCheckpoint(head, c, now) {
   try {
     exactKeys(c, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"]);
     if (!isLowerHex(c.accountId, 16) || !isPosInt(c.version) || !isLowerHex(c.stateHash, 32) || !isTime(c.issuedAt)) refuse("bad-encoding");
-    if (parseSig(c.sig).role !== "credential") refuse("bad-encoding");
+    const s = c.sig;
+    if (!isObj(s) || s.role !== "checkpoint-key") refuse("bad-encoding");
+    exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
+    if (!isLowerHex(s.cred, 16)) refuse("bad-encoding");
+    for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !isLowerHex(s[k])) refuse("bad-encoding");
   } catch (e) {
     return asRefusal(e).code;
   }
@@ -374,7 +400,8 @@ export function verifyCheckpoint(head, c, now) {
   const entry = credentialIn(head.body, s.cred, now);
   const rec = entry && head.records.get(entry.recordHash);
   if (!rec) return "signer-unknown";
-  const r = verifyCredentialSignature(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(c), s);
+  if (!rec.checkpointKey) return "permission-denied";
+  const r = verifyCredentialSignature(rec.checkpointKey, TAG_AUTH_CHECKPOINT, checkpointBytes(c), s);
   if (r !== "ok") return r;
   return entry.permissions.includes("admin") || entry.permissions.includes("checkpoint") ? "ok" : "permission-denied";
 }
@@ -402,23 +429,54 @@ export function holderCheck(floor, offered, accepted) {
   const known = accepted?.get(offered.version);
   return known !== undefined && known !== offered.stateHash ? { ok: false, code: "auth-state-fork" } : { ok: false, code: "auth-state-rollback" };
 }
-export function recoveryStep(record, head, event, now) {
+/** §28.4 (O-12): `admin`, custody hardware-wrapped or hardware, and a record with `uv: "per-use"`. */
+export function canCancelRecovery(entry, record) {
+  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware") && record?.uv === "per-use";
+}
+export function canCancelRecoveryIn(head, credId, now) {
+  const e = credentialIn(head.body, credId, now);
+  return !!e && canCancelRecovery(e, head.records.get(e.recordHash));
+}
+/**
+ * recoveryStep of authState.ts (§32.3): `holder` "com" decides cancels and applies at `cancelBy + R + skew`; "box"
+ * also waits its own full delay and for `.com`'s head (`tick.comHead`).
+ */
+export function recoveryStep(record, head, event, now, holder = "box", opts = {}) {
   const pending = record?.state === "pending" ? record : null;
   if (event.type === "proposal") {
-    if (event.hop.body.transition !== "recovery-replace") return { ok: false, code: "bad-encoding" };
-    const ph = stateHash(event.hop.body);
+    const body = event.hop.body;
+    if (body.transition !== "recovery-replace") return { ok: false, code: "bad-encoding" };
+    const ph = stateHash(body);
     if (pending) return pending.proposalHash === ph ? { ok: true, record: pending } : { ok: false, code: "recovery-pending" };
-    if (event.hop.body.version !== head.body.version + 1 || event.hop.body.prevHash !== head.stateHash) return { ok: false, code: "auth-state-chain" };
+    if (body.version !== head.body.version + 1 || body.prevHash !== head.stateHash) return { ok: false, code: "auth-state-chain" };
+    if (holder === "com") {
+      if (body.issuedAt > now + AUTH_SKEW_MS) return { ok: false, code: "not-yet-valid" };
+      if (now - body.issuedAt > AUTH_SKEW_MS) return { ok: false, code: "expired" };
+    }
+    const retry = record?.state === "cancelled" && record.cancelledAt !== undefined &&
+      body.issuedAt - record.cancelledAt < (opts.retryWindowMs ?? RECOVERY_RETRY_WINDOW_MS);
+    const delay = retry ? (opts.retryDelayMs ?? RECOVERY_RETRY_DELAY_MS) : head.body.recoveryDelaySec * 1000;
+    const cancelBy = body.issuedAt + delay;
+    const comEffect = cancelBy + COMMAND_WINDOW_R + AUTH_SKEW_MS;
     return { ok: true, record: { proposalHash: ph, baseVersion: head.body.version, baseHash: head.stateHash, hop: event.hop, firstSeenAt: now,
-      effectAt: now + head.body.recoveryDelaySec * 1000, state: "pending" } };
+      cancelBy, effectAt: holder === "com" ? comEffect : Math.max(now + delay, comEffect), retry, state: "pending" } };
   }
   if (event.type === "cancel") {
+    if (!event.qualified) return { ok: false, code: "permission-denied" };
     if (!record || record.proposalHash !== event.proposalHash) return { ok: false, code: "recovery-not-pending" };
     if (record.state === "effective") return { ok: false, code: "recovery-effective" };
     if (record.state !== "pending") return { ok: false, code: "recovery-not-pending" };
-    return { ok: true, record: { ...record, state: "cancelled" } };
+    if (event.issuedAt >= record.cancelBy) return { ok: false, code: "recovery-effective" };
+    if (record.retry) return { ok: false, code: "recovery-not-cancellable" };
+    return { ok: true, record: { ...record, state: "cancelled", cancelledAt: event.issuedAt } };
   }
-  if (event.type === "hop") return pending ? { ok: true, record: { ...pending, state: "void" } } : { ok: true, record };
-  if (pending && now >= pending.effectAt) return { ok: true, record: { ...pending, state: "effective" }, accept: pending.hop };
+  if (event.type === "hop") {
+    if (!pending) return { ok: true, record };
+    if (pending.retry || !event.qualified) return { ok: false, code: "recovery-pending" };
+    return { ok: true, record: { ...pending, state: "void" } };
+  }
+  if (pending && now >= pending.effectAt && (holder === "com" || event.comHead === true)) {
+    return { ok: true, record: { ...pending, state: "effective" }, accept: pending.hop };
+  }
   return { ok: true, record };
 }

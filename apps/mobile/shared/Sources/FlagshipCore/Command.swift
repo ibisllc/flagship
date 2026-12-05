@@ -20,6 +20,19 @@ public enum CommandV1 {
         "com.unlock-wraps-read",
     ]
 
+    /// The §29.5 Sens. column (`members.invite` is sensitive above Member, `server.backup-now` is not).
+    static let sensitiveOps: Set<String> = [
+        "server.update", "server.decommission", "server.migrate", "server.self-delete", "server.order", "server.power",
+        "server.backup-policy", "server.restore", "server.rescue", "debug.grant", "debug.revoke", "members.rank",
+        "members.access-mode", "members.remove", "keys.swk-deliver", "keys.cgk-deliver", "share.update", "recovery.cancel",
+        "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp", "com.assurance-connector",
+    ]
+
+    public static func isSensitive(_ op: String, payload: [String: JSONValue]) -> Bool {
+        if op == "members.invite" { return payload["rank"]?.string != "member" }
+        return sensitiveOps.contains(op)
+    }
+
     /// Every wire field but `sig`.
     public struct Unsigned: Equatable {
         public var op: String

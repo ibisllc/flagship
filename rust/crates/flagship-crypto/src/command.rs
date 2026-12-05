@@ -111,10 +111,38 @@ pub struct OpSpec {
     fields: &'static [(&'static str, Field, bool)],
 }
 
+/// Ops a share credential never sends (§28.4 "co-manage, never destroy").
+const SHARE_DENIED: [&str; 6] = [
+    "server.decommission",
+    "server.migrate",
+    "server.self-delete",
+    "server.order",
+    "server.rescue",
+    "server.restore",
+];
+
 impl OpSpec {
     #[must_use]
     pub fn has_op_id(&self) -> bool {
         self.fields.iter().any(|(k, _, _)| *k == "opId")
+    }
+
+    /// §29.5 "Share credentials": a share credential may send it (on a covered server).
+    #[must_use]
+    pub fn share(&self) -> bool {
+        if SHARE_DENIED.contains(&self.op) {
+            return false;
+        }
+        ["order:apps", "order:members", "order:lifecycle"]
+            .iter()
+            .any(|p| self.permission.starts_with(p))
+            || self.op == "com.read-token"
+    }
+
+    /// The signer must pass [`can_cancel_recovery`] (§28.4).
+    #[must_use]
+    pub fn can_cancel_recovery_rule(&self) -> bool {
+        self.op == "recovery.cancel"
     }
 }
 
@@ -466,9 +494,9 @@ pub const OPS: &[OpSpec] = &[
     ),
     op!(
         "recovery.cancel",
-        Account,
+        Com,
         "admin",
-        WINDOW_D,
+        WINDOW_R,
         true,
         &[("proposalHash", H32, false)]
     ),
@@ -563,6 +591,30 @@ pub const OPS: &[OpSpec] = &[
 #[must_use]
 pub fn op_spec(op: &str) -> Option<&'static OpSpec> {
     OPS.iter().find(|s| s.op == op)
+}
+
+/// True for an op of the §29.5 table.
+#[must_use]
+pub fn is_known_op(op: &str) -> bool {
+    op_spec(op).is_some()
+}
+
+/// The §29.5 Sens. column: `members.invite` is sensitive above Member; an unknown op is not.
+#[must_use]
+pub fn is_sensitive(op: &str, payload: &Map<String, Value>) -> bool {
+    if op == "members.invite" {
+        return payload.get("rank").and_then(Value::as_str) != Some("member");
+    }
+    op_spec(op).is_some_and(|s| s.sensitive)
+}
+
+/// §28.4 `canCancelRecovery` (O-12): the entry holds `admin`, its custody is `hardware-wrapped` or `hardware`, and
+/// its record says `uv: "per-use"`.
+#[must_use]
+pub fn can_cancel_recovery(entry: &CredentialEntry, record: Option<&RecordKeys>) -> bool {
+    entry.permissions.iter().any(|p| p == "admin")
+        && (entry.custody == "hardware-wrapped" || entry.custody == "hardware")
+        && record.is_some_and(|r| r.uv == "per-use")
 }
 
 // ── canonical JSON (RFC 8785 subset, as webEnvelope.ts) ─────────────────────
@@ -965,7 +1017,19 @@ pub struct CredentialEntry {
     pub kind: String,
     pub record_hash: String,
     pub permissions: Vec<String>,
+    /// §27.1 custody label (signer rules).
+    pub custody: String,
+    /// Kind `share`: the servers the share covers (§28.1); empty otherwise.
+    pub servers: Vec<String>,
     pub expires_at: Option<u64>,
+}
+
+/// The parts of a credential record the gate reads (§28.2): the signing pair and `uv`.
+#[derive(Debug, Clone)]
+pub struct RecordKeys {
+    pub ed_pub: String,
+    pub mldsa_pub: String,
+    pub uv: String,
 }
 
 /// The verifier's accepted head.
@@ -986,8 +1050,8 @@ pub enum Freshness {
 
 pub struct Context<'a> {
     pub head: &'a Head,
-    /// recordHash → (edPub hex, mldsaPub hex).
-    pub records: &'a BTreeMap<String, (String, String)>,
+    /// recordHash → the record's signing pair (hex) and `uv`.
+    pub records: &'a BTreeMap<String, RecordKeys>,
     /// This box's serverId; `None` for `.com`.
     pub server_id: Option<&'a str>,
     pub now: u64,
@@ -1055,17 +1119,20 @@ fn required_permissions(spec: &OpSpec, c: &Command) -> Option<Vec<String>> {
     })
 }
 
-fn permission_ok(spec: &OpSpec, c: &Command, e: &CredentialEntry) -> bool {
+fn permission_ok(
+    spec: &OpSpec,
+    c: &Command,
+    e: &CredentialEntry,
+    record: Option<&RecordKeys>,
+) -> bool {
     if spec.op == "share.update" && e.kind != "share" {
         return false;
     }
     if e.kind == "share" {
-        let covered: BTreeSet<&str> = e
-            .permissions
-            .iter()
-            .filter_map(|p| p.split_once(':').map(|(_, id)| id))
-            .filter(|id| id.len() == 64)
-            .collect();
+        if !spec.share() {
+            return false;
+        }
+        let covered: BTreeSet<&str> = e.servers.iter().map(String::as_str).collect();
         let server = if spec.target == Target::Server {
             Some(c.server_id.as_str())
         } else {
@@ -1076,6 +1143,9 @@ fn permission_ok(spec: &OpSpec, c: &Command, e: &CredentialEntry) -> bool {
             Some(s) if !covered.contains(s) => return false,
             _ => {}
         }
+    }
+    if spec.can_cancel_recovery_rule() && !can_cancel_recovery(e, record) {
+        return false;
     }
     required_permissions(spec, c)
         .is_none_or(|need| need.iter().any(|n| permission_matches(&e.permissions, n)))
@@ -1114,21 +1184,21 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
         .iter()
         .find(|e| e.id == c.signer && e.expires_at.is_none_or(|x| ctx.now <= x))
         .ok_or(CommandRefusal::SignerUnknown)?;
-    let (ed_pub, mldsa_pub) = ctx
+    let record = ctx
         .records
         .get(&entry.record_hash)
         .ok_or(CommandRefusal::SignerUnknown)?;
     let canonical = command_canonical(&c).ok_or(CommandRefusal::BadEncoding)?;
     verify_credential_signature(
-        ed_pub,
-        mldsa_pub,
+        &record.ed_pub,
+        &record.mldsa_pub,
         TAG_COMMAND_V1,
         canonical.as_bytes(),
         &c.signer,
         c.sig_ed.as_deref(),
         c.sig_mldsa.as_deref(),
     )?;
-    if !permission_ok(spec, &c, entry) {
+    if !permission_ok(spec, &c, entry, Some(record)) {
         return Err(CommandRefusal::PermissionDenied);
     }
     if spec.target == Target::Server {
@@ -1143,11 +1213,7 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
             return Err(CommandRefusal::WrongServer);
         }
     }
-    let sensitive = if spec.op == "members.invite" {
-        c.payload.get("rank").and_then(Value::as_str) != Some("member")
-    } else {
-        spec.sensitive
-    };
+    let sensitive = is_sensitive(spec.op, c.payload.as_object().unwrap_or(&Map::new()));
     if sensitive {
         match (ctx.freshness)(&c) {
             Freshness::Fresh => {}

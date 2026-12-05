@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -78,23 +79,28 @@ class AuthStateVectorsTest {
                     val head = chain(input["head"])!!
                     val r = input["record"]
                     val rec = if (r == null || r is JsonNull) null else AuthState.RecoveryRecord(
-                        r.s("proposalHash"), r.l("baseVersion"), r.s("baseHash"), hop(r.jsonObject["hop"]), r.l("firstSeenAt"), r.l("effectAt"), r.s("state"),
+                        r.s("proposalHash"), r.l("baseVersion"), r.s("baseHash"), hop(r.jsonObject["hop"]), r.l("firstSeenAt"), r.l("cancelBy"),
+                        r.l("effectAt"), r.jsonObject["retry"]!!.jsonPrimitive.boolean, r.s("state"), r.jsonObject["cancelledAt"]?.jsonPrimitive?.long,
                     )
+                    val at = input.jsonObject["now"]?.jsonPrimitive?.long ?: now
                     val e = input["event"]!!
+                    val qualified = { AuthState.canCancelRecoveryIn(head, e.s("signer"), at) }
                     val ev = when (e.s("type")) {
                         "proposal" -> AuthState.RecoveryEvent.Proposal(hop(e.jsonObject["hop"]))
-                        "cancel" -> AuthState.RecoveryEvent.Cancel(e.s("proposalHash"))
-                        "hop" -> AuthState.RecoveryEvent.Hop
-                        else -> AuthState.RecoveryEvent.Tick
+                        "cancel" -> AuthState.RecoveryEvent.Cancel(e.s("proposalHash"), e.l("issuedAt"), qualified())
+                        "hop" -> AuthState.RecoveryEvent.Hop(qualified())
+                        else -> AuthState.RecoveryEvent.Tick(e.jsonObject["comHead"]?.jsonPrimitive?.boolean == true)
                     }
+                    val holder = if (input.jsonObject["holder"]?.jsonPrimitive?.content == "com") AuthState.RecoveryHolder.COM else AuthState.RecoveryHolder.BOX
                     var out: JsonObject? = null
                     val got = code {
-                        val (nr, accept) = AuthState.recoveryStep(rec, head, ev, now)
+                        val (nr, accept) = AuthState.recoveryStep(rec, head, ev, at, holder)
                         out = buildJsonObject {
                             if (nr == null) put("record", JsonNull) else put("record", buildJsonObject {
                                 put("proposalHash", nr.proposalHash); put("baseVersion", nr.baseVersion); put("baseHash", nr.baseHash)
-                                put("hop", if (nr.hop == hops["rr"]) "rr" else "rr2"); put("firstSeenAt", nr.firstSeenAt)
-                                put("effectAt", nr.effectAt); put("state", nr.state)
+                                put("hop", hops.entries.firstOrNull { it.value == nr.hop }?.key ?: "?"); put("firstSeenAt", nr.firstSeenAt)
+                                put("cancelBy", nr.cancelBy); put("effectAt", nr.effectAt); put("retry", nr.retry); put("state", nr.state)
+                                nr.cancelledAt?.let { put("cancelledAt", it) }
                             })
                             put("accept", accept)
                         }

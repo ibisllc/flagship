@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { freshness, freshnessDetail, holderCheck, recoveryStep, stateHash, verifyHop } from "../public/webapp/lib/authState.js";
+import { canCancelRecoveryIn, freshness, freshnessDetail, holderCheck, recoveryStep, stateHash, verifyHop } from "../public/webapp/lib/authState.js";
 
 const V = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/test-vectors/auth-state/vectors.json"), "utf8"));
 const NOW: number = V.now;
@@ -36,11 +36,19 @@ describe("webapp auth-state vectors (pq-suites §28)", () => {
         expect(freshness(chain(c.input.head), c.input.checkpoints, NOW, c.input.command)).toBe(d === "fresh" || d === "needs-fetch" ? d : "auth-state-stale");
       } else if (c.kind === "recovery") {
         const rec = c.input.record ? { ...c.input.record, hop: hopOf(c.input.record.hop) } : null;
-        const ev = c.input.event.type === "proposal" ? { ...c.input.event, hop: hopOf(c.input.event.hop) } : c.input.event;
-        const r = recoveryStep(rec, chain(c.input.head), ev, NOW);
+        const head = chain(c.input.head);
+        const at = c.input.now ?? NOW;
+        let ev = c.input.event;
+        if (ev.type === "proposal") ev = { ...ev, hop: hopOf(ev.hop) };
+        if (ev.type === "cancel" || ev.type === "hop") {
+          const { signer, ...rest } = ev;
+          ev = { ...rest, qualified: canCancelRecoveryIn(head, signer, at) };
+        }
+        const r = recoveryStep(rec, head, ev, at, c.input.holder);
         expect(r.ok ? "ok" : r.code).toBe(c.expect);
         if (r.ok) {
-          const out = r.record ? { ...r.record, hop: r.record.hop === V.fixtures.hops.rr ? "rr" : "rr2" } : null;
+          const name = r.record ? Object.keys(V.fixtures.hops).find((k) => V.fixtures.hops[k] === r.record.hop) : undefined;
+          const out = r.record ? { ...r.record, hop: name ?? "?" } : null;
           expect({ record: out, accept: !!r.accept }).toEqual(c.output);
         }
       } else if (c.kind === "holder") {

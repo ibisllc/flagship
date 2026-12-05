@@ -26,6 +26,11 @@ pub const TAG_UNLOCK_AUTHORITY: &str = "flagship/unlock-authority/v1";
 pub const AUTH_SKEW_MS: u64 = 300_000;
 pub const CHECKPOINT_MAX_AGE_MS: u64 = 86_400_000;
 pub const RECOVERY_DELAY_SEC: u64 = 259_200;
+/// §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled.
+pub const RECOVERY_RETRY_DELAY_MS: u64 = 604_800_000;
+pub const RECOVERY_RETRY_WINDOW_MS: u64 = 2_592_000_000;
+const COMMAND_WINDOW_R: u64 = 600_000;
+const CHECKPOINT_KEY_KINDS: [&str; 2] = ["phone", "key-surface"];
 const SUITE_TAG: &str = "flagship/hybrid-sig/ed25519-mldsa65/v1";
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const TRANSITIONS: [&str; 4] = ["genesis", "change", "recovery-replace", "umk-rotate"];
@@ -276,7 +281,7 @@ pub fn verify_credential_signature(
 /// Permission grammar (§28.4): `(name, server)`.
 #[must_use]
 pub fn parse_permission(p: &str) -> Option<(&str, Option<&str>)> {
-    const FIXED: [&str; 7] = [
+    const FIXED: [&str; 8] = [
         "admin",
         "order:lifecycle",
         "order:apps",
@@ -284,6 +289,7 @@ pub fn parse_permission(p: &str) -> Option<(&str, Option<&str>)> {
         "order:debug",
         "restore-unlock",
         "checkpoint",
+        "wallet",
     ];
     if FIXED.contains(&p) {
         return Some((p, None));
@@ -302,9 +308,14 @@ pub fn parse_permission(p: &str) -> Option<(&str, Option<&str>)> {
     }
 }
 
-/// §28.4 "Sensitive" for a permission.
+/// §28.4 "Sensitive": an op name takes the §29.5 table's Sens. column (`members.invite` is sensitive above Member:
+/// use [`crate::command::is_sensitive`] with its payload); a permission is sensitive when it is `admin`,
+/// `order:lifecycle`, `order:debug` or any `restore-to`.
 #[must_use]
 pub fn is_sensitive(p: &str) -> bool {
+    if crate::command::is_known_op(p) {
+        return crate::command::is_sensitive(p, &Map::new());
+    }
     matches!(
         parse_permission(p),
         Some((
@@ -486,11 +497,36 @@ fn parse_body(b: &Value, gym: bool) -> Result<(), Refusal> {
         if !KINDS.contains(&s(e, "kind")) {
             return Err(unsupported(m.get("kind")));
         }
-        exact(
-            m,
-            &["id", "kind", "recordHash", "custody", "permissions"],
-            &["label", "expiresAt"],
-        )?;
+        let share = s(e, "kind") == "share";
+        let req: &[&str] = if share {
+            &[
+                "id",
+                "kind",
+                "recordHash",
+                "custody",
+                "permissions",
+                "servers",
+            ]
+        } else {
+            &["id", "kind", "recordHash", "custody", "permissions"]
+        };
+        exact(m, req, &["label", "expiresAt"])?;
+        if share {
+            let sv = m
+                .get("servers")
+                .and_then(Value::as_array)
+                .ok_or_else(|| no("bad-encoding"))?;
+            check(
+                !sv.is_empty()
+                    && sv.iter().all(|x| is_lower_hex(Some(x), Some(32)))
+                    && sorted(
+                        &sv.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>(),
+                    ),
+            )?;
+        }
         check(
             is_lower_hex(m.get("id"), Some(16))
                 && is_lower_hex(m.get("recordHash"), Some(32))
@@ -556,37 +592,17 @@ fn parse_sig(v: &Value) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The record's encoding through [`crate::credential::parse_record`] (§27.1); key validity is checked later, for
+/// the records a hop introduces.
 fn parse_record(r: &Value) -> Result<(), Refusal> {
-    let o = obj(Some(r))?;
-    if o.get("v") != Some(&Value::from(1)) {
-        return Err(unsupported(o.get("v")));
+    match crate::credential::parse_record(r) {
+        Ok(_) | Err(crate::credential::Refusal::BadPublicKey) => Ok(()),
+        Err(crate::credential::Refusal::UnsupportedVersion(got)) => Err(Refusal {
+            code: "unsupported-version",
+            got: Some(got),
+        }),
+        Err(e) => Err(no(e.code())),
     }
-    if !KINDS.contains(&s(r, "kind")) {
-        return Err(unsupported(o.get("kind")));
-    }
-    exact(
-        o,
-        &[
-            "v",
-            "kind",
-            "edPub",
-            "mldsaPub",
-            "kemUnlockPub",
-            "custody",
-            "createdAt",
-        ],
-        &["kemBackupPub"],
-    )?;
-    check(
-        is_lower_hex(o.get("edPub"), Some(32))
-            && is_lower_hex(o.get("mldsaPub"), Some(1952))
-            && is_lower_hex(o.get("kemUnlockPub"), Some(1216)),
-    )?;
-    let backup_ok = match o.get("kemBackupPub") {
-        None => s(r, "kind") == "watch",
-        Some(x) => is_lower_hex(Some(x), Some(1216)),
-    };
-    check(backup_ok && CUSTODY.contains(&s(r, "custody")) && time(o.get("createdAt")))
 }
 
 fn record_id(r: &Value) -> String {
@@ -728,6 +744,7 @@ pub fn verify_hop(
         if r.get("kemBackupPub").is_some() {
             HybridSealPublicKey::from_bytes(&unhex(s(r, "kemBackupPub"))).map_err(|_| bad_key())?;
         }
+        crate::credential::parse_record(r).map_err(|_| bad_key())?;
     }
     let transition = s(body, "transition");
     match prev {
@@ -862,6 +879,11 @@ fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
         .unwrap_or(&[])
     {
         let kind = s(c, "kind");
+        let share_servers: Vec<&str> = c
+            .get("servers")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         for p in perms(c) {
             let Some((name, server)) = parse_permission(p) else {
                 return Err(no("bad-encoding"));
@@ -873,14 +895,22 @@ fn check_scope(prev: Option<&Value>, b: &Value) -> Result<(), Refusal> {
                 "browser" => ["admin", "restore-unlock", "checkpoint"].contains(&name),
                 "watch" => name != "unlock",
                 "share" => {
-                    !(name == "unlock" && server != Some("*"))
+                    !(name == "unlock"
+                        && server.is_some_and(|x| x != "*" && share_servers.contains(&x)))
                         && !["order:apps", "order:members", "order:lifecycle"].contains(&name)
                 }
                 _ => false,
             };
-            if bad {
+            if bad
+                || (["admin", "checkpoint"].contains(&name)
+                    && !CHECKPOINT_KEY_KINDS.contains(&kind))
+                || (name == "wallet" && (kind == "watch" || kind == "share"))
+            {
                 return Err(scope());
             }
+        }
+        if share_servers.iter().any(|x| !ids.contains(x)) {
+            return Err(scope());
         }
     }
     let Some(p) = prev else {
@@ -945,9 +975,16 @@ pub fn verify_checkpoint(head: &AuthState, c: &Value, now: u64) -> &'static str 
                 && is_lower_hex(o.get("stateHash"), Some(32))
                 && time(o.get("issuedAt")),
         )?;
-        let sg = o.get("sig").unwrap_or(&Value::Null);
-        parse_sig(sg)?;
-        check(s(sg, "role") == "credential")
+        let sg = obj(o.get("sig"))?;
+        check(sg.get("role").and_then(Value::as_str) == Some("checkpoint-key"))?;
+        exact(sg, &["role", "cred"], &["ed", "mldsa"])?;
+        check(is_lower_hex(sg.get("cred"), Some(16)))?;
+        for k in ["ed", "mldsa"] {
+            if let Some(x) = sg.get(k) {
+                check(is_lower_hex(Some(x), None))?;
+            }
+        }
+        Ok(())
     });
     if let Err(r) = shape {
         return r.code;
@@ -980,14 +1017,17 @@ pub fn verify_checkpoint(head: &AuthState, c: &Value, now: u64) -> &'static str 
     let Some(rec) = head.records.get(s(entry, "recordHash")) else {
         return "signer-unknown";
     };
+    let Some(ck) = rec.get("checkpointKey") else {
+        return "permission-denied";
+    };
     let bytes = format!(
         "{TAG_AUTH_CHECKPOINT}|{}|{version}|{}|{issued}",
         s(c, "accountId"),
         s(c, "stateHash")
     );
     if let Err(code) = verify_credential_signature(
-        s(rec, "edPub"),
-        s(rec, "mldsaPub"),
+        s(ck, "edPub"),
+        s(ck, "mldsaPub"),
         TAG_AUTH_CHECKPOINT,
         bytes.as_bytes(),
         sg,
@@ -1082,30 +1122,66 @@ pub struct RecoveryRecord {
     pub base_hash: String,
     pub hop: Value,
     pub first_seen_at: u64,
+    /// `hop.body.issuedAt + delay`: a cancel must be signed before it (the same at every holder).
+    pub cancel_by: u64,
     pub effect_at: u64,
+    /// A retry within 30 days of a cancel: 7-day delay, cannot be cancelled, freezes the state (O-12).
+    pub retry: bool,
     pub state: String,
+    /// The accepted cancel command's `issuedAt`.
+    pub cancelled_at: Option<u64>,
+}
+
+/// Whose rule applies (§32.3): `.com` decides cancels; a box also waits its own full delay and for `.com`'s head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryHolder {
+    Com,
+    Box,
 }
 
 #[derive(Clone, Debug)]
 pub enum RecoveryEvent {
     /// A `recovery-replace` hop the caller verified against the head.
     Proposal(Value),
-    /// A verified `recovery.cancel` command naming a proposal.
-    Cancel(String),
-    /// An accepted `change` / `umk-rotate` hop from the head.
-    Hop,
-    Tick,
+    /// A `recovery.cancel` command verified by `.com`'s gate; `qualified` = [`can_cancel_recovery_in`].
+    Cancel {
+        proposal_hash: String,
+        issued_at: u64,
+        qualified: bool,
+    },
+    /// A `change` / `umk-rotate` hop from the head; `qualified` = its signer passes [`can_cancel_recovery_in`].
+    Hop { qualified: bool },
+    /// Time passed. Box: `com_head` = `.com` serves the proposal as its head.
+    Tick { com_head: bool },
+}
+
+/// §28.4 `canCancelRecovery` (O-12): the entry holds `admin`, its custody is `hardware-wrapped` or `hardware`, and
+/// its record says `uv: "per-use"`.
+#[must_use]
+pub fn can_cancel_recovery(entry: &Value, record: Option<&Value>) -> bool {
+    perms(entry).contains(&"admin")
+        && ["hardware-wrapped", "hardware"].contains(&s(entry, "custody"))
+        && record.is_some_and(|r| s(r, "uv") == "per-use")
+}
+
+/// [`can_cancel_recovery`] for the unexpired credential `cred` of `head`.
+#[must_use]
+pub fn can_cancel_recovery_in(head: &AuthState, cred: &str, now: u64) -> bool {
+    credential_in(&head.body, cred, now)
+        .is_some_and(|e| can_cancel_recovery(e, head.records.get(s(e, "recordHash"))))
 }
 
 /// §32.3 as a pure function: the new record and whether the proposal takes effect now.
 ///
 /// # Errors
-/// `recovery-pending`, `recovery-not-pending`, `recovery-effective`, `auth-state-chain`, `bad-encoding`.
+/// `recovery-pending`, `recovery-not-pending`, `recovery-effective`, `recovery-not-cancellable`,
+/// `permission-denied`, `auth-state-chain`, `not-yet-valid`, `expired`, `bad-encoding`.
 pub fn recovery_step(
     record: Option<&RecoveryRecord>,
     head: &AuthState,
     event: &RecoveryEvent,
     now: u64,
+    holder: RecoveryHolder,
 ) -> Result<(Option<RecoveryRecord>, bool), &'static str> {
     let pending = record.filter(|r| r.state == "pending");
     match event {
@@ -1128,7 +1204,34 @@ pub fn recovery_step(
             {
                 return Err("auth-state-chain");
             }
-            let delay = n(&head.body, "recoveryDelaySec").saturating_mul(1000);
+            let issued = n(body, "issuedAt");
+            if holder == RecoveryHolder::Com {
+                if issued > now.saturating_add(AUTH_SKEW_MS) {
+                    return Err("not-yet-valid");
+                }
+                if now.saturating_sub(issued) > AUTH_SKEW_MS {
+                    return Err("expired");
+                }
+            }
+            let retry = record.is_some_and(|r| {
+                r.state == "cancelled"
+                    && r.cancelled_at
+                        .is_some_and(|c| issued < c.saturating_add(RECOVERY_RETRY_WINDOW_MS))
+            });
+            let delay = if retry {
+                RECOVERY_RETRY_DELAY_MS
+            } else {
+                n(&head.body, "recoveryDelaySec").saturating_mul(1000)
+            };
+            let cancel_by = issued.saturating_add(delay);
+            let com_effect = cancel_by
+                .saturating_add(COMMAND_WINDOW_R)
+                .saturating_add(AUTH_SKEW_MS);
+            let effect_at = if holder == RecoveryHolder::Com {
+                com_effect
+            } else {
+                now.saturating_add(delay).max(com_effect)
+            };
             Ok((
                 Some(RecoveryRecord {
                     proposal_hash: ph,
@@ -1136,34 +1239,61 @@ pub fn recovery_step(
                     base_hash: head.state_hash.clone(),
                     hop: hop.clone(),
                     first_seen_at: now,
-                    effect_at: now.saturating_add(delay),
+                    cancel_by,
+                    effect_at,
+                    retry,
                     state: "pending".to_owned(),
+                    cancelled_at: None,
                 }),
                 false,
             ))
         }
-        RecoveryEvent::Cancel(h) => match record {
-            Some(r) if r.proposal_hash == *h && r.state == "effective" => Err("recovery-effective"),
-            Some(r) if r.proposal_hash == *h && r.state == "pending" => Ok((
+        RecoveryEvent::Cancel {
+            proposal_hash,
+            issued_at,
+            qualified,
+        } => {
+            if !qualified {
+                return Err("permission-denied");
+            }
+            let r = match record {
+                Some(r) if r.proposal_hash == *proposal_hash => r,
+                _ => return Err("recovery-not-pending"),
+            };
+            if r.state == "effective" {
+                return Err("recovery-effective");
+            }
+            if r.state != "pending" {
+                return Err("recovery-not-pending");
+            }
+            if *issued_at >= r.cancel_by {
+                return Err("recovery-effective");
+            }
+            if r.retry {
+                return Err("recovery-not-cancellable");
+            }
+            Ok((
                 Some(RecoveryRecord {
                     state: "cancelled".to_owned(),
+                    cancelled_at: Some(*issued_at),
                     ..r.clone()
                 }),
                 false,
-            )),
-            _ => Err("recovery-not-pending"),
-        },
-        RecoveryEvent::Hop => Ok((
-            pending
-                .map(|p| RecoveryRecord {
+            ))
+        }
+        RecoveryEvent::Hop { qualified } => match pending {
+            None => Ok((record.cloned(), false)),
+            Some(p) if p.retry || !qualified => Err("recovery-pending"),
+            Some(p) => Ok((
+                Some(RecoveryRecord {
                     state: "void".to_owned(),
                     ..p.clone()
-                })
-                .or_else(|| record.cloned()),
-            false,
-        )),
-        RecoveryEvent::Tick => match pending {
-            Some(p) if now >= p.effect_at => Ok((
+                }),
+                false,
+            )),
+        },
+        RecoveryEvent::Tick { com_head } => match pending {
+            Some(p) if now >= p.effect_at && (holder == RecoveryHolder::Com || *com_head) => Ok((
                 Some(RecoveryRecord {
                     state: "effective".to_owned(),
                     ..p.clone()

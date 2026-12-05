@@ -63,23 +63,30 @@ final class AuthStateVectorTests: XCTestCase {
                 if let r = input["record"], !r.isNull {
                     rec = AuthState.RecoveryRecord(proposalHash: r["proposalHash"]!.string!, baseVersion: r["baseVersion"]!.safeInt!,
                                                    baseHash: r["baseHash"]!.string!, hop: hop(v, r["hop"]), firstSeenAt: r["firstSeenAt"]!.safeInt!,
-                                                   effectAt: r["effectAt"]!.safeInt!, state: r["state"]!.string!)
+                                                   cancelBy: r["cancelBy"]!.safeInt!, effectAt: r["effectAt"]!.safeInt!, retry: r["retry"] == .bool(true),
+                                                   state: r["state"]!.string!, cancelledAt: r["cancelledAt"]?.safeInt)
                 }
+                let at = input["now"]?.safeInt ?? now
                 let e = input["event"]!
+                let qualified = { AuthState.canCancelRecoveryIn(head, e["signer"]!.string!, now: at) }
                 let ev: AuthState.RecoveryEvent
                 switch e["type"]!.string! {
                 case "proposal": ev = .proposal(hop(v, e["hop"]))
-                case "cancel": ev = .cancel(e["proposalHash"]!.string!)
-                case "hop": ev = .hop
-                default: ev = .tick
+                case "cancel": ev = .cancel(proposalHash: e["proposalHash"]!.string!, issuedAt: e["issuedAt"]!.safeInt!, qualified: qualified())
+                case "hop": ev = .hop(qualified: qualified())
+                default: ev = .tick(comHead: e["comHead"] == .bool(true))
                 }
+                let holder: AuthState.RecoveryHolder = input["holder"]?.string == "com" ? .com : .box
                 var out: JSONValue?
                 let got = code {
-                    let (r, accept) = try AuthState.recoveryStep(rec, head: head, event: ev, now: now)
+                    let (r, accept) = try AuthState.recoveryStep(rec, head: head, event: ev, now: at, holder: holder)
                     let record: JSONValue = r.map { r in
-                        ["proposalHash": .string(r.proposalHash), "baseVersion": .int(r.baseVersion), "baseHash": .string(r.baseHash),
-                         "hop": .string(r.hop == v["fixtures"]!["hops"]!["rr"]! ? "rr" : "rr2"), "firstSeenAt": .int(r.firstSeenAt),
-                         "effectAt": .int(r.effectAt), "state": .string(r.state)]
+                        let name = v["fixtures"]!["hops"]!.object!.first { $0.value == r.hop }?.key ?? "?"
+                        var o: [String: JSONValue] = ["proposalHash": .string(r.proposalHash), "baseVersion": .int(r.baseVersion), "baseHash": .string(r.baseHash),
+                                                      "hop": .string(name), "firstSeenAt": .int(r.firstSeenAt), "cancelBy": .int(r.cancelBy),
+                                                      "effectAt": .int(r.effectAt), "retry": .bool(r.retry), "state": .string(r.state)]
+                        if let c = r.cancelledAt { o["cancelledAt"] = .int(c) }
+                        return .object(o)
                     } ?? .null
                     out = ["record": record, "accept": .bool(accept)]
                 }

@@ -17,6 +17,11 @@ public enum AuthState {
     public static let skewMs: Int64 = 300_000
     public static let checkpointMaxAgeMs: Int64 = 86_400_000
     public static let recoveryDelaySec: Int64 = 259_200
+    /// §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled.
+    public static let recoveryRetryDelayMs: Int64 = 604_800_000
+    public static let recoveryRetryWindowMs: Int64 = 2_592_000_000
+    static let commandWindowR: Int64 = 600_000
+    static let checkpointKeyKinds = ["phone", "key-surface"]
     static let zeroHash = String(repeating: "0", count: 64)
     static let transitions = ["genesis", "change", "recovery-replace", "umk-rotate"]
     static let roles = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"]
@@ -88,7 +93,7 @@ public enum AuthState {
 
     /// §28.4 grammar: (name, server).
     public static func parsePermission(_ p: String) -> (name: String, server: String?)? {
-        let fixed = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "checkpoint"]
+        let fixed = ["admin", "order:lifecycle", "order:apps", "order:members", "order:debug", "restore-unlock", "checkpoint", "wallet"]
         if fixed.contains(p) { return (p, nil) }
         guard let i = p.firstIndex(of: ":") else { return nil }
         let name = String(p[..<i]), server = String(p[p.index(after: i)...])
@@ -97,7 +102,10 @@ public enum AuthState {
         if name == "lease" && hex64 { return (name, server) }
         return nil
     }
+    /// §28.4 "Sensitive": an op name takes the §29.5 table's Sens. column (`CommandV1.isSensitive`); a permission is
+    /// sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
     public static func isSensitive(_ p: String) -> Bool {
+        if CommandV1.ops.contains(p) { return CommandV1.isSensitive(p, payload: [:]) }
         guard let q = parsePermission(p) else { return false }
         return ["admin", "order:lifecycle", "order:debug", "restore-to"].contains(q.name)
     }
@@ -162,7 +170,13 @@ public enum AuthState {
         for e in creds {
             let m = try obj(e)
             guard kinds.contains(str(e, "kind")) else { throw Refusal("unsupported-version", got: gotString(m["kind"])) }
-            try exactKeys(m, ["id", "kind", "recordHash", "custody", "permissions"], ["label", "expiresAt"])
+            let share = str(e, "kind") == "share"
+            try exactKeys(m, ["id", "kind", "recordHash", "custody", "permissions"] + (share ? ["servers"] : []), ["label", "expiresAt"])
+            if share {
+                guard let sv = m["servers"]?.array, !sv.isEmpty else { throw Refusal("bad-encoding") }
+                let ids = sv.compactMap(\.string)
+                try ensure(ids.count == sv.count && sv.allSatisfy { hexOk($0, 32) } && sorted(ids))
+            }
             try ensure(hexOk(m["id"], 16) && hexOk(m["recordHash"], 32) && custody.contains(str(e, "custody")))
             guard let ps = m["permissions"]?.array, !ps.isEmpty else { throw Refusal("bad-encoding") }
             let names = ps.compactMap(\.string)
@@ -193,10 +207,17 @@ public enum AuthState {
         let o = try obj(r)
         guard o["v"]?.isOne == true else { throw Refusal("unsupported-version", got: gotString(o["v"])) }
         guard kinds.contains(str(r, "kind")) else { throw Refusal("unsupported-version", got: gotString(o["kind"])) }
-        try exactKeys(o, ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "createdAt"], ["kemBackupPub"])
+        let ckpt = checkpointKeyKinds.contains(str(r, "kind"))
+        try exactKeys(o, ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "custody", "uv", "createdAt"] + (ckpt ? ["checkpointKey"] : []),
+                      ["kemBackupPub"])
         try ensure(hexOk(o["edPub"], 32) && hexOk(o["mldsaPub"], 1952) && hexOk(o["kemUnlockPub"], 1216))
         let backupOk = o["kemBackupPub"].map { hexOk($0, 1216) } ?? (str(r, "kind") == "watch")
-        try ensure(backupOk && custody.contains(str(r, "custody")) && time(o["createdAt"]))
+        try ensure(backupOk && custody.contains(str(r, "custody")) && ["per-use", "none"].contains(str(r, "uv")) && time(o["createdAt"]))
+        if ckpt {
+            let k = try obj(o["checkpointKey"])
+            try exactKeys(k, ["edPub", "mldsaPub"])
+            try ensure(hexOk(k["edPub"], 32) && hexOk(k["mldsaPub"], 1952))
+        }
     }
     static func parseHop(_ h: JSONValue, gym: Bool) throws {
         let o = try obj(h)
@@ -264,6 +285,10 @@ public enum AuthState {
             for id in used {
                 let r = fresh[id]!
                 if !sigKeyOk(str(r, "edPub"), str(r, "mldsaPub")) { throw Refusal("bad-public-key") }
+                if let k = r["checkpointKey"],
+                   !sigKeyOk(str(k, "edPub"), str(k, "mldsaPub")) || str(k, "edPub") == str(r, "edPub") || str(k, "mldsaPub") == str(r, "mldsaPub") {
+                    throw Refusal("bad-public-key")
+                }
                 try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemUnlockPub")))
                 if r["kemBackupPub"] != nil { try PqHybrid.parseHybridSealPublicKey(unhex(str(r, "kemBackupPub"))) }
             }
@@ -320,6 +345,7 @@ public enum AuthState {
         let ids = Set((b["servers"]?.array ?? []).map { str($0, "serverId") })
         for c in b["credentials"]?.array ?? [] {
             let kind = str(c, "kind")
+            let shareServers = (c["servers"]?.array ?? []).compactMap(\.string)
             for p in perms(c) {
                 guard let q = parsePermission(p) else { throw Refusal("bad-encoding") }
                 if let s = q.server, s != "*", !ids.contains(s) { throw Refusal("auth-state-scope") }
@@ -327,11 +353,16 @@ public enum AuthState {
                 switch kind {
                 case "browser": bad = ["admin", "restore-unlock", "checkpoint"].contains(q.name)
                 case "watch": bad = q.name != "unlock"
-                case "share": bad = !(q.name == "unlock" && q.server != "*") && !["order:apps", "order:members", "order:lifecycle"].contains(q.name)
+                case "share":
+                    bad = !(q.name == "unlock" && q.server != "*" && shareServers.contains(q.server ?? "")) &&
+                        !["order:apps", "order:members", "order:lifecycle"].contains(q.name)
                 default: bad = false
                 }
                 if bad { throw Refusal("auth-state-scope") }
+                if ["admin", "checkpoint"].contains(q.name) && !checkpointKeyKinds.contains(kind) { throw Refusal("auth-state-scope") }
+                if q.name == "wallet" && (kind == "watch" || kind == "share") { throw Refusal("auth-state-scope") }
             }
+            for sv in shareServers where !ids.contains(sv) { throw Refusal("auth-state-scope") }
         }
         guard let p = prev else {
             if int(b, "umkEpoch") != 1 { throw Refusal("auth-state-scope") }
@@ -368,8 +399,11 @@ public enum AuthState {
         do {
             try exactKeys(o, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"])
             try ensure(hexOk(o["accountId"], 16) && pos(o["version"]) && hexOk(o["stateHash"], 32) && time(o["issuedAt"]))
-            try parseSig(o["sig"]!)
-            try ensure(str(o["sig"], "role") == "credential")
+            let sg = try obj(o["sig"])
+            try ensure(sg["role"]?.string == "checkpoint-key")
+            try exactKeys(sg, ["role", "cred"], ["ed", "mldsa"])
+            try ensure(hexOk(sg["cred"], 16))
+            for k in ["ed", "mldsa"] { if let x = sg[k] { try ensure(hexOk(x)) } }
         } catch let r as Refusal { return r.code } catch { return "bad-encoding" }
         let issued = int(c, "issuedAt"), version = int(c, "version"), headVersion = int(head.body, "version")
         if str(c, "accountId") != str(head.body, "accountId") { return "bad-encoding" }
@@ -382,8 +416,9 @@ public enum AuthState {
         guard let entry = credentialIn(head.body, str(sig, "cred"), now: now), let rec = head.records[str(entry, "recordHash")] else {
             return "signer-unknown"
         }
+        guard let ck = rec["checkpointKey"] else { return "permission-denied" }
         let bytes = checkpointBytes(accountId: str(c, "accountId"), version: version, stateHash: str(c, "stateHash"), issuedAt: issued)
-        let r = verifyCredentialSignature(edPub: str(rec, "edPub"), mldsaPub: str(rec, "mldsaPub"), purpose: tagAuthCheckpoint, payload: bytes, sig: sig)
+        let r = verifyCredentialSignature(edPub: str(ck, "edPub"), mldsaPub: str(ck, "mldsaPub"), purpose: tagAuthCheckpoint, payload: bytes, sig: sig)
         if r != "ok" { return r }
         return perms(entry).contains("admin") || perms(entry).contains("checkpoint") ? "ok" : "permission-denied"
     }
@@ -427,21 +462,47 @@ public enum AuthState {
         public var baseHash: String
         public var hop: JSONValue
         public var firstSeenAt: Int64
+        /// `hop.body.issuedAt + delay`: a cancel must be signed before it (the same at every holder).
+        public var cancelBy: Int64
         public var effectAt: Int64
+        /// A retry within 30 days of a cancel: 7-day delay, cannot be cancelled, freezes the state (O-12).
+        public var retry: Bool
         public var state: String
+        /// The accepted cancel command's `issuedAt`.
+        public var cancelledAt: Int64?
+
+        public init(proposalHash: String, baseVersion: Int64, baseHash: String, hop: JSONValue, firstSeenAt: Int64, cancelBy: Int64,
+                    effectAt: Int64, retry: Bool, state: String, cancelledAt: Int64? = nil) {
+            self.proposalHash = proposalHash; self.baseVersion = baseVersion; self.baseHash = baseHash; self.hop = hop
+            self.firstSeenAt = firstSeenAt; self.cancelBy = cancelBy; self.effectAt = effectAt; self.retry = retry
+            self.state = state; self.cancelledAt = cancelledAt
+        }
     }
+    /// Whose rule applies: `.com` decides cancels; a box also waits its own full delay and for `.com`'s head.
+    public enum RecoveryHolder { case com, box }
     public enum RecoveryEvent {
         /// A recovery-replace hop the caller verified against the head.
         case proposal(JSONValue)
-        /// A verified recovery.cancel command naming a proposal (owner question O-12 may narrow who sends it).
-        case cancel(String)
-        /// An accepted change / umk-rotate hop from the head.
-        case hop
-        case tick
+        /// A recovery.cancel command `.com`'s gate verified; `qualified` = `canCancelRecoveryIn`.
+        case cancel(proposalHash: String, issuedAt: Int64, qualified: Bool)
+        /// A change / umk-rotate hop from the head; `qualified` = its signer passes `canCancelRecoveryIn`.
+        case hop(qualified: Bool)
+        /// Time passed. Box: `comHead` = `.com` serves the proposal as its head.
+        case tick(comHead: Bool)
+    }
+
+    /// §28.4 `canCancelRecovery` (O-12): `admin`, custody hardware-wrapped or hardware, and a record with `uv: "per-use"`.
+    public static func canCancelRecovery(entry: JSONValue, record: JSONValue?) -> Bool {
+        perms(entry).contains("admin") && ["hardware-wrapped", "hardware"].contains(str(entry, "custody")) && str(record, "uv") == "per-use"
+    }
+    public static func canCancelRecoveryIn(_ head: State, _ credId: String, now: Int64) -> Bool {
+        guard let e = credentialIn(head.body, credId, now: now) else { return false }
+        return canCancelRecovery(entry: e, record: head.records[str(e, "recordHash")])
     }
 
     /// §32.3 as a pure function: the new record and whether the proposal takes effect now.
-    public static func recoveryStep(_ record: RecoveryRecord?, head: State, event: RecoveryEvent, now: Int64) throws -> (record: RecoveryRecord?, accept: Bool) {
+    public static func recoveryStep(_ record: RecoveryRecord?, head: State, event: RecoveryEvent, now: Int64,
+                                    holder: RecoveryHolder = .box) throws -> (record: RecoveryRecord?, accept: Bool) {
         let pending = record?.state == "pending" ? record : nil
         switch event {
         case .proposal(let hop):
@@ -453,20 +514,36 @@ public enum AuthState {
                 throw Refusal("recovery-pending")
             }
             guard int(body, "version") == int(head.body, "version") + 1, str(body, "prevHash") == head.stateHash else { throw Refusal("auth-state-chain") }
+            let issued = int(body, "issuedAt")
+            if holder == .com {
+                if issued > now + skewMs { throw Refusal("not-yet-valid") }
+                if now - issued > skewMs { throw Refusal("expired") }
+            }
+            var retry = false
+            if let r = record, r.state == "cancelled", let c = r.cancelledAt { retry = issued - c < recoveryRetryWindowMs }
+            let delay = retry ? recoveryRetryDelayMs : int(head.body, "recoveryDelaySec") * 1000
+            let cancelBy = issued + delay
+            let comEffect = cancelBy + commandWindowR + skewMs
             return (RecoveryRecord(proposalHash: ph, baseVersion: int(head.body, "version"), baseHash: head.stateHash, hop: hop, firstSeenAt: now,
-                                   effectAt: now + int(head.body, "recoveryDelaySec") * 1000, state: "pending"), false)
-        case .cancel(let h):
+                                   cancelBy: cancelBy, effectAt: holder == .com ? comEffect : max(now + delay, comEffect), retry: retry,
+                                   state: "pending"), false)
+        case .cancel(let h, let issuedAt, let qualified):
+            guard qualified else { throw Refusal("permission-denied") }
             guard var r = record, r.proposalHash == h else { throw Refusal("recovery-not-pending") }
             if r.state == "effective" { throw Refusal("recovery-effective") }
             guard r.state == "pending" else { throw Refusal("recovery-not-pending") }
+            if issuedAt >= r.cancelBy { throw Refusal("recovery-effective") }
+            if r.retry { throw Refusal("recovery-not-cancellable") }
             r.state = "cancelled"
+            r.cancelledAt = issuedAt
             return (r, false)
-        case .hop:
+        case .hop(let qualified):
             guard var p = pending else { return (record, false) }
+            if p.retry || !qualified { throw Refusal("recovery-pending") }
             p.state = "void"
             return (p, false)
-        case .tick:
-            guard var p = pending, now >= p.effectAt else { return (record, false) }
+        case .tick(let comHead):
+            guard var p = pending, now >= p.effectAt, holder == .com || comHead else { return (record, false) }
             p.state = "effective"
             return (p, true)
         }

@@ -9,8 +9,9 @@
 )]
 
 use flagship_crypto::command::{
-    Command, Context, CredentialEntry, Freshness, Head, TAG_COMMAND_V1, command_canonical,
-    command_hash, parse_command, payload_hash, verify_command, verify_credential_signature,
+    Command, Context, CredentialEntry, Freshness, Head, RecordKeys, TAG_COMMAND_V1,
+    command_canonical, command_hash, parse_command, payload_hash, verify_command,
+    verify_credential_signature,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -41,13 +42,19 @@ fn head(v: &Value) -> Head {
                 kind: s(&c["kind"]),
                 record_hash: s(&c["recordHash"]),
                 permissions: c["permissions"].as_array().unwrap().iter().map(s).collect(),
+                custody: s(&c["custody"]),
+                servers: c
+                    .get("servers")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().map(s).collect())
+                    .unwrap_or_default(),
                 expires_at: c["expiresAt"].as_u64(),
             })
             .collect(),
     }
 }
 
-fn records(v: &Value) -> BTreeMap<String, (String, String)> {
+fn records(v: &Value) -> BTreeMap<String, RecordKeys> {
     v["fixtures"]["credentials"]
         .as_object()
         .unwrap()
@@ -55,7 +62,11 @@ fn records(v: &Value) -> BTreeMap<String, (String, String)> {
         .map(|c| {
             (
                 s(&c["recordHash"]),
-                (s(&c["record"]["edPub"]), s(&c["record"]["mldsaPub"])),
+                RecordKeys {
+                    ed_pub: s(&c["record"]["edPub"]),
+                    mldsa_pub: s(&c["record"]["mldsaPub"]),
+                    uv: s(&c["record"]["uv"]),
+                },
             )
         })
         .collect()
@@ -133,10 +144,10 @@ fn canonical_cases_match_byte_for_byte() {
             c["name"]
         );
         let cred = &v["fixtures"]["credentials"][c["input"]["signAs"].as_str().unwrap()];
-        let (ed, ml) = &recs[&s(&cred["recordHash"])];
+        let r = &recs[&s(&cred["recordHash"])];
         verify_credential_signature(
-            ed,
-            ml,
+            &r.ed_pub,
+            &r.mldsa_pub,
             TAG_COMMAND_V1,
             command_canonical(&cmd).unwrap().as_bytes(),
             &cmd.signer,

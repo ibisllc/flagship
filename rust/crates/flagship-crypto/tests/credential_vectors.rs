@@ -96,6 +96,7 @@ fn credential_vectors() {
                     &ss_u,
                     ss_b.as_ref(),
                     i.get("pop"),
+                    i.get("popCheckpoint"),
                     &h(&i["kemConfirm"]),
                 );
                 assert_eq!(verdict(r), expect, "{name}");

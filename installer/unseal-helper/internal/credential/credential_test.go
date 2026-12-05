@@ -105,7 +105,7 @@ func TestCredentialVectors(t *testing.T) {
 			if in["ssB"] != nil {
 				ssB = b(in["ssB"])
 			}
-			err = VerifyEnrolmentProof(r, b(in["accountId"]), b(in["challenge"]), transcript, b(in["ssU"]), ssB, in["pop"], b(in["kemConfirm"]))
+			err = VerifyEnrolmentProof(r, b(in["accountId"]), b(in["challenge"]), transcript, b(in["ssU"]), ssB, in["pop"], in["popCheckpoint"], b(in["kemConfirm"]))
 			if got := Code(err); got != c.Expect {
 				t.Errorf("%s: got %s, want %s", c.Name, got, c.Expect)
 			}

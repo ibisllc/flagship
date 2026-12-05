@@ -21,6 +21,7 @@ import {
   saveBrowserCredential,
   signCredential,
   signWithBrowserCredential,
+  signWithCheckpointKey,
   verifyCredentialSignature,
   verifyCredentialSignatureAmong,
   verifyEnrolmentProof,
@@ -50,7 +51,7 @@ describe("credential vectors (webapp)", () => {
         expect(verifyCredentialSignatureAmong(known, i.purpose, b(i.payload), i.sig)).toBe(c.expect);
       } else if (c.kind === "pop") {
         const transcript = i.transcript === "none" ? null : i.transcript;
-        expect(verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ssB: i.ssB ? b(i.ssB) : undefined, pop: i.pop, kemConfirm: i.kemConfirm })).toBe(c.expect);
+        expect(verifyEnrolmentProof({ record: i.record, accountId: i.accountId, challenge: i.challenge, transcript, ssU: b(i.ssU), ssB: i.ssB ? b(i.ssB) : undefined, pop: i.pop, popCheckpoint: i.popCheckpoint, kemConfirm: i.kemConfirm })).toBe(c.expect);
         if (c.expect === "ok") {
           const p = parseCredentialRecord(i.record);
           expect(popStatement(i.accountId, p.credId, p.recordHash, i.challenge, transcript)).toBe(c.output.statement);
@@ -69,9 +70,16 @@ describe("credential vectors (webapp)", () => {
     const c = V.cases.find((x: { name: string }) => x.name === "sig-ok");
     expect(await signCredential({ edSeed: b(f.edSeed), mldsaSeed: b(f.mldsaXi) }, c.input.purpose, b(c.input.payload), { deterministic: true })).toEqual(c.input.sig);
     const r = f.record;
-    const p = await credentialFromSecrets({ edSeed: b(f.edSeed), mldsaSeed: b(f.mldsaXi), kemUnlockSeed: b(f.kemUnlockSeed), kemBackupSeed: b(f.kemBackupSeed) }, r.kind, r.custody, r.createdAt);
+    const p = await credentialFromSecrets({ edSeed: b(f.edSeed), mldsaSeed: b(f.mldsaXi), kemUnlockSeed: b(f.kemUnlockSeed), kemBackupSeed: b(f.kemBackupSeed), ckptEdSeed: b(f.ckptEdSeed), ckptMldsaSeed: b(f.ckptMldsaXi) }, r.kind, r.custody, r.createdAt, r.uv);
     expect(p.credId).toBe(f.credId);
     expect(p.recordHash).toBe(f.recordHash);
+    for (const name of ["pop-ok", "pop-ok-recovery-surface-no-transcript"]) {
+      const pc = V.cases.find((x: { name: string }) => x.name === name);
+      const g = creds[pc.input.credential];
+      const st = parseCredentialRecord(pc.input.record);
+      const statement = popStatement(pc.input.accountId, st.credId, st.recordHash, pc.input.challenge, pc.input.transcript === "none" ? null : pc.input.transcript);
+      expect(await signWithCheckpointKey({ ckptEdSeed: b(g.ckptEdSeed), ckptMldsaSeed: b(g.ckptMldsaXi) }, TAG_ENROL_POP, new TextEncoder().encode(statement), { deterministic: true })).toEqual(pc.input.popCheckpoint);
+    }
   });
 });
 
@@ -92,6 +100,23 @@ describe("this browser's credential", () => {
     expect(h(confirm)).toBe(h(kemConfirm({ accountId, credId: g.credId, challenge, recordHash: g.recordHash, ssU: ch.ssU, ssB: ch.ssB })));
     const pop = await signCredential(s, TAG_ENROL_POP, new TextEncoder().encode(popStatement(accountId, g.credId, g.recordHash, challenge, null)));
     expect(verifyEnrolmentProof({ record: g.record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB, pop, kemConfirm: confirm })).toBe("ok");
+  });
+
+  it("a recovery-surface credential carries a checkpoint key and proves it at enrolment", async () => {
+    const g = await generateBrowserCredential({ kind: "key-surface" });
+    expect(g.record.uv).toBe("none");
+    expect(g.record.checkpointKey).toBeTruthy();
+    const s = await openBrowserCredential(g.stored);
+    const accountId = "ab".repeat(16);
+    const challenge = "cd".repeat(32);
+    const ch = kemConfirmChallenge(g.record);
+    const confirm = kemConfirmRespond(s, { accountId, credId: g.credId, challenge, recordHash: g.recordHash, ctU: ch.ctU, ctB: ch.ctB });
+    const st = new TextEncoder().encode(popStatement(accountId, g.credId, g.recordHash, challenge, null));
+    const pop = await signCredential(s, TAG_ENROL_POP, st);
+    const popCheckpoint = await signWithCheckpointKey(s, TAG_ENROL_POP, st);
+    const base = { record: g.record, accountId, challenge, transcript: null, ssU: ch.ssU, ssB: ch.ssB, pop, kemConfirm: confirm };
+    expect(verifyEnrolmentProof({ ...base, popCheckpoint })).toBe("ok");
+    expect(verifyEnrolmentProof(base)).toBe("pop-bad-signature");
   });
 
   it("round-trips through the key-value store", async () => {

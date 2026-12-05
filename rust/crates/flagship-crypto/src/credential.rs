@@ -33,6 +33,10 @@ pub const CRED_ID_LEN: usize = 16;
 pub const KINDS: [&str; 5] = ["phone", "watch", "browser", "key-surface", "share"];
 /// Weakest first (§27.3).
 pub const CUSTODY_ORDER: [&str; 3] = ["software", "hardware-wrapped", "hardware"];
+/// §27.1 `uv` (owner decision O-12): a live user verification at every signature, or not.
+pub const UV_VALUES: [&str; 2] = ["per-use", "none"];
+/// Kinds whose record carries a checkpoint key (§27.1, owner decision O-13).
+pub const CHECKPOINT_KEY_KINDS: [&str; 2] = ["phone", "key-surface"];
 
 /// A §26.5 refusal from this module.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,30 +92,42 @@ pub struct CredentialRecord {
     pub kem_unlock_pub: Vec<u8>,
     pub kem_backup_pub: Option<Vec<u8>>,
     pub custody: String,
+    pub uv: String,
+    /// The no-prompt checkpoint key `(edPub, mldsaPub)`: present exactly for `phone` and `key-surface`.
+    pub checkpoint_key: Option<(Vec<u8>, Vec<u8>)>,
     pub created_at: u64,
     pub cred_id: [u8; CRED_ID_LEN],
     pub record_hash: [u8; 32],
 }
 
 impl CredentialRecord {
-    /// The canonical JSON of the record (keys sorted; every value is an enum, lowercase hex or an integer, so no
-    /// escaping is ever needed).
+    /// The canonical JSON of the record (keys sorted; every value is an enum, lowercase hex, an integer or such an
+    /// object, so no escaping is ever needed).
     #[must_use]
     pub fn canonical_json(&self) -> String {
-        let mut s = format!(
-            "{{\"createdAt\":{},\"custody\":\"{}\",\"edPub\":\"{}\",",
+        let mut s = String::from("{");
+        if let Some((ed, ml)) = &self.checkpoint_key {
+            s.push_str(&format!(
+                "\"checkpointKey\":{{\"edPub\":\"{}\",\"mldsaPub\":\"{}\"}},",
+                encode_lower_hex(ed),
+                encode_lower_hex(ml)
+            ));
+        }
+        s.push_str(&format!(
+            "\"createdAt\":{},\"custody\":\"{}\",\"edPub\":\"{}\",",
             self.created_at,
             self.custody,
             encode_lower_hex(&self.ed_pub)
-        );
+        ));
         if let Some(b) = &self.kem_backup_pub {
             s.push_str(&format!("\"kemBackupPub\":\"{}\",", encode_lower_hex(b)));
         }
         s.push_str(&format!(
-            "\"kemUnlockPub\":\"{}\",\"kind\":\"{}\",\"mldsaPub\":\"{}\",\"v\":1}}",
+            "\"kemUnlockPub\":\"{}\",\"kind\":\"{}\",\"mldsaPub\":\"{}\",\"uv\":\"{}\",\"v\":1}}",
             encode_lower_hex(&self.kem_unlock_pub),
             self.kind,
-            encode_lower_hex(&self.mldsa_pub)
+            encode_lower_hex(&self.mldsa_pub),
+            self.uv
         ));
         s
     }
@@ -134,13 +150,14 @@ fn hex_field(o: &Map<String, Value>, key: &str, len: usize) -> Result<Vec<u8>, R
     parse_lower_hex(s, len, len).map_err(|_| Refusal::BadEncoding)
 }
 
-const BASE_KEYS: [&str; 7] = [
+const BASE_KEYS: [&str; 8] = [
     "createdAt",
     "custody",
     "edPub",
     "kemUnlockPub",
     "kind",
     "mldsaPub",
+    "uv",
     "v",
 ];
 
@@ -162,14 +179,17 @@ pub fn parse_record(v: &Value) -> Result<CredentialRecord, Refusal> {
         return Err(Refusal::UnsupportedVersion(kind.to_owned()));
     }
     let watch = kind == "watch";
-    let want = if watch {
-        BASE_KEYS.len()
-    } else {
-        BASE_KEYS.len().saturating_add(1)
-    };
+    let has_ckpt = CHECKPOINT_KEY_KINDS.contains(&kind);
+    let want = BASE_KEYS
+        .len()
+        .saturating_add(usize::from(!watch))
+        .saturating_add(usize::from(has_ckpt));
     if o.len() != want
-        || o.keys()
-            .any(|k| !(BASE_KEYS.contains(&k.as_str()) || (!watch && k == "kemBackupPub")))
+        || o.keys().any(|k| {
+            !(BASE_KEYS.contains(&k.as_str())
+                || (!watch && k == "kemBackupPub")
+                || (has_ckpt && k == "checkpointKey"))
+        })
     {
         return Err(Refusal::BadEncoding);
     }
@@ -188,12 +208,40 @@ pub fn parse_record(v: &Value) -> Result<CredentialRecord, Refusal> {
     if !CUSTODY_ORDER.contains(&custody) {
         return Err(Refusal::BadEncoding);
     }
+    let uv = o
+        .get("uv")
+        .and_then(Value::as_str)
+        .ok_or(Refusal::BadEncoding)?;
+    if !UV_VALUES.contains(&uv) {
+        return Err(Refusal::BadEncoding);
+    }
     let created = o.get("createdAt").ok_or(Refusal::BadEncoding)?;
     let created_at = created
         .as_u64()
         .filter(|n| created.is_u64() && *n < (1u64 << 53))
         .ok_or(Refusal::BadEncoding)?;
+    let checkpoint_key = if has_ckpt {
+        let ck = o
+            .get("checkpointKey")
+            .and_then(Value::as_object)
+            .ok_or(Refusal::BadEncoding)?;
+        if ck.len() != 2 {
+            return Err(Refusal::BadEncoding);
+        }
+        Some((
+            hex_field(ck, "edPub", ED_PUB_LEN)?,
+            hex_field(ck, "mldsaPub", MLDSA_PUB_LEN)?,
+        ))
+    } else {
+        None
+    };
     keys_of(&ed_pub, &mldsa_pub).ok_or(Refusal::BadPublicKey)?;
+    if let Some((ced, cml)) = &checkpoint_key {
+        keys_of(ced, cml).ok_or(Refusal::BadPublicKey)?;
+        if *ced == ed_pub || *cml == mldsa_pub {
+            return Err(Refusal::BadPublicKey);
+        }
+    }
     HybridSealPublicKey::from_bytes(&kem_unlock_pub).map_err(|_| Refusal::BadPublicKey)?;
     if let Some(b) = &kem_backup_pub {
         HybridSealPublicKey::from_bytes(b).map_err(|_| Refusal::BadPublicKey)?;
@@ -206,6 +254,8 @@ pub fn parse_record(v: &Value) -> Result<CredentialRecord, Refusal> {
         kem_unlock_pub,
         kem_backup_pub,
         custody: custody.to_owned(),
+        uv: uv.to_owned(),
+        checkpoint_key,
         created_at,
         record_hash: [0u8; 32],
     };
@@ -336,6 +386,39 @@ pub fn verify_signature_among(
     verify_signature(&r.ed_pub, &r.mldsa_pub, purpose, payload, sig)
 }
 
+/// Verifies a bare `{ ed, mldsa }` under the record's checkpoint key (§27.1, §28.7, the enrolment `popCheckpoint`).
+///
+/// # Errors
+/// `signer-unknown` when the record has no checkpoint key, else the §27.2 refusals.
+pub fn verify_checkpoint_key_signature(
+    record: &CredentialRecord,
+    purpose: &str,
+    payload: &[u8],
+    sig: Option<&Value>,
+) -> Result<(), Refusal> {
+    let (ced, cml) = record
+        .checkpoint_key
+        .as_ref()
+        .ok_or(Refusal::SignerUnknown)?;
+    let o = sig
+        .and_then(Value::as_object)
+        .ok_or(Refusal::SignatureMissing)?;
+    if is_empty_or_absent(o.get("ed")) || is_empty_or_absent(o.get("mldsa")) {
+        return Err(Refusal::SignatureMissing);
+    }
+    let (Some(Value::String(ed)), Some(Value::String(ml))) = (o.get("ed"), o.get("mldsa")) else {
+        return Err(Refusal::BadEncoding);
+    };
+    let mut full = Map::new();
+    full.insert(
+        "cred".to_owned(),
+        Value::String(encode_lower_hex(&credential_id(ced, cml))),
+    );
+    full.insert("ed".to_owned(), Value::String(ed.clone()));
+    full.insert("mldsa".to_owned(), Value::String(ml.clone()));
+    verify_signature(ced, cml, purpose, payload, Some(&Value::Object(full)))
+}
+
 /// `flagship/enrol-pop/v1|<accountId>|<credId>|<recordHash>|<challenge>|<transcript or none>`.
 #[must_use]
 pub fn pop_statement(
@@ -390,7 +473,8 @@ pub fn kem_confirm(
 }
 
 /// The approver's check (§27.4 step 3): the PoP under the record's own keys over this challenge, transcript and
-/// record, then the KEM confirmation in constant time.
+/// record, then (exactly when the record has a checkpoint key) `pop_checkpoint` by that key over the same statement,
+/// then the KEM confirmation in constant time.
 ///
 /// # Errors
 /// `signature-missing` / `bad-encoding` for a malformed PoP, `pop-bad-signature`, `kem-confirm-failed`.
@@ -403,6 +487,7 @@ pub fn verify_enrolment_proof(
     ss_u: &[u8; 32],
     ss_b: Option<&[u8; 32]>,
     pop: Option<&Value>,
+    pop_checkpoint: Option<&Value>,
     confirm: &[u8],
 ) -> Result<(), Refusal> {
     if record.kem_backup_pub.is_some() != ss_b.is_some() {
@@ -425,6 +510,15 @@ pub fn verify_enrolment_proof(
         Ok(()) => {}
         Err(e @ (Refusal::SignatureMissing | Refusal::BadEncoding)) => return Err(e),
         Err(_) => return Err(Refusal::PopBadSignature),
+    }
+    if record.checkpoint_key.is_some() != pop_checkpoint.is_some() {
+        return Err(Refusal::PopBadSignature);
+    }
+    if record.checkpoint_key.is_some()
+        && verify_checkpoint_key_signature(record, TAG_ENROL_POP, st.as_bytes(), pop_checkpoint)
+            .is_err()
+    {
+        return Err(Refusal::PopBadSignature);
     }
     let want = kem_confirm(
         account_id,

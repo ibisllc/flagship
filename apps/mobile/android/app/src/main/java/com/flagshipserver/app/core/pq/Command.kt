@@ -29,6 +29,19 @@ object CommandV1 {
         "com.unlock-wraps-read",
     )
 
+    /** The §29.5 Sens. column (`members.invite` is sensitive above Member, `server.backup-now` is not). */
+    private val SENSITIVE_OPS: Set<String> = setOf(
+        "server.update", "server.decommission", "server.migrate", "server.self-delete", "server.order", "server.power",
+        "server.backup-policy", "server.restore", "server.rescue", "debug.grant", "debug.revoke", "members.rank",
+        "members.access-mode", "members.remove", "keys.swk-deliver", "keys.cgk-deliver", "share.update", "recovery.cancel",
+        "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp", "com.assurance-connector",
+    )
+
+    fun isSensitive(op: String, payload: JsonObject): Boolean {
+        if (op == "members.invite") return (payload["rank"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "member"
+        return op in SENSITIVE_OPS
+    }
+
     /** Every wire field but `sig`. */
     data class Unsigned(
         val op: String,

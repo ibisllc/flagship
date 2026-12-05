@@ -43,6 +43,19 @@ enum class CredentialCustody(val wire: String) {
     }
 }
 
+/** §27.1 `uv` (owner decision O-12): a live user verification at every signature, or not. */
+enum class CredentialUv(val wire: String) {
+    PER_USE("per-use"),
+    NONE("none");
+
+    companion object {
+        fun of(wire: String): CredentialUv? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** The no-prompt checkpoint key of a `phone` or `key-surface` record (§27.1, §28.7). */
+class CredentialCheckpointKey(val edPub: ByteArray, val mldsaPub: ByteArray)
+
 /** A validated credential record. */
 class CredentialRecord(
     val kind: String,
@@ -51,17 +64,24 @@ class CredentialRecord(
     val kemUnlockPub: ByteArray,
     val kemBackupPub: ByteArray?,
     val custody: CredentialCustody,
+    val uv: CredentialUv,
+    val checkpointKey: CredentialCheckpointKey?,
     val createdAt: Long,
 ) {
     val credId: ByteArray = Credential.credentialId(edPub, mldsaPub)
     val credIdHex: String get() = PqHex.encode(credId)
 
-    /** Canonical JSON (keys sorted; every value is an enum, lowercase hex or an integer). */
+    /** Canonical JSON (keys sorted; every value is an enum, lowercase hex, an integer or such an object). */
     val canonicalJson: String
         get() = buildString {
-            append("{\"createdAt\":$createdAt,\"custody\":\"${custody.wire}\",\"edPub\":\"${PqHex.encode(edPub)}\",")
+            append("{")
+            checkpointKey?.let {
+                append("\"checkpointKey\":{\"edPub\":\"${PqHex.encode(it.edPub)}\",\"mldsaPub\":\"${PqHex.encode(it.mldsaPub)}\"},")
+            }
+            append("\"createdAt\":$createdAt,\"custody\":\"${custody.wire}\",\"edPub\":\"${PqHex.encode(edPub)}\",")
             kemBackupPub?.let { append("\"kemBackupPub\":\"${PqHex.encode(it)}\",") }
-            append("\"kemUnlockPub\":\"${PqHex.encode(kemUnlockPub)}\",\"kind\":\"$kind\",\"mldsaPub\":\"${PqHex.encode(mldsaPub)}\",\"v\":1}")
+            append("\"kemUnlockPub\":\"${PqHex.encode(kemUnlockPub)}\",\"kind\":\"$kind\",\"mldsaPub\":\"${PqHex.encode(mldsaPub)}\",")
+            append("\"uv\":\"${uv.wire}\",\"v\":1}")
         }
 
     val recordHash: ByteArray by lazy { Credential.recordHashOf(canonicalJson) }
@@ -81,12 +101,27 @@ interface CredentialSigner {
     fun mldsaSign(message: ByteArray, context: ByteArray): ByteArray
 }
 
+/** A hybrid key held as two seeds: the checkpoint key (§27.1), which signs checkpoints and `popCheckpoint` with no prompt. */
+class SoftwareHybridKey(val edSeed: ByteArray, val mldsaSeed: ByteArray) : CredentialSigner {
+    override val edPub: ByteArray = PqHybrid.ed25519PublicKey(edSeed)
+    override val mldsaPub: ByteArray = PqHybrid.mldsa65PublicKey(mldsaSeed)
+
+    override fun edSign(message: ByteArray): ByteArray = PqHybrid.ed25519Sign(edSeed, message)
+    override fun mldsaSign(message: ByteArray, context: ByteArray): ByteArray = PqHybrid.mldsa65Sign(mldsaSeed, message, context)
+
+    fun wipe() {
+        edSeed.fill(0); mldsaSeed.fill(0)
+    }
+}
+
 /** Seeds held in memory: the vectors, and a wrapped seed once opened for one operation. */
 class SoftwareCredentialSecrets(
     val edSeed: ByteArray,
     val mldsaSeed: ByteArray,
     val kemUnlockSeed: ByteArray,
     val kemBackupSeed: ByteArray?,
+    /** The checkpoint key (§27.1): present for `phone` and `key-surface`, kept with no user-verification gate. */
+    val checkpoint: SoftwareHybridKey? = null,
 ) : CredentialSigner {
     override val edPub: ByteArray = PqHybrid.ed25519PublicKey(edSeed)
     override val mldsaPub: ByteArray = PqHybrid.mldsa65PublicKey(mldsaSeed)
@@ -94,46 +129,82 @@ class SoftwareCredentialSecrets(
     override fun edSign(message: ByteArray): ByteArray = PqHybrid.ed25519Sign(edSeed, message)
     override fun mldsaSign(message: ByteArray, context: ByteArray): ByteArray = PqHybrid.mldsa65Sign(mldsaSeed, message, context)
 
-    fun record(kind: String, custody: CredentialCustody, createdAt: Long): CredentialRecord {
+    fun record(kind: String, custody: CredentialCustody, uv: CredentialUv, createdAt: Long): CredentialRecord {
         val fields = mutableMapOf<String, JsonElement>(
             "v" to JsonPrimitive(1), "kind" to JsonPrimitive(kind), "edPub" to JsonPrimitive(PqHex.encode(edPub)),
             "mldsaPub" to JsonPrimitive(PqHex.encode(mldsaPub)),
             "kemUnlockPub" to JsonPrimitive(PqHex.encode(PqHybrid.xwingPublicKey(kemUnlockSeed))),
-            "custody" to JsonPrimitive(custody.wire), "createdAt" to JsonPrimitive(createdAt),
+            "custody" to JsonPrimitive(custody.wire), "uv" to JsonPrimitive(uv.wire), "createdAt" to JsonPrimitive(createdAt),
         )
         kemBackupSeed?.let { fields["kemBackupPub"] = JsonPrimitive(PqHex.encode(PqHybrid.xwingPublicKey(it))) }
+        if (kind in Credential.CHECKPOINT_KEY_KINDS) {
+            val c = checkpoint ?: throw CredentialException("bad-secret-key")
+            fields["checkpointKey"] = JsonObject(mapOf("edPub" to JsonPrimitive(PqHex.encode(c.edPub)), "mldsaPub" to JsonPrimitive(PqHex.encode(c.mldsaPub))))
+        }
         return Credential.parseRecord(JsonObject(fields))
     }
 
     fun wipe() {
-        edSeed.fill(0); mldsaSeed.fill(0); kemUnlockSeed.fill(0); kemBackupSeed?.fill(0)
+        edSeed.fill(0); mldsaSeed.fill(0); kemUnlockSeed.fill(0); kemBackupSeed?.fill(0); checkpoint?.wipe()
     }
 
     companion object {
         private val rng = SecureRandom()
         private fun seed() = ByteArray(32).also(rng::nextBytes)
 
-        /** Fresh, independent seeds from the OS RNG (§27.1: nothing derived from the UMK or any account secret). */
-        fun generate(kind: String) = SoftwareCredentialSecrets(seed(), seed(), seed(), if (kind == "watch") null else seed())
+        /**
+         * Fresh, independent seeds from the OS RNG (§27.1: nothing derived from the UMK or any account secret), with a
+         * fresh checkpoint key for `phone` and `key-surface`.
+         */
+        fun generate(kind: String) = SoftwareCredentialSecrets(
+            seed(), seed(), seed(), if (kind == "watch") null else seed(),
+            if (kind in Credential.CHECKPOINT_KEY_KINDS) SoftwareHybridKey(seed(), seed()) else null,
+        )
     }
 }
 
 /**
  * What this device can hold, found by trying at generation time (never from the OS version, §27.3). Android has no
  * Keystore ML-DSA or Ed25519 key here, so both halves are seeds wrapped by a Keystore key: `hardware-wrapped` when
- * that key reports TEE or StrongBox, else `software`. The label is the weaker of the two halves.
+ * that key reports TEE or StrongBox, else `software`. The label is the weaker of the two halves. `uv` is `per-use`
+ * when that wrapping key can demand a fresh strong biometric or device credential at every use (API 30+,
+ * `setUserAuthenticationParameters(0, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)`), else `none`.
  */
-data class CredentialCustodyProbe(val mldsa: CredentialCustody, val ed: CredentialCustody) {
+data class CredentialCustodyProbe(val mldsa: CredentialCustody, val ed: CredentialCustody, val uv: CredentialUv = CredentialUv.NONE) {
     val label: CredentialCustody get() = CredentialCustody.weaker(mldsa, ed)
 
     companion object {
         private const val STORE = "AndroidKeyStore"
         private const val PROBE_ALIAS = "flagship.credential-custody-probe"
+        private const val UV_PROBE_ALIAS = "flagship.credential-uv-probe"
 
         fun run(): CredentialCustodyProbe {
             val wrap = if (wrapKeyInHardware()) CredentialCustody.HARDWARE_WRAPPED else CredentialCustody.SOFTWARE
-            return CredentialCustodyProbe(mldsa = wrap, ed = wrap)
+            val uv = if (wrap == CredentialCustody.HARDWARE_WRAPPED && perUseWrapKeyWorks()) CredentialUv.PER_USE else CredentialUv.NONE
+            return CredentialCustodyProbe(mldsa = wrap, ed = wrap, uv = uv)
         }
+
+        /** Both signing halves' wrapping key is made with this spec when `uv` is `per-use`; the checkpoint key never is. */
+        fun perUseWrapKeySpec(alias: String): KeyGenParameterSpec? {
+            if (Build.VERSION.SDK_INT < 30) return null
+            return KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setUserAuthenticationRequired(true)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                .build()
+        }
+
+        private fun perUseWrapKeyWorks(): Boolean = runCatching {
+            val spec = perUseWrapKeySpec(UV_PROBE_ALIAS) ?: return false
+            val ks = KeyStore.getInstance(STORE).apply { load(null) }
+            try {
+                KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec) }.generateKey()
+                true
+            } finally {
+                ks.deleteEntry(UV_PROBE_ALIAS)
+            }
+        }.getOrDefault(false)
 
         private fun wrapKeyInHardware(): Boolean = runCatching {
             val ks = KeyStore.getInstance(STORE).apply { load(null) }
@@ -165,13 +236,15 @@ object Credential {
     const val TAG_ENROL_KEM_CONFIRM = "flagship/enrol-kem-confirm/v1"
 
     val KINDS = listOf("phone", "watch", "browser", "key-surface", "share")
+    /** Kinds whose record carries a checkpoint key (§27.1, owner decision O-13). */
+    val CHECKPOINT_KEY_KINDS = listOf("phone", "key-surface")
     private const val ED_PUB = 32
     private const val MLDSA_PUB = 1952
     private const val KEM_PUB = 1216
     private const val ED_SIG = 64
     private const val MLDSA_SIG = 3309
     private const val CRED_ID = 16
-    private val BASE_KEYS = listOf("createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "v")
+    private val BASE_KEYS = listOf("createdAt", "custody", "edPub", "kemUnlockPub", "kind", "mldsaPub", "uv", "v")
 
     private fun sha256(vararg parts: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").apply { parts.forEach { update(it) } }.digest()
@@ -214,16 +287,31 @@ object Credential {
         val kind = str(o["kind"]) ?: throw CredentialException("bad-encoding")
         if (kind !in KINDS) throw CredentialException("unsupported-version", got = kind)
         val watch = kind == "watch"
-        val want = (if (watch) BASE_KEYS else BASE_KEYS + "kemBackupPub").sorted()
+        val hasCkpt = kind in CHECKPOINT_KEY_KINDS
+        val want = (if (watch) BASE_KEYS else BASE_KEYS + "kemBackupPub" + (if (hasCkpt) listOf("checkpointKey") else emptyList())).sorted()
         if (o.keys.sorted() != want) throw CredentialException("bad-encoding")
         val ed = hexField(o, "edPub", ED_PUB) ?: throw CredentialException("bad-encoding")
         val ml = hexField(o, "mldsaPub", MLDSA_PUB) ?: throw CredentialException("bad-encoding")
         val ku = hexField(o, "kemUnlockPub", KEM_PUB) ?: throw CredentialException("bad-encoding")
         val kb = if (watch) null else hexField(o, "kemBackupPub", KEM_PUB) ?: throw CredentialException("bad-encoding")
         val custody = str(o["custody"])?.let { CredentialCustody.of(it) } ?: throw CredentialException("bad-encoding")
+        val uv = str(o["uv"])?.let { CredentialUv.of(it) } ?: throw CredentialException("bad-encoding")
         val createdAt = intNumber(o["createdAt"])?.takeIf { it in 0..PqHybrid.MAX_SAFE_INTEGER } ?: throw CredentialException("bad-encoding")
+        val ck = if (hasCkpt) {
+            val c = o["checkpointKey"] as? JsonObject ?: throw CredentialException("bad-encoding")
+            if (c.keys.sorted() != listOf("edPub", "mldsaPub")) throw CredentialException("bad-encoding")
+            CredentialCheckpointKey(
+                hexField(c, "edPub", ED_PUB) ?: throw CredentialException("bad-encoding"),
+                hexField(c, "mldsaPub", MLDSA_PUB) ?: throw CredentialException("bad-encoding"),
+            )
+        } else {
+            null
+        }
         if (!PqHybrid.strictPoint(ed) || !kemKeyOk(ku) || (kb != null && !kemKeyOk(kb))) throw CredentialException("bad-public-key")
-        return CredentialRecord(kind, ed, ml, ku, kb, custody, createdAt)
+        if (ck != null && (!PqHybrid.strictPoint(ck.edPub) || ck.edPub.contentEquals(ed) || ck.mldsaPub.contentEquals(ml))) {
+            throw CredentialException("bad-public-key")
+        }
+        return CredentialRecord(kind, ed, ml, ku, kb, custody, uv, ck, createdAt)
     }
 
     // ── verification (§27.2) ───────────────────────────────────────────────
@@ -275,6 +363,23 @@ object Credential {
         )
         verifySignature(signer.edPub, signer.mldsaPub, purpose, payload, sig.json())
         return sig
+    }
+
+    /** Signs with a credential's checkpoint key (§28.7 checkpoints, the enrolment `popCheckpoint`): `{ ed, mldsa }`. */
+    fun signWithCheckpointKey(key: CredentialSigner, purpose: String, payload: ByteArray): JsonObject {
+        val s = sign(key, purpose, payload)
+        return JsonObject(mapOf("ed" to JsonPrimitive(s.ed), "mldsa" to JsonPrimitive(s.mldsa)))
+    }
+
+    /** Verifies a bare `{ ed, mldsa }` under the record's checkpoint key (§27.1, §28.7, the enrolment `popCheckpoint`). */
+    fun verifyCheckpointKeySignature(r: CredentialRecord, purpose: String, payload: ByteArray, sig: JsonElement?) {
+        val k = r.checkpointKey ?: throw CredentialException("signer-unknown")
+        val o = sig as? JsonObject ?: throw CredentialException("signature-missing")
+        if (o["ed"] == null || str(o["ed"]) == "" || o["mldsa"] == null || str(o["mldsa"]) == "") throw CredentialException("signature-missing")
+        val ed = str(o["ed"]) ?: throw CredentialException("bad-encoding")
+        val ml = str(o["mldsa"]) ?: throw CredentialException("bad-encoding")
+        val full = JsonObject(mapOf("cred" to JsonPrimitive(PqHex.encode(credentialId(k.edPub, k.mldsaPub))), "ed" to JsonPrimitive(ed), "mldsa" to JsonPrimitive(ml)))
+        verifySignature(k.edPub, k.mldsaPub, purpose, payload, full)
     }
 
     // ── proof of possession (§27.4) ────────────────────────────────────────
@@ -333,10 +438,13 @@ object Credential {
         }
     }
 
-    /** Approver, step 3: the PoP under the record's own keys, then the KEM confirmation in constant time. */
+    /**
+     * Approver, step 3: the PoP under the record's own keys, then `popCheckpoint` (required exactly when the record has a
+     * checkpoint key) by that key over the same statement, then the KEM confirmation in constant time.
+     */
     fun verifyEnrolmentProof(
         r: CredentialRecord, accountId: ByteArray, challenge: ByteArray, transcript: ByteArray?,
-        ssU: ByteArray, ssB: ByteArray?, pop: JsonElement?, confirm: ByteArray,
+        ssU: ByteArray, ssB: ByteArray?, pop: JsonElement?, popCheckpoint: JsonElement?, confirm: ByteArray,
     ) {
         if ((r.kemBackupPub == null) != (ssB == null)) throw CredentialException("kem-confirm-failed")
         val st = popStatement(accountId, r.credId, r.recordHash, challenge, transcript)
@@ -345,6 +453,14 @@ object Credential {
         } catch (e: CredentialException) {
             if (e.code == "signature-missing" || e.code == "bad-encoding") throw e
             throw CredentialException("pop-bad-signature")
+        }
+        if ((r.checkpointKey == null) != (popCheckpoint == null)) throw CredentialException("pop-bad-signature")
+        if (r.checkpointKey != null) {
+            try {
+                verifyCheckpointKeySignature(r, TAG_ENROL_POP, PqHybrid.utf8(st), popCheckpoint)
+            } catch (_: CredentialException) {
+                throw CredentialException("pop-bad-signature")
+            }
         }
         val want = kemConfirm(accountId, r.credId, challenge, r.recordHash, ssU, ssB)
         if (!MessageDigest.isEqual(want, confirm)) throw CredentialException("kem-confirm-failed")

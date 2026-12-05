@@ -52,7 +52,8 @@ final class CredentialVectorTests: XCTestCase {
                 let ssB = i["ssB"] == nil ? nil : h(i["ssB"])
                 XCTAssertEqual(code {
                     try Credential.verifyEnrolmentProof(record: r, accountId: h(i["accountId"]), challenge: h(i["challenge"]), transcript: transcript,
-                                                        ssU: h(i["ssU"]), ssB: ssB, pop: i["pop"], kemConfirm: h(i["kemConfirm"]))
+                                                        ssU: h(i["ssU"]), ssB: ssB, pop: i["pop"], popCheckpoint: i["popCheckpoint"],
+                                                        kemConfirm: h(i["kemConfirm"]))
                 }, expect, name)
                 let f = creds[i["credential"] as! String]!
                 XCTAssertEqual(PqPrim.xwingDecapsulate(h(i["ctU"]), h(f["kemUnlockSeed"])).map(PqBin.hex), i["ssU"] as? String, name)
@@ -77,8 +78,10 @@ final class CredentialVectorTests: XCTestCase {
         let v = try vectors()
         let f = ((v["fixtures"] as! [String: Any])["credentials"] as! [String: [String: Any]])["admin-phone"]!
         let rec = f["record"] as! [String: Any]
-        let s = try SoftwareCredentialSecrets(edSeed: h(f["edSeed"]), mldsaSeed: h(f["mldsaXi"]), kemUnlockSeed: h(f["kemUnlockSeed"]), kemBackupSeed: h(f["kemBackupSeed"]))
-        let r = try s.record(kind: "phone", custody: CredentialCustody(rawValue: rec["custody"] as! String)!, createdAt: (rec["createdAt"] as! NSNumber).int64Value)
+        let s = try SoftwareCredentialSecrets(edSeed: h(f["edSeed"]), mldsaSeed: h(f["mldsaXi"]), kemUnlockSeed: h(f["kemUnlockSeed"]), kemBackupSeed: h(f["kemBackupSeed"]),
+                                              checkpointEdSeed: h(f["ckptEdSeed"]), checkpointMldsaSeed: h(f["ckptMldsaXi"]))
+        let r = try s.record(kind: "phone", custody: CredentialCustody(rawValue: rec["custody"] as! String)!, uv: CredentialUv(rawValue: rec["uv"] as! String)!,
+                             createdAt: (rec["createdAt"] as! NSNumber).int64Value)
         XCTAssertEqual(r.credIdHex, f["credId"] as? String)
         XCTAssertEqual(r.recordHashHex, f["recordHash"] as? String)
         let sig = try Credential.sign(s, purpose: Credential.tagEnrolPop, payload: [1, 2, 3])
@@ -87,15 +90,22 @@ final class CredentialVectorTests: XCTestCase {
 
     func testFreshCredentialEnrols() throws {
         let s = try SoftwareCredentialSecrets.generate(kind: "phone")
-        let r = try s.record(kind: "phone", custody: CredentialCustodyProbe.run().label, createdAt: 1)
+        let probe = CredentialCustodyProbe.run()
+        let r = try s.record(kind: "phone", custody: probe.label, uv: probe.uv, createdAt: 1)
+        XCTAssertNotNil(r.checkpointKey)
         let account = PqBin.random(16), challenge = PqBin.random(32)
         let ch = try Credential.kemConfirmChallenge(r)
         let confirm = try Credential.kemConfirmRespond(kemUnlockSeed: s.kemUnlockSeed, kemBackupSeed: s.kemBackupSeed, accountId: account, credId: r.credId,
                                                        challenge: challenge, recordHash: r.recordHash, ctU: ch.ctU, ctB: ch.ctB)
-        let pop = try Credential.sign(s, purpose: Credential.tagEnrolPop,
-                                      payload: PqBin.utf8(Credential.popStatement(accountId: account, credId: r.credId, recordHash: r.recordHash, challenge: challenge, transcript: nil)))
+        let st = PqBin.utf8(Credential.popStatement(accountId: account, credId: r.credId, recordHash: r.recordHash, challenge: challenge, transcript: nil))
+        let pop = try Credential.sign(s, purpose: Credential.tagEnrolPop, payload: st)
+        let popCheckpoint = try Credential.signWithCheckpointKey(XCTUnwrap(s.checkpoint), purpose: Credential.tagEnrolPop, payload: st)
         XCTAssertNoThrow(try Credential.verifyEnrolmentProof(record: r, accountId: account, challenge: challenge, transcript: nil, ssU: ch.ssU, ssB: ch.ssB,
-                                                             pop: pop.json, kemConfirm: confirm))
+                                                             pop: pop.json, popCheckpoint: popCheckpoint, kemConfirm: confirm))
+        XCTAssertEqual(code {
+            try Credential.verifyEnrolmentProof(record: r, accountId: account, challenge: challenge, transcript: nil, ssU: ch.ssU, ssB: ch.ssB,
+                                                pop: pop.json, kemConfirm: confirm)
+        }, "pop-bad-signature")
     }
 
     func testCustodyProbeLabelIsTheWeakerHalf() {

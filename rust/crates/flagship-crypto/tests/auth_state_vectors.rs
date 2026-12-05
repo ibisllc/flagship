@@ -11,9 +11,9 @@
 use std::collections::BTreeMap;
 
 use flagship_crypto::auth_state::{
-    AuthState, RecoveryEvent, RecoveryRecord, canonical_json, freshness, freshness_detail,
-    holder_check, recovery_step, state_hash, unlock_projection, verify_hop,
-    verify_unlock_projection,
+    AuthState, RecoveryEvent, RecoveryHolder, RecoveryRecord, can_cancel_recovery_in,
+    canonical_json, freshness, freshness_detail, holder_check, is_sensitive, recovery_step,
+    state_hash, unlock_projection, verify_hop, verify_unlock_projection,
 };
 use serde_json::{Value, json};
 
@@ -54,8 +54,11 @@ fn record_of(v: &Value, r: &Value) -> RecoveryRecord {
         base_hash: r["baseHash"].as_str().unwrap().to_owned(),
         hop: hop(v, &r["hop"]).clone(),
         first_seen_at: r["firstSeenAt"].as_u64().unwrap(),
+        cancel_by: r["cancelBy"].as_u64().unwrap(),
         effect_at: r["effectAt"].as_u64().unwrap(),
+        retry: r["retry"].as_bool().unwrap(),
         state: r["state"].as_str().unwrap().to_owned(),
+        cancelled_at: r["cancelledAt"].as_u64(),
     }
 }
 
@@ -121,21 +124,44 @@ fn auth_state_vectors() {
                 let rec = input["record"]
                     .as_object()
                     .map(|_| record_of(&v, &input["record"]));
-                let ev = match input["event"]["type"].as_str().unwrap() {
-                    "proposal" => RecoveryEvent::Proposal(hop(&v, &input["event"]["hop"]).clone()),
-                    "cancel" => RecoveryEvent::Cancel(
-                        input["event"]["proposalHash"].as_str().unwrap().to_owned(),
-                    ),
-                    "hop" => RecoveryEvent::Hop,
-                    _ => RecoveryEvent::Tick,
+                let at = input["now"].as_u64().unwrap_or(now);
+                let e = &input["event"];
+                let qualified = || can_cancel_recovery_in(&head, e["signer"].as_str().unwrap(), at);
+                let ev = match e["type"].as_str().unwrap() {
+                    "proposal" => RecoveryEvent::Proposal(hop(&v, &e["hop"]).clone()),
+                    "cancel" => RecoveryEvent::Cancel {
+                        proposal_hash: e["proposalHash"].as_str().unwrap().to_owned(),
+                        issued_at: e["issuedAt"].as_u64().unwrap(),
+                        qualified: qualified(),
+                    },
+                    "hop" => RecoveryEvent::Hop {
+                        qualified: qualified(),
+                    },
+                    _ => RecoveryEvent::Tick {
+                        com_head: e["comHead"].as_bool() == Some(true),
+                    },
                 };
-                match recovery_step(rec.as_ref(), &head, &ev, now) {
+                let holder = if input["holder"] == "com" {
+                    RecoveryHolder::Com
+                } else {
+                    RecoveryHolder::Box
+                };
+                match recovery_step(rec.as_ref(), &head, &ev, at, holder) {
                     Ok((r, accept)) => {
                         assert_eq!("ok", expect, "{name}");
                         let out = r.map(|r| {
-                            let h = if r.hop == v["fixtures"]["hops"]["rr"] { "rr" } else { "rr2" };
-                            json!({ "proposalHash": r.proposal_hash, "baseVersion": r.base_version, "baseHash": r.base_hash, "hop": h,
-                                    "firstSeenAt": r.first_seen_at, "effectAt": r.effect_at, "state": r.state })
+                            let h = v["fixtures"]["hops"]
+                                .as_object()
+                                .unwrap()
+                                .iter()
+                                .find(|(_, x)| **x == r.hop)
+                                .map_or("?", |(k, _)| k.as_str());
+                            let mut o = json!({ "proposalHash": r.proposal_hash, "baseVersion": r.base_version, "baseHash": r.base_hash, "hop": h,
+                                    "firstSeenAt": r.first_seen_at, "cancelBy": r.cancel_by, "effectAt": r.effect_at, "retry": r.retry, "state": r.state });
+                            if let Some(c) = r.cancelled_at {
+                                o["cancelledAt"] = json!(c);
+                            }
+                            o
                         });
                         assert_eq!(
                             json!({ "record": out, "accept": accept }),
@@ -211,4 +237,12 @@ fn auth_state_vectors() {
         seen += 1;
     }
     assert_eq!(seen, v["cases"].as_array().unwrap().len());
+}
+
+#[test]
+fn sensitivity_reads_the_op_table() {
+    assert!(is_sensitive("admin") && is_sensitive("restore-to:*"));
+    assert!(!is_sensitive("order:apps") && !is_sensitive("wallet"));
+    assert!(!is_sensitive("server.backup-now"));
+    assert!(is_sensitive("members.rank"));
 }
