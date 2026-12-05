@@ -2,9 +2,10 @@
  * Where the box reads the account's authorization chain and checkpoints from. `.com` stores and relays both
  * (q01-plan-v2 P04) but cannot mint either, so everything read here is verified by the holder before use.
  *
- * The HTTP adapter follows the routes the plan names (`GET /api/accounts/:id/auth-state`, `…/auth-state/head`,
- * `…/checkpoint`). The plan does not fix their response bodies; the shapes below are this package's reading and are
- * listed as an open question for P04 (cloud-reports/q01-p05.md). Only this file changes if P04 differs.
+ * The HTTP adapter reads `.com`'s routes as P04 serves them (control-plane `authStateService.ts`):
+ * `GET /api/accounts/:id/auth-state/head` → `{ version, stateHash, … }`; `GET …/auth-state?after=<v>` →
+ * `{ hops }` with every hop above `v`; `GET …/checkpoint` → `{ checkpoints }`, newest first;
+ * `GET …/recovery-pending` → `.com`'s recovery record `{ proposalHash, state, cancelBy, …, cancel? }` (404 when none).
  */
 import type { AuthHeadRef } from "@flagship/protocol";
 
@@ -67,7 +68,8 @@ export class HttpAuthStateSource implements AuthStateSource {
   }
 
   async hops(accountId: string, fromVersion: number): Promise<unknown[]> {
-    const j = (await this.get(`${this.base(accountId)}/auth-state?from=${fromVersion}`)) as { hops?: unknown } | null;
+    if (!Number.isSafeInteger(fromVersion) || fromVersion < 1) throw new Error("auth-state source: bad fromVersion");
+    const j = (await this.get(`${this.base(accountId)}/auth-state?after=${fromVersion - 1}`)) as { hops?: unknown } | null;
     if (!j) return [];
     if (!Array.isArray(j.hops)) throw new Error("auth-state source: malformed hops");
     return j.hops;

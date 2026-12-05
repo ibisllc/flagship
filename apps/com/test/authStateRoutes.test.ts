@@ -11,6 +11,7 @@ import { D1AuthStateStorage, D1Storage, type D1Database } from "@flagship/storag
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { ACCOUNT_READ_TOKEN_LABEL, deriveIRK, signDeviceEndpointClaim } from "@flagship/protocol";
 import { FIXTURE_ACCOUNT_ID, fixtureCommand, seedCredentialAccount } from "../../../packages/control-plane/tests/support/credentialAccount.js";
+import { HttpAuthStateSource } from "../../../packages/server-daemon/src/authState/source.js";
 
 const V = JSON.parse(readFileSync(resolve(__dirname, "../../../packages/protocol/test-vectors/auth-state/vectors.json"), "utf8"));
 const ORIGIN = "https://flagshipserver.com";
@@ -33,7 +34,7 @@ async function setup() {
       }),
       env,
     );
-  return { call, close: () => sqlite.close() };
+  return { call, env, close: () => sqlite.close() };
 }
 
 describe("authorization-state routes", () => {
@@ -88,6 +89,32 @@ describe("authorization-state routes", () => {
         const r = await call(path, { body: {} });
         expect(r === null || r.status >= 400, path).toBe(true);
       }
+    } finally {
+      close();
+    }
+  });
+
+  it("answers the box's auth-state source (P05) in the shapes it reads", async () => {
+    const { call, env, close } = await setup();
+    try {
+      expect((await call(`/api/accounts/alice/auth-state`, { body: { hops: [V.fixtures.hops.g2] } }))!.status).toBe(200);
+      const minted = (await call(`/api/accounts/alice/read-token`, {
+        body: { command: fixtureCommand("com.read-token", { scope: "account" }, { authVersion: 2, stateHash: V.fixtures.stateHashes.g2 }) },
+      }))!;
+      const { token } = (await minted.json()) as { token: string };
+      const source = new HttpAuthStateSource({
+        controlOrigin: ORIGIN,
+        authorization: async () => token,
+        fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) =>
+          (await tryControlPlane(new Request(input, init), env)) ?? new Response(null, { status: 404 })) as typeof fetch,
+      });
+      expect(await source.head(FIXTURE_ACCOUNT_ID)).toEqual({ version: 2, stateHash: V.fixtures.stateHashes.g2 });
+      expect(((await source.hops(FIXTURE_ACCOUNT_ID, 1)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([1, 2]);
+      expect(((await source.hops(FIXTURE_ACCOUNT_ID, 2)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([2]);
+      expect(await source.checkpoints(FIXTURE_ACCOUNT_ID)).toEqual([]);
+      expect(await source.recoveryCancel(FIXTURE_ACCOUNT_ID, "ab".repeat(32))).toBeNull();
+      expect((await call(`/api/accounts/alice/checkpoint`))!.status).toBe(401);
+      expect((await call(`/api/accounts/alice/recovery-pending`))!.status).toBe(401);
     } finally {
       close();
     }
