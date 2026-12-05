@@ -125,6 +125,8 @@ public final class AuditLogViewModel {
         case "admin-key-recovery-released": return String(localized: "The admin key went to the device that recovered it")
         case "recovery-set-up":     return String(localized: "Set up recovery")
         case "recovery-rotated":    return String(localized: "Rotated recovery passkey")
+        case "recovery-totp-on":    return String(localized: "Turned on the code check for cloud recovery")
+        case "recovery-totp-off":   return String(localized: "Turned off the code check for cloud recovery")
         case "recovery-code-consumed": return String(localized: "Used a recovery code")
         case "app-renamed":         return String(localized: "Renamed app URL")
         case "voici-name-set":      return String(localized: "Changed an app's link")
@@ -193,6 +195,7 @@ public final class AuditLogViewModel {
         case "wipe-restart":        return "trash.fill"
         case "recovery-set-up":     return "key.horizontal.fill"
         case "recovery-rotated":    return "arrow.triangle.2.circlepath"
+        case "recovery-totp-on", "recovery-totp-off": return "key.horizontal.fill"
         case "app-renamed":         return "link.circle"
         case "voici-name-set", "voici-name-cleared", "voici-name-released": return "link.circle"
         case "voici-name-warning":  return "exclamationmark.triangle"

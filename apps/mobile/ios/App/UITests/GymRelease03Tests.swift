@@ -1,7 +1,7 @@
 import XCTest
 
-/// GYM iOS mock tier for release 0.3's client screens: recovery checked by the passkey (SEC-REPAIR-001)
-/// and its once-only update, wipe & restart's new passkey, browser access requests (SEC-BROWSER-002) and
+/// GYM iOS mock tier for release 0.3's client screens: recovery checked by the passkey (SEC-REPAIR-001),
+/// setting an old record up again (0.5), the admin's code check on the recovery download (0.5), wipe & restart's new passkey, browser access requests (SEC-BROWSER-002) and
 /// an imported app's upstream sync (N12). Seams: GymSweepSeams+Release03.swift.
 final class GymRelease03Tests: GymSweepCase {
     private let otherDevice = String(repeating: "ab", count: 16)
@@ -91,22 +91,22 @@ final class GymRelease03Tests: GymSweepCase {
         expectProbe(app, "recovery passkey enrolled", timeout: 30)
     }
 
-    /// A record from before the check: Home asks once. Not now leaves a quiet Settings row, which updates
-    /// it with one passkey sheet; the row is then gone.
+    /// A record from before the check can never be downloaded: Home asks once to set it up again. Not now
+    /// leaves a quiet Settings row, which sets it up with a passphrase and one passkey sheet; the row is then gone.
     func test_updatePromptOnceThenSettingsRow() throws {
         let app = launch(tab: "home", ["-smoke-recovery-legacy"])
         let title = app.staticTexts["recovery-update-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 25), "Home asks to update a record from before.")
-        XCTAssertEqual(title.label, "Update your account recovery")
+        XCTAssertTrue(title.waitForExistence(timeout: 25), "Home asks to set up a record from before again.")
+        XCTAssertEqual(title.label, "Set up cloud recovery again")
         XCTAssertEqual(app.staticTexts["recovery-update-body"].label,
-                       "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.")
+                       "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey to set it up again.")
         shot(app, "recovery-update-prompt")
         app.buttons["recovery-update-not-now"].tap()
         waitGone(title)
 
         app.tabBars.buttons["Settings"].tap()
         let row = app.buttons["settings-update-recovery"]
-        XCTAssertTrue(reveal(app, row, tries: 12), "Settings keeps a quiet Update account recovery row.")
+        XCTAssertTrue(reveal(app, row, tries: 12), "Settings keeps a quiet Set up cloud recovery again row.")
         bringToMiddle(app, row)
         row.tap()
         let p1 = app.secureTextFields["recovery-update-passphrase"]
@@ -119,7 +119,57 @@ final class GymRelease03Tests: GymSweepCase {
         app.buttons["recovery-update-confirm"].tap()
         expectProbe(app, "recovery passkey enrolled", timeout: 30)
         waitGone(app.buttons["recovery-update-confirm"], timeout: 20)
-        XCTAssertFalse(app.buttons["settings-update-recovery"].exists, "Updated: the row is gone.")
+        XCTAssertFalse(app.buttons["settings-update-recovery"].exists, "Set up again: the row is gone.")
+    }
+
+    /// The admin's code check is on: restoring asks for the authenticator code before the passkey sheet,
+    /// then goes on with it.
+    func test_restoreAsksForTheCodeWhenTheCheckIsOn() throws {
+        let app = launchOnboarding(["-smoke-recovery-passkey", "-smoke-recovery-code"])
+        restore(app, as: "sole-maple", passphrase: "maple syrup forest")
+        let err = app.staticTexts["login-takeover-error"]
+        XCTAssertTrue(err.waitForExistence(timeout: 40))
+        XCTAssertEqual(err.label, "Enter the 6-digit code from your authenticator app.")
+        let code = any(app, "login-recovery-code")
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "123456")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        shot(app, "recovery-code-asked")
+        field.tap()
+        field.typeText("123456")
+        let go = app.buttons["login-takeover-continue"]
+        wait(go, "isEnabled == true")
+        go.tap()
+        let moved = any(app, "login-grace-countdown")
+        let deadline = Date().addingTimeInterval(40)
+        while Date() < deadline && !moved.exists { _ = moved.waitForExistence(timeout: 1) }
+        if err.exists { XCTAssertFalse(err.label.contains("6-digit code"), "The code was taken: \(err.label)") }
+    }
+
+    /// Account security shows "Ask for a code when recovering" by cloud recovery; turning it on shows the
+    /// secret once and takes one code.
+    func test_accountSecurityTurnsTheCodeCheckOn() throws {
+        let app = launch(tab: "settings", ["-smoke-recovery-current"])
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 20))
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Account security")).firstMatch
+        XCTAssertTrue(reveal(app, row, tries: 12))
+        bringToMiddle(app, row)
+        row.tap()
+        let toggle = app.switches["recovery-code-check-toggle"]
+        XCTAssertTrue(reveal(app, toggle, tries: 12), "The code check row is shown for an account with cloud recovery.")
+        XCTAssertEqual(box(app, "recovery-code-check-note").label,
+                       "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.")
+        toggle.tap()
+        let secret = box(app, "recovery-code-check-secret")
+        XCTAssertTrue(secret.waitForExistence(timeout: 15))
+        shot(app, "recovery-code-check-setup")
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "123456")).firstMatch
+        XCTAssertTrue(reveal(app, field, tries: 8))
+        field.tap()
+        field.typeText("123456")
+        app.buttons["recovery-code-check-confirm"].tap()
+        waitGone(secret, timeout: 20)
+        XCTAssertEqual(app.switches["recovery-code-check-toggle"].value as? String, "1")
     }
 
     /// Asked before on this device: Home doesn't ask again.

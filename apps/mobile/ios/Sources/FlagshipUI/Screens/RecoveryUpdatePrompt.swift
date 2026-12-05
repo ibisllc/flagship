@@ -5,39 +5,31 @@ import Flagship
 import FlagshipAPI
 import FlagshipCore
 
-/// SEC-REPAIR-001: a recovery record from before `.com` checked the passkey is released on the
-/// passphrase alone. The app asks ONCE per account on this device to update it (one passkey sheet);
-/// declining keeps everything working and leaves a quiet row in Settings.
+/// A cloud recovery set up before `.com` checked the passkey can never be downloaded again (0.5:
+/// every record needs the passkey's assertion, and `.com` keeps nothing derived from the passphrase).
+/// The app asks ONCE per account on this device to set it up again (a passphrase and one passkey
+/// sheet); declining leaves a quiet row in Settings.
 @MainActor
 public enum RecoveryUpdatePrompt {
-    public static let title = String(localized: "Update your account recovery")
-    public static let body = String(localized: "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.")
-    /// When a recovery on this device just used the passphrase: nothing to type, only the passkey.
-    public static let bodyAfterRecovery = String(localized: "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.")
-    public static let update = String(localized: "Update")
+    public static let title = String(localized: "Set up cloud recovery again")
+    public static let body = String(localized: "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey to set it up again.")
+    public static let update = String(localized: "Set up again")
     public static let notNow = String(localized: "Not now")
-    public static let updated = String(localized: "Account recovery updated.")
-    public static let settingsRow = String(localized: "Update account recovery")
+    public static let updated = String(localized: "Cloud recovery is set up again.")
+    public static let settingsRow = String(localized: "Set up cloud recovery again")
 
     /// Where the "already asked" flags live (tests swap it).
     public static var store: UserDefaults = .standard
-    private static func key(_ username: String) -> String { "flagship.recoveryUpdateAsked.\(username.lowercased())" }
+    private static func key(_ username: String) -> String { "flagship.recoverySetUpAgainAsked.\(username.lowercased())" }
 
     public static func wasAsked(username: String) -> Bool { store.bool(forKey: key(username)) }
     public static func markAsked(username: String) { store.set(true, forKey: key(username)) }
 
-    /// Ask only for a record `.com` says is from before (never for an unknown `.com` answer), once.
+    /// Ask only for a record `.com` says can't be fetched (`passkeyMissing`), once.
     public static func shouldAsk(state: RecoveryRecordState?, username: String?) -> Bool {
         guard let username, !username.isEmpty, let state else { return false }
-        return state.needsPasskeyUpdate && !wasAsked(username: username)
+        return state.needsSetUpAgain && !wasAsked(username: username)
     }
-
-    /// The passphrase a recovery on this device just used, kept in memory only, so the update right
-    /// after it doesn't ask again.
-    private static var held: [String: String] = [:]
-    public static func hold(passphrase: String, for username: String) { held[username.lowercased()] = passphrase }
-    public static func heldPassphrase(for username: String) -> String? { held[username.lowercased()] }
-    public static func forget(_ username: String) { held[username.lowercased()] = nil }
 }
 
 /// The passkey provider for recovery screens: the mock in a gym launch, the platform otherwise.
@@ -51,7 +43,7 @@ public enum RecoveryWebAuthn {
     }
 }
 
-/// Runs the update: re-enrols recovery with a new passkey whose public key `.com` keeps.
+/// Sets cloud recovery up again: a new passkey whose public key `.com` keeps, and a new wrap.
 @Observable
 @MainActor
 public final class RecoveryUpdateViewModel {
@@ -60,8 +52,6 @@ public final class RecoveryUpdateViewModel {
     public var passphrase = ""
     public var passphrase2 = ""
     public let username: String
-    /// True when a recovery just ran on this device: its passphrase is used, no fields shown.
-    public let holdsPassphrase: Bool
 
     private let client: any FlagshipServerClient
     private let webAuthn: any WebAuthnProvider
@@ -69,18 +59,16 @@ public final class RecoveryUpdateViewModel {
 
     public init(username: String, client: any FlagshipServerClient, webAuthn: any WebAuthnProvider,
                 loadUMK: @escaping @MainActor () async throws -> SymmetricKey = {
-                    try await Keystore.currentUMK(reason: String(localized: "Update your account recovery"))
+                    try await Keystore.currentUMK(reason: String(localized: "Set up cloud recovery"))
                 }) {
         self.username = username
         self.client = client
         self.webAuthn = webAuthn
         self.loadUMK = loadUMK
-        holdsPassphrase = RecoveryUpdatePrompt.heldPassphrase(for: username) != nil
     }
 
     /// The passphrase check before anything runs; nil when it may go.
     public var fieldError: String? {
-        if holdsPassphrase { return nil }
         if passphrase.count < 8 { return RecoveryPasskeyCopy.passphraseTooShort }
         if passphrase != passphrase2 { return String(localized: "Passphrases do not match.") }
         return nil
@@ -88,8 +76,8 @@ public final class RecoveryUpdateViewModel {
 
     public func update() async -> Bool {
         if case .working = phase { return false }
-        let chosen = RecoveryUpdatePrompt.heldPassphrase(for: username) ?? passphrase
-        if !holdsPassphrase, let err = fieldError {
+        let chosen = passphrase
+        if let err = fieldError {
             phase = .failed(err)
             return false
         }
@@ -101,7 +89,6 @@ public final class RecoveryUpdateViewModel {
             await vm.setup(umkSeed: umk, passphrase: chosen)
             switch vm.phase {
             case .registered:
-                RecoveryUpdatePrompt.forget(username)
                 phase = .done
                 return true
             case .failed(let msg):
@@ -117,11 +104,10 @@ public final class RecoveryUpdateViewModel {
 
     public func decline() {
         RecoveryUpdatePrompt.markAsked(username: username)
-        RecoveryUpdatePrompt.forget(username)
     }
 }
 
-/// "Update your account recovery": Update (one passkey sheet) or Not now.
+/// "Set up cloud recovery again": a passphrase and one passkey sheet, or Not now.
 public struct RecoveryUpdateSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
@@ -141,34 +127,32 @@ public struct RecoveryUpdateSheet: View {
                 Text(RecoveryUpdatePrompt.title)
                     .font(FS.font.h3()).foregroundColor(c.text)
                     .accessibilityIdentifier("recovery-update-title")
-                Text(vm.holdsPassphrase ? RecoveryUpdatePrompt.bodyAfterRecovery : RecoveryUpdatePrompt.body)
+                Text(RecoveryUpdatePrompt.body)
                     .font(FS.font.body()).foregroundColor(c.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("recovery-update-body")
-                if !vm.holdsPassphrase {
-                    SecureField(String(localized: "Recovery passphrase"), text: $vm.passphrase)
-                        .textContentType(.password)
-                        .autocorrectionDisabled(true)
-                        .textInputAutocapitalization(.never)
-                        .fsInputBox()
-                        .accessibilityIdentifier("recovery-update-passphrase")
-                    SecureField(String(localized: "Re-enter passphrase"), text: $vm.passphrase2)
-                        .textContentType(.password)
-                        .autocorrectionDisabled(true)
-                        .textInputAutocapitalization(.never)
-                        .fsInputBox()
-                        .accessibilityIdentifier("recovery-update-passphrase-2")
-                    Text(RecoveryPasskeyCopy.passphraseHint)
-                        .font(FS.font.caption()).foregroundColor(c.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("recovery-update-hint")
-                }
+                SecureField(String(localized: "Recovery passphrase"), text: $vm.passphrase)
+                    .textContentType(.newPassword)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+                    .fsInputBox()
+                    .accessibilityIdentifier("recovery-update-passphrase")
+                SecureField(String(localized: "Re-enter passphrase"), text: $vm.passphrase2)
+                    .textContentType(.newPassword)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+                    .fsInputBox()
+                    .accessibilityIdentifier("recovery-update-passphrase-2")
+                Text(RecoveryPasskeyCopy.passphraseHint)
+                    .font(FS.font.caption()).foregroundColor(c.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("recovery-update-hint")
                 if case .failed(let msg) = vm.phase {
                     Text(msg).font(FS.font.bodySm()).foregroundColor(c.danger)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("recovery-update-error")
                 }
-                FSPrimaryButton(vm.phase == .working ? String(localized: "Updating…") : RecoveryUpdatePrompt.update,
+                FSPrimaryButton(vm.phase == .working ? String(localized: "Setting up…") : RecoveryUpdatePrompt.update,
                                 enabled: vm.phase != .working, block: true) {
                     Task {
                         if await vm.update() {

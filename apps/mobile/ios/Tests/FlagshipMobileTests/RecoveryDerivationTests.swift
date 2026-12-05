@@ -4,8 +4,8 @@ import CryptoKit
 
 /// THE cross-platform lock for WebAuthn-PRF cloud recovery (Tasks #2/#4).
 ///
-/// `RecoveryDerivation.derivePassphraseSecrets` must produce byte-identical
-/// `fetchToken` + `prfSalt` to the webapp's canonical reference
+/// `RecoveryDerivation.derivePassphraseSecrets` must produce a byte-identical
+/// `prfSalt` to the webapp's canonical reference
 /// `apps/web/public/recovery/recovery.js` (`derivePassphraseSecrets`). The
 /// known-answer vector below was generated from that JS impl for
 /// passphrase = "correct horse battery staple", username = "demo1234"; if
@@ -20,12 +20,8 @@ final class RecoveryDerivationTests: XCTestCase {
     // For reference (the Argon2id 32-byte master key before the HKDF split),
     // independently confirmed against recovery.js's noble argon2id:
     //   3caa60297e4e7b47706de4daad0113474b83adceb347d687cd75f95be68abc59
-    private let expectedFetchToken =
-        "abc2929a7c417541d592d50e97e1ae50b6f1e04a97332c951f9be7fb445a2f35"
     private let expectedPrfSalt =
         "989187b759f0532849837ced25036b2d8b6fec7e3fd2b8980ad94063ad4d46f2"
-    private let expectedFetchTokenHash =
-        "1855f76047a70b68cd18403ca6c907cfa633763a66778d81eb365d27bfd852ef"
     private let expectedPrfSaltHash =
         "7b4f096b4f508e43a587721de4f8377ea694bee808d6ba3061d83ddd1f33d5bd"
 
@@ -33,18 +29,15 @@ final class RecoveryDerivationTests: XCTestCase {
     /// It locks our derivation byte-for-byte to recovery.js.
     func test_kat_derivePassphraseSecrets_matchesWebappReference() throws {
         let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
-        XCTAssertEqual(hex(secrets.fetchToken), expectedFetchToken, "fetchToken drift from recovery.js")
         XCTAssertEqual(hex(secrets.prfSalt), expectedPrfSalt, "prfSalt drift from recovery.js")
-        XCTAssertEqual(secrets.fetchToken.count, 32)
         XCTAssertEqual(secrets.prfSalt.count, 32)
     }
 
-    /// The SHA-256 hashes shipped to / compared by the Worker
-    /// (`fetchTokenHash` / `prfSaltHash`).
+    /// The same salt again, through its SHA-256 (a second, independent check of the vector).
+    /// Nothing derived from the passphrase is sent anywhere any more (no fetch token).
     func test_kat_hashes_matchReference() throws {
         let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
-        XCTAssertEqual(RecoveryDerivation.sha256Hex(secrets.fetchToken), expectedFetchTokenHash)
-        XCTAssertEqual(RecoveryDerivation.sha256Hex(secrets.prfSalt), expectedPrfSaltHash)
+        XCTAssertEqual(hex(Data(SHA256.hash(data: secrets.prfSalt))), expectedPrfSaltHash)
     }
 
     /// The salt is the LOWER-CASED username (recovery.js lower-cases it),
@@ -54,7 +47,7 @@ final class RecoveryDerivationTests: XCTestCase {
         let lower = try RecoveryDerivation.derivePassphraseSecrets(passphrase, "demo1234")
         let mixed = try RecoveryDerivation.derivePassphraseSecrets(passphrase, "DEMO1234")
         XCTAssertEqual(lower, mixed)
-        XCTAssertEqual(hex(lower.fetchToken), expectedFetchToken)
+        XCTAssertEqual(hex(lower.prfSalt), expectedPrfSalt)
     }
 
     private func hex(_ d: Data) -> String {

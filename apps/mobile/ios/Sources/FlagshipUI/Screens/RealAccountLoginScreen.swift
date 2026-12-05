@@ -180,6 +180,11 @@ public struct RealAccountLoginScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("login-recovery-passphrase-hint")
 
+            if vm.needsRecoveryCode {
+                RecoveryCodeField(code: $vm.recoveryCodeInput)
+                    .accessibilityIdentifier("login-recovery-code")
+            }
+
             if let notice = vm.cancelledNotice, case .idle = vm.phase {
                 Text(notice)
                     .font(FS.font.bodySm())
@@ -197,7 +202,7 @@ public struct RealAccountLoginScreen: View {
 
             FSPrimaryButton(
                 String(localized: "Restore access"),
-                enabled: vm.passphraseInput.count >= 8,
+                enabled: vm.passphraseInput.count >= 8 && vm.recoveryCodeReady,
                 block: true,
                 large: true
             ) {
@@ -331,6 +336,11 @@ public struct RealAccountLoginScreen: View {
                 .accessibilityIdentifier("login-second-factor")
             }
 
+            if vm.needsRecoveryCode {
+                RecoveryCodeField(code: $vm.recoveryCodeInput)
+                    .accessibilityIdentifier("login-recovery-code")
+            }
+
             if let notice = vm.cancelledNotice, case .idle = vm.phase {
                 Text(notice)
                     .font(FS.font.bodySm())
@@ -348,7 +358,7 @@ public struct RealAccountLoginScreen: View {
 
             FSPrimaryButton(
                 multi ? String(localized: "Restore access (24-hour hold)") : String(localized: "Restore access (3-day hold)"),
-                enabled: multi ? vm.canStartMultiTakeover : true,
+                enabled: (multi ? vm.canStartMultiTakeover : true) && vm.recoveryCodeReady,
                 block: true,
                 large: true
             ) {

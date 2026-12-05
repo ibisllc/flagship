@@ -81,20 +81,18 @@ public protocol FlagshipServerClient: Sendable {
     /// names, found among the file's own derivations (IrkLineage).
     func registeredIrkPub(username: String) async throws -> String?
     func fetchRecoveryEnvelope(credentialId: String) async throws -> RecoveryEnvelope
-    /// Task #74 — the passphrase-gated wrapped-UMK fetch. POSTs
-    /// `{ fetchToken: <hex>, issuedAt: <ms> }` to
-    /// `POST /api/recovery/by-username/<username>/fetch`; `.com` releases
-    /// the ciphertext only when `SHA-256(fetchToken)` matches the stored
-    /// hash (a wrong passphrase → 403; rate-limited 429). Replaces the
-    /// dead `GET /api/recovery/fetch` path for the native cloud-recovery
-    /// flow. See `RecoveryFetchResponse` for the body shape and
-    /// recovery.js `fetchWrappedUmk` for the canonical reference.
-    func fetchWrappedUmk(username: String, fetchTokenHex: String) async throws -> RecoveryFetchResponse
-    /// SEC-REPAIR-001: the same fetch carrying the recovery passkey's assertion over a challenge from
-    /// `recoveryChallenge` (nil for a record from before, which `.com` releases on the passphrase).
-    func fetchWrappedUmk(username: String, fetchTokenHex: String, passkey: RecoveryPasskeyAssertion?) async throws -> RecoveryFetchResponse
+    /// The gated wrapped-UMK fetch: `POST /api/recovery/by-username/<username>/fetch` with the recovery
+    /// passkey's assertion over a challenge from `recoveryChallenge`, and the authenticator code when the
+    /// admin turned the code check on (`RecoveryRecordState.totpRequired`). `.com` holds nothing derived
+    /// from the recovery passphrase, so nothing derived from it is sent: a wrong passphrase shows up only
+    /// as the unwrap failing on this device. Refusals carry `.com`'s code (`RecoveryPasskeyCopy`).
+    func fetchWrappedUmk(username: String, passkey: RecoveryPasskeyAssertion, totpCode: String?) async throws -> RecoveryFetchResponse
     /// `POST /api/recovery/by-username/<u>/challenge`: what the recovery passkey signs.
     func recoveryChallenge(username: String) async throws -> RecoveryChallenge
+    /// `POST /api/users/<u>/recovery-totp/begin`: a fresh authenticator secret for the admin's code check, shown once.
+    func recoveryTotpBegin(username: String) async throws -> RecoveryTotpBeginResponse
+    /// `POST /api/users/<u>/recovery-totp`: the admin's signed change turning the code check on or off.
+    func setRecoveryTotp(username: String, body: RecoveryTotpChangeRequest) async throws -> RecoveryTotpChangeResponse
     /// Register an APNs device token with .com so the Worker can relay
     /// (or retry) encrypted push payloads to this device. The returned
     /// tokenId is the handle to later revoke the registration.
@@ -443,11 +441,17 @@ public extension FlagshipServerClient {
     func recoveryRecordState(username: String) async throws -> RecoveryRecordState? { nil }
     func pinnedAdminRoot(username: String) async throws -> String? { nil }
     func registeredIrkPub(username: String) async throws -> String? { nil }
-    func fetchWrappedUmk(username: String, fetchTokenHex: String, passkey: RecoveryPasskeyAssertion?) async throws -> RecoveryFetchResponse {
-        try await fetchWrappedUmk(username: username, fetchTokenHex: fetchTokenHex)
+    func fetchWrappedUmk(username: String, passkey: RecoveryPasskeyAssertion) async throws -> RecoveryFetchResponse {
+        try await fetchWrappedUmk(username: username, passkey: passkey, totpCode: nil)
     }
     func recoveryChallenge(username: String) async throws -> RecoveryChallenge {
         throw ScreensClientError.http(status: 503, message: #"{"error":"passkey recovery is not configured","code":"passkey-unavailable"}"#)
+    }
+    func recoveryTotpBegin(username: String) async throws -> RecoveryTotpBeginResponse {
+        throw ScreensClientError.notImplemented("recovery code check")
+    }
+    func setRecoveryTotp(username: String, body: RecoveryTotpChangeRequest) async throws -> RecoveryTotpChangeResponse {
+        throw ScreensClientError.notImplemented("recovery code check")
     }
 }
 
@@ -2320,8 +2324,9 @@ public enum DeviceScope: String, Codable, Equatable, Sendable, CaseIterable {
 ///   - "single" / "multi" → real-account recovery branches (Phase 3).
 public struct AccountResolution: Codable, Equatable, Hashable, Sendable {
     /// The recovery sub-block: whether a cloud-stored recovery envelope
-    /// exists for the account, whether fetching it is gated behind a
-    /// passphrase/fetch-token, and (when present) the credentialId.
+    /// exists for the account, whether it can be fetched (`hasFetchGate`:
+    /// the record holds the passkey's key; false = set up before the
+    /// passkey check, never released), and (when present) the credentialId.
     public struct Recovery: Codable, Equatable, Hashable, Sendable {
         public let present: Bool
         public let hasFetchGate: Bool
@@ -2408,12 +2413,12 @@ public struct AccountResolution: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// POST /api/recovery — SIGNED cloud-recovery upload (N03, record v2). Encodes to
-/// `{ claim, signature, wrappedUmk, wrappedAdminRoot?, wrappedAcmeAccountKey? }`.
+/// POST /api/recovery — SIGNED cloud-recovery upload (N03, record v3). Encodes to
+/// `{ claim, signature, wrappedUmk, wrappedAdminRoot?, wrappedAcmeAccountKey?, passkeyAttestationObject? }`.
 ///
 /// - `claim` is the complete signed record (`RecoveryRecordV2`): it names the digest of every
-///   ciphertext, the fetch-token and PRF-salt hashes, the record's generation and the digest of
-///   the record it replaces. `.com` checks each ciphertext against its signed digest and the chain
+///   ciphertext, the record's generation and the digest of the record it replaces (nothing
+///   derived from the recovery passphrase). `.com` checks each ciphertext against its signed digest and the chain
 ///   by compare-and-swap, so no valid signature authorizes a different record.
 /// - `wrappedUmk` is a SINGLE self-contained base64 blob (nonce‖ct‖tag from AES-GCM `.combined`).
 /// - The admin-root and ACME ciphertexts accompany exactly the fields the claim `replace`s.
@@ -2425,7 +2430,8 @@ public struct RecoveryUploadRequest: Codable, Equatable, Sendable {
     public let wrappedAdminRoot: String?
     public let wrappedAcmeAccountKey: String?
     /// SEC-REPAIR-001: the passkey's attestation object from its creation (base64url), so `.com` keeps
-    /// its public key and checks it before releasing the record. Absent when the credential is unchanged.
+    /// its public key and checks it before releasing the record. Absent only when the credential is the
+    /// stored one; otherwise `.com` refuses the write (400 `passkey-attestation-required`).
     public let passkeyAttestationObject: String?
     /// An admin's signature over the same claim (the admin root, or an admin by grant's device key): an account that
     /// pins an admin root needs it (docs/account-key-rotation.md).
@@ -2448,8 +2454,8 @@ public struct RecoveryEnvelopeResponse: Codable, Equatable, Sendable {
 }
 
 /// Recovery-envelope fetch response, aligned to the Worker's gated-fetch
-/// body (`handleFetchWrappedUmkWithToken`): `{ username, credentialId,
-/// wrappedUmk, wrappedAcmeAccountKey?, prfSaltHash?, updatedAt }`. The
+/// body (`handleGatedRecoveryFetch`): `{ username, credentialId,
+/// wrappedUmk, wrappedAcmeAccountKey?, updatedAt }`. The
 /// ciphertext field is `wrappedUmk` (single self-contained blob); there is
 /// no separate `nonceBase64`.
 public struct RecoveryEnvelope: Codable, Equatable, Sendable {
@@ -2477,28 +2483,14 @@ public struct RecoveryEnvelope: Codable, Equatable, Sendable {
     }
 }
 
-/// Request body of the Task #74 gated fetch — `{ fetchToken: <hex>,
-/// issuedAt: <ms> }`. `issuedAt` is checked for 5-min freshness by the
-/// Worker (replay defense).
-public struct RecoveryFetchTokenBody: Codable, Equatable, Sendable {
-    public let fetchToken: String
-    public let issuedAt: Int64
-    public init(fetchToken: String, issuedAt: Int64) {
-        self.fetchToken = fetchToken
-        self.issuedAt = issuedAt
-    }
-}
-
-/// Body of the Task #74 gated fetch (`POST /api/recovery/by-username/<u>/fetch`),
-/// mirroring the Worker's `handleFetchWrappedUmkWithToken` response:
-/// `{ username, credentialId, wrappedUmk, wrappedAcmeAccountKey?, prfSaltHash?, updatedAt }`.
+/// Body of the gated fetch (`POST /api/recovery/by-username/<u>/fetch`),
+/// mirroring the Worker's `handleGatedRecoveryFetch` response:
+/// `{ username, credentialId, wrappedUmk, wrappedAcmeAccountKey?, recoveryProof, signed?, passkeyChecked, totpChecked?, updatedAt }`.
 ///
-/// `prfSaltHash` is the lowercase SHA-256 hex of the enroll-time `prfSalt`.
-/// A recovering device MUST verify it equals `SHA-256(local prfSalt)` before
-/// proceeding — a malicious `.com` returning a different salt would otherwise
-/// coerce the wrong PRF output and surface only as an opaque AES-GCM tag
-/// mismatch. `credentialId` is hex (the form `navigator.credentials.get`'s
-/// `allowCredentials` needs after a hex→bytes decode).
+/// `credentialId` is hex (the form `navigator.credentials.get`'s
+/// `allowCredentials` needs after a hex→bytes decode). A swapped salt or
+/// ciphertext shows up as the AES-GCM unwrap failing on the device, and the
+/// signed claim names every ciphertext's digest.
 public struct RecoveryFetchResponse: Codable, Equatable, Sendable {
     public let username: String
     public let credentialId: String
@@ -2510,7 +2502,6 @@ public struct RecoveryFetchResponse: Codable, Equatable, Sendable {
     /// On an account that pins an admin root `.com` holds the escrow back for a vetoable wait instead
     /// (docs/account-key-rotation.md "Lost the device that held the admin key").
     public var adminRootHeldBack: Bool? = nil
-    public let prfSaltHash: String?
     public let updatedAt: Int64?
     /// Recovery Phase B — the account's CURRENTLY registered IRK pubkey (hex).
     /// The recovered UMK deterministically yields the IRK it had at enrollment,
@@ -2520,7 +2511,7 @@ public struct RecoveryFetchResponse: Codable, Equatable, Sendable {
     /// Absent on pre-Phase-B Workers.
     public let registeredIrkPubHex: String?
     /// `.com`'s short-lived attestation that this fetch cleared the
-    /// passphrase gate. It is the credential a follow-on re-pair
+    /// passkey gate. It is the credential a follow-on re-pair
     /// initiate must present on a single-device account: that request
     /// is otherwise signed only by the key it asks to install, over a
     /// publicly-readable `oldIrkPub`. Absent when the deployment has no
@@ -2534,34 +2525,31 @@ public struct RecoveryFetchResponse: Codable, Equatable, Sendable {
     public let legacy: Bool?
     /// SEC-REPAIR-001: `.com` checked the passkey before releasing this record.
     public let passkeyChecked: Bool?
-    /// A record from before the passkey check, released on the passphrase alone: the apps ask once to
-    /// update it.
-    public let passkeyLegacy: Bool?
+    /// `.com` checked the admin's authenticator code too.
+    public let totpChecked: Bool?
     public init(
         username: String,
         credentialId: String,
         wrappedUmk: String,
         wrappedAcmeAccountKey: String? = nil,
         wrappedAdminRoot: String? = nil,
-        prfSaltHash: String? = nil,
         updatedAt: Int64? = nil,
         registeredIrkPubHex: String? = nil,
         recoveryProof: RecoveryProofToken? = nil,
         signed: SignedRecoveryRecord? = nil,
         legacy: Bool? = nil,
         passkeyChecked: Bool? = nil,
-        passkeyLegacy: Bool? = nil
+        totpChecked: Bool? = nil
     ) {
         self.signed = signed
         self.legacy = legacy
         self.passkeyChecked = passkeyChecked
-        self.passkeyLegacy = passkeyLegacy
+        self.totpChecked = totpChecked
         self.username = username
         self.credentialId = credentialId
         self.wrappedUmk = wrappedUmk
         self.wrappedAcmeAccountKey = wrappedAcmeAccountKey
         self.wrappedAdminRoot = wrappedAdminRoot
-        self.prfSaltHash = prfSaltHash
         self.updatedAt = updatedAt
         self.registeredIrkPubHex = registeredIrkPubHex
         self.recoveryProof = recoveryProof
@@ -2608,17 +2596,15 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         if let e = proxyLaneError { proxyLaneError = nil; throw e }
     }
     private var recoveryStore: [String: RecoveryEnvelope] = [:]
-    /// Username-keyed mirror of the Worker's `webauthn_recovery` row,
-    /// holding the Task #74 passphrase-gate hashes so the gated fetch can
-    /// be exercised end-to-end (enroll → gated-fetch → unwrap) in tests.
+    /// Username-keyed mirror of the Worker's `webauthn_recovery` row, so the
+    /// gated fetch can be exercised end-to-end (enroll → gated-fetch → unwrap)
+    /// in tests. It holds nothing derived from the passphrase, like `.com`.
     /// Lower-cased username → stored record.
     private struct MockRecoveryRow: Sendable {
         var credentialId: String
         var wrappedUmk: String
         var wrappedAcmeAccountKey: String?
         var wrappedAdminRoot: String?  // Slice D (D-3) escrow-wrapped admin root
-        var fetchTokenHash: String?   // SHA-256 hex of the fetchToken
-        var prfSaltHash: String?      // SHA-256 hex of the prfSalt
         var signed: SignedRecoveryRecord?   // N03 — nil = a legacy (v1) row
         var updatedAt: Int64
         /// SEC-REPAIR-001: `.com` holds the passkey's public key, so the fetch needs its assertion.
@@ -2633,23 +2619,28 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
     public var recoveryChallengeUnavailable = false
     /// Test hook: the next passkey-checked fetch is refused with this `.com` code.
     public var recoveryPasskeyRefusalCode: String?
-    /// Seed a record as `.com` holds it (gym and tests): `passkey` false = from before the check.
-    public func seedRecoveryRecord(username: String, credentialId: String, wrappedUmk: String,
-                                   fetchTokenHash: String, prfSaltHash: String, passkey: Bool) {
+    /// Seed a record as `.com` holds it (gym and tests): `passkey` false = from before the check, which
+    /// is never released (409 `recovery-set-up-again`).
+    public func seedRecoveryRecord(username: String, credentialId: String, wrappedUmk: String, passkey: Bool) {
         recoveryRowsByUser[username.lowercased()] = MockRecoveryRow(
             credentialId: credentialId, wrappedUmk: wrappedUmk, wrappedAcmeAccountKey: nil, wrappedAdminRoot: nil,
-            fetchTokenHash: fetchTokenHash, prfSaltHash: prfSaltHash, signed: nil,
-            updatedAt: Int64(Date().timeIntervalSince1970 * 1000), passkey: passkey)
+            signed: nil, updatedAt: Int64(Date().timeIntervalSince1970 * 1000), passkey: passkey)
         cloudRecoveryByUser[username.lowercased()] = true
     }
+    /// The admin's code check, per lower-cased username: the base32 secret `.com` would hold while it is on.
+    public var recoveryTotpSecretByUser: [String: String] = [:]
+    /// The code the mock accepts for the code check (a real `.com` checks the time-based code).
+    public var recoveryTotpValidCode = "123456"
+    /// Every code-check change the mock received, oldest first.
+    public private(set) var recoveryTotpChanges: [RecoveryTotpChangeRequest] = []
+    /// Every `totpCode` the gated fetch received, oldest first.
+    public private(set) var recoveryFetchTotpCodes: [String?] = []
+    /// Test hook: the next code-check change is refused with this `.com` code.
+    public var recoveryTotpChangeRefusalCode: String?
     /// Whether the stored record holds the passkey key (what `.com` would check).
     public func recoveryRecordHoldsPasskey(username: String) -> Bool {
         recoveryRowsByUser[username.lowercased()]?.passkey ?? false
     }
-    /// Test hook — when set, the gated fetch returns THIS `prfSaltHash`
-    /// instead of the stored one, modelling a tampered/malicious `.com`.
-    /// Exercises the recover-path anti-coercion check.
-    public var tamperedPrfSaltHashOnFetch: String? = nil
 
     /// Tracks usernames that have been claimed so the mock can return
     /// 409 on a second different-IRK claim (idempotent under same IRK).
@@ -3018,13 +3009,15 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         )
         let digest = try claim.digestHex()
         let keepsPasskey = existing?.passkey == true && existing?.credentialId == claim.credentialIdHex
+        // Like `.com` since 0.5: every write names the passkey (its attestation, or the stored one kept).
+        guard req.passkeyAttestationObject != nil || keepsPasskey else {
+            throw ScreensClientError.http(status: 400, message: #"{"error":"Cloud recovery needs a passkey. Set it up again from the newest version of Flagship.","code":"passkey-attestation-required"}"#)
+        }
         recoveryRowsByUser[u] = MockRecoveryRow(
             credentialId: claim.credentialIdHex,
             wrappedUmk: req.wrappedUmk,
             wrappedAcmeAccountKey: acme,
             wrappedAdminRoot: adminRoot,
-            fetchTokenHash: claim.fetchTokenHashHex,
-            prfSaltHash: claim.prfSaltHashHex,
             signed: SignedRecoveryRecord(claim: claim, signatureHex: req.signature, digestHex: digest, generation: claim.generation),
             updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
             passkey: req.passkeyAttestationObject != nil || keepsPasskey
@@ -3051,7 +3044,9 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
             digestHex: row.signed?.digestHex,
             adminRootDigestHex: digest(row.wrappedAdminRoot),
             acmeKeyDigestHex: digest(row.wrappedAcmeAccountKey),
-            passkeyRequired: row.passkey
+            passkeyRequired: true,
+            passkeyMissing: row.passkey ? nil : true,
+            totpRequired: recoveryTotpSecretByUser[username.lowercased()] != nil ? true : nil
         )
     }
 
@@ -3074,10 +3069,6 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         throw ScreensClientError.http(status: 404, message: String(localized: "no envelope"))
     }
 
-    public func fetchWrappedUmk(username: String, fetchTokenHex: String) async throws -> RecoveryFetchResponse {
-        try await fetchWrappedUmk(username: username, fetchTokenHex: fetchTokenHex, passkey: nil)
-    }
-
     public func recoveryChallenge(username: String) async throws -> RecoveryChallenge {
         try await tick()
         if recoveryChallengeUnavailable {
@@ -3089,58 +3080,103 @@ public final class MockFlagshipServerClient: FlagshipServerClient, @unchecked Se
         return RecoveryChallenge(challenge: challenge, expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 5 * 60_000)
     }
 
-    public func fetchWrappedUmk(username: String, fetchTokenHex: String, passkey: RecoveryPasskeyAssertion?) async throws -> RecoveryFetchResponse {
+    public func fetchWrappedUmk(username: String, passkey: RecoveryPasskeyAssertion, totpCode: String?) async throws -> RecoveryFetchResponse {
         try await tick()
         recoveryFetchPasskeys.append(passkey)
-        guard let row = recoveryRowsByUser[username.lowercased()] else {
+        recoveryFetchTotpCodes.append(totpCode)
+        let u = username.lowercased()
+        guard let row = recoveryRowsByUser[u] else {
             throw ScreensClientError.http(status: 404, message: String(localized: "no recovery record"))
         }
-        if row.passkey {
-            if let code = recoveryPasskeyRefusalCode {
-                recoveryPasskeyRefusalCode = nil
-                throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: code) ?? code)
+        // Like `.com`: a record without the passkey's key is never released; every other one needs the
+        // passkey's assertion over a challenge it issued, then the code when the admin turned the check on.
+        guard row.passkey else {
+            throw ScreensClientError.http(status: 409, message: RecoveryPasskeyCopy.setUpAgain)
+        }
+        if let code = recoveryPasskeyRefusalCode {
+            recoveryPasskeyRefusalCode = nil
+            throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: code) ?? code)
+        }
+        guard recoveryChallengesIssued.contains(passkey.challenge) else {
+            throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: "passkey-required")!)
+        }
+        GymProbe.note("recovery passkey checked")
+        let totpOn = recoveryTotpSecretByUser[u] != nil
+        if totpOn {
+            let code = (totpCode ?? "").filter { !$0.isWhitespace }
+            guard code.count == 6, code.allSatisfy(\.isNumber) else {
+                throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: "recovery-totp-required")!)
             }
-            guard let passkey, recoveryChallengesIssued.contains(passkey.challenge) else {
-                throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: "passkey-required")!)
+            guard code == recoveryTotpValidCode else {
+                throw ScreensClientError.http(status: 403, message: RecoveryPasskeyCopy.message(forCode: "recovery-totp-invalid")!)
             }
-            GymProbe.note("recovery passkey checked")
-        }
-        // Legacy row with no gate → 409, same as the Worker.
-        guard let storedHash = row.fetchTokenHash else {
-            throw ScreensClientError.http(status: 409, message: String(localized: "record predates passphrase gate"))
-        }
-        // The Worker hashes the PRESENTED fetchToken bytes and compares.
-        guard let tokenBytes = Self.hexToBytes(fetchTokenHex.lowercased()) else {
-            throw ScreensClientError.http(status: 400, message: String(localized: "fetchToken must be hex"))
-        }
-        let presented = SHA256.hash(data: tokenBytes).map { String(format: "%02x", $0) }.joined()
-        guard presented == storedHash.lowercased() else {
-            throw ScreensClientError.http(status: 403, message: String(localized: "invalid fetch token"))
+            GymProbe.note("recovery code checked")
         }
         return RecoveryFetchResponse(
-            username: username.lowercased(),
+            username: u,
             credentialId: row.credentialId,
             wrappedUmk: row.wrappedUmk,
             wrappedAcmeAccountKey: row.wrappedAcmeAccountKey,
             wrappedAdminRoot: row.wrappedAdminRoot,
-            prfSaltHash: tamperedPrfSaltHashOnFetch ?? row.prfSaltHash,
             updatedAt: row.updatedAt,
             // Recovery Phase B — mirror the Worker, which returns the currently
             // registered IRK from the usernames table. The Mock's analog is
             // `claimedUsernames`; nil when the account wasn't claimed in this
             // test harness (the client then stays on the instant path).
-            registeredIrkPubHex: claimedUsernames[username.lowercased()],
-            // Like the Worker, a cleared passphrase gate mints the short-lived
+            registeredIrkPubHex: claimedUsernames[u],
+            // Like the Worker, a cleared passkey gate mints the short-lived
             // credential the re-pair initiate presents as `recoveryProof`.
             recoveryProof: mintsRecoveryProofOnFetch ? RecoveryProofToken(
-                token: "mock-recovery-proof-\(username.lowercased())",
+                token: "mock-recovery-proof-\(u)",
                 expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 5 * 60 * 1000
             ) : nil,
             signed: row.signed,
             legacy: row.signed == nil ? true : nil,
-            passkeyChecked: row.passkey ? true : nil,
-            passkeyLegacy: row.passkey ? nil : true
+            passkeyChecked: true,
+            totpChecked: totpOn ? true : nil
         )
+    }
+
+    public func recoveryTotpBegin(username: String) async throws -> RecoveryTotpBeginResponse {
+        try await tick()
+        let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        let u = username.lowercased()
+        return RecoveryTotpBeginResponse(
+            secret: secret,
+            otpauthUrl: "otpauth://totp/Flagship:\(u)?secret=\(secret)&issuer=Flagship&algorithm=SHA1&digits=6&period=30",
+            qrPngBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+            issuer: "Flagship",
+            pending: "mock-pending-\(u)-\(secret)",
+            expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 60 * 60_000)
+    }
+
+    public func setRecoveryTotp(username: String, body: RecoveryTotpChangeRequest) async throws -> RecoveryTotpChangeResponse {
+        try await tick()
+        recoveryTotpChanges.append(body)
+        let u = username.lowercased()
+        func refuse(_ status: Int, _ code: String) -> ScreensClientError {
+            .http(status: status, message: RecoveryTotpCopy.message(forCode: code) ?? code)
+        }
+        if let code = recoveryTotpChangeRefusalCode {
+            recoveryTotpChangeRefusalCode = nil
+            throw refuse(403, code)
+        }
+        guard body.change.username.lowercased() == u, (try? body.change.canonicalBytes()) != nil,
+              body.signature.count == 128 else { throw refuse(400, "malformed") }
+        if body.change.enabled {
+            let prefix = "mock-pending-\(u)-"
+            guard let pending = body.pending, pending.hasPrefix(prefix) else { throw refuse(409, "recovery-totp-pending-expired") }
+            let secret = String(pending.dropFirst(prefix.count))
+            guard RecoveryTotpChange.secretDigestHex(secret) == body.change.secretDigestHex else {
+                throw refuse(403, "recovery-totp-secret-mismatch")
+            }
+            guard body.code == recoveryTotpValidCode else { throw refuse(401, "invalid-totp-code") }
+            recoveryTotpSecretByUser[u] = secret
+        } else {
+            recoveryTotpSecretByUser[u] = nil
+        }
+        RecoveryStatusCache.shared.invalidate(username: u)
+        return RecoveryTotpChangeResponse(ok: true, totpRequired: body.change.enabled)
     }
 
     private static func hexToBytes(_ hex: String) -> Data? {
@@ -4263,10 +4299,6 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
         return try JSONDecoder().decode(RecoveryEnvelope.self, from: data)
     }
 
-    public func fetchWrappedUmk(username: String, fetchTokenHex: String) async throws -> RecoveryFetchResponse {
-        try await fetchWrappedUmk(username: username, fetchTokenHex: fetchTokenHex, passkey: nil)
-    }
-
     public func recoveryChallenge(username: String) async throws -> RecoveryChallenge {
         let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/recovery/by-username/\(encoded)/challenge"))
@@ -4281,18 +4313,16 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
         return try JSONDecoder().decode(RecoveryChallenge.self, from: data)
     }
 
-    public func fetchWrappedUmk(username: String, fetchTokenHex: String, passkey: RecoveryPasskeyAssertion?) async throws -> RecoveryFetchResponse {
-        // Task #74 — the gate. POST the passphrase-derived fetchToken;
-        // `.com` only releases the ciphertext when SHA-256(fetchToken)
-        // matches the stored hash. Maps the Worker's status codes to the
-        // same human errors recovery.js surfaces (wrong passphrase / rate
-        // limit / legacy pre-gate row).
+    public func fetchWrappedUmk(username: String, passkey: RecoveryPasskeyAssertion, totpCode: String?) async throws -> RecoveryFetchResponse {
+        // The passkey's assertion (and the admin's code when asked) is the whole gate: `.com` holds
+        // nothing derived from the passphrase. `.com`'s refusal codes become the shared sentences.
         let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
         var req = URLRequest(url: baseUrl.appendingPathComponent("/api/recovery/by-username/\(encoded)/fetch"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         let issuedAt = Int64(Date().timeIntervalSince1970 * 1000)
-        req.httpBody = try JSONEncoder().encode(RecoveryGatedFetchBody(fetchToken: fetchTokenHex, issuedAt: issuedAt, passkey: passkey))
+        let code = (totpCode ?? "").filter { !$0.isWhitespace }
+        req.httpBody = try JSONEncoder().encode(RecoveryGatedFetchBody(issuedAt: issuedAt, passkey: passkey, totpCode: code.isEmpty ? nil : code))
         let (data, resp) = try await send(req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(status), let message = RecoveryPasskeyCopy.message(forBody: data) {
@@ -4301,12 +4331,10 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
         switch status {
         case 200..<300:
             return try JSONDecoder().decode(RecoveryFetchResponse.self, from: data)
-        case 403:
-            throw ScreensClientError.http(status: 403, message: String(localized: "wrong passphrase"))
         case 404:
             throw ScreensClientError.http(status: 404, message: String(localized: "no cloud recovery for that username"))
         case 409:
-            throw ScreensClientError.http(status: 409, message: String(localized: "this record predates the passphrase gate — re-enrol cloud recovery first"))
+            throw ScreensClientError.http(status: 409, message: RecoveryPasskeyCopy.setUpAgain)
         case 429:
             if RateLimitedRefusal.from(status: status, body: data) != nil {
                 throw ScreensClientError.http(status: 429, message: String(data: data, encoding: .utf8) ?? "")
@@ -4557,14 +4585,46 @@ public final class LiveFlagshipServerClient: FlagshipServerClient, @unchecked Se
             let adminRootDigestHex: String?
             let acmeKeyDigestHex: String?
             let passkeyRequired: Bool?
+            let passkeyMissing: Bool?
+            let totpRequired: Bool?
         }
         let b = try JSONDecoder().decode(Body.self, from: data)
         return RecoveryRecordState(
             credentialId: b.credentialId, wrappedUmkHash: b.wrappedUmkHash, legacy: b.legacy ?? (b.digestHex == nil),
             generation: b.generation, digestHex: b.digestHex,
             adminRootDigestHex: b.adminRootDigestHex, acmeKeyDigestHex: b.acmeKeyDigestHex,
-            passkeyRequired: b.passkeyRequired
+            passkeyRequired: b.passkeyRequired,
+            passkeyMissing: b.passkeyMissing,
+            totpRequired: b.totpRequired
         )
+    }
+
+    public func recoveryTotpBegin(username: String) async throws -> RecoveryTotpBeginResponse {
+        let encoded = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        return try await postRecoveryTotp("/api/users/\(encoded)/recovery-totp/begin", body: Data("{}".utf8))
+    }
+
+    public func setRecoveryTotp(username: String, body: RecoveryTotpChangeRequest) async throws -> RecoveryTotpChangeResponse {
+        let encoded = username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        defer { RecoveryStatusCache.shared.invalidate(username: username) }
+        return try await postRecoveryTotp("/api/users/\(encoded)/recovery-totp", body: try JSONEncoder().encode(body))
+    }
+
+    /// The code-check routes: `.com`'s refusal codes become the shared sentences; a rate limit keeps its body.
+    private func postRecoveryTotp<Resp: Decodable>(_ path: String, body: Data) async throws -> Resp {
+        var req = URLRequest(url: baseUrl.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        req.httpBody = body
+        let (data, resp) = try await send(req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if RateLimitedRefusal.from(status: status, body: data) == nil, let message = RecoveryTotpCopy.message(forBody: data) {
+                throw ScreensClientError.http(status: status, message: message)
+            }
+            throw ScreensClientError.http(status: status, message: String(data: data, encoding: .utf8) ?? "")
+        }
+        return try JSONDecoder().decode(Resp.self, from: data)
     }
 
     public func pinnedAdminRoot(username: String) async throws -> String? {

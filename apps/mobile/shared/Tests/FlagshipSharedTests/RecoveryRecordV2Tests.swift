@@ -50,8 +50,6 @@ final class RecoveryRecordV2Tests: XCTestCase {
         r = v.record; r.wrappedUmkDigestHex = String(repeating: "5", count: 64); changed["wrappedUmkDigestHex"] = r
         r = v.record; r.adminRoot = .replace(digestHex: String(repeating: "6", count: 64)); changed["adminRoot"] = r
         r = v.record; r.acmeKey = .replace(digestHex: String(repeating: "7", count: 64)); changed["acmeKey"] = r
-        r = v.record; r.fetchTokenHashHex = String(repeating: "8", count: 64); changed["fetchTokenHashHex"] = r
-        r = v.record; r.prfSaltHashHex = String(repeating: "9", count: 64); changed["prfSaltHashHex"] = r
         r = v.record; r.generation = 2; changed["generation"] = r
         r = v.record; r.nonceHex = String(repeating: "10", count: 16); changed["nonceHex"] = r
         r = v.record; r.priorDigestHex = "legacy"; changed["priorDigestHex"] = r
@@ -59,7 +57,20 @@ final class RecoveryRecordV2Tests: XCTestCase {
         for m in v.mutationsThatBreakTheSignature where changed[m.field] != nil {
             XCTAssertFalse(changed[m.field]!.verify(signatureHex: v.signatureHex, publicKey: pub), m.field)
         }
-        XCTAssertGreaterThanOrEqual(changed.count, 12)
+        XCTAssertGreaterThanOrEqual(changed.count, 10)
+    }
+
+    /// v3 (0.5): the record names nothing derived from the recovery passphrase, and the tag says so.
+    func testV3RecordCarriesNothingDerivedFromThePassphrase() throws {
+        let v = try JSONDecoder().decode(Vectors.self, from: vectorData())
+        XCTAssertEqual(RecoveryRecordV2.canonicalTag, "flagship/recovery-record/v3")
+        XCTAssertTrue(v.canonical.hasPrefix("flagship/recovery-record/v3|"))
+        XCTAssertEqual(v.canonical.split(separator: "|", omittingEmptySubsequences: false).count, 16)
+        let json = String(decoding: try JSONEncoder().encode(v.record), as: UTF8.self)
+        XCTAssertFalse(json.contains("fetchTokenHashHex"))
+        XCTAssertFalse(json.contains("prfSaltHashHex"))
+        // The vector's mutation list no longer names them either.
+        XCTAssertFalse(v.mutationsThatBreakTheSignature.contains { $0.field == "fetchTokenHashHex" || $0.field == "prfSaltHashHex" })
     }
 
     func testUnknownVersionsAndMalformedFieldsCannotBeSigned() throws {
@@ -82,21 +93,21 @@ final class RecoveryRecordV2Tests: XCTestCase {
         let first = try RecoveryRecordChain.next(
             username: "Alice", irkPubHex: h64, adminRootPubHex: nil, current: nil, credentialIdHex: "c0ffee00c0ffee00",
             wrappedUmk: umk, wrappedAdminRoot: nil, wrappedAcmeAccountKey: nil,
-            fetchTokenHashHex: h64, prfSaltHashHex: h64, issuedAt: 1)
+            issuedAt: 1)
         XCTAssertEqual(first.generation, 1); XCTAssertEqual(first.priorDigestHex, "genesis")
         XCTAssertEqual(first.adminRoot, .none); XCTAssertEqual(first.acmeKey, .none)
         let state = RecoveryRecordState(credentialId: "c0ffee00c0ffee00", wrappedUmkHash: h64, legacy: false, generation: 1, digestHex: try first.digestHex(), adminRootDigestHex: h64)
         let second = try RecoveryRecordChain.next(
             username: "Alice", irkPubHex: h64, adminRootPubHex: nil, current: state, credentialIdHex: "c0ffee00c0ffee00",
             wrappedUmk: umk, wrappedAdminRoot: nil, wrappedAcmeAccountKey: nil,
-            fetchTokenHashHex: h64, prfSaltHashHex: h64, issuedAt: 2)
+            issuedAt: 2)
         XCTAssertEqual(second.generation, 2); XCTAssertEqual(second.priorDigestHex, try first.digestHex())
         XCTAssertEqual(second.adminRoot, .keep(digestHex: h64))
         let legacy = RecoveryRecordState(credentialId: "c0ffee00c0ffee00", wrappedUmkHash: h64, legacy: true)
         let upgrade = try RecoveryRecordChain.next(
             username: "Alice", irkPubHex: h64, adminRootPubHex: nil, current: legacy, credentialIdHex: "c0ffee00c0ffee00",
             wrappedUmk: umk, wrappedAdminRoot: Data([9]).base64EncodedString(), wrappedAcmeAccountKey: nil,
-            fetchTokenHashHex: h64, prfSaltHashHex: h64, issuedAt: 3)
+            issuedAt: 3)
         XCTAssertEqual(upgrade.generation, 1); XCTAssertEqual(upgrade.priorDigestHex, "legacy")
         if case .replace = upgrade.adminRoot {} else { XCTFail("expected replace") }
     }
@@ -108,7 +119,7 @@ final class RecoveryRecordV2Tests: XCTestCase {
         let claim = try RecoveryRecordChain.next(
             username: "a", irkPubHex: h64, adminRootPubHex: nil, current: nil, credentialIdHex: "c0ffee00c0ffee00",
             wrappedUmk: umk, wrappedAdminRoot: admin, wrappedAcmeAccountKey: nil,
-            fetchTokenHashHex: h64, prfSaltHashHex: h64, issuedAt: 1)
+            issuedAt: 1)
         XCTAssertNil(claim.ciphertextMismatch(wrappedUmk: umk, wrappedAdminRoot: admin, wrappedAcmeAccountKey: nil))
         XCTAssertEqual(claim.ciphertextMismatch(wrappedUmk: Data([9]).base64EncodedString(), wrappedAdminRoot: admin, wrappedAcmeAccountKey: nil), "wrappedUmk")
         XCTAssertEqual(claim.ciphertextMismatch(wrappedUmk: umk, wrappedAdminRoot: Data([9]).base64EncodedString(), wrappedAcmeAccountKey: nil), "wrappedAdminRoot")

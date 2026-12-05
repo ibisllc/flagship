@@ -179,7 +179,7 @@ final class RecoveredDeviceTests: XCTestCase {
 
         // Account security's "Restore admin key from cloud recovery" retries and clears the notice.
         let card = AdminKeyBackupViewModel(username: { [user] in user }, holdsAdminKey: { false }, state: state,
-                                           restore: { _, _ in }, backUp: { _, _ in XCTFail("not a backup") })
+                                           restore: { _, _, _ in }, backUp: { _, _, _ in XCTFail("not a backup") })
         XCTAssertEqual(card.notice, .restore)
         await card.run(passphrase: "correcthorse")
         XCTAssertEqual(card.phase, .done)
@@ -210,8 +210,8 @@ final class RecoveredDeviceTests: XCTestCase {
         state.setBackupMissing(user, true)
         let attempts = Counter()
         let card = AdminKeyBackupViewModel(username: { [user] in user }, holdsAdminKey: { true }, state: state,
-                                           restore: { _, _ in XCTFail("not a restore") },
-                                           backUp: { _, _ in attempts.bump(); if attempts.value == 1 { throw Refused() } })
+                                           restore: { _, _, _ in XCTFail("not a restore") },
+                                           backUp: { _, _, _ in attempts.bump(); if attempts.value == 1 { throw Refused() } })
         XCTAssertEqual(card.notice, .backUp)
         await card.run(passphrase: "correcthorse")
         if case .failed = card.phase {} else { XCTFail("a failed backup is shown: \(card.phase)") }

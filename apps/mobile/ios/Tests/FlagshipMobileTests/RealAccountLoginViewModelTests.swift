@@ -127,8 +127,8 @@ final class RealAccountLoginViewModelTests: XCTestCase {
 
         let server = makeServer()
         // Enrol the gated recovery row exactly as the real setup flow does
-        // (ships fetchTokenHash + prfSaltHash + a wrapped UMK keyed by the
-        // passphrase-derived PRF salt).
+        // (the passkey's attestation + a wrapped UMK keyed by the passkey's PRF
+        // over the passphrase-derived salt; nothing derived from the passphrase).
         let enrol = RecoveryViewModel(
             client: server, webAuthn: MockWebAuthnProvider(), username: { "harry" }
         )
@@ -633,5 +633,75 @@ final class RealAccountLoginViewModelTests: XCTestCase {
         }
         XCTAssertEqual(spy.callCount, 0)
         XCTAssertNil(server.lastRePairInitiate)
+    }
+
+    // MARK: - 0.5: the passkey gate, the admin's code check, a wrong passphrase
+
+    private func enrolHarry(_ server: MockFlagshipServerClient) async throws {
+        Keystore.wipe()
+        try await Keystore.generateUMK(reason: "test")
+        let umk = try await Keystore.currentUMK(reason: "test")
+        let enrol = RecoveryViewModel(client: server, webAuthn: MockWebAuthnProvider(), username: { "harry" })
+        await enrol.setup(umkSeed: umk, passphrase: "correct horse battery staple")
+        guard case .registered = enrol.phase else { throw XCTSkip("enrol failed: \(enrol.phase)") }
+        Keystore.wipe()
+    }
+
+    /// The code check is on: the first try stops before any passkey sheet and shows the code field; with
+    /// the code typed, the takeover finalizes and the code went beside the assertion.
+    func test_singleRecovery_codeCheckOn_asksForTheCodeThenFinalizes() async throws {
+        defer { Keystore.wipe() }
+        let server = makeServer()
+        try await enrolHarry(server)
+        server.recoveryTotpSecretByUser["harry"] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        RecoveryStatusCache.shared.invalidate(username: "harry")
+        let spy = InstallSpy()
+        let vm = makeVM(resolution: resolution(username: "harry", kind: .single, recoveryPresent: true, grace: .threeDay),
+                        server: server, installSpy: spy)
+        vm.passphraseInput = "correct horse battery staple"
+        XCTAssertTrue(vm.recoveryCodeReady, "No code is asked for before .com says so.")
+
+        await vm.startTakeover()
+        XCTAssertEqual(vm.phase, .failed(RecoveryPasskeyCopy.codeNeeded))
+        XCTAssertTrue(vm.needsRecoveryCode)
+        XCTAssertFalse(vm.recoveryCodeReady, "Restore waits for six digits.")
+        XCTAssertTrue(server.recoveryFetchPasskeys.isEmpty, "No passkey sheet, nothing fetched.")
+        XCTAssertEqual(spy.callCount, 0)
+
+        vm.recoveryCodeInput = "123456"
+        XCTAssertTrue(vm.recoveryCodeReady)
+        await vm.startTakeover()
+        guard case .finalized = vm.phase else { return XCTFail("expected .finalized, got \(vm.phase)") }
+        XCTAssertEqual(server.recoveryFetchTotpCodes.last, "123456")
+        XCTAssertEqual(spy.callCount, 1)
+    }
+
+    /// A wrong passphrase reaches `.com` (it can't tell) and fails the unwrap on the device, in the existing words.
+    func test_singleRecovery_wrongPassphrase_saysThePassphraseDidNotMatch() async throws {
+        defer { Keystore.wipe() }
+        let server = makeServer()
+        try await enrolHarry(server)
+        let spy = InstallSpy()
+        let vm = makeVM(resolution: resolution(username: "harry", kind: .single, recoveryPresent: true, grace: .threeDay),
+                        server: server, installSpy: spy)
+        vm.passphraseInput = "not the passphrase at all"
+        await vm.startTakeover()
+        XCTAssertEqual(vm.phase, .failed("That passphrase didn't match. Check it and try again."))
+        XCTAssertEqual(spy.callCount, 0)
+    }
+
+    /// A record from before the passkey check: the recovering device can only say so.
+    func test_singleRecovery_recordFromBeforeThePasskeyCheck_saysSetUpAgain() async throws {
+        let server = makeServer()
+        server.seedRecoveryRecord(username: "harry", credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: false)
+        RecoveryStatusCache.shared.invalidate(username: "harry")
+        let spy = InstallSpy()
+        let vm = makeVM(resolution: resolution(username: "harry", kind: .single, recoveryPresent: true, grace: .threeDay),
+                        server: server, installSpy: spy)
+        vm.passphraseInput = "correct horse battery staple"
+        await vm.startTakeover()
+        XCTAssertEqual(vm.phase, .failed(RecoveryPasskeyCopy.setUpAgain))
+        XCTAssertFalse(vm.needsRecoveryCode)
+        XCTAssertTrue(server.recoveryFetchPasskeys.isEmpty)
     }
 }

@@ -264,7 +264,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { true },
-            reEscrow: { _ in XCTFail("re-escrow is user-driven (passphrase), never automatic") }
+            reEscrow: { _, _ in XCTFail("re-escrow is user-driven (passphrase), never automatic") }
         )
         await vm.rotate()
         guard case .rotatedNeedsRecoveryUpdate = vm.phase else {
@@ -286,7 +286,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { false },
-            reEscrow: { _ in reEscrowCalled.set(true) }
+            reEscrow: { _, _ in reEscrowCalled.set(true) }
         )
         await vm.rotate()
         guard case .rotated = vm.phase else {
@@ -305,7 +305,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { throw ScreensClientError.http(status: 503, message: "flaky") },
-            reEscrow: { _ in XCTFail("must not re-escrow when the check failed") }
+            reEscrow: { _, _ in XCTFail("must not re-escrow when the check failed") }
         )
         await vm.rotate()
         guard case .rotated = vm.phase else {
@@ -325,7 +325,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { true },
-            reEscrow: { p in passed.set(p) }
+            reEscrow: { p, _ in passed.set(p) }
         )
         await vm.rotate()
         guard case .rotatedNeedsRecoveryUpdate(let newPubHex) = vm.phase else {
@@ -351,7 +351,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { true },
-            reEscrow: { _ in
+            reEscrow: { _, _ in
                 attempts.set(attempts.get() + 1)
                 throw AdminRootReEscrow.ReEscrowError.wrongPassphrase
             }
@@ -390,7 +390,7 @@ final class AdminRootPhase3Tests: XCTestCase {
             loadOldAdminRoot: { _ in Curve25519.Signing.PrivateKey() },
             sealNewAdminRoot: { _ in },
             recoveryEnrolled: { true },
-            reEscrow: { _ in
+            reEscrow: { _, _ in
                 attempts.set(attempts.get() + 1)
                 if attempts.get() == 1 { throw AdminRootReEscrow.ReEscrowError.wrongPassphrase }
             }
@@ -431,9 +431,7 @@ final class AdminRootPhase3Tests: XCTestCase {
         }
 
         let secrets = try RecoveryDerivation.derivePassphraseSecrets("correcthorse", user)
-        let before = try await server.fetchChecked(
-            username: user, fetchTokenHex: HexUtil.encode(secrets.fetchToken)
-        )
+        let before = try await server.fetchChecked(username: user)
         let oldWrappedAdmin = try XCTUnwrap(before.wrappedAdminRoot)
 
         // Rotate the LOCAL root (what RotateAdminRootViewModel's seal step does).
@@ -443,9 +441,7 @@ final class AdminRootPhase3Tests: XCTestCase {
         try await AdminRootReEscrow(client: server, webAuthn: webAuthn)
             .run(username: user, passphrase: "correcthorse")
 
-        let after = try await server.fetchChecked(
-            username: user, fetchTokenHex: HexUtil.encode(secrets.fetchToken)
-        )
+        let after = try await server.fetchChecked(username: user)
         XCTAssertEqual(after.credentialId, credentialId, "SAME credential ⇒ replaced in place")
         XCTAssertEqual(after.wrappedUmk, before.wrappedUmk, "wrappedUmk passes through unchanged")
         XCTAssertEqual(after.wrappedAcmeAccountKey, before.wrappedAcmeAccountKey,
@@ -466,9 +462,10 @@ final class AdminRootPhase3Tests: XCTestCase {
         )
     }
 
-    /// The three abort paths — wrong passphrase (403), prfSaltHash tamper, and
-    /// a wrap-key sanity failure — must all throw WITHOUT posting (the stored
-    /// wrappedAdminRoot stays byte-identical).
+    /// The abort paths — a wrong passphrase (its PRF salt can't open the stored wrappedUmk; `.com` holds
+    /// nothing that could tell), a PRF that can't unwrap, and a missing authenticator code while the
+    /// admin's code check is on — must all throw WITHOUT posting (the stored wrappedAdminRoot stays
+    /// byte-identical).
     @MainActor
     func test_reEscrow_abortPaths_neverPost() async throws {
         let user = "reescrow"
@@ -484,12 +481,9 @@ final class AdminRootPhase3Tests: XCTestCase {
         guard case .registered = recovery.phase else {
             return XCTFail("recovery setup failed: \(recovery.phase)")
         }
-        let secrets = try RecoveryDerivation.derivePassphraseSecrets("correcthorse", user)
-        let baseline = try await server.fetchChecked(
-            username: user, fetchTokenHex: HexUtil.encode(secrets.fetchToken)
-        ).wrappedAdminRoot
+        let baseline = try await server.fetchChecked(username: user).wrappedAdminRoot
 
-        // (a) Wrong passphrase ⇒ the gated fetch 403s.
+        // (a) Wrong passphrase ⇒ the passkey's PRF over its salt can't open the stored wrappedUmk.
         do {
             try await AdminRootReEscrow(client: server, webAuthn: webAuthn)
                 .run(username: user, passphrase: "not-the-passphrase")
@@ -498,31 +492,47 @@ final class AdminRootPhase3Tests: XCTestCase {
             XCTAssertEqual(e, .wrongPassphrase)
         }
 
-        // (b) A tampered prfSaltHash from `.com` ⇒ refuse before PRF/upload.
-        server.tamperedPrfSaltHashOnFetch = String(repeating: "0", count: 64)
-        do {
-            try await AdminRootReEscrow(client: server, webAuthn: webAuthn)
-                .run(username: user, passphrase: "correcthorse")
-            XCTFail("expected prfSaltMismatch")
-        } catch let e as AdminRootReEscrow.ReEscrowError {
-            XCTAssertEqual(e, .prfSaltMismatch)
-        }
-        server.tamperedPrfSaltHashOnFetch = nil
-
-        // (c) A PRF secret that can't unwrap the stored wrappedUmk ⇒ the
-        // sanity gate refuses BEFORE overwriting a working escrow.
+        // (b) A PRF secret that can't unwrap the stored wrappedUmk ⇒ the same gate refuses BEFORE
+        // overwriting a working escrow.
         do {
             try await AdminRootReEscrow(client: server, webAuthn: GarbagePrfProvider())
                 .run(username: user, passphrase: "correcthorse")
-            XCTFail("expected wrapKeySanityFailed")
+            XCTFail("expected wrongPassphrase")
         } catch let e as AdminRootReEscrow.ReEscrowError {
-            XCTAssertEqual(e, .wrapKeySanityFailed)
+            XCTAssertEqual(e, .wrongPassphrase)
         }
 
-        let final = try await server.fetchChecked(
-            username: user, fetchTokenHex: HexUtil.encode(secrets.fetchToken)
-        ).wrappedAdminRoot
+        // (c) The admin's code check is on and no code was typed ⇒ stopped before any passkey sheet.
+        server.recoveryTotpSecretByUser[user] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        RecoveryStatusCache.shared.invalidate(username: user)
+        do {
+            try await AdminRootReEscrow(client: server, webAuthn: webAuthn)
+                .run(username: user, passphrase: "correcthorse")
+            XCTFail("expected codeNeeded")
+        } catch let e as RecoveryGatedFetch.Failure {
+            XCTAssertEqual(e, .codeNeeded)
+        }
+
+        let final = try await server.fetchChecked(username: user, totpCode: "123456").wrappedAdminRoot
         XCTAssertEqual(final, baseline, "no abort path may mutate the stored record")
+    }
+
+    /// With the code check on, the re-escrow runs once the code is given, and sends it.
+    @MainActor
+    func test_reEscrow_withTheCodeCheckOn_sendsTheCode() async throws {
+        let user = "reescrow"
+        Keystore.setActiveProfile(user)
+        _ = try await Keystore.openAccountRoots(reason: "test")
+        let umk = try await Keystore.currentUMK(reason: "test")
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        let webAuthn = MockWebAuthnProvider()
+        await RecoveryViewModel(client: server, webAuthn: webAuthn, username: { user }).setup(umkSeed: umk, passphrase: "correcthorse")
+        server.recoveryTotpSecretByUser[user] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        RecoveryStatusCache.shared.invalidate(username: user)
+        try await AdminRootReEscrow(client: server, webAuthn: webAuthn)
+            .run(username: user, passphrase: "correcthorse", totpCode: "123456")
+        XCTAssertEqual(server.recoveryFetchTotpCodes.last, "123456")
     }
 
     // MARK: - Recovery restore round-trip (real Keystore, PRF escrow)

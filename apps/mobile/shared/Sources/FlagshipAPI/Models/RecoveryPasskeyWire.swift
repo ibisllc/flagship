@@ -36,29 +36,52 @@ public struct RecoveryPasskeyAssertion: Codable, Equatable, Sendable {
     }
 }
 
-/// `POST /api/recovery/by-username/<u>/fetch` body: the passphrase gate, plus the passkey when the
-/// record holds its key.
+/// `POST /api/recovery/by-username/<u>/fetch` body: the recovery passkey's assertion over `.com`'s
+/// challenge, and the authenticator code when the admin turned the code check on. Nothing derived from
+/// the recovery passphrase is ever sent: it only selects the PRF salt on this device.
 public struct RecoveryGatedFetchBody: Encodable, Equatable, Sendable {
-    public let fetchToken: String
     public let issuedAt: Int64
-    public let passkey: RecoveryPasskeyAssertion?
-    public init(fetchToken: String, issuedAt: Int64, passkey: RecoveryPasskeyAssertion?) {
-        self.fetchToken = fetchToken
+    public let passkey: RecoveryPasskeyAssertion
+    public let totpCode: String?
+    public init(issuedAt: Int64, passkey: RecoveryPasskeyAssertion, totpCode: String? = nil) {
         self.issuedAt = issuedAt
         self.passkey = passkey
+        self.totpCode = totpCode
     }
 }
 
-/// The sentences for `.com`'s passkey refusals (`code` in the error body), the same on every client.
+/// The sentences for `.com`'s cloud-recovery refusals (`code` in the error body), the same on every client.
 public enum RecoveryPasskeyCopy {
+    /// Every refusal code with a sentence below.
+    public static let codes = [
+        "passkey-required", "passkey-challenge", "passkey-invalid", "passkey-unavailable",
+        "recovery-set-up-again", "recovery-totp-required", "recovery-totp-invalid", "recovery-totp-unavailable",
+    ]
+
     public static func message(forCode code: String) -> String? {
         switch code {
         case "passkey-required": return String(localized: "This recovery needs your passkey. Try again and choose your Flagship passkey.")
         case "passkey-challenge": return String(localized: "The passkey check expired. Try again.")
         case "passkey-invalid": return String(localized: "That passkey isn't the one your account recovery uses.")
         case "passkey-unavailable": return String(localized: "Passkey recovery isn't available right now. Try again later.")
+        case "recovery-set-up-again": return setUpAgain
+        case "recovery-totp-required": return codeNeeded
+        case "recovery-totp-invalid": return String(localized: "That code isn't right. Check the time on your phone and try again.")
+        case "recovery-totp-unavailable": return String(localized: "The code check isn't available right now. Try again later.")
         default: return nil
         }
+    }
+
+    /// A record set up before the passkey check (`passkeyMissing`, or the fetch's 409).
+    public static let setUpAgain = String(localized: "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.")
+    /// The admin's code check is on and no code was given.
+    public static let codeNeeded = String(localized: "Enter the 6-digit code from your authenticator app.")
+    /// A wrong recovery passphrase: the passkey's PRF over the wrong salt fails the AES-GCM unwrap on the device.
+    public static let wrongPassphrase = String(localized: "That passphrase didn't match. Check it and try again.")
+
+    /// True when `message` is one of the sentences above (a `.com` refusal already in the owner's words).
+    public static func isRefusalSentence(_ message: String) -> Bool {
+        codes.compactMap(message(forCode:)).contains(message)
     }
 
     /// The `code` of a `.com` error body, if it is one of the passkey refusals.

@@ -158,15 +158,59 @@ final class RateLimitedLiveClientTests: XCTestCase {
         await assertRateLimited { _ = try await c.listWatchDelegates(username: "alice") }
     }
 
+    private static let passkey = RecoveryPasskeyAssertion(challenge: "Y2g", assertion: .init(
+        credentialId: "aWQ", authenticatorData: "YWQ", clientDataJSON: "Y2Q", signature: "c2ln"))
+
+    func testRecoveryFetchMapsTheRecoveryRefusalCodesToSentences() async {
+        let cases: [(Int, String, String)] = [
+            (409, "recovery-set-up-again", RecoveryPasskeyCopy.setUpAgain),
+            (403, "recovery-totp-required", RecoveryPasskeyCopy.codeNeeded),
+            (403, "recovery-totp-invalid", RecoveryPasskeyCopy.message(forCode: "recovery-totp-invalid")!),
+            (503, "recovery-totp-unavailable", RecoveryPasskeyCopy.message(forCode: "recovery-totp-unavailable")!),
+            (403, "passkey-invalid", RecoveryPasskeyCopy.message(forCode: "passkey-invalid")!),
+        ]
+        for (status, code, sentence) in cases {
+            let c = client(status: status, body: #"{"error":"x","code":"\#(code)"}"#)
+            do {
+                _ = try await c.fetchWrappedUmk(username: "alice", passkey: Self.passkey, totpCode: "123456")
+                XCTFail("expected a throw for \(code)")
+            } catch ScreensClientError.http(let got, let message) {
+                XCTAssertEqual(got, status, code)
+                XCTAssertEqual(message, sentence, code)
+            } catch {
+                XCTFail("unexpected \(error)")
+            }
+        }
+    }
+
+    func testRecoveryCodeCheckRoutesPassRefusalsAndRateLimitsThrough() async throws {
+        let change = RecoveryTotpChange.make(username: "alice", enabled: false, secretBase32: nil, issuedAt: 1)
+        let body = RecoveryTotpChangeRequest(change: change, signature: String(repeating: "0", count: 128))
+        let refused = client(status: 403, body: #"{"error":"x","code":"recovery-totp-admin-only"}"#)
+        do {
+            _ = try await refused.setRecoveryTotp(username: "alice", body: body)
+            XCTFail("expected a throw")
+        } catch ScreensClientError.http(let status, let message) {
+            XCTAssertEqual(status, 403)
+            XCTAssertEqual(message, RecoveryTotpCopy.adminOnly)
+        }
+        let limited = client(status: 429, body: rateLimited)
+        await assertRateLimited { _ = try await limited.recoveryTotpBegin(username: "alice") }
+        await assertRateLimited { _ = try await limited.setRecoveryTotp(username: "alice", body: body) }
+        let ok = client(status: 200, body: #"{"ok":true,"totpRequired":false}"#)
+        let r = try await ok.setRecoveryTotp(username: "alice", body: body)
+        XCTAssertEqual(r, RecoveryTotpChangeResponse(ok: true, totpRequired: false))
+    }
+
     func testRecoveryFetchPassesTheRefusalThrough() async {
         let c = client(status: 429, body: rateLimited)
-        await assertRateLimited { _ = try await c.fetchWrappedUmk(username: "alice", fetchTokenHex: "00") }
+        await assertRateLimited { _ = try await c.fetchWrappedUmk(username: "alice", passkey: Self.passkey) }
     }
 
     func testRecoveryFetchKeepsItsOwnWordsForOtherTooManyRequests() async {
         let c = client(status: 429, body: "")
         do {
-            _ = try await c.fetchWrappedUmk(username: "alice", fetchTokenHex: "00")
+            _ = try await c.fetchWrappedUmk(username: "alice", passkey: Self.passkey)
             XCTFail("expected a throw")
         } catch ScreensClientError.http(let status, let message) {
             XCTAssertEqual(status, 429)

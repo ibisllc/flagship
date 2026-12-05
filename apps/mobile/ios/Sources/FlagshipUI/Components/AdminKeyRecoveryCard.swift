@@ -20,6 +20,8 @@ public final class AdminKeyRecoveryModel {
     public private(set) var card: Card = .none
     public var message: String?
     public var noEscrow = false
+    /// The account's cloud recovery asks for the admin's authenticator code (read with the escrow check).
+    public private(set) var asksForCode = false
     private let server: any FlagshipServerClient
     private let username: String
     private let isAdmin: () -> Bool
@@ -65,13 +67,16 @@ public final class AdminKeyRecoveryModel {
 
     /// Whether the cloud recovery names an admin-key escrow (asked before the passphrase).
     public func hasEscrow() async -> Bool {
-        ((try? await server.recoveryRecordState(username: username))??.adminRootDigestHex) != nil
+        let state = (try? await server.recoveryRecordState(username: username)) ?? nil
+        asksForCode = state?.asksForCode == true
+        return state?.adminRootDigestHex != nil
     }
 
-    /// The passphrase and the recovery passkey, then the request.
-    public func ask(passphrase: String) async {
+    /// The passphrase and the recovery passkey (and the authenticator code when asked), then the request.
+    public func ask(passphrase: String, totpCode: String? = nil) async {
         let vm = RecoveryViewModel(client: server, webAuthn: RecoveryWebAuthn.provider(username: username))
-        guard await vm.recover(username: username, passphrase: passphrase) != nil else {
+        guard await vm.recover(username: username, passphrase: passphrase, totpCode: totpCode) != nil else {
+            if vm.needsRecoveryCode { asksForCode = true }
             if case .failed(let m) = vm.phase { message = m }
             return
         }
@@ -122,6 +127,7 @@ struct AdminKeyRecoveryCard: View {
     @Environment(\.colorScheme) private var scheme
     @State private var askPassphrase = false
     @State private var passphrase = ""
+    @State private var code = ""
     @State private var chooseLost = false
     @State private var confirmReject: AdminKeyRecovery.Status?
 
@@ -161,12 +167,20 @@ struct AdminKeyRecoveryCard: View {
         .task { await model.load() }
         .alert(AdminKeyRecoveryModel.startLabel, isPresented: $askPassphrase) {
             SecureField("Recovery passphrase", text: $passphrase)
+            if model.asksForCode {
+                TextField(String(localized: "Code from your authenticator app"), text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .accessibilityIdentifier("akrec-code")
+            }
             Button(AdminKeyRecoveryModel.startLabel) {
                 let pp = passphrase
+                let entered = model.asksForCode ? code : nil
                 passphrase = ""
-                Task { await model.ask(passphrase: pp) }
+                code = ""
+                Task { await model.ask(passphrase: pp, totpCode: entered) }
             }
-            Button("Cancel", role: .cancel) { passphrase = "" }
+            Button("Cancel", role: .cancel) { passphrase = ""; code = "" }
         }
         .alert(AdminKeyRecoveryModel.noEscrowTitle, isPresented: $model.noEscrow) {
             Button("OK", role: .cancel) {}

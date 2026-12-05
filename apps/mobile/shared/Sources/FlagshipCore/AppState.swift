@@ -81,8 +81,8 @@ public final class AppState {
     /// because it's cheap to refresh on launch from .com, and we want
     /// the source of truth to be the server.
     public var hasCloudRecovery: Bool
-    /// SEC-REPAIR-001: the account's recovery record is from before `.com` checked the passkey
-    /// (`passkeyRequired: false`). Settings keeps a quiet "Update account recovery" row while true.
+    /// The account's recovery record is from before `.com` checked the passkey (`passkeyMissing`) and
+    /// can never be downloaded. Settings keeps a quiet "Set up cloud recovery again" row while true.
     public var recoveryNeedsPasskeyUpdate: Bool = false
     /// True while `.com` refuses this device's reads of the account's
     /// servers and no read token can be minted without a prompt

@@ -7,11 +7,13 @@ import CryptoKit
 
 /// End-to-end coverage of the native WebAuthn-PRF cloud-recovery flow
 /// (Tasks #2 + #4) against the Mock server + Mock authenticator:
-///   - enroll ships fetchTokenHash + prfSaltHash + a HEX credentialId,
-///   - the gated fetch round-trips the wrapped UMK back,
-///   - recover re-derives, verifies prfSaltHash, PRF-unwraps the ORIGINAL
-///     UMK, and restores the #28 escrowed ACME account key,
-///   - a tampered prfSaltHash is refused.
+///   - enroll ships a HEX credentialId and the passkey, nothing derived from the passphrase,
+///   - the gated fetch round-trips the wrapped UMK back on the passkey alone,
+///   - recover re-derives, PRF-unwraps the ORIGINAL UMK, and restores the #28
+///     escrowed ACME account key,
+///   - a wrong passphrase fails the unwrap on the device ("That passphrase didn't match"),
+///   - the admin's code check asks for the code before any passkey sheet, and a record from
+///     before the passkey check is never fetched.
 @MainActor
 final class RecoveryViewModelTests: XCTestCase {
 
@@ -71,9 +73,9 @@ final class RecoveryViewModelTests: XCTestCase {
         )
     }
 
-    // MARK: - #4 enroll ships the gate hashes
+    // MARK: - Enroll: the passkey, and nothing derived from the passphrase
 
-    func test_enroll_shipsFetchTokenHashAndPrfSaltHash() async throws {
+    func test_enroll_signsAV3RecordWithThePasskeyAndTheFetchNeedsOnlyThePasskey() async throws {
         try await Keystore.generateUMK(reason: "test")
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
@@ -82,33 +84,34 @@ final class RecoveryViewModelTests: XCTestCase {
         await vm.setup(umkSeed: try await Keystore.currentUMK(reason: "t"), passphrase: passphrase)
         guard case .registered = vm.phase else { return XCTFail("expected .registered, got \(vm.phase)") }
 
-        // The Mock records the row by username; the gated fetch only works
-        // when the SHA-256 of the presented fetchToken matches. We present
-        // the SAME fetchToken the derivation yields and expect a 200.
-        let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
-        let fetched = try await server.fetchChecked(
-            username: username,
-            fetchTokenHex: HexUtil.encode(secrets.fetchToken)
-        )
-        XCTAssertEqual(fetched.prfSaltHash, RecoveryDerivation.sha256Hex(secrets.prfSalt))
+        XCTAssertTrue(server.recoveryRecordHoldsPasskey(username: username), "The write named the passkey.")
+        let state = try await server.recoveryRecordState(username: username)
+        XCTAssertEqual(state?.passkeyRequired, true)
+        XCTAssertNil(state?.passkeyMissing)
+        // The gated fetch is the passkey's assertion alone: nothing derived from the passphrase is sent.
+        let fetched = try await server.fetchChecked(username: username)
         XCTAssertFalse(fetched.wrappedUmk.isEmpty)
+        XCTAssertEqual(fetched.passkeyChecked, true)
+        let claim = try XCTUnwrap(fetched.signed?.claim)
+        XCTAssertTrue(String(decoding: try claim.canonicalBytes(), as: UTF8.self).hasPrefix("flagship/recovery-record/v3|"))
     }
 
-    func test_gatedFetch_wrongPassphrase_is403() async throws {
+    /// `.com` can't tell a wrong passphrase (it holds nothing derived from it): the passkey's PRF over the
+    /// salt the wrong passphrase selects fails the AES-GCM unwrap on the device, with the existing sentence.
+    func test_recover_wrongPassphrase_failsTheUnwrapOnTheDevice() async throws {
         try await Keystore.generateUMK(reason: "test")
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        let vm = makeVM(server, user: username)
-        await vm.setup(umkSeed: try await Keystore.currentUMK(reason: "t"), passphrase: passphrase)
+        await makeVM(server, user: username).setup(umkSeed: try await Keystore.currentUMK(reason: "t"), passphrase: passphrase)
 
-        // A fetchToken derived from the WRONG passphrase won't hash-match.
-        let wrong = try RecoveryDerivation.derivePassphraseSecrets("totally wrong passphrase", username)
-        do {
-            _ = try await server.fetchChecked(username: username, fetchTokenHex: HexUtil.encode(wrong.fetchToken))
-            XCTFail("expected a 403 for a mismatched fetchToken")
-        } catch let ScreensClientError.http(status, _) {
-            XCTAssertEqual(status, 403)
-        }
+        Keystore.wipe()
+        let vm = makeVM(server, user: nil)
+        let recovered = await vm.recover(username: username, passphrase: "totally wrong passphrase")
+        XCTAssertNil(recovered)
+        guard case .failed(let msg) = vm.phase else { return XCTFail("expected .failed, got \(vm.phase)") }
+        XCTAssertEqual(msg, RecoveryPasskeyCopy.wrongPassphrase)
+        XCTAssertEqual(server.recoveryFetchPasskeys.count, 1, "The fetch went out once, on the passkey alone.")
+        XCTAssertFalse(vm.needsRecoveryCode)
     }
 
     // MARK: - Full enroll → gated-fetch → unwrap round-trip (+ #28 ACME)
@@ -208,28 +211,69 @@ final class RecoveryViewModelTests: XCTestCase {
         XCTAssertTrue(vm.recoveredKeyMatchesRegistered(recoveredIrkPubHex: "aabbccdd"))
     }
 
-    // MARK: - Anti-coercion: prfSaltHash mismatch is refused
+    // MARK: - The admin's code check
 
-    func test_recover_prfSaltHashMismatch_refuses() async throws {
+    /// With the code check on, recovery stops for the code BEFORE the passphrase work and any passkey
+    /// sheet, then runs with it and sends it beside the assertion.
+    func test_recover_codeCheckOn_asksForTheCodeFirstThenSendsIt() async throws {
         try await Keystore.generateUMK(reason: "device-A")
-        let umk = try await Keystore.currentUMK(reason: "device-A")
-
+        let originalBytes = try await Keystore.currentUMK(reason: "device-A").withUnsafeBytes { Data($0) }
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        await makeVM(server, user: username).setup(umkSeed: umk, passphrase: passphrase)
-
-        // Model a tampered/malicious .com that returns a different
-        // prfSaltHash than the one the local passphrase re-derives.
-        server.tamperedPrfSaltHashOnFetch = String(repeating: "0", count: 64)
+        await makeVM(server, user: username).setup(umkSeed: try await Keystore.currentUMK(reason: "t"), passphrase: passphrase)
+        server.recoveryTotpSecretByUser[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        RecoveryStatusCache.shared.invalidate(username: username)
 
         Keystore.wipe()
-        let vm = makeVM(server, user: nil)
-        let recovered = await vm.recover(username: username, passphrase: passphrase)
+        let webAuthn = MockWebAuthnProvider()
+        let vm = RecoveryViewModel(client: server, webAuthn: webAuthn)
+        let first = await vm.recover(username: username, passphrase: passphrase)
+        XCTAssertNil(first)
+        guard case .failed(let msg) = vm.phase else { return XCTFail("expected .failed, got \(vm.phase)") }
+        XCTAssertEqual(msg, RecoveryPasskeyCopy.codeNeeded)
+        XCTAssertTrue(vm.needsRecoveryCode)
+        XCTAssertTrue(webAuthn.signedChallenges.isEmpty, "No passkey sheet before the code.")
+        XCTAssertTrue(server.recoveryFetchPasskeys.isEmpty, "Nothing was fetched.")
 
-        XCTAssertNil(recovered, "must refuse when prfSaltHash doesn't match the local derivation")
-        guard case .failed(let msg) = vm.phase else {
-            return XCTFail("expected .failed, got \(vm.phase)")
-        }
-        XCTAssertTrue(msg.lowercased().contains("stale prfsalthash"), "got: \(msg)")
+        // A wrong code: `.com` refuses it with its sentence, and the field stays.
+        let second = await vm.recover(username: username, passphrase: passphrase, totpCode: "000000")
+        XCTAssertNil(second)
+        guard case .failed(let wrong) = vm.phase else { return XCTFail("expected .failed") }
+        XCTAssertEqual(wrong, RecoveryPasskeyCopy.message(forCode: "recovery-totp-invalid"))
+        XCTAssertTrue(vm.needsRecoveryCode)
+
+        let recovered = await vm.recover(username: username, passphrase: passphrase, totpCode: "123456")
+        XCTAssertEqual(try XCTUnwrap(recovered).withUnsafeBytes { Data($0) }, originalBytes)
+        XCTAssertEqual(server.recoveryFetchTotpCodes.last, "123456")
+        XCTAssertFalse(vm.needsRecoveryCode)
+    }
+
+    /// Without the check on, no code is sent even when one was typed.
+    func test_recover_codeCheckOff_sendsNoCode() async throws {
+        try await Keystore.generateUMK(reason: "device-A")
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        await makeVM(server, user: username).setup(umkSeed: try await Keystore.currentUMK(reason: "t"), passphrase: passphrase)
+        Keystore.wipe()
+        _ = await makeVM(server, user: nil).recover(username: username, passphrase: passphrase, totpCode: "123456")
+        XCTAssertEqual(server.recoveryFetchTotpCodes, [nil])
+    }
+
+    // MARK: - A record from before the passkey check
+
+    func test_recover_recordFromBeforeThePasskeyCheck_saysSetUpAgainAndFetchesNothing() async throws {
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        server.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233",
+                                  wrappedUmk: Data(repeating: 7, count: 60).base64EncodedString(), passkey: false)
+        RecoveryStatusCache.shared.invalidate(username: username)
+        let webAuthn = MockWebAuthnProvider()
+        let vm = RecoveryViewModel(client: server, webAuthn: webAuthn)
+        let recovered = await vm.recover(username: username, passphrase: passphrase)
+        XCTAssertNil(recovered)
+        guard case .failed(let msg) = vm.phase else { return XCTFail("expected .failed, got \(vm.phase)") }
+        XCTAssertEqual(msg, RecoveryPasskeyCopy.setUpAgain)
+        XCTAssertTrue(webAuthn.signedChallenges.isEmpty)
+        XCTAssertTrue(server.recoveryFetchPasskeys.isEmpty)
     }
 }

@@ -182,6 +182,8 @@ public enum WatchProtocol {
             case "wipe-restart":        return String(localized: "Wiped & restarted")
             case "recovery-set-up":     return String(localized: "Set up recovery")
             case "recovery-rotated":    return String(localized: "Rotated recovery passkey")
+            case "recovery-totp-on":    return String(localized: "Turned on the code check for cloud recovery")
+            case "recovery-totp-off":   return String(localized: "Turned off the code check for cloud recovery")
             case "app-renamed":         return String(localized: "Renamed app URL")
             case "voici-name-set":      return String(localized: "Changed an app's link")
             case "voici-name-cleared":  return String(localized: "Went back to an app's default link")
@@ -211,6 +213,7 @@ public enum WatchProtocol {
             case "wipe-restart":        return "trash.fill"
             case "recovery-set-up":     return "key.horizontal.fill"
             case "recovery-rotated":    return "arrow.triangle.2.circlepath"
+            case "recovery-totp-on", "recovery-totp-off": return "key.horizontal.fill"
             case "app-renamed":         return "link.circle"
             case "voici-name-set", "voici-name-cleared", "voici-name-released": return "link.circle"
             case "voici-name-warning":  return "exclamationmark.triangle"

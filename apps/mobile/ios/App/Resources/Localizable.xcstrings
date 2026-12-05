@@ -12561,88 +12561,6 @@
         }
       }
     },
-    "Server returned a stale prfSaltHash — refusing to proceed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El servidor devolvió un prfSaltHash obsoleto; se rechaza continuar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le serveur a renvoyé un prfSaltHash périmé — refus de continuer."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Server hat einen veralteten prfSaltHash zurückgegeben – es wird nicht fortgefahren."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O servidor retornou um prfSaltHash desatualizado — recusando continuar."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サーバーが古い prfSaltHash を返したため、続行を拒否しました。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "服务器返回了过期的 prfSaltHash，拒绝继续。"
-          }
-        }
-      }
-    },
-    "Couldn't verify your recovery credential — your recovery backup was left unchanged.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo verificar tu credencial de recuperación; tu copia de seguridad de recuperación quedó sin cambios."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de vérifier votre justificatif de récupération — votre sauvegarde de récupération est restée inchangée."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dein Wiederherstellungsnachweis konnte nicht überprüft werden – dein Wiederherstellungs-Backup blieb unverändert."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível verificar sua credencial de recuperação — seu backup de recuperação ficou inalterado."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "リカバリー用の認証情報を確認できなかったため、リカバリーバックアップは変更されていません。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法验证你的恢复凭证；你的恢复备份保持不变。"
-          }
-        }
-      }
-    },
     "Your stored recovery backup looks corrupted — re-run recovery setup.": {
       "extractionState": "manual",
       "localizations": {
@@ -72093,252 +72011,6 @@
         }
       }
     },
-    "Update your account recovery": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actualiza la recuperación de tu cuenta"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mettez à jour la récupération de votre compte"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktualisiere die Wiederherstellung deines Kontos"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atualize a recuperação da sua conta"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウントのリカバリーを更新してください"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新你的账户恢复"
-          }
-        }
-      }
-    },
-    "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Enter your recovery passphrase, then confirm with your passkey once.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La recuperación de la cuenta ahora también puede comprobar tu llave de acceso, así que tu frase de contraseña sola no puede descargar tu copia de recuperación. Escribe tu frase de contraseña de recuperación y luego confirma una vez con tu llave de acceso."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La récupération du compte peut désormais aussi vérifier votre clé d’accès : votre phrase secrète seule ne permet plus de télécharger votre copie de récupération. Saisissez votre phrase secrète de récupération, puis confirmez une fois avec votre clé d’accès."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Kontowiederherstellung kann jetzt auch deinen Passkey prüfen, sodass deine Passphrase allein deine Wiederherstellungskopie nicht herunterladen kann. Gib deine Wiederherstellungs-Passphrase ein und bestätige dann einmal mit deinem Passkey."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A recuperação da conta agora também pode verificar sua passkey, então sua frase secreta sozinha não consegue baixar sua cópia de recuperação. Digite sua frase secreta de recuperação e depois confirme uma vez com sua passkey."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウントのリカバリーでパスキーも確認できるようになりました。パスフレーズだけではリカバリー用のコピーをダウンロードできなくなります。リカバリー用のパスフレーズを入力し、パスキーで一度確認してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户恢复现在也可以验证你的通行密钥，因此仅凭密码短语无法下载你的恢复副本。请输入你的恢复密码短语，然后用通行密钥确认一次。"
-          }
-        }
-      }
-    },
-    "Account recovery can now also check your passkey, so your passphrase alone can't download your recovery copy. Confirm with your passkey once.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La recuperación de la cuenta ahora también puede comprobar tu llave de acceso, así que tu frase de contraseña sola no puede descargar tu copia de recuperación. Confirma una vez con tu llave de acceso."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La récupération du compte peut désormais aussi vérifier votre clé d’accès : votre phrase secrète seule ne permet plus de télécharger votre copie de récupération. Confirmez une fois avec votre clé d’accès."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Kontowiederherstellung kann jetzt auch deinen Passkey prüfen, sodass deine Passphrase allein deine Wiederherstellungskopie nicht herunterladen kann. Bestätige einmal mit deinem Passkey."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A recuperação da conta agora também pode verificar sua passkey, então sua frase secreta sozinha não consegue baixar sua cópia de recuperação. Confirme uma vez com sua passkey."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウントのリカバリーでパスキーも確認できるようになりました。パスフレーズだけではリカバリー用のコピーをダウンロードできなくなります。パスキーで一度確認してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户恢复现在也可以验证你的通行密钥，因此仅凭密码短语无法下载你的恢复副本。请用通行密钥确认一次。"
-          }
-        }
-      }
-    },
-    "Account recovery updated.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recuperación de la cuenta actualizada."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Récupération du compte mise à jour."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontowiederherstellung aktualisiert."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recuperação da conta atualizada."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウントのリカバリーを更新しました。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户恢复已更新。"
-          }
-        }
-      }
-    },
-    "Update account recovery": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actualizar la recuperación de la cuenta"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mettre à jour la récupération du compte"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontowiederherstellung aktualisieren"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atualizar a recuperação da conta"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アカウントのリカバリーを更新"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新账户恢复"
-          }
-        }
-      }
-    },
-    "Updating…": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actualizando…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mise à jour…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird aktualisiert …"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atualizando…"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新中…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在更新…"
-          }
-        }
-      }
-    },
     "Back up your admin key": {
       "extractionState": "manual",
       "localizations": {
@@ -96443,47 +96115,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在新设备上恢复"
-          }
-        }
-      }
-    },
-    "Have your passkey checked too": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pedir también tu llave de acceso"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Faire aussi vérifier votre clé d’accès"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auch deinen Passkey prüfen lassen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verificar também sua passkey"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "パスキーも確認する"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "也验证你的通行密钥"
           }
         }
       }
@@ -182680,6 +182311,908 @@
           "stringUnit": {
             "state": "translated",
             "value": "磁盘可用空间"
+          }
+        }
+      }
+    },
+    "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta recuperación en la nube se configuró antes de la comprobación con llave de acceso y no se puede usar. Vuelve a configurar la recuperación en la nube desde un dispositivo que siga con la sesión iniciada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette récupération dans le cloud a été configurée avant la vérification par clé d’accès et ne peut pas être utilisée. Configurez à nouveau la récupération dans le cloud depuis un appareil encore connecté."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Cloud-Wiederherstellung wurde vor der Passkey-Prüfung eingerichtet und kann nicht verwendet werden. Richte die Cloud-Wiederherstellung auf einem Gerät, das noch angemeldet ist, erneut ein."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta recuperação na nuvem foi configurada antes da verificação por passkey e não pode ser usada. Configure a recuperação na nuvem de novo em um dispositivo que ainda esteja conectado."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このクラウドリカバリーはパスキー確認の導入前に設定されたため、使用できません。サインインしたままのデバイスから、クラウドリカバリーをもう一度設定してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此云恢复是在通行密钥验证推出之前设置的，无法使用。请在仍处于登录状态的设备上重新设置云恢复。"
+          }
+        }
+      }
+    },
+    "That code isn't right. Check the time on your phone and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese código no es correcto. Comprueba la hora de tu teléfono e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce code n’est pas correct. Vérifiez l’heure de votre téléphone, puis réessayez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Code stimmt nicht. Prüfe die Uhrzeit auf deinem Telefon und versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse código não está certo. Confira a hora do seu celular e tente de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのコードは正しくありません。スマートフォンの時刻を確認して、もう一度試してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该代码不正确。请检查手机上的时间后重试。"
+          }
+        }
+      }
+    },
+    "The code check isn't available right now. Try again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La comprobación del código no está disponible ahora mismo. Inténtalo más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vérification par code n’est pas disponible pour le moment. Réessayez plus tard."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Codeprüfung ist gerade nicht verfügbar. Versuche es später erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação por código não está disponível agora. Tente mais tarde."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コード確認は現在利用できません。後でもう一度試してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码验证暂时不可用。请稍后再试。"
+          }
+        }
+      }
+    },
+    "Only an admin device of this account can change the code check on cloud recovery.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo un dispositivo administrador de esta cuenta puede cambiar la comprobación del código de la recuperación en la nube."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul un appareil administrateur de ce compte peut modifier la vérification par code de la récupération dans le cloud."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ein Admin-Gerät dieses Kontos kann die Codeprüfung der Cloud-Wiederherstellung ändern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só um dispositivo administrador desta conta pode alterar a verificação por código da recuperação na nuvem."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーのコード確認を変更できるのは、このアカウントの管理者デバイスだけです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有此账户的管理员设备才能更改云恢复的代码验证。"
+          }
+        }
+      }
+    },
+    "Set-up expired. Start again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La configuración ha caducado. Empieza de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La configuration a expiré. Recommencez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Einrichtung ist abgelaufen. Beginne von vorn."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A configuração expirou. Comece de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定の有効期限が切れました。最初からやり直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置已过期。请重新开始。"
+          }
+        }
+      }
+    },
+    "Something changed while you were setting this up. Start again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo cambió mientras lo configurabas. Empieza de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelque chose a changé pendant la configuration. Recommencez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Während der Einrichtung hat sich etwas geändert. Beginne von vorn."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo mudou enquanto você configurava. Comece de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定中に何かが変更されました。最初からやり直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置过程中有内容发生了变化。请重新开始。"
+          }
+        }
+      }
+    },
+    "Code from your authenticator app": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de tu app de autenticación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code de votre application d’authentification"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code aus deiner Authenticator-App"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código do seu app autenticador"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証アプリのコード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证器应用中的代码"
+          }
+        }
+      }
+    },
+    "Your account asks for this code before cloud recovery can be downloaded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta pide este código antes de que se pueda descargar la recuperación en la nube."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre compte demande ce code avant que la récupération dans le cloud puisse être téléchargée."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Konto verlangt diesen Code, bevor die Cloud-Wiederherstellung heruntergeladen werden kann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta pede este código antes que a recuperação na nuvem possa ser baixada."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアカウントでは、クラウドリカバリーをダウンロードする前にこのコードが必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的账户要求先输入此代码，才能下载云恢复。"
+          }
+        }
+      }
+    },
+    "Turned on the code check for cloud recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se activó la comprobación del código de la recuperación en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification par code de la récupération dans le cloud activée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprüfung für die Cloud-Wiederherstellung eingeschaltet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação por código da recuperação na nuvem ativada"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーのコード確認をオンにしました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启云恢复的代码验证"
+          }
+        }
+      }
+    },
+    "Turned off the code check for cloud recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se desactivó la comprobación del código de la recuperación en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification par code de la récupération dans le cloud désactivée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprüfung für die Cloud-Wiederherstellung ausgeschaltet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação por código da recuperação na nuvem desativada"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーのコード確認をオフにしました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭云恢复的代码验证"
+          }
+        }
+      }
+    },
+    "Set up cloud recovery again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a configurar la recuperación en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurer à nouveau la récupération dans le cloud"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud-Wiederherstellung erneut einrichten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar a recuperação na nuvem de novo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーをもう一度設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置云恢复"
+          }
+        }
+      }
+    },
+    "Your cloud recovery was set up before the passkey check and can't be used any more. Choose a recovery passphrase, then confirm with your passkey to set it up again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu recuperación en la nube se configuró antes de la comprobación con llave de acceso y ya no se puede usar. Elige una frase de contraseña de recuperación y confirma con tu llave de acceso para volver a configurarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre récupération dans le cloud a été configurée avant la vérification par clé d’accès et ne peut plus être utilisée. Choisissez une phrase secrète de récupération, puis confirmez avec votre clé d’accès pour la configurer à nouveau."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Cloud-Wiederherstellung wurde vor der Passkey-Prüfung eingerichtet und kann nicht mehr verwendet werden. Wähle eine Wiederherstellungs-Passphrase und bestätige dann mit deinem Passkey, um sie erneut einzurichten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua recuperação na nuvem foi configurada antes da verificação por passkey e não pode mais ser usada. Escolha uma frase secreta de recuperação e confirme com sua passkey para configurá-la de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お使いのクラウドリカバリーはパスキー確認の導入前に設定されたため、今後は使用できません。リカバリーパスフレーズを選び、パスキーで確認してもう一度設定してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的云恢复是在通行密钥验证推出之前设置的，已无法再使用。请选择一个恢复密码短语，然后用通行密钥确认，以重新设置。"
+          }
+        }
+      }
+    },
+    "Set up again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a configurar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconfigurer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut einrichten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar de novo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置"
+          }
+        }
+      }
+    },
+    "Cloud recovery is set up again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recuperación en la nube vuelve a estar configurada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La récupération dans le cloud est de nouveau configurée."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Cloud-Wiederherstellung ist wieder eingerichtet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A recuperação na nuvem foi configurada de novo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーをもう一度設定しました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云恢复已重新设置。"
+          }
+        }
+      }
+    },
+    "Setting up…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird eingerichtet…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurando…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在设置…"
+          }
+        }
+      }
+    },
+    "The old one can't be used any more": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La anterior ya no se puede usar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ancienne ne peut plus être utilisée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die alte kann nicht mehr verwendet werden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A anterior não pode mais ser usada"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前のものは使用できなくなりました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧的已无法再使用"
+          }
+        }
+      }
+    },
+    "Change the code check on cloud recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar la comprobación del código de la recuperación en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier la vérification par code de la récupération dans le cloud"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprüfung der Cloud-Wiederherstellung ändern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterar a verificação por código da recuperação na nuvem"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーのコード確認を変更"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改云恢复的代码验证"
+          }
+        }
+      }
+    },
+    "Ask for a code when recovering": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir un código al recuperar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander un code lors de la récupération"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Wiederherstellung einen Code verlangen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir um código ao recuperar"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リカバリー時にコードを求める"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复时要求输入代码"
+          }
+        }
+      }
+    },
+    "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está activado, descargar tu recuperación en la nube también requiere un código de una app de autenticación. Flagship guarda el secreto del autenticador; nunca desbloquea tu recuperación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si cette option est activée, le téléchargement de votre récupération dans le cloud demande aussi un code d’une application d’authentification. Flagship conserve le secret de l’authentificateur ; il ne déverrouille jamais votre récupération."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn eingeschaltet, braucht das Herunterladen deiner Cloud-Wiederherstellung auch einen Code aus einer Authenticator-App. Flagship bewahrt das Authenticator-Geheimnis auf; es entsperrt deine Wiederherstellung nie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativado, baixar sua recuperação na nuvem também exige um código de um app autenticador. A Flagship guarda o segredo do autenticador; ele nunca desbloqueia sua recuperação."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると、クラウドリカバリーのダウンロードに認証アプリのコードも必要になります。Flagship は認証用のシークレットを保管しますが、それでリカバリーのロックが解除されることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，下载云恢复还需要验证器应用中的代码。Flagship 会保管验证器密钥，但它永远无法解锁你的恢复。"
+          }
+        }
+      }
+    },
+    "Add this to your authenticator app: scan the QR code or paste the key. It is shown only this once. Then enter the code the app shows.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade esto a tu app de autenticación: escanea el código QR o pega la clave. Solo se muestra esta vez. Después introduce el código que muestra la app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez ceci à votre application d’authentification : scannez le code QR ou collez la clé. Elle n’est affichée que cette fois-ci. Saisissez ensuite le code affiché par l’app."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge das deiner Authenticator-App hinzu: Scanne den QR-Code oder füge den Schlüssel ein. Er wird nur dieses eine Mal angezeigt. Gib dann den Code ein, den die App anzeigt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione isto ao seu app autenticador: escaneie o QR code ou cole a chave. Ela só aparece desta vez. Depois digite o código que o app mostra."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これを認証アプリに追加してください。QR コードをスキャンするか、キーを貼り付けます。表示されるのは今回だけです。その後、アプリに表示されたコードを入力してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将其添加到你的验证器应用：扫描二维码或粘贴密钥。它只会显示这一次。然后输入应用显示的代码。"
+          }
+        }
+      }
+    },
+    "Turn off the code check?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Desactivar la comprobación del código?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver la vérification par code ?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codeprüfung ausschalten?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar a verificação por código?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コード確認をオフにしますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要关闭代码验证吗？"
+          }
+        }
+      }
+    },
+    "Downloading your cloud recovery will need only your passkey again. Your recovery passphrase is still needed to open it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para descargar tu recuperación en la nube volverá a bastar con tu llave de acceso. Para abrirla seguirás necesitando tu frase de contraseña de recuperación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le téléchargement de votre récupération dans le cloud ne demandera de nouveau que votre clé d’accès. Votre phrase secrète de récupération reste nécessaire pour l’ouvrir."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Herunterladen deiner Cloud-Wiederherstellung reicht dann wieder dein Passkey. Zum Öffnen brauchst du weiterhin deine Wiederherstellungs-Passphrase."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para baixar sua recuperação na nuvem, bastará de novo a sua passkey. Sua frase secreta de recuperação continua sendo necessária para abri-la."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドリカバリーのダウンロードには、再びパスキーだけが必要になります。開くには引き続きリカバリーパスフレーズが必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载云恢复将再次只需要你的通行密钥。打开它仍需要你的恢复密码短语。"
           }
         }
       }

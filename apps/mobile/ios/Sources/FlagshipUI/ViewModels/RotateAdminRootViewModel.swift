@@ -93,7 +93,10 @@ public final class RotateAdminRootViewModel {
     /// passphrase. Defaults to `AdminRootReEscrow` built on the production
     /// WebAuthn provider — the passphrase + PRF assert EMIT the wrap key, so
     /// the step is user-driven, not automatic.
-    private let reEscrow: @MainActor (String) async throws -> Void
+    /// (passphrase, the admin's authenticator code or nil while the code check is off).
+    private let reEscrow: @MainActor (String, String?) async throws -> Void
+    /// The last re-escrow stopped for the admin's authenticator code: the step shows the code field.
+    public private(set) var recoveryUpdateNeedsCode = false
     /// Seam: the old root's hybrid companion for the rotation (pq-suites.md §20), or nil when this
     /// device holds no bound PQ half for it. Defaults to `QuantumSafetyService.rotationCompanion`.
     private let rotationCompanion: @MainActor (AdminRootRotation, Curve25519.Signing.PrivateKey, Curve25519.Signing.PrivateKey) async -> AdminRootRotationPqWire?
@@ -113,7 +116,7 @@ public final class RotateAdminRootViewModel {
             _ = try await Keystore.importAdminRoot(seed: seed, reason: String(localized: "Save your new admin key"))
         },
         recoveryEnrolled: (@MainActor () async throws -> Bool)? = nil,
-        reEscrow: (@MainActor (String) async throws -> Void)? = nil,
+        reEscrow: (@MainActor (String, String?) async throws -> Void)? = nil,
         rotationCompanion: @escaping @MainActor (AdminRootRotation, Curve25519.Signing.PrivateKey, Curve25519.Signing.PrivateKey) async -> AdminRootRotationPqWire? = { r, old, new in
             await QuantumSafetyService.rotationCompanion(r, oldRoot: old, newRoot: new)
         }
@@ -128,12 +131,12 @@ public final class RotateAdminRootViewModel {
             guard let user = username(), !user.isEmpty else { return false }
             return try await server.hasCloudRecovery(username: user)
         }
-        self.reEscrow = reEscrow ?? { passphrase in
+        self.reEscrow = reEscrow ?? { passphrase, code in
             guard let user = username(), !user.isEmpty else { throw NoAccountError() }
             try await AdminRootReEscrow(
                 client: server,
                 webAuthn: PlatformWebAuthnProvider()
-            ).run(username: user, passphrase: passphrase)
+            ).run(username: user, passphrase: passphrase, totpCode: code)
         }
     }
 
@@ -238,16 +241,18 @@ public final class RotateAdminRootViewModel {
     /// passphrase. Success completes the flow (`.rotated`); failure keeps the
     /// step on screen with an inline, retryable error — the rotation itself is
     /// already done either way.
-    public func updateRecoveryBackup(passphrase: String) async {
+    public func updateRecoveryBackup(passphrase: String, totpCode: String? = nil) async {
         guard case .rotatedNeedsRecoveryUpdate(let newPubHex) = phase else { return }
         recoveryUpdateError = nil
         isUpdatingRecoveryBackup = true
         defer { isUpdatingRecoveryBackup = false }
         do {
-            try await reEscrow(passphrase)
+            try await reEscrow(passphrase, totpCode)
+            recoveryUpdateNeedsCode = false
             phase = .rotated(newAdminRootPubHex: newPubHex)
         } catch {
-            recoveryUpdateError = UserErrorText.of(error)
+            if RecoveryGatedFetch.needsCode(error) { recoveryUpdateNeedsCode = true }
+            recoveryUpdateError = RecoveryGatedFetch.refusalSentence(error) ?? UserErrorText.of(error)
         }
     }
 

@@ -44,7 +44,7 @@ public struct HomeTab: View {
     @State private var pendingDeletePod: PodInfo?
     /// Servers this phone stopped trusting (the retail key-mismatch alarm), red on Home.
     @State private var untrustedServers = UntrustedServers.shared.all
-    /// SEC-REPAIR-001: the once-only "Update your account recovery" sheet.
+    /// The once-only "Set up cloud recovery again" sheet (a record from before the passkey check).
     @State private var recoveryUpdate: RecoveryUpdateViewModel?
 
     public init() {}
@@ -410,7 +410,7 @@ public struct HomeTab: View {
         do { read = try await RecoveryStatusCache.shared.state(username: user, client: server) } catch { return }
         app.hasCloudRecovery = read != nil
         guard let state = read, !app.isDemoAccount else { return }
-        app.recoveryNeedsPasskeyUpdate = state.needsPasskeyUpdate
+        app.recoveryNeedsPasskeyUpdate = state.needsSetUpAgain
         if recoveryUpdate == nil, RecoveryUpdatePrompt.shouldAsk(state: state, username: user) {
             let vm = RecoveryUpdateViewModel(username: user, client: server,
                                              webAuthn: RecoveryWebAuthn.provider(username: user))

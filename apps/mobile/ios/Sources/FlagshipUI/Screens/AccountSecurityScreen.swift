@@ -19,8 +19,11 @@ public struct AccountSecurityScreen: View {
     @State private var rotateVM: RotateAdminRootViewModel?
     @State private var showRotateConfirm = false
     @State private var reEscrowPassphrase = ""
+    @State private var reEscrowCode = ""
     @State private var advancedOpen = false
     @State private var adminKeyVM: AdminKeyBackupViewModel?
+    @State private var codeCheckVM: RecoveryCodeCheckViewModel?
+    @State private var confirmCodeCheckOff = false
     @Environment(\.flagshipServerClient) private var server
     @Bindable var viewModel: AccountSecurityViewModel
     /// The Watch delegate grant and code protection are admin-only orders
@@ -49,6 +52,9 @@ public struct AccountSecurityScreen: View {
                     .padding(.top, FS.space.s4)
                 if let adminKeyVM {
                     AdminKeyBackupCard(vm: adminKeyVM)
+                }
+                if let codeCheckVM, codeCheckVM.hasRecord {
+                    recoveryCodeCheckSection(c: c, vm: codeCheckVM)
                 }
                 switch viewModel.codeProtectionPlacement {
                 case .visible:
@@ -98,6 +104,8 @@ public struct AccountSecurityScreen: View {
             if rotateVM == nil { rotateVM = viewModel.makeRotateAdminRootViewModel() }
             if adminKeyVM == nil { adminKeyVM = .live(server: server, username: { [viewModel] in viewModel.currentUsername }) }
             adminKeyVM?.refresh()
+            if codeCheckVM == nil { codeCheckVM = RecoveryCodeCheckViewModel(server: server, username: { [viewModel] in viewModel.currentUsername }) }
+            await codeCheckVM?.load()
             await viewModel.load()
             if viewModel.isMultiDevice { advancedOpen = true }
             await watchVM?.load()
@@ -112,6 +120,14 @@ public struct AccountSecurityScreen: View {
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("Only if a device may be lost or stolen. Every other device loses admin and must recover to get it back. This can't be undone.")
+        }
+        .alert(RecoveryCodeCheckCopy.offTitle, isPresented: $confirmCodeCheckOff) {
+            Button(String(localized: "Turn off"), role: .destructive) {
+                Task { await codeCheckVM?.disable() }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text(RecoveryCodeCheckCopy.offMessage)
         }
         .alert(ResetAccountKeysCopy.confirmTitle, isPresented: $showResetConfirm) {
             Button(ResetAccountKeysCopy.action, role: .destructive) {
@@ -147,6 +163,105 @@ public struct AccountSecurityScreen: View {
             }
         } message: {
             Text("Removes your authenticator and recovery codes. The account goes back to single-device with a 3-day recovery wait. Refused while other trusted devices exist.")
+        }
+    }
+
+    /// "Ask for a code when recovering", right by cloud recovery: the admin's code check on the recovery
+    /// download. Admin devices change it; others see it disabled with the reason.
+    @ViewBuilder
+    private func recoveryCodeCheckSection(c: FSColors, vm: RecoveryCodeCheckViewModel) -> some View {
+        @Bindable var vm = vm
+        FSCard {
+            VStack(alignment: .leading, spacing: FS.space.s2) {
+                Toggle(isOn: Binding(
+                    get: {
+                        if case .staged = vm.phase { return true }
+                        return vm.isOn
+                    },
+                    set: { want in
+                        if want { Task { await vm.beginEnable() } } else if vm.isOn { confirmCodeCheckOff = true } else { vm.cancel() }
+                    }
+                )) {
+                    HStack(spacing: FS.space.s2) {
+                        Image(systemName: "number.square").foregroundColor(c.accent)
+                        Text(RecoveryCodeCheckCopy.title)
+                            .font(FS.font.scaled(16, weight: .semibold))
+                            .foregroundColor(c.text)
+                    }
+                }
+                .accessibilityIdentifier("recovery-code-check-toggle")
+                .disabled(!canSignAdminOrders || vm.phase == .working)
+
+                Text(RecoveryCodeCheckCopy.explanation)
+                    .font(FS.font.caption())
+                    .foregroundColor(c.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("recovery-code-check-note")
+
+                if !canSignAdminOrders {
+                    Text(RecoveryTotpCopy.adminOnly)
+                        .font(FS.font.caption())
+                        .foregroundColor(c.textMuted)
+                        .accessibilityIdentifier("recovery-code-check-admin-only")
+                }
+
+                switch vm.phase {
+                case .working:
+                    ProgressView()
+                case .staged(let staged):
+                    recoveryCodeCheckSetUp(c: c, vm: vm, staged: staged)
+                case .failed(let msg):
+                    Text(msg)
+                        .font(FS.font.caption())
+                        .foregroundColor(c.danger)
+                        .accessibilityIdentifier("recovery-code-check-error")
+                case .idle:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    /// The secret `.com` minted, shown this once, and the one code that proves it was added.
+    @ViewBuilder
+    private func recoveryCodeCheckSetUp(c: FSColors, vm: RecoveryCodeCheckViewModel, staged: RecoveryTotpBeginResponse) -> some View {
+        @Bindable var vm = vm
+        VStack(alignment: .leading, spacing: FS.space.s3) {
+            Text(RecoveryCodeCheckCopy.scan)
+                .font(FS.font.bodySm()).foregroundColor(c.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if let image = QrPngDecoder.image(fromBase64: staged.qrPngBase64) {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFit()
+                    .frame(width: 200, height: 200)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("recovery-code-check-qr")
+            } else {
+                Text(staged.otpauthUrl)
+                    .font(FS.font.mono())
+                    .foregroundColor(c.text)
+                    .textSelection(.enabled)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Or paste this manual key:")
+                    .font(FS.font.caption()).foregroundColor(c.textMuted)
+                Text(staged.secret)
+                    .font(FS.font.mono())
+                    .foregroundColor(c.text)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("recovery-code-check-secret")
+            }
+            RecoveryCodeField(code: $vm.code)
+                .accessibilityIdentifier("recovery-code-check-code")
+            FSPrimaryButton(String(localized: "Turn on"),
+                            enabled: RecoveryGatedFetch.normalisedCode(vm.code) != nil, block: true) {
+                Task { await vm.confirmEnable() }
+            }
+            .accessibilityIdentifier("recovery-code-check-confirm")
+            FSGhostButton(String(localized: "Cancel"), block: true) { vm.cancel() }
+                .accessibilityIdentifier("recovery-code-check-cancel")
         }
     }
 
@@ -390,6 +505,11 @@ public struct AccountSecurityScreen: View {
                 .fsInputBox()
                 .accessibilityIdentifier("rotate-admin-reescrow-passphrase")
 
+            if vm.recoveryUpdateNeedsCode {
+                RecoveryCodeField(code: $reEscrowCode)
+                    .accessibilityIdentifier("rotate-admin-reescrow-code")
+            }
+
             if let err = vm.recoveryUpdateError {
                 Text(err)
                     .font(FS.font.caption())
@@ -407,12 +527,14 @@ public struct AccountSecurityScreen: View {
 
             FSPrimaryButton(
                 String(localized: "Update recovery backup"),
-                enabled: !reEscrowPassphrase.isEmpty && !vm.isUpdatingRecoveryBackup,
+                enabled: !reEscrowPassphrase.isEmpty && !vm.isUpdatingRecoveryBackup
+                    && (!vm.recoveryUpdateNeedsCode || RecoveryGatedFetch.normalisedCode(reEscrowCode) != nil),
                 block: true
             ) {
                 Task {
-                    await vm.updateRecoveryBackup(passphrase: reEscrowPassphrase)
-                    if case .rotated = vm.phase { reEscrowPassphrase = "" }
+                    await vm.updateRecoveryBackup(passphrase: reEscrowPassphrase,
+                                                  totpCode: vm.recoveryUpdateNeedsCode ? reEscrowCode : nil)
+                    if case .rotated = vm.phase { reEscrowPassphrase = ""; reEscrowCode = "" }
                 }
             }
             .accessibilityIdentifier("rotate-admin-reescrow-btn")
@@ -683,6 +805,15 @@ enum QrPngDecoder {
         cache.setObject(image, forKey: key)
         return image
     }
+}
+
+/// The words of Account security → "Ask for a code when recovering".
+public enum RecoveryCodeCheckCopy {
+    public static let title = String(localized: "Ask for a code when recovering")
+    public static let explanation = String(localized: "When on, downloading your cloud recovery also needs a code from an authenticator app. Flagship keeps the authenticator secret; it never unlocks your recovery.")
+    public static let scan = String(localized: "Add this to your authenticator app: scan the QR code or paste the key. It is shown only this once. Then enter the code the app shows.")
+    public static let offTitle = String(localized: "Turn off the code check?")
+    public static let offMessage = String(localized: "Downloading your cloud recovery will need only your passkey again. Your recovery passphrase is still needed to open it.")
 }
 
 /// The words of Account security → Reset account keys (docs/revocation-ui.md, docs/wipe-restart.md).

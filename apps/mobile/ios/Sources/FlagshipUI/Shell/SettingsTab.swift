@@ -26,7 +26,7 @@ public struct SettingsTab: View {
     /// Recovering the admin key after its device is lost (docs/account-key-rotation.md).
     @State private var adminKeyRecovery: AdminKeyRecoveryModel?
     @State private var replaceVm: ReplaceDeviceViewModel?
-    /// SEC-REPAIR-001: "Update account recovery" from the quiet Settings row.
+    /// "Set up cloud recovery again" from the quiet Settings row (a record from before the passkey check).
     @State private var recoveryUpdate: RecoveryUpdateViewModel?
     @State private var showDemoDeleteNotice = false
     @State private var companionRequestsVm: CompanionRequestsViewModel?

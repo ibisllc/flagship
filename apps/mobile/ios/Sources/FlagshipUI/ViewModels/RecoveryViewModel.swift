@@ -36,7 +36,7 @@ public final class RecoveryViewModel {
     /// instant-pair (key unchanged) vs re-pair-with-grace (key rotated).
     public private(set) var registeredIrkPubHex: String?
     /// `.com`'s attestation that the gated fetch below cleared the
-    /// passphrase gate. The rotated-account re-pair carries it as its
+    /// passkey gate. The rotated-account re-pair carries it as its
     /// credential — `.com` refuses to schedule an identity-key swap
     /// without one (the initiate's own signature is made by the key
     /// being installed, and `oldIrkPub` is public).
@@ -72,11 +72,10 @@ public final class RecoveryViewModel {
     /// (`Keystore.generateUMK(...)` once).
     ///
     /// The passphrase (entered twice in the UI, min 8 chars) is
-    /// Argon2id-hardened into `{fetchToken, prfSalt}` exactly as
-    /// recovery.js does. `prfSalt` feeds WebAuthn's PRF so the wrap key is
-    /// bound to the passphrase; `SHA-256(fetchToken)` + `SHA-256(prfSalt)`
-    /// are shipped in the signed `/api/recovery` request so a later device
-    /// can gate-fetch the ciphertext and verify the salt.
+    /// Argon2id-hardened into `prfSalt` exactly as recovery.js does. It feeds
+    /// WebAuthn's PRF so the wrap key is bound to the passphrase; nothing
+    /// derived from the passphrase is sent to `.com`, which keeps the
+    /// passkey's public key and checks its assertion at recovery.
     public func setup(umkSeed: SymmetricKey, passphrase: String) async {
         phase = .settingUp
         guard let user = username(), !user.isEmpty else {
@@ -88,7 +87,7 @@ public final class RecoveryViewModel {
             return
         }
         do {
-            // Argon2id (~1-2s) → fetchToken + prfSalt. Mirrors recovery.js.
+            // Argon2id (~1-2s) → prfSalt. Mirrors recovery.js. Stays on this device.
             let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, user)
 
             // Create the passkey with PRF input = prfSalt, then PRF-assert
@@ -155,9 +154,8 @@ public final class RecoveryViewModel {
             }
 
             // N03 — sign the COMPLETE record under the account IRK: every ciphertext digest, the
-            // fetchToken/prfSalt hashes, the versions and policy, the record's generation and the
-            // digest of the record it replaces. An escrow not re-sent is `keep:<held digest>` (or
-            // `none`), never silently inherited.
+            // versions and policy, the record's generation and the digest of the record it replaces.
+            // An escrow not re-sent is `keep:<held digest>` (or `none`), never silently inherited.
             let irk = try await Keystore.deriveIRK(reason: String(localized: "Back up your Flagship account"))
             let current = try await client.recoveryRecordState(username: user)
             let adminRootPub = try await client.pinnedAdminRoot(username: user)
@@ -170,8 +168,6 @@ public final class RecoveryViewModel {
                 wrappedUmk: wrappedUmk,
                 wrappedAdminRoot: wrappedAdminRoot,
                 wrappedAcmeAccountKey: wrappedAcme,
-                fetchTokenHashHex: RecoveryDerivation.sha256Hex(secrets.fetchToken),
-                prfSaltHashHex: RecoveryDerivation.sha256Hex(secrets.prfSalt),
                 issuedAt: Int64(Date().timeIntervalSince1970 * 1000)
             )
             // An account that pins an admin root also needs an admin's signature over the same record.
@@ -189,7 +185,6 @@ public final class RecoveryViewModel {
                 passkeyAttestationObject: registration.attestationObject.map(RecoveryPasskey.attestationField),
                 adminSignature: adminSignature
             ))
-            recoveredRecordNeedsPasskeyUpdate = false
             adminKeyState.setBackupMissing(user, adminRootBackupFailed)
             phase = .registered(credentialId: credentialIdHex)
         } catch {
@@ -202,14 +197,15 @@ public final class RecoveryViewModel {
     /// (the caller installs it via `Keystore.installUMK`).
     ///
     /// Flow (mirrors recovery.js `recover`):
-    ///   1. Argon2id(passphrase, username) → fetchToken + prfSalt.
-    ///   2. `POST /api/recovery/by-username/<u>/fetch` with the fetchToken;
-    ///      `.com` releases the ciphertext only on a matching SHA-256.
-    ///   3. Verify `SHA-256(local prfSalt) == response.prfSaltHash` —
-    ///      refuse on mismatch (anti-coercion).
-    ///   4. PRF get() with input = prfSalt → unwrap the UMK (+ #28 ACME key).
-    public func recover(username user: String, passphrase: String) async -> SymmetricKey? {
+    ///   1. The record's state: one set up before the passkey check stops here (set it up again),
+    ///      and one with the admin's code check stops here until `totpCode` holds 6 digits.
+    ///   2. Argon2id(passphrase, username) → prfSalt (never leaves the device).
+    ///   3. `.com`'s challenge, ONE passkey sheet (PRF over prfSalt + the challenge's signature),
+    ///      then `POST /api/recovery/by-username/<u>/fetch` with the assertion (and the code).
+    ///   4. Unwrap the UMK (+ #28 ACME key) with the PRF output: a wrong passphrase fails here.
+    public func recover(username user: String, passphrase: String, totpCode: String? = nil) async -> SymmetricKey? {
         phase = .recovering
+        needsRecoveryCode = false
         let normalizedUser = user.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedUser.isEmpty else {
             phase = .failed(String(localized: "Enter your account name."))
@@ -220,12 +216,16 @@ public final class RecoveryViewModel {
             return nil
         }
         do {
+            // Before the slow passphrase work and any passkey sheet: can this record be fetched, and
+            // does it need a code?
+            let state = try await RecoveryGatedFetch.state(client: client, username: normalizedUser, totpCode: totpCode)
             let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, normalizedUser)
 
             // SEC-REPAIR-001: `.com`'s challenge, then ONE passkey sheet (PRF + signature), then the
-            // gated fetch carrying the signature; a wrong passphrase → 403.
+            // gated fetch carrying the signature (and the code).
             let gated = try await RecoveryGatedFetch.run(client: client, webAuthn: webAuthn,
-                                                         username: normalizedUser, secrets: secrets)
+                                                         username: normalizedUser, secrets: secrets,
+                                                         totpCode: totpCode, knownState: state)
             let fetched = gated.fetched
             // Recovery Phase B — remember the registered IRK so the
             // post-recovery flow can detect a rotated key.
@@ -233,17 +233,6 @@ public final class RecoveryViewModel {
             // …and the proof that this unwrap was credentialed, for the
             // re-pair that follows a rotated-key recovery.
             recoveryProofToken = fetched.recoveryProof?.token
-
-            // Anti-coercion: confirm the server returned the same prfSalt we
-            // derived locally. A tampered `.com` feeding a different salt
-            // would otherwise surface only as an opaque AES-GCM tag mismatch.
-            if let serverPrfSaltHash = fetched.prfSaltHash {
-                let localPrfSaltHash = RecoveryDerivation.sha256Hex(secrets.prfSalt)
-                guard localPrfSaltHash == serverPrfSaltHash.lowercased() else {
-                    phase = .failed(String(localized: "Server returned a stale prfSaltHash — refusing to proceed."))
-                    return nil
-                }
-            }
 
             // N03 — a signed record names the digest of every ciphertext it covers. Refuse before any
             // unwrap if `.com` returned a different one (swapped, dropped or added). A legacy record
@@ -260,13 +249,17 @@ public final class RecoveryViewModel {
                 }
             }
             recoveredRecordWasLegacy = fetched.signed == nil
-            recoveredRecordNeedsPasskeyUpdate = fetched.passkeyLegacy == true
 
             let prfSecret = gated.prfSecret
-            let seed = try Recovery.unwrap(
-                wrappedUmkBase64: fetched.wrappedUmk,
-                prfSecret: prfSecret
-            )
+            // The passkey's PRF over the salt a wrong passphrase selects opens nothing: the AES-GCM tag
+            // check fails here, on the device (`.com` can't tell a wrong passphrase).
+            let seed: SymmetricKey
+            do {
+                seed = try Recovery.unwrap(wrappedUmkBase64: fetched.wrappedUmk, prfSecret: prfSecret)
+            } catch {
+                phase = .failed(RecoveryPasskeyCopy.wrongPassphrase)
+                return nil
+            }
             // …and the signature itself, now that the recovered key can verify it.
             if let signed = fetched.signed, !Self.recoveredKeySigned(seed: seed, signed: signed) {
                 phase = .failed(String(localized: "The stored recovery record was not signed by this account's key; refusing to use it."))
@@ -324,14 +317,15 @@ public final class RecoveryViewModel {
             phase = .recovered
             return seed
         } catch {
-            if RecoveryGatedFetch.isPasskeyRefusal(error), case ScreensClientError.http(_, let sentence) = error {
-                phase = .failed(sentence)
-            } else {
-                phase = .failed(UserErrorText.of(error))
-            }
+            needsRecoveryCode = RecoveryGatedFetch.needsCode(error)
+            phase = .failed(RecoveryGatedFetch.refusalSentence(error) ?? UserErrorText.of(error))
             return nil
         }
     }
+
+    /// The last recovery stopped for the admin's authenticator code (missing or wrong): the screen shows
+    /// the code field and runs `recover` again with it.
+    public private(set) var needsRecoveryCode = false
 
     /// The account this view model backs up.
     public var currentUsername: String? { username() }
@@ -348,9 +342,6 @@ public final class RecoveryViewModel {
 
     /// True when the last recovery came from a v1 record whose escrow extras carry no signature.
     public private(set) var recoveredRecordWasLegacy = false
-    /// True when the last recovery came from a record `.com` released on the passphrase alone
-    /// (`passkeyLegacy`): the app offers once to update it.
-    public private(set) var recoveredRecordNeedsPasskeyUpdate = false
 
     /// Does a key derived from the recovered UMK verify the owner's signed record? The record was
     /// signed by the key in force when it was written, by whichever client wrote it (IrkLineage:

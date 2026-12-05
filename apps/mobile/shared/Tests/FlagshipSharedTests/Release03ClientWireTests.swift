@@ -15,8 +15,7 @@ final class Release03ClientWireTests: XCTestCase {
     private func claim() -> RecoveryRecordV2 {
         RecoveryRecordV2(op: "put", username: "alice", irkPubHex: String(repeating: "a", count: 64), adminRootPubHex: "none",
                          credentialIdHex: "aabbccdd00112233", wrappedUmkDigestHex: String(repeating: "b", count: 64),
-                         adminRoot: .none, acmeKey: .none, fetchTokenHashHex: String(repeating: "c", count: 64),
-                         prfSaltHashHex: String(repeating: "d", count: 64), kdfVersion: 1, algVersion: 1,
+                         adminRoot: .none, acmeKey: .none, kdfVersion: 1, algVersion: 1,
                          policy: RecoveryRecordV2.policy, generation: 1,
                          nonceHex: String(repeating: "e", count: 32), priorDigestHex: "genesis", issuedAt: 1)
     }
@@ -32,12 +31,13 @@ final class Release03ClientWireTests: XCTestCase {
     func testFetchBodyCarriesTheAssertion() throws {
         let p = RecoveryPasskeyAssertion(challenge: "Y2g", assertion: .init(credentialId: "aWQ", authenticatorData: "YWQ",
                                                                             clientDataJSON: "Y2Q", signature: "c2ln"))
-        let b = try json(RecoveryGatedFetchBody(fetchToken: "ab", issuedAt: 5, passkey: p))
+        let b = try json(RecoveryGatedFetchBody(issuedAt: 5, passkey: p))
         let passkey = try XCTUnwrap(b["passkey"] as? [String: Any])
         XCTAssertEqual(passkey["challenge"] as? String, "Y2g")
         XCTAssertEqual(passkey["assertion"] as? [String: String],
                        ["credentialId": "aWQ", "authenticatorData": "YWQ", "clientDataJSON": "Y2Q", "signature": "c2ln"])
-        XCTAssertNil(try json(RecoveryGatedFetchBody(fetchToken: "ab", issuedAt: 5, passkey: nil))["passkey"])
+        XCTAssertNil(b["fetchToken"], "Nothing derived from the passphrase is sent.")
+        XCTAssertNil(b["totpCode"])
     }
 
     func testFetchFieldMatchesTheCorePort() throws {
@@ -78,29 +78,74 @@ final class Release03ClientWireTests: XCTestCase {
 
     func testFetchResponseAndStateReadThePasskeyFields() throws {
         let r = try JSONDecoder().decode(RecoveryFetchResponse.self, from: Data(#"""
-        {"username":"alice","credentialId":"aa","wrappedUmk":"AA==","legacy":true,"passkeyLegacy":true}
+        {"username":"alice","credentialId":"aa","wrappedUmk":"AA==","recoveryProof":{"token":"t","expiresAt":1},"passkeyChecked":true,"totpChecked":true,"prfSaltHash":"ignored"}
         """#.utf8))
-        XCTAssertEqual(r.passkeyLegacy, true)
-        XCTAssertNil(r.passkeyChecked)
-        XCTAssertTrue(RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: false).needsPasskeyUpdate)
-        XCTAssertFalse(RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: nil).needsPasskeyUpdate,
-                       "A .com that doesn't say is never asked about.")
+        XCTAssertEqual(r.passkeyChecked, true)
+        XCTAssertEqual(r.totpChecked, true)
+        let state = try JSONDecoder().decode(RecoveryRecordState.self, from: Data(#"""
+        {"credentialId":"aa","wrappedUmkHash":"","legacy":false,"passkeyRequired":true,"passkeyMissing":true,"totpRequired":true}
+        """#.utf8))
+        XCTAssertTrue(state.needsSetUpAgain)
+        XCTAssertTrue(state.asksForCode)
+        let plain = RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: true)
+        XCTAssertFalse(plain.needsSetUpAgain, "Only an explicit passkeyMissing asks to set it up again.")
+        XCTAssertFalse(plain.asksForCode)
     }
 
-    func testMockComChecksThePasskeyOnceTheRecordHoldsIt() async throws {
+    func testMockComNeedsThePasskeyAndNeverReleasesAnOldRecord() async throws {
         let server = MockFlagshipServerClient()
         server.simulatedLatency = 0
-        server.seedRecoveryRecord(username: "alice", credentialId: "aabb", wrappedUmk: "AA==", fetchTokenHash: String(repeating: "0", count: 64),
-                                  prfSaltHash: String(repeating: "0", count: 64), passkey: true)
+        server.seedRecoveryRecord(username: "alice", credentialId: "aabb", wrappedUmk: "AA==", passkey: true)
         let state = try await server.recoveryRecordState(username: "alice")
         XCTAssertEqual(state?.passkeyRequired, true)
+        XCTAssertNil(state?.passkeyMissing)
+        let unissued = RecoveryPasskeyAssertion(challenge: "never-issued", assertion: .init(credentialId: "aWQ", authenticatorData: "YWQ",
+                                                                                           clientDataJSON: "Y2Q", signature: "c2ln"))
         do {
-            _ = try await server.fetchWrappedUmk(username: "alice", fetchTokenHex: "00", passkey: nil)
-            XCTFail("a keyed record needs the passkey")
+            _ = try await server.fetchWrappedUmk(username: "alice", passkey: unissued)
+            XCTFail("a challenge .com never issued is refused")
         } catch ScreensClientError.http(let status, let message) {
             XCTAssertEqual(status, 403)
             XCTAssertEqual(message, RecoveryPasskeyCopy.message(forCode: "passkey-required"))
         }
+
+        server.seedRecoveryRecord(username: "bob", credentialId: "aabb", wrappedUmk: "AA==", passkey: false)
+        let bobState = try await server.recoveryRecordState(username: "bob")
+        XCTAssertEqual(bobState?.passkeyMissing, true)
+        let challenge = try await server.recoveryChallenge(username: "bob").challenge
+        let issued = RecoveryPasskeyAssertion(challenge: challenge, assertion: unissued.assertion)
+        do {
+            _ = try await server.fetchWrappedUmk(username: "bob", passkey: issued)
+            XCTFail("a record from before the passkey check is never released")
+        } catch ScreensClientError.http(let status, let message) {
+            XCTAssertEqual(status, 409)
+            XCTAssertEqual(message, RecoveryPasskeyCopy.setUpAgain)
+        }
+    }
+
+    func testMockComAsksForTheCodeWhileTheCheckIsOn() async throws {
+        let server = MockFlagshipServerClient()
+        server.simulatedLatency = 0
+        server.seedRecoveryRecord(username: "alice", credentialId: "aabb", wrappedUmk: "AA==", passkey: true)
+        server.recoveryTotpSecretByUser["alice"] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        let aliceState = try await server.recoveryRecordState(username: "alice")
+        XCTAssertEqual(aliceState?.totpRequired, true)
+        func assertion() async throws -> RecoveryPasskeyAssertion {
+            RecoveryPasskeyAssertion(challenge: try await server.recoveryChallenge(username: "alice").challenge,
+                                     assertion: .init(credentialId: "aWQ", authenticatorData: "YWQ", clientDataJSON: "Y2Q", signature: "c2ln"))
+        }
+        for (code, refusal) in [(nil, "recovery-totp-required"), ("000000", "recovery-totp-invalid")] as [(String?, String)] {
+            do {
+                _ = try await server.fetchWrappedUmk(username: "alice", passkey: try await assertion(), totpCode: code)
+                XCTFail("refused without the right code")
+            } catch ScreensClientError.http(let status, let message) {
+                XCTAssertEqual(status, 403)
+                XCTAssertEqual(message, RecoveryPasskeyCopy.message(forCode: refusal))
+            }
+        }
+        let ok = try await server.fetchWrappedUmk(username: "alice", passkey: try await assertion(), totpCode: "123 456")
+        XCTAssertEqual(ok.totpChecked, true)
+        XCTAssertEqual(server.recoveryFetchTotpCodes.last, "123 456")
     }
 
     // MARK: - Browser grants

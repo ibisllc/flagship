@@ -9,6 +9,7 @@ struct AdminKeyBackupCard: View {
     @Bindable var vm: AdminKeyBackupViewModel
     var prefilledPassphrase: String = ""
     @State private var passphrase = ""
+    @State private var code = ""
 
     var body: some View {
         let c = FSColors.scheme(scheme)
@@ -33,6 +34,10 @@ struct AdminKeyBackupCard: View {
                             .fsInputBox()
                             .accessibilityIdentifier("admin-key-backup-passphrase")
                     }
+                    if vm.needsRecoveryCode {
+                        RecoveryCodeField(code: $code)
+                            .accessibilityIdentifier("admin-key-backup-code")
+                    }
                     if case .failed(let msg) = vm.phase {
                         Text(msg)
                             .font(FS.font.caption())
@@ -43,10 +48,11 @@ struct AdminKeyBackupCard: View {
                         ProgressView()
                     } else {
                         let pp = prefilledPassphrase.isEmpty ? passphrase : prefilledPassphrase
-                        FSPrimaryButton(notice.action, enabled: pp.count >= 8, block: true) {
+                        let codeReady = !vm.needsRecoveryCode || RecoveryGatedFetch.normalisedCode(code) != nil
+                        FSPrimaryButton(notice.action, enabled: pp.count >= 8 && codeReady, block: true) {
                             Task {
-                                await vm.run(passphrase: pp)
-                                if vm.phase == .done { passphrase = "" }
+                                await vm.run(passphrase: pp, totpCode: vm.needsRecoveryCode ? code : nil)
+                                if vm.phase == .done { passphrase = ""; code = "" }
                             }
                         }
                         .accessibilityIdentifier("admin-key-backup-action")

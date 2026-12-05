@@ -72,7 +72,6 @@ public struct AdminRootRestore: Sendable {
         case noAdminKeyInBackup
         case heldBack
         case staleAdminKey
-        case prfSaltMismatch
 
         public var errorDescription: String? {
             switch self {
@@ -80,7 +79,6 @@ public struct AdminRootRestore: Sendable {
             case .noAdminKeyInBackup: return String(localized: "Your cloud recovery doesn't hold an admin key.")
             case .heldBack: return String(localized: "Your admin key comes back after the waiting period. Trusted devices shows when.")
             case .staleAdminKey: return String(localized: "Your cloud recovery holds an older admin key. Ask another admin device to add this device as an admin.")
-            case .prfSaltMismatch: return String(localized: "Server returned a stale prfSaltHash — refusing to proceed.")
             }
         }
     }
@@ -98,19 +96,19 @@ public struct AdminRootRestore: Sendable {
         self.importRoot = importRoot
     }
 
-    public func run(username: String, passphrase: String) async throws {
+    /// `totpCode`: the admin's authenticator code, needed while the code check is on.
+    public func run(username: String, passphrase: String, totpCode: String? = nil) async throws {
         let u = username.lowercased()
+        let state = try await RecoveryGatedFetch.state(client: client, username: u, totpCode: totpCode)
         let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, u)
-        let gated: RecoveryGatedFetch.Result
+        let gated = try await RecoveryGatedFetch.run(client: client, webAuthn: webAuthn, username: u, secrets: secrets,
+                                                     totpCode: totpCode, knownState: state)
+        // A wrong passphrase selects another PRF salt: the account key's own wrap fails to open (`.com`
+        // holds nothing that could tell).
         do {
-            gated = try await RecoveryGatedFetch.run(client: client, webAuthn: webAuthn, username: u, secrets: secrets)
-        } catch let e where !RecoveryGatedFetch.isPasskeyRefusal(e) {
-            if case ScreensClientError.http(let status, _) = e, status == 403 { throw RestoreError.wrongPassphrase }
-            throw e
-        }
-        if let serverHash = gated.fetched.prfSaltHash,
-           RecoveryDerivation.sha256Hex(secrets.prfSalt) != serverHash.lowercased() {
-            throw RestoreError.prfSaltMismatch
+            _ = try Recovery.unwrap(wrappedUmkBase64: gated.fetched.wrappedUmk, prfSecret: gated.prfSecret)
+        } catch {
+            throw RestoreError.wrongPassphrase
         }
         if gated.fetched.adminRootHeldBack == true { throw RestoreError.heldBack }
         guard let wrapped = gated.fetched.wrappedAdminRoot else { throw RestoreError.noAdminKeyInBackup }
@@ -137,13 +135,16 @@ public final class AdminKeyBackupViewModel {
     private let username: () -> String?
     private let holdsAdminKey: () -> Bool
     private let state: AdminKeyBackupState
-    private let restore: (String, String) async throws -> Void
-    private let backUp: (String, String) async throws -> Void
+    /// (username, passphrase, authenticator code or nil).
+    private let restore: (String, String, String?) async throws -> Void
+    private let backUp: (String, String, String?) async throws -> Void
+    /// The last run stopped for the admin's authenticator code (missing or wrong): the card shows the code field.
+    public private(set) var needsRecoveryCode = false
 
     public init(username: @escaping () -> String?, holdsAdminKey: @escaping () -> Bool = { Keystore.hasAdminRoot },
                 state: AdminKeyBackupState = .shared,
-                restore: @escaping (String, String) async throws -> Void,
-                backUp: @escaping (String, String) async throws -> Void) {
+                restore: @escaping (String, String, String?) async throws -> Void,
+                backUp: @escaping (String, String, String?) async throws -> Void) {
         self.username = username
         self.holdsAdminKey = holdsAdminKey
         self.state = state
@@ -155,8 +156,8 @@ public final class AdminKeyBackupViewModel {
     public static func live(server: any FlagshipServerClient, username: @escaping () -> String?) -> AdminKeyBackupViewModel {
         AdminKeyBackupViewModel(
             username: username,
-            restore: { u, p in try await AdminRootRestore(client: server, webAuthn: PlatformWebAuthnProvider()).run(username: u, passphrase: p) },
-            backUp: { u, p in try await AdminRootReEscrow(client: server, webAuthn: PlatformWebAuthnProvider()).run(username: u, passphrase: p) }
+            restore: { u, p, code in try await AdminRootRestore(client: server, webAuthn: PlatformWebAuthnProvider()).run(username: u, passphrase: p, totpCode: code) },
+            backUp: { u, p, code in try await AdminRootReEscrow(client: server, webAuthn: PlatformWebAuthnProvider()).run(username: u, passphrase: p, totpCode: code) }
         )
     }
 
@@ -165,21 +166,23 @@ public final class AdminKeyBackupViewModel {
         notice = state.notice(u, holdsAdminKey: holdsAdminKey())
     }
 
-    public func run(passphrase: String) async {
+    public func run(passphrase: String, totpCode: String? = nil) async {
         guard let u = username(), !u.isEmpty, let notice else { return }
         phase = .working
         do {
             switch notice {
             case .restore:
-                try await restore(u, passphrase)
+                try await restore(u, passphrase, totpCode)
                 state.setRestoreNeeded(u, false)
             case .backUp:
-                try await backUp(u, passphrase)
+                try await backUp(u, passphrase, totpCode)
                 state.setBackupMissing(u, false)
             }
+            needsRecoveryCode = false
             phase = .done
         } catch {
-            phase = .failed(UserErrorText.of(error))
+            if RecoveryGatedFetch.needsCode(error) { needsRecoveryCode = true }
+            phase = .failed(RecoveryGatedFetch.refusalSentence(error) ?? UserErrorText.of(error))
         }
         refresh()
     }

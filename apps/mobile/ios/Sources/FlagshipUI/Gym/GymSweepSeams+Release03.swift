@@ -47,13 +47,20 @@ extension GymSweepSeams {
     static func release03(_ args: [String], _ app: AppState, _ mocks: GymMocks) {
         let user = app.currentUser ?? "bright-maple"
         // Every launch starts as if the update was never offered, unless the test says it was.
-        RecoveryUpdatePrompt.store.removeObject(forKey: "flagship.recoveryUpdateAsked.\(user.lowercased())")
+        RecoveryUpdatePrompt.store.removeObject(forKey: "flagship.recoverySetUpAgainAsked.\(user.lowercased())")
         if args.contains("-smoke-recovery-asked") { RecoveryUpdatePrompt.markAsked(username: user) }
+        // A record from before the passkey check: `.com` never releases it, so the app offers to set it up again.
         if args.contains("-smoke-recovery-legacy"), let server = mocks.server {
             server.seedRecoveryRecord(username: user, credentialId: "aabbccdd00112233",
-                                      wrappedUmk: Data(repeating: 7, count: 60).base64EncodedString(),
-                                      fetchTokenHash: String(repeating: "0", count: 64),
-                                      prfSaltHash: String(repeating: "0", count: 64), passkey: false)
+                                      wrappedUmk: Data(repeating: 7, count: 60).base64EncodedString(), passkey: false)
+        }
+        // A current record, with the admin's code check on (`-smoke-recovery-code-on`) or off.
+        if args.contains("-smoke-recovery-current"), let server = mocks.server {
+            server.seedRecoveryRecord(username: user, credentialId: "aabbccdd00112233",
+                                      wrappedUmk: Data(repeating: 7, count: 60).base64EncodedString(), passkey: true)
+            if args.contains("-smoke-recovery-code-on") {
+                server.recoveryTotpSecretByUser[user.lowercased()] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+            }
         }
         if args.contains("-smoke-browser-grant") {
             mocks.screens.mockBrowserGrantRequests = [browserOnce, browserSession]
@@ -106,20 +113,20 @@ extension GymSweepSeams {
 
     /// `-smoke-onboarding` + `-smoke-recovery-passkey`: sole-maple's record holds its passkey key, made
     /// with `gymRecoveryPassphrase`, so restoring signs `.com`'s challenge. `-smoke-recovery-passkey-refused`:
-    /// `.com` refuses that signature.
+    /// `.com` refuses that signature. `-smoke-recovery-code`: the admin's code check is on, so restoring
+    /// asks for the authenticator code (the mock takes `recoveryTotpValidCode`, 123456).
     static func onboardingRecoveryPasskey(_ args: [String], _ mocks: GymMocks) {
         guard args.contains("-smoke-recovery-passkey"), let server = mocks.server else { return }
         let user = gymRecoverableAccount
         let passphrase = gymRecoveryPassphrase
         if args.contains("-smoke-recovery-passkey-refused") { server.recoveryPasskeyRefusalCode = "passkey-invalid" }
+        if args.contains("-smoke-recovery-code") { server.recoveryTotpSecretByUser[user.lowercased()] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP" }
         Task.detached {
             guard let secrets = try? RecoveryDerivation.derivePassphraseSecrets(passphrase, user),
                   let prf = try? await MockWebAuthnProvider().prfAssert(credentialId: "aabbccdd00112233", prfSalt: secrets.prfSalt),
                   let wrapped = try? Recovery.wrap(umkSeed: SymmetricKey(size: .bits256), prfSecret: prf) else { return }
             await MainActor.run {
-                server.seedRecoveryRecord(username: user, credentialId: "aabbccdd00112233", wrappedUmk: wrapped,
-                                          fetchTokenHash: RecoveryDerivation.sha256Hex(secrets.fetchToken),
-                                          prfSaltHash: RecoveryDerivation.sha256Hex(secrets.prfSalt), passkey: true)
+                server.seedRecoveryRecord(username: user, credentialId: "aabbccdd00112233", wrappedUmk: wrapped, passkey: true)
             }
         }
     }

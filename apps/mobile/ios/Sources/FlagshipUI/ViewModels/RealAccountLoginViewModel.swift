@@ -102,6 +102,16 @@ public final class RealAccountLoginViewModel {
     /// passkey-only takeover pending the Phase-B rework).
     public var passphraseInput: String = ""
 
+    /// The 6-digit code from the authenticator app the admin set for cloud recovery's code check
+    /// (separate from code protection's second factor). Shown once a recovery stopped for it.
+    public var recoveryCodeInput: String = ""
+    /// The account's cloud recovery asks for a code (the last attempt stopped for it, missing or wrong).
+    public private(set) var needsRecoveryCode = false
+    /// The Restore button may run: a code is typed when one is asked for.
+    public var recoveryCodeReady: Bool {
+        !needsRecoveryCode || RecoveryGatedFetch.normalisedCode(recoveryCodeInput) != nil
+    }
+
     public let resolution: AccountResolution
     public let branch: Branch
 
@@ -206,14 +216,16 @@ public final class RealAccountLoginViewModel {
         let username = resolution.username
 
         // Gated unwrap of the cloud UMK against the LIVE passkey provider the
-        // screen injects. `recover` owns the Argon2id derivation, the gated
-        // `/fetch`, the prfSalt anti-coercion guard, and the ACME-key unwrap.
+        // screen injects. `recover` owns the record check, the Argon2id derivation,
+        // the gated `/fetch` (passkey + the admin's code), and the unwraps.
         // It ALSO captures `registeredIrkPubHex` (the account's currently
         // registered IRK) from the fetch — the load-bearing signal for the
         // Phase-A vs Phase-B decision below.
         let recoveryVM = RecoveryViewModel(client: server, webAuthn: webAuthn)
-        guard let seed = await recoveryVM.recover(username: username, passphrase: passphraseInput) else {
+        guard let seed = await recoveryVM.recover(username: username, passphrase: passphraseInput,
+                                                  totpCode: needsRecoveryCode ? recoveryCodeInput : nil) else {
             if Task.isCancelled { return }
+            if recoveryVM.needsRecoveryCode { needsRecoveryCode = true }
             if case .failed(let msg) = recoveryVM.phase {
                 phase = .failed(humanizedRecoveryMessage(msg))
             } else {
@@ -238,11 +250,6 @@ public final class RealAccountLoginViewModel {
         if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
             await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
                                                 digestHex: recoveryVM.adminRootDigestHex)
-        }
-        // A record `.com` released on the passphrase alone: Home offers once to update it, with the
-        // passphrase just typed (kept in memory only).
-        if recoveryVM.recoveredRecordNeedsPasskeyUpdate {
-            RecoveryUpdatePrompt.hold(passphrase: passphraseInput, for: username)
         }
 
         // Task #29 / Recovery Phase A vs B — the decision the whole
@@ -407,8 +414,10 @@ public final class RealAccountLoginViewModel {
         let username = resolution.username
 
         let recoveryVM = RecoveryViewModel(client: server, webAuthn: webAuthn)
-        guard let seed = await recoveryVM.recover(username: username, passphrase: passphraseInput) else {
+        guard let seed = await recoveryVM.recover(username: username, passphrase: passphraseInput,
+                                                  totpCode: needsRecoveryCode ? recoveryCodeInput : nil) else {
             if Task.isCancelled { return }
+            if recoveryVM.needsRecoveryCode { needsRecoveryCode = true }
             if case .failed(let msg) = recoveryVM.phase {
                 phase = .failed(humanizedRecoveryMessage(msg))
             } else {
@@ -428,11 +437,6 @@ public final class RealAccountLoginViewModel {
         if let wrapKey = recoveryVM.adminRootWrapKey, let proof = recoveryVM.recoveryProofToken {
             await AdminKeyRecoveryService.begin(server: server, username: username, wrapKey: wrapKey, proofToken: proof,
                                                 digestHex: recoveryVM.adminRootDigestHex)
-        }
-        // A record `.com` released on the passphrase alone: Home offers once to update it, with the
-        // passphrase just typed (kept in memory only).
-        if recoveryVM.recoveredRecordNeedsPasskeyUpdate {
-            RecoveryUpdatePrompt.hold(passphrase: passphraseInput, for: username)
         }
 
         do {
@@ -634,15 +638,12 @@ public final class RealAccountLoginViewModel {
     /// Error. Maps the common cases (cancelled sheet, wrong passphrase, missing
     /// passkey) to friendly copy; otherwise passes the message through.
     private func humanizedRecoveryMessage(_ raw: String) -> String {
-        if ["passkey-required", "passkey-challenge", "passkey-invalid", "passkey-unavailable"]
-            .compactMap(RecoveryPasskeyCopy.message(forCode:)).contains(raw) { return raw }
+        // `.com`'s refusals, this flow's own stops and the wrong-passphrase unwrap are already the owner's words.
+        if RecoveryPasskeyCopy.isRefusalSentence(raw) || raw == RecoveryPasskeyCopy.wrongPassphrase
+            || raw == RecoveryGatedFetch.Failure.noRecord.errorDescription { return raw }
         let lower = raw.lowercased()
         if lower.contains("cancel") || lower.contains("1001") {
             return String(localized: "Passkey sign-in was cancelled. Tap Restore access to try again, or use Import backup file below.")
-        }
-        if lower.contains("invalid fetch token") || lower.contains("wrong passphrase")
-            || lower.contains("403") {
-            return String(localized: "That passphrase didn't match. Check it and try again.")
         }
         if lower.contains("not allowed") || lower.contains("no credentials")
             || lower.contains("nomatchingcredential") || lower.contains("interrupted")

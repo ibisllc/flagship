@@ -603,7 +603,7 @@ public struct SettingsScreen: View {
             rows.append(FSSettingsRow(icon: "key.horizontal.fill", title: String(localized: "Cloud recovery"), subtitle: String(localized: "Recover on a new device"), action: onOpenRecovery))
             if recoveryNeedsUpdate {
                 rows.append(FSSettingsRow(icon: "person.badge.key", title: RecoveryUpdatePrompt.settingsRow,
-                                          subtitle: String(localized: "Have your passkey checked too"),
+                                          subtitle: String(localized: "The old one can't be used any more"),
                                           accessibilityId: "settings-update-recovery", action: onUpdateRecovery))
             }
             rows.append(FSSettingsRow(icon: "doc.badge.arrow.up.fill", title: String(localized: "Back up account key"), subtitle: String(localized: "Save an encrypted key file"), action: onOpenKeyfileBackup))

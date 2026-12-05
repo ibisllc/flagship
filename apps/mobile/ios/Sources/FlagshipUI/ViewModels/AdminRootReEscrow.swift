@@ -27,15 +27,10 @@ import FlagshipCore
 public struct AdminRootReEscrow: Sendable {
 
     public enum ReEscrowError: Error, LocalizedError, Equatable {
-        /// The gated fetch 403'd — the passphrase didn't derive the stored
-        /// fetchToken.
+        /// The fetched wrappedUmk did NOT unwrap under the asserted PRF secret: the passphrase
+        /// selected another PRF salt (or the passkey is another one), so uploading would brick
+        /// recovery. `.com` holds nothing that could tell, so this is the only check.
         case wrongPassphrase
-        /// `.com` returned a prfSaltHash that doesn't match the locally
-        /// derived salt (same anti-coercion check as RecoveryViewModel.recover).
-        case prfSaltMismatch
-        /// The fetched wrappedUmk did NOT unwrap under the asserted PRF
-        /// secret — the wrap key is wrong, so uploading would brick recovery.
-        case wrapKeySanityFailed
         /// The fetched envelope's wrappedUmk isn't valid base64.
         case malformedEnvelope
 
@@ -43,10 +38,6 @@ public struct AdminRootReEscrow: Sendable {
             switch self {
             case .wrongPassphrase:
                 return String(localized: "That passphrase didn't match.")
-            case .prfSaltMismatch:
-                return String(localized: "Server returned a stale prfSaltHash — refusing to proceed.")
-            case .wrapKeySanityFailed:
-                return String(localized: "Couldn't verify your recovery credential — your recovery backup was left unchanged.")
             case .malformedEnvelope:
                 return String(localized: "Your stored recovery backup looks corrupted — re-run recovery setup.")
             }
@@ -74,39 +65,26 @@ public struct AdminRootReEscrow: Sendable {
         self.deriveIRK = deriveIRK
     }
 
-    public func run(username: String, passphrase: String) async throws {
+    /// `totpCode`: the admin's authenticator code, needed while the code check is on
+    /// (`RecoveryGatedFetch.Failure.codeNeeded` otherwise, before any passkey sheet).
+    public func run(username: String, passphrase: String, totpCode: String? = nil) async throws {
+        let state = try await RecoveryGatedFetch.state(client: client, username: username, totpCode: totpCode)
         // Argon2id (~1-2s). `run` is nonisolated-async, so the hashing executes
-        // on the concurrency pool, off the main actor.
+        // on the concurrency pool, off the main actor. The salt never leaves this device.
         let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
 
-        // The gate: the passkey signs `.com`'s challenge in the same sheet that gives the PRF; a wrong
-        // passphrase derives the wrong fetchToken → 403.
-        let fetched: RecoveryFetchResponse
-        let prfSecret: Data
-        do {
-            let gated = try await RecoveryGatedFetch.run(client: client, webAuthn: webAuthn,
-                                                         username: username, secrets: secrets)
-            fetched = gated.fetched
-            prfSecret = gated.prfSecret
-        } catch let e where !RecoveryGatedFetch.isPasskeyRefusal(e) {
-            if case ScreensClientError.http(let status, _) = e, status == 403 { throw ReEscrowError.wrongPassphrase }
-            throw e
-        }
+        // The gate: the passkey signs `.com`'s challenge in the same sheet that gives the PRF.
+        let gated = try await RecoveryGatedFetch.run(client: client, webAuthn: webAuthn, username: username,
+                                                     secrets: secrets, totpCode: totpCode, knownState: state)
+        let fetched = gated.fetched
+        let prfSecret = gated.prfSecret
 
-        // Anti-coercion: a tampered `.com` feeding a different salt would
-        // otherwise surface only as an opaque AES-GCM tag mismatch.
-        if let serverPrfSaltHash = fetched.prfSaltHash {
-            guard RecoveryDerivation.sha256Hex(secrets.prfSalt) == serverPrfSaltHash.lowercased() else {
-                throw ReEscrowError.prfSaltMismatch
-            }
-        }
-
-        // Sanity gate: prove the wrap key is right BEFORE overwriting the
-        // stored record — the fetched wrappedUmk must unwrap under it.
+        // Prove the wrap key is right BEFORE overwriting the stored record: the fetched wrappedUmk must
+        // unwrap under it. A wrong passphrase fails here (nothing else can tell).
         do {
             _ = try Recovery.unwrap(wrappedUmkBase64: fetched.wrappedUmk, prfSecret: prfSecret)
         } catch {
-            throw ReEscrowError.wrapKeySanityFailed
+            throw ReEscrowError.wrongPassphrase
         }
 
         // The CURRENT (post-rotation) admin root, re-wrapped for escrow.
@@ -133,8 +111,6 @@ public struct AdminRootReEscrow: Sendable {
             wrappedUmk: fetched.wrappedUmk,
             wrappedAdminRoot: wrappedAdminRoot,
             wrappedAcmeAccountKey: nil,
-            fetchTokenHashHex: RecoveryDerivation.sha256Hex(secrets.fetchToken),
-            prfSaltHashHex: RecoveryDerivation.sha256Hex(secrets.prfSalt),
             issuedAt: Int64(Date().timeIntervalSince1970 * 1000)
         )
         var adminSignature: String?

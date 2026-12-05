@@ -5,7 +5,7 @@ import CryptoKit
 @testable import FlagshipCore
 @testable import Flagship
 
-/// SEC-REPAIR-001 (recovery passkey, the once-only update), wipe & restart's new attestation,
+/// SEC-REPAIR-001 (recovery passkey, set up again once, the admin's code check), wipe & restart's new attestation,
 /// SEC-BROWSER-002 (browser grants) and N12 (upstream sync), against the mock `.com` and box.
 @MainActor
 final class Release03ClientTests: XCTestCase {
@@ -21,7 +21,7 @@ final class Release03ClientTests: XCTestCase {
 
     override func tearDown() async throws {
         Keystore.wipe()
-        RecoveryUpdatePrompt.forget(username)
+        RecoveryStatusCache.shared.invalidate(username: username)
         try await super.tearDown()
     }
 
@@ -53,7 +53,7 @@ final class Release03ClientTests: XCTestCase {
         XCTAssertEqual(webAuthn.signedChallenges.last, RecoveryPasskey.challengeBytes(issued),
                        "The one passkey sheet signed the challenge .com issued.")
         XCTAssertEqual(s.recoveryFetchPasskeys.last??.challenge, issued, "The fetch carried that signature.")
-        XCTAssertFalse(recover.recoveredRecordNeedsPasskeyUpdate)
+        XCTAssertEqual(s.recoveryFetchTotpCodes, [nil], "No code while the check is off.")
     }
 
     func test_aPasskeyRefusalIsSaidInItsOwnWords() async throws {
@@ -68,63 +68,58 @@ final class Release03ClientTests: XCTestCase {
         XCTAssertEqual(recover.phase.failureMessage, "That passkey isn't the one your account recovery uses.")
     }
 
-    func test_aRecordFromBeforeStillRecoversAndAsksForTheUpdate() async throws {
+    /// 0.5: a record from before the passkey check is never released; the recovering device says so
+    /// before any passphrase work or passkey sheet.
+    func test_aRecordFromBeforeIsNeverFetchedAndSaysSetUpAgain() async throws {
         let s = server()
-        let secrets = try RecoveryDerivation.derivePassphraseSecrets(passphrase, username)
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: false)
+        RecoveryStatusCache.shared.invalidate(username: username)
         let webAuthn = MockWebAuthnProvider()
-        let prf = try await webAuthn.prfAssert(credentialId: "aabbccdd00112233", prfSalt: secrets.prfSalt)
-        let umk = SymmetricKey(size: .bits256)
-        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233",
-                             wrappedUmk: try Recovery.wrap(umkSeed: umk, prfSecret: prf),
-                             fetchTokenHash: RecoveryDerivation.sha256Hex(secrets.fetchToken),
-                             prfSaltHash: RecoveryDerivation.sha256Hex(secrets.prfSalt), passkey: false)
-        // A `.com` without the passkey check at all: the passphrase alone releases a record from before.
-        s.recoveryChallengeUnavailable = true
         let recover = RecoveryViewModel(client: s, webAuthn: webAuthn)
         let seed = await recover.recover(username: username, passphrase: passphrase)
-        XCTAssertNotNil(seed, "recover: \(recover.phase)")
-        XCTAssertEqual(s.recoveryFetchPasskeys.last.map { $0 == nil }, true, "No challenge, no passkey field.")
-        XCTAssertTrue(recover.recoveredRecordNeedsPasskeyUpdate)
+        XCTAssertNil(seed)
+        XCTAssertEqual(recover.phase.failureMessage, RecoveryPasskeyCopy.setUpAgain)
+        XCTAssertTrue(webAuthn.signedChallenges.isEmpty, "No passkey sheet.")
+        XCTAssertTrue(s.recoveryFetchPasskeys.isEmpty, "Nothing fetched.")
     }
 
-    func test_aKeyedRecordIsNotFetchedWithoutTheCheck() async throws {
+    func test_aRecordIsNotFetchedWithoutThePasskeyCheck() async throws {
         let s = server()
-        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==",
-                             fetchTokenHash: String(repeating: "0", count: 64), prfSaltHash: String(repeating: "0", count: 64),
-                             passkey: true)
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: true)
         s.recoveryChallengeUnavailable = true
+        RecoveryStatusCache.shared.invalidate(username: username)
         let recover = RecoveryViewModel(client: s, webAuthn: MockWebAuthnProvider())
         let seed = await recover.recover(username: username, passphrase: passphrase)
         XCTAssertNil(seed)
+        XCTAssertEqual(recover.phase.failureMessage, RecoveryPasskeyCopy.message(forCode: "passkey-unavailable"))
         XCTAssertTrue(s.recoveryFetchPasskeys.isEmpty, "Nothing is fetched when the passkey can't be checked.")
     }
 
-    func test_theUpdateIsAskedOnceAndUsesTheHeldPassphrase() async throws {
-        let legacy = RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: false)
-        XCTAssertTrue(RecoveryUpdatePrompt.shouldAsk(state: legacy, username: username))
+    func test_setUpAgainIsAskedOnceForAnOldRecordAndWritesOneWithThePasskey() async throws {
+        let old = RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: true, passkeyMissing: true)
+        XCTAssertTrue(RecoveryUpdatePrompt.shouldAsk(state: old, username: username))
         XCTAssertFalse(RecoveryUpdatePrompt.shouldAsk(state: nil, username: username))
         XCTAssertFalse(RecoveryUpdatePrompt.shouldAsk(
             state: RecoveryRecordState(credentialId: "aa", wrappedUmkHash: "", legacy: false, passkeyRequired: true), username: username))
 
         try await Keystore.generateUMK(reason: "test")
         let s = server()
-        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==",
-                             fetchTokenHash: String(repeating: "0", count: 64), prfSaltHash: String(repeating: "0", count: 64),
-                             passkey: false)
-        RecoveryUpdatePrompt.hold(passphrase: passphrase, for: username)
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: false)
         let vm = RecoveryUpdateViewModel(username: username, client: s, webAuthn: MockWebAuthnProvider())
-        XCTAssertTrue(vm.holdsPassphrase, "Right after a recovery the passphrase isn't asked again.")
+        vm.passphrase = passphrase
+        vm.passphrase2 = passphrase
         XCTAssertNil(vm.fieldError)
         let ok = await vm.update()
         XCTAssertTrue(ok, "update: \(vm.phase)")
         XCTAssertTrue(s.recoveryRecordHoldsPasskey(username: username))
-        XCTAssertNil(RecoveryUpdatePrompt.heldPassphrase(for: username), "Forgotten once used.")
-        XCTAssertFalse(RecoveryUpdatePrompt.shouldAsk(state: legacy, username: username), "Asked once.")
+        let after = try await s.recoveryRecordState(username: username)
+        XCTAssertNil(after?.passkeyMissing)
+        XCTAssertFalse(RecoveryUpdatePrompt.shouldAsk(state: old, username: username), "Asked once.")
     }
 
     func test_declineMarksAskedAndTypedPassphrasesAreChecked() {
         let vm = RecoveryUpdateViewModel(username: username, client: server(), webAuthn: MockWebAuthnProvider())
-        XCTAssertFalse(vm.holdsPassphrase)
+        XCTAssertEqual(vm.fieldError, "Use at least 8 characters.")
         vm.passphrase = "short"
         XCTAssertEqual(vm.fieldError, "Use at least 8 characters.")
         vm.passphrase = "a whole sentence"
@@ -132,6 +127,99 @@ final class Release03ClientTests: XCTestCase {
         XCTAssertEqual(vm.fieldError, "Passphrases do not match.")
         vm.decline()
         XCTAssertTrue(RecoveryUpdatePrompt.wasAsked(username: username))
+    }
+
+    // MARK: - The admin's code check on the recovery download
+
+    private func codeCheckVM(_ s: MockFlagshipServerClient, key: Curve25519.Signing.PrivateKey,
+                             pq: PqSignatureWire? = nil) -> RecoveryCodeCheckViewModel {
+        RecoveryCodeCheckViewModel(server: s, username: { [username] in username },
+                                   signer: { _ in key }, pqSigner: { _, _, _ in pq }, now: { 1_765_000_000_000 })
+    }
+
+    func test_codeCheckOn_showsTheSecretOnceThenSignsTheChangeWithItsDigestAndTheCode() async throws {
+        let s = server()
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: true)
+        RecoveryStatusCache.shared.invalidate(username: username)
+        let key = Curve25519.Signing.PrivateKey()
+        let pq = PqSignatureWire(suite: "hybrid-ed25519-mldsa65/v1", signature: "abcd")
+        let vm = codeCheckVM(s, key: key, pq: pq)
+        await vm.load()
+        XCTAssertTrue(vm.hasRecord)
+        XCTAssertFalse(vm.isOn)
+
+        await vm.beginEnable()
+        guard case .staged(let staged) = vm.phase else { return XCTFail("expected .staged, got \(vm.phase)") }
+        XCTAssertFalse(staged.secret.isEmpty)
+        XCTAssertTrue(s.recoveryTotpChanges.isEmpty, "Nothing is turned on before the code.")
+
+        vm.code = "123 456"
+        await vm.confirmEnable()
+        XCTAssertEqual(vm.phase, .idle)
+        XCTAssertTrue(vm.isOn)
+        let sent = try XCTUnwrap(s.recoveryTotpChanges.last)
+        XCTAssertTrue(sent.change.enabled)
+        XCTAssertEqual(sent.change.username, username)
+        XCTAssertEqual(sent.change.secretDigestHex, RecoveryTotpChange.secretDigestHex(staged.secret))
+        XCTAssertEqual(sent.change.issuedAt, 1_765_000_000_000)
+        XCTAssertEqual(sent.pending, staged.pending)
+        XCTAssertEqual(sent.code, "123456")
+        XCTAssertEqual(sent.pqSignature, pq, "The hybrid half rides beside the classical signature.")
+        XCTAssertTrue(key.publicKey.isValidSignature(HexUtil.decode(sent.signature) ?? Data(), for: try sent.change.canonicalBytes()))
+        let state = try await s.recoveryRecordState(username: username)
+        XCTAssertEqual(state?.totpRequired, true)
+    }
+
+    func test_codeCheckOff_signsNoneAndSendsNoPendingOrCode() async throws {
+        let s = server()
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: true)
+        s.recoveryTotpSecretByUser[username] = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        RecoveryStatusCache.shared.invalidate(username: username)
+        let key = Curve25519.Signing.PrivateKey()
+        let vm = codeCheckVM(s, key: key)
+        await vm.load()
+        XCTAssertTrue(vm.isOn)
+        await vm.disable()
+        XCTAssertFalse(vm.isOn)
+        let sent = try XCTUnwrap(s.recoveryTotpChanges.last)
+        XCTAssertFalse(sent.change.enabled)
+        XCTAssertEqual(sent.change.secretDigestHex, "none")
+        XCTAssertNil(sent.pending)
+        XCTAssertNil(sent.code)
+        XCTAssertNil(sent.pqSignature, "No hybrid half when this device holds none.")
+        XCTAssertTrue(key.publicKey.isValidSignature(HexUtil.decode(sent.signature) ?? Data(), for: try sent.change.canonicalBytes()))
+        XCTAssertNil(s.recoveryTotpSecretByUser[username])
+    }
+
+    func test_codeCheckRefusalsAreSaidInTheirOwnWords() async throws {
+        let s = server()
+        s.seedRecoveryRecord(username: username, credentialId: "aabbccdd00112233", wrappedUmk: "AA==", passkey: true)
+        RecoveryStatusCache.shared.invalidate(username: username)
+        let vm = codeCheckVM(s, key: Curve25519.Signing.PrivateKey())
+        await vm.load()
+        await vm.beginEnable()
+        vm.code = "000000"
+        await vm.confirmEnable()
+        XCTAssertEqual(vm.phase, .failed(RecoveryTotpCopy.message(forCode: "invalid-totp-code")!))
+        XCTAssertFalse(vm.isOn)
+
+        s.recoveryTotpChangeRefusalCode = "recovery-totp-admin-only"
+        await vm.disable()
+        XCTAssertEqual(vm.phase, .failed(RecoveryTotpCopy.adminOnly))
+
+        let noKey = RecoveryCodeCheckViewModel(server: s, username: { [username] in username },
+                                               signer: { _ in throw Keystore.KeystoreError.keyNotFound },
+                                               pqSigner: { _, _, _ in nil })
+        await noKey.disable()
+        XCTAssertEqual(noKey.phase, .failed(RecoveryTotpCopy.adminOnly), "A device with no admin key hears the admin-only sentence.")
+    }
+
+    func test_codeCheckRowIsHiddenWithoutACloudRecovery() async {
+        let s = server()
+        RecoveryStatusCache.shared.invalidate(username: username)
+        let vm = codeCheckVM(s, key: Curve25519.Signing.PrivateKey())
+        await vm.load()
+        XCTAssertFalse(vm.hasRecord)
     }
 
     // MARK: - Wipe & restart
