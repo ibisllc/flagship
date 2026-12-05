@@ -14,33 +14,37 @@ the wire formats:
 | `flagship-boot <go flags>` | The v1 `flagship-unseal` CLI, byte for byte: same flags (Go `flag` parsing rules, usage block, error text), stdin/stdout, exit codes 0/1, stderr. Drop-in for `/boot/flagship-unseal`. |
 | `flagship-boot unlock …` | The whole shell flow (`unlock_via_box_lease`, `unlock_via_relay`, the two-tier dispatch, the one-shot lock) plus the cryptsetup hand-off in one process. |
 
-Modules: `seal` (sealed blob and `SealedSecretResponse`), `canonical`
-(`SecretRequest`, box-auth envelope, worker-gate oracle), `identity`
-(`/boot/identity.pem`), `goflag`/`gohex`/`gojson` (Go-exact CLI parsing),
-`compat` (the v1 CLI), `unlock::{flow,policy,transport,handoff,system}`,
+Both speak unlock v3 only (`pq-suites.md` §30). Modules: `v3` (request,
+reply, lease, projection, live request, use store), `canonical` (the box-auth
+envelope on the worker's GETs, worker-gate oracle), `identity`
+(`/boot/flagship-boot-key.pem`), `tpm` (TPM custody, the projection counter),
+`goflag`/`gohex`/`gojson`/`goerr` (Go-exact CLI parsing and errors), `compat`
+(the Go helper's CLI), `unlock::{flow,policy,transport,handoff,system}`,
 `hardening` (no core dumps, not dumpable on Linux).
 
-Dependencies (exact pins, all at least two weeks old on 2026-10-23, RustCrypto
-for all crypto): `ed25519-dalek 3.0.0`, `x25519-dalek 3.0.0`, `sha2 0.11.0`,
-`hkdf 0.13.0`, `aes-gcm 0.11.1`, `zeroize 1.9.1`, `base64ct 1.8.3`,
-`getrandom 0.4.3`, `serde 1.0.228`, `serde_json 1.0.150`, `ureq 3.4.2`
-(rustls 0.23.45 + ring 0.17.14, `webpki-roots 1.0.9`; no OpenSSL), and on
-Linux `rustix 1.1.4`. Transitive crates newer than 2026-10-09 were pinned
-back in `Cargo.lock` (rustls, rustls-webpki, webpki-roots, ureq-proto, inout,
-ctutils, libc, cc, find-msvc-tools, unicode-ident).
+Dependencies (exact pins): `flagship-crypto` (hybrid signatures and seals),
+`ed25519-dalek 3.0.0`, `sha2 0.11.0`, `zeroize 1.9.1`, `base64ct 1.8.3`,
+`getrandom 0.4.3`, `serde 1.0.228`, `serde_json`, `ureq 3.4.2` (rustls +
+ring, `webpki-roots`; no OpenSSL), and on Linux `rustix 1.1.4`.
 
 ### `unlock` options
 
-`flagship-boot unlock` follows the generated premount (§5): it reads
-`/boot/flagship-boot-key.pem` (the STK is not on `/boot`), accepts only an https
-boot host on the approved list (built-ins, `--allow-host`,
-`flagship-boot-allowed-hosts`; no port), treats any mode but exactly `auto` as
-approve, checks a lease (owner key from `--owner-key`, else
-`flagship-owner-key.pub` beside the lock marker, then in the boot dir) before
-opening it, re-signs its request at least every 21600 s, clamps the window to
-604800 s and exits 75 when it ends, and reads the console only on a debug burn.
-The old `--policy compat|strict` and `--strict-endpoints` are gone (exit 64).
-The key goes only to cryptsetup's stdin. See `src/unlock/mod.rs` for the flags.
+`flagship-boot unlock` follows the generated premount: it reads the boot key
+from `--boot-dir`, and the unlock authority (`flagship-unlock-authority`, its
+floor, `flagship-stk-hybrid.pub`, the ML-DSA seed, `K_boot`, the lease key and
+the lease use counts) from `--live-boot` (the mounted boot partition), else from
+the boot dir. A projection that does not verify ends the run (exit 1). The TPM
+counter is read only when the projection's `.tpm` hint exists; unreadable means
+no lease. It accepts only an https boot host on the approved list (built-ins,
+`--allow-host`, `flagship-boot-allowed-hosts`; no port), treats any mode but
+exactly `auto` as approve, opens a lease only when the projection says `lease`,
+`--live-boot` is given and the TPM counter (if any) was read, posts a
+self-signed v3 request (no box-auth header) and keeps its reply key in
+`--run-dir`, checks a reply before it claims the request, re-signs a request at
+least every 21600 s, clamps the window to 604800 s and exits 75 when it ends,
+and reads the console only on a debug burn. `--owner-key`, `--policy` and
+`--strict-endpoints` are gone (exit 64). The key goes only to cryptsetup's
+stdin. See `src/unlock/mod.rs` for the flags.
 
 ## 2. Interop evidence
 
@@ -71,9 +75,8 @@ opener disagrees with. They reuse the frozen pinned vector from
 | TS worker gate | `packages/boot-core/tests/bootUnsealVectors.test.ts` | the 9 gate verdicts with the real `gate()` |
 | Go helper | `tools/unseal-crosscheck/tests/bootUnsealVectors.test.ts` | every unseal case through the built Go binary: exit, stdout, stderr exact |
 | Rust | same file, `rust` block | the same cases through the built `flagship-boot` |
-| Rust | `rust/crates/flagship-boot/tests/vectors.rs` | library + in-process CLI on every case; request body and headers byte-identical; gate cases through the Rust oracle |
 | Go vs Rust | `tests/go_parity.rs` | builds the unmodified Go helper and runs 105 argv/stdin/file cases through both binaries (vectors, `-raw`, JSON stdin and file, every flag-parsing error and `-h`, `--` and positional stop, last-wins, Go JSON semantics: case-folded keys incl. `ſ`/`K`, duplicates, `null`, type errors, invalid UTF-8 and lone surrogates, missing file, directory). Exit, stdout and stderr identical in 103; 2 malformed-JSON cases match exit and stdout only (syntax-error wording). |
-| Rust flow | `tests/flow.rs` (in-process worker applying the gate rules) and `tests/cli.rs` (real binary, real HTTP client over loopback, stand-in cryptsetup) | lease, 404/423 fallback, approve never reads a lease, backoff and identical heartbeat bodies, replayed/repurposed/foreign replies refused, empty reply, refused announce, transport errors, window bound, console `manual`, skewed clock refused by the worker, lock-once marker, redirects not followed, key only on cryptsetup's stdin (not argv, env or the log), cryptsetup's exit code, strict policy, usage errors |
+| Rust flow | `tests/flow.rs` (in-process v3 worker and the `boot-unlock-v3` vectors, fake clock), `tests/cli.rs` (real binary, real HTTP client over loopback), `unlock::handoff` tests | lease only on a `lease` projection, the live partition and a readable TPM counter; the use spent durably before it opens, an exhausted or unreadable count refused; the request POST self-signed and bound to the projection, the GETs under box auth; a refused reply leaves the request live; a claim lost to another helper starts a fresh request; expiry erases the reply key; refused announce; heartbeat repeats the same request; backoff, window, console `manual`; lock-once on the live partition; redirects not followed; an unusable projection or floor fails before any request; key only on cryptsetup's stdin and its exit code; usage errors |
 
 The Go side was run with the local Go 1.26.3; box CI builds the helper with
 the Go from `go.mod` (1.22). The low-order-point message

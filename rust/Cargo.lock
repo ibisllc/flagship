@@ -1366,19 +1366,16 @@ dependencies = [
 name = "flagship-boot"
 version = "0.4.0"
 dependencies = [
- "aes-gcm 0.11.1",
  "base64ct",
  "ed25519-dalek 3.0.0",
  "flagship-crypto",
  "flagship-protocol",
  "getrandom 0.4.3",
- "hkdf 0.13.0",
  "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.0",
  "ureq",
- "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
