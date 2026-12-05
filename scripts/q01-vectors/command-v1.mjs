@@ -30,6 +30,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   }
   const HOME = servers.home.serverId;
   const WORK = servers.work.serverId;
+  // A server of another account (§29.3 step 6 R2: payload servers must be in the head's servers).
+  const FOREIGN = hex(fx("command-v1/foreign-server"));
 
   // The fixture credentials' records are P01's (test-vectors/credential), so every Q01 set shares one recordHash per
   // credential; credId and recordHash are recomputed here with node:crypto as an independent check.
@@ -65,7 +67,7 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     entry("share", ["order:apps", "order:lifecycle", "order:members", `unlock:${HOME}`], { servers: [HOME] }),
   ].sort((a, b) => (a.id < b.id ? -1 : 1));
   const head = {
-    body: { accountId: fixtures.accountId, version: 7, credentials: headCreds },
+    body: { accountId: fixtures.accountId, version: 7, credentials: headCreds, servers: [HOME, WORK].sort().map((serverId) => ({ serverId })) },
     stateHash: hex(fx("command-v1/head-7")),
   };
   // Head receipts the holder has already verified (P46), with its own first-verify time and elapsed clock (§26.7.3).
@@ -243,6 +245,22 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("share-app-order-uncovered", "work", signed("share-app-order-uncovered", "share", "app.uninstall", WORK, { ref: "notes" }), "permission-denied");
   verify("share-server-order", "home", signed("share-server-order", "share", "server.order", "*", { order: [HOME] }, { expiresAt: issuedAt + DAY }), "permission-denied");
   verify("share-copy-from-uncovered-source", "home", signed("share-copy-from-uncovered-source", "share", "app.copy", HOME, { ref: "notes", source: WORK }), "permission-denied");
+  // step 6 R2: every server a payload names (source, destination, successor, order, invite or wrap server) belongs to the account
+  verify("copy-from-foreign-server", "home", signed("copy-from-foreign-server", "member-phone", "app.copy", HOME, { ref: "notes", source: FOREIGN }), "permission-denied");
+  verify("migrate-to-foreign-server", "home", signed("migrate-to-foreign-server", "admin-phone", "server.migrate", HOME, { target: FOREIGN }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  verify("decommission-foreign-successor", "home", signed("decommission-foreign-successor", "admin-phone", "server.decommission", HOME, { mode: "after-migrate", successor: FOREIGN }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  verify("order-lists-foreign-server", "home", signed("order-lists-foreign-server", "admin-phone", "server.order", "*", { order: [HOME, FOREIGN] }, { expiresAt: issuedAt + DAY }), "permission-denied");
+  verify("invite-on-foreign-server", "com", signed("invite-on-foreign-server", "admin-phone", "members.invite", "*", { ref: "notes", server: FOREIGN, inviteId: I16("invite-4"), rank: "member", bundleDigest: D32("bundle") }), "permission-denied");
+  verify("unlock-wraps-read-foreign-by-star", "com", signed("unlock-wraps-read-foreign-by-star", "admin-phone", "com.unlock-wraps-read", "*", { server: FOREIGN }), "permission-denied");
+  verify("ok-decommission-own-successor", "home", signed("ok-decommission-own-successor", "admin-phone", "server.decommission", HOME, { mode: "after-migrate", successor: WORK }, { expiresAt: issuedAt + DAY }), "ok");
+  // §29.4 R2: acknowledging an unknown outcome is its own signed admin command (server.op-ack F, com.op-ack at .com)
+  const ack = (family, opId, binding) => ({ family, ackOpId: opId, ackBinding: binding });
+  verify("ok-op-ack-admin", "home", signed("ok-op-ack-admin", "admin-phone", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "ok");
+  verify("ok-com-op-ack-admin", "com", signed("ok-com-op-ack-admin", "admin-phone", "com.op-ack", "*", ack("com", OP("ack-target-com"), D32("ack-binding"))), "ok");
+  verify("op-ack-by-member", "home", signed("op-ack-by-member", "member-phone", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "permission-denied");
+  verify("op-ack-by-share", "home", signed("op-ack-by-share", "share", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "permission-denied");
+  verify("op-ack-unknown-family", "home", signed("op-ack-unknown-family", "admin-phone", "server.op-ack", HOME, ack("wallet", OP("ack-target"), D32("ack-binding"))), "bad-encoding");
+  verify("op-ack-without-receipt", "home", signed("op-ack-without-receipt", "admin-phone", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "auth-state-stale", { receipts: [] });
   // step 7
   verify("wrong-server", "home", signed("wrong-server", "admin-phone", "server.power", WORK, restart), "wrong-server");
   verify("account-op-names-a-server", "home", signed("account-op-names-a-server", "admin-phone", "server.order", HOME, { order: [HOME] }, { expiresAt: issuedAt + DAY }), "bad-encoding");
@@ -326,6 +344,22 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
     replay("replay-power-restart-resigned", [{ do: "run", command: p1 }, { do: "submit", command: p1Retry }], "already-done", 1, done);
     replay("replay-power-restart-new-intent", [{ do: "run", command: p1 }, { do: "submit", command: p2 }], "ok", 2, done);
     replay("replay-power-restart-unknown-survives-resigning", [{ do: "start", command: p1 }, { do: "restart" }, { do: "submit", command: p1Retry }], "outcome-unknown", 1);
+    // §29.4 R2: an admin's server.op-ack settles the unknown restart as failed/acknowledged; it never runs again.
+    const ackFor = (name, binding) => signed(name, "admin-phone", "server.op-ack", HOME, { family: "server", ackOpId: p1.payload.opId, ackBinding: binding });
+    const ackOk = ackFor("replay-ack-power", P.opBinding(p1));
+    replay("replay-ack-unknown", [{ do: "start", command: p1 }, { do: "restart" }, { do: "ack", command: ackOk }], "ok", 1, { state: "done", outcome: { acknowledged: true } });
+    replay("replay-ack-then-resigned", [{ do: "start", command: p1 }, { do: "restart" }, { do: "ack", command: ackOk }, { do: "submit", command: p1Retry }], "already-done", 1, {
+      state: "failed",
+      reason: "acknowledged",
+    });
+    replay("replay-ack-wrong-binding", [{ do: "start", command: p1 }, { do: "restart" }, { do: "ack", command: ackFor("replay-ack-wrong-binding", D32("other-binding")) }], "ok", 1, {
+      state: "done",
+      outcome: { acknowledged: false, reason: "not-unknown" },
+    });
+    replay("replay-ack-not-unknown", [{ do: "run", command: p1 }, { do: "ack", command: ackFor("replay-ack-not-unknown", P.opBinding(p1)) }], "ok", 1, {
+      state: "done",
+      outcome: { acknowledged: false, reason: "not-unknown" },
+    });
   }
 
   return {
@@ -340,7 +374,8 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
       "the §29.4 operation-level execute-once answers. Verifier 'home'/'work' is that box, 'com' is .com. Replay steps: run = submit, the " +
       "effect succeeds; run-fail = submit, the effect throws; start = submit, the effect never settles; crash-before-dispatch = the " +
       "reserved → running write fails (nothing runs); restart = holder restart (reserved → failed not-started, running → unknown); " +
-      "fail-next-write = the next reservation write fails; submit = the step whose answer is the expect; `runs` = effects begun. All times " +
+      "fail-next-write = the next reservation write fails; ack = submit a server.op-ack, whose effect is the verifier's own " +
+      "acknowledgeUnknownOp (its outcome is in `output.outcome` when given); submit = the step whose answer is the expect; `runs` = effects begun. All times " +
       "are against `now`.",
     now,
     statuses: ["already-done"],

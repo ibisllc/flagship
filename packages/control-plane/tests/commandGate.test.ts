@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { InMemoryCommandReplayStore, reserveRow, OPS, signCommand, type Command, type CommandReplayStore } from "@flagship/protocol";
+import { InMemoryCommandReplayStore, commandOpId, opBinding, reserveRow, OPS, signCommand, type Command, type CommandReplayStore } from "@flagship/protocol";
 import { D1CommandReplayStore } from "@flagship/storage";
 import { submitComCommand, type ComAccountCommandState } from "../src/commandGate.js";
 import { createSqliteD1, type SqliteD1 } from "../../storage/tests/support/sqliteD1.js";
@@ -128,4 +128,29 @@ describe.each(stores)(".com command gate (%s)", (_name, makeStore) => {
       expect(await submitComCommand({ store, now: () => t }, account(), resigned(cmd), async () => { runs++; return null; })).toMatchObject({ ok: true, alreadyDone: true, state: "failed", reason: "acknowledged" });
     });
   }
+});
+
+describe(".com com.op-ack (§29.4 R2)", () => {
+  it("an admin's signed com.op-ack settles a run left unknown past the lease; the route's effect never runs it", async () => {
+    const db = createSqliteD1();
+    handles.push(db);
+    const store = (accountId: string) => new D1CommandReplayStore(db, accountId, 60_000);
+    const invite = byName("ok-invite-member-rank").input.command as Command;
+    void submitComCommand({ store, now: () => V.now }, account(), invite, () => new Promise(() => {}));
+    await new Promise((r) => setTimeout(r, 10));
+    const later = V.now + 61_000;
+    expect(await submitComCommand({ store, now: () => later }, account(), invite, async () => "again")).toEqual({ ok: false, code: "outcome-unknown" });
+    const ack = (signer: any, nonce: string) =>
+      signCommand({
+        v: 1, op: "com.op-ack", accountId: head.body.accountId, serverId: "*", signer: signer.id, authVersion: head.body.version, stateHash: head.stateHash,
+        payload: { family: "members", ackOpId: invite.payload.opId, ackBinding: opBinding(invite), opId: commandOpId(later) },
+        nonce, issuedAt: later, expiresAt: later + 60_000,
+      }, unhex(signer.edSeed), unhex(signer.mldsaXi));
+    let effects = 0;
+    const creds = V.fixtures.credentials;
+    expect(await submitComCommand({ store, now: () => later }, account(), ack(creds["member-phone"], "b1".repeat(16)), async () => void effects++)).toEqual({ ok: false, code: "permission-denied" });
+    expect(await submitComCommand({ store, now: () => later }, account(), ack(creds["admin-phone"], "b2".repeat(16)), async () => void effects++)).toMatchObject({ ok: true, outcome: { acknowledged: true } });
+    expect(effects).toBe(0);
+    expect(await submitComCommand({ store, now: () => later }, account(), invite, async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "failed", reason: "acknowledged" });
+  });
 });

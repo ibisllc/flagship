@@ -51,6 +51,11 @@ const hosts: CommandField = { t: "hosts" };
 const R = COMMAND_WINDOW_R;
 const D = COMMAND_WINDOW_D;
 const RANKS = ["member", "manager", "master"] as const;
+/** The families whose operations each verifier keeps (§29.4): the box's (targets `server`, `account`) and `.com`'s. */
+export const BOX_FAMILIES = ["app", "debug", "keys", "members", "server", "share"] as const;
+export const COM_FAMILIES = ["com", "members", "wallet"] as const;
+/** §29.4 R2: an admin's signed acknowledgement of one `unknown` operation (`opBinding` as listed), never a re-run. */
+const opAck = (families: readonly string[]) => ({ family: { t: "enum", v: families } as CommandField, ackOpId: id16, ackBinding: h32 });
 
 /** Ops a share credential never sends (§28.4 "co-manage, never destroy"); also every admin, debug, restore, lease op. */
 const SHARE_DENIED = new Set(["server.decommission", "server.migrate", "server.self-delete", "server.order", "server.rescue", "server.restore"]);
@@ -116,6 +121,7 @@ const TABLE: Record<string, CommandOpSpec> = {
   "keys.swk-deliver": op("server", "admin", D, "F", { sealedDigest: h32, epoch: uint }),
   "keys.cgk-deliver": op("account", "admin", D, "F", { sealedDigest: h32, epoch: uint }),
   "share.update": op("server", "order:lifecycle (share credential)", R, "F", UPDATE),
+  "server.op-ack": op("server", "admin", R, "F", opAck(BOX_FAMILIES)),
   "com.read-token": op("com", "any unexpired credential", R, "com", { scope: { t: "enum", v: ["account"] } }),
   "com.server-create": op("com", "admin", R, "com", { name: { t: "dns-label" }, authCodeDigest: h32 }, { sensitive: true }),
   "com.rck-register": op("com", "admin", R, "com", { server: sid, rckPub: { t: "hex32b" } }, { sensitive: true }),
@@ -128,8 +134,13 @@ const TABLE: Record<string, CommandOpSpec> = {
   // Owner (2026-12-05): the paid rename stays `order:lifecycle` and sensitive, judged on `.com`'s current head.
   "com.account-rename": op("com", "order:lifecycle", R, "com", { from: { t: "str", max: 63 }, to: { t: "str", max: 63 } }, { sensitive: true }),
   "wallet.reissue": op("com", "wallet", R, "com", { nullifierSetDigest: h32, blindedDigest: h32 }),
+  "com.op-ack": op("com", "admin", R, "com", opAck(COM_FAMILIES), { sensitive: true }),
 };
 for (const [name, spec] of Object.entries(TABLE)) spec.share = shareAllowed(name, spec);
+for (const [want, targets] of [[BOX_FAMILIES, ["server", "account"]], [COM_FAMILIES, ["com"]]] as const) {
+  const got = [...new Set(Object.entries(TABLE).filter(([, s]) => (targets as readonly string[]).includes(s.target)).map(([n]) => n.slice(0, n.indexOf("."))))].sort();
+  if (got.join() !== want.join()) throw new Error(`commandOps: the op-ack families must be ${got.join()}`);
+}
 export const OPS: Readonly<Record<string, CommandOpSpec>> = Object.freeze(TABLE);
 
 function routine(spec: CommandOpSpec, payload: Record<string, unknown>): boolean {
@@ -149,6 +160,31 @@ export function commandFreshClass(opName: string, payload: Record<string, unknow
 export function commandIsSensitive(opName: string, payload: Record<string, unknown>): boolean {
   const spec = Object.prototype.hasOwnProperty.call(OPS, opName) ? OPS[opName] : undefined;
   return spec !== undefined && spec.sensitive && !routine(spec, payload);
+}
+
+/**
+ * The servers an op's payload names besides its target (§29.3 step 6 R2): each must be a server of the effective
+ * head, so a command cannot point an account's server at a foreign one. `com.rck-register` is not listed: it names
+ * the server being registered, which joins the state only afterwards.
+ */
+export function commandPayloadServers(opName: string, payload: Record<string, unknown>): string[] {
+  const one = (k: string): string[] => (typeof payload[k] === "string" ? [payload[k] as string] : []);
+  switch (opName) {
+    case "app.copy":
+      return one("source");
+    case "server.decommission":
+      return one("successor");
+    case "server.migrate":
+      return one("target");
+    case "server.order":
+      return Array.isArray(payload.order) ? payload.order.filter((x): x is string => typeof x === "string") : [];
+    case "members.invite":
+    case "com.lease-deposit":
+    case "com.unlock-wraps-read":
+      return one("server");
+    default:
+      return [];
+  }
 }
 
 /** The family of an op: the part before the first `.` (§29.1). */

@@ -2499,6 +2499,12 @@ The box (`packages/server-daemon/src/commandGate.ts`) for ops with target `serve
    not a command any more, §32.6).
    **[R2]** `app.copy` also needs the signer's permission on the **source** server (`order:apps` there; for a share,
    the source in its `servers`), checked by the destination against the effective head: `permission-denied`.
+   **[R2, P06R]** Every server an op's payload names besides its target (`app.copy.source`,
+   `server.decommission.successor`, `server.migrate.target`, each of `server.order.order`, the `server` of
+   `members.invite`, `com.lease-deposit` and `com.unlock-wraps-read`) must be in the effective head's `servers`, so no
+   signer (share or not, `*` permissions included) can point an account's server at a foreign one:
+   `permission-denied`. `com.rck-register` is exempt: it names the server being registered, which joins the state
+   afterwards. The verifier's head view therefore carries the state's server list.
 7. Target: an op with target `server` needs `serverId` equal to this box's (`wrong-server`); target `account` needs
    `*` (`bad-encoding` otherwise); target `com` needs `*`.
 8. **[R2]** Ops marked `F` (§29.5, including the payload-conditional rows): `freshness(effectiveHead, receipts,
@@ -2538,6 +2544,12 @@ makes the **operation**, not the envelope, the unit of execution.
   install and copy tag the installed revision, the update marker records it, `.com` effects run in the same D1 batch),
   the verifier reconciles `unknown` to `done` or `failed` at start-up and on the next retry. Where it cannot (for
   example `server.power`), the answer stays `outcome-unknown` until an admin acknowledges it; it never re-executes.
+  **[R2, P06R]** The acknowledgement is itself a signed command: `server.op-ack` at the box (`admin`, `F`) and
+  `com.op-ack` at `.com` (`admin`, judged on `.com`'s head, sensitive), with payload `{ family, ackOpId, ackBinding,
+  opId }`. Its effect is the verifier's own: the named operation, if it is still `unknown` with exactly that
+  `opBinding`, becomes `failed` with reason `acknowledged` (outcome `{ acknowledged: true }`); otherwise nothing changes
+  (outcome `{ acknowledged: false, reason: "not-unknown" }`). It is reserved and recorded like every other operation,
+  so each acknowledgement is signed, audited and executed at most once; the gate's settle method is internal.
 - **Retention and age together.** Nonces are kept until `expiresAt + SKEW`. Op entries are kept until
   `intentAt + window(op) + 2·SKEW`; because rule 1 refuses an `opId` older than `window(op)`, no command can name an
   `opId` after its entry is dropped, so a fresh nonce after expiry cannot run an operation twice.
@@ -2593,6 +2605,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `keys.swk-deliver` | server | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
 | `keys.cgk-deliver` | account | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
 | `share.update` | server | `order:lifecycle` (share credential, "Can manage") | F | R | `{ release: commit, from: commit, endorsementDigest: h32, opId }` |
+| `server.op-ack` **[R2, P06R]** | server | `admin` | F (settles an operation's record) | R | `{ family: "app" \| "debug" \| "keys" \| "members" \| "server" \| "share", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 | ~~`recovery.cancel`~~ | — | **[R2] removed:** a cancel is a factor-proved recovery action at `.com`, not a credential command (§32.6) | — | — | — |
 | `com.read-token` | com | any unexpired credential | com | R | `{ scope: "account", opId }` |
 | `com.server-create` | com | `admin` | com | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
@@ -2605,6 +2618,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `com.unlock-wraps-read` | com | `unlock:<server>` or `lease:<server>` **[R2]** | com | R | `{ server: sid, opId }` (R2: shares on covered servers too, §30.2) |
 | `com.account-rename` | com | `order:lifecycle` | com (sensitive: judged on `.com`'s current head) | R | `{ from: string ≤ 63, to: string ≤ 63, opId }` (the paid rename; payment rides beside the command; added by P14 for the chosen name at sign-up) |
 | `wallet.reissue` **[R2]** | com | `wallet` | com | R | `{ nullifierSetDigest: h32, blindedDigest: h32, opId }` (§34.5: spend-and-reissue after a wallet holder is removed) |
+| `com.op-ack` **[R2, P06R]** | com | `admin` | com (sensitive) | R | `{ family: "com" \| "members" \| "wallet", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
 
 ~~\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive.~~ (R2: column F above.)
 
@@ -2633,8 +2647,9 @@ reconciliation, or an admin's acknowledgement: `failed` with reason `acknowledge
 its history refuses commands issued at or before its floor (`replayed`) and operations intended at or before it
 (`outcome-unknown`). Box: `<dataDir>/command-ops/<family>.json` (table v2; an R1 v1 table is unreadable and floors);
 `BoxCommandGate.submit(input, execute, { receipt })` hands a receipt beside the command to the `acceptReceipt` hook (P46)
-before the verdict; `reconcile` hook, `reconcileUnknown(families)` at start-up, `acknowledgeUnknown(family, opId)`
-(the caller authorizes the admin; no route yet). `.com`: D1 **0187** replaces 0184's table with `command_nonces` +
+before the verdict; `reconcile` hook, `reconcileUnknown(families)` at start-up; ~~`acknowledgeUnknown(family, opId)` (the caller
+authorizes the admin; no route yet)~~ **[P06R]** an acknowledgement arrives only as a verified `server.op-ack` /
+`com.op-ack` (`acknowledgeUnknownOp`, `commandReplay.ts`), whose effect the gate supplies itself. `.com`: D1 **0187** replaces 0184's table with `command_nonces` +
 `command_ops`, reserved and read back in one batch; a `reserved` row past the 60 s lease reads `failed`/`not-started`,
 a `running` one `unknown`. The `com.read-token` route refuses any other op before the gate, so it reserves nothing.
 Signers (TS, webapp, Swift, Kotlin, recovery surface) add an `opId` (`commandOpId(intentAt)`) when the caller passes

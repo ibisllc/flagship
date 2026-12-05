@@ -190,6 +190,21 @@ const UPDATE: &[(&str, Field, bool)] = &[
     ("endorsementDigest", H32, false),
 ];
 
+/// The families whose operations each verifier keeps (§29.4): the box's (targets `server`, `account`) and `.com`'s.
+pub const BOX_FAMILIES: &[&str] = &["app", "debug", "keys", "members", "server", "share"];
+pub const COM_FAMILIES: &[&str] = &["com", "members", "wallet"];
+/// §29.4 R2: an admin's signed acknowledgement of one `unknown` operation, never a re-run.
+const BOX_OP_ACK: &[(&str, Field, bool)] = &[
+    ("family", Field::Enum(BOX_FAMILIES), false),
+    ("ackOpId", Id16, false),
+    ("ackBinding", H32, false),
+];
+const COM_OP_ACK: &[(&str, Field, bool)] = &[
+    ("family", Field::Enum(COM_FAMILIES), false),
+    ("ackOpId", Id16, false),
+    ("ackBinding", H32, false),
+];
+
 const HOST_LISTS: &[(&str, Field, bool)] = &[
     ("ref", Ref, false),
     ("allow", Hosts, false),
@@ -567,6 +582,16 @@ pub const OPS: &[OpSpec] = &[
         fields: UPDATE,
     },
     OpSpec {
+        op: "server.op-ack",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: BOX_OP_ACK,
+    },
+    OpSpec {
         op: "com.read-token",
         target: Target::Com,
         permission: "any unexpired credential",
@@ -688,6 +713,16 @@ pub const OPS: &[OpSpec] = &[
             ("nullifierSetDigest", H32, false),
             ("blindedDigest", H32, false),
         ],
+    },
+    OpSpec {
+        op: "com.op-ack",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: COM_OP_ACK,
     },
 ];
 
@@ -1181,6 +1216,8 @@ pub struct Head {
     pub version: u64,
     pub state_hash: String,
     pub credentials: Vec<CredentialEntry>,
+    /// The account's servers (§28.1); a server an op's payload names must be one of them (§29.3 step 6 R2).
+    pub servers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1265,7 +1302,43 @@ fn required_permissions(spec: &OpSpec, c: &Command) -> Option<Vec<String>> {
     })
 }
 
-fn permission_ok(spec: &OpSpec, c: &Command, e: &CredentialEntry) -> bool {
+/// The servers an op's payload names besides its target (§29.3 step 6 R2). `com.rck-register` is not listed: it names
+/// the server being registered, which joins the state only afterwards.
+#[must_use]
+pub fn payload_servers(op: &str, payload: &Value) -> Vec<String> {
+    let one = |k: &str| {
+        payload
+            .get(k)
+            .and_then(Value::as_str)
+            .map(|x| vec![x.to_owned()])
+            .unwrap_or_default()
+    };
+    match op {
+        "app.copy" => one("source"),
+        "server.decommission" => one("successor"),
+        "server.migrate" => one("target"),
+        "server.order" => payload
+            .get("order")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "members.invite" | "com.lease-deposit" | "com.unlock-wraps-read" => one("server"),
+        _ => Vec::new(),
+    }
+}
+
+fn permission_ok(spec: &OpSpec, c: &Command, e: &CredentialEntry, head: &Head) -> bool {
+    if !payload_servers(spec.op, &c.payload)
+        .iter()
+        .all(|s| head.servers.contains(s))
+    {
+        return false;
+    }
     if spec.op == "share.update" && e.kind != "share" {
         return false;
     }
@@ -1346,7 +1419,7 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
         c.sig_ed.as_deref(),
         c.sig_mldsa.as_deref(),
     )?;
-    if !permission_ok(spec, &c, entry) {
+    if !permission_ok(spec, &c, entry, head) {
         return Err(CommandRefusal::PermissionDenied);
     }
     if spec.target == Target::Server {

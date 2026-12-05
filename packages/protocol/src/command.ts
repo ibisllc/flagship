@@ -12,9 +12,10 @@ import { verifyCredentialSignature } from "./credential.js";
 
 export {
   TAG_COMMAND_V1, COMMAND_SKEW_MS, COMMAND_WINDOW_R, COMMAND_WINDOW_D, OPS, commandIsSensitive, commandFreshClass, commandFamily,
+  commandPayloadServers, BOX_FAMILIES, COM_FAMILIES,
   type CommandTarget, type CommandField, type CommandOpSpec, type CommandFreshClass,
 } from "./commandOps.js";
-import { TAG_COMMAND_V1, COMMAND_SKEW_MS, OPS, commandIsSensitive, commandFreshClass, commandFamily, type CommandField, type CommandFreshClass, type CommandOpSpec } from "./commandOps.js";
+import { TAG_COMMAND_V1, COMMAND_SKEW_MS, OPS, commandIsSensitive, commandFreshClass, commandFamily, commandPayloadServers, type CommandField, type CommandFreshClass, type CommandOpSpec } from "./commandOps.js";
 
 const SEVEN_DAYS = 604_800_000;
 const MAX_TIME = Number.MAX_SAFE_INTEGER;
@@ -267,7 +268,8 @@ export interface CommandCredentialEntry {
 
 /** The verifier's accepted head: the body fields the gate reads, and its §28.2 hash. */
 export interface CommandHead {
-  body: { accountId: string; version: number; credentials: readonly CommandCredentialEntry[] };
+  /** `servers`: the account's servers (§28.1); a server an op's payload names must be one of them (§29.3 step 6). */
+  body: { accountId: string; version: number; credentials: readonly CommandCredentialEntry[]; servers: readonly { serverId: string }[] };
   stateHash: string;
 }
 
@@ -325,7 +327,13 @@ function requiredPermissions(opName: string, spec: CommandOpSpec, cmd: Command):
   }
 }
 
-function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry): boolean {
+function permissionOk(opName: string, spec: CommandOpSpec, cmd: Command, entry: CommandCredentialEntry, head: CommandHead): boolean {
+  // §29.3 step 6 R2: a source, destination or listed server must belong to the account (the effective head's servers).
+  const named = commandPayloadServers(opName, cmd.payload);
+  if (named.length > 0) {
+    const mine = new Set(head.body.servers.map((s) => s.serverId));
+    if (!named.every((s) => mine.has(s))) return false;
+  }
   if (opName === "share.update" && entry.kind !== "share") return false;
   if (entry.kind === "share") {
     // §29.3 step 6: the op must be open to shares and name a server in the entry's `servers` (§28.4).
@@ -365,7 +373,7 @@ export function commandVerdict(input: unknown, ctx: CommandContext): CommandVerd
   const s = verifyCredentialSignature(keys, TAG_COMMAND_V1, enc.encode(commandCanonical(cmd)), sig);
   if (s !== "ok") return { ok: false, code: s === "pop-bad-signature" || s === "kem-confirm-failed" || s === "unsupported-version" ? "bad-encoding" : s };
   const opName = cmd.op;
-  if (!permissionOk(opName, spec, cmd, entry)) return { ok: false, code: "permission-denied" };
+  if (!permissionOk(opName, spec, cmd, entry, head)) return { ok: false, code: "permission-denied" };
   if (spec.target === "server") {
     if (isCom || cmd.serverId !== ctx.serverId) return { ok: false, code: "wrong-server" };
   } else {

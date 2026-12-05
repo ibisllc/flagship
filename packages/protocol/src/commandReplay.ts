@@ -187,6 +187,22 @@ export async function runCommandOnce(
   return { ok: true, alreadyDone: false, state: "done", outcome: outcome ?? null };
 }
 
+/** The ops whose effect is the verifier's own acknowledgement of an `unknown` operation (§29.4 R2). */
+export const OP_ACK_OPS: ReadonlySet<string> = new Set(["server.op-ack", "com.op-ack"]);
+
+/**
+ * The effect of a verified `server.op-ack` / `com.op-ack` (§29.4 R2): the named operation, if it is still `unknown`
+ * with exactly the acknowledged `opBinding`, becomes `failed` with reason `acknowledged` and is never re-run. The
+ * outcome says whether it was (`not-unknown` when it was already settled, reconciled, dropped or bound otherwise).
+ */
+export async function acknowledgeUnknownOp(store: CommandReplayStore, cmd: Command, now: number): Promise<{ acknowledged: boolean; reason?: "not-unknown" }> {
+  if (!OP_ACK_OPS.has(cmd.op)) throw new Error(`command: ${cmd.op} is not an acknowledgement`);
+  const { family, ackOpId, ackBinding } = cmd.payload as { family: string; ackOpId: string; ackBinding: string };
+  const listed = (await store.listUnknown(family, now)).find((u) => u.opId === ackOpId && u.opBinding === ackBinding);
+  if (!listed || !(await store.settleUnknown(family, ackOpId, "failed", null, "acknowledged", now))) return { acknowledged: false, reason: "not-unknown" };
+  return { acknowledged: true };
+}
+
 // ── the table one family keeps (the box's file and the in-memory store) ─────
 
 export interface CommandReplayTable {

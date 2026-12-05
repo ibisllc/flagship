@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { commandOpId, receiptFreshness, signCommand, type Command, type CommandReplayStore, type VerifiedHeadReceipt } from "@flagship/protocol";
+import { commandOpId, opBinding, receiptFreshness, signCommand, type Command, type CommandReplayStore, type VerifiedHeadReceipt } from "@flagship/protocol";
 import { BoxCommandGate, FileCommandReplayStore, type BoxCommandState } from "../src/commandGate.js";
 
 const V = JSON.parse(readFileSync(resolve(__dirname, "../../protocol/test-vectors/command-v1/vectors.json"), "utf8"));
@@ -67,7 +67,8 @@ describe("box command gate", () => {
       expect(r.ok ? "ok" : r.code, c.name).toBe(c.expect);
       if (c.expect !== "ok") expect(r.ok).toBe(false);
     }
-    expect(runs).toBe(V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home" && x.expect === "ok").length);
+    // A server.op-ack's effect is the gate's own acknowledgement, never the caller's executor.
+    expect(runs).toBe(V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home" && x.expect === "ok" && x.input.command.op !== "server.op-ack").length);
   });
 
   it("answers the vector replay cases from the operation files (restart = a new daemon process)", async () => {
@@ -126,7 +127,10 @@ describe("box command gate", () => {
       }
       expect(last.ok ? (last.alreadyDone ? "already-done" : "ok") : last.code, c.name).toBe(c.expect);
       expect(runs, c.name).toBe(c.runs);
-      if (last.ok) expect({ state: last.state, ...(last.reason !== undefined ? { reason: last.reason } : {}) }, c.name).toEqual(c.output);
+      if (last.ok) {
+        const want = c.output.outcome !== undefined ? { outcome: last.outcome } : {};
+        expect({ state: last.state, ...(last.reason !== undefined ? { reason: last.reason } : {}), ...want }, c.name).toEqual(c.output);
+      }
     }
   });
 
@@ -187,13 +191,23 @@ describe("box command gate", () => {
     expect(await gate(dir2, { reconcile }).submit(install(), async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "done" });
   });
 
-  it("an admin acknowledges an unknown outcome that cannot be reconciled; it is never re-run", async () => {
+  it("an admin's signed server.op-ack settles an unknown outcome that cannot be reconciled; it is never re-run", async () => {
     const dir = tmp();
     const power = byName("ok-share-power-covered").input.command as Command;
     await startRun(gate(dir), power);
     const g = gate(dir);
     expect(await g.submit(power, async () => "again")).toEqual({ ok: false, code: "outcome-unknown" });
-    expect(await g.acknowledgeUnknown("server", power.payload.opId as string)).toBe(true);
+    const admin = creds["admin-phone"];
+    const ackOf = (signer: { id: string; edSeed: string; mldsaXi: string }, nonce: string) =>
+      signCommand({
+        v: 1, op: "server.op-ack", accountId: head.body.accountId, serverId: HOME, signer: signer.id, authVersion: head.body.version, stateHash: head.stateHash,
+        payload: { family: "server", ackOpId: power.payload.opId, ackBinding: opBinding(power), opId: commandOpId(V.now) },
+        nonce, issuedAt: V.now, expiresAt: V.now + 60_000,
+      }, unhex(signer.edSeed), unhex(signer.mldsaXi));
+    let effects = 0;
+    expect(await g.submit(ackOf(creds["member-phone"], "a1".repeat(16)), async () => void effects++)).toEqual({ ok: false, code: "permission-denied" });
+    expect(await g.submit(ackOf(admin, "a2".repeat(16)), async () => void effects++)).toMatchObject({ ok: true, state: "done", outcome: { acknowledged: true } });
+    expect(effects).toBe(0);
     expect(await g.submit(power, async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "failed", reason: "acknowledged" });
   });
 

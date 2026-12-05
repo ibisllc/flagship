@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   InMemoryCommandReplayStore,
+  acknowledgeUnknownOp,
   commandCanonical,
   credentialId,
   recordHash,
@@ -91,6 +92,10 @@ describe("command-v1 vectors", () => {
         const v = commandVerdict(step.command, x);
         if (!v.ok) throw new Error(`step command refused: ${v.code}`);
         const go = (execute: () => Promise<unknown>) => runCommandOnce(store, v.cmd as Command, v.spec, v.family, V.now, execute);
+        if (step.do === "ack") {
+          last = await go(() => acknowledgeUnknownOp(store, v.cmd as Command, V.now));
+          continue;
+        }
         if (step.do === "start") {
           // Reserved, marked running, and the effect never settles in this test.
           void go(() => {
@@ -120,7 +125,10 @@ describe("command-v1 vectors", () => {
       const got = last!.ok ? (last!.alreadyDone ? "already-done" : "ok") : last!.code;
       expect(got).toBe(c.expect);
       expect(runs).toBe(c.runs);
-      if (last!.ok) expect({ state: last!.state, ...(last!.reason !== undefined ? { reason: last!.reason } : {}) }).toEqual(c.output);
+      if (last!.ok) {
+        const want = c.output.outcome !== undefined ? { outcome: last!.outcome } : {};
+        expect({ state: last!.state, ...(last!.reason !== undefined ? { reason: last!.reason } : {}), ...want }).toEqual(c.output);
+      }
     });
   }
 });

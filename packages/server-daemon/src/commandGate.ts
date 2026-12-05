@@ -15,6 +15,8 @@
 import { join } from "node:path";
 import {
   COMMAND_SKEW_MS,
+  OP_ACK_OPS,
+  acknowledgeUnknownOp,
   commandVerdict,
   emptyReplayTable,
   parseReplayTable,
@@ -185,7 +187,8 @@ export class BoxCommandGate {
 
   /**
    * Verifies `input` (§29.3) and runs `execute` at most once per operation (§29.4). `execute` sees only a verified
-   * command; it passes `cmd.payload.opId` to the effect where the effect can record it (for reconciliation).
+   * command; it passes `cmd.payload.opId` to the effect where the effect can record it (for reconciliation). A
+   * `server.op-ack` never reaches `execute`: its effect is the gate's own acknowledgement of the operation it names.
    */
   async submit(input: unknown, execute: CommandExecutor, beside: { receipt?: unknown } = {}): Promise<BoxCommandResult> {
     if (beside.receipt !== undefined && this.opts.acceptReceipt) {
@@ -197,7 +200,8 @@ export class BoxCommandGate {
     }
     if (!v.ok) return v.got !== undefined ? { ok: false, code: v.code, got: v.got } : { ok: false, code: v.code };
     const cmd = v.cmd;
-    const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), () => execute(cmd), this.opts.reconcile ? { reconcile: this.opts.reconcile } : {});
+    const effect = OP_ACK_OPS.has(cmd.op) ? () => this.acknowledgeUnknown(cmd) : () => execute(cmd);
+    const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), effect, this.opts.reconcile ? { reconcile: this.opts.reconcile } : {});
     return r.ok ? { ok: true, op: cmd.op, alreadyDone: r.alreadyDone, state: r.state, outcome: r.outcome, ...(r.reason !== undefined ? { reason: r.reason } : {}) } : r;
   }
 
@@ -219,10 +223,11 @@ export class BoxCommandGate {
   }
 
   /**
-   * An admin acknowledged an operation whose outcome cannot be reconciled (`server.power`, §29.4): it becomes
-   * `failed` with reason `acknowledged`, so the app can start a new intent. It is never re-executed.
+   * The effect of a verified `server.op-ack` (§29.4 R2): an operation whose outcome cannot be reconciled
+   * (`server.power`) becomes `failed` with reason `acknowledged`, so the app can start a new intent. It is never
+   * re-executed. Reached only through `submit`, so every acknowledgement is signed by an admin and audited.
    */
-  acknowledgeUnknown(family: string, opId: string): Promise<boolean> {
-    return this.store.settleUnknown(family, opId, "failed", null, "acknowledged", this.now());
+  private acknowledgeUnknown(cmd: Command): Promise<unknown> {
+    return acknowledgeUnknownOp(this.store, cmd, this.now());
   }
 }

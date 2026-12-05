@@ -18,10 +18,10 @@ public enum CommandV1 {
         "app.access-list": "F", "app.api-key-create": "F", "app.api-key-revoke": "-", "app.db-write": "F",
         "app.chat-approval": "F", "app.gpu-approval": "F", "members.invite": "com", "members.invite-withdraw": "com",
         "members.rank": "F", "members.access-mode": "F", "members.remove": "F", "keys.swk-deliver": "F",
-        "keys.cgk-deliver": "F", "share.update": "F", "com.read-token": "com", "com.server-create": "com",
+        "keys.cgk-deliver": "F", "share.update": "F", "server.op-ack": "F", "com.read-token": "com", "com.server-create": "com",
         "com.rck-register": "com", "com.lock-clear": "com", "com.voici-name": "com", "com.recovery-totp": "com",
         "com.assurance-connector": "com", "com.lease-deposit": "com", "com.unlock-wraps-read": "com",
-        "com.account-rename": "com", "wallet.reissue": "com",
+        "com.account-rename": "com", "wallet.reissue": "com", "com.op-ack": "com",
     ]
 
     /// The op names of the §29.5 table (the verifiers check each op's payload, permission and window).
@@ -30,7 +30,7 @@ public enum CommandV1 {
     /// The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member).
     static let comSensitiveOps: Set<String> = [
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
-        "com.assurance-connector", "com.account-rename",
+        "com.assurance-connector", "com.account-rename", "com.op-ack",
     ]
 
     /// The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive.

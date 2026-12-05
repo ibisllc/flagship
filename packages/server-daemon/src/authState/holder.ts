@@ -303,7 +303,7 @@ export class BoxAuthStateHolder {
     const records: Record<string, { edPub: string; mldsaPub: string }> = {};
     for (const [k, r] of h.records) records[k] = { edPub: r.edPub, mldsaPub: r.mldsaPub };
     return {
-      head: { body: { accountId: h.body.accountId, version: h.body.version, credentials: h.body.credentials }, stateHash: h.stateHash },
+      head: { body: { accountId: h.body.accountId, version: h.body.version, credentials: h.body.credentials, servers: h.body.servers }, stateHash: h.stateHash },
       records,
       freshness: (cmd: Command): CommandFreshness => {
         const f = this.freshness(cmd);

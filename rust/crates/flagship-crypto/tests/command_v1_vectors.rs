@@ -53,6 +53,12 @@ fn head(v: &Value) -> Head {
                 expires_at: c["expiresAt"].as_u64(),
             })
             .collect(),
+        servers: h["body"]["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| s(&x["serverId"]))
+            .collect(),
     }
 }
 
