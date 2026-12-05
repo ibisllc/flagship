@@ -1,0 +1,164 @@
+/**
+ * The box's gate for `flagship/command/v1` (pq-suites.md §29.2-§29.4): every owner order with target `server` or
+ * `account` goes through `submit`, which refuses in the §29.3 order and runs the order at most once. The nonce store
+ * is one file per op family, `<dataDir>/command-nonces/<family>.json`, written through `durableFile` under its lock;
+ * the nonce is burned before the order runs and a failed burn means it does not run. An unreadable store is set
+ * aside and replaced by an empty one whose floor refuses every command issued up to the moment it was found
+ * (a lost history must not reopen a replay window).
+ *
+ * The accepted auth-state head comes from the caller (P05 owns fetching and persisting it); `refresh` lets the gate
+ * ask for a newer state once when a command names one (`auth-state-unknown` / a checkpoint naming a newer version).
+ */
+import { join } from "node:path";
+import {
+  COMMAND_SKEW_MS,
+  commandVerdict,
+  emptyReplayTable,
+  parseReplayTable,
+  replayTableBegin,
+  replayTableFinish,
+  replayTableRestart,
+  runCommandOnce,
+  type Command,
+  type CommandContext,
+  type CommandFreshness,
+  type CommandHead,
+  type CommandRefusal,
+  type CommandReplayBegin,
+  type CommandReplayFound,
+  type CommandReplayStore,
+  type CommandReplayTable,
+} from "@flagship/protocol";
+import { keepCorruptAside, readStateFile, withFileLock } from "./durableFile.js";
+import { trustedNow } from "./trustedClock.js";
+
+const FAMILY_RE = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** The per-family nonce files of §29.4. One instance per daemon process: its first touch of a family is start-up. */
+class CorruptTable extends Error {
+  constructor(readonly reason: unknown) {
+    super("command nonce table unreadable");
+  }
+}
+
+/** The per-family nonce files of §29.4. One instance per daemon process: its first touch of a family is start-up. */
+export class FileCommandReplayStore implements CommandReplayStore {
+  private readonly started = new Set<string>();
+  /** Floors raised in this process for tables found unreadable, applied until the file carries them. */
+  private readonly floors = new Map<string, number>();
+
+  constructor(private readonly dir: string) {}
+
+  private path(family: string): string {
+    if (!FAMILY_RE.test(family)) throw new Error(`command: bad family ${family}`);
+    return join(this.dir, `${family}.json`);
+  }
+
+  /** Reads the table under the lock; throws `CorruptTable` (after raising the floor) when it is unreadable. */
+  private async load(path: string, family: string, now: number, write: (d: string) => Promise<void>): Promise<CommandReplayTable> {
+    const r = await readStateFile(path);
+    const t = r.kind === "missing" ? emptyReplayTable() : r.kind === "ok" ? parseReplayTable(r.text) : null;
+    if (!t) {
+      if (!this.floors.has(family)) this.floors.set(family, now + COMMAND_SKEW_MS);
+      throw new CorruptTable(r.kind === "unreadable" ? r.error : new Error("not a command nonce table"));
+    }
+    let dirty = false;
+    const floor = this.floors.get(family);
+    if (floor !== undefined && (t.floor ?? -1) < floor) {
+      t.floor = floor;
+      dirty = true;
+    }
+    if (!this.started.has(family)) {
+      this.started.add(family);
+      if (replayTableRestart(t)) dirty = true;
+    }
+    if (dirty) await write(JSON.stringify(t));
+    return t;
+  }
+
+  /** Runs `fn` on the table under the lock; an unreadable table is set aside first and replaced by a floor-only one. */
+  private async transact<T>(family: string, now: number, fn: (t: CommandReplayTable, write: (d: string) => Promise<void>) => Promise<T>): Promise<T> {
+    const path = this.path(family);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await withFileLock(path, async (write) => fn(await this.load(path, family, now, write), write));
+      } catch (e) {
+        if (!(e instanceof CorruptTable) || attempt > 0) throw e;
+        await keepCorruptAside(path, e.reason, "commands issued before now are refused");
+        await withFileLock(path, async (write) => {
+          const r = await readStateFile(path);
+          if (r.kind === "ok" && parseReplayTable(r.text)) return;
+          await write(JSON.stringify({ ...emptyReplayTable(), floor: this.floors.get(family) }));
+        });
+      }
+    }
+  }
+
+  begin(family: string, row: CommandReplayBegin, now: number): Promise<CommandReplayFound> {
+    return this.transact(family, now, async (t, write) => {
+      const r = replayTableBegin(t, row, now);
+      if (r.table) await write(JSON.stringify(r.table));
+      return r.found;
+    });
+  }
+
+  finish(family: string, nonce: string, opId: string | undefined, state: "done" | "failed", outcome: unknown, now: number): Promise<void> {
+    return this.transact(family, now, async (t, write) => {
+      replayTableFinish(t, nonce, opId, state, outcome);
+      await write(JSON.stringify(t));
+    });
+  }
+}
+
+export interface BoxCommandState {
+  head: CommandHead;
+  records: CommandContext["records"];
+  /** §28.7 over the box's verified checkpoints. */
+  freshness: (cmd: Command) => CommandFreshness;
+}
+
+export interface BoxCommandGateOptions {
+  dataDir: string;
+  /** This box's serverId (§26.2). */
+  serverId: string;
+  /** The accepted head, or `null` while the box has none it trusts (then every command is `auth-state-unknown`). */
+  state: () => BoxCommandState | null;
+  /** Fetch and accept newer states; resolves true when the head moved. */
+  refresh?: () => Promise<boolean>;
+  now?: () => number;
+  store?: CommandReplayStore;
+}
+
+export type BoxCommandResult =
+  | { ok: true; op: string; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown }
+  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown"; got?: string };
+
+export type CommandExecutor = (cmd: Command) => Promise<unknown>;
+
+export class BoxCommandGate {
+  private readonly store: CommandReplayStore;
+  private readonly now: () => number;
+
+  constructor(private readonly opts: BoxCommandGateOptions) {
+    this.store = opts.store ?? new FileCommandReplayStore(join(opts.dataDir, "command-nonces"));
+    this.now = opts.now ?? trustedNow;
+  }
+
+  private verdict(input: unknown) {
+    const s = this.opts.state();
+    if (!s) return { ok: false as const, code: "auth-state-unknown" as const };
+    return commandVerdict(input, { head: s.head, records: s.records, serverId: this.opts.serverId, now: this.now(), freshness: s.freshness });
+  }
+
+  /** Verifies `input` (§29.3) and runs `execute` at most once (§29.4). `execute` sees only a verified command. */
+  async submit(input: unknown, execute: CommandExecutor): Promise<BoxCommandResult> {
+    let v = this.verdict(input);
+    if (!v.ok && v.code === "auth-state-unknown" && this.opts.refresh) {
+      if (await this.opts.refresh()) v = this.verdict(input);
+    }
+    if (!v.ok) return v.got !== undefined ? { ok: false, code: v.code, got: v.got } : { ok: false, code: v.code };
+    const cmd = v.cmd;
+    const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), () => execute(cmd));
+    return r.ok ? { ok: true, op: cmd.op, alreadyDone: r.alreadyDone, state: r.state, outcome: r.outcome } : r;
+  }
+}

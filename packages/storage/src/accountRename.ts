@@ -147,6 +147,8 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["marketplace_reports", "creator", "reports name a listing, whose creator is immutable"],
   ["app_purchases", "creator", "app ids embed the creator and are immutable"],
   ["app_sales", "creator_account", "app ids embed the creator and are immutable"],
+  // pq-suites.md §26.2: the Q01 accountId is random and never changes, a rename keeps it.
+  ["command_nonces", "account_id", "the random Q01 accountId, which a rename keeps"],
 ];
 
 /** (table, column) pairs a rename DELETES for the old account, inside the rename transaction: each row is signed over

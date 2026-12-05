@@ -225,6 +225,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0182",
   // Cloud recovery keeps nothing passphrase-derived; the admin's code check on the download (recoveryTotp.ts).
   "0183",
+  // flagship/command/v1 execute-once on .com (pq-suites.md §29.4, Q01 P03).
+  "0184",
 ];
 
 export interface SchemaStatusDeps {
