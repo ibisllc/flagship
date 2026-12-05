@@ -9,7 +9,7 @@
  */
 import { join } from "node:path";
 import type { AuthHop, AuthState, RecoveryProposalHop, UnlockProjectionBody } from "@flagship/protocol";
-import { defineUnlockCounter, raiseUnlockCounter, systemTpmRunner, UNLOCK_COUNTER_FILE, UNLOCK_COUNTER_NV_INDEX, type TpmRunner, type UnlockCounterFile } from "../bootPqTpm.js";
+import { defineUnlockCounter, raiseUnlockCounter, readUnlockBase, systemTpmRunner, UNLOCK_BASE_NV_INDEX, UNLOCK_COUNTER_FILE, UNLOCK_COUNTER_NV_INDEX, type TpmRunner, type UnlockCounterFile } from "../bootPqTpm.js";
 import { readStateFile, writeFileDurable } from "../durableFile.js";
 import { trustedNow } from "../trustedClock.js";
 
@@ -141,8 +141,9 @@ export class UnlockProjectionWriter {
 }
 
 /**
- * The TPM counter for the projection (pq-suites §35.2): defined once, its base recorded in
- * `/boot/flagship-unlock-authority.tpm`, then raised to each projection's version.
+ * The TPM counter for the projection (pq-suites §35.2): defined once with its base in a write-locked TPM index
+ * (bootPqTpm.ts), a hint naming both indices in `/boot/flagship-unlock-authority.tpm`, then raised so that
+ * `counter − base` reaches each projection's version.
  */
 export class TpmUnlockCounter implements UnlockCounter {
   constructor(
@@ -151,19 +152,12 @@ export class TpmUnlockCounter implements UnlockCounter {
   ) {}
 
   private async base(): Promise<bigint> {
-    const path = join(this.bootDir, UNLOCK_COUNTER_FILE);
-    const r = await readStateFile(path);
-    if (r.kind === "ok") {
-      try {
-        const f = JSON.parse(r.text) as UnlockCounterFile;
-        if (f.v === 1 && /^\d{1,20}$/.test(f.base)) return BigInt(f.base);
-      } catch {
-        /* defined again below */
-      }
-    }
+    const held = await readUnlockBase(this.runner);
+    if (held !== null) return held;
     const base = await defineUnlockCounter(this.runner);
-    const file: UnlockCounterFile = { v: 1, index: `0x${UNLOCK_COUNTER_NV_INDEX.toString(16).padStart(8, "0")}`, base: base.toString() };
-    await writeFileDurable(path, JSON.stringify(file), 0o644);
+    const hex8 = (n: number) => `0x${n.toString(16).padStart(8, "0")}`;
+    const file: UnlockCounterFile = { v: 1, index: hex8(UNLOCK_COUNTER_NV_INDEX), baseIndex: hex8(UNLOCK_BASE_NV_INDEX), base: base.toString() };
+    await writeFileDurable(join(this.bootDir, UNLOCK_COUNTER_FILE), JSON.stringify(file), 0o644);
     return base;
   }
 

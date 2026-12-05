@@ -25,7 +25,7 @@ export const PRIMARY_ARGS = ["-C", "o", "-g", "sha256", "-G", "ecc256:aes128cfb"
 export const CANDIDATE_PCRS = [0, 2, 4, 7, 8, 9] as const;
 
 export interface TpmRunner {
-  run(cmd: string, args: readonly string[], input?: string): Promise<{ code: number; stdout: Buffer; stderr: string }>;
+  run(cmd: string, args: readonly string[], input?: string | Uint8Array): Promise<{ code: number; stdout: Buffer; stderr: string }>;
 }
 
 export const systemTpmRunner: TpmRunner = {
@@ -42,7 +42,7 @@ export const systemTpmRunner: TpmRunner = {
 
 const lastLine = (s: string) => s.trim().split("\n").pop() ?? "";
 
-async function must(r: TpmRunner, cmd: string, args: readonly string[], input?: string): Promise<Buffer> {
+async function must(r: TpmRunner, cmd: string, args: readonly string[], input?: string | Uint8Array): Promise<Buffer> {
   const out = await r.run(cmd, args, input);
   if (out.code !== 0) throw new Error(`${cmd} failed: ${lastLine(out.stderr) || `exit ${out.code}`}`);
   return out.stdout;
@@ -148,35 +148,62 @@ export async function unsealFromTpm(dir: string, r: TpmRunner = systemTpmRunner,
  */
 export const UNLOCK_COUNTER_NV_INDEX = 0x01000f50;
 export const UNLOCK_COUNTER_FILE = "flagship-unlock-authority.tpm";
+/**
+ * The counter's base, in the TPM (pq-suites.md §35.2): an ordinary 8-byte index written once and then write-locked
+ * (`TPMA_NV_WRITEDEFINE`: the lock lasts until the index is undefined, which needs owner authorization). The base
+ * cannot live on `/boot` alone: whoever can edit `/boot` could raise it and replay an older projection.
+ */
+export const UNLOCK_BASE_NV_INDEX = 0x01000f51;
 const NV = `0x${UNLOCK_COUNTER_NV_INDEX.toString(16).padStart(8, "0")}`;
+const NV_BASE = `0x${UNLOCK_BASE_NV_INDEX.toString(16).padStart(8, "0")}`;
 
-/** What `/boot/flagship-unlock-authority.tpm` records: the index and the counter's value when it was defined. */
+/** What `/boot/flagship-unlock-authority.tpm` records: a hint naming the indices; the premount trusts only the TPM. */
 export interface UnlockCounterFile {
   v: 1;
   index: string;
-  /**
-   * A TPM 2.0 counter starts at the highest value any counter on that TPM has reached, not at zero, so the counter
-   * cannot equal the projection's version. The premount compares `version ≥ counter − base` (open spec question:
-   * pq-suites §35.2 says "increments until equal").
-   */
+  baseIndex: string;
+  /** A copy of the TPM's base, for diagnosis only. */
   base: string;
+}
+
+async function readNv8(index: string, r: TpmRunner): Promise<bigint | null> {
+  const out = await r.run("tpm2_nvread", [index, "-C", index === NV ? NV : "o", "-s", "8"]);
+  if (out.code !== 0) return null;
+  if (out.stdout.length !== 8) throw new Error("tpm2_nvread returned a value of the wrong size");
+  return out.stdout.readBigUInt64BE(0);
 }
 
 /** The counter's value, or null when the index is not defined. */
 export async function readUnlockCounter(r: TpmRunner = systemTpmRunner): Promise<bigint | null> {
-  const out = await r.run("tpm2_nvread", [NV, "-C", NV, "-s", "8"]);
-  if (out.code !== 0) return null;
-  if (out.stdout.length !== 8) throw new Error("tpm2_nvread returned a counter of the wrong size");
-  return out.stdout.readBigUInt64BE(0);
+  return readNv8(NV, r);
 }
 
-/** Defines the index and gives it its first increment (a counter cannot be read before that); returns the base. */
+/** The base, from the TPM, or null when its index is not defined. */
+export async function readUnlockBase(r: TpmRunner = systemTpmRunner): Promise<bigint | null> {
+  return readNv8(NV_BASE, r);
+}
+
+/**
+ * Defines the counter, gives it its first increment (a counter cannot be read before that), and records that value as
+ * the base in its own write-locked index; returns the base. A box whose counter exists without a base index (a write
+ * cut short) records the counter's current value: no projection was ever checked against it.
+ */
 export async function defineUnlockCounter(r: TpmRunner = systemTpmRunner): Promise<bigint> {
   try {
-    await must(r, "tpm2_nvdefine", [NV, "-C", "o", "-s", "8", "-a", "nt=counter|authread|ownerwrite"]);
-    await must(r, "tpm2_nvincrement", [NV, "-C", "o"]);
-    const base = await readUnlockCounter(r);
-    if (base === null) throw new Error("the new counter cannot be read");
+    let base = await readUnlockCounter(r);
+    if (base === null) {
+      await must(r, "tpm2_nvdefine", [NV, "-C", "o", "-s", "8", "-a", "nt=counter|authread|ownerwrite"]);
+      await must(r, "tpm2_nvincrement", [NV, "-C", "o"]);
+      base = await readUnlockCounter(r);
+      if (base === null) throw new Error("the new counter cannot be read");
+    }
+    const held = await readUnlockBase(r);
+    if (held !== null) return held;
+    await must(r, "tpm2_nvdefine", [NV_BASE, "-C", "o", "-s", "8", "-a", "ownerread|ownerwrite|writedefine"]);
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64BE(base);
+    await must(r, "tpm2_nvwrite", [NV_BASE, "-C", "o", "-i", "-"], b);
+    await must(r, "tpm2_nvwritelock", [NV_BASE, "-C", "o"]);
     return base;
   } finally {
     await flush(r);
