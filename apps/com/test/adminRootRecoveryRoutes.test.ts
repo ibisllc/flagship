@@ -14,7 +14,7 @@ import {
   signAdminRootRecoveryRequest,
   signAdminRootRecoveryVeto,
 } from "@flagship/protocol";
-import { mintRecoveryProof } from "../../../packages/control-plane/src/recoveryProof.js";
+import { mintRecoveryProof, recoveryRecordBinding } from "../../../packages/control-plane/src/recoveryProof.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const SECRET = "r".repeat(64);
@@ -27,7 +27,7 @@ const IRK = kp(9);
 const ROOT = kp(0x31);
 const ASKER = kp(0x32);
 const OTHER = kp(0x33);
-const FETCH_HASH = "fe".repeat(32);
+const FETCH_HASH = await recoveryRecordBinding(Buffer.from("umk").toString("base64"));
 
 async function setup() {
   const sqlite = createSqliteD1();
@@ -39,10 +39,10 @@ async function setup() {
     wrappedUmkB64: Buffer.from("umk").toString("base64"),
     wrappedAdminRootB64: Buffer.from("root").toString("base64"),
     irkPubHex: hex(IRK.publicKey),
-    fetchTokenHashHex: FETCH_HASH,
+    passkey: { coseHex: "aa".repeat(32), alg: -8 },
     createdAt: 1,
     updatedAt: 1,
-  } as never);
+  });
   const env = { DB: sqlite as unknown as D1Database, FLAGSHIP_RECOVERY_PROOF_SECRET: SECRET } as ControlPlaneEnv;
   return { env, storage, close: () => sqlite.close() };
 }
@@ -54,7 +54,7 @@ const call = async (env: ControlPlaneEnv, method: string, path: string, body?: u
 
 async function ask(env: ControlPlaneEnv, k = ASKER) {
   const request = { username: "carol", requestPubHex: hex(k.publicKey), adminRootPubHex: hex(ROOT.publicKey), issuedAt: Date.now() };
-  const token = (await mintRecoveryProof({ username: "carol", fetchTokenHashHex: FETCH_HASH }, SECRET)).token;
+  const token = (await mintRecoveryProof({ username: "carol", recordBindingHex: FETCH_HASH }, SECRET)).token;
   return call(env, "POST", "/api/users/carol/admin-root-recovery", { request, signature: signAdminRootRecoveryRequest(request, k), recoveryProof: { token } });
 }
 

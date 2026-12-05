@@ -46,6 +46,7 @@ import type {
   ServerStorage,
   UsernameStorage,
   WebauthnRecoveryStorage,
+  RecoveryTotpStorage,
 } from "@flagship/storage";
 import { recordAuditEvent } from "./auditEvents.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
@@ -84,6 +85,8 @@ export interface AccountDeletionDeps {
   acmeAccountKeyDelivery?: Pick<AcmeAccountKeyDeliveryStorage, "deleteByDomain">;
   serverHealth?: Pick<ServerHealthStorage, "delete">;
   webauthnRecovery?: WebauthnRecoveryStorage;
+  /** The admin's code check on the recovery download (recoveryTotp.ts), dropped with the record. */
+  recoveryTotp?: Pick<RecoveryTotpStorage, "delete">;
   pushTokens?: PushTokenStorage;
   serverOrders?: ServerOrderStorage;
   /** voi.ci: the account's custom names enter their wait and its codes are retired (docs/named-links.md). */
@@ -324,6 +327,13 @@ async function commitAccountHardDelete(
   if (deps.webauthnRecovery) {
     try {
       await deps.webauthnRecovery.delete(username);
+    } catch {
+      /* swallow */
+    }
+  }
+  if (deps.recoveryTotp) {
+    try {
+      await deps.recoveryTotp.delete(username);
     } catch {
       /* swallow */
     }

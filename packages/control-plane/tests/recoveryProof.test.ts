@@ -6,7 +6,7 @@ import {
 } from "../src/recoveryProof.js";
 
 const SECRET = "worker-secret-0123456789abcdef";
-const BINDING = { username: "alice", fetchTokenHashHex: "ab".repeat(32) };
+const BINDING = { username: "alice", recordBindingHex: "ab".repeat(32) };
 const T0 = 1_700_000_000_000;
 
 describe("recovery-session proof", () => {
@@ -38,11 +38,11 @@ describe("recovery-session proof", () => {
     expect(v.ok).toBe(true);
   });
 
-  it("is bound to the record's fetchToken hash — rotating the passphrase kills it", async () => {
+  it("is bound to the record's wrapped key — setting recovery up again kills it", async () => {
     const { token } = await mintRecoveryProof(BINDING, SECRET, { now: T0 });
     const v = await verifyRecoveryProof(
       token,
-      { ...BINDING, fetchTokenHashHex: "cd".repeat(32) },
+      { ...BINDING, recordBindingHex: "cd".repeat(32) },
       SECRET,
       { now: T0 },
     );

@@ -11,7 +11,7 @@ const d = (c) => c.repeat(64);
 const base = {
   op: "put", username: "Alice", irkPubHex: hex(kp.publicKey), adminRootPubHex: d("a"), credentialIdHex: "c0ffee00c0ffee00",
   wrappedUmkDigestHex: d("1"), adminRoot: { change: "replace", digestHex: d("2") }, acmeKey: { change: "none" },
-  fetchTokenHashHex: d("3"), prfSaltHashHex: d("4"), kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase",
+  kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase",
   generation: 1, nonceHex: "0f".repeat(16), priorDigestHex: "genesis", issuedAt: 1760000000000,
 };
 const sig = hex(signRecoveryRecord(base, kp));
@@ -20,7 +20,7 @@ const digest = recoveryRecordDigest(base);
 const mutations = {
   op: "delete", username: "bob", irkPubHex: d("9"), adminRootPubHex: "none", credentialIdHex: "c0ffee00c0ffee01",
   wrappedUmkDigestHex: d("5"), adminRoot: { change: "replace", digestHex: d("6") }, acmeKey: { change: "replace", digestHex: d("7") },
-  fetchTokenHashHex: d("8"), prfSaltHashHex: d("9"), generation: 2, nonceHex: "10".repeat(16), priorDigestHex: "legacy", issuedAt: 1760000000001,
+  generation: 2, nonceHex: "10".repeat(16), priorDigestHex: "legacy", issuedAt: 1760000000001,
 };
 const mutated = Object.entries(mutations).map(([field, value]) => {
   const r = { ...base, [field]: value };
@@ -55,7 +55,7 @@ const evolution = [
 });
 mkdirSync("packages/protocol/test-vectors/recovery-record", { recursive: true });
 writeFileSync("packages/protocol/test-vectors/recovery-record/vectors.json", JSON.stringify({
-  about: "Recovery record v2 (N03). Canonical bytes: flagship/recovery-record/v2|op|username(lowercase)|irkPubHex|adminRootPubHex|credentialIdHex|wrappedUmkDigestHex|adminRoot|acmeKey|fetchTokenHashHex|prfSaltHashHex|kdfVersion|algVersion|policy|generation|nonceHex|priorDigestHex|issuedAt, where adminRoot/acmeKey are keep:<digest>, replace:<digest>, remove or none. Ed25519 by the account key (seed 0x55 repeated). The digest chained into the next record is SHA-256 of the canonical bytes.",
+  about: "Recovery record v3 (N03; v3 drops the passphrase-derived fetch-token and PRF-salt hashes). Canonical bytes: flagship/recovery-record/v3|op|username(lowercase)|irkPubHex|adminRootPubHex|credentialIdHex|wrappedUmkDigestHex|adminRoot|acmeKey|kdfVersion|algVersion|policy|generation|nonceHex|priorDigestHex|issuedAt, where adminRoot/acmeKey are keep:<digest>, replace:<digest>, remove or none. Ed25519 by the account key (seed 0x55 repeated). The digest chained into the next record is SHA-256 of the canonical bytes.",
   userSeedHex: hex(seed), userPubHex: hex(kp.publicKey),
   record: base, canonical: new TextDecoder().decode(canonicalRecoveryRecord(base)), signatureHex: sig, digestHex: digest,
   mutationsThatBreakTheSignature: mutated, evolution,

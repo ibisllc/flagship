@@ -1,4 +1,5 @@
 import { InMemoryAdminRootRecoveryStorage } from "./adminRootRecoveries.js";
+import { InMemoryRecoveryTotpStorage } from "./recoveryTotp.js";
 import { InMemorySyncCrownStorage } from "./syncCrowns.js";
 import { InMemoryServerShareStorage } from "./serverShares.js";
 import { InMemoryServerOrderStorage } from "./serverOrders.js";
@@ -2785,6 +2786,7 @@ export class InMemoryStorage implements Storage {
   peerBackupManifests = new InMemoryPeerBackupManifestStorage();
   serverShares = new InMemoryServerShareStorage();
   adminRootRecoveries = new InMemoryAdminRootRecoveryStorage();
+  recoveryTotp = new InMemoryRecoveryTotpStorage();
   serverOrders = new InMemoryServerOrderStorage();
   serverBootKeys = new InMemoryServerBootKeyStorage();
   pqTrust = new InMemoryPqTrustStorage();

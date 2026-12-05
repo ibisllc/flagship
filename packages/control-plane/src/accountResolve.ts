@@ -108,7 +108,8 @@ export async function handleAccountResolve(
     recovery: rec
       ? {
           present: true,
-          hasFetchGate: !!rec.fetchTokenHashHex,
+          // The record can be fetched: it holds the recovery passkey's key (0.5: the passkey alone gates it).
+          hasFetchGate: !!rec.passkey,
           credentialId: rec.credentialIdHex,
         }
       : { present: false, hasFetchGate: false },

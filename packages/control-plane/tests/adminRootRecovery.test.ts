@@ -21,14 +21,16 @@ import {
 import { InMemoryStorage } from "@flagship/storage";
 import {
   handleCancelAdminRootRecovery,
-  handleFetchWrappedUmkWithToken,
+  handleGatedRecoveryFetch,
   handleGetAdminRootRecovery,
   handleReleaseAdminRootRecovery,
   handleStartAdminRootRecovery,
   handleVetoAdminRootRecovery,
   type AdminRootRecoveryDeps,
 } from "../src/index.js";
-import { mintRecoveryProof } from "../src/recoveryProof.js";
+import { mintRecoveryProof, recoveryRecordBinding } from "../src/recoveryProof.js";
+import { issueRecoveryChallenge, readAttestationObject } from "../src/passkeyAssertion.js";
+import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
 
 const SECRET = "s".repeat(64);
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -41,9 +43,11 @@ const asker = kp(2);
 const thief = kp(3);
 const adminDevice = kp(4);
 const irk = kp(5);
-const FETCH_TOKEN = "ab".repeat(32);
-const FETCH_HASH = Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(FETCH_TOKEN, "hex"))).toString("hex");
+const PK = softPasskey("recovery.flagshipserver.com");
+const WRAPPED_UMK = Buffer.from("umk").toString("base64");
+const BINDING = await recoveryRecordBinding(WRAPPED_UMK);
 const WRAPPED = Buffer.from("the-wrapped-admin-root").toString("base64");
+const COSE_HEX = hex(readAttestationObject(Buffer.from(PK.attestationObject, "base64url")).cose);
 
 async function world() {
   let clock = 1_800_000_000_000;
@@ -51,14 +55,14 @@ async function world() {
   await storage.usernames.put({ username: "alice", irkPubHex: hex(irk.publicKey), claimedAt: 1, adminRootPubHex: hex(root.publicKey) });
   await storage.webauthnRecovery.upsert({
     username: "alice",
-    credentialIdHex: "cc".repeat(16),
-    wrappedUmkB64: Buffer.from("umk").toString("base64"),
+    credentialIdHex: PK.credentialIdHex,
+    wrappedUmkB64: WRAPPED_UMK,
     wrappedAdminRootB64: WRAPPED,
     irkPubHex: hex(irk.publicKey),
-    fetchTokenHashHex: FETCH_HASH,
+    passkey: { coseHex: COSE_HEX, alg: -8 },
     createdAt: 1,
     updatedAt: 1,
-  } as never);
+  });
   // An admin by grant: a device the admin root granted the admin scope.
   const pushes: string[] = [];
   const deps: AdminRootRecoveryDeps = {
@@ -74,7 +78,7 @@ async function world() {
     },
     now: () => clock,
   };
-  const proof = async () => (await mintRecoveryProof({ username: "alice", fetchTokenHashHex: FETCH_HASH }, SECRET, { now: clock })).token;
+  const proof = async () => (await mintRecoveryProof({ username: "alice", recordBindingHex: BINDING }, SECRET, { now: clock })).token;
   const start = async (k: Keypair = asker, over: Record<string, unknown> = {}, withProof = true) => {
     const request = { username: "alice", requestPubHex: hex(k.publicKey), adminRootPubHex: hex(root.publicKey), issuedAt: clock, ...over };
     return handleStartAdminRootRecovery(deps, "alice", {
@@ -100,10 +104,11 @@ async function world() {
 describe("the recovery fetch holds the escrowed admin root back", () => {
   it("on an account that pins an admin root it says so instead of handing the ciphertext out", async () => {
     const w = await world();
-    const r = await handleFetchWrappedUmkWithToken(
+    const { challenge } = await issueRecoveryChallenge(SECRET, "alice", w.now());
+    const r = await handleGatedRecoveryFetch(
       { usernames: w.storage.usernames, webauthnRecovery: w.storage.webauthnRecovery, recoveryProofSecret: SECRET, now: w.now },
       "alice",
-      { fetchToken: FETCH_TOKEN, issuedAt: w.now() },
+      { issuedAt: w.now(), passkey: { challenge, assertion: PK.assert(challenge, "https://recovery.flagshipserver.com") } },
     );
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ adminRootHeldBack: true });

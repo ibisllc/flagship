@@ -1,0 +1,85 @@
+{
+  "about": "The admin's code check on the cloud-recovery download. Canonical bytes: flagship/recovery-totp/v1|username(lowercase)|on|off|secretDigestHex|issuedAt|nonceHex, where secretDigestHex is SHA-256 (hex) of the authenticator secret's base32 text (upper case, spaces and = removed) when on, and none when off. Ed25519 by the admin (seed 0x66 repeated); the hybrid companion signs the same bytes.",
+  "adminSeedHex": "6666666666666666666666666666666666666666666666666666666666666666",
+  "adminPubHex": "34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746",
+  "secretBase32": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+  "secretDigestHex": "3a53d0a064baf78cea93be533489094bf896fb7644d9331619ec25b927e7ce27",
+  "cases": [
+    {
+      "name": "turn on",
+      "change": {
+        "username": "Alice",
+        "enabled": true,
+        "secretDigestHex": "3a53d0a064baf78cea93be533489094bf896fb7644d9331619ec25b927e7ce27",
+        "issuedAt": 1765000000000,
+        "nonceHex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      },
+      "canonical": "flagship/recovery-totp/v1|alice|on|3a53d0a064baf78cea93be533489094bf896fb7644d9331619ec25b927e7ce27|1765000000000|0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+      "signatureHex": "1252262c1ac375b90f42c9ad926db19f533a3f771611cafbc6e759ed74a742733ae280d86f0212973ed5802369eca4777c50de7796a939390279087ca1687908"
+    },
+    {
+      "name": "turn off",
+      "change": {
+        "username": "alice",
+        "enabled": false,
+        "secretDigestHex": "none",
+        "issuedAt": 1765000060000,
+        "nonceHex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+      },
+      "canonical": "flagship/recovery-totp/v1|alice|off|none|1765000060000|0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "signatureHex": "dce6bc6cddd9efb3a2c59ae79f23a26e646b63c8dd2315fa68f55a30cd3247d040b88abf9ed2921d44a91aa77c49f499b07e61505d6354c7934f81fdb10dc10c"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "on without a digest",
+      "change": {
+        "username": "alice",
+        "enabled": true,
+        "secretDigestHex": "none",
+        "issuedAt": 1,
+        "nonceHex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      }
+    },
+    {
+      "name": "off with a digest",
+      "change": {
+        "username": "alice",
+        "enabled": false,
+        "secretDigestHex": "3a53d0a064baf78cea93be533489094bf896fb7644d9331619ec25b927e7ce27",
+        "issuedAt": 1,
+        "nonceHex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      }
+    },
+    {
+      "name": "upper-case digest",
+      "change": {
+        "username": "alice",
+        "enabled": true,
+        "secretDigestHex": "3A53D0A064BAF78CEA93BE533489094BF896FB7644D9331619EC25B927E7CE27",
+        "issuedAt": 1,
+        "nonceHex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      }
+    },
+    {
+      "name": "short nonce",
+      "change": {
+        "username": "alice",
+        "enabled": false,
+        "secretDigestHex": "none",
+        "issuedAt": 1,
+        "nonceHex": "0a"
+      }
+    },
+    {
+      "name": "pipe in username",
+      "change": {
+        "username": "a|b",
+        "enabled": false,
+        "secretDigestHex": "none",
+        "issuedAt": 1,
+        "nonceHex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+      }
+    }
+  ]
+}

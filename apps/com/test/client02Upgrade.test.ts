@@ -9,7 +9,7 @@ import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes
 import { D1Storage, type D1Database, type DemoUserRecord } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { deriveIRK, ed } from "@flagship/protocol";
-import { APP_UPDATE_REQUIRED, handleFetchWrappedUmkWithToken, UPDATE_APP_SENTENCES } from "@flagship/control-plane";
+import { APP_UPDATE_REQUIRED, handleGatedRecoveryFetch, UPDATE_APP_SENTENCES } from "@flagship/control-plane";
 import { STUDIO_OUTDATED_REASON } from "../src/builderRelay.js";
 
 // ---- the 0.2 apps' rule (main, 2026-10-20 release) ----
@@ -140,13 +140,13 @@ describe("0.2 app requests 0.3 refuses get an update sentence", () => {
   });
 
   it("recovery fetch from a 0.2 app (no passkey) on a 0.3 passkey record says to update, code unchanged for 0.3 apps", async () => {
-    const r = await handleFetchWrappedUmkWithToken(
+    const r = await handleGatedRecoveryFetch(
       {
         webauthnRecovery: { get: async () => ({ passkey: { coseHex: "00", alg: -7 }, credentialIdHex: "aa" }) },
         recoveryProofSecret: "s".repeat(32),
       } as never,
       "alice",
-      { fetchToken: "ab".repeat(16), issuedAt: Date.now() },
+      { issuedAt: Date.now() },
     );
     expect(r.status).toBe(403);
     expect((r.body as { code: string }).code).toBe("passkey-required");

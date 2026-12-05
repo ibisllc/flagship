@@ -40,7 +40,7 @@ import type {
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { recordAuditEvent } from "./auditEvents.js";
 import { appRouteLink } from "./appLink.js";
-import { verifyRecoveryProof } from "./recoveryProof.js";
+import { recoveryRecordBinding, verifyRecoveryProof } from "./recoveryProof.js";
 import type { V12PushFanout } from "./totp.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
 
@@ -151,11 +151,11 @@ export async function handleStartAdminRootRecovery(deps: AdminRootRecoveryDeps, 
   if (req.adminRootPubHex !== a.root) return refuse(409, "admin-root-changed", "the admin key changed since this recovery began");
   if (!deps.recoveryProofSecret) return { status: 503, body: { error: "recovery is not configured", code: "recovery-unavailable" } };
   const rec = await deps.webauthnRecovery.get(a.u);
-  if (!rec?.wrappedAdminRootB64 || !rec.fetchTokenHashHex) {
+  if (!rec?.wrappedAdminRootB64 || !rec.passkey) {
     return refuse(404, "no-admin-key-escrow", "this account's cloud recovery holds no copy of the admin key");
   }
   const presented = b.recoveryProof && typeof b.recoveryProof === "object" ? (b.recoveryProof as { token?: unknown }).token : b.recoveryProof;
-  const proof = await verifyRecoveryProof(presented, { username: a.u, fetchTokenHashHex: rec.fetchTokenHashHex }, deps.recoveryProofSecret, { now });
+  const proof = await verifyRecoveryProof(presented, { username: a.u, recordBindingHex: await recoveryRecordBinding(rec.wrappedUmkB64) }, deps.recoveryProofSecret, { now });
   if (!proof.ok) return refuse(401, "recovery-proof-required", "complete the cloud-recovery passkey step, then ask again");
 
   const existing = await deps.recoveries.get(a.u);

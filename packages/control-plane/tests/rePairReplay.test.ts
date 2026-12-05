@@ -18,12 +18,12 @@ import {
   RE_PAIR_VETO_BLOCK_MS,
 } from "../src/rePair.js";
 import { encryptTotpSecret } from "../src/totp.js";
-import { mintRecoveryProof } from "../src/recoveryProof.js";
+import { mintRecoveryProof, recoveryRecordBinding } from "../src/recoveryProof.js";
 
 const U = "alice";
 const T0 = 1_760_000_000_000;
 const SECRET = "test-recovery-proof-secret-0123456789";
-const FETCH_HASH = "ab".repeat(32);
+const FETCH_HASH = await recoveryRecordBinding("AAAA");
 const KEK = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const key = (n: number): Keypair => {
   const privateKey = new Uint8Array(32).fill(n);
@@ -40,7 +40,7 @@ async function setup(extra: { totpSecretBase32?: string } = {}) {
       ? { totpSecretEncrypted: await encryptTotpSecret(OTPAuth.Secret.fromBase32(extra.totpSecretBase32).bytes, KEK), totpEnrolledAt: 1 }
       : {}),
   });
-  await s.webauthnRecovery.upsert({ username: U, credentialIdHex: "aa".repeat(16), wrappedUmkB64: "AAAA", fetchTokenHashHex: FETCH_HASH, updatedAt: 1 });
+  await s.webauthnRecovery.upsert({ username: U, credentialIdHex: "aa".repeat(16), wrappedUmkB64: "AAAA", passkey: { coseHex: "aa".repeat(32), alg: -8 }, updatedAt: 1 });
   return s;
 }
 
@@ -162,7 +162,7 @@ describe("replay of a re-pair initiate (b1, b2)", () => {
 describe("a credential is spent once (b2)", () => {
   it("the same recovery-session token cannot start a second attempt", async () => {
     const s = await setup();
-    const { token } = await mintRecoveryProof({ username: U, fetchTokenHashHex: FETCH_HASH }, SECRET, { now: T0 });
+    const { token } = await mintRecoveryProof({ username: U, recordBindingHex: FETCH_HASH }, SECRET, { now: T0 });
     expect((await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0, { recoveryProof: { token } }))).status).toBe(200);
     expect((await handleObjectRePair(deps(s, T0 + 1_000), U, selfCancel(NEW, T0 + 1_000))).status).toBe(200);
     const again = await handleInitiateRePair(deps(s, T0 + 2_000), U, initiate(NEW, T0 + 2_000, { recoveryProof: { token } }));
@@ -203,7 +203,7 @@ describe("an admin veto holds for a day against the rejected key", () => {
     const s = await setup();
     expect((await handleInitiateRePair(deps(s, T0), U, initiate(NEW, T0))).status).toBe(200);
     await adminVeto(s, T0 + 2_000);
-    const { token } = await mintRecoveryProof({ username: U, fetchTokenHashHex: FETCH_HASH }, SECRET, { now: T0 + 3_000 });
+    const { token } = await mintRecoveryProof({ username: U, recordBindingHex: FETCH_HASH }, SECRET, { now: T0 + 3_000 });
     expect((await handleInitiateRePair(deps(s, T0 + 3_000), U, initiate(OTHER, T0 + 3_000, { recoveryProof: { token } }))).status).toBe(200);
     expect((await handleObjectRePair(deps(s, T0 + 4_000), U, selfCancel(OTHER, T0 + 4_000))).status).toBe(200);
     const blocked = await handleInitiateRePair(deps(s, T0 + 5_000), U, initiate(NEW, T0 + 5_000));
@@ -239,7 +239,7 @@ describe("an admin by grant vetoes a recovery", () => {
       issuedAt: g.issuedAt, expiresAt: g.expiresAt, signatureHex: hex(signDeviceCapabilityGrant(g, ADMIN)), revokedAt: null, signerRoot: "admin-root",
     });
     const d = { ...deps(s, T0 + 2_000), deviceCapabilityGrants: s.deviceCapabilityGrants };
-    const { token } = await mintRecoveryProof({ username: U, fetchTokenHashHex: FETCH_HASH }, SECRET, { now: T0 });
+    const { token } = await mintRecoveryProof({ username: U, recordBindingHex: FETCH_HASH }, SECRET, { now: T0 });
     expect((await handleInitiateRePair(d, U, initiate(NEW, T0, { recoveryProof: { token } }))).status).toBe(200);
     const row = (await s.pendingRePairs.get(U))!;
     const veto = (k: Keypair) => {

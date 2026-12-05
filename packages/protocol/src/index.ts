@@ -100,6 +100,7 @@ export * from "./peerBackupNet.js";
 export * from "./peerBackupMail.js";
 export * from "./securityNotice.js";
 export * from "./recoveryRecord.js";
+export * from "./recoveryTotp.js";
 export * from "./manifestCapabilities.js";
 export * from "./manifestV2.js";
 export * from "./adapterAttestation.js";

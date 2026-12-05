@@ -336,8 +336,9 @@ import {
   verifyScopedInferenceToken,
   handleDeleteWebauthnRecovery,
   handleFetchWebauthnRecovery,
-  handleFetchWrappedUmkWithToken,
-  accountUnderStrict,
+  handleRecoveryTotpBegin,
+  handleRecoveryTotpChange,
+  handleGatedRecoveryFetch,
   handleUploadWebauthnRecovery,
   handleCreateDemoAccount,
   handleCleanupDemoAccount,
@@ -1151,6 +1152,7 @@ const ROUTE_RE = {
   CERT_REVOCATIONS_GET: /^\/api\/cert-revocations\/([^/]+)$/,
   REVOCATIONS_LIST: /^\/api\/revocations$/,
   RECOVERY_UPLOAD: /^\/api\/recovery$/,
+  RECOVERY_TOTP: /^\/api\/users\/([^/]+)\/recovery-totp(\/begin)?$/,
   RECOVERY_FETCH_GATED: /^\/api\/recovery\/by-username\/([^/]+)\/fetch$/,
   RECOVERY_CHALLENGE: /^\/api\/recovery\/by-username\/([^/]+)\/challenge$/,
   RECOVERY_BY_USERNAME: /^\/api\/recovery\/by-username\/([^/]+)$/,
@@ -2046,6 +2048,7 @@ export async function tryControlPlane(
           serverHealth: storage.serverHealth,
           acmeAccountKeyDelivery: storage.acmeAccountKeyDelivery,
           webauthnRecovery: storage.webauthnRecovery,
+          recoveryTotp: storage.recoveryTotp,
           pushTokens: storage.pushTokens,
           serverOrders: storage.serverOrders,
           voici: { voiciLinks: storage.voiciLinks, voiciNames: storage.voiciNames },
@@ -2093,6 +2096,7 @@ export async function tryControlPlane(
           serverHealth: storage.serverHealth,
           acmeAccountKeyDelivery: storage.acmeAccountKeyDelivery,
           webauthnRecovery: storage.webauthnRecovery,
+          recoveryTotp: storage.recoveryTotp,
           pushTokens: storage.pushTokens,
           serverOrders: storage.serverOrders,
           // The name is claimable again later: the account's voi.ci links, page, mailbox and state go first.
@@ -3090,14 +3094,13 @@ export async function tryControlPlane(
           webauthnRecovery: storage.webauthnRecovery,
           grants: storage.deviceCapabilityGrants,
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
-          accountUnderStrict: recoveryStrict(storage),
           auditEvents: storage.auditEvents,
         },
         await readJson(request),
       ),
     );
   }
-  // Task #74 — Argon2id-gated fetch. The more-specific `/fetch` path
+  // The passkey-gated fetch. The more-specific `/fetch` path
   // must precede the `/by-username/<u>` regex below or it would never
   // match (the catch-all regex would short-circuit first).
   // SEC-REPAIR-001 — the challenge the recovery passkey signs before the fetch below.
@@ -3111,14 +3114,15 @@ export async function tryControlPlane(
   }
   if (method === "POST" && (m = path.match(ROUTE_RE.RECOVERY_FETCH_GATED))) {
     return finishPlain(
-      await handleFetchWrappedUmkWithToken(
+      await handleGatedRecoveryFetch(
         {
           usernames: storage.usernames,
           webauthnRecovery: storage.webauthnRecovery,
           passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
-          accountUnderStrict: recoveryStrict(storage),
+          recoveryTotp: storage.recoveryTotp,
+          ...(env.FLAGSHIP_TOTP_KEK ? { totpKekHex: env.FLAGSHIP_TOTP_KEK } : {}),
           // Mint the recovery-session proof alongside the ciphertext:
-          // this call is where the passphrase gate is actually passed,
+          // this call is where the recovery gate is actually passed,
           // so it is the only honest place to attest it. The follow-on
           // re-pair initiate requires that attestation.
           ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET
@@ -3134,9 +3138,8 @@ export async function tryControlPlane(
     return finishPlain(
       await handleFetchWebauthnRecovery(
         {
-          usernames: storage.usernames,
           webauthnRecovery: storage.webauthnRecovery,
-          accountUnderStrict: recoveryStrict(storage),
+          recoveryTotp: storage.recoveryTotp,
         },
         decodeURIComponent(m[1]!),
       ),
@@ -3155,6 +3158,21 @@ export async function tryControlPlane(
         await readJson(request),
       ),
     );
+  }
+
+  // ---- The admin's code check on the recovery download (recoveryTotp.ts) ----
+  if (method === "POST" && (m = path.match(ROUTE_RE.RECOVERY_TOTP))) {
+    const deps = {
+      usernames: storage.usernames,
+      recoveryTotp: storage.recoveryTotp,
+      grants: storage.deviceCapabilityGrants,
+      pqTrust: storage.pqTrust,
+      identities: storage.deviceIdentities,
+      auditEvents: storage.auditEvents,
+      ...(env.FLAGSHIP_TOTP_KEK ? { kekHex: env.FLAGSHIP_TOTP_KEK } : {}),
+    };
+    const u = decodeURIComponent(m[1]!);
+    return finishPlain(m[2] === "/begin" ? await handleRecoveryTotpBegin(deps, u) : await handleRecoveryTotpChange(deps, u, await readJson(request)));
   }
 
   // ---- Admin-key recovery (docs/account-key-rotation.md "Lost the device that held the admin key") ----
@@ -5700,11 +5718,6 @@ function hexDecode(s: string): Uint8Array {
     out[i] = v;
   }
   return out;
-}
-
-/** B2 #13: strict assurance on any of an account's scopes, for the cloud-recovery routes. */
-function recoveryStrict(storage: D1Storage): (username: string) => Promise<boolean> {
-  return (username) => accountUnderStrict({ servers: storage.servers, pqTrust: storage.pqTrust, identities: storage.deviceIdentities }, username);
 }
 
 /** RS256 with the Domain Connect key (control-plane domainConnect.ts). */

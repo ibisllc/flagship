@@ -11,6 +11,7 @@ import {
 } from "@flagship/protocol";
 import type {
   AuditEventStorage,
+  RecoveryTotpStorage,
   DeviceCapabilityGrantStorage,
   DeviceIdentityStorage,
   PqTrustStorage,
@@ -23,7 +24,8 @@ import { policyStateOf } from "./accountPqTrust.js";
 import { recordAuditEvent } from "./auditEvents.js";
 import { hexToBytes } from "./hex.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { mintRecoveryProof } from "./recoveryProof.js";
+import { mintRecoveryProof, recoveryRecordBinding } from "./recoveryProof.js";
+import { recordVerifyAttempt, validateTotpCode } from "./totp.js";
 import {
   challengeNonce,
   checkRecoveryChallenge,
@@ -46,19 +48,21 @@ import { conflict, forbidden, malformed, notFound, type HandlerResponse } from "
  *                                                  credentialId + the SHA-256 of the
  *                                                  stored ciphertext, NOT the ciphertext
  *                                                  itself (Task #74).
- * `POST   /api/recovery/by-username/:username/fetch` Argon2id-gated; releases the
- *                                                  ciphertext only when the caller
- *                                                  presents a fetchToken whose
- *                                                  SHA-256 matches the stored hash.
+ * `POST   /api/recovery/by-username/:username/fetch` passkey-gated; releases the
+ *                                                  ciphertext only for the recovery passkey's
+ *                                                  assertion over a challenge below (and a
+ *                                                  current authenticator code when the admin
+ *                                                  turned that on, recoveryTotp.ts).
  * `DELETE /api/recovery/by-username/:username`       IRK-signed; kill switch.
  * `POST   /api/recovery/by-username/:username/challenge`  a short-lived challenge the recovery
- *                                                  passkey signs (SEC-REPAIR-001); the fetch
- *                                                  above then requires that assertion whenever
- *                                                  the record holds the passkey's public key.
+ *                                                  passkey signs (SEC-REPAIR-001).
  *
- * `.com` only ever stores ciphertext + the credentialId pointer + the
- * passphrase-derived hashes. The unwrap key is the user's WebAuthn
- * passkey PRF output, which never leaves the browser.
+ * `.com` only ever stores ciphertext, the credentialId pointer and the passkey's public key: nothing
+ * derived from the recovery passphrase (owner decision 2026-12-04). The unwrap key is the passkey's
+ * PRF output over a salt the passphrase selects on the device, so decrypting needs the passkey AND
+ * the passphrase, and a wrong passphrase fails the AES-GCM unwrap there. A record without the
+ * passkey's public key (set up before SEC-REPAIR-001) is never released: the owner sets cloud
+ * recovery up again.
  */
 
 export interface WebauthnRecoveryDeps {
@@ -75,25 +79,22 @@ export interface WebauthnRecoveryDeps {
    * `handleInitiateRePair` requires before it will schedule an IRK
    * swap on a single-device account (see `recoveryProof.ts`).
    *
-   * Absent ⇒ no proof is minted and the re-pair initiate it feeds
-   * refuses the recovery (fail CLOSED). The ciphertext release itself
-   * is unaffected: the passphrase gate above is what authorizes it,
-   * and a user restoring a device must not be blocked by a missing
-   * recovery-proof secret.
+   * The challenge the passkey signs is MACed with the same secret, so without it nothing is
+   * released (fail CLOSED): every record needs the passkey's assertion.
    */
   recoveryProofSecret?: string;
   /**
    * Which rpIds and origins a recovery passkey may come from (`recoveryPasskeyPolicy(apex)`).
-   * Defaults to the production apex. The challenge is MACed with `recoveryProofSecret`; without
-   * it a record that holds a passkey key cannot be fetched (fail closed).
+   * Defaults to the production apex.
    */
   passkeyPolicy?: PasskeyPolicy;
   /**
-   * B2 #13: whether the account has strict assurance in force on any of its scopes (`accountUnderStrict`).
-   * Under strict a record is released only through the passkey path, and a record without the passkey's key is
-   * neither released nor written. Absent ⇒ not strict.
+   * The admin's optional code check on the download (recoveryTotp.ts). Absent ⇒ no account has it.
+   * `totpKekHex` (`FLAGSHIP_TOTP_KEK`) opens the stored secret; an account that turned it on is refused
+   * (503) while the key is missing, never released without the code.
    */
-  accountUnderStrict?: (username: string) => Promise<boolean>;
+  recoveryTotp?: Pick<RecoveryTotpStorage, "get">;
+  totpKekHex?: string;
   /**
    * Every write and delete of the record lands in the account's Activity. The account key that signs them is
    * one every device of the account can derive, so the owner sees each change to how the account is recovered.
@@ -153,13 +154,24 @@ export async function accountUnderStrict(
   return recs.some((rec, i) => rec !== null && strictInForce(policyStateOf(rec, scopes[i]!)));
 }
 
-/** Under strict, the answer to a fetch or a write that would leave a record released on the passphrase alone. */
-function strictNeedsPasskey(): HandlerResponse {
+/** A write or a rotation that names no recovery passkey: every record needs one (SEC-REPAIR-001, 0.5). */
+export function recoveryPasskeyRequired(): HandlerResponse {
   return {
-    status: 403,
+    status: 400,
     body: {
-      error: "This account's security setting needs a passkey for recovery. Set up recovery again with a passkey from an admin device.",
-      code: "passkey-required-strict",
+      error: "Cloud recovery needs a passkey. Set it up again from the newest version of Flagship.",
+      code: "passkey-attestation-required",
+    },
+  };
+}
+
+/** A stored record without the passkey's public key (set up before the passkey check): never released. */
+export function recoverySetUpAgain(): HandlerResponse {
+  return {
+    status: 409,
+    body: {
+      error: "This cloud recovery was set up before the passkey check and can't be used. Set up cloud recovery again from a device that is still signed in.",
+      code: "recovery-set-up-again",
     },
   };
 }
@@ -205,7 +217,7 @@ function parseEscrow(v: unknown): RecoveryEscrowChange | null {
 
 const CLAIM_KEYS = [
   "op", "username", "irkPubHex", "adminRootPubHex", "credentialIdHex", "wrappedUmkDigestHex", "adminRoot", "acmeKey",
-  "fetchTokenHashHex", "prfSaltHashHex", "kdfVersion", "algVersion", "policy", "generation", "nonceHex",
+  "kdfVersion", "algVersion", "policy", "generation", "nonceHex",
   "priorDigestHex", "issuedAt",
 ] as const;
 
@@ -218,7 +230,7 @@ function parseClaim(v: unknown): RecoveryRecordV2 | null {
   const adminRoot = parseEscrow(o.adminRoot);
   const acmeKey = parseEscrow(o.acmeKey);
   if (!adminRoot || !acmeKey) return null;
-  for (const k of ["op", "username", "irkPubHex", "adminRootPubHex", "credentialIdHex", "wrappedUmkDigestHex", "fetchTokenHashHex", "prfSaltHashHex", "policy", "nonceHex", "priorDigestHex"] as const) {
+  for (const k of ["op", "username", "irkPubHex", "adminRootPubHex", "credentialIdHex", "wrappedUmkDigestHex", "policy", "nonceHex", "priorDigestHex"] as const) {
     if (typeof o[k] !== "string") return null;
   }
   for (const k of ["kdfVersion", "algVersion", "generation", "issuedAt"] as const) {
@@ -300,6 +312,9 @@ async function checkEnvelope(
   const maxAgeMs = deps.maxAgeMs ?? DEFAULT_MAX_AGE;
   const b = (body ?? {}) as Record<string, unknown>;
   if (isLegacyRecoveryEnvelope(body)) return { response: appUpdateRequired(400, "recoverySave") };
+  // A v2 claim (0.4 apps) still signs the passphrase-derived hashes `.com` no longer keeps.
+  const c = b.claim as Record<string, unknown> | undefined;
+  if (c && typeof c === "object" && ("fetchTokenHashHex" in c || "prfSaltHashHex" in c)) return { response: appUpdateRequired(400, "recoverySave") };
   const claim = parseClaim(b.claim);
   if (!claim || typeof b.signature !== "string" || !/^[0-9a-f]{128}$/.test(b.signature)) {
     return { response: malformed("malformed recovery record envelope (a v2 signed record is required)") };
@@ -381,7 +396,7 @@ export async function handleUploadWebauthnRecovery(
     passkey = existing.passkey;
   }
 
-  if (!passkey && deps.accountUnderStrict && (await deps.accountUnderStrict(claim.username))) return strictNeedsPasskey();
+  if (!passkey) return recoveryPasskeyRequired();
   if ((await sha256Hex(umk.bytes)) !== claim.wrappedUmkDigestHex) {
     return forbidden("the wrapped UMK is not the one that was signed");
   }
@@ -412,8 +427,6 @@ export async function handleUploadWebauthnRecovery(
       credentialIdHex: claim.credentialIdHex,
       wrappedUmkB64: umk.b64,
       irkPubHex: claim.irkPubHex,
-      fetchTokenHashHex: claim.fetchTokenHashHex,
-      prfSaltHashHex: claim.prfSaltHashHex,
       ...(acmeB64 ? { wrappedAcmeAccountKeyB64: acmeB64 } : {}),
       ...(adminB64 ? { wrappedAdminRootB64: adminB64 } : {}),
       signed: {
@@ -430,7 +443,7 @@ export async function handleUploadWebauthnRecovery(
   );
   if (!stored) return conflict(EVOLUTION_REFUSALS["stale-prior"]!);
   await auditRecoveryChange(deps, claim.username, existing ? "changed" : "set-up", claim.credentialIdHex);
-  return { status: 200, body: { ok: true, updated: !!existing, generation: claim.generation, digestHex: recoveryRecordDigest(claim), passkeyChecked: !!passkey } };
+  return { status: 200, body: { ok: true, updated: !!existing, generation: claim.generation, digestHex: recoveryRecordDigest(claim), passkeyChecked: true } };
 }
 
 /**
@@ -441,40 +454,35 @@ export async function handleUploadWebauthnRecovery(
  *   - the delete pre-flight (the webapp needs the bytes-hash to pin
  *     the kill-switch signature; it gets the hash here without ever
  *     pulling the ciphertext).
+ *   - the recovery screens: `passkeyMissing` (a record from before the passkey check, which is
+ *     never released: set it up again) and `totpRequired` (the admin's code check is on, so the
+ *     fetch asks for a code). Nothing else about the code check is said here.
  *
- * Task #74: the ciphertext itself is NO LONGER returned here — fetching
- * it requires `POST /api/recovery/by-username/<u>/fetch` with the
- * passphrase-derived fetchToken. Legacy records (uploaded before the
- * migration) have no fetchTokenHash; those rows still surface presence
- * + credentialId here but cannot be unwrapped through the gated POST
- * until the user re-enrols.
+ * The ciphertext itself is never returned here — fetching it requires
+ * `POST /api/recovery/by-username/<u>/fetch` with the passkey's assertion.
  */
 export async function handleFetchWebauthnRecovery(
-  deps: WebauthnRecoveryDeps,
+  deps: Pick<WebauthnRecoveryDeps, "webauthnRecovery" | "recoveryTotp">,
   username: string,
 ): Promise<HandlerResponse> {
   const rec = await deps.webauthnRecovery.get(username);
   if (!rec) return notFound("no recovery record");
-  const strict = !rec.passkey && deps.accountUnderStrict ? await deps.accountUnderStrict(username) : false;
   const wrappedBytes = base64DecodeBytes(rec.wrappedUmkB64) ?? new Uint8Array();
   const wrappedUmkHash = await sha256Hex(wrappedBytes);
+  const totp = deps.recoveryTotp ? await deps.recoveryTotp.get(username) : undefined;
   return {
     status: 200,
     body: {
       username: rec.username,
       credentialId: rec.credentialIdHex,
       wrappedUmkHash,
-      // Surfaces whether the gated-fetch path is available for this row.
-      // Pre-migration rows return `false` — the webapp shows a "re-enrol
-      // to unlock cloud recovery" hint instead of attempting the fetch.
-      hasFetchTokenGate: !!rec.fetchTokenHashHex,
-      // SEC-REPAIR-001: true ⇒ the fetch needs a passkey assertion over a fresh challenge; false ⇒
-      // a record from before (passphrase only), which the apps offer to update once.
-      // Under strict a record without the key can't be fetched at all (`passkeyStrictMissing`).
-      passkeyRequired: !!rec.passkey || strict,
-      ...(strict ? { passkeyStrictMissing: true } : {}),
+      // Every fetch needs a passkey assertion over a fresh challenge. `passkeyMissing`: the record
+      // holds no passkey key (set up before the check), so it can't be fetched at all.
+      passkeyRequired: true,
+      ...(rec.passkey ? {} : { passkeyMissing: true }),
+      ...(totp?.secretEncrypted ? { totpRequired: true } : {}),
       // N03: where the signed history stands. `legacy` rows carry unsigned escrow extras and are
-      // replaced by a v2 record on the owner's next enrolment.
+      // replaced by a signed record on the owner's next enrolment.
       legacy: !rec.signed,
       ...(rec.signed ? { generation: rec.signed.generation, digestHex: rec.signed.digestHex } : {}),
       // Digests (never ciphertext) of the escrows held, so the owner's next signed record can say
@@ -487,23 +495,20 @@ export async function handleFetchWebauthnRecovery(
 }
 
 /**
- * Argon2id-gated fetch (Task #74). The webapp posts
+ * The gated fetch. The recovering device posts
  *
- *   { fetchToken: <hex>, issuedAt: <ms> }
+ *   { issuedAt: <ms>, passkey: { challenge, assertion }, totpCode?: "123456" }
  *
- * after deriving fetchToken locally from the user's passphrase via
- * Argon2id + HKDF. We hash it and compare to the stored
- * `fetchTokenHashHex`. Only on match do we hand out the wrappedUmk.
+ * `.com` releases the wrapped key only for the recovery passkey's assertion over a challenge it
+ * issued for this account (single use) and, while the admin's code check is on (recoveryTotp.ts),
+ * a current code from the authenticator app. Nothing here checks the passphrase: `.com` holds
+ * nothing derived from it, and the wrapped key opens only with the passkey's PRF output over the
+ * salt the passphrase selects on the device.
  *
- * Rate-limiting happens upstream in apps/com/src/rateLimit.ts
- * (3-per-15min per usernameHash). The endpoint is also called per-IP
- * so a single passphrase-guessing attacker burns out their budget
- * almost immediately; combined with Argon2id's per-attempt cost on
- * the client side, this brings the brute-force cost to "infeasible
- * for any but a state-level attacker, even with a leaked rows dump"
- * — see project's threat-model.md for the math.
+ * Rate limits upstream (apps/com/src/rateLimit.ts): `recovery-by-username` (3 per 15 min per
+ * account) on every fetch, and `totp-verify` (5 per 15 min per account) on a fetch that carries a code.
  */
-export async function handleFetchWrappedUmkWithToken(
+export async function handleGatedRecoveryFetch(
   deps: WebauthnRecoveryDeps,
   username: string,
   body: unknown,
@@ -514,56 +519,49 @@ export async function handleFetchWrappedUmkWithToken(
   if (!b || typeof b !== "object") {
     return malformed("malformed body");
   }
-  if (typeof b.fetchToken !== "string" || !/^[0-9a-fA-F]{32,512}$/.test(b.fetchToken)) {
-    return malformed("fetchToken must be hex");
-  }
   if (typeof b.issuedAt !== "number" || Math.abs(now() - b.issuedAt) > maxAgeMs) {
     return forbidden("stale request");
   }
   const rec = await deps.webauthnRecovery.get(username);
   if (!rec) return notFound("no recovery record");
-  // B2 #13: under strict the passphrase alone never releases a record. A record without the passkey's key has no
-  // passkey path, so it is refused; a 0.2 app (no passkey field) hears the same update sentence as on a passkey record.
-  if (!rec.passkey && deps.accountUnderStrict && (await deps.accountUnderStrict(username))) {
-    const p = b.passkey as { challenge?: unknown } | undefined;
-    if (!p || typeof p !== "object" || typeof p.challenge !== "string") return appUpdateRequired(403, "recoveryPasskey", "passkey-required");
-    return strictNeedsPasskey();
+  // SEC-REPAIR-001, for every record since 0.5: nothing without the passkey's signature over a
+  // challenge `.com` issued for this account. A record that never stored the key can't be checked.
+  if (!rec.passkey) return recoverySetUpAgain();
+  if (!deps.recoveryProofSecret) return { status: 503, body: { error: "passkey recovery is not configured", code: "passkey-unavailable" } };
+  const p = b.passkey as { challenge?: unknown; assertion?: unknown } | undefined;
+  if (!p || typeof p !== "object" || typeof p.challenge !== "string") {
+    // Only an app without passkey support gets here: current clients map the code to their own text.
+    return appUpdateRequired(403, "recoveryPasskey", "passkey-required");
   }
-  // SEC-REPAIR-001: a record that holds the passkey's key releases nothing without that passkey's
-  // signature over a challenge `.com` issued for this account.
-  if (rec.passkey) {
-    if (!deps.recoveryProofSecret) return { status: 503, body: { error: "passkey recovery is not configured", code: "passkey-unavailable" } };
-    const p = b.passkey as { challenge?: unknown; assertion?: unknown } | undefined;
-    if (!p || typeof p !== "object" || typeof p.challenge !== "string") {
-      // Only a 0.2 app (no passkey support) gets here: 0.3 clients map the code to their own translated text.
-      return appUpdateRequired(403, "recoveryPasskey", "passkey-required");
+  if (!(await checkRecoveryChallenge(deps.recoveryProofSecret, username, p.challenge, now()))) {
+    return { status: 403, body: { error: "the passkey challenge expired; try again", code: "passkey-challenge" } };
+  }
+  const verdict = await verifyPasskeyAssertion({
+    coseHex: rec.passkey.coseHex,
+    credentialIdHex: rec.credentialIdHex,
+    assertion: p.assertion,
+    challenge: p.challenge,
+    policy: deps.passkeyPolicy ?? recoveryPasskeyPolicy(),
+  });
+  if (!verdict.ok) return { status: 403, body: { error: verdict.reason, code: "passkey-invalid" } };
+  // The admin's code check, before the challenge is spent: a mistyped code costs a retry of the
+  // fetch, not another passkey sheet. Only an authenticator code counts (no recovery codes).
+  const totp = deps.recoveryTotp ? await deps.recoveryTotp.get(username) : undefined;
+  if (totp?.secretEncrypted) {
+    if (!deps.totpKekHex) return { status: 503, body: { error: "the code check is not available right now; try again later", code: "recovery-totp-unavailable" } };
+    const code = typeof b.totpCode === "string" ? b.totpCode.replace(/\s+/g, "") : "";
+    if (!/^[0-9]{6}$/.test(code)) {
+      return { status: 403, body: { error: "this account's recovery asks for a code from your authenticator app", code: "recovery-totp-required" } };
     }
-    if (!(await checkRecoveryChallenge(deps.recoveryProofSecret, username, p.challenge, now()))) {
-      return { status: 403, body: { error: "the passkey challenge expired; try again", code: "passkey-challenge" } };
-    }
-    const verdict = await verifyPasskeyAssertion({
-      coseHex: rec.passkey.coseHex,
-      credentialIdHex: rec.credentialIdHex,
-      assertion: p.assertion,
-      challenge: p.challenge,
-      policy: deps.passkeyPolicy ?? recoveryPasskeyPolicy(),
-    });
-    if (!verdict.ok) return { status: 403, body: { error: verdict.reason, code: "passkey-invalid" } };
-    const spent = challengeNonce(p.challenge);
-    if (!spent || !(await deps.webauthnRecovery.consumeChallenge(spent.nonceHex, spent.expiresAt, now()))) {
-      return { status: 403, body: { error: "that passkey answer was already used; try again", code: "passkey-challenge" } };
+    recordVerifyAttempt(username, now());
+    const check = await validateTotpCode({ code, totpSecretEncrypted: totp.secretEncrypted, kekHex: deps.totpKekHex, now: now() });
+    if (!check.valid || check.method !== "totp") {
+      return { status: 403, body: { error: "that code isn't right; check the time on your phone and try again", code: "recovery-totp-invalid" } };
     }
   }
-  if (!rec.fetchTokenHashHex) {
-    // Legacy row uploaded before the migration. Refuse the gated fetch
-    // — the user must re-enrol via the recovery sub-origin to acquire
-    // a fetchToken hash on the stored row.
-    return conflict("record predates passphrase gate — re-enrol cloud recovery");
-  }
-  const fetchTokenBytes = hexToBytes(b.fetchToken.toLowerCase());
-  const presentedHashHex = await sha256Hex(fetchTokenBytes);
-  if (presentedHashHex !== rec.fetchTokenHashHex.toLowerCase()) {
-    return forbidden("invalid fetch token");
+  const spent = challengeNonce(p.challenge);
+  if (!spent || !(await deps.webauthnRecovery.consumeChallenge(spent.nonceHex, spent.expiresAt, now()))) {
+    return { status: 403, body: { error: "that passkey answer was already used; try again", code: "passkey-challenge" } };
   }
   // Recovery Phase B — surface the CURRENTLY registered IRK so the recovering
   // client can detect whether the account's key was rotated since this recovery
@@ -573,34 +571,23 @@ export async function handleFetchWrappedUmkWithToken(
   // (shouldn't happen for an enrolled account) simply omits the field, leaving
   // the client on its pre-Phase-B path.
   const userRec = await deps.usernames.get(username);
-  // The caller just proved possession of the recovery passphrase. Mint
-  // the short-lived proof of that fact so a follow-on re-pair initiate
-  // (which has no other way to tell an owner from a stranger — its own
-  // envelope is self-signed and `oldIrkPub` is public) can be gated on
-  // a real credential. Bound to this username + this record's token
-  // hash, so it is useless against another account and dies when the
-  // passphrase is rotated.
-  const recoveryProof = deps.recoveryProofSecret
-    ? await mintRecoveryProof(
-        { username, fetchTokenHashHex: rec.fetchTokenHashHex },
-        deps.recoveryProofSecret,
-        { now: now() },
-      )
-    : null;
+  // The caller just answered with the recovery passkey (and the code, when asked). Mint the
+  // short-lived proof of that so a follow-on re-pair initiate (which has no other way to tell an
+  // owner from a stranger — its own envelope is self-signed and `oldIrkPub` is public) can be gated
+  // on a real credential. Bound to this username and this record's wrapped key, so it is useless
+  // against another account and dies when recovery is set up again.
+  const recoveryProof = await mintRecoveryProof(
+    { username, recordBindingHex: await recoveryRecordBinding(rec.wrappedUmkB64) },
+    deps.recoveryProofSecret,
+    { now: now() },
+  );
   return {
     status: 200,
     body: {
       username: rec.username,
       credentialId: rec.credentialIdHex,
       wrappedUmk: rec.wrappedUmkB64,
-      ...(recoveryProof
-        ? {
-            recoveryProof: {
-              token: recoveryProof.token,
-              expiresAt: recoveryProof.expiresAt,
-            },
-          }
-        : {}),
+      recoveryProof: { token: recoveryProof.token, expiresAt: recoveryProof.expiresAt },
       ...(userRec ? { registeredIrkPubHex: userRec.irkPubHex } : {}),
       // #28 — release the escrowed ACME account key alongside the UMK so a
       // recovering device can restore cert-minting authority. Ciphertext only;
@@ -616,20 +603,14 @@ export async function handleFetchWrappedUmkWithToken(
           ? { adminRootHeldBack: true }
           : { wrappedAdminRoot: rec.wrappedAdminRootB64 }
         : {}),
-      // The PRF salt hash is returned so the client can verify it
-      // re-derives the same value from the passphrase locally — a
-      // defense against a malicious .com swapping the salt to coerce
-      // a different PRF output.
-      ...(rec.prfSaltHashHex ? { prfSaltHash: rec.prfSaltHashHex } : {}),
       // N03 — the signed claim exactly as stored, so the client checks every ciphertext above
       // against its signed digest before unwrapping, and the signature once it holds the key.
       // Absent for a legacy row, which the client labels as carrying unsigned extras.
       ...(rec.signed
         ? { signed: { claim: JSON.parse(rec.signed.signedClaimJson) as unknown, signatureHex: rec.signed.signatureHex, digestHex: rec.signed.digestHex, generation: rec.signed.generation } }
         : { legacy: true }),
-      // SEC-REPAIR-001: whether the passkey was checked here. `passkeyLegacy` = a record from before,
-      // released on the passphrase alone; the apps ask the owner once to update their recovery.
-      ...(rec.passkey ? { passkeyChecked: true } : { passkeyLegacy: true }),
+      passkeyChecked: true,
+      ...(totp?.secretEncrypted ? { totpChecked: true } : {}),
       updatedAt: rec.updatedAt,
     },
   };

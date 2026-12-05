@@ -1,5 +1,5 @@
 {
-  "about": "Recovery record v2 (N03). Canonical bytes: flagship/recovery-record/v2|op|username(lowercase)|irkPubHex|adminRootPubHex|credentialIdHex|wrappedUmkDigestHex|adminRoot|acmeKey|fetchTokenHashHex|prfSaltHashHex|kdfVersion|algVersion|policy|generation|nonceHex|priorDigestHex|issuedAt, where adminRoot/acmeKey are keep:<digest>, replace:<digest>, remove or none. Ed25519 by the account key (seed 0x55 repeated). The digest chained into the next record is SHA-256 of the canonical bytes.",
+  "about": "Recovery record v3 (N03; v3 drops the passphrase-derived fetch-token and PRF-salt hashes). Canonical bytes: flagship/recovery-record/v3|op|username(lowercase)|irkPubHex|adminRootPubHex|credentialIdHex|wrappedUmkDigestHex|adminRoot|acmeKey|kdfVersion|algVersion|policy|generation|nonceHex|priorDigestHex|issuedAt, where adminRoot/acmeKey are keep:<digest>, replace:<digest>, remove or none. Ed25519 by the account key (seed 0x55 repeated). The digest chained into the next record is SHA-256 of the canonical bytes.",
   "userSeedHex": "5555555555555555555555555555555555555555555555555555555555555555",
   "userPubHex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
   "record": {
@@ -16,8 +16,6 @@
     "acmeKey": {
       "change": "none"
     },
-    "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-    "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
     "kdfVersion": 1,
     "algVersion": 1,
     "policy": "passkey-and-passphrase",
@@ -26,9 +24,9 @@
     "priorDigestHex": "genesis",
     "issuedAt": 1760000000000
   },
-  "canonical": "flagship/recovery-record/v2|put|alice|c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c0ffee00c0ffee00|1111111111111111111111111111111111111111111111111111111111111111|replace:2222222222222222222222222222222222222222222222222222222222222222|none|3333333333333333333333333333333333333333333333333333333333333333|4444444444444444444444444444444444444444444444444444444444444444|1|1|passkey-and-passphrase|1|0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f|genesis|1760000000000",
-  "signatureHex": "66f2b225658b8a0b9e20017c5326b0633af3cb5b7e32c93fdfff43c14194b02c5c596342c571e46943093534c5a9918a14eaf22d5f2605d5bd67a05e22a18809",
-  "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+  "canonical": "flagship/recovery-record/v3|put|alice|c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|c0ffee00c0ffee00|1111111111111111111111111111111111111111111111111111111111111111|replace:2222222222222222222222222222222222222222222222222222222222222222|none|1|1|passkey-and-passphrase|1|0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f|genesis|1760000000000",
+  "signatureHex": "54133024749da8db0ccbfcb0aa9fdf0e4f6f7a4cc5b422094b82d76dfa2a8122f0352dbfdbb96d091a7411f9c5477026c79b299936e2435b3bd27846eedd7c0a",
+  "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
   "mutationsThatBreakTheSignature": [
     {
       "field": "op",
@@ -69,14 +67,6 @@
       }
     },
     {
-      "field": "fetchTokenHashHex",
-      "value": "8888888888888888888888888888888888888888888888888888888888888888"
-    },
-    {
-      "field": "prfSaltHashHex",
-      "value": "9999999999999999999999999999999999999999999999999999999999999999"
-    },
-    {
       "field": "generation",
       "value": 2
     },
@@ -97,7 +87,7 @@
     {
       "name": "keep what is held",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -116,14 +106,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "ok"
@@ -131,7 +119,7 @@
     {
       "name": "replace the admin root",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -150,14 +138,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "ok"
@@ -165,7 +151,7 @@
     {
       "name": "remove the admin root",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -183,14 +169,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "ok"
@@ -198,7 +182,7 @@
     {
       "name": "keep names the wrong digest",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -217,14 +201,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "keep-mismatch"
@@ -232,7 +214,7 @@
     {
       "name": "none while one is held",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -250,14 +232,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "keep-mismatch"
@@ -265,7 +245,7 @@
     {
       "name": "remove something never held",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -284,14 +264,12 @@
         "acmeKey": {
           "change": "remove"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 2,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "nothing-to-remove"
@@ -299,7 +277,7 @@
     {
       "name": "prior digest is not the stored one",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -318,8 +296,6 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
@@ -333,7 +309,7 @@
     {
       "name": "generation skips",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -352,14 +328,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 3,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "bad-generation"
@@ -367,7 +341,7 @@
     {
       "name": "generation repeats",
       "stored": {
-        "digestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "digestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "generation": 1,
         "wrappedUmkDigestHex": "1111111111111111111111111111111111111111111111111111111111111111",
         "adminRootDigestHex": "2222222222222222222222222222222222222222222222222222222222222222"
@@ -386,14 +360,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 1,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "bad-generation"
@@ -415,8 +387,6 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
@@ -444,8 +414,6 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
@@ -473,14 +441,12 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
         "generation": 1,
         "nonceHex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-        "priorDigestHex": "6d885ea3c81f16b0fe90f600a8d57913cce13ff15b49e42037ed45de008b1719",
+        "priorDigestHex": "d43f2e9a9884cbf07c99779b5527b97a930f3d0e36c03c88fe2eb803ced8e499",
         "issuedAt": 1760000000000
       },
       "expect": "stale-prior"
@@ -502,8 +468,6 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",
@@ -534,8 +498,6 @@
         "acmeKey": {
           "change": "none"
         },
-        "fetchTokenHashHex": "3333333333333333333333333333333333333333333333333333333333333333",
-        "prfSaltHashHex": "4444444444444444444444444444444444444444444444444444444444444444",
         "kdfVersion": 1,
         "algVersion": 1,
         "policy": "passkey-and-passphrase",

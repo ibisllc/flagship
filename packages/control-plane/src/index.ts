@@ -39,6 +39,7 @@ export * from "./rePair.js";
 export * from "./adminRootRecovery.js";
 export * from "./wipeRestart.js";
 export * from "./webauthnRecovery.js";
+export * from "./recoveryTotp.js";
 export * from "./passkeyAssertion.js";
 export * from "./voici.js";
 export * from "./voiciNamespace.js";

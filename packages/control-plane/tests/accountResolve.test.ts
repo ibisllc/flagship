@@ -132,7 +132,7 @@ describe("handleAccountResolve", () => {
     const r = await handleAccountResolve(
       deps({
         usernames: usernames({ harry: {} }),
-        webauthnRecovery: recovery({ harry: { credentialIdHex: "ab".repeat(16), fetchTokenHashHex: "ff".repeat(32) } }),
+        webauthnRecovery: recovery({ harry: { credentialIdHex: "ab".repeat(16), passkey: { coseHex: "ff".repeat(32), alg: -8 } } }),
       }),
       "harry",
     );

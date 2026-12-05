@@ -17,25 +17,29 @@
  * account without a credential."
  *
  * The credential that single-device accounts actually have is the cloud
- * recovery passphrase + passkey. `.com` cannot verify the passkey (it
- * stores only `credentialId`), and it must never see the passphrase.
- * What it CAN verify is the Argon2id-derived `fetchToken`, which is
- * already the gate on the wrapped-UMK fetch. So the gated fetch becomes
- * the authenticator: when it releases the ciphertext, it also mints a
- * short-lived proof that the caller passed the passphrase gate, and
- * initiate requires that proof.
+ * recovery passkey. `.com` checks that passkey's assertion over its own
+ * challenge before it releases the wrapped key (and, when the admin
+ * turned it on, a current authenticator code), and it never sees or
+ * stores anything derived from the passphrase (owner decision
+ * 2026-12-04). So the gated fetch is the authenticator: when it releases
+ * the ciphertext, it also mints a short-lived proof that the caller
+ * passed that gate, and initiate requires that proof.
  *
  * The webapp's recovery UI runs on its OWN origin and hands the parent
- * only the unwrapped seed — it never exposes the fetchToken to the
- * webapp origin. A server-minted proof is therefore the only shape that
- * works for all three surfaces without widening that boundary: the
- * recovery origin forwards an opaque token (far less sensitive than the
- * seed it already forwards) and the webapp presents it.
+ * only the unwrapped seed. A server-minted proof is therefore the only
+ * shape that works for all three surfaces without widening that
+ * boundary: the recovery origin forwards an opaque token (far less
+ * sensitive than the seed it already forwards) and the webapp presents
+ * it.
  *
  * ## Shape
  *
- *     rp1.<expiresAt>.<hex mac>
- *     mac = HMAC-SHA256(secret, TAG|username|fetchTokenHashHex|expiresAt)
+ *     rp2.<expiresAt>.<hex mac>
+ *     mac = HMAC-SHA256(secret, TAG|username|recordBindingHex|expiresAt)
+ *
+ * `recordBindingHex` is the SHA-256 of the stored wrapped-UMK ciphertext
+ * (`recoveryRecordBinding`), so it names one record without being
+ * derived from anything the owner knows.
  *
  * Stateless by design — no table, no migration, nothing to garbage-
  * collect, and no deploy-ordering hazard between the schema and the
@@ -43,8 +47,8 @@
  *
  *   - Bound to ONE username: it cannot be replayed against another
  *     account.
- *   - Bound to the record's `fetchTokenHashHex`: re-enrolling cloud
- *     recovery (a new passphrase) invalidates every outstanding proof.
+ *   - Bound to the record's wrapped key: setting cloud recovery up
+ *     again (a fresh wrap) invalidates every outstanding proof.
  *   - TTL-bounded at mint AND re-checked at verify, so a token minted
  *     with an absurd expiry by a future caller is still refused.
  *   - Residual: the token is bearer, not single-use. Reading one
@@ -75,7 +79,7 @@
  * `FLAGSHIP_INFERENCE_TOKEN_SECRET` rather than `FLAGSHIP_TOTP_KEK`.
  * Any high-entropy value works; 32 random bytes of hex is the house
  * size. Rotating it invalidates proofs minted under the old value,
- * which costs a recovering user one extra passphrase round-trip and
+ * which costs a recovering user one extra passkey round-trip and
  * nothing else — there is no stored ciphertext keyed to it.
  *
  * Callers FAIL CLOSED when
@@ -86,11 +90,11 @@
  */
 
 /** Wire prefix. Bump if the MAC input ever changes shape. */
-const PREFIX = "rp1";
+const PREFIX = "rp2";
 
 /** Canonical MAC-input tag. Distinct from every signing tag — this is a
  *  symmetric first-party MAC, never an Ed25519 envelope. */
-const TAG = "flagship/recovery-proof/v1";
+const TAG = "flagship/recovery-proof/v2";
 
 /**
  * How long a minted proof stays usable.
@@ -108,8 +112,8 @@ export const RECOVERY_PROOF_TTL_MS = 5 * 60_000;
 export interface RecoveryProofBinding {
   /** Account the proof authorizes recovery for (compared lowercased). */
   username: string;
-  /** SHA-256 of the record's fetchToken, hex (compared lowercased). */
-  fetchTokenHashHex: string;
+  /** `recoveryRecordBinding` of the stored record (compared lowercased). */
+  recordBindingHex: string;
 }
 
 export interface MintedRecoveryProof {
@@ -128,7 +132,7 @@ function macInput(b: RecoveryProofBinding, expiresAt: number): string {
   return [
     TAG,
     b.username.toLowerCase(),
-    b.fetchTokenHashHex.toLowerCase(),
+    b.recordBindingHex.toLowerCase(),
     expiresAt,
   ].join("|");
 }
@@ -149,6 +153,25 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return out;
 }
 
+/**
+ * What a proof is bound to: the SHA-256 (hex) of the record's wrapped-UMK ciphertext, as stored.
+ * Every write of the record wraps afresh, so a new setup retires every proof minted before it.
+ */
+export async function recoveryRecordBinding(wrappedUmkB64: string): Promise<string> {
+  let bytes: Uint8Array;
+  try {
+    const bin = atob(wrappedUmkB64);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch {
+    bytes = new TextEncoder().encode(wrappedUmkB64);
+  }
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  let out = "";
+  for (const b of h) out += b.toString(16).padStart(2, "0");
+  return out;
+}
+
 /** Constant-time compare over equal-length hex strings. */
 function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -158,9 +181,9 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 }
 
 /**
- * Mint a proof that the caller passed the passphrase gate for
+ * Mint a proof that the caller passed the recovery gate for
  * `binding.username`. Called by the gated wrapped-UMK fetch, which has
- * just verified the fetchToken against the stored hash.
+ * just verified the passkey's assertion (and the code, when required).
  */
 export async function mintRecoveryProof(
   binding: RecoveryProofBinding,

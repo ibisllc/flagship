@@ -14,10 +14,12 @@ import { handleApplyAdminRootRotation } from "../src/adminRootRotation.js";
 import {
   handleDeleteWebauthnRecovery,
   handleFetchWebauthnRecovery,
-  handleFetchWrappedUmkWithToken,
+  handleGatedRecoveryFetch,
   handleUploadWebauthnRecovery,
 } from "../src/webauthnRecovery.js";
-import { verifyRecoveryProof } from "../src/recoveryProof.js";
+import { issueRecoveryChallenge } from "../src/passkeyAssertion.js";
+import { recoveryRecordBinding, verifyRecoveryProof } from "../src/recoveryProof.js";
+import { softPasskey, type SoftPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
 
 const USERNAME = "alice";
 
@@ -51,8 +53,30 @@ async function setup(irk: Keypair): Promise<InMemoryStorage> {
   return s;
 }
 
-const DEFAULT_FETCH_TOKEN_HASH = "ab".repeat(32);
-const DEFAULT_PRF_SALT_HASH = "cd".repeat(32);
+const SECRET = "recovery-proof-secret-for-tests";
+const RP = "recovery.flagshipserver.com";
+const ORIGIN = `https://${RP}`;
+const PK = softPasskey(RP);
+const PK2 = softPasskey(RP);
+
+/** The passkey-gated fetch, as a recovering device makes it: a fresh challenge, one assertion. */
+async function gated(
+  storage: InMemoryStorage,
+  opts: { passkey?: SoftPasskey; body?: Record<string, unknown>; secret?: string | null; issuedAt?: number } = {},
+) {
+  const now = Date.now();
+  const { challenge } = await issueRecoveryChallenge(SECRET, USERNAME, now);
+  const assertion = (opts.passkey ?? PK).assert(challenge, ORIGIN);
+  return handleGatedRecoveryFetch(
+    {
+      usernames: storage.usernames,
+      webauthnRecovery: storage.webauthnRecovery,
+      ...(opts.secret === null ? {} : { recoveryProofSecret: opts.secret ?? SECRET }),
+    },
+    USERNAME,
+    { issuedAt: opts.issuedAt ?? now, passkey: { challenge, assertion }, ...(opts.body ?? {}) },
+  );
+}
 
 /**
  * A v2 client: reads the stored record to chain onto it (prior digest, next generation) and says
@@ -65,8 +89,8 @@ async function buildEnvelope(opts: {
   credentialId?: string;
   wrappedUmk?: Uint8Array;
   issuedAt?: number;
-  fetchTokenHashHex?: string;
-  prfSaltHashHex?: string;
+  /** The recovery passkey the record names (its attestation rides along); null sends none. */
+  passkey?: SoftPasskey | null;
   wrappedAcmeAccountKeyB64?: string;
   wrappedAdminRootB64?: string;
   op?: "put" | "delete";
@@ -93,12 +117,10 @@ async function buildEnvelope(opts: {
     username,
     irkPubHex: bytesToHex(opts.irk.publicKey),
     adminRootPubHex: userRec?.adminRootPubHex ?? "none",
-    credentialIdHex: opts.credentialId ?? "deadbeef".repeat(4),
+    credentialIdHex: opts.credentialId ?? (opts.passkey === null ? "deadbeef".repeat(4) : (opts.passkey ?? PK).credentialIdHex),
     wrappedUmkDigestHex: await sha256Hex(wrappedUmk),
     adminRoot: opts.adminRoot ?? (await escrow(opts.wrappedAdminRootB64, heldAdmin)),
     acmeKey: opts.acmeKey ?? (await escrow(opts.wrappedAcmeAccountKeyB64, heldAcme)),
-    fetchTokenHashHex: opts.fetchTokenHashHex ?? DEFAULT_FETCH_TOKEN_HASH,
-    prfSaltHashHex: opts.prfSaltHashHex ?? DEFAULT_PRF_SALT_HASH,
     kdfVersion: 1,
     algVersion: 1,
     policy: "passkey-and-passphrase",
@@ -108,9 +130,11 @@ async function buildEnvelope(opts: {
     issuedAt: opts.issuedAt ?? Date.now(),
   };
   const signature = bytesToHex(signRecoveryRecord(claim, opts.irk));
+  const pk = opts.passkey === null ? null : (opts.passkey ?? PK);
   return {
     claim,
     signature,
+    ...(pk && claim.op === "put" && claim.credentialIdHex === pk.credentialIdHex ? { passkeyAttestationObject: pk.attestationObject } : {}),
     ...(opts.adminSigner ? { adminSignature: bytesToHex(signRecoveryRecord(claim, opts.adminSigner)) } : {}),
     wrappedUmk: bytesToB64(wrappedUmk),
     ...(opts.wrappedAdminRootB64 ? { wrappedAdminRoot: opts.wrappedAdminRootB64 } : {}),
@@ -174,7 +198,7 @@ describe("webauthn recovery — upload", () => {
     expect((res.body as { ok: boolean; updated: boolean }).ok).toBe(true);
     expect((res.body as { updated: boolean }).updated).toBe(false);
     const stored = await storage.webauthnRecovery.get(USERNAME);
-    expect(stored?.credentialIdHex).toBe("deadbeef".repeat(4));
+    expect(stored?.credentialIdHex).toBe(PK.credentialIdHex);
   });
 
   it("#28 — escrows the ACME account key alongside the UMK; preserves it on a UMK-only re-upload", async () => {
@@ -197,13 +221,13 @@ describe("webauthn recovery — upload", () => {
     await new Promise((r) => setTimeout(r, 5));
     const res = await upload({
       storage, irk,
-      credentialId: "feedface".repeat(4),
+      passkey: PK2,
       wrappedUmk: new Uint8Array([0xbb]),
     });
     expect(res.status).toBe(200);
     expect((res.body as { updated: boolean }).updated).toBe(true);
     const second = await storage.webauthnRecovery.get(USERNAME);
-    expect(second?.credentialIdHex).toBe("feedface".repeat(4));
+    expect(second?.credentialIdHex).toBe(PK2.credentialIdHex);
     expect(second?.createdAt).toBe(first?.createdAt);
     expect(second?.updatedAt).toBeGreaterThan(first!.updatedAt);
   });
@@ -254,6 +278,28 @@ describe("webauthn recovery — upload", () => {
     expect(res.status).toBe(403);
   });
 
+  it("refuses a record that names no recovery passkey (every record needs one)", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    const res = await upload({ storage, irk, passkey: null });
+    expect(res.status).toBe(400);
+    expect((res.body as { code?: string }).code).toBe("passkey-attestation-required");
+    expect(await storage.webauthnRecovery.get(USERNAME)).toBeUndefined();
+  });
+
+  it("refuses a v2 claim from an older app, which still signs the passphrase-derived hashes", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    const env = await buildEnvelope({ storage, irk });
+    const res = await handleUploadWebauthnRecovery(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
+      { ...env, claim: { ...env.claim, fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32) } },
+    );
+    expect(res.status).toBe(400);
+    expect((res.body as { code?: string }).code).toBe("app-update-required");
+    expect(await storage.webauthnRecovery.get(USERNAME)).toBeUndefined();
+  });
+
   it("rejects an empty wrappedUmk (400)", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
@@ -262,56 +308,44 @@ describe("webauthn recovery — upload", () => {
   });
 });
 
-describe("webauthn recovery — metadata fetch (Task #74)", () => {
+describe("webauthn recovery — metadata fetch", () => {
   it("returns presence + credentialId + wrappedUmkHash WITHOUT the ciphertext", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
     await upload({ storage, irk });
     const res = await handleFetchWebauthnRecovery(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
+      { webauthnRecovery: storage.webauthnRecovery },
       USERNAME,
     );
     expect(res.status).toBe(200);
-    const body = res.body as {
-      credentialId: string;
-      wrappedUmk?: string;
-      wrappedUmkHash: string;
-      hasFetchTokenGate: boolean;
-    };
-    expect(body.credentialId).toBe("deadbeef".repeat(4));
-    // Task #74: the ciphertext is no longer surfaced through the
-    // unauthenticated GET — fetching it requires the fetchToken via
-    // POST /fetch. A regression here would let a victim's
-    // username-hash-knower exfiltrate the wrapped UMK without ever
-    // proving knowledge of the passphrase.
+    const body = res.body as Record<string, unknown>;
+    expect(body.credentialId).toBe(PK.credentialIdHex);
+    // The ciphertext is never surfaced through the unauthenticated GET: fetching it needs the passkey.
     expect(body.wrappedUmk).toBeUndefined();
-    expect(typeof body.wrappedUmkHash).toBe("string");
-    expect(body.wrappedUmkHash.length).toBe(64);
-    // A v2 record always carries the fetch-token hash, and says where its signed history stands.
-    expect(body.hasFetchTokenGate).toBe(true);
-    expect((res.body as { legacy: boolean }).legacy).toBe(false);
-    expect((res.body as { generation: number }).generation).toBe(1);
+    expect(String(body.wrappedUmkHash).length).toBe(64);
+    expect(body.passkeyRequired).toBe(true);
+    expect(body.passkeyMissing).toBeUndefined();
+    expect(body.totpRequired).toBeUndefined();
+    // Nothing passphrase-derived is kept, so nothing about it is said.
+    expect(body.hasFetchTokenGate).toBeUndefined();
+    expect(body.legacy).toBe(false);
+    expect(body.generation).toBe(1);
   });
 
-  it("surfaces hasFetchTokenGate=true for rows uploaded with the new hashes", async () => {
+  it("says passkeyMissing for a record from before the passkey check, and totpRequired while the code check is on", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchTokenHashHex = await sha256Hex(new Uint8Array([1, 2, 3]));
-    const prfSaltHashHex = await sha256Hex(new Uint8Array([9, 9, 9]));
-    await upload({ storage, irk, fetchTokenHashHex, prfSaltHashHex });
-    const res = await handleFetchWebauthnRecovery(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-    );
-    const body = res.body as { hasFetchTokenGate: boolean };
-    expect(body.hasFetchTokenGate).toBe(true);
+    await storage.webauthnRecovery.upsert({ username: USERNAME, credentialIdHex: "aa".repeat(16), wrappedUmkB64: "AQID", irkPubHex: bytesToHex(irk.publicKey), createdAt: 1, updatedAt: 1 });
+    await storage.recoveryTotp.put({ username: USERNAME, secretEncrypted: "x", changedAt: 1, orderJson: "{}" }, null);
+    const body = (await handleFetchWebauthnRecovery({ webauthnRecovery: storage.webauthnRecovery, recoveryTotp: storage.recoveryTotp }, USERNAME)).body as Record<string, unknown>;
+    expect(body).toMatchObject({ passkeyRequired: true, passkeyMissing: true, totpRequired: true, legacy: true });
   });
 
   it("404s when no record exists for the username", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
     const res = await handleFetchWebauthnRecovery(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
+      { webauthnRecovery: storage.webauthnRecovery },
       "ghost",
     );
     expect(res.status).toBe(404);
@@ -377,169 +411,153 @@ describe("webauthn recovery — delete (kill switch)", () => {
   });
 });
 
-describe("webauthn recovery — Argon2id-gated fetch (Task #74)", () => {
-  it("releases the wrappedUmk only when fetchToken's SHA-256 matches the stored hash", async () => {
+describe("webauthn recovery — passkey-gated fetch", () => {
+  it("releases the wrappedUmk for the recovery passkey's assertion alone, with no passphrase-derived value", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32);
-    crypto.getRandomValues(fetchToken);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    const prfSaltHashHex = await sha256Hex(new Uint8Array([7, 7, 7]));
-    const wrapped = new Uint8Array([0xa, 0xb, 0xc, 0xd]);
-    await upload({ storage, irk, wrappedUmk: wrapped, fetchTokenHashHex, prfSaltHashHex });
-
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
+    const wrapped = new Uint8Array([0xa1, 0xb2, 0xc3]);
+    await upload({ storage, irk, wrappedUmk: wrapped });
+    const res = await gated(storage);
     expect(res.status).toBe(200);
-    const body = res.body as {
-      wrappedUmk: string;
-      credentialId: string;
-      prfSaltHash: string;
-      registeredIrkPubHex: string;
-    };
+    const body = res.body as Record<string, unknown>;
+    expect(body.credentialId).toBe(PK.credentialIdHex);
     expect(body.wrappedUmk).toBe(bytesToB64(wrapped));
-    expect(body.credentialId).toBe("deadbeef".repeat(4));
-    expect(body.prfSaltHash).toBe(prfSaltHashHex);
-    // Recovery Phase B — the success body surfaces the currently registered
-    // IRK so the client can detect a rotated key.
-    expect(body.registeredIrkPubHex).toBe(bytesToHex(irk.publicKey));
+    expect(body.passkeyChecked).toBe(true);
+    expect(body.prfSaltHash).toBeUndefined();
+    expect(body.passkeyLegacy).toBeUndefined();
   });
 
   it("surfaces the CURRENT registered IRK (Phase B rotation detection)", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32);
-    crypto.getRandomValues(fetchToken);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex });
-
-    // Simulate a key rotation after the recovery envelope was written: the
-    // usernames row now holds a DIFFERENT IRK than the recovery record.
+    await upload({ storage, irk });
     const rotated = makeKey();
-    await storage.usernames.swapIrkPub(
-      USERNAME,
-      bytesToHex(irk.publicKey),
-      bytesToHex(rotated.publicKey),
-      Date.now(),
-    );
-
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
+    expect(await storage.usernames.swapIrkPub(USERNAME, bytesToHex(irk.publicKey), bytesToHex(rotated.publicKey), Date.now())).toBe(true);
+    const res = await gated(storage);
     expect(res.status).toBe(200);
-    const body = res.body as { registeredIrkPubHex: string };
-    // The fetch returns the CURRENT (rotated) key, not the one baked into the
-    // recovery record — so the client sees recovered != registered and re-pairs.
-    expect(body.registeredIrkPubHex).toBe(bytesToHex(rotated.publicKey));
+    expect((res.body as { registeredIrkPubHex?: string }).registeredIrkPubHex).toBe(bytesToHex(rotated.publicKey));
   });
 
-  it("returns 403 for the wrong fetchToken (passphrase guess)", async () => {
+  it("refuses another passkey, a missing passkey answer, and the same answer twice", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(1);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex });
+    await upload({ storage, irk });
+    expect((await gated(storage, { passkey: PK2 })).body).toMatchObject({ code: "passkey-invalid" });
+    const noPasskey = await handleGatedRecoveryFetch(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: SECRET },
+      USERNAME,
+      { issuedAt: Date.now() },
+    );
+    expect(noPasskey.body).toMatchObject({ code: "passkey-required" });
+    const { challenge } = await issueRecoveryChallenge(SECRET, USERNAME, Date.now());
+    const body = { issuedAt: Date.now(), passkey: { challenge, assertion: PK.assert(challenge, ORIGIN) } };
+    const deps = { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: SECRET };
+    expect((await handleGatedRecoveryFetch(deps, USERNAME, body)).status).toBe(200);
+    expect((await handleGatedRecoveryFetch(deps, USERNAME, body)).body).toMatchObject({ code: "passkey-challenge" });
+  });
 
-    const wrong = new Uint8Array(32).fill(2);
-    const res = await handleFetchWrappedUmkWithToken(
+  it("never releases a record that holds no passkey key: set up again", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    await storage.webauthnRecovery.upsert({ username: USERNAME, credentialIdHex: PK.credentialIdHex, wrappedUmkB64: "AQID", irkPubHex: bytesToHex(irk.publicKey), createdAt: 1, updatedAt: 1 });
+    const res = await gated(storage);
+    expect(res.status).toBe(409);
+    expect((res.body as { code?: string }).code).toBe("recovery-set-up-again");
+  });
+
+  it("fails closed without the challenge secret", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    await upload({ storage, irk });
+    const res = await handleGatedRecoveryFetch(
       { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
       USERNAME,
-      { fetchToken: bytesToHex(wrong), issuedAt: Date.now() },
+      { issuedAt: Date.now(), passkey: { challenge: "x", assertion: {} } },
     );
-    expect(res.status).toBe(403);
-    expect((res.body as { error: string }).error).toBe("invalid fetch token");
+    expect(res.status).toBe(503);
   });
 
   it("returns 404 when no record exists", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(3);
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      "ghost",
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(404);
+    expect((await gated(storage)).status).toBe(404);
   });
 
-  it("returns 409 for legacy rows without a fetchTokenHash (re-enrol required)", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    // A v1 row from before the passphrase gate: no fetch-token hash, no signed envelope.
-    await storage.webauthnRecovery.upsert({
-      username: USERNAME,
-      credentialIdHex: "deadbeef".repeat(4),
-      wrappedUmkB64: bytesToB64(new Uint8Array([1, 2, 3])),
-      irkPubHex: bytesToHex(irk.publicKey),
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const fetchToken = new Uint8Array(32).fill(4);
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
-    expect(res.status).toBe(409);
-    expect((res.body as { error: string }).error).toMatch(/re-enrol/i);
-  });
-
-  it("rejects malformed bodies (400)", async () => {
+  it("rejects malformed bodies and a stale issuedAt", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
     await upload({ storage, irk });
-    for (const bad of [
-      null,
-      "not-an-object",
-      {},
-      { fetchToken: "not-hex", issuedAt: Date.now() },
-      { fetchToken: "ab", issuedAt: Date.now() }, // too short
-      { fetchToken: "aa".repeat(32) }, // missing issuedAt
-    ]) {
-      const res = await handleFetchWrappedUmkWithToken(
-        { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-        USERNAME,
-        bad,
-      );
-      expect([400, 403]).toContain(res.status);
-    }
+    const deps = { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: SECRET };
+    expect((await handleGatedRecoveryFetch(deps, USERNAME, null)).status).toBe(400);
+    expect((await handleGatedRecoveryFetch(deps, USERNAME, {})).status).toBe(403);
+    expect((await gated(storage, { issuedAt: Date.now() - 10 * 60_000 })).status).toBe(403);
   });
+});
 
-  it("rejects stale issuedAt (403)", async () => {
+describe("webauthn recovery — the admin's code check on the download", () => {
+  const KEK = "11".repeat(32);
+  async function withCode(storage: InMemoryStorage, secretBytes: Uint8Array) {
+    const { encryptTotpSecret } = await import("../src/totp.js");
+    await storage.recoveryTotp.put({ username: USERNAME, secretEncrypted: await encryptTotpSecret(secretBytes, KEK), changedAt: 1, orderJson: "{}" }, null);
+  }
+  async function codeFor(secretBytes: Uint8Array): Promise<string> {
+    const OTPAuth = await import("otpauth");
+    return new OTPAuth.TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: new OTPAuth.Secret({ buffer: secretBytes.slice().buffer }) }).generate();
+  }
+  async function fetchWith(storage: InMemoryStorage, body: Record<string, unknown>, kek: string | null = KEK) {
+    const { challenge } = await issueRecoveryChallenge(SECRET, USERNAME, Date.now());
+    return handleGatedRecoveryFetch(
+      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: SECRET, recoveryTotp: storage.recoveryTotp, ...(kek ? { totpKekHex: kek } : {}) },
+      USERNAME,
+      { issuedAt: Date.now(), passkey: { challenge, assertion: PK.assert(challenge, ORIGIN) }, ...body },
+    );
+  }
+
+  it("needs the passkey AND a current code while it is on", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(5);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex });
-    const res = await handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() - 10 * 60_000 },
-    );
-    expect(res.status).toBe(403);
+    await upload({ storage, irk });
+    const secret = new Uint8Array(20).fill(7);
+    await withCode(storage, secret);
+    expect((await fetchWith(storage, {})).body).toMatchObject({ code: "recovery-totp-required" });
+    const right = await codeFor(secret);
+    const wrong = right === "000000" ? "111111" : "000000";
+    expect((await fetchWith(storage, { totpCode: wrong })).body).toMatchObject({ code: "recovery-totp-invalid" });
+    const ok = await fetchWith(storage, { totpCode: right });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ passkeyChecked: true, totpChecked: true });
+  });
+
+  it("refuses (never releases) while the key that opens the secret is missing", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    await upload({ storage, irk });
+    const secret = new Uint8Array(20).fill(8);
+    await withCode(storage, secret);
+    const res = await fetchWith(storage, { totpCode: await codeFor(secret) }, null);
+    expect(res.status).toBe(503);
+    expect((res.body as { code?: string }).code).toBe("recovery-totp-unavailable");
+  });
+
+  it("asks nothing once it is off (a row with no secret)", async () => {
+    const irk = makeKey();
+    const storage = await setup(irk);
+    await upload({ storage, irk });
+    await storage.recoveryTotp.put({ username: USERNAME, changedAt: 1, orderJson: "{}" }, null);
+    expect((await fetchWith(storage, {})).status).toBe(200);
   });
 });
 
 describe("webauthn recovery — admin-root escrow (Slice D D-3)", () => {
-  async function gatedFetch(storage: InMemoryStorage, fetchToken: Uint8Array) {
-    return handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
+  async function gatedFetch(storage: InMemoryStorage, _unused?: unknown) {
+    return gated(storage);
   }
 
   it("escrows wrappedAdminRoot on upload and releases it on the gated fetch", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(6);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex, wrappedAdminRootB64: "QURNSU4tUk9PVC1DVA==" });
+    const fetchToken = undefined;
+    await upload({ storage, irk, wrappedAdminRootB64: "QURNSU4tUk9PVC1DVA==" });
 
     const res = await gatedFetch(storage, fetchToken);
     expect(res.status).toBe(200);
@@ -558,12 +576,11 @@ describe("webauthn recovery — admin-root escrow (Slice D D-3)", () => {
   it("REPLACES the escrowed admin root on a re-upload carrying a new value (post-rotation re-escrow)", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(7);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex, wrappedAdminRootB64: "T0xELVJPT1QtQ1Q=" });
+    const fetchToken = undefined;
+    await upload({ storage, irk, wrappedAdminRootB64: "T0xELVJPT1QtQ1Q=" });
     // Credential recovery rotated the admin root; the recovering device
     // re-escrows the NEW root under the same credential.
-    await upload({ storage, irk, fetchTokenHashHex, wrappedAdminRootB64: "TkVXLVJPT1QtQ1Q=" });
+    await upload({ storage, irk, wrappedAdminRootB64: "TkVXLVJPT1QtQ1Q=" });
 
     const stored = await storage.webauthnRecovery.get(USERNAME);
     expect(stored?.wrappedAdminRootB64).toBe("TkVXLVJPT1QtQ1Q=");
@@ -574,9 +591,8 @@ describe("webauthn recovery — admin-root escrow (Slice D D-3)", () => {
   it("omits wrappedAdminRoot from the gated fetch for a legacy upload without it", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32).fill(8);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({ storage, irk, fetchTokenHashHex });
+    const fetchToken = undefined;
+    await upload({ storage, irk });
 
     const res = await gatedFetch(storage, fetchToken);
     expect(res.status).toBe(200);
@@ -685,32 +701,27 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
   async function reEscrow(
     storage: InMemoryStorage,
     irk: Keypair,
-    fetchTokenHashHex: string,
+    _unused: unknown,
     adminRootSeed: Uint8Array,
     prf: Uint8Array,
   ) {
     await upload({
       storage,
       irk,
-      fetchTokenHashHex,
       wrappedAdminRootB64: await wrapAdminSeed(adminRootSeed, prf),
       adminSigner: { privateKey: adminRootSeed, publicKey: ed.getPublicKey(adminRootSeed) },
     });
   }
 
-  async function gatedFetch(storage: InMemoryStorage, fetchToken: Uint8Array) {
-    return handleFetchWrappedUmkWithToken(
-      { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
+  async function gatedFetch(storage: InMemoryStorage, _unused?: unknown) {
+    return gated(storage);
   }
 
   /**
    * What a recovery releases: the fetch holds the admin root back on an account that pins one, and the admin-key
    * recovery (adminRootRecovery.ts) releases the escrowed copy after its wait.
    */
-  async function releasedEscrow(storage: InMemoryStorage, fetchToken: Uint8Array): Promise<string | undefined> {
+  async function releasedEscrow(storage: InMemoryStorage, fetchToken?: unknown): Promise<string | undefined> {
     const res = await gatedFetch(storage, fetchToken);
     expect(res.status).toBe(200);
     expect((res.body as { adminRootHeldBack?: boolean }).adminRootHeldBack).toBe(true);
@@ -719,7 +730,7 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
   }
 
   /** unwrap(released wrappedAdminRoot) pub == stored admin_root_pub_hex. */
-  async function assertInvariant(storage: InMemoryStorage, fetchToken: Uint8Array, prf: Uint8Array) {
+  async function assertInvariant(storage: InMemoryStorage, fetchToken: unknown, prf: Uint8Array) {
     const released = await releasedEscrow(storage, fetchToken);
     expect(typeof released).toBe("string");
     const recoveredSeed = await unwrapAdminSeed(released!, prf);
@@ -735,12 +746,11 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     const root0 = randSeed(0x10);
     const root1 = randSeed(0x11);
     const root2 = randSeed(0x12);
-    const fetchToken = new Uint8Array(32).fill(0x33);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
+    const fetchToken = undefined;
 
     const storage = await setupWithAdminRoot(irk, root0);
     // Initial escrow carries root0 (the current root at enrolment).
-    await reEscrow(storage, irk, fetchTokenHashHex, root0, prf);
+    await reEscrow(storage, irk, undefined, root0, prf);
     const recovered0 = await assertInvariant(storage, fetchToken, prf);
     expect(adminPubHex(recovered0)).toBe(adminPubHex(root0));
 
@@ -751,7 +761,7 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     expect((r1.body as { applied: boolean }).applied).toBe(true);
     expect((await storage.usernames.get(USERNAME))?.adminRootPubHex).toBe(adminPubHex(root1));
     // Re-escrow the NEW root, then recovery must restore root1 (not root0).
-    await reEscrow(storage, irk, fetchTokenHashHex, root1, prf);
+    await reEscrow(storage, irk, undefined, root1, prf);
     const recovered1 = await assertInvariant(storage, fetchToken, prf);
     expect(adminPubHex(recovered1)).toBe(adminPubHex(root1));
     expect(adminPubHex(recovered1)).not.toBe(adminPubHex(root0));
@@ -759,7 +769,7 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     // Hop 2: r1→r2, signed by the recovered root1 → chains to the terminus.
     const r2 = await applyRotation(storage, recovered1, root2);
     expect(r2.status).toBe(200);
-    await reEscrow(storage, irk, fetchTokenHashHex, root2, prf);
+    await reEscrow(storage, irk, undefined, root2, prf);
     const recovered2 = await assertInvariant(storage, fetchToken, prf);
     expect(adminPubHex(recovered2)).toBe(adminPubHex(root2));
 
@@ -776,11 +786,10 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
     const prf = new Uint8Array(32).fill(0x5a);
     const root0 = randSeed(0x20);
     const root1 = randSeed(0x21);
-    const fetchToken = new Uint8Array(32).fill(0x44);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
+    const fetchToken = undefined;
 
     const storage = await setupWithAdminRoot(irk, root0);
-    await reEscrow(storage, irk, fetchTokenHashHex, root0, prf);
+    await reEscrow(storage, irk, undefined, root0, prf);
 
     // Rotate the pinned root r0→r1 but DO NOT re-escrow (the skipRecoveryUpdate
     // path). The stored authority is now root1…
@@ -804,104 +813,31 @@ describe("webauthn recovery — adversarial rotate→recover chain (2026-07-03 i
   });
 });
 
-describe("webauthn recovery — upload accepts the new Argon2 hashes (Task #74)", () => {
-  it("stores fetchTokenHash + prfSaltHash on upsert when supplied", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    const fetchTokenHashHex = await sha256Hex(new Uint8Array([1]));
-    const prfSaltHashHex = await sha256Hex(new Uint8Array([2]));
-    const res = await upload({ storage, irk, fetchTokenHashHex, prfSaltHashHex });
-    expect(res.status).toBe(200);
-    const stored = await storage.webauthnRecovery.get(USERNAME);
-    expect(stored?.fetchTokenHashHex).toBe(fetchTokenHashHex);
-    expect(stored?.prfSaltHashHex).toBe(prfSaltHashHex);
-  });
-
-  it("rejects a malformed fetchTokenHash on upload: no valid signature can exist for it", async () => {
-    const irk = makeKey();
-    const storage = await setup(irk);
-    await expect(upload({ storage, irk, fetchTokenHashHex: "not-hex" })).rejects.toThrow(/fetchTokenHashHex/);
-  });
-});
-
-
 describe("webauthn recovery — recovery-session proof minted by the gated fetch", () => {
-  const PROOF_SECRET = "worker-recovery-proof-secret";
-
-  async function gatedFetch(opts: { withSecret: boolean }) {
+  it("returns a proof bound to this record that the re-pair initiate will accept", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32);
-    crypto.getRandomValues(fetchToken);
-    const fetchTokenHashHex = await sha256Hex(fetchToken);
-    await upload({
-      storage,
-      irk,
-      wrappedUmk: new Uint8Array([1, 2, 3, 4]),
-      fetchTokenHashHex,
-      prfSaltHashHex: await sha256Hex(new Uint8Array([9])),
-    });
-    const res = await handleFetchWrappedUmkWithToken(
-      {
-        usernames: storage.usernames,
-        webauthnRecovery: storage.webauthnRecovery,
-        ...(opts.withSecret ? { recoveryProofSecret: PROOF_SECRET } : {}),
-      },
-      USERNAME,
-      { fetchToken: bytesToHex(fetchToken), issuedAt: Date.now() },
-    );
-    return { res, storage, fetchTokenHashHex };
-  }
-
-  it("returns a proof the re-pair initiate will accept", async () => {
-    const { res, fetchTokenHashHex } = await gatedFetch({ withSecret: true });
+    await upload({ storage, irk });
+    const res = await gated(storage);
     expect(res.status).toBe(200);
-    const proof = (res.body as { recoveryProof?: { token: string; expiresAt: number } })
-      .recoveryProof;
-    expect(proof?.token).toMatch(/^rp1\.\d+\.[0-9a-f]{64}$/);
-    const verdict = await verifyRecoveryProof(
-      proof!.token,
-      { username: USERNAME, fetchTokenHashHex },
-      PROOF_SECRET,
-    );
-    expect(verdict.ok).toBe(true);
+    const proof = (res.body as { recoveryProof?: { token: string; expiresAt: number } }).recoveryProof;
+    expect(proof?.token).toMatch(/^rp2\./);
+    const rec = await storage.webauthnRecovery.get(USERNAME);
+    const binding = await recoveryRecordBinding(rec!.wrappedUmkB64);
+    expect((await verifyRecoveryProof(proof!.token, { username: USERNAME, recordBindingHex: binding }, SECRET)).ok).toBe(true);
+    // A later setup wraps afresh: the old proof no longer names the record.
+    await upload({ storage, irk, wrappedUmk: new Uint8Array([9, 9, 9]) });
+    const after = await recoveryRecordBinding((await storage.webauthnRecovery.get(USERNAME))!.wrappedUmkB64);
+    expect((await verifyRecoveryProof(proof!.token, { username: USERNAME, recordBindingHex: after }, SECRET)).ok).toBe(false);
   });
 
-  it("still releases the ciphertext when no proof secret is configured", async () => {
-    // The passphrase gate is what authorizes the ciphertext release; a
-    // missing proof secret must not block someone restoring a device.
-    // (The follow-on re-pair is what refuses — fail-closed there.)
-    const { res } = await gatedFetch({ withSecret: false });
-    expect(res.status).toBe(200);
-    expect(res.body).not.toHaveProperty("recoveryProof");
-    expect((res.body as { wrappedUmk: string }).wrappedUmk).toBeTruthy();
-  });
-
-  it("mints NO proof on a wrong passphrase — the gate must be passed first", async () => {
+  it("mints NO proof when the passkey check fails — the gate must be passed first", async () => {
     const irk = makeKey();
     const storage = await setup(irk);
-    const fetchToken = new Uint8Array(32);
-    crypto.getRandomValues(fetchToken);
-    await upload({
-      storage,
-      irk,
-      wrappedUmk: new Uint8Array([1, 2, 3, 4]),
-      fetchTokenHashHex: await sha256Hex(fetchToken),
-      prfSaltHashHex: await sha256Hex(new Uint8Array([9])),
-    });
-    const wrong = new Uint8Array(32);
-    wrong.fill(0xff);
-    const res = await handleFetchWrappedUmkWithToken(
-      {
-        usernames: storage.usernames,
-        webauthnRecovery: storage.webauthnRecovery,
-        recoveryProofSecret: PROOF_SECRET,
-      },
-      USERNAME,
-      { fetchToken: bytesToHex(wrong), issuedAt: Date.now() },
-    );
+    await upload({ storage, irk });
+    const res = await gated(storage, { passkey: PK2 });
     expect(res.status).toBe(403);
-    expect(res.body).not.toHaveProperty("recoveryProof");
+    expect((res.body as { recoveryProof?: unknown }).recoveryProof).toBeUndefined();
   });
 });
 
@@ -911,8 +847,8 @@ describe("webauthn recovery — every change lands in the account's Activity", (
     const storage = await setup(irk);
     const deps = { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, auditEvents: storage.auditEvents };
     expect((await handleUploadWebauthnRecovery(deps, await buildEnvelope({ storage, irk }))).status).toBe(200);
-    expect((await handleUploadWebauthnRecovery(deps, await buildEnvelope({ storage, irk, credentialId: "beefcafe".repeat(4) }))).status).toBe(200);
-    expect((await handleDeleteWebauthnRecovery(deps, USERNAME, await buildEnvelope({ storage, irk, op: "delete", credentialId: "beefcafe".repeat(4) }))).status).toBe(200);
+    expect((await handleUploadWebauthnRecovery(deps, await buildEnvelope({ storage, irk, passkey: PK2 }))).status).toBe(200);
+    expect((await handleDeleteWebauthnRecovery(deps, USERNAME, await buildEnvelope({ storage, irk, op: "delete", passkey: PK2 }))).status).toBe(200);
     const rows = await storage.auditEvents.list(USERNAME, 0, 10);
     expect(rows.map((e) => `${e.eventKind}: ${e.detail}`).sort()).toEqual([
       "recovery-rotated: Cloud recovery was changed",

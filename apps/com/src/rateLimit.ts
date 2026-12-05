@@ -1060,6 +1060,10 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/users\/[^/]+\/totp\/verify$/.test(pathname)) {
     return "totp-verify";
   }
+  // The admin's code check on the recovery download: turning it on carries a code (the same 5 per 15 min per
+  // account as every other code check); a begin mints a secret and stores nothing, so it rides the challenge budget.
+  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp$/.test(pathname)) return "totp-verify";
+  if (m === "POST" && /^\/api\/users\/[^/]+\/recovery-totp\/begin$/.test(pathname)) return "recovery-challenge";
   if (/^\/api\/recovery\/by-username\/[^/]+$/.test(pathname)) {
     if (m === "GET") return "recovery-meta";
     if (m === "DELETE") return "recovery-by-username";
@@ -1067,9 +1071,9 @@ export function endpointFor(method: string, pathname: string): RateLimitEndpoint
   if (m === "POST" && /^\/api\/recovery\/by-username\/[^/]+\/challenge$/.test(pathname)) {
     return "recovery-challenge";
   }
-  // Task #74: the Argon2id-gated wrappedUmk fetch shares its budget (3 per 15 min per usernameHash) with the
-  // record's DELETE, so a guesser can't rotate between them to double their attempts. The metadata GET checks no
-  // passphrase and returns no secret, so it is on `recovery-meta` instead: the apps' Home reads it on every open and
+  // The passkey-gated wrappedUmk fetch shares its budget (3 per 15 min per usernameHash) with the record's DELETE,
+  // so a guesser can't rotate between them to double their attempts (a fetch that carries a code also spends the
+  // `totp-verify` budget, route.ts). The metadata GET checks nothing and returns no secret, so it is on `recovery-meta` instead: the apps' Home reads it on every open and
   // used to empty this budget before the owner ever tried to recover.
   if (
     m === "POST" &&
@@ -1320,6 +1324,7 @@ export function extractUsernameHash(pathname: string): string | undefined {
     pathname.match(/^\/api\/users\/([^/]+)\/re-pair$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/admin-root-recovery$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/totp\/verify$/) ??
+    pathname.match(/^\/api\/users\/([^/]+)\/recovery-totp(?:\/begin)?$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/read-token$/) ??
     pathname.match(/^\/api\/users\/([^/]+)\/share-key-attestation$/) ??
     pathname.match(/^\/api\/accounts\/([^/]+)\/devices\/[^/]+\/rollover-key-attestation$/) ??

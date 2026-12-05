@@ -40,7 +40,7 @@ import {
   type V12PushFanout,
 } from "./totp.js";
 import { ALERT_BIT_T0 } from "./rePairAlerts.js";
-import { verifyRecoveryProof } from "./recoveryProof.js";
+import { recoveryRecordBinding, verifyRecoveryProof } from "./recoveryProof.js";
 import { appRouteLink } from "./appLink.js";
 
 /**
@@ -530,8 +530,8 @@ export async function handleInitiateRePair(
   // must have one:
   //   - TOTP secret and/or unspent recovery codes → `totpProof`
   //     (mandatory for multi-device; also accepted on single).
-  //   - cloud-recovery passphrase + passkey → `recoveryProof`, the
-  //     short-lived token the passphrase-gated wrapped-UMK fetch mints
+  //   - the cloud-recovery passkey (+ the admin's code check when on) →
+  //     `recoveryProof`, the short-lived token the gated wrapped-UMK fetch mints
   //     (`recoveryProof.ts`). This is the single-device credential, and
   //     the one every normal account actually has.
   //   - the account's CURRENT key itself → `oldIrkSignature`, a second
@@ -582,12 +582,13 @@ export async function handleInitiateRePair(
   const recoveryRec = deps.webauthnRecovery
     ? await deps.webauthnRecovery.get(r.username)
     : null;
-  // A record without `fetchTokenHashHex` pre-dates the passphrase gate
-  // (Task #74) and cannot authorize anything — the same refusal the
-  // gated fetch gives it ("re-enrol cloud recovery").
+  // A record without the passkey's key pre-dates the passkey check and
+  // cannot authorize anything — the same refusal the gated fetch gives it
+  // ("set up cloud recovery again"). The proof is bound to the stored
+  // wrapped key, so a later setup retires it.
   const recoveryCredentialHashHex =
-    canCheckRecoveryCredential && recoveryRec?.fetchTokenHashHex
-      ? recoveryRec.fetchTokenHashHex
+    canCheckRecoveryCredential && recoveryRec?.passkey
+      ? await recoveryRecordBinding(recoveryRec.wrappedUmkB64)
       : null;
   // Multi-device recovery stays TOTP-gated: its 24h grace (vs 3 days)
   // is priced on the stronger factor, so a recovery-credential proof
@@ -762,7 +763,7 @@ export async function handleInitiateRePair(
       // the caller cannot choose what their token is checked against.
       const verdict = await verifyRecoveryProof(
         recoveryToken,
-        { username: r.username, fetchTokenHashHex: recoveryCredentialHashHex! },
+        { username: r.username, recordBindingHex: recoveryCredentialHashHex! },
         deps.recoveryProofSecret!,
         { now: now() },
       );

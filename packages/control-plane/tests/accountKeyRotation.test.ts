@@ -244,11 +244,11 @@ for (const adapter of ["InMemory", "D1"] as const) {
         const oldUmkWrap = rnd(48);
         const old: RecoveryRecordV2 = {
           op: "put", username: U, irkPubHex: hex(fx.irk.publicKey), adminRootPubHex: hex(fx.root.publicKey), credentialIdHex: hex(rnd(16)),
-          wrappedUmkDigestHex: hex(sha256(oldUmkWrap)), adminRoot: { change: "none" }, acmeKey: { change: "none" }, fetchTokenHashHex: hex(rnd(32)),
-          prfSaltHashHex: hex(rnd(32)), kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1, nonceHex: hex(rnd(16)), priorDigestHex: "genesis", issuedAt: NOW,
+          wrappedUmkDigestHex: hex(sha256(oldUmkWrap)), adminRoot: { change: "none" }, acmeKey: { change: "none" },
+          kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1, nonceHex: hex(rnd(16)), priorDigestHex: "genesis", issuedAt: NOW,
         };
         await fx.s.webauthnRecovery.upsert({
-          username: U, credentialIdHex: old.credentialIdHex, wrappedUmkB64: b64(oldUmkWrap), irkPubHex: old.irkPubHex,
+          username: U, credentialIdHex: old.credentialIdHex, wrappedUmkB64: b64(oldUmkWrap), irkPubHex: old.irkPubHex, passkey: { coseHex: "aa".repeat(32), alg: -8 },
           signed: { digestHex: recoveryRecordDigest(old), generation: 1, signedClaimJson: JSON.stringify(old), signatureHex: "00".repeat(64) }, createdAt: NOW, updatedAt: NOW,
         });
         const newWrap = rnd(48);
@@ -277,12 +277,14 @@ for (const adapter of ["InMemory", "D1"] as const) {
         expect((await fx.s.deviceIdentities.get(U, fx.devices[2]!.id))?.revokedAt).toBeNull();
 
         // Put the original back: now the swap goes through, record and keys together.
-        await fx.s.webauthnRecovery.upsert({ username: U, credentialIdHex: old.credentialIdHex, wrappedUmkB64: b64(oldUmkWrap), irkPubHex: old.irkPubHex, signed: { digestHex: recoveryRecordDigest(old), generation: 1, signedClaimJson: JSON.stringify(old), signatureHex: "00".repeat(64) }, createdAt: NOW, updatedAt: NOW });
+        await fx.s.webauthnRecovery.upsert({ username: U, credentialIdHex: old.credentialIdHex, wrappedUmkB64: b64(oldUmkWrap), irkPubHex: old.irkPubHex, passkey: { coseHex: "aa".repeat(32), alg: -8 }, signed: { digestHex: recoveryRecordDigest(old), generation: 1, signedClaimJson: JSON.stringify(old), signatureHex: "00".repeat(64) }, createdAt: NOW, updatedAt: NOW });
         const res = await handleApplyAccountKeyRotation(fx.deps, U, body);
         expect(res.status, JSON.stringify(res.body)).toBe(200);
         const rec = await fx.s.webauthnRecovery.get(U);
         expect(rec?.irkPubHex).toBe(hex(draft.newIrk.publicKey));
         expect(rec?.signed?.digestHex).toBe(recoveryRecordDigest(claim));
+        // The rewrite names the same credential, so the passkey key held is kept (every record needs one).
+        expect(rec?.passkey?.coseHex).toBe("aa".repeat(32));
       } finally {
         fx.done();
       }

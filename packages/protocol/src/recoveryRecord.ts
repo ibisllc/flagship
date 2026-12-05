@@ -2,10 +2,16 @@
  * The complete, versioned cloud-recovery record (SECURITY-HARDENING-PLAN.md 18.3, N03).
  *
  * The v1 upload signature (`flagship/upload-recovery-record/v1`) covered only the wrapped-UMK
- * hash, so the escrowed admin root, the escrowed ACME key, the fetch-token hash and the PRF-salt
- * hash could each be swapped, dropped or inherited without breaking it. This envelope signs every
- * behaviour-changing value, the position in the record's history and the previous record's
- * digest, so no valid signature authorizes a different effective record.
+ * hash, so the escrowed admin root and the escrowed ACME key could each be swapped, dropped or
+ * inherited without breaking it. This envelope signs every behaviour-changing value, the position
+ * in the record's history and the previous record's digest, so no valid signature authorizes a
+ * different effective record.
+ *
+ * v3 (0.5, owner decision 2026-12-04): `.com` keeps nothing derived from the recovery passphrase.
+ * v2 signed a fetch-token hash and a PRF-salt hash, both computed from the passphrase, which let
+ * whoever held `.com`'s rows test passphrase guesses offline. v3 drops both: the recovery passkey's
+ * assertion alone gates the download, and the passphrase only selects the PRF salt on the device,
+ * so a wrong passphrase fails the AES-GCM unwrap there.
  *
  * Optional escrow fields are never "omitted": each is `keep:<digest>`, `replace:<digest>` or
  * `remove`, and `keep` names the digest it keeps, so inheriting security state is a signed act.
@@ -16,11 +22,11 @@ import { ed } from "./edSync.js";
 import { hex, legacyFieldGuard } from "./canonicalBase.js";
 import type { Bytes, Keypair } from "./types.js";
 
-export const TAG_RECOVERY_RECORD = "flagship/recovery-record/v2";
+export const TAG_RECOVERY_RECORD = "flagship/recovery-record/v3";
 
 export const RECOVERY_KDF_VERSIONS = [1] as const;
 export const RECOVERY_ALG_VERSIONS = [1] as const;
-/** The only recovery policy v2 knows: the passkey's PRF output AND the passphrase-derived token. */
+/** The only recovery policy: the passkey's PRF output, evaluated over a salt the passphrase selects. */
 export const RECOVERY_POLICIES = ["passkey-and-passphrase"] as const;
 
 export type RecoveryEscrowChange =
@@ -40,8 +46,6 @@ export interface RecoveryRecordV2 {
   wrappedUmkDigestHex: string;
   adminRoot: RecoveryEscrowChange;
   acmeKey: RecoveryEscrowChange;
-  fetchTokenHashHex: string;
-  prfSaltHashHex: string;
   kdfVersion: number;
   algVersion: number;
   policy: string;
@@ -69,9 +73,7 @@ export function canonicalRecoveryRecord(r: RecoveryRecordV2): Bytes {
   if (!/^[0-9a-f]{64}$/.test(r.irkPubHex)) throw new Error("irkPubHex must be 64 lowercase hex characters");
   if (r.adminRootPubHex !== "none" && !HEX64.test(r.adminRootPubHex)) throw new Error("invalid adminRootPubHex");
   if (!/^[0-9a-f]{16,512}$/.test(r.credentialIdHex)) throw new Error("invalid credentialIdHex");
-  for (const [k, v] of Object.entries({ wrappedUmkDigestHex: r.wrappedUmkDigestHex, fetchTokenHashHex: r.fetchTokenHashHex, prfSaltHashHex: r.prfSaltHashHex })) {
-    if (!HEX64.test(v)) throw new Error(`${k} must be 64 lowercase hex characters`);
-  }
+  if (!HEX64.test(r.wrappedUmkDigestHex)) throw new Error("wrappedUmkDigestHex must be 64 lowercase hex characters");
   if (!(RECOVERY_KDF_VERSIONS as readonly number[]).includes(r.kdfVersion)) throw new Error("unknown kdfVersion");
   if (!(RECOVERY_ALG_VERSIONS as readonly number[]).includes(r.algVersion)) throw new Error("unknown algVersion");
   if (!(RECOVERY_POLICIES as readonly string[]).includes(r.policy)) throw new Error("unknown policy");
@@ -84,7 +86,7 @@ export function canonicalRecoveryRecord(r: RecoveryRecordV2): Bytes {
     [
       TAG_RECOVERY_RECORD, r.op, r.username.toLowerCase(), r.irkPubHex, r.adminRootPubHex, r.credentialIdHex,
       r.wrappedUmkDigestHex, escrowField("adminRoot", r.adminRoot), escrowField("acmeKey", r.acmeKey),
-      r.fetchTokenHashHex, r.prfSaltHashHex, r.kdfVersion, r.algVersion, r.policy, r.generation, r.nonceHex,
+      r.kdfVersion, r.algVersion, r.policy, r.generation, r.nonceHex,
       r.priorDigestHex, r.issuedAt,
     ].join("|"),
   );

@@ -25,7 +25,7 @@ import {
   handleTotpEnrollBegin,
   handleTotpEnrollConfirm,
 } from "../src/totp.js";
-import { mintRecoveryProof, RECOVERY_PROOF_TTL_MS } from "../src/recoveryProof.js";
+import { mintRecoveryProof, RECOVERY_PROOF_TTL_MS, recoveryRecordBinding } from "../src/recoveryProof.js";
 
 const USERNAME = "alice";
 
@@ -34,8 +34,8 @@ const TEST_KEK_HEX =
 
 /** `FLAGSHIP_RECOVERY_PROOF_SECRET` stand-in. */
 const TEST_PROOF_SECRET = "test-recovery-proof-secret-0123456789";
-/** SHA-256 of the account's recovery fetchToken, as the escrow row stores it. */
-const TEST_FETCH_TOKEN_HASH = "ab".repeat(32);
+/** What a recovery proof is bound to: the stored record's wrapped key ("AAAA"). */
+const TEST_FETCH_TOKEN_HASH = await recoveryRecordBinding("AAAA");
 
 function makeKey(): Keypair {
   const priv = new Uint8Array(32);
@@ -102,7 +102,7 @@ async function enrollCloudRecovery(s: InMemoryStorage): Promise<void> {
     username: USERNAME,
     credentialIdHex: "aa".repeat(16),
     wrappedUmkB64: "AAAA",
-    fetchTokenHashHex: TEST_FETCH_TOKEN_HASH,
+    passkey: { coseHex: "aa".repeat(32), alg: -8 },
     updatedAt: 1,
   });
 }
@@ -117,7 +117,7 @@ function aRecoveryCode(storage: InMemoryStorage, index = 0): string {
 /** Mint the proof the gated wrapped-UMK fetch would hand a recoverer. */
 async function proofAt(now: number): Promise<string> {
   const { token } = await mintRecoveryProof(
-    { username: USERNAME, fetchTokenHashHex: TEST_FETCH_TOKEN_HASH },
+    { username: USERNAME, recordBindingHex: TEST_FETCH_TOKEN_HASH },
     TEST_PROOF_SECRET,
     { now },
   );
@@ -2476,7 +2476,7 @@ describe("recovery-credential gate on initiate", () => {
   it("rejects a forged token (wrong MAC secret)", async () => {
     const { storage, oldIrk, newIrk } = await single();
     const { token } = await mintRecoveryProof(
-      { username: USERNAME, fetchTokenHashHex: TEST_FETCH_TOKEN_HASH },
+      { username: USERNAME, recordBindingHex: TEST_FETCH_TOKEN_HASH },
       "not-the-worker-secret",
       { now: T0 },
     );
@@ -2492,7 +2492,7 @@ describe("recovery-credential gate on initiate", () => {
   it("rejects a token minted for a DIFFERENT account", async () => {
     const { storage, oldIrk, newIrk } = await single();
     const { token } = await mintRecoveryProof(
-      { username: "someone-else", fetchTokenHashHex: TEST_FETCH_TOKEN_HASH },
+      { username: "someone-else", recordBindingHex: TEST_FETCH_TOKEN_HASH },
       TEST_PROOF_SECRET,
       { now: T0 },
     );
@@ -2520,12 +2520,12 @@ describe("recovery-credential gate on initiate", () => {
   it("re-enrolling cloud recovery invalidates outstanding tokens", async () => {
     const { storage, oldIrk, newIrk } = await single();
     const issued = await proofAt(T0);
-    // The user changes their recovery passphrase: a new fetchToken, so
-    // a new stored hash. Tokens bound to the old hash are now dead.
+    // The user sets cloud recovery up again: a fresh wrap, so tokens bound
+    // to the old record are now dead.
     const rec = await storage.webauthnRecovery.get(USERNAME);
     await storage.webauthnRecovery.upsert({
       ...rec!,
-      fetchTokenHashHex: "cd".repeat(32),
+      wrappedUmkB64: "BBBB",
     });
     const res = await handleInitiateRePair(
       depsAt(storage),
@@ -2536,10 +2536,10 @@ describe("recovery-credential gate on initiate", () => {
     expect((res.body as { reason: string }).reason).toBe("bad-signature");
   });
 
-  it("a record predating the passphrase gate cannot authorize a recovery", async () => {
+  it("a record predating the passkey check cannot authorize a recovery", async () => {
     const { storage, oldIrk, newIrk } = await single();
     const rec = await storage.webauthnRecovery.get(USERNAME);
-    const { fetchTokenHashHex: _dropped, ...legacy } = rec!;
+    const { passkey: _dropped, ...legacy } = rec!;
     const fresh = new InMemoryStorage();
     await fresh.usernames.put((await storage.usernames.get(USERNAME))!);
     await fresh.webauthnRecovery.upsert(legacy);

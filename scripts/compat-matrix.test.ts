@@ -33,7 +33,7 @@ describe("compatibility matrix (N13)", () => {
   });
 
   it("the tags the matrix names are the ones the code signs", () => {
-    expect(read("packages/protocol/src/recoveryRecord.ts")).toContain("flagship/recovery-record/v2");
+    expect(read("packages/protocol/src/recoveryRecord.ts")).toContain("flagship/recovery-record/v3");
     expect(read("packages/protocol/src/appRelease.ts")).toContain("flagship/app-release/v1");
     expect(read("packages/protocol/src/adapterAttestation.ts")).toContain("flagship/adapter-index/v1");
   });

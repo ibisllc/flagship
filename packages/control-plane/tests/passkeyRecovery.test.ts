@@ -14,7 +14,7 @@ import { UPDATE_APP_SENTENCES } from "../src/clientUpdate.js";
 import {
   accountUnderStrict,
   handleFetchWebauthnRecovery,
-  handleFetchWrappedUmkWithToken,
+  handleGatedRecoveryFetch,
   handleRecoveryChallenge,
   handleUploadWebauthnRecovery,
 } from "../src/webauthnRecovery.js";
@@ -72,7 +72,6 @@ async function world() {
   const irk = key();
   const storage = new InMemoryStorage();
   await storage.usernames.put({ username: v.username, irkPubHex: hex(irk.publicKey), claimedAt: 1 });
-  const fetchToken = crypto.getRandomValues(new Uint8Array(32));
   const deps = { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery, recoveryProofSecret: SECRET, passkeyPolicy: policy, now: () => NOW };
   const upload = async (credentialIdHex: string, extra: Record<string, unknown> = {}, d: Parameters<typeof handleUploadWebauthnRecovery>[0] = deps) => {
     const existing = await storage.webauthnRecovery.get(v.username);
@@ -80,13 +79,13 @@ async function world() {
     const claim: RecoveryRecordV2 = {
       op: "put", username: v.username, irkPubHex: hex(irk.publicKey), adminRootPubHex: "none", credentialIdHex,
       wrappedUmkDigestHex: await sha(wrapped), adminRoot: { change: "none" }, acmeKey: { change: "none" },
-      fetchTokenHashHex: await sha(fetchToken), prfSaltHashHex: "cd".repeat(32), kdfVersion: 1, algVersion: 1,
+      kdfVersion: 1, algVersion: 1,
       policy: "passkey-and-passphrase", generation: existing ? (existing.signed?.generation ?? 0) + 1 : 1,
       nonceHex: hex(crypto.getRandomValues(new Uint8Array(16))), priorDigestHex: existing ? (existing.signed?.digestHex ?? "legacy") : "genesis", issuedAt: NOW,
     };
     return handleUploadWebauthnRecovery(d, { claim, signature: hex(signRecoveryRecord(claim, irk)), wrappedUmk: Buffer.from(wrapped).toString("base64"), ...extra });
   };
-  const fetch = (passkey?: unknown) => handleFetchWrappedUmkWithToken(deps, v.username, { fetchToken: hex(fetchToken), issuedAt: NOW, ...(passkey ? { passkey } : {}) });
+  const fetch = (passkey?: unknown) => handleGatedRecoveryFetch(deps, v.username, { issuedAt: NOW, ...(passkey ? { passkey } : {}) });
   return { storage, deps, upload, fetch };
 }
 
@@ -109,7 +108,7 @@ describe("recovery passkey: the routes", () => {
     expect((await w.fetch(ES.fetchPasskeyField)).body).toMatchObject({ code: "passkey-challenge" });
 
     // The same assertion after the challenge has expired.
-    const late = await handleFetchWrappedUmkWithToken({ ...w.deps, now: () => v.challengeExpiresAt }, v.username, { fetchToken: "00".repeat(32), issuedAt: v.challengeExpiresAt, passkey: ES.fetchPasskeyField });
+    const late = await handleGatedRecoveryFetch({ ...w.deps, now: () => v.challengeExpiresAt }, v.username, { issuedAt: v.challengeExpiresAt, passkey: ES.fetchPasskeyField });
     expect(late.body).toMatchObject({ code: "passkey-challenge" });
   });
 
@@ -120,17 +119,22 @@ describe("recovery passkey: the routes", () => {
     expect((await w.upload(ED.credentialIdHex)).status).toBe(200); // an older client rewriting: the key stays
     expect((await w.storage.webauthnRecovery.get(v.username))?.passkey?.alg).toBe(-8);
     expect((await w.fetch(ED.fetchPasskeyField)).status).toBe(200);
-    expect((await w.upload("ab".repeat(16))).status).toBe(200); // a new credential with no key: back to passphrase-only
-    expect((await w.storage.webauthnRecovery.get(v.username))?.passkey).toBeUndefined();
+    // A new credential with no key is refused: every record names its passkey (no step back).
+    const bare = await w.upload("ab".repeat(16));
+    expect(bare.status).toBe(400);
+    expect(bare.body).toMatchObject({ code: "passkey-attestation-required" });
+    expect((await w.storage.webauthnRecovery.get(v.username))?.passkey?.alg).toBe(-8);
   });
 
-  it("a record from before keeps the passphrase-only path and says so", async () => {
+  it("a record from before the passkey check is never released, and says set up again", async () => {
     const w = await world();
-    await w.upload(ES.credentialIdHex);
-    expect((await handleFetchWebauthnRecovery(w.deps, v.username)).body).toMatchObject({ passkeyRequired: false });
-    const r = await w.fetch();
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ passkeyLegacy: true });
+    await w.storage.webauthnRecovery.upsert({ username: v.username, credentialIdHex: ES.credentialIdHex, wrappedUmkB64: "AQID", irkPubHex: "ab".repeat(32), createdAt: 1, updatedAt: 1 });
+    expect((await handleFetchWebauthnRecovery(w.deps, v.username)).body).toMatchObject({ passkeyRequired: true, passkeyMissing: true });
+    for (const r of [await w.fetch(), await w.fetch(ES.fetchPasskeyField)]) {
+      expect(r.status).toBe(409);
+      expect(r.body).toMatchObject({ code: "recovery-set-up-again" });
+      expect(JSON.stringify(r.body)).not.toContain("wrappedUmk\":");
+    }
   });
 
   it("issues a challenge to anyone who asks (no account oracle), and fails closed without the secret", async () => {
@@ -140,21 +144,13 @@ describe("recovery passkey: the routes", () => {
     expect((await handleRecoveryChallenge({}, "alice")).status).toBe(503);
     const w = await world();
     await w.upload(ES.credentialIdHex, { passkeyAttestationObject: ES.attestationObject });
-    const noSecret = await handleFetchWrappedUmkWithToken({ ...w.deps, recoveryProofSecret: undefined } as never, v.username, { fetchToken: "00".repeat(32), issuedAt: NOW, passkey: ES.fetchPasskeyField });
+    const noSecret = await handleGatedRecoveryFetch({ ...w.deps, recoveryProofSecret: undefined } as never, v.username, { issuedAt: NOW, passkey: ES.fetchPasskeyField });
     expect(noSecret.status).toBe(503);
   });
 });
 
-describe("B2 #13: under strict, recovery takes the passkey path only", () => {
+describe("B2 #13: which accounts are under strict (still used by the account-key rotation)", () => {
   const SERVER = `home.${v.username}.flagship.services`;
-  async function strictWorld() {
-    const w = await world();
-    await w.storage.servers.put({ serverDomain: SERVER, username: v.username, identityPubKeyHex: "ab".repeat(32), registeredAt: 1 });
-    await w.storage.pqTrust.putPolicy({ scopeKind: "installation", scopeId: SERVER, profile: "strict", rollout: "enforced", generation: 1, headDigest: "00".repeat(32), enforcedEver: true, updatedAt: 1 });
-    const strictDeps = { ...w.deps, accountUnderStrict: (u: string) => accountUnderStrict({ servers: w.storage.servers, pqTrust: w.storage.pqTrust, identities: w.storage.deviceIdentities }, u) };
-    return { ...w, strictDeps };
-  }
-
   it("sees strict on any of the account's servers or devices, and nothing else", async () => {
     const w = await world();
     const deps = { servers: w.storage.servers, pqTrust: w.storage.pqTrust, identities: w.storage.deviceIdentities };
@@ -166,40 +162,11 @@ describe("B2 #13: under strict, recovery takes the passkey path only", () => {
     expect(await accountUnderStrict(deps, v.username)).toBe(true);
   });
 
-  it("refuses to release a record without a passkey on the passphrase alone", async () => {
-    const w = await strictWorld();
-    await w.upload(ES.credentialIdHex); // a record from before: no passkey key
-    const fetch = (passkey?: unknown) =>
-      handleFetchWrappedUmkWithToken(w.strictDeps, v.username, { fetchToken: "00".repeat(32), issuedAt: NOW, ...(passkey ? { passkey } : {}) });
-    const r = await fetch(ES.fetchPasskeyField);
-    expect(r.status).toBe(403);
-    expect(r.body).toMatchObject({ code: "passkey-required-strict" });
-    expect(JSON.stringify(r.body)).not.toContain("wrappedUmk\":");
-    // A 0.2 app (no passkey field) gets the same update sentence as on a passkey record.
-    const old = await fetch();
+  it("a 0.2 app (no passkey field) hears the update sentence", async () => {
+    const w = await world();
+    await w.upload(ES.credentialIdHex, { passkeyAttestationObject: ES.attestationObject });
+    const old = await w.fetch();
     expect(old.status).toBe(403);
     expect(old.body).toMatchObject({ code: "passkey-required", error: UPDATE_APP_SENTENCES.recoveryPasskey });
-    expect((await handleFetchWebauthnRecovery(w.strictDeps, v.username)).body).toMatchObject({ passkeyRequired: true });
-  });
-
-  it("refuses a new record without a passkey key (no step back to passphrase-only)", async () => {
-    const w = await strictWorld();
-    const bare = await w.upload(ES.credentialIdHex, {}, w.strictDeps);
-    expect(bare.status).toBe(403);
-    expect(bare.body).toMatchObject({ code: "passkey-required-strict" });
-    expect(await w.storage.webauthnRecovery.get(v.username)).toBeUndefined();
-    expect((await w.upload(ES.credentialIdHex, { passkeyAttestationObject: ES.attestationObject }, w.strictDeps)).status).toBe(200);
-    // A rewrite of the same credential by an older client keeps the key it already has, so it is not a step back.
-    expect((await w.upload(ES.credentialIdHex, {}, w.strictDeps)).status).toBe(200);
-    expect((await w.storage.webauthnRecovery.get(v.username))?.passkey).toBeDefined();
-    expect((await w.upload("ab".repeat(16), {}, w.strictDeps)).status).toBe(403);
-  });
-
-  it("still releases a passkey record with its passkey under strict", async () => {
-    const w = await strictWorld();
-    await w.upload(ES.credentialIdHex, { passkeyAttestationObject: ES.attestationObject });
-    const r = await handleFetchWrappedUmkWithToken(w.strictDeps, v.username, { fetchToken: "00".repeat(32), issuedAt: NOW, passkey: ES.fetchPasskeyField });
-    // The passkey is checked first; the (wrong) fetch token is refused after it, not the passkey.
-    expect(r.body).not.toMatchObject({ code: "passkey-required-strict" });
   });
 });

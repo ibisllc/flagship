@@ -203,7 +203,7 @@ export class D1AccountKeyRotationStorage implements AccountKeyRotationStorage {
     if (plan.recovery.kind === "replace") {
       const rr = plan.recovery.record;
       const vals = [
-        u, rr.credentialIdHex, rr.wrappedUmkB64, rr.irkPubHex, rr.fetchTokenHashHex ?? null, rr.prfSaltHashHex ?? null,
+        u, rr.credentialIdHex, rr.wrappedUmkB64, rr.irkPubHex,
         rr.wrappedAcmeAccountKeyB64 ?? null, rr.wrappedAdminRootB64 ?? null, rr.signed?.digestHex ?? null,
         rr.signed?.generation ?? null, rr.signed?.signedClaimJson ?? null, rr.signed?.signatureHex ?? null,
         rr.passkey?.coseHex ?? null, rr.passkey?.alg ?? null, rr.createdAt, rr.updatedAt,
@@ -211,10 +211,10 @@ export class D1AccountKeyRotationStorage implements AccountKeyRotationStorage {
       stmts.push(this.db.prepare(`DELETE FROM webauthn_recovery_records WHERE username = ? AND ${G}`).bind(u, ...g));
       stmts.push(this.db.prepare(
         `INSERT INTO webauthn_recovery_records
-           (username, credential_id_hex, wrapped_umk_b64, irk_pub_hex, fetch_token_hash, prf_salt_hash,
+           (username, credential_id_hex, wrapped_umk_b64, irk_pub_hex,
             wrapped_acme_account_key_b64, wrapped_admin_root_b64, record_digest_hex, generation, signed_claim_json,
             signature_hex, passkey_cose_hex, passkey_alg, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${G}`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${G}`,
       ).bind(...vals, ...g));
     } else if (plan.recovery.kind === "delete") {
       stmts.push(this.db.prepare(`DELETE FROM webauthn_recovery_records WHERE username = ? AND ${G}`).bind(u, ...g));

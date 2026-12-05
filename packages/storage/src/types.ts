@@ -13,6 +13,7 @@ import type { MeterBatchEntry, MeterBatchResult, MeterCounter, MeterStore } from
 import type { BootSuspensionOrder, BootSuspensionState, SuspensionOutcome } from "@flagship/protocol";
 import type { ServerShareStorage } from "./serverShares.js";
 import type { AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
+import type { RecoveryTotpStorage } from "./recoveryTotp.js";
 import type { ServerOrderStorage } from "./serverOrders.js";
 import type { DirectAccessStorage } from "./directAccess.js";
 import type { VoiciStorage } from "./voici.js";
@@ -492,6 +493,8 @@ export type AuditEventKind =
   | "wipe-restart"           // v1.1 — full UMK + passkey rotation
   | "recovery-set-up"
   | "recovery-rotated"
+  | "recovery-totp-on"       // an admin turned on the code check on the cloud-recovery download
+  | "recovery-totp-off"      // an admin turned it off
   | "app-renamed"            // V2 — voi.ci-aware Replace stem
   | "voici-name-set"         // a service got (or swapped) its custom voi.ci name
   | "voici-name-cleared"      // the owner went back to the random code
@@ -735,20 +738,6 @@ export interface WebauthnRecoveryRecord {
   wrappedAdminRootB64?: string;
   irkPubHex: string;
   /**
-   * Task #74 — passphrase-derived fetch-token gate (hex SHA-256).
-   * `.com` only releases the ciphertext when the caller presents a
-   * token whose SHA-256 matches this hash. Nullable for legacy rows
-   * uploaded before the migration; new rows MUST set it.
-   */
-  fetchTokenHashHex?: string;
-  /**
-   * Task #74 — passphrase-derived PRF-salt hash (hex SHA-256). The
-   * stored hash binds the PRF salt the client used during enrolment
-   * so a tampered .com cannot swap the salt and trick the client into
-   * deriving a different PRF output.
-   */
-  prfSaltHashHex?: string;
-  /**
    * N03 — the signed v2 envelope this row was written under. Absent on a v1 (legacy) row, whose
    * escrow fields carry no signature. `signedClaimJson` is the claim exactly as signed.
    */
@@ -760,9 +749,9 @@ export interface WebauthnRecoveryRecord {
   };
   /**
    * SEC-REPAIR-001 — the recovery passkey's public key (its COSE_Key, hex) and COSE algorithm,
-   * read from the attestation object at enrolment. Present ⇒ `.com` requires a passkey assertion
-   * before releasing the ciphertext. Absent on rows enrolled before (passphrase-only, "update
-   * your account recovery").
+   * read from the attestation object at enrolment. `.com` requires a passkey assertion over its
+   * own challenge before releasing the ciphertext. Absent only on rows enrolled before the check,
+   * which are never released (0.5: "set up cloud recovery again").
    */
   passkey?: { coseHex: string; alg: number };
   createdAt: number;
@@ -2182,6 +2171,8 @@ export interface Storage {
   serverShares: ServerShareStorage;
   /** Admin-key recovery requests (migration 0166). */
   adminRootRecoveries: AdminRootRecoveryStorage;
+  /** The admin's optional code check on the cloud-recovery download (migration 0183). */
+  recoveryTotp: RecoveryTotpStorage;
   /** The owner's server order (docs/server-order.md). */
   serverOrders: ServerOrderStorage;
   serverBootKeys: ServerBootKeyStorage;

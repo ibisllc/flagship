@@ -222,7 +222,7 @@ async function checkReplacementRecovery(
   adminRootHex: string,
   existing: WebauthnRecoveryRecord | undefined,
   body: unknown,
-  strict: boolean,
+  _strict: boolean,
   now: number,
 ): Promise<{ plan: AccountKeyRotationRecovery } | { response: HandlerResponseWithHeaders }> {
   if (!isObj(body) || !isObj(body.claim) || typeof body.signature !== "string" || !HEX128.test(body.signature)) {
@@ -260,7 +260,10 @@ async function checkReplacementRecovery(
     if ("response" in read) return { response: read.response };
     passkey = read.passkey;
   }
-  if (!passkey && strict) return { response: refuse(403, "passkey-required-strict") };
+  // Every record names its recovery passkey (0.5): a client that does not resend the attestation keeps the one held
+  // for the same credential.
+  if (!passkey && existing?.passkey && existing.credentialIdHex === claim.credentialIdHex) passkey = existing.passkey;
+  if (!passkey) return { response: refuse(400, "passkey-attestation-required") };
   const keptAdmin = claim.adminRoot.change === "keep" ? existing?.wrappedAdminRootB64 : undefined;
   const keptAcme = claim.acmeKey.change === "keep" ? existing?.wrappedAcmeAccountKeyB64 : undefined;
   const adminB64 = admin ? (body.wrappedAdminRoot as string) : keptAdmin;
@@ -270,8 +273,6 @@ async function checkReplacementRecovery(
     credentialIdHex: claim.credentialIdHex,
     wrappedUmkB64: body.wrappedUmk as string,
     irkPubHex: claim.irkPubHex,
-    fetchTokenHashHex: claim.fetchTokenHashHex,
-    prfSaltHashHex: claim.prfSaltHashHex,
     ...(acmeB64 ? { wrappedAcmeAccountKeyB64: acmeB64 } : {}),
     ...(adminB64 ? { wrappedAdminRootB64: adminB64 } : {}),
     signed: { digestHex: digest, generation: claim.generation, signedClaimJson: JSON.stringify(claim), signatureHex: body.signature },

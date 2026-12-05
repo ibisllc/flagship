@@ -101,6 +101,7 @@ export const RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string, col
   ["messages_state", "username"],
 
   ["webauthn_recovery_records", "username"],
+  ["recovery_totp", "username"],
 ];
 
 /** Username-like columns a rename leaves alone, and why. */

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ed, signRecoveryRecord, type Keypair, type RecoveryRecordV2 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import { handleUploadWebauthnRecovery, handleDeleteWebauthnRecovery, handleFetchWrappedUmkWithToken } from "../src/webauthnRecovery.js";
+import { handleUploadWebauthnRecovery, handleDeleteWebauthnRecovery, handleGatedRecoveryFetch } from "../src/webauthnRecovery.js";
+import { softPasskey } from "../../../tools/live-e2e/lib/softPasskey.js";
+
+const PK = softPasskey("recovery.flagshipserver.com");
 
 // N03 acceptance: mutate, omit, swap and replay every field; no valid signature may authorize a
 // different effective record, and concurrent writers are decided by compare-and-swap.
@@ -25,14 +28,15 @@ async function world() {
   await storage.usernames.put({ username: USERNAME, irkPubHex: hex(irk.publicKey), claimedAt: 1 });
   const deps = { usernames: storage.usernames, webauthnRecovery: storage.webauthnRecovery };
   const genesis = async (over: Partial<RecoveryRecordV2> = {}): Promise<RecoveryRecordV2> => ({
-    op: "put", username: USERNAME, irkPubHex: hex(irk.publicKey), adminRootPubHex: "none", credentialIdHex: "deadbeef".repeat(4),
+    op: "put", username: USERNAME, irkPubHex: hex(irk.publicKey), adminRootPubHex: "none", credentialIdHex: PK.credentialIdHex,
     wrappedUmkDigestHex: await sha(UMK), adminRoot: { change: "replace", digestHex: await sha(ROOT) },
-    acmeKey: { change: "replace", digestHex: await sha(ACME) }, fetchTokenHashHex: "ab".repeat(32), prfSaltHashHex: "cd".repeat(32),
+    acmeKey: { change: "replace", digestHex: await sha(ACME) },
     kdfVersion: 1, algVersion: 1, policy: "passkey-and-passphrase", generation: 1, nonceHex: "0a".repeat(16),
     priorDigestHex: "genesis", issuedAt: Date.now(), ...over,
   });
   const body = (claim: RecoveryRecordV2, extra: Record<string, unknown> = {}) => ({
-    claim, signature: hex(signRecoveryRecord(claim, irk)), wrappedUmk: b64(UMK), wrappedAdminRoot: b64(ROOT), wrappedAcmeAccountKey: b64(ACME), ...extra,
+    claim, signature: hex(signRecoveryRecord(claim, irk)), wrappedUmk: b64(UMK), wrappedAdminRoot: b64(ROOT), wrappedAcmeAccountKey: b64(ACME),
+    ...(claim.op === "put" ? { passkeyAttestationObject: PK.attestationObject } : {}), ...extra,
   });
   return { irk, storage, deps, genesis, body };
 }
@@ -42,8 +46,8 @@ describe("recovery record v2 on .com", () => {
     const w = await world();
     const res = await handleUploadWebauthnRecovery(w.deps, w.body(await w.genesis()));
     expect(res.status).toBe(200);
-    const fetched = await handleFetchWrappedUmkWithToken(w.deps, USERNAME, { fetchToken: "00".repeat(32), issuedAt: Date.now() });
-    expect(fetched.status).toBe(403); // the passphrase gate still stands
+    const fetched = await handleGatedRecoveryFetch(w.deps, USERNAME, { issuedAt: Date.now() });
+    expect(fetched.status).toBe(503); // no challenge secret wired: nothing is released without the passkey
     const row = await w.storage.webauthnRecovery.get(USERNAME);
     expect(row?.signed?.generation).toBe(1);
     expect(JSON.parse(row!.signed!.signedClaimJson).wrappedUmkDigestHex).toBe(await sha(UMK));
@@ -54,7 +58,7 @@ describe("recovery record v2 on .com", () => {
     const claim = await w.genesis();
     const sig = hex(signRecoveryRecord(claim, w.irk));
     const changes: Partial<RecoveryRecordV2>[] = [
-      { credentialIdHex: "feedface".repeat(4) }, { fetchTokenHashHex: "11".repeat(32) }, { prfSaltHashHex: "22".repeat(32) },
+      { credentialIdHex: "feedface".repeat(4) }, { kdfVersion: 2 } as Partial<RecoveryRecordV2>,
       { nonceHex: "0b".repeat(16) }, { wrappedUmkDigestHex: "33".repeat(32) },
       { adminRoot: { change: "replace", digestHex: "44".repeat(32) } }, { acmeKey: { change: "none" } },
     ];

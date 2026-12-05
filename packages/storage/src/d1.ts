@@ -8,6 +8,7 @@ import {
 } from "@flagship/protocol";
 import { D1ServerShareStorage, type ServerShareStorage } from "./serverShares.js";
 import { D1AdminRootRecoveryStorage, type AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
+import { D1RecoveryTotpStorage, type RecoveryTotpStorage } from "./recoveryTotp.js";
 import { D1ServerOrderStorage, type ServerOrderStorage } from "./serverOrders.js";
 import { D1DirectAccessStorage, type DirectAccessStorage } from "./directAccess.js";
 import { D1VoiciStorage, type VoiciStorage } from "./voici.js";
@@ -3319,7 +3320,7 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
   constructor(private readonly db: D1Database) {}
 
   private static readonly COLUMNS = `username, credential_id_hex, wrapped_umk_b64, irk_pub_hex,
-            fetch_token_hash, prf_salt_hash, wrapped_acme_account_key_b64,
+            wrapped_acme_account_key_b64,
             wrapped_admin_root_b64, record_digest_hex, generation, signed_claim_json,
             signature_hex, passkey_cose_hex, passkey_alg, created_at, updated_at`;
 
@@ -3329,8 +3330,6 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
       rec.credentialIdHex,
       rec.wrappedUmkB64,
       rec.irkPubHex,
-      rec.fetchTokenHashHex ?? null,
-      rec.prfSaltHashHex ?? null,
       rec.wrappedAcmeAccountKeyB64 ?? null,
       rec.wrappedAdminRootB64 ?? null,
       rec.signed?.digestHex ?? null,
@@ -3348,13 +3347,11 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
     await this.db
       .prepare(
         `INSERT INTO webauthn_recovery_records (${D1WebauthnRecoveryStorage.COLUMNS})
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(username) DO UPDATE SET
            credential_id_hex = excluded.credential_id_hex,
            wrapped_umk_b64 = excluded.wrapped_umk_b64,
            irk_pub_hex = excluded.irk_pub_hex,
-           fetch_token_hash = excluded.fetch_token_hash,
-           prf_salt_hash = excluded.prf_salt_hash,
            wrapped_acme_account_key_b64 = excluded.wrapped_acme_account_key_b64,
            wrapped_admin_root_b64 = excluded.wrapped_admin_root_b64,
            record_digest_hex = excluded.record_digest_hex,
@@ -3375,7 +3372,7 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
       const r = await this.db
         .prepare(
           `INSERT INTO webauthn_recovery_records (${D1WebauthnRecoveryStorage.COLUMNS})
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(username) DO NOTHING`,
         )
         .bind(...this.bindAll(rec))
@@ -3386,8 +3383,8 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
     const r = await this.db
       .prepare(
         `UPDATE webauthn_recovery_records SET
-           credential_id_hex = ?, wrapped_umk_b64 = ?, irk_pub_hex = ?, fetch_token_hash = ?,
-           prf_salt_hash = ?, wrapped_acme_account_key_b64 = ?, wrapped_admin_root_b64 = ?,
+           credential_id_hex = ?, wrapped_umk_b64 = ?, irk_pub_hex = ?,
+           wrapped_acme_account_key_b64 = ?, wrapped_admin_root_b64 = ?,
            record_digest_hex = ?, generation = ?, signed_claim_json = ?, signature_hex = ?,
            passkey_cose_hex = ?, passkey_alg = ?, updated_at = ?
          WHERE username = ? AND ${guard}`,
@@ -3396,8 +3393,6 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
         rec.credentialIdHex,
         rec.wrappedUmkB64,
         rec.irkPubHex,
-        rec.fetchTokenHashHex ?? null,
-        rec.prfSaltHashHex ?? null,
         rec.wrappedAcmeAccountKeyB64 ?? null,
         rec.wrappedAdminRootB64 ?? null,
         rec.signed?.digestHex ?? null,
@@ -3432,8 +3427,6 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
         credential_id_hex: string;
         wrapped_umk_b64: string;
         irk_pub_hex: string;
-        fetch_token_hash: string | null;
-        prf_salt_hash: string | null;
         wrapped_acme_account_key_b64: string | null;
         wrapped_admin_root_b64: string | null;
         record_digest_hex: string | null;
@@ -3451,8 +3444,6 @@ export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
       credentialIdHex: r.credential_id_hex,
       wrappedUmkB64: r.wrapped_umk_b64,
       irkPubHex: r.irk_pub_hex,
-      ...(r.fetch_token_hash ? { fetchTokenHashHex: r.fetch_token_hash } : {}),
-      ...(r.prf_salt_hash ? { prfSaltHashHex: r.prf_salt_hash } : {}),
       ...(r.wrapped_acme_account_key_b64
         ? { wrappedAcmeAccountKeyB64: r.wrapped_acme_account_key_b64 }
         : {}),
@@ -5544,6 +5535,7 @@ export class D1Storage implements Storage {
   peerBackupManifests: PeerBackupManifestStorage;
   serverShares: ServerShareStorage;
   adminRootRecoveries: AdminRootRecoveryStorage;
+  recoveryTotp: RecoveryTotpStorage;
   serverOrders: ServerOrderStorage;
   serverBootKeys: ServerBootKeyStorage;
   pqTrust: PqTrustStorage;
@@ -5623,6 +5615,7 @@ export class D1Storage implements Storage {
     this.peerBackupManifests = new D1PeerBackupManifestStorage(db);
     this.serverShares = new D1ServerShareStorage(db);
     this.adminRootRecoveries = new D1AdminRootRecoveryStorage(db);
+    this.recoveryTotp = new D1RecoveryTotpStorage(db);
     this.serverOrders = new D1ServerOrderStorage(db);
     this.serverBootKeys = new D1ServerBootKeyStorage(db);
     this.pqTrust = new D1PqTrustStorage(db);

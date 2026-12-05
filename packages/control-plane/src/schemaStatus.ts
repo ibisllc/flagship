@@ -223,6 +223,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0181",
   // The account's X-Wing receive key for the disk key's copy (pq-suites.md §24, 0.5 PQ gate B-12).
   "0182",
+  // Cloud recovery keeps nothing passphrase-derived; the admin's code check on the download (recoveryTotp.ts).
+  "0183",
 ];
 
 export interface SchemaStatusDeps {

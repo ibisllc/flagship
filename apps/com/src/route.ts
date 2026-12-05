@@ -1069,6 +1069,11 @@ async function routeImpl(
       ...(subject ? { subject } : {}),
     }, ctx);
     if (rl.limited) return rateLimitedResponse(rl);
+    // A recovery fetch that carries an authenticator code is also a code check: the same 5 per 15 min per account.
+    if (rlEndpoint === "recovery-by-username" && usernameHash && typeof (parsed as { totpCode?: unknown } | undefined)?.totpCode === "string") {
+      const code = await checkRateLimit(env, { endpoint: "totp-verify", ip: clientKey(request, "totp-verify", url.pathname, undefined, parsed), usernameHash }, ctx);
+      if (code.limited) return rateLimitedResponse(code);
+    }
   }
 
   // Community OHTTP relays: registration (metered above), a relay's status, the owner's admin (ohttpCommunity.ts).
