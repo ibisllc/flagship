@@ -16,6 +16,7 @@ import {
 import { D1AuthStateStorage, D1CommandReplayStore, InMemoryAuthStateStorage, InMemoryEquivocationProofStorage, type AuthStateStorage } from "@flagship/storage";
 import {
   clearReceiptCache,
+  consumeBoxHeadReceipt,
   handleGetAuthState,
   handleGetAuthStateHead,
   handleGetHeadReceipt,
@@ -148,6 +149,28 @@ describe.each(adapters)("head receipts on .com (%s)", (_name, make) => {
     expect(verifyRecoveryDecision(body.decision, keysAt(NOW))).toMatchObject({ outcome: "cancelled", cancelDigest: cancelDigest(kept) });
     expect(fieldsOf(body.receipt)).toMatchObject({ version: 4, pending: "none" });
     expect(((await handleGetRecoveryPending(w.deps, A)).body as { decision: unknown }).decision).toEqual(body.decision);
+  });
+
+  it("reads a box's heartbeat receipt: its own is fine, a conflicting one becomes a proof in the inbox", async () => {
+    const w = await world();
+    const proofs = new InMemoryEquivocationProofStorage();
+    const deps = { ...w.deps, proofs, certs: CERTS, caPin: PIN };
+    const own = receiptOf(await handleGetHeadReceipt(w.deps, A));
+    expect(await consumeBoxHeadReceipt(deps, A, own)).toBe("ok");
+    expect(await consumeBoxHeadReceipt(deps, A, undefined)).toBe("ignored");
+    expect(await consumeBoxHeadReceipt(deps, "cd".repeat(16), own)).toBe("ignored");
+    expect(await consumeBoxHeadReceipt(deps, A, { ...(own as object), stateHash: "ee".repeat(32) })).toBe("ignored");
+    // Signed by the receipt key, version 1 but another state: `.com` showed the box a different head.
+    const forged = signHeadReceipt({ accountId: A, version: 1, stateHash: "ee".repeat(32), pending: "none", issuedAt: NOW - MIN }, RECEIPT_SECRET);
+    const err = console.error;
+    console.error = () => {};
+    try {
+      expect(await consumeBoxHeadReceipt(deps, A, forged)).toBe("equivocation");
+    } finally {
+      console.error = err;
+    }
+    const listed = (await handleListEquivocation({ proofs }, A)).body as { proofs: Array<{ reason: string }> };
+    expect(listed.proofs.map((p) => p.reason)).toEqual(["same-version"]);
   });
 
   it("issues nothing without a receipt key", async () => {

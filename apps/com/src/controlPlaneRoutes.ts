@@ -200,6 +200,7 @@ import {
   peekAccountReadToken,
   buildBoxDoorbell,
   issueHeadReceipt,
+  consumeBoxHeadReceipt,
   checkAccountExists,
   ACCOUNT_READ_HEADERS,
   handleUserStream,
@@ -3759,6 +3760,16 @@ export async function tryControlPlane(
           serving: (server) => servingForBox(requestDb, server),
           diskKeyslot: (reg, report) =>
             handleDiskKeyslotReport({ luksKeys: storage.luksKeys, authStates: new D1AuthStateStorage(env.DB as D1Database) }, reg, report),
+          headReceipt: async (reg, receipt) => {
+            const d = authStateDeps(storage, env);
+            const id = await d.store.accountIdFor(reg.username);
+            if (!id) return;
+            await consumeBoxHeadReceipt(
+              { ...d, proofs: new D1EquivocationProofStorage(env.DB as D1Database), certs: receiptKeyCerts(env), caPin: { keyIds: CA_LEASE_PQ_PIN.keyIds } },
+              id,
+              receipt,
+            );
+          },
           doorbell: (server) =>
             buildBoxDoorbell(
               {

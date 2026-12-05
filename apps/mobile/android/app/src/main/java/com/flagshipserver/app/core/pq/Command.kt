@@ -29,7 +29,7 @@ object CommandV1 {
         "app.egress" to "F", "app.access-list" to "F", "app.api-key-create" to "F", "app.api-key-revoke" to "-",
         "app.db-write" to "F", "app.chat-approval" to "F", "app.gpu-approval" to "F", "members.invite" to "com",
         "members.invite-withdraw" to "com", "members.rank" to "F", "members.access-mode" to "F", "members.remove" to "F",
-        "keys.swk-deliver" to "F", "keys.cgk-deliver" to "F", "share.update" to "F", "server.op-ack" to "F", "com.read-token" to "com",
+        "keys.swk-deliver" to "F", "keys.cgk-deliver" to "F", "share.update" to "F", "server.op-ack" to "F", "server.equivocation-ack" to "-", "com.read-token" to "com",
         "com.server-create" to "com", "com.rck-register" to "com", "com.lock-clear" to "com", "com.voici-name" to "com",
         "com.recovery-totp" to "com", "com.assurance-connector" to "com", "com.lease-deposit" to "com",
         "com.unlock-wraps-read" to "com", "com.account-rename" to "com", "wallet.reissue" to "com", "com.op-ack" to "com",
@@ -65,7 +65,7 @@ object CommandV1 {
             "members.invite" to ("order:members (rank member) / admin (higher)" to r),
             "members.invite-withdraw" to ("order:members (own invites) / admin" to r), "members.rank" to ("admin" to r),
             "members.access-mode" to ("admin" to r), "members.remove" to ("admin" to r), "keys.swk-deliver" to ("admin" to d),
-            "keys.cgk-deliver" to ("admin" to d), "share.update" to ("order:lifecycle (share credential)" to r), "server.op-ack" to ("admin" to r),
+            "keys.cgk-deliver" to ("admin" to d), "share.update" to ("order:lifecycle (share credential)" to r), "server.op-ack" to ("admin" to r), "server.equivocation-ack" to ("admin" to r),
             "com.read-token" to ("any unexpired credential" to r), "com.server-create" to ("admin" to r), "com.rck-register" to ("admin" to r),
             "com.lock-clear" to ("admin" to r), "com.voici-name" to ("order:apps" to r), "com.recovery-totp" to ("admin" to r),
             "com.assurance-connector" to ("admin" to r), "com.lease-deposit" to ("lease:<server>" to r),
@@ -110,10 +110,13 @@ object CommandV1 {
         return need.any { permissionMatches(permissions, it) }
     }
 
-    /** The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member). */
-    private val COM_SENSITIVE_OPS: Set<String> = setOf(
+    /**
+     * The ops sensitive without column F: the `com` ops judged as sensitive on `.com`'s head (`members.invite` only
+     * above Member) and `server.equivocation-ack` (column "-": a held proof refuses every F op).
+     */
+    private val SENSITIVE_NON_F_OPS: Set<String> = setOf(
         "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
-        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write",
+        "com.assurance-connector", "com.account-rename", "com.op-ack", "com.profile-write", "server.equivocation-ack",
     )
 
     /** The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive. */
@@ -138,11 +141,11 @@ object CommandV1 {
     /** Does the op need a fresh head receipt beside it (column F is "F")? */
     fun needsReceipt(op: String, payload: JsonObject): Boolean = freshClass(op, payload) == "F"
 
-    /** §28.4 R2 "Sensitive operation": column F (payload rows applied), or a `com` op judged as sensitive. */
+    /** §28.4 R2 "Sensitive operation": column F (payload rows applied), or an op the table marks sensitive. */
     fun isSensitive(op: String, payload: JsonObject): Boolean {
         val f = FRESH_CLASSES[op] ?: return false
         if (routine(op, payload)) return false
-        return f == "F" || (f == "com" && op in COM_SENSITIVE_OPS)
+        return f == "F" || op in SENSITIVE_NON_F_OPS
     }
 
     /** A fresh `opId` (§26.2, §29.4): u64be(intentAt) ‖ 8 random bytes, chosen once per intent and reused by its retries. */

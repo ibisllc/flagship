@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { proposalHash, stateHash, type AuthHop } from "@flagship/protocol";
-import { BoxAuthStateHolder, EQUIVOCATION_FILE, RECOVERY_HISTORY_FILE, RECOVERY_PENDING_FILE, type AuthStateAlert } from "../../src/authState/holder.js";
+import { BoxAuthStateHolder, EQUIVOCATION_FILE, RECOVERY_HISTORY_FILE, RECOVERY_PENDING_FILE, UNREADABLE_PROOF_ACK_ID, type AuthStateAlert } from "../../src/authState/holder.js";
 import { AUTH_FLOOR_FILE, AUTH_STATE_FILE, chooseLoad } from "../../src/authState/store.js";
 import { onCorruptState } from "../../src/durableFile.js";
 import { Chain, FakeSource, ReceiptAuthority } from "./fixture.js";
@@ -388,6 +388,45 @@ describe("auth-state holder: cross-check and equivocation proofs (§26.7.2)", ()
     expect(await h.offerEquivocationProof({ v: 1, accountId: c.accountId, reason: "same-version", a, b: a })).toBe(false);
     expect(await h.offerEquivocationProof({ v: 1, accountId: c.accountId, reason: "same-version", a, b })).toBe(true);
     expect(h.freshness()).toBe("equivocation");
+  });
+});
+
+describe("auth-state holder: an admin's equivocation acknowledgement (§26.7.2 R2, server.equivocation-ack)", () => {
+  async function withProof() {
+    const c = new Chain(T0);
+    c.change();
+    const h = holder(c, src(c));
+    await h.load();
+    await h.sync();
+    const fork = c.sibling();
+    await h.offerReceipt(c.authority.receipt({ accountId: c.accountId, version: 2, stateHash: stateHash(fork.body), pending: "none", issuedAt: now + 1_000 }));
+    const id = (JSON.parse(await readFile(join(dir, EQUIVOCATION_FILE), "utf8")) as Array<{ id: string }>)[0]!.id;
+    return { c, h, id, head: { headVersion: 2, headHash: stateHash(c.head.body) } };
+  }
+  const ack = (payload: Record<string, unknown>) => ({ signer: "ab".repeat(16), payload });
+
+  it("clears the named proof only on the head the admin re-verified; freshness returns; Activity says so", async () => {
+    const { h, id, head } = await withProof();
+    expect(h.freshness()).toBe("equivocation");
+    await expect(h.acknowledgeEquivocation(ack({ proofId: id, headVersion: 1, headHash: head.headHash }))).rejects.toThrow("equivocation-ack-head-mismatch");
+    await expect(h.acknowledgeEquivocation(ack({ proofId: "ee".repeat(32), ...head }))).rejects.toThrow("equivocation-ack-unknown-proof");
+    expect(h.freshness()).toBe("equivocation");
+    expect(await h.commandGateHooks().acknowledgeEquivocation!(ack({ proofId: id, ...head }) as never)).toEqual({ cleared: id, remaining: 0 });
+    expect(h.freshness()).toBe("fresh");
+    expect(JSON.parse(await readFile(join(dir, EQUIVOCATION_FILE), "utf8"))).toEqual([]);
+    expect(alerts.at(-1)).toMatchObject({ kind: "auth-state.equivocation-ack", ok: true });
+  });
+
+  it("clears the marker an unreadable proof file left with the all-zero proof id", async () => {
+    const c = new Chain(T0);
+    await writeFile(join(dir, EQUIVOCATION_FILE), "{not json");
+    const h = holder(c, src(c));
+    await h.load();
+    await h.sync();
+    expect(h.freshness()).toBe("equivocation");
+    const headHash = stateHash(c.head.body);
+    expect(await h.acknowledgeEquivocation(ack({ proofId: UNREADABLE_PROOF_ACK_ID, headVersion: 1, headHash }))).toEqual({ cleared: UNREADABLE_PROOF_ACK_ID, remaining: 0 });
+    expect(h.freshness()).toBe("fresh");
   });
 });
 

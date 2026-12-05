@@ -272,6 +272,12 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("op-ack-by-share", "home", signed("op-ack-by-share", "share", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "permission-denied");
   verify("op-ack-unknown-family", "home", signed("op-ack-unknown-family", "admin-phone", "server.op-ack", HOME, ack("wallet", OP("ack-target"), D32("ack-binding"))), "bad-encoding");
   verify("op-ack-without-receipt", "home", signed("op-ack-without-receipt", "admin-phone", "server.op-ack", HOME, ack("server", OP("ack-target"), D32("ack-binding"))), "auth-state-stale", { receipts: [] });
+  // §26.7.2 R2 (P25): clearing a held equivocation proof is admin and sensitive but column `-`, so it needs no receipt.
+  const eqAck = { proofId: D32("equivocation-proof"), headVersion: 7, headHash: D32("re-verified-head") };
+  verify("ok-equivocation-ack-admin", "home", signed("ok-equivocation-ack-admin", "admin-phone", "server.equivocation-ack", HOME, eqAck), "ok", { receipts: [] });
+  verify("equivocation-ack-by-member", "home", signed("equivocation-ack-by-member", "member-phone", "server.equivocation-ack", HOME, eqAck), "permission-denied");
+  verify("equivocation-ack-by-share", "home", signed("equivocation-ack-by-share", "share", "server.equivocation-ack", HOME, eqAck), "permission-denied");
+  verify("equivocation-ack-at-com", "com", signed("equivocation-ack-at-com", "admin-phone", "server.equivocation-ack", HOME, eqAck), "wrong-server");
   // step 7
   verify("wrong-server", "home", signed("wrong-server", "admin-phone", "server.power", WORK, restart), "wrong-server");
   verify("account-op-names-a-server", "home", signed("account-op-names-a-server", "admin-phone", "server.order", HOME, { order: [HOME] }, { expiresAt: issuedAt + DAY }), "bad-encoding");

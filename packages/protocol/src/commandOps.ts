@@ -64,7 +64,7 @@ type Extra = Partial<Pick<CommandOpSpec, "routineWhen">> & { sensitive?: boolean
 
 function op(target: CommandTarget, permission: string, window: number, fresh: CommandFreshClass, payload: Record<string, CommandField>, extra: Extra = {}): CommandOpSpec {
   if (target === "com" ? fresh !== "com" : fresh === "com") throw new Error("commandOps: a com op is judged at .com, every other op is F or -");
-  const sensitive = fresh === "com" ? extra.sensitive === true : fresh === "F";
+  const sensitive = fresh === "com" ? extra.sensitive === true : fresh === "F" || extra.sensitive === true;
   return {
     target, permission, window, payload: { ...payload, opId: id16 }, share: false, fresh, sensitive,
     ...(extra.routineWhen ? { routineWhen: extra.routineWhen } : {}),
@@ -122,6 +122,10 @@ const TABLE: Record<string, CommandOpSpec> = {
   "keys.cgk-deliver": op("account", "admin", D, "F", { sealedDigest: h32, epoch: uint }),
   "share.update": op("server", "order:lifecycle (share credential)", R, "F", UPDATE),
   "server.op-ack": op("server", "admin", R, "F", opAck(BOX_FAMILIES)),
+  // §26.7.2 R2 (Q01 P25): an admin, on a device that re-verified the chain from genesis to `headHash`, clears one held
+  // equivocation proof. Sensitive and audited, but column `-`: a held proof makes every `F` op answer `equivocation`,
+  // so the way out cannot need freshness. The box clears it only while its own head is `headVersion`/`headHash`.
+  "server.equivocation-ack": op("server", "admin", R, "-", { proofId: h32, headVersion: uint, headHash: h32 }, { sensitive: true }),
   "com.read-token": op("com", "any unexpired credential", R, "com", { scope: { t: "enum", v: ["account"] } }),
   "com.server-create": op("com", "admin", R, "com", { name: { t: "dns-label" }, authCodeDigest: h32 }, { sensitive: true }),
   "com.rck-register": op("com", "admin", R, "com", { server: sid, rckPub: { t: "hex32b" } }, { sensitive: true }),

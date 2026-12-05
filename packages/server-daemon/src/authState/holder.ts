@@ -72,6 +72,8 @@ export const RECOVERY_HISTORY_FILE = "recovery/history.jsonl";
 export const CHAIN_FILE = "auth-chain.json";
 /** Equivocation proofs this box found or was shown (§26.7.2); kept until an admin acknowledges them. */
 export const EQUIVOCATION_FILE = "equivocation-proofs.json";
+/** The `proofId` a `server.equivocation-ack` names to clear the marker an unreadable proof file left (no proof to name). */
+export const UNREADABLE_PROOF_ACK_ID = "0".repeat(64);
 /** Head receipts kept (newest first); older ones never decide freshness once a newer one is held. */
 export const RECEIPTS_KEPT = 16;
 /** Verified decisions kept for the cross-check. */
@@ -93,6 +95,7 @@ export interface AuthStatePin {
 export type AuthStateAlertKind =
   | "auth-state.fork"
   | "auth-state.equivocation"
+  | "auth-state.equivocation-ack"
   | "auth-state.recovery-pending"
   | "auth-state.recovery-cancelled"
   | "auth-state.recovery-effective";
@@ -412,11 +415,12 @@ export class BoxAuthStateHolder {
   }
 
   /** The box command gate's hooks (§29.3): the state, the refresh, and the receipt that rides beside a command. */
-  commandGateHooks(): Pick<BoxCommandGateOptions, "state" | "refresh" | "acceptReceipt"> {
+  commandGateHooks(): Pick<BoxCommandGateOptions, "state" | "refresh" | "acceptReceipt" | "acknowledgeEquivocation"> {
     return {
       state: () => this.commandState(),
       refresh: () => this.sync(),
       acceptReceipt: (receipt: unknown) => this.offerReceipt(receipt),
+      acknowledgeEquivocation: (cmd: Command) => this.acknowledgeEquivocation(cmd),
     };
   }
 
@@ -824,6 +828,33 @@ export class BoxAuthStateHolder {
       ok: false,
     });
     void this.opts.source.postEquivocation?.(proof).catch((e: Error) => console.warn(`[auth-state] could not send the equivocation proof: ${e.message}`));
+  }
+
+  /**
+   * The effect of a verified `server.equivocation-ack` (§26.7.2 R2): an admin who re-verified the chain from genesis on
+   * a device clears one held proof, only while this box's own head is the head that device verified (`headVersion`,
+   * `headHash`). The cleared proof is dropped from the file before memory (a failed write clears nothing) and the
+   * acknowledgement lands in Activity. Freshness returns once no proof is left.
+   */
+  acknowledgeEquivocation(cmd: Pick<Command, "signer" | "payload">): Promise<{ cleared: string; remaining: number }> {
+    return this.exclusive(async () => {
+      const p = cmd.payload as { proofId?: unknown; headVersion?: unknown; headHash?: unknown };
+      const h = this.head();
+      if (!h || p.headVersion !== h.body.version || p.headHash !== h.stateHash) throw new Error("equivocation-ack-head-mismatch");
+      const id = p.proofId === UNREADABLE_PROOF_ACK_ID ? "unreadable" : p.proofId;
+      if (!this.proofs.some((x) => x.id === id)) throw new Error("equivocation-ack-unknown-proof");
+      const rest = this.proofs.filter((x) => x.id !== id);
+      await writeFileDurable(join(this.opts.dataDir, EQUIVOCATION_FILE), JSON.stringify(rest));
+      this.proofs = rest;
+      this.alert({
+        kind: "auth-state.equivocation-ack",
+        detail: rest.length
+          ? "An admin re-verified this account's authorization state and cleared one of the conflicting views this server held. Sensitive actions stay refused until every one is cleared."
+          : "An admin re-verified this account's authorization state and cleared the conflicting views this server held. Sensitive actions work again.",
+        ok: rest.length === 0,
+      });
+      return { cleared: String(p.proofId), remaining: rest.length };
+    });
   }
 
   // ── recovery (§32.3) ───────────────────────────────────────────────────
