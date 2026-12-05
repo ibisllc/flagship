@@ -604,7 +604,7 @@ export async function renderServerDetail() {
           <span class="pill" id="leader-pill">…</span>
         </div>
         <p class="note small hidden" id="leader-confirm-note">${escapeHtml(LEADER_WAITING_NOTE)}</p>
-        <button id="make-leader-btn" class="full-width mt-2">${tr("Make leader")}</button>
+        <button id="make-leader-btn" class="full-width mt-2" data-command-op="server.order">${tr("Make leader")}</button>
         ${canSignAdminOrders() ? "" : `<p class="note small mt-1" data-leader-admin-only>${escapeHtml(SERVER_ORDER_ADMIN_ONLY)}</p>`}
       </div>
       ${outboundProxyHtml(body)}

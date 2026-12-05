@@ -568,13 +568,13 @@ export function renderServerCard(server, pod, opts = {}) {
   // A box that registered but never came online is a dead install: put Delete
   // on the card itself. Every other server deletes from its own page.
   const deadDelete = c.kind === "never-seen"
-    ? `<div class="row mt-2"><button class="secondary danger full-width js-delete-server" data-fqdn="${escapeHtml(server.serverId)}">${tr("Delete server")}</button></div>`
+    ? `<div class="row mt-2"><button class="secondary danger full-width js-delete-server" data-command-op="server.decommission" data-fqdn="${escapeHtml(server.serverId)}">${tr("Delete server")}</button></div>`
     : "";
   // A server waiting for its backup: send it (pick the files again), or give
   // up and delete it, right from the card.
   const awaitingBackup = c.kind === "awaiting-backup"
     ? `<div class="row-2 mt-2"><button class="full-width js-send-backup" data-fqdn="${escapeHtml(server.serverId)}">${tr("Send the backup")}</button>` +
-      `<button class="secondary danger full-width js-delete-server" data-fqdn="${escapeHtml(server.serverId)}">${tr("Delete server")}</button></div>`
+      `<button class="secondary danger full-width js-delete-server" data-command-op="server.decommission" data-fqdn="${escapeHtml(server.serverId)}">${tr("Delete server")}</button></div>`
     : "";
   // L3 — a box waiting for the owner to approve its boot/unlock is ACTIONABLE:
   // iOS/Android approve straight from the card, so the webapp card gets an

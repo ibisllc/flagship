@@ -6,7 +6,7 @@ import * as P from "@flagship/protocol";
 import * as C from "../public/webapp/lib/accountKeyChange.js";
 import * as A from "../public/webapp/lib/accountKeyRotation.js";
 import { hybridSealKeygen } from "../public/webapp/lib/voiciCore.js";
-import { deviceGrantCanonicalBytes } from "../public/webapp/lib/crossDevicePairing.js";
+import { deviceGrantCanonicalBytes } from "../public/webapp/lib/adminByGrant.js";
 import { ed25519, hkdf, sha256 } from "../public/webapp/vendor/noble-post-quantum/pq-seal.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");

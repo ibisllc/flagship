@@ -4,7 +4,8 @@
 // holds the account key (UMK), a recovery PRF output or a disk key.
 //
 // At rest (IndexedDB, app origin): the credential's seeds under a non-extractable AES-GCM key (lib/credential.js),
-// and the authorization chain from genesis, public (R2: no checkpoint; the newest head receipt comes with P14 part 2). A PIN lock adds one more layer:
+// the authorization chain from genesis, public, and the newest verified head receipt (§26.7, lib/receiptStore.js; R2:
+// no checkpoint). A PIN lock adds one more layer:
 // the seed ciphertext is encrypted again under a random lock key that only the PIN (with the device pepper,
 // lib/pinLock.js) opens, so a locked browser cannot sign until the PIN is typed. Custody label: "software" (§27.3).
 //
@@ -12,7 +13,8 @@
 
 import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, wipeSecrets } from "./credential.js";
 import { credentialIn, verifyHop } from "./authState.js";
-import { commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
+import { commandNeedsReceipt, commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
+import { interimReceiptFor, isFresh, receiptRecord } from "./receiptStore.js";
 import { controlApex } from "./apex.js";
 import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
@@ -42,6 +44,27 @@ export function needsApprovalText() {
 /** Thrown before anything is signed when the credential lacks the op's permission. */
 export function needsApprovalError(op, needed) {
   return userError(needsApprovalText(), { code: "needs-admin-device", op, needed });
+}
+
+/** The sentence for an F action (§29.5) while this browser holds no fresh head receipt (§26.7). */
+export function waitingForStateText() {
+  return tr("Waiting for the latest account state. Check your connection; this retries on its own.");
+}
+
+/** Thrown before an F op is signed when no fresh receipt covers the session's head, even after one refresh. */
+export function waitingForStateError(op) {
+  return userError(waitingForStateText(), { code: "auth-state-stale", op });
+}
+
+/**
+ * What the session may do with `op` now (§28.4, §29.5): "ok"; "needs-approval" when its credential lacks the
+ * permission (the screen shows `needsApprovalText`, or hides the action); "needs-fresh" when the op is F and no fresh
+ * receipt covers the head (the screen shows `waitingForStateText`; signing refreshes once first).
+ */
+export function actionState(session, op, serverId = "*", payload = {}, now = Date.now) {
+  if (!maySign(session, op, serverId, payload)) return "needs-approval";
+  if (commandNeedsReceipt(op, payload) && !isFresh(session, now())) return "needs-fresh";
+  return "ok";
 }
 
 /** Verifies hops from genesis (or on top of `prev`); returns the accepted state or throws the §28.3 code. */
@@ -76,6 +99,7 @@ export async function saveEnrolment(enrolled, kv) {
     v: CHAIN_V,
     genesisHash: m.genesisHash,
     hops: m.hops,
+    receipt: enrolled.receipt ?? null,
     ...(enrolled.enrolSecrets ? { enrolSecrets: enrolled.enrolSecrets } : {}),
   });
 }
@@ -108,7 +132,7 @@ export async function openCredentialSession({ accountId, username, stored = null
   if (state.body.accountId !== accountId) throw coded("enrol-mismatch");
   const entry = ownEntry(state, cred.credId, cred.record, now());
   if (!entry) throw coded("credential-revoked");
-  return { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions] };
+  return { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions], receipt: chain.receipt ?? null };
 }
 
 /** Does the session's credential hold `permission` (exact, or `name:*` for a server-scoped one)? */
@@ -128,12 +152,20 @@ export function maySign(session, op, serverId = "*", payload = {}) {
  * before opening any key when the credential lacks the op's permission. Every op carries an `opId` (§29.4): pass the
  * intent's own in `payload.opId` to retry it (the same payload, re-signed), else a new intent gets one now.
  */
-export async function signSessionCommand(session, { op, serverId = "*", payload = {}, now = Date.now, windowMs } = {}) {
+export async function signSessionCommand(session, { op, serverId = "*", payload = {}, now = Date.now, windowMs, fetchImpl = globalThis.fetch, apex, kv } = {}) {
   if (!session?.credential) throw coded("no-credential");
   const rule = COMMAND_OP_RULES[op];
   if (!rule) throw coded("unsupported-version", { got: `op=${op}` });
   const need = requiredPermissions(op, serverId, payload);
   if (need !== null && !need.some((n) => permissionMatches(session.permissions ?? [], n))) throw needsApprovalError(op, need);
+  if (commandNeedsReceipt(op, payload) && !isFresh(session, now())) {
+    try {
+      Object.assign(session, await refreshAuthState(session, { fetchImpl, apex, now, kv }));
+    } catch (e) {
+      if (e?.code === "credential-revoked") throw e;
+    }
+    if (!isFresh(session, now())) throw waitingForStateError(op);
+  }
   const issuedAt = now();
   const cmd = {
     v: 1,
@@ -171,8 +203,14 @@ export async function sessionReadToken(session, { fetchImpl = fetch, apex = cont
   });
   const body = await r.json().catch(() => ({}));
   if (!r.ok || typeof body.token !== "string") throw coded(typeof body.code === "string" ? body.code : "read-token-refused", { status: r.status });
-  tokenCache.set(session.credId, { token: body.token, expiresAt: Number(body.expiresAt) || now() });
+  tokenCache.set(session.credId, { token: body.token, expiresAt: Number(body.expiresAt) || now(), username: typeof body.username === "string" ? body.username : null });
   return body.token;
+}
+
+/** The account's current name as `.com` answers it with a read token (a browser that joined knows only the accountId). */
+export async function sessionAccountName(session, opts = {}) {
+  await sessionReadToken(session, opts);
+  return tokenCache.get(session.credId)?.username ?? null;
 }
 
 export function forgetReadTokens() {
@@ -184,7 +222,7 @@ export function forgetReadTokens() {
  * `.com` can withhold, never rewrite), keeps them, and returns the new session fields (`credential-revoked` when the
  * new head drops this credential).
  */
-export async function refreshAuthState(session, { fetchImpl = fetch, apex = controlApex(), now = Date.now, kv } = {}) {
+export async function refreshAuthState(session, { fetchImpl = globalThis.fetch, apex = controlApex(), now = Date.now, kv } = {}) {
   const k = await kvOf(kv);
   const token = await sessionReadToken(session, { fetchImpl, apex, now });
   const r = await fetchImpl(`${apex}/api/accounts/${encodeURIComponent(session.accountId)}/auth-state?after=${session.authState.body.version}`, {
@@ -199,11 +237,11 @@ export async function refreshAuthState(session, { fetchImpl = fetch, apex = cont
   if (state.body.version === session.authState.body.version && body.head?.stateHash && body.head.stateHash !== state.stateHash) throw coded("auth-state-fork");
   const entry = ownEntry(state, session.credId, session.credential.record, now());
   if (!entry) throw coded("credential-revoked");
-  if (hops.length) {
-    const chain = await k.get(chainRecordKey(session.accountId));
-    await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops] });
-  }
-  return { authState: state, permissions: [...entry.permissions] };
+  // The receipt for the head (§26.7): P46's signed one when `.com` sends it, else the interim (receiptStore.js).
+  const receipt = receiptRecord(body.receipt ?? null, state, now()) ?? interimReceiptFor(body.head, state, now());
+  const chain = await k.get(chainRecordKey(session.accountId));
+  await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops], receipt: receipt ?? chain.receipt ?? null });
+  return { authState: state, permissions: [...entry.permissions], receipt: receipt ?? session.receipt ?? null };
 }
 
 // ── the PIN lock wraps the credential (never a UMK) ──────────────────────────

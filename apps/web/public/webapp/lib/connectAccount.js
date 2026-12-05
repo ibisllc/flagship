@@ -3,7 +3,7 @@
 // bare `sid=…&pk=…` code joins through the pairing relay. Same rules as iOS
 // ConnectInput and Android ConnectInput. Pure: no DOM, no network.
 
-import { parseJoinLink } from "./crossDevicePairing.js";
+import { parseJoinLink } from "./enrolJoin.js";
 
 import { tr } from "./i18n.js";
 export const CONNECT_TITLE = tr("Connect to an existing account");
@@ -34,5 +34,5 @@ export function readConnectField(text) {
 }
 
 function looksLikeLink(raw) {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.includes("/join") || /(^|[?&])(sid|pk)=/.test(raw);
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.includes("/join") || /(^|[#&])(v|c|s|k)=/.test(raw);
 }

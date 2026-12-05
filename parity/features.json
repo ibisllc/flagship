@@ -1627,21 +1627,8 @@
           ]
         },
         "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/webapp/lib/crossDevicePairing.js",
-              "ADD_DEVICE_ADMIN_ONLY"
-            ],
-            [
-              "apps/web/public/webapp/views/join.js",
-              "signWithDevice"
-            ],
-            [
-              "packages/protocol/test-vectors/device-pairing/vectors.json",
-              "adminOnlyLine"
-            ]
-          ]
+          "status": "na",
+          "reason": "Replaced on the webapp by QR pipe v3 + enrolment v3 (Q01 P14 part 2): a browser never holds admin (pq-suites §28.4), Add a device runs through the recovery window (views/add-device.js) and the join sends no device grant (lib/enrolJoin.js). iOS and Android keep v2 until P07/P08."
         }
       }
     },
@@ -3980,13 +3967,8 @@
           ]
         },
         "web": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/web/public/webapp/lib/crossDevicePairing.js",
-              "adminRootPubHex: adminRootPubHexForBundle"
-            ]
-          ]
+          "status": "na",
+          "reason": "Replaced on the webapp by QR pipe v3 + enrolment v3 (Q01 P14 part 2): a browser never holds admin (pq-suites §28.4), Add a device runs through the recovery window (views/add-device.js) and the join sends no device grant (lib/enrolJoin.js). iOS and Android keep v2 until P07/P08."
         }
       }
     },

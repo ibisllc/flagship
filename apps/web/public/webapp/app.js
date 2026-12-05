@@ -149,13 +149,14 @@ import { initQuantumSafetyView } from "./views/quantum-safety.js";
 import { initOrgsView } from "./views/orgs.js";
 import { initLocalAiView } from "./views/local-ai.js";
 import { initAddDeviceView } from "./views/add-device.js";
+import { initPermissionGate } from "./lib/permissionGate.js";
 import { initJoinView, enterJoin } from "./views/join.js";
 import { initProfilesView, enterProfiles, renderProfiles, setProfileSwitchHandler } from "./views/profiles.js";
 import { initMessagesView, enterMessages, enterYourPage } from "./views/messages.js";
 import { initThreadView } from "./views/thread.js";
 import { initCallsView } from "./views/calls.js";
 import { initVoiciSignInView } from "./views/voici-sign-in.js";
-import { joinLinkFromLocation } from "./lib/crossDevicePairing.js";
+import { joinLinkFromLocation } from "./lib/enrolJoin.js";
 import {
   migrateLegacy as migrateProfilesStore,
   cleanupLegacyKeys as cleanupProfilesLegacyKeys,
@@ -625,6 +626,7 @@ async function boot() {
   initOrgsView();
   initLocalAiView();
   initAddDeviceView();
+  initPermissionGate();
   initJoinView();
   initPlanView();
   initMarketplaceView();

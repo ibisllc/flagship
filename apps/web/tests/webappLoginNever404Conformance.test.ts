@@ -39,7 +39,6 @@ function libPath(name: string) {
 }
 const loadResolve = () => import(libPath("accountResolve.js"));
 const loadTakeover = () => import(libPath("loginTakeover.js"));
-const loadPairing = () => import(libPath("crossDevicePairing.js"));
 
 function jsonResponse(status: number, body: unknown = {}, headers: Record<string, string> = {}) {
   return new Response(typeof body === "string" ? body : JSON.stringify(body), {
@@ -384,38 +383,6 @@ describe("Phase 5 conformance — re-pair complete: every absent state is a tagg
  * ════════════════════════════════════════════════════════════════════ */
 
 
-/* ════════════════════════════════════════════════════════════════════
- * 8. quarantined (cross-device add) → countdown view-model.
- *    The matrix's last node: a vouched device joins QUARANTINED; the
- *    incoming side surfaces a countdown, never a hard error.
- * ════════════════════════════════════════════════════════════════════ */
-
-describe("Phase 5 conformance — quarantine countdown (added device)", () => {
-  it("quarantineTimeline renders a live countdown while under review", async () => {
-    const { quarantineTimeline } = await loadPairing();
-    const now = 1_000_000;
-    const t = quarantineTimeline({ quarantineUntil: now + 14 * 86_400_000 }, now);
-    expect(t.quarantined).toBe(true);
-    expect(t.remainingMs).toBe(14 * 86_400_000);
-    expect(t.label).toMatch(/under review/);
-    expect(t.label).toMatch(/can't manage other devices/);
-  });
-
-  it("an elapsed window flips to the cleared state (no error, no 404)", async () => {
-    const { quarantineTimeline } = await loadPairing();
-    const now = 1_000_000;
-    const t = quarantineTimeline({ quarantineUntil: now - 1 }, now);
-    expect(t.quarantined).toBe(false);
-    expect(t.remainingMs).toBe(0);
-    expect(t.label).toBe("This device's review window has elapsed.");
-  });
-
-  it("a missing quarantineUntil falls back cleanly (no throw)", async () => {
-    const { quarantineTimeline } = await loadPairing();
-    const t = quarantineTimeline({}, 1_000_000);
-    expect(t.quarantined).toBe(false);
-  });
-});
 
 /* ════════════════════════════════════════════════════════════════════
  * 9. NEVER-404 — the cross-device admit network calls only throw on a
@@ -424,28 +391,3 @@ describe("Phase 5 conformance — quarantine countdown (added device)", () => {
  *    never an unhandled crash. We pin the function-level surface here.
  * ════════════════════════════════════════════════════════════════════ */
 
-describe("Phase 5 conformance — cross-device admit faults surface cleanly", () => {
-  it("fetchAccountIrkPubHex throws a readable error on a non-2xx (rendered as a join STATE)", async () => {
-    const { fetchAccountIrkPubHex } = await loadPairing();
-    await expect(
-      fetchAccountIrkPubHex({
-        username: "harry",
-        fetch: vi.fn().mockResolvedValue(new Response("", { status: 404 })) as any,
-      }),
-    ).rejects.toThrow(/couldn't resolve account key \(404\)/);
-  });
-
-  it("postDeviceAdmit throws a readable error on a non-2xx (rendered as a join STATE)", async () => {
-    const { postDeviceAdmit } = await loadPairing();
-    await expect(
-      postDeviceAdmit({
-        username: "harry",
-        admit: { username: "harry", newDevicePubHex: "ab".repeat(32), issuedAt: 1 },
-        admitSigHex: "cc".repeat(64),
-        request: {},
-        signatureHex: "dd".repeat(64),
-        fetch: vi.fn().mockResolvedValue(jsonResponse(409, "device exists")) as any,
-      }),
-    ).rejects.toThrow(/device admit failed \(409\)/);
-  });
-});

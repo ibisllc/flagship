@@ -7,7 +7,7 @@ import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
 import { isAdminDevice } from "../lib/memberRoles.js";
-import { ADD_DEVICE_ADMIN_ONLY } from "../lib/crossDevicePairing.js";
+import { ADD_DEVICE_ADMIN_ONLY } from "./add-device.js";
 import { escapeHtml } from "../lib/util.js";
 import { toast } from "../lib/toast.js";
 import { formatWhen } from "../lib/dateFormat.js";
@@ -173,7 +173,8 @@ function renderDeviceCard(device) {
 function renderAddDeviceGate() {
   const btn = $("trusted-devices-add");
   if (!btn) return;
-  const admin = isAdminDevice(getSession());
+  // A credential session adds devices through its recovery window (views/add-device.js).
+  const admin = isAdminDevice(getSession()) || !!getSession().credential;
   btn.disabled = !admin;
   let note = $("trusted-devices-add-note");
   if (!admin && !note) {
@@ -514,7 +515,7 @@ export function initTrustedDevicesView() {
   // and seals the account keys to a freshly-scanned-in collaborator
   // device (which joins QUARANTINED for 14 days).
   $("trusted-devices-add")?.addEventListener("click", async () => {
-    if (!isAdminDevice(getSession())) return toast(ADD_DEVICE_ADMIN_ONLY, "err");
+    if (!isAdminDevice(getSession()) && !getSession().credential) return toast(ADD_DEVICE_ADMIN_ONLY, "err");
     try {
       const { enterAddDevice } = await import("./add-device.js");
       await enterAddDevice();

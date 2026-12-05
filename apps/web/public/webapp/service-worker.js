@@ -695,7 +695,9 @@
 //  v310: strict from genesis (0.5 PQ gate B-1): every server reads strict before any change; no "Turn on" is offered.
 //  v312: B-1: the browser answers start-up unlocks v2 and deposits v3 leases with the account key's derived ML-DSA half; binds the account key at create; the founding grant carries its hybrid companion.
 //  v314: cloud recovery keeps nothing passphrase-derived: the recovery passkey alone gates the download (record v3, no fetch token); the admin's optional code check on it (lib/recoveryTotp.js).
-const SHELL_VERSION = "v314";
+//  v315: Q01 P14 part 2: Join and Add a device over QR pipe v3 + enrolment v3 (device pairing v2 deleted), the session keeps
+//        the newest head receipt, F actions wait for a fresh one, a new browser asks use:apps + use:directory.
+const SHELL_VERSION = "v315";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -742,6 +744,7 @@ const OPTIONAL_SHELL = [
   "/lib/command.js",
   "/lib/authState.js",
   "/lib/credential.js",
+  "/lib/enrolJoin.js",
   "/lib/enrolmentV3.js",
   "/lib/headReceipt.js",
   "/lib/keyfile.js",
@@ -840,6 +843,7 @@ const OPTIONAL_SHELL = [
   "/lib/localAiOrders.js",
   "/lib/vibeTranscript.js",
   "/lib/appDb.js",
+  "/lib/permissionGate.js",
   "/lib/permissions.js",
   "/lib/restoredAccess.js",
   "/lib/restoreMerge.js",
@@ -889,7 +893,6 @@ const OPTIONAL_SHELL = [
   "/lib/companionClient.js",
   "/lib/companionRequestsClient.js",
   "/lib/companionWriteRelay.js",
-  "/lib/crossDevicePairing.js",
   "/lib/irkLineage.js",
   "/lib/dateFormat.js",
   "/lib/deepLink.js",
@@ -973,6 +976,9 @@ const OPTIONAL_SHELL = [
   "/lib/operationsBar.js",
   "/lib/pairingDeposit.js",
   "/lib/pairingRelay.js",
+  "/lib/qrPipeV3.js",
+  "/lib/qrRelayV3.js",
+  "/lib/receiptStore.js",
   "/lib/pendingRePairBanner.js",
   "/lib/recoveryVeto.js",
   "/lib/offlineSecrets.js",

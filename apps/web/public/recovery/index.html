@@ -51,6 +51,20 @@
         <p id="enrol-status" class="status" aria-live="polite"></p>
       </section>
 
+      <section id="view-add" class="card hidden">
+        <h2 id="add-title">Add a device</h2>
+        <div id="add-form" class="hidden">
+          <p>Code on the other screen:</p>
+          <p id="add-sas" class="sas"></p>
+          <p class="check"><input id="add-sas-match" type="checkbox" /> <label for="add-sas-match">The other screen shows the same code</label></p>
+          <p id="add-fingerprint" class="meta"></p>
+          <p>This browser can then:</p>
+          <ul id="add-perms" class="perms"></ul>
+          <button id="add-go" type="button">Add this browser</button>
+        </div>
+        <p id="add-status" class="status" aria-live="polite"></p>
+      </section>
+
       <section id="view-check" class="card hidden">
         <h2>Check my recovery</h2>
         <p>Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.</p>
@@ -70,6 +84,7 @@
         <input id="factors-account" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" />
         <label for="factors-old">Current passphrase</label>
         <input id="factors-old" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <p class="check"><input id="factors-forgot" type="checkbox" /> <label for="factors-forgot">I forgot my current passphrase (this browser's recovery key and your passkey are enough)</label></p>
         <label for="factors-new">New passphrase</label>
         <input id="factors-new" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
         <label for="factors-new-2">Confirm</label>

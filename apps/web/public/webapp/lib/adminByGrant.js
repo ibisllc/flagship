@@ -9,7 +9,6 @@
 // again on every order; this copy only decides what the browser offers.
 
 import { bytesToHex, deriveAccountDeviceSeedFromSeed, signWithAdminRoot } from "../keystore.js";
-import { deviceGrantCanonicalBytes } from "./crossDevicePairing.js";
 import { verifyEd25519Sync } from "./edKey.js";
 import { getActiveProfile } from "./profiles.js";
 import { ed25519 } from "../vendor/noble-post-quantum/pq-seal.js";
@@ -108,4 +107,26 @@ export async function adminGrantKey(session, profile = getActiveProfile(), deps 
   if (!(session?.umk instanceof Uint8Array) || !isAdminByGrant(profile)) return null;
   const seed = await (deps.deriveAccountDeviceSeed ?? deriveAccountDeviceSeedFromSeed)(session.umk, profile.accountId, profile.deviceId);
   return { pubHex: bytesToHex(ed25519.getPublicKey(seed)), sign: (bytes) => signWithAdminRoot(seed, bytes) };
+}
+
+// The legacy device-capability grant's canonical bytes (`flagship/device-capability-grant/v2`; mirrors
+// packages/protocol/src/deviceCapability.ts). Only the pre-credential admin checks still read it (P29-P33 delete them).
+export const TAG_DEVICE_GRANT = "flagship/device-capability-grant/v2";
+const DEVICE_SCOPE_ORDER = [
+  "browse", "install-service", "vibe-code", "add-device", "manage-services",
+  "revoke-others", "demo-provision", "admin", "view-directory",
+];
+
+export function deviceGrantCanonicalBytes(grant) {
+  const scopes = [...grant.scopes].sort((a, b) => DEVICE_SCOPE_ORDER.indexOf(a) - DEVICE_SCOPE_ORDER.indexOf(b));
+  return new TextEncoder().encode([
+    TAG_DEVICE_GRANT,
+    grant.grantId,
+    grant.username,
+    grant.deviceId,
+    String(grant.devicePubHex).toLowerCase(),
+    scopes.join(","),
+    grant.issuedAt,
+    grant.expiresAt,
+  ].join("|"));
 }

@@ -10,15 +10,15 @@ const WEBAPP = resolve(__dirname, "..", "public", "webapp");
 const read = (p: string) => readFileSync(resolve(WEBAPP, p), "utf8");
 const load = (p: string) => import(pathToFileURL(resolve(WEBAPP, p)).href);
 
-const PK = "A".repeat(43);
-const HTTPS_LINK = `https://flagshipserver.com/join?sid=abc123&pk=${PK}`;
-const LEGACY_LINK = `flagship://join?sid=abc123&pk=${PK}`;
-const BARE_CODE = `sid=abc123&pk=${PK}`;
+// QR pipe v3 (pq-suites.md §34.1): `#v=3&c=enrol&s=<16 bytes>&k=<32 bytes>`, base64url without padding.
+const FRAG = `v=3&c=enrol&s=${"A".repeat(22)}&k=${"A".repeat(43)}`;
+const HTTPS_LINK = `https://flagshipserver.com/join#${FRAG}`;
+const BARE_CODE = FRAG;
 
 describe("connect to an existing account", () => {
   it("every pairing form the join parser reads joins", async () => {
     const c = await load("lib/connectAccount.js");
-    for (const link of [HTTPS_LINK, LEGACY_LINK, BARE_CODE]) {
+    for (const link of [HTTPS_LINK, BARE_CODE]) {
       expect(c.classifyConnectInput(`  ${link}\n`)).toEqual({ kind: "pairing", link });
       expect(c.readConnectField(link)).toEqual({ action: "join", link });
     }
@@ -35,6 +35,8 @@ describe("connect to an existing account", () => {
     const c = await load("lib/connectAccount.js");
     expect(c.readConnectField("https://flagshipserver.com/share#s=1")).toEqual({ action: "error", error: c.CONNECT_BAD_LINK });
     expect(c.readConnectField("https://flagshipserver.com/join?sid=abc")).toEqual({ action: "error", error: c.CONNECT_BAD_LINK });
+    expect(c.readConnectField(`https://flagshipserver.com/join#v=2&c=enrol&s=${"A".repeat(22)}&k=${"A".repeat(43)}`)).toEqual({ action: "error", error: c.CONNECT_BAD_LINK });
+    expect(c.readConnectField(`https://flagshipserver.com/remote#v=3&c=enrol&s=${"A".repeat(22)}&k=${"A".repeat(43)}`)).toEqual({ action: "error", error: c.CONNECT_BAD_LINK });
     expect(c.CONNECT_BAD_LINK).toMatch(/^[A-Z].*\.$/);
   });
 

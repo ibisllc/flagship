@@ -965,6 +965,31 @@
       "check": "test-vectors",
       "key": "web:disk-unlock-wrap",
       "reason": "Q01 P17 lands the box side (keyd, .com, TS vectors). The client opens its own wrap in unlock v3, built in P21 (webapp); that change removes this entry."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/device-admit/v2",
+      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/device-pairing-bundle/v2",
+      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/qr/v2",
+      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:device-pairing",
+      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:device-pairing-relay",
+      "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
     }
   ]
 }

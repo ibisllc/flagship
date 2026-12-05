@@ -18132,5 +18132,129 @@
   "Replace my recovery": {
     "en": "Replace my recovery",
     "ctx": "recovery/index.html"
+  },
+  "Allow pop-ups for this site, then try again: devices are added in your recovery window.": {
+    "en": "Allow pop-ups for this site, then try again: devices are added in your recovery window.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "This browser doesn't keep your account's recovery key. Add the device from an admin phone: Settings, Add a device.": {
+    "en": "This browser doesn't keep your account's recovery key. Add the device from an admin phone: Settings, Add a device.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "The other device left or the code didn't match. Nothing was changed. Start again with a new code.": {
+    "en": "The other device left or the code didn't match. Nothing was changed. Start again with a new code.",
+    "ctx": "webapp/views/join.js"
+  },
+  "Couldn't add the device ({0}). Try again.": {
+    "en": "Couldn't add the device ({0}). Try again.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "Confirm in the recovery window. It shows the code to compare.": {
+    "en": "Confirm in the recovery window. It shows the code to compare.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "Scan this code with the other browser, or open the link there. Then compare the 6-digit code in the recovery window with the other screen.": {
+    "en": "Scan this code with the other browser, or open the link there. Then compare the 6-digit code in the recovery window with the other screen.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "Added. The other browser is now part of this account.": {
+    "en": "Added. The other browser is now part of this account.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "Device added": {
+    "en": "Device added",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "From this browser: your recovery window adds the device after you confirm with your recovery passkey. From a phone: open Settings, Add a device on an admin phone and scan its code with the new device.": {
+    "en": "From this browser: your recovery window adds the device after you confirm with your recovery passkey. From a phone: open Settings, Add a device on an admin phone and scan its code with the new device.",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "Add with my recovery window": {
+    "en": "Add with my recovery window",
+    "ctx": "webapp/views/add-device.js"
+  },
+  "The other device's code check failed. Nothing was changed. Start again with a new code.": {
+    "en": "The other device's code check failed. Nothing was changed. Start again with a new code.",
+    "ctx": "webapp/views/join.js"
+  },
+  "This code expired. Ask the other device for a new one.": {
+    "en": "This code expired. Ask the other device for a new one.",
+    "ctx": "webapp/views/join.js"
+  },
+  "What the other device sent doesn't check out. Nothing was saved here.": {
+    "en": "What the other device sent doesn't check out. Nothing was saved here.",
+    "ctx": "webapp/views/join.js"
+  },
+  "Couldn't join ({0}). Try again with a new code.": {
+    "en": "Couldn't join ({0}). Try again with a new code.",
+    "ctx": "webapp/views/join.js"
+  },
+  "Compare this code with the other screen, then confirm.": {
+    "en": "Compare this code with the other screen, then confirm.",
+    "ctx": "webapp/views/join.js"
+  },
+  "No pairing link. Open the code the other device shows.": {
+    "en": "No pairing link. Open the code the other device shows.",
+    "ctx": "webapp/views/join.js"
+  },
+  "Connecting to the other device…": {
+    "en": "Connecting to the other device…",
+    "ctx": "webapp/views/join.js"
+  },
+  "Waiting for approval on the other device…": {
+    "en": "Waiting for approval on the other device…",
+    "ctx": "webapp/views/join.js"
+  },
+  "This browser is now part of the account.": {
+    "en": "This browser is now part of the account.",
+    "ctx": "webapp/views/join.js"
+  },
+  "Joined": {
+    "en": "Joined",
+    "ctx": "webapp/views/join.js"
+  },
+  "This must match the 6-digit code on the other screen. If it doesn't, cancel: someone may be intercepting.": {
+    "en": "This must match the 6-digit code on the other screen. If it doesn't, cancel: someone may be intercepting.",
+    "ctx": "webapp/views/join.js"
+  },
+  "That isn't a pairing link. It looks like https://flagshipserver.com/join#v=3&c=enrol…": {
+    "en": "That isn't a pairing link. It looks like https://flagshipserver.com/join#v=3&c=enrol…",
+    "ctx": "webapp/views/join.js"
+  },
+  "Waiting for the latest account state. Check your connection; this retries on its own.": {
+    "en": "Waiting for the latest account state. Check your connection; this retries on its own.",
+    "ctx": "webapp/lib/browserSession.js"
+  },
+  "Sign in to your apps as you": {
+    "en": "Sign in to your apps as you",
+    "ctx": "recovery/recovery.js"
+  },
+  "See your devices' names": {
+    "en": "See your devices' names",
+    "ctx": "recovery/recovery.js"
+  },
+  "Check that the other screen shows the same code first.": {
+    "en": "Check that the other screen shows the same code first.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Scan the code in the webapp with the other device, or open its link there.": {
+    "en": "Scan the code in the webapp with the other device, or open its link there.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Done. The other browser is now part of @{0}.": {
+    "en": "Done. The other browser is now part of @{0}.",
+    "ctx": "recovery/recovery.js"
+  },
+  "I forgot my current passphrase (this browser's recovery key and your passkey are enough)": {
+    "en": "I forgot my current passphrase (this browser's recovery key and your passkey are enough)",
+    "ctx": "recovery/index.html"
+  },
+  "Code on the other screen:": {
+    "en": "Code on the other screen:",
+    "ctx": "recovery/index.html"
+  },
+  "The other screen shows the same code": {
+    "en": "The other screen shows the same code",
+    "ctx": "recovery/index.html"
   }
 }

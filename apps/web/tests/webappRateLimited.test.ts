@@ -130,9 +130,8 @@ describe("screens show the rate-limited sentence", () => {
   };
   const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-  it("sign-in's account lookup and the device admit reject with it", async () => {
+  it("sign-in's account lookup rejects with it", async () => {
     const { resolveAccount } = await load("lib", "accountResolve.js");
-    const { postDeviceAdmit } = await load("lib", "crossDevicePairing.js");
     const { failureText } = await load("lib", "rateLimited.js");
     const fetch = async () => limited({ limit: "ip", retryAfterSec: 7200 });
     const sentence = "Too many tries from your network. Try again in about 2 hours.";
@@ -140,9 +139,6 @@ describe("screens show the rate-limited sentence", () => {
     expect(lookup.message).toBe(sentence);
     expect(failureText(lookup, "Couldn't reach the directory: ")).toBe(sentence);
     expect(failureText(new Error("boom"), "Couldn't reach the directory: ")).toBe("Couldn't reach the directory: boom");
-    await expect(
-      postDeviceAdmit({ username: "jolly-ranger", admit: {}, admitSigHex: "", request: {}, signatureHex: "", fetch }),
-    ).rejects.toThrow(sentence);
   });
 
   it("recovery's re-pair rejects with it instead of a network or server error", async () => {

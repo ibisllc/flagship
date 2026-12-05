@@ -26,7 +26,7 @@ import {
   deriveDeviceDirectoryKey,
   encryptProfile,
 } from "./accountMetadata.js";
-import { deviceGrantCanonicalBytes } from "./crossDevicePairing.js";
+import { deviceGrantCanonicalBytes } from "./adminByGrant.js";
 import { isAdminRootKey, withAdminRoot } from "./keyCustody.js";
 import { tr } from "./i18n.js";
 

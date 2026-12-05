@@ -6,6 +6,8 @@
 //            credential, the founder's record v4 and UMK seal behind a new recovery passkey, and the enrolment of the
 //            webapp's browser credential;
 //   #enrol   enrol another browser credential with the key-surface credential this browser keeps for an account.
+//   #add     "Add a device": enrol a browser elsewhere over QR pipe v3; this page is the QR's displayer and holds every
+//            key of the channel, the webapp only shows the QR and carries the sealed frames to the relay.
 //
 // Opened directly by the owner (no webapp involved):
 //
@@ -19,7 +21,7 @@
 import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";
 import { tr } from "./recoveryI18n.js";
 import { PASSPHRASE_MIN, SurfaceRefusal, ceilingRefusal } from "./rsSurface.js";
-import { runCheckRecovery, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
+import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
 
 // The page serves only at its recovery host (prod recovery.flagshipserver.com, the gym recovery.gym.flagshipserver.com),
 // so its own host names the apex, the RP ID and the one webapp it talks to. RECOVERY_HOST_PREFIX is the one constant to
@@ -41,6 +43,8 @@ const PERMISSION_LINES = {
   "order:members": tr("Invite people to apps as members"),
   "order:debug": tr("Turn on debug access to a server"),
   "unlock:*": tr("Start your servers after a restart"),
+  "use:apps": tr("Sign in to your apps as you"),
+  "use:directory": tr("See your devices' names"),
   wallet: tr("Spend from your voucher wallet"),
 };
 
@@ -59,6 +63,8 @@ const REFUSALS = {
   "recovery-retired": tr("Cloud recovery is off for you. Set it up again from this page or an admin device."),
   "decrypt-failed": tr("That passphrase doesn't open your recovery. Check it and try again."),
   expired: tr("This window waited too long. Close it and start again from the webapp."),
+  "session-closed": tr("The other device left or the code didn't match. Nothing was changed. Start again with a new code."),
+  "qr-commit-mismatch": tr("The other device's code check failed. Nothing was changed. Start again with a new code."),
 };
 
 const $ = (id) => document.getElementById(id);
@@ -155,6 +161,77 @@ async function confirmSignup(req) {
       setStatus("signup-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
       return { permissions: keptPermissions("signup"), passphrase: pp1 };
     }
+  }
+}
+
+/** "Add a device": the code from the other screen, then the request; both confirmed together. */
+async function confirmAdd(req) {
+  $("add-title").textContent = tr("Add a browser to @{0}", req.username);
+  $("add-sas").textContent = [req.sas.slice(0, 3), req.sas.slice(3)].join(" ");
+  renderRequest("add", req);
+  show("add-form");
+  for (;;) {
+    await clicked("add-go");
+    if (!$("add-sas-match").checked) {
+      setStatus("add-status", tr("Check that the other screen shows the same code first."), "err");
+      continue;
+    }
+    $("add-go").disabled = true;
+    setStatus("add-status", tr("Confirm with your passkey…"), null);
+    return { permissions: keptPermissions("add") };
+  }
+}
+
+/** The webapp's side of the QR pipe: frames in order from the opener (each held to the ceiling), out through it. */
+function webappPipe() {
+  const frames = [];
+  const waiters = [];
+  let joined = false;
+  let joinWaiter = null;
+  let ended = null;
+  const fail = (code) => {
+    ended = ended ?? code;
+    for (const w of waiters.splice(0)) w.reject(new SurfaceRefusal(ended));
+    joinWaiter?.reject(new SurfaceRefusal(ended));
+  };
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== PARENT_ORIGIN || ev.source !== window.opener || ev.data?.type !== "flagship-recovery-pipe") return;
+    const above = ceilingRefusal(ev.data);
+    if (above) return fail(above);
+    if (ev.data.event === "peer-joined") {
+      joined = true;
+      joinWaiter?.resolve();
+    } else if (ev.data.event === "closed") fail(ev.data.code === "expired" ? "expired" : "session-closed");
+    else if (typeof ev.data.frame === "string") {
+      const w = waiters.shift();
+      if (w) w.resolve(ev.data.frame);
+      else frames.push(ev.data.frame);
+    }
+  });
+  return {
+    async showQr(url) {
+      post({ type: "flagship-recovery-qr", url });
+      setStatus("add-status", tr("Scan the code in the webapp with the other device, or open its link there."), null);
+    },
+    peerJoined: () => (joined ? Promise.resolve() : ended ? Promise.reject(new SurfaceRefusal(ended)) : new Promise((resolve, reject) => (joinWaiter = { resolve, reject }))),
+    send: (frame) => post({ type: "flagship-recovery-pipe", frame }),
+    next: () => (frames.length ? Promise.resolve(frames.shift()) : ended ? Promise.reject(new SurfaceRefusal(ended)) : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
+  };
+}
+
+async function add() {
+  hide("view-idle");
+  show("view-add");
+  setStatus("add-status", tr("Waiting for the webapp…"), null);
+  try {
+    const start = await nextMessage("flagship-recovery-add");
+    if (!(await savedKeySurface(store, String(start.account ?? "")))) throw new SurfaceRefusal("no-key-surface");
+    const out = await runAddDevice({ account: String(start.account), pipe: webappPipe(), confirm: confirmAdd, deps, tx, apexHost: APEX_HOST });
+    post({ type: "flagship-recovery-status", op: "add", ok: true, credId: out.credId });
+    setStatus("add-status", tr("Done. The other browser is now part of @{0}.", out.username), "ok");
+  } catch (e) {
+    setStatus("add-status", refusalText(e), "err");
+    post({ type: "flagship-recovery-status", op: "add", ok: false, code: String(e?.code ?? "failed") });
   }
 }
 
@@ -340,13 +417,16 @@ async function check() {
 async function factors() {
   hide("view-idle");
   show("view-factors");
+  $("factors-forgot").addEventListener("change", () => $("factors-old").toggleAttribute("disabled", $("factors-forgot").checked));
   for (;;) {
     await clicked("factors-go");
     const account = $("factors-account").value.trim().toLowerCase();
-    const oldPassphrase = $("factors-old").value;
+    // "I forgot my current passphrase": this key surface keeps the UMK ‖ SRK behind the recovery passkey (§32.5).
+    const forgot = $("factors-forgot").checked;
+    const oldPassphrase = forgot ? null : $("factors-old").value;
     const pp1 = $("factors-new").value;
     const pp2 = $("factors-new-2").value;
-    if (oldPassphrase.length < PASSPHRASE_MIN || pp1.length < PASSPHRASE_MIN) {
+    if ((!forgot && oldPassphrase.length < PASSPHRASE_MIN) || pp1.length < PASSPHRASE_MIN) {
       setStatus("factors-status", tr("Use at least 8 characters."), "err");
       continue;
     }
@@ -374,7 +454,8 @@ function start() {
   else if (mode === "enrol") void enrol();
   else if (mode === "check") void check();
   else if (mode === "factors") void factors();
-  if (mode === "signup" || mode === "enrol") {
+  else if (mode === "add") void add();
+  if (mode === "signup" || mode === "enrol" || mode === "add") {
     post({ type: "flagship-recovery-ready", mode, surfaceNonce: Array.from(surfaceNonce, (b) => b.toString(16).padStart(2, "0")).join("") });
   }
 }

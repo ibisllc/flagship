@@ -64,7 +64,7 @@ import { openVoiciMissedCall, sealVoiciRingHint, signVoiciCallAllow, signVoiciRi
 import { deriveVoiciCallSettingsKey, openVoiciCallSettings, sealVoiciCallSettings } from "./voiciCallSettings.js";
 import { accountReadFetch } from "./accountRead.js";
 import { canonicalDirectoryRequest } from "./accountMetadata.js";
-import { deviceGrantCanonicalBytes } from "./crossDevicePairing.js";
+import { deviceGrantCanonicalBytes } from "./adminByGrant.js";
 import { getSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { canSignAdminOrders } from "./addServerGate.js";

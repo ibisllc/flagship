@@ -30,6 +30,8 @@ const EMPTY = {
   credential: null,
   authState: null,
   permissions: [],
+  // The newest verified head receipt record (lib/receiptStore.js), or null.
+  receipt: null,
   // Demo profiles only (operator-held; P42 moves them to credentials).
   umk: null,
   irk: null,
@@ -68,6 +70,7 @@ export function setCredentialSession(s) {
     credential: s.credential,
     authState: s.authState,
     permissions: [...s.permissions],
+    receipt: s.receipt ?? null,
   });
 }
 

@@ -14,14 +14,14 @@
 
 import { generateBrowserCredential, openBrowserCredential, wipeSecrets } from "./credential.js";
 import { acceptEnrolResult, enrolProve } from "./enrolmentV3.js";
-import { stateHash } from "./authState.js";
+import { interimEnrolReceipt } from "./receiptStore.js";
 import { recoveryOrigin } from "./apex.js";
 import { currentLanguage } from "./i18n.js";
 
-/** What a new browser credential asks for: day-to-day orders, unlocks and the voucher wallet (orchestrator decision,
- *  2026-12-05: the first browser gets `wallet` by default; the user can untick any permission on the surface), never
- *  admin (§28.4). */
-export const BROWSER_REQUESTED = ["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"];
+/** What a new browser credential asks for: day-to-day orders, unlocks, the voucher wallet, signing in to apps as the
+ *  owner and the device directory (§34.5 R2 defaults `use:apps`, `use:directory`, `wallet`; the approver can untick
+ *  any of them), never admin (§28.4). */
+export const BROWSER_REQUESTED = ["order:apps", "order:lifecycle", "order:members", "unlock:*", "use:apps", "use:directory", "wallet"];
 const DEFAULT_TIMEOUT_MS = 15 * 60_000;
 
 export class RecoverySurfaceError extends Error {
@@ -77,13 +77,14 @@ export async function enrolThroughSurface({ mode, username, account, label, requ
         } else if (m?.type === "flagship-recovery-msg" && m.msg?.t === "enrol-result") {
           const secrets = await openBrowserCredential(cred.stored);
           try {
+            let receipt = null;
             const accepted = acceptEnrolResult({
               message: m.msg, now: now(), credId: cred.credId, recordHash: cred.recordHash, requested: req, channel: "none",
-              kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: surfaceHeadReceipt(m.msg, now()),
+              kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: interimEnrolReceipt(m.msg, now(), (r) => (receipt = r)),
             });
             finish(null, {
               stored: cred.stored, credId: cred.credId, accountId: accepted.state.body.accountId, state: accepted.state, permissions: accepted.permissions,
-              secrets: accepted.secrets, enrolSecrets: accepted.stored, result: m.msg,
+              secrets: accepted.secrets, enrolSecrets: accepted.stored, result: m.msg, receipt,
             });
           } finally {
             wipeSecrets(secrets);
@@ -94,18 +95,6 @@ export async function enrolThroughSurface({ mode, username, account, label, requ
       }
     });
   });
-}
-
-/**
- * INTERIM until P46 / P14 part 2: `.com` signs no head receipt yet. The recovery surface (its own origin) has just
- * published the result's head, so its newest hop is taken as the fresh head. Replace with the P46 receipt verifier.
- */
-function surfaceHeadReceipt(msg, at) {
-  return () => {
-    const last = Array.isArray(msg?.hops) ? msg.hops[msg.hops.length - 1] : null;
-    if (!last?.body) return "receipt-bad";
-    return { accountId: last.body.accountId, version: last.body.version, stateHash: stateHash(last.body), pending: "none", issuedAt: at, firstVerifiedAt: at, elapsedSinceVerifyMs: 0, verifiedThisBoot: true };
-  };
 }
 
 /** Opens the surface as a top-level popup and wires `enrolThroughSurface`'s window to it (browser only). */
@@ -140,4 +129,72 @@ export async function signUpWithRecoverySurface({ username, label }) {
 /** Another browser of an account this browser's recovery surface administers. */
 export async function enrolWithRecoverySurface({ account, label }) {
   return enrolThroughSurface({ mode: "enrol", account, label, win: openRecoverySurface("enrol") });
+}
+
+/**
+ * "Add a device" through this browser's recovery surface (§34 with the surface as the QR's displayer, rsFlows.js
+ * runAddDevice). The surface makes the QR's key and seals every frame; this page only shows the QR it is handed (it
+ * must be a v3 `enrol` link on the control apex) and carries the frames between the surface window and the relay.
+ * `onQr(url)` shows the code; resolves `{ credId }` when the other browser was added.
+ */
+export async function addDeviceThroughSurface({ account, win, onQr, relay, parseQr, apexHost, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    let pipe = null;
+    let unsubscribe = () => {};
+    const timer = setTimeout(() => finish(new RecoverySurfaceError("timeout")), timeoutMs);
+    const finish = (err, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unsubscribe();
+      if (err) pipe?.abort?.();
+      else pipe?.close?.();
+      try {
+        win.close();
+      } catch {
+        /* already closed */
+      }
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const pump = async () => {
+      for (;;) {
+        let frame;
+        try {
+          frame = await pipe.next();
+        } catch (e) {
+          win.post({ type: "flagship-recovery-pipe", event: "closed", code: e?.code ?? "session-closed" });
+          return;
+        }
+        win.post({ type: "flagship-recovery-pipe", frame });
+      }
+    };
+    unsubscribe = win.onMessage(async (m) => {
+      try {
+        if (m?.type === "flagship-recovery-ready") {
+          win.post({ type: "flagship-recovery-add", account });
+        } else if (m?.type === "flagship-recovery-qr" && !pipe) {
+          const qr = parseQr(String(m.url ?? ""));
+          if (!qr || new URL(m.url).host !== apexHost) throw new RecoverySurfaceError("bad-encoding");
+          pipe = await relay(qr.sid, "displayer");
+          onQr(m.url);
+          pipe.peerJoined().then(
+            () => {
+              win.post({ type: "flagship-recovery-pipe", event: "peer-joined" });
+              void pump();
+            },
+            (e) => win.post({ type: "flagship-recovery-pipe", event: "closed", code: e?.code ?? "session-closed" }),
+          );
+        } else if (m?.type === "flagship-recovery-pipe" && pipe && m.frame !== undefined) {
+          pipe.send(m.frame);
+        } else if (m?.type === "flagship-recovery-status") {
+          if (m.ok === true && m.op === "add") finish(null, { credId: m.credId });
+          else if (m.ok === false) finish(new RecoverySurfaceError(typeof m.code === "string" ? m.code : "refused"));
+        }
+      } catch (e) {
+        finish(e instanceof RecoverySurfaceError ? e : new RecoverySurfaceError(e?.code ?? "bad-encoding"));
+      }
+    });
+  });
 }

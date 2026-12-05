@@ -13,9 +13,11 @@ import { InMemoryCommandReplayStore } from "@flagship/protocol";
 import { InMemoryAuthStateStorage, InMemoryRecoveryRecordV4Storage, InMemoryStorage } from "@flagship/storage";
 import { setMldsaWasmBytesForTests as webMldsa } from "../public/webapp/lib/mldsaWasm.js";
 import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/lib/mldsaWasm.js";
-import { enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
+import { addDeviceThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
+import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
+import { actionState } from "../public/webapp/lib/browserSession.js";
 import { generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
-import { runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
+import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
 import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
 import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState } from "../../../packages/control-plane/src/authStateService.js";
@@ -145,7 +147,7 @@ function channel(surface: (start: Record<string, unknown>, proofFrom: (c: unknow
         sendToApp({ type: "flagship-recovery-msg", msg: challenge });
       })).then(
         (out) => sendToApp({ type: "flagship-recovery-msg", msg: out.result }),
-        (e) => sendToApp({ type: "flagship-recovery-status", op: "x", ok: false, code: e.code ?? "failed" }),
+        (e) => (sendToApp({ type: "flagship-recovery-status", op: "x", ok: false, code: e.code ?? "failed" })),
       );
     },
     onMessage(h: (m: unknown) => void) {
@@ -185,12 +187,11 @@ describe("signup on the recovery surface", () => {
   it("makes the account, enrols the webapp's credential and escrows the UMK, handing the app only public data", async () => {
     const w = com();
     const { out, toApp, seen, auth, store, tx } = await signUp(w);
-    expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
+    expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "use:apps", "use:directory", "wallet"]);
     expect(out.state.body.version).toBe(2);
-    // §34.5 (finding 5): a browser receives a sub-root only for its use:* permission; these defaults hold none (P14
-    // part 2 adds use:apps and use:directory). The first browser asks for the wallet by default (orchestrator decision
-    // 2026-12-05): its key arrives sealed.
-    expect(Object.keys(out.secrets)).toEqual(["wallet"]);
+    // §34.5 (finding 5): a browser receives a sub-root only for its use:* permission. The defaults (P14 part 2) are
+    // use:apps, use:directory and the wallet: the visitor root, the directory key and the wallet key arrive sealed.
+    expect(Object.keys(out.secrets).sort()).toEqual(["directory-key", "visitor-root", "wallet"]);
     expect(out.secrets.wallet).toBeInstanceOf(Uint8Array);
     expect(out.enrolSecrets).toMatchObject({ v: 1, accountId: out.accountId, credId: out.credId, channel: "none" });
     expect(seen[0]).toMatchObject({ label: "Laptop", username: "quiet-harbour", fingerprint: expect.stringMatching(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/) });
@@ -208,7 +209,7 @@ describe("signup on the recovery surface", () => {
     expect(plain.head).toEqual({ version: 0, stateHash: "0".repeat(64) });
     const { umk, srk } = openEscrowUmk(Buffer.from(plain.escrowKemSeed, "hex"), out.accountId, person, 1, rec.umkSeal);
     // Step 6: the passkey ceremony signed this transaction with the final permissions.
-    const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: out.result.hops.at(-1).records[0] ? (await import("../public/webapp/lib/credential.js")).recordHash(out.result.hops.at(-1).records[0]) : "", requested: ["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"], label: "Laptop", appOrigin: APP });
+    const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: out.result.hops.at(-1).records[0] ? (await import("../public/webapp/lib/credential.js")).recordHash(out.result.hops.at(-1).records[0]) : "", requested: ["order:apps", "order:lifecycle", "order:members", "unlock:*", "use:apps", "use:directory", "wallet"], label: "Laptop", appOrigin: APP });
     expect(hex(auth.calls.challenges[0] as Uint8Array)).toBe(hex(confirmChallenge(txId, out.permissions)));
 
     // The compromised origin's view: nothing secret, no UMK field, no seed.
@@ -289,6 +290,23 @@ describe("check and set my recovery on the surface (§32.1 R2)", () => {
     await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: "another sentence entirely", deps })).resolves.toMatchObject({ ok: true, version: 3 });
     await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: PASS, deps })).rejects.toMatchObject({ code: "decrypt-failed" });
   });
+
+  it("a forgotten passphrase: the key surface's own UMK ‖ SRK and the passkey set new factors (§32.5)", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const deps = { api: w.api, webauthn: first.auth.webauthn, store: first.store, now: () => Date.now() };
+    // At rest the UMK ‖ SRK sits beside the credential under the passkey's wrap, never in the clear.
+    const saved = first.store.m.get(`key-surface:${first.out.accountId}`) as Record<string, unknown>;
+    expect(saved.v).toBe(3);
+    expect(Object.keys(saved).filter((k) => /umk|srk|subRoots|walletKey/i.test(k))).toEqual([]);
+    expect((saved.secretsCt as Uint8Array).length).toBe(64 + 16);
+    const out = await runSetRecovery({ account: "quiet-harbour", oldPassphrase: null, newPassphrase: "a brand new sentence here", deps });
+    expect(out.version).toBe(3);
+    await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: "a brand new sentence here", deps })).resolves.toMatchObject({ ok: true, version: 3 });
+    // Another authenticator (no passkey of this surface) opens nothing.
+    const stranger = { ...deps, webauthn: authenticator().webauthn };
+    await expect(runSetRecovery({ account: "quiet-harbour", oldPassphrase: null, newPassphrase: "a brand new sentence here", deps: stranger })).rejects.toMatchObject({ code: "decrypt-failed" });
+  });
 });
 
 describe("enrolling another browser with the key surface", () => {
@@ -368,7 +386,7 @@ describe("the webapp's own credential is its session (Q01 P14)", () => {
     expect([...kv.m.keys()].sort()).toEqual([`authChain:${out.accountId}`, `credential:${out.accountId}`]);
     expect(JSON.stringify([...kv.m.values()].map((v) => ({ ...(v as object), wrapKey: undefined })))).not.toMatch(/"umk"/);
     const s = await openCredentialSession({ accountId: out.accountId, username: "quiet-harbour", kv });
-    expect(s.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
+    expect(s.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "use:apps", "use:directory", "wallet"]);
     const token = await sessionReadToken(s, { fetchImpl: comFetch(w) as typeof fetch, apex: "https://flagshipserver.com" });
     expect(token).toMatch(/^art1\./);
   });
@@ -448,5 +466,161 @@ describe("the webapp's op table", () => {
   it("names every op of the protocol table with its target, permission and window", () => {
     expect(Object.keys(COMMAND_OP_RULES).sort()).toEqual(Object.keys(OPS).sort());
     for (const [op, spec] of Object.entries(OPS)) expect(COMMAND_OP_RULES[op as keyof typeof COMMAND_OP_RULES]).toEqual([spec.target, spec.permission, spec.window, spec.fresh]);
+  });
+});
+
+/** An in-memory /qr-pipe v3: frames between the displayer and the scanner of one sid, as apps/com/src/buildRelay.ts v3. */
+function relayHub() {
+  type Side = { frames: string[]; waiters: { resolve: (t: string) => void; reject: (e: Error) => void }[]; joined: boolean; joinW: (() => void)[]; ended: string | null };
+  const sessions = new Map<string, Partial<Record<"displayer" | "scanner", Side>>>();
+  const seen: string[] = [];
+  const relay = async (sid: Uint8Array, role: "displayer" | "scanner") => {
+    const k = hex(sid);
+    const s = sessions.get(k) ?? {};
+    sessions.set(k, s);
+    const me: Side = { frames: [], waiters: [], joined: false, joinW: [], ended: null };
+    s[role] = me;
+    const other = () => s[role === "displayer" ? "scanner" : "displayer"];
+    if (role === "scanner") {
+      if (!s.displayer) throw Object.assign(new Error("peer-missing"), { code: "session-closed" });
+      s.displayer.joined = true;
+      s.displayer.joinW.splice(0).forEach((f) => f());
+    }
+    const end = () => {
+      for (const x of [s.displayer, s.scanner]) {
+        if (!x || x.ended) continue;
+        x.ended = "session-closed";
+        x.waiters.splice(0).forEach((w) => w.reject(Object.assign(new Error("session-closed"), { code: "session-closed" })));
+      }
+    };
+    const send = (f: unknown) => {
+      if (me.ended) throw Object.assign(new Error(me.ended), { code: me.ended });
+      const t = typeof f === "string" ? f : JSON.stringify(f);
+      seen.push(t);
+      const o = other();
+      if (o) {
+        const w = o.waiters.shift();
+        if (w) w.resolve(t);
+        else o.frames.push(t);
+      }
+      if (JSON.parse(t).t === "abort") end();
+    };
+    return {
+      send,
+      next: () => (me.frames.length ? Promise.resolve(me.frames.shift()!) : me.ended ? Promise.reject(Object.assign(new Error(me.ended), { code: me.ended })) : new Promise<string>((resolve, reject) => me.waiters.push({ resolve, reject }))),
+      peerJoined: () => (me.joined ? Promise.resolve() : new Promise<void>((r) => me.joinW.push(r))),
+      abort: () => {
+        if (!me.ended) send({ t: "abort" });
+        end();
+      },
+      close: () => end(),
+    };
+  };
+  return { relay, seen };
+}
+
+/** The webapp's Add a device bridge against the surface's runAddDevice, over a stand-in popup window. */
+function addWindow(w: ReturnType<typeof com>, prev: Awaited<ReturnType<typeof signUp>>, confirm: (req: { sas: string; requested: string[] }) => Promise<unknown>) {
+  let appHandler: (m: unknown) => void = () => {};
+  const toApp = (m: unknown) => queueMicrotask(() => appHandler(m));
+  const frames: string[] = [];
+  const waiters: ((t: string) => void)[] = [];
+  let joined: (() => void) | null = null;
+  let isJoined = false;
+  const pipe = {
+    showQr: async (url: string) => toApp({ type: "flagship-recovery-qr", url }),
+    peerJoined: () => (isJoined ? Promise.resolve() : new Promise<void>((r) => (joined = r))),
+    send: (frame: unknown) => toApp({ type: "flagship-recovery-pipe", frame }),
+    next: () => (frames.length ? Promise.resolve(frames.shift()!) : new Promise<string>((r) => waiters.push(r))),
+  };
+  const win = {
+    post(msg: Record<string, unknown>) {
+      if (msg.type === "flagship-recovery-add") {
+        void runAddDevice({ account: String(msg.account), pipe, confirm, deps: { api: w.api, webauthn: prev.auth.webauthn, store: prev.store, now: () => Date.now() }, tx: newTx(), apexHost: "flagshipserver.com" }).then(
+          (out) => toApp({ type: "flagship-recovery-status", op: "add", ok: true, credId: out.credId }),
+          (e) => toApp({ type: "flagship-recovery-status", op: "add", ok: false, code: e.code ?? "failed" }),
+        );
+      } else if (msg.type === "flagship-recovery-pipe") {
+        if (msg.event === "peer-joined") {
+          isJoined = true;
+          joined?.();
+        } else if (typeof msg.frame === "string") {
+          const r = waiters.shift();
+          if (r) r(msg.frame);
+          else frames.push(msg.frame);
+        }
+      }
+    },
+    onMessage(h: (m: unknown) => void) {
+      appHandler = h;
+      queueMicrotask(() => h({ type: "flagship-recovery-ready", mode: "add" }));
+      return () => {};
+    },
+    close() {},
+  };
+  return win;
+}
+
+describe("Add a device and Join over QR pipe v3 (§34; Q01 P14 part 2)", () => {
+  it("the surface shows the QR's code, the other browser joins with what §34.5 allows and signs an order", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const hub = relayHub();
+    let shownUrl: (u: string) => void = () => {};
+    const url = new Promise<string>((r) => (shownUrl = r));
+    let surfaceSas = "";
+    const win = addWindow(w, first, async (req) => {
+      surfaceSas = req.sas;
+      return { permissions: req.requested.filter((p) => p !== "order:lifecycle") };
+    });
+    const adding = addDeviceThroughSurface({ account: first.out.accountId, win, onQr: shownUrl, relay: hub.relay, parseQr: parseJoinLink, apexHost: "flagshipserver.com" });
+    const link = await url;
+    expect(link).toMatch(/^https:\/\/flagshipserver\.com\/join#v=3&c=enrol&s=/);
+    let joinerSas = "";
+    const joined = await joinWithQr({ link, label: "Desktop", relay: hub.relay, onSas: async (sas: string) => ((joinerSas = sas), true) });
+    await expect(adding).resolves.toMatchObject({ credId: joined.credId });
+    expect(joinerSas).toMatch(/^\d{6}$/);
+    expect(joinerSas).toBe(surfaceSas);
+    expect(joined.state.body.version).toBe(3);
+    expect(joined.permissions).not.toContain("order:lifecycle");
+    expect(Object.keys(joined.secrets).sort()).toEqual(["directory-key", "visitor-root", "wallet"]);
+    // The relay carried only key-agreement frames and boxes: no secret, no record in the clear after the encap.
+    expect(hub.seen.slice(2).every((t) => JSON.parse(t).t === "box")).toBe(true);
+    const kv = kvStandIn();
+    await saveEnrolment(joined as never, kv);
+    const s = await openCredentialSession({ accountId: joined.accountId, kv });
+    expect(s.receipt).toMatchObject({ version: 3, interim: true });
+    expect(actionState(s, "app.install", "a".repeat(64))).toBe("ok");
+    expect(actionState(s, "server.update", "a".repeat(64))).toBe("needs-approval");
+    const cmd = await signSessionCommand(s, { op: "app.install", serverId: "a".repeat(64), payload: { manifestDigest: "b".repeat(64) } });
+    expect(cmd.sig.cred).toBe(joined.credId);
+  });
+
+  it("a No on either screen ends the session for both, with nothing added", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const hub = relayHub();
+    let shownUrl: (u: string) => void = () => {};
+    const url = new Promise<string>((r) => (shownUrl = r));
+    const win = addWindow(w, first, async (req) => ({ permissions: req.requested }));
+    const adding = addDeviceThroughSurface({ account: first.out.accountId, win, onQr: shownUrl, relay: hub.relay, parseQr: parseJoinLink, apexHost: "flagshipserver.com" });
+    await expect(joinWithQr({ link: await url, label: "Desktop", relay: hub.relay, onSas: async () => false })).rejects.toMatchObject({ code: "session-closed" });
+    await expect(adding).rejects.toMatchObject({ code: "session-closed" });
+    expect((await w.store.head(first.out.accountId))?.version).toBe(2);
+  });
+
+  it("an F order waits for a fresh receipt: a stale one is refreshed first, and refused in words when it cannot be", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    const s = await openCredentialSession({ accountId: out.accountId, kv });
+    s.receipt = { ...s.receipt, firstVerifiedAt: Date.now() - 25 * 3_600_000, issuedAt: Date.now() - 25 * 3_600_000 };
+    expect(actionState(s, "app.install", "a".repeat(64))).toBe("needs-fresh");
+    const offline = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+    await expect(signSessionCommand(s, { op: "app.install", serverId: "a".repeat(64), payload: {}, fetchImpl: offline, kv })).rejects.toMatchObject({ code: "auth-state-stale" });
+    const cmd = await signSessionCommand(s, { op: "app.install", serverId: "a".repeat(64), payload: {}, fetchImpl: comFetch(w) as typeof fetch, apex: "https://flagshipserver.com", kv });
+    expect(cmd.op).toBe("app.install");
+    expect(actionState(s, "app.install", "a".repeat(64))).toBe("ok");
   });
 });

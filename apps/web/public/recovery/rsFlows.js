@@ -9,6 +9,10 @@
 //           browser).
 //   enrol   an existing account's key-surface credential (opened with the recovery passkey) enrols another browser
 //           credential the same way, on the chain it verified from its own pin.
+//   add     "Add a device": the same enrolment for a browser elsewhere, over QR pipe v3 (§34): this surface is the
+//           displayer D, makes the QR's key and decapsulates, shows the 6-digit code and the request, and seals every
+//           frame itself; the app origin only carries the frames to the relay and shows the QR (a substituted QR or
+//           relay gives a code that does not match the other screen).
 //   check   "Check my recovery": the person's passkey + passphrase open their record and UMK seal from `.com`; the
 //           surface verifies the chain, anchors the record and derives-and-compares every key with the head.
 //   factors "Set my recovery": the person replaces their own factors at once (§32.1 R2): the current factors open the
@@ -28,6 +32,7 @@
 
 import { credentialFingerprint, enrolChallenge, enrolResult, enrolSecretsAllowed, parseEnrolRequest, verifyEnrolProof } from "./lib/enrolmentV3.js";
 import { hex, hexToBytes } from "./lib/voiciCore.js";
+import { QrDisplayer, QrPipeError, QrSecureChannel } from "./lib/qrPipeV3.js";
 import {
   ANCHOR_EMPTY,
   SurfaceRefusal,
@@ -38,6 +43,7 @@ import {
   ceilingRefusal,
   chainFrom,
   chainStates,
+  closeKeySurface,
   compareRecoveryWithState,
   confirmChallenge,
   escrowAnchor,
@@ -59,10 +65,9 @@ import {
   recoveryTxId,
   sealEscrowUmk,
   sealRecordV4,
-  subRootsOf,
   unpinHead,
+  umkPublicKeys,
   unwrapKeySurfaceSeeds,
-  walletKeyOf,
   wipeSecrets,
   wrapKeySurface,
 } from "./rsSurface.js";
@@ -90,8 +95,10 @@ function checkRequest(msg) {
 }
 
 /** The transaction (§32.5 R2): the surface's nonce from `ready`, the app's exact origin and the 10-minute window. */
-function transaction(tx, parsed, deps) {
+function transaction(tx, parsed, deps, channel = null) {
   if (!tx?.surfaceNonce || !tx.appOrigin || !Number.isSafeInteger(tx.readyAt)) throw new SurfaceRefusal("bad-encoding");
+  // Over QR pipe v3 the transaction also names the channel's transcript, so the passkey confirms this session only.
+  if (channel) tx = { ...tx, appOrigin: `${tx.appOrigin}|qr:${channel}` };
   const inWindow = () => {
     if (deps.now() - tx.readyAt > TX_WINDOW_MS) throw new SurfaceRefusal("expired");
   };
@@ -101,11 +108,11 @@ function transaction(tx, parsed, deps) {
 }
 
 /** The browser's proof on a single-use challenge (§27.4, steps 4-5); resolves the verified challenge secret. */
-async function proofOf(parsed, accountId, proofFrom) {
+async function proofOf(parsed, accountId, proofFrom, transcript = null) {
   const ch = enrolChallenge(accountId, parsed.request.record);
   try {
     const proof = await proofFrom(ch.message);
-    const v = verifyEnrolProof(parsed.request.record, ch.secret, null, proof);
+    const v = verifyEnrolProof(parsed.request.record, ch.secret, transcript, proof);
     if (v !== "ok") throw new SurfaceRefusal(v);
     return ch.secret;
   } finally {
@@ -219,12 +226,13 @@ export async function runSignup({ username, request, proofFrom, confirm, deps, t
     t.inWindow();
 
     const passkeyIdHex = hex(passkey.credentialId);
-    const subRoots = subRootsOf(srk);
-    const walletKey = walletKeyOf(umk);
-    tmp.push(walletKey);
     // Kept before the account exists, so a lost answer can be retried with the same credential. Device-local: this
-    // wrapped admin credential never leaves this browser profile (§32.5 R2).
-    await deps.store.put(storeKey(accountId), wrapKeySurface({ stored: fresh.stored, prfOut: prf.second, accountId, personId, username, passkeyCredentialId: passkeyIdHex, subRoots, walletKey, head: pinHead(head) }));
+    // wrapped admin credential (and the UMK ‖ SRK beside it) never leaves this browser profile (§32.5 R2).
+    const saved = wrapKeySurface({ stored: fresh.stored, prfOut: prf.second, accountId, personId, username, passkeyCredentialId: passkeyIdHex, umk, srk, head: pinHead(head) });
+    await deps.store.put(storeKey(accountId), saved);
+    const opened = await openKeySurface(saved, prf.second);
+    tmp.push(opened.umk, opened.srk, opened.walletKey);
+    wipeSecrets(opened.secrets);
     await deps.store.put(nameKey(username), accountId);
     const signed = okOrThrow(await deps.api.signup({
       username,
@@ -237,7 +245,7 @@ export async function runSignup({ username, request, proofFrom, confirm, deps, t
       approver: { credId: ks.credId, secrets: ks.secrets },
       credId: parsed.credId,
       record: parsed.request.record,
-      secrets: enrolSecretsFor(subRoots, walletKey, permissions),
+      secrets: enrolSecretsFor(opened.subRoots, opened.walletKey, permissions),
       receipt: surfaceReceipt(signed),
       freshness: "fresh",
       channel: "none",
@@ -274,18 +282,18 @@ async function verifiedChain(deps, saved, ks, now) {
   return { hops, states, head };
 }
 
-/** Enrol another browser credential with the saved key surface. `confirm` as in `runSignup` (no passphrase asked). */
-export async function runEnrol({ account, request, proofFrom, confirm, deps, tx }) {
-  const saved = await savedKeySurface(deps.store, account);
-  if (!saved) throw new SurfaceRefusal("no-key-surface");
-  const parsed = checkRequest(request);
-  const t = transaction(tx, parsed, deps);
+/**
+ * The enrolment on the saved key surface (runEnrol, runAddDevice): proof, the user's choice, the passkey confirmation
+ * bound to the transaction, the verified chain, the `change`, its publication, and the result. `channel`: "none" on the
+ * postMessage path, else the QR transcript T (hex), which the proof and the delivery are bound to.
+ */
+async function enrolOnKeySurface({ saved, parsed, t, proofFrom, confirm, deps, channel, transcript = null, extra = {} }) {
   let ks = null;
   let prf = null;
   try {
-    const challenge = await proofOf(parsed, saved.accountId, proofFrom);
+    const challenge = await proofOf(parsed, saved.accountId, proofFrom, transcript);
     t.inWindow();
-    const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username });
+    const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username, ...extra });
     if (!choice) throw new SurfaceRefusal("cancelled");
     const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
     if (permissions.length === 0) throw new SurfaceRefusal("permission-denied");
@@ -310,15 +318,67 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps, tx 
       secrets: enrolSecretsFor(ks.subRoots, ks.walletKey, permissions),
       receipt: surfaceReceipt(posted),
       freshness: "fresh",
-      channel: "none",
+      channel,
     });
     return { result, accountId: saved.accountId, username: saved.username, version: next.body.version, stateHash: next.stateHash, credId: parsed.credId };
   } finally {
-    if (ks) {
-      wipeSecrets(ks.secrets);
-      wipe(ks.walletKey);
-    }
+    closeKeySurface(ks);
     if (prf) wipe(prf.first, prf.second);
+  }
+}
+
+/** Enrol another browser credential with the saved key surface. `confirm` as in `runSignup` (no passphrase asked). */
+export async function runEnrol({ account, request, proofFrom, confirm, deps, tx }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const parsed = checkRequest(request);
+  const t = transaction(tx, parsed, deps);
+  return enrolOnKeySurface({ saved, parsed, t, proofFrom, confirm, deps, channel: "none" });
+}
+
+/**
+ * "Add a device" (§34.4 with this surface as D). `pipe` carries frames for the app origin: `showQr(url)` (the app shows
+ * it and opens the relay), `peerJoined()`, `send(frame)`, `next()`; the app never holds a key of the channel.
+ * `confirm(req)` also receives `sas`: the user confirms the code matches the other screen together with the request
+ * (§34.3: the code is compared on both devices; nothing secret leaves before). Any failure sends `abort`.
+ */
+export async function runAddDevice({ account, pipe, confirm, deps, tx, apexHost }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const d = new QrDisplayer("enrol", { now: deps.now() });
+  let ch = null;
+  try {
+    await pipe.showQr(d.url(apexHost));
+    await pipe.peerJoined();
+    pipe.send(d.reveal());
+    let keys;
+    try {
+      keys = d.acceptEncap(await pipe.next(), deps.now());
+    } catch (e) {
+      throw new SurfaceRefusal(e?.code ?? "decrypt-failed");
+    }
+    ch = new QrSecureChannel(keys, "displayer", { now: deps.now });
+    const transcript = hex(ch.transcript);
+    const parsed = checkRequest(ch.open(await pipe.next()));
+    const t = transaction(tx, parsed, deps, transcript);
+    const proofFrom = async (challengeMsg) => {
+      pipe.send(ch.seal(challengeMsg));
+      return ch.open(await pipe.next());
+    };
+    const out = await enrolOnKeySurface({ saved, parsed, t, proofFrom, confirm, deps, channel: transcript, transcript, extra: { sas: ch.sas } });
+    ch.confirmSas();
+    pipe.send(ch.seal(out.result, { afterSas: true }));
+    ch.close();
+    return { accountId: out.accountId, username: out.username, version: out.version, stateHash: out.stateHash, credId: out.credId };
+  } catch (e) {
+    ch?.close();
+    try {
+      pipe.send({ t: "abort" });
+    } catch {
+      /* the session is gone already */
+    }
+    if (e instanceof QrPipeError) throw new SurfaceRefusal(e.code);
+    throw e;
   }
 }
 
@@ -353,8 +413,37 @@ async function openFactors(deps, saved, passphrase) {
 
 function closeFactors(f) {
   wipe(f.umk, f.srk, f.prfSecond);
-  wipeSecrets(f.ks.secrets);
-  wipe(f.ks.walletKey);
+  closeKeySurface(f.ks);
+}
+
+/**
+ * Without the passphrase (orchestrator decision 2026-12-05, §32.5): one assertion of the saved recovery passkey (PRF
+ * second only) opens the key surface and the UMK ‖ SRK it keeps; the chain is verified from the pin and the UMK must
+ * derive the head's UMK proof key and account backup recipient. Same shape as `openFactors` (no record: `rec` null).
+ */
+async function openFromKeySurface(deps, saved) {
+  if (!saved.personId) throw new SurfaceRefusal("unsupported-version");
+  const got = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId), challenge: crypto.getRandomValues(new Uint8Array(32)) });
+  if (!got?.second) throw new SurfaceRefusal("prf-unsupported");
+  let ks = null;
+  try {
+    ks = await openKeySurface(saved, got.second);
+    const now = deps.now();
+    const chain = await verifiedChain(deps, saved, ks, now);
+    const u = await umkPublicKeys(ks.umk);
+    const k = chain.head.body.umkProofKey;
+    const b = chain.head.body.accountBackupRecipient;
+    const person = chain.head.body.people.find((x) => x.id === saved.personId);
+    const ok = !!person && person.level === "admin" && k.id === u.umkProofKey.id && k.edPub === u.umkProofKey.edPub && k.mldsaPub === u.umkProofKey.mldsaPub &&
+      b.keyId === u.accountBackupRecipient.keyId && b.xwingPub === u.accountBackupRecipient.xwingPub;
+    return { rec: null, plaintext: null, umk: ks.umk.slice(), srk: ks.srk.slice(), ks, chain, now, ok, prfSecond: got.second };
+  } catch (e) {
+    closeKeySurface(ks);
+    wipe(got.second);
+    throw e;
+  } finally {
+    wipe(got.first);
+  }
 }
 
 /** "Check my recovery" (§32.1): resolves `{ ok, version, escrowDigest }`; `ok` only when every key derives and compares. */
@@ -371,14 +460,15 @@ export async function runCheckRecovery({ account, passphrase, deps }) {
 
 /**
  * "Set my recovery" (§32.1 R2: immediate, own person only, notices to every admin by `.com`): the current factors open
- * the UMK; a new passkey and passphrase get a new record (written against the current head) and a new UMK seal, reopened
+ * the UMK (or, with `oldPassphrase` null because the owner forgot it, the UMK ‖ SRK this key surface keeps, opened with
+ * the saved passkey alone: §32.5); a new passkey and passphrase get a new record (written against the current head) and a new UMK seal, reopened
  * and compared against the `change` that names them, then staged beside it in one request. The key surface is rewrapped
  * under the new passkey. Resolves `{ version, escrowDigest }`.
  */
 export async function runSetRecovery({ account, oldPassphrase, newPassphrase, deps }) {
   const saved = await savedKeySurface(deps.store, account);
   if (!saved) throw new SurfaceRefusal("no-key-surface");
-  const f = await openFactors(deps, saved, oldPassphrase);
+  const f = oldPassphrase == null ? await openFromKeySurface(deps, saved) : await openFactors(deps, saved, oldPassphrase);
   const ra = newRecoverySeeds();
   const tmp = [];
   try {
@@ -408,8 +498,8 @@ export async function runSetRecovery({ account, oldPassphrase, newPassphrase, de
       personId,
       username,
       passkeyCredentialId: passkeyIdHex,
-      subRoots: f.ks.subRoots,
-      walletKey: f.ks.walletKey,
+      umk: f.umk,
+      srk: f.srk,
       head: pinHead(next),
     }));
     return { version: next.body.version, escrowDigest: set.escrowDigest };

@@ -38,7 +38,7 @@ export function browserMayHold(p) {
 export const TX_WINDOW_MS = 10 * 60_000;
 export const TAG_RECOVERY_CONFIRM = "flagship/recovery-confirm/v1";
 const ARGON2 = { m: 46 * 1024, t: 3, p: 1, dkLen: 32 };
-const STORED_KS_V = 2;
+const STORED_KS_V = 3;
 const te = new TextEncoder();
 const rand = (n = 32) => crypto.getRandomValues(new Uint8Array(n));
 const HEX = (n) => new RegExp(`^[0-9a-f]{${n * 2}}$`);
@@ -472,28 +472,43 @@ export async function newKeySurfaceCredential(now) {
 
 /**
  * What IndexedDB keeps for the account: the credential's stored form with its seed ciphertext wrapped once more under
- * the passkey's PRF output, the secrets the key surface hands on (sub-roots, wallet key) under the same key, the
- * passkey's id, and the head it last accepted (the chain is verified from it).
+ * the passkey's PRF output, the account's UMK ‖ SRK under the same key (orchestrator decision 2026-12-05, §32.5: a
+ * browser-only owner who forgot the passphrase but kept this key surface can still set new factors, as an admin phone
+ * can), the passkey's id, and the head it last accepted (the chain is verified from it). The sub-roots and the wallet
+ * key are derived from them on open.
  */
-export function wrapKeySurface({ stored, prfOut, accountId, personId, username, passkeyCredentialId, subRoots, walletKey, head }) {
+export function wrapKeySurface({ stored, prfOut, accountId, personId, username, passkeyCredentialId, umk, srk, head }) {
+  if (!(umk instanceof Uint8Array) || umk.length !== 32 || !(srk instanceof Uint8Array) || srk.length !== 32) throw new SurfaceRefusal("bad-encoding");
   const key = keySurfaceKey(prfOut, accountId, stored.credId);
   const iv = rand(12);
   const inner = new Uint8Array([...stored.iv, ...stored.ct]);
-  const secrets = te.encode(canonicalJson({ subRoots, walletKey: hex(walletKey) }));
+  const secrets = new Uint8Array(64);
+  secrets.set(umk, 0);
+  secrets.set(srk, 32);
   const iv2 = rand(12);
-  return {
-    v: STORED_KS_V,
-    accountId,
-    personId,
-    username,
-    passkeyCredentialId,
-    credential: { ...stored, iv: null, ct: null },
-    seedsIv: iv,
-    seedsCt: gcm(key, iv, hexToBytes(stored.credId)).encrypt(inner),
-    secretsIv: iv2,
-    secretsCt: gcm(key, iv2, hexToBytes(accountId)).encrypt(secrets),
-    head,
-  };
+  try {
+    return {
+      v: STORED_KS_V,
+      accountId,
+      personId,
+      username,
+      passkeyCredentialId,
+      credential: { ...stored, iv: null, ct: null },
+      seedsIv: iv,
+      seedsCt: gcm(key, iv, hexToBytes(stored.credId)).encrypt(inner),
+      secretsIv: iv2,
+      secretsCt: gcm(key, iv2, keySurfaceSecretsAad(accountId, personId)).encrypt(secrets),
+      head,
+    };
+  } finally {
+    secrets.fill(0);
+    inner.fill(0);
+  }
+}
+
+/** AAD of the UMK ‖ SRK wrap: the tag, the account and the person, so a record cannot be moved between them. */
+function keySurfaceSecretsAad(accountId, personId) {
+  return te.encode(`${TAG_KEY_SURFACE_WRAP}|umk-srk|${accountId}|${personId}`);
 }
 
 /** The credential's inner seed ciphertext (`{ iv, ct }` of its stored form), unwrapped from the passkey's wrap, for a rewrap. */
@@ -508,22 +523,36 @@ export function unwrapKeySurfaceSeeds(saved, prfOut) {
   return { iv: inner.slice(0, 12), ct: inner.slice(12) };
 }
 
-/** Opens the stored key surface with the passkey's PRF output: `{ secrets, record, credId, recordHash, subRoots, walletKey }`. */
+/**
+ * Opens the stored key surface with the passkey's PRF output: `{ secrets, record, credId, recordHash, umk, srk,
+ * subRoots, walletKey }`. The caller wipes `umk`, `srk`, `walletKey` and the credential secrets (`closeKeySurface`).
+ */
 export async function openKeySurface(saved, prfOut) {
   if (!saved || saved.v !== STORED_KS_V) throw new SurfaceRefusal("unsupported-version", String(saved?.v));
   const key = keySurfaceKey(prfOut, saved.accountId, saved.credential.credId);
   let inner;
-  let extra;
+  let both;
   try {
     inner = gcm(key, saved.seedsIv, hexToBytes(saved.credential.credId)).decrypt(saved.seedsCt);
-    extra = JSON.parse(new TextDecoder().decode(gcm(key, saved.secretsIv, hexToBytes(saved.accountId)).decrypt(saved.secretsCt)));
+    both = gcm(key, saved.secretsIv, keySurfaceSecretsAad(saved.accountId, saved.personId)).decrypt(saved.secretsCt);
   } catch {
     throw new SurfaceRefusal("decrypt-failed");
   }
+  if (both.length !== 64) throw new SurfaceRefusal("bad-encoding");
+  const umk = both.slice(0, 32);
+  const srk = both.slice(32);
+  both.fill(0);
   const secrets = await openBrowserCredential({ ...saved.credential, iv: inner.slice(0, 12), ct: inner.slice(12) });
   inner.fill(0);
   const record = saved.credential.record;
-  return { secrets, record, credId: saved.credential.credId, recordHash: recordHash(record), subRoots: extra.subRoots, walletKey: hexToBytes(extra.walletKey) };
+  return { secrets, record, credId: saved.credential.credId, recordHash: recordHash(record), umk, srk, subRoots: subRootsOf(srk), walletKey: walletKeyOf(umk) };
+}
+
+/** Wipes everything `openKeySurface` returned. */
+export function closeKeySurface(ks) {
+  if (!ks) return;
+  wipeSecrets(ks.secrets);
+  for (const b of [ks.umk, ks.srk, ks.walletKey]) if (b instanceof Uint8Array) b.fill(0);
 }
 
 export { wipeSecrets, stateHash };

@@ -6,7 +6,7 @@ import * as P from "@flagship/protocol";
 import { adminGrantVerifies, isAdminByGrant } from "../public/webapp/lib/adminByGrant.js";
 import { makeSensitiveSigner } from "../public/webapp/lib/adminRoot.js";
 import * as C from "../public/webapp/lib/accountKeyChange.js";
-import { deviceGrantCanonicalBytes } from "../public/webapp/lib/crossDevicePairing.js";
+import { deviceGrantCanonicalBytes } from "../public/webapp/lib/adminByGrant.js";
 import { openWithAccountKeys, parseBackupFile } from "../public/webapp/lib/serverBackupFormat.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

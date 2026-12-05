@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PqBindingError, verifyCriticalSignature, verifyPqKeyBinding } from "../public/webapp/lib/pqBinding.js";
-import { TAG_DEVICE_GRANT, deviceGrantCanonicalBytes } from "../public/webapp/lib/crossDevicePairing.js";
+import { TAG_DEVICE_GRANT, deviceGrantCanonicalBytes } from "../public/webapp/lib/adminByGrant.js";
 
 const V = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/test-vectors/pq-authority/vectors.json"), "utf8"));
 const webGrant = (f: { devicePubKeyHex: string }) => ({ ...f, devicePubHex: f.devicePubKeyHex });

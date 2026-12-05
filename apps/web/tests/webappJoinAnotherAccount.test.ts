@@ -14,7 +14,7 @@ const load = (p: string) => import(pathToFileURL(resolve(WEBAPP, p)).href);
 describe("Scan a code or enter a link", () => {
   it("still reads a pasted or scanned /join link and refuses anything else in words", async () => {
     const join = await load("views/join.js");
-    const link = "https://flagshipserver.com/join?sid=abc123&pk=AAAA";
+    const link = "https://flagshipserver.com/join#v=3&c=enrol&s=AAAAAAAAAAAAAAAAAAAAAA&k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     expect(join.readJoinInput(`  ${link}  `)).toEqual({ link, error: "" });
     expect(join.readJoinInput("https://flagshipserver.com/share#s=1")).toEqual({ link: null, error: join.JOIN_LINK_INVALID });
     expect(join.readJoinInput("")).toEqual({ link: null, error: join.JOIN_LINK_INVALID });
@@ -22,8 +22,8 @@ describe("Scan a code or enter a link", () => {
 
   it("knows a join code, a sign-in link, a share link; nothing else", async () => {
     const { classifyFlagshipLink } = await load("lib/flagshipLinkInput.js");
-    expect(classifyFlagshipLink("https://flagshipserver.com/join?sid=abc123&pk=AAAA")?.kind).toBe("join");
-    expect(classifyFlagshipLink("  sid=abc123&pk=AAAA ")?.kind).toBe("join");
+    expect(classifyFlagshipLink("https://flagshipserver.com/join#v=3&c=enrol&s=AAAAAAAAAAAAAAAAAAAAAA&k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")?.kind).toBe("join");
+    expect(classifyFlagshipLink("  v=3&c=enrol&s=AAAAAAAAAAAAAAAAAAAAAA&k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ")?.kind).toBe("join");
     expect(
       classifyFlagshipLink(
         "https://flagshipserver.com/access#server=home.alice.flagship.services&svc=notes&ref=alice--notes&page=abc123",
@@ -44,8 +44,8 @@ describe("Scan a code or enter a link", () => {
     expect(open).toMatch(/canAddServers\(\)[\s\S]*enterShareAccept\(found\.value\)/);
     expect(open).toContain("enterTransferClaim(found.value)");
     // The join screen is unchanged: the 6-digit code on both screens is the check.
-    expect(view).toContain("This must match the 6-digit code on the admin's screen.");
-    expect(view).toContain('pendingLink = typeof link === "string" ? parseJoinLink(link) : link ?? null;');
+    expect(view).toContain("This must match the 6-digit code on the other screen.");
+    expect(view).toContain('pendingLink = typeof link === "string" && parseJoinLink(link) ? link : null;');
   });
 
   it("the dialog has the camera, a field with Paste, and words for a bad link", () => {

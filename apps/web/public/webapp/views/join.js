@@ -1,65 +1,35 @@
-// Phase 3b — incoming /join view (the scanned-in collaborator device).
-//
-// Entered when the webapp boots on a /join?sid=…&pk=… deep-link (wired in
-// app.js via lib/crossDevicePairing.joinLinkFromLocation), or from a
-// pasted link. This is the add-profile pairing receiver:
-//
-//   0. ask the owner to choose the passphrase that locks the account's key
-//      in this browser (the lock screen asks for it after a reload).
-//   1. mint a FRESH device key for THIS profile (its own Ed25519 seed —
-//      "every install is a new device"), derive its IRK pub.
-//   2. connect the relay to the admin's session, derive + SHOW the SAS;
-//      the user verifies it matches the admin's screen, then confirms.
-//   3. send our device pubkey; receive the sealed { umkSeed, admit,
-//      admitSig }.
-//   4. verify the admit under the account IRK pub (fetched via
-//      /api/users/:u/pubkey-cert), persist the UMK under a NEW profile
-//      (never clobbering an existing one), register push + POST
-//      /api/users/:u/devices/admit, addProfile(setActive).
-//   5. surface the 14-day quarantine countdown.
-//
-// Safeguards (docs §"Safeguards"): the no-screenshot + risk warnings are
-// shown BEFORE we reveal the SAS / accept the bundle; the relay TTL is
-// short. The crypto + orchestration are in lib/crossDevicePairing.js
-// (pure, injected); this view is the DOM shell + the live relay wiring.
+// The incoming /join view (Q01 P14 part 2; docs/architecture-v2/pq-suites.md §34): this browser joins an account over
+// QR pipe v3 and enrolment v3 as the scanner. An admin device (an admin phone, or the account's recovery window in
+// another browser) shows the QR; this page opens its link (deep link, paste or scan), both screens show the same
+// 6-digit code, and only after the person confirms it here does this browser send its new credential's public record
+// and the permissions it asks for. The admin confirms there; this page verifies what comes back (lib/enrolJoin.js) and
+// opens the account with the new credential. No account key ever comes here.
 
 import { $, registerView, show } from "../lib/router.js";
-import {
-  bytesToHex,
-  hexToBytes,
-  deriveAdminRootFromSeed,
-  signWithAdminRoot,
-  persistSeedForProfile,
-  persistAccountDeviceSeed,
-  persistAdminRootSeed,
-  setActiveKeystoreProfile,
-  verifyWithEd25519Pub,
-} from "../keystore.js";
-import { unlockSession } from "../lib/state.js";
 import { addProfile } from "../lib/profiles.js";
-import { generateDeviceId } from "../lib/accountMetadata.js";
 import { dispatchInitialView } from "../lib/deepLink.js";
 import { toast } from "../lib/toast.js";
 import { humanError } from "../lib/humanError.js";
-import { failureText } from "../lib/rateLimited.js";
 import { escapeHtml } from "../lib/util.js";
-import {
-  parseJoinLink,
-  runIncomingJoin,
-  quarantineTimeline,
-  INCOMING_RISK_WARNING,
-  NO_SCREENSHOT_WARNING,
-} from "../lib/crossDevicePairing.js";
-import { makeIncomingRelay } from "../lib/pairingRelay.js";
+import { joinWithQr, parseJoinLink } from "../lib/enrolJoin.js";
+import { openCredentialSession, saveEnrolment, sessionAccountName } from "../lib/browserSession.js";
+import { setCredentialSession } from "../lib/state.js";
 import { set as profileSet } from "../lib/profilesStore.js";
-import { inlinePrompt } from "../lib/modal.js";
-import { askLocalPassphrase } from "../lib/localPassphrase.js";
 
 import { tr } from "../lib/i18n.js";
 registerView("view-join");
 
-let pendingLink = null; // { sid, pk } parsed from the deep-link / paste
-let activeRelay = null;
+// Anti-double-tap gate (ms) for "Codes match": mirrors the iOS AddDeviceViewModel 600 ms `gateExpired` window (Android
+// ConfirmSas.gateExpired), so a reflexive double-tap cannot confirm a code the person has not compared.
+export const SAS_CONFIRM_GATE_MS = 600;
+
+export const INCOMING_RISK_WARNING =
+  tr("Scanning this links this device to someone else's Flagship account and copies their account keys here. Only continue if you trust the person showing the code.");
+export const NO_SCREENSHOT_WARNING =
+  tr("Don't screenshot this code. A captured still can be used to join the account. The code also expires shortly.");
+
+let pendingLink = null; // the v3 join link text
+let activeCancel = null;
 
 function setStatus(kind, text) {
   const el = $("join-status");
@@ -71,142 +41,95 @@ function setStatus(kind, text) {
   el.textContent = text;
 }
 
-/** Mint a fresh, INDEPENDENT device key for this profile (its own raw
- *  Ed25519 seed — not derived from the account UMK we'll receive; kept
- *  afterwards as the account device key, see persistAccountDeviceSeed). Its
- *  pub is what the admin binds in the DeviceAdmit. The push registration
- *  is signed by this same fresh key. */
-async function mintDeviceKey() {
-  const seed = crypto.getRandomValues(new Uint8Array(32));
-  const irk = await deriveAdminRootFromSeed(seed);
-  return { seed, pubHex: bytesToHex(irk.publicKey), deviceId: generateDeviceId() };
-}
-
-async function startJoin() {
-  if (!pendingLink) {
-    setStatus("error", tr("no pairing link — open the QR link the admin showed you."));
-    return;
-  }
-  const { sid, pk } = pendingLink;
-
-  // The passphrase that locks the account's key in this browser, chosen now
-  // so the admin isn't kept waiting once the codes match.
-  const localPassphrase = await askLocalPassphrase(inlinePrompt);
-  if (!localPassphrase) {
-    setStatus("idle", tr("cancelled."));
-    return;
-  }
-
-  // Mint this profile's fresh device key BEFORE we connect.
-  setStatus("active", tr("preparing this device…"));
-  const device = await mintDeviceKey();
-
-  const relay = makeIncomingRelay({
-    onConnecting: () => setStatus("active", tr("connecting to the admin's device…")),
-  });
-  activeRelay = { abort: () => relay.close?.() };
-
-  let session;
-  try {
-    session = await relay.connect({
-      sid,
-      adminPkB64u: pk,
-      deviceIrkPubHex: device.pubHex,
-      deviceId: device.deviceId,
-    });
-  } catch (e) {
-    setStatus("error", String(e?.message || e));
-    return;
-  }
-
-  // Show the SAS + require the user to confirm it matches the admin's
-  // screen BEFORE we accept the bundle.
-  $("join-sas").textContent = `${session.sas.slice(0, 3)} ${session.sas.slice(3)}`;
-  setStatus("active", tr("compare this code with the admin's screen, then confirm"));
-  const confirmed = await waitForSasConfirm();
-  if (!confirmed) {
-    relay.close?.();
-    setStatus("idle", tr("cancelled."));
-    return;
-  }
-
-  setStatus("active", tr("receiving keys…"));
-  let bundlePlaintext;
-  try {
-    bundlePlaintext = await session.awaitBundle();
-  } catch (e) {
-    setStatus("error", String(e?.message || e));
-    return;
-  }
-
-  try {
-    const result = await runIncomingJoin({
-      bundlePlaintext,
-      deviceIrkPubHex: device.pubHex,
-      deviceId: device.deviceId,
-      setActiveKeystoreProfile,
-      persistSeedForProfile,
-      localPassphrase,
-      persistAdminRootSeed,
-      persistAccountDeviceSeed,
-      deviceSeed: device.seed,
-      signWithDevice: (bytes) => signWithAdminRoot(device.seed, bytes),
-      deviceDisplayName: tr("This browser"),
-      unlockSession,
-      verifyEd25519: verifyWithEd25519Pub,
-      addProfile: (p) => addProfile(p, { setActive: true }),
-      setUsername: (u) => profileSet("username", u),
-      bytesToHex,
-      hexToBytes,
-    });
-    relay.close?.();
-    renderQuarantine(result);
-    toast(tr("Joined {0} — device under review", result.username), "ok");
-  } catch (e) {
-    setStatus("error", failureText(e, "couldn't join: "));
-  } finally {
-    activeRelay = null;
+function joinText(e) {
+  switch (e?.code) {
+    case "qr-commit-mismatch":
+      return tr("The other device's code check failed. Nothing was changed. Start again with a new code.");
+    case "expired":
+      return tr("This code expired. Ask the other device for a new one.");
+    case "session-closed":
+      return tr("The other device left or the code didn't match. Nothing was changed. Start again with a new code.");
+    case "enrol-mismatch":
+    case "auth-state-stale":
+    case "auth-state-unknown":
+    case "receipt-bad":
+      return tr("What the other device sent doesn't check out. Nothing was saved here.");
+    default:
+      return tr("Couldn't join ({0}). Try again with a new code.", String(e?.code ?? e?.message ?? "failed"));
   }
 }
 
-/** Render the quarantine countdown + an "open the account" action. */
-function renderQuarantine(result) {
-  const el = $("join-quarantine");
-  if (el) {
-    const t = result.quarantine ?? quarantineTimeline(result.admitResponse ?? {});
-    el.innerHTML = `
-      <div class="card warning">
-        <div class="weight-600"><span aria-hidden="true">⏱</span> ${tr("Under review")}</div>
-        <p class="note small">${escapeHtml(t.label)}</p>
-      </div>
-      <button class="full-width mt-2" id="join-open">${tr("Open {0}", escapeHtml(result.username))}</button>
-    `;
-    $("join-open")?.addEventListener("click", () => { void dispatchInitialView(); });
-  }
-  setStatus("done", tr("joined."));
+/** A device name the request carries: 1-64 UTF-8 bytes (§34.4). */
+function labelOf(name) {
+  let s = String(name ?? "").trim();
+  while (new TextEncoder().encode(s).length > 64) s = s.slice(0, -1);
+  return s || tr("This browser");
 }
 
-function waitForSasConfirm() {
+function waitForSasConfirm(sas) {
+  $("join-sas").textContent = `${sas.slice(0, 3)} ${sas.slice(3)}`;
+  setStatus("active", tr("Compare this code with the other screen, then confirm."));
   return new Promise((resolve) => {
     const ok = $("join-confirm");
     const cancel = $("join-cancel");
     if (!ok) return resolve(false);
-    ok.disabled = false;
-    const cleanup = () => {
-      ok.removeEventListener("click", onOk);
+    ok.disabled = true;
+    setTimeout(() => {
+      if ($("join-confirm") === ok) ok.disabled = false;
+    }, SAS_CONFIRM_GATE_MS);
+    const onOk = () => {
       cancel?.removeEventListener("click", onCancel);
+      ok.disabled = true;
+      resolve(true);
     };
-    const onOk = () => { cleanup(); resolve(true); };
-    const onCancel = () => { cleanup(); resolve(false); };
+    const onCancel = () => {
+      ok.removeEventListener("click", onOk);
+      resolve(false);
+    };
     ok.addEventListener("click", onOk, { once: true });
     cancel?.addEventListener("click", onCancel, { once: true });
+    activeCancel = onCancel;
   });
 }
 
-/** Called by the router boot when this load is a /join deep-link (`{sid, pk}`),
- *  or with a pasted or scanned link (a string). */
+async function startJoin() {
+  if (!pendingLink) {
+    setStatus("error", tr("No pairing link. Open the code the other device shows."));
+    return;
+  }
+  const link = pendingLink;
+  pendingLink = null;
+  setStatus("active", tr("Connecting to the other device…"));
+  try {
+    const enrolled = await joinWithQr({
+      link,
+      label: labelOf(tr("This browser")),
+      onSas: waitForSasConfirm,
+      onStep: (step) => {
+        if (step === "approval") setStatus("active", tr("Waiting for approval on the other device…"));
+      },
+    });
+    await saveEnrolment(enrolled);
+    const opened = await openCredentialSession({ accountId: enrolled.accountId, username: null, stored: enrolled.stored });
+    const username = (await sessionAccountName(opened)) ?? enrolled.accountId;
+    opened.username = username;
+    addProfile({ cloudName: username, accountId: enrolled.accountId, credId: enrolled.credId, deviceCapability: null, demoServer: null }, { setActive: true });
+    try { profileSet("username", username); } catch { /* storage off */ }
+    setCredentialSession(opened);
+    setStatus("done", tr("This browser is now part of the account."));
+    toast(tr("Joined"), "ok");
+    await dispatchInitialView();
+  } catch (e) {
+    console.error(e);
+    setStatus("error", joinText(e));
+  } finally {
+    activeCancel = null;
+  }
+}
+
+/** Called by the boot path for a /join deep link, or with a pasted or scanned link. */
 export function enterJoin(link) {
-  pendingLink = typeof link === "string" ? parseJoinLink(link) : link ?? null;
+  pendingLink = typeof link === "string" && parseJoinLink(link) ? link : null;
   show("view-join");
   renderJoin();
 }
@@ -221,24 +144,21 @@ function renderJoin() {
     <div class="card" data-section="sas">
       <div class="row"><span class="label">${tr("Match code")}</span>
         <span class="value mono" id="join-sas">— — —</span></div>
-      <p class="note small">${tr("This must match the 6-digit code on the admin's screen. If it doesn't, cancel — someone may be intercepting.")}</p>
+      <p class="note small">${tr("This must match the 6-digit code on the other screen. If it doesn't, cancel: someone may be intercepting.")}</p>
       <p class="note small err-text" data-section="no-screenshot">⚠️ ${escapeHtml(NO_SCREENSHOT_WARNING)}</p>
       <div class="row-2 mt-2">
         <button class="secondary" id="join-cancel">${tr("Cancel")}</button>
         <button id="join-confirm" disabled>${tr("Codes match — continue")}</button>
       </div>
     </div>
-    <p class="note" id="join-status">${tr("idle")}</p>
-    <div id="join-quarantine"></div>
+    <p class="note" id="join-status"></p>
   `;
-  $("join-cancel")?.addEventListener("click", () => {
-    if (activeRelay) { try { activeRelay.abort(); } catch { /* ignore */ } activeRelay = null; }
-  });
-  void startJoin().catch((e) => setStatus("error", String(e?.message || e)));
+  $("join-cancel")?.addEventListener("click", () => activeCancel?.());
+  void startJoin().catch((e) => setStatus("error", humanError(e)));
 }
 
 export function initJoinView() {
-  // No router event needed — enterJoin() is called from the boot path.
+  // No router event needed: enterJoin() is called from the boot path.
 }
 
 // Settings → "Scan a code or enter a link": one place for every Flagship code
@@ -251,7 +171,7 @@ export function initJoinView() {
 export const JOIN_ANOTHER_TITLE = tr("Scan a code or enter a link");
 export const JOIN_ANOTHER_MESSAGE =
   tr("Scan a Flagship QR code, or paste its link. To add this browser to another account, open Settings → Trusted devices → Add device on a device of that account.");
-export const JOIN_LINK_INVALID = tr("That isn't a pairing link. It looks like https://flagshipserver.com/join?sid=…");
+export const JOIN_LINK_INVALID = tr("That isn't a pairing link. It looks like https://flagshipserver.com/join#v=3&c=enrol…");
 export const LINK_INVALID = tr("That isn't a Flagship code or link. Copy the whole link and try again.");
 export const JOIN_SCAN_FAILED = tr("Couldn't scan. Paste the link instead.");
 

@@ -7,7 +7,7 @@
 // sign-in link the box's own check. MIRRORS iOS ScanOrLinkScreen and Android
 // ScanOrLinkScreen.
 
-import { parseJoinLink } from "./crossDevicePairing.js";
+import { parseJoinLink } from "./enrolJoin.js";
 import { parseAccessDeepLink } from "./serviceInvite.js";
 import { parseShareLink } from "./serverShare.js";
 import { parseTransferLink } from "./serverTransfer.js";
