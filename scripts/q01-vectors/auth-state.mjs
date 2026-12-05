@@ -20,7 +20,7 @@ import {
   verifyUnlockProjection,
   ZERO_HASH,
 } from "../../packages/protocol/src/authState.ts";
-import { credentialId, recordHash } from "../../packages/protocol/src/authStateCredentialStandIn.ts";
+import { credentialId, recordHash } from "../../packages/protocol/src/credential.ts";
 import { hybridSealKeygen, hybridSigKeygen, mldsa65PublicKey, pqKeyId } from "../../packages/protocol/src/pqHybrid.ts";
 
 const hex = (b) => Buffer.from(b).toString("hex");

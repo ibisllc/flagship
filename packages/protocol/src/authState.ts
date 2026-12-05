@@ -9,17 +9,16 @@
  */
 import { sha256 } from "@noble/hashes/sha256";
 import {
-  checkRecordKeys,
   credentialId,
   CREDENTIAL_KINDS,
   CUSTODY_ORDER,
-  parseRecordShape,
+  parseCredentialRecord,
   recordHash,
   verifyCredentialSignature,
   type CredentialKind,
   type CredentialRecord,
   type Custody,
-} from "./authStateCredentialStandIn.js";
+} from "./credential.js";
 import {
   hybridSign,
   hybridVerify,
@@ -368,7 +367,12 @@ function parseHopOrThrow(json: unknown, opts: AuthVerifyOptions): AuthHop {
   const sigs = (h.sigs as unknown[]).map(parseSig);
   const sortKeys = sigs.map((s) => `${s.role}\u0000${s.cred ?? ""}`);
   if (!strictlySorted(sortKeys)) refuse("bad-encoding");
-  const records = (h.records as unknown[]).map((r) => parseRecordShape(r));
+  // A record whose only fault is a key is kept: §28.3 step 1 checks every encoding before any key.
+  const records = (h.records as unknown[]).map((r) => {
+    const p = parseCredentialRecord(r);
+    if (!p.ok && p.code !== "bad-public-key") refuse(p.code as AuthStateCode, p.got);
+    return r as CredentialRecord;
+  });
   const ids = records.map((r) => credentialId(hexToBytes(r.edPub), hexToBytes(r.mldsaPub)));
   if (!strictlySorted(ids)) refuse("bad-encoding");
   return { body, sigs, records, ...(h.rp3 !== undefined ? { rp3: h.rp3 as string } : {}) };
@@ -391,8 +395,9 @@ const REQUIRED_ROLES: Record<AuthTransition, AuthSignerRole[]> = {
   "umk-rotate": ["credential", "umk-proof", "umk-proof-new"],
 };
 
-function keyBytes(k: { edPub: string; mldsaPub: string }): { edPub: Bytes; mldsaPub: Bytes } {
-  return { edPub: hexToBytes(k.edPub), mldsaPub: hexToBytes(k.mldsaPub) };
+/** §27.2 through credential.ts: a hop's `role` signers (no `cred` on the wire) are checked under their own key id. */
+function verifySig(k: { edPub: string; mldsaPub: string }, purpose: string, payload: Bytes, s: { ed?: string; mldsa?: string }) {
+  return verifyCredentialSignature(k, purpose, payload, { cred: credentialId(k.edPub, k.mldsaPub), ed: s.ed, mldsa: s.mldsa });
 }
 
 /**
@@ -442,7 +447,7 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
   } catch {
     refuse("bad-public-key");
   }
-  for (const id of used) checkRecordKeys(fresh.get(id)!);
+  for (const id of used) if (!parseCredentialRecord(fresh.get(id)).ok) refuse("bad-public-key");
 
   // 2. chain.
   if (prev === null) {
@@ -477,8 +482,8 @@ function verifyHopOrThrow(prev: AuthState | null, hopJson: unknown, store: AuthR
     } else if (s.role === "recovery-authority") keys = keyState.recoveryAuthority;
     else if (s.role === "umk-proof") keys = prev!.body.umkProofKey;
     else keys = body.umkProofKey;
-    const r = verifyCredentialSignature(keyBytes(keys), TAG_AUTH_STATE, payload, s);
-    if (r !== "ok") refuse(r);
+    const r = verifySig(keys, TAG_AUTH_STATE, payload, s);
+    if (r !== "ok") refuse(r as AuthStateCode);
     if (entry && !entry.permissions.includes("admin")) refuse("auth-state-signers");
   }
 
@@ -597,8 +602,8 @@ export function verifyCheckpoint(head: AuthState, cp: unknown, now: number): Aut
   const entry = credentialIn(head.body, s.cred, now);
   const rec = entry && head.records.get(entry.recordHash);
   if (!entry || !rec) return "signer-unknown";
-  const r = verifyCredentialSignature(keyBytes(rec), TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
-  if (r !== "ok") return r;
+  const r = verifySig(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(x), s);
+  if (r !== "ok") return r as AuthStateCode;
   if (!entry.permissions.includes("admin") && !entry.permissions.includes("checkpoint")) return "permission-denied";
   return "ok";
 }
