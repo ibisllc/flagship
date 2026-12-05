@@ -14,3 +14,8 @@ CREATE TABLE IF NOT EXISTS recovery_totp (
   command_json     TEXT NOT NULL,
   PRIMARY KEY (account_id, person_id)
 );
+
+-- The 24 h reminder while a recovery is pending (§32.3 R2: every admin device is told at the start, every 24 h, and at
+-- the end). `reminded_at` is when the last reminder went (NULL: none yet, count from `first_seen_at`); the cron tick
+-- claims it with a conditional UPDATE before it pushes, so two ticks never send the same reminder.
+ALTER TABLE recovery_pending ADD COLUMN reminded_at INTEGER;

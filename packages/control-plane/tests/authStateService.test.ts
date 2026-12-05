@@ -200,11 +200,23 @@ describe.each(adapters)("auth-state service R2 (%s)", (_name, make) => {
     expect((r.body as { recovery: Record<string, unknown> }).recovery).toMatchObject({ state: "pending", cancelBy: CANCEL_BY, effectAt: CANCEL_BY + 1 });
     expect((r.body as { recovery: Record<string, unknown> }).recovery.retry).toBeUndefined();
     expect(w.events).toContainEqual({ kind: "recovery-started", proposalHash: PH.rrNow, effectAt: CANCEL_BY + 1 });
-    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0 });
+    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0, reminded: 0 });
+    // §32.3: every admin device is told again every 24 h while it waits, once per day however often the tick runs.
+    for (const day of [1, 2]) {
+      w.set(NOW + day * DAY - 1);
+      expect((await runRecoveryTick(w.deps)).reminded).toBe(0);
+      w.advance(1);
+      expect((await runRecoveryTick(w.deps)).reminded).toBe(1);
+      expect((await runRecoveryTick(w.deps)).reminded).toBe(0);
+    }
+    expect(w.events.filter((e) => e.kind === "recovery-reminder")).toEqual([
+      { kind: "recovery-reminder", proposalHash: PH.rrNow, effectAt: CANCEL_BY + 1 },
+      { kind: "recovery-reminder", proposalHash: PH.rrNow, effectAt: CANCEL_BY + 1 },
+    ]);
     w.set(CANCEL_BY);
-    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0 });
+    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0, reminded: 0 });
     w.advance(1);
-    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 1, voided: 0 });
+    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 1, voided: 0, reminded: 0 });
     expect((await handleGetAuthStateHead(w.deps, A)).body).toMatchObject({ version: 4, issuedAt: CANCEL_BY });
     const chain = (await handleGetAuthState(w.deps, A, "3")).body as { hops: Array<Record<string, unknown>> };
     expect(Object.keys(chain.hops[0]!).sort()).toEqual(["decision", "delta", "effect"]);
@@ -277,7 +289,7 @@ describe.each(adapters)("auth-state service R2 (%s)", (_name, make) => {
     expect(hist.entries.map((e) => e.kind)).toEqual(["proposal", "cancel", "decision"]);
     expect(code(await handleRecoveryCancel(w.deps, cancel))).toBe("recovery-not-pending");
     w.advance(4 * DAY);
-    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0 });
+    expect(await runRecoveryTick(w.deps)).toEqual({ applied: 0, voided: 0, reminded: 0 });
     // Nobody starts again with A's factors: the retire hop moved the head past the proposal's base, and A's grant has
     // no active record left to verify under.
     expect((await post(w, await rr(w))).status).toBeGreaterThanOrEqual(400);

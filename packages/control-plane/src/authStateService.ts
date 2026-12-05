@@ -47,9 +47,13 @@ export const ACCOUNT_ID_RE = /^[0-9a-f]{32}$/;
 export const MAX_HOPS_PER_POST = 32;
 /** Due recoveries applied per cron tick. */
 export const RECOVERY_TICK_LIMIT = 25;
+/** §32.3 R2: a pending recovery is announced again every 24 h until it ends. */
+export const RECOVERY_REMINDER_EVERY_MS = 24 * 60 * 60_000;
 
 export type AuthStateEvent =
   | { kind: "recovery-started"; proposalHash: string; effectAt: number }
+  /** §32.3 R2: every 24 h while it waits. */
+  | { kind: "recovery-reminder"; proposalHash: string; effectAt: number }
   | { kind: "recovery-cancelled"; proposalHash: string }
   | { kind: "recovery-effective"; proposalHash: string; version: number }
   /** §32.1 R2: a person's recovery factors were set, replaced or retired (immediate, so every admin is told). */
@@ -555,18 +559,30 @@ async function applyDueFor(deps: AuthStateServiceDeps, accountId: string): Promi
   if (row?.state === "pending" && now > row.cancelBy) await applyDue(deps, row, now);
 }
 
-/** The cron half of §32.3: every pending delta whose `cancelBy` passed takes effect; spent grants past expiry go. */
-export async function runRecoveryTick(deps: AuthStateServiceDeps, limit = RECOVERY_TICK_LIMIT): Promise<{ applied: number; voided: number }> {
+/**
+ * The cron half of §32.3: every pending delta whose `cancelBy` passed takes effect, every one still waiting is
+ * announced again once 24 h passed since its start or last reminder, and spent grants past expiry go.
+ */
+export async function runRecoveryTick(
+  deps: AuthStateServiceDeps,
+  limit = RECOVERY_TICK_LIMIT,
+): Promise<{ applied: number; voided: number; reminded: number }> {
   const now = nowOf(deps);
   let applied = 0;
   let voided = 0;
+  let reminded = 0;
   for (const row of await deps.store.dueRecoveries(now, limit)) {
     const r = await applyDue(deps, row, now);
     if (r === "applied") applied++;
     else if (r === "voided") voided++;
   }
+  for (const row of await deps.store.recoveriesToRemind(now, RECOVERY_REMINDER_EVERY_MS, limit)) {
+    if (!(await deps.store.markRecoveryReminded(row.accountId, row.proposalHash, now, RECOVERY_REMINDER_EVERY_MS))) continue;
+    reminded++;
+    await notify(deps, row.accountId, { kind: "recovery-reminder", proposalHash: row.proposalHash, effectAt: row.effectAt });
+  }
   await deps.store.sweepGrants(now);
-  return { applied, voided };
+  return { applied, voided, reminded };
 }
 
 // ── recovery cancel (§32.3, §32.6 R2) ─────────────────────────────────────
