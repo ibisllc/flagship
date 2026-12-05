@@ -2,7 +2,7 @@
  * Enrolment v3 (docs/architecture-v2/pq-suites.md §34.4) over a QR pipe v3 channel (`qrPipeV3.ts`, channel
  * `enrol`): the new device S sends its credential record and the permissions it asks for; the admin device D
  * challenges it (§27.4 proof of possession and KEM confirmation, transcript = the channel's T), shows the
- * fingerprint, custody, SAS and permissions, signs a `change` hop adding it, and returns the chain, a checkpoint and
+ * fingerprint, custody, SAS and permissions, signs a `change` hop adding it, and returns the chain and
  * the secrets the confirmed permissions allow, each sealed to the new credential's `kemBackup` key: the purpose
  * sub-roots (not for watch or share), the wallet key (`wallet`, O-9) and, for an admin phone only, the UMK.
  * Vectors: test-vectors/enrolment-v3/ (scripts/q01-vectors/enrolment-v3.mjs).
@@ -21,7 +21,7 @@ import {
   type CredentialSecrets,
   type CredentialSig,
 } from "./credential.js";
-import { credentialIn, parsePermission, stateHash, verifyChain, verifyCheckpoint, type AuthHop, type AuthState, type AuthStateCode } from "./authState.js";
+import { credentialIn, parsePermission, stateHash, verifyChain, type AuthHop, type AuthState, type AuthStateCode } from "./authState.js";
 import { hybridOpen, hybridSeal, hybridSealWithRandomness } from "./pqHybrid.js";
 import { canonicalJson, hexToBytes, isLowerHex } from "./webEnvelope.js";
 
@@ -182,7 +182,6 @@ export interface EnrolResult {
   t: "enrol-result";
   genesisHash: string;
   hops: AuthHop[];
-  checkpoint: unknown;
   subRoots?: string;
   wallet?: string;
   umk?: string;
@@ -216,7 +215,6 @@ function senderOf(approverCredId: string): Bytes {
  */
 export function enrolResult(p: {
   hops: AuthHop[];
-  checkpoint: unknown;
   approverCredId: string;
   credId: string;
   record: CredentialRecord;
@@ -235,7 +233,7 @@ export function enrolResult(p: {
   const opts = (purpose: string) => ({ purpose, senderKeyId: senderOf(p.approverCredId), issuedAt: p.issuedAt ?? Date.now() });
   const seal = (purpose: string, pt: Bytes, eseed?: Bytes): string =>
     hex(eseed ? hybridSealWithRandomness(hexToBytes(p.record.kemBackupPub!), opts(purpose), ctx, pt, eseed) : hybridSeal(hexToBytes(p.record.kemBackupPub!), opts(purpose), ctx, pt));
-  const out: EnrolResult = { t: "enrol-result", genesisHash: stateHash(p.hops[0]!.body), hops: p.hops, checkpoint: p.checkpoint };
+  const out: EnrolResult = { t: "enrol-result", genesisHash: stateHash(p.hops[0]!.body), hops: p.hops };
   if (allow.subRoots) {
     if (!p.subRoots) throw new EnrolError("enrol-mismatch");
     const obj = Object.fromEntries(SUB_ROOT_NAMES.map((n) => [n, p.subRoots![n]]));
@@ -261,7 +259,7 @@ export interface EnrolAccepted {
 }
 
 /**
- * S, after step 5: verifies the chain from `genesisHash` (§28.3 codes), the checkpoint of the head (§28.7), that the
+ * S, after step 5: verifies the chain from `genesisHash` (§28.3 codes; R2: the head receipt replaces the checkpoint in P06R), that the
  * head holds this credential with its record and at most the requested permissions, that exactly the allowed secrets
  * are present and were sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
  */
@@ -276,7 +274,7 @@ export function acceptEnrolResult(p: {
   const m = p.message;
   if (!isObj(m)) throw new EnrolError("bad-encoding");
   if (m.t !== "enrol-result") throw new EnrolError(typeof m.t === "string" ? "unsupported-version" : "bad-encoding");
-  exactKeys(m, ["t", "genesisHash", "hops", "checkpoint"], ["subRoots", "wallet", "umk"]);
+  exactKeys(m, ["t", "genesisHash", "hops"], ["subRoots", "wallet", "umk"]);
   if (!isLowerHex(m.genesisHash, 32) || !Array.isArray(m.hops) || m.hops.length === 0) throw new EnrolError("bad-encoding");
   for (const k of ["subRoots", "wallet", "umk"] as const) if (m[k] !== undefined && !isLowerHex(m[k])) throw new EnrolError("bad-encoding");
   const chain = verifyChain(m.hops, p.now);
@@ -284,8 +282,6 @@ export function acceptEnrolResult(p: {
   const first = m.hops[0] as AuthHop;
   if (stateHash(first.body) !== m.genesisHash) throw new EnrolError("auth-state-chain");
   const state = chain.state;
-  const cp = verifyCheckpoint(state, m.checkpoint, p.now);
-  if (cp !== "ok") throw new EnrolError(cp === "needs-fetch" ? "auth-state-unknown" : cp);
   const entry = credentialIn(state.body, p.credId, p.now);
   if (!entry || entry.recordHash !== p.recordHash) throw new EnrolError("enrol-mismatch");
   if (!entry.permissions.every((x) => p.requested.includes(x))) throw new EnrolError("enrol-mismatch");

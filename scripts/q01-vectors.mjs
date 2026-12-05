@@ -68,6 +68,7 @@ export function fixtures() {
     accountId: hex(fx("account").subarray(0, 16)),
     credentials: {},
     recoveryAuthorities: {},
+    people: {},
     servers: {},
   };
   for (const n of CREDENTIALS) {
@@ -78,7 +79,17 @@ export function fixtures() {
       kemBackupSeed: hex(fx(`${n}/kem-backup`)),
     };
   }
-  for (const n of ["ra", "ra2"]) out.recoveryAuthorities[n] = { edSeed: hex(fx(`${n}/ed`)), mldsaXi: hex(fx(`${n}/mldsa`)) };
+  // R2 (§28.1, §32.1): each admin person's factor set also has an escrow KEM key and a record digest.
+  for (const n of ["ra", "ra2", "ra3"]) {
+    out.recoveryAuthorities[n] = {
+      edSeed: hex(fx(`${n}/ed`)),
+      mldsaXi: hex(fx(`${n}/mldsa`)),
+      escrowKemSeed: hex(fx(`${n}/escrow-kem`)),
+      escrowDigest: hex(fx(`${n}/escrow-digest`)),
+    };
+  }
+  // R2 (§28.1): people are random 16-byte ids; "a" and "b" are admin people, "m" a member.
+  for (const n of ["a", "b", "m"]) out.people[n] = hex(fx(`person/${n}`).subarray(0, 16));
   for (const s of SERVERS) {
     out.servers[s] = {
       stkEdSeed: hex(fx(`${s}/stk-ed`)),

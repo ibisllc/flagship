@@ -1,6 +1,6 @@
 // Generator of packages/protocol/test-vectors/enrolment-v3 (pq-suites.md §34.4; P06).
 // Run: npx tsx scripts/q01-vectors.mjs --write enrolment-v3   (tsx: it imports the TypeScript sources)
-// Credentials are P01's fixtures (test-vectors/credential); hops, checkpoints and seals are deterministic.
+// Credentials are P01's fixtures (test-vectors/credential); hops and seals are deterministic.
 // Readers: packages/protocol/tests/enrolmentV3Vectors.test.ts, apps/web/tests/webappEnrolmentV3.test.ts, Swift
 // EnrolmentV3VectorTests, Kotlin EnrolmentV3VectorsTest.
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
-import { signAuthStateBody, signCheckpoint, sortHopSigs, stateHash, ZERO_HASH } from "../../packages/protocol/src/authState.ts";
+import { signAuthStateBody, sortHopSigs, stateHash, ZERO_HASH } from "../../packages/protocol/src/authState.ts";
 import {
   EnrolError,
   acceptEnrolResult,
@@ -27,7 +27,6 @@ const hex = (b) => Buffer.from(b).toString("hex");
 const unhex = (h) => Uint8Array.from(Buffer.from(h, "hex"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const DAY = 86_400_000;
-const HOUR = 3_600_000;
 
 const umkDerive = (umk, info) => hkdf(sha256, unhex(umk), new Uint8Array(32), new TextEncoder().encode(info), 32);
 function roleSigner(edSeedHex, mldsaXiHex) {
@@ -83,12 +82,21 @@ export async function generate({ fixtures: F, fx, now }) {
   };
   const walletKey = umkDerive(F.umk, "flagship/voucher-wallet/v1");
 
+  // R2 (§28.1): every credential but a share belongs to a person; A founds the account, B is a second admin.
+  const PA = F.people.a;
+  const PB = F.people.b;
+  const PM = F.people.m;
+  const PERSON = { "admin-phone": PA, "admin-phone-2": PB, "member-phone": PM, watch: PA, browser: PA, stranger: PM, "key-surface": PA };
+  const raF = F.recoveryAuthorities.ra;
+  const escrowKem = hybridSealKeygen(unhex(raF.escrowKemSeed)).publicKey;
+  const raSet = { ...pubKey(ra), escrowKemPub: hex(escrowKem), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKem)), escrowDigest: raF.escrowDigest };
   const entry = (n, permissions) => ({
     id: C[n].credId,
     kind: C[n].record.kind,
     recordHash: C[n].recordHash,
     custody: C[n].record.custody,
     permissions: [...permissions].sort(),
+    person: PERSON[n],
   });
   const sortCreds = (cs) => [...cs].sort((a, b) => (a.id < b.id ? -1 : 1));
   const g1Body = {
@@ -101,21 +109,19 @@ export async function generate({ fixtures: F, fx, now }) {
     umkEpoch: 1,
     umkProofKey: pubKey(proof),
     accountBackupRecipient: { keyId: hex(pqKeyId(0x0001, rcp)), xwingPub: hex(rcp) },
-    recoveryAuthority: pubKey(ra),
+    people: [{ id: PA, level: "admin", recovery: raSet }, { id: PB, level: "admin" }, { id: PM, level: "member" }].sort((a, b) => (a.id < b.id ? -1 : 1)),
     recoveryDelaySec: 259200,
     servers: [home],
     credentials: [entry("admin-phone", ["admin", "unlock:*", "wallet"])],
   };
   const admin = C["admin-phone"];
   const credSig = (body, n) => signAuthStateBody(body, "credential", concatSeeds(C[n].secrets), { cred: C[n].credId, deterministic: true });
-  const g1 = { body: g1Body, sigs: sortHopSigs([credSig(g1Body, "admin-phone"), signAuthStateBody(g1Body, "recovery-authority", ra.secret, { deterministic: true })]), records: [admin.record] };
+  const g1 = { body: g1Body, sigs: sortHopSigs([credSig(g1Body, "admin-phone"), signAuthStateBody(g1Body, "recovery-authority", ra.secret, { person: PA, deterministic: true })]), records: [admin.record] };
   const h1 = stateHash(g1Body);
   const changeHop = (n, permissions, signer = "admin-phone") => {
     const body = { ...clone(g1Body), version: 2, prevHash: h1, transition: "change", issuedAt: now - 2 * 60_000, credentials: sortCreds([...g1Body.credentials, entry(n, permissions)]) };
     return { body, sigs: [credSig(body, signer)], records: [C[n].record] };
   };
-  const checkpointOf = (hop, over = {}) =>
-    signCheckpoint({ accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt: now - 60_000, ...over }, admin.credId, concatSeeds(admin.secrets), { deterministic: true });
   const eseeds = (name) => ({
     subRoots: Buffer.concat([fx(`${name}/subroots-1`), fx(`${name}/subroots-2`)]),
     wallet: Buffer.concat([fx(`${name}/wallet-1`), fx(`${name}/wallet-2`)]),
@@ -189,7 +195,6 @@ export async function generate({ fixtures: F, fx, now }) {
     const hops = o.hops ?? [g1, hop];
     let msg = enrolResult({
       hops,
-      checkpoint: o.checkpoint ?? checkpointOf(hop),
       approverCredId: o.approver ?? admin.credId,
       credId: C[n].credId,
       record: C[n].record,
@@ -243,8 +248,6 @@ export async function generate({ fixtures: F, fx, now }) {
     mutate: (m) => ({ ...m, genesisHash: hex(fx("enrolment-v3/other-genesis")) }),
   });
   {
-    const hop = changeHop("member-phone", ["order:apps"]);
-    resultCase("result-stale-checkpoint", "member-phone", ["order:apps"], ["order:apps"], "auth-state-stale", { hop, checkpoint: checkpointOf(hop, { issuedAt: now - 25 * HOUR }) });
     resultCase("result-change-signed-by-the-new-device", "member-phone", ["order:apps"], ["order:apps"], "signer-unknown", { hop: changeHop("member-phone", ["order:apps"], "member-phone") });
   }
   resultCase("result-unknown-type", "member-phone", ["order:apps"], ["order:apps"], "unsupported-version", { mutate: (m) => ({ ...m, t: "enrol-done" }) });
