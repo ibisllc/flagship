@@ -6,7 +6,7 @@
 // and the lost device gets nothing. Before the hop, the admin key's recovery from the cloud escrow: a software passkey's
 // recovery record holding the wrapped admin root, the passkey-checked fetch's proof, a request, an admin's veto, a new
 // request, its release refused during the 3-day wait, the cancel. Offline twin: tests/keyRotation.test.ts.
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   canonicalAdminRootRecoveryCancel,
@@ -138,16 +138,15 @@ export function keyRotationFlow(o: KeyRotationFlowOptions) {
      * day), a new request whose release is refused while it waits, and its cancel.
      */
     async adminRootRecovery(): Promise<string> {
-      const fetchToken = randomBytes(32);
       const wrapped = randomBytes(80);
       await pq.recoveryWithPasskey(
-        { fetchTokenHashHex: createHash("sha256").update(fetchToken).digest("hex"), adminRoot: { change: "replace", digestHex: ciphertextDigestHex(wrapped) } } as never,
+        { adminRoot: { change: "replace", digestHex: ciphertextDigestHex(wrapped) } } as never,
         { wrappedAdminRoot: wrapped.toString("base64") },
       );
       const proof = async () => {
         const ch = want(await call("POST", `/api/recovery/by-username/${u}/challenge`, {}), 200, "the recovery challenge");
         const assertion = pq.passkey.assert(ch.body.challenge, `https://${o.controlApex}`);
-        const r = want(await call("POST", `/api/recovery/by-username/${u}/fetch`, { fetchToken: fetchToken.toString("hex"), issuedAt: now(), passkey: { challenge: ch.body.challenge, assertion } }), 200, "the passkey-checked fetch");
+        const r = want(await call("POST", `/api/recovery/by-username/${u}/fetch`, { issuedAt: now(), passkey: { challenge: ch.body.challenge, assertion } }), 200, "the passkey-checked fetch");
         if (r.body?.adminRootHeldBack !== true || r.body?.wrappedAdminRoot) throw new Error("the fetch handed out the admin root (it must hold it back on an account that pins one)");
         if (!r.body?.recoveryProof) throw new Error("the fetch minted no recovery proof");
         return r.body.recoveryProof;

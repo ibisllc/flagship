@@ -18,7 +18,8 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { deriveSWK } from "@flagship/protocol";
 import { addBox, createRealAccount, pair, rememberRealAccount, waitOnline, type Account, type Box } from "../../lib/fleet.js";
 import { downloadBackupFile, openBackupFile, recoverOnSecondDevice, setUpRecovery, Steps, type SavedBackup } from "../../lib/firstRunFlow.js";
-import { SERVICES, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
+import { CONTROL, SERVICES, assert, http, postJson, short, sleep, tryHttp } from "../../lib/harness.js";
+import { softPasskey } from "../../lib/softPasskey.js";
 import { buildAndDeploy, finishAndWaitLive, mcpOpen } from "../../lib/mcpBuild.js";
 import { armRestore, uploadAndRestore } from "../../lib/restore.js";
 import { depositKeys } from "../migrate.js";
@@ -100,10 +101,12 @@ export const firstRun: Group = {
     }, (b) => `${b.meta.archiveId.slice(0, 8)}… ${b.file.length} B file`);
     if (!saved) return;
 
-    await steps.step("cloud recovery set up on the first device (account key and admin root, under the passphrase)", () => setUpRecovery(acct, passphrase));
+    // The recovery passkey: it syncs to the second device, as a platform passkey does (the gate since 0.5).
+    const passkey = softPasskey(CONTROL);
+    await steps.step("cloud recovery set up on the first device (account key and admin root, under the passphrase)", () => setUpRecovery(acct, passphrase, passkey));
     // From here the first device is gone: nothing below reads `acct`'s keys.
     const second = await steps.step("recover the account on a second device that knows only the name and the passphrase", async () => {
-      const d = await recoverOnSecondDevice(acct.username, passphrase);
+      const d = await recoverOnSecondDevice(acct.username, passphrase, passkey);
       assert(bytesToHex(d.acct.keys.umk) === bytesToHex(acct.keys.umk), "the recovered account key differs");
       assert(d.samePair, ".com holds another IRK than the one the recovered key derives: this device must re-pair");
       rememberRealAccount(d.acct);

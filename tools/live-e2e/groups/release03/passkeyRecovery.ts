@@ -1,13 +1,12 @@
 // Passkey-checked recovery on the gym .com (SEC-REPAIR-001, 0.3), through the HTTP routes: the challenge
 // answers for any name (no account oracle) and fails closed without its secret; a record set up without a
-// passkey key keeps the passphrase-only path and says `passkeyLegacy`; a registration for another site is
+// passkey key is refused (0.5: the passkey alone gates the download); a registration for another site is
 // refused. A full passkey ceremony needs a browser on the gym's recovery page (a Playwright virtual
 // authenticator, once that page follows its own host); it is not run here.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bytesToHex } from "@noble/hashes/utils";
-import { sha256 } from "@noble/hashes/sha256";
 import { ciphertextDigestHex, signRecoveryRecord, type RecoveryRecordV2 } from "@flagship/protocol";
 import { CONTROL, assert, http, postJson, short } from "../../lib/harness.js";
 import type { Group } from "../types.js";
@@ -32,12 +31,11 @@ export const passkeyRecovery: Group = {
 
     const user = await http(`https://${CONTROL}/api/username/${A.username}`);
     const adminRootPubHex = typeof user.json?.adminRootPub === "string" ? user.json.adminRootPub.toLowerCase() : "none";
-    const fetchToken = randomBytes(32);
     const wrappedUmk = randomBytes(60);
     const record = (credentialIdHex: string): RecoveryRecordV2 => ({
       op: "put", username: A.username, irkPubHex: bytesToHex(A.keys.irk.publicKey), adminRootPubHex, credentialIdHex,
       wrappedUmkDigestHex: ciphertextDigestHex(wrappedUmk), adminRoot: { change: "none" }, acmeKey: { change: "none" },
-      fetchTokenHashHex: bytesToHex(sha256(fetchToken)), prfSaltHashHex: bytesToHex(randomBytes(32)), kdfVersion: 1, algVersion: 1,
+      kdfVersion: 1, algVersion: 1,
       policy: "passkey-and-passphrase", generation: 1, nonceHex: randomBytes(16).toString("hex"), priorDigestHex: "genesis", issuedAt: Date.now(),
     });
     const upload = (claim: RecoveryRecordV2, extra: Record<string, unknown> = {}) =>
@@ -50,22 +48,15 @@ export const passkeyRecovery: Group = {
       assert(r.status === 403, `got ${r.status}: ${short(r.text)}`);
       return short(r.json?.error, 80);
     });
-    const up = await rec.check("a record without a passkey key is stored (passkeyChecked false) and says passkeyRequired false", async () => {
+    await rec.check("a record without a passkey key is refused at enrolment (0.5: every record names its passkey)", async () => {
       const r = await upload(record(randomBytes(16).toString("hex")));
-      assert(r.status === 200 && r.json?.passkeyChecked === false, `upload ${r.status}: ${short(r.text)}`);
-      const meta = await http(`${base}/${A.username}`);
-      assert(meta.status === 200 && meta.json?.passkeyRequired === false, `metadata ${meta.status}: ${short(meta.text)}`);
-      return "legacy record";
+      assert(r.status === 400 && r.json?.code === "passkey-attestation-required", `upload ${r.status}: ${short(r.text)}`);
+      return "passkey-attestation-required";
     });
-    if (!up) return;
-    await rec.check("its fetch takes the passphrase token alone and says passkeyLegacy (the apps ask once to update)", async () => {
-      const r = await postJson(`${base}/${A.username}/fetch`, { fetchToken: fetchToken.toString("hex"), issuedAt: Date.now() });
-      assert(r.status === 200 && r.json?.passkeyLegacy === true, `got ${r.status}: ${short(r.text)}`);
-      return "passkeyLegacy: true";
-    });
-    await rec.check("a wrong passphrase token is refused", async () => {
+    await rec.check("a fetch without the passkey's answer releases nothing (no passphrase token exists any more)", async () => {
       const r = await postJson(`${base}/${A.username}/fetch`, { fetchToken: randomBytes(32).toString("hex"), issuedAt: Date.now() });
-      assert(r.status === 403 || r.status === 429, `got ${r.status}: ${short(r.text)}`);
+      assert(r.status === 403 || r.status === 404 || r.status === 429, `got ${r.status}: ${short(r.text)}`);
+      assert(typeof r.json?.wrappedUmk !== "string", "the fetch released the wrapped key without the passkey");
       return String(r.status);
     });
   },

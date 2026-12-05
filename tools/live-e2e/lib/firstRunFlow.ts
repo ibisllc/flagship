@@ -3,15 +3,16 @@
 // are the harness's stand-ins for what a phone does, kept small and testable: the step log that names the first step
 // that failed, the account-key recovery through `.com`'s recovery record, and the backup file.
 //
-// Recovery: the phone's cloud recovery seals the account key (and the admin root) under a passkey PRF and a
-// passphrase; the harness has no passkey, so it writes the record a passkey-less client writes (the legacy passphrase
-// path, still released with `passkeyLegacy: true`) with its own passphrase wrap. `.com` only ever stores ciphertext, so
-// the wrap is the client's business; the route, the signed record and the release are `.com`'s real ones. The second
-// device knows only the account name and the passphrase: it fetches, unwraps, and derives the IRK and AID from the
-// account key as the webapp does, so `.com` finds the IRK it already has (an instant pair, no re-pair wait).
+// Recovery: the phone's cloud recovery seals the account key (and the admin root) under a passkey PRF over a salt the
+// passphrase selects. The harness has a software passkey (lib/softPasskey.ts) for `.com`'s gate (since 0.5 the
+// passkey's assertion alone releases the record) but no PRF, so it wraps with its own passphrase-derived key. `.com`
+// only ever stores ciphertext, so the wrap is the client's business; the route, the signed record, the passkey check and
+// the release are `.com`'s real ones. The second device knows the account name and the passphrase and holds the synced
+// passkey: it fetches, unwraps, and derives the IRK and AID from the account key as the webapp does, so `.com` finds the
+// IRK it already has (an instant pair, no re-pair wait).
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import { bytesToHex } from "@noble/hashes/utils";
-import { sha256 } from "@noble/hashes/sha256";
+import type { SoftPasskey } from "./softPasskey.js";
 import {
   canonicalAdminRootRecoveryRelease,
   canonicalAdminRootRecoveryRequest,
@@ -64,10 +65,10 @@ export class Steps {
 
 const WRAP_SALT = "flagship-gym/first-run/recovery-wrap/v1";
 
-/** The wrap key and the fetch token, both from the passphrase alone (scrypt), so the second device needs nothing else. */
-export function passphraseSecrets(passphrase: string): { wrapKey: Buffer; fetchToken: Buffer } {
-  const k = scryptSync(passphrase.normalize("NFKC"), WRAP_SALT, 64, { N: 1 << 14, r: 8, p: 1 });
-  return { wrapKey: k.subarray(0, 32), fetchToken: k.subarray(32, 64) };
+/** The wrap key, from the passphrase alone (scrypt). Nothing derived from it ever goes to `.com`. */
+export function passphraseSecrets(passphrase: string): { wrapKey: Buffer } {
+  const k = scryptSync(passphrase.normalize("NFKC"), WRAP_SALT, 32, { N: 1 << 14, r: 8, p: 1 });
+  return { wrapKey: k };
 }
 
 /** AES-256-GCM, `iv || ciphertext || tag`. */
@@ -87,8 +88,8 @@ export function unwrapSecret(wrapKey: Buffer, wrapped: Buffer, label: string): U
 }
 
 /** The signed record and the two ciphertexts `POST /api/recovery` takes (first write: generation 1, genesis). */
-export function recoveryUpload(acct: Pick<Account, "username" | "keys">, passphrase: string, adminRootPubHex: string, now = Date.now()) {
-  const { wrapKey, fetchToken } = passphraseSecrets(passphrase);
+export function recoveryUpload(acct: Pick<Account, "username" | "keys">, passphrase: string, adminRootPubHex: string, passkey: SoftPasskey, now = Date.now()) {
+  const { wrapKey } = passphraseSecrets(passphrase);
   const wrappedUmk = wrapSecret(wrapKey, acct.keys.umk, "umk");
   const wrappedAdminRoot = wrapSecret(wrapKey, acct.keys.adminRoot.privateKey, "admin-root");
   const claim: RecoveryRecordV2 = {
@@ -96,12 +97,10 @@ export function recoveryUpload(acct: Pick<Account, "username" | "keys">, passphr
     username: acct.username,
     irkPubHex: bytesToHex(acct.keys.irk.publicKey),
     adminRootPubHex,
-    credentialIdHex: randomBytes(16).toString("hex"),
+    credentialIdHex: passkey.credentialIdHex,
     wrappedUmkDigestHex: ciphertextDigestHex(wrappedUmk),
     adminRoot: { change: "replace", digestHex: ciphertextDigestHex(wrappedAdminRoot) },
     acmeKey: { change: "none" },
-    fetchTokenHashHex: bytesToHex(sha256(fetchToken)),
-    prfSaltHashHex: bytesToHex(randomBytes(32)),
     kdfVersion: 1,
     algVersion: 1,
     policy: "passkey-and-passphrase",
@@ -117,6 +116,7 @@ export function recoveryUpload(acct: Pick<Account, "username" | "keys">, passphr
     ...(adminRootPubHex === "none" ? {} : { adminSignature: bytesToHex(signRecoveryRecordAsAdmin(claim, acct.keys.adminRoot)) }),
     wrappedUmk: wrappedUmk.toString("base64"),
     wrappedAdminRoot: wrappedAdminRoot.toString("base64"),
+    passkeyAttestationObject: passkey.attestationObject,
   };
 }
 
@@ -128,11 +128,11 @@ export function signRecoveryRecordAsAdmin(claim: RecoveryRecordV2, adminRoot: Ke
 }
 
 /** First device: writes the account's recovery record. */
-export async function setUpRecovery(acct: Account, passphrase: string): Promise<string> {
+export async function setUpRecovery(acct: Account, passphrase: string, passkey: SoftPasskey): Promise<string> {
   const user = await http(`https://${CONTROL}/api/username/${acct.username}`);
   const adminRootPubHex = typeof user.json?.adminRootPub === "string" ? user.json.adminRootPub.toLowerCase() : "none";
   assert(adminRootPubHex === bytesToHex(acct.keys.adminRoot.publicKey), `the account pins admin root ${adminRootPubHex.slice(0, 16)}, not this device's`);
-  const r = await postJson(`https://${CONTROL}/api/recovery`, recoveryUpload(acct, passphrase, adminRootPubHex));
+  const r = await postJson(`https://${CONTROL}/api/recovery`, recoveryUpload(acct, passphrase, adminRootPubHex, passkey));
   assert(r.status === 200, `recovery upload ${r.status}: ${short(r.text)}`);
   return `stored (passkeyChecked ${r.json?.passkeyChecked})`;
 }
@@ -179,9 +179,13 @@ export async function releaseAdminRoot(username: string, adminRootPubHex: string
  * admin root back (in the fetch, or through the admin-key recovery wait), derives the IRK and AID as the webapp does,
  * and makes fresh device-local keys (its own delegated and routing keys).
  */
-export async function recoverOnSecondDevice(username: string, passphrase: string, opts: { maxAdminWaitMs?: number } = {}): Promise<RecoveredDevice> {
-  const { wrapKey, fetchToken } = passphraseSecrets(passphrase);
-  const r = await postJson(`https://${CONTROL}/api/recovery/by-username/${encodeURIComponent(username)}/fetch`, { fetchToken: fetchToken.toString("hex"), issuedAt: Date.now() });
+export async function recoverOnSecondDevice(username: string, passphrase: string, passkey: SoftPasskey, opts: { maxAdminWaitMs?: number } = {}): Promise<RecoveredDevice> {
+  const { wrapKey } = passphraseSecrets(passphrase);
+  const ch = await postJson(`https://${CONTROL}/api/recovery/by-username/${encodeURIComponent(username)}/challenge`, {});
+  if (ch.status === 429) throw new SkipError(`recovery challenge rate-limited (${short(ch.text, 80)})`);
+  assert(ch.status === 200 && typeof ch.json?.challenge === "string", `recovery challenge ${ch.status}: ${short(ch.text)}`);
+  const assertion = passkey.assert(ch.json.challenge, `https://${CONTROL}`);
+  const r = await postJson(`https://${CONTROL}/api/recovery/by-username/${encodeURIComponent(username)}/fetch`, { issuedAt: Date.now(), passkey: { challenge: ch.json.challenge, assertion } });
   if (r.status === 429) throw new SkipError(`recovery fetch rate-limited (${short(r.text, 80)})`);
   assert(r.status === 200 && typeof r.json?.wrappedUmk === "string", `recovery fetch ${r.status}: ${short(r.text)}`);
   const umk = unwrapSecret(wrapKey, Buffer.from(r.json.wrappedUmk, "base64"), "umk");

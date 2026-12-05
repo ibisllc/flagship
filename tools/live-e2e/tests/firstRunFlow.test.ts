@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { appAccountKeys } from "../lib/fleet.js";
 import { Steps, passphraseSecrets, recoveryUpload, unwrapSecret, wrapSecret } from "../lib/firstRunFlow.js";
 import { Recorder, SkipError } from "../lib/harness.js";
+import { softPasskey } from "../lib/softPasskey.js";
 
 const quiet = () => {
   const r = new Recorder("test");
@@ -52,7 +53,9 @@ describe("recovery through the passphrase", () => {
     expect(Buffer.from(unwrapSecret(passphraseSecrets("correct horse").wrapKey, w, "umk"))).toEqual(Buffer.from(secret));
     expect(() => unwrapSecret(passphraseSecrets("wrong horse").wrapKey, w, "umk")).toThrow();
     expect(() => unwrapSecret(wrapKey, w, "admin-root")).toThrow();
-    expect(passphraseSecrets("x").fetchToken.equals(passphraseSecrets("x").fetchToken)).toBe(true);
+    expect(passphraseSecrets("x").wrapKey.equals(passphraseSecrets("x").wrapKey)).toBe(true);
+    // Nothing passphrase-derived goes to .com: only the wrap key exists.
+    expect(Object.keys(passphraseSecrets("x"))).toEqual(["wrapKey"]);
   });
 
   it("the record is signed by the IRK the recovered key derives again, and names both ciphertexts", () => {
@@ -61,12 +64,16 @@ describe("recovery through the passphrase", () => {
     const adminSeed = new Uint8Array(randomBytes(32));
     const adminRoot = { privateKey: adminSeed, publicKey: ed.getPublicKey(adminSeed) };
     const acct = { username: "gymfirst", keys: { umk, irk, aid, adminRoot } } as never;
-    const up = recoveryUpload(acct, "pass phrase", Buffer.from(adminRoot.publicKey).toString("hex"));
+    const passkey = softPasskey("gym.flagshipserver.com");
+    const up = recoveryUpload(acct, "pass phrase", Buffer.from(adminRoot.publicKey).toString("hex"), passkey);
+    expect(up.passkeyAttestationObject).toBe(passkey.attestationObject);
+    expect(up.claim.credentialIdHex).toBe(passkey.credentialIdHex);
+    expect(JSON.stringify(up.claim)).not.toMatch(/fetchToken|prfSalt/);
     expect(verifyRecoveryRecord(up.claim, Buffer.from(up.signature, "hex"), irk.publicKey)).toBe(true);
     expect(up.claim.adminRoot.change).toBe("replace");
     // .com refuses a record on an admin-pinned account without the admin root's signature (admin-key-required).
     expect(verifyRecoveryRecordAdmin(up.claim, Buffer.from(up.adminSignature!, "hex"), adminRoot.publicKey)).toBe(true);
-    expect(recoveryUpload(acct, "pass phrase", "none").adminSignature).toBeUndefined();
+    expect(recoveryUpload(acct, "pass phrase", "none", passkey).adminSignature).toBeUndefined();
     const back = unwrapSecret(passphraseSecrets("pass phrase").wrapKey, Buffer.from(up.wrappedUmk, "base64"), "umk");
     expect(Buffer.from(appAccountKeys(back).irk.publicKey)).toEqual(Buffer.from(irk.publicKey));
   });

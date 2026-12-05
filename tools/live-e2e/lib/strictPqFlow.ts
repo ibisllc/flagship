@@ -6,7 +6,6 @@
 // tests/strictPq.test.ts runs every step against the Worker.
 import { createHash, randomBytes } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { sha256 } from "@noble/hashes/sha256";
 import {
   DEFAULT_STRICT_ACKNOWLEDGED_LOSS,
   TAG_ASSURANCE_POLICY,
@@ -106,8 +105,6 @@ export function strictPqFlow(o: StrictPqFlowOptions) {
         wrappedUmkDigestHex: ciphertextDigestHex(wrappedUmk),
         adminRoot: { change: "none" },
         acmeKey: { change: "none" },
-        fetchTokenHashHex: hex(sha256(randomBytes(32))),
-        prfSaltHashHex: hex(randomBytes(32)),
         kdfVersion: 1,
         algVersion: 1,
         policy: "passkey-and-passphrase",
