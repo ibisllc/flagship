@@ -400,10 +400,8 @@ import {
   buildAuthStateNotifier,
   handleGetAuthState,
   handleGetAuthStateHead,
-  handleGetCheckpoints,
   handleGetRecoveryPending,
   handlePostAuthState,
-  handlePostCheckpoint,
   handleRecoveryCancel,
   resolveAccountId,
   type AuthStateServiceDeps,
@@ -1178,7 +1176,6 @@ const ROUTE_RE = {
   // The authorization state (pq-suites.md §28, Q01 P04); `:id` is the accountId or the account's name.
   AUTH_STATE: /^\/api\/accounts\/([^/]+)\/auth-state$/,
   AUTH_STATE_HEAD: /^\/api\/accounts\/([^/]+)\/auth-state\/head$/,
-  AUTH_CHECKPOINT: /^\/api\/accounts\/([^/]+)\/checkpoint$/,
   AUTH_RECOVERY_CANCEL: /^\/api\/accounts\/([^/]+)\/recovery-cancel$/,
   AUTH_RECOVERY_PENDING: /^\/api\/accounts\/([^/]+)\/recovery-pending$/,
   ACCOUNT_PROFILE: /^\/api\/accounts\/([^/]+)\/profile$/,
@@ -3374,7 +3371,6 @@ export async function tryControlPlane(
   }
   if (
     (m = path.match(ROUTE_RE.AUTH_STATE)) ||
-    (m = path.match(ROUTE_RE.AUTH_CHECKPOINT)) ||
     (m = path.match(ROUTE_RE.AUTH_RECOVERY_CANCEL)) ||
     (m = path.match(ROUTE_RE.AUTH_RECOVERY_PENDING))
   ) {
@@ -3388,14 +3384,13 @@ export async function tryControlPlane(
       const gate = await gateAccountRead(storage, env, request, username);
       if (gate) return gate;
       if (ROUTE_RE.AUTH_STATE.test(path)) return finish(await handleGetAuthState(deps, id, new URL(request.url).searchParams.get("after")));
-      if (ROUTE_RE.AUTH_CHECKPOINT.test(path)) return finish(await handleGetCheckpoints(deps, id));
       return finish(await handleGetRecoveryPending(deps, id));
     }
     if (ROUTE_RE.AUTH_STATE.test(path)) {
       if (method === "POST") return finish(await handlePostAuthState(deps, id, await readJson(request)));
     } else if (method === "POST" && !ROUTE_RE.AUTH_RECOVERY_PENDING.test(path)) {
       const body = await readJson(request);
-      return finish(ROUTE_RE.AUTH_CHECKPOINT.test(path) ? await handlePostCheckpoint(deps, id, body) : await handleRecoveryCancel(deps, id, body));
+      return finish(await handleRecoveryCancel(deps, id, body));
     }
   }
   // Live sync's write lease (docs/app-sync-and-failover.md §10): the box's signed hello on the channel `crown`.

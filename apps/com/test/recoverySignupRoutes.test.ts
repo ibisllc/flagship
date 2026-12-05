@@ -35,13 +35,12 @@ describe("POST /api/recovery/signup (routes, D1)", () => {
 });
 
 describe("the recovery surface's account aliases", () => {
-  it("maps exactly the auth-state, checkpoint and read-token routes", () => {
+  it("maps exactly the auth-state and read-token routes", () => {
     const id = "ab".repeat(16);
     expect(recoveryAccountAlias(`/api/recovery/accounts/${id}/auth-state`)).toBe(`/api/accounts/${id}/auth-state`);
     expect(recoveryAccountAlias(`/api/recovery/accounts/${id}/auth-state/head`)).toBe(`/api/accounts/${id}/auth-state/head`);
-    expect(recoveryAccountAlias(`/api/recovery/accounts/${id}/checkpoint`)).toBe(`/api/accounts/${id}/checkpoint`);
     expect(recoveryAccountAlias(`/api/recovery/accounts/${id}/read-token`)).toBe(`/api/accounts/${id}/read-token`);
-    for (const p of [`/api/recovery/accounts/${id}/recovery-cancel`, `/api/recovery/accounts/${id}/delete`, `/api/recovery/accounts/${id}/auth-state/x`, "/api/recovery/signup"]) {
+    for (const p of [`/api/recovery/accounts/${id}/recovery-cancel`, `/api/recovery/accounts/${id}/checkpoint`, `/api/recovery/accounts/${id}/delete`, `/api/recovery/accounts/${id}/auth-state/x`, "/api/recovery/signup"]) {
       expect(recoveryAccountAlias(p)).toBeNull();
     }
   });

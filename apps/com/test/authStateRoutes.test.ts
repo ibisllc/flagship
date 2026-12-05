@@ -111,9 +111,8 @@ describe("authorization-state routes", () => {
       expect(await source.head(FIXTURE_ACCOUNT_ID)).toEqual({ version: 2, stateHash: V.fixtures.stateHashes.g2 });
       expect(((await source.hops(FIXTURE_ACCOUNT_ID, 1)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([1, 2]);
       expect(((await source.hops(FIXTURE_ACCOUNT_ID, 2)) as Array<{ body: { version: number } }>).map((h) => h.body.version)).toEqual([2]);
-      expect(await source.checkpoints(FIXTURE_ACCOUNT_ID)).toEqual([]);
       expect(await source.recoveryCancel(FIXTURE_ACCOUNT_ID, "ab".repeat(32))).toBeNull();
-      expect((await call(`/api/accounts/alice/checkpoint`))!.status).toBe(401);
+      expect((await call(`/api/accounts/alice/checkpoint`))?.status ?? 404).toBe(404);
       expect((await call(`/api/accounts/alice/recovery-pending`))!.status).toBe(401);
     } finally {
       close();

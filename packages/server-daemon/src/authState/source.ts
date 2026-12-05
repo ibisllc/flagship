@@ -1,11 +1,12 @@
 /**
- * Where the box reads the account's authorization chain and checkpoints from. `.com` stores and relays both
- * (q01-plan-v2 P04) but cannot mint either, so everything read here is verified by the holder before use.
+ * Where the box reads the account's authorization chain from. `.com` stores and relays it (q01-plan-v2 P04) but
+ * cannot mint it, so everything read here is verified by the holder before use. Head receipts (§26.7) reach the
+ * holder through P46's verifier (`offerReceipt`), not through this interface.
  *
  * The HTTP adapter reads `.com`'s routes as P04 serves them (control-plane `authStateService.ts`):
  * `GET /api/accounts/:id/auth-state/head` → `{ version, stateHash, … }`; `GET …/auth-state?after=<v>` →
- * `{ hops }` with every hop above `v`; `GET …/checkpoint` → `{ checkpoints }`, newest first;
- * `GET …/recovery-pending` → `.com`'s recovery record `{ proposalHash, state, cancelBy, …, cancel? }` (404 when none).
+ * `{ hops }` with every hop above `v`; `GET …/recovery-pending` → `.com`'s recovery record
+ * `{ proposalHash, state, cancelBy, …, cancel?, decision? }` (404 when none; P04R/P25 serve the R2 shape).
  */
 import type { AuthHeadRef } from "@flagship/protocol";
 
@@ -14,11 +15,9 @@ export interface AuthStateSource {
   head(accountId: string): Promise<AuthHeadRef | null>;
   /** Hops with `version ≥ fromVersion`, oldest first (may be truncated; the holder asks again). */
   hops(accountId: string, fromVersion: number): Promise<unknown[]>;
-  /** Checkpoints `.com` relays, newest first. */
-  checkpoints(accountId: string): Promise<unknown[]>;
   /**
-   * The `recovery.cancel` command `.com` accepted for this proposal, if any (`GET /api/accounts/:id/recovery-pending`,
-   * P25; §32.3). Optional until P25 exists.
+   * The cancel `.com` decided for this proposal and its decision, `{ cancel, decision }`, if any
+   * (`GET /api/accounts/:id/recovery-pending`, P25; §32.3). Optional until P25 exists.
    */
   recoveryCancel?(accountId: string, proposalHash: string): Promise<unknown | null>;
 }
@@ -76,15 +75,8 @@ export class HttpAuthStateSource implements AuthStateSource {
   }
 
   async recoveryCancel(accountId: string, proposalHash: string): Promise<unknown | null> {
-    const j = (await this.get(`${this.base(accountId)}/recovery-pending`)) as { proposalHash?: unknown; cancel?: unknown } | null;
+    const j = (await this.get(`${this.base(accountId)}/recovery-pending`)) as { proposalHash?: unknown; cancel?: unknown; decision?: unknown } | null;
     if (!j || j.proposalHash !== proposalHash || j.cancel === undefined || j.cancel === null) return null;
-    return j.cancel;
-  }
-
-  async checkpoints(accountId: string): Promise<unknown[]> {
-    const j = (await this.get(`${this.base(accountId)}/checkpoint`)) as { checkpoints?: unknown } | null;
-    if (!j) return [];
-    if (!Array.isArray(j.checkpoints)) throw new Error("auth-state source: malformed checkpoints");
-    return j.checkpoints;
+    return { cancel: j.cancel, decision: j.decision };
   }
 }

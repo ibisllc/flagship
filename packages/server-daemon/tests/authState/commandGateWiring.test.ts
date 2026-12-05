@@ -1,6 +1,6 @@
 /**
- * The command gate (P03) on the holder's real head (P05): the 24-hour rule comes from authState.ts `freshness`
- * over verified checkpoints, a command naming a newer state makes the box fetch it once, and with no trusted head
+ * The command gate (P03) on the holder's real head (P05): the 24-hour rule comes from authState.ts
+ * `receiptFreshness` over head receipts P46 verified (R2), a command naming a newer state makes the box fetch it once, and with no trusted head
  * every command is `auth-state-unknown` (OT-7, AT-10).
  */
 import { randomBytes } from "node:crypto";
@@ -58,7 +58,7 @@ async function setup(c: Chain, src: FakeSource) {
 }
 
 describe("command gate on the holder's head", () => {
-  it("a sensitive order from a non-admin needs a checkpoint newer than 24 h; routine orders do not", async () => {
+  it("a sensitive order needs a head receipt younger than 24 h; routine orders do not", async () => {
     const c = new Chain(T0);
     c.change({
       credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
@@ -74,22 +74,20 @@ describe("command gate on the holder's head", () => {
     expect(await gate.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
     expect(ran).toBe(0);
     expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: true });
-    src.checkpointsServed = [c.checkpoint(now - HOUR)];
-    expect(await gate.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
-    // The box picks the checkpoint up on its next sync.
-    const { holder } = await setup(c, src);
-    const gate2 = new BoxCommandGate({ dataDir: dir, serverId: c.server.entry.serverId, state: () => holder.commandState(), refresh: () => holder.sync(), now: () => now });
+    // A receipt naming the head (verified by P46) makes it fresh.
+    const { holder, gate: gate2 } = await setup(c, src);
+    await holder.offerReceipt(c.receipt(now - HOUR));
     expect(await gate2.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: true });
     expect(ran).toBe(2);
   });
 
-  it("an admin-signed sensitive order is its own checkpoint", async () => {
+  it("an admin-signed sensitive order is no longer its own checkpoint (R2)", async () => {
     const c = new Chain(T0);
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
     const { gate } = await setup(c, src);
-    expect(await gate.submit(command(c, c.admin, "server.power", { action: "restart" }), async () => "ok")).toMatchObject({ ok: true });
+    expect(await gate.submit(command(c, c.admin, "server.power", { action: "restart" }), async () => "ok")).toMatchObject({ ok: false, code: "auth-state-stale" });
   });
 
   it("a command signed under a newer state makes the box fetch it once (AT-10: a revoked signer is then refused)", async () => {

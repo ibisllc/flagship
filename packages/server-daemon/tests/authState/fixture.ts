@@ -1,7 +1,7 @@
 /**
  * Test chains for the box's auth-state holder: real hybrid signatures from the protocol's own signers (P01/P02),
  * random keys per fixture. `change()` builds the next hop signed by the admin phone; the recovery helpers build a
- * `recovery-replace` signed by the recovery authority and the UMK proof key.
+ * `recovery-replace` delta for the owner (person A) signed by A's recovery authority and the UMK proof key (R2).
  */
 import { randomBytes } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -12,16 +12,18 @@ import {
   mldsa65PublicKey,
   pqKeyId,
   recordHash,
+  proposalHash,
   signAuthStateBody,
-  signCheckpoint,
+  signRecoveryCancel,
   sortHopSigs,
   stateHash,
   ZERO_HASH,
-  type AuthCheckpoint,
   type AuthCredentialEntry,
   type AuthHop,
+  type AuthRecoverySet,
   type AuthStateBody,
   type CredentialRecord,
+  type RecoveryProposalHop,
 } from "@flagship/protocol";
 
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
@@ -92,15 +94,30 @@ export function newServer(name: string, stkSeeds?: { ed: Uint8Array; mldsa: Uint
 
 const sortById = <T extends { id: string }>(xs: T[]): T[] => [...xs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-/** One account: an admin phone, a member phone, a recovery authority, the UMK proof key, one server. */
+export function recoverySet(s: Signer): AuthRecoverySet {
+  const kem = hybridSealKeygen(randomBytes(32)).publicKey;
+  return { id: s.id, edPub: s.edPub, mldsaPub: s.mldsaPub, escrowKemPub: hex(kem), escrowKemKeyId: hex(pqKeyId(0x0001, kem)), escrowDigest: hex(randomBytes(32)) };
+}
+
+/**
+ * One account (R2 people): the owner A (admin person with recovery factors `ra`) holds the admin phone; B is a
+ * second admin person (`softAdmin`, factors `ra2` once `setFactorsB()` ran); M is a member person (`member`).
+ * `recovered` is the new phone a recovery of A enrols.
+ */
 export class Chain {
   readonly accountId = hex(randomBytes(16));
+  readonly personA = hex(randomBytes(16));
+  readonly personB = hex(randomBytes(16));
+  readonly personM = hex(randomBytes(16));
   readonly admin: Cred;
   readonly member: Cred;
-  /** A second admin on a software key: an admin that cannot cancel a recovery (interim rule, see canCancelRecovery). */
+  /** B's admin phone (a second admin person). */
   readonly softAdmin: Cred;
+  readonly recovered: Cred;
   readonly ra: Signer;
   readonly ra2: Signer;
+  readonly raSet: AuthRecoverySet;
+  readonly ra2Set: AuthRecoverySet;
   readonly proof: Signer;
   readonly server: FixtureServer;
   readonly hops: AuthHop[] = [];
@@ -113,8 +130,11 @@ export class Chain {
     this.admin = newCred("phone", "hardware", t0);
     this.member = newCred("phone", "hardware-wrapped", t0);
     this.softAdmin = newCred("phone", "software", t0);
+    this.recovered = newCred("phone", "hardware-wrapped", t0);
     this.ra = newSigner();
     this.ra2 = newSigner();
+    this.raSet = recoverySet(this.ra);
+    this.ra2Set = recoverySet(this.ra2);
     this.proof = newSigner();
     this.server = server ?? newServer("home");
     const body: AuthStateBody = {
@@ -130,12 +150,16 @@ export class Chain {
         const p = hybridSealKeygen(randomBytes(32)).publicKey;
         return { keyId: hex(pqKeyId(0x0001, p)), xwingPub: hex(p) };
       })(),
-      recoveryAuthority: { id: this.ra.id, edPub: this.ra.edPub, mldsaPub: this.ra.mldsaPub },
+      people: sortById([
+        { id: this.personA, level: "admin" as const, recovery: this.raSet },
+        { id: this.personB, level: "admin" as const },
+        { id: this.personM, level: "member" as const },
+      ]),
       recoveryDelaySec: 259200,
       servers: [this.server.entry],
       credentials: sortById([this.entry(this.admin, ["admin", "unlock:*"])]),
     };
-    this.push(body, [signAuthStateBody(body, "credential", this.admin.secret, { cred: this.admin.id }), signAuthStateBody(body, "recovery-authority", this.ra.secret)]);
+    this.push(body, [signAuthStateBody(body, "credential", this.admin.secret, { cred: this.admin.id }), signAuthStateBody(body, "recovery-authority", this.ra.secret, { person: this.personA })]);
   }
 
   get genesisHash(): string {
@@ -146,12 +170,16 @@ export class Chain {
     return this.hops[this.hops.length - 1]!;
   }
 
-  entry(c: Cred, permissions: string[], extra: Partial<AuthCredentialEntry> = {}): AuthCredentialEntry {
-    return { id: c.id, kind: c.record.kind, recordHash: c.recordHash, custody: c.record.custody, permissions: [...permissions].sort(), ...extra };
+  personOf(c: Cred): string {
+    return c === this.member ? this.personM : c === this.softAdmin ? this.personB : this.personA;
   }
 
-  private recordsFor(body: AuthStateBody): CredentialRecord[] {
-    const all = [this.admin, this.member, this.softAdmin];
+  entry(c: Cred, permissions: string[], extra: Partial<AuthCredentialEntry> = {}): AuthCredentialEntry {
+    return { id: c.id, kind: c.record.kind, recordHash: c.recordHash, custody: c.record.custody, permissions: [...permissions].sort(), person: this.personOf(c), ...extra };
+  }
+
+  private recordsFor(body: { credentials: AuthCredentialEntry[] }): CredentialRecord[] {
+    const all = [this.admin, this.member, this.softAdmin, this.recovered];
     return body.credentials
       .filter((c) => !this.known.has(c.recordHash))
       .map((c) => all.find((x) => x.id === c.id)!.record)
@@ -190,47 +218,78 @@ export class Chain {
     return { body, sigs: sortHopSigs([signAuthStateBody(body, "credential", this.admin.secret, { cred: this.admin.id })]), records: [] };
   }
 
-  /** A `recovery-replace` proposal on the head (not appended): the member replaces every credential. */
-  recoveryProposal(issuedAt?: number): AuthHop {
-    const body = this.nextBody(
-      { transition: "recovery-replace", credentials: sortById([this.entry(this.member, ["admin", "unlock:*"])]), recoveryAuthority: { id: this.ra2.id, edPub: this.ra2.edPub, mldsaPub: this.ra2.mldsaPub } },
-      issuedAt,
-    );
-    const records = body.credentials.filter((c) => !this.known.has(c.recordHash)).map(() => this.member.record);
+  /** B's admin phone sets B's own recovery factors (`ra2`) at once: a `change` with `recovery-authority-new` (§32.1). */
+  setFactorsB(): AuthHop {
+    if (!this.head.body.credentials.some((c) => c.id === this.softAdmin.id)) {
+      this.change({ credentials: sortById([...this.head.body.credentials, this.entry(this.softAdmin, ["admin", "unlock:*"])]) });
+    }
+    const body = this.nextBody({ people: this.head.body.people.map((p) => (p.id === this.personB ? { ...p, recovery: this.ra2Set } : p)) });
+    return this.push(body, [
+      signAuthStateBody(body, "credential", this.softAdmin.secret, { cred: this.softAdmin.id }),
+      signAuthStateBody(body, "recovery-authority-new", this.ra2.secret, { person: this.personB }),
+    ]);
+  }
+
+  /** A `recovery-replace` delta on the head for the owner A (not appended): enrols `recovered`, removes the admin phone. */
+  recoveryProposal(issuedAt?: number): RecoveryProposalHop {
+    const head = this.head.body;
+    const body = {
+      v: 1 as const,
+      accountId: this.accountId,
+      transition: "recovery-replace" as const,
+      issuedAt: issuedAt ?? head.issuedAt + 60_000,
+      baseVersion: head.version,
+      baseHash: stateHash(head),
+      person: this.personA,
+      add: [this.entry(this.recovered, ["admin", "unlock:*"])],
+      remove: [this.admin.id],
+    };
     return {
       body,
-      sigs: sortHopSigs([signAuthStateBody(body, "recovery-authority", this.ra.secret), signAuthStateBody(body, "umk-proof", this.proof.secret)]),
-      records,
+      sigs: sortHopSigs([signAuthStateBody(body, "recovery-authority", this.ra.secret, { person: this.personA }), signAuthStateBody(body, "umk-proof", this.proof.secret)]),
+      records: [this.recovered.record],
     };
   }
 
-  /** A checkpoint naming the head, signed by the admin phone. */
-  checkpoint(issuedAt: number, hop: AuthHop = this.head, by: Cred = this.admin): AuthCheckpoint {
-    return signCheckpoint({ accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), issuedAt }, by.id, by.secret);
+  /** A cancel of `proposal` by person B's factors (`ra2`), with the retire hop of A on the head (§32.6). */
+  cancelByB(proposal: RecoveryProposalHop, issuedAt: number): { cancel: unknown; retire: AuthHop } {
+    const c = { v: 1 as const, accountId: this.accountId, proposalHash: proposalHash(proposal), canceller: this.personB, baseHash: proposal.body.baseHash, issuedAt };
+    const body = this.nextBody({ transition: "recovery-retire", people: this.head.body.people.map((p) => (p.id === this.personA ? { id: p.id, level: p.level } : p)) });
+    const retire: AuthHop = {
+      body,
+      sigs: sortHopSigs([signAuthStateBody(body, "recovery-authority", this.ra2.secret, { person: this.personB }), signAuthStateBody(body, "umk-proof", this.proof.secret)]),
+      records: [],
+    };
+    const sigs = sortHopSigs([signRecoveryCancel(c, "recovery-authority", this.ra2.secret), signRecoveryCancel(c, "umk-proof", this.proof.secret)]);
+    return { cancel: { ...c, sigs, retireHop: retire }, retire };
+  }
+
+  /** The fields of a head receipt naming `hop` (what P46 hands the holder after verifying one). */
+  receipt(issuedAt: number, hop: AuthHop = this.head) {
+    return { accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), pending: "none", issuedAt };
   }
 }
 
-/** An in-memory `.com`: serves whatever hops and checkpoints the test puts in it. */
+/** An in-memory `.com`: serves whatever hops the test puts in it. */
 export class FakeSource {
-  hopsServed: AuthHop[] = [];
-  checkpointsServed: AuthCheckpoint[] = [];
+  hopsServed: unknown[] = [];
+  cancelServed: unknown | null = null;
   headOverride: { version: number; stateHash: string } | null = null;
-  calls = { head: 0, hops: 0, checkpoints: 0 };
+  calls = { head: 0, hops: 0 };
 
   async head(): Promise<{ version: number; stateHash: string } | null> {
     this.calls.head++;
     if (this.headOverride) return this.headOverride;
-    const h = this.hopsServed[this.hopsServed.length - 1];
+    const h = [...this.hopsServed].reverse().find((x) => (x as AuthHop).body?.version !== undefined) as AuthHop | undefined;
     return h ? { version: h.body.version, stateHash: stateHash(h.body) } : null;
   }
 
   async hops(_a: string, from: number): Promise<unknown[]> {
     this.calls.hops++;
-    return this.hopsServed.filter((h) => h.body.version >= from);
+    return this.hopsServed.filter((h) => ((h as AuthHop).body?.version ?? Number.MAX_SAFE_INTEGER) >= from);
   }
 
-  async checkpoints(): Promise<unknown[]> {
-    this.calls.checkpoints++;
-    return [...this.checkpointsServed].sort((a, b) => b.issuedAt - a.issuedAt);
+  async recoveryCancel(): Promise<unknown | null> {
+    return this.cancelServed;
   }
 }

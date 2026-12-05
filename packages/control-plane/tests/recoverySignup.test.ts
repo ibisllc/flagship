@@ -78,7 +78,7 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     expect((await handleRecoverySignup(w.deps, signupBody("loud-harbour", NOW).body)).status).toBe(403);
   });
 
-  it("refuses a genesis without the recovery authority, a change not signed by the key surface and a missing checkpoint", async () => {
+  it("refuses a genesis without the recovery authority, a change not signed by the key surface and an R1 checkpoint", async () => {
     const w = await world();
     const s = signupBody("quiet-harbour", NOW);
     const noRa = clone(s.body);
@@ -88,9 +88,8 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     const forged = clone(s.body);
     (forged.hops[1] as { sigs: unknown[] }).sigs = [signAuthStateBody(s.change, "credential", crypto.getRandomValues(new Uint8Array(64)), { cred: s.browserCredId })];
     expect((await handleRecoverySignup(w.deps, forged)).status).toBe(403);
-    const noCp = clone(s.body) as Record<string, unknown>;
-    delete noCp.checkpoint;
-    expect(code(await handleRecoverySignup(w.deps, noCp))).toBe("bad-encoding");
+    const withCp = { ...(clone(s.body) as Record<string, unknown>), checkpoint: {} };
+    expect(code(await handleRecoverySignup(w.deps, withCp))).toBe("bad-encoding");
     expect(await w.store.accountIdFor("quiet-harbour")).toBeUndefined();
   });
 

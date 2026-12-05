@@ -102,15 +102,14 @@ describe("rateLimit — endpoint detection", () => {
     expect(bindingSubject("free-ai", "/api/accounts/alice/assurance-policy")).toBeUndefined();
   });
 
-  it("limits authorization-state hops, recovery cancels and checkpoints per source", () => {
+  it("limits authorization-state hops, and recovery cancels per source", () => {
     expect(endpointFor("POST", "/api/accounts/alice/auth-state")).toBe("auth-state-post");
     expect(endpointFor("POST", "/api/accounts/alice/recovery-cancel")).toBe("auth-state-post");
-    expect(endpointFor("POST", "/api/accounts/alice/checkpoint")).toBe("auth-checkpoint-post");
+    expect(endpointFor("POST", "/api/accounts/alice/checkpoint")).toBeNull();
     expect(endpointFor("GET", "/api/accounts/alice/auth-state")).toBeNull();
     expect(endpointFor("GET", "/api/accounts/alice/auth-state/head")).toBeNull();
     expect(endpointFor("POST", "/api/users/alice/device-grants")).toBeNull();
     expect(LIMITS["auth-state-post"].every((a) => a.axis === "ip")).toBe(true);
-    expect(LIMITS["auth-checkpoint-post"].every((a) => a.axis === "ip")).toBe(true);
   });
 
   it("rate-limits the monetization voucher-redeem + allowance reads per-IP", () => {

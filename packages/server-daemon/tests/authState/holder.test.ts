@@ -5,12 +5,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { randomBytes } from "node:crypto";
-import { signCommand, stateHash, type AuthHop } from "@flagship/protocol";
+import { proposalHash, stateHash } from "@flagship/protocol";
 import { BoxAuthStateHolder, type AuthStateAlert } from "../../src/authState/holder.js";
 import { AUTH_FLOOR_FILE, AUTH_STATE_FILE, chooseLoad } from "../../src/authState/store.js";
 import { onCorruptState } from "../../src/durableFile.js";
-import { Chain, FakeSource, type Cred } from "./fixture.js";
+import { Chain, FakeSource } from "./fixture.js";
 
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
@@ -212,97 +211,78 @@ describe("auth-state holder: rollback and fork (AT-11)", () => {
   });
 });
 
-describe("auth-state holder: checkpoints and the 24-hour rule (OT-7)", () => {
-  it("routine work runs on the last state; a sensitive check needs a checkpoint newer than 24 h", async () => {
+describe("auth-state holder: head receipts and the 24-hour rule (§26.7, OT-7)", () => {
+  function clocked(chain: Chain, source: FakeSource, el: { t: number }) {
+    return new BoxAuthStateHolder({
+      dataDir: dir,
+      pin: { accountId: chain.accountId, genesisHash: chain.genesisHash },
+      source,
+      now: () => now,
+      elapsed: () => el.t,
+      alert: (a) => alerts.push(a),
+    });
+  }
+
+  it("routine work runs on the last state; a sensitive check needs a receipt younger than 24 h of elapsed time", async () => {
     const c = new Chain(T0);
     c.change();
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
-    src.checkpointsServed = [c.checkpoint(now - HOUR)];
-    const h = holder(c, src);
+    const el = { t: 1_000 };
+    const h = clocked(c, src, el);
     await h.load();
     await h.sync();
-    expect(h.freshness()).toBe("fresh");
-    // The box goes offline: no new checkpoint for a day.
-    now += DAY;
     expect(h.freshness()).toBe("auth-state-stale");
-    expect(h.commandState()).not.toBeNull();
+    expect(await h.offerReceipt(c.receipt(now - 60_000))).toBe("fresh");
+    // The box goes offline: no new receipt for a day of running time.
+    el.t += DAY;
+    expect(h.freshness()).toBe("auth-state-stale");
     const st = h.commandState()!;
-    expect(st.freshness({ signer: c.member.id, issuedAt: now } as never)).toBe("auth-state-stale");
-    // An admin-signed command is its own checkpoint.
-    expect(st.freshness({ signer: c.admin.id, issuedAt: now - HOUR } as never)).toBe("fresh");
+    // A credential's own signature never makes the head fresh (R2: no admin-command-as-checkpoint).
+    expect(st.freshness({ signer: c.admin.id, issuedAt: now - HOUR } as never)).toBe("auth-state-stale");
   });
 
-  it("checkpoints survive a restart", async () => {
+  it("receipts do not survive a restart (§26.7.4)", async () => {
     const c = new Chain(T0);
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
-    src.checkpointsServed = [c.checkpoint(now - HOUR)];
-    const h1 = holder(c, src);
+    const h1 = clocked(c, src, { t: 0 });
     await h1.load();
     await h1.sync();
-    const h2 = holder(c, new FakeSource());
+    expect(await h1.offerReceipt(c.receipt(now - 60_000))).toBe("fresh");
+    const h2 = clocked(c, new FakeSource(), { t: 0 });
     await h2.load();
-    expect(h2.freshness()).toBe("fresh");
+    expect(h2.freshness()).toBe("auth-state-stale");
   });
 
-  it("a checkpoint naming a newer state makes the box fetch it", async () => {
+  it("a receipt naming a newer state makes the box fetch it", async () => {
     const c = new Chain(T0);
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
-    const h = holder(c, src);
+    const h = clocked(c, src, { t: 0 });
     await h.load();
     await h.sync();
     c.change();
     src.hopsServed = [...c.hops];
-    src.headOverride = { version: 1, stateHash: c.genesisHash };
-    src.checkpointsServed = [c.checkpoint(now - HOUR)];
-    await h.sync();
+    expect(await h.offerReceipt(c.receipt(now - 60_000))).toBe("fresh");
     expect(h.head()!.body.version).toBe(2);
-    expect(h.freshness()).toBe("fresh");
   });
 
-  it("refuses a checkpoint signed by a credential without admin or checkpoint", async () => {
+  it("refuses a receipt for another account", async () => {
     const c = new Chain(T0);
-    c.change();
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
-    const h = holder(c, src);
+    const h = clocked(c, src, { t: 0 });
     await h.load();
     await h.sync();
-    const { signCheckpoint } = await import("@flagship/protocol");
-    const bad = signCheckpoint({ accountId: c.accountId, version: 2, stateHash: stateHash(c.head.body), issuedAt: now }, c.member.id, c.member.secret);
-    expect(await h.offerCheckpoint(bad)).toBe("permission-denied");
-    expect(h.freshness()).not.toBe("fresh");
+    expect(await h.offerReceipt({ ...c.receipt(now), accountId: "00".repeat(16) })).toBe("bad-encoding");
   });
 });
 
-describe("auth-state holder: recovery-replace (§32.3, O-12)", () => {
-  const R_SKEW = 600_000 + 300_000;
-
-  function cancelCmd(c: Chain, by: Cred, proposal: AuthHop, issuedAt: number) {
-    const base = c.head;
-    return signCommand(
-      {
-        v: 1,
-        op: "recovery.cancel",
-        accountId: c.accountId,
-        serverId: "*",
-        signer: by.id,
-        authVersion: base.body.version,
-        stateHash: stateHash(base.body),
-        payload: { proposalHash: stateHash(proposal.body) },
-        nonce: randomBytes(16).toString("hex"),
-        issuedAt,
-        expiresAt: issuedAt + 600_000,
-      },
-      by.secret.subarray(0, 32),
-      by.secret.subarray(32),
-    );
-  }
-
+describe("auth-state holder: recovery-replace (§32.3 R2, interim until P05R)", () => {
   async function withProposal() {
     const c = new Chain(T0);
+    c.setFactorsB();
     const src = new FakeSource();
     src.hopsServed = [...c.hops];
     const h = holder(c, src);
@@ -312,84 +292,55 @@ describe("auth-state holder: recovery-replace (§32.3, O-12)", () => {
     return { c, src, h, p };
   }
 
-  it("applies a proposal only once .com serves it as head and the box's own wait has passed", async () => {
+  it("records a proposal at first sight, keeps it across a restart, and never applies it on its own clock", async () => {
     const { c, src, h, p } = await withProposal();
-    expect(await h.offerHops([p])).toMatchObject({ ok: true, pending: stateHash(p.body) });
+    const ph = proposalHash(p);
+    expect(await h.offerProposal(p)).toMatchObject({ ok: true, pending: ph });
     expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-pending");
-    // effectAt = max(firstSeen + 72 h, cancelBy + R + SKEW) with cancelBy = issuedAt + 72 h.
-    now += 72 * HOUR + R_SKEW;
-    // .com has not applied it: the box keeps waiting, whatever its own clock says.
+    now += 80 * HOUR;
+    await h.tick();
     await h.sync();
-    expect(h.head()!.body.version).toBe(1);
-    // .com now serves it as head; a restart in between keeps the record.
-    src.hopsServed = [...c.hops, p];
+    expect(h.head()!.body.version).toBe(3);
     const h2 = holder(c, src);
     await h2.load();
-    expect(h2.pendingRecovery()?.proposalHash).toBe(stateHash(p.body));
-    await h2.sync();
-    expect(h2.head()!.body.transition).toBe("recovery-replace");
-    expect(h2.head()!.body.credentials.map((x) => x.id)).toEqual([c.member.id]);
+    expect(h2.pendingRecovery()?.proposalHash).toBe(ph);
   });
 
-  it("does not apply it before its own wait even when .com already serves it", async () => {
-    const { c, src, h, p } = await withProposal();
-    await h.offerHops([p]);
-    src.hopsServed = [...c.hops, p];
-    now += 72 * HOUR;
-    await h.sync();
-    expect(h.head()!.body.version).toBe(1);
-    now += R_SKEW;
-    await h.sync();
-    expect(h.head()!.body.version).toBe(2);
-  });
-
-  it("takes a cancel only as relayed by .com, checks it itself, and refuses an unqualified signer", async () => {
+  it("refuses a hop touching the person being recovered while it waits; other admins keep working", async () => {
     const { c, h, p } = await withProposal();
-    await h.offerHops([p]);
-    expect(await h.offerRelayedCancel(cancelCmd(c, c.member, p, now))).toMatchObject({ ok: false, code: "signer-unknown" });
-    const forged = cancelCmd(c, c.admin, p, now);
-    forged.issuedAt += 1;
-    expect(await h.offerRelayedCancel(forged)).toMatchObject({ ok: false });
-    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now + 73 * HOUR))).toMatchObject({ ok: false, code: "recovery-effective" });
-    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now))).toEqual({ ok: true });
+    await h.offerProposal(p);
+    const revokesA = c.pendingChange({ credentials: c.head.body.credentials.filter((x) => x.id !== c.admin.id) }, c.softAdmin);
+    expect(await h.offerHops([revokesA])).toMatchObject({ ok: false, code: "recovery-pending" });
+    const leavesA = c.pendingChange({ credentials: c.head.body.credentials.filter((x) => x.id !== c.member.id) }, c.softAdmin);
+    expect((await h.offerHops([leavesA])).ok).toBe(true);
+  });
+
+  it("a second proposal is refused while one is pending", async () => {
+    const { c, h, p } = await withProposal();
+    await h.offerProposal(p);
+    expect(await h.offerProposal(c.recoveryProposal(now + 1))).toMatchObject({ ok: false, code: "recovery-pending" });
+  });
+
+  it("takes a cancel only with .com's cancelled decision, after checking the canceller's signatures itself", async () => {
+    const { c, h, p } = await withProposal();
+    await h.offerProposal(p);
+    const ph = proposalHash(p);
+    const { cancel } = c.cancelByB(p, now);
+    const decision = { v: 1, accountId: c.accountId, proposalHash: ph, outcome: "cancelled", baseVersion: p.body.baseVersion, baseHash: p.body.baseHash, cancelBy: p.body.issuedAt + 72 * HOUR, decidedAt: now, cancelDigest: "ab".repeat(32) };
+    const forged = { ...(cancel as Record<string, unknown>), issuedAt: now + 1 };
+    expect(await h.offerRelayedCancel({ cancel: forged, decision })).toMatchObject({ ok: false });
+    expect(await h.offerRelayedCancel({ cancel, decision: { ...decision, outcome: "effective", cancelDigest: "none" } })).toMatchObject({ ok: false });
+    expect(await h.offerRelayedCancel({ cancel, decision })).toEqual({ ok: true });
     expect(h.pendingRecovery()).toBeNull();
     expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-cancelled");
   });
 
-  it("a software admin cannot cancel (O-12), and its change is refused while a recovery is pending", async () => {
-    const c = new Chain(T0);
-    c.change({
-      credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.softAdmin, ["admin", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
-    });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
-    const h = holder(c, src);
-    await h.load();
+  it("stops its walk at an effect entry (the box's own wait and the decision are P05R's)", async () => {
+    const { c, src, h, p } = await withProposal();
+    await h.offerProposal(p);
+    c.change();
+    src.hopsServed = [...c.hops.slice(0, 3), { effect: "ab".repeat(32), delta: p, decision: {} }, c.hops[3]!];
     await h.sync();
-    const p = c.recoveryProposal(now);
-    await h.offerHops([p]);
-    expect(await h.offerRelayedCancel(cancelCmd(c, c.softAdmin, p, now))).toMatchObject({ ok: false, code: "permission-denied" });
-    const bySoft = c.pendingChange({ credentials: c.head.body.credentials }, c.softAdmin);
-    expect(await h.offerHops([bySoft])).toMatchObject({ ok: false, code: "recovery-pending" });
-    expect(h.head()!.body.version).toBe(2);
-    // A qualified admin's change voids it.
-    const byAdmin = c.pendingChange({ credentials: c.head.body.credentials }, c.admin);
-    expect((await h.offerHops([byAdmin])).ok).toBe(true);
-    expect(h.pendingRecovery()).toBeNull();
-    expect(alerts.map((a) => a.kind)).toContain("auth-state.recovery-void");
-  });
-
-  it("a second proposal is refused while one is pending; a retry within 30 days cannot be cancelled and freezes the state", async () => {
-    const { c, h, p } = await withProposal();
-    await h.offerHops([p]);
-    expect(await h.offerHops([c.recoveryProposal(now + 1)])).toMatchObject({ ok: false, code: "recovery-pending" });
-    await h.offerRelayedCancel(cancelCmd(c, c.admin, p, now));
-    now += HOUR;
-    const retry = c.recoveryProposal(now);
-    expect(await h.offerHops([retry])).toMatchObject({ ok: true, pending: stateHash(retry.body) });
-    expect(h.pendingRecovery()?.retry).toBe(true);
-    expect(await h.offerRelayedCancel(cancelCmd(c, c.admin, retry, now))).toMatchObject({ ok: false, code: "recovery-not-cancellable" });
-    const byAdmin = c.pendingChange({ credentials: c.head.body.credentials }, c.admin);
-    expect(await h.offerHops([byAdmin])).toMatchObject({ ok: false, code: "recovery-pending" });
+    expect(h.head()!.body.version).toBe(3);
   });
 });

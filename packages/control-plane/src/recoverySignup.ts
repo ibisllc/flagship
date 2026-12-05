@@ -2,22 +2,23 @@
  * Account creation from the recovery surface (pq-suites.md §28.3, §32.1, §32.5; owner decision D1; Q01 P12).
  *
  *   POST /api/recovery/signup
- *   { username, hops: [genesis, change], checkpoint, recovery: { passkeyCredentialId, passkeyAttestationObject, blob } }
+ *   { username, hops: [genesis, change], recovery: { passkeyCredentialId, passkeyAttestationObject, blob } }
  *
  * The recovery surface (`recovery.<apex>`) makes the UMK, the recovery authority and its own key-surface admin
  * credential, signs the genesis (key-surface credential + recovery authority), enrols the app origin's browser
- * credential in a `change` hop (the key-surface credential), checkpoints that head, and escrows the UMK in record v4.
- * `.com` verifies the two hops and the checkpoint, claims the name (offered to this browser within the hour), binds the
+ * credential in a `change` hop (the key-surface credential) and escrows the UMK in record v4. R2 (P02R): no checkpoint
+ * (head receipts, P46, come back instead; the per-person record and `escrowDigest` binding are P12R).
+ * `.com` verifies the two hops, claims the name (offered to this browser within the hour), binds the
  * random accountId to it, stores the chain and the escrow. It never sees the UMK, the PRF output or any seed.
  *
  * The route is narrow on purpose: the genesis holds exactly the key-surface admin credential and no server, and the
  * change adds exactly one browser credential. Retrying the same body finishes a signup a lost answer interrupted.
  */
-import { recoveryBlobShapeOk, recoveryRecipientKeyId, verifyCheckpoint, verifyHop, voiciNameProblem } from "@flagship/protocol";
+import { recoveryBlobShapeOk, recoveryRecipientKeyId, verifyHop, voiciNameProblem } from "@flagship/protocol";
 import type { AuthState } from "@flagship/protocol";
 import type { OrgStorage, RecoveryRecordV4Storage, UsernameOfferStorage, UsernameStorage } from "@flagship/storage";
 import { sha256 } from "@noble/hashes/sha256";
-import { handlePostAuthState, handlePostCheckpoint, storeGenesis, type AuthStateServiceDeps } from "./authStateService.js";
+import { handlePostAuthState, storeGenesis, type AuthStateServiceDeps } from "./authStateService.js";
 import { isReservedName } from "./labels.js";
 import type { PasskeyPolicy } from "./passkeyAssertion.js";
 import { conflict, forbidden, ok, type HandlerResponseWithHeaders } from "./types.js";
@@ -58,7 +59,10 @@ function signupShapeOk(genesis: AuthState, head: AuthState): boolean {
   const g = genesis.body.credentials;
   if (genesis.body.servers.length !== 0 || g.length !== 1 || g[0]!.kind !== "key-surface" || !g[0]!.permissions.includes("admin")) return false;
   if (head.body.transition !== "change" || head.body.servers.length !== 0 || head.body.credentials.length !== 2) return false;
-  if (head.body.recoveryAuthority.id !== genesis.body.recoveryAuthority.id) return false;
+  // The founder's person and its factor set are the genesis's own; the change only adds the browser (R2 people).
+  if (JSON.stringify(head.body.people) !== JSON.stringify(genesis.body.people)) return false;
+  const founder = genesis.body.people.find((p) => p.id === g[0]!.person);
+  if (!founder?.recovery || founder.level !== "admin") return false;
   const kept = head.body.credentials.find((c) => c.id === g[0]!.id);
   const added = head.body.credentials.find((c) => c.id !== g[0]!.id);
   return !!kept && JSON.stringify(kept) === JSON.stringify(g[0]) && added?.kind === "browser";
@@ -68,7 +72,7 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
   const now = (deps.authState.now ?? (() => Date.now()))();
   const gym = deps.authState.gym === true;
   if (!isObj(body) || typeof body.username !== "string" || !Array.isArray(body.hops) || body.hops.length !== 2 ||
-      !isObj(body.recovery) || !isObj(body.checkpoint)) {
+      !isObj(body.recovery) || body.checkpoint !== undefined) {
     return refuse(400, "bad-encoding");
   }
   const problem = voiciNameProblem(body.username);
@@ -82,8 +86,6 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
   const h = verifyHop(g.state, body.hops[1], records, now, { gym });
   if (!h.ok) return refuse(SIGNATURE_CODES.has(h.code) ? 403 : 400, h.code, h.got);
   if (!signupShapeOk(g.state, h.state)) return refuse(400, "signup-shape");
-  const cp = verifyCheckpoint(h.state, body.checkpoint, now);
-  if (cp !== "ok" || (body.checkpoint as { version?: unknown }).version !== h.state.body.version) return refuse(403, cp === "ok" ? "checkpoint-not-head" : cp);
   const accountId = g.state.body.accountId;
 
   const r = body.recovery;
@@ -129,8 +131,6 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
   } else if (head.stateHash !== h.state.stateHash) {
     return conflict("auth state differs");
   }
-  const cpPosted = await handlePostCheckpoint(deps.authState, accountId, body.checkpoint);
-  if (cpPosted.status !== 200) return cpPosted;
 
   const row = {
     accountId,

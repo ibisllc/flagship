@@ -1,7 +1,7 @@
 /**
  * What the recovery surface sends to `POST /api/recovery/signup` (pq-suites.md §28.3, §32.1; Q01 P12), built in TS
  * for the `.com` tests: a fresh UMK, recovery authority and key-surface admin credential; the genesis; the change hop
- * enrolling one browser credential; the checkpoint of that head; record v4 sealed under a stand-in PRF output and the
+ * enrolling one browser credential (R2: people, no checkpoint); record v4 sealed under a stand-in PRF output and the
  * recovery-passkey vector's attestation (RP ID recovery.flagshipserver.com).
  */
 import { readFileSync } from "node:fs";
@@ -18,7 +18,6 @@ import {
   recoveryRecipientKeyId,
   sealRecoveryRecordV4,
   signAuthStateBody,
-  signCheckpoint,
   sortHopSigs,
   stateHash,
   type AuthStateBody,
@@ -40,7 +39,7 @@ function signer(edSeed: Uint8Array, mldsaXi: Uint8Array) {
 }
 
 export interface SignupWorld {
-  body: { username: string; hops: unknown[]; checkpoint: unknown; recovery: { passkeyCredentialId: string; passkeyAttestationObject: string; blob: string } };
+  body: { username: string; hops: unknown[]; recovery: { passkeyCredentialId: string; passkeyAttestationObject: string; blob: string } };
   accountId: string;
   browserCredId: string;
   genesis: AuthStateBody;
@@ -60,7 +59,9 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
   const kind = opts.browserKind ?? "browser";
   const brSecrets = generateCredentialSecrets(kind);
   const br = credentialFromSecrets(brSecrets, kind, "software", now - 2000);
-  const ksEntry = { id: ks.credId, kind: "key-surface" as const, recordHash: ks.recordHash, custody: "software" as const, permissions: ["admin", "restore-unlock"] };
+  const person = hex(rnd(16));
+  const ksEntry = { id: ks.credId, kind: "key-surface" as const, recordHash: ks.recordHash, custody: "software" as const, permissions: ["admin", "restore-unlock"], person };
+  const escrowKem = hybridSealKeygen(rnd()).publicKey;
   const genesis: AuthStateBody = {
     v: 1,
     accountId,
@@ -71,7 +72,7 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     umkEpoch: 1,
     umkProofKey: proof.key,
     accountBackupRecipient: { keyId: hex(pqKeyId(0x0001, xwingPub)), xwingPub: hex(xwingPub) },
-    recoveryAuthority: ra.key,
+    people: [{ id: person, level: "admin", recovery: { ...ra.key, escrowKemPub: hex(escrowKem), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKem)), escrowDigest: hex(rnd()) } }],
     recoveryDelaySec: 259_200,
     servers: [],
     credentials: [ksEntry],
@@ -81,11 +82,11 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     body: genesis,
     sigs: sortHopSigs([
       signAuthStateBody(genesis, "credential", ksSecret, { cred: ks.credId }),
-      signAuthStateBody(genesis, "recovery-authority", ra.secret),
+      signAuthStateBody(genesis, "recovery-authority", ra.secret, { person }),
     ]),
     records: [ks.record],
   };
-  const brEntry = { id: br.credId, kind, recordHash: br.recordHash, custody: "software" as const, permissions: (opts.browserPermissions ?? ["order:apps", "unlock:*"]).sort() };
+  const brEntry = { id: br.credId, kind, recordHash: br.recordHash, custody: "software" as const, permissions: (opts.browserPermissions ?? ["order:apps", "unlock:*"]).sort(), person };
   const change: AuthStateBody = {
     ...genesis,
     version: 2,
@@ -95,11 +96,6 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     credentials: [ksEntry, brEntry].sort((a, b) => (a.id < b.id ? -1 : 1)),
   };
   const c = { body: change, sigs: [signAuthStateBody(change, "credential", ksSecret, { cred: ks.credId })], records: [br.record] };
-  const checkpoint = signCheckpoint(
-    { accountId, version: 2, stateHash: stateHash(change), issuedAt: now - 400 },
-    ks.credId,
-    ksSecret,
-  );
   const recipientKeyId = recoveryRecipientKeyId(Buffer.from(SIGNUP_PASSKEY.credentialIdHex, "hex"));
   const blob = sealRecoveryRecordV4(
     { v: 4, accountId, umk: hex(umk), umkEpoch: 1, raEdSeed: hex(raEd), raMldsaXi: hex(raMl), genesisHash: stateHash(genesis), head: { version: 2, stateHash: stateHash(change) } },
@@ -110,7 +106,6 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     body: {
       username,
       hops: [g, c],
-      checkpoint,
       recovery: { passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, passkeyAttestationObject: SIGNUP_PASSKEY.attestationObject, blob },
     },
     accountId,

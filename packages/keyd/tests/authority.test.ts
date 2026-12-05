@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { hybridSigKeygen, stateHash, verifyUnlockProjection } from "@flagship/protocol";
+import { applyRecoveryDelta, hybridSigKeygen, proposalHash, stateHash, verifyChain, verifyUnlockProjection } from "@flagship/protocol";
 import { KeydService } from "../src/index.js";
 import { Chain, newServer } from "../../server-daemon/tests/authState/fixture.js";
 import { KEM_SEED, PQ_SEED, SEED } from "./helpers.js";
@@ -17,7 +17,6 @@ const TOKEN = new Uint8Array(32).fill(0x7a);
 const T0 = Date.UTC(2026, 11, 1);
 const HOUR = 3_600_000;
 const SHARE = { shareGen: 1, shareId: "5a".repeat(16) };
-const R_SKEW = 600_000 + 300_000;
 
 function setup(now: { t: number }) {
   const dir = mkdtempSync(join(tmpdir(), "keyd-authority-"));
@@ -129,7 +128,22 @@ describe("keyd authority projection", () => {
     }
   });
 
-  it("takes a recovery-replace only after its own 72 h, counted from its first sight of the proposal", () => {
+  // R2 (§28.3, §32.3): a recovery is a delta beside the chain; .com adds an effect entry once it decided it effective.
+  function effectOf(chain: Chain, p: ReturnType<Chain["recoveryProposal"]>, at: number) {
+    const v = verifyChain(chain.hops, at);
+    if (!v.ok) throw new Error(v.code);
+    const s = applyRecoveryDelta(v.state, v.state, p);
+    if (!s.ok) throw new Error(s.code);
+    const ph = proposalHash(p);
+    const cancelBy = p.body.issuedAt + 72 * HOUR;
+    return {
+      effect: s.state.stateHash,
+      delta: p,
+      decision: { v: 1, accountId: chain.accountId, proposalHash: ph, outcome: "effective", baseVersion: p.body.baseVersion, baseHash: p.body.baseHash, cancelBy, decidedAt: cancelBy + 1, cancelDigest: "none" },
+    };
+  }
+
+  it("takes a recovery's effect only after its own 72 h, counted from its first sight of the proposal", () => {
     const now = { t: T0 + HOUR };
     const x = setup(now);
     try {
@@ -139,13 +153,12 @@ describe("keyd authority projection", () => {
       const p = x.chain.recoveryProposal(now.t);
       // The daemon shows keyd the pending proposal: keyd's clock starts.
       project(s, x.chain.hops, { proposal: p });
-      const withRecovery = [...x.chain.hops, p];
-      // The box's rule: max(firstSeen + 72 h, issuedAt + 72 h + R + SKEW).
-      now.t += 72 * HOUR + R_SKEW - 1;
+      const withRecovery = [...x.chain.hops, effectOf(x.chain, p, now.t)];
+      now.t += 72 * HOUR - 1;
       expect(() => project(s, withRecovery)).toThrow(/recovery-pending/);
       now.t += 1;
       const r = project(s, withRecovery).result as { projection: { body: { unlockers: { id: string }[] } } };
-      expect(r.projection.body.unlockers.map((u) => u.id)).toEqual([x.chain.member.id]);
+      expect(r.projection.body.unlockers.map((u) => u.id)).toEqual([x.chain.recovered.id]);
     } finally {
       x.cleanup();
     }
@@ -159,46 +172,28 @@ describe("keyd authority projection", () => {
       x.pin(s);
       project(s, x.chain.hops);
       const p = x.chain.recoveryProposal(now.t);
-      const withRecovery = [...x.chain.hops, p];
+      const withRecovery = [...x.chain.hops, effectOf(x.chain, p, now.t)];
       expect(() => project(s, withRecovery)).toThrow(/recovery-pending/);
-      now.t += 72 * HOUR + R_SKEW;
+      const saved = JSON.parse(readFileSync(join(x.dir, "authority.json"), "utf8"));
+      expect(saved.proposal).toEqual({ hash: proposalHash(p), firstSeenAt: now.t });
+      now.t += 72 * HOUR;
       expect((project(s, withRecovery).result as { version: number }).version).toBe(2);
     } finally {
       x.cleanup();
     }
   });
 
-  it("a proposal after a different, unapplied one within 30 days waits the 7-day retry delay (keyd never sees cancels)", () => {
+  it("refuses a chain that goes past an effect it cannot verify (a malformed decision)", () => {
     const now = { t: T0 + HOUR };
     const x = setup(now);
     try {
       const s = x.svc();
       x.pin(s);
-      project(s, x.chain.hops);
-      const first = x.chain.recoveryProposal(now.t);
-      project(s, x.chain.hops, { proposal: first });
-      now.t += HOUR;
-      const retry = x.chain.recoveryProposal(now.t);
-      project(s, x.chain.hops, { proposal: retry });
-      const saved = JSON.parse(readFileSync(join(x.dir, "authority.json"), "utf8"));
-      expect(saved.proposal).toMatchObject({ hash: stateHash(retry.body), retry: true });
-      now.t += 72 * HOUR + R_SKEW;
-      expect(() => project(s, [...x.chain.hops, retry])).toThrow(/recovery-pending/);
-      now.t += 7 * 24 * HOUR - 72 * HOUR;
-      expect((project(s, [...x.chain.hops, retry]).result as { version: number }).version).toBe(2);
-    } finally {
-      x.cleanup();
-    }
-  });
-
-  it("a chain through a recovery at or below the recipe's head needs no wait (the recipe vouches for it)", () => {
-    const now = { t: T0 + HOUR };
-    const x = setup(now);
-    try {
       const p = x.chain.recoveryProposal(now.t);
-      const s = x.svc();
-      x.pin(s, { headVersion: 2, headHash: stateHash(p.body) });
-      expect((project(s, [...x.chain.hops, p]).result as { version: number }).version).toBe(2);
+      project(s, x.chain.hops, { proposal: p });
+      now.t += 72 * HOUR;
+      const e = effectOf(x.chain, p, now.t);
+      expect(() => project(s, [...x.chain.hops, { ...e, decision: { ...e.decision, outcome: "cancelled" } }])).toThrow(/bad-encoding|equivocation/);
     } finally {
       x.cleanup();
     }

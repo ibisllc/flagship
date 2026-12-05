@@ -9,10 +9,12 @@
  *  - the daemon hands keyd the whole chain from genesis (`authority.project`); keyd verifies every hop
  *    (authState.ts, the box's own §28.3 rules) and keeps the head it last projected, refusing a chain that ends
  *    below it (`auth-state-rollback`) or forks from it (`auth-state-fork`);
- *  - keyd is a stateful holder of `recovery-replace` (§32.3) in its own right: it records when it first saw a
- *    proposal (the daemon passes the pending one as `proposal`) and takes a chain through that hop only once its
- *    own 72 h have passed, so a recovered credential cannot reach the unlock list before the veto window ends even
- *    if the daemon is compromised;
+ *  - keyd is a stateful holder of `recovery-replace` (§32.3 R2) in its own right: it records when it first saw a
+ *    proposal (the daemon passes the pending delta as `proposal`) and takes a chain through that proposal's effect
+ *    entry only once its own 72 h have passed, so a recovered credential cannot reach the unlock list before the
+ *    cancel window ends even if the daemon is compromised. Interim until P05R/P46: the effect entry's decision is
+ *    checked for its fields only (`decisionFields`; P46 adds the receipt-key signature) and keyd's wait runs on its
+ *    trusted clock (P05R adds the elapsed clock);
  *  - the projection is always for this box's own serverId (keyId of the STK hybrid key).
  *
  * The daemon writes the file to `/boot`, the floor next to it and the TPM counter (bootPqTpm.ts): keyd's sandbox
@@ -21,14 +23,12 @@
  * The Rust backend (`rust/crates/flagship-keyd/src/authority.rs`) implements the same rule.
  */
 import {
-  AUTH_SKEW_MS,
-  COMMAND_WINDOW_R,
-  RECOVERY_RETRY_DELAY_MS,
-  RECOVERY_RETRY_WINDOW_MS,
-  stateHash,
+  decisionFields,
+  effectiveHead,
+  isEffectEntry,
+  parseProposal,
+  proposalHash as deltaProposalHash,
   unlockProjection,
-  verifyHop,
-  type AuthHop,
   type AuthState,
   type UnlockProjectionBody,
 } from "@flagship/protocol";
@@ -59,12 +59,8 @@ export interface AuthorityPin {
   genesisHash: string;
   /** The head keyd last projected; a later chain must reach it. */
   head?: { version: number; stateHash: string };
-  /**
-   * The recovery-replace proposal keyd has seen, when it first saw it (its own clock), and whether keyd treats it as
-   * a retry (7-day delay): keyd never sees cancels, so a proposal that follows a different, unapplied one within
-   * 30 days is a retry for keyd. Stricter than the box at worst (a void is not a retry there), never looser.
-   */
-  proposal?: { hash: string; firstSeenAt: number; retry: boolean };
+  /** The recovery-replace proposal keyd has seen (its proposalHash, §32.2) and when it first saw it (its own clock). */
+  proposal?: { hash: string; firstSeenAt: number };
 }
 
 export function checkAuthorityPin(x: unknown): AuthorityPin {
@@ -79,8 +75,8 @@ export function checkAuthorityPin(x: unknown): AuthorityPin {
   }
   if (x.proposal !== undefined) {
     const p = x.proposal as Record<string, unknown>;
-    if (!isObj(p) || typeof p.hash !== "string" || !HEX32.test(p.hash) || !isTime(p.firstSeenAt) || typeof p.retry !== "boolean") throw new AuthorityError("malformed", "bad proposal");
-    pin.proposal = { hash: p.hash, firstSeenAt: p.firstSeenAt, retry: p.retry };
+    if (!isObj(p) || typeof p.hash !== "string" || !HEX32.test(p.hash) || !isTime(p.firstSeenAt)) throw new AuthorityError("malformed", "bad proposal");
+    pin.proposal = { hash: p.hash, firstSeenAt: p.firstSeenAt };
   }
   return pin;
 }
@@ -92,7 +88,7 @@ export function authorityPinJson(p: AuthorityPin): string {
     accountId: p.accountId,
     genesisHash: p.genesisHash,
     ...(p.head ? { head: { version: p.head.version, stateHash: p.head.stateHash } } : {}),
-    ...(p.proposal ? { proposal: { hash: p.proposal.hash, firstSeenAt: p.proposal.firstSeenAt, retry: p.proposal.retry } } : {}),
+    ...(p.proposal ? { proposal: { hash: p.proposal.hash, firstSeenAt: p.proposal.firstSeenAt } } : {}),
   });
 }
 
@@ -113,44 +109,48 @@ export interface ProjectResult {
 export function projectForKeyd(pin: AuthorityPin, serverId: string, args: ProjectArgs, now: number, opts: { gym?: boolean } = {}): ProjectResult {
   if (!Array.isArray(args.chain) || args.chain.length === 0 || args.chain.length > 4096) throw new AuthorityError("malformed", "the chain must be a non-empty list of hops");
   if (!isPosInt(args.shareGen) || typeof args.shareId !== "string" || !HEX16.test(args.shareId)) throw new AuthorityError("malformed", "bad shareGen or shareId");
-  let state: AuthState | null = null;
-  const seen = new Map<number, string>();
   let next: AuthorityPin = { ...pin };
-  for (const raw of args.chain) {
-    const r = verifyHop(state, raw, state?.records, now, opts);
-    if (!r.ok) throw new AuthorityError(r.code, `hop refused: ${r.code}`);
-    const s = r.state;
-    if (!state && (s.body.accountId !== pin.accountId || s.stateHash !== pin.genesisHash)) {
-      throw new AuthorityError("auth-state-chain", "the chain does not start at the pinned genesis");
+  // An effect entry keyd has not seen as a proposal starts keyd's own wait now (§32.3 "Boxes").
+  for (const e of args.chain) {
+    if (!isEffectEntry(e)) continue;
+    const d = parseProposal((e as { delta: unknown }).delta);
+    if (!d.ok) throw new AuthorityError(d.code, `effect refused: ${d.code}`);
+    const h = deltaProposalHash(d.hop);
+    if (d.hop.body.baseVersion >= (pin.head?.version ?? 0) && next.proposal?.hash !== h) {
+      throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet", { ...pin, proposal: { hash: h, firstSeenAt: now } });
     }
-    if (s.body.transition === "recovery-replace" && s.body.version > (pin.head?.version ?? 0)) {
-      const p = pin.proposal;
-      if (!p || p.hash !== s.stateHash) {
-        // First sight here: keyd's own delay starts now.
-        throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet", {
-          ...pin,
-          proposal: sighting(pin.proposal, s.stateHash, s.body.issuedAt, now),
-        });
-      }
-      if (now < keydEffectAt(p, s.body.issuedAt, state!.body.recoveryDelaySec)) {
-        throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet");
-      }
-      // Taken: the proposal is spent.
-      delete next.proposal;
-    }
-    seen.set(s.body.version, s.stateHash);
-    state = s;
   }
-  const head = state!;
+  // The account's delay (72 h; a gym build may shorten it) is fixed at genesis; the walk verifies it.
+  const g = args.chain[0] as { body?: { recoveryDelaySec?: unknown } };
+  const delayMs = typeof g?.body?.recoveryDelaySec === "number" ? g.body.recoveryDelaySec * 1000 : Number.MAX_SAFE_INTEGER;
+  const seen = new Map<number, string>();
+  let genesisHash: string | undefined;
+  const r = effectiveHead(args.chain, {
+    now,
+    holder: "box",
+    opts,
+    verifyDecision: decisionFields,
+    waitPassed: (h) => next.proposal?.hash === h && now >= next.proposal.firstSeenAt + delayMs,
+    onState: (s) => {
+      genesisHash ??= s.stateHash;
+      seen.set(s.body.version, s.stateHash);
+    },
+  });
+  if (!r.ok) throw new AuthorityError(r.code, `hop refused: ${r.code}`);
+  const head: AuthState = r.result.head;
+  if (head.body.accountId !== pin.accountId || genesisHash !== pin.genesisHash) throw new AuthorityError("auth-state-chain", "the chain does not start at the pinned genesis");
+  if (r.result.stop === "wait") throw new AuthorityError("recovery-pending", "keyd has not seen this account recovery for its full delay yet");
+  if (r.result.pending > 0) throw new AuthorityError("authority-pending", "the chain goes past its effective head");
   if (pin.head) {
     if (head.body.version < pin.head.version) throw new AuthorityError("auth-state-rollback", "the chain ends below the head keyd projected");
     if (seen.get(pin.head.version) !== pin.head.stateHash) throw new AuthorityError("auth-state-fork", "the chain forks from the head keyd projected");
   }
+  if (next.proposal && args.chain.some((e) => isEffectEntry(e) && effectHash(e) === next.proposal!.hash)) delete next.proposal;
   if (args.proposal !== undefined) {
-    const r = verifyHop(head, args.proposal, head.records, now, opts);
-    if (!r.ok) throw new AuthorityError(r.code, `proposal refused: ${r.code}`);
-    if (r.state.body.transition !== "recovery-replace") throw new AuthorityError("bad-encoding", "the proposal is not a recovery-replace");
-    if (next.proposal?.hash !== r.state.stateHash) next.proposal = sighting(next.proposal, r.state.stateHash, r.state.body.issuedAt, now);
+    const d = parseProposal(args.proposal);
+    if (!d.ok) throw new AuthorityError(d.code, `proposal refused: ${d.code}`);
+    const h = deltaProposalHash(d.hop);
+    if (next.proposal?.hash !== h) next.proposal = { hash: h, firstSeenAt: now };
   }
   const body = unlockProjection(head, serverId, { shareGen: args.shareGen, shareId: args.shareId, issuedAt: now });
   if ("ok" in body && body.ok === false) throw new AuthorityError(body.code, "this box is not in the account's server set");
@@ -158,19 +158,10 @@ export function projectForKeyd(pin: AuthorityPin, serverId: string, args: Projec
   return { body: body as UnlockProjectionBody, pin: next };
 }
 
-/** A proposal seen for the first time; a retry when it follows a different, unapplied one within 30 days. */
-function sighting(prev: AuthorityPin["proposal"], hash: string, issuedAt: number, now: number): NonNullable<AuthorityPin["proposal"]> {
-  const retry = !!prev && prev.hash !== hash && issuedAt - prev.firstSeenAt < RECOVERY_RETRY_WINDOW_MS;
-  return { hash, firstSeenAt: now, retry };
+function effectHash(e: unknown): string | undefined {
+  const d = parseProposal((e as { delta: unknown }).delta);
+  return d.ok ? deltaProposalHash(d.hop) : undefined;
 }
 
-/** The box's rule (§32.3): max(firstSeenAt + delay, cancelBy + R + SKEW) with cancelBy = issuedAt + delay. */
-function keydEffectAt(p: NonNullable<AuthorityPin["proposal"]>, issuedAt: number, recoveryDelaySec: number): number {
-  const delay = p.retry ? RECOVERY_RETRY_DELAY_MS : recoveryDelaySec * 1000;
-  return Math.max(p.firstSeenAt + delay, issuedAt + delay + COMMAND_WINDOW_R + AUTH_SKEW_MS);
-}
-
-/** Exposed for tests: the hash keyd records for a proposal hop. */
-export function proposalHash(hop: AuthHop): string {
-  return stateHash(hop.body);
-}
+/** Exposed for tests: the hash keyd records for a proposal (§32.2 proposalHash). */
+export { deltaProposalHash as proposalHash };

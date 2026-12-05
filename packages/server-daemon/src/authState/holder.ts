@@ -5,26 +5,32 @@
  *   `headVersion`/`headHash` must be reached before the box registers).
  * - Persists the newest accepted head and its floor (store.ts) and refuses a lower version (`auth-state-rollback`)
  *   or another hash at an accepted version (`auth-state-fork`, refused and alerted).
- * - Keeps the checkpoints `.com` relays, verified against the head, for the 24-hour rule (§28.7).
- * - Is a stateful holder of `recovery-replace` (§32.3): a proposal waits its own 72 h from first sight here, a
- *   surviving admin's hop voids it, a `recovery.cancel` command cancels it.
+ * - Keeps the head receipts P46 verified, in memory only (a receipt verified before a restart never counts,
+ *   §26.7.4), for the 24-hour freshness rule (§26.7.3, `receiptFreshness`).
+ * - Is a stateful holder of `recovery-replace` (§32.3 R2): a proposal (a per-person delta beside the chain) is
+ *   recorded at first sight, a hop touching the person being recovered is refused while it waits, a cancel `.com`
+ *   decided is taken with its decision. Interim until P05R/P46: the walk stops at an effect entry (the box's own
+ *   wait on the elapsed clock and the receipt-key check of the decision are P05R's and P46's), so a recovery never
+ *   takes effect here before then (a stall, never early authority).
  *
  * The holder never takes `.com`'s word for anything: `.com` can withhold a newer state (documented limit, §28.8)
- * but every hop and checkpoint is verified here.
+ * but every hop is verified here.
  */
 import { join } from "node:path";
 import {
-  canCancelRecoveryIn,
-  commandCanonical,
-  parseCommand,
-  TAG_COMMAND_V1,
-  verifyCredentialSignature,
-  freshnessDetail,
+  decisionFields,
   holderCheck,
+  hopTouchesPerson,
+  isEffectEntry,
+  parseProposal,
+  proposalHash,
+  receiptFreshness,
   recoveryStep,
   stateHash,
-  verifyCheckpoint,
+  verifyChain,
   verifyHop,
+  verifyProposal,
+  verifyRecoveryCancel,
   type AuthHeadRef,
   type AuthHop,
   type AuthRefusal,
@@ -33,20 +39,23 @@ import {
   type Command,
   type CommandFreshness,
   type RecoveryPendingRecord,
+  type VerifiedHeadReceipt,
 } from "@flagship/protocol";
 import type { BoxCommandState } from "../commandGate.js";
+import { performance } from "node:perf_hooks";
 import { keepCorruptAside, readStateFile, writeFileDurable } from "../durableFile.js";
 import { trustedNow } from "../trustedClock.js";
 import type { AuthStateSource } from "./source.js";
 import { AuthStateStore, KNOWN_HASHES_KEPT, type HeadFile } from "./store.js";
 
-export const CHECKPOINTS_FILE = "auth-checkpoints.json";
 export const RECOVERY_PENDING_FILE = "recovery-pending.json";
 /** Every accepted hop from genesis to the head: keyd replays it for the `/boot` projection (keyd authority.ts). */
 export const CHAIN_FILE = "auth-chain.json";
-/** Checkpoints kept (newest first); older ones never decide freshness once a newer one is held. */
-export const CHECKPOINTS_KEPT = 16;
-const DAY_MS = 86_400_000;
+/** Head receipts kept (newest first); older ones never decide freshness once a newer one is held. */
+export const RECEIPTS_KEPT = 16;
+
+/** The fields of a head receipt P46 verified (signature, key certificate, account): §26.7.2. */
+export type HeadReceiptFields = Pick<VerifiedHeadReceipt, "accountId" | "version" | "stateHash" | "pending" | "issuedAt">;
 
 /** The protocol codes plus the gate's "no trusted head here" (§26.5 `auth-state-unknown`). */
 export type HolderCode = AuthStateCode | "auth-state-unknown";
@@ -63,7 +72,6 @@ export type AuthStateAlertKind =
   | "auth-state.fork"
   | "auth-state.recovery-pending"
   | "auth-state.recovery-cancelled"
-  | "auth-state.recovery-void"
   | "auth-state.recovery-effective";
 
 export interface AuthStateAlert {
@@ -91,8 +99,8 @@ export interface BoxAuthStateHolderOptions {
   now?: () => number;
   /** Gym builds accept another recoveryDelaySec (§28.1). */
   gym?: boolean;
-  /** Gym builds only: a shorter retry delay and window (§32.3). */
-  recoveryTiming?: { retryDelayMs?: number; retryWindowMs?: number };
+  /** The box's elapsed clock (§26.7.4); defaults to the process's monotonic clock. P05R adds the TPM clock. */
+  elapsed?: () => number;
   alert?: (a: AuthStateAlert) => void;
   /** Called after the head moves (the `/boot` projection writer listens here). */
   onHead?: (state: AuthState) => void;
@@ -121,16 +129,17 @@ export class BoxAuthStateHolder {
   private known = new Map<number, string>();
   private st: HolderStatus = "none";
   private closedReason: string | null = null;
-  private checkpoints: unknown[] = [];
-  /** The last recovery record, in any state: a cancelled one decides whether the next proposal is a retry (§32.3). */
+  /** Verified head receipts with this holder's own measurements; never persisted (§26.7.4 reboot rule). */
+  private receipts: { r: HeadReceiptFields; firstVerifiedAt: number; verifiedElapsed: number }[] = [];
+  /** The last recovery record, in any state. */
   private pending: RecoveryPendingRecord | null = null;
-  /** Whether `.com` served the pending proposal as its head at the last sync (a box applies it only then, §32.3). */
-  private lastComHead = false;
+  private readonly elapsed: () => number;
   private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly opts: BoxAuthStateHolderOptions) {
     this.store = new AuthStateStore(opts.dataDir);
     this.now = opts.now ?? trustedNow;
+    this.elapsed = opts.elapsed ?? (() => performance.now());
   }
 
   /** Serializes every mutation (fetches, offers, ticks, cancels). */
@@ -161,7 +170,6 @@ export class BoxAuthStateHolder {
       this.setHead(l.file, l.state);
     }
     if (this.headState) await this.loadChain();
-    await this.loadCheckpoints();
     await this.loadPending();
     return this.st;
   }
@@ -196,24 +204,6 @@ export class BoxAuthStateHolder {
     this.chainHops = list as AuthHop[];
   }
 
-  private async loadCheckpoints(): Promise<void> {
-    const path = join(this.opts.dataDir, CHECKPOINTS_FILE);
-    const r = await readStateFile(path);
-    if (r.kind === "missing") return;
-    let list: unknown;
-    try {
-      list = r.kind === "ok" ? JSON.parse(r.text) : null;
-    } catch {
-      list = null;
-    }
-    if (!Array.isArray(list)) {
-      // Checkpoints are only freshness evidence: losing them makes sensitive orders wait for a new one.
-      await keepCorruptAside(path, r.kind === "unreadable" ? r.error : new Error("not a checkpoint list"), "Sensitive orders wait for a new checkpoint.");
-      return;
-    }
-    this.checkpoints = list;
-  }
-
   private async loadPending(): Promise<void> {
     const path = join(this.opts.dataDir, RECOVERY_PENDING_FILE);
     const r = await readStateFile(path);
@@ -226,15 +216,15 @@ export class BoxAuthStateHolder {
     }
     const ok =
       rec && typeof rec === "object" && typeof (rec as RecoveryPendingRecord).proposalHash === "string" &&
-      typeof (rec as RecoveryPendingRecord).effectAt === "number" && typeof (rec as RecoveryPendingRecord).cancelBy === "number" &&
-      (rec as RecoveryPendingRecord).hop?.body?.transition === "recovery-replace";
+      typeof (rec as RecoveryPendingRecord).person === "string" && typeof (rec as RecoveryPendingRecord).cancelBy === "number" &&
+      parseProposal((rec as RecoveryPendingRecord).hop).ok;
     if (!ok) {
       // A lost proposal restarts its delay when .com offers it again: the safe direction.
       await keepCorruptAside(path, r.kind === "unreadable" ? r.error : new Error("not a recovery record"), "A pending account recovery, if any, restarts its 72-hour wait.");
       return;
     }
     const p = rec as RecoveryPendingRecord;
-    if (stateHash(p.hop.body) !== p.proposalHash) {
+    if (proposalHash(p.hop) !== p.proposalHash) {
       await keepCorruptAside(path, new Error("proposal hash mismatch"), "A pending account recovery, if any, restarts its 72-hour wait.");
       return;
     }
@@ -295,11 +285,15 @@ export class BoxAuthStateHolder {
     return this.head()?.body.servers ?? [];
   }
 
-  /** §28.7 over the held checkpoints (newest first), with the command as its own checkpoint when admin-signed. */
-  freshness(cmd?: Pick<Command, "signer" | "issuedAt">): "fresh" | "needs-fetch" | HolderCode {
+  /** §26.7.3 over the held receipts: a credential's own signature never makes the head fresh. */
+  freshness(_cmd?: Pick<Command, "signer" | "issuedAt">): "fresh" | "needs-fetch" | HolderCode {
     const h = this.head();
     if (!h) return "auth-state-unknown";
-    return freshnessDetail(h, this.checkpoints, this.now(), cmd ? { signer: cmd.signer, issuedAt: cmd.issuedAt } : undefined);
+    const e = this.elapsed();
+    return receiptFreshness(
+      { accountId: h.body.accountId, version: h.body.version, stateHash: h.stateHash },
+      this.receipts.map((x) => ({ ...x.r, firstVerifiedAt: x.firstVerifiedAt, elapsedSinceVerifyMs: e - x.verifiedElapsed, verifiedThisBoot: true })),
+    );
   }
 
   /** The view the command gate (commandGate.ts) checks commands against; null while no trusted head is held. */
@@ -334,9 +328,7 @@ export class BoxAuthStateHolder {
         await this.replayFromGenesisLocked();
       } else {
         const ref = await this.opts.source.head(accountId);
-        // A box applies a pending recovery only when .com serves it as its head (§32.3, "boxes follow .com").
-        this.lastComHead = await this.comHoldsProposalLocked(ref);
-        if (ref && !this.lastComHead) {
+        if (ref) {
           const c = holderCheck(this.floor, ref, this.known);
           if (!c.ok) {
             if (c.code === "auth-state-fork") this.alertFork(ref.version);
@@ -351,9 +343,6 @@ export class BoxAuthStateHolder {
         const relayed = await this.opts.source.recoveryCancel(accountId, this.pending.proposalHash);
         if (relayed) await this.offerRelayedCancelLocked(relayed);
       }
-      await this.refreshCheckpointsLocked();
-      // A recovery that takes effect here may have newer hops on top of it at .com.
-      if (await this.tickLocked(this.lastComHead)) await this.fetchAboveLocked();
       return (this.headState?.stateHash ?? null) !== before;
     });
   }
@@ -361,22 +350,6 @@ export class BoxAuthStateHolder {
   /** Offers hops received another way (a push); same rules as `sync`. */
   offerHops(hops: unknown[]): Promise<ApplyResult> {
     return this.exclusive(() => this.applyLocked(hops));
-  }
-
-  /** True when `.com`'s chain holds the pending proposal at its version (as its head or below newer hops). */
-  private async comHoldsProposalLocked(ref: AuthHeadRef | null): Promise<boolean> {
-    const p = this.pending;
-    if (!ref || !p || p.state !== "pending") return false;
-    const v = p.hop.body.version;
-    if (ref.version < v) return false;
-    if (ref.version === v) return ref.stateHash === p.proposalHash;
-    const hops = await this.opts.source.hops(this.opts.pin.accountId, v);
-    const at = hops.find((h) => versionOf(h) === v) as AuthHop | undefined;
-    try {
-      return !!at && stateHash(at.body) === p.proposalHash;
-    } catch {
-      return false;
-    }
   }
 
   private async fetchAboveLocked(): Promise<void> {
@@ -398,7 +371,7 @@ export class BoxAuthStateHolder {
       if (got.length === 0) break;
       all.push(...got);
     }
-    const hops = all.filter((h) => versionOf(h) <= head.body.version).sort((a, b) => versionOf(a) - versionOf(b));
+    const hops = all.filter((h) => !isEffectEntry(h) && versionOf(h) <= head.body.version).sort((a, b) => versionOf(a) - versionOf(b));
     if (hops.length !== head.body.version) return;
     let st: AuthState | null = null;
     const now = this.now();
@@ -424,12 +397,14 @@ export class BoxAuthStateHolder {
 
   /**
    * Applies hops in order. From an untrusted start (none / closed) the chain must begin at genesis and the result is
-   * committed only when it reaches the floor (closed) — a shorter chain is a rollback. A `recovery-replace` above the
-   * recipe head and the floor becomes a pending proposal (§32.3) and stops the walk.
+   * committed only when it reaches the floor (closed) — a shorter chain is a rollback. An effect entry (§28.3 R2)
+   * stops the walk (interim until P05R: the box's own wait and the decision check); while a recovery is pending, a
+   * hop touching the person being recovered is refused (`recovery-pending`, §32.3).
    */
   private async applyLocked(input: unknown[]): Promise<ApplyResult> {
     const now = this.now();
-    const hops = [...input].sort((a, b) => versionOf(a) - versionOf(b));
+    const stopAt = input.findIndex((e) => isEffectEntry(e));
+    const hops = (stopAt >= 0 ? input.slice(0, stopAt) : [...input]).sort((a, b) => versionOf(a) - versionOf(b));
     const trusted = this.st === "ok" || this.st === "behind-recipe";
     let work: AuthState | null = trusted ? this.headState : null;
     let workHop: AuthHop | null = trusted ? this.headFile!.hop : null;
@@ -438,8 +413,6 @@ export class BoxAuthStateHolder {
     let walked: AuthHop[] | null = trusted ? (this.chainHops ? [...this.chainHops] : null) : [];
     const known = new Map(this.known);
     let moved = false;
-    let voidRecord: RecoveryPendingRecord | null = null;
-    const vouched = Math.max(this.opts.pin.headVersion ?? 0, this.floor?.version ?? 0);
     for (let i = 0; i < hops.length; i++) {
       const raw = hops[i];
       const v = versionOf(raw);
@@ -465,40 +438,9 @@ export class BoxAuthStateHolder {
       if (!work) {
         if (next.body.accountId !== this.opts.pin.accountId || next.stateHash !== this.opts.pin.genesisHash) return { ok: false, code: "auth-state-chain", at: i };
       }
-      // The box already accepted (floor) or the recipe vouches for every version up to `vouched`.
-      if (next.body.transition === "recovery-replace" && next.body.version > vouched) {
-        if (!trusted || work !== this.headState) {
-          // A proposal on top of an uncommitted walk: commit the walk first, then take the proposal on the new head.
-          if (!trusted) {
-            const f = this.floorCheck(work!, known);
-            if (!f.ok) return f;
-          }
-          const committed = await this.commitLocked(work!, workHop!, known, now, walked);
-          if (!committed.ok) return committed;
-          moved = true;
-        }
-        const s = recoveryStep(this.pending, this.headState!, { type: "proposal", hop: raw as AuthHop }, now, "box", this.recoveryOpts());
-        if (!s.ok) return refusal(s, i);
-        const fresh = s.record !== this.pending;
-        this.pending = s.record;
-        if (fresh && s.record) {
-          await this.savePending();
-          this.alert({
-            kind: "auth-state.recovery-pending",
-            detail: `Someone started a cloud recovery of this account. It takes effect here after 72 hours unless an admin device cancels it.`,
-            ok: false,
-          });
-        }
-        return { ok: true, moved, pending: s.record?.proposalHash };
-      }
-      if ((next.body.transition === "change" || next.body.transition === "umk-rotate") && this.pending?.state === "pending" && work) {
-        // While a recovery is pending only a qualified admin (O-12, canCancelRecovery) may change the state, and that
-        // change voids the proposal; any other change, and every change during a retry, is refused (§32.3).
-        const signer = (raw as AuthHop).sigs.find((x) => x.role === "credential")?.cred ?? "";
-        const qualified = canCancelRecoveryIn(work, signer, now);
-        const s = recoveryStep(this.pending, work, { type: "hop", transition: next.body.transition, qualified }, now, "box", this.recoveryOpts());
-        if (!s.ok) return refusal(s, i);
-        voidRecord = s.record;
+      if (this.pending?.state === "pending" && work) {
+        const st = recoveryStep(this.pending, work, { type: "hop", touches: hopTouchesPerson(work.body, next.body, this.pending.person) }, now, "box");
+        if (!st.ok) return refusal(st, i);
       }
       if (work) known.set(work.body.version, work.stateHash);
       work = next;
@@ -512,12 +454,7 @@ export class BoxAuthStateHolder {
     }
     const c = await this.commitLocked(work, workHop!, known, now, walked);
     if (!c.ok) return c;
-    if (voidRecord && this.pending?.state === "pending") {
-      this.pending = voidRecord;
-      await this.savePending();
-      this.alert({ kind: "auth-state.recovery-void", detail: "An admin device changed the account, so the pending cloud recovery no longer applies here.", ok: true });
-    }
-    return { ok: true, moved: true };
+    return { ok: true, moved: true, ...(stopAt >= 0 && this.pending ? { pending: this.pending.proposalHash } : {}) };
   }
 
   /** A chain replayed from an untrusted start must reach the floor with the floor's hash (§28.5). */
@@ -556,9 +493,8 @@ export class BoxAuthStateHolder {
     await this.store.save(file);
     this.setHead(file, state);
     this.chainHops = fullChain;
-    // Checkpoints naming older versions can no longer make the head fresh.
-    this.checkpoints = this.checkpoints.filter((c) => versionOf(c) >= state.body.version);
-    await this.saveCheckpoints();
+    // Receipts naming older versions can no longer make the head fresh.
+    this.receipts = this.receipts.filter((x) => x.r.version >= state.body.version);
     try {
       this.opts.onHead?.(state);
     } catch (e) {
@@ -567,118 +503,108 @@ export class BoxAuthStateHolder {
     return { ok: true };
   }
 
-  // ── checkpoints ────────────────────────────────────────────────────────
+  // ── head receipts (§26.7) ──────────────────────────────────────────────
 
-  /** Offers one checkpoint (a push, or one `.com` relayed). Kept when valid or naming a newer state. */
-  offerCheckpoint(cp: unknown): Promise<"ok" | "needs-fetch" | HolderCode> {
+  /**
+   * Offers a head receipt P46 has verified (signature, key certificate, this account). Kept with this holder's first
+   * verification time and elapsed clock; one naming a newer version makes the box fetch it (§26.7.3 rule 2).
+   */
+  offerReceipt(r: HeadReceiptFields): Promise<"fresh" | "needs-fetch" | HolderCode> {
     return this.exclusive(async () => {
-      const r = this.addCheckpoint(cp);
-      if (r === "ok" || r === "needs-fetch") await this.saveCheckpoints();
-      return r;
+      if (!this.head()) return "auth-state-unknown";
+      if (r.accountId !== this.opts.pin.accountId) return "bad-encoding";
+      const key = `${r.version}|${r.stateHash}|${r.issuedAt}|${r.pending}`;
+      if (!this.receipts.some((x) => `${x.r.version}|${x.r.stateHash}|${x.r.issuedAt}|${x.r.pending}` === key)) {
+        this.receipts.push({ r: { ...r }, firstVerifiedAt: this.now(), verifiedElapsed: this.elapsed() });
+        this.receipts = this.receipts.sort((a, b) => b.r.issuedAt - a.r.issuedAt).slice(0, RECEIPTS_KEPT);
+      }
+      if (r.version > this.headState!.body.version) await this.fetchAboveLocked();
+      return this.freshness();
     });
-  }
-
-  private addCheckpoint(cp: unknown): "ok" | "needs-fetch" | HolderCode {
-    const h = this.head();
-    if (!h) return "auth-state-unknown";
-    const now = this.now();
-    const r = verifyCheckpoint(h, cp, now);
-    if (r !== "ok" && r !== "needs-fetch") return r;
-    const key = JSON.stringify(cp);
-    if (!this.checkpoints.some((c) => JSON.stringify(c) === key)) this.checkpoints.push(cp);
-    this.checkpoints = this.checkpoints
-      .filter((c) => now - issuedAtOf(c) <= DAY_MS + 300_000)
-      .sort((a, b) => issuedAtOf(b) - issuedAtOf(a))
-      .slice(0, CHECKPOINTS_KEPT);
-    return r;
-  }
-
-  private async refreshCheckpointsLocked(): Promise<void> {
-    if (!this.head()) return;
-    const list = await this.opts.source.checkpoints(this.opts.pin.accountId);
-    let changed = false;
-    let newer = false;
-    for (const cp of list) {
-      const r = this.addCheckpoint(cp);
-      if (r === "ok" || r === "needs-fetch") changed = true;
-      if (r === "needs-fetch") newer = true;
-    }
-    if (changed) await this.saveCheckpoints();
-    // A checkpoint naming a newer version: fetch once (§28.7 rule 2).
-    if (newer) await this.fetchAboveLocked();
-  }
-
-  private saveCheckpoints(): Promise<void> {
-    return writeFileDurable(join(this.opts.dataDir, CHECKPOINTS_FILE), JSON.stringify(this.checkpoints));
   }
 
   // ── recovery (§32.3) ───────────────────────────────────────────────────
 
-  /** Runs the recovery clock: a pending proposal whose delay has passed becomes the head. */
-  tick(): Promise<boolean> {
-    return this.exclusive(() => this.tickLocked(this.lastComHead));
+  /**
+   * Offers a `recovery-replace` proposal (a delta beside the chain, §28.3 R2): verified against its base state (the
+   * held chain), recorded at first sight with the elapsed clock (§32.3 "Boxes"), alerted.
+   */
+  offerProposal(hopJson: unknown): Promise<ApplyResult> {
+    return this.exclusive(async () => {
+      const head = this.headState;
+      if (!head) return { ok: false, code: "auth-state-unknown" };
+      const base = this.stateAt(hopVersionOf(hopJson));
+      if (!base) return { ok: false, code: "auth-state-unknown" };
+      const now = this.now();
+      const v = verifyProposal(base, hopJson, now, { gym: this.opts.gym });
+      if (!v.ok) return refusal(v, 0);
+      const s = recoveryStep(this.pending, head, { type: "proposal", proposal: v.proposal, elapsed: this.elapsed() }, now, "box");
+      if (!s.ok) return refusal(s, 0);
+      const fresh = s.record !== this.pending;
+      this.pending = s.record;
+      if (fresh && s.record) {
+        await this.savePending();
+        this.alert({
+          kind: "auth-state.recovery-pending",
+          detail: "Someone started a cloud recovery of an admin of this account. It takes effect here after 72 hours unless an admin's recovery factors cancel it.",
+          ok: false,
+        });
+      }
+      return { ok: true, moved: false, ...(s.record ? { pending: s.record.proposalHash } : {}) };
+    });
   }
 
-  private async tickLocked(comHead: boolean): Promise<boolean> {
-    if (!this.pending || this.pending.state !== "pending" || !this.headState) return false;
-    const now = this.now();
-    const s = recoveryStep(this.pending, this.headState, { type: "tick", comHead }, now, "box", this.recoveryOpts());
-    if (!s.ok || !s.accept) return false;
-    const v = verifyHop(this.headState, s.accept, this.headState.records, now, { gym: this.opts.gym });
-    if (!v.ok) {
-      // The head moved under the proposal without voiding it (cannot happen through applyLocked); drop it.
-      this.pending = { ...this.pending, state: "void" };
-      await this.savePending();
+  /** The state at `version` from the held chain (the head itself when it is the head), or null. */
+  private stateAt(version: number): AuthState | null {
+    const head = this.headState;
+    if (!head || version < 1) return null;
+    if (version === head.body.version) return head;
+    if (!this.chainHops || version > this.chainHops.length) return null;
+    const r = verifyChain(this.chainHops.slice(0, version), this.now(), { gym: this.opts.gym });
+    return r.ok ? r.state : null;
+  }
+
+  /** Runs the recovery clock. Interim until P05R: without a verified decision a pending recovery stays pending. */
+  tick(): Promise<boolean> {
+    return this.exclusive(async () => {
+      if (!this.pending || this.pending.state !== "pending" || !this.headState) return false;
+      const s = recoveryStep(this.pending, this.headState, { type: "tick", elapsed: this.elapsed() }, this.now(), "box");
+      if (s.ok && s.record !== this.pending) {
+        this.pending = s.record;
+        await this.savePending();
+      }
       return false;
-    }
-    const known = new Map(this.known);
-    known.set(this.headState.body.version, this.headState.stateHash);
-    this.pending = s.record;
-    await this.savePending();
-    const c = await this.commitLocked(v.state, s.accept, known, now, this.chainHops ? [...this.chainHops, s.accept] : null);
-    if (c.ok) {
-      this.alert({ kind: "auth-state.recovery-effective", detail: "The cloud recovery of this account took effect on this server.", ok: false });
-    }
-    return c.ok;
+    });
   }
 
   /**
-   * A `recovery.cancel` command `.com` accepted and relays (§32.3: only `.com` decides a cancel; a box never takes
-   * one from a device directly). The box checks it itself: a `recovery.cancel` for this account and proposal, signed
-   * under the base state by a credential that passes `canCancelRecovery`, issued before `cancelBy` (its `expiresAt`
-   * is not checked again for a relayed cancel).
+   * A cancel `.com` decided and relays (§32.3: only `.com` judges cancels by receipt time): `{ cancel, decision }`. The
+   * box verifies the cancel's two signatures itself under the base state (an admin person's authority and the base
+   * UMK proof key) and takes it with the `cancelled` decision (interim: the decision's fields only; P46 adds its
+   * receipt-key signature). The retire hop then arrives on the chain.
    */
   offerRelayedCancel(input: unknown): Promise<{ ok: true } | { ok: false; code: HolderCode }> {
     return this.exclusive(() => this.offerRelayedCancelLocked(input));
   }
 
   private async offerRelayedCancelLocked(input: unknown): Promise<{ ok: true } | { ok: false; code: HolderCode }> {
-    const head = this.headState;
     const rec = this.pending;
-    if (!head) return { ok: false, code: "auth-state-unknown" };
-    const p = parseCommand(input);
-    if (!p.ok) return { ok: false, code: p.code === "unsupported-version" ? "unsupported-version" : "bad-encoding" };
-    const cmd = p.cmd;
-    if (cmd.op !== "recovery.cancel" || cmd.accountId !== head.body.accountId) return { ok: false, code: "bad-encoding" };
-    if (!rec || rec.state !== "pending" || cmd.payload.proposalHash !== rec.proposalHash) return { ok: false, code: "recovery-not-pending" };
-    if (cmd.authVersion !== rec.baseVersion || cmd.stateHash !== rec.baseHash || head.stateHash !== rec.baseHash) return { ok: false, code: "auth-state-chain" };
-    const now = this.now();
-    const entry = head.body.credentials.find((c) => c.id === cmd.signer && (c.expiresAt === undefined || now < c.expiresAt));
-    const record = entry && head.records.get(entry.recordHash);
-    if (!entry || !record) return { ok: false, code: "signer-unknown" };
-    const v = verifyCredentialSignature(record, TAG_COMMAND_V1, new TextEncoder().encode(commandCanonical(cmd)), cmd.sig);
-    if (v !== "ok") return { ok: false, code: v as HolderCode };
-    const s = recoveryStep(rec, head, { type: "cancel", proposalHash: rec.proposalHash, issuedAt: cmd.issuedAt, qualified: canCancelRecoveryIn(head, cmd.signer, now) }, now, "box", this.recoveryOpts());
+    if (!this.headState) return { ok: false, code: "auth-state-unknown" };
+    if (!rec || rec.state !== "pending") return { ok: false, code: "recovery-not-pending" };
+    const x = (input ?? {}) as { cancel?: unknown; decision?: unknown };
+    const base = this.stateAt(rec.baseVersion);
+    if (!base || base.stateHash !== rec.baseHash) return { ok: false, code: "auth-state-unknown" };
+    const v = verifyRecoveryCancel(base, rec, x.cancel);
+    if (!v.ok) return { ok: false, code: v.code };
+    const d = decisionFields(x.decision);
+    if ("ok" in d) return { ok: false, code: d.code };
+    const s = recoveryStep(rec, this.headState, { type: "cancel", proposalHash: rec.proposalHash, issuedAt: v.cancel.issuedAt, decision: d }, this.now(), "box");
     if (!s.ok) return s;
+    if (s.record?.state !== "cancelled") return { ok: false, code: "recovery-not-pending" };
     this.pending = s.record;
     await this.savePending();
-    this.alert({ kind: "auth-state.recovery-cancelled", detail: "An admin device cancelled the pending cloud recovery.", ok: true });
+    this.alert({ kind: "auth-state.recovery-cancelled", detail: "An admin's recovery factors cancelled the pending cloud recovery.", ok: true });
     return { ok: true };
-  }
-
-  /** Gym builds may shorten the retry rule (§32.3); production uses the constants. */
-  private recoveryOpts(): { retryDelayMs?: number; retryWindowMs?: number } {
-    return this.opts.recoveryTiming ?? {};
   }
 
   private savePending(): Promise<void> {
@@ -709,9 +635,9 @@ function versionOf(x: unknown): number {
   return typeof v === "number" && Number.isSafeInteger(v) ? v : 0;
 }
 
-function issuedAtOf(x: unknown): number {
-  const t = (x as { issuedAt?: unknown })?.issuedAt;
-  return typeof t === "number" ? t : 0;
+function hopVersionOf(x: unknown): number {
+  const v = (x as { body?: { baseVersion?: unknown } })?.body?.baseVersion;
+  return typeof v === "number" && Number.isSafeInteger(v) ? v : 0;
 }
 
 function refusal(r: AuthRefusal, at: number): ApplyResult {
