@@ -104,7 +104,8 @@ describe("rateLimit — endpoint detection", () => {
 
   it("limits authorization-state hops, and recovery cancels per source", () => {
     expect(endpointFor("POST", "/api/accounts/alice/auth-state")).toBe("auth-state-post");
-    expect(endpointFor("POST", "/api/accounts/alice/recovery-cancel")).toBe("auth-state-post");
+    expect(endpointFor("POST", "/api/recovery/cancel")).toBe("auth-state-post");
+    expect(endpointFor("POST", "/api/accounts/alice/recovery-cancel")).toBeNull();
     expect(endpointFor("POST", "/api/accounts/alice/checkpoint")).toBeNull();
     expect(endpointFor("GET", "/api/accounts/alice/auth-state")).toBeNull();
     expect(endpointFor("GET", "/api/accounts/alice/auth-state/head")).toBeNull();

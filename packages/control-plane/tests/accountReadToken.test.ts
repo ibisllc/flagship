@@ -8,7 +8,7 @@ import {
   requireServerRead,
   type AccountReadTokenDeps,
 } from "../src/accountReadToken.js";
-import { handlePostAuthState } from "../src/authStateService.js";
+import { postAtIssue } from "./support/authFixture.js";
 import { rightsAudienceOf } from "../src/featureRightsIssuer.js";
 import { InMemoryCommandReplayStore } from "@flagship/protocol";
 import { InMemoryAuthStateStorage, type AuthStateStorage } from "@flagship/storage";
@@ -73,11 +73,10 @@ const read = (deps: AccountReadTokenDeps, token?: string, user = U) =>
 
 /** Moves the fixture account to g3, which drops admin-phone-2. */
 async function dropAdminPhone2(h: Awaited<ReturnType<typeof harness>>) {
-  const r = await handlePostAuthState(
-    { store: h.deps.authStates, replay: () => new InMemoryCommandReplayStore(), now: () => NOW },
-    FIXTURE_ACCOUNT_ID,
-    { hops: [V.fixtures.hops.g2, V.fixtures.hops.g3] },
-  );
+  const r = await postAtIssue({ store: h.deps.authStates, replay: () => new InMemoryCommandReplayStore() }, FIXTURE_ACCOUNT_ID, [
+    V.fixtures.hops.g2,
+    V.fixtures.hops.g3,
+  ]);
   expect(r.status).toBe(200);
 }
 

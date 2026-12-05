@@ -60,9 +60,9 @@ class Nonces {
 /** `.com` over in-memory storage, as the surface's `api`. */
 function com() {
   const storage = new InMemoryStorage();
-  const store = new InMemoryAuthStateStorage();
-  const replay = new InMemoryCommandReplayStore();
   const records = new InMemoryRecoveryRecordV4Storage();
+  const store = new InMemoryAuthStateStorage(records);
+  const replay = new InMemoryCommandReplayStore();
   const authState = { store, replay: () => replay, escrow: { records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com") } };
   const readDeps = { secret: "test-secret", usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces(), authStates: store, commandReplay: () => replay };
   let served: ((hops: unknown[]) => unknown[]) | null = null;

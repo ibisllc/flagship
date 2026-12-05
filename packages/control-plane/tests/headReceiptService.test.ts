@@ -30,6 +30,7 @@ import {
 } from "../src/index.js";
 import { mintRecoveryProof } from "../src/recoveryProofV3.js";
 import { createSqliteD1, type SqliteD1 } from "../../storage/tests/support/sqliteD1.js";
+import { freshCancel, PEOPLE } from "./support/authFixture.js";
 import { FIXTURE_ACCOUNT_ID, seedCredentialAccount } from "./support/credentialAccount.js";
 
 const AV = JSON.parse(readFileSync(resolve(__dirname, "../../protocol/test-vectors/auth-state/vectors.json"), "utf8"));
@@ -41,9 +42,9 @@ const A = FIXTURE_ACCOUNT_ID;
 const NOW: number = AV.now;
 const MIN = 60_000;
 const CANCEL_BY = NOW - MIN + 259_200_000;
-const CANCEL_BY_B = AV.cases.find((c: { name: string }) => c.name === "cancel-by-another-admin-person").input.cancel;
 const SECRET = "rp3-test-secret";
 const RECIPIENT = { recipientKeyId: "ab".repeat(32), totpRequired: false };
+const proposal = { proposalHash: PH.rrNow, baseHash: SH.g2b, accountId: A };
 const RECEIPT_SECRET = new Uint8Array([...Buffer.from(RV.fixtures.receiptKey.edSeed, "hex"), ...Buffer.from(RV.fixtures.receiptKey.mldsaXi, "hex")]);
 const PIN = RV.fixtures.caPin;
 const CERTS = RV.fixtures.certs;
@@ -77,11 +78,11 @@ describe.each(adapters)("head receipts on .com (%s)", (_name, make) => {
       replay,
       now: () => now,
       recoveryProofSecret: SECRET,
-      recoveryRecipients: async () => [RECIPIENT],
+      grantRecipient: async () => RECIPIENT,
       ...(withKey ? { receiptSecret: RECEIPT_SECRET } : {}),
     };
     await seedCredentialAccount(store, "harbour");
-    return { deps, advance: (ms: number) => (now += ms), at: () => now };
+    return { deps, advance: (ms: number) => (now += ms), set: (t: number) => (now = t), at: () => now };
   }
   const post = (deps: AuthStateServiceDeps, ...hops: unknown[]) => handlePostAuthState(deps, A, { hops });
   const receiptOf = (r: { body: unknown }) => (r.body as { receipt?: unknown }).receipt;
@@ -91,16 +92,22 @@ describe.each(adapters)("head receipts on .com (%s)", (_name, make) => {
     return v.receipt;
   };
   async function pending(w: Awaited<ReturnType<typeof world>>) {
-    expect((await post(w.deps, H.g2, H.g2b)).status).toBe(200);
-    return post(w.deps, { ...clone(H.rrNow), rp3: await mintRecoveryProof(SECRET, A, PH.rrNow, RECIPIENT, w.at()) });
+    for (const h of [H.g2, H.g2b]) {
+      w.set(h.body.issuedAt);
+      expect((await post(w.deps, h)).status).toBe(200);
+    }
+    w.set(NOW);
+    return post(w.deps, { ...clone(H.rrNow), rp3: await mintRecoveryProof(SECRET, A, PEOPLE.a, RECIPIENT, w.at()) });
   }
 
   it("serves a receipt for the effective head with the head, the chain and every accepted write", async () => {
     const w = await world();
     expect(fieldsOf(receiptOf(await handleGetAuthStateHead(w.deps, A)))).toEqual({ accountId: A, version: 1, stateHash: SH.g1, pending: "none", issuedAt: NOW });
-    expect(fieldsOf(receiptOf(await post(w.deps, H.g2)))).toMatchObject({ version: 2, stateHash: SH.g2 });
-    expect(fieldsOf(receiptOf(await handleGetAuthState(w.deps, A, "0")))).toMatchObject({ version: 2 });
-    expect(fieldsOf(receiptOf(await handleGetHeadReceipt(w.deps, A)))).toMatchObject({ version: 2 });
+    w.set(H.g2.body.issuedAt);
+    const t = w.at();
+    expect(fieldsOf(receiptOf(await post(w.deps, H.g2)), t)).toMatchObject({ version: 2, stateHash: SH.g2 });
+    expect(fieldsOf(receiptOf(await handleGetAuthState(w.deps, A, "0")), t)).toMatchObject({ version: 2 });
+    expect(fieldsOf(receiptOf(await handleGetHeadReceipt(w.deps, A)), t)).toMatchObject({ version: 2 });
   });
 
   it("reissues at most once a minute while nothing changes", async () => {
@@ -133,8 +140,8 @@ describe.each(adapters)("head receipts on .com (%s)", (_name, make) => {
   it("returns and keeps a signed `cancelled` decision over the cancel as kept", async () => {
     const w = await world();
     await pending(w);
-    const cancel = { ...clone(CANCEL_BY_B), rp3: await mintRecoveryProof(SECRET, A, PH.rrNow, RECIPIENT, w.at()) };
-    const r = await handleRecoveryCancel(w.deps, A, cancel);
+    const cancel = freshCancel(proposal, H.g2b.body, "a", "b", w.at(), await mintRecoveryProof(SECRET, A, PEOPLE.b, RECIPIENT, w.at()));
+    const r = await handleRecoveryCancel(w.deps, cancel);
     expect(r.status).toBe(200);
     const body = r.body as { decision: unknown; receipt: unknown };
     const { rp3: _rp3, ...kept } = cancel;

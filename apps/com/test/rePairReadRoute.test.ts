@@ -4,7 +4,7 @@
  * The pending row carries the initiate's signatures, which a stranger could otherwise
  * replay; anonymous callers get the same 401 /pods gives.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
@@ -123,11 +123,14 @@ describe("GET /api/users/<u>/re-pair is an account read (security report F3)", (
   });
 
   it("refuses a credential's token once the credential leaves the account's state", async () => {
+    // `.com` takes a hop only within ±SKEW of its clock (§28.3 step 3): run on the vectors' dates.
+    vi.useFakeTimers({ toFake: ["Date"], now: V.fixtures.hops.g2.body.issuedAt });
     const { env, close } = await setup();
     try {
       const token = await credentialToken(env, "alice", { cred: fixtureCredential("admin-phone-2") });
       expect((await get(env, "alice", token))!.status).toBe(200);
       for (const hop of [V.fixtures.hops.g2, V.fixtures.hops.g3]) {
+        vi.setSystemTime(hop.body.issuedAt);
         const r = await tryControlPlane(
           new Request(`${ORIGIN}/api/accounts/alice/auth-state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hops: [hop] }) }),
           env,
@@ -136,6 +139,7 @@ describe("GET /api/users/<u>/re-pair is an account read (security report F3)", (
       }
       expect((await get(env, "alice", token))!.status).toBe(401);
     } finally {
+      vi.useRealTimers();
       close();
     }
   });

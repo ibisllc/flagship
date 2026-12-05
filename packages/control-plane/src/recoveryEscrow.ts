@@ -8,15 +8,17 @@
  * - **Retired with the factors.** A hop (or a cancel's retire hop) that removes a person's factor set, or the person,
  *   drops every record of that person: a cancel deletes the initiating passkey (§32.3).
  * - **The gated download** (`handleEscrowChallenge`, `handleEscrowFetch`): the person's own recovery passkey signs a
- *   fresh `.com` challenge (RP ID `recovery.<apex>`, exact origins, UP); `.com` returns that person's blob and UMK seal.
- *   Used by "Check my recovery" and the factor change on the recovery surface. INTERIM until P25: no rp3 factor grant is
- *   minted here, and the person's TOTP (per person in R2) is not asked yet.
+ *   fresh `.com` challenge (RP ID `recovery.<apex>`, exact origins, UP), plus a current code when TOTP is on; `.com`
+ *   returns that person's blob, UMK seal and a fresh single-use factor grant `rp3` (§32.2 R2, §32.7 step 3). INTERIM
+ *   until P25: the code check is the account's (R2 makes it per person) and the grant shares the challenge secret.
  */
 import { escrowSealRecipient, recoveryBlobShapeOk, recoveryEscrowDigest, recoveryRecipientKeyId } from "@flagship/protocol";
 import type { AuthRecoverySet, AuthStateBody, RecoveryDelta } from "@flagship/protocol";
 import type { RecoveryRecordV4Row, RecoveryRecordV4Storage, WebauthnRecoveryStorage } from "@flagship/storage";
 import { challengeNonce, checkRecoveryChallenge, issueRecoveryChallenge, verifyPasskeyAssertion, type PasskeyPolicy } from "./passkeyAssertion.js";
 import type { HandlerResponseWithHeaders } from "./types.js";
+import { mintRecoveryProof } from "./recoveryProofV3.js";
+import { recordVerifyAttempt, validateTotpCode } from "./totp.js";
 import { passkeyFromAttestation } from "./webauthnRecovery.js";
 
 export interface RecoveryEscrowDeps {
@@ -159,6 +161,10 @@ export interface EscrowDownloadDeps {
   challengeSecret?: string;
   /** Spends a challenge once (the v3 table, shared). */
   challenges: Pick<WebauthnRecoveryStorage, "consumeChallenge">;
+  /** The rp3 secret (§32.2); unset ⇒ the download answers without a grant. */
+  grantSecret?: string;
+  /** The code check: the encrypted authenticator secret when it is on for the account, and the KEK that opens it. */
+  totp?: { secretFor: (accountId: string) => Promise<string | undefined>; kekHex?: string };
   now?: () => number;
 }
 
@@ -174,8 +180,9 @@ export async function handleEscrowChallenge(deps: Pick<EscrowDownloadDeps, "chal
 }
 
 /**
- * `POST /api/recovery/accounts/:id/people/:pid/fetch` with `{ passkey: { challenge, assertion } }`: the person's active
- * record and UMK seal for an assertion of that person's recovery passkey over a fresh challenge, spent once.
+ * `POST /api/recovery/accounts/:id/people/:pid/fetch` with `{ passkey: { challenge, assertion }, totpCode? }`: the
+ * person's active record, UMK seal and factor grant `rp3` for an assertion of that person's recovery passkey over a
+ * fresh challenge, spent once (+ a current code while TOTP is on).
  */
 export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: string, personId: string, body: unknown): Promise<HandlerResponseWithHeaders> {
   if (!ID16.test(accountId) || !ID16.test(personId)) return refuse(400, "bad-encoding");
@@ -194,6 +201,16 @@ export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: str
     policy: deps.passkeyPolicy,
   });
   if (!verdict.ok) return refuse(403, "passkey-invalid");
+  // The code before the challenge is spent: a mistyped code costs a retry of the fetch, not another passkey sheet.
+  const totpSecret = deps.totp ? await deps.totp.secretFor(accountId) : undefined;
+  if (totpSecret) {
+    if (!deps.totp?.kekHex) return refuse(503, "recovery-totp-unavailable");
+    const code = isObj(body) && typeof body.totpCode === "string" ? body.totpCode.replace(/\s+/g, "") : "";
+    if (!/^[0-9]{6}$/.test(code)) return refuse(403, "recovery-totp-required");
+    recordVerifyAttempt(`${accountId}|${personId}`, now);
+    const check = await validateTotpCode({ code, totpSecretEncrypted: totpSecret, kekHex: deps.totp.kekHex, now });
+    if (!check.valid || check.method !== "totp") return refuse(403, "recovery-totp-invalid");
+  }
   const spent = challengeNonce(p.challenge);
   if (!spent || !(await deps.challenges.consumeChallenge(spent.nonceHex, spent.expiresAt, now))) return refuse(403, "passkey-challenge");
   return {
@@ -207,6 +224,9 @@ export async function handleEscrowFetch(deps: EscrowDownloadDeps, accountId: str
       escrowDigest: row.escrowDigest,
       umkSeal: row.umkSeal,
       umkEpoch: row.umkEpoch,
+      ...(deps.grantSecret
+        ? { rp3: await mintRecoveryProof(deps.grantSecret, accountId, personId, { recipientKeyId: row.recipientKeyId, totpRequired: !!totpSecret }, now) }
+        : {}),
     },
     headers: { ...NO_STORE },
   };

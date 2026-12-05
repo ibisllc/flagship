@@ -6,15 +6,17 @@
  *
  * Routes (apps/com): `GET /api/accounts/:id/auth-state` (the chain, read-token gated), `POST` (new hops and
  * proposals), `GET …/auth-state/head` (public: version and hash only), `GET …/recovery-pending` (read-token gated;
- * boxes replay the cancel `.com` decided), `POST …/recovery-cancel`.
+ * boxes replay the cancel `.com` decided), `POST /api/recovery/cancel` (the factor-proved cancel, §32.6).
  *
- * Every head read and accepted write carries `.com`'s head receipt, and decisions are signed by the receipt key
- * (`headReceiptService.ts`, P46) when `.com` holds one. Interim (→ P04R/P25): per-person factor records, the
- * factor-grant rp3 and compare-and-set publication; a cancel's factor grant is the old rp3 bound to the proposalHash.
+ * R2 (P04R): publication is compare-and-set (a hop not built on `.com`'s head is `409 auth-state-conflict`, §28.11);
+ * every new hop's `issuedAt` is within `SKEW` of `.com`'s clock (§28.3 step 3); each outcome is one transaction
+ * (`AuthStateStorage.commit`): the head, the recovery record, the history, the spent factor grant (`rp3`, single use,
+ * one admin person's, §32.2) and the per-person recovery records v4 change together. Every head read and accepted
+ * write carries `.com`'s head receipt, and decisions are signed by the receipt key (`headReceiptService.ts`).
  */
 import {
+  AUTH_SKEW_MS,
   applyRecoveryDelta,
-  holderCheck,
   hopTouchesPerson,
   isEffectEntry,
   parseHop,
@@ -33,9 +35,9 @@ import {
   type RecoveryPendingRecord,
   type RecoveryProposalHop,
 } from "@flagship/protocol";
-import type { AuthStateStorage, RecoveryPendingRow } from "@flagship/storage";
+import type { AuthCommit, AuthStateStorage, FactorGrantUse, RecoveryHistoryRow, RecoveryPendingRow } from "@flagship/storage";
 import type { ComAccountCommandState } from "./commandGate.js";
-import { changedRecoverySets, parseEscrowItems, retiredPersons, stageForDelta, stageForHop, syncEscrow, type EscrowItem, type RecoveryEscrowDeps } from "./recoveryEscrow.js";
+import { changedRecoverySets, parseEscrowItems, retiredPersons, stageForDelta, stageForHop, type EscrowItem, type RecoveryEscrowDeps } from "./recoveryEscrow.js";
 import { cancelledDecision, receiptField, signDecision } from "./headReceiptService.js";
 import { verifyRecoveryProof, type RecoveryProofRecipient } from "./recoveryProofV3.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
@@ -47,10 +49,9 @@ export const MAX_HOPS_PER_POST = 32;
 export const RECOVERY_TICK_LIMIT = 25;
 
 export type AuthStateEvent =
-  | { kind: "recovery-started"; proposalHash: string; effectAt: number; retry: boolean }
+  | { kind: "recovery-started"; proposalHash: string; effectAt: number }
   | { kind: "recovery-cancelled"; proposalHash: string }
   | { kind: "recovery-effective"; proposalHash: string; version: number }
-  | { kind: "auth-state-fork"; version: number }
   /** §32.1 R2: a person's recovery factors were set, replaced or retired (immediate, so every admin is told). */
   | { kind: "recovery-factors-changed"; version: number; persons: string[] };
 
@@ -61,13 +62,13 @@ export interface AuthStateServiceDeps {
   now?: () => number;
   /** Gym builds only: accept a recoveryDelaySec other than 259200 (§28.1). */
   gym?: boolean;
-  /** `.com`'s rp3 secret (§32.2); unset ⇒ every `recovery-replace` is refused. */
+  /** `.com`'s rp3 secret (§32.2); unset ⇒ every action that needs a factor grant is refused (`factors-required`). */
   recoveryProofSecret?: string;
-  /** The account's recovery recipients, for rp3 (the v4 record store, P12); unset ⇒ none. */
-  recoveryRecipients?: (accountId: string) => Promise<readonly RecoveryProofRecipient[]>;
+  /** Person P's active recovery record as a grant sees it (the v4 record store); unset or none ⇒ no grant of P verifies. */
+  grantRecipient?: (accountId: string, personId: string) => Promise<RecoveryProofRecipient | undefined>;
   /** The receipt key, edSeed ‖ mldsaSeed (§26.7.1): signs head receipts and recovery decisions; unset ⇒ neither. */
   receiptSecret?: Uint8Array;
-  /** Content-free pushes to the account's devices (start, cancel, effect, fork). Best effort. */
+  /** Content-free pushes to the account's devices (start, cancel, effect, factors changed). Best effort. */
   notify?: (accountId: string, event: AuthStateEvent) => Promise<void>;
   /**
    * The per-person recovery records (§32.1 R2, `recoveryEscrow.ts`): staged beside the hop naming their digest,
@@ -85,8 +86,7 @@ const refuse = (status: number, code: string, got?: string): HandlerResponseWith
 /** The status a refusal code answers with. */
 function statusOf(code: string): number {
   switch (code) {
-    case "auth-state-rollback":
-    case "auth-state-fork":
+    case "auth-state-conflict":
     case "auth-state-chain":
     case "recovery-pending":
     case "recovery-not-pending":
@@ -230,7 +230,6 @@ function pendingWire(p: RecoveryPendingRow): Record<string, unknown> {
     firstSeenAt: p.firstSeenAt,
     cancelBy: p.cancelBy,
     effectAt: p.effectAt,
-    retry: p.retry,
     hop: JSON.parse(p.hopJson) as unknown,
     ...(p.cancelledAt !== null ? { cancelledAt: p.cancelledAt } : {}),
     ...(p.cancelJson ? { cancel: JSON.parse(p.cancelJson) as unknown } : {}),
@@ -271,25 +270,45 @@ export async function handleGetRecoveryPending(deps: AuthStateServiceDeps, accou
   return ok({ accountId, ...pendingWire(pending) }, { ...NO_STORE });
 }
 
-// ── hop intake (§28.3, §28.5, §32.3) ──────────────────────────────────────
+// ── hop intake (§28.3, §28.11, §32.3) ─────────────────────────────────────
 
 interface IntakeBody {
   hops?: unknown;
   recovery?: unknown;
 }
 
+/** `409 auth-state-conflict` with `.com`'s head, so the client re-fetches, re-applies its intent and signs again (§28.11). */
+async function conflict(deps: AuthStateServiceDeps, accountId: string): Promise<HandlerResponseWithHeaders> {
+  const head = await deps.store.head(accountId);
+  return {
+    status: 409,
+    body: { error: "auth-state-conflict", code: "auth-state-conflict", head: head ? { version: head.version, stateHash: head.stateHash } : null },
+    headers: { ...NO_STORE },
+  };
+}
+
+/** §28.3 step 3 R2: `.com` takes a new hop only within `SKEW` of its own clock, ahead or behind. */
+function intakeTime(issuedAt: number, now: number): string | null {
+  if (issuedAt > now + AUTH_SKEW_MS) return "not-yet-valid";
+  if (now - issuedAt > AUTH_SKEW_MS) return "expired";
+  return null;
+}
+
 /**
- * `POST /api/accounts/:id/auth-state` with `{ hops: [hop, …] }`, ascending from the head. Each hop is checked against
- * `.com`'s floor (an accepted hop again is a no-op, another hash at an accepted version is a fork, older is a
- * rollback), verified by §28.3, then becomes the head, except a hop touching the person whose recovery is pending
- * (`recovery-pending`, §32.3). A `recovery-replace` delta needs a valid rp3 and an `issuedAt` within SKEW and starts
- * `.com`'s delay (202); it is kept beside the chain until its effect.
+ * `POST /api/accounts/:id/auth-state` with `{ hops: [hop, …], recovery?: [record v4, …] }`, ascending from the head.
+ * A hop `.com` already holds is a no-op; any other hop must name `.com`'s head as `prevHash` (else `409
+ * auth-state-conflict`: two admins never produce two accepted siblings, §28.11), be issued within `SKEW` of `.com`'s
+ * clock, verify by §28.3, and not touch the person whose recovery is pending (`recovery-pending`, §32.3). A
+ * `recovery-replace` delta needs P's factor grant and starts `.com`'s wait (202); it is kept beside the chain until its
+ * effect. A standalone `recovery-retire` needs the retiring person's grant.
  */
 export async function handlePostAuthState(deps: AuthStateServiceDeps, accountId: string, body: unknown): Promise<HandlerResponseWithHeaders> {
   const hops = (body as IntakeBody | null)?.hops;
   if (!Array.isArray(hops) || hops.length === 0 || hops.length > MAX_HOPS_PER_POST) return refusal("bad-encoding");
   const items = parseEscrowItems((body as IntakeBody).recovery);
   if (!items) return refusal("bad-encoding");
+  // §32.3: intake after `cancelBy` first runs the due effect, so `S'.issuedAt = cancelBy` precedes later hops.
+  await applyDueFor(deps, accountId);
   let pendingOut: Record<string, unknown> | undefined;
   for (const raw of hops) {
     const r = await intakeOne(deps, accountId, raw, items);
@@ -310,55 +329,77 @@ export async function handlePostAuthState(deps: AuthStateServiceDeps, accountId:
 }
 
 type IntakeResult = { ok: true; pending?: Record<string, unknown> } | { ok: false; response: HandlerResponseWithHeaders };
+const fail = (response: HandlerResponseWithHeaders): IntakeResult => ({ ok: false, response });
 
-async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unknown, items: ReadonlyMap<string, EscrowItem> = new Map()): Promise<IntakeResult> {
+async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unknown, items: ReadonlyMap<string, EscrowItem>): Promise<IntakeResult> {
   const now = nowOf(deps);
   const opts = { gym: deps.gym === true };
   const proposal = parseProposal(raw);
   if (proposal.ok) return await intakeRecovery(deps, accountId, raw, proposal.hop, now, items);
   const parsed = parseHop(raw, opts);
-  if (!parsed.ok) return { ok: false, response: refusal(parsed.code, parsed.got) };
+  if (!parsed.ok) return fail(refusal(parsed.code, parsed.got));
   const hop = parsed.hop;
   const head = await loadAuthHead(deps.store, accountId);
-  if (!head) return { ok: false, response: refusal("auth-state-unknown") };
+  if (!head) return fail(refusal("auth-state-unknown"));
   const offered = { version: hop.body.version, stateHash: stateHash(hop.body) };
-  const known = offered.version < head.body.version ? await deps.store.stateAt(accountId, offered.version) : undefined;
-  const floor = holderCheck(
-    { version: head.body.version, stateHash: head.stateHash },
-    offered,
-    known ? new Map([[known.version, known.stateHash]]) : undefined,
-  );
-  if (!floor.ok) {
-    if (floor.code === "auth-state-fork") await notify(deps, accountId, { kind: "auth-state-fork", version: offered.version });
-    return { ok: false, response: refusal(floor.code) };
+  // Compare-and-set (§28.11): what `.com` holds at that version is the answer; anything else lost a race.
+  if (offered.version <= head.body.version) {
+    const held = offered.version === head.body.version ? { stateHash: head.stateHash } : await deps.store.stateAt(accountId, offered.version);
+    return held?.stateHash === offered.stateHash ? { ok: true } : fail(await conflict(deps, accountId));
   }
-  if (floor.result === "same") return { ok: true };
-  if (offered.version !== head.body.version + 1) return { ok: false, response: refusal("auth-state-chain") };
+  if (offered.version !== head.body.version + 1) return fail(refusal("auth-state-chain"));
+  if (hop.body.prevHash !== head.stateHash) return fail(await conflict(deps, accountId));
+  const late = intakeTime(hop.body.issuedAt, now);
+  if (late) return fail(refusal(late));
   const v = verifyHop(head, raw, head.records, now, opts);
-  if (!v.ok) return { ok: false, response: refusal(v.code, v.got) };
+  if (!v.ok) return fail(refusal(v.code, v.got));
 
   // §32.3: while a recovery is pending, a hop touching the person being recovered is refused; others continue.
   const pending = await deps.store.recoveryPending(accountId);
   const rec = pending ? toRecord(pending) : null;
   const step = recoveryStep(rec, head, { type: "hop", touches: !!rec && hopTouchesPerson(head.body, hop.body, rec.person) }, now, "com");
-  if (!step.ok) return { ok: false, response: refusal(step.code) };
+  if (!step.ok) return fail(refusal(step.code));
+
+  // §28.3, §32.6: a standalone retire is the retiring person's own, proved by that person's factor grant.
+  let grant: FactorGrantUse | undefined;
+  if (hop.body.transition === "recovery-retire") {
+    const q = hop.sigs.find((s) => s.role === "recovery-authority")?.person;
+    const removed = retiredPersons(head.body, v.state.body);
+    if (!q || removed.length !== 1 || removed[0] !== q) return fail(refusal("auth-state-scope"));
+    const g = await checkGrant(deps, accountId, q, hop.rp3, v.state.stateHash, now);
+    if (!g) return fail(refusal("factors-required"));
+    grant = g;
+  }
   // §32.1: a hop that sets a person's factors needs that person's record staged beside it.
   if (deps.escrow && !(await stageForHop(deps.escrow, accountId, head.body, v.state.body, items, now))) {
-    return { ok: false, response: refusal("recovery-record-missing") };
+    return fail(refusal("recovery-record-missing"));
   }
-
-  const appended = await deps.store.appendState(
-    { accountId, version: offered.version, stateHash: offered.stateHash, transition: hop.body.transition, hopJson: JSON.stringify(hop), acceptedAt: now },
-    newRecords(hop),
-  );
-  if (!appended) return { ok: false, response: refusal("auth-state-chain") };
-  if (deps.escrow) await syncEscrow(deps.escrow.records, accountId, head.body, v.state.body, now);
+  const { rp3: _rp3, ...stored } = hop;
+  const commit: AuthCommit = {
+    accountId,
+    state: {
+      row: { accountId, version: offered.version, stateHash: offered.stateHash, transition: hop.body.transition, hopJson: JSON.stringify(stored), acceptedAt: now },
+      prevHash: head.stateHash,
+      records: newRecords(hop),
+    },
+    ...(grant ? { grant } : {}),
+    ...escrowEffect(deps, head.body, v.state.body, now),
+  };
+  if (!(await deps.store.commit(commit))) return fail(grant && (await deps.store.grantUsed(grant.grantId)) ? refusal("factors-required") : await conflict(deps, accountId));
   const persons = [...new Set([...changedRecoverySets(head.body, v.state.body).map((c) => c.personId), ...retiredPersons(head.body, v.state.body)])];
   if (persons.length) await notify(deps, accountId, { kind: "recovery-factors-changed", version: offered.version, persons });
   return { ok: true };
 }
 
-/** The D1 row as the §32.3 record (interim: the R1 row's `void` state reads as cancelled; P04R reshapes the table). */
+/** The records v4 a head change retires and activates, in the same transaction (§32.1). */
+function escrowEffect(deps: AuthStateServiceDeps, prev: AuthState["body"], next: AuthState["body"], now: number): Pick<AuthCommit, "escrow"> {
+  if (!deps.escrow) return {};
+  const retire = retiredPersons(prev, next);
+  const activate = changedRecoverySets(prev, next).map((c) => ({ personId: c.personId, escrowDigest: c.set.escrowDigest }));
+  return retire.length || activate.length ? { escrow: { retire, activate, at: now } } : {};
+}
+
+/** The D1 row as the §32.3 record (`void`, an effect that could not apply, reads as no longer pending). */
 function toRecord(row: RecoveryPendingRow): RecoveryPendingRecord {
   const hop = JSON.parse(row.hopJson) as RecoveryProposalHop;
   return {
@@ -373,6 +414,14 @@ function toRecord(row: RecoveryPendingRow): RecoveryPendingRecord {
   };
 }
 
+const historyRow = (accountId: string, proposalHash: string, kind: RecoveryHistoryRow["kind"], entry: unknown, at: number): RecoveryHistoryRow => ({
+  accountId,
+  proposalHash,
+  kind,
+  entryJson: JSON.stringify(entry),
+  at,
+});
+
 async function intakeRecovery(
   deps: AuthStateServiceDeps,
   accountId: string,
@@ -382,18 +431,18 @@ async function intakeRecovery(
   items: ReadonlyMap<string, EscrowItem>,
 ): Promise<IntakeResult> {
   const head = await loadAuthHead(deps.store, accountId);
-  if (!head) return { ok: false, response: refusal("auth-state-unknown") };
+  if (!head) return fail(refusal("auth-state-unknown"));
   const v = verifyProposal(head, raw, now, { gym: deps.gym === true });
-  if (!v.ok) return { ok: false, response: refusal(v.code, v.got) };
-  const grant = await checkGrant(deps, accountId, hop.rp3, v.proposal.proposalHash, now);
+  if (!v.ok) return fail(refusal(v.code, v.got));
   const row = await deps.store.recoveryPending(accountId);
-  const step = recoveryStep(row ? toRecord(row) : null, head, { type: "proposal", proposal: v.proposal, grant }, now, "com");
-  if (!step.ok) return { ok: false, response: refusal(step.code) };
+  if (row?.state === "pending" && row.proposalHash === v.proposal.proposalHash) return { ok: true, pending: pendingWire(row) };
+  const grant = await checkGrant(deps, accountId, v.proposal.person, hop.rp3, v.proposal.proposalHash, now);
+  const step = recoveryStep(row ? toRecord(row) : null, head, { type: "proposal", proposal: v.proposal, grant: !!grant }, now, "com");
+  if (!step.ok) return fail(refusal(step.code));
   const rec = step.record!;
-  if (row?.state === "pending" && row.proposalHash === rec.proposalHash) return { ok: true, pending: pendingWire(row) };
   // §32.1, §32.7 step 8: a delta that replaces the person's factors brings their new record, staged until the effect.
   if (deps.escrow && !(await stageForDelta(deps.escrow, accountId, head.body, hop.body, items, now))) {
-    return { ok: false, response: refusal("recovery-record-missing") };
+    return fail(refusal("recovery-record-missing"));
   }
   const { rp3: _rp3, ...stored } = hop;
   const next: RecoveryPendingRow = {
@@ -406,86 +455,137 @@ async function intakeRecovery(
     cancelBy: rec.cancelBy,
     // `.com` applies at now > cancelBy (§32.3).
     effectAt: rec.cancelBy + 1,
-    retry: false,
     state: "pending",
     cancelJson: null,
     cancelledAt: null,
     updatedAt: now,
   };
-  await deps.store.putRecoveryPending(next);
-  await notify(deps, accountId, { kind: "recovery-started", proposalHash: next.proposalHash, effectAt: next.effectAt, retry: false });
+  const entry = { proposalHash: rec.proposalHash, person: rec.person, baseVersion: rec.baseVersion, baseHash: rec.baseHash, cancelBy: rec.cancelBy, hop: stored };
+  const committed = await deps.store.commit({
+    accountId,
+    pending: { expect: null, row: next },
+    history: [historyRow(accountId, rec.proposalHash, "proposal", entry, now)],
+    grant: grant!,
+  });
+  if (!committed) {
+    const cur = await deps.store.recoveryPending(accountId);
+    return fail(refusal(cur?.state === "pending" ? "recovery-pending" : "factors-required"));
+  }
+  await notify(deps, accountId, { kind: "recovery-started", proposalHash: next.proposalHash, effectAt: next.effectAt });
   return { ok: true, pending: pendingWire(next) };
 }
 
-/** The factor grant (interim: the R1 rp3 bound to the proposalHash; P25 makes it a per-person single-use grant). */
-async function checkGrant(deps: AuthStateServiceDeps, accountId: string, rp3: string | undefined, boundTo: string, now: number): Promise<boolean> {
-  if (!deps.recoveryProofSecret || !deps.recoveryRecipients || !rp3) return false;
-  return verifyRecoveryProof(deps.recoveryProofSecret, rp3, accountId, boundTo, await deps.recoveryRecipients(accountId), now);
+/**
+ * Person `personId`'s factor grant `rp3`, bound to `boundTo` (a proposalHash, or a standalone retire's stateHash), when it
+ * verifies under that person's current record and was not spent; null otherwise (§32.2).
+ */
+async function checkGrant(
+  deps: AuthStateServiceDeps,
+  accountId: string,
+  personId: string,
+  rp3: string | undefined,
+  boundTo: string,
+  now: number,
+): Promise<FactorGrantUse | null> {
+  if (!deps.recoveryProofSecret || !deps.grantRecipient || !rp3) return null;
+  const g = await verifyRecoveryProof(deps.recoveryProofSecret, rp3, accountId, personId, await deps.grantRecipient(accountId, personId), now);
+  if (!g || (await deps.store.grantUsed(g.grantId))) return null;
+  return { grantId: g.grantId, accountId, personId, boundTo, usedAt: now, expiresAt: g.expiresAt };
 }
 
+// ── the effect (§32.3, §28.10) ────────────────────────────────────────────
+
+type DueOutcome = "applied" | "voided" | "skipped";
+
 /**
- * The cron half of §32.3: every pending delta whose `cancelBy` passed takes effect on `.com`'s head: `S' =
- * apply(head, delta)` is appended as an effect entry (interim: the decision's fields unsigned; P04R/P46 sign it).
+ * Takes a due recovery into effect on `.com`'s head, in one transaction: the effect entry `S' = apply(head, delta)` with
+ * its signed `effective` decision, the record `effective`, the decision in the history and P's staged record active.
+ * A delta that no longer applies (its base is gone) voids the record instead. A cancel that committed first wins.
  */
+async function applyDue(deps: AuthStateServiceDeps, row: RecoveryPendingRow, now: number): Promise<DueOutcome> {
+  const head = await loadAuthHead(deps.store, row.accountId);
+  if (!head) return "skipped";
+  const rec = toRecord(row);
+  const step = recoveryStep(rec, head, { type: "tick" }, now, "com");
+  if (!step.ok || !step.effect) return "skipped";
+  let effective: AuthState | null = null;
+  try {
+    const base = await loadStateOf(deps.store, row.accountId, rec.baseVersion, await deps.store.records(row.accountId));
+    const r = base.stateHash === rec.baseHash ? applyRecoveryDelta(head, base, rec.hop, { gym: deps.gym === true }) : null;
+    effective = r?.ok ? r.state : null;
+  } catch {
+    effective = null;
+  }
+  if (!effective) {
+    const voided = await deps.store.commit({ accountId: row.accountId, pending: { expect: row.proposalHash, row: { ...row, state: "void", updatedAt: now } } });
+    return voided ? "voided" : "skipped";
+  }
+  const fields = {
+    accountId: row.accountId,
+    proposalHash: rec.proposalHash,
+    outcome: "effective" as const,
+    baseVersion: rec.baseVersion,
+    baseHash: rec.baseHash,
+    cancelBy: rec.cancelBy,
+    decidedAt: now,
+    cancelDigest: "none",
+  };
+  const decision = signDecision(deps, fields) ?? { v: 1, ...fields };
+  const entry: AuthEffectEntry = { effect: effective.stateHash, delta: rec.hop, decision };
+  const version = effective.body.version;
+  const committed = await deps.store.commit({
+    accountId: row.accountId,
+    state: {
+      row: { accountId: row.accountId, version, stateHash: effective.stateHash, transition: "recovery-replace", hopJson: JSON.stringify(entry), acceptedAt: now },
+      prevHash: head.stateHash,
+      records: rec.hop.records.map((x) => ({ recordHash: recordHash(x), recordJson: JSON.stringify(x) })),
+    },
+    pending: { expect: row.proposalHash, row: { ...row, state: "effective", decisionJson: JSON.stringify(decision), updatedAt: now } },
+    history: [historyRow(row.accountId, row.proposalHash, "decision", decision, now)],
+    ...escrowEffect(deps, head.body, effective.body, now),
+  });
+  if (!committed) return "skipped";
+  await notify(deps, row.accountId, { kind: "recovery-effective", proposalHash: row.proposalHash, version });
+  return "applied";
+}
+
+async function applyDueFor(deps: AuthStateServiceDeps, accountId: string): Promise<void> {
+  const row = await deps.store.recoveryPending(accountId);
+  const now = nowOf(deps);
+  if (row?.state === "pending" && now > row.cancelBy) await applyDue(deps, row, now);
+}
+
+/** The cron half of §32.3: every pending delta whose `cancelBy` passed takes effect; spent grants past expiry go. */
 export async function runRecoveryTick(deps: AuthStateServiceDeps, limit = RECOVERY_TICK_LIMIT): Promise<{ applied: number; voided: number }> {
   const now = nowOf(deps);
   let applied = 0;
   let voided = 0;
   for (const row of await deps.store.dueRecoveries(now, limit)) {
-    const head = await loadAuthHead(deps.store, row.accountId);
-    if (!head) continue;
-    const rec = toRecord(row);
-    const step = recoveryStep(rec, head, { type: "tick" }, now, "com");
-    if (!step.ok || !step.effect) continue;
-    let appended = false;
-    let version = 0;
-    try {
-      const base = await loadStateOf(deps.store, row.accountId, rec.baseVersion, await deps.store.records(row.accountId));
-      const r = base.stateHash === rec.baseHash ? applyRecoveryDelta(head, base, rec.hop, { gym: deps.gym === true }) : null;
-      if (r?.ok) {
-        version = r.state.body.version;
-        const fields = {
-          accountId: row.accountId, proposalHash: rec.proposalHash, outcome: "effective" as const, baseVersion: rec.baseVersion,
-          baseHash: rec.baseHash, cancelBy: rec.cancelBy, decidedAt: now, cancelDigest: "none",
-        };
-        const entry: AuthEffectEntry = { effect: r.state.stateHash, delta: rec.hop, decision: signDecision(deps, fields) ?? { v: 1, ...fields } };
-        appended = await deps.store.appendState(
-          { accountId: row.accountId, version, stateHash: r.state.stateHash, transition: "recovery-replace", hopJson: JSON.stringify(entry), acceptedAt: now },
-          rec.hop.records.map((x) => ({ recordHash: recordHash(x), recordJson: JSON.stringify(x) })),
-        );
-      }
-    } catch {
-      appended = false;
-    }
-    if (!appended) {
-      await deps.store.putRecoveryPending({ ...row, state: "void", updatedAt: now });
-      voided++;
-      continue;
-    }
-    if (deps.escrow) {
-      const effective = await loadAuthHead(deps.store, row.accountId);
-      if (effective) await syncEscrow(deps.escrow.records, row.accountId, head.body, effective.body, now);
-    }
-    await deps.store.putRecoveryPending({ ...row, state: "effective", updatedAt: now });
-    await notify(deps, row.accountId, { kind: "recovery-effective", proposalHash: row.proposalHash, version });
-    applied++;
+    const r = await applyDue(deps, row, now);
+    if (r === "applied") applied++;
+    else if (r === "voided") voided++;
   }
+  await deps.store.sweepGrants(now);
   return { applied, voided };
 }
 
 // ── recovery cancel (§32.3, §32.6 R2) ─────────────────────────────────────
 
 /**
- * `POST /api/accounts/:id/recovery-cancel` with a §32.6 cancel: an admin person's recovery authority and the base UMK
- * proof key sign it, its `retireHop` retires the recovered person's factors on `.com`'s head, its `rp3` is that
- * person's factor grant. `.com` alone judges it by receipt time (`recovery-late` after `cancelBy`). Commits the retire
- * hop as the head and keeps the cancel so boxes can verify it. No admin device cancels.
+ * `POST /api/recovery/cancel` with a §32.6 cancel `{ v, accountId, proposalHash, canceller, baseHash, issuedAt, sigs,
+ * retireHop, rp3 }`: admin person Q's recovery authority and the base UMK proof key sign it, `rp3` is Q's factor grant,
+ * and `retireHop` (on `.com`'s head, within `SKEW`) retires the recovered person P's factors. `.com` alone judges it by
+ * receipt time (`recovery-late` after `cancelBy`). One transaction: the retire hop as the head, the record `cancelled`
+ * with the signed decision, the cancel and decision in the history, Q's grant spent and P's records v4 (passkey,
+ * blob, seals) deleted. No admin device cancels.
  */
-export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId: string, input: unknown): Promise<HandlerResponseWithHeaders> {
+export async function handleRecoveryCancel(deps: AuthStateServiceDeps, input: unknown): Promise<HandlerResponseWithHeaders> {
   const now = nowOf(deps);
+  const accountId = (input as { accountId?: unknown } | null)?.accountId;
+  if (typeof accountId !== "string" || !ACCOUNT_ID_RE.test(accountId)) return refusal("bad-encoding");
   const [head, row] = await Promise.all([loadAuthHead(deps.store, accountId), deps.store.recoveryPending(accountId)]);
   if (!head) return refusal("auth-state-unknown");
-  if (!row) return refusal("recovery-not-pending");
+  if (row?.state !== "pending") return refusal("recovery-not-pending");
   const rec = toRecord(row);
   let base: AuthState;
   try {
@@ -495,33 +595,59 @@ export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId
   }
   const v = verifyRecoveryCancel(base, rec, input, head, now, { gym: deps.gym === true });
   if (!v.ok) return refusal(v.code, v.got);
-  const grant = await checkGrant(deps, accountId, v.cancel.rp3, rec.proposalHash, now);
-  const step = recoveryStep(rec, head, { type: "cancel", proposalHash: v.cancel.proposalHash, issuedAt: v.cancel.issuedAt, grant }, now, "com");
-  if (!step.ok) return refusal(step.code);
   const retired = v.retired!;
   const retire = v.cancel.retireHop;
-  const appended = await deps.store.appendState(
-    { accountId, version: retired.body.version, stateHash: retired.stateHash, transition: "recovery-retire", hopJson: JSON.stringify(retire), acceptedAt: now },
-    [],
-  );
-  if (!appended) return refusal("auth-state-chain");
-  // §32.3: the cancel deletes the initiating person's passkey, record and seals with their retired factor set.
-  if (deps.escrow) await syncEscrow(deps.escrow.records, accountId, head.body, retired.body, now);
+  const grant = await checkGrant(deps, accountId, v.cancel.canceller, v.cancel.rp3, rec.proposalHash, now);
+  const step = recoveryStep(rec, head, { type: "cancel", proposalHash: v.cancel.proposalHash, issuedAt: v.cancel.issuedAt, grant: !!grant }, now, "com");
+  if (!step.ok) return refusal(step.code);
+  const late = intakeTime(retire.body.issuedAt, now);
+  if (late) return refusal(late);
   const { rp3: _rp3, ...kept } = v.cancel;
-  const decision = signDecision(deps, cancelledDecision(row, kept, now));
-  await deps.store.putRecoveryPending({
-    ...row, state: "cancelled", cancelJson: JSON.stringify(kept), cancelledAt: v.cancel.issuedAt, updatedAt: now,
-    ...(decision ? { decisionJson: JSON.stringify(decision) } : {}),
+  const fields = cancelledDecision(row, kept, now);
+  const decision = signDecision(deps, fields) ?? { v: 1, ...fields };
+  const committed = await deps.store.commit({
+    accountId,
+    state: {
+      row: { accountId, version: retired.body.version, stateHash: retired.stateHash, transition: "recovery-retire", hopJson: JSON.stringify(retire), acceptedAt: now },
+      prevHash: head.stateHash,
+      records: [],
+    },
+    pending: {
+      expect: row.proposalHash,
+      row: { ...row, state: "cancelled", cancelJson: JSON.stringify(kept), cancelledAt: v.cancel.issuedAt, decisionJson: JSON.stringify(decision), updatedAt: now },
+    },
+    history: [historyRow(accountId, row.proposalHash, "cancel", kept, now), historyRow(accountId, row.proposalHash, "decision", decision, now)],
+    grant: grant!,
+    // §32.3: the cancel deletes the initiating person's passkey, record and seals with their retired factor set.
+    ...escrowEffect(deps, head.body, retired.body, now),
   });
+  if (!committed) {
+    const [h, cur] = await Promise.all([deps.store.head(accountId), deps.store.recoveryPending(accountId)]);
+    if (cur?.state !== "pending" || cur.proposalHash !== row.proposalHash) return refusal("recovery-not-pending");
+    if (h?.stateHash !== head.stateHash) return await conflict(deps, accountId);
+    return refusal("factors-required");
+  }
   await notify(deps, accountId, { kind: "recovery-cancelled", proposalHash: rec.proposalHash });
   return ok(
     {
-      ok: true, state: "cancelled", proposalHash: rec.proposalHash, head: { version: retired.body.version, stateHash: retired.stateHash },
-      ...(decision ? { decision } : {}),
+      ok: true,
+      state: "cancelled",
+      proposalHash: rec.proposalHash,
+      head: { version: retired.body.version, stateHash: retired.stateHash },
+      decision,
       ...(await receiptField(deps, accountId)),
     },
     { ...NO_STORE },
   );
+}
+
+/**
+ * `GET /api/accounts/:id/recovery-history` (read-token gated): `.com`'s append-only record of every proposal, cancel
+ * and decision for the account (§32.3), oldest first.
+ */
+export async function handleGetRecoveryHistory(deps: AuthStateServiceDeps, accountId: string): Promise<HandlerResponseWithHeaders> {
+  const rows = await deps.store.recoveryHistory(accountId);
+  return ok({ accountId, entries: rows.map((r) => ({ kind: r.kind, proposalHash: r.proposalHash, at: r.at, entry: JSON.parse(r.entryJson) as unknown })) }, { ...NO_STORE });
 }
 
 async function notify(deps: AuthStateServiceDeps, accountId: string, event: AuthStateEvent): Promise<void> {

@@ -315,8 +315,9 @@ describe("phone mailbox-auth", () => {
     const stk = makeKey();
     const storage = await setup({ irk, stk });
     const { readToken } = await mailboxAuth(storage);
-    const last = readToken.slice(-1);
-    const res = await handleGetSecretRequests(deps(storage), { readToken: readToken.slice(0, -1) + (last === "A" ? "B" : "A") });
+    // A middle character of the MAC: the last base64url one can differ only in padding bits and decode the same.
+    const i = readToken.length - 6;
+    const res = await handleGetSecretRequests(deps(storage), { readToken: readToken.slice(0, i) + (readToken[i] === "A" ? "B" : "A") + readToken.slice(i + 1) });
     expect(res.status).toBe(401);
   });
 

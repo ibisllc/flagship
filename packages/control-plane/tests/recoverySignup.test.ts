@@ -22,7 +22,7 @@ import {
 } from "@flagship/storage";
 import { handleGetAuthStateHead } from "../src/authStateService.js";
 import { recoveryPasskeyPolicy } from "../src/passkeyAssertion.js";
-import { handleRecoverySignup, noAccountKeyMarker, recoveryRecipientsV4, type RecoverySignupDeps } from "../src/recoverySignup.js";
+import { handleRecoverySignup, noAccountKeyMarker, grantRecipientV4, type RecoverySignupDeps } from "../src/recoverySignup.js";
 import { createSqliteD1, type SqliteD1 } from "../../storage/tests/support/sqliteD1.js";
 import { SIGNUP_PASSKEY, signupBody } from "./support/signupBody.js";
 
@@ -36,7 +36,10 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
 const adapters: Array<[string, () => { store: AuthStateStorage; records: RecoveryRecordV4Storage }]> = [
-  ["InMemory", () => ({ store: new InMemoryAuthStateStorage(), records: new InMemoryRecoveryRecordV4Storage() })],
+  ["InMemory", () => {
+    const records = new InMemoryRecoveryRecordV4Storage();
+    return { store: new InMemoryAuthStateStorage(records), records };
+  }],
   ["D1", () => {
     const db = createSqliteD1();
     handles.push(db);
@@ -75,7 +78,8 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
       state: "active", escrowDigest: recoveryEscrowDigest(s.body.recovery.blob),
     });
     expect(r.body).toMatchObject({ personId: s.personId, receipt: null });
-    expect(await recoveryRecipientsV4(w.records, async () => false, s.accountId)).toEqual([{ recipientKeyId: rec!.recipientKeyId, totpRequired: false }]);
+    expect(await grantRecipientV4(w.records, async () => false, s.accountId, s.personId)).toEqual({ recipientKeyId: rec!.recipientKeyId, totpRequired: false });
+    expect(await grantRecipientV4(w.records, async () => false, s.accountId, "0".repeat(32))).toBeUndefined();
     expect(await w.storage.usernameOffers.isOffered("quiet-harbour", 0)).toBe(false);
   });
 
