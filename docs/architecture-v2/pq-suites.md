@@ -602,7 +602,9 @@ and the webapp (`pq-hybrid` with the X-Wing KATs, `pq-binding`,
 
 - One ML-DSA-65 key per identity per holding device: 32 fresh bytes from the
   OS RNG, never derived from the UMK, the admin root or any other key, never
-  exported, escrowed, put in a pairing bundle or a recovery record.
+  exported, escrowed, put in a pairing bundle or a recovery record. **Exception
+  since 0.5 (§25):** the `account-irk` role's seed is derived from the IRK's own
+  seed, so every holder of the account root holds the same key.
 - Custody, labelled exactly: a software seed wrapped by a hardware key that
   needs biometric-or-credential authentication is **"PQ, hardware-wrapped"**
   (Android: an Android Keystore AES-GCM key; iOS 18–25: the Secure Enclave
@@ -1069,9 +1071,9 @@ without v2 material only an explicit `strict` is strict (only a v1 reply could e
 `strict` beside the material. A phone sends only v2: without the box's verified material, the request's verified
 `pq` or the account key's ML-DSA half it refuses (`box-has-no-v2`, `phone-cannot-sign-hybrid`) and sends nothing;
 it never falls back to v1, and it deposits only v3 leases (`chooseReplyVersion` / `chooseLeaseVersion` in TS,
-Swift and Kotlin; vectors `replyChoice`, `leaseChoice`, `policy`). The webapp holds no account-key ML-DSA half
-yet, so its v1 answer is refused by every box with v2 material (open: §21.4). Watch quick approve and the
-co-manager's share boot reply (D11) are v1 and so refused too (open: §21.4, B-12b).
+Swift and Kotlin; vectors `replyChoice`, `leaseChoice`, `policy`). The webapp derives the account key's ML-DSA half
+(§25) and answers v2 and deposits v3 leases only, in the same order of checks (2026-12-04). Watch quick approve and the
+co-manager's share boot reply (D11) are v1 and so refused (open: Q-B1-4, B-12b).
 Expiry reads the clock raised to `/boot/flagship-time-floor` in both helpers.
 
 What a file on /boot cannot give: integrity. Whoever holds the powered-off disk can delete the
@@ -1301,7 +1303,8 @@ except a connector's is strict from its first operation.
   companions, the hybrid server order with `pqKeyIds` and a generation-1 change, all of which strict boxes need.
 - **`.com`** keeps its chain state as stored (the intake of the sweep's change is unchanged). Its box-report gates
   (daemon status, health) still follow the stored chain: a box whose keyd is down falls back to a classical health
-  report, and genesis-strict there is B-13's (box classical authority). Recovery's passkey-only rule
+  report; since 2026-12-04 that fallback signs hybrid with the boot key's ML-DSA half and `.com` takes it under the
+  boot key's v3 material (§25.3, owner answer Q-B1-3). The gate itself is not switched to genesis strict. Recovery's passkey-only rule
   (`accountUnderStrict`) also follows the stored chain: decision pending (0.5-RESUME §10, 2026-12-04 B-1 entry).
 - **Demo accounts**: provisioning binds the admin root (derived ML-DSA seed, as before) and now the provisioner
   device; the account key is left to the first device that holds it (a reviewer's phone binds it). The demo update
@@ -1311,8 +1314,9 @@ except a connector's is strict from its first operation.
   else a fresh one beside the STK that `flagship-keyd migrate` moves in), the boot key's v2 material in software
   custody (the daemon reseals to the TPM after the first approved boot), the account key's hybrid key verified under
   the recipe's account key, and `strict`, all before the initrd is built. It waits up to 2 minutes for the account
-  key's binding; without one (an account made on the webapp, until the webapp derives the account key's ML-DSA half,
-  owner decision Q-B1-1 (c)) the box installs with a classical first unlock. The daemon writes `strict` only beside
+  key's binding; every client binds the account key's derived hybrid key at create (§25), so only an account whose
+  binding is still missing (a pre-0.5 account never unlocked since, or a failed bind) installs with a classical first
+  unlock. The daemon writes `strict` only beside
   the owner's key: an explicit `strict` without v2 material would refuse the only reply anyone could send.
 
 ## 22. Device pairing v2 (`packages/protocol/src/devicePairingPq.ts`, 0.5 gate B-2)
@@ -1417,3 +1421,69 @@ form and `.com` kept that copy, so `.com`'s table held every disk key in a form 
   deposit, refusals, the move of a deterministic classical copy). Checked by the protocol package, `.com`
   (`luksKeys.test.ts`, `luksRekey.test.ts`), the installer helper, the box (`diskRekey.test.ts`), the webapp
   (`webappDiskDeposit.test.ts`), Swift (`DiskDepositVectorTests`) and Kotlin (`DiskDepositVectorsTest`).
+
+## 25. The account key's ML-DSA half (`packages/protocol/src/accountIrkPq.ts`, 0.5 gate B-1)
+
+Under strict from genesis a v2 unlock reply (§19.2) and a v3 lease must be signed by the account key's (IRK's) hybrid
+key. With §11.2's rule (a fresh ML-DSA seed on the device that binds the IRK first) only that one device could unlock
+any server: a second phone, the webapp and the watch could not. Owner decision Q-B1-1 (c), 2026-12-04: derive it.
+
+### 25.1 Construction
+
+- **Seed.** `accountIrkMldsaSeed = HKDF-SHA256(IKM = the IRK's 32-byte Ed25519 seed, salt "", info
+  "flagship/account-irk-mldsa/v1", 32)`, as §24's receive key: HKDF-SHA256, empty salt, a versioned info label, 32
+  bytes, used as the ML-DSA-65 `KeyGen_internal` seed. The IRK seed is itself `HKDF(UMK, <scheme, version>)`
+  (`deriveIrkSeedInScheme`: web, iOS and Android each have their own label), so the half is a two-step,
+  domain-separated derivation from the account root.
+- **Why the IRK seed, not the UMK directly.** Each ML-DSA key belongs to exactly one IRK: a re-pair or Wipe & restart
+  (a new IRK version from the same UMK) and an account-key change (a new UMK) each give a new key, and a device can
+  never derive a half that is not the one beside the Ed25519 key it signs with (no scheme or version bookkeeping at
+  the call sites: every store already holds the IRK's private key when it signs).
+- **Hybrid key.** `Ed25519(IRK seed) || ML-DSA-65(derived seed)`, signed and bound as before
+  (`flagship/pq-key-binding/v1`, role `account-irk`, subject the account name).
+- **Custody.** Phones keep the derived seed exactly like any other identity seed ("PQ, hardware-wrapped"); the webapp
+  derives it for one signature from the unlocked account key and wipes it. The other roles (`device`, `admin-root`)
+  keep §11.2's fresh seeds.
+
+### 25.2 Binding, existing accounts and recovery
+
+- **Every client binds at create** (iOS and Android through their binding pass, the webapp right after the account
+  exists), so the installer's 2-minute wait for the owner's key (§21.4) finds it for every new account, and binds again
+  under a chosen name (a rename keeps the same key; `.com` already requires that).
+- **First key wins, unchanged.** `.com` keeps the first ML-DSA key per Ed25519 key (§11.3). A pre-0.5 account whose
+  current IRK was bound to a random key keeps it: the device that holds that seed keeps signing; every other device
+  (and the webapp) finds a key other than its derived one on file and sends nothing (`phone-cannot-sign-hybrid`), never
+  a reply the box would refuse. The account moves to the derived key with its next IRK: an account-key change binds the
+  new IRK's derived key in its hybrid companion (`flagship/account-key-rotation/v2`, `newIrkBinding`), which only the
+  admin root's hybrid half can sign. Nothing new is needed on `.com`, and no path lets a device replace a bound key.
+- **Recovery.** A re-pair's new IRK is accepted as the account key (and so as a binding) only when the re-pair's wait
+  completes (§11.3, unchanged). A recovery that restores the same UMK restores the same IRK and therefore the same
+  ML-DSA half: it gives no more authority than the classical half it already restored, and it rebinds nothing (the key
+  is already bound). Phones still never bind roots a classical recovery restored (`markRecovered`).
+- **Not affected.** The admin root (§20) and device keys stay per device; under strict the policy and order gates still
+  take admin-device signers.
+
+### 25.3 The health timer's fallback (owner answer Q-B1-3)
+
+When keyd cannot answer, the timer runs `healthBootSign.js` (server-daemon): the boot key signs the tagged report and
+its ML-DSA half (`/boot/flagship-boot-mldsa.key`, §19.1) adds the hybrid signature; openssl's classical signature is
+the last resort when node cannot run. `.com` (`serverHealth.ts`) checks a boot-key report's hybrid half under the boot
+key's own `boot-key` binding inside the stored v3 material, after verifying that material again under the stored
+`box-stk` binding of the current STK. The health and daemon-status gates still follow `.com`'s stored chain.
+
+### 25.4 Vectors and ports
+
+`test-vectors/account-irk-pq/vectors.json` (`tools/account-irk-pq-vectors.ts`): the derivation, the chain from one
+account root through the three IRK schemes, a deterministic binding. Checked by the protocol package, the webapp
+(`lib/accountIrkPq.js`), Swift (`FlagshipCore/AccountIrkPq.swift`, `AccountIrkPqVectorTests`) and Kotlin
+(`core/pq/AccountIrkPq.kt`, `AccountIrkPqVectorsTest`). The webapp's boot unlock v2 port (`lib/bootUnlockV2.js`)
+reproduces `boot-unlock-v2`'s material, request, reply and lease cases byte for byte.
+
+### 25.5 Open question for the Q01 reviewer (addition)
+
+28. The account key's ML-DSA-65 seed is HKDF-SHA256 of the IRK's Ed25519 seed (itself HKDF of the UMK), departing from
+    §11.2 ("never derived") and §4.2's spirit as §24 does. Is the derivation acceptable? Points to weigh: an attacker who
+    breaks Ed25519 recovers the clamped scalar `SHA-512(seed)[0..32]`, not the seed, so the ML-DSA seed stays out of
+    reach; every holder of the UMK (each device, the webapp, a cloud recovery) now holds strict account-key authority,
+    exactly as it already held the classical half; the same IKM feeds both Ed25519 and HKDF (different primitives,
+    domain-separated by the info label). Would the reviewer prefer HKDF(UMK, info naming the IRK) instead?
