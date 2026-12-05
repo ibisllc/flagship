@@ -6368,8 +6368,12 @@ async function wireOwnerHandlers(deps: {
         controlOrigin: env.controlPlaneBaseUrl,
         readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
         keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
-        bootShare: () => null,
         note: (kind, detail, ok) => deps.activityLog?.note(kind, detail, ok ? {} : { ok: false }),
+        // O-11 STUB (pq-suites.md §30.7): a rotation invalidates every unattended lease, and only an app holding
+        // `lease:<serverId>` can sign a new one. Until the apps re-deposit on their own (the client half, P17 report),
+        // the box records it so the owner sees the box will ask for one approval at its next start.
+        onShareRotated: (shareGen) =>
+          deps.activityLog?.note("server.boot-share.rotated", `The boot share moved to generation ${shareGen}; an unattended start needs a fresh lease from an app.`, {}),
       }).catch((e: Error) => {
         console.warn(`[auth-state] did not start: ${e.message}`);
         return null;

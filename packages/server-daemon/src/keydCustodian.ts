@@ -25,6 +25,7 @@ import {
   type SecretRequest,
   type ServerId,
   type UnlockProjectionBody,
+  type UnlockWrapsDepositBody,
 } from "@flagship/protocol";
 import { KeydSyncClient } from "@flagship/keyd";
 import type { BoxSigner, GossipOps, SwkOps, BootAuthArgs } from "./keyCustodian.js";
@@ -50,6 +51,25 @@ export interface KeydCustodianOptions {
   socketPath: string;
   component?: string;
   timeoutMs?: number;
+}
+
+/** A boot share keyd hands out for `/boot` (hex `kBoot`, 64 bytes). */
+export interface BootShareGrant {
+  shareGen: number;
+  shareId: string;
+  kBoot: string;
+}
+export interface BootShareStatus {
+  provisioned: boolean;
+  shareGen?: number;
+  shareId?: string;
+  pending?: { shareGen: number; shareId: string };
+}
+export interface UnlockWrapsResult {
+  deposit: { body: UnlockWrapsDepositBody; sig: string };
+  rotated: boolean;
+  /** Set while a rotation is open (until `boot.share.commit`). */
+  newShare?: BootShareGrant;
 }
 
 export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
@@ -278,8 +298,27 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
     this.#client.call("authority.pin", { ...pin, ceremony: ceremonyToken });
   }
   /** The `/boot` unlock projection: keyd verifies the chain from the pinned genesis and signs (keyd authority.ts). */
-  projectAuthority(args: { chain: unknown[]; proposal?: unknown; shareGen: number; shareId: string }): { projection: { body: UnlockProjectionBody; sig: string }; version: number } {
+  projectAuthority(args: { chain: unknown[]; proposal?: unknown }): { projection: { body: UnlockProjectionBody; sig: string }; version: number } {
     return this.#client.call("authority.project", args) as { projection: { body: UnlockProjectionBody; sig: string }; version: number };
+  }
+  /**
+   * Hands keyd the install's LUKS passphrase with the boot ceremony's token (pq-suites.md §30.1). keyd keeps it and
+   * makes the first boot share; the returned `kBoot` goes to `/boot` (keyd never returns the passphrase).
+   */
+  provisionDisk(passphrase: Bytes, ceremonyToken: string): BootShareGrant & { stored: boolean } {
+    const r = this.#client.call("disk.provision", { passphrase: hex(passphrase), ceremony: ceremonyToken }) as unknown as BootShareGrant & { stored?: unknown };
+    return { shareGen: r.shareGen, shareId: r.shareId, kBoot: r.kBoot, stored: r.stored === true };
+  }
+  bootShareStatus(): BootShareStatus {
+    return this.#client.call("boot.share.status", {}) as unknown as BootShareStatus;
+  }
+  /** keyd verifies the chain itself, rotates the share when a holder went away, and signs the deposit for `.com`. */
+  unlockWraps(args: { chain: unknown[]; proposal?: unknown }): UnlockWrapsResult {
+    return this.#client.call("unlock.wraps", args) as unknown as UnlockWrapsResult;
+  }
+  /** After the new share is on `/boot` and its wraps are at `.com`: keyd forgets the old share. */
+  commitBootShare(shareGen: number): { shareGen: number; shareId: string; retired: number } {
+    return this.#client.call("boot.share.commit", { shareGen }) as { shareGen: number; shareId: string; retired: number };
   }
   /** The org chain this box pinned: keyd replays it and moves its own pinned head forward (never back). */
   advanceOrgHead(chain: unknown[]): number {

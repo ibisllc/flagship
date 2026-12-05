@@ -19,7 +19,6 @@ const HOUR = 3_600_000;
 const SEED = new Uint8Array(32).fill(0x42);
 const PQ = new Uint8Array(32).fill(0x33);
 const TOKEN = new Uint8Array(32).fill(0x7a);
-const SHARE = { shareGen: 1, shareId: "5a".repeat(16) };
 const STK = hybridSigKeygen(SEED, PQ).publicKey;
 
 /** A TPM whose counters start at the highest value any counter reached (TPM 2.0): here 1000. */
@@ -60,9 +59,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function keyd(chain: Chain): KeydService {
-  const svc = new KeydService({ identitySeed: SEED, pqSeed: PQ, ceremony: { token: TOKEN, notAfter: now + 60_000 }, authorityPinPath: join(dir, "authority.json"), now: () => now });
+function keyd(chain: Chain, provision = true): KeydService {
+  const svc = new KeydService({ identitySeed: SEED, pqSeed: PQ, ceremony: { token: TOKEN, notAfter: now + 60_000 }, authorityPinPath: join(dir, "authority.json"), bootSharePath: join(dir, "boot-share.json"), now: () => now });
   svc.handle({ id: 1, op: "authority.pin", args: { accountId: chain.accountId, genesisHash: chain.genesisHash, ceremony: Buffer.from(TOKEN).toString("hex") } });
+  if (provision) svc.handle({ id: 3, op: "disk.provision", args: { passphrase: "11".repeat(64), ceremony: Buffer.from(TOKEN).toString("hex") } });
   return svc;
 }
 const projector = (svc: KeydService) => ({
@@ -80,7 +80,7 @@ describe("unlock projection writer", () => {
     const tpm = new FakeTpm();
     const svc = keyd(c);
     let chain: AuthHop[] = [...c.hops];
-    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), share: () => SHARE, chain: () => chain, pending: () => null, counter: new TpmUnlockCounter(boot, tpm), now: () => now });
+    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), chain: () => chain, pending: () => null, counter: new TpmUnlockCounter(boot, tpm), now: () => now });
     const head = { body: c.head.body } as never;
     expect(await w.refresh(head)).toBe("written");
     expect(verifyUnlockProjection(await readProjection(), STK, 2).ok).toBe(true);
@@ -102,12 +102,13 @@ describe("unlock projection writer", () => {
     w.stop();
   });
 
-  it("writes nothing before unlock v3 has made a boot share, or without the chain", async () => {
+  it("writes nothing before keyd holds the disk passphrase, or without the chain", async () => {
     const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
+    const w1 = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(keyd(c, false)), chain: () => [...c.hops], pending: () => null, now: () => now });
+    expect(await w1.refresh({ body: c.head.body } as never)).toBe("refused");
+    w1.stop();
     const svc = keyd(c);
-    const w1 = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), share: () => null, chain: () => [...c.hops], pending: () => null, now: () => now });
-    expect(await w1.refresh({ body: c.head.body } as never)).toBe("no-share");
-    const w2 = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), share: () => SHARE, chain: () => null, pending: () => null, now: () => now });
+    const w2 = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), chain: () => null, pending: () => null, now: () => now });
     expect(await w2.refresh({ body: c.head.body } as never)).toBe("no-chain");
     await expect(readFile(join(boot, UNLOCK_AUTHORITY_FILE))).rejects.toThrow();
   });
@@ -118,7 +119,7 @@ describe("unlock projection writer", () => {
       credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["unlock:*"], { expiresAt: T0 + 2 * HOUR })].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
     const svc = keyd(c);
-    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), share: () => SHARE, chain: () => [...c.hops], pending: () => null, now: () => now });
+    const w = new UnlockProjectionWriter({ bootDir: boot, keyd: projector(svc), chain: () => [...c.hops], pending: () => null, now: () => now });
     await w.refresh({ body: c.head.body } as never);
     expect((await readProjection()).body.unlockers.map((u: { id: string }) => u.id).sort()).toEqual([c.admin.id, c.member.id].sort());
     now = T0 + 3 * HOUR;
@@ -137,7 +138,7 @@ describe("unlock projection writer", () => {
     const w = new UnlockProjectionWriter({
       bootDir: boot,
       keyd: projector(svc),
-      share: () => SHARE,
+     
       chain: () => holder!.chain(),
       pending: () => holder!.pendingRecovery()?.hop ?? null,
       head: () => holder!.head(),

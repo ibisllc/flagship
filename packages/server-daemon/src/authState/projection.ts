@@ -19,15 +19,9 @@ export const UNLOCK_FLOOR_FILE = "flagship-unlock-authority.floor";
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export interface KeydProjector {
-  projectAuthority(args: { chain: unknown[]; proposal?: unknown; shareGen: number; shareId: string }):
+  projectAuthority(args: { chain: unknown[]; proposal?: unknown }):
     | { projection: { body: UnlockProjectionBody; sig: string }; version: number }
     | Promise<{ projection: { body: UnlockProjectionBody; sig: string }; version: number }>;
-}
-
-/** The boot share's generation and id (pq-suites §30.1; produced by unlock v3, P17). */
-export interface BootShareRef {
-  shareGen: number;
-  shareId: string;
 }
 
 /** The TPM counter (bootPqTpm.ts) or null on a box without one. */
@@ -38,20 +32,23 @@ export interface UnlockCounter {
 export interface UnlockProjectionWriterOptions {
   bootDir?: string;
   keyd: KeydProjector;
-  /** The current boot share, or null until unlock v3 has made one (then nothing is written). */
-  share: () => BootShareRef | null;
   /** The accepted chain from genesis (holder.chain()), or null when it is not held. */
   chain: () => AuthHop[] | null;
   /** The pending recovery proposal, shown to keyd so its own 72 h start (holder.pendingRecovery()?.hop). */
   pending: () => RecoveryProposalHop | null;
   /** The holder's current head, for rewrites the writer schedules itself (an expiry). */
   head?: () => AuthState | null;
+  /**
+   * What an expiry runs instead of a bare refresh: the boot-share coordinator (bootShare.ts), since an expired unlock
+   * holder also rotates the share and changes the wraps.
+   */
+  onDue?: (head: AuthState) => void;
   counter?: UnlockCounter | null;
   now?: () => number;
   log?: (msg: string) => void;
 }
 
-export type ProjectionOutcome = "written" | "no-share" | "no-chain" | "refused";
+export type ProjectionOutcome = "written" | "no-chain" | "refused";
 
 export class UnlockProjectionWriter {
   private readonly bootDir: string;
@@ -86,16 +83,15 @@ export class UnlockProjectionWriter {
 
   private async refreshOnce(head: AuthState): Promise<ProjectionOutcome> {
     if (this.stopped) return "refused";
-    const share = this.opts.share();
-    if (!share) return "no-share";
     const chain = this.opts.chain();
     if (!chain || chain.length === 0) return "no-chain";
     const pending = this.opts.pending();
     let r: Awaited<ReturnType<KeydProjector["projectAuthority"]>>;
     try {
-      r = await this.opts.keyd.projectAuthority({ chain, ...(pending ? { proposal: pending } : {}), shareGen: share.shareGen, shareId: share.shareId });
+      r = await this.opts.keyd.projectAuthority({ chain, ...(pending ? { proposal: pending } : {}) });
     } catch (e) {
-      // keyd refused (a recovery still inside keyd's own delay, a rollback): the projection on /boot stays.
+      // keyd refused (no boot share yet, a recovery still inside keyd's own delay, a rollback): the projection on
+      // /boot stays.
       this.opts.log?.(`[unlock-authority] keyd refused the projection: ${(e as Error).message}`);
       this.schedule(head);
       return "refused";
@@ -131,7 +127,8 @@ export class UnlockProjectionWriter {
     const delay = Math.min(Math.max(next - now + 1, 1_000), MAX_TIMER_MS);
     this.timer = setTimeout(() => {
       const h = this.opts.head?.() ?? head;
-      void this.refresh(h);
+      if (this.opts.onDue) this.opts.onDue(h);
+      else void this.refresh(h);
     }, delay);
     this.timer.unref?.();
   }
