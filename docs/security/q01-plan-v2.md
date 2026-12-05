@@ -1075,7 +1075,7 @@ From the owner's decisions:
 - The iOS and Android leave-strict screens and their `turnOff` code [P07, P08, P41]
 
 **Pairing**
-- Device pairing v2 (classical SAS; the bundle carrying the UMK to every device) [P06] **iOS done (P07, 2026-12-05)**; the webapp in P14 part 2; Android and `devicePairingPq.ts` with its vectors in P08
+- Device pairing v2 (classical SAS; the bundle carrying the UMK to every device) [P06] **Done everywhere:** iOS (P07), the webapp (P14 part 2), Android, `devicePairingPq.ts`, `test-vectors/device-pairing-relay.json`, `packages/protocol/test-vectors/device-pairing` and the `join` half of `relay-app-links.json` (P08, 2026-12-05). Left for P43: the natives' unused `admitDevice` call and `.com`'s `/devices/admit`
 - v1 `/qr-pipe` in voi.ci sign-in, call handoff and `remote-ticket/v1` [P09]
 - `builderPairing.ts` [P10]
 
@@ -1106,7 +1106,9 @@ distribution roots, not to the account protocol.
 
 **Added by R2 (2026-12-05):**
 - The legacy signed-request account rename on `.com` (the pre-command form beside `com.account-rename`): kept only until
-  P07/P08 switch the native apps to the command, then deleted [P43, or P07/P08 when the second of them lands].
+  P07/P08 switch the native apps to the command, then deleted [P43, or P07/P08 when the second of them lands]. **Done
+  (P08, 2026-12-05):** iOS and Android sign `com.account-rename`; `.com` refuses the old `{request, signature}` body
+  with `unsupported-version`, and the webapp's fallback is gone.
 - Checkpoints: `auth_checkpoints` (D1 0185), `GET/POST …/checkpoint` and the `/api/recovery/accounts/<id>/checkpoint`
   alias, every `checkpointKey`/`popCheckpoint` field and verifier, the `checkpoint` permission [P01R, P02R, P04R, P05R,
   P06R, P12R].
