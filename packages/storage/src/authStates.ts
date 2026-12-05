@@ -389,7 +389,7 @@ export class D1AuthStateStorage implements AuthStateStorage {
   }
   async deleteAccount(accountId: string): Promise<void> {
     await this.db.batch(
-      ["auth_state", "auth_records", "recovery_pending", "recovery_history", "recovery_grants_used", "unlock_wraps", "account_ids"].map((t) =>
+      ["auth_state", "auth_records", "recovery_pending", "recovery_history", "recovery_grants_used", "unlock_wraps", "account_profiles_v3", "credential_labels", "account_ids"].map((t) =>
         this.db.prepare(`DELETE FROM ${t} WHERE account_id = ?1`).bind(accountId),
       ),
     );

@@ -240,6 +240,7 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   // The authorization-state service R2: checkpoints and the retry column dropped, recovery history and single-use
   // factor grants (pq-suites.md §28.7, §32.2, §32.3, Q01 P04R).
   "0191",
+  "0192",
 ];
 
 export interface SchemaStatusDeps {

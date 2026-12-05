@@ -411,9 +411,9 @@ export function directoryRequest(w: World, d = w.devices[0]!): Request {
   return new Request(`${ORIGIN}${path}`, { headers: deviceHeaders(w, d, "GET", path) });
 }
 
-export function profileRequest(w: World, d = w.devices[0]!): Request {
-  const path = `/api/accounts/${ACCOUNT}/profile`;
-  return new Request(`${ORIGIN}${path}`, { headers: deviceHeaders(w, d, "GET", path) });
+/** The display name (Q01 P15): a credential read token, no device headers. */
+export function profileRequest(w: World): Request {
+  return authed(w, `/api/accounts/${ACCOUNT}/profile`);
 }
 
 export function readTokenCredentialRequest(): Request {
