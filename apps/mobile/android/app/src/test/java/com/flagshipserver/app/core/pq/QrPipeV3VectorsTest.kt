@@ -91,9 +91,100 @@ class QrPipeV3VectorsTest {
                     }
                     assertEquals(name, expect, got)
                 }
+                "rule" -> assertEquals(name, expect, runRule(i.s("rule"), cases, v["now"]!!.jsonPrimitive.content.toLong()))
+                "counter" -> {
+                    val n = i.s("counter").toULong()
+                    assertEquals(name, expect, code { QrSecureChannel.nonce(n) })
+                    if (expect == "ok") assertEquals(name, out!!.s("nonce"), x(QrSecureChannel.nonce(n)))
+                }
                 else -> error("unknown kind ${c.s("kind")}")
             }
         }
+    }
+
+    /** The §34.3 R2 session rules, replayed by name from the session-enrol inputs (QR shown and scanned at `now`). */
+    private fun runRule(rule: String, cases: List<JsonObject>, now: Long): String {
+        val sess = cases.first { it.s("name") == "session-enrol" }
+        val si = sess["input"]!!.jsonObject
+        val ekSeed = h(si.s("ekSeed"))
+        val eseed = h(si.s("eseed"))
+        val qr = QrPipeV3.parse(si.s("qr"))
+        val firstFromS = sess["output"]!!.jsonObject["messages"]!!.jsonArray.map { it.jsonObject }.first { it.s("from") == "S" }["frame"]!!
+        val ms = QrPipeV3.SESSION_MS
+        fun live(): Triple<QrDisplayer, QrScanner, Pair<JsonObject, QrPipeV3.Keys>> {
+            val d = QrDisplayer("enrol", ekSeed, qr.sid, now)
+            val sc = QrScanner(d.qr, now)
+            return Triple(d, sc, sc.accept(d.reveal(), now, eseed))
+        }
+        fun channel(): QrSecureChannel {
+            val (d, _, s) = live()
+            return QrSecureChannel(d.acceptEncap(s.first, now), "displayer") { now }
+        }
+        return code {
+            when (rule) {
+                "rule-encap-at-deadline" -> live().let { (d, _, s) -> d.acceptEncap(s.first, now + ms) }
+                "rule-encap-after-deadline" -> live().let { (d, _, s) -> d.acceptEncap(s.first, now + ms + 1) }
+                "rule-scan-after-deadline" -> {
+                    val d = QrDisplayer("enrol", ekSeed, qr.sid, now)
+                    QrScanner(d.qr, now).accept(d.reveal(), now + ms + 1, eseed)
+                }
+                "rule-second-scan" -> live().let { (d, sc, _) -> sc.accept(d.reveal(), now, eseed) }
+                "rule-scan-after-mismatch" -> {
+                    val d = QrDisplayer("enrol", ekSeed, qr.sid, now)
+                    val other = QrDisplayer("enrol", null, qr.sid, now)
+                    val sc = QrScanner(d.qr, now)
+                    assertEquals("qr-commit-mismatch", code { sc.accept(other.reveal(), now, eseed) })
+                    sc.accept(d.reveal(), now, eseed)
+                }
+                "rule-encap-abort" -> {
+                    val (d, _, s) = live()
+                    assertEquals("session-closed", code { d.acceptEncap(QrPipeV3.ABORT_FRAME, now) })
+                    d.acceptEncap(s.first, now)
+                }
+                "rule-channel-abort" -> {
+                    val dc = channel()
+                    assertEquals("session-closed", code { dc.open(QrPipeV3.ABORT_FRAME) })
+                    dc.open(firstFromS)
+                }
+                "rule-after-failed-frame" -> {
+                    val dc = channel()
+                    val c = QrPipeV3.unb64u(firstFromS.jsonObject["c"])
+                    c[3] = (c[3].toInt() xor 1).toByte()
+                    assertEquals("decrypt-failed", code { dc.open(JsonObject(mapOf("t" to JsonPrimitive("box"), "c" to JsonPrimitive(QrPipeV3.b64u(c))))) })
+                    dc.open(firstFromS)
+                }
+                "rule-local-abort" -> {
+                    val dc = channel()
+                    dc.abort()
+                    dc.seal(JsonObject(mapOf("t" to JsonPrimitive("hello"), "n" to JsonPrimitive(1))))
+                }
+                "rule-second-channel" -> {
+                    val (d, _, s) = live()
+                    val k = d.acceptEncap(s.first, now)
+                    QrSecureChannel(k, "displayer")
+                    QrSecureChannel(k, "displayer")
+                }
+                "rule-channel-after-deadline" -> {
+                    val (_, _, s) = live()
+                    QrSecureChannel(s.second, "scanner") { now + ms + 1 }.seal(JsonObject(mapOf("t" to JsonPrimitive("hello"), "n" to JsonPrimitive(1))))
+                }
+                else -> throw QrPipeException("unknown-rule", rule)
+            }
+        }
+    }
+
+    @Test
+    fun sasGatedFrameAndCloseErasesKeys() {
+        val d = QrDisplayer("enrol")
+        val (encap, _) = QrPipeV3.scannerAccept(d.qr, d.reveal())
+        val k = d.acceptEncap(encap)
+        val dc = QrSecureChannel(k, "displayer")
+        val x = JsonObject(mapOf("t" to JsonPrimitive("x")))
+        assertEquals("sas-unconfirmed", code { dc.seal(x, afterSas = true) })
+        dc.confirmSas()
+        assertEquals(JsonPrimitive("box"), dc.seal(x, afterSas = true)["t"])
+        dc.close()
+        assertTrue(k.kDS.all { it == 0.toByte() } && k.kSD.all { it == 0.toByte() })
     }
 
     @Test

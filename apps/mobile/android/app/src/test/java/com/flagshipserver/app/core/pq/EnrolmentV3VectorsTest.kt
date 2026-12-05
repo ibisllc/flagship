@@ -14,8 +14,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// The Kotlin reader of packages/protocol/test-vectors/enrolment-v3/vectors.json (pq-suites.md §34.4); credential seeds
-// come from test-vectors/credential fixtures.
+// The Kotlin reader of packages/protocol/test-vectors/enrolment-v3/vectors.json (pq-suites.md §34.4-§34.5, §31.5);
+// credential seeds come from test-vectors/credential fixtures.
 class EnrolmentV3VectorsTest {
     private val v = PqVectors.load("packages/protocol/test-vectors/enrolment-v3/vectors.json")
     private val creds = PqVectors.load("packages/protocol/test-vectors/credential/vectors.json")["fixtures"]!!.jsonObject["credentials"]!!.jsonObject
@@ -61,11 +61,16 @@ class EnrolmentV3VectorsTest {
                     val rec = Credential.parseRecord(i["record"])
                     val sec = i["secret"]!!.jsonObject
                     val ch = i["challenge"]!!.jsonObject
-                    val secret = EnrolmentV3.ChallengeSecret(
-                        i.s("accountId"), sec.s("challenge"), h(sec.s("ssU")), h(ch.s("ctUnlock")),
-                        sec.hOpt("ssB"), if (sec["ssB"] == null) null else h(ch.s("ctBackup")),
-                    )
-                    assertEquals(name, expect, EnrolmentV3.verifyProof(rec, secret, i.s("transcript"), i["proof"]!!))
+                    val fresh = {
+                        EnrolmentV3.ChallengeSecret(
+                            i.s("accountId"), sec.s("challenge"), creds[i.s("credential")]!!.jsonObject.s("credId"), h(sec.s("ssU")), h(ch.s("ctUnlock")),
+                            sec.hOpt("ssB"), if (sec["ssB"] == null) null else h(ch.s("ctBackup")),
+                        )
+                    }
+                    val secret = fresh()
+                    val first = EnrolmentV3.verifyProof(rec, secret, i.s("transcript"), i["proof"]!!)
+                    val got = if (i["twice"] != null) EnrolmentV3.verifyProof(rec, secret, i.s("transcript"), i["proof"]!!) else first
+                    assertEquals(name, expect, got)
                     if (expect == "ok") {
                         val f = creds[i.s("credential")]!!.jsonObject
                         val again = EnrolmentV3.prove(DeterministicSigner(h(f.s("edSeed")), h(f.s("mldsaXi"))), h(f.s("kemUnlockSeed")),
@@ -73,40 +78,80 @@ class EnrolmentV3VectorsTest {
                         assertEquals(name, i["proof"], again)
                     }
                 }
+                "matrix" -> assertEquals(name, out!!["secrets"],
+                    JsonArray(EnrolmentV3.secretsAllowed(i.s("kind"), i["permissions"]!!.jsonArray.map { it.jsonPrimitive.content }).map(::JsonPrimitive)))
                 "result" -> {
                     val f = creds[i.s("credential")]!!.jsonObject
                     var r: EnrolmentV3.Accepted? = null
                     assertEquals(name, expect, code {
                         r = EnrolmentV3.acceptResult(i["message"]!!, f.s("credId"), f.s("recordHash"), i["requested"]!!.jsonArray.map { it.jsonPrimitive.content },
-                            f.hOpt("kemBackupSeed"), now)
+                            i.s("channel"), f.hOpt("kemBackupSeed"), now, verifyReceipt = { stubReceipt(it) })
                     })
                     r?.let {
-                        val got = linkedMapOf<String, JsonElement>(
+                        val got = JsonObject(linkedMapOf(
                             "version" to it.state.body["version"]!!, "stateHash" to JsonPrimitive(it.state.stateHash),
                             "permissions" to JsonArray(it.permissions.map(::JsonPrimitive)),
-                        )
-                        it.subRoots?.let { s -> got["subRoots"] = JsonObject(s.mapValues { e -> JsonPrimitive(e.value) }) }
-                        it.walletKey?.let { w -> got["walletKey"] = JsonPrimitive(x(w)) }
-                        it.umk?.let { u -> got["umk"] = JsonPrimitive(x(u)) }
-                        assertEquals(name, out, JsonObject(got))
+                            "secrets" to JsonObject(it.secrets.mapValues { e -> JsonPrimitive(x(e.value)) }), "stored" to it.stored.json(),
+                        ))
+                        assertEquals(name, out, got)
                     }
+                }
+                "stored" -> {
+                    val f = creds[i.s("credential")]!!.jsonObject
+                    val t = i["trusted"]!!.jsonObject
+                    val a = t["approver"]!!.jsonObject
+                    var opened: Map<String, ByteArray>? = null
+                    assertEquals(name, expect, code {
+                        opened = EnrolmentV3.openStored(i["stored"]!!, t.s("accountId"), t.s("credId"), t.s("version").toLong(), t.s("stateHash"),
+                            t.s("umkEpoch").toLong(), a.s("credId"), h(a.s("edPub")), h(a.s("mldsaPub")), h(f.s("kemBackupSeed")))
+                    })
+                    opened?.let { assertEquals(name, out, JsonObject(mapOf("secrets" to JsonObject(it.mapValues { e -> JsonPrimitive(x(e.value)) })))) }
                 }
                 else -> error("unknown kind ${c.s("kind")}")
             }
         }
     }
 
+    /** The stand-in for P46 the vectors name: a receipt under the fixture key is verified at `now`. */
+    private fun stubReceipt(r: JsonElement?): AuthState.VerifiedHeadReceipt? {
+        val o = r as? JsonObject ?: return null
+        val fx = v["fixtures"]!!.jsonObject
+        if (o["sig"]?.jsonObject?.get("key") != fx["receiptKeyId"] || o["accountId"] != fx["accountId"]) return null
+        val now = v["now"]!!.jsonPrimitive.long
+        return AuthState.VerifiedHeadReceipt(o.s("accountId"), o.s("version").toLong(), o.s("stateHash"), o.s("pending"), o.s("issuedAt").toLong(), now, 0, true)
+    }
+
+    /** D on a phone: a result built here is accepted by the same port; order, single result and a stale head are enforced. */
     @Test
-    fun freshEnrolmentRoundTrip() {
-        val s = SoftwareCredentialSecrets.generate("phone")
-        val rec = s.record("phone", CredentialCustody.SOFTWARE, 1)
-        val transcript = x(ByteArray(32).also(QrPipeV3.rng::nextBytes))
-        val (msg, secret) = EnrolmentV3.challenge(x(ByteArray(16).also(QrPipeV3.rng::nextBytes)), rec)
-        val proof = EnrolmentV3.prove(s, rec, msg, transcript)
+    fun approverRoundTrip() {
+        val now = v["now"]!!.jsonPrimitive.long
+        val c = cases("result-member-phone")
+        val msg = c["input"]!!.jsonObject["message"]!!.jsonObject
+        val hops = msg["hops"]!!.jsonArray.map { it.jsonObject }
+        fun soft(n: String): SoftwareCredentialSecrets {
+            val f = creds[n]!!.jsonObject
+            return SoftwareCredentialSecrets(h(f.s("edSeed")), h(f.s("mldsaXi")), h(f.s("kemUnlockSeed")), f.hOpt("kemBackupSeed"))
+        }
+        val admin = soft("admin-phone")
+        val member = soft("member-phone")
+        val rec = Credential.parseRecord(creds["member-phone"]!!.jsonObject["record"])
+        val fx = v["fixtures"]!!.jsonObject
+        val transcript = fx.s("transcript")
+        val (chMsg, secret) = EnrolmentV3.challenge(fx.s("accountId"), rec)
+        val proof = EnrolmentV3.prove(member, rec, chMsg, transcript)
+        val secrets = mapOf("visitor-root" to ByteArray(32) { 7 })
+        fun build(freshness: String = "fresh") = EnrolmentV3.result(hops, secret, admin, rec.credIdHex, rec, secrets, msg["receipt"]!!, freshness, transcript)
+        assertEquals("enrol-mismatch", code { build() })
         assertEquals("ok", EnrolmentV3.verifyProof(rec, secret, transcript, proof))
-        assertEquals("pop-bad-signature", EnrolmentV3.verifyProof(rec, secret, x(ByteArray(32)), proof))
-        val hops = cases("result-member-phone")["input"]!!.jsonObject["message"]!!.jsonObject["hops"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("enrol-mismatch", code { EnrolmentV3.result(hops, rec.credIdHex, rec.credIdHex, rec) })
+        assertEquals("replayed", EnrolmentV3.verifyProof(rec, secret, transcript, proof))
+        assertEquals("auth-state-stale", code { build("auth-state-stale") })
+        val result = build()
+        assertEquals("replayed", code { build() })
+        val a = EnrolmentV3.acceptResult(result, rec.credIdHex, rec.recordHashHex, c["input"]!!.jsonObject["requested"]!!.jsonArray.map { it.jsonPrimitive.content },
+            transcript, member.kemBackupSeed, now, verifyReceipt = { stubReceipt(it) })
+        assertTrue(a.secrets["visitor-root"]!!.all { it == 7.toByte() })
+        val srk = h(fx.s("srk"))
+        for ((n, want) in fx["subRoots"]!!.jsonObject) assertEquals(n, want.jsonPrimitive.content, x(EnrolmentV3.deriveSubRoot(srk, n)))
     }
 
     private fun cases(name: String) = v["cases"]!!.jsonArray.map { it.jsonObject }.first { it.s("name") == name }

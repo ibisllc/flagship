@@ -55,7 +55,7 @@ final class QrPipeV3VectorTests: XCTestCase {
                 let k2 = try QrPipeV3.keys(channel: i["channel"]!.string!, sid: h(i["sid"]), ekPub: d.ekPub,
                                            ct: QrPipeV3.unb64u(o["encap"]!["ct"]), ss: h(o["ss"]))
                 XCTAssertEqual(PqBin.hex(k2.T), o["T"]?.string, name)
-                let D = QrSecureChannel(keys: kd, role: .displayer), S = QrSecureChannel(keys: s.keys, role: .scanner)
+                let D = try QrSecureChannel(keys: kd, role: .displayer), S = try QrSecureChannel(keys: s.keys, role: .scanner)
                 for msg in o["messages"]!.array! {
                     let fromD = msg["from"]?.string == "D"
                     XCTAssertEqual(try (fromD ? D : S).seal(msg["object"]!.object!), msg["frame"], name)
@@ -78,17 +78,98 @@ final class QrPipeV3VectorTests: XCTestCase {
             case "open":
                 let sess = cases.first { $0["name"]?.string == i["session"]?.string }!["output"]!
                 let keys = QrPipeV3.Keys(T: h(sess["T"]), kDS: h(sess["kDS"]), kSD: h(sess["kSD"]), sas: sess["sas"]!.string!)
-                let ch = QrSecureChannel(keys: keys, role: QrSecureChannel.Role(rawValue: i["role"]!.string!)!)
+                let ch = try QrSecureChannel(keys: keys, role: QrSecureChannel.Role(rawValue: i["role"]!.string!)!)
                 var got = "ok"
                 for f in i["frames"]!.array! {
                     got = code { _ = try ch.open(f) }
                     if got != "ok" { break }
                 }
                 XCTAssertEqual(got, expect, name)
+            case "rule":
+                XCTAssertEqual(try runRule(i["rule"]!.string!, cases: cases, now: Int64(v["now"]!.number!)), expect, name)
+            case "counter":
+                let n = UInt64(i["counter"]!.string!)!
+                XCTAssertEqual(code { _ = try QrSecureChannel.nonce(n) }, expect, name)
+                if expect == "ok" { XCTAssertEqual(PqBin.hex(try QrSecureChannel.nonce(n)), out?["nonce"]?.string, name) }
             default:
                 XCTFail("unknown kind \(c["kind"]?.string ?? "")")
             }
         }
+    }
+
+    /// The §34.3 R2 session rules, replayed by name from the session-enrol inputs (QR shown and scanned at `now`).
+    private func runRule(_ rule: String, cases: [JSONValue], now: Int64) throws -> String {
+        let sess = cases.first { $0["name"]?.string == "session-enrol" }!
+        let ekSeed = h(sess["input"]!["ekSeed"]), eseed = h(sess["input"]!["eseed"])
+        let qr = try QrPipeV3.parse(sess["input"]!["qr"]!.string!)
+        let firstFromS = sess["output"]!["messages"]!.array!.first { $0["from"]?.string == "S" }!["frame"]!
+        let ms = QrPipeV3.sessionMs
+        func live() throws -> (QrDisplayer, QrScanner, (encap: JSONValue, keys: QrPipeV3.Keys)) {
+            let d = try QrDisplayer(channel: "enrol", ekSeed: ekSeed, sid: qr.sid, now: now)
+            let sc = QrScanner(qr: d.qr, now: now)
+            return (d, sc, try sc.accept(reveal: d.reveal(), now: now, eseed: eseed))
+        }
+        func channel() throws -> QrSecureChannel {
+            let (d, _, s) = try live()
+            return try QrSecureChannel(keys: d.acceptEncap(s.encap, now: now), role: .displayer, now: { now })
+        }
+        return code {
+            switch rule {
+            case "rule-encap-at-deadline":
+                let (d, _, s) = try live(); _ = try d.acceptEncap(s.encap, now: now + ms)
+            case "rule-encap-after-deadline":
+                let (d, _, s) = try live(); _ = try d.acceptEncap(s.encap, now: now + ms + 1)
+            case "rule-scan-after-deadline":
+                let d = try QrDisplayer(channel: "enrol", ekSeed: ekSeed, sid: qr.sid, now: now)
+                _ = try QrScanner(qr: d.qr, now: now).accept(reveal: d.reveal(), now: now + ms + 1, eseed: eseed)
+            case "rule-second-scan":
+                let (d, sc, _) = try live(); _ = try sc.accept(reveal: d.reveal(), now: now, eseed: eseed)
+            case "rule-scan-after-mismatch":
+                let d = try QrDisplayer(channel: "enrol", ekSeed: ekSeed, sid: qr.sid, now: now)
+                let other = try QrDisplayer(channel: "enrol", sid: qr.sid, now: now)
+                let sc = QrScanner(qr: d.qr, now: now)
+                XCTAssertEqual(code { _ = try sc.accept(reveal: other.reveal(), now: now, eseed: eseed) }, "qr-commit-mismatch")
+                _ = try sc.accept(reveal: d.reveal(), now: now, eseed: eseed)
+            case "rule-encap-abort":
+                let (d, _, s) = try live()
+                XCTAssertEqual(code { _ = try d.acceptEncap(QrPipeV3.abortFrame, now: now) }, "session-closed")
+                _ = try d.acceptEncap(s.encap, now: now)
+            case "rule-channel-abort":
+                let D = try channel()
+                XCTAssertEqual(code { _ = try D.open(QrPipeV3.abortFrame) }, "session-closed")
+                _ = try D.open(firstFromS)
+            case "rule-after-failed-frame":
+                let D = try channel()
+                var c = try QrPipeV3.unb64u(firstFromS["c"])
+                c[3] ^= 1
+                XCTAssertEqual(code { _ = try D.open(["t": "box", "c": .string(QrPipeV3.b64u(c))]) }, "decrypt-failed")
+                _ = try D.open(firstFromS)
+            case "rule-local-abort":
+                let D = try channel(); D.abort(); _ = try D.seal(["t": "hello", "n": 1])
+            case "rule-second-channel":
+                let (d, _, s) = try live()
+                let k = try d.acceptEncap(s.encap, now: now)
+                _ = try QrSecureChannel(keys: k, role: .displayer)
+                _ = try QrSecureChannel(keys: k, role: .displayer)
+            case "rule-channel-after-deadline":
+                let (_, _, s) = try live()
+                _ = try QrSecureChannel(keys: s.keys, role: .scanner, now: { now + ms + 1 }).seal(["t": "hello", "n": 1])
+            default:
+                throw QrPipeError("unknown-rule", got: rule)
+            }
+        }
+    }
+
+    func testSasGatedFrameAndCloseErasesKeys() throws {
+        let d = try QrDisplayer(channel: "enrol")
+        let s = try QrPipeV3.scannerAccept(qr: d.qr, reveal: d.reveal())
+        let k = try d.acceptEncap(s.encap)
+        let D = try QrSecureChannel(keys: k, role: .displayer)
+        XCTAssertEqual(code { _ = try D.seal(["t": "x"], afterSas: true) }, "sas-unconfirmed")
+        try D.confirmSas()
+        XCTAssertEqual(try D.seal(["t": "x"], afterSas: true)["t"], "box")
+        D.close()
+        XCTAssertTrue(k.kDS.allSatisfy { $0 == 0 } && k.kSD.allSatisfy { $0 == 0 })
     }
 
     func testDisplayerKeyDecapsulatesOnce() throws {

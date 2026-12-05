@@ -5,12 +5,23 @@ import CryptoKit
 /// displayer shows a commitment to a fresh X-Wing key, the scanner checks the revealed key against it and
 /// encapsulates, both derive the direction keys and the 6-digit SAS from the shared secret and the transcript T.
 /// One version only (§26.1). Vectors: packages/protocol/test-vectors/qr-pipe-v3/ (QrPipeV3VectorTests).
+/// R2 session rules (§34.3, R-6): one committed attempt per session, 10 minutes from the QR (`expired`), any failure,
+/// "No" or abort ends the session on both sides (`session-closed`; the peer learns it from a plain abort frame), one
+/// channel per key set, in-order 64-bit counters that end the session at 2^64 − 1.
 public enum QrPipeV3 {
     public static let tag = "flagship/qr-pipe/v3"
     public static let tagCommit = "flagship/qr-pipe/v3/commit"
     public static let channels = ["enrol", "voici-sign-in", "call-handoff", "remote", "studio"]
     public static let paths = ["enrol": "join"]
     public static let sidLen = 16
+    /// §34.3 R2: from showing the QR to completion (ms).
+    public static let sessionMs: Int64 = 600_000
+    /// §26.8: a frame's text.
+    public static let frameMax = 512 * 1024
+    /// §34.3 R2: the plain frame either side sends when it ends the session.
+    public static let abortFrame: JSONValue = ["t": "abort"]
+
+    public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     public struct QrV3: Equatable, Sendable {
         public let channel: String
@@ -19,14 +30,23 @@ public enum QrPipeV3 {
         public init(channel: String, sid: [UInt8], commit: [UInt8]) { self.channel = channel; self.sid = sid; self.commit = commit }
     }
 
-    public struct Keys: Sendable {
+    /// One session's keys. A key set opens one channel only (§34.3 R2: a counter never resets under a live key), and
+    /// closing that channel erases the direction keys.
+    public final class Keys: @unchecked Sendable {
         /// Transcript hash T.
         public let T: [UInt8]
-        public let kDS: [UInt8]
-        public let kSD: [UInt8]
+        public private(set) var kDS: [UInt8]
+        public private(set) var kSD: [UInt8]
         /// Six digits with leading zeros.
         public let sas: String
-        public init(T: [UInt8], kDS: [UInt8], kSD: [UInt8], sas: String) { self.T = T; self.kDS = kDS; self.kSD = kSD; self.sas = sas }
+        /// The session's end (ms since the epoch); the displayer and the scanner set it, `keys(...)` alone does not.
+        public let deadline: Int64?
+        fileprivate var opened = false
+        public init(T: [UInt8], kDS: [UInt8], kSD: [UInt8], sas: String, deadline: Int64? = nil) {
+            self.T = T; self.kDS = kDS; self.kSD = kSD; self.sas = sas; self.deadline = deadline
+        }
+        fileprivate func with(deadline: Int64) -> Keys { Keys(T: T, kDS: kDS, kSD: kSD, sas: sas, deadline: deadline) }
+        fileprivate func erase() { PqBin.zero(&kDS); PqBin.zero(&kSD) }
     }
 }
 
@@ -138,10 +158,28 @@ extension QrPipeV3 {
         return Keys(T: T, kDS: expand("d2s", 32), kSD: expand("s2d", 32), sas: String(repeating: "0", count: 6 - digits.count) + digits)
     }
 
-    static func frame(_ x: JSONValue?, _ want: String) throws -> [String: JSONValue] {
+    /// Strict JSON text (§26.8: no duplicate members), else nil.
+    static func parseStrict(_ s: String) -> JSONValue? {
+        StrictJson.hasDuplicateMember(Data(s.utf8)) ? nil : JSONValue.parse(s)
+    }
+
+    /// True for an `abort` frame (object or text): its sender ended the session.
+    public static func isAbort(_ x: JSONValue?) -> Bool {
         var v = x
         if let s = x?.string {
-            guard let p = JSONValue.parse(s) else { throw QrPipeError("bad-encoding") }
+            if s.utf8.count > 64 { return false }
+            v = parseStrict(s)
+        }
+        guard let o = v?.object else { return false }
+        return o.count == 1 && o["t"]?.string == "abort"
+    }
+
+    static func frame(_ x: JSONValue?, _ want: String) throws -> [String: JSONValue] {
+        if isAbort(x) { throw QrPipeError("session-closed") }
+        var v = x
+        if let s = x?.string {
+            if s.utf8.count > frameMax { throw QrPipeError("bad-encoding") }
+            guard let p = parseStrict(s) else { throw QrPipeError("bad-encoding") }
             v = p
         }
         guard let o = v?.object else { throw QrPipeError("bad-encoding") }
@@ -169,18 +207,21 @@ extension QrPipeV3 {
     }
 }
 
-/// The displayer's side: a fresh X-Wing key for one session (never stored). `ekSeed`/`sid` are for vectors only.
+/// The displayer's side: a fresh X-Wing key for one session (never stored). `ekSeed`/`sid` are for vectors only;
+/// `now` is when the QR is shown (the session ends `sessionMs` later).
 public final class QrDisplayer {
     public let channel: String
     public let sid: [UInt8]
     public let ekPub: [UInt8]
     public let commit: [UInt8]
+    public let deadline: Int64
     private var ekSeed: [UInt8]
     private var used = false
 
-    public init(channel: String, ekSeed: [UInt8]? = nil, sid: [UInt8]? = nil) throws {
+    public init(channel: String, ekSeed: [UInt8]? = nil, sid: [UInt8]? = nil, now: Int64? = nil) throws {
         try QrPipeV3.checkChannel(channel)
         self.channel = channel
+        deadline = (now ?? QrPipeV3.nowMs()) + QrPipeV3.sessionMs
         self.ekSeed = ekSeed ?? PqBin.random(32)
         self.sid = sid ?? PqBin.random(QrPipeV3.sidLen)
         if self.sid.count != QrPipeV3.sidLen { throw QrPipeError("bad-encoding") }
@@ -199,22 +240,69 @@ public final class QrDisplayer {
     /// §34.2 step 1.
     public func reveal() -> JSONValue { ["t": "reveal", "ek": .string(QrPipeV3.b64u(ekPub))] }
 
-    /// §34.2 step 3: decapsulates S's ciphertext; the session key is erased from this object afterwards.
-    public func acceptEncap(_ frame: JSONValue) throws -> QrPipeV3.Keys {
+    /// Ends the session here (the key is erased); send the returned frame so the scanner ends it too.
+    @discardableResult
+    public func abort() -> JSONValue {
+        used = true
+        PqBin.zero(&ekSeed)
+        return QrPipeV3.abortFrame
+    }
+
+    /// §34.2 step 3: decapsulates S's ciphertext once (any outcome erases the key); past the deadline `expired`.
+    public func acceptEncap(_ frame: JSONValue, now: Int64? = nil) throws -> QrPipeV3.Keys {
         if used { throw QrPipeError("decrypt-failed") }
-        let ct = try QrPipeV3.unb64u(QrPipeV3.frame(frame, "encap")["ct"])
-        if ct.count != PqHybrid.sealEncLen { throw QrPipeError("bad-encoding") }
+        if (now ?? QrPipeV3.nowMs()) > deadline {
+            abort()
+            throw QrPipeError("expired")
+        }
+        let ct: [UInt8]
+        do {
+            ct = try QrPipeV3.unb64u(QrPipeV3.frame(frame, "encap")["ct"])
+            if ct.count != PqHybrid.sealEncLen { throw QrPipeError("bad-encoding") }
+        } catch {
+            abort()
+            throw error
+        }
         let decapsulated = PqPrim.xwingDecapsulate(ct, ekSeed)
         used = true
         PqBin.zero(&ekSeed)
         guard var ss = decapsulated else { throw QrPipeError("decrypt-failed") }
         defer { PqBin.zero(&ss) }
-        return try QrPipeV3.keys(channel: channel, sid: sid, ekPub: ekPub, ct: ct, ss: ss)
+        return try QrPipeV3.keys(channel: channel, sid: sid, ekPub: ekPub, ct: ct, ss: ss).with(deadline: deadline)
     }
 }
 
-/// The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse. Counters start at 0 per direction
-/// and advance by one per message; an out-of-order, repeated or altered frame is `decrypt-failed`.
+/// The scanner's session (§34.3 R2): one committed attempt per scanned QR; a refusal or a second attempt ends it
+/// (`session-closed`). `now` is when the QR was scanned; the keys carry the session's deadline.
+public final class QrScanner {
+    public let qr: QrPipeV3.QrV3
+    public let deadline: Int64
+    private var used = false
+
+    public init(qr: QrPipeV3.QrV3, now: Int64? = nil) {
+        self.qr = qr
+        deadline = (now ?? QrPipeV3.nowMs()) + QrPipeV3.sessionMs
+    }
+
+    public func accept(reveal: JSONValue, now: Int64? = nil, eseed: [UInt8]? = nil) throws -> (encap: JSONValue, keys: QrPipeV3.Keys) {
+        if used { throw QrPipeError("session-closed") }
+        used = true
+        if (now ?? QrPipeV3.nowMs()) > deadline { throw QrPipeError("expired") }
+        let r = try QrPipeV3.scannerAccept(qr: qr, reveal: reveal, eseed: eseed)
+        return (r.encap, r.keys.with(deadline: deadline))
+    }
+
+    @discardableResult
+    public func abort() -> JSONValue {
+        used = true
+        return QrPipeV3.abortFrame
+    }
+}
+
+/// The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse; in-order counters, and an
+/// out-of-order, repeated or altered frame is `decrypt-failed`. R2: one channel per key set (`session-closed`),
+/// `expired` past the keys' deadline, and any failure, a received abort, `abort()` or `close()` ends the session (the
+/// keys are erased; every later call is `session-closed`). `afterSas` frames leave only after `confirmSas()`.
 public final class QrSecureChannel {
     public enum Role: String { case displayer, scanner }
     public let role: Role
@@ -223,10 +311,16 @@ public final class QrSecureChannel {
     private let recvKey: SymmetricKey
     private var sendCounter: UInt64 = 0
     private var recvCounter: UInt64 = 0
+    private let now: () -> Int64
+    public private(set) var isClosed = false
+    private var sasConfirmed = false
 
-    public init(keys: QrPipeV3.Keys, role: Role) {
+    public init(keys: QrPipeV3.Keys, role: Role, now: @escaping () -> Int64 = QrPipeV3.nowMs) throws {
+        if keys.opened { throw QrPipeError("session-closed") }
+        keys.opened = true
         self.keys = keys
         self.role = role
+        self.now = now
         sendKey = SymmetricKey(data: role == .displayer ? keys.kDS : keys.kSD)
         recvKey = SymmetricKey(data: role == .displayer ? keys.kSD : keys.kDS)
     }
@@ -234,29 +328,69 @@ public final class QrSecureChannel {
     public var sas: String { keys.sas }
     public var transcript: [UInt8] { keys.T }
 
-    private static func nonce(_ counter: UInt64) -> AES.GCM.Nonce {
-        try! AES.GCM.Nonce(data: [0, 0, 0, 0] + PqBin.u64be(counter))
+    /// §34.3: 4 zero bytes ‖ u64be(counter); R2: a counter at 2^64 − 1 ends the session (`session-closed`).
+    public static func nonce(_ counter: UInt64) throws -> [UInt8] {
+        if counter == UInt64.max { throw QrPipeError("session-closed") }
+        return [0, 0, 0, 0] + PqBin.u64be(counter)
     }
 
-    public func seal(_ object: [String: JSONValue]) throws -> JSONValue {
+    /// The human confirmed that both screens show the same code.
+    public func confirmSas() throws {
+        if isClosed { throw QrPipeError("session-closed") }
+        sasConfirmed = true
+    }
+
+    /// Ends the session and erases its keys (also on completion).
+    public func close() {
+        isClosed = true
+        keys.erase()
+    }
+
+    /// Ends the session here; send the returned frame so the other side ends it too (a "No", a mismatch).
+    @discardableResult
+    public func abort() -> JSONValue {
+        close()
+        return QrPipeV3.abortFrame
+    }
+
+    private func live() throws {
+        if isClosed { throw QrPipeError("session-closed") }
+        if let d = keys.deadline, now() > d {
+            close()
+            throw QrPipeError("expired")
+        }
+    }
+
+    public func seal(_ object: [String: JSONValue], afterSas: Bool = false) throws -> JSONValue {
+        try live()
+        if afterSas && !sasConfirmed { throw QrPipeError("sas-unconfirmed") }  // local only: a frame sent before the SAS check
+        let n: [UInt8]
+        do { n = try Self.nonce(sendCounter) } catch { close(); throw error }
         let pt = try CanonicalJson.canonicalJsonBytes(.object(object))
-        let box = try AES.GCM.seal(pt, using: sendKey, nonce: Self.nonce(sendCounter), authenticating: keys.T)
+        let box = try AES.GCM.seal(pt, using: sendKey, nonce: AES.GCM.Nonce(data: n), authenticating: keys.T)
         sendCounter += 1
         return ["t": "box", "c": .string(QrPipeV3.b64u([UInt8](box.ciphertext) + [UInt8](box.tag)))]
     }
 
     public func open(_ frame: JSONValue) throws -> [String: JSONValue] {
-        let c = try QrPipeV3.unb64u(QrPipeV3.frame(frame, "box")["c"])
-        guard c.count >= 16 else { throw QrPipeError("decrypt-failed") }
-        let pt: [UInt8]
+        try live()
         do {
-            let box = try AES.GCM.SealedBox(nonce: Self.nonce(recvCounter), ciphertext: c[0..<(c.count - 16)], tag: c[(c.count - 16)...])
-            pt = [UInt8](try AES.GCM.open(box, using: recvKey, authenticating: keys.T))
+            let c = try QrPipeV3.unb64u(QrPipeV3.frame(frame, "box")["c"])
+            guard c.count >= 16 else { throw QrPipeError("decrypt-failed") }
+            let n = try Self.nonce(recvCounter)
+            let pt: [UInt8]
+            do {
+                let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: n), ciphertext: c[0..<(c.count - 16)], tag: c[(c.count - 16)...])
+                pt = [UInt8](try AES.GCM.open(box, using: recvKey, authenticating: keys.T))
+            } catch {
+                throw QrPipeError("decrypt-failed")
+            }
+            recvCounter += 1
+            guard let text = CanonicalJson.utf8Decode(pt), let o = QrPipeV3.parseStrict(text)?.object else { throw QrPipeError("bad-encoding") }
+            return o
         } catch {
-            throw QrPipeError("decrypt-failed")
+            close()
+            throw error
         }
-        recvCounter += 1
-        guard let o = JSONValue.parse(utf8: pt)?.object else { throw QrPipeError("bad-encoding") }
-        return o
     }
 }

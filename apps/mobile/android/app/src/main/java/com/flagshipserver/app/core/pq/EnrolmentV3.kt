@@ -1,42 +1,82 @@
 package com.flagshipserver.app.core.pq
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * Enrolment v3 (docs/architecture-v2/pq-suites.md §34.4) over a QR pipe v3 channel ([QrPipeV3], channel `enrol`). Port
- * of packages/protocol/src/enrolmentV3.ts: the request, the §27.4 challenge and proof (transcript = the channel's T),
- * the result D builds and the new device's acceptance of it, with the secrets the confirmed permissions allow sealed to
- * the credential's `kemBackup` key. Vectors: packages/protocol/test-vectors/enrolment-v3/ (EnrolmentV3VectorsTest).
+ * Enrolment v3 (docs/architecture-v2/pq-suites.md §34.4-§34.5 R2, §31.5) over a QR pipe v3 channel ([QrPipeV3], channel
+ * `enrol`). Port of packages/protocol/src/enrolmentV3.ts: the request, the single-use §27.4 challenge and proof
+ * (transcript = the channel's T), the result D builds (a fresh receipt, one `flagship/enrol-secret/v1` seal per secret
+ * the secret-by-permission matrix allows, D's signed delivery statement) and the new device's acceptance of it, plus
+ * the stored form that keeps a copy bound to its authenticated result. Vectors:
+ * packages/protocol/test-vectors/enrolment-v3/ (EnrolmentV3VectorsTest).
  */
 class EnrolException(val code: String) : Exception("enrolment-v3: $code")
 
 object EnrolmentV3 {
-    const val TAG_ENROL_SUBROOTS = "flagship/enrol-subroots/v1"
-    const val TAG_ENROL_UMK = "flagship/enrol-umk/v1"
-    const val TAG_ENROL_WALLET = "flagship/enrol-wallet/v1"
-    val SUB_ROOT_NAMES = listOf("directoryKey", "householdKey", "threadSeedRoot", "vaultRoot", "visitorRoot")
+    const val TAG_ENROL_SECRET = "flagship/enrol-secret/v1"
+    const val TAG_ENROL_DELIVERY = "flagship/enrol-delivery/v1"
+    const val MAX_HOPS = 256
+    /** §34.4 step 5 secret names, sorted. */
+    val SECRET_NAMES = listOf("directory-key", "household-key", "srk", "thread-seed-root", "umk", "vault-root", "visitor-root", "wallet")
+    /** §26.3.1: the purpose sub-roots, each `HKDF-Expand(HKDF-Extract(32 zero bytes, SRK), info, 32)`. */
+    val SUB_ROOT_INFO = mapOf(
+        "directory-key" to "flagship/directory-key/v1", "household-key" to "flagship/household-key/v2",
+        "thread-seed-root" to "flagship/thread-seed-root/v1", "vault-root" to "flagship/vault-root/v1", "visitor-root" to "flagship/visitor-root/v1",
+    )
+    private val USE_PERMISSION = mapOf(
+        "directory-key" to "use:directory", "household-key" to "use:household", "thread-seed-root" to "use:calls",
+        "vault-root" to "use:vault", "visitor-root" to "use:apps", "wallet" to "wallet",
+    )
+    private val USE_KINDS = setOf("phone", "browser", "key-surface")
 
     class Request(val message: JsonObject, val record: CredentialRecord, val requested: List<String>, val label: String) {
         val credId: String get() = record.credIdHex
         val recordHash: String get() = record.recordHashHex
     }
 
-    /** What D keeps between the challenge and the proof (never sent). */
-    class ChallengeSecret(val accountId: String, val challenge: String, val ssU: ByteArray, val ctU: ByteArray, val ssB: ByteArray?, val ctB: ByteArray?)
+    /**
+     * What D keeps between the challenge and the result (never sent). Single use (§27.4 step 4): the first proof checked
+     * against it consumes it (the KEM secrets are erased); [verified] gates [result], which runs once.
+     */
+    class ChallengeSecret(
+        val accountId: String, val challenge: String, val credId: String,
+        val ssU: ByteArray, val ctU: ByteArray, val ssB: ByteArray?, val ctB: ByteArray?,
+    ) {
+        var used = false
+            internal set
+        var verified = false
+            internal set
+        var resultIssued = false
+            internal set
+    }
 
-    data class SecretsAllowed(val subRoots: Boolean, val wallet: Boolean, val umk: Boolean)
+    /** §31.5: the result's seals with D's delivery signature and the state they were delivered against. */
+    class StoredSecrets(
+        val accountId: String, val credId: String, val version: Long, val stateHash: String, val channel: String,
+        val approver: String, val secrets: List<Pair<String, String>>, val delivery: JsonObject,
+    ) {
+        fun json(): JsonObject = JsonObject(linkedMapOf(
+            "v" to JsonPrimitive(1), "accountId" to JsonPrimitive(accountId), "credId" to JsonPrimitive(credId),
+            "version" to JsonPrimitive(version), "stateHash" to JsonPrimitive(stateHash), "channel" to JsonPrimitive(channel),
+            "approver" to JsonPrimitive(approver),
+            "secrets" to JsonArray(secrets.map { JsonObject(linkedMapOf("name" to JsonPrimitive(it.first), "seal" to JsonPrimitive(it.second))) }),
+            "delivery" to delivery,
+        ))
+    }
 
     class Accepted(
+        /** The effective head (§28.10); it holds this credential. */
         val state: AuthState.State,
         val permissions: List<String>,
-        val subRoots: Map<String, String>?,
-        val walletKey: ByteArray?,
-        val umk: ByteArray?,
+        val secrets: Map<String, ByteArray>,
+        val stored: StoredSecrets,
     )
 
     private fun bad(): Nothing = throw EnrolException("bad-encoding")
@@ -82,7 +122,7 @@ object EnrolmentV3 {
 
     // ── steps 2-3: challenge and proof ─────────────────────────────────────
 
-    /** D, step 2. [challenge]/the eseeds are for vectors only. */
+    /** D, step 2, for the request it received. [challenge]/the eseeds are for vectors only. */
     fun challenge(
         accountId: String, record: CredentialRecord, challenge: String? = null,
         unlockEseed: ByteArray? = null, backupEseed: ByteArray? = null,
@@ -97,7 +137,7 @@ object EnrolmentV3 {
         }
         val m = linkedMapOf<String, JsonElement>("t" to s("enrol-challenge"), "accountId" to s(accountId), "challenge" to s(ch), "ctUnlock" to s(PqHex.encode(k.ctU)))
         k.ctB?.let { m["ctBackup"] = s(PqHex.encode(it)) }
-        return JsonObject(m) to ChallengeSecret(accountId, ch, k.ssU, k.ctU, k.ssB, k.ctB)
+        return JsonObject(m) to ChallengeSecret(accountId, ch, record.credIdHex, k.ssU, k.ctU, k.ssB, k.ctB)
     }
 
     /** S, step 3. [signer] signs the PoP; [transcript] = the channel's T (hex). */
@@ -129,134 +169,268 @@ object EnrolmentV3 {
     fun prove(secrets: SoftwareCredentialSecrets, record: CredentialRecord, challengeMsg: JsonElement, transcript: String): JsonObject =
         prove(secrets, secrets.kemUnlockSeed, secrets.kemBackupSeed, record, challengeMsg, transcript)
 
-    /** D, after step 3: §27.4's checks against the challenge it sent ("ok" or the refusal code). */
+    /** D, after step 3: §27.4's checks against its single-use challenge ("ok" or the refusal; a second proof: "replayed"). */
     fun verifyProof(record: CredentialRecord, secret: ChallengeSecret, transcript: String, proofMsg: JsonElement): String {
-        val o = proofMsg as? JsonObject ?: return "bad-encoding"
-        if (o["t"].str() != "enrol-proof") return if (o["t"].str() != null) "unsupported-version" else "bad-encoding"
+        if (secret.used) return "replayed"
+        secret.used = true
         try {
-            exactKeys(o, listOf("t", "pop", "kemConfirm"))
-        } catch (e: EnrolException) {
-            return e.code
+            val o = proofMsg as? JsonObject ?: return "bad-encoding"
+            if (o["t"].str() != "enrol-proof") return if (o["t"].str() != null) "unsupported-version" else "bad-encoding"
+            try {
+                exactKeys(o, listOf("t", "pop", "kemConfirm"))
+            } catch (e: EnrolException) {
+                return e.code
+            }
+            if (!isHex(secret.accountId, 16) || !isHex(secret.challenge, 32) || !isHex(transcript, 32)) return "bad-encoding"
+            if (record.credIdHex != secret.credId) return "enrol-mismatch"
+            val kc = o["kemConfirm"].str()?.takeIf { isHex(it, 32) }?.let(::unhex) ?: ByteArray(0)
+            return try {
+                Credential.verifyEnrolmentProof(record, unhex(secret.accountId), unhex(secret.challenge), unhex(transcript),
+                    secret.ssU, secret.ctU, secret.ssB, secret.ctB, o["pop"], kc)
+                secret.verified = true
+                "ok"
+            } catch (e: CredentialException) {
+                e.code
+            }
+        } finally {
+            secret.ssU.fill(0)
+            secret.ssB?.fill(0)
         }
-        if (!isHex(secret.accountId, 16) || !isHex(secret.challenge, 32) || !isHex(transcript, 32)) return "bad-encoding"
-        val kc = o["kemConfirm"].str()?.takeIf { isHex(it, 32) }?.let(::unhex) ?: ByteArray(0)
-        return try {
-            Credential.verifyEnrolmentProof(record, unhex(secret.accountId), unhex(secret.challenge), unhex(transcript),
-                secret.ssU, secret.ctU, secret.ssB, secret.ctB, o["pop"], kc)
-            "ok"
-        } catch (e: CredentialException) {
-            e.code
+    }
+
+    // ── §26.3.1 and §34.5 ──────────────────────────────────────────────────
+
+    private fun hmac(key: ByteArray, msg: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(msg)
+
+    /** One purpose sub-root from the SRK. */
+    fun deriveSubRoot(srk: ByteArray, name: String): ByteArray {
+        val info = SUB_ROOT_INFO[name]
+        if (srk.size != 32 || info == null) bad()
+        val prk = hmac(ByteArray(32), srk)
+        try {
+            return hmac(prk, PqHybrid.utf8(info) + byteArrayOf(1))
+        } finally {
+            prk.fill(0)
         }
+    }
+
+    /** Every purpose sub-root from the SRK, by name. */
+    fun deriveSubRoots(srk: ByteArray): Map<String, ByteArray> = SUB_ROOT_INFO.keys.associateWith { deriveSubRoot(srk, it) }
+
+    /**
+     * §34.5: the secrets an entry of [kind] with [permissions] receives, sorted (UMK and SRK only for an admin phone; a
+     * sub-root per `use:*` and the wallet key per `wallet` on a phone, browser or key surface; nothing else).
+     */
+    fun secretsAllowed(kind: String, permissions: List<String>): List<String> {
+        val out = ArrayList<String>()
+        if (kind == "phone" && "admin" in permissions) out += listOf("umk", "srk")
+        if (kind in USE_KINDS) for ((name, perm) in USE_PERMISSION) if (perm in permissions) out += name
+        return out.sorted()
     }
 
     // ── step 5: the result ─────────────────────────────────────────────────
 
-    /** Which secrets an entry of [kind] with [permissions] receives (§34.4 step 5). */
-    fun secretsAllowed(kind: String, permissions: List<String>) = SecretsAllowed(
-        subRoots = kind != "watch" && kind != "share",
-        wallet = "wallet" in permissions,
-        umk = kind == "phone" && "admin" in permissions,
-    )
-
-    private fun sealContext(accountId: String, credId: String, umkEpoch: Long): List<ByteArray> =
-        listOf(unhex(accountId), unhex(credId), ByteBuffer.allocate(8).putLong(umkEpoch).array())
-
-    /** The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding). */
-    private fun senderOf(approverCredId: String): ByteArray = unhex(approverCredId)
+    private fun sealContext(accountId: String, credId: String, umkEpoch: Long, name: String): List<ByteArray> =
+        listOf(unhex(accountId), unhex(credId), ByteBuffer.allocate(8).putLong(umkEpoch).array(), PqHybrid.utf8(name))
 
     private fun perms(entry: JsonObject): List<String> = (entry["permissions"] as? JsonArray)?.mapNotNull { it.str() } ?: emptyList()
     private fun long(e: JsonElement?): Long = (e as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull() ?: 0L
+    private fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
+    private fun isChannel(c: String): Boolean = c == "none" || isHex(c)
+
+    /** SHA-256(for each secret in order: lp8(name) ‖ SHA-256(seal)), hex. */
+    fun secretsDigest(secrets: List<Pair<String, String>>): String {
+        val all = java.io.ByteArrayOutputStream()
+        for ((name, seal) in secrets) {
+            val n = PqHybrid.utf8(name)
+            all.write(n.size)
+            all.write(n)
+            all.write(sha256(unhex(seal)))
+        }
+        return PqHex.encode(sha256(all.toByteArray()))
+    }
+
+    /** `flagship/enrol-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<channel>|<secretsDigest>` (§34.4 step 5). */
+    fun deliveryStatement(accountId: String, credId: String, version: Long, stateHash: String, channel: String, secretsDigest: String): String =
+        listOf(TAG_ENROL_DELIVERY, accountId, credId, version.toString(), stateHash, channel, secretsDigest).joinToString("|")
 
     /**
-     * D, step 5. [hops] ends with the hop D just signed adding the credential; [approverCredId] is D's own credential.
-     * A secret the entry allows but the caller did not pass throws. [issuedAt] and the eseeds are for vectors only.
+     * D, step 5. [hops] from genesis to the new head D just published (its last hop adds the credential; the newest
+     * [MAX_HOPS] are sent); [challenge] the secret whose proof verified (`enrol-mismatch` before, `replayed` after a
+     * result); [freshness] D's receipt rule for that head ("fresh" needed, §26.7.5); [secrets] by name; [channel] the
+     * transcript T (hex). [issuedAt] and [eseeds] are for vectors only.
      */
     fun result(
-        hops: List<JsonObject>, approverCredId: String, credId: String, record: CredentialRecord,
-        subRoots: Map<String, String>? = null, walletKey: ByteArray? = null, umk: ByteArray? = null, issuedAt: Long? = null,
-        subRootsEseed: ByteArray? = null, walletEseed: ByteArray? = null, umkEseed: ByteArray? = null,
+        hops: List<JsonObject>, challenge: ChallengeSecret, approver: CredentialSigner, credId: String, record: CredentialRecord,
+        secrets: Map<String, ByteArray>, receipt: JsonElement, freshness: String, channel: String, issuedAt: Long? = null,
+        eseeds: Map<String, ByteArray>? = null,
     ): JsonObject {
+        if (!challenge.verified || challenge.credId != credId) throw EnrolException("enrol-mismatch")
+        if (challenge.resultIssued) throw EnrolException("replayed")
+        if (freshness != "fresh") throw EnrolException("auth-state-stale")
+        if (!isChannel(channel)) bad()
+        val approverId = PqHex.encode(Credential.credentialId(approver.edPub, approver.mldsaPub))
         val head = hops.lastOrNull()?.get("body") as? JsonObject ?: throw EnrolException("enrol-mismatch")
         val first = hops.first()["body"] ?: throw EnrolException("enrol-mismatch")
         val entry = (head["credentials"] as? JsonArray)?.firstOrNull { (it as? JsonObject)?.get("id").str() == credId } as? JsonObject
             ?: throw EnrolException("enrol-mismatch")
-        val allow = secretsAllowed(entry["kind"].str() ?: "", perms(entry))
+        val allowed = secretsAllowed(entry["kind"].str() ?: "", perms(entry))
         val kb = record.kemBackupPub
-        if (kb == null && (allow.subRoots || allow.wallet || allow.umk)) throw EnrolException("enrol-mismatch")
-        val ctx = sealContext(head["accountId"].str() ?: "", credId, long(head["umkEpoch"]))
+        if (kb == null && allowed.isNotEmpty()) throw EnrolException("enrol-mismatch")
+        val accountId = head["accountId"].str() ?: ""
+        val epoch = long(head["umkEpoch"])
         val at = issuedAt ?: System.currentTimeMillis()
-        fun seal(purpose: String, pt: ByteArray, eseed: ByteArray?): JsonPrimitive {
-            val opts = PqHybrid.HybridSealOptions(purpose = purpose, senderKeyId = senderOf(approverCredId), issuedAt = at)
-            val sealed = if (eseed != null) PqHybrid.hybridSealWithRandomness(kb!!, opts, ctx, pt, eseed) else PqHybrid.hybridSeal(kb!!, opts, ctx, pt)
-            return s(PqHex.encode(sealed))
+        val sealed = allowed.map { name ->
+            val pt = secrets[name]?.takeIf { it.size == 32 } ?: throw EnrolException("enrol-mismatch")
+            val opts = PqHybrid.HybridSealOptions(purpose = TAG_ENROL_SECRET, senderKeyId = unhex(approverId), issuedAt = at)
+            val ctx = sealContext(accountId, credId, epoch, name)
+            val e = eseeds?.get(name)
+            name to PqHex.encode(if (e != null) PqHybrid.hybridSealWithRandomness(kb!!, opts, ctx, pt, e) else PqHybrid.hybridSeal(kb!!, opts, ctx, pt))
         }
-        val out = linkedMapOf<String, JsonElement>(
-            "t" to s("enrol-result"), "genesisHash" to s(AuthState.stateHash(first)), "hops" to JsonArray(hops),
-        )
-        if (allow.subRoots) {
-            val sr = subRoots ?: throw EnrolException("enrol-mismatch")
-            val obj = JsonObject(SUB_ROOT_NAMES.associateWith { n -> s(sr[n] ?: throw EnrolException("enrol-mismatch")) })
-            out["subRoots"] = seal(TAG_ENROL_SUBROOTS, PqHybrid.utf8(AuthState.canonicalJson(obj)), subRootsEseed)
+        val statement = deliveryStatement(accountId, credId, long(head["version"]), AuthState.stateHash(head), channel, secretsDigest(sealed))
+        val sig = Credential.sign(approver, TAG_ENROL_DELIVERY, PqHybrid.utf8(statement))
+        challenge.resultIssued = true
+        return JsonObject(linkedMapOf(
+            "t" to s("enrol-result"), "genesisHash" to s(AuthState.stateHash(first)), "hops" to JsonArray(hops.takeLast(MAX_HOPS)),
+            "receipt" to receipt,
+            "secrets" to JsonArray(sealed.map { JsonObject(linkedMapOf("name" to s(it.first), "seal" to s(it.second))) }),
+            "delivery" to sig.json(),
+        ))
+    }
+
+    /** S: the versions to fetch when the result does not start at genesis (null when it does). */
+    fun missingPrefix(message: JsonElement): Pair<Long, Long>? {
+        val first = ((message as? JsonObject)?.get("hops") as? JsonArray)?.firstOrNull() ?: bad()
+        if (AuthState.isEffectEntry(first)) bad()
+        val v = ((first as? JsonObject)?.get("body") as? JsonObject)?.get("version")?.let { long(it) } ?: bad()
+        if (v < 1) bad()
+        return if (v == 1L) null else 1L to v - 1
+    }
+
+    private fun secretsShape(x: JsonElement?): List<Pair<String, String>> {
+        val arr = x as? JsonArray ?: bad()
+        val out = arr.map { e ->
+            val o = e as? JsonObject ?: bad()
+            exactKeys(o, listOf("name", "seal"))
+            val n = o["name"].str()?.takeIf { it in SECRET_NAMES } ?: bad()
+            val sv = o["seal"].str()?.takeIf { isHex(it) } ?: bad()
+            n to sv
         }
-        if (allow.wallet) out["wallet"] = seal(TAG_ENROL_WALLET, walletKey ?: throw EnrolException("enrol-mismatch"), walletEseed)
-        if (allow.umk) out["umk"] = seal(TAG_ENROL_UMK, umk ?: throw EnrolException("enrol-mismatch"), umkEseed)
-        return JsonObject(out)
+        if (!out.zipWithNext().all { (a, b) -> a.first < b.first }) bad()
+        return out
+    }
+
+    private class Approver(val credId: String, val edPub: ByteArray, val mldsaPub: ByteArray)
+
+    private fun openDelivered(
+        accountId: String, credId: String, version: Long, stateHash: String, umkEpoch: Long, channel: String,
+        secrets: List<Pair<String, String>>, delivery: JsonElement?, approver: Approver, kemBackupSeed: ByteArray?,
+    ): Map<String, ByteArray> {
+        val statement = deliveryStatement(accountId, credId, version, stateHash, channel, secretsDigest(secrets))
+        if ((delivery as? JsonObject)?.get("cred").str() != approver.credId) throw EnrolException("enrol-mismatch")
+        try {
+            Credential.verifySignature(approver.edPub, approver.mldsaPub, TAG_ENROL_DELIVERY, PqHybrid.utf8(statement), delivery)
+        } catch (_: Exception) {
+            throw EnrolException("enrol-mismatch")
+        }
+        if (secrets.isNotEmpty() && kemBackupSeed == null) throw EnrolException("enrol-mismatch")
+        val out = LinkedHashMap<String, ByteArray>()
+        try {
+            for ((name, seal) in secrets) {
+                val r = try {
+                    PqHybrid.hybridOpen(kemBackupSeed!!, TAG_ENROL_SECRET, sealContext(accountId, credId, umkEpoch, name), unhex(seal))
+                } catch (_: Exception) {
+                    throw EnrolException("decrypt-failed")
+                }
+                if (PqHex.encode(r.header.senderKeyId) != approver.credId) throw EnrolException("enrol-mismatch")
+                if (r.plaintext.size != 32) bad()
+                out[name] = r.plaintext
+            }
+        } catch (e: EnrolException) {
+            out.values.forEach { it.fill(0) }
+            throw e
+        }
+        return out
     }
 
     /**
-     * S, after step 5: verifies the chain from `genesisHash` (§28.3 codes; R2: the head receipt replaces the checkpoint), that the
-     * head holds this credential with its record and at most the requested permissions, that exactly the allowed secrets
-     * are present and were sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
+     * S, after step 5 (as enrolmentV3.ts `acceptEnrolResult`): the chain (with [prefix] when the result does not start at
+     * genesis), the effective head, the receipt through [verifyReceipt] (P46) making that head fresh, the credential
+     * entry, the §34.5 names, D's delivery signature over these seals and [channel], then the seals.
      */
-    fun acceptResult(message: JsonElement, credId: String, recordHash: String, requested: List<String>, kemBackupSeed: ByteArray?, now: Long): Accepted {
+    fun acceptResult(
+        message: JsonElement, credId: String, recordHash: String, requested: List<String>, channel: String, kemBackupSeed: ByteArray?, now: Long,
+        verifyReceipt: (JsonElement?) -> AuthState.VerifiedHeadReceipt?, verifyDecision: ((JsonElement?) -> JsonObject)? = null,
+        prefix: List<JsonElement>? = null,
+    ): Accepted {
         val m = message as? JsonObject ?: bad()
         if (m["t"].str() != "enrol-result") refusedType(m["t"])
-        exactKeys(m, listOf("t", "genesisHash", "hops"), listOf("subRoots", "wallet", "umk"))
+        exactKeys(m, listOf("t", "genesisHash", "hops", "receipt", "secrets", "delivery"))
         val genesis = m["genesisHash"].str()
         val hops = m["hops"] as? JsonArray
-        if (!isHex(genesis, 32) || hops == null || hops.isEmpty()) bad()
-        for (k in listOf("subRoots", "wallet", "umk")) if (k in m && !isHex(m[k].str())) bad()
-        var st: AuthState.State? = null
-        try {
-            for (h in hops) st = AuthState.verifyHop(st, h, now = now)
+        if (!isHex(genesis, 32) || hops == null || hops.isEmpty() || hops.size > MAX_HOPS || !isChannel(channel)) bad()
+        val secrets = secretsShape(m["secrets"])
+        val missing = missingPrefix(m)
+        if (missing != null && hops.size < MAX_HOPS) bad()
+        if (missing != null && prefix.isNullOrEmpty()) throw EnrolException("auth-state-unknown")
+        val entries: List<JsonElement> = if (missing != null) prefix!! + hops else hops
+        val states = ArrayList<AuthState.State>()
+        val eff = try {
+            AuthState.effectiveHead(entries, now, AuthState.ChainHolder.CLIENT, verifyDecision = verifyDecision, onState = { states += it })
         } catch (r: AuthState.Refusal) {
             throw EnrolException(r.code)
         }
-        val state = st ?: bad()
-        val firstBody = (hops[0] as? JsonObject)?.get("body")
+        val firstBody = (entries[0] as? JsonObject)?.get("body")
         if (firstBody == null || AuthState.stateHash(firstBody) != genesis) throw EnrolException("auth-state-chain")
+        val state = eff.head
+        val version = long(state.body["version"])
+        val vr = verifyReceipt(m["receipt"]) ?: throw EnrolException("receipt-bad")
+        when (AuthState.receiptFreshness(state.body["accountId"].str() ?: "", version, state.stateHash, listOf(vr))) {
+            "fresh" -> {}
+            "needs-fetch" -> throw EnrolException("auth-state-unknown")
+            else -> throw EnrolException("auth-state-stale")
+        }
         val entry = AuthState.credentialIn(state.body, credId, now)
         if (entry == null || entry["recordHash"].str() != recordHash) throw EnrolException("enrol-mismatch")
         val permissions = perms(entry)
         if (!permissions.all { it in requested }) throw EnrolException("enrol-mismatch")
-        val allow = secretsAllowed(entry["kind"].str() ?: "", permissions)
-        if (("subRoots" in m) != allow.subRoots || ("wallet" in m) != allow.wallet || ("umk" in m) != allow.umk) throw EnrolException("enrol-mismatch")
-        val signer = ((hops.last() as? JsonObject)?.get("sigs") as? JsonArray)
+        if (secrets.map { it.first } != secretsAllowed(entry["kind"].str() ?: "", permissions)) throw EnrolException("enrol-mismatch")
+        val last = entries[eff.at]
+        if (AuthState.isEffectEntry(last) || states.size < 2) throw EnrolException("enrol-mismatch")
+        val signer = ((last as JsonObject)["sigs"] as? JsonArray)
             ?.firstOrNull { (it as? JsonObject)?.get("role").str() == "credential" }?.let { (it as JsonObject)["cred"].str() }
-        val ctx = sealContext(state.body["accountId"].str() ?: "", credId, long(state.body["umkEpoch"]))
-        fun open(purpose: String, sealed: String): ByteArray {
-            if (kemBackupSeed == null || signer == null) throw EnrolException("enrol-mismatch")
-            val r = try {
-                PqHybrid.hybridOpen(kemBackupSeed, purpose, ctx, unhex(sealed))
-            } catch (_: Exception) {
-                throw EnrolException("decrypt-failed")
-            }
-            if (!r.header.senderKeyId.contentEquals(senderOf(signer))) throw EnrolException("enrol-mismatch")
-            return r.plaintext
+            ?: throw EnrolException("enrol-mismatch")
+        val prev = states[states.size - 2]
+        val rh = (prev.body["credentials"] as? JsonArray)?.firstOrNull { (it as? JsonObject)?.get("id").str() == signer }
+            ?.let { (it as JsonObject)["recordHash"].str() } ?: throw EnrolException("enrol-mismatch")
+        val rec = prev.records[rh] ?: throw EnrolException("enrol-mismatch")
+        val approver = Approver(signer, unhex(rec["edPub"].str() ?: ""), unhex(rec["mldsaPub"].str() ?: ""))
+        val accountId = state.body["accountId"].str() ?: ""
+        val epoch = long(state.body["umkEpoch"])
+        val delivery = m["delivery"] as? JsonObject ?: throw EnrolException("enrol-mismatch")
+        val opened = openDelivered(accountId, credId, version, state.stateHash, epoch, channel, secrets, delivery, approver, kemBackupSeed)
+        return Accepted(state, permissions, opened, StoredSecrets(accountId, credId, version, state.stateHash, channel, signer, secrets, delivery))
+    }
+
+    /**
+     * §31.5: opens stored enrolment secrets after re-verifying their binding against what the reader trusts from its own
+     * verified chain (the state at `version`: hash and epoch; the keys of the credential that signed the adding hop).
+     */
+    fun openStored(
+        stored: JsonElement, accountId: String, credId: String, version: Long, stateHash: String, umkEpoch: Long,
+        approverCredId: String, approverEdPub: ByteArray, approverMldsaPub: ByteArray, kemBackupSeed: ByteArray,
+    ): Map<String, ByteArray> {
+        val o = stored as? JsonObject ?: bad()
+        if (long(o["v"]) != 1L) throw EnrolException("unsupported-version")
+        exactKeys(o, listOf("v", "accountId", "credId", "version", "stateHash", "channel", "approver", "secrets", "delivery"))
+        val secrets = secretsShape(o["secrets"])
+        val ch = o["channel"].str()
+        if (o["accountId"].str() != accountId || o["credId"].str() != credId || long(o["version"]) != version || o["stateHash"].str() != stateHash ||
+            o["approver"].str() != approverCredId || ch == null || !isChannel(ch)
+        ) {
+            throw EnrolException("enrol-mismatch")
         }
-        var subRoots: Map<String, String>? = null
-        m["subRoots"].str()?.let { sealed ->
-            val text = QrPipeV3.strictUtf8(open(TAG_ENROL_SUBROOTS, sealed)) ?: bad()
-            val o = try {
-                Json.parseToJsonElement(text) as? JsonObject
-            } catch (_: Exception) {
-                null
-            } ?: bad()
-            exactKeys(o, SUB_ROOT_NAMES)
-            subRoots = SUB_ROOT_NAMES.associateWith { n -> o[n].str()?.takeIf { isHex(it, 32) } ?: bad() }
-        }
-        val walletKey = m["wallet"].str()?.let { open(TAG_ENROL_WALLET, it).also { k -> if (k.size != 32) bad() } }
-        val umk = m["umk"].str()?.let { open(TAG_ENROL_UMK, it).also { k -> if (k.size != 32) bad() } }
-        return Accepted(state, permissions, subRoots, walletKey, umk)
+        return openDelivered(accountId, credId, version, stateHash, umkEpoch, ch, secrets, o["delivery"], Approver(approverCredId, approverEdPub, approverMldsaPub), kemBackupSeed)
     }
 }

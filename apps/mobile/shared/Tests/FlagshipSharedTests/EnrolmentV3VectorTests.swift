@@ -2,8 +2,8 @@ import XCTest
 import CryptoKit
 @testable import FlagshipCore
 
-/// The Swift reader of packages/protocol/test-vectors/enrolment-v3/vectors.json (pq-suites.md §34.4); credential
-/// seeds come from test-vectors/credential fixtures.
+/// The Swift reader of packages/protocol/test-vectors/enrolment-v3/vectors.json (pq-suites.md §34.4-§34.5, §31.5);
+/// credential seeds come from test-vectors/credential fixtures.
 final class EnrolmentV3VectorTests: XCTestCase {
     private func load(_ rel: String) throws -> JSONValue {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -55,12 +55,19 @@ final class EnrolmentV3VectorTests: XCTestCase {
                 let rec = try EnrolmentV3.record(i["record"])
                 let sec = i["secret"]!
                 let ch = i["challenge"]!
-                let secret = EnrolmentV3.ChallengeSecret(accountId: i["accountId"]!.string!, challenge: sec["challenge"]!.string!,
-                                                         ssU: h(sec["ssU"]), ctU: h(ch["ctUnlock"]),
-                                                         ssB: sec["ssB"] == nil ? nil : h(sec["ssB"]),
-                                                         ctB: sec["ssB"] == nil ? nil : h(ch["ctBackup"]))
+                let fresh = {
+                    EnrolmentV3.ChallengeSecret(accountId: i["accountId"]!.string!, challenge: sec["challenge"]!.string!,
+                                                credId: creds[i["credential"]!.string!]!["credId"]!.string!,
+                                                ssU: self.h(sec["ssU"]), ctU: self.h(ch["ctUnlock"]),
+                                                ssB: sec["ssB"] == nil ? nil : self.h(sec["ssB"]),
+                                                ctB: sec["ssB"] == nil ? nil : self.h(ch["ctBackup"]))
+                }
+                let secret = fresh()
                 let transcript = i["transcript"]!.string!
-                XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: i["proof"]!), expect, name)
+                let first = EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: i["proof"]!)
+                let got = i["twice"]?.isNull == false && i["twice"] != nil
+                    ? EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: i["proof"]!) : first
+                XCTAssertEqual(got, expect, name)
                 if expect == "ok" {
                     let f = creds[i["credential"]!.string!]!
                     let signer = try DeterministicSigner(edSeed: h(f["edSeed"]), mldsaSeed: h(f["mldsaXi"]))
@@ -73,43 +80,85 @@ final class EnrolmentV3VectorTests: XCTestCase {
                     XCTAssertEqual(again["kemConfirm"], want["kemConfirm"], name)
                     XCTAssertEqual(again["pop"]?["cred"], want["pop"]?["cred"], name)
                     XCTAssertEqual(again["pop"]?["mldsa"], want["pop"]?["mldsa"], name)
-                    XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: secret, transcript: transcript, proof: again), "ok", name)
+                    XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: fresh(), transcript: transcript, proof: again), "ok", name)
                 }
+            case "matrix":
+                XCTAssertEqual(.array(EnrolmentV3.secretsAllowed(kind: i["kind"]!.string!, permissions: i["permissions"]!.array!.compactMap(\.string)).map { .string($0) }),
+                               out?["secrets"], name)
             case "result":
                 let f = creds[i["credential"]!.string!]!
                 var r: EnrolmentV3.Accepted?
                 XCTAssertEqual(code {
                     r = try EnrolmentV3.acceptResult(message: i["message"]!, credId: f["credId"]!.string!, recordHash: f["recordHash"]!.string!,
-                                                     requested: i["requested"]!.array!.compactMap(\.string),
-                                                     kemBackupSeed: f["kemBackupSeed"] == nil ? nil : h(f["kemBackupSeed"]), now: now)
+                                                     requested: i["requested"]!.array!.compactMap(\.string), channel: i["channel"]!.string!,
+                                                     kemBackupSeed: f["kemBackupSeed"] == nil ? nil : h(f["kemBackupSeed"]), now: now,
+                                                     verifyReceipt: { self.stubReceipt($0, v) })
                 }, expect, name)
                 if let r {
-                    var got: [String: JSONValue] = ["version": r.state.body["version"]!, "stateHash": .string(r.state.stateHash),
-                                                    "permissions": .array(r.permissions.map { .string($0) })]
-                    if let s = r.subRoots { got["subRoots"] = .object(s.mapValues { .string($0) }) }
-                    if let w = r.walletKey { got["walletKey"] = .string(PqBin.hex(w)) }
-                    if let u = r.umk { got["umk"] = .string(PqBin.hex(u)) }
-                    XCTAssertEqual(.object(got), out, name)
+                    let got: JSONValue = ["version": r.state.body["version"]!, "stateHash": .string(r.state.stateHash),
+                                          "permissions": .array(r.permissions.map { .string($0) }),
+                                          "secrets": .object(r.secrets.mapValues { .string(PqBin.hex($0)) }), "stored": r.stored.json]
+                    XCTAssertEqual(got, out, name)
                 }
+            case "stored":
+                let f = creds[i["credential"]!.string!]!
+                let t = i["trusted"]!, a = t["approver"]!
+                var opened: [String: [UInt8]]?
+                XCTAssertEqual(code {
+                    opened = try EnrolmentV3.openStored(i["stored"]!, accountId: t["accountId"]!.string!, credId: t["credId"]!.string!,
+                                                        version: t["version"]!.safeInt!, stateHash: t["stateHash"]!.string!, umkEpoch: t["umkEpoch"]!.safeInt!,
+                                                        approver: (a["credId"]!.string!, h(a["edPub"]), h(a["mldsaPub"])), kemBackupSeed: h(f["kemBackupSeed"]))
+                }, expect, name)
+                if let opened { XCTAssertEqual(["secrets": .object(opened.mapValues { .string(PqBin.hex($0)) })], out, name) }
             default:
                 XCTFail("unknown kind \(c["kind"]?.string ?? "")")
             }
         }
     }
 
-    func testFreshEnrolmentRoundTrip() throws {
+    /// The stand-in for P46 the vectors name: a receipt under the fixture key is verified at `now`.
+    private func stubReceipt(_ r: JSONValue?, _ v: JSONValue) -> AuthState.VerifiedHeadReceipt? {
+        guard let r, r["sig"]?["key"] == v["fixtures"]!["receiptKeyId"], r["accountId"] == v["fixtures"]!["accountId"],
+              let version = r["version"]?.safeInt, let hash = r["stateHash"]?.string, let at = r["issuedAt"]?.safeInt else { return nil }
+        let now = v["now"]!.safeInt!
+        return AuthState.VerifiedHeadReceipt(accountId: r["accountId"]!.string!, version: version, stateHash: hash, pending: r["pending"]?.string ?? "",
+                                             issuedAt: at, firstVerifiedAt: now, elapsedSinceVerifyMs: 0, verifiedThisBoot: true)
+    }
+
+    /// D on a phone: a result built here (the approver's software key, a fresh proof) is accepted by the same port; a
+    /// result before a good proof, a second result and a stale head are refused.
+    func testApproverRoundTrip() throws {
         let v = try load("enrolment-v3")
+        let creds = try load("credential")["fixtures"]!["credentials"]!
+        let now = v["now"]!.safeInt!
         guard let c = v["cases"]!.array!.first(where: { $0["name"]?.string == "result-member-phone" }) else { return XCTFail("no case") }
-        let s = try SoftwareCredentialSecrets.generate(kind: "phone")
-        let rec = try s.record(kind: "phone", custody: .software, createdAt: 1)
-        let transcript = PqBin.hex(PqBin.random(32))
-        let ch = try EnrolmentV3.challenge(accountId: PqBin.hex(PqBin.random(16)), record: rec)
-        let proof = try EnrolmentV3.prove(secrets: s, record: rec, challenge: ch.message, transcript: transcript)
+        let msg = c["input"]!["message"]!
+        let hops = msg["hops"]!.array!
+        let soft = { (n: String) throws -> SoftwareCredentialSecrets in
+            let f = creds[n]!
+            return try SoftwareCredentialSecrets(edSeed: self.h(f["edSeed"]), mldsaSeed: self.h(f["mldsaXi"]), kemUnlockSeed: self.h(f["kemUnlockSeed"]),
+                                                 kemBackupSeed: f["kemBackupSeed"] == nil ? nil : self.h(f["kemBackupSeed"]))
+        }
+        let admin = try soft("admin-phone"), member = try soft("member-phone")
+        let rec = try EnrolmentV3.record(creds["member-phone"]!["record"])
+        let transcript = v["fixtures"]!["transcript"]!.string!
+        let ch = try EnrolmentV3.challenge(accountId: v["fixtures"]!["accountId"]!.string!, record: rec)
+        let proof = try EnrolmentV3.prove(secrets: member, record: rec, challenge: ch.message, transcript: transcript)
+        let secrets = ["visitor-root": [UInt8](repeating: 7, count: 32)]
+        func build(_ freshness: String = "fresh") throws -> JSONValue {
+            try EnrolmentV3.result(hops: hops, challenge: ch.secret, approver: admin, credId: rec.credIdHex, record: rec, secrets: secrets,
+                                   receipt: msg["receipt"]!, freshness: freshness, channel: transcript)
+        }
+        XCTAssertEqual(code { _ = try build() }, "enrol-mismatch")
         XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: ch.secret, transcript: transcript, proof: proof), "ok")
-        XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: ch.secret, transcript: PqBin.hex(PqBin.random(32)), proof: proof), "pop-bad-signature")
-        let hops = c["input"]!["message"]!["hops"]!.array!
-        XCTAssertEqual(code {
-            _ = try EnrolmentV3.result(hops: hops, approverCredId: rec.credIdHex, credId: rec.credIdHex, record: rec)
-        }, "enrol-mismatch")
+        XCTAssertEqual(EnrolmentV3.verifyProof(record: rec, secret: ch.secret, transcript: transcript, proof: proof), "replayed")
+        XCTAssertEqual(code { _ = try build("auth-state-stale") }, "auth-state-stale")
+        let result = try build()
+        XCTAssertEqual(code { _ = try build() }, "replayed")
+        let a = try EnrolmentV3.acceptResult(message: result, credId: rec.credIdHex, recordHash: rec.recordHashHex, requested: c["input"]!["requested"]!.array!.compactMap(\.string),
+                                             channel: transcript, kemBackupSeed: member.kemBackupSeed, now: now, verifyReceipt: { self.stubReceipt($0, v) })
+        XCTAssertEqual(a.secrets["visitor-root"], [UInt8](repeating: 7, count: 32))
+        let srk = h(v["fixtures"]!["srk"])
+        for (n, want) in v["fixtures"]!["subRoots"]!.object! { XCTAssertEqual(PqBin.hex(try EnrolmentV3.deriveSubRoot(srk: srk, name: n)), want.string, n) }
     }
 }

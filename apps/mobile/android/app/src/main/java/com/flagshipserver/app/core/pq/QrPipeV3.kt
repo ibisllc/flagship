@@ -1,6 +1,5 @@
 package com.flagshipserver.app.core.pq
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,6 +18,10 @@ import javax.crypto.spec.SecretKeySpec
  * shows a commitment to a fresh X-Wing key, the scanner checks the revealed key against it and encapsulates, both
  * derive the direction keys and the 6-digit SAS from the shared secret and the transcript T. One version only (§26.1).
  * Vectors: packages/protocol/test-vectors/qr-pipe-v3/ (QrPipeV3VectorsTest).
+ *
+ * R2 session rules (§34.3, R-6): one committed attempt per session, 10 minutes from the QR (`expired`), any failure,
+ * "No" or abort ends the session on both sides (`session-closed`; the peer learns it from a plain abort frame), one
+ * channel per key set, in-order 64-bit counters that end the session at 2^64 − 1.
  */
 class QrPipeException(val code: String, val got: String? = null) : Exception(if (got == null) "qr-pipe-v3: $code" else "qr-pipe-v3: $code ($got)")
 
@@ -28,11 +31,26 @@ object QrPipeV3 {
     val CHANNELS = listOf("enrol", "voici-sign-in", "call-handoff", "remote", "studio")
     val PATHS = mapOf("enrol" to "join")
     const val SID_LEN = 16
+    /** §34.3 R2: from showing the QR to completion (ms). */
+    const val SESSION_MS = 600_000L
+    /** §26.8: a frame's text. */
+    const val FRAME_MAX = 512 * 1024
+    /** §34.3 R2: the plain frame either side sends when it ends the session. */
+    val ABORT_FRAME = JsonObject(mapOf("t" to JsonPrimitive("abort")))
+
+    fun nowMs(): Long = System.currentTimeMillis()
 
     class Qr(val channel: String, val sid: ByteArray, val commit: ByteArray)
 
-    /** [sas] is six digits with leading zeros; [t] is the transcript hash T. */
-    class Keys(val t: ByteArray, val kDS: ByteArray, val kSD: ByteArray, val sas: String)
+    /**
+     * One session's keys: [sas] is six digits with leading zeros, [t] the transcript hash T, [deadline] the session's end
+     * (the displayer and the scanner set it). A key set opens one channel only (§34.3 R2: a counter never resets under
+     * a live key); closing that channel erases the direction keys.
+     */
+    class Keys(val t: ByteArray, val kDS: ByteArray, val kSD: ByteArray, val sas: String, val deadline: Long? = null) {
+        internal var opened = false
+        internal fun withDeadline(d: Long) = Keys(t, kDS, kSD, sas, d)
+    }
 
     private const val B64U = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     private val B64U_RE = Regex("^[A-Za-z0-9_-]*$")
@@ -151,12 +169,23 @@ object QrPipeV3 {
         }
     }
 
-    internal fun frame(x: JsonElement?, want: String): JsonObject {
+    /** True for an `abort` frame (object or text): its sender ended the session. */
+    fun isAbort(x: JsonElement?): Boolean {
         var e = x
-        if (e is JsonPrimitive && e.isString) e = try {
-            Json.parseToJsonElement(e.content)
-        } catch (_: Exception) {
-            bad()
+        if (e is JsonPrimitive && e.isString) {
+            if (e.content.length > 64) return false
+            e = StrictJson.parse(e.content)
+        }
+        val o = e as? JsonObject ?: return false
+        return o.size == 1 && (o["t"] as? JsonPrimitive)?.takeIf { it.isString }?.content == "abort"
+    }
+
+    internal fun frame(x: JsonElement?, want: String): JsonObject {
+        if (isAbort(x)) throw QrPipeException("session-closed")
+        var e = x
+        if (e is JsonPrimitive && e.isString) {
+            if (e.content.length > FRAME_MAX) bad()
+            e = StrictJson.parse(e.content) ?: bad()
         }
         val o = e as? JsonObject ?: bad()
         val field = when (want) { "reveal" -> "ek"; "encap" -> "ct"; else -> "c" }
@@ -206,8 +235,12 @@ object QrPipeV3 {
     }
 }
 
-/** The displayer's side: a fresh X-Wing key for one session (never stored). [ekSeed]/[sid] are for vectors only. */
-class QrDisplayer(val channel: String, ekSeed: ByteArray? = null, sid: ByteArray? = null) {
+/**
+ * The displayer's side: a fresh X-Wing key for one session (never stored). [ekSeed]/[sid] are for vectors only; [now]
+ * is when the QR is shown (the session ends `SESSION_MS` later).
+ */
+class QrDisplayer(val channel: String, ekSeed: ByteArray? = null, sid: ByteArray? = null, now: Long = QrPipeV3.nowMs()) {
+    val deadline: Long = now + QrPipeV3.SESSION_MS
     private val ekSeed: ByteArray = ekSeed?.copyOf() ?: ByteArray(32).also(QrPipeV3.rng::nextBytes)
     val sid: ByteArray = sid?.copyOf() ?: ByteArray(QrPipeV3.SID_LEN).also(QrPipeV3.rng::nextBytes)
     val ekPub: ByteArray
@@ -228,11 +261,26 @@ class QrDisplayer(val channel: String, ekSeed: ByteArray? = null, sid: ByteArray
     /** §34.2 step 1. */
     fun reveal(): JsonObject = JsonObject(mapOf("t" to JsonPrimitive("reveal"), "ek" to JsonPrimitive(QrPipeV3.b64u(ekPub))))
 
-    /** §34.2 step 3: decapsulates S's ciphertext; the session key is erased from this object afterwards. */
-    fun acceptEncap(frame: JsonElement): QrPipeV3.Keys {
+    /** Ends the session here (the key is erased); send the returned frame so the scanner ends it too. */
+    fun abort(): JsonObject {
+        used = true
+        ekSeed.fill(0)
+        return QrPipeV3.ABORT_FRAME
+    }
+
+    /** §34.2 step 3: decapsulates S's ciphertext once (any outcome erases the key); past the deadline `expired`. */
+    fun acceptEncap(frame: JsonElement, now: Long = QrPipeV3.nowMs()): QrPipeV3.Keys {
         if (used) throw QrPipeException("decrypt-failed")
-        val ct = QrPipeV3.unb64u(QrPipeV3.frame(frame, "encap")["ct"])
-        if (ct.size != PqHybrid.HYBRID_SEAL_ENC_LEN) throw QrPipeException("bad-encoding")
+        if (now > deadline) {
+            abort()
+            throw QrPipeException("expired")
+        }
+        val ct = try {
+            QrPipeV3.unb64u(QrPipeV3.frame(frame, "encap")["ct"]).also { if (it.size != PqHybrid.HYBRID_SEAL_ENC_LEN) throw QrPipeException("bad-encoding") }
+        } catch (e: Exception) {
+            abort()
+            throw e
+        }
         val ss = try {
             PqHybrid.xwingDecapsulate(ct, ekSeed)
         } catch (_: Exception) {
@@ -242,7 +290,7 @@ class QrDisplayer(val channel: String, ekSeed: ByteArray? = null, sid: ByteArray
             ekSeed.fill(0)
         }
         try {
-            return QrPipeV3.keys(channel, sid, ekPub, ct, ss)
+            return QrPipeV3.keys(channel, sid, ekPub, ct, ss).withDeadline(deadline)
         } finally {
             ss.fill(0)
         }
@@ -250,45 +298,125 @@ class QrDisplayer(val channel: String, ekSeed: ByteArray? = null, sid: ByteArray
 }
 
 /**
- * The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse. Counters start at 0 per direction and
- * advance by one per message; an out-of-order, repeated or altered frame is `decrypt-failed`.
+ * The scanner's session (§34.3 R2): one committed attempt per scanned QR; a refusal or a second attempt ends it
+ * (`session-closed`). [now] is when the QR was scanned; the keys carry the session's deadline.
  */
-class QrSecureChannel(private val keys: QrPipeV3.Keys, val role: String) {
-    private val sendKey = if (role == "displayer") keys.kDS else keys.kSD
-    private val recvKey = if (role == "displayer") keys.kSD else keys.kDS
-    private var sendCounter = 0L
-    private var recvCounter = 0L
+class QrScanner(val qr: QrPipeV3.Qr, now: Long = QrPipeV3.nowMs()) {
+    val deadline: Long = now + QrPipeV3.SESSION_MS
+    private var used = false
+
+    fun accept(reveal: JsonElement, now: Long = QrPipeV3.nowMs(), eseed: ByteArray? = null): Pair<JsonObject, QrPipeV3.Keys> {
+        if (used) throw QrPipeException("session-closed")
+        used = true
+        if (now > deadline) throw QrPipeException("expired")
+        val (encap, keys) = QrPipeV3.scannerAccept(qr, reveal, eseed)
+        return encap to keys.withDeadline(deadline)
+    }
+
+    fun abort(): JsonObject {
+        used = true
+        return QrPipeV3.ABORT_FRAME
+    }
+}
+
+/**
+ * The encrypted leg (§34.3): D seals with kDS and opens with kSD, S the reverse; in-order counters, and an out-of-order,
+ * repeated or altered frame is `decrypt-failed`. R2: one channel per key set (`session-closed`), `expired` past the
+ * keys' deadline, and any failure, a received abort, [abort] or [close] ends the session (the keys are erased; every
+ * later call is `session-closed`). `afterSas` frames leave only after [confirmSas].
+ */
+class QrSecureChannel(private val keys: QrPipeV3.Keys, val role: String, private val now: () -> Long = QrPipeV3::nowMs) {
+    private val sendKey: ByteArray
+    private val recvKey: ByteArray
+    private var sendCounter = 0uL
+    private var recvCounter = 0uL
+    var isClosed = false
+        private set
+    private var sasConfirmed = false
+
+    init {
+        if (keys.opened) throw QrPipeException("session-closed")
+        keys.opened = true
+        sendKey = if (role == "displayer") keys.kDS else keys.kSD
+        recvKey = if (role == "displayer") keys.kSD else keys.kDS
+    }
 
     val sas: String get() = keys.sas
     val transcript: ByteArray get() = keys.t
 
-    private fun gcm(mode: Int, key: ByteArray, counter: Long, input: ByteArray): ByteArray {
-        val nonce = ByteBuffer.allocate(12).putInt(0).putLong(counter).array()
+    companion object {
+        /** §34.3: 4 zero bytes ‖ u64be(counter); R2: a counter at 2^64 − 1 ends the session (`session-closed`). */
+        fun nonce(counter: ULong): ByteArray {
+            if (counter == ULong.MAX_VALUE) throw QrPipeException("session-closed")
+            return ByteBuffer.allocate(12).putInt(0).putLong(counter.toLong()).array()
+        }
+    }
+
+    /** The human confirmed that both screens show the same code. */
+    fun confirmSas() {
+        if (isClosed) throw QrPipeException("session-closed")
+        sasConfirmed = true
+    }
+
+    /** Ends the session and erases its keys (also on completion). */
+    fun close() {
+        isClosed = true
+        keys.kDS.fill(0)
+        keys.kSD.fill(0)
+    }
+
+    /** Ends the session here; send the returned frame so the other side ends it too (a "No", a mismatch). */
+    fun abort(): JsonObject {
+        close()
+        return QrPipeV3.ABORT_FRAME
+    }
+
+    private fun live() {
+        if (isClosed) throw QrPipeException("session-closed")
+        val d = keys.deadline
+        if (d != null && now() > d) {
+            close()
+            throw QrPipeException("expired")
+        }
+    }
+
+    private fun gcm(mode: Int, key: ByteArray, nonce: ByteArray, input: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         c.updateAAD(keys.t)
         return c.doFinal(input)
     }
 
-    fun seal(obj: JsonObject): JsonObject {
-        val c = gcm(Cipher.ENCRYPT_MODE, sendKey, sendCounter, PqHybrid.utf8(AuthState.canonicalJson(obj)))
+    fun seal(obj: JsonObject, afterSas: Boolean = false): JsonObject {
+        live()
+        if (afterSas && !sasConfirmed) throw QrPipeException("sas-unconfirmed")
+        val n = try {
+            nonce(sendCounter)
+        } catch (e: QrPipeException) {
+            close()
+            throw e
+        }
+        val c = gcm(Cipher.ENCRYPT_MODE, sendKey, n, PqHybrid.utf8(AuthState.canonicalJson(obj)))
         sendCounter++
         return JsonObject(mapOf("t" to JsonPrimitive("box"), "c" to JsonPrimitive(QrPipeV3.b64u(c))))
     }
 
     fun open(frame: JsonElement): JsonObject {
-        val c = QrPipeV3.unb64u(QrPipeV3.frame(frame, "box")["c"])
-        val pt = try {
-            gcm(Cipher.DECRYPT_MODE, recvKey, recvCounter, c)
-        } catch (_: Exception) {
-            throw QrPipeException("decrypt-failed")
+        live()
+        try {
+            val c = QrPipeV3.unb64u(QrPipeV3.frame(frame, "box")["c"])
+            val n = nonce(recvCounter)
+            val pt = try {
+                gcm(Cipher.DECRYPT_MODE, recvKey, n, c)
+            } catch (_: Exception) {
+                throw QrPipeException("decrypt-failed")
+            }
+            recvCounter++
+            val text = QrPipeV3.strictUtf8(pt) ?: throw QrPipeException("bad-encoding")
+            return StrictJson.parse(text) as? JsonObject ?: throw QrPipeException("bad-encoding")
+        } catch (e: Exception) {
+            close()
+            throw e
         }
-        recvCounter++
-        val text = QrPipeV3.strictUtf8(pt) ?: throw QrPipeException("bad-encoding")
-        return try {
-            Json.parseToJsonElement(text) as? JsonObject
-        } catch (_: Exception) {
-            null
-        } ?: throw QrPipeException("bad-encoding")
     }
 }

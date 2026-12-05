@@ -1,15 +1,28 @@
 import Foundation
+import CryptoKit
 
-/// Enrolment v3 (docs/architecture-v2/pq-suites.md §34.4) over a QR pipe v3 channel (`QrPipeV3`, channel `enrol`).
-/// Port of packages/protocol/src/enrolmentV3.ts: the request, the §27.4 challenge and proof (transcript = the
-/// channel's T), the result D builds and the new device's acceptance of it, with the secrets the confirmed
-/// permissions allow sealed to the credential's `kemBackup` key. Vectors: packages/protocol/test-vectors/enrolment-v3/
-/// (EnrolmentV3VectorTests).
+/// Enrolment v3 (docs/architecture-v2/pq-suites.md §34.4-§34.5 R2, §31.5) over a QR pipe v3 channel (`QrPipeV3`,
+/// channel `enrol`). Port of packages/protocol/src/enrolmentV3.ts: the request, the single-use §27.4 challenge and proof
+/// (transcript = the channel's T), the result D builds (a fresh receipt, one `flagship/enrol-secret/v1` seal per
+/// secret the secret-by-permission matrix allows, D's signed delivery statement) and the new device's acceptance of it,
+/// plus the stored form that keeps a copy bound to its authenticated result. Vectors:
+/// packages/protocol/test-vectors/enrolment-v3/ (EnrolmentV3VectorTests).
 public enum EnrolmentV3 {
-    public static let tagSubRoots = "flagship/enrol-subroots/v1"
-    public static let tagUmk = "flagship/enrol-umk/v1"
-    public static let tagWallet = "flagship/enrol-wallet/v1"
-    public static let subRootNames = ["directoryKey", "householdKey", "threadSeedRoot", "vaultRoot", "visitorRoot"]
+    public static let tagSecret = "flagship/enrol-secret/v1"
+    public static let tagDelivery = "flagship/enrol-delivery/v1"
+    public static let maxHops = 256
+    /// §34.4 step 5 secret names, sorted.
+    public static let secretNames = ["directory-key", "household-key", "srk", "thread-seed-root", "umk", "vault-root", "visitor-root", "wallet"]
+    /// §26.3.1: the purpose sub-roots, each `HKDF-Expand(HKDF-Extract(32 zero bytes, SRK), info, 32)`.
+    public static let subRootInfo: [String: String] = [
+        "directory-key": "flagship/directory-key/v1", "household-key": "flagship/household-key/v2",
+        "thread-seed-root": "flagship/thread-seed-root/v1", "vault-root": "flagship/vault-root/v1", "visitor-root": "flagship/visitor-root/v1",
+    ]
+    static let usePermission: [String: String] = [
+        "directory-key": "use:directory", "household-key": "use:household", "thread-seed-root": "use:calls",
+        "vault-root": "use:vault", "visitor-root": "use:apps", "wallet": "wallet",
+    ]
+    static let useKinds: Set<String> = ["phone", "browser", "key-surface"]
 
     public struct Request {
         public let message: JSONValue
@@ -20,31 +33,55 @@ public enum EnrolmentV3 {
         public var recordHash: String { record.recordHashHex }
     }
 
-    /// What D keeps between the challenge and the proof (never sent).
-    public struct ChallengeSecret {
+    /// What D keeps between the challenge and the result (never sent). Single use (§27.4 step 4): the first proof
+    /// checked against it consumes it (the KEM secrets are erased); `verified` gates `result`, which runs once.
+    public final class ChallengeSecret {
         public let accountId: String
         public let challenge: String
-        public let ssU: [UInt8]
+        public let credId: String
+        public private(set) var ssU: [UInt8]
         public let ctU: [UInt8]
-        public let ssB: [UInt8]?
+        public private(set) var ssB: [UInt8]?
         public let ctB: [UInt8]?
-        public init(accountId: String, challenge: String, ssU: [UInt8], ctU: [UInt8], ssB: [UInt8]?, ctB: [UInt8]?) {
-            self.accountId = accountId; self.challenge = challenge; self.ssU = ssU; self.ctU = ctU; self.ssB = ssB; self.ctB = ctB
+        public internal(set) var used = false
+        public internal(set) var verified = false
+        public internal(set) var resultIssued = false
+        public init(accountId: String, challenge: String, credId: String, ssU: [UInt8], ctU: [UInt8], ssB: [UInt8]?, ctB: [UInt8]?) {
+            self.accountId = accountId; self.challenge = challenge; self.credId = credId
+            self.ssU = ssU; self.ctU = ctU; self.ssB = ssB; self.ctB = ctB
+        }
+        func erase() {
+            PqBin.zero(&ssU)
+            if var b = ssB { PqBin.zero(&b); ssB = b }
         }
     }
 
-    public struct SecretsAllowed: Equatable {
-        public let subRoots: Bool
-        public let wallet: Bool
-        public let umk: Bool
+    /// §31.5: the result's seals with D's delivery signature and the state they were delivered against.
+    public struct StoredSecrets: Equatable {
+        public let accountId: String
+        public let credId: String
+        public let version: Int64
+        public let stateHash: String
+        public let channel: String
+        public let approver: String
+        public let secrets: [(name: String, seal: String)]
+        public let delivery: JSONValue
+        public var json: JSONValue {
+            [
+                "v": 1, "accountId": .string(accountId), "credId": .string(credId), "version": .int(version), "stateHash": .string(stateHash),
+                "channel": .string(channel), "approver": .string(approver),
+                "secrets": .array(secrets.map { ["name": .string($0.name), "seal": .string($0.seal)] }), "delivery": delivery,
+            ]
+        }
+        public static func == (a: StoredSecrets, b: StoredSecrets) -> Bool { a.json == b.json }
     }
 
     public struct Accepted {
+        /// The effective head (§28.10); it holds this credential.
         public let state: AuthState.State
         public let permissions: [String]
-        public let subRoots: [String: String]?
-        public let walletKey: [UInt8]?
-        public let umk: [UInt8]?
+        public let secrets: [String: [UInt8]]
+        public let stored: StoredSecrets
     }
 }
 
@@ -108,7 +145,7 @@ extension EnrolmentV3 {
 
     // MARK: steps 2-3, challenge and proof
 
-    /// D, step 2. `challenge`/`eseeds` are for vectors only.
+    /// D, step 2, for the request it received. `challenge`/`eseeds` are for vectors only.
     public static func challenge(accountId: String, record r: CredentialRecord, challenge: String? = nil,
                                  eseeds: (unlock: [UInt8], backup: [UInt8]?)? = nil) throws -> (message: JSONValue, secret: ChallengeSecret) {
         guard CanonicalJson.isLowerHex(accountId, bytes: 16) else { throw EnrolError("bad-encoding") }
@@ -118,7 +155,7 @@ extension EnrolmentV3 {
         do { k = try Credential.kemConfirmChallenge(r, eseeds: eseeds) } catch let e as CredentialError { throw EnrolError(e.code) }
         var m: [String: JSONValue] = ["t": "enrol-challenge", "accountId": .string(accountId), "challenge": .string(ch), "ctUnlock": .string(PqBin.hex(k.ctU))]
         if let ctB = k.ctB { m["ctBackup"] = .string(PqBin.hex(ctB)) }
-        return (.object(m), ChallengeSecret(accountId: accountId, challenge: ch, ssU: k.ssU, ctU: k.ctU, ssB: k.ssB, ctB: k.ctB))
+        return (.object(m), ChallengeSecret(accountId: accountId, challenge: ch, credId: r.credIdHex, ssU: k.ssU, ctU: k.ctU, ssB: k.ssB, ctB: k.ctB))
     }
 
     /// S, step 3. `signer` signs the PoP; `transcript` = the channel's T (hex).
@@ -155,18 +192,23 @@ extension EnrolmentV3 {
                   record: r, challenge: challenge, transcript: transcript)
     }
 
-    /// D, after step 3: §27.4's checks against the challenge it sent ("ok" or the refusal code).
+    /// D, after step 3: §27.4's checks against its single-use challenge ("ok" or the refusal; a second proof: "replayed").
     public static func verifyProof(record r: CredentialRecord, secret: ChallengeSecret, transcript: String, proof: JSONValue) -> String {
+        if secret.used { return "replayed" }
+        secret.used = true
+        defer { secret.erase() }
         guard let o = proof.object else { return "bad-encoding" }
         if o["t"]?.string != "enrol-proof" { return o["t"]?.isJSString == true ? "unsupported-version" : "bad-encoding" }
         do { try exactKeys(o, ["t", "pop", "kemConfirm"]) } catch { return "bad-encoding" }
         guard CanonicalJson.isLowerHex(secret.accountId, bytes: 16), CanonicalJson.isLowerHex(secret.challenge, bytes: 32),
               CanonicalJson.isLowerHex(transcript, bytes: 32) else { return "bad-encoding" }
+        if r.credIdHex != secret.credId { return "enrol-mismatch" }
         let kc = o["kemConfirm"]?.string.flatMap { CanonicalJson.isLowerHex($0, bytes: 32) ? hexBytes($0) : nil } ?? []
         do {
             try Credential.verifyEnrolmentProof(record: r, accountId: hexBytes(secret.accountId), challenge: hexBytes(secret.challenge),
                                                 transcript: hexBytes(transcript), ssU: secret.ssU, ctU: secret.ctU,
                                                 ssB: secret.ssB, ctB: secret.ctB, pop: anyOf(o["pop"]), kemConfirm: kc)
+            secret.verified = true
             return "ok"
         } catch let e as CredentialError {
             return e.code
@@ -175,122 +217,202 @@ extension EnrolmentV3 {
         }
     }
 
+    // MARK: §26.3.1 and §34.5
+
+    /// One purpose sub-root from the SRK.
+    public static func deriveSubRoot(srk: [UInt8], name: String) throws -> [UInt8] {
+        guard srk.count == 32, let info = subRootInfo[name] else { throw EnrolError("bad-encoding") }
+        let prk = HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: srk), salt: [UInt8](repeating: 0, count: 32))
+        return HKDF<SHA256>.expand(pseudoRandomKey: prk, info: PqBin.utf8(info), outputByteCount: 32).withUnsafeBytes { [UInt8]($0) }
+    }
+
+    /// Every purpose sub-root from the SRK, by name.
+    public static func deriveSubRoots(srk: [UInt8]) throws -> [String: [UInt8]] {
+        var out: [String: [UInt8]] = [:]
+        for n in subRootInfo.keys { out[n] = try deriveSubRoot(srk: srk, name: n) }
+        return out
+    }
+
+    /// §34.5: the secrets an entry of `kind` with `permissions` receives, sorted (UMK and SRK only for an admin phone;
+    /// a sub-root per `use:*` and the wallet key per `wallet` on a phone, browser or key surface; nothing else).
+    public static func secretsAllowed(kind: String, permissions: [String]) -> [String] {
+        var out: [String] = []
+        if kind == "phone" && permissions.contains("admin") { out += ["umk", "srk"] }
+        if useKinds.contains(kind) { for (name, perm) in usePermission where permissions.contains(perm) { out.append(name) } }
+        return out.sorted()
+    }
+
     // MARK: step 5, the result
 
-    /// Which secrets an entry of `kind` with `permissions` receives (§34.4 step 5).
-    public static func secretsAllowed(kind: String, permissions: [String]) -> SecretsAllowed {
-        SecretsAllowed(subRoots: kind != "watch" && kind != "share", wallet: permissions.contains("wallet"),
-                       umk: kind == "phone" && permissions.contains("admin"))
+    static func sealContext(accountId: String, credId: String, umkEpoch: Int64, name: String) -> [[UInt8]] {
+        [hexBytes(accountId), hexBytes(credId), PqBin.u64be(UInt64(max(umkEpoch, 0))), PqBin.utf8(name)]
     }
 
-    static func sealContext(accountId: String, credId: String, umkEpoch: Int64) -> [[UInt8]] {
-        [hexBytes(accountId), hexBytes(credId), PqBin.u64be(UInt64(max(umkEpoch, 0)))]
+    /// SHA-256(for each secret in order: lp8(name) ‖ SHA-256(seal)), hex.
+    public static func secretsDigest(_ secrets: [(name: String, seal: String)]) -> String {
+        var all: [UInt8] = []
+        for s in secrets { all += PqBin.lp8(PqBin.utf8(s.name)) + Array(SHA256.hash(data: hexBytes(s.seal))) }
+        return PqBin.hex(Array(SHA256.hash(data: all)))
     }
 
-    /// The seal's sender key id: the approver's 32-byte credId as it is (R2: no padding).
-    static func senderOf(_ approverCredId: String) -> [UInt8] {
-        hexBytes(approverCredId)
+    /// `flagship/enrol-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<channel>|<secretsDigest>` (§34.4 step 5).
+    public static func deliveryStatement(accountId: String, credId: String, version: Int64, stateHash: String, channel: String, secretsDigest: String) -> String {
+        [tagDelivery, accountId, credId, String(version), stateHash, channel, secretsDigest].joined(separator: "|")
     }
 
-    /// D, step 5. `hops` ends with the hop D just signed adding the credential; `approverCredId` is D's own
-    /// credential. A secret the entry allows but the caller did not pass throws. `eseeds` and `issuedAt` are for
-    /// vectors only.
-    public static func result(hops: [JSONValue], approverCredId: String, credId: String, record r: CredentialRecord,
-                              subRoots: [String: String]? = nil, walletKey: [UInt8]? = nil, umk: [UInt8]? = nil, issuedAt: UInt64? = nil,
-                              eseeds: (subRoots: [UInt8]?, wallet: [UInt8]?, umk: [UInt8]?)? = nil) throws -> JSONValue {
+    static func isChannel(_ c: String) -> Bool { c == "none" || CanonicalJson.isLowerHex(c) }
+
+    /// D, step 5. `hops` from genesis to the new head D just published (its last hop adds the credential; the newest
+    /// `maxHops` are sent); `challenge` the secret whose proof verified (`enrol-mismatch` before, `replayed` after a
+    /// result); `freshness` D's receipt rule for that head ("fresh" needed, §26.7.5); `secrets` by name; `channel` the
+    /// transcript T (hex). `eseeds`/`issuedAt` are for vectors only.
+    public static func result(hops: [JSONValue], challenge: ChallengeSecret, approver: CredentialSigner, credId: String, record r: CredentialRecord,
+                              secrets: [String: [UInt8]], receipt: JSONValue, freshness: String, channel: String, issuedAt: UInt64? = nil,
+                              eseeds: [String: [UInt8]]? = nil) throws -> JSONValue {
+        if !challenge.verified || challenge.credId != credId { throw EnrolError("enrol-mismatch") }
+        if challenge.resultIssued { throw EnrolError("replayed") }
+        if freshness != "fresh" { throw EnrolError("auth-state-stale") }
+        guard isChannel(channel) else { throw EnrolError("bad-encoding") }
+        let approverId = PqBin.hex(Credential.credentialId(edPub: approver.edPub, mldsaPub: approver.mldsaPub))
         guard let first = hops.first?["body"], let head = hops.last?["body"],
               let entry = head["credentials"]?.array?.first(where: { $0["id"]?.string == credId }) else { throw EnrolError("enrol-mismatch") }
-        let allow = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: entry["permissions"]?.array?.compactMap(\.string) ?? [])
-        guard let kb = r.kemBackupPub else {
-            if allow.subRoots || allow.wallet || allow.umk { throw EnrolError("enrol-mismatch") }
-            return .object(["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops)])
-        }
-        let ctx = sealContext(accountId: head["accountId"]?.string ?? "", credId: credId, umkEpoch: head["umkEpoch"]?.safeInt ?? 0)
+        let allowed = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: entry["permissions"]?.array?.compactMap(\.string) ?? [])
+        if r.kemBackupPub == nil && !allowed.isEmpty { throw EnrolError("enrol-mismatch") }
+        let accountId = head["accountId"]?.string ?? "", epoch = head["umkEpoch"]?.safeInt ?? 0
         let at = issuedAt ?? UInt64(Date().timeIntervalSince1970 * 1000)
-        func seal(_ purpose: String, _ pt: [UInt8], _ eseed: [UInt8]?) throws -> JSONValue {
-            let opts = HybridSealOptions(purpose: purpose, senderKeyId: senderOf(approverCredId), issuedAt: at)
-            let sealed = try eseed.map { try PqHybrid.hybridSealWithRandomness(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt, eseed: $0) }
+        var sealed: [(name: String, seal: String)] = []
+        for name in allowed {
+            guard let pt = secrets[name], pt.count == 32, let kb = r.kemBackupPub else { throw EnrolError("enrol-mismatch") }
+            let opts = HybridSealOptions(purpose: tagSecret, senderKeyId: hexBytes(approverId), issuedAt: at)
+            let ctx = sealContext(accountId: accountId, credId: credId, umkEpoch: epoch, name: name)
+            let blob = try eseeds?[name].map { try PqHybrid.hybridSealWithRandomness(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt, eseed: $0) }
                 ?? PqHybrid.hybridSeal(recipientPublicKey: kb, options: opts, context: ctx, plaintext: pt)
-            return .string(PqBin.hex(sealed))
+            sealed.append((name, PqBin.hex(blob)))
         }
-        var out: [String: JSONValue] = ["t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(hops)]
-        if allow.subRoots {
-            guard let sr = subRoots else { throw EnrolError("enrol-mismatch") }
-            var obj: [String: JSONValue] = [:]
-            for n in subRootNames { obj[n] = .optString(sr[n]) }
-            out["subRoots"] = try seal(tagSubRoots, CanonicalJson.canonicalJsonBytes(.object(obj)), eseeds?.subRoots)
-        }
-        if allow.wallet {
-            guard let w = walletKey else { throw EnrolError("enrol-mismatch") }
-            out["wallet"] = try seal(tagWallet, w, eseeds?.wallet)
-        }
-        if allow.umk {
-            guard let u = umk else { throw EnrolError("enrol-mismatch") }
-            out["umk"] = try seal(tagUmk, u, eseeds?.umk)
-        }
-        return .object(out)
+        let statement = deliveryStatement(accountId: accountId, credId: credId, version: head["version"]?.safeInt ?? 0,
+                                          stateHash: try AuthState.stateHash(head), channel: channel, secretsDigest: secretsDigest(sealed))
+        let sig = try Credential.sign(approver, purpose: tagDelivery, payload: PqBin.utf8(statement))
+        challenge.resultIssued = true
+        return .object([
+            "t": "enrol-result", "genesisHash": .string(try AuthState.stateHash(first)), "hops": .array(Array(hops.suffix(maxHops))),
+            "receipt": receipt, "secrets": .array(sealed.map { ["name": .string($0.name), "seal": .string($0.seal)] }),
+            "delivery": ["cred": .string(sig.cred), "ed": .string(sig.ed), "mldsa": .string(sig.mldsa)],
+        ])
     }
 
-    /// S, after step 5: verifies the chain from `genesisHash` (§28.3 codes; R2: the head receipt replaces the checkpoint), that
-    /// the head holds this credential with its record and at most the requested permissions, that exactly the allowed
-    /// secrets are present and were sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
-    public static func acceptResult(message: JSONValue, credId: String, recordHash: String, requested: [String],
-                                    kemBackupSeed: [UInt8]?, now: Int64) throws -> Accepted {
+    /// S: the versions to fetch when the result does not start at genesis (`nil` when it does).
+    public static func missingPrefix(_ message: JSONValue) throws -> (fromVersion: Int64, toVersion: Int64)? {
+        guard let first = message["hops"]?.array?.first, !AuthState.isEffectEntry(first), let v = first["body"]?["version"]?.safeInt, v >= 1 else {
+            throw EnrolError("bad-encoding")
+        }
+        return v == 1 ? nil : (1, v - 1)
+    }
+
+    static func secretsShape(_ x: JSONValue?) throws -> [(name: String, seal: String)] {
+        guard let arr = x?.array else { throw EnrolError("bad-encoding") }
+        var out: [(name: String, seal: String)] = []
+        for e in arr {
+            guard let o = e.object else { throw EnrolError("bad-encoding") }
+            try exactKeys(o, ["name", "seal"])
+            guard let n = o["name"]?.string, secretNames.contains(n), let s = o["seal"]?.string, CanonicalJson.isLowerHex(s) else { throw EnrolError("bad-encoding") }
+            out.append((n, s))
+        }
+        if !zip(out, out.dropFirst()).allSatisfy({ $0.name < $1.name }) { throw EnrolError("bad-encoding") }
+        return out
+    }
+
+    static func openDelivered(accountId: String, credId: String, version: Int64, stateHash: String, umkEpoch: Int64, channel: String,
+                              secrets: [(name: String, seal: String)], delivery: JSONValue?, approver: (credId: String, edPub: [UInt8], mldsaPub: [UInt8]),
+                              kemBackupSeed: [UInt8]?) throws -> [String: [UInt8]] {
+        let statement = deliveryStatement(accountId: accountId, credId: credId, version: version, stateHash: stateHash, channel: channel,
+                                          secretsDigest: secretsDigest(secrets))
+        guard delivery?["cred"]?.string == approver.credId else { throw EnrolError("enrol-mismatch") }
+        do {
+            try Credential.verifySignature(edPub: approver.edPub, mldsaPub: approver.mldsaPub, purpose: tagDelivery, payload: PqBin.utf8(statement), sig: anyOf(delivery))
+        } catch { throw EnrolError("enrol-mismatch") }
+        if !secrets.isEmpty && kemBackupSeed == nil { throw EnrolError("enrol-mismatch") }
+        var out: [String: [UInt8]] = [:]
+        for s in secrets {
+            let r: (header: EnvelopeHeaderV2, plaintext: [UInt8])
+            do {
+                r = try PqHybrid.hybridOpen(recipientSecretKey: kemBackupSeed!, expectedPurpose: tagSecret,
+                                            context: sealContext(accountId: accountId, credId: credId, umkEpoch: umkEpoch, name: s.name), sealed: hexBytes(s.seal))
+            } catch {
+                for k in out.keys { PqBin.zero(&out[k]!) }
+                throw EnrolError("decrypt-failed")
+            }
+            if PqBin.hex(r.header.senderKeyId) != approver.credId || r.plaintext.count != 32 {
+                for k in out.keys { PqBin.zero(&out[k]!) }
+                throw EnrolError(r.plaintext.count != 32 ? "bad-encoding" : "enrol-mismatch")
+            }
+            out[s.name] = r.plaintext
+        }
+        return out
+    }
+
+    /// S, after step 5 (as enrolmentV3.ts `acceptEnrolResult`): the chain (with `prefix` when the result does not start
+    /// at genesis), the effective head, the receipt through `verifyReceipt` (P46) making that head fresh, the
+    /// credential entry, the §34.5 names, D's delivery signature over these seals and `channel`, then the seals.
+    public static func acceptResult(message: JSONValue, credId: String, recordHash: String, requested: [String], channel: String,
+                                    kemBackupSeed: [UInt8]?, now: Int64, verifyReceipt: (JSONValue?) -> AuthState.VerifiedHeadReceipt?,
+                                    verifyDecision: ((JSONValue?) throws -> JSONValue)? = nil, prefix: [JSONValue]? = nil) throws -> Accepted {
         guard let m = message.object else { throw EnrolError("bad-encoding") }
         if m["t"]?.string != "enrol-result" { throw EnrolError(m["t"]?.isJSString == true ? "unsupported-version" : "bad-encoding") }
-        try exactKeys(m, ["t", "genesisHash", "hops"], ["subRoots", "wallet", "umk"])
+        try exactKeys(m, ["t", "genesisHash", "hops", "receipt", "secrets", "delivery"])
         guard let genesis = m["genesisHash"]?.string, CanonicalJson.isLowerHex(genesis, bytes: 32),
-              let hops = m["hops"]?.array, !hops.isEmpty else { throw EnrolError("bad-encoding") }
-        for k in ["subRoots", "wallet", "umk"] where m[k] != nil && !CanonicalJson.isLowerHex(m[k]) { throw EnrolError("bad-encoding") }
-        var st: AuthState.State?
+              let hops = m["hops"]?.array, !hops.isEmpty, hops.count <= maxHops, isChannel(channel) else { throw EnrolError("bad-encoding") }
+        let secrets = try secretsShape(m["secrets"])
+        let missing = try missingPrefix(message)
+        if missing != nil && hops.count < maxHops { throw EnrolError("bad-encoding") }
+        if missing != nil && (prefix ?? []).isEmpty { throw EnrolError("auth-state-unknown") }
+        let entries = missing != nil ? prefix! + hops : hops
+        var states: [AuthState.State] = []
+        let eff: AuthState.EffectiveHead
         do {
-            for h in hops { st = try AuthState.verifyHop(st, h, now: now) }
+            eff = try AuthState.effectiveHead(entries, now: now, holder: .client, verifyDecision: verifyDecision, onState: { states.append($0) })
         } catch let r as AuthState.Refusal {
             throw EnrolError(r.code)
         }
-        guard let state = st else { throw EnrolError("bad-encoding") }
-        if (try? AuthState.stateHash(hops[0]["body"] ?? .null)) != genesis { throw EnrolError("auth-state-chain") }
+        if (try? AuthState.stateHash(entries[0]["body"] ?? .null)) != genesis { throw EnrolError("auth-state-chain") }
+        let state = eff.head
+        let version = state.body["version"]?.safeInt ?? 0
+        guard let vr = verifyReceipt(m["receipt"]) else { throw EnrolError("receipt-bad") }
+        let fresh = AuthState.receiptFreshness(accountId: state.body["accountId"]?.string ?? "", version: version, stateHash: state.stateHash, receipts: [vr])
+        if fresh == "needs-fetch" { throw EnrolError("auth-state-unknown") }
+        if fresh != "fresh" { throw EnrolError("auth-state-stale") }
         guard let entry = AuthState.credentialIn(state.body, credId, now: now), entry["recordHash"]?.string == recordHash else {
             throw EnrolError("enrol-mismatch")
         }
         let perms = entry["permissions"]?.array?.compactMap(\.string) ?? []
         if !perms.allSatisfy({ requested.contains($0) }) { throw EnrolError("enrol-mismatch") }
-        let allow = secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: perms)
-        if (m["subRoots"] != nil) != allow.subRoots || (m["wallet"] != nil) != allow.wallet || (m["umk"] != nil) != allow.umk {
+        if secrets.map(\.name) != secretsAllowed(kind: entry["kind"]?.string ?? "", permissions: perms) { throw EnrolError("enrol-mismatch") }
+        let last = entries[eff.at]
+        if AuthState.isEffectEntry(last) || states.count < 2 { throw EnrolError("enrol-mismatch") }
+        guard let signer = last["sigs"]?.array?.first(where: { $0["role"]?.string == "credential" })?["cred"]?.string,
+              let prev = states.dropLast().last,
+              let rh = prev.body["credentials"]?.array?.first(where: { $0["id"]?.string == signer })?["recordHash"]?.string,
+              let rec = prev.records[rh], let edPub = rec["edPub"]?.string, let mlPub = rec["mldsaPub"]?.string else { throw EnrolError("enrol-mismatch") }
+        let accountId = state.body["accountId"]?.string ?? "", epoch = state.body["umkEpoch"]?.safeInt ?? 0
+        let opened = try openDelivered(accountId: accountId, credId: credId, version: version, stateHash: state.stateHash, umkEpoch: epoch, channel: channel,
+                                       secrets: secrets, delivery: m["delivery"], approver: (signer, hexBytes(edPub), hexBytes(mlPub)), kemBackupSeed: kemBackupSeed)
+        let stored = StoredSecrets(accountId: accountId, credId: credId, version: version, stateHash: state.stateHash, channel: channel,
+                                   approver: signer, secrets: secrets, delivery: m["delivery"]!)
+        return Accepted(state: state, permissions: perms, secrets: opened, stored: stored)
+    }
+
+    /// §31.5: opens stored enrolment secrets after re-verifying their binding against what the reader trusts from its own
+    /// verified chain (the state at `version`: hash and epoch; the keys of the credential that signed the adding hop).
+    public static func openStored(_ stored: JSONValue, accountId: String, credId: String, version: Int64, stateHash: String, umkEpoch: Int64,
+                                  approver: (credId: String, edPub: [UInt8], mldsaPub: [UInt8]), kemBackupSeed: [UInt8]) throws -> [String: [UInt8]] {
+        guard let o = stored.object else { throw EnrolError("bad-encoding") }
+        if o["v"]?.safeInt != 1 { throw EnrolError("unsupported-version") }
+        try exactKeys(o, ["v", "accountId", "credId", "version", "stateHash", "channel", "approver", "secrets", "delivery"])
+        let secrets = try secretsShape(o["secrets"])
+        guard o["accountId"]?.string == accountId, o["credId"]?.string == credId, o["version"]?.safeInt == version,
+              o["stateHash"]?.string == stateHash, o["approver"]?.string == approver.credId, let ch = o["channel"]?.string, isChannel(ch) else {
             throw EnrolError("enrol-mismatch")
         }
-        let signer = hops.last?["sigs"]?.array?.first(where: { $0["role"]?.string == "credential" })?["cred"]?.string
-        let ctx = sealContext(accountId: state.body["accountId"]?.string ?? "", credId: credId, umkEpoch: state.body["umkEpoch"]?.safeInt ?? 0)
-        func open(_ purpose: String, _ sealed: String) throws -> [UInt8] {
-            guard let seed = kemBackupSeed, let signer else { throw EnrolError("enrol-mismatch") }
-            let r: (header: EnvelopeHeaderV2, plaintext: [UInt8])
-            do { r = try PqHybrid.hybridOpen(recipientSecretKey: seed, expectedPurpose: purpose, context: ctx, sealed: hexBytes(sealed)) } catch {
-                throw EnrolError("decrypt-failed")
-            }
-            if r.header.senderKeyId != senderOf(signer) { throw EnrolError("enrol-mismatch") }
-            return r.plaintext
-        }
-        var subRoots: [String: String]?
-        var walletKey: [UInt8]?
-        var umk: [UInt8]?
-        if let s = m["subRoots"]?.string {
-            guard let o = JSONValue.parse(utf8: try open(tagSubRoots, s))?.object else { throw EnrolError("bad-encoding") }
-            try exactKeys(o, subRootNames)
-            var out: [String: String] = [:]
-            for n in subRootNames {
-                guard let v = o[n]?.string, CanonicalJson.isLowerHex(v, bytes: 32) else { throw EnrolError("bad-encoding") }
-                out[n] = v
-            }
-            subRoots = out
-        }
-        if let s = m["wallet"]?.string {
-            walletKey = try open(tagWallet, s)
-            if walletKey?.count != 32 { throw EnrolError("bad-encoding") }
-        }
-        if let s = m["umk"]?.string {
-            umk = try open(tagUmk, s)
-            if umk?.count != 32 { throw EnrolError("bad-encoding") }
-        }
-        return Accepted(state: state, permissions: perms, subRoots: subRoots, walletKey: walletKey, umk: umk)
+        return try openDelivered(accountId: accountId, credId: credId, version: version, stateHash: stateHash, umkEpoch: umkEpoch, channel: ch,
+                                 secrets: secrets, delivery: o["delivery"], approver: approver, kemBackupSeed: kemBackupSeed)
     }
 }
