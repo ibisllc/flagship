@@ -482,6 +482,7 @@ import { AccessJournal, type AccessEntry } from "./accessJournal.js";
 import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSync } from "./accessSync.js";
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
+import { startAuthState } from "./authState/wiring.js";
 import { OrgReadToken } from "./orgReadToken.js";
 import { TrustedClock, setTrustedClock, trustedNow } from "./trustedClock.js";
 import { warnIfSharedApplianceDiskKey } from "./applianceDiskKey.js";
@@ -6357,6 +6358,24 @@ async function wireOwnerHandlers(deps: {
     signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
     ...bellFetch(),
   });
+  // Q01 (P05): the account's authorization state, held and verified here from the recipe's genesis, and the /boot
+  // unlock projection keyd signs from it. Runs only when the config carries the pin; the legacy device book below
+  // stays until every order moves onto command v1 (P29-P33).
+  const authStateRun = cfg.authState
+    ? await startAuthState({
+        dataDir: accessDataDir,
+        pin: cfg.authState,
+        controlOrigin: env.controlPlaneBaseUrl,
+        readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
+        keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
+        bootShare: () => null,
+        note: (kind, detail, ok) => deps.activityLog?.note(kind, detail, ok ? {} : { ok: false }),
+      }).catch((e: Error) => {
+        console.warn(`[auth-state] did not start: ${e.message}`);
+        return null;
+      })
+    : null;
+  void authStateRun;
   const adminRootPin = await fileAdminRootPinStore(`${accessDataDir}/admin-root-pin.json`).read().catch(() => null);
   const deviceBook = new AccountDeviceBook({
     path: `${accessDataDir}/account-devices.json`,
