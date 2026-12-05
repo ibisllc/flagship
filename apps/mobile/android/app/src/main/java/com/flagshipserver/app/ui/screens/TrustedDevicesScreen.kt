@@ -133,13 +133,14 @@ fun TrustedDevicesScreen(nav: NavController) {
     var sheetTarget by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
     var confirmRemove by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
     var removeFailure by remember { mutableStateOf<String?>(null) }
-    var askUnlock by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
+    var permissionTarget by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
+    var permissionKeep by remember { mutableStateOf(setOf<String>()) }
+    var rotationAdvice by remember { mutableStateOf<String?>(null) }
     val keyProgress = vm.keyProgress.collectAsState().value
     var snackbarMsg by remember { mutableStateOf<String?>(null) }
     var nameEditMode by remember { mutableStateOf<String?>(null) }
     var nameEditTarget by remember { mutableStateOf<TrustedDevicesViewModel.DirectoryDevice?>(null) }
     var nameDraft by remember { mutableStateOf("") }
-    var nameLocked by remember { mutableStateOf(false) }
     val canManageNames = Keystore.isAdminDevice()
     // P15: a credential renames the account with `com.profile-write` (order:lifecycle) under its directory key.
     val canEditAccountName = canManageNames || remember {
@@ -165,7 +166,6 @@ fun TrustedDevicesScreen(nav: NavController) {
                 onClick = if (canEditAccountName) ({
                     nameEditMode = "account"
                     nameDraft = accountDisplayName.orEmpty()
-                    nameLocked = false
                 }) else null,
                 trailing = if (canEditAccountName) ({
                     Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit_display_name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -287,12 +287,11 @@ fun TrustedDevicesScreen(nav: NavController) {
                             nameEditMode = "self"
                             nameEditTarget = target
                             nameDraft = target.displayName
-                            nameLocked = false
                             sheetTarget = null
                         },
                     )
                 }
-                if (canManageNames) {
+                if (canManageNames && !target.isCurrent) {
                     FSRow(
                         title = if (target.isManaged) stringResource(R.string.edit_managed_name) else stringResource(R.string.set_managed_name),
                         icon = Icons.Outlined.Shield,
@@ -300,7 +299,6 @@ fun TrustedDevicesScreen(nav: NavController) {
                             nameEditMode = "managed"
                             nameEditTarget = target
                             nameDraft = target.displayName
-                            nameLocked = target.isLocked
                             sheetTarget = null
                         },
                     )
@@ -318,6 +316,16 @@ fun TrustedDevicesScreen(nav: NavController) {
                             },
                         )
                     }
+                    FSRow(
+                        title = stringResource(R.string.edit_permissions),
+                        icon = Icons.Outlined.Edit,
+                        onClick = {
+                            permissionTarget = target
+                            permissionKeep = target.permissions.toSet()
+                            sheetTarget = null
+                        },
+                        modifier = Modifier.semantics { contentDescription = "trusted-device-permissions" },
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 if (!target.isCurrent) {
@@ -327,9 +335,7 @@ fun TrustedDevicesScreen(nav: NavController) {
                         iconTint = MaterialTheme.colorScheme.error,
                         titleColor = MaterialTheme.colorScheme.error,
                         onClick = {
-                            // An admin device first asks whether someone else could unlock it: then the account
-                            // key changes with the removal (docs/account-key-rotation.md).
-                            if (canManageNames) askUnlock = target else confirmRemove = target
+                            confirmRemove = target
                             sheetTarget = null
                         },
                         modifier = Modifier.semantics { contentDescription = "trusted-device-remove" },
@@ -378,12 +384,6 @@ fun TrustedDevicesScreen(nav: NavController) {
                         label = { Text(stringResource(R.string.display_name)) },
                         singleLine = true,
                     )
-                    if (mode == "managed") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = nameLocked, onCheckedChange = { nameLocked = it })
-                            Text(stringResource(R.string.lock_managed_name))
-                        }
-                    }
                     Text(
                         stringResource(R.string.names_are_encrypted_and_apply_only),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -401,7 +401,7 @@ fun TrustedDevicesScreen(nav: NavController) {
                             val ok = when (mode) {
                                 "account" -> vm.renameAccount(nameDraft)
                                 "self" -> vm.renameCurrentDevice(nameDraft)
-                                else -> target?.let { vm.setManagedName(it.deviceId, nameDraft, nameLocked) } ?: false
+                                else -> target?.let { vm.setManagedName(it.deviceId, nameDraft) } ?: false
                             }
                             if (!ok) snackbarMsg = FSStrings.get(R.string.couldnt_save_the_encrypted_name_check)
                         }
@@ -412,27 +412,45 @@ fun TrustedDevicesScreen(nav: NavController) {
         )
     }
 
-    askUnlock?.let { target ->
+    permissionTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { askUnlock = null },
-            title = { Text(stringResource(R.string.akr_question_title)) },
+            onDismissRequest = { permissionTarget = null },
+            title = { Text(stringResource(R.string.edit_permissions)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(FS.space.s2)) {
-                    com.flagshipserver.app.ui.components.FSSecondaryButton(
-                        label = stringResource(R.string.akr_option_no),
-                        onClick = { askUnlock = null; confirmRemove = target },
-                        block = true,
-                        modifier = Modifier.testTag("akr-option-no"),
-                    )
-                    com.flagshipserver.app.ui.components.FSSecondaryButton(
-                        label = stringResource(R.string.akr_option_yes),
-                        onClick = { askUnlock = null; nav.navigate("rotate-account-key/${target.deviceId}") },
-                        block = true,
-                        modifier = Modifier.testTag("akr-option-yes"),
-                    )
+                    Text(stringResource(R.string.untick_what_it_should_no_longer_do), style = MaterialTheme.typography.bodySmall)
+                    target.permissions.forEach { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = p in permissionKeep, onCheckedChange = { on -> permissionKeep = if (on) permissionKeep + p else permissionKeep - p })
+                            Text(com.flagshipserver.app.viewmodels.EnrolText.permission(p))
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { askUnlock = null }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                TextButton(
+                    enabled = permissionKeep.isNotEmpty() && permissionKeep.size < target.permissions.size,
+                    onClick = {
+                        val keep = target.permissions.filter { it in permissionKeep }
+                        permissionTarget = null
+                        scope.launch {
+                            val outcome = vm.setPermissions(target, keep)
+                            if (outcome is TrustedDevicesViewModel.RemoveOutcome.Failed) removeFailure = outcome.reason
+                        }
+                    },
+                ) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = { TextButton(onClick = { permissionTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    rotationAdvice?.let { advice ->
+        // O-1 (pq-suites §33.1). P27: start `umk-rotate` from here; until it lands the dialog is its entry point.
+        AlertDialog(
+            onDismissRequest = { rotationAdvice = null },
+            title = { Text(stringResource(R.string.akr_change_account_key)) },
+            text = { Text(stringResource(if (advice == "required") R.string.removed_device_held_key_in_software else R.string.removed_device_held_key)) },
+            confirmButton = { TextButton(onClick = { rotationAdvice = null }) { Text(stringResource(R.string.done)) } },
         )
     }
 
@@ -443,14 +461,11 @@ fun TrustedDevicesScreen(nav: NavController) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(FS.space.s3)) {
                     Text(stringResource(R.string.remove_device_from_account_message))
-                    // A browser's account key sits under a passphrase that can be guessed offline.
-                    if (canManageNames && target.platformClass == "web") {
-                        Text(stringResource(R.string.akr_browser_note), modifier = Modifier.testTag("akr-browser-note"))
-                        com.flagshipserver.app.ui.components.FSSecondaryButton(
-                            label = stringResource(R.string.akr_change_account_key),
-                            onClick = { confirmRemove = null; nav.navigate("rotate-account-key/${target.deviceId}") },
-                            modifier = Modifier.testTag("akr-browser-rotate"),
-                        )
+                    // What it may still hold (pq-suites §33.1 R2): only an account-key change ends those copies.
+                    val held = heldLines(target)
+                    if (held.isNotEmpty()) {
+                        Text(stringResource(R.string.it_may_still_have_copies_of))
+                        held.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             },
@@ -459,8 +474,10 @@ fun TrustedDevicesScreen(nav: NavController) {
                     onClick = {
                         confirmRemove = null
                         scope.launch {
-                            val outcome = vm.removeFromAccount(target)
-                            if (outcome is TrustedDevicesViewModel.RemoveOutcome.Failed) removeFailure = outcome.reason
+                            when (val outcome = vm.removeFromAccount(target)) {
+                                is TrustedDevicesViewModel.RemoveOutcome.Failed -> removeFailure = outcome.reason
+                                is TrustedDevicesViewModel.RemoveOutcome.Removed -> rotationAdvice = outcome.rotation
+                            }
                         }
                     },
                     modifier = Modifier.testTag("trusted-device-remove-confirm"),
@@ -477,7 +494,7 @@ fun TrustedDevicesScreen(nav: NavController) {
     removeFailure?.let { reason ->
         AlertDialog(
             onDismissRequest = { removeFailure = null },
-            title = { Text(stringResource(R.string.couldnt_remove_the_device)) },
+            title = { Text(stringResource(R.string.couldnt_change_the_device)) },
             text = { Text(reason, modifier = Modifier.testTag("trusted-device-remove-failure")) },
             confirmButton = { TextButton(onClick = { removeFailure = null }) { Text(stringResource(R.string.done)) } },
         )
@@ -648,7 +665,7 @@ private fun TrustedDeviceRow(device: TrustedDevicesViewModel.DirectoryDevice, on
             }
         }
         if (device.isManaged) {
-            add(if (device.isLocked) stringResource(R.string.administrator_managed_locked) else stringResource(R.string.administrator_managed))
+            add(stringResource(R.string.administrator_managed))
         } else if (device.lastSeenAt > device.createdAt) {
             add(fsString(R.string.last_seen, relative(device.lastSeenAt)))
         }
@@ -692,3 +709,18 @@ private fun platformDisplay(raw: String?): String = when (raw) {
 }
 
 private fun relative(ms: Long): String = FlagshipDateFormat.format(ms)
+
+/** The lines of what a removed credential may still hold (pq-suites §33.1 R2), deduplicated. */
+private fun heldLines(d: TrustedDevicesViewModel.DirectoryDevice): List<String> =
+    com.flagshipserver.app.core.pq.Revocation.report(d.kind, d.custody, d.permissions).items.mapNotNull { i ->
+        when (i.item) {
+            "umk", "srk" -> R.string.your_account_key
+            "visitor-root" -> R.string.signing_in_to_your_apps_as_you
+            "directory-key" -> R.string.your_devices_names
+            "household-key" -> R.string.your_households_shared_key
+            "thread-seed-root" -> R.string.your_voici_calls_and_messages
+            "vault-root" -> R.string.your_vault
+            "wallet-key" -> R.string.your_voucher_wallet
+            else -> null
+        }
+    }.distinct().map { FSStrings.get(it) }

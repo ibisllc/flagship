@@ -17959,7 +17959,7 @@
     "args": 1
   },
   "remove_device_from_account_message": {
-    "en": "It loses access to your account and your servers. The next time it goes online, Flagship erases your account's keys from it.",
+    "en": "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.",
     "ctx": "ui/screens/TrustedDevicesScreen.kt (dialog message)"
   },
   "couldnt_remove_the_device": {
@@ -19920,5 +19920,77 @@
   "subroot_needs_approval": {
     "en": "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.",
     "ctx": "P15: a flow needs a use:* permission this phone's credential was not granted"
+  },
+  "edit_permissions": {
+    "en": "Edit permissions",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "untick_what_it_should_no_longer_do": {
+    "en": "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "removed_device_held_key_in_software": {
+    "en": "The removed device held your account key in software. Change the account key so its copy stops working.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "removed_device_held_key": {
+    "en": "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "it_may_still_have_copies_of": {
+    "en": "It may still have copies of:",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_account_key": {
+    "en": "Your account key",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "signing_in_to_your_apps_as_you": {
+    "en": "Signing in to your apps as you",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_devices_names": {
+    "en": "Your devices' names",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_households_shared_key": {
+    "en": "Your household's shared key",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_voici_calls_and_messages": {
+    "en": "Your voi.ci calls and messages",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_vault": {
+    "en": "Your Vault",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "your_voucher_wallet": {
+    "en": "Your voucher wallet",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "couldnt_change_the_device": {
+    "en": "Couldn't change the device",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "change_what_a_device_can_do": {
+    "en": "Change what a device can do",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "only_an_admin_device_of_this_account_can_change_other_devices": {
+    "en": "Only an admin device of this account can change other devices.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "this_is_the_last_admin_device_add_another_first": {
+    "en": "This is the last admin device. Add another admin device first. Nothing was changed.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "the_device_list_changed_meanwhile": {
+    "en": "The device list changed meanwhile. Nothing was changed. Try again.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "remove_a_device_from_your_account": {
+    "en": "Remove a device from your account",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
   }
 }
