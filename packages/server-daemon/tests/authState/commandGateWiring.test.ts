@@ -1,0 +1,120 @@
+/**
+ * The command gate (P03) on the holder's real head (P05): the 24-hour rule comes from authState.ts `freshness`
+ * over verified checkpoints, a command naming a newer state makes the box fetch it once, and with no trusted head
+ * every command is `auth-state-unknown` (OT-7, AT-10).
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { signCommand, stateHash, type CommandUnsigned } from "@flagship/protocol";
+import { BoxAuthStateHolder } from "../../src/authState/holder.js";
+import { BoxCommandGate } from "../../src/commandGate.js";
+import { Chain, FakeSource, type Cred } from "./fixture.js";
+
+const T0 = Date.UTC(2026, 11, 1);
+const HOUR = 3_600_000;
+let dir: string;
+let now: number;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "auth-gate-"));
+  now = T0 + 24 * HOUR;
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function command(c: Chain, by: Cred, op: string, payload: Record<string, unknown>, head = c.head): ReturnType<typeof signCommand> {
+  const unsigned: CommandUnsigned = {
+    v: 1,
+    op,
+    accountId: c.accountId,
+    serverId: c.server.entry.serverId,
+    signer: by.id,
+    authVersion: head.body.version,
+    stateHash: stateHash(head.body),
+    payload,
+    nonce: randomBytes(16).toString("hex"),
+    issuedAt: now,
+    expiresAt: now + 60_000,
+  };
+  return signCommand(unsigned, by.secret.subarray(0, 32), by.secret.subarray(32));
+}
+
+async function setup(c: Chain, src: FakeSource) {
+  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now });
+  await holder.load();
+  await holder.sync();
+  const gate = new BoxCommandGate({
+    dataDir: dir,
+    serverId: c.server.entry.serverId,
+    state: () => holder.commandState(),
+    refresh: () => holder.sync(),
+    now: () => now,
+  });
+  return { holder, gate };
+}
+
+describe("command gate on the holder's head", () => {
+  it("a sensitive order from a non-admin needs a checkpoint newer than 24 h; routine orders do not", async () => {
+    const c = new Chain(T0);
+    c.change({
+      credentials: [c.entry(c.admin, ["admin", "checkpoint", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    });
+    const src = new FakeSource();
+    src.hopsServed = [...c.hops];
+    const { gate } = await setup(c, src);
+    let ran = 0;
+    const run = async () => {
+      ran++;
+      return { done: true };
+    };
+    expect(await gate.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
+    expect(ran).toBe(0);
+    expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: true });
+    src.checkpointsServed = [c.checkpoint(now - HOUR)];
+    expect(await gate.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
+    // The box picks the checkpoint up on its next sync.
+    const { holder } = await setup(c, src);
+    const gate2 = new BoxCommandGate({ dataDir: dir, serverId: c.server.entry.serverId, state: () => holder.commandState(), refresh: () => holder.sync(), now: () => now });
+    expect(await gate2.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: true });
+    expect(ran).toBe(2);
+  });
+
+  it("an admin-signed sensitive order is its own checkpoint", async () => {
+    const c = new Chain(T0);
+    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:lifecycle", "unlock:*"])] });
+    const src = new FakeSource();
+    src.hopsServed = [...c.hops];
+    const { gate } = await setup(c, src);
+    expect(await gate.submit(command(c, c.admin, "server.power", { action: "restart" }), async () => "ok")).toMatchObject({ ok: true });
+  });
+
+  it("a command signed under a newer state makes the box fetch it once (AT-10: a revoked signer is then refused)", async () => {
+    const c = new Chain(T0);
+    c.change({
+      credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:apps", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    });
+    const src = new FakeSource();
+    src.hopsServed = [...c.hops];
+    const { holder, gate } = await setup(c, src);
+    // The admin revokes the member; .com has the new state, the box has not fetched it yet.
+    c.change({ credentials: [c.entry(c.admin, ["admin", "checkpoint", "order:apps", "unlock:*"])] });
+    src.hopsServed = [...c.hops];
+    const byAdmin = command(c, c.admin, "app.uninstall", { ref: "notes" });
+    expect(await gate.submit(byAdmin, async () => "ok")).toMatchObject({ ok: true });
+    expect(holder.head()!.body.version).toBe(3);
+    const byMember = command(c, c.member, "app.uninstall", { ref: "notes" });
+    expect(await gate.submit(byMember, async () => "ok")).toMatchObject({ ok: false, code: "signer-unknown" });
+  });
+
+  it("with no trusted head every command is auth-state-unknown", async () => {
+    const c = new Chain(T0);
+    const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: new FakeSource(), now: () => now });
+    await holder.load();
+    const gate = new BoxCommandGate({ dataDir: dir, serverId: c.server.entry.serverId, state: () => holder.commandState(), refresh: () => holder.sync(), now: () => now });
+    expect(await gate.submit(command(c, c.admin, "app.uninstall", { ref: "notes" }), async () => "ok")).toMatchObject({ ok: false, code: "auth-state-unknown" });
+  });
+});
