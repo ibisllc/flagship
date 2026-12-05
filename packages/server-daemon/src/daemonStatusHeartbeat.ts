@@ -8,6 +8,7 @@ import {
   type DaemonStatusReport,
   type HybridMsgSigner,
   type MsgSigner,
+  type DiskKeyslotReport,
 } from "@flagship/protocol";
 import type { CertMaterial } from "./certManager.js";
 import type { RelayTrustSnapshot } from "./relayLockdown.js";
@@ -159,6 +160,11 @@ export async function postDaemonStatus(args: {
   /** UNSIGNED advisory: this box waits for (or is restoring) one backup, so
    *  Home can say so (docs/server-backup-and-clone.md). */
   awaitingBackup?: AwaitingBackup;
+  /**
+   * keyd's STK-signed report of the disk's keyslot generation (pq-suites.md §31.2 R2), its own signature: `.com`
+   * keeps the newest it verified as the evidence a deposited copy must not be older than.
+   */
+  diskKeyslot?: DiskKeyslotReport;
   now?: () => number;
   fetchImpl?: typeof fetch;
   /**
@@ -245,6 +251,7 @@ export async function postDaemonStatus(args: {
         ...(args.runsServices ? { runsServices: args.runsServices } : {}),
         ...(args.orderIssuedAt !== undefined ? { orderIssuedAt: args.orderIssuedAt } : {}),
         ...(args.awaitingBackup ? { awaitingBackup: args.awaitingBackup } : {}),
+        ...(args.diskKeyslot ? { diskKeyslot: args.diskKeyslot } : {}),
         // Separately-signed SIBLING envelope: the box's per-box relay-trust
         // verdict. `.com` relays it verbatim on /pods for client re-verify.
         ...(trustStatusBlock ? { trustStatus: trustStatusBlock } : {}),
@@ -363,6 +370,8 @@ export function startDaemonStatusHeartbeat(args: {
   readOrderIssuedAt?: () => number;
   /** Whether this box waits for its backup, re-read each beat. */
   readAwaitingBackup?: () => AwaitingBackup | null;
+  /** keyd's signed keyslot report (null on a box without keyd or a disk passphrase in it). */
+  readDiskKeyslot?: () => DiskKeyslotReport | null;
   now?: () => number;
   fetchImpl?: typeof fetch;
   /** Test seam — replace setTimeout/clearTimeout (the self-rescheduling cadence). */
@@ -442,6 +451,12 @@ export function startDaemonStatusHeartbeat(args: {
       } catch {
         awaitingBackup = null;
       }
+      let diskKeyslot: DiskKeyslotReport | null = null;
+      try {
+        diskKeyslot = args.readDiskKeyslot?.() ?? null;
+      } catch {
+        diskKeyslot = null;
+      }
       void Promise.resolve(postDaemonStatus({
         serverDomain: args.serverDomain,
         sign: args.sign,
@@ -454,6 +469,7 @@ export function startDaemonStatusHeartbeat(args: {
         ...(runsServices ? { runsServices } : {}),
         ...(orderIssuedAt !== undefined ? { orderIssuedAt } : {}),
         ...(awaitingBackup ? { awaitingBackup } : {}),
+        ...(diskKeyslot ? { diskKeyslot } : {}),
         ...(trustStatus ? { trustStatus } : {}),
         ...(args.onServerOrder ? { onServerOrder: args.onServerOrder } : {}),
         ...(args.onDoorbell ? { onDoorbell: args.onDoorbell } : {}),

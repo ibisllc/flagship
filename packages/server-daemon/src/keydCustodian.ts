@@ -11,6 +11,7 @@
 import {
   opaqueKey,
   opaqueSecret,
+  parseDiskBackupManifest,
   signBootAuthWith,
   signBootSuspension as protocolSignBootSuspension,
   signInstallService as protocolSignInstallService,
@@ -18,6 +19,9 @@ import {
   type BootAuthEnvelope,
   type BootSuspensionOrder,
   type Bytes,
+  type DiskBackupManifestWire,
+  type DiskBackupWire,
+  type DiskKeyslotReport,
   type EncryptedChunk,
   type InstallServiceRequest,
   type Keypair,
@@ -61,6 +65,8 @@ export interface BootShareGrant {
 }
 export interface BootShareStatus {
   provisioned: boolean;
+  /** The disk passphrase's keyslot generation (§31.2 R2), reported on the heartbeat. */
+  keyslotGen?: number;
   shareGen?: number;
   shareId?: string;
   pending?: { shareGen: number; shareId: string };
@@ -315,6 +321,23 @@ export class KeydCustodian implements BoxSigner, SwkOps, GossipOps {
   /** keyd verifies the chain itself, rotates the share when a holder went away, and signs the deposit for `.com`. */
   unlockWraps(args: { chain: unknown[]; proposal?: unknown }): UnlockWrapsResult {
     return this.#client.call("unlock.wraps", args) as unknown as UnlockWrapsResult;
+  }
+  /**
+   * keyd's manifest for a disk-key backup (pq-suites.md §31.2 R2): STK-signed, at keyd's keyslot generation, committing
+   * to keyd's P, or with `next` to the passphrase a keyslot change moves to.
+   */
+  signDiskBackupManifest(backup: DiskBackupWire, next?: Bytes): DiskBackupManifestWire {
+    const r = this.#client.call("disk.backup.sign", { backup, ...(next ? { next: hex(next) } : {}) }) as { manifest: DiskBackupManifestWire };
+    return parseDiskBackupManifest(r.manifest);
+  }
+  /** keyd's signed report of the keyslot generation for the heartbeat; null while keyd holds no disk passphrase. */
+  diskKeyslotReport(): DiskKeyslotReport | null {
+    if (!this.bootShareStatus().provisioned) return null;
+    return (this.#client.call("disk.keyslot.report", {}) as { report: DiskKeyslotReport }).report;
+  }
+  /** After the old keyslot is gone: keyd's P is the new passphrase at the next generation. */
+  advanceKeyslot(current: Bytes, next: Bytes): number {
+    return Number((this.#client.call("disk.keyslot.advance", { current: hex(current), next: hex(next) }) as { keyslotGen: number }).keyslotGen);
   }
   /** After the new share is on `/boot` and its wraps are at `.com`: keyd forgets the old share. */
   commitBootShare(shareGen: number): { shareGen: number; shareId: string; retired: number } {

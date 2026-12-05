@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyRecoveryDelta, bootShareId, checkDiskBackupManifest, checkDiskBackupPassphrase, sealDiskBackup, hybridSigKeygen, openUnlockWrap, proposalHash, verifyChain, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
+import { applyRecoveryDelta, bootShareId, checkDiskBackupManifest, verifyDiskKeyslotReport, checkDiskBackupPassphrase, sealDiskBackup, hybridSigKeygen, openUnlockWrap, proposalHash, verifyChain, verifyUnlockProjection, verifyUnlockWrapsDeposit, xorShare, type UnlockWrapsDeposit } from "@flagship/protocol";
 import { KeydService } from "../src/index.js";
 import { Chain, newCred, newServer, type Cred } from "../../server-daemon/tests/authState/fixture.js";
 import { KEM_SEED, PQ_SEED, SEED } from "./helpers.js";
@@ -261,6 +261,8 @@ describe("keyd boot share and unlock wraps", () => {
       expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: false });
       expect(x.call(s, "disk.keyslot.advance", { current: hex(P), next: hex(N) })).toEqual({ keyslotGen: 2, already: true });
       expect(x.call(s, "boot.share.status")).toMatchObject({ keyslotGen: 2 });
+      const rep = verifyDiskKeyslotReport((x.call(s, "disk.keyslot.report") as { report: unknown }).report, STK);
+      expect(rep).toMatchObject({ serverId: x.box.entry.serverId, keyslotGen: 2, issuedAt: now.t });
       // After the move, the same backup still signs at generation 2; the file survives a restart.
       const s2 = x.svc();
       expect(checkDiskBackupManifest((x.call(s2, "disk.backup.sign", { backup: nb }) as { manifest: unknown }).manifest, nb, STK).manifest.keyslotGen).toBe(2);
@@ -378,6 +380,8 @@ describe.skipIf(!existsSync(RUST_BIN))("keyd boot share: Rust backend", () => {
       const moved = readFileSync(join(dir, "boot-share.json"), "utf8");
       expect(bootShareJson(checkBootShareState(JSON.parse(moved)))).toBe(moved);
       expect(checkBootShareState(JSON.parse(moved))).toMatchObject({ keyslotGen: 2, wrapped: [] });
+      const rep = verifyDiskKeyslotReport(((await c.call("disk.keyslot.report", {})) as { report: unknown }).report, STK);
+      expect(rep).toMatchObject({ serverId: box.entry.serverId, keyslotGen: 2 });
       c.close?.();
     } finally {
       proc.kill("SIGTERM");

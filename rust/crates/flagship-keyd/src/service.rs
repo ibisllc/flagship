@@ -1830,6 +1830,36 @@ impl KeydService {
                 mf.insert("sig".into(), Value::from(to_hex(&sig)));
                 done(obj! { "manifest" => Value::Object(mf) })
             }
+            "disk.keyslot.report" => {
+                // TS `disk.keyslot.report`: the keyslot generation, signed for the heartbeat (§31.2 R2).
+                no_extra_args(a, &[])?;
+                let share = self.boot_share_or_err()?;
+                let _ = self.mldsa_pub_hex()?;
+                let key = self
+                    .hybrid
+                    .as_ref()
+                    .ok_or_else(|| KeydError::failed("internal error"))?;
+                let server_id = key.verifying_key().key_id();
+                let now = u64::try_from((self.clock)()).unwrap_or(0);
+                let statement = flagship_crypto::disk_backup_manifest::keyslot_statement(
+                    &server_id,
+                    share.keyslot_gen,
+                    now,
+                );
+                let sig = key
+                    .sign(
+                        flagship_crypto::disk_backup_manifest::PURPOSE_DISK_KEYSLOT,
+                        &statement,
+                    )
+                    .map_err(|_| KeydError::failed("could not sign"))?;
+                let report = obj! {
+                    "serverId" => to_hex(&server_id),
+                    "keyslotGen" => share.keyslot_gen,
+                    "issuedAt" => now,
+                    "sig" => to_hex(&sig),
+                };
+                done(obj! { "report" => Value::Object(report) })
+            }
             "disk.keyslot.advance" => {
                 // TS `disk.keyslot.advance`: after the old keyslot is gone, P is the new passphrase.
                 no_extra_args(a, &["current", "next"])?;

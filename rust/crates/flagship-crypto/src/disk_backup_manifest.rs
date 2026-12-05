@@ -182,3 +182,20 @@ pub fn check_passphrase(m: &DiskBackupManifest, passphrase: &[u8]) -> Result<(),
         Err(ManifestError::DecryptFailed)
     }
 }
+
+/// keyd's heartbeat report of the disk's keyslot generation (TS `PURPOSE_DISK_KEYSLOT`).
+pub const PURPOSE_DISK_KEYSLOT: &str = "flagship/disk-keyslot/v1";
+
+/// `flagship/disk-keyslot/v1|<serverId>|<keyslotGen>|<issuedAt>` (TS `diskKeyslotStatement`).
+#[must_use]
+pub fn keyslot_statement(
+    server_id: &[u8; KEY_ID_LEN],
+    keyslot_gen: u64,
+    issued_at: u64,
+) -> Vec<u8> {
+    format!(
+        "{PURPOSE_DISK_KEYSLOT}|{}|{keyslot_gen}|{issued_at}",
+        encode_lower_hex(server_id)
+    )
+    .into_bytes()
+}

@@ -2471,6 +2471,7 @@ async function main(): Promise<void> {
     readRuns: () => servicePlatformRefForServer.current?.list().map((a) => a.slug),
     readTrustStatus: () => relayLockdownRef.current?.trustStatus() ?? null,
     readAwaitingBackup: () => restoreWait?.heartbeatView() ?? null,
+    readDiskKeyslot: () => (custodian instanceof KeydCustodian ? custodian.diskKeyslotReport() : null),
   });
   statusHeartbeatRef.current = statusHeartbeat;
   // The owner's proxy failing: Activity, a report to .com (push + /pods), and the lane that
@@ -6189,7 +6190,20 @@ async function wireRuntimeSurfaces(deps: {
                   serverFqdn: env.serverFqdn!,
                   // Q01 P23: sealed to the account backup recipient of the box's verified head (authStateRef).
                   backupTarget: async () => diskBackupTarget(authStateRef.current?.holder.head() ?? null, env.serverFqdn!),
-                  deposit: (backup) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, backup, signAsBox: (m) => custodian.signAsBox(m) }),
+                  // §31.2 R2: keyd signs the manifest (keyslot generation, commitment) and moves P after the kill.
+                  signManifest: async (backup, next) => {
+                    if (!(custodian instanceof KeydCustodian)) throw new Error("a disk-key backup needs flagship-keyd (it holds P and signs the manifest)");
+                    return custodian.signDiskBackupManifest(backup, next);
+                  },
+                  advance: async (current, next) => {
+                    if (!(custodian instanceof KeydCustodian)) throw new Error("a keyslot change needs flagship-keyd");
+                    custodian.advanceKeyslot(current, next);
+                    // S = P xor K_boot changed with P: every holder gets a new wrap.
+                    const run = authStateRef.current;
+                    const head = run?.holder.head();
+                    if (run?.shares && head) void run.shares.onHead(head).catch((e: Error) => console.warn(`[unlock-authority] ${e.message}`));
+                  },
+                  deposit: (copy) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, copy, signAsBox: (m) => custodian.signAsBox(m) }),
                   log: (m) => console.log(m),
                 },
                 req,
