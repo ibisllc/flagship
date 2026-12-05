@@ -23,8 +23,17 @@ public final class SettingsViewModel {
         public let isRestricted: Bool
         public let isManaged: Bool
         public let isLocked: Bool
+        /// A 0.5 credential of the verified head (Q01 P15/P28): its kind, custody and permissions as the head says.
+        public var kind: String = ""
+        public var custody: String = ""
+        public var permissions: [String] = []
+        public var isCredential: Bool = false
         public var id: String { deviceId }
     }
+
+    /// After removing a device that held the account key (O-1, pq-suites §33.1): "required" or "recommended", for the
+    /// account-key offer; nil otherwise. The rotation itself is P27's (`umk-rotate`); the screen shows the advice.
+    public var rotationOffer: String?
 
     public private(set) var trustedDevices: LoadingState<[DirectoryDevice]> = .idle
     /// The list waits for Face ID (the system could not show the prompt): the screen offers it, and
@@ -83,6 +92,8 @@ public final class SettingsViewModel {
     /// Whether reading the credential's sub-roots needs no prompt now.
     private let credentialRootsOpen: @MainActor () -> Bool
     private var profileRevision: Int64 = 0
+    /// Keeps the credential's chain after a published `change` (the phone's store; a no-op in tests).
+    private let persistChain: @MainActor (CredentialChainRecord) -> Void
 
     public init(
         client: any ScreensClient,
@@ -92,8 +103,10 @@ public final class SettingsViewModel {
         cacheNames: @MainActor @escaping (String, String?) -> Void = { _, _ in },
         credentialDirectory: (@MainActor (String) -> CredentialDirectory?)? = nil,
         credentialRootsOpen: @MainActor @escaping () -> Bool = { PhoneCredentialStore.shared.subRootsOpen },
+        persistChain: @MainActor @escaping (CredentialChainRecord) -> Void = { try? PhoneCredentialStore.shared.saveChain($0) },
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
+        self.persistChain = persistChain
         self.credentialDirectory = credentialDirectory ?? { reason in PhoneCredentialStore.shared.directory(reason: reason) }
         self.credentialRootsOpen = credentialRootsOpen
         self.screens = client
@@ -265,7 +278,8 @@ public final class SettingsViewModel {
                 DirectoryDevice(deviceId: d.credId, displayName: d.displayName ?? EnrolText.kind(d.kind), platformClass: d.kind,
                                 supportCode: "", createdAt: 0, lastSeenAt: 0, isCurrent: d.isCurrent,
                                 isAdministrator: d.permissions.contains("admin"), isRestricted: !d.permissions.contains("use:directory"),
-                                isManaged: false, isLocked: false)
+                                isManaged: d.managed, isLocked: false, kind: d.kind, custody: d.custody, permissions: d.permissions,
+                                isCredential: true)
             }
             trustedDevices = .loaded(devices.sorted { $0.isCurrent && !$1.isCurrent })
             cacheNames(profile.displayName ?? username, devices.first(where: { $0.isCurrent })?.displayName)
@@ -348,24 +362,49 @@ public final class SettingsViewModel {
         }
     }
 
+    /// "Remove from account" (pq-suites §33.1, Q01 P28): an admin-signed `change` without the credential. `.com` then
+    /// drops its push tokens and name, the servers rotate their start-up keys from the new state, and a device that
+    /// held the account key leaves `rotationOffer` set (O-1). Returns nil once removed, else the sentence to show; a
+    /// declined unlock shows nothing ("").
     @discardableResult
-    /// "Remove from account" (docs/revocation-ui.md): revoke another device's identity, grants and push tokens on
-    /// `.com`. Returns nil once removed, else the sentence to show; a declined unlock shows nothing ("").
     public func removeFromAccount(_ device: DirectoryDevice) async -> String? {
-        guard let username = currentUsername(), !device.isCurrent else { return UserErrorText.refused }
-        let path = "/api/accounts/\(username.lowercased())/devices/\(device.deviceId)"
+        rotationOffer = nil
+        guard !device.isCurrent else { return UserErrorText.refused }
+        return await editCredential(.revoke(credId: device.deviceId), reason: String(localized: "Remove a device from your account")) { report in
+            if let r = report?.rotation, r == "required" || r == "recommended" { self.rotationOffer = r }
+        }
+    }
+
+    /// "Edit permissions": narrows (or, from an admin phone, changes within the kind's limits) what a credential may
+    /// do, as one `change`. Nil once saved, else the sentence.
+    @discardableResult
+    public func setPermissions(_ device: DirectoryDevice, keep: [String]) async -> String? {
+        await editCredential(.permissions(credId: device.deviceId, keep: keep), reason: String(localized: "Change what a device can do"))
+    }
+
+    private func editCredential(_ request: CredentialDirectory.EditRequest, reason: String, then: (Revocation.Report?) -> Void = { _ in }) async -> String? {
+        guard let dir = credentialDirectory(reason) else { return UserErrorText.refused }
         do {
-            let context = try await directoryContext(method: "DELETE", path: path, reason: String(localized: "Remove a device from your account"))
-            try await server.revokeAccountDevice(
-                accountId: username,
-                deviceId: device.deviceId,
-                authorization: context.authorization
-            )
+            let persist = persistChain
+            let out = try await dir.edit(request, persist: { record in await MainActor.run { persist(record) } })
+            then(out.report)
             await loadTrustedDevices()
             return nil
         } catch {
-            if BiometricGate.GateError.from(error).isSilent { return "" }
-            return UserErrorText.of(error, fallback: String(localized: "Check your connection and try again."))
+            if BiometricGate.GateError.from(error).isSilent || Keystore.isPromptUnavailable(error) { return "" }
+            return Self.editFailure(error)
+        }
+    }
+
+    /// The sentence for a refused credential edit.
+    static func editFailure(_ error: Error) -> String {
+        let code = (error as? Revocation.Failure)?.code ?? (error as? CredentialSessionError)?.code ?? (error as? AuthStateClient.Refused)?.code
+        switch code {
+        case "no-admin-left": return String(localized: "This is the last admin device. Add another admin device first. Nothing was changed.")
+        case "needs-admin-device", "permission-denied": return String(localized: "Only an admin device of this account can change other devices.")
+        case "signer-unknown", "auth-state-conflict": return String(localized: "The device list changed meanwhile. Nothing was changed. Try again.")
+        case "auth-state-stale": return String(localized: "Waiting for the latest account state. Check your connection and try again.")
+        default: return UserErrorText.of(error, fallback: String(localized: "Check your connection and try again."))
         }
     }
 
@@ -454,57 +493,16 @@ public final class SettingsViewModel {
         } catch { return false }
     }
 
+    /// The managed name: the entry's own label in the state, written by an admin in a `change` (§28.1.1); it wins over
+    /// the device's own name. `locked` is gone with the legacy managed profiles.
     @discardableResult
-    public func setManagedName(for deviceId: String, displayName: String, locked: Bool) async -> Bool {
-        guard let username = currentUsername(), let snapshot = directorySnapshot else { return false }
-        let expected = snapshot.managedProfiles.first(where: { $0.deviceId == deviceId })?.revision ?? 0
-        let revision = expected + 1
-        let path = "/api/accounts/\(username.lowercased())/devices/\(deviceId)/managed-profile"
-        do {
-            let context = try await directoryContext(method: "PUT", path: path, reason: String(localized: "Manage this device name"))
-            let admin = try await Keystore.adminSigningKey(reason: String(localized: "Manage this device name"))
-            let signerPub = HexUtil.encode(admin.publicKey.rawRepresentation)
-            let ciphertext = try AccountMetadata.encrypt(
-                displayName: displayName,
-                keyBytes: AccountMetadata.deriveDeviceDirectoryKey(umk: context.umk),
-                coordinates: .init(accountId: username, deviceId: deviceId, recordType: .deviceManagedProfile, revision: revision, keyVersion: 1)
-            )
-            let issuedAt = now()
-            let signature = try admin.signature(for: AccountMetadata.canonicalDeviceManagedProfile(
-                accountId: username, deviceId: deviceId, revision: revision, keyVersion: 1,
-                ciphertext: ciphertext, locked: locked, issuedAt: issuedAt, signerPubHex: signerPub
-            ))
-            try await server.putDeviceManagedProfile(
-                accountId: username, deviceId: deviceId,
-                authorization: context.authorization,
-                body: .init(profile: .init(
-                    accountId: username, deviceId: deviceId, revision: revision, keyVersion: 1,
-                    nonceHex: ciphertext.nonceHex, ciphertextHex: ciphertext.ciphertextHex,
-                    locked: locked, issuedAt: issuedAt, signerPubHex: signerPub,
-                    signatureHex: HexUtil.encode(Data(signature))
-                ), expectedRevision: expected)
-            )
-            await loadTrustedDevices()
-            return true
-        } catch { return false }
+    public func setManagedName(for deviceId: String, displayName: String) async -> Bool {
+        await editCredential(.label(credId: deviceId, name: displayName), reason: String(localized: "Manage this device name")) == nil
     }
 
     @discardableResult
     public func removeManagedName(for deviceId: String) async -> Bool {
-        guard let username = currentUsername(),
-              let expected = directorySnapshot?.managedProfiles.first(where: { $0.deviceId == deviceId })?.revision
-        else { return false }
-        let path = "/api/accounts/\(username.lowercased())/devices/\(deviceId)/managed-profile"
-        do {
-            _ = try await Keystore.adminSigningKey(reason: String(localized: "Remove the managed device name"))
-            let context = try await directoryContext(method: "DELETE", path: path, reason: String(localized: "Remove the managed device name"))
-            try await server.deleteDeviceManagedProfile(
-                accountId: username, deviceId: deviceId,
-                authorization: context.authorization, expectedRevision: expected
-            )
-            await loadTrustedDevices()
-            return true
-        } catch { return false }
+        await editCredential(.label(credId: deviceId, name: nil), reason: String(localized: "Remove the managed device name")) == nil
     }
 
     private func directoryContext(method: String, path: String, reason: String) async throws -> (umk: Data, authorization: AccountDirectoryAuthorization) {

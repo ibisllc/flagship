@@ -478,9 +478,8 @@ final class GymSweepSettingsTests: GymSweepCase {
             : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'trusted-device-menu-' AND identifier != %@", id)).firstMatch
     }
 
-    /// An admin device renames the account, this device and another's
-    /// managed name, and removes another device from the account.
-    func test_trustedDevicesAdminRenamesAndDisconnects() throws {
+    /// An admin device renames the account and this device.
+    func test_trustedDevicesAdminRenames() throws {
         let app = launch(tab: "settings", ["-smoke-trusted-devices"])
         settings(app)
         let android = app.staticTexts["Android · Device BBBB-2222"]
@@ -514,58 +513,10 @@ final class GymSweepSettingsTests: GymSweepCase {
         app.navigationBars["Rename this device"].buttons["Save"].tap()
         expectProbe(app, "put device profile")
 
-        // Another device's managed name, locked.
-        let theirs = menu(app, other: true)
-        XCTAssertTrue(find(app, theirs))
-        theirs.tap()
-        button(app, "Set managed name").tap()
-        XCTAssertTrue(app.navigationBars["Set managed name"].waitForExistence(timeout: 5))
-        let lock = app.switches["Lock managed name"]
-        XCTAssertTrue(lock.exists)
-        flip(lock)
-        app.navigationBars["Set managed name"].buttons["Save"].tap()
-        expectProbe(app, "put managed profile \(otherDevice)")
-
-        // Remove from account: Cancel keeps it, Remove drops it. Only rename items and Remove are offered.
-        theirs.tap()
-        XCTAssertFalse(button(app, "Replace device").exists, "Replace device is gone from the device menu.")
-        XCTAssertFalse(button(app, "Wipe & restart…").exists, "Reset account keys lives in Account security.")
-        button(app, "Remove from account").tap()
-        XCTAssertTrue(text(app, containing: "Remove Android · Device BBBB-2222 from your account?").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, containing: "erases your account's keys from it").exists)
-        cancelDialog(app)
-        expectNoProbe(app, "revoked account device")
-        theirs.tap()
-        button(app, "Remove from account").tap()
-        // The question that decides whether the account key changes too (docs/account-key-rotation.md).
-        let remove = dialogButton(app, "No: it's lost and locked, or I erased it")
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
-        expectProbe(app, "revoked account device \(otherDevice)")
-        waitGone(android)
-        shot(app, "trusted-devices-disconnected")
-    }
-
-    /// Remove from account → "Yes, or I'm not sure" opens Change your account key (docs/account-key-rotation.md);
-    /// closing it removes nothing.
-    func test_trustedDevicesRemoveCouldBeUnlockedOpensChangeAccountKey() throws {
-        let app = launch(tab: "settings", ["-smoke-trusted-devices"])
-        settings(app)
-        let theirs = menu(app, other: true)
-        XCTAssertTrue(find(app, theirs))
-        theirs.tap()
-        button(app, "Remove from account").tap()
-        XCTAssertTrue(text(app, containing: "Could someone else unlock this device?").waitForExistence(timeout: 5))
-        let yes = dialogButton(app, "Yes, or I'm not sure")
-        XCTAssertTrue(yes.waitForExistence(timeout: 5))
-        yes.tap()
-        XCTAssertTrue(app.navigationBars["Change your account key"].waitForExistence(timeout: 10))
-        shot(app, "change-account-key")
-        let close = app.buttons["change-key-cancel"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        close.tap()
-        expectNoProbe(app, "revoked account device")
-        expectNoProbe(app, "account key POST")
+        // Managed names, permissions and Remove from account are credential `change` hops since Q01 P28; the legacy
+        // mock directory has no credential state, so they are covered by the unit tests (SettingsViewModel, shared
+        // RevocationVectorTests) until the v3 mock-gym seam exists.
+        shot(app, "trusted-devices-renamed")
     }
 
     /// A non-admin device: no managed names and the account name doesn't

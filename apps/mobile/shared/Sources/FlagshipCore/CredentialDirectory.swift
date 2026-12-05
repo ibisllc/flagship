@@ -13,6 +13,8 @@ public struct CredentialDirectory {
         /// Nil when no name is kept or this credential holds no directory key.
         public let displayName: String?
         public let isCurrent: Bool
+        /// An admin wrote the entry's own label in a `change` (§28.1.1): it wins over the device's own name.
+        public var managed: Bool = false
     }
 
     public let session: CredentialSession
@@ -101,8 +103,57 @@ public struct CredentialDirectory {
             guard let id = e["id"]?.string else { return nil }
             return Device(credId: id, kind: e["kind"]?.string ?? "", permissions: e["permissions"]?.array?.compactMap(\.string) ?? [],
                           custody: e["custody"]?.string ?? "", displayName: open(id, e["label"]?.string) ?? open(id, kept[id]),
-                          isCurrent: id == session.credId)
+                          isCurrent: id == session.credId, managed: e["label"]?.string != nil)
         }
+    }
+
+    /// What a revoke / permissions / label edit wants: `.label` takes a plain name (sealed here) or nil to clear.
+    public enum EditRequest: Equatable, Sendable {
+        case revoke(credId: String)
+        case permissions(credId: String, keep: [String])
+        case label(credId: String, name: String?)
+    }
+
+    /// Removes, narrows or names a credential (§33.1, Q01 P28): an admin-signed `change` on a fresh head, published by
+    /// compare-and-set (a lost race re-fetches the head and signs the same intent again, three tries). Returns the
+    /// revoked credential's report (what it may still hold, the rotation advice) and the new version; `persist` keeps
+    /// the chain.
+    @discardableResult
+    public func edit(_ request: EditRequest, persist: (CredentialChainRecord) async -> Void = { _ in }) async throws -> (report: Revocation.Report?, version: Int64) {
+        guard session.isAdmin else { throw CredentialSessionError("needs-admin-device") }
+        var label: String?
+        if case .label(let id, let name?) = request {
+            label = try SubRoots.sealCredentialLabel(try await subRoot(SubRoots.directoryKey), accountId: session.accountId, credId: id, name: name)
+        }
+        var report: Revocation.Report?
+        for attempt in 1...3 {
+            _ = try await session.refresh(client: client, signer: signer, now: now)
+            guard session.isFresh(now: now()) else { throw CredentialSessionError("auth-state-stale") }
+            await persist(session.chain)
+            let creds = session.state.body["credentials"]?.array ?? []
+            let edit: Revocation.Edit
+            switch request {
+            case .revoke(let id): edit = .revoke(credId: id)
+            case .permissions(let id, let keep): edit = .permissions(credId: id, permissions: keep)
+            case .label(let id, _): edit = .label(credId: id, label: label)
+            }
+            if case .revoke(let id) = request, let e = creds.first(where: { $0["id"]?.string == id }) {
+                report = Revocation.report(kind: e["kind"]?.string ?? "", custody: e["custody"]?.string ?? "", permissions: e["permissions"]?.array?.compactMap(\.string) ?? [])
+            }
+            let next = try Revocation.credentialEdit(creds, edit)
+            let change = try AuthStateHops.credentialChange(prev: session.state, signer: try await signer(), signerCredId: session.credId, credentials: next, now: now())
+            _ = try AuthState.verifyHop(session.state, change, records: session.state.records, now: now())
+            do {
+                let posted = try await client.postHops(accountId: session.accountId, hops: [change])
+                let keys = HeadReceiptStore.keys(from: (try? await client.receiptKeyCerts()) ?? [], now: now())
+                try session.adopt(published: [change], head: posted.head, receipt: posted.receipt, now: now(), keys: keys)
+                await persist(session.chain)
+                return (report, session.version)
+            } catch let e as AuthStateClient.Refused where e.code == "auth-state-conflict" && attempt < 3 {
+                continue
+            }
+        }
+        throw CredentialSessionError("auth-state-conflict")
     }
 
     /// Registers (or drops) this device's push token for its own credential (`com.push-token`).
