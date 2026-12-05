@@ -1,108 +1,39 @@
 # flagship-unseal
 
-A tiny static Go binary that opens a phone-sealed boot secret using the box's
-Ed25519 boot key (`/boot/flagship-boot-key.pem`, the only key on the unencrypted
-`/boot`; the STK stays inside the encrypted root, see
-`packages/protocol/src/bootKey.ts`). It exists for **one** job: the
-**pre-unlock LUKS unseal** in the initramfs.
+A small static Go binary for **one** job: the **pre-unlock LUKS unseal** in the initramfs, where `/opt/flagship`
+(node + `@flagship/protocol`) sits on the still-encrypted root. It is the box side of unlock v3
+(`docs/architecture-v2/pq-suites.md` §30.3-§30.9; TS reference `packages/protocol/src/bootUnlockV3.ts`), with the
+Rust boot client (`rust/crates/flagship-boot`) as its twin.
 
-The key is read from the PEM file (`--identity-pem`) or as hex on stdin
-(`--identity-stdin`). `--identity-priv-hex` still works for tests but puts the
-seed in `/proc/<pid>/cmdline`; nothing on a box uses it. `--lease-json` checks an
-auto-unlock lease before opening it: this server, this box's key, the owner's
-signature (`--owner-pub-hex`), and expiry by the box's clock (the boot worker
-also enforces expiry, `maxUses` and revocation; the box cannot count uses). With
-`--raw` the premount pipes the key straight into `cryptsetup luksOpen --key-file -`.
-
-## Why this exists
-
-On the builder / live boot path the disk is LUKS-encrypted. The initramfs premount
-(`packages/boot-chain/src/unlockPremount.ts`) runs
-in the **initramfs, before the root is unlocked**, where `/opt/flagship` (node +
-`@flagship/protocol`) sits on the still-encrypted root and is unavailable, and
-plain `openssl` can't do the Ed25519→X25519 private-key birational map or an
-AES-GCM open of the seal format. So the box needs a self-contained static binary
-on the unencrypted `/boot` that unseals the phone's reply with the box's STK
-key.
-
-The **entitlement** path does *not* need this — it runs post-unlock in the
-daemon, which has the full protocol available. This helper is **only** for the
-pre-unlock unseal.
-
-It is **wire-compatible, byte-for-byte**, with:
-
-- `packages/protocol/src/encryption.ts` — `sealForRecipient` /
-  `sealForEd25519Recipient` / `openSealedFromEd25519Recipient`
-- `packages/protocol/src/phoneEndpoint.ts` — `buildSealedSecretResponse` /
-  `openSealedSecretResponse`
-
-A wire mismatch here would brick a server's unlock, so the TS→Go cross-check
-(below) is the load-bearing gate, not a Go-only round-trip.
+Every check is exact agreement with the STK-signed `/boot` projection (`flagship-unlock-authority`), verified under
+`flagship-stk-hybrid.pub` and not below its floor (the floor file, or `--tpm-floor` from the TPM counter), and every
+expiry is read at bootNow = max(clock, `flagship-time-floor`, `--ca-time-ms`).
 
 ## CLI
 
-The box's STK private key is the 32-byte Ed25519 **seed** (the `privateKey` half
-of the protocol's `Keypair`).
-
-### Raw sealed blob (`sealForEd25519Recipient`, `AutoUnlockLeaseV2.sealedKey`)
-
 ```
-flagship-unseal --identity-priv-hex <64 hex> --sealed-hex <hex>
-```
-
-→ prints the unsealed secret as hex on stdout (newline-terminated). Add `--raw`
-to write the raw secret bytes instead of hex.
-
-### SealedSecretResponse (the phone's nonce/purpose-bound reply)
-
-Provide the sealed blob plus the `(nonce, purpose)` of the `SecretRequest` the
-box actually sent; the bound context header is verified before the secret is
-returned (rejects a response replayed against a different request / purpose):
-
-```
-flagship-unseal --identity-priv-hex <64 hex> --sealed-hex <hex> \
-                --response --nonce-hex <hex> --purpose unlock-key
+flagship-unseal projection --boot-dir /boot [--tpm-floor N]
+flagship-unseal request    --boot-dir /boot --run-dir /run/flagship-boot --nonce-hex <64> --server-domain <fqdn>
+flagship-unseal expire     --run-dir /run/flagship-boot --nonce-hex <64>
+flagship-unseal reply      --boot-dir /boot --run-dir /run/flagship-boot --nonce-hex <64> --response-json <file|->
+flagship-unseal lease      --boot-dir /boot --lease-json <file|-> [--lease-kem-key <file|->]
 ```
 
-Or feed a `SealedSecretResponse` as JSON (the wire shape from
-`phoneEndpoint.ts`, with the `sealed` bytes rendered as `sealedHex`) on stdin or
-from a file:
+- `projection` prints `{version, stateHash, shareGen, unlockMode}` (the TPM custody picks K_boot by `shareGen`).
+- `request` signs the §30.4 request with the boot key (`flagship-boot-key.pem` + `flagship-boot-mldsa.key`), bound to
+  the projection, and writes the one-time reply key to `<run-dir>/<nonce>.key` (0600) beside `<nonce>.req`.
+- `expire` erases that key once the request's 6 h are up (prints `expired` or `live`); the premount then makes a
+  fresh request.
+- `reply` runs §30.5 steps 1-8 against the public reply key, then claims the request
+  (`rename(<nonce>.key, <nonce>.claimed.<pid>)`, §30.8: a second helper gets `request-claimed`, a used nonce
+  `replayed`), reads and erases the key, marks `<nonce>.used` and opens: P = S xor K_boot, or P for `restore`. A
+  reply that fails the checks does not spend the request.
+- `lease` runs §30.9 in order; the use is written to `flagship-lease-uses/<leaseId>` and fsynced before the seal is
+  opened.
 
-```
-flagship-unseal --identity-priv-hex <64 hex> --response-json -        # stdin
-flagship-unseal --identity-priv-hex <64 hex> --response-json reply.json
-```
-
-The JSON's embedded `requestNonceHex` + `purpose` are used as the expected
-`(nonce, purpose)` — these are echoes the daemon should have cross-checked
-against the request it sent before invoking this tool.
-
-### Exit codes
-
-`0` on success (secret on stdout). Non-zero with a message on stderr on **any**
-failure: bad/short key, malformed hex, GCM tag mismatch (wrong key or tampered
-ciphertext), or a `(nonce, purpose)` mismatch in the bound context.
-
-## Format matched (exact)
-
-- **Seal blob layout**: `[eph_x25519_pub:32][nonce:12][AES-256-GCM ct+tag:var]`.
-- **Recipient X25519 private scalar** (the birational map = libsodium
-  `crypto_sign_ed25519_sk_to_curve25519` = noble `toMontgomerySecret`):
-  `scalar = clamp( SHA-512(seed)[0:32] )`, where `clamp` is RFC 7748 X25519
-  clamping (`b[0] &= 248; b[31] &= 127; b[31] |= 64`). This is derived from the
-  Ed25519 **seed**, *not* a coordinate map of the public key.
-- **Shared secret**: `X25519(scalar, eph_pub)` (standard RFC 7748;
-  `golang.org/x/crypto/curve25519`, which clamps the scalar again — idempotent —
-  masks bit 255 of the peer u-coordinate, and rejects all-zero/low-order
-  output, matching noble).
-- **Key derivation**: `HKDF-SHA256(ikm=shared, salt=eph_pub,
-  info="flagship.seal.v1", len=32)`.
-- **AEAD**: AES-256-GCM, 12-byte nonce, 16-byte tag, no AAD.
-- **SealedSecretResponse inner payload** (before sealing):
-  `[ctxLen:4 big-endian][ctx][secret]`, where
-  `ctx = "flagship/secret-response/v1" | hex(nonce) | purpose` (canonical-bytes
-  `|` separator, UTF-8). On open the helper re-derives `ctx` from the
-  caller-supplied `(nonce, purpose)` and rejects any mismatch.
+K_boot comes from `flagship-boot-share.key` (software custody) or `--k-boot-file` (`-` for stdin, the TPM's). With
+`--raw` P is written as bytes for `cryptsetup luksOpen --key-file -`. On a refusal the code (as in the vectors)
+goes to stderr and the exit status is non-zero.
 
 ## Build (reproducible, static linux/amd64)
 
@@ -122,8 +53,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 
 `-trimpath` + `-buildvcs=false` + `-s -w` make two clean builds on the same Go
 toolchain byte-identical. The prebuilt binary is **not** committed
-(`dist/` is gitignored). The helper has only one external dependency,
-`golang.org/x/crypto`, pinned in `go.mod` / `go.sum`.
+(`dist/` is gitignored). Its dependencies (`golang.org/x/crypto`, `filippo.io/edwards25519`,
+`github.com/cloudflare/circl`) are pinned in `go.mod` / `go.sum`.
 
 ### Wave 4 decision: build-at-install (no committed binary)
 
@@ -144,23 +75,15 @@ so the helper lands at **`/boot/flagship-unseal`** (mode 755, on the unencrypted
 `/boot`) before the root is sealed — exactly where the initramfs hook expects it. The default (unencrypted) Builder path does not
 build or ship the helper at all.
 
-## The gate (wire-compat is the requirement)
+## The gate
 
-The authoritative check is a **TS→Go cross-check**, not a Go-only round-trip:
-`tools/unseal-crosscheck` seals known secrets with the **real**
-`@flagship/protocol` and asserts this binary recovers them byte-for-byte — for
-both a raw `sealForEd25519Recipient` blob and a `SealedSecretResponse`, plus
-tamper cases (flipped ciphertext, wrong identity key, wrong nonce/purpose) and a
-**pinned vector** frozen from a known protocol so a future wire change is caught.
-That pinned vector is also embedded in the Go unit test
-(`internal/unseal/unseal_test.go`) so `go test ./...` alone catches drift even
-without Node.
-
-Run it:
+`internal/bootv3` runs every case of `packages/protocol/test-vectors/boot-unlock-v3` and signs request-ok byte for
+byte; `tools/unseal-crosscheck` builds this binary and drives its CLI with replies, leases and projections made by
+the real `@flagship/protocol` from fresh keys, and verifies the request the binary signs in TS:
 
 ```
-# from repo root
-npx vitest run tools/unseal-crosscheck
+cd installer/unseal-helper && go test ./...
+npx vitest run tools/unseal-crosscheck   # from the repo root
 ```
 
 ## OHTTP mode (boxes with an outbound proxy)

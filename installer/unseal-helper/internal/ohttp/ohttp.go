@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	kemX25519 = 0x0020
-	kdfSHA256 = 0x0001
+	kemX25519  = 0x0020
+	kdfSHA256  = 0x0001
 	aeadAES128 = 0x0001
 	nk         = 16
 	nn         = 12
