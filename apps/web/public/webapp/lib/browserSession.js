@@ -4,21 +4,21 @@
 // holds the account key (UMK), a recovery PRF output or a disk key.
 //
 // At rest (IndexedDB, app origin): the credential's seeds under a non-extractable AES-GCM key (lib/credential.js),
-// and the authorization chain from genesis plus the newest checkpoint, both public. A PIN lock adds one more layer:
+// and the authorization chain from genesis, public (R2: no checkpoint; the newest head receipt comes with P14 part 2). A PIN lock adds one more layer:
 // the seed ciphertext is encrypted again under a random lock key that only the PIN (with the device pepper,
 // lib/pinLock.js) opens, so a locked browser cannot sign until the PIN is typed. Custody label: "software" (§27.3).
 //
 // Accepted (D1): script running on the app origin can use what this credential was granted.
 
 import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, wipeSecrets } from "./credential.js";
-import { credentialIn, verifyCheckpoint, verifyHop } from "./authState.js";
+import { credentialIn, verifyHop } from "./authState.js";
 import { commandNonce, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
 import { controlApex } from "./apex.js";
 import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
 import { tr } from "./i18n.js";
 
-const CHAIN_V = 1;
+const CHAIN_V = 2;
 const READ_TOKEN_MARGIN_MS = 60_000;
 
 export const credentialRecordKey = (accountId) => `credential:${accountId}`;
@@ -64,7 +64,7 @@ function ownEntry(state, credId, record, now) {
 
 /**
  * Keeps what the recovery surface or an admin phone returned (lib/recoverySurface.js enrolThroughSurface, or the v3
- * join): the stored credential, and the public chain with its checkpoint. The sealed sub-roots and wallet wrap stay
+ * join): the stored credential, and the public chain. The sealed sub-roots and wallet wrap stay
  * sealed to this credential's kemBackup (P15 opens them where needed).
  */
 export async function saveEnrolment(enrolled, kv) {
@@ -75,7 +75,6 @@ export async function saveEnrolment(enrolled, kv) {
     v: CHAIN_V,
     genesisHash: m.genesisHash,
     hops: m.hops,
-    checkpoint: m.checkpoint,
     sealed: { ...(m.subRoots ? { subRoots: m.subRoots } : {}), ...(m.wallet ? { wallet: m.wallet } : {}) },
   });
 }
@@ -108,7 +107,7 @@ export async function openCredentialSession({ accountId, username, stored = null
   if (state.body.accountId !== accountId) throw coded("enrol-mismatch");
   const entry = ownEntry(state, cred.credId, cred.record, now());
   if (!entry) throw coded("credential-revoked");
-  return { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions], checkpoint: chain.checkpoint ?? null };
+  return { username, accountId, credId: cred.credId, credential: cred, authState: state, permissions: [...entry.permissions] };
 }
 
 /** Does the session's credential hold `permission` (exact, or `name:*` for a server-scoped one)? */
@@ -198,12 +197,11 @@ export async function refreshAuthState(session, { fetchImpl = fetch, apex = cont
   if (state.body.version === session.authState.body.version && body.head?.stateHash && body.head.stateHash !== state.stateHash) throw coded("auth-state-fork");
   const entry = ownEntry(state, session.credId, session.credential.record, now());
   if (!entry) throw coded("credential-revoked");
-  const newest = (Array.isArray(body.checkpoints) ? body.checkpoints : []).filter((c) => verifyCheckpoint(state, c, now()) === "ok").pop() ?? session.checkpoint;
   if (hops.length) {
     const chain = await k.get(chainRecordKey(session.accountId));
-    await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops], checkpoint: newest });
+    await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops] });
   }
-  return { authState: state, permissions: [...entry.permissions], checkpoint: newest };
+  return { authState: state, permissions: [...entry.permissions] };
 }
 
 // ── the PIN lock wraps the credential (never a UMK) ──────────────────────────

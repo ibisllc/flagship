@@ -24,13 +24,12 @@ import { forgetRecoveryRecordState } from "./recoveryRecordCache.js";
 const EMPTY = {
   username: null,
   // The credential session (lib/browserSession.js): accountId, own credId, the unlocked stored credential, the
-  // verified head `{ body, stateHash, records }`, this credential's permissions, the newest checkpoint seen.
+  // verified head `{ body, stateHash, records }`, this credential's permissions.
   accountId: null,
   credId: null,
   credential: null,
   authState: null,
   permissions: [],
-  checkpoint: null,
   // Demo profiles only (operator-held; P42 moves them to credentials).
   umk: null,
   irk: null,
@@ -69,7 +68,6 @@ export function setCredentialSession(s) {
     credential: s.credential,
     authState: s.authState,
     permissions: [...s.permissions],
-    checkpoint: s.checkpoint ?? null,
   });
 }
 

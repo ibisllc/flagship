@@ -9,12 +9,11 @@
 import { argon2id } from "./vendor/noble-hashes/argon2.js";
 import { ed25519, gcm, hkdf, ml_kem768_x25519, sha256 } from "./vendor/noble-post-quantum/pq-seal.js";
 import { credentialId, generateBrowserCredential, openBrowserCredential, recordHash, signCredential, wipeSecrets } from "./lib/credential.js";
-import { checkpointBytes, stateHash, verifyHop } from "./lib/authState.js";
+import { stateHash, verifyHop } from "./lib/authState.js";
 import { canonicalJson, hex, hexToBytes, pqKeyId } from "./lib/voiciCore.js";
 import { mldsaPublicKey } from "./lib/mldsaWasm.js";
 
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
-export const TAG_AUTH_CHECKPOINT = "flagship/auth-checkpoint/v1";
 export const TAG_COMMAND_V1 = "flagship/command/v1";
 export const TAG_RECOVERY_ARGON2_V4 = "flagship/recovery-argon2/v4";
 export const TAG_RECOVERY_SALT_V4 = "flagship/recovery-salt/v4";
@@ -73,9 +72,12 @@ async function signerKey(edSeed, mldsaXi) {
   return { id: credentialId(hexToBytes(edPub), hexToBytes(mldsaPub)), edPub, mldsaPub };
 }
 
-/** A fresh account: random accountId, UMK and recovery authority (§26.2, §28.1). The caller wipes `umk` and `ra`. */
+/**
+ * A fresh account: random accountId, UMK, the founder's person id and recovery authority with its escrow KEM seed
+ * (§26.2, §28.1 R2). The caller wipes `umk` and `ra`.
+ */
 export function newAccountSecrets() {
-  return { accountId: hex(rand(16)), umk: rand(), ra: { edSeed: rand(), mldsaXi: rand() } };
+  return { accountId: hex(rand(16)), umk: rand(), personId: hex(rand(16)), ra: { edSeed: rand(), mldsaXi: rand(), escrowKemSeed: rand() } };
 }
 
 // ── hops ──────────────────────────────────────────────────────────────────
@@ -83,16 +85,19 @@ export function newAccountSecrets() {
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const sortedPerms = (p) => [...new Set(p)].sort();
 
-async function hopSig(body, role, secrets, cred) {
+async function hopSig(body, role, secrets, cred, person) {
   const s = await signCredential({ edSeed: secrets.edSeed, mldsaSeed: secrets.mldsaSeed }, TAG_AUTH_STATE, te.encode(canonicalJson(body)));
-  return role === "credential" ? { role, cred, ed: s.ed, mldsa: s.mldsa } : { role, ed: s.ed, mldsa: s.mldsa };
+  if (role === "credential") return { role, cred, ed: s.ed, mldsa: s.mldsa };
+  return person !== undefined ? { role, person, ed: s.ed, mldsa: s.mldsa } : { role, ed: s.ed, mldsa: s.mldsa };
 }
 
 /**
- * The genesis (§28.3): the key-surface admin credential alone, no server, signed by it and the recovery authority.
- * `ks` = { record, credId, recordHash, secrets }.
+ * The genesis (§28.3 R2): the founder's person (admin, with its recovery factor set) and its key-surface admin
+ * credential alone, no server, signed by the credential and the person's recovery authority. `ks` = { record, credId,
+ * recordHash, secrets }. Interim (P12R): `escrowDigest` is 32 zero bytes until the per-person record binds it.
  */
-export async function buildGenesis({ accountId, umk, ra, ks, now }) {
+export async function buildGenesis({ accountId, umk, personId, ra, ks, now }) {
+  const escrowKemPub = ml_kem768_x25519.keygen(ra.escrowKemSeed).publicKey;
   const xwingPub = ml_kem768_x25519.keygen(umkDerive(umk, "flagship/disk-backup/x-wing/v1")).publicKey;
   const body = {
     v: 1,
@@ -104,24 +109,30 @@ export async function buildGenesis({ accountId, umk, ra, ks, now }) {
     umkEpoch: 1,
     umkProofKey: await signerKey(umkDerive(umk, "flagship/umk-proof/ed25519/v1"), umkDerive(umk, "flagship/umk-proof/mldsa65/v1")),
     accountBackupRecipient: { keyId: hex(pqKeyId(0x0001, xwingPub)), xwingPub: hex(xwingPub) },
-    recoveryAuthority: await signerKey(ra.edSeed, ra.mldsaXi),
+    people: [{
+      id: personId,
+      level: "admin",
+      recovery: { ...(await signerKey(ra.edSeed, ra.mldsaXi)), escrowKemPub: hex(escrowKemPub), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKemPub)), escrowDigest: "00".repeat(32) },
+    }],
     recoveryDelaySec: RECOVERY_DELAY_SEC,
     servers: [],
-    credentials: [{ id: ks.credId, kind: "key-surface", recordHash: ks.recordHash, custody: "software", permissions: [...KEY_SURFACE_PERMISSIONS] }],
+    credentials: [{ id: ks.credId, kind: "key-surface", recordHash: ks.recordHash, custody: "software", permissions: [...KEY_SURFACE_PERMISSIONS], person: personId }],
   };
   const sigs = [
     await hopSig(body, "credential", ks.secrets, ks.credId),
-    await hopSig(body, "recovery-authority", { edSeed: ra.edSeed, mldsaSeed: ra.mldsaXi }),
+    await hopSig(body, "recovery-authority", { edSeed: ra.edSeed, mldsaSeed: ra.mldsaXi }, undefined, personId),
   ];
   return { body, sigs, records: [ks.record] };
 }
 
 /**
  * A `change` hop on `prev` (an accepted state) adding one credential with `permissions`, signed by the key-surface
- * credential. `issuedAt` is bumped past the previous hop's so a quick second hop still continues the chain.
+ * credential. `issuedAt` is bumped past the previous hop's so a quick second hop still continues the chain. The new
+ * credential belongs to the key surface's own person (R2 people).
  */
 export async function buildEnrolChange({ prev, ks, added, permissions, now }) {
-  const entry = { id: added.credId, kind: added.record.kind, recordHash: added.recordHash, custody: added.record.custody, permissions: sortedPerms(permissions) };
+  const person = prev.body.credentials.find((c) => c.id === ks.credId)?.person;
+  const entry = { id: added.credId, kind: added.record.kind, recordHash: added.recordHash, custody: added.record.custody, permissions: sortedPerms(permissions), person };
   const body = {
     ...structuredClone(prev.body),
     version: prev.body.version + 1,
@@ -133,16 +144,6 @@ export async function buildEnrolChange({ prev, ks, added, permissions, now }) {
   // §26.8: the hop carries the record only when no entry of `prev` names it already.
   const carried = prev.body.credentials.some((c) => c.recordHash === added.recordHash);
   return { body, sigs: [await hopSig(body, "credential", ks.secrets, ks.credId)], records: carried ? [] : [added.record] };
-}
-
-/**
- * The checkpoint (§28.7) of `state`, signed by the key-surface credential's own pair. Interim: R2 deletes checkpoints
- * and the checkpoint key; P12R replaces this with the head receipt `.com` returns (§26.7).
- */
-export async function checkpointOf(state, ks, now) {
-  const c = { accountId: state.body.accountId, version: state.body.version, stateHash: state.stateHash, issuedAt: now };
-  const s = await signCredential(ks.secrets, TAG_AUTH_CHECKPOINT, checkpointBytes(c));
-  return { v: 1, ...c, sig: { role: "credential", cred: ks.credId, ed: s.ed, mldsa: s.mldsa } };
 }
 
 /** Verifies `hops` on top of `from` (null: from genesis); the accepted state, or a SurfaceRefusal with the hop's code. */

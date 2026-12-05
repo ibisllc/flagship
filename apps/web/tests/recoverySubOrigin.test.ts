@@ -118,6 +118,6 @@ describe("the passphrase and the UMK stay on the recovery origin", () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/rsFlows.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("wipe(umk, ra.edSeed, ra.mldsaXi, ...tmp)");
+    expect(r.body).toContain("wipe(umk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp)");
   });
 });

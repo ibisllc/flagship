@@ -4,7 +4,7 @@
 //   signup  the app origin hands over its browser credential's public record; this surface makes the account (UMK,
 //           recovery authority, key-surface admin credential), checks the browser's proof of possession, shows the
 //           user what is being enrolled, escrows the UMK in record v4 behind a new recovery passkey, and answers with
-//           the public enrolment result (§34.4 step 5: the chain, the checkpoint, the sub-roots sealed to the browser).
+//           the public enrolment result (§34.4 step 5: the chain and the sub-roots sealed to the browser).
 //   enrol   an existing account's key-surface credential (opened with the recovery passkey, user verification on
 //           every use) enrols another browser credential the same way, on the chain it verified from its own pin.
 //
@@ -14,7 +14,7 @@
 //
 // deps = { api, webauthn, store, now }:
 //   api.signup(body) / api.head(accountId) / api.readToken(accountId, command) / api.chain(accountId, token) /
-//   api.postHops(accountId, hops) / api.postCheckpoint(accountId, checkpoint)   → { status, body }
+//   api.postHops(accountId, hops)                                                 → { status, body }
 //   webauthn.create({ accountId, username, first, second }) → { credentialId, attestationObject, prf?: { first, second } }
 //   webauthn.get({ credentialId, first?, second }) → { first?, second }
 //   store.get(key) / store.put(key, value)                  (IndexedDB on this origin)
@@ -27,7 +27,6 @@ import {
   buildEnrolChange,
   buildGenesis,
   chainFrom,
-  checkpointOf,
   grantedPermissions,
   keySurfacePrfSalt,
   newAccountSecrets,
@@ -90,7 +89,7 @@ function okOrThrow(r) {
 export async function runSignup({ username, request, proofFrom, confirm, deps }) {
   const parsed = checkRequest(request);
   const acct = newAccountSecrets();
-  const { accountId, umk, ra } = acct;
+  const { accountId, umk, personId, ra } = acct;
   let ks = null;
   const tmp = [];
   try {
@@ -113,12 +112,11 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
     const now = deps.now();
     const fresh = await newKeySurfaceCredential(now - 1);
     ks = { ...fresh, secrets: await openBrowserCredential(fresh.stored) };
-    const genesis = await buildGenesis({ accountId, umk, ra, ks, now });
+    const genesis = await buildGenesis({ accountId, umk, personId, ra, ks, now });
     const g = chainFrom(null, [genesis], now);
     const added = { record: parsed.request.record, credId: parsed.credId, recordHash: parsed.recordHash };
     const change = await buildEnrolChange({ prev: g, ks, added, permissions, now });
     const head = chainFrom(g, [change], now);
-    const checkpoint = await checkpointOf(head, ks, now);
     const passkeyIdHex = hex(passkey.credentialId);
     const blob = sealRecordV4(
       { v: 4, accountId, umk: hex(umk), umkEpoch: 1, raEdSeed: hex(ra.edSeed), raMldsaXi: hex(ra.mldsaXi), genesisHash: g.stateHash, head: { version: head.body.version, stateHash: head.stateHash } },
@@ -134,12 +132,10 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
     okOrThrow(await deps.api.signup({
       username,
       hops: [genesis, change],
-      checkpoint,
       recovery: { passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob },
     }));
     const result = enrolResult({
       hops: [genesis, change],
-      checkpoint,
       credId: parsed.credId,
       record: parsed.request.record,
       approverCredId: ks.credId,
@@ -148,7 +144,7 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
     });
     return { result, accountId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId };
   } finally {
-    wipe(umk, ra.edSeed, ra.mldsaXi, ...tmp);
+    wipe(umk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp);
     if (ks) wipeSecrets(ks.secrets);
   }
 }
@@ -199,13 +195,10 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
     const added = { record: parsed.request.record, credId: parsed.credId, recordHash: parsed.recordHash };
     const change = await buildEnrolChange({ prev: head, ks, added, permissions, now });
     const next = chainFrom(head, [change], now);
-    const checkpoint = await checkpointOf(next, ks, now);
     okOrThrow(await deps.api.postHops(saved.accountId, [change]));
-    okOrThrow(await deps.api.postCheckpoint(saved.accountId, checkpoint));
     await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
     const result = enrolResult({
       hops: [...hops, change],
-      checkpoint,
       credId: parsed.credId,
       record: parsed.request.record,
       approverCredId: ks.credId,

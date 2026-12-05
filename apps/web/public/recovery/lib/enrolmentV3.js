@@ -13,7 +13,7 @@ import {
   signCredential,
   verifyEnrolmentProof,
 } from "./credential.js";
-import { credentialIn, parsePermission, stateHash, verifyCheckpoint, verifyHop } from "./authState.js";
+import { credentialIn, parsePermission, stateHash, verifyHop } from "./authState.js";
 import { canonicalJson, hex, hexToBytes, hybridOpen, hybridSeal, hybridSealWithRandomness, isLowerHex } from "./voiciCore.js";
 
 export const TAG_ENROL_SUBROOTS = "flagship/enrol-subroots/v1";
@@ -174,7 +174,7 @@ export function enrolResult(p) {
     const pk = hexToBytes(p.record.kemBackupPub);
     return hex(eseed ? hybridSealWithRandomness(pk, opts(purpose), ctx, pt, eseed) : hybridSeal(pk, opts(purpose), ctx, pt));
   };
-  const out = { t: "enrol-result", genesisHash: stateHash(p.hops[0].body), hops: p.hops, checkpoint: p.checkpoint };
+  const out = { t: "enrol-result", genesisHash: stateHash(p.hops[0].body), hops: p.hops };
   if (allow.subRoots) {
     if (!p.subRoots) throw new EnrolError("enrol-mismatch");
     const obj = Object.fromEntries(SUB_ROOT_NAMES.map((n) => [n, p.subRoots[n]]));
@@ -192,7 +192,7 @@ export function enrolResult(p) {
 }
 
 /**
- * S, after step 5: verifies the chain from `genesisHash`, the head's checkpoint, that the head holds this credential
+ * S, after step 5: verifies the chain from `genesisHash` (R2: the head receipt comes with P06R), that the head holds this credential
  * with its record and at most the requested permissions, that exactly the allowed secrets are present and were
  * sealed by the hop's signer (`enrol-mismatch`), then opens them (`decrypt-failed`).
  * Returns `{ state, permissions, subRoots?, walletKey?, umk? }`.
@@ -201,15 +201,13 @@ export function acceptEnrolResult(p) {
   const m = p.message;
   if (!isObj(m)) throw new EnrolError("bad-encoding");
   if (m.t !== "enrol-result") throw new EnrolError(typeof m.t === "string" ? "unsupported-version" : "bad-encoding");
-  exactKeys(m, ["t", "genesisHash", "hops", "checkpoint"], ["subRoots", "wallet", "umk"]);
+  exactKeys(m, ["t", "genesisHash", "hops"], ["subRoots", "wallet", "umk"]);
   if (!isLowerHex(m.genesisHash, 32) || !Array.isArray(m.hops) || m.hops.length === 0) throw new EnrolError("bad-encoding");
   for (const k of ["subRoots", "wallet", "umk"]) if (m[k] !== undefined && !isLowerHex(m[k])) throw new EnrolError("bad-encoding");
   const chain = chainOf(m.hops, p.now);
   if (!chain.ok) throw new EnrolError(chain.code);
   if (stateHash(m.hops[0].body) !== m.genesisHash) throw new EnrolError("auth-state-chain");
   const state = chain.state;
-  const cp = verifyCheckpoint(state, m.checkpoint, p.now);
-  if (cp !== "ok") throw new EnrolError(cp === "needs-fetch" ? "auth-state-unknown" : cp);
   const entry = credentialIn(state.body, p.credId, p.now);
   if (!entry || entry.recordHash !== p.recordHash) throw new EnrolError("enrol-mismatch");
   if (!entry.permissions.every((x) => p.requested.includes(x))) throw new EnrolError("enrol-mismatch");

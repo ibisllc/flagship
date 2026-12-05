@@ -1,7 +1,7 @@
 // The recovery surface end to end (pq-suites.md §28, §32, §34.4; owner decision D1; Q01 P12): the webapp's client
 // (public/webapp/lib/recoverySurface.js) against the surface's flows (public/recovery/rsFlows.js) over a stand-in
 // postMessage channel, the surface talking to the real `.com` handlers (signup, head, read token, chain, hops,
-// checkpoint) over in-memory storage, with a stand-in WebAuthn whose PRF is an HMAC under the passkey's secret.
+// R2: no checkpoint) over in-memory storage, with a stand-in WebAuthn whose PRF is an HMAC under the passkey's secret.
 //
 // The app origin is treated as compromised throughout: everything the surface hands it is collected and checked
 // for the UMK, the PRF outputs and the recovery seeds; its own requests for more power are refused.
@@ -18,7 +18,7 @@ import { generateBrowserCredential, openBrowserCredential, signCredential } from
 import { runEnrol, runSignup } from "../public/recovery/rsFlows.js";
 import { openRecordV4, recoveryRecipientKeyId } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
-import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState, handlePostCheckpoint } from "../../../packages/control-plane/src/authStateService.js";
+import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState } from "../../../packages/control-plane/src/authStateService.js";
 import { handleMintAccountReadToken } from "../../../packages/control-plane/src/accountReadToken.js";
 import { recoveryPasskeyPolicy } from "../../../packages/control-plane/src/passkeyAssertion.js";
 import { handleNameChange } from "../../../packages/control-plane/src/nameChange.js";
@@ -77,7 +77,6 @@ function com() {
       return served ? { ...r, body: { ...b, hops: served(b.hops) } } : r;
     },
     postHops: (id: string, hops: unknown[]) => handlePostAuthState(authState, id, { hops }),
-    postCheckpoint: (id: string, cp: unknown) => handlePostCheckpoint(authState, id, cp),
   };
   return { storage, store, records, api, authState, serve: (f: typeof served) => (served = f) };
 }
@@ -231,7 +230,7 @@ describe("enrolling another browser with the key surface", () => {
     return { out, toApp };
   }
 
-  it("verifies the chain from its pin, adds the browser and checkpoints the new head", async () => {
+  it("verifies the chain from its pin, adds the browser on the new head", async () => {
     const w = com();
     const first = await signUp(w);
     const before = first.auth.calls.get;

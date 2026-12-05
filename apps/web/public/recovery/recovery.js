@@ -234,7 +234,6 @@ const api = {
   readToken: (accountId, command) => call("POST", `/accounts/${encodeURIComponent(accountId)}/read-token`, { command }),
   chain: (id, token) => call("GET", `/accounts/${id}/auth-state?after=0`, undefined, token),
   postHops: (id, hops) => call("POST", `/accounts/${id}/auth-state`, { hops }),
-  postCheckpoint: (id, checkpoint) => call("POST", `/accounts/${id}/checkpoint`, checkpoint),
 };
 
 const deps = { api, webauthn, store, now: () => Date.now() };

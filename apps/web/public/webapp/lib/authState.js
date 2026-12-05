@@ -1,6 +1,7 @@
-// Verify-only browser port of packages/protocol/src/authState.ts: the account's authorization state
-// (flagship/auth-state/v1, pq-suites.md §28), checkpoints and the 24-hour rule (§28.7), the recovery-replace
-// machine (§32.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
+// Verify-only browser port of packages/protocol/src/authState.ts (spec R2): the account's authorization state
+// (flagship/auth-state/v1, pq-suites.md §28: people, per-person recovery factors), the recovery-replace delta, its
+// effect entry and the effective head (§28.10), the cancel (§32.6), the recovery machine (§32.3), the receipt
+// freshness hook (§26.7.3) and the holder's floor rule (§28.5). The /boot projection is the box's and is not here.
 // Shared vectors: packages/protocol/test-vectors/auth-state (apps/web/tests/webappAuthStateVectors.test.ts).
 // Clean cutover (§26.1): one version; any other is refused with unsupported-version.
 //
@@ -12,35 +13,27 @@ import { canonicalJson, canonicalJsonBytes, hex, hexToBytes, isLowerHex, parseHy
 import { parseJsonStrict } from "./credential.js";
 
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
-export const TAG_AUTH_CHECKPOINT = "flagship/auth-checkpoint/v1";
+export const TAG_RECOVERY_PROPOSAL = "flagship/recovery-proposal/v1";
+export const TAG_RECOVERY_CANCEL = "flagship/recovery-cancel/v1";
 export const AUTH_SKEW_MS = 300_000;
-export const CHECKPOINT_MAX_AGE_MS = 86_400_000;
+export const RECEIPT_MAX_AGE_MS = 86_400_000;
 export const RECOVERY_DELAY_SEC = 259_200;
-/** §32.3 (O-12): a retry within 30 days of a cancel waits 7 days and cannot be cancelled. */
-export const RECOVERY_RETRY_DELAY_MS = 604_800_000;
-export const RECOVERY_RETRY_WINDOW_MS = 2_592_000_000;
-const COMMAND_WINDOW_R = 600_000;
 const ZERO_HASH = "0".repeat(64);
 const SUITE_TAG = "flagship/hybrid-sig/ed25519-mldsa65/v1";
-const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate"];
-const ROLES = ["credential", "recovery-authority", "umk-proof", "umk-proof-new"];
+const TRANSITIONS = ["genesis", "change", "recovery-replace", "umk-rotate", "recovery-retire"];
+const ROLES = ["credential", "recovery-authority", "recovery-authority-new", "umk-proof", "umk-proof-new"];
+const LEVELS = ["admin", "member"];
 const KINDS = ["phone", "watch", "browser", "key-surface", "share"];
 const CUSTODY = ["software", "hardware-wrapped", "hardware"];
 const ADMIN_KINDS = ["phone", "key-surface"];
-const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet)$/;
+const PERM_FIXED = /^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|wallet|use:(apps|directory|household|calls|vault))$/;
 /** §26.8 caps (bad-encoding above them). */
-export const AUTH_CAPS = { credentials: 128, servers: 64, permissions: 64, records: 16, sigs: 3, bodyBytes: 262_144 };
+export const AUTH_CAPS = { credentials: 128, people: 64, servers: 64, permissions: 64, records: 16, sigs: 3, bodyBytes: 262_144 };
 const HEX_DIGITS = /^[0-9a-f]*$/;
 const PERM_SCOPED = /^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$/;
 const PERM_LEASE = /^lease:([0-9a-f]{64})$/;
 const DNS_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
-const RP3 = /^rp3\.[0-9]{1,16}\.[0-9a-f]{64}$/;
-const REQUIRED_ROLES = {
-  genesis: ["credential", "recovery-authority"],
-  change: ["credential"],
-  "recovery-replace": ["recovery-authority", "umk-proof"],
-  "umk-rotate": ["credential", "umk-proof", "umk-proof-new"],
-};
+const RP3 = /^rp3\.[0-9a-z.]{1,256}$/;
 const te = new TextEncoder();
 
 class Refused extends Error {
@@ -55,6 +48,7 @@ const refuse = (code, got) => {
 };
 function asRefusal(e) {
   if (e instanceof Refused) return e.got === undefined ? { ok: false, code: e.code } : { ok: false, code: e.code, got: e.got };
+  if (e instanceof SyntaxError) return { ok: false, code: "bad-encoding" };
   throw e;
 }
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -87,6 +81,8 @@ export function credentialId(edPub, mldsaPub) {
 }
 export const recordHash = (record) => lpTagHash("flagship/credential-record/v1", canonicalJsonBytes(record));
 export const stateHash = (body) => lpTagHash(TAG_AUTH_STATE, canonicalJsonBytes(body));
+/** §32.2: the recovery-replace hop without its rp3. */
+export const proposalHash = (hop) => lpTagHash(TAG_RECOVERY_PROPOSAL, canonicalJsonBytes({ body: hop.body, records: hop.records, sigs: hop.sigs }));
 
 function strictPoint(b) {
   try {
@@ -151,29 +147,65 @@ export function credentialIn(body, credId, now) {
   const c = body.credentials.find((e) => e.id === credId);
   return c && activeAt(c, now) ? c : undefined;
 }
+export const personIn = (body, id) => body.people.find((p) => p.id === id);
 
 // ── parsing ───────────────────────────────────────────────────────────────
 
-function parseSignerKey(o) {
+function parseSignerKey(o, extra = []) {
   if (!isObj(o)) refuse("bad-encoding");
-  exactKeys(o, ["id", "edPub", "mldsaPub"]);
+  exactKeys(o, ["id", "edPub", "mldsaPub", ...extra]);
   if (!isLowerHex(o.id, 32) || !isLowerHex(o.edPub, 32) || !isLowerHex(o.mldsaPub, 1952)) refuse("bad-encoding");
   if (credentialId(hexToBytes(o.edPub), hexToBytes(o.mldsaPub)) !== o.id) refuse("bad-encoding");
+}
+function parseRecoverySet(o) {
+  parseSignerKey(o, ["escrowKemPub", "escrowKemKeyId", "escrowDigest"]);
+  if (!isLowerHex(o.escrowKemPub, 1216) || !isLowerHex(o.escrowKemKeyId, 32) || !isLowerHex(o.escrowDigest, 32)) refuse("bad-encoding");
+  if (hex(pqKeyId(0x0001, hexToBytes(o.escrowKemPub))) !== o.escrowKemKeyId) refuse("bad-encoding");
+}
+function parsePeople(x) {
+  if (!Array.isArray(x) || x.length > AUTH_CAPS.people) refuse("bad-encoding");
+  for (const p of x) {
+    if (!isObj(p)) refuse("bad-encoding");
+    exactKeys(p, ["id", "level"], ["label", "recovery"]);
+    if (!isLowerHex(p.id, 16) || !LEVELS.includes(p.level)) refuse("bad-encoding");
+    if (p.label !== undefined && !(isLowerHex(p.label) && p.label.length >= 56)) refuse("bad-encoding");
+    if (p.recovery !== undefined) parseRecoverySet(p.recovery);
+  }
+  if (!sorted(x.map((p) => p.id))) refuse("bad-encoding");
+}
+function parseEntries(x, cap) {
+  if (!Array.isArray(x) || x.length > cap) refuse("bad-encoding");
+  for (const e of x) {
+    if (!isObj(e)) refuse("bad-encoding");
+    if (!KINDS.includes(e.kind)) refuse("unsupported-version", String(e.kind));
+    const share = e.kind === "share";
+    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions", ...(share ? ["servers"] : ["person"])], ["label", "expiresAt"]);
+    if (share) {
+      const sv = e.servers;
+      if (!Array.isArray(sv) || sv.length === 0 || !sv.every((s) => isLowerHex(s, 32)) || !sorted(sv)) refuse("bad-encoding");
+    } else if (!isLowerHex(e.person, 16)) refuse("bad-encoding");
+    if (!isLowerHex(e.id, 32) || !isLowerHex(e.recordHash, 32) || !CUSTODY.includes(e.custody)) refuse("bad-encoding");
+    if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.length > AUTH_CAPS.permissions || e.permissions.some((p) => !parsePermission(p)) || !sorted(e.permissions)) refuse("bad-encoding");
+    if (e.label !== undefined && !(isLowerHex(e.label) && e.label.length >= 56)) refuse("bad-encoding");
+    if (e.expiresAt !== undefined && !isTime(e.expiresAt)) refuse("bad-encoding");
+  }
+  if (!sorted(x.map((c) => c.id))) refuse("bad-encoding");
+  return x;
 }
 function parseBody(b, opts) {
   if (!isObj(b)) refuse("bad-encoding");
   if (b.v !== 1) refuse("unsupported-version", String(b.v));
   if (!TRANSITIONS.includes(b.transition)) refuse("unsupported-version", String(b.transition));
   exactKeys(b, ["v", "accountId", "version", "prevHash", "transition", "issuedAt", "umkEpoch", "umkProofKey", "accountBackupRecipient",
-    "recoveryAuthority", "recoveryDelaySec", "servers", "credentials"], ["policy"]);
+    "people", "recoveryDelaySec", "servers", "credentials"], ["policy"]);
   if (!isLowerHex(b.accountId, 16) || !isPosInt(b.version) || !isLowerHex(b.prevHash, 32) || !isTime(b.issuedAt) || !isPosInt(b.umkEpoch)) refuse("bad-encoding");
   parseSignerKey(b.umkProofKey);
-  parseSignerKey(b.recoveryAuthority);
   const r = b.accountBackupRecipient;
   if (!isObj(r)) refuse("bad-encoding");
   exactKeys(r, ["keyId", "xwingPub"]);
   if (!isLowerHex(r.keyId, 32) || !isLowerHex(r.xwingPub, 1216) || hex(pqKeyId(0x0001, hexToBytes(r.xwingPub))) !== r.keyId) refuse("bad-encoding");
   if (opts.gym ? !isPosInt(b.recoveryDelaySec) : b.recoveryDelaySec !== RECOVERY_DELAY_SEC) refuse("bad-encoding");
+  parsePeople(b.people);
   if (!Array.isArray(b.servers) || b.servers.length > AUTH_CAPS.servers) refuse("bad-encoding");
   const domains = new Set();
   for (const e of b.servers) {
@@ -186,21 +218,7 @@ function parseBody(b, opts) {
     domains.add(e.domain);
   }
   if (!sorted(b.servers.map((s) => s.serverId))) refuse("bad-encoding");
-  if (!Array.isArray(b.credentials) || b.credentials.length > AUTH_CAPS.credentials) refuse("bad-encoding");
-  for (const e of b.credentials) {
-    if (!isObj(e)) refuse("bad-encoding");
-    if (!KINDS.includes(e.kind)) refuse("unsupported-version", String(e.kind));
-    exactKeys(e, ["id", "kind", "recordHash", "custody", "permissions", ...(e.kind === "share" ? ["servers"] : [])], ["label", "expiresAt"]);
-    if (e.kind === "share") {
-      const sv = e.servers;
-      if (!Array.isArray(sv) || sv.length === 0 || !sv.every((x) => isLowerHex(x, 32)) || !sorted(sv)) refuse("bad-encoding");
-    }
-    if (!isLowerHex(e.id, 32) || !isLowerHex(e.recordHash, 32) || !CUSTODY.includes(e.custody)) refuse("bad-encoding");
-    if (!Array.isArray(e.permissions) || e.permissions.length === 0 || e.permissions.length > AUTH_CAPS.permissions || e.permissions.some((p) => !parsePermission(p)) || !sorted(e.permissions)) refuse("bad-encoding");
-    if (e.label !== undefined && !(isLowerHex(e.label) && e.label.length >= 56)) refuse("bad-encoding");
-    if (e.expiresAt !== undefined && !isTime(e.expiresAt)) refuse("bad-encoding");
-  }
-  if (!sorted(b.credentials.map((c) => c.id))) refuse("bad-encoding");
+  parseEntries(b.credentials, AUTH_CAPS.credentials);
   if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
   if (b.policy !== undefined) {
     if (!isObj(b.policy)) refuse("bad-encoding");
@@ -210,15 +228,33 @@ function parseBody(b, opts) {
   }
   return b;
 }
+function parseDelta(b) {
+  if (!isObj(b)) refuse("bad-encoding");
+  if (b.v !== 1) refuse("unsupported-version", String(b.v));
+  if (b.transition !== "recovery-replace") refuse("unsupported-version", String(b.transition));
+  exactKeys(b, ["v", "accountId", "transition", "issuedAt", "baseVersion", "baseHash", "person", "add", "remove"], ["recovery"]);
+  if (!isLowerHex(b.accountId, 16) || !isTime(b.issuedAt) || !isPosInt(b.baseVersion) || !isLowerHex(b.baseHash, 32) || !isLowerHex(b.person, 16)) refuse("bad-encoding");
+  const add = parseEntries(b.add, AUTH_CAPS.records);
+  for (const a of add) if (a.kind === "share" || a.person !== b.person) refuse("bad-encoding");
+  if (!Array.isArray(b.remove) || b.remove.length > AUTH_CAPS.credentials || !b.remove.every((r) => isLowerHex(r, 32)) || !sorted(b.remove)) refuse("bad-encoding");
+  if (b.recovery !== undefined) parseRecoverySet(b.recovery);
+  if (add.length === 0 && b.remove.length === 0 && b.recovery === undefined) refuse("bad-encoding");
+  if (canonicalJsonBytes(b).length > AUTH_CAPS.bodyBytes) refuse("bad-encoding");
+  return b;
+}
 function parseSig(s) {
   if (!isObj(s) || !ROLES.includes(s.role)) refuse("bad-encoding");
   if (s.role === "credential") {
     exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
     if (!isLowerHex(s.cred, 32)) refuse("bad-encoding");
+  } else if (s.role === "recovery-authority" || s.role === "recovery-authority-new") {
+    exactKeys(s, ["role", "person"], ["ed", "mldsa"]);
+    if (!isLowerHex(s.person, 16)) refuse("bad-encoding");
   } else exactKeys(s, ["role"], ["ed", "mldsa"]);
   for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !(typeof s[k] === "string" && HEX_DIGITS.test(s[k]))) refuse("bad-encoding");
   return s;
 }
+const sigKey = (s) => `${s.role}\u0000${s.cred ?? s.person ?? ""}`;
 const RECORD_KEYS = ["v", "kind", "edPub", "mldsaPub", "kemUnlockPub", "kemBackupPub", "custody", "createdAt"];
 function parseRecord(r) {
   if (!isObj(r)) refuse("bad-encoding");
@@ -232,25 +268,44 @@ function parseRecord(r) {
   return r;
 }
 const recordId = (r) => credentialId(hexToBytes(r.edPub), hexToBytes(r.mldsaPub));
-
-function parseHopOrThrow(h, opts) {
-  if (!isObj(h)) refuse("bad-encoding");
-  const body = parseBody(h.body, opts);
-  exactKeys(h, ["body", "sigs", "records"], ["rp3"]);
-  if (h.rp3 !== undefined && (body.transition !== "recovery-replace" || typeof h.rp3 !== "string" || !RP3.test(h.rp3))) refuse("bad-encoding");
+function parseSigsAndRecords(h) {
   if (!Array.isArray(h.sigs) || !Array.isArray(h.records)) refuse("bad-encoding");
   if (h.sigs.length > AUTH_CAPS.sigs || h.records.length > AUTH_CAPS.records) refuse("bad-encoding");
   const sigs = h.sigs.map(parseSig);
-  if (!sorted(sigs.map((s) => `${s.role}\u0000${s.cred ?? ""}`))) refuse("bad-encoding");
+  if (!sorted(sigs.map(sigKey))) refuse("bad-encoding");
   const records = h.records.map(parseRecord);
   if (!sorted(records.map(recordId))) refuse("bad-encoding");
-  return { body, sigs, records };
+  return { sigs, records };
+}
+const textOrObj = (x) => (typeof x === "string" ? parseJsonStrict(x) : x);
+function parseHopOrThrow(h, opts) {
+  h = textOrObj(h);
+  if (!isObj(h)) refuse("bad-encoding");
+  if (isObj(h.body) && h.body.v === 1 && h.body.transition === "recovery-replace") refuse("auth-state-chain");
+  const body = parseBody(h.body, opts);
+  exactKeys(h, ["body", "sigs", "records"], ["rp3"]);
+  if (h.rp3 !== undefined && (body.transition !== "recovery-retire" || typeof h.rp3 !== "string" || !RP3.test(h.rp3))) refuse("bad-encoding");
+  return { body, ...parseSigsAndRecords(h), ...(h.rp3 !== undefined ? { rp3: h.rp3 } : {}) };
+}
+function parseProposalOrThrow(h) {
+  h = textOrObj(h);
+  if (!isObj(h)) refuse("bad-encoding");
+  const body = parseDelta(h.body);
+  exactKeys(h, ["body", "sigs", "records"], ["rp3"]);
+  if (h.rp3 !== undefined && (typeof h.rp3 !== "string" || !RP3.test(h.rp3))) refuse("bad-encoding");
+  return { body, ...parseSigsAndRecords(h), ...(h.rp3 !== undefined ? { rp3: h.rp3 } : {}) };
 }
 export function parseHop(json, opts = {}) {
   try {
-    return { ok: true, hop: parseHopOrThrow(typeof json === "string" ? parseJsonStrict(json) : json, opts) };
+    return { ok: true, hop: parseHopOrThrow(json, opts) };
   } catch (e) {
-    if (e instanceof SyntaxError) return { ok: false, code: "bad-encoding" };
+    return asRefusal(e);
+  }
+}
+export function parseProposal(json) {
+  try {
+    return { ok: true, hop: parseProposalOrThrow(json) };
+  } catch (e) {
     return asRefusal(e);
   }
 }
@@ -258,34 +313,36 @@ export function parseHop(json, opts = {}) {
 function sigKeyOk(edHex, mlHex) {
   return strictPoint(hexToBytes(edHex)) && mlHex.length === 3904;
 }
-
-/** §28.3, in order. `prev` is an accepted state `{ body, stateHash, records: Map }` or null for a genesis. */
-export function verifyHop(prev, hopJson, records, now, opts = {}) {
+function requireHalves(s) {
+  if (typeof s.ed !== "string" || s.ed === "" || typeof s.mldsa !== "string" || s.mldsa === "") refuse("signature-missing");
+}
+function recordKeysOk(r) {
+  if (!sigKeyOk(r.edPub, r.mldsaPub)) refuse("bad-public-key");
   try {
-    let h = hopJson;
-    if (typeof h === "string") {
-      try {
-        h = parseJsonStrict(h);
-      } catch {
-        refuse("bad-encoding");
-      }
-    }
-    return { ok: true, state: verifyHopOrThrow(prev, h, records ?? prev?.records ?? new Map(), now, opts) };
-  } catch (e) {
-    return asRefusal(e);
+    parseHybridSealPublicKey(hexToBytes(r.kemUnlockPub));
+    if (r.kemBackupPub !== undefined) parseHybridSealPublicKey(hexToBytes(r.kemBackupPub));
+  } catch {
+    refuse("bad-public-key");
+  }
+  if (r.kemBackupPub === r.kemUnlockPub) refuse("bad-public-key");
+}
+function recoverySetKeysOk(set) {
+  if (!sigKeyOk(set.edPub, set.mldsaPub)) refuse("bad-public-key");
+  try {
+    parseHybridSealPublicKey(hexToBytes(set.escrowKemPub));
+  } catch {
+    refuse("bad-public-key");
   }
 }
-function verifyHopOrThrow(prev, hopJson, store, now, opts) {
-  const hop = parseHopOrThrow(hopJson, opts);
-  const body = hop.body;
-  const fresh = new Map(hop.records.map((r) => [recordId(r), r]));
-  // §26.8 deterministic delivery: exactly the records the body names that no entry of S_prev names.
-  const carried = new Set((prev?.body.credentials ?? []).map((c) => c.recordHash));
+/** §26.8 deterministic delivery: exactly the records the entries name that no entry of `prevCreds` names. */
+function resolveRecords(entries, prevCreds, carried, store) {
+  const fresh = new Map(carried.map((r) => [recordId(r), r]));
+  const known = new Set(prevCreds.map((c) => c.recordHash));
   const used = new Set();
   const merged = new Map();
-  for (const c of body.credentials) {
+  for (const c of entries) {
     let rec;
-    if (carried.has(c.recordHash)) {
+    if (known.has(c.recordHash)) {
       rec = store.get(c.recordHash);
       if (!rec || recordId(rec) !== c.id) refuse("bad-encoding");
     } else {
@@ -297,21 +354,29 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
     merged.set(c.recordHash, rec);
   }
   if (used.size !== fresh.size) refuse("bad-encoding");
-  const keysOk = [body.umkProofKey, body.recoveryAuthority].every((k) => sigKeyOk(k.edPub, k.mldsaPub)) &&
-    body.servers.every((s) => sigKeyOk(s.stkEd, s.stkMldsa));
-  if (!keysOk) refuse("bad-public-key");
+  return { merged, fresh };
+}
+
+/** §28.3, in order. `prev` is an accepted state `{ body, stateHash, records: Map }` or null for a genesis. */
+export function verifyHop(prev, hopJson, records, now, opts = {}) {
+  try {
+    return { ok: true, state: verifyHopOrThrow(prev, hopJson, records ?? prev?.records ?? new Map(), now, opts) };
+  } catch (e) {
+    return asRefusal(e);
+  }
+}
+function verifyHopOrThrow(prev, hopJson, store, now, opts) {
+  const hop = parseHopOrThrow(hopJson, opts);
+  const body = hop.body;
+  const { merged, fresh } = resolveRecords(body.credentials, prev?.body.credentials ?? [], hop.records, store);
+  if (!sigKeyOk(body.umkProofKey.edPub, body.umkProofKey.mldsaPub) || !body.servers.every((s) => sigKeyOk(s.stkEd, s.stkMldsa))) refuse("bad-public-key");
+  for (const p of body.people) if (p.recovery) recoverySetKeysOk(p.recovery);
   try {
     parseHybridSealPublicKey(hexToBytes(body.accountBackupRecipient.xwingPub));
-    for (const id of used) {
-      const r = fresh.get(id);
-      if (!sigKeyOk(r.edPub, r.mldsaPub)) refuse("bad-public-key");
-      parseHybridSealPublicKey(hexToBytes(r.kemUnlockPub));
-      if (r.kemBackupPub !== undefined) parseHybridSealPublicKey(hexToBytes(r.kemBackupPub));
-      if (r.kemBackupPub === r.kemUnlockPub) refuse("bad-public-key");
-    }
   } catch {
     refuse("bad-public-key");
   }
+  for (const r of fresh.values()) recordKeysOk(r);
   if (prev === null) {
     if (body.transition !== "genesis" || body.version !== 1 || body.prevHash !== ZERO_HASH) refuse("auth-state-chain");
   } else {
@@ -320,38 +385,72 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
       !(body.issuedAt > p.issuedAt)) refuse("auth-state-chain");
   }
   if (body.issuedAt > now + AUTH_SKEW_MS) refuse("not-yet-valid");
-  const want = [...REQUIRED_ROLES[body.transition]].sort();
-  const got = hop.sigs.map((s) => s.role).sort();
-  if (want.length !== got.length || want.some((r, i) => r !== got[i])) refuse("auth-state-signers");
+  checkSigners(prev, body, hop.sigs, merged);
+  checkScope(prev ? prev.body : null, body, hop.sigs);
+  checkInvariants(body);
+  return { body, stateHash: stateHash(body), records: merged };
+}
+function recoverySetOfSigner(body, credId, at, prevBody) {
+  const e = credentialIn(prevBody ?? body, credId, at);
+  if (!e?.person) return undefined;
+  return personIn(body, e.person)?.recovery;
+}
+function checkSigners(prev, body, sigs, merged) {
   const payload = canonicalJsonBytes(body);
   const keyState = body.transition === "genesis" ? body : prev.body;
   const keyRecords = body.transition === "genesis" ? merged : prev.records;
-  for (const s of hop.sigs) {
-    if (typeof s.ed !== "string" || s.ed === "" || typeof s.mldsa !== "string" || s.mldsa === "") refuse("signature-missing");
+  const roles = sigs.map((s) => s.role).sort();
+  const only = (want) => {
+    const w = [...want].sort();
+    return w.length === roles.length && w.every((r, i) => r === roles[i]);
+  };
+  const credSig = sigs.find((s) => s.role === "credential");
+  if (body.transition === "genesis") {
+    if (!only(["credential", "recovery-authority"])) refuse("auth-state-signers");
+  } else if (body.transition === "change") {
+    const prevSet = credSig ? recoverySetOfSigner(prev.body, credSig.cred, body.issuedAt) : undefined;
+    const newSet = credSig ? recoverySetOfSigner(body, credSig.cred, body.issuedAt, prev.body) : undefined;
+    const setting = newSet !== undefined && !same(prevSet, newSet);
+    if (!only(setting ? ["credential", "recovery-authority-new"] : ["credential"])) refuse("auth-state-signers");
+  } else if (body.transition === "umk-rotate") {
+    if (!only(["credential", "umk-proof", "umk-proof-new"])) refuse("auth-state-signers");
+  } else if (body.transition === "recovery-retire") {
+    if (!only(["recovery-authority", "umk-proof"])) refuse("auth-state-signers");
+  } else refuse("auth-state-chain");
+  let signerEntry;
+  for (const s of sigs) {
+    requireHalves(s);
     let keys;
-    let entry;
     if (s.role === "credential") {
-      entry = credentialIn(keyState, s.cred, body.issuedAt); // §28.11: unexpired at the hop's own issuedAt
-      keys = entry && keyRecords.get(entry.recordHash);
+      signerEntry = credentialIn(keyState, s.cred, body.issuedAt); // §28.11: unexpired at the hop's own issuedAt
+      keys = signerEntry && keyRecords.get(signerEntry.recordHash);
       if (!keys) refuse("signer-unknown");
-    } else if (s.role === "recovery-authority") keys = keyState.recoveryAuthority;
-    else if (s.role === "umk-proof") keys = prev.body.umkProofKey;
+    } else if (s.role === "recovery-authority") {
+      const p = personIn(keyState, s.person);
+      if (!p || p.level !== "admin") refuse("auth-state-signers");
+      if (!p.recovery) refuse(body.transition === "recovery-retire" ? "recovery-retired" : "auth-state-signers");
+      keys = p.recovery;
+    } else if (s.role === "recovery-authority-new") {
+      const p = personIn(body, s.person);
+      if (!p?.recovery) refuse("auth-state-signers");
+      keys = p.recovery;
+    } else if (s.role === "umk-proof") keys = prev.body.umkProofKey;
     else keys = body.umkProofKey;
     const r = verifyCredentialSignature(keys, TAG_AUTH_STATE, payload, s);
     if (r !== "ok") refuse(r);
-    if (entry && !entry.permissions.includes("admin")) refuse("auth-state-signers");
   }
-  checkScope(prev ? prev.body : null, body);
-  if (!body.credentials.some((c) => activeAt(c, body.issuedAt) && c.permissions.includes("admin"))) refuse("no-admin-left");
-  const min = body.policy?.minCustody ?? {};
-  for (const c of body.credentials) {
-    for (const p of c.permissions) if (min[p] && CUSTODY.indexOf(c.custody) < CUSTODY.indexOf(min[p])) refuse("custody-below-policy");
+  if (signerEntry && !signerEntry.permissions.includes("admin")) refuse("auth-state-signers");
+  const raSig = sigs.find((s) => s.role === "recovery-authority" || s.role === "recovery-authority-new");
+  if (body.transition === "genesis" || (body.transition === "change" && raSig)) {
+    if (!signerEntry || raSig.person !== signerEntry.person) refuse("auth-state-signers");
   }
-  return { body, stateHash: stateHash(body), records: merged };
 }
-function checkScope(prev, b) {
+function checkKindsAndPeople(b) {
   const ids = new Set(b.servers.map((s) => s.serverId));
+  const people = new Map(b.people.map((p) => [p.id, p]));
+  for (const p of b.people) if (p.recovery && p.level !== "admin") refuse("auth-state-scope");
   for (const c of b.credentials) {
+    if (c.kind !== "share" && !people.has(c.person)) refuse("auth-state-scope");
     for (const p of c.permissions) {
       const q = parsePermission(p);
       if (q.server && q.server !== "*" && !ids.has(q.server)) refuse("auth-state-scope");
@@ -359,79 +458,244 @@ function checkScope(prev, b) {
       if (c.kind === "watch" && q.name !== "unlock") refuse("auth-state-scope");
       if (c.kind === "share" && !(q.name === "unlock" && q.server !== "*" && (c.servers ?? []).includes(q.server)) &&
         !["order:apps", "order:members", "order:lifecycle"].includes(q.name)) refuse("auth-state-scope");
-      if (q.name === "admin" && !ADMIN_KINDS.includes(c.kind)) refuse("auth-state-scope");
-      if (q.name === "wallet" && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
+      if (q.name === "admin" && (!ADMIN_KINDS.includes(c.kind) || people.get(c.person)?.level !== "admin")) refuse("auth-state-scope");
+      if ((q.name === "wallet" || q.name.startsWith("use:")) && (c.kind === "watch" || c.kind === "share")) refuse("auth-state-scope");
     }
     for (const sv of c.servers ?? []) if (!ids.has(sv)) refuse("auth-state-scope");
   }
+}
+function checkInvariants(body) {
+  if (!body.credentials.some((c) => activeAt(c, body.issuedAt) && c.permissions.includes("admin"))) refuse("no-admin-left");
+  const min = body.policy?.minCustody ?? {};
+  for (const c of body.credentials) {
+    for (const p of c.permissions) if (min[p] && CUSTODY.indexOf(c.custody) < CUSTODY.indexOf(min[p])) refuse("custody-below-policy");
+  }
+}
+const withoutRecovery = (people, id) => people.map((p) => {
+  if (p.id !== id) return p;
+  const { recovery: _r, ...rest } = p;
+  return rest;
+});
+function checkScope(prev, b, sigs) {
+  checkKindsAndPeople(b);
   if (prev === null) {
     if (b.umkEpoch !== 1) refuse("auth-state-scope");
+    const founder = b.credentials.find((c) => c.id === sigs.find((s) => s.role === "credential").cred);
+    for (const p of b.people) if (p.recovery && p.id !== founder?.person) refuse("auth-state-scope");
     return;
   }
   const keep = (...f) => {
     for (const k of f) if (!same(prev[k], b[k])) refuse("auth-state-scope");
   };
-  if (b.transition === "change") keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec");
-  else if (b.transition === "recovery-replace") {
-    keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "servers", "policy", "recoveryDelaySec");
-    if (b.recoveryAuthority.id === prev.recoveryAuthority.id) refuse("auth-state-scope");
-  } else {
-    keep("servers", "policy", "recoveryDelaySec");
-    if (b.umkEpoch !== prev.umkEpoch + 1 || b.umkProofKey.id === prev.umkProofKey.id || b.accountBackupRecipient.keyId === prev.accountBackupRecipient.keyId ||
-      b.recoveryAuthority.id === prev.recoveryAuthority.id) refuse("auth-state-scope");
+  if (b.transition === "change") {
+    keep("umkEpoch", "umkProofKey", "accountBackupRecipient", "recoveryDelaySec");
+    const signer = credentialIn(prev, sigs.find((s) => s.role === "credential").cred, b.issuedAt);
+    const prevPeople = new Map(prev.people.map((p) => [p.id, p]));
+    for (const p of b.people) {
+      if (p.id === signer.person) continue;
+      if (!same(prevPeople.get(p.id)?.recovery, p.recovery)) refuse("auth-state-scope");
+    }
+  } else if (b.transition === "umk-rotate") {
+    keep("servers", "policy", "recoveryDelaySec", "people");
+    if (b.umkEpoch !== prev.umkEpoch + 1 || b.umkProofKey.id === prev.umkProofKey.id || b.accountBackupRecipient.keyId === prev.accountBackupRecipient.keyId) refuse("auth-state-scope");
+  } else if (b.transition === "recovery-retire") {
+    const removed = prev.people.filter((p) => p.recovery && !personIn(b, p.id)?.recovery);
+    if (removed.length !== 1) refuse("auth-state-scope");
+    const strip = (x) => ({ ...x, version: 0, prevHash: "", transition: "", issuedAt: 0 });
+    if (!same(strip({ ...prev, people: withoutRecovery(prev.people, removed[0].id) }), strip(b))) refuse("auth-state-scope");
+  } else refuse("auth-state-chain");
+}
+/** Verifies a chain of full-state hops from its genesis; the result is the head. */
+export function verifyChain(hops, now, opts = {}) {
+  let state = null;
+  for (let i = 0; i < hops.length; i++) {
+    const r = verifyHop(state, hops[i], undefined, now, opts);
+    if (!r.ok) return { ...r, at: i };
+    state = r.state;
+  }
+  return state ? { ok: true, state } : { ok: false, code: "bad-encoding", at: 0 };
+}
+/** True when the hop from `prev` to `body` touches person `personId` (§32.3). */
+export function hopTouchesPerson(prev, body, personId) {
+  if (!same(personIn(prev, personId), personIn(body, personId))) return true;
+  const of = (b) => b.credentials.filter((c) => c.person === personId);
+  return !same(of(prev), of(body));
+}
+
+// ── the recovery-replace delta (§28.3 R2, §32.2) ──────────────────────────
+
+function verifyDeltaSigs(base, hop) {
+  const roles = hop.sigs.map((s) => s.role);
+  if (roles.length !== 2 || !roles.includes("recovery-authority") || !roles.includes("umk-proof")) refuse("auth-state-signers");
+  const payload = canonicalJsonBytes(hop.body);
+  for (const s of hop.sigs) {
+    requireHalves(s);
+    let keys;
+    if (s.role === "recovery-authority") {
+      if (s.person !== hop.body.person) refuse("auth-state-signers");
+      keys = personIn(base, s.person).recovery;
+    } else keys = base.umkProofKey;
+    const r = verifyCredentialSignature(keys, TAG_AUTH_STATE, payload, s);
+    if (r !== "ok") refuse(r);
   }
 }
-
-// ── checkpoints (§28.7): interim until P02R/P46, signed by an admin credential's own pair (R2 deletes them) ──
-
-export function checkpointBytes(c) {
-  return te.encode([TAG_AUTH_CHECKPOINT, c.accountId, String(c.version), c.stateHash, String(c.issuedAt)].join("|"));
+const personView = (b, id) => ({ person: personIn(b, id) ?? null, creds: b.credentials.filter((c) => c.person === id) });
+function applyDeltaOrThrow(head, base, hop, issuedAt) {
+  const d = hop.body;
+  const P = d.person;
+  if (!same(personView(head.body, P), personView(base.body, P))) refuse("auth-state-scope");
+  if (!(issuedAt > head.body.issuedAt)) refuse("auth-state-chain");
+  const ofP = new Set(base.body.credentials.filter((c) => c.person === P).map((c) => c.id));
+  for (const id of d.remove) if (!ofP.has(id)) refuse("auth-state-scope");
+  const removed = new Set(d.remove);
+  const kept = head.body.credentials.filter((c) => !removed.has(c.id));
+  for (const a of d.add) if (kept.some((c) => c.id === a.id)) refuse("auth-state-scope");
+  const credentials = [...kept, ...d.add].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (credentials.length > AUTH_CAPS.credentials) refuse("bad-encoding");
+  const people = head.body.people.map((p) => (p.id === P && d.recovery ? { ...p, recovery: d.recovery } : p));
+  const body = { ...head.body, version: head.body.version + 1, prevHash: head.stateHash, transition: "recovery-replace", issuedAt, people, credentials };
+  const records = new Map(head.records);
+  for (const r of hop.records) records.set(recordHash(r), r);
+  const merged = new Map();
+  for (const c of credentials) {
+    if (!records.has(c.recordHash)) refuse("bad-encoding");
+    merged.set(c.recordHash, records.get(c.recordHash));
+  }
+  checkKindsAndPeople(body);
+  checkInvariants(body);
+  return { body, stateHash: stateHash(body), records: merged };
 }
-export function verifyCheckpoint(head, c, now) {
-  if (!isObj(c)) return "bad-encoding";
-  if (c.v !== 1) return "unsupported-version";
+/** verifyProposal of authState.ts: a recovery-replace delta against its base state; signature-valid only. */
+export function verifyProposal(base, hopJson, now, opts = {}) {
   try {
-    exactKeys(c, ["v", "accountId", "version", "stateHash", "issuedAt", "sig"]);
-    if (!isLowerHex(c.accountId, 16) || !isPosInt(c.version) || !isLowerHex(c.stateHash, 32) || !isTime(c.issuedAt)) refuse("bad-encoding");
-    const s = c.sig;
-    if (!isObj(s) || s.role !== "credential") refuse("bad-encoding");
-    exactKeys(s, ["role", "cred"], ["ed", "mldsa"]);
-    if (!isLowerHex(s.cred, 32)) refuse("bad-encoding");
-    for (const k of ["ed", "mldsa"]) if (s[k] !== undefined && !(typeof s[k] === "string" && HEX_DIGITS.test(s[k]))) refuse("bad-encoding");
+    const hop = parseProposalOrThrow(hopJson);
+    const d = hop.body;
+    const { fresh } = resolveRecords(d.add, base.body.credentials, hop.records, base.records);
+    for (const r of fresh.values()) recordKeysOk(r);
+    if (d.recovery) recoverySetKeysOk(d.recovery);
+    if (d.accountId !== base.body.accountId || d.baseVersion !== base.body.version || d.baseHash !== base.stateHash || !(d.issuedAt > base.body.issuedAt)) refuse("auth-state-chain");
+    if (d.issuedAt > now + AUTH_SKEW_MS) refuse("not-yet-valid");
+    const p = personIn(base.body, d.person);
+    if (!p || p.level !== "admin") refuse("auth-state-scope");
+    if (!p.recovery) refuse("recovery-retired");
+    verifyDeltaSigs(base.body, hop);
+    applyDeltaOrThrow(base, base, hop, d.issuedAt);
+    void opts;
+    return { ok: true, proposal: { hop, proposalHash: proposalHash(hop), person: d.person, baseVersion: d.baseVersion, baseHash: d.baseHash,
+      cancelBy: d.issuedAt + base.body.recoveryDelaySec * 1000 } };
   } catch (e) {
-    return asRefusal(e).code;
+    return asRefusal(e);
   }
-  if (c.accountId !== head.body.accountId) return "bad-encoding";
-  if (c.issuedAt > now + AUTH_SKEW_MS) return "not-yet-valid";
-  if (now - c.issuedAt > CHECKPOINT_MAX_AGE_MS || c.version < head.body.version) return "auth-state-stale";
-  if (c.version > head.body.version) return "needs-fetch";
-  if (c.stateHash !== head.stateHash) return "auth-state-fork";
-  const s = c.sig;
-  if (typeof s.ed !== "string" || s.ed === "" || typeof s.mldsa !== "string" || s.mldsa === "") return "signature-missing";
-  const entry = credentialIn(head.body, s.cred, now);
-  const rec = entry && head.records.get(entry.recordHash);
-  if (!rec) return "signer-unknown";
-  const r = verifyCredentialSignature(rec, TAG_AUTH_CHECKPOINT, checkpointBytes(c), s);
-  if (r !== "ok") return r;
-  return entry.permissions.includes("admin") ? "ok" : "permission-denied";
 }
-/** freshnessDetail of authState.ts: "fresh", "needs-fetch", or the first checkpoint's refusal / auth-state-stale. */
-export function freshnessDetail(head, checkpoints, now, command) {
-  const results = checkpoints.map((c) => verifyCheckpoint(head, c, now));
-  if (results.includes("needs-fetch")) return "needs-fetch";
-  if (results.includes("ok")) return "fresh";
-  if (command) {
-    const e = credentialIn(head.body, command.signer, now);
-    if (e && e.permissions.includes("admin") && command.issuedAt <= now + AUTH_SKEW_MS && now - command.issuedAt <= CHECKPOINT_MAX_AGE_MS) return "fresh";
+/** applyRecoveryDelta of authState.ts: S' = apply(head, delta) at effect, `S'.issuedAt = cancelBy`. */
+export function applyRecoveryDelta(head, base, hopJson) {
+  try {
+    const hop = parseProposalOrThrow(hopJson);
+    const d = hop.body;
+    if (d.accountId !== base.body.accountId || d.baseVersion !== base.body.version || d.baseHash !== base.stateHash) refuse("auth-state-chain");
+    const p = personIn(base.body, d.person);
+    if (!p || p.level !== "admin") refuse("auth-state-scope");
+    if (!p.recovery) refuse("recovery-retired");
+    verifyDeltaSigs(base.body, hop);
+    return { ok: true, state: applyDeltaOrThrow(head, base, hop, d.issuedAt + base.body.recoveryDelaySec * 1000) };
+  } catch (e) {
+    return asRefusal(e);
   }
-  return results.length ? results[0] : "auth-state-stale";
 }
-export function freshness(head, checkpoints, now, command) {
-  const d = freshnessDetail(head, checkpoints, now, command);
-  return d === "fresh" || d === "needs-fetch" ? d : "auth-state-stale";
+/** decisionFields of authState.ts: the decision's fields, encoding only (P46 adds the receipt-key signature). */
+export function decisionFields(x) {
+  if (!isObj(x)) return { ok: false, code: "bad-encoding" };
+  if (x.v !== 1) return { ok: false, code: "unsupported-version" };
+  try {
+    exactKeys(x, ["v", "accountId", "proposalHash", "outcome", "baseVersion", "baseHash", "cancelBy", "decidedAt", "cancelDigest"], ["sig"]);
+  } catch {
+    return { ok: false, code: "bad-encoding" };
+  }
+  if (!isLowerHex(x.accountId, 16) || !isLowerHex(x.proposalHash, 32) || (x.outcome !== "cancelled" && x.outcome !== "effective") ||
+    !isPosInt(x.baseVersion) || !isLowerHex(x.baseHash, 32) || !isTime(x.cancelBy) || !isTime(x.decidedAt) ||
+    (x.outcome === "effective" ? x.cancelDigest !== "none" : !isLowerHex(x.cancelDigest, 32))) return { ok: false, code: "bad-encoding" };
+  const { v: _v, sig: _s, ...fields } = x;
+  return fields;
+}
+const decisionMatches = (d, p, accountId) =>
+  d.accountId === accountId && d.proposalHash === p.proposalHash && d.baseVersion === p.baseVersion && d.baseHash === p.baseHash && d.cancelBy === p.cancelBy;
+
+// ── the effective head (§28.10) ───────────────────────────────────────────
+
+export const isEffectEntry = (x) => isObj(x) && "effect" in x && "delta" in x;
+/** effectiveHead of authState.ts. ctx: { now, holder, opts?, verifyDecision?, waitPassed?, receiptVersion?, onState? }. */
+export function effectiveHead(entries, ctx) {
+  const opts = ctx.opts ?? {};
+  let state = null;
+  let at = -1;
+  const states = new Map();
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (isEffectEntry(e)) {
+      if (!state) return { ok: false, code: "auth-state-chain", at: i };
+      const r = verifyEffect(state, states, e, ctx);
+      if (!r.ok) return { ...r, at: i };
+      if (r.stop) return { ok: true, result: { head: state, at, pending: entries.length - i, stop: r.stop } };
+      if (ctx.receiptVersion !== undefined && r.state.body.version > ctx.receiptVersion) return { ok: true, result: { head: state, at, pending: entries.length - i, stop: "receipt" } };
+      state = r.state;
+    } else {
+      const r = verifyHop(state, e, undefined, ctx.now, opts);
+      if (!r.ok) return { ...r, at: i };
+      if (ctx.receiptVersion !== undefined && r.state.body.version > ctx.receiptVersion) return { ok: true, result: { head: state ?? r.state, at, pending: entries.length - i, stop: "receipt" } };
+      state = r.state;
+    }
+    states.set(state.body.version, state);
+    ctx.onState?.(state);
+    at = i;
+  }
+  if (!state) return { ok: false, code: "bad-encoding", at: 0 };
+  return { ok: true, result: { head: state, at, pending: 0 } };
+}
+function verifyEffect(head, states, e, ctx) {
+  try {
+    exactKeys(e, ["effect", "delta", "decision"]);
+    if (!isLowerHex(e.effect, 32)) refuse("bad-encoding");
+  } catch (x) {
+    return asRefusal(x);
+  }
+  const parsed = parseProposal(e.delta);
+  if (!parsed.ok) return parsed;
+  if (parsed.hop.rp3 !== undefined) return { ok: false, code: "bad-encoding" };
+  const d = parsed.hop.body;
+  const base = states.get(d.baseVersion);
+  if (!base || base.stateHash !== d.baseHash) return { ok: false, code: "auth-state-chain" };
+  const p = { proposalHash: proposalHash(parsed.hop), baseVersion: d.baseVersion, baseHash: d.baseHash, cancelBy: d.issuedAt + base.body.recoveryDelaySec * 1000 };
+  if (!ctx.verifyDecision) return { ok: true, stop: "decision-missing" };
+  const dec = ctx.verifyDecision(e.decision);
+  if ("ok" in dec) return { ok: false, code: dec.code };
+  if (!decisionMatches(dec, p, head.body.accountId)) return { ok: false, code: "auth-state-chain" };
+  if (dec.outcome !== "effective") return { ok: false, code: "equivocation" };
+  if (ctx.holder === "box" && !(ctx.waitPassed?.(p.proposalHash) ?? false)) return { ok: true, stop: "wait" };
+  const r = applyRecoveryDelta(head, base, parsed.hop);
+  if (!r.ok) return r;
+  if (r.state.stateHash !== e.effect) return { ok: false, code: "auth-state-chain" };
+  return { ok: true, state: r.state };
+}
+/** requireEffective of authState.ts. */
+export function requireEffective(effective, used) {
+  if (used.version > effective.version) return "authority-pending";
+  if (used.version < effective.version) return "auth-state-stale";
+  return used.stateHash === effective.stateHash ? "ok" : "auth-state-fork";
 }
 
-// ── holder floor (§28.5) and recovery (§32.3) ─────────────────────────────
+// ── freshness: the receipt hook (§26.7.3) ─────────────────────────────────
+
+export const receiptAgeMs = (r) => r.elapsedSinceVerifyMs + Math.max(0, r.firstVerifiedAt - r.issuedAt);
+/** receiptFreshness of authState.ts over receipts P46 verified (with this holder's first-verify time and elapsed clock). */
+export function receiptFreshness(effective, receipts) {
+  const valid = receipts.filter((r) => r.accountId === effective.accountId && r.verifiedThisBoot !== false && r.issuedAt <= r.firstVerifiedAt + AUTH_SKEW_MS &&
+    r.elapsedSinceVerifyMs >= 0 && receiptAgeMs(r) <= RECEIPT_MAX_AGE_MS);
+  if (valid.some((r) => r.version > effective.version)) return "needs-fetch";
+  if (valid.some((r) => r.version === effective.version && r.stateHash === effective.stateHash)) return "fresh";
+  return "auth-state-stale";
+}
+
+// ── holder floor (§28.5), the cancel (§32.6) and recovery (§32.3) ─────────
 
 export function holderCheck(floor, offered, accepted) {
   if (!floor || offered.version > floor.version) return { ok: true, result: "advance" };
@@ -439,54 +703,94 @@ export function holderCheck(floor, offered, accepted) {
   const known = accepted?.get(offered.version);
   return known !== undefined && known !== offered.stateHash ? { ok: false, code: "auth-state-fork" } : { ok: false, code: "auth-state-rollback" };
 }
-/** Interim until P02R (R2 deletes `uv`; cancels become factor-proved): `admin` and custody hardware-wrapped or hardware. */
-export function canCancelRecovery(entry) {
-  return entry.permissions.includes("admin") && (entry.custody === "hardware-wrapped" || entry.custody === "hardware");
-}
-export function canCancelRecoveryIn(head, credId, now) {
-  const e = credentialIn(head.body, credId, now);
-  return !!e && canCancelRecovery(e, head.records.get(e.recordHash));
-}
-/**
- * recoveryStep of authState.ts (§32.3): `holder` "com" decides cancels and applies at `cancelBy + R + skew`; "box"
- * also waits its own full delay and for `.com`'s head (`tick.comHead`).
- */
-export function recoveryStep(record, head, event, now, holder = "box", opts = {}) {
-  const pending = record?.state === "pending" ? record : null;
-  if (event.type === "proposal") {
-    const body = event.hop.body;
-    if (body.transition !== "recovery-replace") return { ok: false, code: "bad-encoding" };
-    const ph = stateHash(body);
-    if (pending) return pending.proposalHash === ph ? { ok: true, record: pending } : { ok: false, code: "recovery-pending" };
-    if (body.version !== head.body.version + 1 || body.prevHash !== head.stateHash) return { ok: false, code: "auth-state-chain" };
-    if (holder === "com") {
-      if (body.issuedAt > now + AUTH_SKEW_MS) return { ok: false, code: "not-yet-valid" };
-      if (now - body.issuedAt > AUTH_SKEW_MS) return { ok: false, code: "expired" };
+export const recoveryCancelBytes = (c) => te.encode([TAG_RECOVERY_CANCEL, c.accountId, c.proposalHash, c.canceller, c.baseHash, String(c.issuedAt)].join("|"));
+/** verifyRecoveryCancel of authState.ts. */
+export function verifyRecoveryCancel(base, proposal, cancelJson, head, now = Number.MAX_SAFE_INTEGER) {
+  try {
+    const c = textOrObj(cancelJson);
+    if (!isObj(c)) refuse("bad-encoding");
+    if (c.v !== 1) refuse("unsupported-version", String(c.v));
+    exactKeys(c, ["v", "accountId", "proposalHash", "canceller", "baseHash", "issuedAt", "sigs", "retireHop"], ["rp3"]);
+    if (!isLowerHex(c.accountId, 16) || !isLowerHex(c.proposalHash, 32) || !isLowerHex(c.canceller, 16) || !isLowerHex(c.baseHash, 32) ||
+      !isTime(c.issuedAt) || !Array.isArray(c.sigs) || c.sigs.length !== 2) refuse("bad-encoding");
+    if (c.rp3 !== undefined && (typeof c.rp3 !== "string" || !RP3.test(c.rp3))) refuse("bad-encoding");
+    const sigs = c.sigs.map(parseSig);
+    if (!sorted(sigs.map(sigKey))) refuse("bad-encoding");
+    if (c.accountId !== base.body.accountId || c.baseHash !== base.stateHash || c.baseHash !== proposal.baseHash) refuse("auth-state-chain");
+    if (c.proposalHash !== proposal.proposalHash) refuse("recovery-not-pending");
+    const q = personIn(base.body, c.canceller);
+    if (!q || q.level !== "admin" || !q.recovery) refuse("auth-state-signers");
+    const roles = sigs.map((s) => s.role).sort();
+    if (roles[0] !== "recovery-authority" || roles[1] !== "umk-proof") refuse("auth-state-signers");
+    const bytes = recoveryCancelBytes(c);
+    for (const s of sigs) {
+      requireHalves(s);
+      if (s.role === "recovery-authority" && s.person !== c.canceller) refuse("auth-state-signers");
+      const r = verifyCredentialSignature(s.role === "recovery-authority" ? q.recovery : base.body.umkProofKey, TAG_RECOVERY_CANCEL, bytes, s);
+      if (r !== "ok") refuse(r);
     }
-    const retry = record?.state === "cancelled" && record.cancelledAt !== undefined &&
-      body.issuedAt - record.cancelledAt < (opts.retryWindowMs ?? RECOVERY_RETRY_WINDOW_MS);
-    const delay = retry ? (opts.retryDelayMs ?? RECOVERY_RETRY_DELAY_MS) : head.body.recoveryDelaySec * 1000;
-    const cancelBy = body.issuedAt + delay;
-    const comEffect = cancelBy + COMMAND_WINDOW_R + AUTH_SKEW_MS;
-    return { ok: true, record: { proposalHash: ph, baseVersion: head.body.version, baseHash: head.stateHash, hop: event.hop, firstSeenAt: now,
-      cancelBy, effectAt: holder === "com" ? comEffect : Math.max(now + delay, comEffect), retry, state: "pending" } };
+    const retire = parseHopOrThrow(c.retireHop, {});
+    if (retire.body.transition !== "recovery-retire") refuse("bad-encoding");
+    const rs = retire.sigs.find((s) => s.role === "recovery-authority");
+    if (!rs || rs.person !== c.canceller) refuse("auth-state-signers");
+    let retired;
+    if (head) {
+      const r = verifyHop(head, c.retireHop, undefined, now);
+      if (!r.ok) refuse(r.code, r.got);
+      retired = r.state;
+      if (!personIn(head.body, proposal.person)?.recovery || personIn(retired.body, proposal.person)?.recovery) refuse("auth-state-scope");
+    }
+    return { ok: true, cancel: { ...c, sigs }, ...(retired ? { retired } : {}) };
+  } catch (e) {
+    return asRefusal(e);
+  }
+}
+/** recoveryStep of authState.ts (§32.3 R2). */
+export function recoveryStep(record, head, event, now, holder = "box") {
+  const pending = record?.state === "pending" ? record : null;
+  const delay = head.body.recoveryDelaySec * 1000;
+  const conflict = (d) => !!d && !!record?.decision && d.proposalHash === record.proposalHash && !same(d, record.decision);
+  if (event.type === "proposal") {
+    const p = event.proposal;
+    if (pending) return pending.proposalHash === p.proposalHash ? { ok: true, record: pending } : { ok: false, code: "recovery-pending" };
+    const person = personIn(head.body, p.person);
+    if (!person || person.level !== "admin") return { ok: false, code: "auth-state-scope" };
+    if (!person.recovery) return { ok: false, code: "recovery-retired" };
+    if (holder === "com") {
+      if (p.baseVersion !== head.body.version || p.baseHash !== head.stateHash) return { ok: false, code: "auth-state-chain" };
+      const t = p.hop.body.issuedAt;
+      if (t > now + AUTH_SKEW_MS) return { ok: false, code: "not-yet-valid" };
+      if (now - t > AUTH_SKEW_MS) return { ok: false, code: "expired" };
+      if (event.grant !== true) return { ok: false, code: "factors-required" };
+    } else if (p.baseVersion > head.body.version) return { ok: false, code: "auth-state-chain" };
+    return { ok: true, record: { proposalHash: p.proposalHash, person: p.person, baseVersion: p.baseVersion, baseHash: p.baseHash, hop: p.hop, cancelBy: p.cancelBy,
+      firstSeenAt: now, ...(holder === "box" && event.elapsed !== undefined ? { firstSeenElapsed: event.elapsed } : {}), state: "pending" } };
   }
   if (event.type === "cancel") {
-    if (!event.qualified) return { ok: false, code: "permission-denied" };
-    if (!record || record.proposalHash !== event.proposalHash) return { ok: false, code: "recovery-not-pending" };
+    if (conflict(event.decision)) return { ok: false, code: "equivocation" };
+    if (!record || record.proposalHash !== event.proposalHash || record.state === "cancelled") return { ok: false, code: "recovery-not-pending" };
     if (record.state === "effective") return { ok: false, code: "recovery-effective" };
-    if (record.state !== "pending") return { ok: false, code: "recovery-not-pending" };
+    if (holder === "com") {
+      if (now > record.cancelBy) return { ok: false, code: "recovery-late" };
+      if (event.issuedAt >= record.cancelBy) return { ok: false, code: "recovery-effective" };
+      if (event.grant !== true) return { ok: false, code: "factors-required" };
+      return { ok: true, record: { ...record, state: "cancelled" }, retire: true };
+    }
     if (event.issuedAt >= record.cancelBy) return { ok: false, code: "recovery-effective" };
-    if (record.retry) return { ok: false, code: "recovery-not-cancellable" };
-    return { ok: true, record: { ...record, state: "cancelled", cancelledAt: event.issuedAt } };
+    const d = event.decision;
+    if (!d || d.proposalHash !== record.proposalHash || d.outcome !== "cancelled") return { ok: true, record };
+    return { ok: true, record: { ...record, state: "cancelled", decision: d }, retire: true };
   }
   if (event.type === "hop") {
-    if (!pending) return { ok: true, record };
-    if (pending.retry || !event.qualified) return { ok: false, code: "recovery-pending" };
-    return { ok: true, record: { ...pending, state: "void" } };
+    if (pending && event.touches) return { ok: false, code: "recovery-pending" };
+    return { ok: true, record };
   }
-  if (pending && now >= pending.effectAt && (holder === "com" || event.comHead === true)) {
-    return { ok: true, record: { ...pending, state: "effective" }, accept: pending.hop };
-  }
-  return { ok: true, record };
+  if (conflict(event.decision)) return { ok: false, code: "equivocation" };
+  if (!pending) return { ok: true, record };
+  if (holder === "com") return now > pending.cancelBy ? { ok: true, record: { ...pending, state: "effective" }, effect: true } : { ok: true, record };
+  const d = event.decision;
+  if (!d || d.proposalHash !== pending.proposalHash || d.outcome !== "effective") return { ok: true, record };
+  const waited = now - pending.firstSeenAt >= delay && pending.firstSeenElapsed !== undefined && event.elapsed !== undefined && event.elapsed - pending.firstSeenElapsed >= delay;
+  if (!waited || event.receiptCovers !== true) return { ok: true, record: { ...pending, decision: d } };
+  return { ok: true, record: { ...pending, state: "effective", decision: d }, effect: true };
 }
