@@ -695,7 +695,8 @@
 //  v310: strict from genesis (0.5 PQ gate B-1): every server reads strict before any change; no "Turn on" is offered.
 //  v312: B-1: the browser answers start-up unlocks v2 and deposits v3 leases with the account key's derived ML-DSA half; binds the account key at create; the founding grant carries its hybrid companion.
 //  v313: cloud recovery keeps nothing passphrase-derived: the recovery passkey alone gates the download (record v3, no fetch token); the admin's optional code check on it (lib/recoveryTotp.js).
-const SHELL_VERSION = "v313";
+//  v314: the disk key's copy on .com is the account's disk-key backup (pq-suites §31.1-§31.2, lib/accountBackupRecipient.js), for recovery only: no browser reads it for a start-up reply, a lease, a share copy or a transfer, publishes an account receive key, or seals it again at an account-key change (drops lib/diskDeposit.js).
+const SHELL_VERSION = "v314";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -770,7 +771,6 @@ const OPTIONAL_SHELL = [
   "/lib/bootApproval.js",
   "/lib/boxKeyPins.js",
   "/lib/boxKem.js",
-  "/lib/diskDeposit.js",
   "/lib/bootKey.js",
   "/lib/bootUnlockV2.js",
   "/lib/accountIrkPq.js",

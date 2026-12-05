@@ -229,6 +229,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0184",
   // The account authorization state on .com (pq-suites.md §28, §32, Q01 P04).
   "0185",
+  // The disk-key backup flagship/disk-backup/v3, one per server (pq-suites.md §31.2, Q01 P23).
+  "0186",
 ];
 
 export interface SchemaStatusDeps {

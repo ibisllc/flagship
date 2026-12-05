@@ -129,8 +129,8 @@ export async function enableLongLived(serverFqdn, ttlMs = DEFAULT_LONG_TTL_MS, d
 
   let lease;
   try {
-    // 3. The disk key from `.com`'s copy (hybrid, or a pre-0.5 copy moved on the way; pq-suites.md §24).
-    const luksKey = await readDiskKey(serverFqdn, { umk: session.umk, username: session.username, fetch: f, comBase });
+    // 3. The disk key (never `.com`'s backup copy, pq-suites.md §31.2).
+    const luksKey = await (deps.readDiskKey || readDiskKey)(serverFqdn);
     const fields = { serverDomain: serverFqdn, bootPubHex: bootHex, leaseId: bytesToHex(randomBytes(16)), issuedAt: now, expiresAt: now + ttlMs };
     const sealedKey = await sealLeaseV3({
       lease: fields, leaseKemPublicKey: material.leaseKemPublicKey, diskKey: luksKey, ownerHybridPublicKey: owner.publicKey, sign: owner.sign,

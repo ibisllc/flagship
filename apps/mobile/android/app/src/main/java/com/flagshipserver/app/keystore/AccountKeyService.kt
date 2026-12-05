@@ -95,7 +95,6 @@ object AccountKeyService {
                 .getOrNull() ?: deviceIdIn
             runCatching { resumePending(server, user, deviceId, deviceName) }.onFailure { ErrorLog.step("account-key", "resume: ${it.javaClass.simpleName}") }
             runCatching { flushServerRekeys() }.onFailure { ErrorLog.step("account-key", "re-keys: ${it.javaClass.simpleName}") }
-            runCatching { retryDiskReseal(user) }.onFailure { ErrorLog.step("account-key", "disk key: ${it.javaClass.simpleName}") }
             if (Keystore.serverRekeyWatchUntil() > System.currentTimeMillis()) {
                 runCatching { resendDue(user) }.onFailure { ErrorLog.step("account-key", "resend re-keys: ${it.javaClass.simpleName}") }
             }
@@ -376,22 +375,6 @@ object AccountKeyService {
         }
     }
 
-    /** Each target's disk passphrase from `.com`'s copy, opened with [irkSeeds] (the old key before the copy is sealed again). */
-    suspend fun diskKeys(user: String, targets: List<com.flagshipserver.app.core.ServerRekeys.Target>, irkSeeds: List<ByteArray>, umks: List<ByteArray> = emptyList()): Map<String, ByteArray> {
-        val mailbox = rekeyDeps?.mailbox ?: return emptyMap()
-        val out = mutableMapOf<String, ByteArray>()
-        for (t in targets) {
-            val onFile = runCatching { mailbox.fetchSealedLuksKey(t.serverDomain, user.lowercase()) }.getOrNull() ?: continue
-            val sealed = HexUtil.decode(onFile.sealedKey) ?: continue
-            com.flagshipserver.app.core.ServerRekeys.openDiskKey(t.serverDomain, sealed, irkSeeds, umks)?.let { out[t.serverDomain] = it }
-        }
-        return out
-    }
-
-    /** Every account-key seed [umk] makes, in each scheme (a retired key's public half is not kept here). */
-    private fun allIrkSeeds(umk: ByteArray): List<ByteArray> =
-        IrkLineage.Scheme.values().flatMap { scheme -> (1..4).map { IrkLineage.seed(umk, scheme, it) } }
-
     private const val REKEY_WATCH_MS = 90L * 24 * 3_600_000
 
     /**
@@ -420,17 +403,13 @@ object AccountKeyService {
         }
         val retired = Keystore.retiredUmkEpochs().mapNotNull { runCatching { Keystore.retiredUmkSeed(it) }.getOrNull() }
         try {
-            val newIrk = Keystore.irkPubHexIfKnown()?.let { IrkLineage.findRegistered(umk, it) }?.seed
-            val seeds = listOfNotNull(newIrk) + retired.flatMap { allIrkSeeds(it) }
             val dueTargets = targets.filter { it.serverDomain in due }
-            val disk = diskKeys(user, dueTargets.filter { "disk" in due[it.serverDomain].orEmpty() }, seeds, listOf(umk) + retired)
             val rootPub = PqHex.encode(PqHybrid.ed25519PublicKey(rootSeed))
             val hybrid = QuantumSafetyService.rootSigner(user, "admin-root", Ed25519Sign(rootSeed), rootPub)
             val items = com.flagshipserver.app.core.ServerRekeys.build(
                 dueTargets, keyEpoch, retired.firstOrNull(), umk, System.currentTimeMillis(), AccountKeyRotation.seedSigner(rootSeed), hybrid,
-                families = due, diskKeys = disk, newIrk = newIrk?.let { AccountKeyRotation.seedSigner(it) },
+                families = due,
             )
-            disk.values.forEach { it.fill(0) }
             if (items.isEmpty()) return emptyList()
             Keystore.setServerRekeyOutbox(JsonArray(outbox() + items.map { buildJsonObject { put("serverDomain", it.serverDomain); put("carrier", it.carrier) } }).toString())
             runCatching { flushServerRekeys() }
@@ -440,17 +419,12 @@ object AccountKeyService {
         }
     }
 
-    /** After a change this device made: the servers' re-keys to `.com`, the disk keys sealed again, this device paired again. */
+    /** After a change this device made: the servers' re-keys to `.com`, this device paired again. */
     suspend fun afterRotation(user: String, oldUmk: ByteArray, newUmk: ByteArray, r: AccountKeyRotation.Rotation, items: List<com.flagshipserver.app.core.ServerRekeys.Item>) {
         Keystore.setServerRekeyWatchUntil(System.currentTimeMillis() + REKEY_WATCH_MS)
         val queued = (outbox() + items.map { buildJsonObject { put("serverDomain", it.serverDomain); put("carrier", it.carrier) } })
         Keystore.setServerRekeyOutbox(JsonArray(queued).toString())
         runCatching { flushServerRekeys() }
-        val reseal = buildJsonObject {
-            put("oldIrkPubHex", r.oldIrkPubHex); put("newIrkPubHex", r.newIrkPubHex); put("newIrkScheme", r.newIrkScheme); put("toEpoch", r.toEpoch)
-        }
-        val failed = runCatching { resealDiskKeys(user, oldUmk, newUmk, reseal) }.getOrNull()
-        Keystore.setDiskResealPending(if (failed == null || failed.isNotEmpty()) reseal.toString() else null)
         runCatching { repairSessions(user) }
         // Its shares and joined apps on other people's servers move at the next unlock check (it holds the session).
         runCatching { KeystoreDoneStore.save(r.toEpoch.toLong(), emptySet(), 0) }
@@ -473,58 +447,6 @@ object AccountKeyService {
             !(status in 200..299 || status == 400 || status == 403 || status == 409)
         }
         Keystore.setServerRekeyOutbox(if (left.isEmpty()) null else JsonArray(left).toString())
-    }
-
-    /** The disk key `.com` holds for each server, opened with the old account key and sealed again to the new one. */
-    private suspend fun resealDiskKeys(user: String, oldUmk: ByteArray, newUmk: ByteArray, change: JsonObject): List<String> {
-        val mailbox = rekeyDeps?.mailbox ?: return emptyList()
-        fun str(k: String) = (change[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
-        val oldSeed = IrkLineage.findRegistered(oldUmk, str("oldIrkPubHex") ?: "")?.seed ?: error("old account key not found")
-        val scheme = when (AccountKeyRotation.IrkScheme.of(str("newIrkScheme") ?: "")) {
-            AccountKeyRotation.IrkScheme.WEB -> IrkLineage.Scheme.WEB
-            AccountKeyRotation.IrkScheme.IOS -> IrkLineage.Scheme.IOS
-            else -> IrkLineage.Scheme.ANDROID
-        }
-        val newSeed = IrkLineage.seed(newUmk, scheme, 1)
-        if (PqHex.encode(PqHybrid.ed25519PublicKey(newSeed)) != str("newIrkPubHex")) error("new account key does not match")
-        val toEpoch = str("toEpoch")?.toLongOrNull() ?: error("toEpoch")
-        // The new account receive key goes to `.com` under the new account key first (pq-suites.md §24).
-        val dd = com.flagshipserver.app.core.pq.DiskDeposit
-        val kemStatus = mailbox.putAccountKem(user, dd.bindingJson(user, dd.accountKemSeed(newUmk), newSeed, System.currentTimeMillis()))
-        if (kemStatus !in 200..299) error("account receive key not published ($kemStatus)")
-        val failed = mutableListOf<String>()
-        for (t in rekeyTargets(user)) {
-            try {
-                val onFile = runCatching { mailbox.fetchSealedLuksKey(t.serverDomain, user.lowercase()) }.getOrNull() ?: continue
-                val sealed = HexUtil.decode(onFile.sealedKey) ?: continue
-                val body = com.flagshipserver.app.core.ServerRekeys.resealBody(t.serverDomain, sealed, oldSeed, oldUmk, newSeed, newUmk, toEpoch, System.currentTimeMillis()) ?: continue
-                val status = mailbox.postSealedLuksKeyRekey(t.serverDomain, body)
-                if (status !in 200..299 && status != 409) failed += t.serverDomain
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                failed += t.serverDomain
-            }
-        }
-        oldSeed.fill(0); newSeed.fill(0)
-        return failed
-    }
-
-    /** A reseal that did not finish, done with the retired account key of that change. */
-    private suspend fun retryDiskReseal(user: String) {
-        val text = Keystore.diskResealPending() ?: return
-        val change = kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonObject ?: return Keystore.setDiskResealPending(null)
-        val umk = Keystore.umkSeedIfOpen() ?: return
-        try {
-            for (epoch in Keystore.retiredUmkEpochs()) {
-                val old = Keystore.retiredUmkSeed(epoch) ?: continue
-                val failed = runCatching { resealDiskKeys(user, old, umk, change) }.getOrNull()
-                old.fill(0)
-                if (failed != null && failed.isEmpty()) return Keystore.setDiskResealPending(null)
-            }
-        } finally {
-            umk.fill(0)
-        }
     }
 
     /** This device pairs itself again with every server it had a session on, under the token it holds. */

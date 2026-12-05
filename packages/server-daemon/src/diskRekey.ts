@@ -9,8 +9,8 @@
  *
  *   started    the new passphrase is chosen and journaled
  *   added      `diskkey add`: a keyslot for it, proven to open the volume (both passphrases open it)
- *   deposited  `.com`'s copy is the new passphrase, hybrid-sealed to the account receive key the new account key
- *              vouches for (pq-suites.md §24) and signed by the box
+ *   deposited  `.com`'s copy is the new passphrase as a `flagship/disk-backup/v3` backup (pq-suites.md §31.2), sealed
+ *              to the account backup recipient of the box's verified authorization state and signed by the box
  *   done       `diskkey kill`: every other keyslot is gone, the old passphrase no longer opens the volume,
  *              exactly one keyslot is left (the burn-time proof, docs/luks-burn-passphrase-removal.md)
  *
@@ -28,7 +28,7 @@ import { execFile } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DISK_REKEY_DIR, DISK_REKEY_SCRIPT } from "@flagship/privd";
-import { canonicalPutSealedLuksKey, sealDiskDeposit, verifyAccountKemBinding } from "@flagship/protocol";
+import { canonicalPutSealedLuksKey, checkAccountBackupRecipient, sealDiskBackup, type AccountBackupRecipient, type AuthState, type DiskBackupWire } from "@flagship/protocol";
 import { readStateFile, removeDurable, writeFileDurable } from "./durableFile.js";
 import { privd, runsUnprivileged } from "./privileged.js";
 
@@ -46,15 +46,15 @@ export interface DiskRekeyOptions {
   journalPath: string;
   keyDir?: string;
   runner: DiskKeyslotRunner;
-  /** This box's name: the deposit's seal names it. */
+  /** This box's name. */
   serverFqdn: string;
   /**
-   * The account receive key (pq-suites.md §24), verified under the account key the box pins now (the new one):
-   * see `fetchAccountKemPub`. Throws while `.com` has none for that key; the deposit is then tried again.
+   * Where the backup goes, from the box's verified authorization state (`diskBackupTarget`), never from a relay
+   * answer. Throws while the box holds no verified state naming it; the deposit is then tried again.
    */
-  accountKemPub(): Promise<Uint8Array>;
+  backupTarget(): Promise<DiskBackupTarget>;
   /** Posts `.com`'s copy (`POST /api/server/:host/sealed-luks-key`, box-signed). */
-  deposit(sealedForIrk: Uint8Array): Promise<DepositVerdict>;
+  deposit(backup: DiskBackupWire): Promise<DepositVerdict>;
   randomKey?: () => Uint8Array;
   log?: (m: string) => void;
 }
@@ -140,8 +140,8 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
     if (j.state === "added") {
       const newKey = Buffer.from(j.newKeyHex!, "hex");
       const verdict = await o
-        .accountKemPub()
-        .then((kem) => o.deposit(sealDiskDeposit({ accountKemPub: kem, serverDomain: o.serverFqdn, diskKey: newKey, issuedAt: Date.now() })))
+        .backupTarget()
+        .then((t) => o.deposit(sealDiskBackup({ ...t, issuedAt: Date.now(), passphrase: newKey })))
         .catch((): DepositVerdict => "unknown");
       if (verdict === "refused") {
         await rollBack(j, "the new copy was refused");
@@ -161,19 +161,19 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
 }
 
 /**
- * `.com`'s copy of the disk key, replaced by the box (`flagship/put-sealed-luks-key/v1`, as at install).
- * A 4xx is a refusal (nothing stored); no answer, a 5xx, 408 or 429 may have been stored.
+ * `.com`'s copy of the disk key, replaced by the box (`flagship/put-sealed-luks-key/v1` over the envelope, as at
+ * install). A 4xx is a refusal (nothing stored); no answer, a 5xx, 408 or 429 may have been stored.
  */
-export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; serverFqdn: string; sealed: Uint8Array; signAsBox(m: Uint8Array): Uint8Array; fetchImpl?: typeof fetch; now?: () => number }): Promise<DepositVerdict> {
+export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; serverFqdn: string; backup: DiskBackupWire; signAsBox(m: Uint8Array): Uint8Array; fetchImpl?: typeof fetch; now?: () => number }): Promise<DepositVerdict> {
   const issuedAt = (o.now ?? Date.now)();
   const serverId = o.serverFqdn.toLowerCase();
-  const signature = o.signAsBox(canonicalPutSealedLuksKey({ serverId, sealedKey: o.sealed, issuedAt }));
+  const signature = o.signAsBox(canonicalPutSealedLuksKey({ serverId, sealedKey: Buffer.from(o.backup.sealed, "hex"), issuedAt }));
   const url = `${o.controlPlaneBaseUrl.replace(/\/+$/, "")}/api/server/${encodeURIComponent(serverId)}/sealed-luks-key`;
   try {
     const res = await (o.fetchImpl ?? fetch)(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request: { serverId, sealedKey: Buffer.from(o.sealed).toString("hex"), issuedAt }, signature: Buffer.from(signature).toString("hex") }),
+      body: JSON.stringify({ request: { serverId, backup: o.backup, issuedAt }, signature: Buffer.from(signature).toString("hex") }),
     });
     if (res.ok) return "stored";
     if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return "refused";
@@ -183,15 +183,24 @@ export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; ser
   }
 }
 
+export interface DiskBackupTarget {
+  recipient: AccountBackupRecipient;
+  accountId: string;
+  serverId: string;
+  umkEpoch: number;
+}
+
 /**
- * The account receive key from `.com` (`GET /api/accounts/<u>/account-kem`), verified under the account key this box
- * pins (`ownerIrkPub`) and its account name. Throws when absent or not signed by that key.
+ * The backup's recipient, account, server id and UMK epoch from the box's verified head (pq-suites.md §31.1: a
+ * sealer takes the recipient from a verified state). Throws without a head, or when the head does not list this box.
  */
-export async function fetchAccountKemPub(o: { controlPlaneBaseUrl: string; username: string; ownerIrkPub: Uint8Array; fetchImpl?: typeof fetch }): Promise<Uint8Array> {
-  const url = `${o.controlPlaneBaseUrl.replace(/\/+$/, "")}/api/accounts/${encodeURIComponent(o.username.toLowerCase())}/account-kem`;
-  const res = await (o.fetchImpl ?? fetch)(url, { headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`the account receive key is not on .com (HTTP ${res.status})`);
-  return verifyAccountKemBinding(await res.json(), { username: o.username, irkPubHex: Buffer.from(o.ownerIrkPub).toString("hex") });
+export function diskBackupTarget(head: AuthState | null, serverFqdn: string): DiskBackupTarget {
+  if (!head) throw new Error("no verified authorization state yet");
+  const me = head.body.servers.find((s) => s.domain === serverFqdn.toLowerCase());
+  if (!me) throw new Error("the authorization state does not list this server");
+  const recipient = { keyId: head.body.accountBackupRecipient.keyId, xwingPub: head.body.accountBackupRecipient.xwingPub };
+  checkAccountBackupRecipient(recipient);
+  return { recipient, accountId: head.body.accountId, serverId: me.serverId, umkEpoch: head.body.umkEpoch };
 }
 
 /** The broker's step when the daemon runs unprivileged; as root the same script runs here. */

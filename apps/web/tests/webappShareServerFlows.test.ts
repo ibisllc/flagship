@@ -105,7 +105,6 @@ async function world(opts: { capped?: boolean } = {}) {
   });
   const gate = box.gate({ check: () => ({ status: 401, body: "owner session required" }) });
   const diskKey = crypto.getRandomValues(new Uint8Array(32));
-  const sealedLuks = hex(await bootSeal.sealForBoxStk(diskKey, owner.publicKey));
   const log: string[] = [];
   const boxPosts: Array<{ path: string; body: Record<string, unknown> }> = [];
   const accessPosts: Array<{ serviceId: string; body: Record<string, unknown>; memberPubHex: string }> = [];
@@ -136,7 +135,6 @@ async function world(opts: { capped?: boolean } = {}) {
       else if (method === "POST" && (m = p.match(/^\/api\/server-shares\/([0-9a-f]{32})\/leave$/))) r = await handleLeaveServerShare(com, m[1]!, token, body);
       else if (method === "POST" && (m = p.match(/^\/api\/server-shares\/([0-9a-f]{32})\/push$/))) r = await handleServerSharePush(com, m[1]!, token, body);
       else if (method === "POST" && p === "/api/share-inbox") r = await handleShareInbox(com, body);
-      else if (method === "GET" && p === `/api/server/${S}/sealed-luks-key`) r = { status: 200, body: { sealedKey: sealedLuks } };
       return r ? reply(r.status, r.body) : reply(404, { error: "no route" });
     }
     if (url.origin === BOOT) {
@@ -189,7 +187,8 @@ async function world(opts: { capped?: boolean } = {}) {
     return parsed;
   };
 
-  const depsA = { fetch: fetchImpl, apex: APEX, boot: BOOT, umk: umkA, username: "alice", boxFetch };
+  // The owner's disk key comes from its disk-unlock wrap, never `.com`'s backup copy (pq-suites.md §31.2).
+  const depsA = { fetch: fetchImpl, apex: APEX, boot: BOOT, umk: umkA, username: "alice", boxFetch, openDiskKey: async () => diskKey };
   const depsB = {
     fetch: fetchImpl,
     apex: APEX,
@@ -232,6 +231,17 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("share this server — the owner's disk key", () => {
+  it("never reads .com's backup copy: with no disk-unlock wrap the start-up copy is refused as no disk key", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
+    const err = await shares
+      .setUnlockDeposit(S, { shareId: "s1", memberPubHex: "ab".repeat(32), on: true }, { fetch: fetchImpl, apex: APEX, umk: new Uint8Array(32).fill(1), username: "alice" })
+      .catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe("no-disk-key");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });
 
 describe("share this server — owner and member flows", () => {

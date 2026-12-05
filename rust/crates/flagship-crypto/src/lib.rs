@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod access_orders;
+pub mod account_backup;
 pub mod auth_state;
 pub mod authority_records;
 pub mod command;

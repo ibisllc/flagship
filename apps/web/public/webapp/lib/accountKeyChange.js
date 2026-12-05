@@ -624,7 +624,6 @@ export async function runRotation(ctx, deps) {
       const rekeys = deps.buildServerRekeys && ctx.pods
         ? await deps.buildServerRekeys({
             pods: ctx.pods, toEpoch: b.toEpoch, oldUmk, newUmk: b.newUmk, adminRootSeed: b.newAdminRootSeed ?? edSeed,
-            username: account.username, oldIrkPubHex: account.irkPubHex, newIrkPubHex: b.body.rotation.newIrkPubHex,
           })
         : [];
       return { ...b, rekeys };

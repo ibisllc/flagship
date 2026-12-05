@@ -176,11 +176,6 @@ public final class GymShareTransport: ServerShareTransport, @unchecked Sendable 
                 return Self.json(200, ["ok": true])
             }
         }
-        if parts.count == 4, parts[0] == "api", parts[1] == "server", parts[3] == "sealed-luks-key" {
-            let sealed = try SecretSeal.sealForEd25519Recipient(plaintext: Data(repeating: 0x4b, count: 32),
-                                                                recipientEd25519Pub: irkPub)
-            return Self.json(200, ["sealedKey": HexUtil.encode(sealed)])
-        }
         // `.com`, the second account.
         if parts.count >= 3, parts[0] == "api", parts[1] == "server-shares" {
             let id = parts[2]

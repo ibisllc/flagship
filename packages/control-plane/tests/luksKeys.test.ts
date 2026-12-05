@@ -3,17 +3,14 @@ import {
   ed,
   signBoxReadTokenRequest,
   signPutSealedLuksKey,
-  accountKemPublicKey,
-  buildDiskDepositMigration,
-  openDiskDeposit,
-  sealDiskDeposit,
-  sealForEd25519Recipient,
-  signAccountKemBinding,
+  accountBackupRecipient,
+  sealDiskBackup,
+  type DiskBackupWire,
   type Keypair,
 } from "@flagship/protocol";
 import { InMemoryStorage, type DemoUserRecord } from "@flagship/storage";
 import { handleMintAccountReadToken } from "../src/accountReadToken.js";
-import { handleGetAccountKem, handleGetSealedLuksKey, handleMigrateSealedLuksKey, handlePutAccountKem, handlePutSealedLuksKey } from "../src/luksKeys.js";
+import { handleGetSealedLuksKey, handlePutSealedLuksKey } from "../src/luksKeys.js";
 import { credentialReadToken, fixtureCredential, withCredentialReads } from "./support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
@@ -46,32 +43,33 @@ async function setup(opts: { irk: Keypair; identity: Keypair }): Promise<InMemor
   return s;
 }
 
+const ACCOUNT_ID = "a1".repeat(16);
+const SERVER_ID = "5e".repeat(32);
+const RECIPIENT = accountBackupRecipient(new Uint8Array(32).fill(0x71));
+/** A flagship/disk-backup/v3 copy of a 64-byte passphrase (pq-suites.md §31.2). */
+function backup(umkEpoch = 1): DiskBackupWire {
+  return sealDiskBackup({ recipient: RECIPIENT, accountId: ACCOUNT_ID, serverId: SERVER_ID, umkEpoch, issuedAt: 1_790_000_000_000, passphrase: new Uint8Array(64).fill(1) });
+}
+function hexBytes(h: string): Uint8Array {
+  return Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
+}
+/** The server's signed PUT body for `wire`. */
+function putBody(wire: unknown, signer: Keypair, host = HOST, issuedAt = Date.now()) {
+  const sealed = (wire as { sealed?: string }).sealed ?? "";
+  return { request: { serverId: host, backup: wire, issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: host, sealedKey: hexBytes(sealed), issuedAt }, signer)) };
+}
+const putDeps = (storage: InMemoryStorage) => ({ servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys });
+
 describe("LUKS sealed key", () => {
   it("server stores sealed key with valid identity sig and gets it back", async () => {
     const irk = makeKey();
     const identity = makeKey();
     const storage = await setup({ irk, identity });
-    // The hybrid form only (pq-suites.md §24): the disk key sealed to the account receive key.
-    const sealedKey = sealDiskDeposit({ accountKemPub: accountKemPublicKey(new Uint8Array(32).fill(0x71)), serverDomain: HOST, diskKey: new Uint8Array(64).fill(1), issuedAt: 1 });
-    const issuedAt = Date.now();
-    const sig = signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, identity);
-    const res = await handlePutSealedLuksKey(
-      { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
-      HOST,
-      {
-        request: { serverId: HOST, sealedKey: bytesToHex(sealedKey), issuedAt },
-        signature: bytesToHex(sig),
-      },
-    );
-    expect(res.status).toBe(200);
-
-    const got = await handleGetSealedLuksKey(
-      readDeps(storage),
-      HOST,
-      `Bearer ${await ownerToken(storage)}`,
-    );
+    const wire = backup();
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(wire, identity))).status).toBe(200);
+    const got = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await ownerToken(storage)}`);
     expect(got.status).toBe(200);
-    expect((got.body as { sealedKey: string }).sealedKey).toBe(bytesToHex(sealedKey));
+    expect((got.body as { backup: unknown }).backup).toEqual(wire);
   });
 
   it("rejects an attacker's signature (403)", async () => {
@@ -79,17 +77,7 @@ describe("LUKS sealed key", () => {
     const identity = makeKey();
     const attacker = makeKey();
     const storage = await setup({ irk, identity });
-    const issuedAt = Date.now();
-    const sealedKey = new Uint8Array(8);
-    const sig = signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, attacker);
-    const res = await handlePutSealedLuksKey(
-      { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
-      HOST,
-      {
-        request: { serverId: HOST, sealedKey: bytesToHex(sealedKey), issuedAt },
-        signature: bytesToHex(sig),
-      },
-    );
+    const res = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), attacker));
     expect(res.status).toBe(403);
   });
 
@@ -97,17 +85,7 @@ describe("LUKS sealed key", () => {
     const irk = makeKey();
     const identity = makeKey();
     const storage = await setup({ irk, identity });
-    const sealedKey = new Uint8Array(8);
-    const issuedAt = Date.now();
-    const sig = signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, identity);
-    const res = await handlePutSealedLuksKey(
-      { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
-      "home.bob.flagship.services",
-      {
-        request: { serverId: HOST, sealedKey: bytesToHex(sealedKey), issuedAt },
-        signature: bytesToHex(sig),
-      },
-    );
+    const res = await handlePutSealedLuksKey(putDeps(storage), "home.bob.flagship.services", putBody(backup(), identity));
     expect(res.status).toBe(403);
   });
 });
@@ -150,10 +128,10 @@ async function ownerToken(storage: InMemoryStorage, cred?: string): Promise<stri
   return credentialReadToken(readTokenDeps(storage), USERNAME, cred ? { cred: fixtureCredential(cred) } : {});
 }
 
-async function deposit(storage: InMemoryStorage): Promise<string> {
-  const sealed = "ab".repeat(48);
-  await storage.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: sealed, sealedAt: 3 });
-  return sealed;
+async function deposit(storage: InMemoryStorage): Promise<DiskBackupWire> {
+  const wire = backup();
+  await storage.luksKeys.putSealed({ serverDomain: HOST, serverId: SERVER_ID, accountId: ACCOUNT_ID, umkEpoch: 1, wireJson: JSON.stringify(wire), storedAt: 3 });
+  return wire;
 }
 
 describe("downloading the sealed disk key", () => {
@@ -167,7 +145,7 @@ describe("downloading the sealed disk key", () => {
     const unknown = await handleGetSealedLuksKey(readDeps(storage), "nope.alice.flagship.services", null);
     for (const r of [none, anon, junk, unknown]) {
       expect(r.status).toBe(401);
-      expect(JSON.stringify(r.body)).not.toContain("abab");
+      expect(JSON.stringify(r.body)).not.toContain(SERVER_ID);
     }
     expect(anon.headers?.["cache-control"]).toBe("private, no-store");
   });
@@ -179,7 +157,7 @@ describe("downloading the sealed disk key", () => {
     for (const cred of ["admin-phone", "admin-phone-2", "browser"]) {
       const r = await handleGetSealedLuksKey(readDeps(storage), HOST, `Bearer ${await ownerToken(storage, cred)}`);
       expect(r.status).toBe(200);
-      expect((r.body as { sealedKey: string }).sealedKey).toBe(sealed);
+      expect((r.body as { backup: unknown }).backup).toEqual(sealed);
     }
   });
 
@@ -212,66 +190,38 @@ describe("downloading the sealed disk key", () => {
   });
 });
 
-describe("the disk key's copy is quantum-safe (pq-suites.md §24)", () => {
-  const UMK = new Uint8Array(32).fill(0x73);
-  const DISK = new Uint8Array(64).fill(0x74);
-
-  it("refuses a box's X25519 copy", async () => {
-    const irk = makeKey();
+describe("the disk-key backup v3 (pq-suites.md §31.2)", () => {
+  it("refuses the §24 deposit form, another version and a malformed copy", async () => {
     const identity = makeKey();
-    const storage = await setup({ irk, identity });
-    const sealedKey = sealForEd25519Recipient(DISK, irk.publicKey);
+    const storage = await setup({ irk: makeKey(), identity });
     const issuedAt = Date.now();
-    const res = await handlePutSealedLuksKey(
-      { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys },
-      HOST,
-      { request: { serverId: HOST, sealedKey: bytesToHex(sealedKey), issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: HOST, sealedKey, issuedAt }, identity)) },
-    );
-    expect(res.status).toBe(400);
-    expect((res.body as { code: string }).code).toBe("deposit-not-hybrid");
+    const old = { request: { serverId: HOST, sealedKey: backup().sealed, issuedAt }, signature: bytesToHex(signPutSealedLuksKey({ serverId: HOST, sealedKey: hexBytes(backup().sealed), issuedAt }, identity)) };
+    const r1 = await handlePutSealedLuksKey(putDeps(storage), HOST, old);
+    expect(r1.status).toBe(400);
+    expect((r1.body as { code: string }).code).toBe("bad-encoding");
+    const r2 = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), v: 2 }, identity));
+    expect((r2.body as { code: string }).code).toBe("unsupported-version");
+    const r3 = await handlePutSealedLuksKey(putDeps(storage), HOST, putBody({ ...backup(), issuedAt: 5 }, identity));
+    expect((r3.body as { code: string }).code).toBe("bad-encoding");
+    expect(await storage.luksKeys.getSealed(HOST)).toBeUndefined();
   });
 
-  it("serves a pre-0.5 copy until the deadline, moves it once under the account key, and never back", async () => {
-    const irk = makeKey();
+  it("keeps one copy per server: the same or a newer account key replaces it, an older one is refused", async () => {
     const identity = makeKey();
-    const storage = await setup({ irk, identity });
-    const classical = sealForEd25519Recipient(DISK, irk.publicKey);
-    await storage.luksKeys.putSealed({ serverDomain: HOST, sealedKeyHex: bytesToHex(classical), sealedAt: 1 });
-    const token = `Bearer ${await ownerToken(storage)}`;
-    const got = await handleGetSealedLuksKey(readDeps(storage), HOST, token);
-    expect(got.status).toBe(200);
-    expect((got.body as { form: string }).form).toBe("classical");
-    const late = await handleGetSealedLuksKey({ ...readDeps(storage), now: () => 20, classicalReadUntil: 10 }, HOST, token);
-    expect(late.status).toBe(410);
-
-    const deps = { servers: storage.servers, usernames: storage.usernames, luksKeys: storage.luksKeys };
-    const move = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: classical, umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, irk.privateKey) });
-    const other = makeKey();
-    const forged = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: classical, umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, other.privateKey) });
-    expect((await handleMigrateSealedLuksKey(deps, HOST, forged)).status).toBe(403);
-    const wrongCopy = buildDiskDepositMigration({ serverDomain: HOST, diskKey: DISK, classicalSealed: new Uint8Array(80), umkSeed: UMK, issuedAt: Date.now(), irkSign: (m) => ed.sign(m, irk.privateKey) });
-    expect((await handleMigrateSealedLuksKey(deps, HOST, wrongCopy)).status).toBe(409);
-    expect((await handleMigrateSealedLuksKey(deps, HOST, move)).status).toBe(200);
-    const after = await handleGetSealedLuksKey({ ...readDeps(storage), now: () => 20, classicalReadUntil: 10 }, HOST, token);
-    expect(after.status).toBe(200);
-    expect((after.body as { form: string }).form).toBe("hybrid");
-    const opened = openDiskDeposit({ umkSeed: UMK, serverDomain: HOST, sealed: Uint8Array.from(Buffer.from((after.body as { sealedKey: string }).sealedKey, "hex")) });
-    expect(Buffer.from(opened)).toEqual(Buffer.from(DISK));
-    // A second move over the hybrid copy is refused.
-    expect((await handleMigrateSealedLuksKey(deps, HOST, move)).status).toBe(409);
+    const storage = await setup({ irk: makeKey(), identity });
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(2), identity))).status).toBe(200);
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(1), identity))).status).toBe(409);
+    expect((await storage.luksKeys.getSealed(HOST))?.umkEpoch).toBe(2);
+    const same = backup(2);
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(same, identity))).status).toBe(200);
+    expect(JSON.parse((await storage.luksKeys.getSealed(HOST))!.wireJson)).toEqual(same);
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(3), identity))).status).toBe(200);
+    expect((await storage.luksKeys.getSealed(HOST))?.umkEpoch).toBe(3);
   });
 
-  it("keeps the account receive key only under the account's registered key", async () => {
-    const irk = makeKey();
-    const storage = await setup({ irk, identity: makeKey() });
-    const deps = { usernames: storage.usernames, pqTrust: storage.pqTrust };
-    expect((await handleGetAccountKem(deps, USERNAME)).status).toBe(404);
-    const other = makeKey();
-    const bad = signAccountKemBinding({ username: USERNAME, umkSeed: UMK, irkPubHex: bytesToHex(other.publicKey), issuedAt: 1, irkSign: (m) => ed.sign(m, other.privateKey) });
-    expect((await handlePutAccountKem(deps, USERNAME, bad)).status).toBe(403);
-    const good = signAccountKemBinding({ username: USERNAME, umkSeed: UMK, irkPubHex: bytesToHex(irk.publicKey), issuedAt: 1, irkSign: (m) => ed.sign(m, irk.privateKey) });
-    expect((await handlePutAccountKem(deps, USERNAME, good)).status).toBe(200);
-    expect((await handleGetAccountKem(deps, USERNAME)).body).toEqual(good);
-    expect(good.kemPubHex).toBe(bytesToHex(accountKemPublicKey(UMK)));
+  it("refuses a stale copy", async () => {
+    const identity = makeKey();
+    const storage = await setup({ irk: makeKey(), identity });
+    expect((await handlePutSealedLuksKey(putDeps(storage), HOST, putBody(backup(), identity, HOST, Date.now() - 10 * 60_000))).status).toBe(403);
   });
 });

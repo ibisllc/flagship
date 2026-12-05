@@ -581,16 +581,6 @@ public final class CreateServerViewModel {
             signature: HexUtil.encode(rckSig)
         ))
 
-        // The box seals its disk key's copy to the account's quantum-safe receive key (pq-suites.md §24): `.com` must
-        // hold it, under this account key, before the recipe exists, or the installer waits for it.
-        if encryptDisk {
-            let kemSeed = try await Keystore.deriveAccountKemSeed(reason: String(localized: "Mint installer for \(name)"))
-            let kemBody = try DiskDeposit.bindingJson(username: username, kemSeed: kemSeed, irk: irk, issuedAt: Int64(Date().timeIntervalSince1970 * 1000))
-            let kemPath = "/api/accounts/\(username.lowercased().addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username)/account-kem"
-            let kemStatus = try await server.accountKeyCall(method: "PUT", path: kemPath, authorization: nil, body: kemBody).status
-            guard (200..<300).contains(kemStatus) else { throw ScreensClientError.http(status: kemStatus, message: "account-kem") }
-        }
-
         let blob = InstallBlob(
             serverDomain: serverDomain,
             username: username,

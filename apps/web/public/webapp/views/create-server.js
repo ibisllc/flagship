@@ -31,7 +31,7 @@ import {
 } from "../lib/buildDraft.js";
 import { releaseServerName, serverDomainOf } from "../lib/releaseServer.js";
 import { controlApex, serverFqdn } from "../lib/apex.js";
-import { buildPairingOrder, publishAccountKem } from "../lib/bootApproval.js";
+import { buildPairingOrder } from "../lib/bootApproval.js";
 import { signOfflineSecrets } from "../lib/offlineSecrets.js";
 import { markSwkDepositPending, clearSwkDeposit } from "../lib/swkDeposit.js";
 import { forgetBoxKeyPin } from "../lib/boxKeyPins.js";
@@ -791,10 +791,6 @@ export async function mintInstallBlobBundle(session, username, inputs, opts = {}
     await throwIfAddServerRefused(rckResp);
     throw new Error(tr("RCK register failed ({0})", rckResp.status));
   }
-
-  // The box seals its disk key's copy to the account's quantum-safe receive key (pq-suites.md §24): make sure
-  // `.com` has it before the recipe exists, or the installer waits for it.
-  await publishAccountKem();
 
   // v2: blob.issuedAt + blob.expiresAt dropped. The authCode's own
   // expiresAt is the sole TTL on the recipe (gated by .com at

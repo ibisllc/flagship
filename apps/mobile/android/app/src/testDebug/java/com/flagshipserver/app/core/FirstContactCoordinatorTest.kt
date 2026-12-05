@@ -67,10 +67,10 @@ class FirstContactCoordinatorTest {
         // `.com`'s list names some key: it is never what the phone trusts.
         directory = listOf(PodDirectoryEntry(serverDomain = domain, identityPubKey = listed))
         pending = reqs.toList()
-        sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(luksKey, irkKp.publicKey))
     }
 
     private fun coordinator(m: MockSecretMailboxClient) = SecretRequestCoordinator(
+        diskKeyFor = { luksKey.copyOf() },
         mailbox = m,
         username = user,
         irk = object : IrkAccess {

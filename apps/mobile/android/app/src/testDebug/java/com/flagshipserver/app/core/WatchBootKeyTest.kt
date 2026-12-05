@@ -71,7 +71,6 @@ class WatchBootKeyTest {
     }
 
     private fun mailbox() = MockSecretMailboxClient().apply {
-        sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(diskKey, irkKp.publicKey))
         signedRequests = listOf(signed())
     }
 
@@ -95,7 +94,7 @@ class WatchBootKeyTest {
     /** The switch only reads the pin; the first blessing (an approval) records it. */
     private fun optIn(m: MockSecretMailboxClient, store: SoftStore): WatchBootOptIn {
         blessedKey?.let { pins.recordFirstSeen(domain, it) }
-        return WatchBootOptIn(m, irk, store, pins, { "alice" }, now = { now }, nonceGen = { ByteArray(32) { 2 } })
+        return WatchBootOptIn(m, irk, store, pins, { "alice" }, now = { now }, nonceGen = { ByteArray(32) { 2 } }, diskKeyFor = { diskKey.copyOf() })
     }
 
     private fun approver(m: MockSecretMailboxClient, store: SoftStore) = WatchBootApprover(

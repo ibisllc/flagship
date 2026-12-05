@@ -84,6 +84,9 @@ public struct WatchBootKeyEnroller {
     let bootPub: () throws -> Data
     let now: () -> Int64
     let nonceGen: () -> Data
+    /// The server's disk key, or nil when this phone holds none. `.com`'s disk-key backup is never read for this
+    /// (pq-suites.md §31.2); nil fails as `noSealedLuksKey`.
+    let diskKey: (String) async throws -> Data?
 
     public init(
         mailbox: SecretMailboxClient,
@@ -94,13 +97,15 @@ public struct WatchBootKeyEnroller {
         delegatePub: @escaping () -> Data?,
         bootPub: @escaping () throws -> Data,
         now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-        nonceGen: @escaping () -> Data = { BootAuth.randomNonce() }
+        nonceGen: @escaping () -> Data = { BootAuth.randomNonce() },
+        diskKey: @escaping (String) async throws -> Data? = { _ in nil }
     ) {
         self.mailbox = mailbox
         self.username = username
         self.pins = pins
         self.irk = irk
         self.unsealSeeds = unsealSeeds
+        self.diskKey = diskKey
         self.delegatePub = delegatePub
         self.bootPub = bootPub
         self.now = now
@@ -122,17 +127,9 @@ public struct WatchBootKeyEnroller {
         let directory = try await mailbox.fetchPods(username: username)
         guard let listedHex = directory.identityPubKey(forServerDomain: serverDomain) else { throw Failure.notListed }
         guard HexUtil.decode(listedHex) == pinned else { throw Failure.keyChanged }
-        let sealed: SealedLuksKeyResponse
-        do {
-            sealed = try await mailbox.fetchSealedLuksKey(serverDomain: serverDomain, username: username)
-        } catch ScreensClientError.http(let status, _) where status == 404 {
+        guard let diskKey = try await self.diskKey(serverDomain), !diskKey.isEmpty else {
             throw SecretRequestCoordinator.CoordinatorError.noSealedLuksKey
         }
-        guard let blob = HexUtil.decode(sealed.sealedKey), !blob.isEmpty else {
-            throw SecretRequestCoordinator.CoordinatorError.noSealedLuksKey
-        }
-        let diskKey = try await DiskDeposit.openCopy(serverDomain: serverDomain, sealed: blob, ed25519Seeds: { try await self.unsealSeeds(serverDomain) })
-        guard let diskKey else { throw SecretRequestCoordinator.CoordinatorError.luksUnsealFailed }
         // The worker checks the attestation under the key that signs the owner header: the IRK.
         let irk = try await irk()
         let deposit = try WatchBootDeposit.build(

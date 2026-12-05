@@ -17,8 +17,6 @@ final class WatchBootKeyFlowsTests: XCTestCase {
 
     private func mailbox() throws -> MockSecretMailboxClient {
         let m = MockSecretMailboxClient()
-        let sealed = try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: ownerSeed.publicKey.rawRepresentation)
-        m.sealedLuksKeyHex = HexUtil.encode(sealed)
         m.directory = [PodDirectoryEntry(serverDomain: domain, identityPubKey: HexUtil.encode(stk.publicKey.rawRepresentation))]
         m.pending = [try signedRequest()]
         return m
@@ -44,11 +42,12 @@ final class WatchBootKeyFlowsTests: XCTestCase {
 
     /// The phone pinned the server's key at its first blessing (docs/first-contact.md) unless `pinned` is false.
     private func enroller(_ m: MockSecretMailboxClient, delegatePub: Data? = nil, pinned: Bool = true) -> WatchBootKeyEnroller {
-        let irk = self.irk, seed = ownerSeed.rawRepresentation, boot = self.boot, now = self.now
+        let irk = self.irk, seed = ownerSeed.rawRepresentation, boot = self.boot, now = self.now, disk = diskKey
         let pub = delegatePub ?? delegate.publicKey.rawRepresentation
         if pinned { pins.pin(stk.publicKey.rawRepresentation, for: domain) }
         return WatchBootKeyEnroller(mailbox: m, username: username, pins: pins, irk: { irk }, unsealSeeds: { _ in [seed] },
-                                    delegatePub: { pub }, bootPub: { boot.publicKey.rawRepresentation }, now: { now })
+                                    delegatePub: { pub }, bootPub: { boot.publicKey.rawRepresentation }, now: { now },
+                                    diskKey: { _ in disk })
     }
 
     private func approver(_ m: MockSecretMailboxClient, pinned: Data? = nil) -> WatchBootApprover {

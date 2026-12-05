@@ -409,23 +409,6 @@ public final class ServerShareClient: Sendable {
                                                  rollovers: rollovers?.isEmpty == false ? rollovers : nil))
     }
 
-    /// The disk key sealed to the owner's phone keys (as boot approval reads
-    /// it). `.com` answers only the account's own devices: the account read token.
-    public func sealedDiskKey(serverDomain: String, username: String) async throws -> String {
-        struct R: Decodable { let sealedKey: String }
-        let path = "/api/server/\(seg(serverDomain))/sealed-luks-key"
-        func get(_ token: String?) async throws -> R {
-            try await send(com, apex(), "GET", path, body: nil as String?,
-                           headers: token.map { ["authorization": "Bearer \($0)"] } ?? [:])
-        }
-        do {
-            return try await get(await readTokens?.token(for: username)).sealedKey
-        } catch let e as ServerShareHTTPError where e.status == 401 {
-            guard let fresh = await readTokens?.tokenAfterRejection(for: username) else { throw e }
-            return try await get(fresh).sealedKey
-        }
-    }
-
     // MARK: .com, the second account
 
     public func getShare(shareId: String, token: String) async throws -> ComShareView {

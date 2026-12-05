@@ -35,16 +35,6 @@ export interface BootPqRecord {
   storedAt: number;
 }
 
-/** The account's X-Wing receive key as stored (migration 0182); `wireJson` is the verified wire. */
-export interface AccountKemRecord {
-  username: string;
-  irkPubHex: string;
-  kemPubHex: string;
-  issuedAt: number;
-  wireJson: string;
-  storedAt: number;
-}
-
 /** The box's X-Wing receive key as stored (migration 0181); `wireJson` is the verified wire. */
 export interface BoxKemRecord {
   serverDomain: string;
@@ -103,9 +93,6 @@ export interface PqTrustStorage {
   /** The box's receive key (0181): the newest `issuedAt` per server wins, or any for another STK. */
   getBoxKem?(serverDomain: string): Promise<BoxKemRecord | null>;
   putBoxKem?(rec: BoxKemRecord): Promise<void>;
-  /** The account receive key (0182): the newest `issuedAt` per account wins, or any for another IRK. */
-  getAccountKem?(username: string): Promise<AccountKemRecord | null>;
-  putAccountKem?(rec: AccountKemRecord): Promise<void>;
   /** The v2 extension of a parked unlock request (0114). */
   putRequestPq?(serverDomain: string, nonceHex: string, pqJson: string, expiresAt: number): Promise<void>;
   getRequestPq?(serverDomain: string, nonceHex: string, now: number): Promise<string | null>;
@@ -302,30 +289,6 @@ export class D1PqTrustStorage implements PqTrustStorage {
       .run();
   }
 
-  async getAccountKem(username: string) {
-    const r = await this.db
-      .prepare("SELECT * FROM account_kem WHERE username = ?1")
-      .bind(username.toLowerCase())
-      .first<{ username: string; irk_pub_hex: string; kem_pub_hex: string; issued_at: number; wire_json: string; stored_at: number }>();
-    return r
-      ? { username: r.username, irkPubHex: r.irk_pub_hex, kemPubHex: r.kem_pub_hex, issuedAt: r.issued_at, wireJson: r.wire_json, storedAt: r.stored_at }
-      : null;
-  }
-
-  async putAccountKem(rec: AccountKemRecord) {
-    await this.db
-      .prepare(
-        `INSERT INTO account_kem (username, irk_pub_hex, kem_pub_hex, issued_at, wire_json, stored_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(username) DO UPDATE SET
-           irk_pub_hex = excluded.irk_pub_hex, kem_pub_hex = excluded.kem_pub_hex, issued_at = excluded.issued_at,
-           wire_json = excluded.wire_json, stored_at = excluded.stored_at
-         WHERE excluded.issued_at > account_kem.issued_at OR excluded.irk_pub_hex != account_kem.irk_pub_hex`,
-      )
-      .bind(rec.username.toLowerCase(), rec.irkPubHex.toLowerCase(), rec.kemPubHex.toLowerCase(), rec.issuedAt, rec.wireJson, rec.storedAt)
-      .run();
-  }
-
   async putRequestPq(serverDomain: string, nonceHex: string, pqJson: string, expiresAt: number) {
     await this.db
       .prepare(
@@ -483,7 +446,6 @@ export class InMemoryPqTrustStorage implements PqTrustStorage {
   private readonly boot = new Map<string, BootKeyHybridRecord>();
   private readonly bootPq = new Map<string, BootPqRecord>();
   private readonly boxKem = new Map<string, BoxKemRecord>();
-  private readonly accountKem = new Map<string, AccountKemRecord>();
   private readonly requestPq = new Map<string, { pqJson: string; expiresAt: number }>();
   private readonly policies = new Map<string, PolicyStateRecord>();
   private readonly changes = new Map<string, PolicyChangeRecord[]>();
@@ -538,18 +500,6 @@ export class InMemoryPqTrustStorage implements PqTrustStorage {
     const cur = this.boxKem.get(key);
     const next = { ...rec, serverDomain: key, stkPubHex: rec.stkPubHex.toLowerCase(), kemPubHex: rec.kemPubHex.toLowerCase() };
     if (!cur || next.issuedAt > cur.issuedAt || next.stkPubHex !== cur.stkPubHex) this.boxKem.set(key, next);
-  }
-
-  async getAccountKem(username: string) {
-    const r = this.accountKem.get(username.toLowerCase());
-    return r ? { ...r } : null;
-  }
-
-  async putAccountKem(rec: AccountKemRecord) {
-    const key = rec.username.toLowerCase();
-    const cur = this.accountKem.get(key);
-    const next = { ...rec, username: key, irkPubHex: rec.irkPubHex.toLowerCase(), kemPubHex: rec.kemPubHex.toLowerCase() };
-    if (!cur || next.issuedAt > cur.issuedAt || next.irkPubHex !== cur.irkPubHex) this.accountKem.set(key, next);
   }
 
   async putRequestPq(serverDomain: string, nonceHex: string, pqJson: string, expiresAt: number) {

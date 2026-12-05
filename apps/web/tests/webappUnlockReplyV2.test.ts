@@ -3,7 +3,7 @@
 // hybrid signature inside, and the box opens it. Without v2 material or a bound account key nothing is read or sent.
 import { describe, expect, it, vi } from "vitest";
 import {
-  accountKemPublicKey, bootKeyBindingToWire, ed, hybridSealKeygen, hybridSigKeygen, openBootReplyV2, sealDiskDeposit,
+  bootKeyBindingToWire, ed, hybridSealKeygen, hybridSigKeygen, openBootReplyV2,
   signBootKeyBinding, signSecretRequestV2,
 } from "@flagship/protocol";
 import { approveUnlock } from "../public/webapp/lib/bootApproval.js";
@@ -34,7 +34,6 @@ function world() {
   const posted: unknown[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/boot-key")) return json(200, bootKeyBindingToWire(b, signBootKeyBinding(b, { privateKey: stkSeed, publicKey: unhex(stkHex) })));
-    if (url.endsWith("/sealed-luks-key")) return json(200, { sealedKey: hex(sealDiskDeposit({ accountKemPub: accountKemPublicKey(umk), serverDomain: DOMAIN, diskKey, issuedAt: NOW })), form: "hybrid" });
     if (url.endsWith("/api/boot/response")) {
       posted.push(JSON.parse(String(init!.body)));
       return json(200, { ok: true });
@@ -63,11 +62,19 @@ describe("webapp start-up unlock v2", () => {
 
   it("sends a hybrid reply the box opens under the account key's hybrid key", async () => {
     const w = world();
-    await approveUnlock(request(signedPq()), deps(w));
+    await approveUnlock(request(signedPq()), deps(w, { readDiskKey: async () => diskKey.slice() }));
+    expect(w.fetch.mock.calls.some((c) => String(c[0]).endsWith("/sealed-luks-key"))).toBe(false);
     expect(w.posted).toHaveLength(1);
     const sealed = unhex((w.posted[0] as { response: { sealed: string } }).response.sealed);
     const key = openBootReplyV2({ sealed, ctx: { serverDomain: DOMAIN, bootPubHex: bootHex, nonceHex }, replyKemSecretKey: replyKem.secretKey, ownerHybridPublicKey: pqOwner.publicKey });
     expect(key).toEqual(diskKey);
+  });
+
+  it("with no disk-unlock wrap it sends nothing and never reads `.com`'s backup copy (pq-suites.md §31.2)", async () => {
+    const w = world();
+    await expect(approveUnlock(request(signedPq()), deps(w))).rejects.toMatchObject({ code: "no-disk-key" });
+    expect(w.fetch.mock.calls.some((c) => String(c[0]).endsWith("/sealed-luks-key"))).toBe(false);
+    expect(w.posted).toHaveLength(0);
   });
 
   it("refuses before reading the disk key: no hybrid request, no material, a bad request, another bound key", async () => {

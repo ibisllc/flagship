@@ -112,7 +112,8 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["voici_call_key_revocations", "username", "a revocation the call key signed itself, keyed by the call key; the name is the signer's at the time"],
   ["voici_call_key_account_revocations", "username", "an owner-signed revocation, signed over the old name; the old name's bindings are dropped too, so the device binds again under the new name"],
   ["usernames", "username", "the row itself — moved by insert-then-delete, not an UPDATE"],
-  ["account_kem", "username", "the account receive key's binding is signed over the old name; a device binds it again under the new name before the next deposit"],
+  ["account_kem", "username", "no longer read or written (pq-suites.md §31 replaced the account receive key, Q01 P23)"],
+  ["disk_backups", "account_id", "the random Q01 accountId, which a rename keeps"],
   // The names registry moves in the same batch by its own rule (names.ts renameOwnerStatements): the old username is
   // held or released, never deleted, and a previous holder's retired links must keep blocking, so no blanket clear.
   ["names", "owner", "moved by renameOwnerStatements in the rename batch (hold or release the old name, claim the new)"],
@@ -181,6 +182,7 @@ export const RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: strin
   ["auth_codes", "server_domain"],
   ["box_claim_keys", "server_domain"],
   ["sealed_luks_keys", "server_domain"],
+  ["disk_backups", "server_domain"],
   ["unlock_key_deposits", "server_domain"],
   ["service_aliases", "server_domain"],
   ["auto_unlock_leases", "server_domain"],

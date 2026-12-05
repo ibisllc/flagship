@@ -1,0 +1,95 @@
+/**
+ * The install-time disk-key backup (pq-suites.md §31.2; Q01 P23): sealed to the recipient of the chain the installer
+ * verified from the recipe's genesis, never to a key `.com` picks.
+ */
+import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { parseDiskBackup, pqKeyId, stateHash, verifyBoxReadTokenRequest, type AuthHop } from "@flagship/protocol";
+import { InstallDiskBackupError, sealInstallDiskBackup } from "../src/installDiskBackup.js";
+import { Chain } from "./authState/fixture.js";
+
+const T0 = Date.UTC(2026, 11, 1);
+const now = T0 + 60 * 60_000;
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+
+function fakeCom(served: AuthHop[]): { fetchImpl: typeof fetch; tokenAsked: () => number } {
+  let asked = 0;
+  const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+    const u = new URL(String(input));
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (u.pathname.endsWith("/read-token") && init?.method === "POST") {
+      const b = JSON.parse(String(init.body));
+      if (!verifyBoxReadTokenRequest(b.box, b.signature, Buffer.from(b.box.stkPubHex, "hex"))) return json(401, {});
+      asked++;
+      return json(200, { token: "t", expiresAt: now + 86_400_000 });
+    }
+    if ((init?.headers as Record<string, string>)?.authorization !== "Bearer t") return json(401, {});
+    if (u.pathname.endsWith("/auth-state/head")) {
+      const h = served[served.length - 1];
+      return h ? json(200, { version: h.body.version, stateHash: stateHash(h.body) }) : json(404, {});
+    }
+    if (u.pathname.endsWith("/auth-state")) {
+      const after = Number(u.searchParams.get("after") ?? 0);
+      return json(200, { hops: served.filter((h) => h.body.version > after) });
+    }
+    return json(404, {});
+  }) as typeof fetch;
+  return { fetchImpl, tokenAsked: () => asked };
+}
+
+function opts(chain: Chain, served: AuthHop[], pin: { headVersion?: number; headHash?: string } = {}) {
+  const stkSeed = randomBytes(32);
+  const com = fakeCom(served);
+  return {
+    com,
+    o: {
+      controlOrigin: "https://flagshipserver.test/",
+      username: "alice",
+      serverDomain: "new.alice.flagship.services",
+      pin: { accountId: chain.accountId, genesisHash: chain.genesisHash, ...pin },
+      stkPub: ed25519.getPublicKey(stkSeed),
+      serverId: hex(pqKeyId(0x0002, randomBytes(32))),
+      signAsBox: (m: Uint8Array) => ed25519.sign(m, stkSeed),
+      passphrase: randomBytes(64),
+      fetchImpl: com.fetchImpl,
+      now: () => now,
+    },
+  };
+}
+
+describe("install-time disk-key backup v3", () => {
+  it("seals to the head's recipient after verifying the chain from the recipe's genesis", async () => {
+    const chain = new Chain(T0);
+    chain.change();
+    const { o, com } = opts(chain, chain.hops, { headVersion: 2, headHash: stateHash(chain.head.body) });
+    const wire = await sealInstallDiskBackup(o);
+    expect(com.tokenAsked()).toBe(1);
+    expect(parseDiskBackup(wire)).toEqual(wire);
+    expect(wire.recipientKeyId).toBe(chain.head.body.accountBackupRecipient.keyId);
+    expect(wire.accountId).toBe(chain.accountId);
+    expect(wire.serverId).toBe(o.serverId);
+    expect(wire.umkEpoch).toBe(1);
+  });
+
+  it("refuses a chain from another genesis (a relay choosing its own recipient)", async () => {
+    const chain = new Chain(T0);
+    const forged = new Chain(T0);
+    const { o } = opts(chain, forged.hops);
+    await expect(sealInstallDiskBackup(o)).rejects.toBeInstanceOf(InstallDiskBackupError);
+  });
+
+  it("refuses a chain that stops below the recipe's head (a withheld change)", async () => {
+    const chain = new Chain(T0);
+    const genesisOnly = [...chain.hops];
+    chain.change();
+    const { o } = opts(chain, genesisOnly, { headVersion: 2, headHash: stateHash(chain.head.body) });
+    await expect(sealInstallDiskBackup(o)).rejects.toMatchObject({ code: "behind-recipe" });
+  });
+
+  it("refuses when .com serves no chain", async () => {
+    const chain = new Chain(T0);
+    const { o } = opts(chain, []);
+    await expect(sealInstallDiskBackup(o)).rejects.toMatchObject({ code: "auth-state" });
+  });
+});

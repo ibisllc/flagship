@@ -853,6 +853,11 @@ jq -ce 'def hex64: type == "string" and test("^[0-9a-fA-F]{64}$");
        irkPublicKey: (.authCode.userPubKey | ascii_downcase)}
     + (if (.ownerAidPubHex | hex64) then {ownerAidPubHex: (.ownerAidPubHex | ascii_downcase)} else {} end)
     + (if $root then {adminRootPubHex: ($root | ascii_downcase)} else {} end)
+    + (if ((.accountId | type) == "string" and (.accountId | test("^[0-9a-f]{32}$")) and (.genesisHash | hex64))
+       then {accountId: .accountId, authGenesisHash: (.genesisHash | ascii_downcase)}
+         + (if ((.headVersion | type) == "number" and (.headHash | hex64))
+            then {authHeadVersion: .headVersion, authHeadHash: (.headHash | ascii_downcase)} else {} end)
+       else {} end)
     end' \\
     "$BLOB_JSON" > /etc/flagship/config.json \\
     || { echo "[flagship-bootstrap] FATAL: the install blob has no usable owner keys"; exit 1; }
@@ -1241,7 +1246,7 @@ ${heredocWrite({ path: WIFI_PREMOUNT_PATH, content: buildWifiPremountScript(ssid
  *
  *   A. RE-KEY: generate a fresh `head -c 64 /dev/urandom` LUKS key (install.sh's
  *      pattern), add it as a new key slot, remove the install-time key.
- *   B. SEAL + UPLOAD: seal the random key for the account (seal-deposit, exactly
+ *   B. SEAL + UPLOAD: seal the random key for the account (seal-disk-backup, exactly
  *      as install.sh) and POST it to `.com`'s sealed-luks-key endpoint, so the
  *      phone can authorize future boots and `.com` only ever holds ciphertext.
  *   C. BAKE HELPER + INITRAMFS HOOK: build /opt/flagship/installer/unseal-helper
@@ -1378,25 +1383,25 @@ cryptsetup luksAddKey "$ROOT_LUKS_PART" "$LUKS_KEY" --key-file "$LUKS_BURN_KEYFI
 #    install-time key, so a seal/upload failure leaves the box still openable
 #    (recoverable) instead of bricked. .com stores ciphertext only.
 #
-#    Seal to the account's quantum-safe receive key (pq-suites.md §24): an X-Wing key every device of the
-#    account derives from the account root (so it survives cloud recovery), fetched from .com and verified
-#    under the account key the recipe names (authCode.userPubKey, covered by the recipe's signature).
+#    Seal to the account backup recipient (pq-suites.md §31.2): the X-Wing key the account root derives, taken
+#    from the account's authorization state, which the helper verifies from the genesis the recipe pins (§28.5) up
+#    to at least the recipe's head. .com serves the chain; it cannot choose the key.
 report_phase sealing
 USER_PUB_HEX="$(jq -r .authCode.userPubKey "$BLOB_JSON")"
 SEAL_CONTROL_BASE="$(echo "$REGISTRATION_URL" | sed -E 's#/api/(server|orgs/[0-9a-f]{32}/servers)/register$##')"
-SEALED_LUKS_KEY_HEX="$(flagship-tsx scripts/install-helper.ts seal-deposit \\
-    --control-plane "$SEAL_CONTROL_BASE" --username "$USERNAME" --irk-pub "$USER_PUB_HEX" \\
-    --server-domain "$SERVER_DOMAIN" \\
-    --in "$LUKS_KEY" | tr -d '\\n')"
-if [ -z "$SEALED_LUKS_KEY_HEX" ]; then
-    echo "[flagship-bootstrap] FATAL: seal-deposit produced nothing — keeping the install-time key + plaintext key (recoverable), aborting"
+if [ -n "$SERVER_IDENTITY_PRIV_HEX" ]; then SEAL_ID_ARGS=(--priv-hex "$SERVER_IDENTITY_PRIV_HEX"); else SEAL_ID_ARGS=("\${ID_ARGS[@]}"); fi
+if ! flagship-tsx scripts/install-helper.ts seal-disk-backup "\${SEAL_ID_ARGS[@]}" \\
+    --control-plane "$SEAL_CONTROL_BASE" --username "$USERNAME" \\
+    --server-domain "$SERVER_DOMAIN" --blob "$BLOB_JSON" \\
+    --in "$LUKS_KEY" > /run/disk-backup.json || [ ! -s /run/disk-backup.json ]; then
+    echo "[flagship-bootstrap] FATAL: seal-disk-backup failed — keeping the install-time key + plaintext key (recoverable), aborting"
     exit 1
 fi
 NOW_MS=$(date +%s%3N)
-if [ -n "$SERVER_IDENTITY_PRIV_HEX" ]; then SEAL_ID_ARGS=(--priv "$SERVER_IDENTITY_PRIV_HEX"); else SEAL_ID_ARGS=("\${ID_ARGS[@]}"); fi
-flagship-tsx scripts/install-helper.ts sign-sealed-key "\${SEAL_ID_ARGS[@]}" \\
+if [ -n "$SERVER_IDENTITY_PRIV_HEX" ]; then SIGN_ID_ARGS=(--priv "$SERVER_IDENTITY_PRIV_HEX"); else SIGN_ID_ARGS=("\${ID_ARGS[@]}"); fi
+flagship-tsx scripts/install-helper.ts sign-sealed-key "\${SIGN_ID_ARGS[@]}" \\
     --server-id "$SERVER_DOMAIN" \\
-    --sealed-hex "$SEALED_LUKS_KEY_HEX" \\
+    --backup /run/disk-backup.json \\
     --issued-at "$NOW_MS" \\
     > /run/sealed-key-payload.json
 CONTROL_PLANE_BASE="$(echo "$REGISTRATION_URL" | sed -E 's#/api/(server|orgs/[0-9a-f]{32}/servers)/register$##')"

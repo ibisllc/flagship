@@ -1,17 +1,15 @@
 // Transfer-a-box VM logic (Layer C, Android). Drives the giver + acquirer VMs
-// against MockServerTransferClient + MockSecretMailboxClient, asserting the
+// against MockServerTransferClient, asserting the
 // signed wire bodies the broker accepts + the phase machine. JVM-testable
 // (injected signer/pub/seed — no Android keystore/biometric).
 
 package com.flagshipserver.app.viewmodels
 
-import com.flagshipserver.app.api.MockSecretMailboxClient
 import com.flagshipserver.app.api.MockServerTransferClient
 import com.flagshipserver.app.core.AdminRootTransfer
 import com.flagshipserver.app.core.AdminRootTransferClaim
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.RehomeAuthorizationOrder
-import com.flagshipserver.app.core.SecretSeal
 import com.flagshipserver.app.core.ServerTransferClaimOrder
 import com.flagshipserver.app.core.ServerTransferFlow
 import com.flagshipserver.app.core.ServerTransferOfferOrder
@@ -38,8 +36,8 @@ class TransferViewModelTest {
     fun giverStartSignsOffersAndExposesQR() = runTest {
         val client = MockServerTransferClient()
         val vm = TransferGiverViewModel(
-            serverDomain = host, username = "alice", client = client, mailbox = MockSecretMailboxClient(),
-            signer = signer(giver), irkPubHex = pub(giver), orderSigner = { null }, irkSeed = { giver.privateKey }, now = { 1700 },
+            serverDomain = host, username = "alice", client = client,
+            signer = signer(giver), irkPubHex = pub(giver), orderSigner = { null }, now = { 1700 },
         )
         vm.start()
         assertEquals(TransferGiverPhase.AwaitingClaim, vm.phase.value)
@@ -58,9 +56,8 @@ class TransferViewModelTest {
 
     @Test
     fun giverPollResealsDiskKeyOnClaim() = runTest {
-        // The box's disk key, sealed FOR the giver IRK at install.
+        // This phone's copy of the box's disk key.
         val diskKey = ByteArray(32) { 0x42 }
-        val sealedForGiver = SecretSeal.sealForEd25519Recipient(diskKey, giver.publicKey)
         val client = MockServerTransferClient().apply {
             scriptedPoll = com.flagshipserver.app.api.TransferClaimPoll(
                 newServerDomain = "home.bob.flagship.services",
@@ -68,12 +65,9 @@ class TransferViewModelTest {
                 acquirerIrkPub = HexUtil.encode(acquirer.publicKey),
             )
         }
-        val mailbox = MockSecretMailboxClient().apply {
-            sealedLuksKeyHex = HexUtil.encode(sealedForGiver)
-        }
         val vm = TransferGiverViewModel(
-            serverDomain = host, username = "alice", client = client, mailbox = mailbox,
-            signer = signer(giver), irkPubHex = pub(giver), orderSigner = { null }, irkSeed = { giver.privateKey }, now = { 1700 },
+            serverDomain = host, username = "alice", client = client,
+            signer = signer(giver), irkPubHex = pub(giver), orderSigner = { null }, diskKey = { diskKey }, now = { 1700 },
         )
         vm.start()
         val done = vm.pollOnce()
@@ -103,9 +97,8 @@ class TransferViewModelTest {
         }
         val vm = TransferGiverViewModel(
             serverDomain = host, username = "alice", client = client,
-            mailbox = MockSecretMailboxClient(),
             signer = signer(giver), irkPubHex = pub(giver), orderSigner = { null },
-            irkSeed = { giver.privateKey }, now = { 1700 },
+            now = { 1700 },
         )
         vm.start()
         val done = vm.pollOnce()
@@ -137,13 +130,13 @@ class TransferViewModelTest {
 
     private fun giverVmWithAdminRoot(
         client: MockServerTransferClient,
-        mailbox: MockSecretMailboxClient = MockSecretMailboxClient(),
+        diskKey: ByteArray? = null,
     ) = TransferGiverViewModel(
-        serverDomain = host, username = "alice", client = client, mailbox = mailbox,
+        serverDomain = host, username = "alice", client = client,
         signer = signer(giver), irkPubHex = pub(giver),
         orderSigner = { Ed25519Sign(giverAdmin.privateKey) },
         orderKeyPubHex = { HexUtil.encode(giverAdmin.publicKey) },
-        irkSeed = { giver.privateKey }, now = { 1700 },
+        diskKey = { diskKey }, now = { 1700 },
     )
 
     @Test
@@ -204,7 +197,6 @@ class TransferViewModelTest {
 
     @Test
     fun giverHandoffDepositFailureDegradesToWarning_resealUnaffected() = runTest {
-        val sealedForGiver = SecretSeal.sealForEd25519Recipient(ByteArray(32) { 0x42 }, giver.publicKey)
         val client = MockServerTransferClient().apply {
             scriptedPoll = com.flagshipserver.app.api.TransferClaimPoll(
                 newServerDomain = "home.bob.flagship.services",
@@ -214,8 +206,7 @@ class TransferViewModelTest {
             )
             adminHandoffError = RuntimeException("boom")
         }
-        val mailbox = MockSecretMailboxClient().apply { sealedLuksKeyHex = HexUtil.encode(sealedForGiver) }
-        val vm = giverVmWithAdminRoot(client, mailbox)
+        val vm = giverVmWithAdminRoot(client, ByteArray(32) { 0x42 })
         vm.start()
         // Ownership already moved ⇒ still terminal (true), but completed-with-warning.
         assertTrue(vm.pollOnce())

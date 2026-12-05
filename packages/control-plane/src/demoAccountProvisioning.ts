@@ -2,7 +2,6 @@ import { BOX_RELEASE } from "./boxReleaseConfig.js";
 import { sha256 } from "@noble/hashes/sha256";
 import {
   ed,
-  signAccountKemBinding,
   deriveAccountProfileKey, deriveDeviceDirectoryKey, encryptAccountProfile, encryptDeviceProfile,
   canonicalPqKeyBinding, hybridSign, mldsa65PublicKey, signAccountProfile, signAuthCode, signDeviceCapabilityGrant,
   signDeviceGrantPq, signDeviceSelfProfile, signInstallBlob, TAG_PQ_KEY_BINDING,
@@ -201,11 +200,6 @@ export async function handleCreateDemoAccount(
       const hybrid = new Uint8Array([...primaryDevice.privateKey, ...mldsaSeed]);
       const b = { role: "device" as const, subjectId: deviceId, ed25519PubHex: bytesToHex(primaryDevice.publicKey), mldsaPubHex: bytesToHex(mldsa65PublicKey(mldsaSeed)), issuedAt };
       await deps.pqTrust.putBinding({ ...b, signatureHex: bytesToHex(hybridSign(hybrid, TAG_PQ_KEY_BINDING, canonicalPqKeyBinding(b))), storedAt: issuedAt });
-    }
-    // The account receive key the box's installer seals the disk key's copy to (pq-suites.md §24).
-    if (deps.pqTrust.putAccountKem) {
-      const kem = signAccountKemBinding({ username, umkSeed: umk, irkPubHex: bytesToHex(irk.publicKey), issuedAt, irkSign: (m) => ed.sign(m, irk.privateKey) });
-      await deps.pqTrust.putAccountKem({ username, irkPubHex: kem.irkPubHex, kemPubHex: kem.kemPubHex, issuedAt, wireJson: JSON.stringify(kem), storedAt: issuedAt });
     }
   }
   let row = initialized.record;

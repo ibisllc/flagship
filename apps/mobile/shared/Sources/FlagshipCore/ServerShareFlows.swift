@@ -175,19 +175,24 @@ public struct ShareOwnerKeys: Sendable {
     public var account: @Sendable () async throws -> Curve25519.Signing.PrivateKey
     /// The household key that seals owner records.
     public var household: @Sendable () async throws -> Data
-    /// Ed25519 seeds that may open the server's disk key (BAK, IRK).
+    /// Ed25519 seeds that once opened `.com`'s copy of the disk key (BAK, IRK); no longer read.
     public var diskKeySeeds: @Sendable (_ serverDomain: String) async throws -> [Data]
+    /// The server's disk key, or nil when this device holds none. `.com`'s disk-key backup is never read for this
+    /// (pq-suites.md §31.2); nil fails as `noDiskKey`.
+    public var diskKey: @Sendable (_ serverDomain: String) async throws -> Data?
 
     public init(
         sensitive: @escaping @Sendable (_ reason: String) async throws -> Curve25519.Signing.PrivateKey,
         account: @escaping @Sendable () async throws -> Curve25519.Signing.PrivateKey,
         household: @escaping @Sendable () async throws -> Data,
-        diskKeySeeds: @escaping @Sendable (_ serverDomain: String) async throws -> [Data]
+        diskKeySeeds: @escaping @Sendable (_ serverDomain: String) async throws -> [Data],
+        diskKey: @escaping @Sendable (_ serverDomain: String) async throws -> Data? = { _ in nil }
     ) {
         self.sensitive = sensitive
         self.account = account
         self.household = household
         self.diskKeySeeds = diskKeySeeds
+        self.diskKey = diskKey
     }
 }
 
@@ -516,20 +521,12 @@ public struct ServerShareOwnerFlow: Sendable {
         return done
     }
 
-    /// §9 step 6: open the disk key exactly as boot approval does, seal it to
+    /// §9 step 6: take the disk key as boot approval does (`keys.diskKey`), seal it to
     /// B's member key, sign #8 over the sealed copy's hash. `rollovers` link the key an older copy names to this one.
     public func depositStartupKey(serverDomain: String, shareId: String, memberPubHex: String,
                                   key: Curve25519.Signing.PrivateKey, rollovers: [ShareJSON]? = nil) async throws {
         guard let memberPub = HexUtil.decode(memberPubHex), memberPub.count == 32 else { throw ServerShareFlowError.badLink }
-        let sealedForOwner: String
-        do {
-            sealedForOwner = try await client.sealedDiskKey(serverDomain: serverDomain, username: username)
-        } catch let e as ServerShareHTTPError where e.status == 404 {
-            throw ServerShareFlowError.noDiskKey
-        }
-        guard let blob = HexUtil.decode(sealedForOwner), !blob.isEmpty else { throw ServerShareFlowError.noDiskKey }
-        let diskKey = try await DiskDeposit.openCopy(serverDomain: serverDomain, sealed: blob, ed25519Seeds: { try await self.keys.diskKeySeeds(serverDomain) })
-        guard let diskKey else { throw ServerShareFlowError.diskKeyUnreadable }
+        guard let diskKey = try await keys.diskKey(serverDomain), !diskKey.isEmpty else { throw ServerShareFlowError.noDiskKey }
         let sealed = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: diskKey, recipientEd25519Pub: memberPub))
         let unlock = ServerShareUnlock(serverDomain: serverDomain, shareId: shareId, memberPubHex: memberPubHex,
                                        sealedSha256: ServerShare.shareSha256Hex(sealed), issuedAt: now())

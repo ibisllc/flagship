@@ -13,10 +13,10 @@
 //      Before a pin the directory must name the same key; after it, a request
 //      under another key is shown refused. `.com` is a blind relay, not a
 //      trust anchor (invariants I2/I3).
-//   2. approveUnlock — for the user-confirmed request: GET the phone-
-//      sealed LUKS key, unseal it with the IRK, re-seal it FOR the box's
-//      pinned STK bound to (nonce, purpose), and POST the reply to the boot
-//      worker authed by an owner-IRK Flagship-Boot-v1 header.
+//   2. approveUnlock — for the user-confirmed request: seal the disk key
+//      (from its disk-unlock wrap, never `.com`'s backup copy) to the
+//      request's reply key, and POST the reply to the boot worker authed
+//      by an owner-IRK Flagship-Boot-v1 header.
 //
 // This webapp build only handles the `unlock-key` purpose (the common
 // boot-approval). `entitlement` requests need the RootEntitlement /
@@ -51,7 +51,6 @@ import { classifyFirstContact, grantAppNames, refusalText, KEY_CHANGED } from ".
 
 import { tr } from "./i18n.js";
 import { fetchVerifiedBoxKem, sealToBox, PURPOSE_CGK_DELIVERY_V2, PURPOSE_SWK_DELIVERY_V2 } from "./boxKem.js";
-import { ensureAccountKem, migrateClassicalCopy, openDiskKeyCopy } from "./diskDeposit.js";
 
 const TAG_DEVICE_ENDPOINT_CLAIM = "flagship/device-endpoint-claim/v1";
 const TAG_SECRET_REQUEST = "flagship/secret-request/v1";
@@ -475,50 +474,12 @@ async function postBootResponse(req, sealedHex, deps) {
  * @param {{ fetch?: typeof fetch, comBase?: string, bootBase?: string, signWithIrk?: Function, now?: () => number }} [deps]
  */
 /**
- * GET the disk key `.com` holds sealed to this account's IRK. `.com` answers
- * only the account's own devices, so the read carries its read token.
+ * The disk key for a start-up reply or lease. `.com`'s copy is the account's disk-key backup (pq-suites.md §31.2),
+ * for recovery only: routine unlocks never read it. The disk-unlock wrap (§30.2) is the source, and this browser
+ * holds none yet, so every caller fails through its own "no disk key" path.
  */
-export function fetchSealedDiskKey(serverDomain, username, { fetch: f = fetch, comBase = controlApex() } = {}) {
-  return accountReadFetch(
-    `${comBase}/api/server/${encodeURIComponent(serverDomain)}/sealed-luks-key`,
-    { cache: "no-store" },
-    { fetch: f, baseUrl: comBase, username },
-  );
-}
-
-/**
- * The disk key from `.com`'s copy (pq-suites.md §24): the hybrid form opens with the account receive key; a
- * pre-0.5 X25519 copy opens with the account key (the migration read) and is then moved to the hybrid form, once.
- * Throws a sentence-free code the caller turns into its own message.
- */
-export async function readDiskKey(serverDomain, { umk, username, fetch: f = fetch, comBase = controlApex(), signWithIrk = defaultSignWithIrk, now = Date.now } = {}) {
-  const res = await fetchSealedDiskKey(serverDomain, username, { fetch: f, comBase });
-  if (res.status === 404) throw Object.assign(new Error("no sealed disk key is on file for this box yet"), { code: "no-disk-key" });
-  if (res.status === 410) throw Object.assign(new Error("this server's disk key copy was never moved to quantum-safe protection in time"), { code: "deposit-classical-expired" });
-  if (!res.ok) throw Object.assign(new Error(`sealed-luks-key: HTTP ${res.status}`), { code: "disk-key" });
-  const sealed = hexToBytes((await res.json()).sealedKey);
-  const { diskKey, classical } = await openDiskKeyCopy({
-    serverDomain,
-    sealed,
-    umkSeeds: [umk],
-    openClassical: async (blob) => openSealedWithEd25519Seed(blob, await deriveIrkSeed(umk)),
-  });
-  if (classical) {
-    const irkSign = (m) => signWithIrk(umk, m);
-    await migrateClassicalCopy({ serverDomain, diskKey, classicalSealed: sealed, umkSeed: umk, irkSign, comBase, fetch: f, now })
-      .catch((e) => console.warn("[disk-key] moving the copy to quantum-safe protection failed; the next opening tries again:", e?.message || e));
-  }
-  return diskKey;
-}
-
-/** Publish this account's receive key on `.com` (the installer of a new server seals its disk key to it). */
-export async function publishAccountKem({ fetch: f = fetch, comBase = controlApex(), signWithIrk = defaultSignWithIrk } = {}) {
-  const session = getSession();
-  if (!session.username || !session.umk) throw new Error("unlock the webapp first");
-  return ensureAccountKem({
-    username: session.username, umkSeed: session.umk, irkPubHex: await irkPubHex(session.umk),
-    irkSign: (m) => signWithIrk(session.umk, m), comBase, fetch: f,
-  });
+export async function readDiskKey(serverDomain) {
+  throw Object.assign(new Error(`no disk key for ${serverDomain} on this browser`), { code: "no-disk-key" });
 }
 
 /**
@@ -571,14 +532,8 @@ async function respondUnlock(req, deps = {}) {
   if (!owner) throw quantumSafeRefusal("phone-cannot-sign-hybrid");
 
   try {
-    // 2. The disk key from `.com`'s copy: hybrid (the account receive key), or a pre-0.5 copy moved on the way.
-    let luksKey;
-    try {
-      luksKey = await readDiskKey(req.serverDomain, { umk: session.umk, username: session.username, fetch: f, comBase, signWithIrk: sign, now: () => now });
-    } catch (e) {
-      if (e?.code === "no-disk-key" || e?.code === "deposit-classical-expired") throw e;
-      throw new Error("couldn't unseal the disk key with this browser's account key");
-    }
+    // 2. The disk key (never `.com`'s backup copy, §31.2).
+    const luksKey = await (deps.readDiskKey || readDiskKey)(req.serverDomain);
 
     // 3. Seal it to the request's reply key with the account key's hybrid signature inside; POST it.
     const sealed = await buildBootReplyV2({

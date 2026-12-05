@@ -1385,6 +1385,12 @@ were sealed to the STK's X25519 form, so `.com`'s deposit lanes held material th
 
 ## 24. The disk key's copy on `.com` (`packages/protocol/src/diskDeposit.ts`, 0.5 gate B-12)
 
+> **Replaced by §31.2 and deleted (Q01 P23, clean cutover).** `diskDeposit.ts`, the `account-kem` route and table
+> reads, the `flagship/luks-deposit/v2` purpose, the IRK-signed `/rekey` re-seal, the `/hybrid` move and the
+> 2027-06-30 classical fallback are gone from every client, `.com` and the box. The old D1 tables
+> (`sealed_luks_keys`, `account_kem`) are no longer read or written; dropping them is an owner decision. The text
+> below is kept as the record of what 0.5 shipped before Q01.
+
 Before 0.5 the installer sealed each server's LUKS passphrase to the owner's IRK (or a per-server BAK) in its X25519
 form and `.com` kept that copy, so `.com`'s table held every disk key in a form that opens once X25519 falls.
 
@@ -2365,6 +2371,20 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
   putting them in the AAD too needs a v3 envelope header with two new TLVs.
 - Made by `install-helper` at install and by keyd at every keyslot change and every `umk-rotate` (§33.2). `.com`
   keeps one per server (newest `umkEpoch`). Routine unlocks never use it.
+- **As built (Q01 P23).** `packages/protocol/src/accountBackupRecipient.ts` (TS), `lib/accountBackupRecipient.js`
+  (webapp), `AccountBackupRecipient.swift`, `core/pq/AccountBackupRecipient.kt`, Rust
+  `flagship_crypto::account_backup`; vectors `test-vectors/account-backup-v3` from the public dummy UMK (0x51 × 32),
+  generator `scripts/q01-vectors/account-backup-v3.mjs`. `.com`: `POST /api/server/:host/sealed-luks-key` takes
+  `{request: {serverId: host, backup, issuedAt}, signature}`, the STK signing
+  `canonicalPutSealedLuksKey({serverId, sealedKey: envelope bytes, issuedAt})`; a wire that fails the shape check is
+  400 with its code, an older `umkEpoch` 409; D1 `disk_backups` (migration 0186). The installer
+  (`install-helper seal-disk-backup`, `server-daemon/src/installDiskBackup.ts`) mints its read token, verifies the
+  chain from the recipe's genesis up to at least the recipe's head, and seals to that head's recipient with its own
+  server id (the new box's STK is in no state yet). The box's keyslot change seals to the recipient of its held head
+  (`diskBackupTarget`, which also requires the head to list the box).
+- **Open (P04/P05).** `.com` checks the copy's shape and signer but not yet `accountId`/`recipientKeyId` against the
+  account's head (P04's auth storage). The recipe fields of §28.5 must be filled by the creating device before the
+  installer can seal at all.
 
 ### 31.3 Server backups v3
 

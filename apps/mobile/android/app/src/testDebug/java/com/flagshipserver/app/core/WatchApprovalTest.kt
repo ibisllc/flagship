@@ -51,7 +51,6 @@ class WatchApprovalTest {
                 postedAt = issuedAt, expiresAt = issuedAt + 600_000,
             ),
         )
-        sealedLuksKeyHex = HexUtil.encode(SecretSeal.sealForEd25519Recipient(luksKey, irkKp.publicKey))
     }
 
     private val irkAccess = object : IrkAccess {
@@ -60,6 +59,7 @@ class WatchApprovalTest {
     }
 
     private fun coordinator(mock: MockSecretMailboxClient, delegate: Boolean = true) = SecretRequestCoordinator(
+        diskKeyFor = { luksKey.copyOf() },
         firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
         mailbox = mock,
         username = user,
@@ -209,6 +209,7 @@ class WatchApprovalTest {
     @Test fun thePhonesOwnApproveStaysOwnerSigned() = runBlocking {
         val mock = mailbox()
         val coord = SecretRequestCoordinator(
+        diskKeyFor = { luksKey.copyOf() },
         firstContact = trusted.firstContact, pins = trusted.boxKeyPins,
             mailbox = mock, username = user, irk = irkAccess,
             now = { issuedAt }, nonceGen = { ByteArray(32) { 1 } },

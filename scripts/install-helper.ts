@@ -33,9 +33,13 @@
  *   pkcs8-from-hex --priv-hex <hex> > out.pem
  *       Stand-alone PKCS8 PEM emission from an existing raw priv hex.
  *
- *   sign-sealed-key --priv <hex-priv> --server-id <fqdn> --sealed-hex <hex>
+ *   seal-disk-backup (--priv-hex <hex> | --keyd-socket <path>) --control-plane <base> --username <u>
+ *                    --server-domain <fqdn> --blob <install-blob.json> --in <path> > backup.json
+ *       The account's disk-key backup v3, sealed to the recipe-pinned account's verified recipient.
+ *
+ *   sign-sealed-key (--priv <hex-priv> | --keyd-socket <path>) --server-id <fqdn> --backup <backup.json>
  *                    --issued-at <ms> > body.json
- *       Build the JSON envelope for POST /api/server/:host/sealed-luks-key.
+ *       Build the STK-signed body for POST /api/server/:host/sealed-luks-key.
  *
  *   ohttp-post --url <https url> --data <json | @file> [--method POST|GET]
  *       Send one setup call through the private relay (OHTTP), falling back
@@ -57,8 +61,7 @@ import {
   signBootKeyBinding,
   mintDevEntitlements,
   opaqueKey,
-  sealDiskDeposit,
-  verifyAccountKemBinding,
+  parseDiskBackup,
   signPutSealedLuksKey,
   signServerRegister,
   signServerWildcardGrant,
@@ -301,54 +304,85 @@ async function signRegister(argv: string[]): Promise<void> {
 async function signSealedKey(argv: string[]): Promise<void> {
   const privHex = optArg(argv, "--priv");
   const serverId = arg(argv, "--server-id");
-  const sealedHex = arg(argv, "--sealed-hex");
+  const backup = parseDiskBackup(JSON.parse(readFileSync(arg(argv, "--backup"), "utf8")));
   const issuedAt = parseInt(arg(argv, "--issued-at"), 10);
   if (!Number.isFinite(issuedAt)) throw new Error("--issued-at must be a number");
   const identity = await identityFor(argv, privHex);
-  const sealedKey = hexToBytes(sealedHex);
-  const claim: PutSealedLuksKey = { serverId, sealedKey, issuedAt };
+  const claim: PutSealedLuksKey = { serverId, sealedKey: hexToBytes(backup.sealed), issuedAt };
   const sig = signPutSealedLuksKey(claim, identity);
   process.stdout.write(
     JSON.stringify({
-      request: { serverId, sealedKey: sealedHex, issuedAt },
+      request: { serverId, backup, issuedAt },
       signature: bytesToHex(sig),
     }) + "\n",
   );
 }
 
 /**
- * seal-deposit --control-plane <base> --username <u> --irk-pub <hex> --server-domain <fqdn> --in <path>
- *              [--wait-ms <ms>] > sealed.hex
+ * seal-disk-backup (--priv-hex <stk hex> | --keyd-socket <path>) --control-plane <base> --username <u>
+ *                  --server-domain <fqdn> --blob <install-blob.json> --in <path> [--data-dir /var/flagship]
+ *                  [--wait-ms <ms>] > backup.json
  *
- * Seal the disk passphrase at `--in` for the account's devices, quantum-safe (pq-suites.md §24): fetch the
- * account receive key from `.com` (`GET /api/accounts/<u>/account-kem`), verify its binding under the account
- * key (`--irk-pub`, the recipe's signature-covered authCode.userPubKey), and hybrid-seal the passphrase to it
- * (`flagship/luks-deposit/v2`). The device that made the recipe publishes the key; until it is on `.com` the
- * helper asks again for up to `--wait-ms` (default 20 minutes), then fails, leaving the install-time key in
- * place. There is no classical (X25519) form any more.
+ * The account's copy of the disk passphrase at `--in` (64 bytes), `flagship/disk-backup/v3` (pq-suites.md §31.2):
+ * the recipe pins the account (`accountId`, `genesisHash`, `headVersion`, `headHash`, §28.5); the box mints its read
+ * token, fetches the authorization chain, verifies it from the pinned genesis up to at least the recipe's head, and
+ * seals to the head's `accountBackupRecipient` (server-daemon installDiskBackup.ts). `.com` serves the chain but
+ * cannot choose the key. Retries until `--wait-ms` (default 20 minutes), then fails, leaving the install-time key.
  */
-async function sealDeposit(argv: string[]): Promise<void> {
+async function sealDiskBackupCmd(argv: string[]): Promise<void> {
   const base = arg(argv, "--control-plane").replace(/\/+$/, "");
   const username = arg(argv, "--username").toLowerCase();
-  const irkPubHex = arg(argv, "--irk-pub").toLowerCase();
   const serverDomain = arg(argv, "--server-domain").toLowerCase();
-  const diskKey = readFileSync(arg(argv, "--in"));
+  const blob = JSON.parse(readFileSync(arg(argv, "--blob"), "utf8")) as Record<string, unknown>;
+  const passphrase = new Uint8Array(readFileSync(arg(argv, "--in")));
   const waitMs = Number(optArg(argv, "--wait-ms") ?? 20 * 60_000);
+  const pin = recipeAuthPin(blob);
+  if (!pin) throw new Error("the recipe pins no account authorization state (accountId, genesisHash); recreate it from the Flagship app");
+  const { pqKeyId } = await import("@flagship/protocol");
+  const { sealInstallDiskBackup } = await import("../packages/server-daemon/src/installDiskBackup.js");
+  const privHex = optArg(argv, "--priv-hex");
+  let stkPub: Uint8Array;
+  let signAsBox: (m: Uint8Array) => Uint8Array;
+  let mldsaPubHex: string;
+  if (privHex) {
+    const seed = hexToBytes(privHex);
+    stkPub = ed.getPublicKey(seed);
+    signAsBox = (m) => ed.sign(m, seed);
+    const { rawStkHybridSigner, stkMldsaSeed } = await import("../packages/server-daemon/src/installPq.js");
+    const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
+    const { seedHex } = await stkMldsaSeed({ identityDir: `${dataDir}/identity`, keydStateDir: optArg(argv, "--keyd-state") ?? "/var/lib/flagship-keyd" });
+    ({ mldsaPubHex } = rawStkHybridSigner(seed, seedHex));
+  } else {
+    const socketPath = arg(argv, "--keyd-socket");
+    const { KeydSyncClient } = await import("@flagship/keyd");
+    const client = new KeydSyncClient({ socketPath, component: "install-helper" });
+    stkPub = hexToBytes(String(client.connect().publicKey));
+    signAsBox = (m) => hexToBytes(String(client.call("sign", { msg: bytesToHex(m) }).sig));
+    mldsaPubHex = String(client.call("pq.status", {}).mldsaPublicKey ?? "").toLowerCase();
+    if (!/^[0-9a-f]+$/.test(mldsaPubHex)) throw new Error("seal-disk-backup: flagship-keyd holds no ML-DSA key");
+  }
+  const serverId = bytesToHex(pqKeyId(0x0002, new Uint8Array([...stkPub, ...hexToBytes(mldsaPubHex)])));
   const deadline = Date.now() + waitMs;
-  let kemPub: Uint8Array | null = null;
   for (;;) {
     try {
-      const res = await fetch(`${base}/api/accounts/${encodeURIComponent(username)}/account-kem`, { headers: { accept: "application/json" } });
-      if (res.ok) kemPub = verifyAccountKemBinding(await res.json(), { username, irkPubHex });
+      const wire = await sealInstallDiskBackup({ controlOrigin: base, username, serverDomain, pin, stkPub, serverId, signAsBox, passphrase });
+      process.stdout.write(JSON.stringify(wire) + "\n");
+      return;
     } catch (e) {
-      process.stderr.write(`[seal-deposit] account receive key not usable yet: ${(e as Error).message}\n`);
+      process.stderr.write(`[seal-disk-backup] not sealed yet: ${(e as Error).message}\n`);
+      if (Date.now() >= deadline) throw e;
     }
-    if (kemPub || Date.now() >= deadline) break;
     await new Promise((r) => setTimeout(r, 15_000));
   }
-  if (!kemPub) throw new Error("the account's quantum-safe receive key is not on .com; open the Flagship app to publish it, then reinstall");
-  const sealed = sealDiskDeposit({ accountKemPub: kemPub, serverDomain, diskKey: new Uint8Array(diskKey), issuedAt: Date.now() });
-  process.stdout.write(bytesToHex(sealed) + "\n");
+}
+
+/** The recipe's account pin (§28.5), or null when it carries none. */
+export function recipeAuthPin(blob: Record<string, unknown>): { accountId: string; genesisHash: string; headVersion?: number; headHash?: string } | null {
+  const { accountId, genesisHash, headVersion, headHash } = blob;
+  if (typeof accountId !== "string" || !/^[0-9a-f]{32}$/.test(accountId)) return null;
+  if (typeof genesisHash !== "string" || !/^[0-9a-f]{64}$/.test(genesisHash)) return null;
+  const head = typeof headVersion === "number" && Number.isSafeInteger(headVersion) && headVersion >= 1 && typeof headHash === "string" && /^[0-9a-f]{64}$/.test(headHash);
+  return { accountId, genesisHash, ...(head ? { headVersion: headVersion as number, headHash: headHash as string } : {}) };
 }
 
 /**
@@ -532,13 +566,13 @@ async function main(): Promise<void> {
       return void (await signRegister(rest));
     case "sign-sealed-key":
       return void (await signSealedKey(rest));
-    case "seal-deposit":
-      return sealDeposit(rest);
+    case "seal-disk-backup":
+      return sealDiskBackupCmd(rest);
     case "mint-entitlements":
       return mintEntitlements(rest);
     default:
       console.error(
-        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
+        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-disk-backup|mint-entitlements|ohttp-post> [args]",
       );
       process.exit(2);
   }

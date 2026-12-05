@@ -1045,20 +1045,21 @@
   {
    "id": "env.luks-deposit",
    "kind": "storage-envelope",
-   "label": "Install-time LUKS key deposit (sealed to IRK)",
+   "label": "Account disk-key backup v3 (flagship/disk-backup/v3, to the account backup recipient)",
    "algorithms": [
-    "X25519 ECIES (Ed25519\u2192X25519)",
-    "HKDF-SHA256",
+    "X-Wing draft-11 (ML-KEM-768 + X25519)",
+    "HKDF-SHA512",
     "AES-256-GCM"
    ],
-   "location": ".com D1 sealed_luks_keys; GET is public",
-   "pq": "classical-only",
-   "owner": "unassigned (security/protocol)",
+   "location": ".com D1 disk_backups (newest umkEpoch per server); GET needs the account read token",
+   "pq": "hybrid",
+   "owner": "security/protocol (Q01 P23)",
    "evidence": [
-    "packages/flagship-builder/src/userdata.ts:1336",
-    "packages/control-plane/src/luksKeys.ts:112"
+    "packages/protocol/src/accountBackupRecipient.ts:117",
+    "packages/server-daemon/src/installDiskBackup.ts:60",
+    "packages/control-plane/src/luksKeys.ts:1"
    ],
-   "notes": "Public ciphertext: the first harvest-now-decrypt-later target."
+   "notes": "Sealed to the recipient of a verified authorization state (installer: from the recipe's genesis; box: its held head); recipient seed = HKDF(UMK, 32 zero bytes, flagship/disk-backup/x-wing/v1). Account and server ids in the KDF info, not the AAD (R-1). Replaces the section 24 account-kem deposit, deleted."
   },
   {
    "id": "env.unlock-response",
@@ -1903,11 +1904,11 @@
    "notes": "The SE wrap of the admin root is device-local: opening it takes both the Secure Enclave key agreement and this device's Keychain items."
   },
   {
-   "from": "key.irk",
+   "from": "key.umk",
    "to": "env.luks-deposit",
    "type": "unwraps",
    "evidence": [
-    "packages/flagship-builder/src/userdata.ts:1336"
+    "packages/protocol/src/accountBackupRecipient.ts:183"
    ]
   },
   {
@@ -1915,7 +1916,7 @@
    "to": "data.disk-key",
    "type": "unwraps",
    "evidence": [
-    "packages/control-plane/src/luksKeys.ts:112"
+    "packages/protocol/src/accountBackupRecipient.ts:183"
    ]
   },
   {

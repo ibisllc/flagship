@@ -71,7 +71,7 @@ class MockShareKeys(seed: Byte, val username: String, adminSeedOverride: ByteArr
     override suspend fun umk(reason: String): ByteArray = umkSeed
     override suspend fun sensitive(reason: String): Ed25519Sign = Ed25519Sign(adminSeed)
     override suspend fun accountKey(reason: String): Ed25519Sign = Ed25519Sign(irk)
-    override suspend fun irkSeed(reason: String): ByteArray = irk
+    override suspend fun diskKey(serverDomain: String, reason: String): ByteArray = ByteArray(32) { 0x71 }
     override fun adminRootPubHex(): String = adminPubHex
     override suspend fun adminRoot(reason: String): Ed25519Sign = Ed25519Sign(adminSeed)
 }
@@ -90,7 +90,6 @@ class MockShareWorld(
     private val accounts = listOf(phone, sam, alex, jordan, mina).associateBy { it.username }
     private val garageStk = ByteArray(32) { 0x61 }
     private val garageStkPubHex = HexUtil.encode(Ed25519Sign.KeyPair.newKeyPairFromSeed(garageStk).publicKey)
-    private val diskKey = ByteArray(32) { 0x71 }
 
     /** Each server's owner: its admin root signs the grants and revokes the
      *  box keeps (an admin-pinned box refuses any other key). */
@@ -109,13 +108,6 @@ class MockShareWorld(
     val pushes = HashMap<String, String>()
 
     private fun sig(b: JsonObject?): ByteArray? = str(b, "signature")?.let(HexUtil::decode)
-
-    /** Whose IRK each server's disk key is sealed to on `.com`. */
-    private val diskKeyOwner = mapOf(
-        homeDomain to phone.irkPub,
-        MockServerShares.GARAGE_DOMAIN to jordan.irkPub,
-        MockServerShares.PHOTOS_DOMAIN to mina.irkPub,
-    )
 
     private class Row(
         val username: String,
@@ -291,7 +283,6 @@ class MockShareWorld(
         val path = uri.rawPath.orEmpty()
         val users = Regex("/api/users/([^/]+)/server-shares(/list|/([0-9a-f]{32})/(revoke|unlock))?").matchEntire(path)
         val share = Regex("/api/server-shares/([0-9a-f]{32})(/accept|/leave|/push)?").matchEntire(path)
-        val luks = Regex("/api/server/([^/]+)/sealed-luks-key").matchEntire(path)
         val boot = Regex("/api/boot/share/(pending|key)/([^/]+)").matchEntire(path)
         val attest = Regex("/api/users/([^/]+)/share-key-attestation").matchEntire(path)
         val demoSign = Regex("/api/dev/sample-user/([^/]+)/share-key-attestation").matchEntire(path)
@@ -358,10 +349,6 @@ class MockShareWorld(
                 val r = rows[users.groupValues[3]] ?: return err(404, "no such share")
                 r.unlockCopy = str(b, "sealedKey")
                 ok()
-            }
-            luks != null -> {
-                val pub = diskKeyOwner[luks.groupValues[1]] ?: return err(404, "no disk key")
-                ok(buildJsonObject { put("sealedKey", HexUtil.encode(SecretSeal.sealForEd25519Recipient(diskKey, pub))) })
             }
             share != null -> {
                 val id = share.groupValues[1]

@@ -194,10 +194,10 @@ export const keyRotation: Group = {
         for (let i = 0; i < 48; i++) {
           const s = await status().catch(() => null);
           left = s?.rekeyDue ?? left;
-          if (s && left.length === 0) return `due ${due.join(", ")}; sent ${sent.sent.join(", ")} (disk copy ${sent.diskCopy}); R1 reports none due`;
+          if (s && left.length === 0) return `due ${due.join(", ")}; sent ${sent.sent.join(", ")}; R1 reports none due`;
           await sleep(15_000);
         }
-        throw new Error(`R1 still reports ${left.join(", ")} due 12 min after the re-keys (sent ${sent.sent.join(", ")}, disk copy ${sent.diskCopy})`);
+        throw new Error(`R1 still reports ${left.join(", ")} due 12 min after the re-keys (sent ${sent.sent.join(", ")})`);
       });
     }
     await rec.check("R moves its share of A's home to the new account key's member key (old, new and an attested rollover key sign); the old key no longer opens a session", async () => {

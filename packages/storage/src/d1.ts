@@ -1168,7 +1168,7 @@ export class D1UserServiceAliasStorage implements UserServiceAliasStorage {
       .prepare("DELETE FROM user_service_aliases WHERE username = ? AND service_id = ?")
       .bind(username.toLowerCase(), serviceId)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 }
 
@@ -1407,30 +1407,31 @@ export class D1VoiciNameStorage implements VoiciNameStorage {
 
 export class D1LuksKeyStorage implements LuksKeyStorage {
   constructor(private db: D1Database) {}
-  async putSealed(rec: SealedLuksKeyRecord): Promise<void> {
-    await this.db
+  async putSealed(rec: SealedLuksKeyRecord): Promise<boolean> {
+    const r = await this.db
       .prepare(
-        `INSERT INTO sealed_luks_keys (server_domain, sealed_key_hex, sealed_at)
-         VALUES (?, ?, ?)
+        `INSERT INTO disk_backups (server_domain, server_id, account_id, umk_epoch, wire_json, stored_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(server_domain) DO UPDATE SET
-           sealed_key_hex = excluded.sealed_key_hex,
-           sealed_at = excluded.sealed_at`,
+           server_id = excluded.server_id, account_id = excluded.account_id, umk_epoch = excluded.umk_epoch,
+           wire_json = excluded.wire_json, stored_at = excluded.stored_at
+         WHERE excluded.umk_epoch >= disk_backups.umk_epoch`,
       )
-      .bind(rec.serverDomain, rec.sealedKeyHex, rec.sealedAt)
+      .bind(rec.serverDomain, rec.serverId, rec.accountId, rec.umkEpoch, rec.wireJson, rec.storedAt)
       .run();
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
   async getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined> {
     const r = await this.db
-      .prepare("SELECT * FROM sealed_luks_keys WHERE server_domain = ?")
+      .prepare("SELECT * FROM disk_backups WHERE server_domain = ?")
       .bind(serverDomain)
-      .first<{ server_domain: string; sealed_key_hex: string; sealed_at: number }>();
-    return r ? { serverDomain: r.server_domain, sealedKeyHex: r.sealed_key_hex, sealedAt: r.sealed_at } : undefined;
+      .first<{ server_domain: string; server_id: string; account_id: string; umk_epoch: number; wire_json: string; stored_at: number }>();
+    return r
+      ? { serverDomain: r.server_domain, serverId: r.server_id, accountId: r.account_id, umkEpoch: r.umk_epoch, wireJson: r.wire_json, storedAt: r.stored_at }
+      : undefined;
   }
   async deleteSealed(serverDomain: string): Promise<void> {
-    await this.db
-      .prepare("DELETE FROM sealed_luks_keys WHERE server_domain = ?")
-      .bind(serverDomain)
-      .run();
+    await this.db.prepare("DELETE FROM disk_backups WHERE server_domain = ?").bind(serverDomain).run();
   }
 }
 
@@ -3591,7 +3592,7 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
       .prepare(`UPDATE marketplace_listings SET price_usd_cents = ?, updated_at = ? WHERE creator = ? AND slug = ?`)
       .bind(priceUsdCents > 0 ? Math.floor(priceUsdCents) : null, Date.now(), creator, slug)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
   async setScanResult(
     creator: string,
@@ -3641,7 +3642,7 @@ export class D1MarketplaceStorage implements MarketplaceStorage {
       .prepare(`UPDATE marketplace_listings SET taken_down_at = ?, takedown_reason = ?, updated_at = ? WHERE creator = ? AND slug = ?`)
       .bind(at, reason, Date.now(), creator, slug)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 
   async addReport(rec: MarketplaceReportRecord): Promise<void> {
@@ -4353,7 +4354,7 @@ export class D1VoucherStorage implements VoucherStorage {
       )
       .bind(now, username, codeHash)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 
   async release(codeHash: string, username: string): Promise<boolean> {
@@ -4363,12 +4364,12 @@ export class D1VoucherStorage implements VoucherStorage {
       )
       .bind(codeHash, username)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 
   async delete(codeHash: string): Promise<boolean> {
     const r = await this.db.prepare(`DELETE FROM vouchers WHERE code_hash = ?`).bind(codeHash).run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 }
 
@@ -4384,7 +4385,7 @@ export class D1StripeEventStore implements StripeEventStore {
       )
       .bind(eventId, eventType, now)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 }
 
@@ -4401,7 +4402,7 @@ export class D1AppPurchaseStorage implements AppPurchaseStorage {
       )
       .bind(rec.username, rec.creator, rec.slug, rec.purchasedAt, rec.source, rec.ref ?? null)
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 
   async has(username: string, creator: string, slug: string): Promise<boolean> {
@@ -4478,7 +4479,7 @@ export class D1AppSalesStorage implements AppSalesStorage {
         rec.stripeEventId ?? null, rec.at,
       )
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 
   async listForCreator(creatorAccount: string): Promise<AppSaleRecord[]> {
@@ -7223,6 +7224,6 @@ export class D1PeerBackupManifestStorage implements PeerBackupManifestStorage {
       .prepare(`DELETE FROM peer_backup_manifests WHERE server_domain = ?1`)
       .bind(serverDomain.toLowerCase())
       .run();
-    return (r.meta?.changes ?? 0) > 0;
+    return r.meta?.changes === undefined ? true : r.meta.changes > 0;
   }
 }

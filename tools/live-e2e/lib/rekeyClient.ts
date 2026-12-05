@@ -9,20 +9,13 @@
 //     (`flagship/server-share-member-rollover/v1`) and a member's per-app id (`flagship/app-aid-rollover/v1`), signed by
 //     the old key, the new key and a rollover key `.com` attests (protocol identityRollover.ts, the same bytes as the
 //     webapp's lib/identityRollover.js).
-import { createHash } from "node:crypto";
-import { ed25519 } from "@noble/curves/ed25519.js";
 import {
-  accountKemPublicKey,
   deriveAppAccountId,
   deriveAppRolloverKey,
   deriveCGK,
   deriveSWK,
   deriveShareMemberKey,
   deriveShareRolloverKey,
-  isHybridDeposit,
-  openDiskDeposit,
-  sealDiskDeposit,
-  signAccountKemBinding,
   signAppAidRollover,
   signShareMemberRollover,
   type AccountKeyAttestation,
@@ -78,11 +71,12 @@ export interface ServerRekeyOptions {
 }
 
 /**
- * Seals the disk copy on `.com` to the new account receive key (when there is one), then sends every due re-key,
+ * Sends every due CGK and SWK re-key (the disk keyslot and the account's disk-key backup are keyd's at `umk-rotate`,
+ * pq-suites.md §31.2, Q01 P27),
  * hybrid-sealed to the box's verified receive key, through the lane. Resolves what it did; throws on a refusal that is
  * not "already done".
  */
-export async function sendServerRekeys(o: ServerRekeyOptions): Promise<{ sent: RekeyFamily[]; diskCopy: "resealed" | "already" | "none" }> {
+export async function sendServerRekeys(o: ServerRekeyOptions): Promise<{ sent: RekeyFamily[] }> {
   const f = o.fetchImpl ?? fetch;
   const now = o.now ?? Date.now;
   const base = o.control.replace(/\/+$/, "");
@@ -91,60 +85,6 @@ export async function sendServerRekeys(o: ServerRekeyOptions): Promise<{ sent: R
   const boxKemPub: Uint8Array = o.boxKemPubHex
     ? unhex(o.boxKemPubHex)
     : await (await webappBoxKem()).fetchVerifiedBoxKem({ comBase: base, serverDomain: d, stkPubHex: o.stkHex.toLowerCase(), fetch: f });
-  const newIrkPubHex = hex(ed25519.getPublicKey(o.newIrkSeed));
-
-  let diskKey: Uint8Array | null = null;
-  let diskCopy: "resealed" | "already" | "none" = "none";
-  const wantsDisk = o.families.includes("disk");
-  if (wantsDisk) {
-    const r = await f(`${base}/api/server/${encodeURIComponent(d)}/sealed-luks-key`, { headers: await o.readHeaders(), signal: AbortSignal.timeout(30_000) });
-    if (r.status !== 404) {
-      if (!r.ok) throw new Error(`the disk copy on .com: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
-      const sealed = unhex(String(((await r.json()) as { sealedKey?: string }).sealedKey ?? ""));
-      if (isHybridDeposit(sealed)) {
-        // pq-suites.md §24: the copy is sealed to the account receive key, derived from the account root.
-        try {
-          diskKey = openDiskDeposit({ umkSeed: o.oldUmk, serverDomain: d, sealed });
-        } catch {
-          diskKey = openDiskDeposit({ umkSeed: o.newUmk, serverDomain: d, sealed });
-          diskCopy = "already";
-        }
-      } else {
-        // A pre-0.5 copy (X25519 to the account key): read once, then moved to the new account receive key.
-        try {
-          diskKey = C.openSealedToEd25519(sealed, o.oldIrkSeed);
-        } catch {
-          diskKey = C.openSealedToEd25519(sealed, o.newIrkSeed);
-        }
-      }
-      if (diskCopy !== "already") {
-        // The new account key vouches for the new receive key before anything is sealed to it (the webapp's resealDiskKeys).
-        const kem = signAccountKemBinding({ username: o.username, umkSeed: o.newUmk, irkPubHex: newIrkPubHex, issuedAt: now(), irkSign: (m) => ed25519.sign(m, o.newIrkSeed) });
-        const put = await f(`${base}/api/accounts/${encodeURIComponent(o.username)}/account-kem`, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(kem),
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!put.ok) throw new Error(`the new account receive key: HTTP ${put.status} ${(await put.text()).slice(0, 160)}`);
-        const again = sealDiskDeposit({ accountKemPub: accountKemPublicKey(o.newUmk), serverDomain: d, diskKey, issuedAt: now() });
-        const confirm = { serverDomain: d, toEpoch: o.toEpoch, sealedKeyDigestHex: createHash("sha256").update(again).digest("hex"), issuedAt: now() };
-        const res = await f(`${base}/api/server/${encodeURIComponent(d)}/sealed-luks-key/rekey`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            confirm,
-            sealedKey: hex(again),
-            signatureHex: C.signRekey(C.canonicalLuksRekeyConfirm(confirm), o.newIrkSeed),
-            replacesDigestHex: createHash("sha256").update(sealed).digest("hex"),
-          }),
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!res.ok && res.status !== 409) throw new Error(`the disk copy sealed again: HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
-        diskCopy = res.ok ? "resealed" : "already";
-      }
-    }
-  }
 
   const common = { serverDomain: d, toEpoch: o.toEpoch, boxKemPub, issuedAt: now(), adminRootSeed: o.adminRootSeed };
   const carriers: Array<{ family: RekeyFamily; carrier: unknown }> = [];
@@ -152,8 +92,6 @@ export async function sendServerRekeys(o: ServerRekeyOptions): Promise<{ sent: R
   if (o.families.includes("swk")) {
     carriers.push({ family: "swk", carrier: C.buildSwkRekey({ ...common, oldSwk: deriveSWK({ seed: o.oldUmk }, d), newSwk: deriveSWK({ seed: o.newUmk }, d) }) });
   }
-  if (wantsDisk && diskKey) carriers.push({ family: "disk", carrier: C.buildDiskRekey({ ...common, diskKey, newIrkSeed: o.newIrkSeed }) });
-  diskKey?.fill(0);
   const sent: RekeyFamily[] = [];
   for (const c of carriers) {
     const r = await f(`${base}/api/server/${encodeURIComponent(d)}/rekey-deposit`, {
@@ -165,7 +103,7 @@ export async function sendServerRekeys(o: ServerRekeyOptions): Promise<{ sent: R
     if (!r.ok && r.status !== 409) throw new Error(`the ${c.family} re-key: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
     sent.push(c.family);
   }
-  return { sent, diskCopy };
+  return { sent };
 }
 
 /** A co-manager's member key on `serverDomain` moved from the old account key's to the new one's. */

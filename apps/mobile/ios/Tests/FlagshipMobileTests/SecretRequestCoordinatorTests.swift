@@ -14,7 +14,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     final class MockMailbox: SecretMailboxClient, @unchecked Sendable {
         var pending: [PendingSecretRequest] = []
         var directory: [PodDirectoryEntry] = []
-        var sealedLuksKeyHex: String?
         var lastPostedAuth: MailboxAuthEnvelope?
         var lastPostedResponse: SecretResponseBody?
         var deposited: [(lease: BoxSealedLeaseWire, signatureHex: String, bootAuth: String)] = []
@@ -30,12 +29,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         func postResponse(response: SecretResponseBody, bootAuth: String) async throws {
             lastPostedResponse = response
             postedResponses.append((response, bootAuth))
-        }
-        func fetchSealedLuksKey(serverDomain: String, username: String) async throws -> SealedLuksKeyResponse {
-            guard let hex = sealedLuksKeyHex else {
-                throw ScreensClientError.http(status: 404, message: "no sealed key on file")
-            }
-            return SealedLuksKeyResponse(serverDomain: serverDomain, sealedKey: hex, sealedAt: 1)
         }
         func fetchPods(username: String) async throws -> PodsDirectoryResponse {
             PodsDirectoryResponse(username: username, pods: directory)
@@ -110,7 +103,7 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    private func makeCoordinator(_ mailbox: MockMailbox) -> SecretRequestCoordinator {
+    private func makeCoordinator(_ mailbox: MockMailbox, diskKey: Data? = nil) -> SecretRequestCoordinator {
         SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
@@ -121,7 +114,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
+            diskKeyProvider: { _ in diskKey }
         )
     }
 
@@ -207,11 +201,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
         )]
         // The installer-sealed LUKS key: sealed FOR the phone's unseal pub.
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        let sealedForPhone = try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub)
-        mailbox.sealedLuksKeyHex = HexUtil.encode(sealedForPhone)
 
-        let coord = makeCoordinator(mailbox)
+        let coord = makeCoordinator(mailbox, diskKey: luksKey)
         let verified = try await coord.fetchVerifiedRequests()
         try await coord.confirmAndRespond(verified[0])
 
@@ -244,11 +235,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        let sealedForPhone = try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub)
-        mailbox.sealedLuksKeyHex = HexUtil.encode(sealedForPhone)
 
-        let coord = makeCoordinator(mailbox)
+        let coord = makeCoordinator(mailbox, diskKey: luksKey)
         let verified = try await coord.fetchVerifiedRequests()
         _ = try await coord.confirmAndRespond(verified[0])
 
@@ -286,10 +274,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(
-            try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub)
-        )
 
         // A delegate key is enrolled. The IRK provider MUST NOT be called —
         // that's the "no biometric prompt" guarantee.
@@ -306,7 +290,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
+            diskKeyProvider: { _ in luksKey }
         )
         let verified = try await coord.fetchVerifiedRequests()
         // fetch builds the mailbox-auth with the IRK (a separate, background
@@ -350,10 +335,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(
-            try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub)
-        )
         let delegate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x05, count: 32))
         var irkCalls = 0
         let coord = SecretRequestCoordinator(
@@ -367,7 +348,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
+            diskKeyProvider: { _ in luksKey }
         )
         let verified = try await coord.fetchVerifiedRequests()
         irkCalls = 0 // ignore the poll's mailbox-auth IRK use
@@ -389,7 +371,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverDomain: "home.alice.flagship.services",
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
-        mailbox.sealedLuksKeyHex = nil  // 404
         let coord = makeCoordinator(mailbox)
         let verified = try await coord.fetchVerifiedRequests()
         do {
@@ -452,7 +433,7 @@ final class SecretRequestCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    private func makeCoordinatorWithAdminRoot(_ mailbox: MockMailbox) -> SecretRequestCoordinator {
+    private func makeCoordinatorWithAdminRoot(_ mailbox: MockMailbox, diskKey: Data? = nil) -> SecretRequestCoordinator {
         SecretRequestCoordinator(
             mailbox: mailbox,
             username: username,
@@ -464,7 +445,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
+            diskKeyProvider: { _ in diskKey }
         )
     }
 
@@ -518,10 +500,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub))
 
-        let coord = makeCoordinatorWithAdminRoot(mailbox)
+        let coord = makeCoordinatorWithAdminRoot(mailbox, diskKey: luksKey)
         let verified = try await coord.fetchVerifiedRequests()
         _ = try await coord.confirmAndRespond(verified[0])
 
@@ -571,10 +551,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
         let luksKey = Data("real-luks-disk-key-0123456789abc".utf8)
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: luksKey, recipientEd25519Pub: unsealPub))
 
-        let coord = makeCoordinator(mailbox)
+        let coord = makeCoordinator(mailbox, diskKey: luksKey)
         let verified = try await coord.fetchVerifiedRequests()
         let leaseId = try await coord.confirmAndRespond(verified[0], depositAutoLease: true)
 
@@ -626,9 +604,7 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverDomain: "home.alice.flagship.services",
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(try SecretSeal.sealForEd25519Recipient(plaintext: Data("k".utf8), recipientEd25519Pub: unsealPub))
-        let coord = makeCoordinator(mailbox)
+        let coord = makeCoordinator(mailbox, diskKey: Data("k".utf8))
         let verified = try await coord.fetchVerifiedRequests()
         let leaseId = try await coord.confirmAndRespond(verified[0], depositAutoLease: false)
         XCTAssertNil(leaseId)
@@ -727,10 +703,6 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverDomain: "home.alice.flagship.services",
             identityPubKey: HexUtil.encode(boxStk().publicKey.rawRepresentation)
         )]
-        let unsealPub = try Curve25519.Signing.PrivateKey(rawRepresentation: unsealSeed).publicKey.rawRepresentation
-        mailbox.sealedLuksKeyHex = HexUtil.encode(
-            try SecretSeal.sealForEd25519Recipient(plaintext: Data("disk-key".utf8), recipientEd25519Pub: unsealPub)
-        )
         let delegate = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x05, count: 32))
         let coord = SecretRequestCoordinator(
             mailbox: mailbox,
@@ -743,7 +715,8 @@ final class SecretRequestCoordinatorTests: XCTestCase {
             serverKeys: pinnedKeys(),
             firstContactSecrets: InMemoryFirstContactSecrets(),
             studioSeen: StudioSeenStore(secrets: { InMemoryFirstContactSecrets() }),
-            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!)
+            wildcardGrants: ServerWildcardGrantKeeper(defaults: UserDefaults(suiteName: "src-\(UUID().uuidString)")!),
+            diskKeyProvider: { _ in Data("disk-key".utf8) }
         )
         return (mailbox, coord, pending.id)
     }
