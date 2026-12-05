@@ -3,7 +3,8 @@
 //   node scripts/q01-vectors.mjs --list            sets, spec sections, owners, whether each exists yet
 //   node scripts/q01-vectors.mjs --check           validate every existing set's common shape and refusal codes
 //   node scripts/q01-vectors.mjs --fixtures        print the fixture seeds of §26.6.1 (hex)
-//   node scripts/q01-vectors.mjs --write <set>     run scripts/q01-vectors/<set>.mjs (added by the owning package)
+//   npx tsx scripts/q01-vectors.mjs --write <set>  run scripts/q01-vectors/<set>.mjs (added by the owning package;
+//                                                 tsx because generators import the TypeScript sources)
 // A generator module exports `async function generate({ fixtures, fx, now })` returning the full vectors object.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

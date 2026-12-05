@@ -1587,6 +1587,58 @@
     "rust/crates/flagship-crypto/src/command.rs:1088"
    ],
    "notes": "Built in P03, not yet wired: no order reaches it until P29-P33 move each owner order onto it and delete the classical order paths, so it has no edges yet. Both halves must verify; a half from another credential is mixed-credential."
+  },
+  {
+   "id": "art.auth-state",
+   "kind": "artifact",
+   "label": "Authorization state (flagship/auth-state/v1 hop chain)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65",
+    "SHA-256"
+   ],
+   "location": "verified by every port from a pinned genesis/head: packages/protocol authState.ts, Rust flagship-crypto auth_state, Swift/Kotlin AuthState, webapp lib/authState.js; held by .com (P04) and the box (P05)",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/authState.ts:408",
+    "rust/crates/flagship-crypto/src/auth_state.rs:660"
+   ],
+   "notes": "Q01 P02 (pq-suites \u00a728). Replaces the admin root and TOFU as the source of server keys and device permissions once P04/P05 consume it. Signers: an admin credential (change), plus the recovery authority at genesis, recovery authority + UMK proof key (recovery-replace, 72 h at stateful holders), admin + old and new UMK proof keys (umk-rotate). Recovery-authority and UMK-proof-key nodes and their edges into this node are added by P12/P25."
+  },
+  {
+   "id": "art.auth-checkpoint",
+   "kind": "artifact",
+   "label": "Auth-state checkpoint (flagship/auth-checkpoint/v1)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": "signed by an admin or checkpoint credential; relayed by .com; checked by freshness() before every sensitive operation",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/authState.ts:581",
+    "packages/protocol/src/authState.ts:622"
+   ],
+   "notes": "24-hour rule (\u00a728.7): .com can relay a checkpoint but holds no key that signs one, so it can withhold a revocation for at most 24 h for sensitive operations."
+  },
+  {
+   "id": "art.unlock-projection",
+   "kind": "artifact",
+   "label": "/boot unlock projection (flagship/unlock-authority/v1)",
+   "algorithms": [
+    "Ed25519",
+    "ML-DSA-65"
+   ],
+   "location": "/boot/flagship-unlock-authority, written by keyd from the accepted head (P18), read by the premount",
+   "pq": "hybrid",
+   "owner": "unassigned (security/protocol)",
+   "evidence": [
+    "packages/protocol/src/authState.ts:754",
+    "installer/unseal-helper/internal/authstate/projection.go:262"
+   ],
+   "notes": "Without measured boot, whoever can write the disk can replace the premount; the floor file and TPM counter protect only against parties who cannot (\u00a728.8)."
   }
  ],
  "edges": [
@@ -2626,6 +2678,46 @@
    "type": "authorizes",
    "evidence": [
     "packages/protocol/src/signedTime.ts:62"
+   ]
+  },
+  {
+   "from": "art.auth-state",
+   "to": "art.auth-checkpoint",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/authState.ts:581"
+   ]
+  },
+  {
+   "from": "art.auth-state",
+   "to": "art.unlock-projection",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/authState.ts:754"
+   ]
+  },
+  {
+   "from": "key.device-credential",
+   "to": "art.auth-state",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/authState.ts:408"
+   ]
+  },
+  {
+   "from": "art.auth-state",
+   "to": "ver.command-v1",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/authState.ts:622"
+   ]
+  },
+  {
+   "from": "key.stk-pq",
+   "to": "art.unlock-projection",
+   "type": "authorizes",
+   "evidence": [
+    "packages/protocol/src/authState.ts:792"
    ]
   }
  ],
