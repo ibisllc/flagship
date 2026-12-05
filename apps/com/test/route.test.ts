@@ -132,7 +132,7 @@ describe("flagshipserver.com Worker — routing", () => {
     expect((spaRoute.headers.get("content-type") ?? "")).toContain("text/html");
   });
 
-  it("a missing .css/.js 404s on the webapp, remote and recovery hosts too", async () => {
+  it("a missing .css/.js 404s on the webapp and remote hosts too", async () => {
     const env = makeEnv({
       ASSETS: {
         async fetch(req) {
@@ -147,7 +147,7 @@ describe("flagshipserver.com Worker — routing", () => {
         },
       },
     });
-    for (const host of ["webapp.flagshipserver.com", "remote.flagshipserver.com", "recovery.flagshipserver.com"]) {
+    for (const host of ["webapp.flagshipserver.com", "remote.flagshipserver.com"]) {
       for (const path of ["/style.css", "/lib/gone.js", "/qrEncoder.js"]) {
         const r = await route(new Request(`https://${host}${path}`), env);
         expect(r.status, `${host}${path}`).toBe(404);
@@ -1761,68 +1761,21 @@ describe("qr-pipe relay routes (v2 protocol)", () => {
   });
 });
 
-describe("recovery.flagshipserver.com — dedicated WebAuthn-PRF origin (Task #73)", () => {
-  it("/ on recovery host fetches ASSETS /recovery/ (binding serves index.html)", async () => {
-    const r = await route(
-      new Request("https://recovery.flagshipserver.com/"),
-      makeEnv(),
-    );
-    expect(r.status).toBe(200);
-    expect(await r.text()).toBe("asset:/recovery/");
-  });
-
-  it("/recovery.js on recovery host fetches ASSETS /recovery/recovery.js", async () => {
-    const r = await route(
-      new Request("https://recovery.flagshipserver.com/recovery.js"),
-      makeEnv(),
-    );
-    expect(r.status).toBe(200);
-    expect(await r.text()).toBe("asset:/recovery/recovery.js");
-  });
-
-  it("the page's translations (its own runtime and catalogs) come from /recovery/ under the same CSP", async () => {
-    for (const [path, asset] of [
-      ["/recoveryI18n.js", "/recovery/recoveryI18n.js"],
-      ["/recoveryI18nLocales.js", "/recovery/recoveryI18nLocales.js"],
-      ["/i18n/es.json?v=0123456789ab", "/recovery/i18n/es.json"],
-    ]) {
-      const r = await route(new Request(`https://recovery.flagshipserver.com${path}`), makeEnv());
-      expect(r.status).toBe(200);
-      expect(await r.text()).toBe(`asset:${asset}`);
-      expect(r.headers.get("content-security-policy")).toContain("connect-src 'self' https://flagshipserver.com");
-    }
-  });
-
-  it("every response carries a strict Content-Security-Policy header", async () => {
-    const r = await route(
-      new Request("https://recovery.flagshipserver.com/"),
-      makeEnv(),
-    );
-    const csp = r.headers.get("content-security-policy");
-    expect(csp).not.toBeNull();
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    // Critically: no inline scripts permitted on this origin.
-    expect(csp).not.toContain("'unsafe-inline'");
-    expect(csp).not.toContain("'unsafe-eval'");
-    expect(r.headers.get("x-frame-options")).toBe("DENY");
-    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  it("POST/DELETE/PUT to recovery host is rejected with 405 (it's GET-only)", async () => {
-    for (const method of ["POST", "DELETE", "PUT", "PATCH"]) {
-      const r = await route(
-        new Request("https://recovery.flagshipserver.com/", {
-          method,
-          body: method === "POST" || method === "PUT" || method === "PATCH" ? "{}" : undefined,
-        }),
-        makeEnv(),
-      );
-      expect(r.status).toBe(405);
-      // Even the 405 carries the CSP — no XSS escape via error pages.
-      expect(r.headers.get("content-security-policy")).toBeTruthy();
+describe("recovery.flagshipserver.com is its own Worker, not this one (pq-suites §32.5, P11)", () => {
+  it("never serves the recovery page or its scripts, on any method", async () => {
+    let asked: string[] = [];
+    const env = makeEnv({
+      ASSETS: {
+        async fetch(req: Request) {
+          asked.push(new URL(req.url).pathname);
+          return new Response("site", { status: 200, headers: { "content-type": "text/html" } });
+        },
+      },
+    });
+    for (const path of ["/", "/recovery.js", "/recoveryWrap.js", "/recoveryI18n.js", "/i18n/es.json"]) {
+      asked = [];
+      await route(new Request(`https://recovery.flagshipserver.com${path}`), env);
+      expect(asked.filter((p) => p.startsWith("/recovery")), path).toEqual([]);
     }
   });
 
@@ -1869,26 +1822,15 @@ describe("recovery.flagshipserver.com — dedicated WebAuthn-PRF origin (Task #7
     );
   });
 
-  it("on the gym the recovery page's CSP and CORS follow CONTROL_APEX", async () => {
+  it("on the gym the recovery origin's CORS follows CONTROL_APEX", async () => {
     const env = { ...makeEnv(), CONTROL_APEX: "gym.flagshipserver.com" };
-    const page = await route(new Request("https://recovery.gym.flagshipserver.com/"), env);
-    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self' https://gym.flagshipserver.com;");
     const pre = await route(
       new Request("https://gym.flagshipserver.com/api/recovery", { method: "OPTIONS", headers: { origin: "https://recovery.gym.flagshipserver.com" } }),
       env,
     );
     expect(pre.headers.get("access-control-allow-origin")).toBe("https://recovery.gym.flagshipserver.com");
-    const prod = await route(new Request("https://recovery.flagshipserver.com/"), makeEnv());
-    expect(prod.headers.get("content-security-policy")).toContain("connect-src 'self' https://flagshipserver.com;");
   });
 
-  it("HEAD works on recovery host (some browsers preflight static assets)", async () => {
-    const r = await route(
-      new Request("https://recovery.flagshipserver.com/", { method: "HEAD" }),
-      makeEnv(),
-    );
-    expect(r.status).toBe(200);
-  });
 });
 
 describe("/.well-known/apple-app-site-association — Universal Link binding", () => {
@@ -2188,14 +2130,6 @@ describe("Pre-launch stealth gate (/wip_ + /alpha + coming-soon)", () => {
       makeEnv(),
     );
     expect(await r.text()).toBe("asset:/webapp/");
-  });
-
-  it("the gate does not affect recovery.flagshipserver.com (recovery origin)", async () => {
-    const r = await route(
-      new Request("https://recovery.flagshipserver.com/"),
-      makeEnv(),
-    );
-    expect(await r.text()).toBe("asset:/recovery/");
   });
 });
 
@@ -2502,10 +2436,7 @@ describe("boot. and recovery. follow CONTROL_APEX (the gym, 2026-10-18)", () => 
     expect(((await r.json().catch(() => ({}))) as { surface?: string }).surface).not.toBe("boot");
   });
 
-  it("recovery.gym. serves the recovery page and /recovery on the gym apex redirects to it", async () => {
-    const page = await route(new Request("https://recovery.gym.flagshipserver.com/"), gym());
-    expect(page.status).toBe(200);
-    expect(await page.text()).toBe("asset:/recovery/");
+  it("/recovery on the gym apex redirects to recovery.gym. (the gym twin of the recovery Worker)", async () => {
     const redir = await route(new Request("https://gym.flagshipserver.com/recovery/"), gym());
     expect(redir.status).toBe(308);
     expect(redir.headers.get("location")).toBe("https://recovery.gym.flagshipserver.com/");
@@ -2569,12 +2500,6 @@ describe("framing protection on every host (clickjacking report, 2026-10)", () =
     expect(r.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
     expect(r.headers.get("x-frame-options")).toBe("DENY");
     expect(r.headers.get("strict-transport-security")).toBeNull();
-  });
-
-  it("recovery keeps its own stricter CSP", async () => {
-    const r = await route(new Request("https://recovery.flagshipserver.com/"), makeEnv());
-    expect(r.headers.get("content-security-policy")).toContain("connect-src 'self' https://flagshipserver.com;");
-    expect(r.headers.get("content-security-policy")).not.toContain("'unsafe-inline'");
   });
 
   it("the asset body and status pass through unchanged", async () => {

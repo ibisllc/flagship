@@ -6,11 +6,12 @@
  * the predeploy guard also uses):
  *
  *   - no path the Worker must see (API, redirects, app links, the AASA file, the gate,
- *     recovery.'s files, voi.ci codes) is answered by the assets layer;
+ *     voi.ci codes) is answered by the assets layer;
  *   - every listed file really exists, so a deleted page cannot leave a dead pattern;
  *   - the `_headers` file carries exactly the headers the Worker would have added;
  *   - the webapp Worker's assets directory is the webapp, its fonts and qrEncoder.js,
- *     with the shell CSP, and flagship-com no longer owns webapp. / remote.;
+ *     with the shell CSP, and flagship-com no longer owns webapp. / remote. / recovery.
+ *     (the last is apps/recovery-static, scripts/recovery-deploy-guard.test.ts);
  *   - the gym Worker, which serves everything itself, is untouched.
  */
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
@@ -81,8 +82,8 @@ describe("apps/com/wrangler.toml", () => {
     expect(f.length).toBeGreaterThan(0);
   });
 
-  it("every file it serves directly exists, and its bytes are what recovery. also expects", () => {
-    expect(checkStaticAssets(root).filter((x) => /stale|recovery\./.test(x.message))).toEqual([]);
+  it("every file it serves directly exists", () => {
+    expect(checkStaticAssets(root).filter((x) => /stale/.test(x.message))).toEqual([]);
   });
 
   it("serves the real marketing site's files directly and its dynamic pages through the Worker", () => {
@@ -98,12 +99,17 @@ describe("apps/com/wrangler.toml", () => {
     expect(comToml).toMatch(/^SITE_PUBLIC\s*=\s*"1"/m);
   });
 
-  it("does not own webapp. or remote. any more, and keeps the other hosts", () => {
+  it("does not own webapp., remote. or recovery. any more, and keeps the other hosts", () => {
     const routes = comToml.match(/^routes\s*=\s*\[([\s\S]*?)^\]/m)![1]!;
-    expect(routes).not.toMatch(/webapp\.flagshipserver\.com|remote\.flagshipserver\.com/);
-    for (const h of ["flagshipserver.com/*", "voi.ci/*", "www.voi.ci/*", "recovery.flagshipserver.com", "boot.flagshipserver.com", "www.flagshipserver.com"]) {
-      expect(routes).toContain(h);
+    const patterns = [...routes.matchAll(/pattern\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
+    expect(patterns.filter((p) => /^(webapp|remote|recovery)\./.test(p!))).toEqual([]);
+    for (const h of ["flagshipserver.com/*", "voi.ci/*", "www.voi.ci/*", "boot.flagshipserver.com", "www.flagshipserver.com"]) {
+      expect(patterns).toContain(h);
     }
+  });
+
+  it("does not upload the recovery surface's files (apps/recovery-static serves them)", () => {
+    expect(readFileSync(join(root, "apps/web/public/.assetsignore"), "utf8")).toMatch(/^recovery\/$/m);
   });
 
   it("the gym Worker still runs first for everything (it serves webapp.gym. itself)", () => {
@@ -115,9 +121,9 @@ describe("the guard refuses a bad list", () => {
   const withPattern = (extra: string) => comToml.replace('  "/*",\n', `  "/*",\n  ${JSON.stringify(extra)},\n`);
   const messages = (toml: string) => checkStaticAssets(root, toml).map((f) => f.message);
 
-  it("a pattern that shadows an API path, a redirect or recovery.'s files", () => {
+  it("a pattern that shadows an API path or a redirect", () => {
     expect(messages(withPattern("!/api/*")).join("\n")).toMatch(/\/api\/health is served as a static file/);
-    expect(messages(withPattern("!/*.js")).join("\n")).toMatch(/\/recovery\.js is served as a static file/);
+    expect(messages(withPattern("!/*.js")).join("\n")).toMatch(/\/app\.js is served as a static file/);
     expect(messages(withPattern("!/studio")).join("\n")).toMatch(/\/studio is served as a static file/);
     expect(messages(withPattern("!/.well-known/*")).join("\n")).toMatch(/apple-app-site-association is served/);
     expect(messages(withPattern("!/*")).join("\n")).toMatch(/is served as a static file/);

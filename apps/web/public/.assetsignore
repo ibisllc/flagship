@@ -1,0 +1,4 @@
+# Files the .com Worker must not upload from apps/web/public.
+# The recovery surface is its own Worker (apps/recovery-static, pq-suites.md §32.5): flagship-com
+# only redirects /recovery/* there, so it never serves the recovery page or its scripts.
+recovery/

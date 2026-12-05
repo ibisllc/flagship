@@ -12,6 +12,7 @@
 //                                      Worker that serves webapp. and remote. (webapp files at the
 //                                      root, plus the shared fonts and qrEncoder.js, plus `_headers`)
 //   * checkStaticAssets(root)          the predeploy guard (scripts/predeploy-com.sh)
+//   * recoveryIsolationFindings(...)   the recovery surface is not this Worker's (apps/recovery-static)
 //
 //   * servedWebappFindings(dir, root)  the served webapp must carry the PRODUCTION trust pin and no gym seam
 //   * webappDeployGuardFindings(facts) why scripts/deploy-webapp-static.sh must refuse (a gym tree, an
@@ -193,13 +194,6 @@ export const MUST_REACH_WORKER: readonly string[] = [
   "/recovery",
   "/recovery/",
   "/recovery/recovery.js",
-  "/recovery.js",
-  "/recovery.css",
-  "/recoveryWrap.js",
-  "/recoveryI18n.js",
-  "/recoveryI18nLocales.js",
-  "/i18n/es.json",
-  "/vendor/noble-hashes/argon2.js",
   "/webapp",
   "/webapp/",
   "/webapp/app.js",
@@ -273,15 +267,9 @@ export function checkStaticAssets(root = REPO_ROOT, tomlOverride?: string): Find
     if (/^\/(webapp|recovery|api|build|me|app|join|studio)(\/|$)/.test(neg)) err(`${neg}: that folder is the Worker's (redirects, rewrites or an API)`);
   }
 
-  // recovery. is served by this Worker from /recovery/, and a file it shares with the site root
-  // (favicons) is fetched from the root once the Worker no longer sees it: the bytes must match.
-  for (const rel of listFiles(join(publicDir, "recovery"))) {
-    const root = join(publicDir, rel);
-    if (existsSync(root) && !reachesWorker(patterns, "/" + rel) &&
-        !readFileSync(root).equals(readFileSync(join(publicDir, "recovery", rel)))) {
-      err(`/${rel} is served directly but recovery/${rel} differs: recovery. would get the wrong file`);
-    }
-  }
+  // The recovery surface is its own Worker (apps/recovery-static, pq-suites.md §32.5): this
+  // Worker neither routes its host nor uploads its files, and its deploy token stays out of here.
+  f.push(...recoveryIsolationFindings(root, toml));
 
   const sitePublic = /^SITE_PUBLIC\s*=\s*"(1|true)"/m.test(toml);
   if (directPatterns(patterns).length > 0 && !sitePublic) {
@@ -307,6 +295,38 @@ export function checkStaticAssets(root = REPO_ROOT, tomlOverride?: string): Find
   return f;
 }
 
+
+// ---- the recovery surface stays out of the .com and webapp pipelines --------
+
+/** The recovery Worker's own deploy token (scripts/deploy-recovery-static.sh); never in another pipeline. */
+export const RECOVERY_DEPLOY_TOKEN_ENV = "FLAGSHIP_RECOVERY_DEPLOY_TOKEN";
+export const RECOVERY_GYM_DEPLOY_TOKEN_ENV = "FLAGSHIP_RECOVERY_GYM_DEPLOY_TOKEN";
+
+/**
+ * Why the `.com` or webapp deploy must refuse because of the recovery surface: it routes a
+ * `recovery.` host, uploads the recovery files, or runs with the recovery deploy token in reach.
+ */
+export function recoveryIsolationFindings(root: string, comToml: string, env: Record<string, string | undefined> = process.env): Finding[] {
+  const out: Finding[] = [];
+  const routes = (t: string) => t.match(/^routes\s*=\s*\[([\s\S]*?)^\]/m)?.[1] ?? "";
+  if (/pattern\s*=\s*"recovery\./.test(routes(comToml))) {
+    out.push({ level: "error", message: "apps/com/wrangler.toml routes a recovery. host: the recovery surface is flagship-recovery (apps/recovery-static), deployed only by scripts/deploy-recovery-static.sh" });
+  }
+  for (const rel of ["apps/com/wrangler.gym.toml", "apps/webapp-static/wrangler.toml"]) {
+    const file = join(root, rel);
+    if (existsSync(file) && /pattern\s*=\s*"recovery\./.test(routes(readFileSync(file, "utf8")))) {
+      out.push({ level: "error", message: `${rel} routes a recovery. host: only apps/recovery-static may` });
+    }
+  }
+  const ignore = join(root, "apps/web/public/.assetsignore");
+  if (!existsSync(ignore) || !readFileSync(ignore, "utf8").split("\n").some((l) => l.trim() === "recovery/")) {
+    out.push({ level: "error", message: "apps/web/public/.assetsignore must list recovery/: the .com Worker must not upload the recovery surface's files" });
+  }
+  for (const k of [RECOVERY_DEPLOY_TOKEN_ENV, RECOVERY_GYM_DEPLOY_TOKEN_ENV]) {
+    if (env[k]) out.push({ level: "error", message: `${k} is set: the recovery Worker's deploy token must never be in the .com or webapp pipeline` });
+  }
+  return out;
+}
 
 // ---- what may be served on the production hostnames -----------------------
 

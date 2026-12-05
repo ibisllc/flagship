@@ -1,0 +1,48 @@
+# flagship-recovery — the recovery surface (recovery.flagshipserver.com) as STATIC FILES, in its
+# own Worker (pq-suites.md §32.5, q01-plan-v2 P11, owner decision O-5).
+#
+# Why its own Worker: the recovery page holds the recovery passphrase, the passkey's PRF output
+# and (from P12) the account's UMK, and its origin is the WebAuthn RP ID of every recovery passkey,
+# the phones' included. It used to be one more host of flagship-com, so anyone who could deploy
+# the `.com` Worker (its CI token, a compromised build, a careless `wrangler deploy`) could change
+# the page that unwraps the UMK. Now:
+#   - only scripts/deploy-recovery-static.sh deploys it, with its own token
+#     (FLAGSHIP_RECOVERY_DEPLOY_TOKEN; held by no other pipeline), and only a build whose manifest
+#     the release YubiKey signed (scripts/recovery-release.ts, release/recovery/<sha>.json);
+#   - flagship-com no longer routes the host or uploads the files (apps/web/public/.assetsignore),
+#     and its predeploy guard and the webapp deploy refuse if either comes back or if the recovery
+#     token is in their environment;
+#   - the files are served by the assets layer with the `_headers` the build writes (strict CSP,
+#     `connect-src` only `.com`'s /api/recovery/, no framing, no-store), which is itself signed.
+#
+# The assets directory is GENERATED (`npx tsx scripts/recovery-release.ts build`): a copy of
+# apps/web/public/recovery (the page, its scripts, its translations, and the
+# .well-known/apple-app-site-association + assetlinks.json the phones' recovery passkeys need for
+# this RP ID), plus `_headers`, `release-manifest.json` and `release-signature.json`.
+#
+# First deploy: it moves the recovery.flagshipserver.com custom domain off flagship-com. Deploy THIS
+# before the flagship-com that no longer lists it; docs/runbooks/recovery-subdomain.md "Releasing".
+name = "flagship-recovery"
+main = "src/index.js"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "recovery.flagshipserver.com", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+# A missing file is a 404 from src/index.js, never index.html: the page routes on the fragment only.
+not_found_handling = "none"
+
+# The gym twin (recovery.gym.flagshipserver.com), built for the gym apex:
+#   bash scripts/deploy-recovery-static.sh --gym     (its own token, FLAGSHIP_RECOVERY_GYM_DEPLOY_TOKEN)
+[env.gym]
+name = "flagship-recovery-gym"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "recovery.gym.flagshipserver.com", custom_domain = true },
+]

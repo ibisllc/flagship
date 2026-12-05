@@ -35,13 +35,13 @@ workers_dev = true
 #   - gym.flagshipserver.com — the test control plane apex.
 #   - webapp.gym.flagshipserver.com — the test webapp host (Worker host-rewrite).
 #   - remote.gym.flagshipserver.com — the test browser-remote host.
-#   - recovery.gym. / boot.gym. — the test sub-origins (mirror prod's recovery./boot.).
+#   - boot.gym. — the test boot host (mirrors prod's boot.). recovery.gym. is the gym twin of
+#     the separate recovery Worker (apps/recovery-static, `--env gym`), not a route here.
 # These are namespaced under `gym.` so they never shadow a prod record.
 routes = [
   { pattern = "gym.flagshipserver.com",          custom_domain = true },
   { pattern = "webapp.gym.flagshipserver.com",    custom_domain = true },
   { pattern = "remote.gym.flagshipserver.com",    custom_domain = true },
-  { pattern = "recovery.gym.flagshipserver.com",  custom_domain = true },
   { pattern = "boot.gym.flagshipserver.com",      custom_domain = true },
   # voi.ci pages in the gym (docs/voici-and-messages.md §13 item 8).
   { pattern = "gym.voi.ci",                       custom_domain = true },

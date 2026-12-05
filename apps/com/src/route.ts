@@ -164,19 +164,11 @@ function apexHost(env: RouteEnv): string {
 
 
 /**
- * Dedicated origin for the WebAuthn-PRF recovery flow (Tasks #73 + #74).
- *
- * The passkey credential lives at rpId = "recovery.flagshipserver.com",
- * which is a different origin from both the marketing apex and the
- * webapp. WebAuthn's same-origin policy enforces that a passkey created
- * here can only be exercised by a page served from this same origin —
- * so an XSS on flagshipserver.com or webapp.flagshipserver.com cannot
- * silently call `navigator.credentials.get()` and exfiltrate the UMK.
- *
- * Disk layout: apps/web/public/recovery/* serves at the root of this
- * origin (same trick we use for the /webapp tree). Only the
- * single-purpose recovery page lives here — no shared JS, no shared
- * fonts (except via 'self'), no analytics.
+ * The recovery surface (pq-suites.md §32.5): `recovery.<apex>`, WebAuthn RP ID the same, served by
+ * its OWN static Worker `flagship-recovery` (apps/recovery-static, deployed only by
+ * scripts/deploy-recovery-static.sh with a signed release manifest), never by this Worker. This
+ * Worker only redirects the apex's old `/recovery/*` paths there and lets its pages call
+ * `/api/recovery/*` cross-origin.
  */
 const RECOVERY_HOST = "recovery.flagshipserver.com";
 const RECOVERY_ORIGIN = `https://${RECOVERY_HOST}`;
@@ -209,37 +201,10 @@ function recoveryHost(env: RouteEnv): string {
 }
 
 /**
- * CSP applied to every response served from `recovery.flagshipserver.com`.
- *
- * - `default-src 'self'`: no third-party anything.
- * - `script-src 'self'`: no inline scripts, no eval. Argon2 ships as a
- *   self-hosted module.
- * - `style-src 'self'`: no inline styles either; the CSS is self-hosted.
- * - `connect-src` is locked to flagshipserver.com (where the
- *   `/api/recovery/*` endpoints live) plus self.
- * - `frame-ancestors 'none'`: this origin cannot be iframed, full stop.
- * - `form-action 'self'`: no submit-to-attacker tricks.
- * - `base-uri 'none'`: prevents <base> injection from re-pointing
- *   relative URLs.
- */
-const recoveryCsp = (apexOrigin: string) =>
-  "default-src 'self'; " +
-  "script-src 'self'; " +
-  "style-src 'self'; " +
-  "img-src 'self' data:; " +
-  "font-src 'self'; " +
-  `connect-src 'self' ${apexOrigin}; ` +
-  "frame-ancestors 'none'; " +
-  "form-action 'self'; " +
-  "base-uri 'none'; " +
-  "object-src 'none'";
-const RECOVERY_CSP = recoveryCsp("https://flagshipserver.com");
-
-/**
  * Headers on every response the Worker sends. No page on these hosts is meant
  * to sit in a frame (recovery opens as a popup), and a framed webapp or remote
  * session could have its clicks steered by an overlay, so framing is refused
- * everywhere. A response that already carries a CSP (recovery) keeps it.
+ * everywhere. A response that already carries a CSP keeps it.
  *
  * The shell CSP goes by the host the request really arrived on: local dev and
  * the e2e harness reach the shell through `x-flagship-effective-host` and fake
@@ -256,7 +221,7 @@ function withSecurityHeaders(res: Response, requestUrl: URL, env: RouteEnv): Res
     https: requestUrl.protocol === "https:",
   });
   for (const [name, value] of list) {
-    // A response that already carries one (recovery's CSP) keeps it; HSTS is always set.
+    // A response that already carries one keeps it; HSTS is always set.
     if (name === "strict-transport-security" || !headers.has(name)) headers.set(name, value);
   }
   return new Response(res.body, {
@@ -659,7 +624,6 @@ async function routeUnguarded(
     if (lowered === webappHost(env) ||
         lowered === remoteHost(env) ||
         lowered === wwwHost(env) ||
-        lowered === recoveryHost(env) ||
         lowered === bootHost(env) ||
         lowered === apexHost(env)) {
       url = new URL(
@@ -740,15 +704,6 @@ async function routeImpl(
   // means "start a remote session" rather than "open my account".
   if (url.hostname === remoteHost(env)) {
     return serveWebapp(request, url, env);
-  }
-
-  // ---- recovery.flagshipserver.com ----
-  // Single-purpose sub-origin for the WebAuthn-PRF recovery flow. Every
-  // response carries the strict CSP defined in RECOVERY_CSP plus a
-  // X-Frame-Options: DENY belt-and-braces against legacy browsers that
-  // ignore frame-ancestors. Disk path: apps/web/public/recovery/*.
-  if (url.hostname === recoveryHost(env)) {
-    return serveRecovery(request, url, env);
   }
 
   // ---- boot.flagshipserver.com ----
@@ -1868,70 +1823,6 @@ async function serveWebapp(
 }
 
 /**
- * Serve `recovery.flagshipserver.com` from `apps/web/public/recovery/*`.
- *
- * Method is GET/HEAD only — every recovery write (POST upload, POST
- * fetch, DELETE) goes cross-origin to the apex `/api/recovery/*`
- * endpoints. The page itself is pure static HTML + a small JS module.
- *
- * Every response gets the strict CSP + framing protections. This is the
- * single line of defense against an attacker getting their page injected
- * into the recovery origin via, e.g., a future asset-binding bug.
- */
-async function serveRecovery(
-  request: Request,
-  url: URL,
-  env: RouteEnv,
-): Promise<Response> {
-  const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "HEAD") {
-    return withRecoveryHeaders(env,
-      new Response(
-        JSON.stringify({ error: "method not allowed", host: RECOVERY_HOST }),
-        { status: 405, headers: { "content-type": "application/json", allow: "GET, HEAD" } },
-      ),
-    );
-  }
-  // Disk layout:  apps/web/public/recovery/<file>
-  // Public root:  /           → ASSETS /recovery/  (binding serves index.html)
-  // Public path:  /<file>     → ASSETS /recovery/<file>
-  const rewrittenPath = url.pathname === "/" ? "/recovery/" : `/recovery${url.pathname}`;
-  const rewritten = new URL(rewrittenPath + url.search, "https://flagshipserver.com");
-  const assetReq = new Request(rewritten.toString(), {
-    method,
-    headers: request.headers,
-  });
-  const asset = notFoundForMissingAsset(rewrittenPath, await env.ASSETS.fetch(assetReq));
-  return withRecoveryHeaders(env, asset);
-}
-
-/**
- * Wrap a Response with the strict-CSP + framing-protection headers used
- * on the recovery sub-origin. Asset-binding responses come back with
- * immutable headers; we copy into a fresh Response to attach ours.
- */
-function withRecoveryHeaders(env: RouteEnv, res: Response): Response {
-  const headers = new Headers(res.headers);
-  headers.set("content-security-policy", env.CONTROL_APEX ? recoveryCsp(`https://${env.CONTROL_APEX}`) : RECOVERY_CSP);
-  headers.set("x-frame-options", "DENY");
-  headers.set("referrer-policy", "no-referrer");
-  headers.set("x-content-type-options", "nosniff");
-  // Recovery is a one-shot interactive flow; never let an intermediary
-  // cache the HTML and serve a stale-credential version to a different
-  // user. Static assets (favicon, fonts) can still cache via their own
-  // headers — we only set this on the wrapped Response, which the asset
-  // binding may override with its own asset-level cache directives.
-  if (!headers.has("cache-control")) {
-    headers.set("cache-control", "no-store");
-  }
-  return new Response(res.body, {
-    status: res.status,
-    statusText: res.statusText,
-    headers,
-  });
-}
-
-/**
  * Pre-launch stealth gate.
  *
  * - WIP_PREVIEW_COOKIE: set by `/wip_` so that a tester who lands on the
@@ -2086,7 +1977,6 @@ export const _internal = {
   REMOTE_ORIGIN,
   RECOVERY_HOST,
   RECOVERY_ORIGIN,
-  RECOVERY_CSP,
   WIP_PREFIX,
   WIP_PREFIXES,
   WIP_PREVIEW_COOKIE_NAME,

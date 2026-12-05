@@ -62,3 +62,36 @@ export function securityHeaders(kind: "shell" | "site", o: SecurityHeaderOptions
   if (o.https) list.push(["strict-transport-security", "max-age=31536000"]);
   return list;
 }
+
+/**
+ * CSP for the recovery surface on `recovery.<apex>` (pq-suites.md §32.5), served by its own static
+ * Worker `flagship-recovery` (apps/recovery-static). Scripts, styles and fonts only from itself, no
+ * inline script or style, no eval, and the only network peer is `.com`'s recovery routes: an
+ * injected script there could not send anything elsewhere.
+ */
+export function recoveryCspFor(apex: string): string {
+  return (
+    "default-src 'self'; " +
+    "script-src 'self'; " +
+    "style-src 'self'; " +
+    "img-src 'self' data:; " +
+    "font-src 'self'; " +
+    `connect-src 'self' https://${apex}/api/recovery/; ` +
+    "frame-ancestors 'none'; " +
+    "form-action 'self'; " +
+    "base-uri 'none'; " +
+    "object-src 'none'"
+  );
+}
+
+/** Headers on every file of the recovery surface (written to its `_headers`). */
+export function recoveryHeaders(apex: string): [string, string][] {
+  return [
+    ["content-security-policy", recoveryCspFor(apex)],
+    ["x-frame-options", "DENY"],
+    ["x-content-type-options", "nosniff"],
+    ["referrer-policy", "no-referrer"],
+    ["cache-control", "no-store"],
+    ["strict-transport-security", "max-age=31536000"],
+  ];
+}

@@ -74,6 +74,9 @@ on that origin.
   `recoveryProof.ts`; storage `recoveryTotp.ts`; D1 0183.
 - Recovery sub-origin (`apps/web/public/recovery/recovery.js`): derives only the PRF salt; asks for the code when the
   metadata says so; posts the seed and the proof to the webapp, never anything passphrase-derived.
+  Since Q01 P11 it is served by its own static Worker `flagship-recovery` (signed releases,
+  docs/runbooks/recovery-subdomain.md), and `recovery.<apex>` is the only RP ID `.com` accepts for a recovery
+  passkey, from the phones too (iOS `webcredentials:recovery.<apex>`, Android assetlinks on that host).
 - Webapp: Cloud recovery card + "Ask for a code when recovering" (`lib/recoveryTotp.js`, `views/recovery.js`).
 - iOS and Android: the same in Account security next to cloud recovery, and in their recovery flows.
 

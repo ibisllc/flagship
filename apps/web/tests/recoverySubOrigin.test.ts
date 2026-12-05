@@ -5,7 +5,7 @@ import { buildServer } from "../src/server.js";
  * Task #73 — Sub-origin isolation for the WebAuthn-PRF recovery flow.
  *
  * The recovery page lives at `apps/web/public/recovery/`. In production
- * the Worker serves it at `https://recovery.flagshipserver.com/`; in
+ * its own Worker (apps/recovery-static) serves it at `https://recovery.flagshipserver.com/`; in
  * the Fastify dev/test harness the same disk path is reachable at
  * `/recovery/...`.
  *

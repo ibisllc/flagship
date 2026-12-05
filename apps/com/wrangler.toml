@@ -26,20 +26,11 @@ routes = [
   # route and expose the zone's unreachable fallback origin (Cloudflare 522).
   { pattern = "voi.ci/*",                      zone_name = "voi.ci" },
   { pattern = "www.voi.ci/*",                  zone_name = "voi.ci" },
-  # Dedicated origin for WebAuthn-PRF recovery (C3/B1 fix). Putting the
-  # passkey behind its own sub-origin gives WebAuthn rpId =
-  # "recovery.flagshipserver.com" — different from the apex — so any XSS
-  # on the marketing or webapp surface cannot reach the recovery
-  # credential. The page is intentionally tiny and ships under a strict
-  # CSP; runbook lives at docs/runbooks/recovery-subdomain.md.
-  #
-  # CUSTOM DOMAIN (not a zone route): recovery. had NO DNS record, so the zone
-  # route never fired (a Worker Route only matches a host that already resolves
-  # into Cloudflare). Same fix as boot. below — a custom domain lets wrangler
-  # provision the proxied DNS record + edge cert itself, so the hostname
-  # resolves to flagship-com with no manual DNS step / no dns:write token.
-  # (Cut over 2026-06-14.)
-  { pattern = "recovery.flagshipserver.com",   custom_domain = true },
+  # recovery.flagshipserver.com is NOT a route of this Worker: the recovery surface
+  # (pq-suites.md §32.5) is its own static Worker `flagship-recovery`
+  # (apps/recovery-static), deployed only by scripts/deploy-recovery-static.sh with its
+  # own token and a YubiKey-signed release manifest. The predeploy guard
+  # (scripts/static-assets.ts) fails if it comes back here.
   # boot.flagshipserver.com — the box/phone-facing BOOT operations
   # (`/api/boot/*`: auto-unlock lease release + the phone-gated approval
   # relay). Previously a SEPARATE worker (apps/boot) with its own D1 + a
@@ -125,10 +116,8 @@ not_found_handling = "single-page-application"
 #   /.well-known/apple-app-site-association      served with its JSON content type
 #   /wip_* /alpha* and the coming-soon gate      the gate is OFF (SITE_PUBLIC = "1"
 #                                                below); re-arming it needs "/*" alone
-#   /  and  /index.html                          recovery.flagshipserver.com's own
-#                                                page, and the www. redirect
+#   /  and  /index.html                          the www. redirect
 #   voi.ci/<code>                                any one-segment path is a short link
-#   recovery.flagshipserver.com's files          rewritten from /recovery/
 # Each `!` file below gets a matching rule in apps/web/public/_headers, which carries
 # the security headers the Worker used to add (apps/com/src/securityHeaders.ts).
 # `npx tsx scripts/static-assets.ts write-headers` regenerates that file; the predeploy
