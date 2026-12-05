@@ -20,6 +20,7 @@
 
 import { $, registerView, show, setSubtitle } from "../lib/router.js";
 import { getSession } from "../lib/state.js";
+import { demoAccountKey, hasSessionRoots, visitorSeed } from "../lib/sessionRoots.js";
 import { authorizeKnockFor, hostsFromPods, NO_DEVICE_KEY, NOT_YOUR_SERVER } from "../lib/knockIdentity.js";
 import { listSharedWithMe } from "../lib/serverShares.js";
 import { parseAccessDeepLink, serviceUrlFromDeepLink } from "../lib/serviceInvite.js";
@@ -81,7 +82,7 @@ function renderConfirm() {
   }
   const { app, server, where } = describeLink(pendingLink);
   const session = getSession();
-  const unlocked = !!(session && session.umk);
+  const unlocked = hasSessionRoots(session);
   const title = app ? tr("Open {0} on {1}?", app, server) : tr("Open {0}?", server);
   root.innerHTML = `
     <div class="card">
@@ -114,7 +115,7 @@ async function onAuthorize() {
   const status = $("aa-status");
   const btn = $("aa-authorize");
   if (btn?.disabled) return;
-  if (!session.umk) {
+  if (!hasSessionRoots(session)) {
     show("view-unlock");
     return;
   }
@@ -133,7 +134,7 @@ async function onAuthorize() {
     const device = profile?.accountId && profile?.deviceId ? { accountId: profile.accountId, deviceId: profile.deviceId } : null;
     const host = String(pendingLink.serverId || "").toLowerCase();
     const sharedServers = ownServers.has(host) ? [] : await listSharedWithMe().catch(() => []);
-    const result = await authorizeKnockFor(pendingLink, session.umk, { ownServers, device, sharedServers });
+    const result = await authorizeKnockFor(pendingLink, await visitorSeed(session), { ownServers, device, sharedServers, accountKey: demoAccountKey(session) });
     saveSecuredSession(result);
     const { app, where } = describeLink(pendingLink);
     const serviceUrl = serviceUrlFromDeepLink(pendingLink) || `https://${pendingLink.serverId}`;

@@ -26,6 +26,7 @@ import { callsSeenAt, markProfileSeen, socialCounts, unseenMissed } from "../lib
 import { voiciWebOrigin } from "../lib/voiciOwner.js";
 
 import { tr, trn } from "../lib/i18n.js";
+import { hasSessionRoots } from "../lib/sessionRoots.js";
 
 registerView("view-messages", { tab: "messages" });
 registerView("view-signed-in-sites", { tab: "messages" });
@@ -417,7 +418,7 @@ export function initMessagesView() {
   document.addEventListener("flagship:view-shown", (ev) => {
     const id = ev.detail?.id ?? "";
     if (checkedOnOpen || /^view-(bootstrap|unlock|pin-|wizard|dock-start)/.test(id)) return;
-    if (!(getSession()?.umk instanceof Uint8Array) || id === "view-messages") return;
+    if (!hasSessionRoots(getSession()) || id === "view-messages") return;
     checkedOnOpen = true;
     void refreshReplyAlerts();
   });

@@ -22,6 +22,7 @@ import { fetchAccountKeys, voiciWebOrigin, VoiciError } from "./voiciOwner.js";
 import { controlApex, controlHost } from "./apex.js";
 import { checkVoiciPageIndex, voiciPageAcceptsCalls } from "./voiciPage.js";
 import { getSession } from "./state.js";
+import { hasSessionRoots, threadSeed } from "./sessionRoots.js";
 
 const PAGE_ID = /^[0-9a-f]{32}$/;
 const USERNAME = /^[a-z0-9](?:-?[a-z0-9]){0,31}$/;
@@ -70,15 +71,17 @@ export function clearCallHistory(account, storage = globalThis.localStorage) {
  * page, so this browser's placed calls to that page from before the delete go too. `forgotten` is the synced state's
  * markers ({conv: {at}}); a call placed after the delete stays.
  */
-export function forgetPlacedCalls(forgotten, deps = {}) {
+export async function forgetPlacedCalls(forgotten, deps = {}) {
   const storage = deps.storage ?? globalThis.localStorage;
   const session = deps.session ?? getSession();
   const account = accountOf(deps);
-  if (!account || !(session?.umk instanceof Uint8Array) || !forgotten || Object.keys(forgotten).length === 0) return;
+  if (!account || !hasSessionRoots(session) || !forgotten || Object.keys(forgotten).length === 0) return;
+  const seed = await threadSeed(session).catch(() => null);
+  if (!seed) return;
   const list = readHistory(account, storage);
   const convOf = new Map();
   const kept = list.filter((r) => {
-    if (!convOf.has(r.peer.pageId)) convOf.set(r.peer.pageId, voiciConv(r.peer.pageId, hex(pagePseudonym(session.umk, r.peer.pageId).p.publicKey)));
+    if (!convOf.has(r.peer.pageId)) convOf.set(r.peer.pageId, voiciConv(r.peer.pageId, hex(pagePseudonym(seed, r.peer.pageId).p.publicKey)));
     const f = forgotten[convOf.get(r.peer.pageId)];
     return !(f && r.at <= f.at);
   });
@@ -157,7 +160,7 @@ export async function buildHandoff(page, media, deps = {}) {
   const session = deps.session ?? getSession();
   const now = (deps.now ?? Date.now)();
   const origin = deps.origin ?? voiciWebOrigin();
-  const { p, t } = pagePseudonym(session.umk, page.pageId);
+  const { p, t } = pagePseudonym(await threadSeed(session), page.pageId);
   const pseudonymPub = hex(p.publicKey);
   const attestation = await (deps.getAttestation ?? getAttestation)(page.pageId, pseudonymPub, deps);
   const delegatePriv = deps.delegatePriv ?? randomScalar();

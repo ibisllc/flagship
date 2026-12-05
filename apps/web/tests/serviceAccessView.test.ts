@@ -53,7 +53,7 @@ describe("service-access admin view", () => {
     expect(r.body).toContain("data-aid=");
     // Identity derivations come from the keystore (AID + household).
     expect(r.body).toContain("deriveAccountIdFromSeed");
-    expect(r.body).toContain("deriveHouseholdKeyFromSeed");
+    expect(r.body).toContain("householdKey(session)");
     // Mode, prune and rank orders sign with the admin root (the sensitive
     // signer); a non-admin device's create/revoke with its account device key;
     // the .com list query with the AID.

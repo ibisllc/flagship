@@ -26,6 +26,7 @@
 
 import { $, registerView, show, setSubtitle } from "../lib/router.js";
 import { getSession } from "../lib/state.js";
+import { hasSessionRoots, visitorSeed } from "../lib/sessionRoots.js";
 import { hasWrappedUmk } from "../keystore.js";
 import { appAccountZone, deriveAppAccountIdFromSeed, signWithAppAccountId } from "../keystore.js";
 import { dataApex } from "../lib/apex.js";
@@ -82,12 +83,12 @@ async function renderInviteRedeem() {
   // The friend needs their own account (UMK) to prove control of their AID.
   let hasIdentity = false;
   try {
-    hasIdentity = await hasWrappedUmk();
+    hasIdentity = !!getSession()?.credential || (await hasWrappedUmk());
   } catch {
     hasIdentity = false;
   }
   const session = getSession();
-  const unlocked = !!(session && session.umk);
+  const unlocked = hasSessionRoots(session);
 
   if (!hasIdentity) {
     root.innerHTML = `
@@ -166,7 +167,7 @@ async function onAccept() {
   const status = $("ir-status");
   const btn = $("ir-accept");
   if (btn?.disabled) return;
-  if (!session.umk) {
+  if (!hasSessionRoots(session)) {
     show("view-unlock");
     return;
   }
@@ -179,12 +180,13 @@ async function onAccept() {
     btn.textContent = tr("Accepting…");
   }
   try {
-    const ident = await redemptionIdentity(session.umk);
+    const seed = await visitorSeed(session);
+    const ident = await redemptionIdentity(seed);
     const r = await redeemInvite({
       baseUrl: boxOrigin,
       secretHex: pendingSecretHex,
       visitorAID: ident.visitorAID,
-      umk: session.umk,
+      umk: seed,
       signWithAccountId: ident.sign,
     });
     // Remember the box: later knocks on it sign with our id for the app.
@@ -192,7 +194,7 @@ async function onAccept() {
       rememberInviteOwner({ serverId: boxHost(), ownerAidHex: pendingAuthorAidHex, serviceRef: r.serviceRef });
     }
     if (r.pending) {
-      await renderPendingAcceptance(r.serviceRef, ident.visitorAID, session.umk, ident.zone);
+      await renderPendingAcceptance(r.serviceRef, ident.visitorAID, seed, ident.zone);
     } else {
       renderGranted(r);
     }

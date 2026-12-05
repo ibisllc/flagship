@@ -30,6 +30,7 @@ import { getSession } from "./state.js";
 import { getActiveProfile } from "./profiles.js";
 import { controlApex } from "./apex.js";
 import { deriveAccountDeviceSeedFromSeed } from "../keystore.js";
+import { threadSeed } from "./sessionRoots.js";
 
 export const VOICI_SIGN_IN_PATH = "/voici-sign-in";
 const PAGE_ID = /^[0-9a-f]{32}$/;
@@ -213,8 +214,8 @@ export async function getAttestation(pageId, pseudonymPub, deps = {}) {
 }
 
 /** The pseudonym this account uses toward a page (also what the approval screen names). */
-export function pagePseudonym(umk, pageId) {
-  const secret = deriveMessagesSecret({ seed: umk });
+export function pagePseudonym(seed, pageId) {
+  const secret = deriveMessagesSecret({ seed });
   return { p: deriveMessagesPseudonymKey(secret, pageId), t: deriveMessagesThreadKey(secret, pageId) };
 }
 
@@ -227,7 +228,7 @@ export async function approveSignIn(link, req, deps = {}) {
   if (req.origin !== (deps.origin ?? voiciWebOrigin())) throw new VoiciError("bad-request");
   const session = deps.session ?? getSession();
   const now = (deps.now ?? Date.now)();
-  const { p, t } = pagePseudonym(session.umk, req.pageId);
+  const { p, t } = pagePseudonym(await threadSeed(session), req.pageId);
   const pseudonymPub = hex(p.publicKey);
   const attestation = await getAttestation(req.pageId, pseudonymPub, deps);
   const delegation = {
@@ -269,7 +270,7 @@ export async function revokeSignedInSite(site, deps = {}) {
   const f = deps.fetch ?? ((...a) => globalThis.fetch(...a));
   const session = deps.session ?? getSession();
   const now = (deps.now ?? Date.now)();
-  const { p } = pagePseudonym(session.umk, site.pageId);
+  const { p } = pagePseudonym(await threadSeed(session), site.pageId);
   const revoke = { delegatePub: site.delegatePub, issuedAt: now };
   const signature = signWebDelegationRevoke(revoke, p.seed);
   const r = await f(`${deps.apex ?? controlApex()}/api/voici/web/revoke`, {

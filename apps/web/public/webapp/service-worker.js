@@ -697,7 +697,9 @@
 //  v314: cloud recovery keeps nothing passphrase-derived: the recovery passkey alone gates the download (record v3, no fetch token); the admin's optional code check on it (lib/recoveryTotp.js).
 //  v315: Q01 P14 part 2: Join and Add a device over QR pipe v3 + enrolment v3 (device pairing v2 deleted), the session keeps
 //        the newest head receipt, F actions wait for a fresh one, a new browser asks use:apps + use:directory.
-const SHELL_VERSION = "v315";
+//  v316: Q01 P15: visitor ids, household, voi.ci and Vault keys from the delivered sub-roots (no UMK); the display name,
+//        this browser's device name and its push token as credential commands; Trusted devices lists the credentials.
+const SHELL_VERSION = "v316";
 const SHELL_CACHE = `flagship-webapp-shell-${SHELL_VERSION}`;
 
 // ESSENTIAL_PATHS: the absolute minimum to render the unlock view and
@@ -746,6 +748,9 @@ const OPTIONAL_SHELL = [
   "/lib/credential.js",
   "/lib/enrolJoin.js",
   "/lib/enrolmentV3.js",
+  "/lib/subRoots.js",
+  "/lib/sessionRoots.js",
+  "/lib/credentialDirectory.js",
   "/lib/headReceipt.js",
   "/lib/keyfile.js",
   "/lib/keyfileBackup.js",

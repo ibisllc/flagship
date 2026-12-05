@@ -18292,5 +18292,21 @@
   "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.": {
     "en": "An admin device can add and remove devices and holds your account key. Only allow it for a device you fully control.",
     "ctx": "recovery/recovery.js"
+  },
+  "Phone": {
+    "en": "Phone",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Browser": {
+    "en": "Browser",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Recovery window": {
+    "en": "Recovery window",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't save this ({0}). Try again.": {
+    "en": "Couldn't save this ({0}). Try again.",
+    "ctx": "webapp/lib/credentialDirectory.js"
   }
 }

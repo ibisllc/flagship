@@ -22,6 +22,7 @@ import { accountReadFetch } from "./accountRead.js";
 import { controlApex } from "./apex.js";
 import { getSession } from "./state.js";
 import { caKeysNow, ownerKeys, postBlock, voiciWebOrigin } from "./voiciOwner.js";
+import { threadSeedSync } from "./sessionRoots.js";
 
 const USERNAME = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 /** The composer's "Allow comments" switch is sticky per device (the last choice; on the first time). */
@@ -45,8 +46,12 @@ export function rememberAllowComments(on, storage = globalThis.localStorage) {
 
 function ctx(deps = {}) {
   const session = deps.session ?? getSession();
-  const umk = session?.umk;
-  if (!(umk instanceof Uint8Array)) throw Object.assign(new Error("locked"), { code: "locked" });
+  let umk;
+  try {
+    umk = threadSeedSync(session);
+  } catch {
+    throw Object.assign(new Error("locked"), { code: "locked" });
+  }
   return {
     fetch: deps.fetch ?? ((...a) => globalThis.fetch(...a)),
     readFetch: deps.readFetch ?? accountReadFetch,

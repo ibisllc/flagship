@@ -44,6 +44,7 @@ import { describePeerRoot, startPeerRestore, waitForPeerData, rootLines } from "
 import { tr, dateLocale } from "../lib/i18n.js";
 import { plusIcon } from "../lib/icons.js";
 import { downloadVaultCopy, listVault, vaultErrorText } from "../lib/vault.js";
+import { vaultSeed } from "../lib/sessionRoots.js";
 export const ADD_IMPORT_LABEL = tr("Add / Restore a server");
 
 /** Home's button: a plus, then the label (iOS and Android lead with a plus too). */
@@ -230,7 +231,7 @@ export async function openRestoreFromCopies(kind) {
     if (kind === "vault") {
       const inv = await loadInventory(session.username).catch(() => ({ pods: [] }));
       const servers = inv.pods.map(podFqdn).filter(Boolean);
-      copies = (await listVault({ umk: session.umk, servers })).map((o) => ({ ...o, label: o.server ? podShortName(o.server) || o.server : tr("A server no longer on this account") }));
+      copies = (await listVault({ umk: await vaultSeed(session), servers })).map((o) => ({ ...o, label: o.server ? podShortName(o.server) || o.server : tr("A server no longer on this account") }));
     } else {
       copies = (await clusterCopies(session.username)).map((c) => ({ ...c, label: tr("{0}, kept on {1}", podShortName(c.source) || c.source, podShortName(c.holder) || c.holder) }));
     }
@@ -258,7 +259,7 @@ export async function openRestoreFromCopies(kind) {
       try {
         const file =
           kind === "vault"
-            ? await downloadVaultCopy({ umk: session.umk, slot: c.slot, object: c.object, name: `${c.label}.flagship` }, { onProgress: progress })
+            ? await downloadVaultCopy({ umk: await vaultSeed(session), slot: c.slot, object: c.object, name: `${c.label}.flagship` }, { onProgress: progress })
             : await downloadClusterCopy(c, progress);
         close();
         await openImportBackup({ file, padded: kind === "vault" });

@@ -26,6 +26,7 @@ import { tr } from "./i18n.js";
 import { clearRemovedSnapshot, loadRemovedSnapshot } from "./voiciPagePublic.js";
 import { VOICI_COMMENTS_ENABLED } from "./buildInfo.js";
 import { acceptPendingComments } from "./voiciCommentsOwner.js";
+import { hasSessionRoots } from "./sessionRoots.js";
 
 function fresh() {
   return {
@@ -79,7 +80,7 @@ export function emitWorld() {
 export async function refreshWorld(deps = {}) {
   if (deps.sample ?? isDemoProfile(getActiveProfile())) return refreshSamplePage(deps);
   world.sample = false;
-  if (!(getSession()?.umk instanceof Uint8Array)) return world;
+  if (!hasSessionRoots(getSession())) return world;
   const [page, drafts, st] = await Promise.allSettled([
     (deps.loadPublishedPage ?? loadPublishedPage)(String(getSession().username ?? "").toLowerCase(), deps),
     (deps.loadDraftOps ?? loadDraftOps)(deps),
@@ -158,7 +159,7 @@ export async function changeState(fn, deps = {}) {
 /** Another device's deletes reach what this browser keeps by itself: its placed calls (docs/voici-and-messages.md §10.1.1). */
 function applyForgotten(deps) {
   try {
-    (deps.forgetPlacedCalls ?? forgetPlacedCalls)(world.state.forgotten ?? {}, deps);
+    Promise.resolve((deps.forgetPlacedCalls ?? forgetPlacedCalls)(world.state.forgotten ?? {}, deps)).catch(() => { /* the next refresh drops them */ });
   } catch {
     /* the history is a courtesy */
   }
