@@ -1,4 +1,4 @@
-//! `flagship-boot`: with no subcommand it is the v1 `flagship-unseal` helper;
+//! `flagship-boot`: with no subcommand it is the `flagship-unseal` helper (unlock v3);
 //! `flagship-boot unlock ...` runs the whole early-boot unlock.
 #![forbid(unsafe_code)]
 
