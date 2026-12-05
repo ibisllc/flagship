@@ -1,7 +1,8 @@
 //! `flagship/command/v1` verification, the Rust twin of `packages/protocol/src/command.ts`
-//! (docs/architecture-v2/pq-suites.md §29). It checks a command in the §29.3 order (steps 1-9) against the
-//! verifier's accepted head; step 10, execute-once, belongs to the stateful holder. Clean cutover (§26.1): one
-//! version, no legacy forms. Shared vectors: `packages/protocol/test-vectors/command-v1/vectors.json`.
+//! (docs/architecture-v2/pq-suites.md §29 R2). It checks a command in the §29.3 order (steps 1-9) against the
+//! verifier's effective head, step 8 for column F only; step 10, operation-level execute-once, belongs to the stateful
+//! holder ([`op_binding`] and [`op_id_expired`] are its pure parts). Clean cutover (§26.1): one version, no legacy
+//! forms. Shared vectors: `packages/protocol/test-vectors/command-v1/vectors.json`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +34,7 @@ pub enum CommandRefusal {
     BadPublicKey,
     PermissionDenied,
     AuthStateStale,
+    Equivocation,
     NotYetValid,
     BadWindow,
     Expired,
@@ -55,6 +57,7 @@ impl CommandRefusal {
             Self::BadPublicKey => "bad-public-key",
             Self::PermissionDenied => "permission-denied",
             Self::AuthStateStale => "auth-state-stale",
+            Self::Equivocation => "equivocation",
             Self::NotYetValid => "not-yet-valid",
             Self::BadWindow => "bad-window",
             Self::Expired => "expired",
@@ -99,6 +102,26 @@ enum Field {
     Str(usize),
 }
 
+/// §29.5 column F: `F` needs a fresh head receipt for the verifier's effective head (§26.7.3); `-` (routine) runs on
+/// the last effective head; `com` is verified at `.com` against its own current head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fresh {
+    F,
+    Routine,
+    Com,
+}
+
+impl Fresh {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::F => "F",
+            Self::Routine => "-",
+            Self::Com => "com",
+        }
+    }
+}
+
 /// One row of the §29.5 op table.
 #[derive(Debug, Clone, Copy)]
 pub struct OpSpec {
@@ -107,7 +130,12 @@ pub struct OpSpec {
     /// The permission column (documentation; the checks are in [`required_permissions`]).
     pub permission: &'static str,
     pub window: u64,
+    /// Column F.
+    pub fresh: Fresh,
+    /// §28.4 R2: every `F` op, and the `com` ops judged as sensitive on `.com`'s head.
     pub sensitive: bool,
+    /// A payload-conditional row: with `payload[field]` one of the values the op is routine and not sensitive.
+    pub routine_when: Option<(&'static str, &'static [&'static str])>,
     fields: &'static [(&'static str, Field, bool)],
 }
 
@@ -122,9 +150,19 @@ const SHARE_DENIED: [&str; 6] = [
 ];
 
 impl OpSpec {
+    /// R2: every op carries `opId` (§29.4).
     #[must_use]
-    pub fn has_op_id(&self) -> bool {
-        self.fields.iter().any(|(k, _, _)| *k == "opId")
+    pub const fn has_op_id(&self) -> bool {
+        true
+    }
+
+    fn routine(&self, payload: &Map<String, Value>) -> bool {
+        self.routine_when.is_some_and(|(field, values)| {
+            payload
+                .get(field)
+                .and_then(Value::as_str)
+                .is_some_and(|v| values.contains(&v))
+        })
     }
 
     /// §29.5 "Share credentials": a share credential may send it (on a covered server).
@@ -137,12 +175,7 @@ impl OpSpec {
             .iter()
             .any(|p| self.permission.starts_with(p))
             || self.op == "com.read-token"
-    }
-
-    /// The signer must pass [`can_cancel_recovery`] (§28.4).
-    #[must_use]
-    pub fn can_cancel_recovery_rule(&self) -> bool {
-        self.op == "recovery.cancel"
+            || self.op == "com.unlock-wraps-read"
     }
 }
 
@@ -157,435 +190,505 @@ const UPDATE: &[(&str, Field, bool)] = &[
     ("endorsementDigest", H32, false),
 ];
 
-macro_rules! op {
-    ($op:literal, $t:ident, $perm:literal, $w:expr, $sens:literal, $fields:expr) => {
-        OpSpec {
-            op: $op,
-            target: Target::$t,
-            permission: $perm,
-            window: $w,
-            sensitive: $sens,
-            fields: $fields,
-        }
-    };
-}
+const HOST_LISTS: &[(&str, Field, bool)] = &[
+    ("ref", Ref, false),
+    ("allow", Hosts, false),
+    ("deny", Hosts, false),
+];
 
-/// §29.5, the normative op table.
+/// §29.5 R2, the normative op table. Every op also carries `opId` (§29.4), checked by [`parse_command`].
 pub const OPS: &[OpSpec] = &[
-    op!(
-        "server.update",
-        Server,
-        "order:lifecycle",
-        WINDOW_D,
-        true,
-        UPDATE
-    ),
-    op!(
-        "server.decommission",
-        Server,
-        "order:lifecycle",
-        WINDOW_D,
-        true,
-        &[
+    OpSpec {
+        op: "server.update",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: UPDATE,
+    },
+    OpSpec {
+        op: "server.decommission",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("mode", Field::Enum(&["wipe-now", "after-migrate"]), false),
-            ("successor", Sid, true)
-        ]
-    ),
-    op!(
-        "server.migrate",
-        Server,
-        "order:lifecycle",
-        WINDOW_D,
-        true,
-        &[("target", Sid, false), ("opId", Id16, false)]
-    ),
-    op!(
-        "server.self-delete",
-        Account,
-        "order:lifecycle",
-        WINDOW_D,
-        true,
-        &[("reason", Field::Enum(&["account-delete"]), false)]
-    ),
-    op!(
-        "server.order",
-        Account,
-        "order:lifecycle",
-        WINDOW_D,
-        true,
-        &[("order", Sids, false)]
-    ),
-    op!(
-        "server.power",
-        Server,
-        "order:lifecycle",
-        WINDOW_R,
-        true,
-        &[(
+            ("successor", Sid, true),
+        ],
+    },
+    OpSpec {
+        op: "server.migrate",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("target", Sid, false)],
+    },
+    OpSpec {
+        op: "server.self-delete",
+        target: Target::Account,
+        permission: "order:lifecycle",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("reason", Field::Enum(&["account-delete"]), false)],
+    },
+    OpSpec {
+        op: "server.order",
+        target: Target::Account,
+        permission: "order:lifecycle",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("order", Sids, false)],
+    },
+    OpSpec {
+        op: "server.power",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[(
             "action",
             Field::Enum(&["restart", "power-off", "shut-down"]),
-            false
-        )]
-    ),
-    op!(
-        "server.backup-policy",
-        Server,
-        "order:lifecycle",
-        WINDOW_R,
-        true,
-        &[
+            false,
+        )],
+    },
+    OpSpec {
+        op: "server.backup-policy",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("policy", Field::Enum(&["phone", "peer", "none"]), false),
-            ("limitBytes", Uint, false)
-        ]
-    ),
-    op!(
-        "server.backup-now",
-        Server,
-        "order:lifecycle",
-        WINDOW_R,
-        false,
-        &[("opId", Id16, false)]
-    ),
-    op!(
-        "server.restore",
-        Server,
-        "restore-to:<this sid>",
-        WINDOW_R,
-        true,
-        &[
+            ("limitBytes", Uint, false),
+        ],
+    },
+    OpSpec {
+        op: "server.backup-now",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: false,
+        routine_when: None,
+        fields: &[],
+    },
+    OpSpec {
+        op: "server.restore",
+        target: Target::Server,
+        permission: "restore-to:<this sid>",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("archiveId", Id16, false),
             ("archiveDigest", H32, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "server.rescue",
-        Server,
-        "order:lifecycle",
-        WINDOW_R,
-        true,
-        &[("rescueKeyId", H32, false)]
-    ),
-    op!(
-        "debug.grant",
-        Server,
-        "order:debug",
-        WINDOW_R,
-        true,
-        &[
-            ("sshPublicKey", Str(1024), false),
-            ("endsAt", Uint, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "debug.revoke",
-        Server,
-        "order:debug",
-        WINDOW_R,
-        true,
-        &[("grantId", Id16, false)]
-    ),
-    op!(
-        "app.install",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
-            ("ref", Ref, false),
-            ("manifestDigest", H32, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "app.uninstall",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[("ref", Ref, false)]
-    ),
-    op!(
-        "app.env",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
+            ("keyEnvelopeDigest", H32, false),
+        ],
+    },
+    OpSpec {
+        op: "server.rescue",
+        target: Target::Server,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("rescueKeyId", H32, false)],
+    },
+    OpSpec {
+        op: "server.disk-backup-verified",
+        target: Target::Server,
+        permission: "admin or restore-unlock",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("keyslotGen", Uint, false), ("manifestDigest", H32, false)],
+    },
+    OpSpec {
+        op: "debug.grant",
+        target: Target::Server,
+        permission: "order:debug",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("sshPublicKey", Str(1024), false), ("endsAt", Uint, false)],
+    },
+    OpSpec {
+        op: "debug.revoke",
+        target: Target::Server,
+        permission: "order:debug",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: false,
+        routine_when: None,
+        fields: &[("grantId", Id16, false)],
+    },
+    OpSpec {
+        op: "app.install",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("manifestDigest", H32, false)],
+    },
+    OpSpec {
+        op: "app.uninstall",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("ref", Ref, false)],
+    },
+    OpSpec {
+        op: "app.env",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("ref", Ref, false),
             ("name", EnvName, false),
             ("change", Field::Enum(&["set", "unset"]), false),
-            ("valueHash", H32, true)
-        ]
-    ),
-    op!(
-        "app.copy",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
-            ("ref", Ref, false),
-            ("source", Sid, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "app.egress",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
-            ("ref", Ref, false),
-            ("allow", Hosts, false),
-            ("deny", Hosts, false)
-        ]
-    ),
-    op!(
-        "app.access-list",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
-            ("ref", Ref, false),
-            ("allow", Hosts, false),
-            ("deny", Hosts, false)
-        ]
-    ),
-    op!(
-        "app.api-key-create",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
+            ("valueHash", H32, true),
+        ],
+    },
+    OpSpec {
+        op: "app.copy",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("source", Sid, false)],
+    },
+    OpSpec {
+        op: "app.egress",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: HOST_LISTS,
+    },
+    OpSpec {
+        op: "app.access-list",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: HOST_LISTS,
+    },
+    OpSpec {
+        op: "app.api-key-create",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("ref", Ref, false),
             ("keyId", Id16, false),
-            ("scope", Field::Enum(&["read", "write"]), false)
-        ]
-    ),
-    op!(
-        "app.api-key-revoke",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[("ref", Ref, false), ("keyId", Id16, false)]
-    ),
-    op!(
-        "app.db-write",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
-            ("ref", Ref, false),
-            ("statementDigest", H32, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "app.chat-approval",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
+            ("scope", Field::Enum(&["read", "write"]), false),
+        ],
+    },
+    OpSpec {
+        op: "app.api-key-revoke",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::Routine,
+        sensitive: false,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("keyId", Id16, false)],
+    },
+    OpSpec {
+        op: "app.db-write",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("statementDigest", H32, false)],
+    },
+    OpSpec {
+        op: "app.chat-approval",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: Some(("decision", &["deny", "revoke"])),
+        fields: &[
             ("ref", Ref, false),
             ("sender", H32, false),
             (
                 "decision",
                 Field::Enum(&["allow", "always", "deny", "revoke"]),
-                false
-            )
-        ]
-    ),
-    op!(
-        "app.gpu-approval",
-        Server,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
+                false,
+            ),
+        ],
+    },
+    OpSpec {
+        op: "app.gpu-approval",
+        target: Target::Server,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: Some(("decision", &["withdraw"])),
+        fields: &[
             ("ref", Ref, false),
             ("device", Str(64), false),
-            ("decision", Field::Enum(&["allow", "withdraw"]), false)
-        ]
-    ),
-    op!(
-        "members.invite",
-        Com,
-        "order:members (rank member) / admin (higher)",
-        WINDOW_R,
-        false,
-        &[
+            ("decision", Field::Enum(&["allow", "withdraw"]), false),
+        ],
+    },
+    OpSpec {
+        op: "members.invite",
+        target: Target::Com,
+        permission: "order:members (rank member) / admin (higher)",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: Some(("rank", &["member"])),
+        fields: &[
             ("ref", Ref, false),
             ("server", Sid, false),
             ("inviteId", Id16, false),
             ("rank", Field::Enum(RANKS), false),
-            ("bundleDigest", H32, false)
-        ]
-    ),
-    op!(
-        "members.invite-withdraw",
-        Com,
-        "order:members (own invites) / admin",
-        WINDOW_R,
-        false,
-        &[("ref", Ref, false), ("inviteId", Id16, false)]
-    ),
-    op!(
-        "members.rank",
-        Server,
-        "admin",
-        WINDOW_R,
-        true,
-        &[
+            ("bundleDigest", H32, false),
+        ],
+    },
+    OpSpec {
+        op: "members.invite-withdraw",
+        target: Target::Com,
+        permission: "order:members (own invites) / admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("inviteId", Id16, false)],
+    },
+    OpSpec {
+        op: "members.rank",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("ref", Ref, false),
             ("target", H32, false),
-            ("rank", Field::Enum(RANKS_R), false)
-        ]
-    ),
-    op!(
-        "members.access-mode",
-        Server,
-        "admin",
-        WINDOW_R,
-        true,
-        &[
+            ("rank", Field::Enum(RANKS_R), false),
+        ],
+    },
+    OpSpec {
+        op: "members.access-mode",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[
             ("ref", Ref, false),
-            ("mode", Field::Enum(&["open", "members"]), false)
-        ]
-    ),
-    op!(
-        "members.remove",
-        Server,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("ref", Ref, false), ("target", H32, false)]
-    ),
-    op!(
-        "keys.swk-deliver",
-        Server,
-        "admin",
-        WINDOW_D,
-        true,
-        &[("sealedDigest", H32, false), ("epoch", Uint, false)]
-    ),
-    op!(
-        "keys.cgk-deliver",
-        Account,
-        "admin",
-        WINDOW_D,
-        true,
-        &[("sealedDigest", H32, false), ("epoch", Uint, false)]
-    ),
-    op!(
-        "share.update",
-        Server,
-        "order:lifecycle (share credential)",
-        WINDOW_R,
-        true,
-        UPDATE
-    ),
-    op!(
-        "recovery.cancel",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("proposalHash", H32, false)]
-    ),
-    op!(
-        "com.read-token",
-        Com,
-        "any unexpired credential",
-        WINDOW_R,
-        false,
-        &[("scope", Field::Enum(&["account"]), false)]
-    ),
-    op!(
-        "com.server-create",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[
-            ("name", DnsLabel, false),
-            ("authCodeDigest", H32, false),
-            ("opId", Id16, false)
-        ]
-    ),
-    op!(
-        "com.rck-register",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("server", Sid, false), ("rckPub", Hex32b, false)]
-    ),
-    op!(
-        "com.lock-clear",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("reason", Str(64), false)]
-    ),
-    op!(
-        "com.voici-name",
-        Com,
-        "order:apps",
-        WINDOW_R,
-        false,
-        &[
+            ("mode", Field::Enum(&["open", "members"]), false),
+        ],
+    },
+    OpSpec {
+        op: "members.remove",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("ref", Ref, false), ("target", H32, false)],
+    },
+    OpSpec {
+        op: "keys.swk-deliver",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("sealedDigest", H32, false), ("epoch", Uint, false)],
+    },
+    OpSpec {
+        op: "keys.cgk-deliver",
+        target: Target::Account,
+        permission: "admin",
+        window: WINDOW_D,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("sealedDigest", H32, false), ("epoch", Uint, false)],
+    },
+    OpSpec {
+        op: "share.update",
+        target: Target::Server,
+        permission: "order:lifecycle (share credential)",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: UPDATE,
+    },
+    OpSpec {
+        op: "com.read-token",
+        target: Target::Com,
+        permission: "any unexpired credential",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[("scope", Field::Enum(&["account"]), false)],
+    },
+    OpSpec {
+        op: "com.server-create",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("name", DnsLabel, false), ("authCodeDigest", H32, false)],
+    },
+    OpSpec {
+        op: "com.rck-register",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("server", Sid, false), ("rckPub", Hex32b, false)],
+    },
+    OpSpec {
+        op: "com.lock-clear",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("reason", Str(64), false)],
+    },
+    OpSpec {
+        op: "com.voici-name",
+        target: Target::Com,
+        permission: "order:apps",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[
             ("name", Str(63), false),
             ("change", Field::Enum(&["claim", "release"]), false),
-            ("ref", Ref, false)
-        ]
-    ),
-    op!(
-        "com.recovery-totp",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("enabled", Bool, false), ("secretDigest", H32, true)]
-    ),
-    op!(
-        "com.assurance-connector",
-        Com,
-        "admin",
-        WINDOW_R,
-        true,
-        &[("scope", Object, false)]
-    ),
-    op!(
-        "com.lease-deposit",
-        Com,
-        "lease:<server>",
-        WINDOW_R,
-        false,
-        &[
+            ("ref", Ref, false),
+        ],
+    },
+    OpSpec {
+        op: "com.recovery-totp",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("enabled", Bool, false), ("secretDigest", H32, true)],
+    },
+    OpSpec {
+        op: "com.assurance-connector",
+        target: Target::Com,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("scope", Object, false)],
+    },
+    OpSpec {
+        op: "com.lease-deposit",
+        target: Target::Com,
+        permission: "lease:<server>",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[
             ("server", Sid, false),
             ("leaseId", Id16, false),
             ("sealedDigest", H32, false),
             ("expiresAt", Uint, false),
-            ("maxUses", Uint, false)
-        ]
-    ),
-    op!(
-        "com.unlock-wraps-read",
-        Com,
-        "unlock:<server>",
-        WINDOW_R,
-        false,
-        &[("server", Sid, false)]
-    ),
+            ("maxUses", Uint, false),
+        ],
+    },
+    OpSpec {
+        op: "com.unlock-wraps-read",
+        target: Target::Com,
+        permission: "unlock:<server> or lease:<server>",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[("server", Sid, false)],
+    },
+    OpSpec {
+        op: "com.account-rename",
+        target: Target::Com,
+        permission: "order:lifecycle",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("from", Str(63), false), ("to", Str(63), false)],
+    },
+    OpSpec {
+        op: "wallet.reissue",
+        target: Target::Com,
+        permission: "wallet",
+        window: WINDOW_R,
+        fresh: Fresh::Com,
+        sensitive: false,
+        routine_when: None,
+        fields: &[
+            ("nullifierSetDigest", H32, false),
+            ("blindedDigest", H32, false),
+        ],
+    },
 ];
 
 #[must_use]
@@ -599,21 +702,52 @@ pub fn is_known_op(op: &str) -> bool {
     op_spec(op).is_some()
 }
 
-/// The §29.5 Sens. column: `members.invite` is sensitive above Member; an unknown op is not.
+/// §28.4 R2 "Sensitive operation": column F (payload rows applied), or a `com` op judged as sensitive on `.com`'s
+/// head (`members.invite` above Member, `com.account-rename`, …); an unknown op is not.
 #[must_use]
 pub fn is_sensitive(op: &str, payload: &Map<String, Value>) -> bool {
-    if op == "members.invite" {
-        return payload.get("rank").and_then(Value::as_str) != Some("member");
-    }
-    op_spec(op).is_some_and(|s| s.sensitive)
+    op_spec(op).is_some_and(|s| s.sensitive && !s.routine(payload))
 }
 
-/// Interim until P03R removes `recovery.cancel` (R2 deletes `uv`; cancels become factor-proved): the entry holds
-/// `admin` and its custody is `hardware-wrapped` or `hardware`.
+/// Column F for this op and payload (the payload-conditional rows applied); an unknown op is routine.
 #[must_use]
-pub fn can_cancel_recovery(entry: &CredentialEntry, _record: Option<&RecordKeys>) -> bool {
-    entry.permissions.iter().any(|p| p == "admin")
-        && (entry.custody == "hardware-wrapped" || entry.custody == "hardware")
+pub fn fresh_class(op: &str, payload: &Map<String, Value>) -> Fresh {
+    match op_spec(op) {
+        Some(s) if s.fresh == Fresh::F && s.routine(payload) => Fresh::Routine,
+        Some(s) => s.fresh,
+        None => Fresh::Routine,
+    }
+}
+
+/// The intent time an `opId` carries (its first 8 bytes, §26.2); `None` when it is not 32 lowercase hex.
+#[must_use]
+pub fn op_id_intent_at(op_id: &str) -> Option<u64> {
+    let b = unhex(op_id).filter(|b| b.len() == 16)?;
+    let mut t = [0u8; 8];
+    t.copy_from_slice(b.get(..8)?);
+    Some(u64::from_be_bytes(t))
+}
+
+/// §29.4 rule 1: an `opId` intended more than the op's window ago, or more than SKEW ahead, is `op-expired`.
+#[must_use]
+pub fn op_id_expired(op_id: &str, spec: &OpSpec, now: u64) -> bool {
+    op_id_intent_at(op_id)
+        .is_none_or(|t| t < now.saturating_sub(spec.window) || t > now.saturating_add(SKEW_MS))
+}
+
+/// `opBinding = SHA-256(lp8("flagship/op-binding/v1") ‖ accountId(16) ‖ utf8(serverId or "*") ‖ utf8(op) ‖
+/// payloadHash(32))` (§29.4).
+#[must_use]
+pub fn op_binding(c: &Command) -> Option<String> {
+    const TAG: &str = "flagship/op-binding/v1";
+    let mut h = Sha256::new();
+    h.update([u8::try_from(TAG.len()).ok()?]);
+    h.update(TAG.as_bytes());
+    h.update(unhex(&c.account_id).filter(|b| b.len() == 16)?);
+    h.update(c.server_id.as_bytes());
+    h.update(c.op.as_bytes());
+    h.update(unhex(&payload_hash(&c.payload)?)?);
+    Some(hex(&h.finalize()))
 }
 
 // ── canonical JSON (RFC 8785 subset, as webEnvelope.ts) ─────────────────────
@@ -853,6 +987,9 @@ fn field_ok(f: Field, v: &Value) -> bool {
 
 fn payload_ok(spec: &OpSpec, p: &Value, issued_at: u64) -> bool {
     let Some(o) = p.as_object() else { return false };
+    if !o.get("opId").is_some_and(|v| lower_hex(v, 16)) {
+        return false;
+    }
     for (k, f, optional) in spec.fields {
         match o.get(*k) {
             None if !optional => return false,
@@ -861,7 +998,7 @@ fn payload_ok(spec: &OpSpec, p: &Value, issued_at: u64) -> bool {
         }
     }
     if o.keys()
-        .any(|k| !spec.fields.iter().any(|(n, _, _)| n == k))
+        .any(|k| k != "opId" && !spec.fields.iter().any(|(n, _, _)| n == k))
     {
         return false;
     }
@@ -879,6 +1016,13 @@ fn payload_ok(spec: &OpSpec, p: &Value, issued_at: u64) -> bool {
         && o.get("endsAt")
             .and_then(Value::as_u64)
             .is_none_or(|e| e > issued_at.saturating_add(SEVEN_DAYS))
+    {
+        return false;
+    }
+    if spec.op == "com.lease-deposit"
+        && o.get("maxUses")
+            .and_then(Value::as_u64)
+            .is_none_or(|m| !(1..=16).contains(&m))
     {
         return false;
     }
@@ -1016,7 +1160,7 @@ pub struct CredentialEntry {
     pub kind: String,
     pub record_hash: String,
     pub permissions: Vec<String>,
-    /// §27.1 custody label (signer rules).
+    /// §27.1 custody label (disclosure only, R2: no rule reads it).
     pub custody: String,
     /// Kind `share`: the servers the share covers (§28.1); empty otherwise.
     pub servers: Vec<String>,
@@ -1044,6 +1188,8 @@ pub enum Freshness {
     Fresh,
     NeedsFetch,
     Stale,
+    /// The holder holds an equivocation proof (§26.7.2).
+    Equivocation,
 }
 
 pub struct Context<'a> {
@@ -1073,6 +1219,7 @@ pub struct Verified {
     pub spec: &'static OpSpec,
     pub family: String,
     pub sensitive: bool,
+    pub fresh: Fresh,
 }
 
 fn permission_matches(granted: &[String], needed: &str) -> bool {
@@ -1112,17 +1259,13 @@ fn required_permissions(spec: &OpSpec, c: &Command) -> Option<Vec<String>> {
         "share.update" => vec!["order:lifecycle".to_owned()],
         "com.read-token" => return None,
         "com.lease-deposit" => vec![format!("lease:{server}")],
-        "com.unlock-wraps-read" => vec![format!("unlock:{server}")],
+        "com.unlock-wraps-read" => vec![format!("unlock:{server}"), format!("lease:{server}")],
+        "server.disk-backup-verified" => vec!["admin".to_owned(), "restore-unlock".to_owned()],
         _ => vec![spec.permission.to_owned()],
     })
 }
 
-fn permission_ok(
-    spec: &OpSpec,
-    c: &Command,
-    e: &CredentialEntry,
-    record: Option<&RecordKeys>,
-) -> bool {
+fn permission_ok(spec: &OpSpec, c: &Command, e: &CredentialEntry) -> bool {
     if spec.op == "share.update" && e.kind != "share" {
         return false;
     }
@@ -1141,9 +1284,16 @@ fn permission_ok(
             Some(s) if !covered.contains(s) => return false,
             _ => {}
         }
-    }
-    if spec.can_cancel_recovery_rule() && !can_cancel_recovery(e, record) {
-        return false;
+        // §29.3 step 6 R2: a copy also needs the share's coverage of the source server.
+        if spec.op == "app.copy"
+            && !c
+                .payload
+                .get("source")
+                .and_then(Value::as_str)
+                .is_some_and(|s| covered.contains(s))
+        {
+            return false;
+        }
     }
     required_permissions(spec, c)
         .is_none_or(|need| need.iter().any(|n| permission_matches(&e.permissions, n)))
@@ -1196,7 +1346,7 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
         c.sig_ed.as_deref(),
         c.sig_mldsa.as_deref(),
     )?;
-    if !permission_ok(spec, &c, entry, Some(record)) {
+    if !permission_ok(spec, &c, entry) {
         return Err(CommandRefusal::PermissionDenied);
     }
     if spec.target == Target::Server {
@@ -1211,11 +1361,15 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
             return Err(CommandRefusal::WrongServer);
         }
     }
-    let sensitive = is_sensitive(spec.op, c.payload.as_object().unwrap_or(&Map::new()));
-    if sensitive {
+    let empty = Map::new();
+    let payload = c.payload.as_object().unwrap_or(&empty);
+    let sensitive = is_sensitive(spec.op, payload);
+    let fresh = fresh_class(spec.op, payload);
+    if fresh == Fresh::F {
         match (ctx.freshness)(&c) {
             Freshness::Fresh => {}
             Freshness::NeedsFetch => return Err(CommandRefusal::AuthStateUnknown),
+            Freshness::Equivocation => return Err(CommandRefusal::Equivocation),
             Freshness::Stale => return Err(CommandRefusal::AuthStateStale),
         }
     }
@@ -1238,5 +1392,6 @@ pub fn verify_command(input: &Value, ctx: &Context<'_>) -> Result<Verified, Comm
         spec,
         family,
         sensitive,
+        fresh,
     })
 }
