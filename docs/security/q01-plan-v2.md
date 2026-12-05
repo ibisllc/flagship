@@ -990,4 +990,9 @@ distribution roots, not to the account protocol.
 8. **O-8, the old-UMK holder.** It can still decrypt account-recipient copies made before a rotation (AT-13). Stated in
    the UI after a rotation; re-encryption is the only cure for disks.
 
-Each recommendation is the default if the owner says nothing. O-2 and O-5 block P42 and P11 respectively.
+**Answered 2026-12-04 (owner, via the coordinator):** O-2 = the one-time claim signed with the old admin key gives the
+same account a fresh UMK, keeping name, rights and wallet; no legacy backup reader (old backups unreadable after).
+O-5 = the recovery Worker in the same Cloudflare account, deployable only with its own narrowly scoped token, each
+release signed (YubiKey) and verified before going live. O-4, O-6 and O-7 accepted as proposed; O-1, O-3 and O-8 as
+recommended. Nothing blocks P11 or P42 any more. The frozen specification is pq-suites §26-§35 (P00); new owner
+questions O-9 … O-14 from P00 are in [0.5-RESUME §10](../runbooks/0.5-RESUME.md).

@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+// Q01 test-vector registry (docs/architecture-v2/pq-suites.md §26.6). Every Q01 package extends it:
+//   node scripts/q01-vectors.mjs --list            sets, spec sections, owners, whether each exists yet
+//   node scripts/q01-vectors.mjs --check           validate every existing set's common shape and refusal codes
+//   node scripts/q01-vectors.mjs --fixtures        print the fixture seeds of §26.6.1 (hex)
+//   node scripts/q01-vectors.mjs --write <set>     run scripts/q01-vectors/<set>.mjs (added by the owning package)
+// A generator module exports `async function generate({ fixtures, fx, now })` returning the full vectors object.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const VECTORS = join(ROOT, "packages/protocol/test-vectors");
+export const NOW = 1790000000000;
+
+export const SETS = [
+  { set: "credential", spec: "§27", owner: "P01" },
+  { set: "auth-state", spec: "§28", owner: "P02" },
+  { set: "command-v1", spec: "§29", owner: "P03" },
+  { set: "disk-unlock-wrap", spec: "§30.1-§30.2", owner: "P17" },
+  { set: "boot-unlock-v3", spec: "§30.3-§30.7", owner: "P18" },
+  { set: "account-backup-v3", spec: "§31.1-§31.2", owner: "P23" },
+  { set: "server-backup-v3", spec: "§31.3-§31.4", owner: "P24" },
+  { set: "recovery-record-v4", spec: "§32", owner: "P12" },
+  { set: "umk-migration", spec: "§33.3", owner: "P27" },
+  { set: "qr-pipe-v3", spec: "§34.1-§34.3", owner: "P06" },
+  { set: "enrolment-v3", spec: "§34.4", owner: "P06" },
+  { set: "sub-roots", spec: "§26.3", owner: "P15" },
+  { set: "share-credential", spec: "§27-§28", owner: "P22" },
+];
+
+// pq-suites.md §26.5, plus the primitive codes of §4-§5 that Q01 cases may expect.
+export const REFUSALS = new Set([
+  "unsupported-version", "bad-encoding", "bad-public-key", "signature-missing", "bad-signature", "mixed-credential",
+  "signer-unknown", "permission-denied", "pop-bad-signature", "kem-confirm-failed", "custody-below-policy",
+  "auth-state-rollback", "auth-state-fork", "auth-state-chain", "auth-state-signers", "auth-state-scope",
+  "no-admin-left", "auth-state-stale", "auth-state-unknown", "recovery-pending", "recovery-not-pending",
+  "recovery-effective", "wrong-server", "signer-stale-state", "not-yet-valid", "expired", "bad-window", "replayed",
+  "in-progress", "outcome-unknown", "unlock-below-floor", "nonce-mismatch", "reply-key-mismatch",
+  "share-gen-mismatch", "qr-commit-mismatch", "decrypt-failed",
+]);
+// Non-refusal outcomes a stateful case may expect (§28.7, §29.4).
+const OUTCOMES = new Set(["ok", "needs-fetch", "already-done"]);
+
+const CREDENTIALS = ["admin-phone", "admin-phone-2", "member-phone", "browser", "key-surface", "watch", "share", "stranger"];
+const SERVERS = ["home", "work"];
+
+/** fx(label) = SHA-256("flagship/q01-fixture/v1|" + label), §26.6.1. */
+export function fx(label) {
+  return createHash("sha256").update(`flagship/q01-fixture/v1|${label}`).digest();
+}
+
+export function fixtures() {
+  const hex = (b) => Buffer.from(b).toString("hex");
+  const out = {
+    umk: "51".repeat(32),
+    umk2: "52".repeat(32),
+    accountId: hex(fx("account").subarray(0, 16)),
+    credentials: {},
+    recoveryAuthorities: {},
+    servers: {},
+  };
+  for (const n of CREDENTIALS) {
+    out.credentials[n] = {
+      edSeed: hex(fx(`${n}/ed`)),
+      mldsaXi: hex(fx(`${n}/mldsa`)),
+      kemUnlockSeed: hex(fx(`${n}/kem-unlock`)),
+      kemBackupSeed: hex(fx(`${n}/kem-backup`)),
+    };
+  }
+  for (const n of ["ra", "ra2"]) out.recoveryAuthorities[n] = { edSeed: hex(fx(`${n}/ed`)), mldsaXi: hex(fx(`${n}/mldsa`)) };
+  for (const s of SERVERS) {
+    out.servers[s] = {
+      stkEdSeed: hex(fx(`${s}/stk-ed`)),
+      stkMldsaXi: hex(fx(`${s}/stk-mldsa`)),
+      bootEdSeed: hex(fx(`${s}/boot-ed`)),
+      bootMldsaXi: hex(fx(`${s}/boot-mldsa`)),
+      boxKemSeed: hex(fx(`${s}/box-kem`)),
+      leaseKemSeed: hex(fx(`${s}/lease-kem`)),
+      replyKemSeed: hex(fx(`${s}/reply-kem`)),
+      kBoot: hex(fx(`${s}/k-boot`)) + hex(fx(`${s}/k-boot-2`)),
+      P: hex(fx(`${s}/P`)) + hex(fx(`${s}/P-2`)),
+    };
+  }
+  return out;
+}
+
+/** Per-case derived randomness (§26.6.1). */
+export function caseRandom(caseName) {
+  return {
+    eseed: Buffer.concat([fx(`${caseName}/eseed`), fx(`${caseName}/eseed-2`)]).toString("hex"),
+    nonce: fx(`${caseName}/nonce`).subarray(0, 16).toString("hex"),
+    challenge: fx(`${caseName}/challenge`).toString("hex"),
+  };
+}
+
+export function checkSet(name, v) {
+  const errs = [];
+  const want = SETS.find((s) => s.set === name);
+  if (v.set !== name) errs.push(`set is ${JSON.stringify(v.set)}, want ${name}`);
+  if (typeof v.spec !== "string" || !v.spec.startsWith("pq-suites.md §")) errs.push("spec must name a pq-suites.md section");
+  if (v.generator !== `scripts/q01-vectors/${name}.mjs`) errs.push(`generator must be scripts/q01-vectors/${name}.mjs`);
+  if (typeof v.about !== "string" || !v.about) errs.push("about missing");
+  if (v.now !== NOW) errs.push(`now must be ${NOW}`);
+  if (!v.fixtures || typeof v.fixtures !== "object") errs.push("fixtures missing");
+  if (!Array.isArray(v.cases) || v.cases.length === 0) errs.push("cases missing or empty");
+  const seen = new Set();
+  for (const [i, c] of (v.cases ?? []).entries()) {
+    if (typeof c.name !== "string" || !c.name) errs.push(`case ${i}: name missing`);
+    else if (seen.has(c.name)) errs.push(`case ${i}: duplicate name ${c.name}`);
+    seen.add(c.name);
+    if (typeof c.kind !== "string" || !c.kind) errs.push(`case ${c.name ?? i}: kind missing`);
+    if (!c.input || typeof c.input !== "object") errs.push(`case ${c.name ?? i}: input missing`);
+    if (!OUTCOMES.has(c.expect) && !REFUSALS.has(c.expect)) errs.push(`case ${c.name ?? i}: expect ${JSON.stringify(c.expect)} is not ok or a §26.5 code`);
+    if (c.expect === "ok" && c.output === undefined) errs.push(`case ${c.name ?? i}: ok case without output`);
+    if (c.expect !== "ok" && c.output !== undefined) errs.push(`case ${c.name ?? i}: refusal case carries output`);
+  }
+  if (!want) errs.push("not in the registry");
+  return errs;
+}
+
+function pathOf(set) {
+  return join(VECTORS, set, "vectors.json");
+}
+
+async function main(argv) {
+  const [cmd, arg] = argv;
+  if (cmd === "--list" || cmd === undefined) {
+    for (const s of SETS) console.log(`${s.set.padEnd(20)} ${s.spec.padEnd(13)} ${s.owner}  ${existsSync(pathOf(s.set)) ? "present" : "not yet"}`);
+    return 0;
+  }
+  if (cmd === "--fixtures") {
+    console.log(JSON.stringify({ now: NOW, ...fixtures() }, null, 2));
+    return 0;
+  }
+  if (cmd === "--check") {
+    let bad = 0;
+    for (const s of SETS) {
+      if (!existsSync(pathOf(s.set))) continue;
+      const errs = checkSet(s.set, JSON.parse(readFileSync(pathOf(s.set), "utf8")));
+      for (const e of errs) console.error(`${s.set}: ${e}`);
+      bad += errs.length;
+    }
+    if (!bad) console.log("q01 vectors: every present set has the common shape");
+    return bad ? 1 : 0;
+  }
+  if (cmd === "--write") {
+    if (!SETS.some((s) => s.set === arg)) throw new Error(`unknown set ${arg}`);
+    const gen = join(ROOT, "scripts/q01-vectors", `${arg}.mjs`);
+    if (!existsSync(gen)) {
+      console.error(`no generator yet: ${gen} (added by ${SETS.find((s) => s.set === arg).owner})`);
+      return 1;
+    }
+    const v = await (await import(pathToFileURL(gen).href)).generate({ fixtures: fixtures(), fx, now: NOW, caseRandom });
+    const errs = checkSet(arg, v);
+    if (errs.length) throw new Error(errs.join("\n"));
+    mkdirSync(dirname(pathOf(arg)), { recursive: true });
+    writeFileSync(pathOf(arg), JSON.stringify(v, null, 2) + "\n");
+    console.log(`wrote ${pathOf(arg)}`);
+    return 0;
+  }
+  console.error("usage: q01-vectors.mjs --list | --check | --fixtures | --write <set>");
+  return 2;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e.message ?? e); process.exit(1); });
+}

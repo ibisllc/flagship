@@ -7,6 +7,9 @@
 > policy says so; no deployed installation has such a row. The encodings may
 > still change. A deployed v1 byte string never changes because of this
 > document (`IMPLEMENTATION-PLAN.md` §6.4).
+>
+> §26-§35 (2026-12-04) are the frozen Q01 v3 protocol family for 0.5 (plan `docs/security/q01-plan-v2.md`); they
+> replace §19-§25 wherever both describe the same thing.
 
 Implements plan packages Q02 (crypto implementation and cross-language
 verification) and the protocol half of A04. Code:
@@ -1487,3 +1490,1056 @@ reproduces `boot-unlock-v2`'s material, request, reply and lease cases byte for 
     reach; every holder of the UMK (each device, the webapp, a cloud recovery) now holds strict account-key authority,
     exactly as it already held the classical half; the same IKM feeds both Ed25519 and HKDF (different primitives,
     domain-separated by the info label). Would the reviewer prefer HKDF(UMK, info naming the IRK) instead?
+
+## 26. Q01 protocol family (0.5): common rules
+
+> **Status: FROZEN for implementation (P00, 2026-12-04), pending the Q01 re-review**
+> ([q01-rereview-packet.md](../security/q01-rereview-packet.md)). §26-§35 are the normative specification of
+> [q01-plan-v2.md](../security/q01-plan-v2.md) §1. Where the plan's sketch and these sections differ, these sections
+> win; every difference is listed in the packet §3. A package may change a frozen encoding only by amending this
+> file in the same commit and regenerating the affected vectors.
+
+### 26.1 Scope and the cutover rule
+
+Every implementation agent works under the owner's rule, verbatim:
+
+> "Treat this as a clean protocol cutover across the phone, browser, and server. Skip legacy readers, dual-signing
+> modes, key backfills, and migration tests. Old clients, enrollments, and backups may be incompatible. Reject
+> unsupported protocol versions explicitly. Existing test installations can be reprovisioned. Generate a fresh UMK at
+> account creation. Only admin phones and the isolated recovery surface may hold it. Give each enrolled device its
+> own hybrid signing credential. Keep revocation and future compromise recovery in scope. Dropping migration means
+> there is no need to rotate a legacy UMK at launch."
+
+Consequences that are normative here:
+
+- Every structure in §26-§35 has exactly one version. A reader that receives any other version (a `v` field, a tag
+  suffix, a purpose, a file format byte) refuses with **`unsupported-version`** and names what it received
+  (`{ code: "unsupported-version", got: "<value>" }`). There is no fallback, no dual reading, no "compat" mode.
+- **Existing production (0.4) accounts (owner decision O-2, 2026-12-04).** The account row, its name, rights and
+  voucher wallet are kept. The owner makes a one-time **re-genesis claim** (§28.9): a fresh UMK and a fresh
+  genesis for the same `.com` account, authorized by a signature of the account's old admin root. There is **no
+  legacy backup reader**: server backups, disk-key copies and recovery records made before 0.5 become unreadable
+  after the claim, and the apps say so before the owner confirms it.
+- The §5 legacy list of the plan is deleted by the owning packages; nothing in §26-§35 reads a legacy form.
+
+### 26.2 Encodings and identifiers
+
+| Item | Bytes | Text form | Definition |
+|---|---|---|---|
+| `accountId` | 16 | 32 lowercase hex | random at account creation (OS RNG); never derived from the username; never changes (a rename keeps it) |
+| `serverId` | 32 | 64 lowercase hex | `keyId(0x0002, stkEd ‖ stkMldsa)` (§2.3) of the server's STK hybrid key |
+| `credId` | 16 | 32 lowercase hex | `SHA-256(ASCII("flagship/credential-id/v1") ‖ edPub(32) ‖ mldsaPub(1952))[0..16]` |
+| `signerKeyId` | 16 | 32 lowercase hex | the same function as `credId`, applied to the UMK proof key and the recovery authority (§28.1) |
+| `kemKeyId` | 32 | 64 lowercase hex | `keyId(0x0001, xwingPub)` (§2.3) |
+| `stateHash` | 32 | 64 lowercase hex | §28.2 |
+| `recordHash` | 32 | 64 lowercase hex | §27.1 |
+| `nonce` | 16 | 32 lowercase hex | OS RNG, per command |
+| times | — | decimal integer, milliseconds since the Unix epoch, `0 ≤ t ≤ 2^53−1` | as §1 |
+| public keys and signatures | — | lowercase hex, exact length | Ed25519 pub 32 B, ML-DSA-65 pub 1952 B, X-Wing pub 1216 B, Ed25519 sig 64 B, ML-DSA-65 sig 3309 B |
+
+- **Canonical JSON** is `canonicalJson` in `packages/protocol/src/webEnvelope.ts` (RFC 8785 subset: keys sorted by
+  UTF-16 code unit, no whitespace, safe integers only, no floats, no `-0`, lone surrogates refused). An absent
+  optional field is **omitted**; `null` is never used to mean "absent". Arrays whose order carries no meaning are
+  sorted ascending by the field named in each section and contain no duplicates (`bad-encoding` otherwise).
+- **Pipe canonical bytes** follow §2.1 (`tag|field|…`, UTF-8, no `|` or control characters in a field).
+- `lp8`, `u16be`, `u64be` are as §1.
+- **`trustedNow`** is the box's trusted clock (`server-daemon/src/trustedClock.ts`: `max(system, floor, CA time)`).
+  Clients use their own clock. Every freshness rule allows **`SKEW = 300000` ms** (5 minutes) into the future.
+
+### 26.3 The UMK and its derivations
+
+The UMK is 32 random bytes made at account creation (or at a `umk-rotate`, §33.2) on an admin phone or on the
+recovery surface. It exists only on admin phones (hardware-wrapped, behind biometrics), inside the recovery escrow
+(§32.1), and in the recovery surface's memory for one operation.
+
+All UMK derivations use one function:
+
+```
+umkDerive(info, L) = HKDF-Expand-SHA256(PRK, ASCII(info), L)
+PRK                = HKDF-Extract-SHA256(salt = 32 zero bytes, IKM = UMK)
+```
+
+(An empty salt gives the identical PRK, RFC 5869 §2.2; ports pass 32 zero bytes explicitly so the code reads like
+the review's text.)
+
+| Use | Info label | L | Who may derive | Section |
+|---|---|---|---|---|
+| Account backup recipient seed | `flagship/disk-backup/x-wing/v1` | 32 | admin phone, recovery surface | §31.1 |
+| UMK proof key, Ed25519 seed | `flagship/umk-proof/ed25519/v1` | 32 | admin phone, recovery surface | §28.1 |
+| UMK proof key, ML-DSA-65 ξ | `flagship/umk-proof/mldsa65/v1` | 32 | admin phone, recovery surface | §28.1 |
+| Visitor root | `flagship/visitor-root/v1` | 32 | admin phone, recovery surface; delivered sealed to credentials (§34.4) | §26.3.1 |
+| Directory key | `flagship/directory-key/v1` | 32 | same | §26.3.1 |
+| Household key | `flagship/household-key/v2` | 32 | same | §26.3.1 |
+| Thread-seed root (voi.ci) | `flagship/thread-seed-root/v1` | 32 | same | §26.3.1 |
+| Vault sub-key | `flagship/vault-root/v1` | 32 | same | §26.3.1 |
+| SWK | `flagship/swk/v2\|<serverId>` | 32 | admin phone, recovery surface only | unchanged use |
+| CGK | `flagship/cgk/v2` | 32 | admin phone, recovery surface only | unchanged use |
+| PBK (peer backup) | `HKDF(SWK, "flagship/peer-backup-key/v1")` | 32 | admin phone, recovery surface only | unchanged |
+
+#### 26.3.1 Purpose sub-roots
+
+A purpose sub-root replaces the UMK as IKM in every derivation that today runs on a member device or the webapp.
+Each downstream derivation keeps its current formula, label and output with the sub-root in place of the UMK
+(for example the per-app visitor key is `HKDF-SHA256(visitorRoot, "", "flagship/app-aid/v2|<zone>|<appRef>")`).
+Under the cutover the outputs differ from pre-0.5 outputs for the same UMK; nothing needs them to match. (The
+plan's P15 test "per-app ids identical to before for the same UMK" is read as "identical to the formula applied to
+the visitor root".)
+
+**Mapping of every other current UMK derivation (pending P15 confirmation; P15 owns it and may move a row only by
+amending this table):**
+
+| Current derivation (`packages/protocol/src`) | Proposed IKM in 0.5 |
+|---|---|
+| `deriveAccountId` (AID, `flagship/account-id/v1`), `deriveContactAccountId` | visitor root |
+| `deriveAppAccountId` (`flagship/app-aid/v2`), `app-secret`, `app-member` | visitor root |
+| `accountMetadata.ts` profile key | directory key |
+| `deriveHouseholdKey` | household key (sub-root itself) |
+| `vault.ts` | Vault sub-key |
+| voi.ci thread seed, `voiciCallSettings.ts` | thread-seed root |
+| `voucherWallet.ts` | **open** (owner question O-9, 0.5-RESUME §10: wallet on member devices or admin only) |
+| `orgKeyRing.ts` seat KEM seed, `orgAuthority.ts` seat member Ed25519 + ML-DSA seeds | **open** (owner question O-10, 0.5-RESUME §10: these are signing authorities derived from the UMK; under the cutover they should become credentials) |
+| `deriveIRK`, `deriveBAK`, `deriveServerArchiveKey`, `deriveAccountKemSeed`, `account-irk-mldsa` | deleted (plan §5) |
+
+### 26.4 Tag registry (new in §26-§35)
+
+| Tag | Kind | Section |
+|---|---|---|
+| `flagship/credential-id/v1` | hash prefix | §26.2 |
+| `flagship/credential-record/v1` | hash prefix | §27.1 |
+| `flagship/enrol-pop/v1` | hybrid-sig purpose | §27.4 |
+| `flagship/enrol-kem-confirm/v1` | HKDF salt, HMAC prefix | §27.4 |
+| `flagship/auth-state/v1` | hybrid-sig purpose, hash prefix | §28 |
+| `flagship/auth-checkpoint/v1` | hybrid-sig purpose | §28.7 |
+| `flagship/regenesis-claim/v1` | signed by the old admin root | §28.9 |
+| `flagship/command/v1` | hybrid-sig purpose | §29 |
+| `flagship/boot-share-id/v1` | hash prefix | §30.1 |
+| `flagship/disk-unlock-wrap/v1` | hybrid-seal purpose | §30.2 |
+| `flagship/unlock-authority/v1` | hybrid-sig purpose (STK) | §30.3 |
+| `flagship/boot-reply/v3` | hybrid-seal purpose, hybrid-sig purpose | §30.5 |
+| `flagship/auto-unlock-lease/v4` | hybrid-seal purpose, hybrid-sig purpose | §30.7 |
+| `flagship/disk-backup/x-wing/v1` | HKDF info | §31.1 |
+| `flagship/disk-backup/v3` | hybrid-seal purpose | §31.2 |
+| `flagship/server-backup-wrap/v3` | hybrid-seal purpose | §31.3 |
+| `flagship/server-backup-data/v3` | HKDF salt | §31.3 |
+| `flagship/recovery-wrap/v4`, `flagship/recovery-record/v4`, `flagship/recovery-argon2/v4`, `flagship/recovery-salt/v4` | recovery escrow | §32.1 |
+| `flagship/recovery-proof/v3` | `.com` MAC | §32.2 |
+| `flagship/recovery-release/v1` | release signature of the recovery surface | §32.5 |
+| `flagship/umk-migration/v1` | record | §33.3 |
+| `flagship/qr-pipe/v3`, `flagship/qr-pipe/v3/commit` | QR channel | §34 |
+| `flagship/enrol-subroots/v1`, `flagship/enrol-umk/v1` | hybrid-seal purposes | §34.4 |
+| `flagship/credential-label/v1` | HKDF info | §28.1 |
+
+### 26.5 Refusal codes (all sections)
+
+Codes are stable strings, identical in every port and in the vectors' `expect`. A refusal on public data may name
+its cause; every failure after a KEM decapsulation is the single code `decrypt-failed` (§4.5).
+
+| Code | Meaning | Where |
+|---|---|---|
+| `unsupported-version` | any version, tag, purpose or format other than the one specified | everywhere |
+| `bad-encoding` | wrong type, length, hex case, unsorted or duplicate list, extra or missing field | everywhere |
+| `bad-public-key` | as §4.2 / §5.3 | §27 |
+| `signature-missing` | a signature object or one of its two halves absent or empty | §27.2 |
+| `bad-signature` | neither half verifies, or a half has the wrong length | §27.2 |
+| `mixed-credential` | exactly one half verifies (a half from another credential, or a tampered half) | §27.2 |
+| `signer-unknown` | the signer is not a credential of the state used for the check (never enrolled, or revoked) | §27-§30 |
+| `permission-denied` | the signer lacks the permission the operation needs | §28-§30 |
+| `pop-bad-signature` | the proof-of-possession signature does not verify over the approver's challenge | §27.4 |
+| `kem-confirm-failed` | the KEM confirmation does not match | §27.4 |
+| `custody-below-policy` | the credential's custody is below the state's minimum for a requested permission | §27.3 |
+| `auth-state-rollback` | a state version below the persisted floor | §28.5 |
+| `auth-state-fork` | a different `stateHash` at an accepted version (also alerted) | §28.5, §29 |
+| `auth-state-chain` | `prevHash`, `version`, `accountId` or `issuedAt` does not continue the previous state | §28.3 |
+| `auth-state-signers` | the signature set does not match the transition's rule | §28.3 |
+| `auth-state-scope` | the transition changes a field it may not change | §28.3 |
+| `no-admin-left` | a state with no credential holding `admin` | §28.3 |
+| `auth-state-stale` | a sensitive operation without a checkpoint newer than 24 h | §28.7, §29 |
+| `auth-state-unknown` | a command names a newer state the verifier could not fetch | §29.3 |
+| `recovery-pending` | another `recovery-replace` is already pending | §32.3 |
+| `recovery-not-pending` | a cancel names no pending proposal | §32.3 |
+| `recovery-effective` | a cancel arrived after the proposal took effect at this verifier | §32.3 |
+| `wrong-server` | the target `serverId` is not this server | §29, §30 |
+| `signer-stale-state` | a command signed under a state version below the verifier's | §29.3 |
+| `not-yet-valid` | `issuedAt` more than `SKEW` in the future | §29, §28.7 |
+| `expired` | `expiresAt` passed on the verifier's clock | §29, §30.7 |
+| `bad-window` | `expiresAt ≤ issuedAt`, or the window exceeds the op's maximum | §29 |
+| `replayed` | a nonce already burned with different bytes, or a consumed unlock challenge | §29.4, §30 |
+| `in-progress` | the identical command is executing (concurrent submission) | §29.4 |
+| `outcome-unknown` | the identical command's nonce was burned but no outcome was recorded (crash) | §29.4 |
+| `unlock-below-floor` | an unlock projection or reply below the `/boot` floor or the TPM counter | §30.3 |
+| `nonce-mismatch`, `reply-key-mismatch`, `share-gen-mismatch` | reply does not answer this boot request | §30.5 |
+| `qr-commit-mismatch` | the revealed QR key does not match the QR's commitment | §34.2 |
+| `decrypt-failed` | any post-decapsulation failure | everywhere |
+
+### 26.6 Test-vector layout
+
+Every set lives at `packages/protocol/test-vectors/<set>/vectors.json`, is generated by **one** TypeScript tool and
+is checked byte for byte by every port listed. `scripts/q01-vectors.mjs` is the registry: `--list` prints the sets,
+their owning package and status; `--check` validates every existing set against the common shape below and the
+refusal codes of §26.5; `--write <set>` runs `scripts/q01-vectors/<set>.mjs` (each owning package adds its own
+generator there). A set directory is created by its owning package together with its first consumer test, never
+empty (the parity gate requires a reader in every port for every directory).
+
+Common top level (canonical JSON pretty-printed with two spaces, keys in canonical order):
+
+```
+{
+  "set":       "<set name>",
+  "spec":      "pq-suites.md §NN",
+  "generator": "scripts/q01-vectors/<set>.mjs",
+  "about":     "<one paragraph>",
+  "now":       1790000000000,
+  "fixtures":  { ...named fixtures used by the cases (§26.6.1)... },
+  "cases":     [ { "name": "<unique>", "kind": "<case kind>", "input": { ... }, "expect": "ok" | "<refusal code>",
+                   "output": { ... present only when expect is "ok" } } ]
+}
+```
+
+| Set | Spec | Owner | Ports that check it |
+|---|---|---|---|
+| `credential` | §27 | P01 | TS, Rust, Go, Swift, Kotlin, webapp |
+| `auth-state` | §28 (incl. checkpoints, recovery-replace, umk-rotate hops) | P02 | TS, Rust, Go (projection only), Swift, Kotlin, webapp |
+| `command-v1` | §29 | P03 | TS, Rust, Swift, Kotlin, webapp |
+| `disk-unlock-wrap` | §30.1-§30.2 | P17 | TS, Rust keyd, Swift, Kotlin, webapp |
+| `boot-unlock-v3` | §30.3-§30.7 | P18 | TS, Go, Rust boot, Swift, Kotlin, webapp |
+| `account-backup-v3` | §31.1-§31.2 | P23 | TS, recovery surface, Rust keyd, Swift, Kotlin |
+| `server-backup-v3` | §31.3-§31.4 | P24 | TS, Swift, Kotlin, webapp |
+| `recovery-record-v4` | §32 | P12/P25 | TS, recovery surface, Swift, Kotlin |
+| `umk-migration` | §33.3 | P27 | TS, Swift, Kotlin |
+| `qr-pipe-v3` | §34.1-§34.3 | P06 | TS, webapp, Swift, Kotlin, Studio (Swift, C#, Python) |
+| `enrolment-v3` | §34.4 | P06 | TS, webapp, Swift, Kotlin |
+| `sub-roots` | §26.3 | P15 | TS, webapp, Swift, Kotlin |
+| `share-credential` | §27, §28 (`share` kind) | P22 | TS, Swift, Kotlin, webapp |
+
+#### 26.6.1 Fixtures (deterministic; every generator uses exactly these)
+
+```
+fx(label)        = SHA-256(ASCII("flagship/q01-fixture/v1|" + label))        32 bytes
+UMK              = 0x51 repeated 32 times                                     (public dummy, as disk-deposit)
+UMK2             = 0x52 repeated 32 times                                     (after a umk-rotate)
+accountId        = fx("account")[0..16]
+credential <n>:  edSeed = fx(n + "/ed"), mldsaXi = fx(n + "/mldsa"),
+                 kemUnlockSeed = fx(n + "/kem-unlock"), kemBackupSeed = fx(n + "/kem-backup")
+                 n ∈ { "admin-phone", "admin-phone-2", "member-phone", "browser", "key-surface", "watch",
+                       "share", "stranger" }
+recovery authority: edSeed = fx("ra/ed"), mldsaXi = fx("ra/mldsa"); second one "ra2/…"
+server <s>:      stkEdSeed = fx(s + "/stk-ed"), stkMldsaXi = fx(s + "/stk-mldsa"),
+                 bootEdSeed = fx(s + "/boot-ed"), bootMldsaXi = fx(s + "/boot-mldsa"),
+                 boxKemSeed = fx(s + "/box-kem"), leaseKemSeed = fx(s + "/lease-kem"),
+                 replyKemSeed = fx(s + "/reply-kem"), kBoot = fx(s + "/k-boot") ‖ fx(s + "/k-boot-2"),
+                 P = fx(s + "/P") ‖ fx(s + "/P-2")             s ∈ { "home", "work" }
+X-Wing eseed for case c = fx(c + "/eseed") ‖ fx(c + "/eseed-2")   (64 bytes)
+nonces           = fx(c + "/nonce")[0..16];   challenges = fx(c + "/challenge")
+times            = now = 1790000000000; issuedAt = now − 60000 unless the case says otherwise
+ML-DSA signing   = deterministic (rnd = 32 zero bytes), as §5.2
+```
+
+#### 26.6.2 Required cases for the first three sets
+
+Each set holds at least these cases (more are welcome); names are free, `kind` and `expect` are as listed.
+
+| Set | kind | Cases (expect) |
+|---|---|---|
+| `credential` | `credential-id` | id and recordHash of every fixture credential (`ok`) |
+| | `record` | each kind valid (`ok`); watch without `kemBackupPub` (`ok`); phone without it (`bad-encoding`); unknown kind (`unsupported-version`); `v: 2` (`unsupported-version`); uppercase hex (`bad-encoding`); identity Ed25519 key, small-order X-Wing key (`bad-public-key`) |
+| | `signature` | valid (`ok`); `ed` missing, `mldsa` empty (`signature-missing`); unknown `cred` (`signer-unknown`); Ed half from another credential (`mixed-credential`); ML-DSA half from another credential (`mixed-credential`); both halves from another credential under this `cred` (`bad-signature`); half one byte short (`bad-signature`) |
+| | `pop` | valid PoP + KEM confirmation (`ok`); PoP over another challenge (`pop-bad-signature`); over another transcript (`pop-bad-signature`); KEM confirmation with `ssB` swapped (`kem-confirm-failed`); watch confirmation with `ssU` only (`ok`) |
+| `auth-state` | `hop` | genesis (`ok`); change adding a member phone (`ok`); change by a non-admin (`auth-state-signers`); genesis without the recovery authority (`auth-state-signers`); hop by an admin the previous state revoked (`signer-unknown`); version skip (`auth-state-chain`); wrong `prevHash` (`auth-state-chain`); `issuedAt` not increasing (`auth-state-chain`); change touching `umkProofKey` (`auth-state-scope`); browser granted `admin` (`auth-state-scope`); last admin removed (`no-admin-left`); `v: 2` (`unsupported-version`); unknown transition (`unsupported-version`); record missing or hash mismatch (`bad-encoding`); `umk-rotate` valid (`ok`) and without `umk-proof-new` (`auth-state-signers`); `recovery-replace` valid (`ok`) and touching `servers` (`auth-state-scope`) |
+| | `holder` (stateful, §28.5) | rollback below floor (`auth-state-rollback`); different hash at an accepted version (`auth-state-fork`) |
+| | `freshness` (§28.7) | checkpoint 23 h old naming the head (`ok`); 25 h old (`auth-state-stale`); naming a newer version (`needs-fetch`); signed by a browser credential (`permission-denied`); admin-signed command as its own checkpoint (`ok`); `issuedAt` 10 min ahead (`not-yet-valid`) |
+| | `recovery` (§32.3) | pending then effective after the delay (`ok`); tick before the delay (state stays pending: `ok` with output `pending`); cancel (`ok`, output `cancelled`); competing proposal (`recovery-pending`); cancel with nothing pending (`recovery-not-pending`); admin change voids it (`ok`, output `void`); restart mid-delay keeps `effectAt` (`ok`) |
+| `command-v1` | `canonical` | canonical bytes and payloadHash for one op of each target (`ok`) |
+| | `verify` | valid (`ok`); unknown op (`unsupported-version`); extra payload field (`bad-encoding`); `sig.cred ≠ signer` (`bad-encoding`); missing half (`signature-missing`); mixed halves (`mixed-credential`); revoked signer (`signer-unknown`); member phone sending `server.update` (`permission-denied`); `members.rank` by an `order:members` holder (`permission-denied`); wrong server (`wrong-server`); `authVersion` below head (`signer-stale-state`); same version, other hash (`auth-state-fork`); sensitive op with stale checkpoint (`auth-state-stale`); expired (`expired`); window too long (`bad-window`); future `issuedAt` (`not-yet-valid`) |
+| | `replay` (stateful, §29.4) | second identical submission after done (`already-done`); same nonce, other bytes (`replayed`); concurrent identical (`in-progress`); crash between burn and execute (`outcome-unknown`); new nonce, same `opId` after done (`already-done`) |
+
+#### 26.6.3 Module boundaries (so P01, P02 and P03 can be built in parallel)
+
+| Module (TS, `packages/protocol/src`) | Exports | Depends on |
+|---|---|---|
+| `credential.ts` (P01) | `credentialId(edPub, mldsaPub)`, `recordHash(record)`, `parseCredentialRecord(json)`, `verifyCredentialSignature(keys: {edPub, mldsaPub}, purpose, payload, sig) → "ok" \| code`, `signCredential(…)`, `popStatement(…)`, `kemConfirm(…)`, `CUSTODY_ORDER` | `pqHybrid.ts` (§4-§5), `webEnvelope.ts` `canonicalJson` |
+| `authState.ts` (P02) | `stateHash(body)`, `parseHop(json)`, `verifyHop(prev \| null, hop, records, now) → { ok, state } \| { code }`, `freshness(head, checkpoints, now, command?)`, `recoveryStep(record, head, event, now)`, `PERMISSIONS`, `isSensitive(op \| permission)` | `credential.ts` (only `credentialId`, `recordHash`, `verifyCredentialSignature`) |
+| `command.ts` (P03) | `commandCanonical(cmd)`, `payloadHash(payload)`, `OPS` (the §29.5 table as data), `verifyCommand(cmd, ctx: { head, records, serverId, now, freshness }) → "ok" \| code` | `credential.ts`, `authState.ts` (`isSensitive`, `freshness`) |
+
+If P02 or P03 starts before P01 lands, it implements against these signatures with a local stand-in of the three
+`credential.ts` functions written from §26.2 and §27.2, and deletes the stand-in when P01 lands; the vectors decide
+any disagreement.
+
+## 27. Credentials
+
+### 27.1 The credential record
+
+```
+record = {
+  "v": 1,
+  "kind": "phone" | "watch" | "browser" | "key-surface" | "share",
+  "edPub":        hex 32 B,
+  "mldsaPub":     hex 1952 B,
+  "kemUnlockPub": hex 1216 B,
+  "kemBackupPub": hex 1216 B            (optional: absent for "watch"; required for every other kind),
+  "custody":      "hardware" | "hardware-wrapped" | "software",
+  "createdAt":    ms
+}
+credId     = §26.2 over (edPub, mldsaPub)
+recordHash = SHA-256(lp8("flagship/credential-record/v1") ‖ canonicalJson(record))
+```
+
+- `edPub` is a fresh random Ed25519 key generated on the device; it is never derived from the UMK or any account
+  secret. `mldsaPub` is a fresh ML-DSA-65 key (§27.3 for where it lives). The two KEM keys are fresh X-Wing keys.
+  All four are independent.
+- Validation (`bad-public-key`): §5.3 step 1 for the signing pair, §4.2 for each X-Wing key.
+- The record is immutable. A device that rotates any key makes a new credential (new `credId`) and is enrolled
+  again; the old one is revoked in the same state change.
+- `studio` is not a kind: Studio holds no account authority (plan P10) and pairs over §34 without a credential.
+
+### 27.2 Signing and verification
+
+A credential signs with suite `flagship/hybrid-sig/ed25519-mldsa65/v1` (§5) with `pk = edPub ‖ mldsaPub`, the
+statement's own tag as `purpose`, and the statement bytes as `payload`. Each half may be produced by a separate
+platform handle (Secure Enclave ML-DSA, Keystore, software) as long as both sign the same `M'` (§5.2).
+
+Wire (inside every signed object):
+
+```
+"sig": { "cred": credId hex, "ed": hex 64 B, "mldsa": hex 3309 B }
+```
+
+For a signer that is not a credential (the UMK proof key, the recovery authority, an STK), `"cred"` is replaced by
+`"role"` (§28.2) and the keys come from the state.
+
+Verification, in order:
+
+1. `sig` absent, or `ed` or `mldsa` absent or empty: `signature-missing`.
+2. `cred` not a credential of the state used for the check (§28, §29): `signer-unknown`.
+3. Wrong hex length of either half: `bad-signature`.
+4. Build `M'` from that credential's `edPub ‖ mldsaPub`; verify the Ed25519 half (strict profile, §5.3) and the
+   ML-DSA-65 half (context string as §5.2).
+5. Both verify: accept. Exactly one verifies: `mixed-credential`. Neither: `bad-signature`.
+
+Because `M'` binds both public keys of one credential, a half produced by another credential never verifies here:
+a signature pair from two devices is refused by construction, and step 5 names it.
+
+### 27.3 Custody labels and the runtime probe
+
+The label is set by a **runtime probe on the device at generation time**, never from the OS version, and is
+carried in the record (and copied into the state's credential entry).
+
+| Probe result | Label |
+|---|---|
+| iOS: `SecureEnclave.MLDSA65` key creation succeeds (the private key never leaves the SE) | `hardware` |
+| iOS without it: ML-DSA seed wrapped by an SE key; Android: seed wrapped by a hardware-backed Keystore key (`KeyInfo.securityLevel` TEE or StrongBox) | `hardware-wrapped` |
+| Android whose Keystore reports software security level; every browser credential (with or without a passkey PRF wrap); the key-surface credential | `software` |
+| watchOS: as iOS; Wear OS: as Android | per its probe |
+
+The Ed25519 half follows the same probe where the platform has hardware Ed25519; otherwise it is wrapped like the
+ML-DSA seed. The label describes the **weaker** of the two halves.
+
+The state may carry `policy.minCustody: { "<permission>": "<label>" }` (§28.1); order `software < hardware-wrapped <
+hardware`. An enrolment that grants a permission to a credential below its minimum is refused
+(`custody-below-policy`). The default state sets no minimum.
+
+### 27.4 Proof of possession and KEM confirmation
+
+At enrolment (§34.4, and the recovery surface's §32.5) the approver checks that the new device holds every private
+key in the record.
+
+1. The approver sends a fresh 32-byte `challenge` and, for each KEM key in the record, an X-Wing encapsulation:
+   `(ssU, ctU) = X-Wing.Encapsulate(kemUnlockPub)` and, when present, `(ssB, ctB) = X-Wing.Encapsulate(kemBackupPub)`.
+2. The new device returns:
+   - `pop`: a credential signature (§27.2) with purpose `flagship/enrol-pop/v1` over
+     `flagship/enrol-pop/v1|<accountId>|<credId>|<recordHash>|<challenge hex>|<transcript hex | "none">`,
+     where `transcript` is the QR pipe transcript hash `T` (§34.3) or `none` on the recovery surface's postMessage
+     path;
+   - `kemConfirm` = `HMAC-SHA256(confKey, ASCII("flagship/enrol-kem-confirm/v1|") ‖ recordHash(32 raw))`, with
+     `confKey = HKDF-SHA256(IKM = ssU ‖ ssB (ssB omitted when absent), salt = ASCII("flagship/enrol-kem-confirm/v1"),
+     info = accountId(16) ‖ credId(16) ‖ challenge(32), 32)`.
+3. The approver refuses `pop-bad-signature` (a signature over another challenge, transcript or record lands here)
+   or `kem-confirm-failed` (constant-time compare).
+
+## 28. Authorization state (`flagship/auth-state/v1`)
+
+### 28.1 Body
+
+```
+body = {
+  "v": 1,
+  "accountId":  hex 16 B,
+  "version":    integer ≥ 1,
+  "prevHash":   hex 32 B   (genesis: 64 zeros),
+  "transition": "genesis" | "change" | "recovery-replace" | "umk-rotate",
+  "issuedAt":   ms,
+  "umkEpoch":   integer ≥ 1 (genesis: 1),
+  "umkProofKey":            { "id": signerKeyId, "edPub": hex 32 B, "mldsaPub": hex 1952 B },
+  "accountBackupRecipient": { "keyId": kemKeyId, "xwingPub": hex 1216 B },
+  "recoveryAuthority":      { "id": signerKeyId, "edPub": hex 32 B, "mldsaPub": hex 1952 B },
+  "recoveryDelaySec":       259200,
+  "servers": [ {                                   sorted by serverId
+      "serverId":    hex 32 B,
+      "domain":      "<server>.<user>.flagship.services" (lowercase DNS name),
+      "stkEd":       hex 32 B, "stkMldsa": hex 1952 B,
+      "bootKeyId":   keyId(0x0002, boot Ed ‖ boot ML-DSA) hex 32 B,
+      "boxKemId":    kemKeyId of the box receive key (§23),
+      "custody":     "tpm" | "software",
+      "unlockMode":  "approve" | "lease"
+  } ],
+  "credentials": [ {                               sorted by id
+      "id":          credId,
+      "kind":        as §27.1,
+      "recordHash":  hex 32 B,
+      "custody":     as §27.1 (must equal the record's),
+      "permissions": [ "<permission>", … ]          sorted, unique, non-empty
+      "label":       hex (optional): AES-256-GCM sealed device name, §28.1.1,
+      "expiresAt":   ms (optional)
+  } ],
+  "policy": { "minCustody": { "<permission>": "<label>" } }     (optional; absent = no minimum)
+}
+```
+
+- The UMK proof key: Ed25519 seed `umkDerive("flagship/umk-proof/ed25519/v1", 32)`, ML-DSA-65 ξ
+  `umkDerive("flagship/umk-proof/mldsa65/v1", 32)`. It signs only `recovery-replace` and `umk-rotate` hops
+  (§28.3) and nothing else; every verifier refuses it in any other role (`auth-state-signers`).
+- The recovery authority: an Ed25519 seed and an ML-DSA-65 ξ from the OS RNG, made at each cloud-recovery setup;
+  the seeds exist only inside the escrow (§32.1).
+- The account backup recipient: §31.1.
+- `recoveryDelaySec` is exactly `259200` (72 h). Only a gym build (`FLAGSHIP_GYM=1` in the verifier's build) accepts
+  another value; production verifiers refuse any other value (`bad-encoding`).
+- A credential past `expiresAt` (on the verifier's clock) is treated as absent for every check.
+
+#### 28.1.1 Labels
+
+`label = nonce(12) ‖ AES-256-GCM(key, nonce, aad = accountId(16) ‖ credId(16), utf8(name))`,
+`key = HKDF-SHA256(IKM = directory key (§26.3), salt = 32 zero bytes, info = "flagship/credential-label/v1", 32)`.
+`.com` never sees device names. A verifier never needs the label.
+
+### 28.2 Hash, signatures, wire
+
+```
+stateHash = SHA-256(lp8("flagship/auth-state/v1") ‖ canonicalJson(body))
+```
+
+Every signature on a hop is a §5 hybrid signature with purpose `flagship/auth-state/v1` and payload
+`canonicalJson(body)`. The hash covers the body only, so the same body can never become two states.
+
+```
+hop = {
+  "body":    body,
+  "sigs":    [ sigObject, … ]          sorted by (role, cred)
+  "records": [ record, … ]             every credential record whose recordHash first appears in this body,
+                                        sorted by credId; a verifier keeps a record store keyed by recordHash
+  "rp3":     "<string>"                (recovery-replace only; checked by .com alone, §32.2)
+}
+sigObject = { "role": "credential", "cred": credId, "ed": …, "mldsa": … }
+          | { "role": "recovery-authority" | "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
+```
+
+### 28.3 Transitions: who signs and what may change
+
+Common checks on every hop `S` after `S_prev` (in this order; the first failure is the code):
+
+1. `v` and `transition` known (`unsupported-version`); encoding (`bad-encoding`); every record present, its hash
+   equal to `recordHash` and its `credId` equal to `id` (`bad-encoding`); keys valid (`bad-public-key`).
+2. `accountId` equal, `version = S_prev.version + 1`, `prevHash = stateHash(S_prev)`,
+   `issuedAt > S_prev.issuedAt` (`auth-state-chain`).
+3. `issuedAt ≤ now + SKEW` (`not-yet-valid`).
+4. The signature set is exactly the transition's set below, no more, no fewer (`auth-state-signers`); each verifies
+   (§27.2 codes).
+5. Scope rules (`auth-state-scope`); at least one unexpired credential with `admin` (`no-admin-left`);
+   `policy.minCustody` respected (`custody-below-policy`).
+
+| Transition | Signatures (keys taken from) | May change | Must not change |
+|---|---|---|---|
+| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + `recovery-authority` (this body) | — | — |
+| `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `recoveryAuthority` | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec` |
+| `recovery-replace` | `recovery-authority` (from `S_prev`) + `umk-proof` (from `S_prev`) | `credentials` (the whole set), `recoveryAuthority` (must differ: a new `id`) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` |
+| `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient`, `recoveryAuthority` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec` |
+
+A **stateless chain verifier** (clients, the recovery surface, `.com` intake) accepts a `recovery-replace` hop that
+passes these checks. The 72 h delay is enforced by the **stateful** holders (each box and `.com`, §32.3), which
+accept such a hop as their new head only when it takes effect for them.
+
+### 28.4 Permissions
+
+| Permission | Grants | Sensitive |
+|---|---|---|
+| `admin` | sign `change` and `umk-rotate` hops; every command marked "admin" in §29.5 | yes |
+| `order:lifecycle` | update, decommission, migrate, self-delete, server order, power, backup policy, rescue | yes |
+| `order:apps` | install, uninstall, env, copy, egress and access lists, API keys, database writes, chat and GPU approvals | no |
+| `order:members` | create and withdraw invites at Member | no |
+| `order:debug` | debug-access grants and revocations | yes |
+| `unlock:<serverId>` / `unlock:*` | answer boot unlock requests (§30) for that server / every server in the state | no |
+| `lease:<serverId>` | deposit unattended-unlock leases (§30.7) | no |
+| `backup-open:<serverId>` / `backup-open:*` | receive server-backup content-key wraps (§31.3) | no |
+| `restore-to:<serverId>` / `restore-to:*` | order a restore onto that server (§31.4) | yes |
+| `restore-unlock` | sign `restore` boot replies (§30.5) | no (it needs the UMK anyway) |
+| `checkpoint` | sign checkpoints (§28.7) | no |
+
+- Grammar: `^(admin|order:(lifecycle|apps|members|debug)|restore-unlock|checkpoint)$` or
+  `^(unlock|backup-open|restore-to):([0-9a-f]{64}|\*)$` or `^lease:[0-9a-f]{64}$`. Anything else: `bad-encoding`.
+- A `<serverId>` in a permission must be in `servers` of the same body (`auth-state-scope`).
+- **Standing owner rule (AGENTS.md "Three ranks, and only admins change them"):** changing an app rank (demotion
+  and refusal included), an app's access mode, or removing a member needs `admin`, not `order:members`. Invites
+  above Member also need `admin`.
+- **Kind limits** (`auth-state-scope`): `browser` never holds `admin`, `restore-unlock` or `checkpoint`; `watch`
+  holds only `unlock:*`/`unlock:<id>`; `share` holds only permissions naming servers the share covers (its
+  `unlock:<id>`, and the co-manage classes `order:apps`, `order:members`, `order:lifecycle` for an "Can manage"
+  share, which commands then apply only to those servers, §29.3 step 6).
+- **Sensitive operation** = a command whose op needs a sensitive permission (§29.5), or any rank change.
+
+### 28.5 Persistence on the box and rollback
+
+- The box verifies every hop from the genesis hash its recipe pinned (recipe fields `accountId`, `genesisHash`,
+  `headVersion`, `headHash`; the recipe's head must be reached by the chain, else the box refuses to register).
+- It persists the newest accepted `(version, stateHash, acceptedAt)` in `<dataDir>/auth-state.json` and the same
+  in `<dataDir>/auth-state.floor`, both through `durableFile` inside the encrypted root, plus the head body, its
+  hop and the record store.
+- Load: the higher of the two files wins; both unreadable or disagreeing at the same version: fail closed
+  (no command executes, `auth-state-unknown`, Activity `server.state.corrupt`) until a chain from genesis is
+  fetched and replayed to at least the floor.
+- A hop with a version ≤ the floor and a different hash: `auth-state-fork` (refused, Activity alert, push to every
+  admin). A version below the floor offered as a head: `auth-state-rollback`.
+
+### 28.6 `/boot` projection
+
+See §30.3; keyd writes it from the accepted head.
+
+### 28.7 Checkpoints and the 24-hour rule
+
+```
+flagship/auth-checkpoint/v1|<accountId>|<version>|<stateHash>|<issuedAt>
+wire: { "v": 1, "accountId", "version", "stateHash", "issuedAt", "sig": sigObject(credential) }
+```
+
+Signed (hybrid, purpose `flagship/auth-checkpoint/v1`) by a credential holding `admin` or `checkpoint` in the state
+it names. Phones sign one silently during an unlocked session at most hourly, and with every admin hop. `.com`
+stores and relays checkpoints; it holds no key that can sign one.
+
+**Pure rule** `freshness(head, checkpoints, now, command?)` → `fresh | needs-fetch | auth-state-stale`:
+
+1. A checkpoint is **valid** when it verifies under the state it names, names `version ≥ head.version`, its
+   `stateHash` equals the accepted hash at that version when that version is accepted, `issuedAt ≤ now + SKEW`,
+   and `now − issuedAt ≤ 86400000`.
+2. If a valid-looking checkpoint names a version above `head.version`, the result is `needs-fetch` (the holder
+   fetches and accepts the newer states, then re-evaluates).
+3. `fresh` if any valid checkpoint names the head, or if `command` is signed by a credential holding `admin` in
+   the head with `issuedAt` within the last 24 h (an admin-signed command is its own checkpoint).
+4. Otherwise `auth-state-stale`.
+
+Routine operations never call it. Sensitive operations (§28.4) require `fresh`. An offline box keeps serving,
+unlocking and running routine orders on its last state.
+
+### 28.8 What the state cannot do (documented limits)
+
+- `.com` can withhold a newer state. For sensitive operations the box learns of it within 24 h (no fresh checkpoint
+  without it); for routine operations it stays invisible until the box sees a newer state or a checkpoint naming
+  one. A version counter cannot reveal a withheld revocation (review §5).
+- Without measured boot, whoever can write the disk can replace the premount; `/boot` integrity protects only
+  against parties who cannot (§30.3).
+
+### 28.9 Re-genesis claim for 0.4 accounts (owner decision O-2)
+
+For an account that existed before 0.5 and has an admin root pinned on `.com`:
+
+```
+flagship/regenesis-claim/v1|<username>|<accountId>|<genesisStateHash>|<issuedAt>
+```
+
+signed by the account's **old admin root** (Ed25519, and its ML-DSA companion when one is bound under
+`pq-key-binding` role `admin-root`), sent with the new genesis hop to `POST /api/accounts/claim-genesis`.
+`.com` accepts it once per account (`regenesis-done`), only within `issuedAt ± SKEW`, verifies the genesis hop by
+§28.3, assigns the new `accountId` to the existing account row (name, rights, voucher wallet and paid-through dates
+kept), and from then on refuses every pre-0.5 authority for that account. Old servers, enrolments, disk copies,
+recovery records and backups are not carried: the apps say before the claim that old backups will not open after
+it (no legacy reader). Demo accounts and `playstore-test-0725` are recreated, not claimed (P42). An account whose
+old admin root is lost has no claim; the owner makes a new account.
+
+## 29. Commands (`flagship/command/v1`)
+
+### 29.1 Canonical bytes
+
+```
+flagship/command/v1|<op>|<accountId>|<serverId or *>|<signer credId>|<authVersion>|<stateHash>|<payloadHash>|<nonce>|<issuedAt>|<expiresAt>
+```
+
+- `op`: `^[a-z][a-z0-9-]{0,31}\.[a-z][a-z0-9.-]{0,47}$`; the part before the first `.` is the **family**.
+- `payloadHash = SHA-256(canonicalJson(payload))` lowercase hex; `payload` is a JSON object (possibly `{}`) whose
+  fields are exactly those of the op's row in §29.5 (`bad-encoding` for missing or extra fields).
+- Signed with §27.2: purpose `flagship/command/v1`, payload = the UTF-8 bytes above.
+
+Wire:
+
+```
+{ "v": 1, "op", "accountId", "serverId", "signer", "authVersion", "stateHash", "payload": { … },
+  "nonce", "issuedAt", "expiresAt", "sig": { "cred": <must equal signer>, "ed", "mldsa" } }
+```
+
+### 29.2 Who verifies
+
+The box (`packages/server-daemon/src/commandGate.ts`) for ops with target `server` or `account`, and `.com`
+(`packages/control-plane/src/commandGate.ts`) for ops with target `com`. Both use the same refusal order.
+
+### 29.3 Refusal order
+
+1. `v` ≠ 1, or `op` not in §29.5: `unsupported-version`.
+2. Encoding, payload fields, `sig.cred ≠ signer`: `bad-encoding`.
+3. `accountId` not this account: `wrong-server` (box) / `bad-encoding` (`.com`).
+4. `authVersion` vs the verifier's head: below it: `signer-stale-state`; above it: fetch and accept the newer state,
+   else `auth-state-unknown`; equal with another `stateHash`: `auth-state-fork`.
+5. Signature: §27.2 (`signature-missing`, `signer-unknown`, `bad-signature`, `mixed-credential`).
+6. Permission per §29.5, matched against the signer's entry; a `<serverId>` permission matches the exact id or `*`;
+   a `share` credential's permissions apply only to the servers its share covers: `permission-denied`.
+7. Target: an op with target `server` needs `serverId` equal to this box's (`wrong-server`); target `account` needs
+   `*` (`bad-encoding` otherwise); target `com` needs `*`.
+8. Sensitive ops: `freshness(...)` (§28.7) must be `fresh`: `auth-state-stale`.
+9. Time: `issuedAt > now + SKEW`: `not-yet-valid`; `expiresAt ≤ issuedAt` or `expiresAt − issuedAt` above the op's
+   window: `bad-window`; `now > expiresAt`: `expired`.
+10. Replay (§29.4): `replayed`, `in-progress`, `outcome-unknown`.
+
+### 29.4 Replay and execute-once
+
+- One persisted nonce store per family (`<dataDir>/command-nonces/<family>.json` through `durableFile` and
+  `withFileLock`; `.com`: a D1 table keyed `(accountId, family, nonce)`).
+- Entry: `{ nonce, commandHash = SHA-256(canonical bytes ‖ sig.ed ‖ sig.mldsa), state: "running" | "done" |
+  "failed", outcome?, expiresAt }`.
+- Under the lock: unknown nonce → write `running` **before** executing; if the write fails, refuse (fail closed,
+  no execution). Known nonce with another `commandHash`: `replayed`. Same `commandHash`: `running` → `in-progress`;
+  `done`/`failed` → return the recorded outcome (`already-done: true`), never execute again; a `running` entry found
+  at start-up (crash) becomes `unknown` and answers `outcome-unknown`.
+- Entries are kept until `expiresAt + SKEW`, then dropped.
+- Ops whose row has `opId` carry `opId` (16 bytes hex) in the payload; the family store also keeps
+  `opId → outcome` for the op's window, so a client that lost the answer (and must sign a new command with a new
+  nonce) does not execute the operation twice.
+
+### 29.5 Op table (normative)
+
+Windows: `R` = 600000 ms (10 min), `D` = 1209600000 ms (14 days, deposited orders delivered through `.com`).
+Types: `sid` = serverId hex, `ref` = service ref (`^[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?$`), `h32` = 64-hex
+digest, `id16` = 32-hex id, `commit` = 40-hex git commit. Every op with a side effect that is not naturally
+idempotent carries `opId: id16`.
+
+| Op | Target | Permission | Sens. | Window | Payload |
+|---|---|---|---|---|---|
+| `server.update` | server | `order:lifecycle` | yes | D | `{ release: commit, from: commit, endorsementDigest: h32 }` |
+| `server.decommission` | server | `order:lifecycle` | yes | D | `{ mode: "wipe-now" \| "after-migrate", successor?: sid }` |
+| `server.migrate` | server | `order:lifecycle` | yes | D | `{ target: sid, opId }` |
+| `server.self-delete` | account | `order:lifecycle` | yes | D | `{ reason: "account-delete" }` |
+| `server.order` | account | `order:lifecycle` | yes | D | `{ order: [sid, …] (no duplicates, order significant) }` |
+| `server.power` | server | `order:lifecycle` | yes | R | `{ action: "restart" \| "power-off" \| "shut-down" }` |
+| `server.backup-policy` | server | `order:lifecycle` | yes | R | `{ policy: "phone" \| "peer" \| "none", limitBytes: int }` |
+| `server.backup-now` | server | `order:lifecycle` | no* | R | `{ opId }` |
+| `server.restore` | server | `restore-to:<this sid>` | yes | R | `{ archiveId: id16, archiveDigest: h32, opId }` |
+| `server.rescue` | server | `order:lifecycle` | yes | R | `{ rescueKeyId: h32 }` |
+| `debug.grant` | server | `order:debug` | yes | R | `{ sshPublicKey: string ≤ 1024, endsAt: ms (≤ issuedAt + 7 d), opId }` |
+| `debug.revoke` | server | `order:debug` | yes | R | `{ grantId: id16 }` |
+| `app.install` | server | `order:apps` | no | R | `{ ref, manifestDigest: h32, opId }` |
+| `app.uninstall` | server | `order:apps` | no | R | `{ ref }` |
+| `app.env` | server | `order:apps` | no | R | `{ ref, name: ^[A-Za-z_][A-Za-z0-9_]{0,127}$, change: "set" \| "unset", valueHash?: h32 (set only) }` |
+| `app.copy` | server | `order:apps` | no | R | `{ ref, source: sid, opId }` (sent to the target) |
+| `app.egress` | server | `order:apps` | no | R | `{ ref, allow: [host], deny: [host] }` (sorted) |
+| `app.access-list` | server | `order:apps` | no | R | `{ ref, allow: [host], deny: [host] }` (sorted) |
+| `app.api-key-create` | server | `order:apps` | no | R | `{ ref, keyId: id16, scope: "read" \| "write" }` |
+| `app.api-key-revoke` | server | `order:apps` | no | R | `{ ref, keyId: id16 }` |
+| `app.db-write` | server | `order:apps` | no | R | `{ ref, statementDigest: h32, opId }` |
+| `app.chat-approval` | server | `order:apps` | no | R | `{ ref, sender: h32, decision: "allow" \| "always" \| "deny" \| "revoke" }` |
+| `app.gpu-approval` | server | `order:apps` | no | R | `{ ref, device: string ≤ 64, decision: "allow" \| "withdraw" }` |
+| `members.invite` | com | `order:members` (rank `member`) / `admin` (higher) | no / yes | R | `{ ref, server: sid, inviteId: id16, rank: "member" \| "manager" \| "master", bundleDigest: h32 }` |
+| `members.invite-withdraw` | com | `order:members` (own invites) / `admin` | no | R | `{ ref, inviteId: id16 }` |
+| `members.rank` | server | `admin` | yes | R | `{ ref, target: h32, rank: "member" \| "manager" \| "master" \| "refused" }` |
+| `members.access-mode` | server | `admin` | yes | R | `{ ref, mode: "open" \| "members" }` |
+| `members.remove` | server | `admin` | yes | R | `{ ref, target: h32 }` |
+| `keys.swk-deliver` | server | `admin` | yes | D | `{ sealedDigest: h32, epoch: int }` |
+| `keys.cgk-deliver` | account | `admin` | yes | D | `{ sealedDigest: h32, epoch: int }` |
+| `share.update` | server | `order:lifecycle` (share credential, "Can manage") | yes | R | `{ release: commit, from: commit, endorsementDigest: h32 }` |
+| `recovery.cancel` | account | `admin` | yes | D | `{ proposalHash: h32 }` |
+| `com.read-token` | com | any unexpired credential | no | R | `{ scope: "account" }` |
+| `com.server-create` | com | `admin` | yes | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
+| `com.rck-register` | com | `admin` | yes | R | `{ server: sid, rckPub: hex 32 B }` |
+| `com.lock-clear` | com | `admin` | yes | R | `{ reason: string ≤ 64 }` |
+| `com.voici-name` | com | `order:apps` | no | R | `{ name: string ≤ 63, change: "claim" \| "release", ref }` |
+| `com.recovery-totp` | com | `admin` | yes | R | `{ enabled: bool, secretDigest?: h32 (on only) }` |
+| `com.assurance-connector` | com | `admin` | yes | R | `{ scope: object (P33 fixes its schema) }` |
+| `com.lease-deposit` | com | `lease:<server>` | no | R | `{ server: sid, leaseId: id16, sealedDigest: h32, expiresAt: ms, maxUses: int }` |
+| `com.unlock-wraps-read` | com | `unlock:<server>` | no | R | `{ server: sid }` |
+
+\* `server.backup-now` is listed under `order:lifecycle` but is not sensitive (it changes nothing the owner cannot
+undo).
+
+Org seat operations that today accept the IRK (`orgAuthority.ts`) are **not** in this table; their move to commands
+waits for owner question O-10 (0.5-RESUME §10). P29-P33 add ops only by amending this table.
+
+## 30. Unlock v3
+
+### 30.1 The disk passphrase and the boot share
+
+- `P`: the 64-byte LUKS passphrase made at install (as built). keyd holds `P` in its state on the encrypted root
+  from first boot on; it is never written to `/boot`.
+- `K_boot`: 64 random bytes, generation counter `shareGen` (u64, starts at 1). Stored in `/boot` through the custody
+  backend (§35): TPM-sealed under PolicyPCR where a TPM is present, else `/boot/flagship-boot-share.key` (0600).
+- `S = P XOR K_boot` (bytewise, 64 bytes). A wrap or reply carries `S`, never `P` (except a `restore` reply, §30.5).
+- `shareId = SHA-256(ASCII("flagship/boot-share-id/v1") ‖ u64be(shareGen) ‖ K_boot)[0..16]` (lets the premount
+  detect a wrap for another generation without trying it).
+- keyd rotates `K_boot` (new random value, `shareGen + 1`), re-deposits every wrap, and only then deletes the old
+  `K_boot`, at every accepted state that removes or narrows an unlock-capable credential. No LUKS operation is
+  needed.
+
+### 30.2 `flagship/disk-unlock-wrap/v1`
+
+```
+sealed  = hybridSeal(credential.kemUnlockPub, purpose "flagship/disk-unlock-wrap/v1",
+                     sender key id = serverId (32),
+                     context [accountId(16), serverId(32), u64be(shareGen), credId(16), u64be(authVersion)],
+                     header issuedAt = now, plaintext = S (64))
+wire    = { "v": 1, "accountId", "serverId", "credId", "shareGen", "shareId", "authVersion", "sealed": hex }
+```
+
+keyd makes one for each credential holding `unlock:<serverId>` or `unlock:*` in its accepted head and deposits them
+(`POST /api/server/:serverId/unlock-wraps`, STK-authenticated); `.com` serves a credential its own wrap only for
+`com.unlock-wraps-read` (§29.5). A wrap whose `authVersion` is below the box's head is stale; keyd replaces them all
+at each new head. A substituted wrap can only make the unlock fail (the reply is sealed to a box-authenticated key,
+§30.4).
+
+### 30.3 The `/boot` projection
+
+```
+body = { "v": 1, "accountId", "serverId", "version", "stateHash", "shareGen", "shareId", "issuedAt",
+         "unlockers": [ { "id": credId, "edPub", "mldsaPub", "perm": "unlock" | "restore-unlock" | "lease" } ],  sorted by (id, perm)
+         "recoveryAuthority": { "id", "edPub", "mldsaPub" } }
+file /boot/flagship-unlock-authority = { "body": body, "sig": STK hybrid signature, purpose
+                                         "flagship/unlock-authority/v1", payload canonicalJson(body) }
+file /boot/flagship-unlock-authority.floor = decimal version
+```
+
+- `unlockers` lists every credential of the head with `unlock:<this>`/`unlock:*` (perm `unlock`),
+  `restore-unlock`, or `lease:<this>` (perm `lease`); a credential with several gets several rows.
+- The premount verifies the projection under the STK hybrid key it reads from `/boot/flagship-stk-hybrid.pub`
+  (written at install, never changed), refuses `version` below the floor file, and on a TPM box below the NV
+  counter (§35.2): `unlock-below-floor`. keyd raises the floor and the counter after writing a newer projection.
+
+### 30.4 The request
+
+Unchanged from §19.2 (`flagship/secret-request/v2`, boot hybrid key, fresh 32-byte nonce, fresh X-Wing reply key)
+minus the v1 signature and the `Flagship-Boot-v1` header. `.com` verifies the hybrid signature under the stored v3
+boot-key binding before storing. The client authenticates the box under the `stkEd`/`stkMldsa` of the state's
+server entry for the request's domain: the `box-stk` binding, the v3 boot-key binding (its `bootKeyId` must equal
+the state's), then the request. It shows the verified server name before answering.
+
+### 30.5 `flagship/boot-reply/v3`
+
+```
+kind     = "unlock" (secret = S) | "restore" (secret = P)
+sealed   = hybridSeal(replyKemPub, purpose "flagship/boot-reply/v3", sender key id = 32 zero bytes,
+                      context [accountId(16), serverId(32), utf8(kind), nonce(32), u64be(shareGen)],
+                      header session nonce = nonce, issuedAt, plaintext = secret (64))
+statement = flagship/boot-reply/v3|<kind>|<accountId>|<serverId>|<bootKeyId>|<nonce hex>|<replyKemKeyId>|<signer>|<authVersion>|<shareGen>|<sha256(sealed) hex>|<issuedAt>
+signer   = credId hex, or the literal "recovery-authority" (restore only)
+wire     = { "v": 3, "kind", "accountId", "serverId", "signer", "authVersion", "shareGen", "issuedAt",
+             "sealed": hex, "sig": sigObject }      purpose "flagship/boot-reply/v3", payload = statement bytes
+```
+
+The signature covers the whole sealed blob (encrypt-then-sign), binding the approval to the exact ciphertext.
+
+Premount and helpers (Go `OpenBootReplyV3`, Rust `flagship-boot`), in order:
+
+1. `v` ≠ 3 or unknown `kind`: `unsupported-version`; encoding: `bad-encoding`.
+2. `accountId`/`serverId` not this box's: `wrong-server`.
+3. Projection valid and not below floor (§30.3).
+4. `signer` in `unlockers` with perm `unlock` (kind `unlock`) or `restore-unlock` (kind `restore`), or the
+   projection's recovery authority (kind `restore` only); else `signer-unknown` / `permission-denied`.
+5. `authVersion` below the projection's `version`: `unlock-below-floor`.
+6. Signature (§27.2 codes).
+7. Kind `unlock`: `shareGen` ≠ the projection's: `share-gen-mismatch`.
+8. Header session nonce ≠ the request nonce: `nonce-mismatch`; recipient key id ≠ this request's reply key:
+   `reply-key-mismatch`.
+9. Open: `decrypt-failed`. `unlock`: `P = S XOR K_boot`. `restore`: `P = secret`.
+10. Erase and unlink the reply key **before** `luksOpen`; a second reply to the same nonce finds no key
+    (`replayed`). `.com`'s `consumeResponse` stays single-use.
+
+### 30.6 Restore unlock
+
+Run by the recovery surface (§32.5) or an admin phone. It verifies the chain to the head (§28.3), the server in the
+state, the request (§30.4), shows the verified server and asks for confirmation, opens the disk-key backup (§31.2)
+with the UMK, and sends a `restore` reply signed by the key-surface admin credential (or a phone credential holding
+`restore-unlock`), or by the recovery authority after total loss. It needs no 72 h wait (the wait guards authority,
+§32.3; whoever holds the UMK can already read `P`).
+
+### 30.7 Lease v4 (unattended mode, labelled)
+
+```
+sealed    = hybridSeal(leaseKemPub, purpose "flagship/auto-unlock-lease/v4", sender key id = 32 zero bytes,
+                       context [accountId(16), serverId(32), leaseId(16), u64be(shareGen)],
+                       header issuedAt, expiresAt, plaintext = S (64))
+statement = flagship/auto-unlock-lease/v4|<accountId>|<serverId>|<leaseKemKeyId>|<leaseId>|<shareGen>|<credId>|<authVersion>|<sha256(sealed) hex>|<issuedAt>|<expiresAt>|<maxUses>
+```
+
+Signed by a credential with `lease:<serverId>` (perm `lease` in the projection), deposited with `com.lease-deposit`.
+The premount applies §30.5 steps 1-7 and 9 (no nonce; expiry on the clock raised to the time floor: `expired`).
+A `K_boot` rotation (§30.1) invalidates every lease (`share-gen-mismatch`); see owner question O-11 (0.5-RESUME §10). With
+software custody, a copy of `/boot` plus a captured lease opens the disk; the apps label the mode so.
+
+## 31. Backups
+
+### 31.1 Account backup recipient (review §2, exact)
+
+```
+PRK  = HKDF-Extract-SHA256(salt = 32 zero bytes, IKM = UMK)
+seed = HKDF-Expand-SHA256(PRK, ASCII("flagship/disk-backup/x-wing/v1"), 32)
+(sk, pk) = X-Wing.KeyGen(seed)                        draft-connolly-cfrg-xwing-kem-11, §4.1 implementations
+keyId    = keyId(0x0001, pk)
+```
+
+`pk` and `keyId` sit in the state's `accountBackupRecipient`; every party that seals to it (the installer, keyd,
+the box's archive code) takes it from a verified state, never from a relay response.
+
+### 31.2 Disk-key backup (`flagship/disk-backup/v3`)
+
+```
+sealed = hybridSeal(accountBackupRecipient.pk, purpose "flagship/disk-backup/v3", sender key id = serverId,
+                    context [accountId(16), serverId(32), u16be(3), recipientKeyId(32)],
+                    header issuedAt, plaintext = P (64))
+wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issuedAt", "sealed": hex }
+```
+
+- What is authenticated where: the format version (purpose) and the recipient key id are in the envelope header,
+  so they are in both the KDF info and the AEAD's AAD (§4.3); the account id and the server id are context fields,
+  so they are in the KDF info (and therefore every AEAD key) but **not** in the AAD. See question R-1 in the packet:
+  putting them in the AAD too needs a v3 envelope header with two new TLVs.
+- Made by `install-helper` at install and by keyd at every keyslot change and every `umk-rotate` (§33.2). `.com`
+  keeps one per server (newest `umkEpoch`). Routine unlocks never use it.
+
+### 31.3 Server backups v3
+
+- Each backup has a random 32-byte content key `CK` and a 16-byte `archiveId`. The data frames are keyed
+  `dataKey = HKDF-SHA256(IKM = CK, salt = "flagship/server-backup-data/v3", info = archiveId, 32)`; the frame
+  layout is the v2 one (P24 restates it).
+- Wraps: `hybridSeal(recipientPub, purpose "flagship/server-backup-wrap/v3", sender key id = serverId,
+  context [accountId(16), serverId(32), archiveId(16), utf8(role), recipientId], plaintext = CK)`, with
+  `role = "account"` (recipient = `accountBackupRecipient`, `recipientId` = its `keyId`) or `"credential"`
+  (recipient = `kemBackupPub` of each credential holding `backup-open:<serverId>`/`backup-open:*` in the box's
+  head, `recipientId` = credId).
+- The passcode slot (Argon2id, as built) wraps `CK`.
+- The `.flagship` file's format byte is `3`; every other value: `unsupported-version`.
+
+### 31.4 Restore permission
+
+A restore is the `server.restore` command (§29.5) checked on the **destination**. A member device opens the content
+key with its own `kemBackup` and hands it to the destination box sealed to the box receive key (§23,
+purpose `flagship/server-backup-wrap/v3`, role `"restore"`, `recipientId` = destination `boxKemId`); the box opens
+it only together with a valid `server.restore` command for the same `archiveId`. Peer backups keep PBK; restoring
+from peers needs the UMK (admin phone or recovery surface).
+
+## 32. Recovery authority (D4)
+
+### 32.1 Recovery record v4 (the escrow)
+
+```
+master    = Argon2id(passphrase, salt = ASCII("flagship/recovery-argon2/v4|" + accountId hex), params as built:
+            m = 46 MiB, t = 3, p = 1, 32-byte output)
+prfSalt   = HKDF-SHA256(IKM = master, salt = 32 zero bytes, info = "flagship/recovery-salt/v4", 32)
+prfOut    = WebAuthn PRF(eval.first = prfSalt) of the recovery passkey (RP ID recovery.<apex>)
+recipientKeyId = SHA-256(passkey credential id bytes)[0..16]  hex
+wrapKey   = HKDF-SHA256(IKM = prfOut, salt = ASCII("flagship/recovery-wrap/v4"), info = accountId(16) ‖ recipientKeyId(16), 32)
+plaintext = canonicalJson({ "v": 4, "accountId", "umk": hex 32 B, "umkEpoch", "raEdSeed": hex 32 B,
+                            "raMldsaXi": hex 32 B, "genesisHash": hex 32 B,
+                            "head": { "version", "stateHash" } })
+blob      = nonce(12, random) ‖ AES-256-GCM(wrapKey, nonce, aad = ASCII("flagship/recovery-record/v4|" + accountId hex + "|" + recipientKeyId), plaintext)
+```
+
+- The salt uses `accountId`, not the username, so a rename keeps recovery working (the user still types the
+  username; the recovery surface resolves it to `accountId` through `.com`'s public metadata; a wrong answer only
+  makes the unwrap fail).
+- `.com` stores `{ accountId, recipientKeyId, passkeyPublicKey, blob, totpRequired }` and releases `blob` only for a
+  passkey assertion (+ TOTP when on), as built (recovery-passkey-gate.md).
+- `head` is written at setup and refreshed whenever an admin phone or the recovery surface rewrites the record; the
+  recovery surface verifies the chain from `genesisHash` and refuses a chain whose head is below the escrow's
+  `head` (`auth-state-rollback`).
+- Changing the passphrase or the passkey makes a **new** recovery authority: a `change` hop naming it, then the new
+  record.
+
+### 32.2 `rp3`
+
+`rp3.<expiresAt>.<hex mac>`, `mac = HMAC-SHA256(.com secret, "flagship/recovery-proof/v3|<accountId>|<proposalHash>|<recipientKeyId>|<totp on|off>|<expiresAt>")`,
+minted by `.com` on a gated download for the `proposalHash` the recovery surface names, valid 1 h. Only `.com`
+checks it, as its own gate for accepting a `recovery-replace` hop. Boxes do not see it.
+
+### 32.3 Pending, delay, cancel, competition (stateful holders: each box and `.com`)
+
+Persisted record (box: `<dataDir>/recovery-pending.json` through `durableFile`; `.com`: D1 `recovery_pending`):
+`{ proposalHash, baseVersion, baseHash, hop, firstSeenAt, effectAt, state: "pending" | "cancelled" | "effective" | "void" }`.
+
+Pure transition function `recoveryStep(record | null, head, event, now)`:
+
+| Event | Condition | Result |
+|---|---|---|
+| a verified `recovery-replace` hop H on base B | no record, `B` = head | new record, `firstSeenAt = now`, `effectAt = now + recoveryDelaySec·1000` |
+| same | a pending record for a different proposal | refuse H: `recovery-pending` |
+| same | `B` ≠ head | refuse H: `auth-state-chain` |
+| `recovery.cancel` command (§29) naming `proposalHash` | record pending | `cancelled` |
+| same | no matching pending record | `recovery-not-pending` |
+| same | record `effective` | `recovery-effective` |
+| any accepted `change` / `umk-rotate` hop from the head | record pending | `void` (a surviving admin acted) |
+| tick | record pending, `now ≥ effectAt` | `effective`: accept H as the new head (§28.5) |
+
+- Each holder starts its own delay at its own first sight, so a box that was offline waits its full 72 h after it
+  first sees the proposal. Box time is `trustedNow`.
+- `.com` pushes every device of the account at start, every 24 h and at the end, and mirrors the rule for its own
+  gates.
+- Residual: a cancel that reaches a box only after `.com`'s effect but before the box's own effect is honoured by
+  the box, which then reports `auth-state-fork` against `.com`'s newer head; this needs the owner's attention and is
+  alerted (owner question O-12, 0.5-RESUME §10).
+
+### 32.4 Documented limits
+
+- A copied UMK alone replaces nothing: a `recovery-replace` also needs the recovery authority, which exists only in
+  the escrow.
+- With every device lost there is no notice channel (no email), so the delay protects nothing against someone who
+  holds the passkey, the passphrase and (when on) the TOTP secret.
+- A stolen but unrevoked admin device can cancel every recovery (owner question O-12, 0.5-RESUME §10).
+
+### 32.5 The recovery surface (owner decision O-5)
+
+- Origin `recovery.<apex>`, WebAuthn RP ID `recovery.<apex>`, served by its own static Worker `flagship-recovery`
+  **in the same Cloudflare account**, deployable only with **its own narrowly scoped API token** (Workers scripts
+  edit for that one script and its route; held by no other pipeline: not the `.com` CI, not the webapp deploy).
+- **Every release is signed with the release YubiKey** (`flagship/recovery-release/v1|<manifest sha256>|<commit>|<issuedAt>`,
+  hybrid when the PQ release key is pinned) and the deploy script verifies the signature against the pinned key
+  **before** uploading; the `.com` and webapp deploy scripts refuse to deploy it, and it refuses to run from their
+  pipelines (`scripts/deploy-recovery-static.sh`, P11).
+- Strict CSP (no inline script; `connect-src` only `.com`'s recovery and auth-state routes), no JavaScript shared
+  with the app origin, `frame-ancestors 'none'`, no third-party script.
+- postMessage to the app origin carries only: `{ type: "enrol-result", version, stateHash, credId }`,
+  `{ type: "status", op, ok, code? }`, `{ type: "sealed-reply", replyId }`. Requests from the app origin
+  (`{ type: "enrol-request", record, permissions, pop, kemConfirm }`) are shown on the recovery surface with the
+  credential fingerprint (§34.4) and permissions and confirmed there with user verification.
+
+## 33. Revocation and UMK rotation
+
+### 33.1 Revocation
+
+A `change` hop without the credential (or with narrowed permissions). Effects, in order, at each holder that accepts
+it: `.com` stops serving its wrap and refuses its commands; the box refuses its commands; keyd deletes its wrap,
+rotates `K_boot` (§30.1) and rewrites the projection; the premount refuses it from the new projection. No UMK
+rotation is needed for a credential that never held the UMK (browser, member phone, watch, share). Revoking an
+**admin phone** offers a UMK rotation with a recommendation (owner decision O-1: recommend, do not force, for
+hardware custody; force for software custody or a reported compromise).
+
+### 33.2 `umk-rotate`
+
+1. A fresh random UMK on an admin phone or the recovery surface.
+2. The `umk-rotate` hop (§28.3): new `umkEpoch`, proof key, account backup recipient and recovery authority.
+3. The recovery record is rewritten (new UMK, new authority seed).
+4. Every account-recipient copy is resealed: each server's disk-key backup (keyd seals `P`, or the new `P` after a
+   keyslot change) and each kept server backup's `account` wrap (opened with the old UMK, sealed to the new
+   recipient).
+5. Purpose sub-roots and SWK/CGK derive from the new UMK and are delivered again (`keys.swk-deliver`,
+   `keys.cgk-deliver`, §34.4 re-delivery to credentials).
+
+### 33.3 Migration record (`flagship/umk-migration/v1`)
+
+```
+{ "v": 1, "accountId", "serverId", "fromEpoch", "toEpoch",
+  "step": "pending" | "state-advanced" | "wraps-rotated" | "backup-resealed" | "keyslot-changed" | "reencrypt-running" | "done",
+  "reencrypt": "requested" | "declined" | "not-needed", "updatedAt" }
+```
+
+Kept by the box (`<dataDir>/umk-migration.json`) and mirrored on `.com`. Each step is idempotent and checks its own
+postcondition before advancing (`state-advanced`: the box's head has `umkEpoch = toEpoch`; `wraps-rotated`:
+`shareGen` advanced and wraps at the new head deposited; `backup-resealed`: `.com` holds a disk backup with
+`umkEpoch = toEpoch`; `keyslot-changed`: LUKS reports the new keyslot and the old one removed; `reencrypt-running`:
+`cryptsetup reencrypt` progress; `done`). A driver on either side resumes from the recorded step after a restart.
+`keyslot-changed` and `reencrypt-running` are skipped when the rotation is not a compromise response (§33.4).
+
+### 33.4 Disk exposure
+
+When `P` may have leaked (a UMK compromise or the owner's report), the server's status is `exposed` until the keyslot
+change **and** a full online `cryptsetup reencrypt` both finish. Re-encryption is optional (accepted default); if the
+owner declines it, the label stays with the wording of owner decision O-3: "This server's disk key was changed;
+re-encrypt to finish securing it." Rewrapping alone never clears it. After any rotation the apps state that the old
+UMK can still open account-recipient copies made before it (O-8).
+
+## 34. QR pipe v3 and enrolment v3
+
+### 34.1 Roles and the QR
+
+The **displayer** D shows the QR; the **scanner** S scans it. D makes a fresh X-Wing key pair `(ekSk, ekPub)` for
+this session only (never stored).
+
+```
+commit = SHA-256(lp8("flagship/qr-pipe/v3/commit") ‖ lp8(channel) ‖ ekPub)
+QR     = https://<control apex>/<path>#v=3&c=<channel>&s=<sid>&k=<base64url(commit)>
+channel ∈ { "enrol", "voici-sign-in", "call-handoff", "remote", "studio" }
+sid    = 16 random bytes, base64url without padding
+```
+
+The relay (`/qr-pipe/<sid>?role=browser|phone`) is unchanged and sees only public data and ciphertext.
+
+### 34.2 Key agreement
+
+1. D → S: `{ "t": "reveal", "ek": base64url(ekPub) }`. S checks `commit` (`qr-commit-mismatch`) and the key
+   (`bad-public-key`).
+2. S: `(ss, ct) = X-Wing.Encapsulate(ekPub)`. S → D: `{ "t": "encap", "ct": base64url(ct) }`.
+3. D: `ss = X-Wing.Decapsulate(ekSk, ct)` (refusal: `decrypt-failed`).
+
+### 34.3 Keys, SAS, messages
+
+```
+T    = SHA-256(lp8("flagship/qr-pipe/v3") ‖ lp8(channel) ‖ sid(16) ‖ ekPub(1216) ‖ ct(1120))
+PRK  = HKDF-Extract-SHA256(salt = ASCII("flagship/qr-pipe/v3"), IKM = ss)
+kDS  = HKDF-Expand-SHA256(PRK, ASCII("d2s") ‖ T, 32)
+kSD  = HKDF-Expand-SHA256(PRK, ASCII("s2d") ‖ T, 32)
+sas  = u32be(HKDF-Expand-SHA256(PRK, ASCII("sas") ‖ T, 4)) mod 1000000, shown as 6 digits with leading zeros
+msg  = AES-256-GCM(k, nonce = 4 zero bytes ‖ u64be(counter), aad = T, utf8(canonicalJson(object)))
+```
+
+`counter` starts at 0 per direction and increases by 1 per message; a message out of order or repeated fails
+(`decrypt-failed`). S authenticated D by the QR commitment (only D can decapsulate). D authenticates S by the SAS
+comparison: a relay that substitutes `ct` shares a key with D but cannot know S's `ss`, so it cannot steer D's code
+to S's. D sends no secret before the human confirms the SAS on D.
+
+### 34.4 Enrolment v3 (channel `enrol`; D = an admin device, S = the new device)
+
+1. S → D: `{ "t": "enrol-request", "record": §27.1, "requested": [permission], "label": string ≤ 64 }`.
+2. D → S: `{ "t": "enrol-challenge", "accountId", "challenge": hex 32 B, "ctUnlock": hex, "ctBackup"?: hex }`.
+3. S → D: `{ "t": "enrol-proof", "pop": sigObject, "kemConfirm": hex 32 B }` (§27.4, `transcript = T`).
+4. D shows: the device kind and label, the **fingerprint** (the first 8 bytes of `credId` as four groups of four
+   lowercase hex digits), the custody label, the SAS, and each permission with its plain-language line. The admin
+   may narrow the permissions. On confirm D signs a `change` hop adding the credential.
+5. D → S: `{ "t": "enrol-result", "genesisHash", "hops": [hop, …] (from genesis to the new head),
+   "checkpoint": wire, "subRoots": hex, "umk"?: hex }` where
+   - `subRoots = hybridSeal(kemBackupPub, purpose "flagship/enrol-subroots/v1", sender key id = D's credId padded
+     with 16 zero bytes, context [accountId(16), credId(16), u64be(umkEpoch)], canonicalJson({ visitorRoot,
+     directoryKey, householdKey, threadSeedRoot, vaultRoot }) )`, only the sub-roots the permissions allow
+     (P15 fixes which);
+   - `umk` (admin phones only: the new credential holds `admin` and kind `phone`) = `hybridSeal(kemBackupPub,
+     purpose "flagship/enrol-umk/v1", same sender and context, plaintext = UMK)`.
+   S verifies the chain from `genesisHash` to the head and that the head contains its credential with the
+   permissions shown.
+
+## 35. Custody interface
+
+### 35.1 keyd
+
+```
+interface CustodyBackend {
+  label(): "tpm" | "software" | "tee";
+  seal(name: string, secret: Uint8Array): Promise<void>;        // name ∈ stk, stk-mldsa, boot, boot-mldsa, box-kem, lease-kem, k-boot
+  unseal(name: string): Promise<Uint8Array>;
+  sign?(name: string, purpose: string, payload: Uint8Array): Promise<Uint8Array>;   // for backends that keep keys inside
+  attest?(): Promise<Uint8Array | null>;
+}
+```
+
+- `tpm2`: sealed data objects under PolicyPCR (§19.4's PCR set, review N10 pending); resealed after an approved
+  boot. `software`: files 0600 (on `/boot` for the boot-time seeds, on the encrypted root otherwise). `tee`: a
+  placeholder whose every method throws `custody-unavailable` until implemented (fail closed).
+- The label is carried in the `box-stk` binding and in the state's server entry (`custody`).
+
+### 35.2 The TPM counter
+
+On a TPM box keyd defines one NV index (counter type, owner-authorized, `TPMA_NV_COUNTER | TPMA_NV_AUTHREAD |
+TPMA_NV_OWNERWRITE`) and increments it to the projection's `version` after writing a newer projection (TPM counters
+only go up; keyd increments until equal). The premount reads it with tpm2-tools and refuses a projection whose
+`version` is below it (`unlock-below-floor`). The NV index number is fixed by P05 and written to
+`/boot/flagship-unlock-authority.tpm`.
+
+### 35.3 Devices
+
+§27.3. The approval screen (§34.4 step 4) shows the label; `policy.minCustody` can require a minimum per
+permission; the default requires none, so nothing changes for the owner.
