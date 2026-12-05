@@ -1766,6 +1766,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `nonce-mismatch`, `reply-key-mismatch`, `share-gen-mismatch` | reply does not answer this boot request | §30.5 |
 | `qr-commit-mismatch` | the revealed QR key does not match the QR's commitment | §34.2 |
 | `session-closed` **[R2, P06R]** | the QR session ended (an `abort` from either side, a failed frame, a second key-agreement attempt, a second channel from one key set, a counter at 2^64 − 1); continuing needs a new QR | §34.3 |
+| `recovery-mismatch` **[R2, P12R]** | a recovery record or UMK seal does not derive to what the effective head names (authority, escrow KEM key, `escrowDigest`, UMK proof key, account backup recipient), or does not anchor on the chain; nothing is reported ready | §32.1 |
 | `enrol-mismatch` | the enrolment result's head does not hold the new credential with the confirmed permissions, or carries a secret the permissions do not allow | §34.4 |
 | `decrypt-failed` | any post-decapsulation failure | everywhere |
 
@@ -3060,16 +3061,28 @@ no longer needs every admin's factors (§33.2). Opening needs P's factors (recor
   the same check at their next unlocked session ("Check my recovery").
 - **Escrow anchor.** `head` is refreshed whenever the record is rewritten; a recovering device requires the chain to
   contain exactly that `stateHash` at that version (§28.11).
-- **[P02R, open to the reviewer] The anchor and `escrowDigest` are circular as written.** The hop that sets
-  `people[P].recovery` names `escrowDigest = SHA-256(blob)`, while the blob's plaintext names `genesisHash` and `head`,
-  which for that hop (genesis at signup) would have to include the digest. Proposed fix, for P12R: the record's `head`
-  names the state the record was written **against** (the `S_prev` of the hop that sets its digest; at genesis
-  `{ version: 0, stateHash: 64 zeros }` and `genesisHash` the same zeros), and the recovering device anchors on the
-  chain itself: it requires a verified hop that sets `people[P].recovery` to a set whose `escrowDigest` is
-  `SHA-256(blob)` and whose authority is the record's (that hop carries the authority's own signature, `recovery-
-  authority` at genesis or `recovery-authority-new` in a `change`, which `.com` cannot forge without the record's
-  seeds), and that set is still P's in the effective head. Until P12R lands, the signup genesis carries 32 zero bytes
-  as `escrowDigest`.
+- **[P02R, adopted in P12R; open to the reviewer] The escrow anchor names the state the record was written against.**
+  The hop that sets `people[P].recovery` names `escrowDigest = SHA-256(blob)`, so the blob cannot name that hop's own
+  state. The record's `head` is the state it was written **against** (the `S_prev` of the hop that sets its digest; at
+  signup `{ version: 0, stateHash: 64 zeros }` with `genesisHash` the same zeros; a reader refuses zero hashes at any
+  other version and real hashes at version 0). The recovering device anchors on the chain itself (`escrowAnchor`): the
+  record's `head` is in the verified chain, a later entry introduces a set for P with the record's authority and
+  `escrowDigest = SHA-256(blob)` (that entry carries the authority's own signature: `recovery-authority` at genesis,
+  `recovery-authority-new` in a change, which `.com` cannot forge without the record's seeds), and that set is still
+  P's in the effective head (`recovery-mismatch` otherwise). Signup's genesis names the founder's real digest.
+- **[P12R] As built on `.com`.** D1 **0188** `recovery_escrow_v4` keyed `(accountId, personId, escrowDigest)`, state
+  `staged | active` (0186's per-account table is dropped). A record rides the request whose hop names its digest:
+  `POST …/auth-state { hops, recovery: [{ personId, passkeyCredentialId, passkeyAttestationObject, blob, umkSeal }] }`
+  (at most 8; the UMK seal's header must name the set's `escrowKemKeyId`, the passkey's attestation the recovery RP).
+  It is staged only after that hop verified and activated when the hop is the head; a hop naming a digest `.com` does
+  not hold is `409 recovery-record-missing`. A hop (or a cancel's retire hop) that removes a person's set or the person
+  drops all that person's rows, so a cancel deletes the initiating passkey, record and seals. A recovery proposal whose
+  delta sets new factors brings its record staged the same way; the effect activates it. A hop that sets, replaces or
+  retires any person's factors sends the content-free push to every device (event `recovery-factors-changed`). The
+  person's gated download: `POST /api/recovery/accounts/<id>/people/<pid>/challenge` then `…/fetch` with the person's
+  passkey assertion over that challenge (spent once) returns `{ blob, escrowDigest, umkSeal, umkEpoch, recipientKeyId,
+  passkeyCredentialId }`. Interim until P25: no rp3 is minted there and the TOTP check is not asked on it (TOTP is per
+  person in R2).
 
 ### 32.2 `rp3` and `proposalHash` **[R2]**
 
@@ -3284,7 +3297,8 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   equals the person's `escrowDigest`, returns a head receipt, accepts only that shape (genesis = the key-surface admin alone and no
   server; the change adds exactly one browser credential), reads the passkey key from the attestation (RP ID
   `recovery.<apex>` only), claims the name (offered within the hour), binds the accountId, stores the chain and the
-  record. A retry of the same body completes an interrupted signup. A 0.5 account has no account key: its name row
+  record (and checks that the UMK seal's header names the founder's `escrowKemKeyId`, `recovery-mismatch` otherwise; the
+  answer names the founder's `personId`). A retry of the same body completes an interrupted signup. A 0.5 account has no account key: its name row
   holds `SHA-256("flagship/no-account-key/v1|" ‖ accountId)` where the IRK was, which nobody can sign for.
 - **The key-surface credential at rest (P12).** IndexedDB on `recovery.<apex>` keeps the credential's stored form
   (seeds under a non-extractable AES-GCM key, as every browser credential) with that ciphertext wrapped once more
@@ -3295,6 +3309,22 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   profile loses it, and the owner gets admin control back only through the 72 h recovery (§30.6 "Restore UI rules"). To administer, the surface reads `.com`'s public head, signs a `com.read-token` command, reads the chain
   from genesis and refuses one that ends below its pinned head (`auth-state-rollback`) or differs at it
   (`auth-state-fork`).
+- **[P12R] "Check my recovery" and "Set my recovery" on the surface** (`#check`, `#factors`, opened by the owner, not the
+  app). Check: one assertion of the saved recovery passkey over `.com`'s challenge (PRF first = the passphrase's salt,
+  second = the key-surface wrap) opens the record and the UMK seal; the surface verifies the chain from its pin, anchors
+  the record and derives-and-compares every key with the head ("Cloud recovery is ready" only then). Set: the same
+  opening of the **current** factors gives the UMK and SRK (the key surface never keeps them at rest, so a browser-only
+  owner replaces factors with the current passphrase and passkey; one who lost the passphrase but kept the key surface
+  cannot, see the open question in RESUME §10 P12R); then a new passkey (user handle `accountId ‖ personId`) and
+  passphrase, a new record written against the current head, a new UMK seal, a `change` signed by the key-surface
+  credential and the new authority, reopened with an assertion's PRF and compared against the chain ending in that
+  change before one `POST …/auth-state { hops, recovery }`; the key-surface wrap moves to the new passkey. Immediate;
+  `.com` pushes every device.
+- **[P12R] The full exchange as built.** `ready` carries `surfaceNonce`; every app message, whatever its type, is held to
+  the ceiling (`ceilingRefusal`: any `record` must be a software browser, any `requested`/`permissions` below `admin`,
+  `restore-unlock`) before it is read; `txId` as step 3; the signup passkey `create` and the enrol `get` take
+  `SHA-256(txId ‖ canonicalJson(final permissions))` as their WebAuthn challenge; 10 minutes from `ready`
+  (`expired`). The browser receives exactly `enrolSecretsAllowed("browser", permissions)`, sub-roots from the SRK.
 - **Routes under the CSP (P12).** The surface reaches `.com` only below `/api/recovery/`: `/api/recovery/signup` and
   the aliases `/api/recovery/accounts/<id>/{auth-state, auth-state/head, head-receipt [R2], read-token}` (~~`checkpoint`~~ removed in R2; the same handlers
   as `/api/accounts/…`; `<id>` is the accountId, also for `read-token`, which takes the accountId or the current name (P14), so a rename never breaks it). The surface's CSP adds `'wasm-unsafe-eval'` for the

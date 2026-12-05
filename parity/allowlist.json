@@ -868,6 +868,16 @@
     },
     {
       "check": "signed-tags",
+      "key": "ios:flagship/recovery-confirm/v1",
+      "reason": "The recovery surface's confirmation transaction id (pq-suites.md §32.5 R2 step 3): it binds the surface's own passkey ceremony to one app-origin request (postMessage between webapp. and recovery.); phones never run that exchange."
+    },
+    {
+      "check": "signed-tags",
+      "key": "android:flagship/recovery-confirm/v1",
+      "reason": "The recovery surface's confirmation transaction id (pq-suites.md §32.5 R2 step 3): it binds the surface's own passkey ceremony to one app-origin request (postMessage between webapp. and recovery.); phones never run that exchange."
+    },
+    {
+      "check": "signed-tags",
       "key": "ios:flagship/key-surface-prf/v1",
       "reason": "The recovery surface's own at-rest wrap of its key-surface admin credential (PRF eval.second salt and AES key salt, pq-suites.md §32.5): this origin's IndexedDB only, never on the wire; phones hold no key-surface credential."
     },

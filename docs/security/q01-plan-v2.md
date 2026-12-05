@@ -877,7 +877,7 @@ rotation with per-person UMK seals.
 | P05 box holder | **P05R:** receipts and `freshness` on the effective head, receipt-only adoption, cross-check and equivocation proofs (heartbeat, gossip), the elapsed clock (TPM clock, persisted accumulator), conservative reboot rule, effect entries with the box's own wait, history file; projection with `expiresAt`, `unlockMode`, `recoveryAuthorities`, `projHash` (keyd TS + Rust) | 4 |
 | P06 QR pipe v3 + enrolment v3 | **P06R:** one `flagship/enrol-secret/v1` seal per secret per §34.5, a receipt instead of the checkpoint, 32-byte sender id, SAS session rules (one attempt, both devices, 10 min, new QR after interruption, counter overflow), the >256-hop rule; ports and vectors. **Done (2026-12-05)**, with the approver's signed delivery statement (§31.5) and the SRK; P03R follow-ups (payload servers in the head, `server.op-ack`/`com.op-ack`) in the same branch | 2.5 |
 | P11 recovery Worker | **P11R:** the per-object privilege boundary (§32.5): a per-Worker role for the recovery identity, `recovery.` as a Custom Domain of `flagship-recovery`, no route or DNS write for the `.com`/webapp identities, `scripts/recovery-boundary-check.mjs` run live and recorded | 1.5 |
-| P12 recovery surface I | **P12R:** record v4 per person (`personId` in salt, wrap info, AAD; escrow KEM seed; no UMK in the plaintext) and the UMK seal (`flagship/escrow-umk/v1`) in TS, the surface, Swift, Kotlin; signup shape (first person, `escrowDigest`, `umkSeal`, no checkpoint, receipt back); the seven-step exchange with `txId` and the ceiling on every request; device-local key-surface rules; "set my recovery" (immediate) and "Check my recovery" on the surface | 3 |
+| P12 recovery surface I | **P12R:** record v4 per person (`personId` in salt, wrap info, AAD; escrow KEM seed; no UMK in the plaintext) and the UMK seal (`flagship/escrow-umk/v1`) in TS, the surface, Swift, Kotlin; signup shape (first person, `escrowDigest`, `umkSeal`, no checkpoint, receipt back); the seven-step exchange with `txId` and the ceiling on every request; device-local key-surface rules; "set my recovery" (immediate) and "Check my recovery" on the surface. **Done (2026-12-05)**: record v4 per person + UMK seal (TS, surface, Swift, Kotlin), the §32.1 anchor fix, D1 0188 staged/active records with `.com` activation and cancel deletion, the gated per-person download, the ceiling and `txId`, check and set on the surface | 3 |
 | P14 part 1 (webapp credential) | **P14 part 2 additions:** drop the stored checkpoint in `browserSession.js`/`state.js` (keep the newest receipt instead); `opId` from the shared library; `use:*` defaults for a new browser (`use:apps`, `use:directory`, `wallet`); permission-aware UI per F class | 1 |
 | P17 (branch `0.5/q01-p17`, not merged) | **P17 finish:** wraps also for `lease:<sid>` holders; 32-byte `credId` in the wrap context; rebase onto P01R/P02R; keep its accepted decisions (below) | 1 |
 | | **Rework of built packages** | **30** |
@@ -1115,7 +1115,9 @@ distribution roots, not to the account protocol.
 - `recovery.cancel` as a command and its vectors [P03R]; `commandStandIn.ts` [P03R]. **Done (P03R, 2026-12-05)**, with
   `commandOps.canCancelRecovery` and the Rust `can_cancel_recovery`; D1 0184's single `command_nonces` table is replaced
   by 0187.
-- Record v4's `umk` and `umkEpoch` plaintext fields (the UMK moves to per-person seals) [P12R].
+- Record v4's `umk` and `umkEpoch` plaintext fields (the UMK moves to per-person seals) [P12R]. **Done (P12R,
+  2026-12-05)**, with 0186's per-account `recovery_records_v4` (dropped by D1 0188) and the surface's UMK-derived
+  sub-roots.
 
 ## 6. UX impact and owner questions
 
