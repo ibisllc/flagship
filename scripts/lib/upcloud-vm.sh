@@ -7,10 +7,10 @@
 #   vm_toolchains <repo> [log]    Node from release/security-floor.json, Rust per rust-toolchain.toml, Go
 #   vm_run <command>              runs on the VM with the toolchains on PATH, in /root/fs
 #
-# The VM is deleted on exit (also on failure) unless VM_KEEP=1. Needs ~/.config/flagship/upcloud-token,
+# The VM is deleted on exit (also on failure) unless VM_KEEP=1. Needs the token at $GYM_UPCLOUD_TOKEN_FILE (default ~/.config/flagship/upcloud-token),
 # ssh, curl, python3. Env: VM_ZONE (de-fra1), VM_PLAN (8xCPU-32GB), VM_KEEP.
 VM_ZONE="${VM_ZONE:-de-fra1}" VM_PLAN="${VM_PLAN:-8xCPU-32GB}" VM_KEEP="${VM_KEEP:-0}"
-VM_TOKEN="$(cat "$HOME/.config/flagship/upcloud-token")"
+VM_TOKEN="$(cat "${GYM_UPCLOUD_TOKEN_FILE:-$HOME/.config/flagship/upcloud-token}")"
 case "$VM_TOKEN" in *:*) VM_AUTH=(-u "$VM_TOKEN") ;; *) VM_AUTH=(-H "Authorization: Bearer $VM_TOKEN") ;; esac
 VM_API=https://api.upcloud.com/1.3
 VM_TEMPLATE=01000000-0000-4000-8000-000020080100   # Debian GNU/Linux 13 (Trixie)
