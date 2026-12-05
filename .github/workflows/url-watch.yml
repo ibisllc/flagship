@@ -1,0 +1,57 @@
+name: URL watch (where our hostnames point)
+
+# Hourly: every hostname we serve must point where release/url-expectations.json says (Cloudflare
+# routes, Worker custom domains, every DNS record in our zones, public DNS, CAA, TLS, and the
+# recovery host's live files against the latest YubiKey-signed recovery release), and Cloudflare's
+# audit log must show no route, custom-domain, guarded DNS or recovery-Worker change since the last
+# run. On any deviation it emails security@ a content-free notice (host, what changed) through
+# Resend and fails, which also makes GitHub email the repo owner. docs/runbooks/url-watch.md.
+#
+# Owner prerequisites (docs/runbooks/url-watch.md "Owner: set it up"), no secret values in the repo:
+#   - repo variable URL_WATCH_ENABLED = 1 (until then the job is skipped: before the first
+#     flagship-recovery deploy the recovery checks would fail every hour)
+#   - repo secrets CLOUDFLARE_URL_WATCH_TOKEN (READ-ONLY token, nothing that can edit) and
+#     CLOUDFLARE_ACCOUNT_ID
+#   - repo secrets RESEND_API_KEY (a sending-only Resend key for mail.flagshipserver.com),
+#     URL_WATCH_NOTIFY_TO (security@…) and URL_WATCH_NOTIFY_FROM
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      since_minutes:
+        description: "how far back to read the audit log"
+        required: false
+        default: "70"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: url-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: vars.URL_WATCH_ENABLED == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_URL_WATCH_TOKEN: ${{ secrets.CLOUDFLARE_URL_WATCH_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      URL_WATCH_NOTIFY_TO: ${{ secrets.URL_WATCH_NOTIFY_TO }}
+      URL_WATCH_NOTIFY_FROM: ${{ secrets.URL_WATCH_NOTIFY_FROM }}
+      SINCE: ${{ inputs.since_minutes || '70' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # The recovery-release verifier (ed25519 + the hybrid PQ half) lives in @flagship/protocol.
+      - run: npx tsc -b packages/protocol
+      - name: Watch
+        run: npx tsx scripts/url-watch.ts --require-cloudflare --notify --since-minutes "$SINCE"
