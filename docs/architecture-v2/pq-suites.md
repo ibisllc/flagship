@@ -1628,6 +1628,21 @@ producer must be authenticated, R2 adds a signature (§31.2 manifest, §30.5 rep
 
 #### 26.3.1 Purpose sub-roots
 
+**[R2, owner decision 2026-12-05] Sub-roots come from their own random root, not from the UMK.** The **sub-root key**
+(SRK) is 32 bytes from the OS RNG, made with the account (on the device that makes the UMK) and kept exactly where the
+UMK is kept: admin phones, the escrow (the `flagship/escrow-umk/v1` plaintext is `UMK ‖ SRK`, 64 bytes, §32.1), the
+recovery surface's memory for one operation, and the admin-phone deliveries (`enrol-umk`, `flagship/umk-delivery/v1`
+carry the SRK beside the UMK). Each sub-root is `HKDF-Expand-SHA256(HKDF-Extract-SHA256(32 zero bytes, SRK),
+ASCII(info), 32)` with the info labels of the table above (visitor root, directory key, household key, thread-seed
+root, Vault sub-key); the wallet key, SWK, CGK, the UMK proof key and the account backup recipient stay UMK
+derivations. **Rotation rule:** a fresh SRK (and so fresh sub-roots, re-delivered per §34.5) is made whenever the UMK
+or any holder of the SRK or of a sub-root may have leaked: every `umk-rotate` (§33.2), the revocation of any
+credential that received a sub-root (`use:*`) when the owner chooses to rotate (§33.1 lists it per item), and any
+suspected compromise of a device that held one. Re-deriving re-identifies members (visitor ids change, §33.2
+"Consequences"); decoupling the SRK from the UMK keeps a revocation of a browser that held only `use:apps` from forcing
+a UMK rotation. P15 owns the wire details and the vectors (`sub-roots`). This resolves the owner's open question
+"sub-roots re-derived at every UMK rotation or decoupled": decoupled, rotated by the rule above.
+
 A purpose sub-root replaces the UMK as IKM in every derivation that today runs on a member device or the webapp.
 Each downstream derivation keeps its current formula, label and output with the sub-root in place of the UMK
 (for example the per-app visitor key is `HKDF-SHA256(visitorRoot, "", "flagship/app-aid/v2|<zone>|<appRef>")`).
@@ -1840,7 +1855,11 @@ per-person delta applied onto a head that moved meanwhile; a hop touching the re
 `recovery-pending`; `change` touching **another** person's `recovery` → `auth-state-scope`; a member-level person with
 factors → `auth-state-scope`; a cancel by a non-admin person's factors or without both signatures →
 `auth-state-signers`; a recovery after a cancel deleted the initiating passkey → `factors-required` at `.com` intake),
-and the deterministic record rule (§28.2). `head-receipt`: valid (`ok`); 25 h old (`auth-state-stale`); naming a newer
+and the deterministic record rule (§28.2). **[P02R, as built]** the set's kinds are `hop`, `proposal` (a delta
+against its base), `effective` (hops and effect entries; decisions as fields through the `decisionFields` stub until
+P46's signed set exists), `cancel` (§32.6), `recovery` (expect = the record's resulting state: the set's `statuses`
+are `pending`, `cancelled`, `effective`, `fresh`, `needs-fetch`), `touches`, `freshness` (`receiptFreshness` over
+pre-verified receipt fields), `holder` and `projection` (with `activeAtBootNow`). `head-receipt`: valid (`ok`); 25 h old (`auth-state-stale`); naming a newer
 version (`needs-fetch`); expired key certificate (`receipt-bad`); two receipts same version, different hash
 (`equivocation`); a later-issued receipt naming a lower version (`equivocation`); a receipt accepted before a reboot
 (`auth-state-stale` after it). `command-v1`: every op carries `opId`; add `op-conflict`, `op-expired`, re-signed retry
@@ -1868,8 +1887,8 @@ command, §32.6).
 | Module (TS, `packages/protocol/src`) | Exports | Depends on |
 |---|---|---|
 | `credential.ts` (P01) | `credentialId(edPub, mldsaPub)`, `recordHash(record)`, `parseCredentialRecord(json)`, `verifyCredentialSignature(keys: {edPub, mldsaPub}, purpose, payload, sig) → "ok" \| code`, `signCredential(…)`, `popStatement(…)`, `kemConfirm(…)`, `CUSTODY_ORDER` | `pqHybrid.ts` (§4-§5), `webEnvelope.ts` `canonicalJson` |
-| `authState.ts` (P02) | `stateHash(body)`, `parseHop(json)`, `verifyHop(prev \| null, hop, records, now) → { ok, state } \| { code }`, ~~`freshness(head, checkpoints, now, command?)`~~ **[R2]** `effectiveHead(chain, decisions, holder)`, `recoveryStep(record, head, event, now)`, `PERMISSIONS`, `isSensitive(op \| permission)` | `credential.ts` (only `credentialId`, `recordHash`, `verifyCredentialSignature`) |
-| `headReceipt.ts` **[R2]** (P46) | `verifyReceiptKeyCert(cert, caPin, now)`, `verifyHeadReceipt(r, keys)`, `verifyRecoveryDecision(d, keys)`, `freshness(effectiveHead, receipts, clock) → fresh \| needs-fetch \| auth-state-stale`, `crossCheck(a, b) → ok \| equivocation-proof` | `pqHybrid.ts`, `webEnvelope.ts` |
+| `authState.ts` (P02, **R2: P02R**) | `stateHash(body)`, `parseHop(json)`, `verifyHop(prev \| null, hop, records, now) → { ok, state } \| { code }` (full-state hops only), `parseProposal`, `verifyProposal(base, delta, now)`, `proposalHash(hop)`, `applyRecoveryDelta(head, base, delta)`, `effectiveHead(entries, { now, holder, verifyDecision?, waitPassed?, receiptVersion?, onState? })`, `requireEffective(effective, used)`, `verifyRecoveryCancel(base, proposal, cancel, head?)`, `recoveryStep(record, effectiveHead, event, now, holder)`, `hopTouchesPerson(prev, body, person)`, `receiptFreshness(effective, verifiedReceipts)`, `decisionFields(decision)`, `PERMISSIONS`, `isSensitive(op \| permission)` | `credential.ts` (only `credentialId`, `recordHash`, `verifyCredentialSignature`) |
+| `headReceipt.ts` **[R2]** (P46) | `verifyReceiptKeyCert(cert, caPin, now)`, `verifyHeadReceipt(r, keys)`, `verifyRecoveryDecision(d, keys)` (returns the fields `decisionFields` returns, after the receipt-key signature; this is what P46 passes as `effectiveHead`'s `verifyDecision`), `freshness(effectiveHead, receipts, clock) → fresh \| needs-fetch \| auth-state-stale` (verifies each receipt, adds the holder's `firstVerifiedAt` on `trustedNow` and `elapsedSinceVerifyMs` on the elapsed clock, then calls `receiptFreshness`), `crossCheck(a, b) → ok \| equivocation-proof` | `pqHybrid.ts`, `webEnvelope.ts`, `authState.ts` (`receiptFreshness`, `decisionFields`) |
 | `command.ts` (P03) | `commandCanonical(cmd)`, `payloadHash(payload)`, `OPS` (the §29.5 table as data), `verifyCommand(cmd, ctx: { head, records, serverId, now, freshness }) → "ok" \| code` | `credential.ts`, `authState.ts` (`isSensitive`, `freshness`) |
 
 If P02 or P03 starts before P01 lands, it implements against these signatures with a local stand-in of the three
@@ -1973,7 +1992,7 @@ offline-from-`.com` box must still start), but uses the effective head.
 
 - **Duplicate JSON members** are refused (`bad-encoding`) before a language-native parser can collapse them: every port
   parses wire JSON with a duplicate-detecting reader (or pre-scans object keys) for every structure in §26-§35.
-- **Caps** (`bad-encoding` above them): credentials per state 128; servers per state 64; permissions per entry 64;
+- **Caps** (`bad-encoding` above them): credentials per state 128; people per state 64 **[P02R]**; servers per state 64; permissions per entry 64;
   records per hop 16; signatures per hop 3; a hop's canonical body 256 KiB; a chain response is streamed hop by hop and
   a verifier keeps only the previous body and the record store; an `enrol-result` carries at most 256 hops, and a
   longer chain is fetched by the new device over the authenticated chain route (§34.4 step 5) and verified to the same
@@ -2195,8 +2214,14 @@ hop = {
                                         alone, §32.2; excluded from proposalHash)
 }
 sigObject = { "role": "credential", "cred": credId, "ed": …, "mldsa": … }
-          | { "role": "recovery-authority" | "recovery-authority-new" [R2] | "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
+          | { "role": "recovery-authority" | "recovery-authority-new" [R2], "person": personId [R2, P02R], "ed": …, "mldsa": … }
+          | { "role": "umk-proof" | "umk-proof-new", "ed": …, "mldsa": … }
 ```
+
+**[R2, P02R]** A recovery-authority signature names the person whose authority signs (several admin people each have
+one), and the verifier takes the key from that person's factor set: `recovery-authority` from the state the
+transition's table names (§28.3), `recovery-authority-new` from this body. Signatures sort by `(role, cred or
+person)`. A §32.6 cancel's `sigs` use the same objects.
 
 ### 28.3 Transitions: who signs and what may change
 
@@ -2217,7 +2242,7 @@ Common checks on every hop `S` after `S_prev` (in this order; the first failure 
 
 | Transition | Signatures (keys taken from) | May change | Must not change | Effect **[R2]** |
 |---|---|---|---|---|
-| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | — | immediate |
+| `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
 | `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `people` (add, relabel, change level, remove a person with all its credentials and its factor set); **[R2]** the **signer's own person's** `recovery` (set, replace or remove; setting needs `recovery-authority-new` too) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec`, any **other** person's `recovery` | immediate; `.com` pushes every admin when a person's factors change |
 | `recovery-replace` **[R2: a delta for one person]** | `recovery-authority` of person P (from the base state) + `umk-proof` (base) + `rp3` of P (§32.6) | only person P: adds credentials for P, removes credentials of P, replaces P's `recovery` (optional) | every other person, their credentials and factors; `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` | **delayed** 72 h, cancellable by any admin person's factors (§32.3); applied as a delta (below) |
 | ~~`recovery-authority-replace`~~ | **[R2] deleted** (owner refinement: an admin device sets its own person's factors at once, by `change`) | — | — | — |
@@ -2342,13 +2367,11 @@ R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt 
 - An admin-signed command is no longer its own checkpoint.
 - Routine operations never call the rule; operations marked `F` (§29.5) require `fresh`. An offline box keeps serving,
   unlocking and running routine orders on its last effective head.
-- **Implementation note (P01R, 2026-12-05; removed by P02R/P46).** P01R deleted the checkpoint key and the
-  `checkpoint` permission but not the R1 checkpoint code its holders (P04 `.com`, P05 box, P12 signup, P14 webapp) still
-  call. Until P02R deletes it, a checkpoint is signed by an admin credential's own signing pair
-  (`sig.role = "credential"`, 64-hex `cred`), verified under the credential's record keys, and needs `admin`; the
-  `auth-state` vectors' `freshness` cases pin that form. Likewise the R1 `canCancelRecovery` rule reads only `admin` and
-  custody (`hardware-wrapped` or `hardware`) until P02R/P03R remove `recovery.cancel`. Neither is a protocol anyone may
-  ship: both go with the receipts of §26.7.
+- **Done (P02R, 2026-12-05).** The interim checkpoint code P01R left (a checkpoint signed by an admin credential's own
+  pair) and the R1 `canCancelRecovery` rule are deleted from `authState.ts` and every port; `.com`'s checkpoint routes
+  are gone (the D1 table goes with P04R's migration). `receiptFreshness(effectiveHead, verifiedReceipts)` is the pure
+  rule of §26.7.3 over receipts P46 has verified (§26.6.3); the command op `recovery.cancel` and its signer rule are
+  P03R's to delete.
 
 ### 28.8 What the state cannot do (documented limits)
 
@@ -2958,7 +2981,8 @@ records, once per admin person and epoch:
 
 ```
 umkSeal[P, epoch] = hybridSeal(escrowKemPub_P, purpose "flagship/escrow-umk/v1", sender key id = 32 zero bytes,
-                               context [accountId(16), personId(16), u64be(umkEpoch)], plaintext = UMK)
+                               context [accountId(16), personId(16), u64be(umkEpoch)], plaintext = UMK ‖ SRK)
+                               [R2, owner 2026-12-05: the sub-root key travels with the UMK, §26.3.1]
 ```
 
 Any UMK holder (an admin phone, the recovery surface during an operation) writes the seals for every admin person with
@@ -2986,6 +3010,16 @@ no longer needs every admin's factors (§33.2). Opening needs P's factors (recor
   the same check at their next unlocked session ("Check my recovery").
 - **Escrow anchor.** `head` is refreshed whenever the record is rewritten; a recovering device requires the chain to
   contain exactly that `stateHash` at that version (§28.11).
+- **[P02R, open to the reviewer] The anchor and `escrowDigest` are circular as written.** The hop that sets
+  `people[P].recovery` names `escrowDigest = SHA-256(blob)`, while the blob's plaintext names `genesisHash` and `head`,
+  which for that hop (genesis at signup) would have to include the digest. Proposed fix, for P12R: the record's `head`
+  names the state the record was written **against** (the `S_prev` of the hop that sets its digest; at genesis
+  `{ version: 0, stateHash: 64 zeros }` and `genesisHash` the same zeros), and the recovering device anchors on the
+  chain itself: it requires a verified hop that sets `people[P].recovery` to a set whose `escrowDigest` is
+  `SHA-256(blob)` and whose authority is the record's (that hop carries the authority's own signature, `recovery-
+  authority` at genesis or `recovery-authority-new` in a `change`, which `.com` cannot forge without the record's
+  seeds), and that set is still P's in the effective head. Until P12R lands, the signup genesis carries 32 zero bytes
+  as `escrowDigest`.
 
 ### 32.2 `rp3` and `proposalHash` **[R2]**
 
