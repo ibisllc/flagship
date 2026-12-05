@@ -12,7 +12,6 @@ import {
   signAccountDirectoryKeyGrant,
   signAccountProfile,
   signDeviceCapabilityGrant,
-  signDeviceManagedProfile,
   signDeviceSelfProfile,
   type AccountDirectoryRequest,
   type DeviceCapabilityGrant,
@@ -29,14 +28,11 @@ import {
   InMemoryPushTokenStorage,
 } from "@flagship/storage";
 import {
-  handleDeleteDeviceManagedProfile,
   handleGetAccountDirectory,
   handleGetAccountProfile,
   handlePutAccountProfile,
   handlePutAccountDirectoryKeyGrant,
-  handlePutDeviceManagedProfile,
   handlePutDeviceSelfProfile,
-  handleRevokeAccountDevice,
   type AccountDirectoryDeps,
   type DirectoryAuthorization,
 } from "../src/accountDirectory.js";
@@ -215,55 +211,6 @@ describe("private account directory", () => {
     )).status).toBe(200);
   });
 
-  it("keeps self suggestions separate from administrator-managed locked records", async () => {
-    const { deps, admin, device, other } = await harness();
-    const selfEncrypted = encryptDeviceProfile("Erica", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, nonce,
-    });
-    const selfUnsigned = {
-      ...selfEncrypted, deviceId, issuedAt: now, signerPubHex: hex(device.publicKey),
-    };
-    const selfProfile = { ...selfUnsigned, signatureHex: signDeviceSelfProfile(selfUnsigned, device) };
-    const selfPath = `/api/accounts/${accountId}/devices/${deviceId}/profile`;
-    expect((await handlePutDeviceSelfProfile(
-      deps, accountId, deviceId, auth(selfPath, "PUT", otherDeviceId, other), { profile: selfProfile, expectedRevision: 0 },
-    )).status).toBe(403);
-    expect((await handlePutDeviceSelfProfile(
-      deps, accountId, deviceId, auth(selfPath, "PUT", deviceId, device), { profile: selfProfile, expectedRevision: 0 },
-    )).status).toBe(200);
-
-    const managedEncrypted = encryptDeviceProfile("Marketing (Erica)", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, managed: true, nonce,
-    });
-    const managedUnsigned = {
-      ...managedEncrypted, deviceId, locked: true, issuedAt: now, signerPubHex: hex(admin.publicKey),
-    };
-    const managedProfile = {
-      ...managedUnsigned,
-      signatureHex: signDeviceManagedProfile(managedUnsigned, admin),
-    };
-    const managedPath = `/api/accounts/${accountId}/devices/${deviceId}/managed-profile`;
-    expect((await handlePutDeviceManagedProfile(
-      deps, accountId, deviceId, auth(managedPath, "PUT", deviceId, device), { profile: managedProfile, expectedRevision: 0 },
-    )).status).toBe(200);
-
-    const selfRevisionTwoUnsigned = { ...selfUnsigned, revision: 2 };
-    const selfRevisionTwo = {
-      ...selfRevisionTwoUnsigned,
-      signatureHex: signDeviceSelfProfile(selfRevisionTwoUnsigned, device),
-    };
-    expect((await handlePutDeviceSelfProfile(
-      deps, accountId, deviceId, auth(selfPath, "PUT", deviceId, device), { profile: selfRevisionTwo, expectedRevision: 1 },
-    )).status).toBe(200);
-    expect((await deps.managedProfiles.get(accountId, deviceId))?.locked).toBe(true);
-    expect((await handleDeleteDeviceManagedProfile(
-      deps, accountId, deviceId, auth(managedPath, "DELETE", otherDeviceId, other), { expectedRevision: 1 },
-    )).status).toBe(403);
-    expect((await handleDeleteDeviceManagedProfile(
-      deps, accountId, deviceId, auth(managedPath, "DELETE", deviceId, device), { expectedRevision: 1 },
-    )).status).toBe(200);
-  });
-
   it("delivers a real sealed profile key: admin seals, restricted device unseals, .com stays blind", async () => {
     const { deps, admin, device, other } = await harness();
     // The admin (UMK holder) publishes the encrypted account profile first, so
@@ -357,23 +304,6 @@ describe("private account directory", () => {
     expect(serverState).not.toContain(displayName);
   });
 
-  it("revokes an opaque device identity, its grant, and its push transport", async () => {
-    const { deps, device, other } = await harness();
-    await deps.pushTokens.put({
-      tokenId: "11".repeat(16), username: accountId, deviceId: otherDeviceId,
-      platform: "webpush", providerToken: "opaque-provider-token",
-      pushX25519PubHex: "22".repeat(32), registrationSignatureHex: "33".repeat(64),
-      registeredAt: now, lastSeenAt: now,
-    });
-    const path = `/api/accounts/${accountId}/devices/${otherDeviceId}`;
-    const response = await handleRevokeAccountDevice(
-      deps, accountId, otherDeviceId, auth(path, "DELETE", deviceId, device),
-    );
-    expect(response.status).toBe(200);
-    expect((await deps.identities.get(accountId, otherDeviceId))?.revokedAt).toBe(now);
-    expect(await deps.grants.getActiveForUserDevice(accountId, otherDeviceId)).toBeUndefined();
-    expect(await deps.pushTokens.listByUser(accountId)).toHaveLength(0);
-  });
 });
 
 // =========================================================================
@@ -427,58 +357,6 @@ describe("private account directory — authorization matrix", () => {
     expect((await handleGetAccountDirectory(deps, accountId, stale)).status).toBe(403);
   });
 
-  it("refuses a non-administrator writing another device's managed profile", async () => {
-    const { deps, admin, other } = await harness();
-    // `other` holds view-directory only. Even a correctly admin-root-SIGNED
-    // record must not land, because the CALLER is not an administrator.
-    const encrypted = encryptDeviceProfile("Renamed by a peer", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, managed: true, nonce,
-    });
-    const unsigned = {
-      ...encrypted, deviceId, locked: true, issuedAt: now, signerPubHex: hex(admin.publicKey),
-    };
-    const profile = { ...unsigned, signatureHex: signDeviceManagedProfile(unsigned, admin) };
-    const path = `/api/accounts/${accountId}/devices/${deviceId}/managed-profile`;
-    expect((await handlePutDeviceManagedProfile(
-      deps, accountId, deviceId, auth(path, "PUT", otherDeviceId, other), { profile, expectedRevision: 0 },
-    )).status).toBe(403);
-    expect(await deps.managedProfiles.get(accountId, deviceId)).toBeUndefined();
-  });
-
-  it("takes a profile signed by the calling admin device's own key (admin by grant), not another device's", async () => {
-    const { deps, device, other } = await harness();
-    const path = `/api/accounts/${accountId}/profile`;
-    const sign = (k: Keypair) => {
-      const encrypted = encryptAccountProfile("Johnson Family", deriveAccountProfileKey(umk), { accountId, revision: 1, keyVersion: 1, nonce });
-      const unsigned = { ...encrypted, issuedAt: now, signerPubHex: hex(k.publicKey) };
-      return { ...unsigned, signatureHex: signAccountProfile(unsigned, k) };
-    };
-    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", deviceId, device), { profile: sign(other), expectedRevision: 0 })).status).toBe(403);
-    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", otherDeviceId, other), { profile: sign(other), expectedRevision: 0 })).status).toBe(403);
-    expect((await handlePutAccountProfile(deps, accountId, auth(path, "PUT", deviceId, device), { profile: sign(device), expectedRevision: 0 })).status).toBe(200);
-    const mPath = `/api/accounts/${accountId}/devices/${otherDeviceId}/managed-profile`;
-    const encrypted = encryptDeviceProfile("Kitchen tablet", deriveDeviceDirectoryKey(umk), { accountId, deviceId: otherDeviceId, revision: 1, keyVersion: 1, managed: true, nonce });
-    const unsigned = { ...encrypted, deviceId: otherDeviceId, locked: true, issuedAt: now, signerPubHex: hex(device.publicKey) };
-    const managed = { ...unsigned, signatureHex: signDeviceManagedProfile(unsigned, device) };
-    expect((await handlePutDeviceManagedProfile(deps, accountId, otherDeviceId, auth(mPath, "PUT", deviceId, device), { profile: managed, expectedRevision: 0 })).status).toBe(200);
-  });
-
-  it("refuses a managed profile signed by anything but the account's admin root", async () => {
-    const { deps, device, other } = await harness();
-    // A real administrator CALLER, but the record is signed by a non-root key.
-    const encrypted = encryptDeviceProfile("Forged authority", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, managed: true, nonce,
-    });
-    const unsigned = {
-      ...encrypted, deviceId, locked: true, issuedAt: now, signerPubHex: hex(other.publicKey),
-    };
-    const profile = { ...unsigned, signatureHex: signDeviceManagedProfile(unsigned, other) };
-    const path = `/api/accounts/${accountId}/devices/${deviceId}/managed-profile`;
-    expect((await handlePutDeviceManagedProfile(
-      deps, accountId, deviceId, auth(path, "PUT", deviceId, device), { profile, expectedRevision: 0 },
-    )).status).toBe(403);
-  });
-
   it("refuses a device writing a self profile onto another device", async () => {
     const { deps, device, other } = await harness();
     const encrypted = encryptDeviceProfile("Impersonator", deriveDeviceDirectoryKey(umk), {
@@ -493,40 +371,6 @@ describe("private account directory — authorization matrix", () => {
       deps, accountId, otherDeviceId, auth(path, "PUT", deviceId, device), { profile, expectedRevision: 0 },
     )).status).toBe(403);
     expect(await deps.selfProfiles.get(accountId, otherDeviceId)).toBeUndefined();
-  });
-
-  it("keeps an administrator lock intact when the device writes its own suggestion", async () => {
-    const { deps, admin, device } = await harness();
-    // A lock does not silence the device — a self-profile is a SUGGESTION and
-    // may still be written. What the lock guarantees is that the managed
-    // record survives untouched, so clients (which prefer managed over self)
-    // keep rendering the administrator's name. Pin both halves: the self
-    // write is accepted, and it cannot displace or clear the locked record.
-    const managedEnc = encryptDeviceProfile("Marketing (locked)", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, managed: true, nonce,
-    });
-    const managedUnsigned = {
-      ...managedEnc, deviceId, locked: true, issuedAt: now, signerPubHex: hex(admin.publicKey),
-    };
-    const managed = { ...managedUnsigned, signatureHex: signDeviceManagedProfile(managedUnsigned, admin) };
-    const managedPath = `/api/accounts/${accountId}/devices/${deviceId}/managed-profile`;
-    expect((await handlePutDeviceManagedProfile(
-      deps, accountId, deviceId, auth(managedPath, "PUT", deviceId, device), { profile: managed, expectedRevision: 0 },
-    )).status).toBe(200);
-
-    const selfEnc = encryptDeviceProfile("My own name", deriveDeviceDirectoryKey(umk), {
-      accountId, deviceId, revision: 1, keyVersion: 1, nonce,
-    });
-    const selfUnsigned = { ...selfEnc, deviceId, issuedAt: now, signerPubHex: hex(device.publicKey) };
-    const self = { ...selfUnsigned, signatureHex: signDeviceSelfProfile(selfUnsigned, device) };
-    const selfPath = `/api/accounts/${accountId}/devices/${deviceId}/profile`;
-    expect((await handlePutDeviceSelfProfile(
-      deps, accountId, deviceId, auth(selfPath, "PUT", deviceId, device), { profile: self, expectedRevision: 0 },
-    )).status).toBe(200);
-
-    const stillManaged = await deps.managedProfiles.get(accountId, deviceId);
-    expect(stillManaged?.locked).toBe(true);
-    expect(stillManaged?.ciphertextHex).toBe(managed.ciphertextHex);
   });
 
   it("scopes every record to its own account", async () => {
@@ -594,43 +438,4 @@ describe("private account directory — authorization matrix", () => {
     expect((await handleGetAccountDirectory(deps, accountId, auth(dirPath, "GET", deviceId, device))).status).toBe(200);
   });
 
-  it("wakes the removed device on its own push tokens before dropping them; never on self-removal", async () => {
-    const { deps, device, other } = await harness();
-    const token = (tokenId: string, id: string) => ({
-      tokenId, username: accountId, deviceId: id,
-      platform: "apns" as const, providerToken: `provider-${tokenId}`,
-      pushX25519PubHex: "22".repeat(32), registrationSignatureHex: "33".repeat(64),
-      registeredAt: now, lastSeenAt: now,
-    });
-    await deps.pushTokens.put(token("11".repeat(16), otherDeviceId));
-    await deps.pushTokens.put(token("44".repeat(16), deviceId));
-    const woken: string[][] = [];
-    const notifying: AccountDirectoryDeps = {
-      ...deps,
-      notifyDeviceRemoved: async (targets) => {
-        // The tokens are still there while the push goes out.
-        expect((await deps.pushTokens.listByUser(accountId)).map((t) => t.tokenId)).toContain(targets[0]!.tokenId);
-        woken.push(targets.map((t) => t.providerToken));
-      },
-    };
-    const path = `/api/accounts/${accountId}/devices/${otherDeviceId}`;
-    expect((await handleRevokeAccountDevice(notifying, accountId, otherDeviceId, auth(path, "DELETE", deviceId, device))).status).toBe(200);
-    expect(woken).toEqual([[`provider-${"11".repeat(16)}`]]);
-    expect((await deps.pushTokens.listByUser(accountId)).map((t) => t.deviceId)).toEqual([deviceId]);
-
-    // A push that fails does not stop the removal.
-    const { deps: d2, device: dev2 } = await harness();
-    await d2.pushTokens.put(token("55".repeat(16), otherDeviceId));
-    const failing: AccountDirectoryDeps = { ...d2, notifyDeviceRemoved: async () => { throw new Error("apns down"); } };
-    expect((await handleRevokeAccountDevice(failing, accountId, otherDeviceId, auth(path, "DELETE", deviceId, dev2))).status).toBe(200);
-    expect(await d2.pushTokens.listByUser(accountId)).toHaveLength(0);
-
-    // A device removing itself erases its own keys; it is not pushed.
-    const { deps: d3 } = await harness();
-    await d3.pushTokens.put(token("66".repeat(16), otherDeviceId));
-    const self: string[] = [];
-    const selfDeps: AccountDirectoryDeps = { ...d3, notifyDeviceRemoved: async (t) => void self.push(t[0]!.tokenId) };
-    expect((await handleRevokeAccountDevice(selfDeps, accountId, otherDeviceId, auth(path, "DELETE", otherDeviceId, other))).status).toBe(200);
-    expect(self).toEqual([]);
-  });
 });

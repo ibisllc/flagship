@@ -52,7 +52,6 @@ export interface AccountDirectoryDeps {
    * (docs/revocation-ui.md). The push is content-free: the device asks `.com` and erases the
    * account's keys only on `.com`'s own `device-removed` answer, never on the push.
    */
-  notifyDeviceRemoved?: (targets: PushTokenRecord[]) => Promise<void>;
   /** Account key rotation: each device's X-Wing receive key, listed with the directory for the rotating admin. */
   receiveKeys?: Pick<AccountKeyRotationStorage, "listReceiveKeys">;
   now?: () => number;
@@ -335,93 +334,3 @@ export async function handlePutDeviceSelfProfile(
   return ok({ profile: stored.record }, { "cache-control": "private, no-store" });
 }
 
-export async function handlePutDeviceManagedProfile(
-  deps: AccountDirectoryDeps,
-  accountId: string,
-  deviceId: string,
-  auth: DirectoryAuthorization | undefined,
-  body: { profile?: DeviceManagedProfileEnvelope; expectedRevision?: number } | undefined,
-): Promise<HandlerResponseWithHeaders> {
-  const account = accountId.toLowerCase();
-  const id = deviceId.toLowerCase();
-  const path = `/api/accounts/${account}/devices/${id}/managed-profile`;
-  const caller = await authorizeActiveDevice(deps, auth, { accountId: account, method: "PUT", path });
-  if (!caller) return await deviceRefusal(deps, auth, { accountId: account, method: "PUT", path });
-  if (!(await isAdministrator(deps, caller))) return forbidden("not authorized");
-  const user = await deps.usernames.get(account);
-  const target = await deps.identities.get(account, id);
-  const profile = body?.profile;
-  if (!user?.adminRootPubHex || !target || !profile || typeof body?.expectedRevision !== "number") return malformed("malformed body");
-  const signer = adminProfileSigner(profile.signerPubHex, user.adminRootPubHex, caller);
-  if (profile.accountId.toLowerCase() !== account || profile.deviceId !== id || !signer) {
-    return forbidden("not authorized");
-  }
-  if (!verifyDeviceManagedProfile(profile, hexToBytes(signer))) return forbidden("not authorized");
-  const stored = await deps.managedProfiles.put(
-    { ...profile, accountId: account, deviceId: id, updatedAt: (deps.now ?? (() => Date.now()))() },
-    body.expectedRevision,
-  );
-  if (!stored.ok) return conflict("revision conflict");
-  return ok({ profile: stored.record }, { "cache-control": "private, no-store" });
-}
-
-export async function handleDeleteDeviceManagedProfile(
-  deps: AccountDirectoryDeps,
-  accountId: string,
-  deviceId: string,
-  auth: DirectoryAuthorization | undefined,
-  body: { expectedRevision?: number } | undefined,
-): Promise<HandlerResponseWithHeaders> {
-  const account = accountId.toLowerCase();
-  const id = deviceId.toLowerCase();
-  const path = `/api/accounts/${account}/devices/${id}/managed-profile`;
-  const caller = await authorizeActiveDevice(deps, auth, { accountId: account, method: "DELETE", path });
-  if (!caller) return await deviceRefusal(deps, auth, { accountId: account, method: "DELETE", path });
-  if (!(await isAdministrator(deps, caller))) return forbidden("not authorized");
-  if (typeof body?.expectedRevision !== "number") return malformed("malformed body");
-  if (!(await deps.managedProfiles.delete(account, id, body.expectedRevision))) return conflict("revision conflict");
-  return ok({ ok: true }, { "cache-control": "private, no-store" });
-}
-
-export async function handleRevokeAccountDevice(
-  deps: AccountDirectoryDeps,
-  accountId: string,
-  deviceId: string,
-  auth: DirectoryAuthorization | undefined,
-): Promise<HandlerResponseWithHeaders> {
-  const account = accountId.toLowerCase();
-  const id = deviceId.toLowerCase();
-  const path = `/api/accounts/${account}/devices/${id}`;
-  const caller = await authorizeActiveDevice(deps, auth, { accountId: account, method: "DELETE", path });
-  if (!caller) return await deviceRefusal(deps, auth, { accountId: account, method: "DELETE", path });
-  if (caller.deviceId !== id) {
-    const scoped = await requireDeviceScope(
-      { storage: deps.grants, identities: deps.identities, usernames: deps.usernames, now: deps.now },
-      caller.signerPubHex,
-      account,
-      "revoke-others",
-    );
-    if (!scoped.ok && !(await isAdministrator(deps, caller))) return forbidden("not authorized");
-  }
-  const target = await deps.identities.get(account, id);
-  if (!target) return forbidden("not authorized");
-  const revokedAt = (deps.now ?? (() => Date.now()))();
-  if (target.revokedAt === null) await deps.identities.revoke(account, id, revokedAt);
-  const grants = await deps.grants.listForUser(account);
-  await Promise.all(
-    grants.filter((grant) => grant.deviceId === id && grant.revokedAt === null)
-      .map((grant) => deps.grants.revoke(grant.grantId, revokedAt)),
-  );
-  await dropVoiciCallKeysOfRevokedDevices({ grants: deps.grants, callKeys: deps.callKeys }, account, [id]);
-  const tokens = (await deps.pushTokens.listByUser(account)).filter((token) => token.deviceId === id);
-  // Removing itself, a device erases its own keys; another device's removal wakes it to check (and erase) now.
-  if (caller.deviceId !== id && tokens.length > 0 && deps.notifyDeviceRemoved) {
-    try {
-      await deps.notifyDeviceRemoved(tokens);
-    } catch {
-      // A push that fails changes nothing: the device hears `device-removed` on its next call to `.com`.
-    }
-  }
-  await Promise.all(tokens.map((token) => deps.pushTokens.remove(token.tokenId)));
-  return ok({ ok: true, deviceId: id, revokedAt }, { "cache-control": "private, no-store" });
-}

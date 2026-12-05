@@ -208,9 +208,6 @@ import {
   handleAccountResolve,
   handleGetAccountDirectory,
   handlePutDeviceSelfProfile,
-  handlePutDeviceManagedProfile,
-  handleDeleteDeviceManagedProfile,
-  handleRevokeAccountDevice,
   handlePutAccountDirectoryKeyGrant,
   handleGetAuditEvents,
   handlePostDaemonStatus,
@@ -1213,9 +1210,7 @@ const ROUTE_RE = {
   DIRECT_NAME_PROBE: /^\/api\/accounts\/([^/]+)\/direct-names\/([a-z0-9-]{1,63})\/probe$/,
   ACCOUNT_DIRECTORY: /^\/api\/accounts\/([^/]+)\/directory$/,
   DEVICE_SELF_PROFILE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/profile$/,
-  DEVICE_MANAGED_PROFILE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/managed-profile$/,
   DEVICE_DIRECTORY_KEY_GRANT: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)\/directory-key-grant$/,
-  ACCOUNT_DEVICE: /^\/api\/accounts\/([^/]+)\/devices\/([^/]+)$/,
   // Slice D §5 — admin master-root recovery rotation.
   ADMIN_ROOT_ROTATION_APPLY: /^\/api\/users\/([^/]+)\/admin-root-rotation$/,
   ADMIN_ROOT_ROTATIONS_LIST: /^\/api\/users\/([^/]+)\/admin-root-rotations$/,
@@ -1280,9 +1275,7 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.ACCOUNT_PUSH_TOKEN },
   { re: ROUTE_RE.ACCOUNT_DIRECTORY },
   { re: ROUTE_RE.DEVICE_SELF_PROFILE },
-  { re: ROUTE_RE.DEVICE_MANAGED_PROFILE },
   { re: ROUTE_RE.DEVICE_DIRECTORY_KEY_GRANT },
-  { re: ROUTE_RE.ACCOUNT_DEVICE },
   { re: ROUTE_RE.TRUST_EXCEPTIONS },
   { re: ROUTE_RE.SERVICE_INVITES },
   { re: ROUTE_RE.SERVER_SHARES },
@@ -3554,16 +3547,6 @@ export async function tryControlPlane(
       await readJson(request),
     ));
   }
-  if (method === "PUT" && (m = path.match(ROUTE_RE.DEVICE_MANAGED_PROFILE))) {
-    const accountId = decodeURIComponent(m[1]!);
-    return finish(await handlePutDeviceManagedProfile(
-      accountDirectoryDeps(storage, env.DB),
-      accountId,
-      decodeURIComponent(m[2]!),
-      directoryAuthorization(request, accountId, path),
-      await readJson(request),
-    ));
-  }
   if (method === "PUT" && (m = path.match(ROUTE_RE.DEVICE_DIRECTORY_KEY_GRANT))) {
     const accountId = decodeURIComponent(m[1]!);
     return finish(await handlePutAccountDirectoryKeyGrant(
@@ -3572,26 +3555,6 @@ export async function tryControlPlane(
       decodeURIComponent(m[2]!),
       directoryAuthorization(request, accountId, path),
       await readJson(request),
-    ));
-  }
-  if (method === "DELETE" && (m = path.match(ROUTE_RE.DEVICE_MANAGED_PROFILE))) {
-    const accountId = decodeURIComponent(m[1]!);
-    return finish(await handleDeleteDeviceManagedProfile(
-      accountDirectoryDeps(storage, env.DB),
-      accountId,
-      decodeURIComponent(m[2]!),
-      directoryAuthorization(request, accountId, path),
-      await readJson(request),
-    ));
-  }
-  if (method === "DELETE" && (m = path.match(ROUTE_RE.ACCOUNT_DEVICE))) {
-    const accountId = decodeURIComponent(m[1]!);
-    const forwarder = buildOptionalPushForwarder(env);
-    return finish(await handleRevokeAccountDevice(
-      { ...accountDirectoryDeps(storage, env.DB), ...(forwarder ? { notifyDeviceRemoved: buildDeviceRemovedNotifier(forwarder) } : {}) },
-      accountId,
-      decodeURIComponent(m[2]!),
-      directoryAuthorization(request, accountId, path),
     ));
   }
   // Slice D §5 — admin master-root recovery rotation. The apply endpoint
@@ -5638,6 +5601,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     ...(env.HEAD_RECEIPT_KEY && /^[0-9a-f]{128}$/.test(env.HEAD_RECEIPT_KEY) ? { receiptSecret: hexToBytes(env.HEAD_RECEIPT_KEY) } : {}),
     grantRecipient: (accountId, personId) =>
       grantRecipientV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => !!(await recoveryTotpSecretFor(storage, env, id)), accountId, personId),
+    dropRevoked: (accountId, credIds) => new D1CredentialDirectoryStorage(env.DB as D1Database).dropCredentials(accountId, credIds),
     ...(push
       ? {
           notify: async (accountId: string) => {

@@ -23,6 +23,7 @@ import {
   parseProposal,
   recordHash,
   recoveryStep,
+  revokedCredentials,
   stateHash,
   verifyHop,
   verifyProposal,
@@ -53,7 +54,9 @@ export type AuthStateEvent =
   | { kind: "recovery-cancelled"; proposalHash: string }
   | { kind: "recovery-effective"; proposalHash: string; version: number }
   /** §32.1 R2: a person's recovery factors were set, replaced or retired (immediate, so every admin is told). */
-  | { kind: "recovery-factors-changed"; version: number; persons: string[] };
+  | { kind: "recovery-factors-changed"; version: number; persons: string[] }
+  /** §33.1 (P28): credentials left the state. Sent before their push tokens go, so the removed device wakes too. */
+  | { kind: "credentials-revoked"; version: number; credIds: string[] };
 
 export interface AuthStateServiceDeps {
   store: AuthStateStorage;
@@ -75,6 +78,12 @@ export interface AuthStateServiceDeps {
    * activated with it, dropped with a retired factor set. Unset only in tests that do not exercise recovery records.
    */
   escrow?: RecoveryEscrowDeps;
+  /**
+   * §33.1 (P28): after a head that removed credentials is committed, `.com` drops what it keeps for them (push tokens,
+   * device labels, unlock wraps). Best effort after the commit: none of it is authority (the command gate already
+   * refuses a credential the head no longer names) and a later head retries nothing, so it is called once.
+   */
+  dropRevoked?: (accountId: string, credIds: readonly string[]) => Promise<void>;
 }
 
 const NO_STORE = { "cache-control": "private, no-store" } as const;
@@ -388,7 +397,21 @@ async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unk
   if (!(await deps.store.commit(commit))) return fail(grant && (await deps.store.grantUsed(grant.grantId)) ? refusal("factors-required") : await conflict(deps, accountId));
   const persons = [...new Set([...changedRecoverySets(head.body, v.state.body).map((c) => c.personId), ...retiredPersons(head.body, v.state.body)])];
   if (persons.length) await notify(deps, accountId, { kind: "recovery-factors-changed", version: offered.version, persons });
+  await afterRevocation(deps, accountId, head.body, v.state.body);
   return { ok: true };
+}
+
+/** §33.1 (P28): wake every device (the removed ones included), then drop what `.com` keeps for removed credentials. */
+async function afterRevocation(deps: AuthStateServiceDeps, accountId: string, prev: AuthState["body"], next: AuthState["body"]): Promise<void> {
+  const credIds = revokedCredentials(prev, next);
+  if (credIds.length === 0) return;
+  await notify(deps, accountId, { kind: "credentials-revoked", version: next.version, credIds });
+  if (!deps.dropRevoked) return;
+  try {
+    await deps.dropRevoked(accountId, credIds);
+  } catch {
+    // Not authority: the gate refuses the credential from this head on, whatever is left.
+  }
 }
 
 /** The records v4 a head change retires and activates, in the same transaction (§32.1). */
@@ -546,6 +569,7 @@ async function applyDue(deps: AuthStateServiceDeps, row: RecoveryPendingRow, now
   });
   if (!committed) return "skipped";
   await notify(deps, row.accountId, { kind: "recovery-effective", proposalHash: row.proposalHash, version });
+  await afterRevocation(deps, row.accountId, head.body, effective.body);
   return "applied";
 }
 
