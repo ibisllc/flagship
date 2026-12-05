@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hybridSigKeygen, openUnlockWrap, verifyUnlockWrapsDeposit, xorShare, type AuthHop, type AuthState } from "@flagship/protocol";
 import { KeydService } from "@flagship/keyd";
-import { BOOT_SHARE_KEY_FILE, BootShareCoordinator, FileBootShareCustody } from "../../src/authState/bootShare.js";
+import { BOOT_SHARE_KEY_FILE, BootShareCoordinator, DISK_PASSPHRASE_STAGE, FileBootShareCustody, provisionStagedDisk, stageDiskPassphrase } from "../../src/authState/bootShare.js";
 import { UNLOCK_AUTHORITY_FILE, UnlockProjectionWriter } from "../../src/authState/projection.js";
 import type { UnlockWrapsResult } from "../../src/keydCustodian.js";
 import { Chain, newServer, type Cred } from "./fixture.js";
@@ -48,6 +48,7 @@ function world(c: Chain) {
     bootShareStatus: () => call("boot.share.status", {}),
     unlockWraps: (a: { chain: unknown[]; proposal?: unknown }) => call("unlock.wraps", a),
     commitBootShare: (g: number) => call("boot.share.commit", { shareGen: g }),
+    provisionDisk: (p: Uint8Array, ceremony: string) => call("disk.provision", { passphrase: Buffer.from(p).toString("hex"), ceremony }),
   };
   const provision = async (custody: FileBootShareCustody) => {
     const g = call("disk.provision", { passphrase: P.toString("hex"), ceremony: Buffer.from(TOKEN).toString("hex") }) as { shareGen: number; shareId: string; kBoot: string };
@@ -173,6 +174,24 @@ describe("boot share coordinator", () => {
     expect(await s.custody.generations()).toEqual([2]);
     expect((await projection()).shareGen).toBe(2);
     expect(opens(c, c.admin, s.deposits[1]!, await shareOnBoot(2))).toBe(true);
+    s.co.stop();
+    s.writer.stop();
+  });
+
+  it("a passphrase staged at install moves into keyd at the first start; the staged copy is removed", async () => {
+    const c = new Chain(T0, newServer("home", { ed: SEED, mldsa: PQ }));
+    c.change();
+    const s = setup(c);
+    const data = join(dir, "data");
+    await stageDiskPassphrase(data, P);
+    const ceremony = Buffer.from(TOKEN).toString("hex");
+    expect(await provisionStagedDisk({ dataDir: data, keyd: s.keyd, ceremonyToken: ceremony, custody: s.custody })).toBe("provisioned");
+    expect(await s.custody.generations()).toEqual([1]);
+    await expect(stat(join(data, DISK_PASSPHRASE_STAGE))).rejects.toThrow();
+    expect(await provisionStagedDisk({ dataDir: data, keyd: s.keyd, ceremonyToken: ceremony, custody: s.custody })).toBe("none");
+    // keyd holds the staged passphrase: the wraps it makes open to it.
+    expect(await s.co.onHead(s.head())).toBe("deposited");
+    expect(opens(c, c.admin, s.deposits[0]!, await shareOnBoot(1))).toBe(true);
     s.co.stop();
     s.writer.stop();
   });

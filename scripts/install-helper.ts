@@ -30,6 +30,13 @@
  *       STK's ML-DSA key on .com, make and send the boot key's v2 material, write the owner's hybrid key and
  *       `strict` to /boot. Prints a JSON summary; exits non-zero on any refusal.
  *
+ *   gen-boot-share --passphrase-file <p> [--keyd-socket <path>] [--ceremony-file <p>] [--boot-dir /boot]
+ *                  [--data-dir /var/flagship]
+ *       Unlock v3 (pq-suites.md §30.1; Q01 P17): flagship-keyd keeps the LUKS passphrase and makes the first boot
+ *       share, which goes to /boot (0600). Without a running keyd the passphrase is left on the encrypted root for
+ *       the daemon to hand keyd at its first start. The unlock wraps follow at the first auth-state head (the
+ *       recipe carries no chain yet). The account backup copy of the passphrase is P23.
+ *
  *   pkcs8-from-hex --priv-hex <hex> > out.pem
  *       Stand-alone PKCS8 PEM emission from an existing raw priv hex.
  *
@@ -505,6 +512,33 @@ async function provisionPq(argv: string[]): Promise<void> {
   process.stdout.write(`${JSON.stringify(r)}\n`);
 }
 
+async function genBootShare(argv: string[]): Promise<void> {
+  const file = optArg(argv, "--passphrase-file");
+  if (!file) throw new Error("gen-boot-share: --passphrase-file is required");
+  const P = new Uint8Array(readFileSync(file));
+  if (P.length !== 64) throw new Error("gen-boot-share: the passphrase file must hold 64 bytes");
+  const bootDir = optArg(argv, "--boot-dir") ?? "/boot";
+  const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
+  const { FileBootShareCustody, stageDiskPassphrase } = await import("../packages/server-daemon/src/authState/bootShare.js");
+  const socketPath = optArg(argv, "--keyd-socket");
+  try {
+    if (!socketPath) {
+      await stageDiskPassphrase(dataDir, P);
+      process.stdout.write(`${JSON.stringify({ staged: true })}\n`);
+      return;
+    }
+    const ceremony = readFileSync(optArg(argv, "--ceremony-file") ?? "/var/lib/flagship-keyd/provision-ceremony.token", "utf8").trim();
+    const { KeydSyncClient } = await import("@flagship/keyd");
+    const client = new KeydSyncClient({ socketPath, component: "install-helper" });
+    client.connect();
+    const g = client.call("disk.provision", { passphrase: bytesToHex(P), ceremony }) as { shareGen: number; shareId: string; kBoot: string };
+    await new FileBootShareCustody(bootDir).put(g);
+    process.stdout.write(`${JSON.stringify({ shareGen: g.shareGen, shareId: g.shareId })}\n`);
+  } finally {
+    P.fill(0);
+  }
+}
+
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv;
   switch (cmd) {
@@ -524,6 +558,8 @@ async function main(): Promise<void> {
       return genBootKey(rest);
     case "sign-boot-key-binding":
       return void (await signBootKeyBindingCmd(rest));
+    case "gen-boot-share":
+      return void (await genBootShare(rest));
     case "provision-pq":
       return void (await provisionPq(rest));
     case "pkcs8-from-hex":
@@ -538,7 +574,7 @@ async function main(): Promise<void> {
       return mintEntitlements(rest);
     default:
       console.error(
-        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
+        "usage: install-helper <gen-identity|keyd-public-key|gen-boot-key|gen-boot-share|sign-boot-key-binding|provision-pq|pkcs8-from-hex|sign-server-register|sign-sealed-key|seal-deposit|mint-entitlements|ohttp-post> [args]",
       );
       process.exit(2);
   }

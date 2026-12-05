@@ -1405,6 +1405,17 @@ if ! flagship_post "\${CONTROL_PLANE_BASE}/api/server/\${SERVER_DOMAIN}/sealed-l
     exit 1
 fi
 
+# C2. Unlock v3 (pq-suites.md §30.1, Q01 P17): flagship-keyd keeps the passphrase just added (the phone-sealed copy
+#     above stays until the unlock v3 premount replaces it) and makes the first boot share for /boot. A box whose
+#     keyd is not running yet leaves the passphrase on the encrypted root for the daemon's first start. Same step for
+#     a VM appliance: its specializer runs this bootstrap.
+if [ -n "\${SERVER_IDENTITY_PRIV_HEX:-}" ]; then BOOT_SHARE_ARGS=(); else BOOT_SHARE_ARGS=(--keyd-socket /run/flagship-keyd/keyd.sock); fi
+if ! flagship-tsx scripts/install-helper.ts gen-boot-share "\${BOOT_SHARE_ARGS[@]}" \\
+    --passphrase-file "$LUKS_KEY" --boot-dir /boot --data-dir /var/flagship >/dev/null; then
+    echo "[flagship-bootstrap] FATAL: the boot share was not made — keeping the install-time key (recoverable), aborting"
+    exit 1
+fi
+
 # D. The boot key: the only key kept on the unencrypted /boot. It signs the
 #    boot worker requests and receives unlock replies and leases; the STK stays
 #    inside the encrypted root. The STK vouches for it once and .com keeps that

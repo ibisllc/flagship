@@ -6,7 +6,7 @@
 import type { AuthState } from "@flagship/protocol";
 import { tpmAvailable } from "../bootPqTpm.js";
 import { BoxAuthStateHolder, type AuthStateAlert, type AuthStatePin } from "./holder.js";
-import { BootShareCoordinator, FileBootShareCustody, httpDeposit, TpmBootShareCustody, type KeydBootShare } from "./bootShare.js";
+import { BootShareCoordinator, bootShareCustody, httpDeposit, type KeydBootShare } from "./bootShare.js";
 import { TpmUnlockCounter, UnlockProjectionWriter, type KeydProjector } from "./projection.js";
 import { HttpAuthStateSource } from "./source.js";
 
@@ -74,7 +74,7 @@ export async function startAuthState(o: StartAuthStateOptions): Promise<RunningA
     writer = w;
     shares = new BootShareCoordinator({
       keyd: o.keyd,
-      custody: tpm ? new TpmBootShareCustody(bootDir) : new FileBootShareCustody(bootDir),
+      custody: bootShareCustody(bootDir, tpm),
       deposit: httpDeposit(o.controlOrigin, o.postFetch ?? fetch),
       chain: () => holder.chain(),
       pending: () => holder.pendingRecovery()?.hop ?? null,
