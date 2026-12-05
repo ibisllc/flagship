@@ -202,3 +202,39 @@ export function openVerifiedDiskBackup(args: { umk: Bytes; head: AuthStateBody; 
   }
   return { passphrase, manifest: v.manifest };
 }
+
+/**
+ * keyd's report of the disk's current keyslot generation (§31.2 R2 "evidence"), STK hybrid-signed and carried on the
+ * heartbeat: `.com` keeps the newest it verified, and a verifier refuses a deposited copy older than it
+ * (`backup-generation`).
+ *
+ *   flagship/disk-keyslot/v1|<serverId>|<keyslotGen>|<issuedAt>
+ */
+export const PURPOSE_DISK_KEYSLOT = "flagship/disk-keyslot/v1";
+
+export interface DiskKeyslotReport {
+  serverId: string;
+  keyslotGen: number;
+  issuedAt: number;
+  sig: string;
+}
+
+export function diskKeyslotStatement(r: Pick<DiskKeyslotReport, "serverId" | "keyslotGen" | "issuedAt">): Bytes {
+  if (!isHexOf(r.serverId, 32) || !isCount(r.keyslotGen) || !Number.isSafeInteger(r.issuedAt) || r.issuedAt < 0) fail("bad-encoding");
+  return enc.encode([PURPOSE_DISK_KEYSLOT, r.serverId, r.keyslotGen, r.issuedAt].join("|"));
+}
+
+/** Parses and verifies a keyslot report under the server's hybrid STK (stkEd ‖ stkMldsa). */
+export function verifyDiskKeyslotReport(wire: unknown, stkPub: Bytes): DiskKeyslotReport {
+  if (typeof wire !== "object" || wire === null || Array.isArray(wire)) return fail("bad-encoding");
+  const o = wire as Record<string, unknown>;
+  if (Object.keys(o).sort().join(",") !== "issuedAt,keyslotGen,serverId,sig" || !isHexOf(o.sig, HYBRID_SIG_LEN)) fail("bad-encoding");
+  const r = o as unknown as DiskKeyslotReport;
+  const statement = diskKeyslotStatement(r);
+  try {
+    hybridVerify(stkPub, PURPOSE_DISK_KEYSLOT, statement, fromHex(r.sig));
+  } catch {
+    fail("bad-signature");
+  }
+  return { serverId: r.serverId, keyslotGen: r.keyslotGen, issuedAt: r.issuedAt, sig: r.sig };
+}

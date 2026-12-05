@@ -9,12 +9,24 @@
  *      (keyId(0x0002, STK Ed25519 ‖ ML-DSA)): the box makes its STK at install, so no state lists it yet.
  *
  * `.com` can withhold the chain (the install then fails and the install-time key stays) but cannot choose the key.
+ *
+ * R2 (§31.2): before sealing, the passphrase is tested against the root's LUKS volume (`cryptsetup open
+ * --test-passphrase`), so a copy that would not open the disk is never deposited; the copy goes with the box's
+ * manifest (keyd `disk.backup.sign`, or the installer's own STK signer on a box without keyd), keyslot generation 1.
  */
+import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { checkAccountBackupRecipient, sealDiskBackup, signBoxReadTokenRequest, type Bytes, type DiskBackupWire } from "@flagship/protocol";
+import {
+  checkAccountBackupRecipient,
+  sealDiskBackup,
+  signBoxReadTokenRequest,
+  type Bytes,
+  type DiskBackupManifestWire,
+  type DiskBackupWire,
+} from "@flagship/protocol";
 import { BoxAuthStateHolder, type AuthStatePin } from "./authState/holder.js";
 import { HttpAuthStateSource } from "./authState/source.js";
 
@@ -28,12 +40,16 @@ export interface InstallDiskBackupOptions {
   serverId: string;
   signAsBox: (m: Bytes) => Bytes;
   passphrase: Bytes;
+  /** Throws unless the passphrase opens the disk (`luksTestPassphrase` on a box). */
+  testPassphrase(passphrase: Bytes): Promise<void>;
+  /** The box's manifest for the sealed copy, at keyslot generation 1. */
+  signManifest(backup: DiskBackupWire): Promise<DiskBackupManifestWire>;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
 
 export class InstallDiskBackupError extends Error {
-  constructor(readonly code: "read-token" | "auth-state" | "behind-recipe" | "bad-recipient", message: string) {
+  constructor(readonly code: "luks" | "read-token" | "auth-state" | "behind-recipe" | "bad-recipient", message: string) {
     super(message);
     this.name = "InstallDiskBackupError";
   }
@@ -59,8 +75,37 @@ async function mintReadToken(o: InstallDiskBackupOptions, fetchImpl: typeof fetc
   return body.token;
 }
 
-/** One attempt: verify the chain from the recipe's genesis and seal to its head's recipient. */
-export async function sealInstallDiskBackup(o: InstallDiskBackupOptions): Promise<DiskBackupWire> {
+function run(file: string, args: string[], input?: Bytes): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, { timeout: 60_000 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr).trim() || err.message));
+      else resolve(String(stdout));
+    });
+    child.stdin?.end(input ? Buffer.from(input) : undefined);
+  });
+}
+
+/** Throws unless `passphrase` opens a keyslot of the LUKS volume under `/` (the same lookup as DISK_REKEY_SCRIPT). */
+export async function luksTestPassphrase(passphrase: Bytes): Promise<void> {
+  const src = (await run("findmnt", ["-n", "-o", "SOURCE", "/"])).trim();
+  if (!src.startsWith("/dev/mapper/")) throw new Error("the root is not on an encrypted volume");
+  const dev = /^\s*device:\s*(\S+)/m.exec(await run("cryptsetup", ["status", src.slice("/dev/mapper/".length)]))?.[1];
+  if (!dev) throw new Error("no LUKS device under the root");
+  await run("cryptsetup", ["open", "--test-passphrase", "--key-file", "-", dev], passphrase);
+}
+
+export interface InstallDiskBackupDeposit {
+  backup: DiskBackupWire;
+  manifest: DiskBackupManifestWire;
+}
+
+/** One attempt: test P against LUKS, verify the chain from the recipe's genesis, seal to its head's recipient, sign. */
+export async function sealInstallDiskBackup(o: InstallDiskBackupOptions): Promise<InstallDiskBackupDeposit> {
+  try {
+    await o.testPassphrase(o.passphrase);
+  } catch (e) {
+    throw new InstallDiskBackupError("luks", `the passphrase does not open this disk: ${(e as Error).message}`);
+  }
   const fetchImpl = o.fetchImpl ?? fetch;
   const now = o.now ?? Date.now;
   const controlOrigin = o.controlOrigin.replace(/\/+$/, "");
@@ -84,7 +129,7 @@ export async function sealInstallDiskBackup(o: InstallDiskBackupOptions): Promis
     } catch (e) {
       throw new InstallDiskBackupError("bad-recipient", (e as Error).message);
     }
-    return sealDiskBackup({
+    const backup = sealDiskBackup({
       recipient,
       accountId: head.body.accountId,
       serverId: o.serverId,
@@ -92,6 +137,7 @@ export async function sealInstallDiskBackup(o: InstallDiskBackupOptions): Promis
       issuedAt: now(),
       passphrase: o.passphrase,
     });
+    return { backup, manifest: await o.signManifest(backup) };
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

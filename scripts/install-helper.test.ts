@@ -138,8 +138,8 @@ describe("install-helper", () => {
     ).toThrow(/pins no account authorization state/);
   }, 60_000);
 
-  it("sign-sealed-key signs the v3 copy's envelope bytes and forwards the copy", async () => {
-    const { accountBackupRecipient, canonicalPutSealedLuksKey, ed: edc, sealDiskBackup } = await import("@flagship/protocol");
+  it("sign-sealed-key signs the v3 copy's envelope bytes and forwards the copy with its manifest", async () => {
+    const { accountBackupRecipient, canonicalPutSealedLuksKey, diskBackupManifestFields, ed: edc, sealDiskBackup, signDiskBackupManifest } = await import("@flagship/protocol");
     const priv = new Uint8Array(32);
     for (let i = 0; i < 32; i++) priv[i] = i + 1;
     const backup = sealDiskBackup({
@@ -150,16 +150,20 @@ describe("install-helper", () => {
       issuedAt: 1_700_000_000_000,
       passphrase: new Uint8Array(64).fill(7),
     });
+    const manifest = signDiskBackupManifest(diskBackupManifestFields(backup, 1, new Uint8Array(64).fill(7), 1_700_000_000_000), new Uint8Array(64).fill(3));
     const backupPath = join(dir, "backup.json");
-    writeFileSync(backupPath, JSON.stringify(backup));
+    writeFileSync(backupPath, JSON.stringify({ backup, manifest }));
     const { stdout } = run(["sign-sealed-key", "--priv", Buffer.from(priv).toString("hex"), "--server-id", "home.alice.flagship.services",
       "--backup", backupPath, "--issued-at", "1700000000001"]);
     const env = JSON.parse(stdout) as { request: { serverId: string; backup: unknown; issuedAt: number }; signature: string };
-    expect(env.request).toEqual({ serverId: "home.alice.flagship.services", backup, issuedAt: 1_700_000_000_001 });
+    expect(env.request).toEqual({ serverId: "home.alice.flagship.services", backup, manifest, issuedAt: 1_700_000_000_001 });
     const msg = canonicalPutSealedLuksKey({ serverId: "home.alice.flagship.services", sealedKey: hexToBytes(backup.sealed), issuedAt: 1_700_000_000_001 });
     expect(edc.verify(hexToBytes(env.signature), msg, edc.getPublicKey(priv))).toBe(true);
     // Anything but a well-formed v3 copy is refused before signing.
-    writeFileSync(backupPath, JSON.stringify({ ...backup, v: 2 }));
+    writeFileSync(backupPath, JSON.stringify({ backup: { ...backup, v: 2 }, manifest }));
+    expect(() => run(["sign-sealed-key", "--priv", Buffer.from(priv).toString("hex"), "--server-id", "x", "--backup", backupPath, "--issued-at", "1"])).toThrow();
+    // A copy without its manifest is refused too.
+    writeFileSync(backupPath, JSON.stringify({ backup }));
     expect(() => run(["sign-sealed-key", "--priv", Buffer.from(priv).toString("hex"), "--server-id", "x", "--backup", backupPath, "--issued-at", "1"])).toThrow();
   });
 

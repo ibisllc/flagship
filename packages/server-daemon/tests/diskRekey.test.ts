@@ -8,7 +8,22 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountBackupRecipient, buildDiskRekey, ed, hybridSealKeygen, openAtBox, openDiskBackup, type DiskBackupWire, type RekeyCarrier } from "@flagship/protocol";
+import {
+  accountBackupRecipient,
+  buildDiskRekey,
+  checkDiskBackupManifest,
+  checkDiskBackupPassphrase,
+  diskBackupManifestFields,
+  ed,
+  hybridSealKeygen,
+  hybridSigKeygen,
+  openAtBox,
+  openDiskBackup,
+  signDiskBackupManifest,
+  type DiskBackupManifestWire,
+  type DiskBackupWire,
+  type RekeyCarrier,
+} from "@flagship/protocol";
 import { AccountKeyEpochGate, type AccountKeyPin, type AccountKeyPinStore } from "../src/accountKeyRotationConsumer.js";
 import { changeDiskKeyslot, diskBackupTarget, type DepositVerdict, type DiskKeyslotRunner, type DiskRekeyOptions, type DiskRekeyStep } from "../src/diskRekey.js";
 import { pollServerRekeys, withDiskRekey, type ServerRekeyApply } from "../src/serverRekeyConsumer.js";
@@ -27,6 +42,8 @@ const ACCOUNT_ID = "a1".repeat(16);
 const SERVER_ID = "5e".repeat(32);
 const TARGET = { recipient: accountBackupRecipient(UMK), accountId: ACCOUNT_ID, serverId: SERVER_ID, umkEpoch: 1 };
 const open = (w: DiskBackupWire) => openDiskBackup({ umk: UMK, wire: w, expect: { accountId: ACCOUNT_ID, serverId: SERVER_ID } });
+const STK_SECRET = new Uint8Array([...seed(0x36), ...seed(0x37)]);
+const STK_PUB = hybridSigKeygen(seed(0x36), seed(0x37)).publicKey;
 const OLD = new Uint8Array(64).fill(0x51);
 const NEW = new Uint8Array(64).fill(0x52);
 
@@ -66,20 +83,33 @@ function setup(verdicts: DepositVerdict[] = ["stored"]) {
   const keyDir = join(dir, "run");
   const vol = fakeVolume(keyDir);
   const deposits: DiskBackupWire[] = [];
+  const manifests: DiskBackupManifestWire[] = [];
+  /** keyd's P and keyslot generation (packages/keyd bootShare.ts), as `disk.backup.sign` / `disk.keyslot.advance` see them. */
+  const keyd = { P: hex(OLD), gen: 1, advances: 0 };
   const o: DiskRekeyOptions = {
     journalPath: join(dir, "disk-rekey.key"),
     keyDir,
     runner: vol.runner,
     serverFqdn: FQDN,
     backupTarget: async () => TARGET,
-    deposit: async (backup) => {
-      deposits.push(backup);
+    signManifest: async (backup, next) =>
+      signDiskBackupManifest(diskBackupManifestFields(backup, hex(next) === keyd.P ? keyd.gen : keyd.gen + 1, next, Date.now()), STK_SECRET),
+    advance: async (current, next) => {
+      if (keyd.P === hex(next)) return;
+      if (keyd.P !== hex(current)) throw new Error("keyslot-mismatch");
+      keyd.P = hex(next);
+      keyd.gen += 1;
+      keyd.advances += 1;
+    },
+    deposit: async (copy) => {
+      deposits.push(copy.backup);
+      manifests.push(copy.manifest);
       return verdicts.length > 1 ? verdicts.shift()! : verdicts[0]!;
     },
     randomKey: () => NEW.slice(),
   };
   const journal = () => (existsSync(o.journalPath) ? (JSON.parse(readFileSync(o.journalPath, "utf8")) as { state: string; oldKeyHex?: string }) : null);
-  return { o, vol, deposits, journal, keyDir };
+  return { o, vol, deposits, manifests, keyd, journal, keyDir };
 }
 
 describe("changeDiskKeyslot", () => {
@@ -90,6 +120,11 @@ describe("changeDiskKeyslot", () => {
     expect(t.vol.v.slots).toEqual([hex(NEW)]);
     // `.com`'s copy is the new key, sealed to the new account key.
     expect(open(t.deposits[0]!)).toEqual(NEW);
+    // keyd's manifest names generation 2 and commits to the new key; keyd moves P only after the kill.
+    const m = checkDiskBackupManifest(t.manifests[0], t.deposits[0], STK_PUB).manifest;
+    expect(m.keyslotGen).toBe(2);
+    checkDiskBackupPassphrase(m, NEW);
+    expect(t.keyd).toMatchObject({ P: hex(NEW), gen: 2, advances: 1 });
     expect(t.journal()).toEqual({ v: 1, toEpoch: 1, state: "done" });
     expect(existsSync(t.keyDir)).toBe(false);
     expect(await changeDiskKeyslot(t.o, { toEpoch: 1, currentKey: NEW })).toBe("already");
@@ -114,6 +149,8 @@ describe("changeDiskKeyslot", () => {
     expect(t.vol.v.steps).toEqual(["add", "drop-new"]);
     expect(t.vol.v.slots).toEqual([hex(OLD)]);
     expect(t.journal()).toBeNull();
+    // keyd still holds the old key at generation 1: the copy .com keeps is still the right one.
+    expect(t.keyd).toMatchObject({ P: hex(OLD), gen: 1, advances: 0 });
   });
 
   it("rolls back a failed add, and a key that opens nothing changes nothing", async () => {

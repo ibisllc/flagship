@@ -19,8 +19,10 @@ import {
   PURPOSE_CGK_DELIVERY_V2,
   PURPOSE_CGK_REKEY_SEAL,
   PURPOSE_DISK_BACKUP_MANIFEST,
+  PURPOSE_DISK_KEYSLOT,
   PURPOSE_DISK_REKEY_SEAL,
   diskBackupManifestStatement,
+  diskKeyslotStatement,
   PURPOSE_SWK_DELIVERY_V2,
   PURPOSE_SWK_REKEY_SEAL,
   normalizeHeldRevocations,
@@ -1015,6 +1017,13 @@ export class KeydService {
         if (this.#authorityPin && fields.accountId !== this.#authorityPin.accountId) throw new KeydError("forbidden", "wrong-account");
         const sig = this.#stkHybridSign(PURPOSE_DISK_BACKUP_MANIFEST, diskBackupManifestStatement(fields));
         return { result: { manifest: { v: 1, ...fields, sig } } };
+      }
+      case "disk.keyslot.report": {
+        // The disk's keyslot generation, signed for the heartbeat (§31.2 R2): the daemon cannot state a lower one.
+        noExtraArgs(a, []);
+        const share = this.#bootShareOrThrow();
+        const r = { serverId: this.#serverId(), keyslotGen: share.keyslotGen, issuedAt: this.#now() };
+        return { result: { report: { ...r, sig: this.#stkHybridSign(PURPOSE_DISK_KEYSLOT, diskKeyslotStatement(r)) } } };
       }
       case "disk.keyslot.advance": {
         // After the old keyslot is gone: keyd's P is the new passphrase at the next generation (bootShare.ts).

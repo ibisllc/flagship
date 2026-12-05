@@ -873,6 +873,13 @@ pub const DEFAULT_RATE_LIMITS: &[(&str, Limit)] = &[
         },
     ),
     (
+        "disk.keyslot.report",
+        Limit {
+            per_second: 1.0,
+            burst: 20.0,
+        },
+    ),
+    (
         "cgk.orgAdopt",
         Limit {
             per_second: 0.1,

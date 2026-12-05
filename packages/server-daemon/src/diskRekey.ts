@@ -8,11 +8,14 @@
  * order where every crash leaves a disk that `.com`'s copy opens:
  *
  *   started    the new passphrase is chosen and journaled
- *   added      `diskkey add`: a keyslot for it, proven to open the volume (both passphrases open it)
+ *   added      `diskkey add`: a keyslot for it, proven to open the volume (`cryptsetup open --test-passphrase`,
+ *              both passphrases open it): the passphrase is tested against LUKS before it is sealed (§31.2 R2)
  *   deposited  `.com`'s copy is the new passphrase as a `flagship/disk-backup/v3` backup (pq-suites.md §31.2), sealed
- *              to the account backup recipient of the box's verified authorization state and signed by the box
+ *              to the account backup recipient of the box's verified authorization state, with keyd's manifest
+ *              (`disk.backup.sign`: the STK-signed statement naming keyslot generation + 1 and committing to it)
  *   done       `diskkey kill`: every other keyslot is gone, the old passphrase no longer opens the volume,
- *              exactly one keyslot is left (the burn-time proof, docs/luks-burn-passphrase-removal.md)
+ *              exactly one keyslot is left (the burn-time proof, docs/luks-burn-passphrase-removal.md); then keyd
+ *              moves P to the new passphrase at the next generation (`disk.keyslot.advance`)
  *
  * Rollback (`diskkey drop-new`) only before the copy on `.com` could have changed: a failed add, or a
  * deposit `.com` refused. A deposit whose answer was lost stays `added` and is sent again (both keys
@@ -28,7 +31,15 @@ import { execFile } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DISK_REKEY_DIR, DISK_REKEY_SCRIPT } from "@flagship/privd";
-import { canonicalPutSealedLuksKey, checkAccountBackupRecipient, sealDiskBackup, type AccountBackupRecipient, type AuthState, type DiskBackupWire } from "@flagship/protocol";
+import {
+  canonicalPutSealedLuksKey,
+  checkAccountBackupRecipient,
+  sealDiskBackup,
+  type AccountBackupRecipient,
+  type AuthState,
+  type DiskBackupManifestWire,
+  type DiskBackupWire,
+} from "@flagship/protocol";
 import { readStateFile, removeDurable, writeFileDurable } from "./durableFile.js";
 import { privd, runsUnprivileged } from "./privileged.js";
 
@@ -53,8 +64,12 @@ export interface DiskRekeyOptions {
    * answer. Throws while the box holds no verified state naming it; the deposit is then tried again.
    */
   backupTarget(): Promise<DiskBackupTarget>;
-  /** Posts `.com`'s copy (`POST /api/server/:host/sealed-luks-key`, box-signed). */
-  deposit(backup: DiskBackupWire): Promise<DepositVerdict>;
+  /** keyd's manifest for the copy of `next` (`disk.backup.sign`), at the generation the change moves to. */
+  signManifest(backup: DiskBackupWire, next: Uint8Array): Promise<DiskBackupManifestWire>;
+  /** keyd's P becomes `next` once the old keyslot is gone (`disk.keyslot.advance`; idempotent). */
+  advance(current: Uint8Array, next: Uint8Array): Promise<void>;
+  /** Posts `.com`'s copy and its manifest (`POST /api/server/:host/sealed-luks-key`, box-signed). */
+  deposit(copy: DiskBackupDeposit): Promise<DepositVerdict>;
   randomKey?: () => Uint8Array;
   log?: (m: string) => void;
 }
@@ -116,7 +131,10 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       // The key the admin device found on `.com` says which of the two its copy holds.
       const sent = Buffer.from(req.currentKey).toString("hex");
       await putKeys(j);
-      if (j.state === "deposited" || (j.state === "added" && sent === j.newKeyHex)) await o.runner.step("kill");
+      if (j.state === "deposited" || (j.state === "added" && sent === j.newKeyHex)) {
+        await o.runner.step("kill");
+        await o.advance(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
+      }
       else if (j.state === "started" || sent === j.oldKeyHex) await rollBack(j, "an earlier change is replaced");
       else throw new Error("an earlier disk key change is unfinished and the key sent is neither of its keys");
       j = null;
@@ -141,7 +159,10 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       const newKey = Buffer.from(j.newKeyHex!, "hex");
       const verdict = await o
         .backupTarget()
-        .then((t) => o.deposit(sealDiskBackup({ ...t, issuedAt: Date.now(), passphrase: newKey })))
+        .then(async (t) => {
+          const backup = sealDiskBackup({ ...t, issuedAt: Date.now(), passphrase: newKey });
+          return o.deposit({ backup, manifest: await o.signManifest(backup, newKey) });
+        })
         .catch((): DepositVerdict => "unknown");
       if (verdict === "refused") {
         await rollBack(j, "the new copy was refused");
@@ -152,6 +173,7 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
       await write(j);
     }
     await o.runner.step("kill");
+    await o.advance(Buffer.from(j.oldKeyHex!, "hex"), Buffer.from(j.newKeyHex!, "hex"));
     await write({ v: 1, toEpoch: j.toEpoch, state: "done" });
     log(`[disk-rekey] the disk opens with its new key only (one keyslot)`);
     return "done";
@@ -164,16 +186,21 @@ export async function changeDiskKeyslot(o: DiskRekeyOptions, req: { toEpoch: num
  * `.com`'s copy of the disk key, replaced by the box (`flagship/put-sealed-luks-key/v1` over the envelope, as at
  * install). A 4xx is a refusal (nothing stored); no answer, a 5xx, 408 or 429 may have been stored.
  */
-export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; serverFqdn: string; backup: DiskBackupWire; signAsBox(m: Uint8Array): Uint8Array; fetchImpl?: typeof fetch; now?: () => number }): Promise<DepositVerdict> {
+export interface DiskBackupDeposit {
+  backup: DiskBackupWire;
+  manifest: DiskBackupManifestWire;
+}
+
+export async function depositSealedDiskKey(o: { controlPlaneBaseUrl: string; serverFqdn: string; copy: DiskBackupDeposit; signAsBox(m: Uint8Array): Uint8Array; fetchImpl?: typeof fetch; now?: () => number }): Promise<DepositVerdict> {
   const issuedAt = (o.now ?? Date.now)();
   const serverId = o.serverFqdn.toLowerCase();
-  const signature = o.signAsBox(canonicalPutSealedLuksKey({ serverId, sealedKey: Buffer.from(o.backup.sealed, "hex"), issuedAt }));
+  const signature = o.signAsBox(canonicalPutSealedLuksKey({ serverId, sealedKey: Buffer.from(o.copy.backup.sealed, "hex"), issuedAt }));
   const url = `${o.controlPlaneBaseUrl.replace(/\/+$/, "")}/api/server/${encodeURIComponent(serverId)}/sealed-luks-key`;
   try {
     const res = await (o.fetchImpl ?? fetch)(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request: { serverId, backup: o.backup, issuedAt }, signature: Buffer.from(signature).toString("hex") }),
+      body: JSON.stringify({ request: { serverId, backup: o.copy.backup, manifest: o.copy.manifest, issuedAt }, signature: Buffer.from(signature).toString("hex") }),
     });
     if (res.ok) return "stored";
     if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return "refused";

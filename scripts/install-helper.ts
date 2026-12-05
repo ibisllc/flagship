@@ -44,7 +44,7 @@
  *                    --server-domain <fqdn> --blob <install-blob.json> --in <path> > backup.json
  *       The account's disk-key backup v3, sealed to the recipe-pinned account's verified recipient.
  *
- *   sign-sealed-key (--priv <hex-priv> | --keyd-socket <path>) --server-id <fqdn> --backup <backup.json>
+ *   sign-sealed-key (--priv <hex-priv> | --keyd-socket <path>) --server-id <fqdn> --backup <copy.json: {backup, manifest}>
  *                    --issued-at <ms> > body.json
  *       Build the STK-signed body for POST /api/server/:host/sealed-luks-key.
  *
@@ -69,6 +69,7 @@ import {
   mintDevEntitlements,
   opaqueKey,
   parseDiskBackup,
+  parseDiskBackupManifest,
   signPutSealedLuksKey,
   signServerRegister,
   signServerWildcardGrant,
@@ -311,7 +312,9 @@ async function signRegister(argv: string[]): Promise<void> {
 async function signSealedKey(argv: string[]): Promise<void> {
   const privHex = optArg(argv, "--priv");
   const serverId = arg(argv, "--server-id");
-  const backup = parseDiskBackup(JSON.parse(readFileSync(arg(argv, "--backup"), "utf8")));
+  const copy = JSON.parse(readFileSync(arg(argv, "--backup"), "utf8")) as { backup?: unknown; manifest?: unknown };
+  const backup = parseDiskBackup(copy.backup);
+  const manifest = parseDiskBackupManifest(copy.manifest);
   const issuedAt = parseInt(arg(argv, "--issued-at"), 10);
   if (!Number.isFinite(issuedAt)) throw new Error("--issued-at must be a number");
   const identity = await identityFor(argv, privHex);
@@ -319,7 +322,7 @@ async function signSealedKey(argv: string[]): Promise<void> {
   const sig = signPutSealedLuksKey(claim, identity);
   process.stdout.write(
     JSON.stringify({
-      request: { serverId, backup, issuedAt },
+      request: { serverId, backup, manifest, issuedAt },
       signature: bytesToHex(sig),
     }) + "\n",
   );
@@ -334,7 +337,10 @@ async function signSealedKey(argv: string[]): Promise<void> {
  * the recipe pins the account (`accountId`, `genesisHash`, `headVersion`, `headHash`, §28.5); the box mints its read
  * token, fetches the authorization chain, verifies it from the pinned genesis up to at least the recipe's head, and
  * seals to the head's `accountBackupRecipient` (server-daemon installDiskBackup.ts). `.com` serves the chain but
- * cannot choose the key. Retries until `--wait-ms` (default 20 minutes), then fails, leaving the install-time key.
+ * cannot choose the key. Before sealing, the passphrase is tested against the root's LUKS volume; the output is
+ * `{ backup, manifest }`, the manifest signed by keyd (`disk.backup.sign`) or, with `--priv-hex`, by the STK seeds
+ * here, at keyslot generation 1 (§31.2 R2). Retries until `--wait-ms` (default 20 minutes), then fails, leaving the
+ * install-time key.
  */
 async function sealDiskBackupCmd(argv: string[]): Promise<void> {
   const base = arg(argv, "--control-plane").replace(/\/+$/, "");
@@ -346,11 +352,13 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
   const pin = recipeAuthPin(blob);
   if (!pin) throw new Error("the recipe pins no account authorization state (accountId, genesisHash); recreate it from the Flagship app");
   const { pqKeyId } = await import("@flagship/protocol");
-  const { sealInstallDiskBackup } = await import("../packages/server-daemon/src/installDiskBackup.js");
+  const { luksTestPassphrase, sealInstallDiskBackup } = await import("../packages/server-daemon/src/installDiskBackup.js");
+  const { diskBackupManifestFields, signDiskBackupManifest } = await import("@flagship/protocol");
   const privHex = optArg(argv, "--priv-hex");
   let stkPub: Uint8Array;
   let signAsBox: (m: Uint8Array) => Uint8Array;
   let mldsaPubHex: string;
+  let signManifest: (b: Parameters<typeof diskBackupManifestFields>[0]) => Promise<ReturnType<typeof signDiskBackupManifest>>;
   if (privHex) {
     const seed = hexToBytes(privHex);
     stkPub = ed.getPublicKey(seed);
@@ -359,6 +367,7 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
     const dataDir = optArg(argv, "--data-dir") ?? "/var/flagship";
     const { seedHex } = await stkMldsaSeed({ identityDir: `${dataDir}/identity`, keydStateDir: optArg(argv, "--keyd-state") ?? "/var/lib/flagship-keyd" });
     ({ mldsaPubHex } = rawStkHybridSigner(seed, seedHex));
+    signManifest = async (b) => signDiskBackupManifest(diskBackupManifestFields(b, 1, passphrase, Date.now()), new Uint8Array([...seed, ...hexToBytes(seedHex)]));
   } else {
     const socketPath = arg(argv, "--keyd-socket");
     const { KeydSyncClient } = await import("@flagship/keyd");
@@ -367,13 +376,25 @@ async function sealDiskBackupCmd(argv: string[]): Promise<void> {
     signAsBox = (m) => hexToBytes(String(client.call("sign", { msg: bytesToHex(m) }).sig));
     mldsaPubHex = String(client.call("pq.status", {}).mldsaPublicKey ?? "").toLowerCase();
     if (!/^[0-9a-f]+$/.test(mldsaPubHex)) throw new Error("seal-disk-backup: flagship-keyd holds no ML-DSA key");
+    signManifest = async (b) => parseDiskBackupManifest((client.call("disk.backup.sign", { backup: b }) as { manifest: unknown }).manifest);
   }
   const serverId = bytesToHex(pqKeyId(0x0002, new Uint8Array([...stkPub, ...hexToBytes(mldsaPubHex)])));
   const deadline = Date.now() + waitMs;
   for (;;) {
     try {
-      const wire = await sealInstallDiskBackup({ controlOrigin: base, username, serverDomain, pin, stkPub, serverId, signAsBox, passphrase });
-      process.stdout.write(JSON.stringify(wire) + "\n");
+      const copy = await sealInstallDiskBackup({
+        controlOrigin: base,
+        username,
+        serverDomain,
+        pin,
+        stkPub,
+        serverId,
+        signAsBox,
+        passphrase,
+        testPassphrase: luksTestPassphrase,
+        signManifest,
+      });
+      process.stdout.write(JSON.stringify(copy) + "\n");
       return;
     } catch (e) {
       process.stderr.write(`[seal-disk-backup] not sealed yet: ${(e as Error).message}\n`);
@@ -514,6 +535,7 @@ async function provisionPq(argv: string[]): Promise<void> {
   let stk: (m: Uint8Array) => Uint8Array;
   let stkHybrid: (m: Uint8Array) => Uint8Array;
   let mldsaPubHex: string;
+  let signManifest: (b: Parameters<typeof diskBackupManifestFields>[0]) => Promise<ReturnType<typeof signDiskBackupManifest>>;
   if (privHex) {
     const seed = hexToBytes(privHex);
     stkPubHex = bytesToHex(ed.getPublicKey(seed));
