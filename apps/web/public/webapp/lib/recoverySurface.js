@@ -14,7 +14,7 @@
 
 import { generateBrowserCredential, openBrowserCredential, wipeSecrets } from "./credential.js";
 import { acceptEnrolResult, enrolProve } from "./enrolmentV3.js";
-import { interimEnrolReceipt } from "./receiptStore.js";
+import { enrolReceiptVerifier, receiptKeys } from "./receiptStore.js";
 import { recoveryOrigin } from "./apex.js";
 import { currentLanguage } from "./i18n.js";
 
@@ -40,8 +40,9 @@ export function recoverySurfaceUrl(mode, lang = currentLanguage(), origin = reco
  * Runs one enrolment against an opened surface window. `win` = { post(msg), onMessage(handler) → unsubscribe,
  * close() }, already pinned to the surface's origin and window. Resolves the accepted result.
  */
-export async function enrolThroughSurface({ mode, username, account, label, requested = BROWSER_REQUESTED, win, now = Date.now, credential, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+export async function enrolThroughSurface({ mode, username, account, label, requested = BROWSER_REQUESTED, win, now = Date.now, credential, timeoutMs = DEFAULT_TIMEOUT_MS, keys }) {
   const cred = credential ?? (await generateBrowserCredential());
+  const receiptKeyList = keys ?? (await receiptKeys());
   const req = [...new Set(requested)].sort();
   const request = { t: "enrol-request", record: cred.record, requested: req, label };
   return await new Promise((resolve, reject) => {
@@ -80,7 +81,7 @@ export async function enrolThroughSurface({ mode, username, account, label, requ
             let receipt = null;
             const accepted = acceptEnrolResult({
               message: m.msg, now: now(), credId: cred.credId, recordHash: cred.recordHash, requested: req, channel: "none",
-              kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: interimEnrolReceipt(m.msg, now(), (r) => (receipt = r)),
+              kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: enrolReceiptVerifier(m.msg, now(), (r) => (receipt = r), receiptKeyList),
             });
             finish(null, {
               stored: cred.stored, credId: cred.credId, accountId: accepted.state.body.accountId, state: accepted.state, permissions: accepted.permissions,

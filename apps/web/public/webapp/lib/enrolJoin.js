@@ -13,7 +13,7 @@ import { generateBrowserCredential, openBrowserCredential, wipeSecrets } from ".
 import { acceptEnrolResult, enrolProve, EnrolError } from "./enrolmentV3.js";
 import { QrPipeError, QrScanner, QrSecureChannel, parseQrV3 } from "./qrPipeV3.js";
 import { openQrRelayV3 } from "./qrRelayV3.js";
-import { interimEnrolReceipt } from "./receiptStore.js";
+import { enrolReceiptVerifier, receiptKeys } from "./receiptStore.js";
 import { BROWSER_REQUESTED } from "./recoverySurface.js";
 import { hex } from "./voiciCore.js";
 
@@ -56,9 +56,10 @@ export function joinLinkFromLocation(loc = typeof window !== "undefined" ? windo
  * screen (false ends the session for both). `onStep(name)` reports progress ("waiting", "code", "approval").
  * Resolves the enrolment in the shape lib/browserSession.js saveEnrolment keeps.
  */
-export async function joinWithQr({ link, label, requested = BROWSER_REQUESTED, onSas, onStep = () => {}, now = Date.now, relay = openQrRelayV3, credential }) {
+export async function joinWithQr({ link, label, requested = BROWSER_REQUESTED, onSas, onStep = () => {}, now = Date.now, relay = openQrRelayV3, credential, keys }) {
   const qr = parseJoinLink(link);
   if (!qr) throw new QrPipeError("bad-encoding");
+  const receiptKeyList = keys ?? (await receiptKeys());
   const scanner = new QrScanner(qr, { now: now() });
   const cred = credential ?? (await generateBrowserCredential());
   const req = [...new Set(requested)].sort();
@@ -88,7 +89,7 @@ export async function joinWithQr({ link, label, requested = BROWSER_REQUESTED, o
       let receipt = null;
       const accepted = acceptEnrolResult({
         message, now: now(), credId: cred.credId, recordHash: cred.recordHash, requested: req, channel: transcript,
-        kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: interimEnrolReceipt(message, now(), (r) => (receipt = r)),
+        kemBackupSeed: secrets.kemBackupSeed, verifyReceipt: enrolReceiptVerifier(message, now(), (r) => (receipt = r), receiptKeyList),
       });
       ch.close();
       pipe.close();

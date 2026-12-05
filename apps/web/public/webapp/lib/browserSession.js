@@ -14,7 +14,7 @@
 import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, wipeSecrets } from "./credential.js";
 import { credentialIn, verifyHop } from "./authState.js";
 import { commandNeedsReceipt, commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
-import { interimReceiptFor, isFresh, receiptRecord } from "./receiptStore.js";
+import { interimReceiptFor, isFresh, receiptKeys, receiptRecord } from "./receiptStore.js";
 import { controlApex } from "./apex.js";
 import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
@@ -237,8 +237,10 @@ export async function refreshAuthState(session, { fetchImpl = globalThis.fetch, 
   if (state.body.version === session.authState.body.version && body.head?.stateHash && body.head.stateHash !== state.stateHash) throw coded("auth-state-fork");
   const entry = ownEntry(state, session.credId, session.credential.record, now());
   if (!entry) throw coded("credential-revoked");
-  // The receipt for the head (§26.7): P46's signed one when `.com` sends it, else the interim (receiptStore.js).
-  const receipt = receiptRecord(body.receipt ?? null, state, now()) ?? interimReceiptFor(body.head, state, now());
+  // The receipt for the head (§26.7): `.com`'s signed one under the certified keys, else the interim while no key is
+  // certified yet (receiptStore.js).
+  const keys = await receiptKeys({ fetchImpl, apex, now });
+  const receipt = receiptRecord(body.receipt ?? null, state, now(), keys) ?? interimReceiptFor(body.head, state, now(), keys);
   const chain = await k.get(chainRecordKey(session.accountId));
   await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops], receipt: receipt ?? chain.receipt ?? null });
   return { authState: state, permissions: [...entry.permissions], receipt: receipt ?? session.receipt ?? null };

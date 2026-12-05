@@ -10,12 +10,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import { InMemoryCommandReplayStore } from "@flagship/protocol";
+import { receiptKeyFromSecret, signHeadReceipt } from "../../../packages/protocol/src/headReceipt.js";
 import { InMemoryAuthStateStorage, InMemoryRecoveryRecordV4Storage, InMemoryStorage } from "@flagship/storage";
 import { setMldsaWasmBytesForTests as webMldsa } from "../public/webapp/lib/mldsaWasm.js";
 import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/lib/mldsaWasm.js";
 import { addDeviceThroughSurface, enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
 import { joinWithQr, parseJoinLink } from "../public/webapp/lib/enrolJoin.js";
 import { actionState } from "../public/webapp/lib/browserSession.js";
+import { setReceiptKeysForTests } from "../public/webapp/lib/receiptStore.js";
 import { generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
 import { runAddDevice, runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
 import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
@@ -48,6 +50,8 @@ beforeAll(() => {
   const wasm = new Uint8Array(readFileSync(join(__dirname, "../public/webapp/vendor/mldsa-wasm/mldsa65.wasm")));
   webMldsa(wasm);
   surfaceMldsa(wasm);
+  // No certified receipt key yet (release/head-receipt-keys.json is empty): the interim applies, without a network read.
+  setReceiptKeysForTests([]);
 });
 
 class Nonces {
@@ -622,5 +626,47 @@ describe("Add a device and Join over QR pipe v3 (§34; Q01 P14 part 2)", () => {
     const cmd = await signSessionCommand(s, { op: "app.install", serverId: "a".repeat(64), payload: {}, fetchImpl: comFetch(w) as typeof fetch, apex: "https://flagshipserver.com", kv });
     expect(cmd.op).toBe("app.install");
     expect(actionState(s, "app.install", "a".repeat(64))).toBe("ok");
+  });
+});
+
+describe("the session's head receipt (P46, §26.7)", () => {
+  const keyOf = (secret: Uint8Array) => {
+    const k = receiptKeyFromSecret(secret);
+    return { secret, key: { keyId: k.keyId, edPub: k.edPub, mldsaPub: k.mldsaPub, publicKey: k.publicKey, notBefore: Date.now() - 60_000, notAfter: Date.now() + 86_400_000 } };
+  };
+  const withReceipt = (w: ReturnType<typeof com>, sign: (head: { accountId: string; version: number; stateHash: string }) => unknown) => {
+    const base = comFetch(w);
+    return (async (url: string, init?: RequestInit) => {
+      const r = await base(url, init);
+      if (!/\/auth-state\?/.test(url)) return r;
+      const body = await r.json();
+      const head = { accountId: new URL(url).pathname.split("/")[3]!, version: body.head.version, stateHash: body.head.stateHash };
+      return new Response(JSON.stringify({ ...body, receipt: sign(head) }), { status: r.status, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+  };
+
+  it("keeps a receipt signed by a certified key; once a key is certified the interim stops and a forged one leaves it stale", async () => {
+    const w = com();
+    const { out } = await signUp(w);
+    const kv = kvStandIn();
+    await saveEnrolment(out as never, kv);
+    const good = keyOf(crypto.getRandomValues(new Uint8Array(64)));
+    const forger = keyOf(crypto.getRandomValues(new Uint8Array(64)));
+    try {
+      setReceiptKeysForTests([good.key]);
+      const s = await openCredentialSession({ accountId: out.accountId, kv });
+      const signed = await refreshAuthState(s, { kv, apex: "https://flagshipserver.com", fetchImpl: withReceipt(w, (h) => signHeadReceipt({ ...h, pending: "none", issuedAt: Date.now() }, good.secret)) });
+      expect(signed.receipt).toMatchObject({ version: 2, interim: false });
+      expect(actionState({ ...s, ...signed }, "app.install", "a".repeat(64))).toBe("ok");
+      const forged = await refreshAuthState(s, { kv, apex: "https://flagshipserver.com", fetchImpl: withReceipt(w, (h) => signHeadReceipt({ ...h, pending: "none", issuedAt: Date.now() }, forger.secret)) });
+      const none = await refreshAuthState(s, { kv, apex: "https://flagshipserver.com", fetchImpl: comFetch(w) as typeof fetch });
+      for (const r of [forged, none]) {
+        const stale = { ...s, ...r, receipt: { ...s.receipt, firstVerifiedAt: 0, issuedAt: 0 } };
+        expect(r.receipt?.interim ?? true).toBe(true);
+        expect(actionState(stale, "app.install", "a".repeat(64))).toBe("needs-fresh");
+      }
+    } finally {
+      setReceiptKeysForTests([]);
+    }
   });
 });
