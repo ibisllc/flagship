@@ -1631,7 +1631,7 @@ producer must be authenticated, R2 adds a signature (§31.2 manifest, §30.5 rep
 **[R2, owner decision 2026-12-05] Sub-roots come from their own random root, not from the UMK.** The **sub-root key**
 (SRK) is 32 bytes from the OS RNG, made with the account (on the device that makes the UMK) and kept exactly where the
 UMK is kept: admin phones, the escrow (the `flagship/escrow-umk/v1` plaintext is `UMK ‖ SRK`, 64 bytes, §32.1), the
-recovery surface's memory for one operation, and the admin-phone deliveries (`enrol-umk`, `flagship/umk-delivery/v1`
+recovery surface's memory for one operation, and the admin-phone deliveries (`enrol-secret` name `srk`, `flagship/umk-delivery/v1`
 carry the SRK beside the UMK). Each sub-root is `HKDF-Expand-SHA256(HKDF-Extract-SHA256(32 zero bytes, SRK),
 ASCII(info), 32)` with the info labels of the table above (visitor root, directory key, household key, thread-seed
 root, Vault sub-key); the wallet key, SWK, CGK, the UMK proof key and the account backup recipient stay UMK
@@ -1663,7 +1663,7 @@ amending this table):**
 | `deriveHouseholdKey` | household key (sub-root itself) |
 | `vault.ts` | Vault sub-key |
 | voi.ci thread seed, `voiciCallSettings.ts` | thread-seed root |
-| `voucherWallet.ts` | the wallet key itself (unchanged formula on the UMK); **owner decision O-9:** `wallet` is a grantable permission (§28.4) and each granted credential receives its own wrap of the wallet key (`flagship/enrol-wallet/v1`, §34.4), like the D3 backup wraps; a credential without `wallet` never sees it |
+| `voucherWallet.ts` | the wallet key itself (unchanged formula on the UMK); **owner decision O-9:** `wallet` is a grantable permission (§28.4) and each granted credential receives its own wrap of the wallet key (`flagship/enrol-secret/v1` name `wallet`, §34.4), like the D3 backup wraps; a credential without `wallet` never sees it |
 | `orgKeyRing.ts` seat KEM seed, `orgAuthority.ts` seat member Ed25519 + ML-DSA seeds | **owner decision O-10:** deleted; org seat keys become per-device credentials scoped to the org (work package P45, plan-v2 Phase G) |
 | `deriveIRK`, `deriveBAK`, `deriveServerArchiveKey`, `deriveAccountKemSeed`, `account-irk-mldsa` | deleted (plan §5) |
 
@@ -1690,6 +1690,7 @@ amending this table):**
 | `flagship/umk-delivery/v1` **[R2]** | hybrid-seal purpose | §33.2 |
 | `flagship/recovery-confirm/v1` **[R2]** | WebAuthn challenge prefix on the recovery surface | §32.5 |
 | `flagship/enrol-secret/v1` **[R2]** | hybrid-seal purpose (one per delivered secret, replaces the bundled sub-root seal) | §34.4 |
+| `flagship/enrol-delivery/v1` **[P06R]** | hybrid-sig purpose (the approver's credential over the delivered seals, §34.4 step 5, §31.5) | §34.4 |
 | `flagship/regenesis-claim/v1` | signed by the old admin root | §28.9 |
 | `flagship/command/v1` | hybrid-sig purpose | §29 |
 | `flagship/boot-share-id/v1` | hash prefix | §30.1 |
@@ -1706,7 +1707,7 @@ amending this table):**
 | `flagship/recovery-release/v1` | release signature of the recovery surface | §32.5 |
 | `flagship/umk-migration/v1` | record | §33.3 |
 | `flagship/qr-pipe/v3`, `flagship/qr-pipe/v3/commit` | QR channel | §34 |
-| `flagship/enrol-subroots/v1`, `flagship/enrol-umk/v1`, `flagship/enrol-wallet/v1` | hybrid-seal purposes | §34.4 |
+| ~~`flagship/enrol-subroots/v1`, `flagship/enrol-umk/v1`, `flagship/enrol-wallet/v1`~~ | **[P06R] deleted**, replaced by `flagship/enrol-secret/v1` | §34.4 |
 | `flagship/credential-label/v1` | HKDF info | §28.1 |
 
 ### 26.5 Refusal codes (all sections)
@@ -1756,7 +1757,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `wrong-server` | the target `serverId` is not this server | §29, §30 |
 | `signer-stale-state` | a command signed under a state version below the verifier's | §29.3 |
 | `not-yet-valid` | `issuedAt` more than `SKEW` in the future | §29, §28.7 |
-| `expired` | `expiresAt` passed on the verifier's clock | §29, §30.7 |
+| `expired` | `expiresAt` passed on the verifier's clock; **[P06R]** a QR session past its 10 minutes | §29, §30.7, §34.3 |
 | `bad-window` | `expiresAt ≤ issuedAt`, or the window exceeds the op's maximum | §29 |
 | `replayed` | a nonce already burned with different bytes, or a consumed unlock challenge | §29.4, §30 |
 | `in-progress` | the identical command is executing (concurrent submission) | §29.4 |
@@ -1764,6 +1765,7 @@ its cause; every failure after a KEM decapsulation is the single code `decrypt-f
 | `unlock-below-floor` | an unlock projection or reply below the `/boot` floor or the TPM counter | §30.3 |
 | `nonce-mismatch`, `reply-key-mismatch`, `share-gen-mismatch` | reply does not answer this boot request | §30.5 |
 | `qr-commit-mismatch` | the revealed QR key does not match the QR's commitment | §34.2 |
+| `session-closed` **[R2, P06R]** | the QR session ended (an `abort` from either side, a failed frame, a second key-agreement attempt, a second channel from one key set, a counter at 2^64 − 1); continuing needs a new QR | §34.3 |
 | `enrol-mismatch` | the enrolment result's head does not hold the new credential with the confirmed permissions, or carries a secret the permissions do not allow | §34.4 |
 | `decrypt-failed` | any post-decapsulation failure | everywhere |
 
@@ -2973,6 +2975,13 @@ forwarded outside it (a phone keeping a sealed copy for later use, a gym fixture
 enrolment result it came from (`T` or the recovery transaction id, the head `stateHash` and the hop hash that added the
 credential) and the reader re-verifies that binding before use.
 
+**[P06R, as built]** The stored object is `{ v: 1, accountId, credId, version, stateHash, channel, approver, secrets,
+delivery }` (`StoredEnrolSecrets`, returned by `acceptEnrolResult`): the result's seals with D's delivery signature
+(§34.4 step 5), which binds the account, the credential, the state that added it, the channel and every seal's digest.
+`openStoredEnrolSecrets` takes what the reader trusts from its own verified chain (the state at `version`: hash and
+epoch, and the keys of the credential that signed the adding hop), re-verifies the signature and the digests, and only
+then opens the seals; any other state, approver or seal is `enrol-mismatch`.
+
 ### 31.6 The install-time trust path **[R2]**
 
 The installer never trusts a genesis because it verifies under its own keys (a self-signed genesis verifies under
@@ -3456,7 +3465,8 @@ The relay (`/qr-pipe/<sid>?role=browser|phone`) is unchanged and sees only publi
 
 1. D → S: `{ "t": "reveal", "ek": base64url(ekPub) }`. S checks `commit` (`qr-commit-mismatch`) and the key
    (`bad-public-key`, §4.2). The two key-agreement frames are plain JSON text frames on the relay; any other `t`
-   before the key agreement is done: `bad-encoding`.
+   before the key agreement is done: `bad-encoding`, except **[R2, P06R]** `{ "t": "abort" }` (exactly that member),
+   which either side may send at any time and which ends the session for its receiver (`session-closed`).
 2. S: `(ss, ct) = X-Wing.Encapsulate(ekPub)`. S → D: `{ "t": "encap", "ct": base64url(ct) }`.
 3. D: `ss = X-Wing.Decapsulate(ekSk, ct)` (refusal: `decrypt-failed`), then erases `ekSk`; a second `encap` in the same
    session is refused (`decrypt-failed`).
@@ -3473,6 +3483,7 @@ msg  = AES-256-GCM(k, nonce = 4 zero bytes ‖ u64be(counter), aad = T, utf8(can
 ```
 
 Encrypted frame on the relay: `{ "t": "box", "c": base64url(ciphertext ‖ tag) }`; D seals with `kDS`, S with `kSD`.
+Frame text and decrypted objects are parsed duplicate-member-safe (§26.8); a frame's text is at most 512 KiB.
 
 `counter` starts at 0 per direction and increases by 1 per message; a message out of order or repeated fails
 (`decrypt-failed`). S authenticated D by the QR commitment (only D can decapsulate). D authenticates S by the SAS
@@ -3488,6 +3499,18 @@ bounded attempts keep it there. Counters: each direction's key is unique to the 
 in order, a counter never resets under a live key, and a counter at `2^64 − 1` aborts the session. Each channel
 (`enrol`, `voici-sign-in`, `call-handoff`, `remote`, `studio`) enforces the confirmation on the device that sends
 secrets.
+
+**[P06R, as built (2026-12-05)]** Every port (`qrPipeV3.ts`, webapp `lib/qrPipeV3.js`, Swift `QrPipeV3`, Kotlin
+`QrPipeV3`) enforces these rules in its session objects: the displayer's key and the scanner's session
+(`QrScanner`) each take **one** attempt (a refusal or a second attempt at the scanner is `session-closed`; a second
+encapsulation at the displayer stays `decrypt-failed`); both carry `deadline = shown/scanned + 600000 ms` into the
+keys, and past it key agreement or the channel answers `expired`. A channel (`QrSecureChannel`) is opened **once per
+key set** (a second one is `session-closed`, so counters cannot restart under the same keys); any failed frame, a
+received `abort`, a local `abort()` (a "No" on the SAS) or `close()` (completion) erases its keys, and every later
+call is `session-closed`. Counters are unsigned 64-bit; `nonce(counter)` refuses `2^64 − 1` (`session-closed`). A
+frame that may leave only after this side confirmed the SAS is sealed with `afterSas` and refused before
+`confirmSas()`. Vectors `qr-pipe-v3` kinds `rule` (one fixed scenario per name, replayed by every port) and
+`counter`.
 
 ### 34.4 Enrolment v3 (channel `enrol`; D = an admin device, S = the new device)
 
@@ -3506,23 +3529,38 @@ otherwise; `t` unknown: `unsupported-version`).
    receipt for its effective head (§26.7.5)**, signs a `change` hop adding the credential and publishes it by
    compare-and-set (§28.11).
 5. D → S: `{ "t": "enrol-result", "genesisHash", "hops": [hop, …] (from genesis to the new head; at most 256, §26.8),
-   "receipt": head receipt (§26.7) [R2, replaces "checkpoint"], "secrets": [ seal, … ] [R2] }` where each seal is
+   "receipt": head receipt (§26.7) [R2, replaces "checkpoint"], "secrets": [ { "name", "seal" }, … ] [R2],
+   "delivery": sigObject [P06R] }` where each seal is
    `hybridSeal(kemBackupPub, purpose "flagship/enrol-secret/v1", sender key id = D's credId (32) [R2: no padding],
-   context [accountId(16), credId(32), u64be(umkEpoch), utf8(name)], plaintext = the secret)` and `name` is one of
-   `umk`, `visitor-root`, `directory-key`, `household-key`, `thread-seed-root`, `vault-root`, `wallet` (sorted by name;
-   §34.5 says which a credential may receive). ~~`subRoots` (one bundle), `wallet`, `umk` with
+   context [accountId(16), credId(32), u64be(umkEpoch), utf8(name)], plaintext = the secret (32 bytes))` and `name` is
+   one of `directory-key`, `household-key`, `srk`, `thread-seed-root`, `umk`, `vault-root`, `visitor-root`, `wallet`
+   (**[P06R]** the entries are sorted by name, unique, and carry the name in the clear; `srk` is the sub-root key of
+   §26.3.1, delivered beside the UMK; §34.5 says which a credential may receive).
+   **[P06R] `delivery`** is D's credential signature (§27.2, purpose `flagship/enrol-delivery/v1`) over
+   `flagship/enrol-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<channel>|<secretsDigest>`, where
+   `version`/`stateHash` name the state that added the credential, `channel` is the QR transcript `T` (hex), the
+   recovery transaction id, or `none` on the recovery surface's postMessage path, and `secretsDigest = SHA-256(for
+   each entry in order: lp8(name) ‖ SHA-256(seal))`. It authenticates D as the producer of exactly these seals for
+   exactly this result, also outside the channel (finding 4, §31.5): the sender key id alone is a public label. ~~`subRoots` (one bundle), `wallet`, `umk` with
    `flagship/enrol-subroots/v1`, `enrol-wallet/v1`, `enrol-umk/v1`~~ are replaced by this one form, so each secret
    follows its own permission.
    S verifies the chain from `genesisHash` to the head (§28.3 codes) and the receipt (§26.7), computes the effective
    head, then refuses with `enrol-mismatch` when a seal's sender key id is not the credId of the credential that signed
    the last hop, when the effective head has no unexpired entry for its `credId` with its `recordHash`, when the entry's
    permissions are not a subset of `requested`, or when the set of secret names differs from exactly what §34.5 allows
-   for the entry (missing or extra). Opening a seal: `decrypt-failed`. D's own checks of S's proof are §27.4's. A
+   for the entry (missing or extra), **[P06R]** or when `delivery` is not that signer's valid signature over this
+   result, these seals and S's own channel value. The receipt must make the effective head fresh (§26.7.3):
+   `receipt-bad` when it does not verify, `auth-state-unknown` when it names a newer head, `auth-state-stale`
+   otherwise. Opening a seal: `decrypt-failed`. D's own checks of S's proof are §27.4's. A
    longer chain than 256 hops: the result carries `hops` from the newest hop the receipt covers back as far as fits
    and S fetches the rest over the authenticated chain route before accepting.
 6. The admin's confirmation (step 4) happens only after the SAS matched on both screens; D sends `enrol-challenge`
    only after it received `enrol-request`, and `enrol-result` only after `verifyEnrolmentProof` (§27.4) returned `ok`
    and the admin confirmed.
+   **[P06R, as built]** The ports enforce the order in the challenge secret D keeps: `verifyEnrolProof` consumes it
+   (the KEM secrets are erased; a second proof is `replayed`, §27.4 step 4), and `enrolResult` refuses unless that proof
+   was `ok` (`enrol-mismatch`), refuses a second result for it (`replayed`), and refuses unless D's own receipt made its
+   head fresh (`auth-state-stale`, §26.7.5). The result frame is sealed with the channel's `afterSas` rule.
 
 ### 34.5 Secret-by-permission matrix **[R2, finding 5]**
 
@@ -3532,6 +3570,7 @@ only through the channels named. Nothing else is ever delivered to it.
 | Secret | Permission that allows it | Kinds that may hold it | Delivered by |
 |---|---|---|---|
 | UMK | `admin` on kind `phone` | phone | enrolment (§34.4), rotation delivery (§33.2) |
+| SRK (§26.3.1) **[P06R]** | `admin` on kind `phone` | phone | enrolment (§34.4, name `srk`), rotation delivery (§33.2) |
 | visitor root | `use:apps` | phone, browser, key-surface | enrolment, re-delivery after a rotation |
 | directory key | `use:directory` | phone, browser, key-surface | same |
 | household key | `use:household` | phone, browser, key-surface | same |
@@ -3550,6 +3589,8 @@ only through the channels named. Nothing else is ever delivered to it.
   your apps as you", "See your devices' names", …); the defaults for a new phone of the owner are all of them, for a
   new browser `use:apps`, `use:directory` and `wallet` (as P14 shipped) plus what the admin ticks.
 - How access ends after delivery: §33.1.
+- **[P06R, as built]** `enrolSecretsAllowed(kind, permissions)` (every port) returns exactly this table's names for an
+  entry, sorted; the vectors' kind `matrix` pins it (an unlock-only browser, a watch and a share receive nothing).
 
 ## 35. Custody interface
 

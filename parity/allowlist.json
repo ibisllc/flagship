@@ -888,56 +888,6 @@
     },
     {
       "check": "signed-tags",
-      "key": "ios:flagship/directory-key/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/directory-key/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/household-key/v2",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/household-key/v2",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/thread-seed-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/thread-seed-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/vault-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/vault-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "ios:flagship/visitor-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
-      "key": "android:flagship/visitor-root/v1",
-      "reason": "Purpose sub-root derivation labels (pq-suites.md §26.3.1): the recovery surface derives them at signup to seal them to the enrolled browser (Q01 P12); the admin-phone derivation in Swift and Kotlin lands with P15 (sub-roots)."
-    },
-    {
-      "check": "signed-tags",
       "key": "web:flagship/account-irk-mldsa/v1",
       "reason": "Q01 P14 (clean cutover, owner decision D1): the webapp never holds the account key, so its account-key, admin-root and record-v3 ports are deleted; the native ones go in P07/P08/P26/P43."
     },
