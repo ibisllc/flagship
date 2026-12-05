@@ -1,41 +1,19 @@
-// "Update this server" — webapp client of the phone-ordered, dual-signed
-// in-place server update (docs/server-update-mechanism.md).
-//
-// This is the AUTHORIZATION half of the 2-of-2 gate: an admin device signs a
-// `flagship/server-update/v1` UpdateOrder naming THIS box + the target commit,
-// and deposits it on `.com`'s update lane. The AUTHENTICITY half (the target
-// commit is maintainer-ENDORSED) is enforced box-side by the daemon's
-// ReleaseGate — there is no maintainer envelope here, and neither half alone
-// can push code.
-//
-// TWO KEYS in the deposit body (like the transfer deposits, NOT the sealed lanes):
-//   - the ORDER signature routes through the tag-gated sensitive signer
-//     (`flagship/server-update/v1` ∈ SENSITIVE_TAGS) — the admin master root
-//     when the account has one, legacy owner IRK otherwise;
-//   - the co-signed mailbox AUTH (`device-endpoint-claim`) stays the
-//     membership IRK the deposit lane requires (the same gated signer
-//     tag-routes it to the legacy key).
-//
-// Canonical bytes are built byte-identical to @flagship/protocol's
-// `canonicalUpdateOrder`:
-//   flagship/server-update/v1|serverDomain|targetCommit|fromCommit|nonce|issuedAt
+// "Update this server" — webapp client of the in-place server update (docs/server-update-mechanism.md) as a
+// `server.update` command v1 (pq-suites.md §29.5; Q01 P29): `order:lifecycle`, F, window D. The command names the
+// release, the release the box runs now and the signed manifest the owner chose (`endorsementDigest`, from the
+// box's own release list); it goes straight to the box, or into `.com`'s box command lane when the box can't be
+// reached. The box command gate verifies the signer; the box's installer verifies the release signatures and the
+// manifest (neither half alone can push code).
 
-import { signedParts } from "./adminSigning.js";
-import { controlApex } from "./apex.js";
+import { sendBoxCommand, serverIdOf } from "./boxCommand.js";
+import { getSession } from "./state.js";
 
 import { tr } from "./i18n.js";
-// ---- Canonical-bytes tag — MUST match @flagship/protocol ----
-export const TAG_SERVER_UPDATE = "flagship/server-update/v1";
 
 /** A full lowercase git commit SHA — the only targetCommit form this phase
  *  accepts from the UI (the maintainer-endorsement check is box-side). */
 export const COMMIT_SHA_RE = /^[0-9a-f]{40}$/;
-
-function defaultBytesToHex(b) {
-  let s = "";
-  for (const x of b) s += x.toString(16).padStart(2, "0");
-  return s;
-}
+const H32 = /^[0-9a-f]{64}$/;
 
 function err(message, status) {
   const e = new Error(message);
@@ -43,162 +21,26 @@ function err(message, status) {
   return e;
 }
 
-function randHex(n, getRandom) {
-  const b = new Uint8Array(n);
-  (getRandom || ((x) => crypto.getRandomValues(x)))(b);
-  return defaultBytesToHex(b);
-}
-
-/** Mirror of @flagship/protocol legacyFieldGuard — reject '|' + control chars
- *  in every string field so the canonical bytes can never be ambiguous. */
-function fieldGuard(name, value) {
-  const s = String(value);
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c === 0x7c || c <= 0x1f || c === 0x7f) {
-      throw err(`field "${name}" contains a reserved canonical-bytes char`, 400);
-    }
-  }
-  return s;
-}
-
 /**
- * UpdateOrder canonical bytes, byte-identical to @flagship/protocol
- * `canonicalUpdateOrder`. All fields verbatim (no case-folding — commits are
- * matched exactly by the box); issuedAt stringified by join.
+ * Sign and send the `server.update` command. Resolves `{ ok, order, via }` (`order` keeps the old fields the pending
+ * card reads: targetCommit, fromCommit, issuedAt).
  *
- * @param {{ serverDomain: string, targetCommit: string, fromCommit: string,
- *           nonce: string, issuedAt: number }} order
- */
-export function canonicalUpdateOrderBytes(order) {
-  return new TextEncoder().encode(
-    [
-      TAG_SERVER_UPDATE,
-      fieldGuard("serverDomain", order.serverDomain),
-      fieldGuard("targetCommit", order.targetCommit),
-      fieldGuard("fromCommit", order.fromCommit),
-      fieldGuard("nonce", order.nonce),
-      String(order.issuedAt),
-    ].join("|"),
-  );
-}
-
-/** DeviceEndpointClaim mailbox-auth canonical bytes (username verbatim —
- *  matches @flagship/protocol canonicalDeviceEndpointClaim). */
-function canonicalMailboxAuthBytes({ username, endpointLabel, phoneIrkPubHex, issuedAt, expiresAt, nonceHex }) {
-  return new TextEncoder().encode(
-    [
-      "flagship/device-endpoint-claim/v1",
-      username,
-      endpointLabel,
-      String(phoneIrkPubHex).toLowerCase(),
-      issuedAt,
-      expiresAt,
-      String(nonceHex).toLowerCase(),
-    ].join("|"),
-  );
-}
-
-/**
- * Build, sign and deposit the admin-authorized UpdateOrder on `.com`'s update
- * lane (POST /api/server/:domain/update). The box claims it on its heartbeat,
- * re-verifies it under the pinned admin authority AND separately confirms the
- * target commit is maintainer-endorsed before applying — a deposit alone never
- * updates anything.
- *
- * issuedAt is minted HERE at send time — `.com` enforces freshness on both the
- * auth wrapper and the order.
- *
- * @param {object} args
- * @param {string} args.serverDomain   the box FQDN this order names
- * @param {string} args.targetCommit   the blessed commit to move to (40-hex)
- * @param {string} args.fromCommit     the box-reported CURRENT commit (40-hex)
- * @param {string} args.username       the owner account name
- * @param {Uint8Array} args.umk        session UMK (for signing)
- * @param {string} args.irkPubHex      the owner's membership IRK pubkey, hex
- * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk
- *   the tag-gated sensitive signer (sensitiveSigner()) — routes the order to
- *   the admin root when present, keeps the mailbox auth on the IRK
- * @param {{ fetch?: typeof fetch, comBase?: string, now?: () => number,
- *           getRandomValues?: Function, bytesToHex?: Function }} [deps]
- * @returns {Promise<{ ok: true, order: object, expiresAt?: number }>}
+ * @param {{ serverDomain: string, targetCommit: string, fromCommit: string, endorsementDigest: string }} args
+ * @param {{ session?: object, send?: Function, now?: () => number }} [deps]
  */
 export async function depositUpdateOrder(args, deps = {}) {
-  const { serverDomain, targetCommit, fromCommit, username, umk, irkPubHex, signWithIrk } = args;
+  const { serverDomain, targetCommit, fromCommit, endorsementDigest } = args;
   if (!serverDomain) throw err("serverDomain required", 400);
-  if (!username) throw err("username required", 400);
-  if (!(umk instanceof Uint8Array) || typeof signWithIrk !== "function") {
-    throw err("unlock the webapp first", 400);
-  }
-  if (!irkPubHex) throw err("irkPubHex required", 400);
-  if (!COMMIT_SHA_RE.test(String(targetCommit))) {
-    throw err("targetCommit must be a full lowercase 40-hex commit", 400);
-  }
-  if (!COMMIT_SHA_RE.test(String(fromCommit))) {
-    throw err("this server hasn't reported its current version yet", 400);
-  }
-  const f = deps.fetch || fetch;
-  const toHex = deps.bytesToHex || defaultBytesToHex;
-  const comBase = deps.comBase || controlApex();
-  const now = (deps.now || Date.now)();
-
-  const order = {
-    serverDomain: String(serverDomain),
-    targetCommit: String(targetCommit),
-    fromCommit: String(fromCommit),
-    nonce: randHex(32, deps.getRandomValues),
-    issuedAt: now,
-  };
-  // A hybrid signer (lib/adminSigning.js) also returns the order's quantum-safe companion.
-  const { signature: orderSig, pqSignature } = signedParts(await signWithIrk(umk, canonicalUpdateOrderBytes(order)));
-
-  // IRK mailbox-auth — same shape as the transfer deposits. The
-  // gated signer tag-routes device-endpoint-claim to the membership IRK.
-  const authNonceHex = randHex(32, deps.getRandomValues);
-  const auth = {
-    username,
-    endpointLabel: "webapp",
-    phoneIrkPub: String(irkPubHex).toLowerCase(),
-    issuedAt: now,
-    expiresAt: now + 120_000,
-    nonce: authNonceHex,
-  };
-  const authSig = signedParts(await signWithIrk(
-    umk,
-    canonicalMailboxAuthBytes({
-      username,
-      endpointLabel: auth.endpointLabel,
-      phoneIrkPubHex: auth.phoneIrkPub,
-      issuedAt: now,
-      expiresAt: auth.expiresAt,
-      nonceHex: authNonceHex,
-    }),
-  )).signature;
-
-  const body = {
-    auth,
-    authSignature: toHex(authSig),
-    deposit: {
-      serverDomain: order.serverDomain,
-      requestNonceHex: randHex(32, deps.getRandomValues),
-    },
-    order,
-    signature: toHex(orderSig),
-    ...(pqSignature ? { pqSignature } : {}),
-  };
-  let resp;
-  try {
-    resp = await f(`${comBase}/api/server/${encodeURIComponent(order.serverDomain)}/update`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch (e) {
-    throw err(`network error: ${(e && e.message) || e}`);
-  }
-  const out = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw err((out && out.error) || `HTTP ${resp.status}`, resp.status);
-  return { ok: true, order, expiresAt: out.expiresAt };
+  if (!COMMIT_SHA_RE.test(String(targetCommit))) throw err("targetCommit must be a full lowercase 40-hex commit", 400);
+  if (!COMMIT_SHA_RE.test(String(fromCommit))) throw err("this server hasn't reported its current version yet", 400);
+  if (!H32.test(String(endorsementDigest ?? ""))) throw err(tr("This server didn't list that release. Update the release list and try again."), 400);
+  const session = deps.session ?? getSession();
+  const serverId = serverIdOf(session, serverDomain);
+  if (!serverId) throw err(tr("This server isn't in the account yet. Try again in a minute."), 400);
+  const payload = { release: targetCommit, from: fromCommit, endorsementDigest };
+  const sent = await (deps.send ?? ((p) => sendBoxCommand(session, { op: "server.update", serverId, payload: p, fqdn: serverDomain })))(payload);
+  const issuedAt = sent?.command?.issuedAt ?? (deps.now ?? Date.now)();
+  return { ok: true, via: sent?.via ?? "lane", order: { serverDomain, targetCommit, fromCommit, issuedAt } };
 }
 
 /** Each refusal is one whole sentence (docs/i18n.md: never build a sentence from pieces). */
@@ -207,9 +49,6 @@ const REFUSAL_SENTENCE = {
   "from-commit-mismatch": () =>
     tr("The server refused the last update: the server was no longer on the version the update was made for. Send it again."),
   "apply-failed": () => tr("The server refused the last update: it couldn't download or build the new version. Nothing changed."),
-  rejected: () => tr("The server refused the last update: the request wasn't signed by this account's admin key."),
-  stale: () => tr("The server refused the last update: the request was too old. Send it again."),
-  "wrong-domain": () => tr("The server refused the last update: the request was for a different server."),
 };
 
 /**

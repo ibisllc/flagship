@@ -588,7 +588,8 @@ function buildVectors(): Vector[] {
         powerInput,
         signPhoneOrder(power, irk),
         payloadByName(`order-power-off-${mode}`, powerInput),
-        ALL,
+        // Q01 P29: the webapp sends `server.power` commands; the phones still sign this until P31/P32.
+        NO_WEBAPP,
       ),
     );
   }

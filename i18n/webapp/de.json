@@ -2859,9 +2859,6 @@
   "The server refused the last update: Flagship's maintainers haven't endorsed that release.": "Der Server hat das letzte Update abgelehnt: Die Flagship-Maintainer haben diese Version nicht freigegeben.",
   "The server refused the last update: the server was no longer on the version the update was made for. Send it again.": "Der Server hat das letzte Update abgelehnt: der Server war nicht mehr auf der Version, für die das Update erstellt wurde. Sende es erneut.",
   "The server refused the last update: it couldn't download or build the new version. Nothing changed.": "Der Server hat das letzte Update abgelehnt: er konnte die neue Version nicht herunterladen oder bauen. Es wurde nichts geändert.",
-  "The server refused the last update: the request wasn't signed by this account's admin key.": "Der Server hat das letzte Update abgelehnt: die Anfrage war nicht mit dem Admin-Schlüssel dieses Kontos signiert.",
-  "The server refused the last update: the request was too old. Send it again.": "Der Server hat das letzte Update abgelehnt: die Anfrage war zu alt. Sende sie erneut.",
-  "The server refused the last update: the request was for a different server.": "Der Server hat das letzte Update abgelehnt: die Anfrage galt einem anderen Server.",
   "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "Das Update auf {0} ist nicht sauber gestartet, und die Version davor ist zu alt, um sicher dorthin zurückzugehen. Der Server bleibt im Wiederherstellungsmodus auf {0}, bis ein korrigiertes Update kommt: Installiere es auf dieser Karte, sobald es angeboten wird. Deine Apps und Daten bleiben erhalten.",
   "The last update didn't start cleanly, and the version before it is too old to go back to safely. The server stays on the new version in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "Das letzte Update ist nicht sauber gestartet, und die Version davor ist zu alt, um sicher dorthin zurückzugehen. Der Server bleibt im Wiederherstellungsmodus auf der neuen Version, bis ein korrigiertes Update kommt: Installiere es auf dieser Karte, sobald es angeboten wird. Deine Apps und Daten bleiben erhalten.",
   "Share update results": "Update-Ergebnisse teilen",
@@ -4562,5 +4559,7 @@
   "This request is too old. Try again.": "Diese Anfrage ist zu alt. Versuche es erneut.",
   "This server doesn't support that yet. Update the server first.": "Dieser Server unterstützt das noch nicht. Aktualisiere zuerst den Server.",
   "The server refused this ({0}).": "Der Server hat das abgelehnt ({0}).",
-  "A server in this order isn't in the account yet. Try again in a minute.": "Ein Server in dieser Reihenfolge gehört noch nicht zum Konto. Versuche es in einer Minute erneut."
+  "A server in this order isn't in the account yet. Try again in a minute.": "Ein Server in dieser Reihenfolge gehört noch nicht zum Konto. Versuche es in einer Minute erneut.",
+  "This server didn't list that release. Update the release list and try again.": "Dieser Server hat dieses Release nicht aufgeführt. Aktualisiere die Release-Liste und versuche es erneut.",
+  "This server isn't in the account yet. Try again in a minute.": "Dieser Server gehört noch nicht zum Konto. Versuche es in einer Minute erneut."
 }

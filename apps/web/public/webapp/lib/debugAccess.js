@@ -1,22 +1,15 @@
 // Owner debug access (docs/recipe-delivery-and-remote-install.md "Debug
-// access"): an admin device lets one SSH public key in as the box's `debug`
-// user until a set time. Both orders are sensitive (admin root on a pinned
-// box, the IRK only where none is pinned):
-//
-//   flagship/debug-access/v2|<serverDomain>|<sshPublicKey>|<issuedAt>|<expiresAt>
-//   flagship/debug-access-revoke/v1|<serverDomain>|<issuedAt>
-//
-// Port of packages/protocol/src/debugAccess.ts; must pass
-// packages/protocol/test-vectors/debug-access/vectors.json.
+// access"): a credential holding `order:debug` lets one SSH public key in as
+// the box's `debug` user until a set time, with `debug.grant` / `debug.revoke`
+// commands v1 (pq-suites.md §29.5; Q01 P29) the box command gate verifies.
 
 import { sha256 } from "../vendor/noble-hashes/sha2.js";
 import { bytesToHex } from "../keystore.js";
-import { sensitiveSigner } from "./adminRoot.js";
 import { getSession } from "./state.js";
+import { sensitiveSigner } from "./adminRoot.js";
+import { postCommandToBox, serverIdOf, signBoxCommand } from "./boxCommand.js";
 
 import { tr } from "./i18n.js";
-export const TAG_DEBUG_ACCESS = "flagship/debug-access/v2";
-export const TAG_DEBUG_ACCESS_REVOKE = "flagship/debug-access-revoke/v1";
 
 export const DEBUG_ACCESS_HOUR_MS = 60 * 60 * 1000;
 export const DEBUG_ACCESS_DEFAULT_MS = 24 * DEBUG_ACCESS_HOUR_MS;
@@ -106,33 +99,17 @@ function guard(name, v) {
   if (/[|\x00-\x1f\x7f]/.test(v)) throw new Error(`${name} contains a separator or control character`);
 }
 
+/** The recipe's first-boot grant (`debugGrant`) is still the classical `flagship/debug-access/v2` until P10/P33. */
 export function canonicalDebugAccessGrant(g) {
   guard("serverDomain", g.serverDomain);
   guard("sshPublicKey", g.sshPublicKey);
   if (!Number.isSafeInteger(g.issuedAt) || !Number.isSafeInteger(g.expiresAt)) {
     throw new Error("debug access times must be integers");
   }
-  return new TextEncoder().encode(
-    [TAG_DEBUG_ACCESS, g.serverDomain, g.sshPublicKey, String(g.issuedAt), String(g.expiresAt)].join("|"),
-  );
+  return new TextEncoder().encode(["flagship/debug-access/v2", g.serverDomain, g.sshPublicKey, String(g.issuedAt), String(g.expiresAt)].join("|"));
 }
 
-export function canonicalDebugAccessRevoke(r) {
-  guard("serverDomain", r.serverDomain);
-  if (!Number.isSafeInteger(r.issuedAt)) throw new Error("issuedAt must be an integer");
-  return new TextEncoder().encode([TAG_DEBUG_ACCESS_REVOKE, r.serverDomain, String(r.issuedAt)].join("|"));
-}
-
-function signerFor(deps) {
-  const umk = deps.umk ?? getSession()?.umk;
-  if (!umk) throw new Error(tr("Unlock the webapp first."));
-  return { umk, sign: deps.sign ?? sensitiveSigner() };
-}
-
-/**
- * Sign `{grant, signatureHex}` for one key. `sshPublicKey` may be the pasted
- * line; it is normalized first. Throws the problem sentence before signing.
- */
+/** Signs the recipe's `{grant, signatureHex}` for one key (create-server; see canonicalDebugAccessGrant). */
 export async function buildDebugAccessGrant({ serverDomain, sshPublicKey, durationMs = DEBUG_ACCESS_DEFAULT_MS }, deps = {}) {
   const issuedAt = (deps.now ?? Date.now)();
   const key = normalizeSshPublicKey(sshPublicKey ?? "");
@@ -142,31 +119,46 @@ export async function buildDebugAccessGrant({ serverDomain, sshPublicKey, durati
   const grant = { serverDomain, sshPublicKey: key ?? "", issuedAt, expiresAt: issuedAt + durationMs };
   const problem = debugAccessGrantProblem(grant);
   if (problem) throw new Error(problem);
-  const { umk, sign } = signerFor(deps);
-  const sig = await sign(umk, canonicalDebugAccessGrant(grant));
+  const umk = deps.umk ?? getSession()?.umk;
+  if (!umk) throw new Error(tr("Unlock the webapp first."));
+  const sig = await (deps.sign ?? sensitiveSigner())(umk, canonicalDebugAccessGrant(grant));
   return { grant, signatureHex: bytesToHex(sig) };
 }
 
-export async function buildDebugAccessRevoke({ serverDomain }, deps = {}) {
-  const revoke = { serverDomain, issuedAt: (deps.now ?? Date.now)() };
-  const { umk, sign } = signerFor(deps);
-  const sig = await sign(umk, canonicalDebugAccessRevoke(revoke));
-  return { revoke, signatureHex: bytesToHex(sig) };
-}
-
 /**
- * Turn on (or renew) debug access on a box. `fetchJson(path, init)` is the
- * box's screens fetch; a refusal throws with the box's own sentence.
- * Resolves to the box's `{ok, change, debugAccess}`.
+ * Turn on (or renew) debug access on a box: a `debug.grant` command v1 (`order:debug`, F; Q01 P29) straight to the
+ * box. `sshPublicKey` may be the pasted line; it is normalized first. Throws the problem sentence before signing.
+ * Resolves to the gate's outcome `{ change, debugAccess }`.
  */
-export async function turnOnDebugAccess({ serverDomain, sshPublicKey, durationMs, fetchJson }, deps = {}) {
-  const carrier = await buildDebugAccessGrant({ serverDomain, sshPublicKey, durationMs }, deps);
-  return fetchJson("/api/screens/debug-access", { method: "POST", body: JSON.stringify(carrier) });
+export async function turnOnDebugAccess({ serverDomain, sshPublicKey, durationMs = DEBUG_ACCESS_DEFAULT_MS }, deps = {}) {
+  const issuedAt = (deps.now ?? Date.now)();
+  const key = normalizeSshPublicKey(sshPublicKey ?? "");
+  if (!key && String(sshPublicKey ?? "").trim().length > 0) {
+    throw new Error(tr("That isn't an SSH public key this server can use."));
+  }
+  const problem = debugAccessGrantProblem({ serverDomain, sshPublicKey: key ?? "", issuedAt, expiresAt: issuedAt + durationMs });
+  if (problem) throw new Error(problem);
+  return send(serverDomain, "debug.grant", { sshPublicKey: key, endsAt: issuedAt + durationMs }, deps);
 }
 
-export async function turnOffDebugAccess({ serverDomain, fetchJson }, deps = {}) {
-  const carrier = await buildDebugAccessRevoke({ serverDomain }, deps);
-  return fetchJson("/api/screens/debug-access/revoke", { method: "POST", body: JSON.stringify(carrier) });
+/** Turn it off: a `debug.revoke` command (withdraws access; the open grant ends at once). */
+export async function turnOffDebugAccess({ serverDomain, grantId }, deps = {}) {
+  return send(serverDomain, "debug.revoke", { grantId: grantId ?? randomId16() }, deps);
+}
+
+function randomId16() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return bytesToHex(b);
+}
+
+async function send(serverDomain, op, payload, deps) {
+  const session = deps.session ?? getSession();
+  const serverId = serverIdOf(session, serverDomain);
+  if (!serverId) throw new Error(tr("This server isn't in the account yet. Try again in a minute."));
+  const command = await (deps.sign ?? ((o, p) => signBoxCommand(session, { op: o, serverId, payload: p })))(op, payload);
+  const answer = await (deps.post ?? ((c) => postCommandToBox(session, serverDomain, c)))(command);
+  return answer?.outcome ?? answer;
 }
 
 /** The banner line while it's on, or null. `fmt` formats the end time. */

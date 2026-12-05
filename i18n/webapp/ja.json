@@ -2859,9 +2859,6 @@
   "The server refused the last update: Flagship's maintainers haven't endorsed that release.": "サーバーは直近のアップデートを拒否しました：Flagship のメンテナーはそのリリースを承認していません。",
   "The server refused the last update: the server was no longer on the version the update was made for. Send it again.": "サーバーは直近のアップデートを拒否しました：サーバーが、アップデート対象のバージョンではなくなっていました。もう一度送信してください。",
   "The server refused the last update: it couldn't download or build the new version. Nothing changed.": "サーバーは直近のアップデートを拒否しました：新しいバージョンをダウンロードまたはビルドできませんでした。何も変更されていません。",
-  "The server refused the last update: the request wasn't signed by this account's admin key.": "サーバーは直近のアップデートを拒否しました：リクエストがこのアカウントの管理者キーで署名されていませんでした。",
-  "The server refused the last update: the request was too old. Send it again.": "サーバーは直近のアップデートを拒否しました：リクエストが古すぎます。もう一度送信してください。",
-  "The server refused the last update: the request was for a different server.": "サーバーは直近のアップデートを拒否しました：リクエストは別のサーバー宛てでした。",
   "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "{0} へのアップデートは正常に起動しませんでした。また、その前のバージョンは古すぎて安全に戻せません。修正版のアップデートが届くまで、サーバーは {0} のままリカバリーモードで動作します。提供されたら、このカードからインストールしてください。アプリとデータはそのまま保持されます。",
   "The last update didn't start cleanly, and the version before it is too old to go back to safely. The server stays on the new version in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "前回のアップデートは正常に起動しませんでした。また、その前のバージョンは古すぎて安全に戻せません。修正版のアップデートが届くまで、サーバーは新しいバージョンのままリカバリーモードで動作します。提供されたら、このカードからインストールしてください。アプリとデータはそのまま保持されます。",
   "Share update results": "アップデート結果を共有",
@@ -4562,5 +4559,7 @@
   "This request is too old. Try again.": "このリクエストは古すぎます。もう一度お試しください。",
   "This server doesn't support that yet. Update the server first.": "このサーバーはまだそれに対応していません。先にサーバーを更新してください。",
   "The server refused this ({0}).": "サーバーがこれを拒否しました（{0}）。",
-  "A server in this order isn't in the account yet. Try again in a minute.": "この順序のサーバーの一つがまだアカウントに含まれていません。1分後にもう一度お試しください。"
+  "A server in this order isn't in the account yet. Try again in a minute.": "この順序のサーバーの一つがまだアカウントに含まれていません。1分後にもう一度お試しください。",
+  "This server didn't list that release. Update the release list and try again.": "このサーバーはそのリリースを一覧に含めていません。リリース一覧を更新して、もう一度お試しください。",
+  "This server isn't in the account yet. Try again in a minute.": "このサーバーはまだアカウントに含まれていません。1分後にもう一度お試しください。"
 }

@@ -11729,18 +11729,6 @@
     "en": "The server refused the last update: it couldn't download or build the new version. Nothing changed.",
     "ctx": "webapp/lib/serverUpdate.js:206"
   },
-  "The server refused the last update: the request wasn't signed by this account's admin key.": {
-    "en": "The server refused the last update: the request wasn't signed by this account's admin key.",
-    "ctx": "webapp/lib/serverUpdate.js:207"
-  },
-  "The server refused the last update: the request was too old. Send it again.": {
-    "en": "The server refused the last update: the request was too old. Send it again.",
-    "ctx": "webapp/lib/serverUpdate.js:208"
-  },
-  "The server refused the last update: the request was for a different server.": {
-    "en": "The server refused the last update: the request was for a different server.",
-    "ctx": "webapp/lib/serverUpdate.js:209"
-  },
   "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": {
     "en": "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.",
     "ctx": "webapp/lib/serverUpdate.js:229"
@@ -18544,5 +18532,13 @@
   "A server in this order isn't in the account yet. Try again in a minute.": {
     "en": "A server in this order isn't in the account yet. Try again in a minute.",
     "ctx": "webapp/lib/serverOrder.js:34"
+  },
+  "This server didn't list that release. Update the release list and try again.": {
+    "en": "This server didn't list that release. Update the release list and try again.",
+    "ctx": "webapp/lib/serverUpdate.js:37"
+  },
+  "This server isn't in the account yet. Try again in a minute.": {
+    "en": "This server isn't in the account yet. Try again in a minute.",
+    "ctx": "webapp/lib/serverUpdate.js:40"
   }
 }

@@ -148,36 +148,14 @@ describe("deleteServer ordering", () => {
     signWithIrk: async () => new Uint8Array(64),
   };
 
-  it("deposits a wipe-now erase order, then releases the name, with one signer", async () => {
-    const calls: string[] = [];
-    const signer = vi.fn(async () => new Uint8Array(64));
-    const fetch = vi.fn(async (url: string, init: any) => {
-      calls.push(url);
-      if (url.endsWith("/decommission")) {
-        const body = JSON.parse(init.body);
-        expect(body.order).toMatchObject({
-          podCanonical: "home.harry.flagship.services",
-          retiredStkPubHex: STK,
-          finalBackup: false,
-          diskDisposition: "wipe-now",
-          backupEpoch: 0,
-          issuedAt: 1234,
-        });
-        expect(body.order.nonce).toMatch(/^[0-9a-f]{64}$/);
-      }
-      return okResp();
-    });
-    const out = await deleteServer(
-      { ...base, identityPubKey: STK.toUpperCase(), signWithIrk: signer },
-      { fetch, origin: "https://com.test", now: () => 1234, requireOwnerProfile: () => {} },
-    );
+  it("deposits a wipe-now server.decommission command, then releases the name (Q01 P29)", async () => {
+    const order: string[] = [];
+    const deposit = vi.fn(async () => (order.push("deposit"), { ok: true }));
+    const release = vi.fn(async () => (order.push("release"), { ok: true }));
+    const out = await deleteServer(base, { depositDecommission: deposit, releaseServerName: release, now: () => 1234, requireOwnerProfile: () => {} });
     expect(out).toEqual({ ok: true, depositOk: true });
-    expect(calls).toEqual([
-      "https://com.test/api/server/home.harry.flagship.services/decommission",
-      "https://com.test/api/server/release",
-    ]);
-    // order + mailbox auth + release, all through the one signer.
-    expect(signer).toHaveBeenCalledTimes(3);
+    expect(deposit.mock.calls[0]![0]).toEqual({ serverDomain: "home.harry.flagship.services", disposition: "wipe-now" });
+    expect(order).toEqual(["deposit", "release"]);
     expect(isRecentlyDeleted("HOME.harry.flagship.services", 1234)).toBe(true);
   });
 
@@ -210,31 +188,9 @@ describe("deleteServer ordering", () => {
     expect(isRecentlyDeleted("b.harry.flagship.services")).toBe(false);
   });
 
-  it("skips the erase order when the server never registered a box key", async () => {
-    const deposit = vi.fn();
-    const out = await deleteServer(
-      { ...base, serverDomain: "c.harry.flagship.services", identityPubKey: null },
-      { depositDecommission: deposit, releaseServerName: vi.fn(async () => ({ ok: true })) },
-    );
-    expect(deposit).not.toHaveBeenCalled();
-    expect(out.depositOk).toBeNull();
+  it("says only that it was deleted when no erase order could be asked for", () => {
     expect(deleteToastCopy("c.harry.flagship.services", null)).toBe("Deleted c.");
-    expect(deleteToastCopy("c.harry.flagship.services", true)).toBe(
-      "Deleted c. If it's online it will erase itself and power off.",
-    );
-  });
-
-  it("looks the box key up when the caller has no /pods row", async () => {
-    const deposit = vi.fn(async () => ({ ok: true }));
-    await deleteServer(
-      { ...base, serverDomain: "d.harry.flagship.services" },
-      {
-        resolveIdentity: async () => STK,
-        depositDecommission: deposit,
-        releaseServerName: vi.fn(async () => ({ ok: true })),
-      },
-    );
-    expect(deposit.mock.calls[0]![0]).toMatchObject({ retiredStkPubHex: STK });
+    expect(deleteToastCopy("c.harry.flagship.services", true)).toBe("Deleted c. If it's online it will erase itself and power off.");
   });
 
   it("a companion's queued release is returned pending, not finished", async () => {

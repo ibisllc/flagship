@@ -108,5 +108,7 @@
   "This request is too old. Try again.": "537b5c47377b",
   "This server doesn't support that yet. Update the server first.": "3bc68d81047f",
   "The server refused this ({0}).": "2e4160a74455",
-  "A server in this order isn't in the account yet. Try again in a minute.": "316678522e3e"
+  "A server in this order isn't in the account yet. Try again in a minute.": "316678522e3e",
+  "This server didn't list that release. Update the release list and try again.": "96a51ad5976b",
+  "This server isn't in the account yet. Try again in a minute.": "8e1e3410f600"
 }

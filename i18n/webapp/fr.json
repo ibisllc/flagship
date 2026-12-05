@@ -2859,9 +2859,6 @@
   "The server refused the last update: Flagship's maintainers haven't endorsed that release.": "Le serveur a refusé la dernière mise à jour : Les mainteneurs de Flagship n’ont pas validé cette version.",
   "The server refused the last update: the server was no longer on the version the update was made for. Send it again.": "Le serveur a refusé la dernière mise à jour : le serveur n’était plus sur la version visée par la mise à jour. Renvoyez-la.",
   "The server refused the last update: it couldn't download or build the new version. Nothing changed.": "Le serveur a refusé la dernière mise à jour : il n’a pas pu télécharger ni compiler la nouvelle version. Rien n’a changé.",
-  "The server refused the last update: the request wasn't signed by this account's admin key.": "Le serveur a refusé la dernière mise à jour : la demande n’était pas signée par la clé d’administrateur de ce compte.",
-  "The server refused the last update: the request was too old. Send it again.": "Le serveur a refusé la dernière mise à jour : la demande était trop ancienne. Renvoyez-la.",
-  "The server refused the last update: the request was for a different server.": "Le serveur a refusé la dernière mise à jour : la demande concernait un autre serveur.",
   "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "La mise à jour vers {0} n’a pas démarré correctement, et la version précédente est trop ancienne pour y revenir sans risque. Le serveur reste sur {0} en mode de récupération jusqu’à l’arrivée d’une mise à jour corrigée : installez-la depuis cette carte quand elle est proposée. Vos apps et vos données sont conservées.",
   "The last update didn't start cleanly, and the version before it is too old to go back to safely. The server stays on the new version in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": "La dernière mise à jour n’a pas démarré correctement, et la version précédente est trop ancienne pour y revenir sans risque. Le serveur reste sur la nouvelle version en mode de récupération jusqu’à l’arrivée d’une mise à jour corrigée : installez-la depuis cette carte quand elle est proposée. Vos apps et vos données sont conservées.",
   "Share update results": "Partager les résultats des mises à jour",
@@ -4562,5 +4559,7 @@
   "This request is too old. Try again.": "Cette demande est trop ancienne. Réessaie.",
   "This server doesn't support that yet. Update the server first.": "Ce serveur ne le prend pas encore en charge. Mets d’abord le serveur à jour.",
   "The server refused this ({0}).": "Le serveur a refusé ({0}).",
-  "A server in this order isn't in the account yet. Try again in a minute.": "Un serveur de cet ordre ne fait pas encore partie du compte. Réessaie dans une minute."
+  "A server in this order isn't in the account yet. Try again in a minute.": "Un serveur de cet ordre ne fait pas encore partie du compte. Réessaie dans une minute.",
+  "This server didn't list that release. Update the release list and try again.": "Ce serveur n’a pas listé cette version. Mets à jour la liste des versions et réessaie.",
+  "This server isn't in the account yet. Try again in a minute.": "Ce serveur ne fait pas encore partie du compte. Réessaie dans une minute."
 }

@@ -315,7 +315,7 @@ export function buildShares(deps: SharesDeps) {
         unlockAtBoot: c.unlockAtBoot,
         seeAppData: c.seeAppData,
         serverDomain: deps.serverDomain,
-        canUpdate: c.level === "manage",
+        canUpdate: false, // Q01 P29: a co-manager update is a share.update command from a share credential (P22)
       });
     }
     return err(404, "share route not found");
