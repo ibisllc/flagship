@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { signCommand, stateHash, type CommandUnsigned } from "@flagship/protocol";
+import { commandOpId, signCommand, stateHash, type CommandUnsigned } from "@flagship/protocol";
 import { BoxAuthStateHolder } from "../../src/authState/holder.js";
 import { BoxCommandGate } from "../../src/commandGate.js";
 import { Chain, FakeSource, type Cred } from "./fixture.js";
@@ -35,7 +35,7 @@ function command(c: Chain, by: Cred, op: string, payload: Record<string, unknown
     signer: by.id,
     authVersion: head.body.version,
     stateHash: stateHash(head.body),
-    payload,
+    payload: { ...payload, opId: commandOpId(now) },
     nonce: randomBytes(16).toString("hex"),
     issuedAt: now,
     expiresAt: now + 60_000,
@@ -58,7 +58,7 @@ async function setup(c: Chain, src: FakeSource) {
 }
 
 describe("command gate on the holder's head", () => {
-  it("a sensitive order needs a head receipt younger than 24 h; routine orders do not", async () => {
+  it("an F order needs a head receipt younger than 24 h; routine orders do not", async () => {
     const c = new Chain(T0);
     c.change({
       credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
@@ -73,7 +73,9 @@ describe("command gate on the holder's head", () => {
     };
     expect(await gate.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
     expect(ran).toBe(0);
-    expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: true });
+    // R2 column F (finding 1): an install needs a receipt too; withdrawing an API key does not.
+    expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
+    expect(await gate.submit(command(c, c.member, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) }), run)).toMatchObject({ ok: true });
     // A receipt naming the head (verified by P46) makes it fresh.
     const { holder, gate: gate2 } = await setup(c, src);
     await holder.offerReceipt(c.receipt(now - HOUR));
@@ -101,10 +103,10 @@ describe("command gate on the holder's head", () => {
     // The admin revokes the member; .com has the new state, the box has not fetched it yet.
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"])] });
     src.hopsServed = [...c.hops];
-    const byAdmin = command(c, c.admin, "app.uninstall", { ref: "notes" });
+    const byAdmin = command(c, c.admin, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) });
     expect(await gate.submit(byAdmin, async () => "ok")).toMatchObject({ ok: true });
     expect(holder.head()!.body.version).toBe(3);
-    const byMember = command(c, c.member, "app.uninstall", { ref: "notes" });
+    const byMember = command(c, c.member, "app.api-key-revoke", { ref: "notes", keyId: "22".repeat(16) });
     expect(await gate.submit(byMember, async () => "ok")).toMatchObject({ ok: false, code: "signer-unknown" });
   });
 

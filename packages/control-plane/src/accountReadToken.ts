@@ -119,6 +119,10 @@ async function mintForCredential(
   now: number,
 ): Promise<HandlerResponseWithHeaders> {
   if (!deps.authStates || !deps.commandReplay) return { status: 503, body: { error: "authorization state isn't configured" }, headers: { ...READ_HEADERS } };
+  // Another op is refused before the gate, so it reserves nothing (§29.4).
+  if ((command as { op?: unknown } | null)?.op !== "com.read-token") {
+    return { status: 400, body: { error: "unsupported-version", code: "unsupported-version" }, headers: { ...READ_HEADERS } };
+  }
   const accountId = await deps.authStates.accountIdFor(u);
   const state = accountId ? await comAccountCommandState({ store: deps.authStates, replay: deps.commandReplay, now: () => now }, accountId) : null;
   const r = await submitComCommand({ store: deps.commandReplay, now: () => now }, state, command, async (cmd) => {

@@ -101,7 +101,7 @@ describe("minting an account read token", () => {
     await seedCredentialAccount(h.deps.authStates, U);
     const stranger = fixtureCommand("com.read-token", { scope: "account" }, { now: NOW, cred: fixtureCredential("stranger") });
     expect((await mint(h.deps, { body: { command: stranger } })).status).not.toBe(200);
-    const otherOp = fixtureCommand("recovery.cancel", { proposalHash: "00".repeat(32) }, { now: NOW, serverId: "account" });
+    const otherOp = fixtureCommand("com.lock-clear", { reason: "test" }, { now: NOW });
     expect((await mint(h.deps, { body: { command: otherOp } })).status).not.toBe(200);
   });
 

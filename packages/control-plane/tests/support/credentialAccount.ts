@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { InMemoryCommandReplayStore, signCommand, type Command } from "@flagship/protocol";
+import { InMemoryCommandReplayStore, commandOpId, signCommand, type Command } from "@flagship/protocol";
 import { InMemoryAuthStateStorage, type AuthStateStorage } from "@flagship/storage";
 import { handleMintAccountReadToken, type AccountReadTokenDeps } from "../../src/accountReadToken.js";
 import { storeGenesis } from "../../src/authStateService.js";
@@ -63,7 +63,7 @@ export function fixtureCommand(
       signer: cred.id,
       authVersion: opts.authVersion ?? 1,
       stateHash: opts.stateHash ?? GENESIS_STATE_HASH,
-      payload,
+      payload: "opId" in payload ? payload : { ...payload, opId: commandOpId(now) },
       nonce,
       issuedAt: now,
       expiresAt: now + 240_000,

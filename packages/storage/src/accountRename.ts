@@ -151,6 +151,7 @@ export const NOT_RENAMED_ACCOUNT_COLUMNS: ReadonlyArray<readonly [table: string,
   ["app_sales", "creator_account", "app ids embed the creator and are immutable"],
   // pq-suites.md §26.2: the Q01 accountId is random and never changes, a rename keeps it.
   ["command_nonces", "account_id", "the random Q01 accountId, which a rename keeps"],
+  ["command_ops", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["account_ids", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["auth_state", "account_id", "the random Q01 accountId, which a rename keeps"],
   ["auth_records", "account_id", "the random Q01 accountId, which a rename keeps"],

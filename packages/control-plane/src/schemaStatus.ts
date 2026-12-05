@@ -231,6 +231,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0185",
   // Cloud recovery record v4, the escrow the recovery surface writes at signup (pq-suites.md §32.1, Q01 P12).
   "0186",
+  // flagship/command/v1 operation-level execute-once: command_nonces + command_ops (pq-suites.md §29.4 R2, Q01 P03R).
+  "0187",
 ];
 
 export interface SchemaStatusDeps {

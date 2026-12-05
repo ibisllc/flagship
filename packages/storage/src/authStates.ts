@@ -37,7 +37,7 @@ export interface RecoveryPendingRow {
   /** A retry within 30 days of a cancel: 7-day delay, never cancellable, freezes the state (O-12). */
   retry: boolean;
   state: RecoveryPendingRowState;
-  /** The honoured `recovery.cancel` command, kept so boxes can verify and replay it. */
+  /** The honoured §32.6 cancel (factor-proved, not a command), kept so boxes can verify and replay it. */
   cancelJson: string | null;
   /** That command's `issuedAt` (the retry rule reads it). */
   cancelledAt: number | null;

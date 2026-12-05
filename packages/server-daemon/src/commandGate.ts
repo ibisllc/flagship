@@ -1,13 +1,16 @@
 /**
- * The box's gate for `flagship/command/v1` (pq-suites.md §29.2-§29.4): every owner order with target `server` or
- * `account` goes through `submit`, which refuses in the §29.3 order and runs the order at most once. The nonce store
- * is one file per op family, `<dataDir>/command-nonces/<family>.json`, written through `durableFile` under its lock;
- * the nonce is burned before the order runs and a failed burn means it does not run. An unreadable store is set
- * aside and replaced by an empty one whose floor refuses every command issued up to the moment it was found
- * (a lost history must not reopen a replay window).
+ * The box's gate for `flagship/command/v1` (pq-suites.md §29.2-§29.4 R2): every owner order with target `server` or
+ * `account` goes through `submit`, which refuses in the §29.3 order and executes each operation (`opId`) at most
+ * once. The store is one file per op family, `<dataDir>/command-ops/<family>.json` (the nonce table and the operation
+ * table together), written through `durableFile` under its lock: the nonce and the operation are reserved in one
+ * write before dispatch, and a failed write means nothing runs. At this process's first touch of a family (start-up)
+ * a `reserved` operation becomes `failed` (`not-started`) and a `running` one `unknown`. An unreadable store is set
+ * aside and replaced by an empty one whose floor refuses every command issued, and every operation intended, up to
+ * the moment it was found (a lost history must not reopen a replay window).
  *
- * The accepted auth-state head comes from the caller (P05 owns fetching and persisting it); `refresh` lets the gate
- * ask for a newer state once when a command names one (`auth-state-unknown` / a checkpoint naming a newer version).
+ * The effective head comes from the caller (the holder, P05); `refresh` lets the gate ask for a newer state once when
+ * a command or a receipt names one. A head receipt riding beside the command is handed to `acceptReceipt` (P46
+ * verifies it and offers it to the holder) before the verdict, so `F` ops (§29.5) can be fresh.
  */
 import { join } from "node:path";
 import {
@@ -15,29 +18,33 @@ import {
   commandVerdict,
   emptyReplayTable,
   parseReplayTable,
-  replayTableBegin,
   replayTableFinish,
+  replayTableMarkRunning,
+  replayTableReserve,
   replayTableRestart,
+  replayTableSettleUnknown,
+  replayTableUnknown,
   runCommandOnce,
   type Command,
   type CommandContext,
   type CommandFreshness,
   type CommandHead,
+  type CommandReconciler,
   type CommandRefusal,
-  type CommandReplayBegin,
-  type CommandReplayFound,
+  type CommandReplayRefusal,
   type CommandReplayStore,
   type CommandReplayTable,
+  type CommandReserveFound,
+  type CommandReserveRow,
 } from "@flagship/protocol";
 import { keepCorruptAside, readStateFile, withFileLock } from "./durableFile.js";
 import { trustedNow } from "./trustedClock.js";
 
 const FAMILY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 
-/** The per-family nonce files of §29.4. One instance per daemon process: its first touch of a family is start-up. */
 class CorruptTable extends Error {
   constructor(readonly reason: unknown) {
-    super("command nonce table unreadable");
+    super("command operation table unreadable");
   }
 }
 
@@ -60,7 +67,7 @@ export class FileCommandReplayStore implements CommandReplayStore {
     const t = r.kind === "missing" ? emptyReplayTable() : r.kind === "ok" ? parseReplayTable(r.text) : null;
     if (!t) {
       if (!this.floors.has(family)) this.floors.set(family, now + COMMAND_SKEW_MS);
-      throw new CorruptTable(r.kind === "unreadable" ? r.error : new Error("not a command nonce table"));
+      throw new CorruptTable(r.kind === "unreadable" ? r.error : new Error("not a command operation table"));
     }
     let dirty = false;
     const floor = this.floors.get(family);
@@ -84,7 +91,7 @@ export class FileCommandReplayStore implements CommandReplayStore {
         return await withFileLock(path, async (write) => fn(await this.load(path, family, now, write), write));
       } catch (e) {
         if (!(e instanceof CorruptTable) || attempt > 0) throw e;
-        await keepCorruptAside(path, e.reason, "commands issued before now are refused");
+        await keepCorruptAside(path, e.reason, "commands issued and operations intended before now are refused");
         await withFileLock(path, async (write) => {
           const r = await readStateFile(path);
           if (r.kind === "ok" && parseReplayTable(r.text)) return;
@@ -94,26 +101,45 @@ export class FileCommandReplayStore implements CommandReplayStore {
     }
   }
 
-  begin(family: string, row: CommandReplayBegin, now: number): Promise<CommandReplayFound> {
+  reserve(family: string, row: CommandReserveRow, now: number): Promise<CommandReserveFound> {
     return this.transact(family, now, async (t, write) => {
-      const r = replayTableBegin(t, row, now);
+      const r = replayTableReserve(t, row, now);
       if (r.table) await write(JSON.stringify(r.table));
       return r.found;
     });
   }
 
-  finish(family: string, nonce: string, opId: string | undefined, state: "done" | "failed", outcome: unknown, now: number): Promise<void> {
+  markRunning(family: string, opId: string, nonce: string, now: number): Promise<boolean> {
     return this.transact(family, now, async (t, write) => {
-      replayTableFinish(t, nonce, opId, state, outcome);
+      if (!replayTableMarkRunning(t, opId, nonce)) return false;
       await write(JSON.stringify(t));
+      return true;
     });
+  }
+
+  finish(family: string, opId: string, nonce: string, state: "done" | "failed", outcome: unknown, now: number): Promise<void> {
+    return this.transact(family, now, async (t, write) => {
+      if (replayTableFinish(t, opId, nonce, state, outcome)) await write(JSON.stringify(t));
+    });
+  }
+
+  settleUnknown(family: string, opId: string, state: "done" | "failed", outcome: unknown, reason: string | undefined, now: number): Promise<boolean> {
+    return this.transact(family, now, async (t, write) => {
+      if (!replayTableSettleUnknown(t, opId, state, outcome, reason)) return false;
+      await write(JSON.stringify(t));
+      return true;
+    });
+  }
+
+  listUnknown(family: string, now: number): Promise<Array<{ opId: string; opBinding: string }>> {
+    return this.transact(family, now, async (t) => replayTableUnknown(t));
   }
 }
 
 export interface BoxCommandState {
   head: CommandHead;
   records: CommandContext["records"];
-  /** §28.7 over the box's verified checkpoints. */
+  /** §26.7.3 over the box's verified head receipts for its effective head (`receiptFreshness`). */
   freshness: (cmd: Command) => CommandFreshness;
 }
 
@@ -125,13 +151,20 @@ export interface BoxCommandGateOptions {
   state: () => BoxCommandState | null;
   /** Fetch and accept newer states; resolves true when the head moved. */
   refresh?: () => Promise<boolean>;
+  /**
+   * A head receipt that rode beside a command (§29.3 step 8): P46 verifies it (signature, key certificate, account)
+   * and offers it to the holder. Unset: receipts beside commands are ignored (the box uses the ones it fetched).
+   */
+  acceptReceipt?: (receipt: unknown) => Promise<unknown>;
+  /** Settles an `unknown` operation from its effect's own record (§29.4 "Reconciliation"); unset: it stays unknown. */
+  reconcile?: CommandReconciler;
   now?: () => number;
   store?: CommandReplayStore;
 }
 
 export type BoxCommandResult =
-  | { ok: true; op: string; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown }
-  | { ok: false; code: CommandRefusal | "replayed" | "in-progress" | "outcome-unknown" | "nonce-store-failed"; got?: string };
+  | { ok: true; op: string; alreadyDone: boolean; state: "done" | "failed"; outcome: unknown; reason?: string }
+  | { ok: false; code: CommandRefusal | CommandReplayRefusal; got?: string };
 
 export type CommandExecutor = (cmd: Command) => Promise<unknown>;
 
@@ -140,7 +173,7 @@ export class BoxCommandGate {
   private readonly now: () => number;
 
   constructor(private readonly opts: BoxCommandGateOptions) {
-    this.store = opts.store ?? new FileCommandReplayStore(join(opts.dataDir, "command-nonces"));
+    this.store = opts.store ?? new FileCommandReplayStore(join(opts.dataDir, "command-ops"));
     this.now = opts.now ?? trustedNow;
   }
 
@@ -150,15 +183,46 @@ export class BoxCommandGate {
     return commandVerdict(input, { head: s.head, records: s.records, serverId: this.opts.serverId, now: this.now(), freshness: s.freshness });
   }
 
-  /** Verifies `input` (§29.3) and runs `execute` at most once (§29.4). `execute` sees only a verified command. */
-  async submit(input: unknown, execute: CommandExecutor): Promise<BoxCommandResult> {
+  /**
+   * Verifies `input` (§29.3) and runs `execute` at most once per operation (§29.4). `execute` sees only a verified
+   * command; it passes `cmd.payload.opId` to the effect where the effect can record it (for reconciliation).
+   */
+  async submit(input: unknown, execute: CommandExecutor, beside: { receipt?: unknown } = {}): Promise<BoxCommandResult> {
+    if (beside.receipt !== undefined && this.opts.acceptReceipt) {
+      await this.opts.acceptReceipt(beside.receipt).catch((e) => console.warn(`[command] a receipt beside a command was not accepted: ${String((e as Error)?.message ?? e)}`));
+    }
     let v = this.verdict(input);
     if (!v.ok && v.code === "auth-state-unknown" && this.opts.refresh) {
       if (await this.opts.refresh()) v = this.verdict(input);
     }
     if (!v.ok) return v.got !== undefined ? { ok: false, code: v.code, got: v.got } : { ok: false, code: v.code };
     const cmd = v.cmd;
-    const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), () => execute(cmd));
-    return r.ok ? { ok: true, op: cmd.op, alreadyDone: r.alreadyDone, state: r.state, outcome: r.outcome } : r;
+    const r = await runCommandOnce(this.store, cmd, v.spec, v.family, this.now(), () => execute(cmd), this.opts.reconcile ? { reconcile: this.opts.reconcile } : {});
+    return r.ok ? { ok: true, op: cmd.op, alreadyDone: r.alreadyDone, state: r.state, outcome: r.outcome, ...(r.reason !== undefined ? { reason: r.reason } : {}) } : r;
+  }
+
+  /**
+   * Start-up reconciliation (§29.4): for each family, every `unknown` operation the reconciler can answer is settled.
+   * Returns how many were settled.
+   */
+  async reconcileUnknown(families: readonly string[]): Promise<number> {
+    const reconcile = this.opts.reconcile;
+    if (!reconcile) return 0;
+    let n = 0;
+    for (const family of families) {
+      for (const u of await this.store.listUnknown(family, this.now())) {
+        const r = await reconcile({ family, ...u }).catch(() => null);
+        if (r && (await this.store.settleUnknown(family, u.opId, r.state, r.outcome, undefined, this.now()))) n++;
+      }
+    }
+    return n;
+  }
+
+  /**
+   * An admin acknowledged an operation whose outcome cannot be reconciled (`server.power`, §29.4): it becomes
+   * `failed` with reason `acknowledged`, so the app can start a new intent. It is never re-executed.
+   */
+  acknowledgeUnknown(family: string, opId: string): Promise<boolean> {
+    return this.store.settleUnknown(family, opId, "failed", null, "acknowledged", this.now());
   }
 }

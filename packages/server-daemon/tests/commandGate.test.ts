@@ -1,11 +1,12 @@
-// The box's command gate (pq-suites.md §29.2-§29.4) over the shared command-v1 vectors, with the real per-family
-// nonce files: refusal order, execute-once, concurrency, a crash between burn and execute, a failed burn, a corrupt
-// store and a refresh to a newer head.
+// The box's command gate (pq-suites.md §29.2-§29.4 R2) over the shared command-v1 vectors, with the real per-family
+// operation files: refusal order, operation-level execute-once (fresh nonces included), concurrency, crashes on both
+// sides of dispatch, a failed write, a corrupt store, a refresh to a newer head, receipts beside a command, and
+// reconciliation and acknowledgement of an unknown outcome.
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { signCommand, type Command, type CommandReplayStore } from "@flagship/protocol";
+import { commandOpId, receiptFreshness, signCommand, type Command, type CommandReplayStore, type VerifiedHeadReceipt } from "@flagship/protocol";
 import { BoxCommandGate, FileCommandReplayStore, type BoxCommandState } from "../src/commandGate.js";
 
 const V = JSON.parse(readFileSync(resolve(__dirname, "../../protocol/test-vectors/command-v1/vectors.json"), "utf8"));
@@ -15,22 +16,14 @@ const records = Object.fromEntries(Object.values(creds).map((c: any) => [c.recor
 const HOME = V.fixtures.servers.home.serverId;
 const unhex = (h: string) => new Uint8Array(Buffer.from(h, "hex"));
 const byName = (n: string) => V.cases.find((c: any) => c.name === n);
+const FRESH: VerifiedHeadReceipt[] = byName("ok-app-install-member").input.receipts;
 
-function state(checkpoints: { version: number; stateHash: string; issuedAt: number }[] = byName("ok-app-install-member").input.checkpoints): BoxCommandState {
+function state(receipts: VerifiedHeadReceipt[] = FRESH): BoxCommandState {
   return {
     head,
     records,
-    freshness: (cmd) => freshness(checkpoints, cmd),
+    freshness: () => receiptFreshness({ accountId: head.body.accountId, version: head.body.version, stateHash: head.stateHash }, receipts),
   };
-}
-
-// §28.7 over checkpoints the holder already verified (P02 owns the real `freshness`).
-function freshness(checkpoints: { version: number; stateHash: string; issuedAt: number }[], cmd: Command) {
-  const live = checkpoints.filter((c) => c.version >= head.body.version && c.issuedAt <= V.now + 300_000 && V.now - c.issuedAt <= 86_400_000);
-  if (live.some((c) => c.version > head.body.version)) return "needs-fetch" as const;
-  if (live.some((c) => c.stateHash === head.stateHash)) return "fresh" as const;
-  const admin = head.body.credentials.some((c: any) => c.id === cmd.signer && c.permissions.includes("admin"));
-  return admin && V.now - cmd.issuedAt <= 86_400_000 && cmd.issuedAt <= V.now + 300_000 ? ("fresh" as const) : ("auth-state-stale" as const);
 }
 
 function gate(dataDir: string, extra: Partial<ConstructorParameters<typeof BoxCommandGate>[0]> = {}) {
@@ -39,6 +32,25 @@ function gate(dataDir: string, extra: Partial<ConstructorParameters<typeof BoxCo
 
 const tmp = () => mkdtempSync(join(tmpdir(), "flagship-command-gate-"));
 const install = () => byName("ok-app-install-member").input.command as Command;
+const STORE = "command-ops";
+
+/** The same install re-signed under a fresh nonce (a retry of the same intent). */
+function resigned(cmd: Command, over: Partial<Command> = {}): Command {
+  const c = creds["member-phone"];
+  const { sig: _s, ...unsigned } = cmd;
+  return signCommand({ ...unsigned, nonce: "cd".repeat(16), ...over }, unhex(c.edSeed), unhex(c.mldsaXi));
+}
+
+/** Submits `cmd` with an effect that never settles; resolves once the effect began (the operation is running). */
+function startRun(g: BoxCommandGate, cmd: Command, onRun: () => void = () => {}): Promise<void> {
+  return new Promise<void>((began) => {
+    void g.submit(cmd, () => {
+      onRun();
+      began();
+      return new Promise(() => {});
+    });
+  });
+}
 
 function deferred() {
   let resolve!: (v: unknown) => void;
@@ -50,7 +62,7 @@ describe("box command gate", () => {
   it("refuses every vector refusal at the box with the vector's code and never runs it", async () => {
     let runs = 0;
     for (const c of V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home")) {
-      const g = new BoxCommandGate({ dataDir: tmp(), serverId: HOME, state: () => state(c.input.checkpoints), now: () => V.now });
+      const g = new BoxCommandGate({ dataDir: tmp(), serverId: HOME, state: () => state(c.input.receipts), now: () => V.now });
       const r = await g.submit(c.input.command, async () => { runs++; return null; });
       expect(r.ok ? "ok" : r.code, c.name).toBe(c.expect);
       if (c.expect !== "ok") expect(r.ok).toBe(false);
@@ -58,45 +70,63 @@ describe("box command gate", () => {
     expect(runs).toBe(V.cases.filter((x: any) => x.kind === "verify" && x.input.verifier === "home" && x.expect === "ok").length);
   });
 
-  it("answers the vector replay cases from the nonce files (restart = a new daemon process)", async () => {
+  it("answers the vector replay cases from the operation files (restart = a new daemon process)", async () => {
     for (const c of V.cases.filter((x: any) => x.kind === "replay")) {
       const dir = tmp();
-      let failNext = false;
+      let failNextWrite = false;
+      let failNextRun = false;
       const fileStore = (): CommandReplayStore => {
-        const inner = new FileCommandReplayStore(join(dir, "command-nonces"));
+        const inner = new FileCommandReplayStore(join(dir, STORE));
         return {
-          begin: (f, row, now) => {
-            if (failNext) {
-              failNext = false;
-              return Promise.reject(new Error("burn failed (test)"));
+          reserve: (f, row, now) => {
+            if (failNextWrite) {
+              failNextWrite = false;
+              return Promise.reject(new Error("reservation failed (test)"));
             }
-            return inner.begin(f, row, now);
+            return inner.reserve(f, row, now);
+          },
+          markRunning: (f, opId, nonce, now) => {
+            if (failNextRun) {
+              failNextRun = false;
+              return Promise.reject(new Error("running write failed (test)"));
+            }
+            return inner.markRunning(f, opId, nonce, now);
           },
           finish: (...a) => inner.finish(...a),
+          settleUnknown: (...a) => inner.settleUnknown(...a),
+          listUnknown: (...a) => inner.listUnknown(...a),
         };
       };
       let g = gate(dir, { store: fileStore() });
       let runs = 0;
-      let last: string | undefined;
+      let last: any;
       for (const step of c.input.steps) {
         if (step.do === "restart") {
           g = gate(dir, { store: fileStore() });
           continue;
         }
-        if (step.do === "fail-next-burn") {
-          failNext = true;
+        if (step.do === "fail-next-write") {
+          failNextWrite = true;
           continue;
         }
         if (step.do === "start") {
-          void g.submit(step.command, () => { runs++; return new Promise(() => {}); });
-          await new Promise((r) => setTimeout(r, 20));
+          await startRun(g, step.command, () => runs++);
           continue;
         }
-        const r = await g.submit(step.command, async () => { runs++; return { installed: true }; });
-        last = r.ok ? (r.alreadyDone ? "already-done" : "ok") : r.code;
+        if (step.do === "crash-before-dispatch") {
+          failNextRun = true;
+          expect(await g.submit(step.command, async () => void runs++), c.name).toEqual({ ok: false, code: "nonce-store-failed" });
+          continue;
+        }
+        if (step.do === "run-fail") {
+          await expect(g.submit(step.command, async () => { runs++; throw new Error("the effect failed"); })).rejects.toThrow("the effect failed");
+          continue;
+        }
+        last = await g.submit(step.command, async () => { runs++; return { installed: true }; });
       }
-      expect(last, c.name).toBe(c.expect);
-      expect(runs, c.name).toBe(c.expect === "nonce-store-failed" ? 0 : 1);
+      expect(last.ok ? (last.alreadyDone ? "already-done" : "ok") : last.code, c.name).toBe(c.expect);
+      expect(runs, c.name).toBe(c.runs);
+      if (last.ok) expect({ state: last.state, ...(last.reason !== undefined ? { reason: last.reason } : {}) }, c.name).toEqual(c.output);
     }
   });
 
@@ -113,14 +143,73 @@ describe("box command gate", () => {
     expect(runs).toBe(1);
   });
 
-  it("leaves the nonce burned after a crash between burn and execute, and the next process answers outcome-unknown", async () => {
-    const dir = tmp();
-    void gate(dir).submit(install(), () => new Promise(() => {}));
-    await new Promise((r) => setTimeout(r, 20));
-    const onDisk = JSON.parse(readFileSync(join(dir, "command-nonces", "app.json"), "utf8"));
-    expect(onDisk.nonces[install().nonce].state).toBe("running");
+  it("runs one operation once when two retries under fresh nonces race (§29.4, finding 6)", async () => {
+    const g = gate(tmp());
     let runs = 0;
-    expect(await gate(dir).submit(install(), async () => { runs++; return null; })).toEqual({ ok: false, code: "outcome-unknown" });
+    const d = deferred();
+    const a = g.submit(install(), () => { runs++; return d.promise; });
+    const b = g.submit(resigned(install()), async () => { runs++; return "b"; });
+    expect(await b).toEqual({ ok: false, code: "in-progress" });
+    d.resolve("a");
+    expect(await a).toMatchObject({ ok: true, alreadyDone: false });
+    expect(await g.submit(resigned(install(), { nonce: "ef".repeat(16) }), async () => { runs++; return "c"; })).toMatchObject({ ok: true, alreadyDone: true, outcome: "a" });
+    expect(runs).toBe(1);
+  });
+
+  it("keeps the operation running across a crash after dispatch: the next process answers outcome-unknown, also to a fresh nonce", async () => {
+    const dir = tmp();
+    await startRun(gate(dir), install());
+    const onDisk = JSON.parse(readFileSync(join(dir, STORE, "app.json"), "utf8"));
+    expect(onDisk.ops[install().payload.opId as string].state).toBe("running");
+    let runs = 0;
+    const g = gate(dir);
+    expect(await g.submit(install(), async () => { runs++; return null; })).toEqual({ ok: false, code: "outcome-unknown" });
+    expect(await g.submit(resigned(install()), async () => { runs++; return null; })).toEqual({ ok: false, code: "outcome-unknown" });
+    expect(runs).toBe(0);
+  });
+
+  it("reconciles an unknown outcome from the effect's own record, at start-up and on a retry", async () => {
+    const dir = tmp();
+    await startRun(gate(dir), install());
+    const opId = install().payload.opId as string;
+    const seen: string[] = [];
+    const reconcile = async (q: { family: string; opId: string }) => {
+      seen.push(`${q.family}:${q.opId}`);
+      return q.opId === opId ? { state: "done" as const, outcome: { installed: "notes", revision: opId } } : null;
+    };
+    const g = gate(dir, { reconcile });
+    expect(await g.reconcileUnknown(["app", "server"])).toBe(1);
+    expect(seen).toEqual([`app:${opId}`]);
+    expect(await g.submit(resigned(install()), async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "done", outcome: { revision: opId } });
+
+    const dir2 = tmp();
+    await startRun(gate(dir2), install());
+    expect(await gate(dir2, { reconcile }).submit(install(), async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "done" });
+  });
+
+  it("an admin acknowledges an unknown outcome that cannot be reconciled; it is never re-run", async () => {
+    const dir = tmp();
+    const power = byName("ok-share-power-covered").input.command as Command;
+    await startRun(gate(dir), power);
+    const g = gate(dir);
+    expect(await g.submit(power, async () => "again")).toEqual({ ok: false, code: "outcome-unknown" });
+    expect(await g.acknowledgeUnknown("server", power.payload.opId as string)).toBe(true);
+    expect(await g.submit(power, async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "failed", reason: "acknowledged" });
+  });
+
+  it("a crash before dispatch leaves zero runs: not-started after the restart", async () => {
+    const dir = tmp();
+    const s = new FileCommandReplayStore(join(dir, STORE));
+    const failing: CommandReplayStore = {
+      reserve: (...a) => s.reserve(...a),
+      markRunning: async () => { throw new Error("EIO"); },
+      finish: (...a) => s.finish(...a),
+      settleUnknown: (...a) => s.settleUnknown(...a),
+      listUnknown: (...a) => s.listUnknown(...a),
+    };
+    let runs = 0;
+    expect(await gate(dir, { store: failing }).submit(install(), async () => { runs++; return null; })).toEqual({ ok: false, code: "nonce-store-failed" });
+    expect(await gate(dir).submit(resigned(install()), async () => { runs++; return null; })).toMatchObject({ ok: true, alreadyDone: true, state: "failed", reason: "not-started" });
     expect(runs).toBe(0);
   });
 
@@ -130,32 +219,45 @@ describe("box command gate", () => {
     expect(await g.submit(install(), async () => "again")).toMatchObject({ ok: true, alreadyDone: true, state: "failed", outcome: { error: "disk full" } });
   });
 
-  it("fails closed when the nonce cannot be burned: nothing runs", async () => {
+  it("fails closed when the reservation cannot be written: nothing runs", async () => {
     const failing: CommandReplayStore = {
-      begin: async () => { throw new Error("EROFS"); },
+      reserve: async () => { throw new Error("EROFS"); },
+      markRunning: async () => true,
       finish: async () => {},
+      settleUnknown: async () => false,
+      listUnknown: async () => [],
     };
     let runs = 0;
     expect(await gate(tmp(), { store: failing }).submit(install(), async () => { runs++; return null; })).toMatchObject({ ok: false, code: "nonce-store-failed" });
     expect(runs).toBe(0);
   });
 
-  it("refuses commands issued before a corrupt nonce file was found, and accepts newer ones", async () => {
+  it("refuses commands issued, and operations intended, before a corrupt file was found; accepts newer ones", async () => {
     const dir = tmp();
-    mkdirSync(join(dir, "command-nonces"), { recursive: true });
-    writeFileSync(join(dir, "command-nonces", "app.json"), "{torn");
+    mkdirSync(join(dir, STORE), { recursive: true });
+    writeFileSync(join(dir, STORE, "app.json"), "{torn");
     let runs = 0;
     expect(await gate(dir).submit(install(), async () => { runs++; return null; })).toEqual({ ok: false, code: "replayed" });
-    expect(readdirSync(join(dir, "command-nonces")).some((f) => f.startsWith("app.json.corrupt-"))).toBe(true);
-    const c = creds["member-phone"];
-    const later = signCommand(
-      { ...install(), nonce: "ab".repeat(16), issuedAt: V.now + 300_001, expiresAt: V.now + 600_000 },
-      unhex(c.edSeed),
-      unhex(c.mldsaXi),
-    );
+    expect(readdirSync(join(dir, STORE)).some((f) => f.startsWith("app.json.corrupt-"))).toBe(true);
+    // Re-signed after the floor, but for an operation intended before it: its outcome may have been lost.
     const g = gate(dir, { now: () => V.now + 300_002 });
-    expect(await g.submit(later, async () => { runs++; return "ok"; })).toMatchObject({ ok: true, alreadyDone: false });
+    const retry = resigned(install(), { issuedAt: V.now + 300_001, expiresAt: V.now + 600_000 });
+    expect(await g.submit(retry, async () => { runs++; return "ok"; })).toEqual({ ok: false, code: "outcome-unknown" });
+    const fresh = resigned(install(), {
+      issuedAt: V.now + 300_001,
+      expiresAt: V.now + 600_000,
+      nonce: "ab".repeat(16),
+      payload: { ...install().payload, opId: commandOpId(V.now + 300_001) },
+    });
+    expect(await g.submit(fresh, async () => { runs++; return "ok"; })).toMatchObject({ ok: true, alreadyDone: false });
     expect(runs).toBe(1);
+  });
+
+  it("refuses an R1 table (v1) as unreadable", async () => {
+    const dir = tmp();
+    mkdirSync(join(dir, STORE), { recursive: true });
+    writeFileSync(join(dir, STORE, "app.json"), JSON.stringify({ v: 1, nonces: {}, opIds: {} }));
+    expect(await gate(dir).submit(install(), async () => null)).toEqual({ ok: false, code: "replayed" });
   });
 
   it("asks for a newer head once when a command names one", async () => {
@@ -170,11 +272,29 @@ describe("box command gate", () => {
     expect(await g.submit(install(), async () => "ran")).toMatchObject({ ok: true, outcome: "ran" });
   });
 
+  it("hands a receipt riding beside the command to acceptReceipt before the verdict", async () => {
+    let receipts: VerifiedHeadReceipt[] = [];
+    const got: unknown[] = [];
+    const g = new BoxCommandGate({
+      dataDir: tmp(),
+      serverId: HOME,
+      state: () => state(receipts),
+      now: () => V.now,
+      acceptReceipt: async (r) => {
+        got.push(r);
+        receipts = FRESH;
+      },
+    });
+    expect(await g.submit(install(), async () => "ran")).toEqual({ ok: false, code: "auth-state-stale" });
+    expect(await g.submit(install(), async () => "ran", { receipt: { signed: "by .com" } })).toMatchObject({ ok: true, outcome: "ran" });
+    expect(got).toEqual([{ signed: "by .com" }]);
+  });
+
   it("keeps one store per family", async () => {
     const dir = tmp();
-    const s = new FileCommandReplayStore(join(dir, "command-nonces"));
+    const s = new FileCommandReplayStore(join(dir, STORE));
     await gate(dir, { store: s }).submit(install(), async () => null);
-    await gate(dir, { store: s }).submit(byName("ok-admin-sensitive-no-checkpoint").input.command, async () => null);
-    expect(readdirSync(join(dir, "command-nonces")).sort()).toEqual(["app.json", "server.json"]);
+    await gate(dir, { store: s }).submit(byName("ok-server-update-admin").input.command, async () => null);
+    expect(readdirSync(join(dir, STORE)).sort()).toEqual(["app.json", "server.json"]);
   });
 });
