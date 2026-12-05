@@ -355,7 +355,7 @@ describe("the webapp's own credential is its session (Q01 P14)", () => {
       servers: w.storage.servers, offers: w.storage.usernameOffers, aliases: w.storage.usernameAliases,
       window: {}, fetch: async () => ({ ok: true, status: 200, text: async () => "", json: async () => ({ Status: 3 }) }), authState: w.authState,
     };
-    const command = await signSessionCommand(s, { op: "com.account-rename", payload: { from: "quiet-harbour", to: "brave-otter", opId: "1".repeat(32) } });
+    const command = await signSessionCommand(s, { op: "com.account-rename", payload: { from: "quiet-harbour", to: "brave-otter" } });
     const r = await handleNameChange(deps as never, { command, voucherCode: code });
     expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200 });
     expect((r.body as { newUsername: string }).newUsername).toBe("brave-otter");
@@ -372,6 +372,6 @@ describe("the webapp's own credential is its session (Q01 P14)", () => {
 describe("the webapp's op table", () => {
   it("names every op of the protocol table with its target, permission and window", () => {
     expect(Object.keys(COMMAND_OP_RULES).sort()).toEqual(Object.keys(OPS).sort());
-    for (const [op, spec] of Object.entries(OPS)) expect(COMMAND_OP_RULES[op as keyof typeof COMMAND_OP_RULES]).toEqual([spec.target, spec.permission, spec.window]);
+    for (const [op, spec] of Object.entries(OPS)) expect(COMMAND_OP_RULES[op as keyof typeof COMMAND_OP_RULES]).toEqual([spec.target, spec.permission, spec.window, spec.fresh]);
   });
 });

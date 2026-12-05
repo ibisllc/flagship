@@ -12,7 +12,7 @@
 
 import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, wipeSecrets } from "./credential.js";
 import { credentialIn, verifyHop } from "./authState.js";
-import { commandNonce, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
+import { commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
 import { controlApex } from "./apex.js";
 import { clearPin, hasPin, setPin, unlockWithPin } from "./pinLock.js";
 import { userError } from "./humanError.js";
@@ -124,7 +124,8 @@ export function maySign(session, op, serverId = "*", payload = {}) {
 
 /**
  * Signs `op` as `flagship/command/v1` with the session's credential, on its head. Refuses with `needs-admin-device`
- * before opening any key when the credential lacks the op's permission.
+ * before opening any key when the credential lacks the op's permission. Every op carries an `opId` (§29.4): pass the
+ * intent's own in `payload.opId` to retry it (the same payload, re-signed), else a new intent gets one now.
  */
 export async function signSessionCommand(session, { op, serverId = "*", payload = {}, now = Date.now, windowMs } = {}) {
   if (!session?.credential) throw coded("no-credential");
@@ -141,7 +142,7 @@ export async function signSessionCommand(session, { op, serverId = "*", payload 
     signer: session.credId,
     authVersion: session.authState.body.version,
     stateHash: session.authState.stateHash,
-    payload,
+    payload: typeof payload.opId === "string" ? payload : { ...payload, opId: commandOpId(issuedAt) },
     nonce: commandNonce(),
     issuedAt,
     expiresAt: issuedAt + Math.min(windowMs ?? rule[2], rule[2]),

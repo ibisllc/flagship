@@ -358,8 +358,8 @@ export function noAccountKeyMarker(accountId) {
  */
 export async function renameOnCom({ aidPubHex, oldName, newName, payment, grant = null, op = null }, io) {
   if (io.signRenameCommand) {
-    const opId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-    const command = await io.signRenameCommand({ from: oldName, to: newName, opId });
+    // The signer adds the opId (§29.4: u64be(intentAt) ‖ 8 random bytes).
+    const command = await io.signRenameCommand({ from: oldName, to: newName });
     const r = await io.fetch(`${io.apex ?? controlApex()}/api/account/name-change`, {
       method: "POST",
       cache: "no-store",

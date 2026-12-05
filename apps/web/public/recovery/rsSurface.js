@@ -305,7 +305,11 @@ export function unpinHead(p) {
 
 /** The `com.read-token` command the key-surface credential signs to read its account's chain. */
 export async function readTokenCommand({ head, ks, now, nonce = hex(rand(16)) }) {
-  const payload = { scope: "account" };
+  // §29.4: every op carries an opId, u64be(intentAt) ‖ 8 random bytes.
+  const intent = new Uint8Array(16);
+  new DataView(intent.buffer).setBigUint64(0, BigInt(now));
+  intent.set(rand(8), 8);
+  const payload = { scope: "account", opId: hex(intent) };
   const cmd = {
     v: 1,
     op: "com.read-token",
