@@ -4,54 +4,50 @@
  * An account's server inventory (`/pods`, `/stream`), device history
  * (`/audit`) and app names (`/apps/aliases`, `/apps/<id>/links`) are served
  * only to a bearer of a read token for that account. A token is minted at
- * `POST /api/accounts/<u>/read-token` by a device of the account (its signed
- * account-directory request), by the account's IRK (a device-endpoint claim
- * labelled `account-read-token`), or by one of the account's servers (a
- * `box-read-token-request/v1` signed with its STK).
+ * `POST /api/accounts/<u>/read-token` by a credential of the account's
+ * authorization state (a `com.read-token` command, pq-suites.md §29.5) or by
+ * one of the account's servers (a `box-read-token-request/v1` signed with its
+ * STK). Device keys and the IRK mint nothing (Q01 P04).
  *
  * The token is `art1.<b64url(claims)>.<b64url(HMAC-SHA256)>`, keyed by the
  * Worker secret `ACCOUNT_READ_TOKEN_SECRET`; only `.com` reads it. Every read
- * re-checks that the signer is still current (device not revoked, IRK not
- * rotated, server not revoked), so revoking a device cuts it off on its next
- * request. Demo accounts are keyless by design and need no token.
+ * re-checks that the signer is still current (the credential still in the
+ * account's head with the same record, the server not revoked), so a revoked
+ * credential is cut off on its next request. Demo accounts are keyless by design and need no token.
  */
 
 import {
-  ACCOUNT_READ_TOKEN_LABEL,
-  accountReadTokenPath,
+  credentialIn,
+  type AuthStateBody,
   verifyBoxReadTokenRequestFast,
-  verifyDeviceEndpointClaimFast,
   type BoxReadTokenRequest,
+  type CommandReplayStore,
 } from "@flagship/protocol";
 import type {
+  AuthStateStorage,
   DemoUsersStorage,
   DeviceIdentityStorage,
   ServerStorage,
   UsernameStorage,
 } from "@flagship/storage";
-import {
-  authorizeActiveDevice,
-  deviceRefusal,
-  deviceRemoved,
-  type DirectoryAuthorization,
-  type DirectoryNonceStore,
-} from "./accountDirectory.js";
+import type { DirectoryNonceStore } from "./accountDirectory.js";
 import { currentDemoRow } from "./accountGone.js";
+import { comAccountCommandState } from "./authStateService.js";
+import { submitComCommand } from "./commandGate.js";
 import { hexToBytes } from "./hex.js";
-import { forbidden, malformed, ok, type HandlerResponseWithHeaders } from "./types.js";
+import { forbidden, ok, type HandlerResponseWithHeaders } from "./types.js";
 
 const PREFIX = "art1";
 const MAC_CONTEXT = "flagship/account-read-token/v1";
-export const DEVICE_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
-export const IRK_TOKEN_TTL_MS = 24 * 60 * 60_000;
+export const CREDENTIAL_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 export const BOX_TOKEN_TTL_MS = 24 * 60 * 60_000;
 const FRESHNESS_MS = 5 * 60_000;
 
-/** Who minted the token: `d:<deviceId>`, `irk`, or `s:<serverDomain>`. */
+/** Who minted the token: `c:<credId>` or `s:<serverDomain>`. */
 export interface AccountReadTokenClaims {
   u: string;
   sub: string;
-  /** The signer's public key at mint time, lowercase hex. */
+  /** The credential's recordHash, or the server's STK, at mint time (lowercase hex). */
   k: string;
   iat: number;
   exp: number;
@@ -61,17 +57,20 @@ export interface AccountReadTokenDeps {
   /** Unset ⇒ nothing can be minted and only demo accounts can be read. */
   secret: string | undefined;
   usernames: UsernameStorage;
-  identities: DeviceIdentityStorage;
+  /** Kept for callers that still wire it; read tokens no longer consult device rows. */
+  identities?: DeviceIdentityStorage;
   servers: ServerStorage;
   demoUsers: DemoUsersStorage;
   nonces: DirectoryNonceStore;
+  /** The accounts' authorization state; unset ⇒ no credential token mints or passes. */
+  authStates?: AuthStateStorage;
+  /** The account's execute-once store for `com.read-token` (D1 `command_nonces`). */
+  commandReplay?: (accountId: string) => CommandReplayStore;
   now?: () => number;
 }
 
 export interface ReadTokenMintInput {
-  /** The device path's signed request, read from headers. */
-  device?: DirectoryAuthorization;
-  /** The IRK path (`{auth, authSignature}`) or the server path (`{box, signature}`). */
+  /** The credential path (`{command}`, a `com.read-token` command) or the server path (`{box, signature}`). */
   body?: unknown;
 }
 
@@ -91,17 +90,44 @@ export async function handleMintAccountReadToken(
   if (!deps.secret) return { status: 503, body: { error: "read tokens aren't configured" } };
   const u = username.toLowerCase();
   const now = (deps.now ?? (() => Date.now()))();
+  const body = input.body as { command?: unknown } | undefined;
+  if (body && typeof body === "object" && "command" in body) return await mintForCredential(deps, deps.secret, u, body.command, now);
   const signer = await authorizeSigner(deps, u, input, now);
-  if (!signer) {
-    if (!input.device) return forbidden("not authorized");
-    const refused = await deviceRefusal({ identities: deps.identities, now: () => now }, input.device, {
-      accountId: u, method: "POST", path: accountReadTokenPath(u),
-    });
-    return { ...refused, headers: { ...READ_HEADERS } };
-  }
+  if (!signer) return forbidden("not authorized");
   const claims: AccountReadTokenClaims = { u, sub: signer.sub, k: signer.key, iat: now, exp: now + signer.ttlMs };
   const token = await encode(claims, deps.secret);
   return ok({ token, expiresAt: claims.exp }, { ...READ_HEADERS });
+}
+
+/**
+ * The credential path: a `com.read-token` command (§29.5, any unexpired credential of the head) through `.com`'s
+ * command gate. The token's `iat` is the run's own time, kept as the outcome, so a repeated identical command gets
+ * the same token back without a second run.
+ */
+async function mintForCredential(
+  deps: AccountReadTokenDeps,
+  secret: string,
+  u: string,
+  command: unknown,
+  now: number,
+): Promise<HandlerResponseWithHeaders> {
+  if (!deps.authStates || !deps.commandReplay) return { status: 503, body: { error: "authorization state isn't configured" }, headers: { ...READ_HEADERS } };
+  const accountId = await deps.authStates.accountIdFor(u);
+  const state = accountId ? await comAccountCommandState({ store: deps.authStates, replay: deps.commandReplay, now: () => now }, accountId) : null;
+  const r = await submitComCommand({ store: deps.commandReplay, now: () => now }, state, command, async (cmd) => {
+    if (cmd.op !== "com.read-token") throw new Error("not a read-token command");
+    return { iat: now };
+  });
+  if (!r.ok) {
+    const status = r.code === "auth-state-unknown" ? 404 : r.code === "bad-encoding" || r.code === "unsupported-version" ? 400 : 403;
+    return { status, body: { error: r.code, code: r.code, ...(r.got !== undefined ? { got: r.got } : {}) }, headers: { ...READ_HEADERS } };
+  }
+  if (r.op !== "com.read-token" || r.state !== "done") return { status: 400, body: { error: "unsupported-version", code: "unsupported-version", got: r.op }, headers: { ...READ_HEADERS } };
+  const signer = (command as { signer: string }).signer;
+  const entry = state!.head.body.credentials.find((c) => c.id === signer)!;
+  const iat = (r.outcome as { iat: number }).iat;
+  const claims: AccountReadTokenClaims = { u, sub: `c:${signer}`, k: entry.recordHash, iat, exp: iat + CREDENTIAL_TOKEN_TTL_MS };
+  return ok({ token: await encode(claims, secret), expiresAt: claims.exp }, { ...READ_HEADERS });
 }
 
 async function authorizeSigner(
@@ -110,55 +136,9 @@ async function authorizeSigner(
   input: ReadTokenMintInput,
   now: number,
 ): Promise<{ sub: string; key: string; ttlMs: number } | null> {
-  if (input.device) {
-    const device = await authorizeActiveDevice(
-      { identities: deps.identities, nonces: deps.nonces, now: () => now },
-      input.device,
-      { accountId: u, method: "POST", path: accountReadTokenPath(u) },
-    );
-    return device ? { sub: `d:${device.deviceId}`, key: device.signerPubHex, ttlMs: DEVICE_TOKEN_TTL_MS } : null;
-  }
-  const body = input.body as
-    | { auth?: Record<string, unknown>; authSignature?: unknown; box?: Partial<BoxReadTokenRequest>; signature?: unknown }
-    | undefined;
-  if (body?.auth) return await authorizeIrk(deps, u, body.auth, body.authSignature, now);
+  const body = input.body as { box?: Partial<BoxReadTokenRequest>; signature?: unknown } | undefined;
   if (body?.box) return await authorizeBox(deps, u, body.box, body.signature, now);
   return null;
-}
-
-async function authorizeIrk(
-  deps: AccountReadTokenDeps,
-  u: string,
-  a: Record<string, unknown>,
-  signature: unknown,
-  now: number,
-): Promise<{ sub: string; key: string; ttlMs: number } | null> {
-  if (
-    typeof a.username !== "string" || a.username.toLowerCase() !== u ||
-    a.endpointLabel !== ACCOUNT_READ_TOKEN_LABEL ||
-    typeof a.phoneIrkPub !== "string" || !/^[0-9a-f]{64}$/.test(a.phoneIrkPub) ||
-    typeof a.nonce !== "string" || !/^[0-9a-f]{64}$/.test(a.nonce) ||
-    typeof a.issuedAt !== "number" || typeof a.expiresAt !== "number" ||
-    typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)
-  ) return null;
-  if (Math.abs(now - a.issuedAt) > FRESHNESS_MS || a.expiresAt <= now) return null;
-  const user = await deps.usernames.get(u);
-  if (!user?.irkPubHex || user.irkPubHex.toLowerCase() !== a.phoneIrkPub) return null;
-  const verified = await verifyDeviceEndpointClaimFast(
-    {
-      username: a.username,
-      endpointLabel: a.endpointLabel,
-      phoneIrkPub: hexToBytes(a.phoneIrkPub),
-      issuedAt: a.issuedAt,
-      expiresAt: a.expiresAt,
-      nonce: hexToBytes(a.nonce),
-    },
-    hexToBytes(signature),
-    hexToBytes(user.irkPubHex),
-  );
-  if (!verified) return null;
-  if (!(await deps.nonces.claim(`read-token|irk|${u}|${a.nonce}`, now + FRESHNESS_MS, now))) return null;
-  return { sub: "irk", key: a.phoneIrkPub, ttlMs: IRK_TOKEN_TTL_MS };
 }
 
 async function authorizeBox(
@@ -186,14 +166,13 @@ async function authorizeBox(
 }
 
 export interface AccountReadOptions {
-  /** Narrows which signers' tokens pass, by the claims' `sub`
-   *  (`d:<deviceId>`, `irk`, `s:<serverDomain>`). */
+  /** Narrows which signers' tokens pass, by the claims' `sub` (`c:<credId>`, `s:<serverDomain>`). */
   allow?: (sub: string) => boolean;
 }
 
-/** Only the account's own devices and its IRK: the people, not its servers. */
+/** Only the account's own credentials: the people, not its servers. */
 export const ACCOUNT_KEY_HOLDERS_ONLY: AccountReadOptions = {
-  allow: (sub) => sub === "irk" || sub.startsWith("d:"),
+  allow: (sub) => sub.startsWith("c:"),
 };
 
 /**
@@ -228,7 +207,7 @@ export async function requireServerRead(
   return await requireAccountRead(deps, reg.username, authorization, thisServerOnly(domain));
 }
 
-/** `sub`: who minted the token (`d:<deviceId>`, `irk`, `s:<serverDomain>`), absent for a demo account. */
+/** `sub`: who minted the token (`c:<credId>`, `s:<serverDomain>`), absent for a demo account. */
 export type AccountReadCheck = { ok: true; demo: boolean; sub?: string } | { ok: false; response: HandlerResponseWithHeaders };
 
 /**
@@ -260,27 +239,18 @@ export async function requireAccountRead(
   const now = (deps.now ?? (() => Date.now()))();
   if (!claims || claims.u !== u || now >= claims.exp) return denied;
   if (opts.allow && !opts.allow(claims.sub)) return denied;
-  if (!(await signerStillCurrent(deps, claims))) {
-    // A token minted for a device that was removed since: only that device ever held it, so it hears why.
-    if (claims.sub.startsWith("d:")) {
-      const device = await deps.identities.get(claims.u, claims.sub.slice(2));
-      if (device && device.revokedAt !== null && device.devicePubHex.toLowerCase() === claims.k) {
-        return { ok: false, response: { ...deviceRemoved(), headers: { ...READ_HEADERS } } };
-      }
-    }
-    return denied;
-  }
+  if (!(await signerStillCurrent(deps, claims))) return denied;
   return { ok: true, demo: false, sub: claims.sub };
 }
 
 async function signerStillCurrent(deps: AccountReadTokenDeps, c: AccountReadTokenClaims): Promise<boolean> {
-  if (c.sub === "irk") {
-    const user = await deps.usernames.get(c.u);
-    return !!user?.irkPubHex && user.irkPubHex.toLowerCase() === c.k;
-  }
-  if (c.sub.startsWith("d:")) {
-    const device = await deps.identities.get(c.u, c.sub.slice(2));
-    return !!device && device.revokedAt === null && device.devicePubHex.toLowerCase() === c.k;
+  if (c.sub.startsWith("c:")) {
+    if (!deps.authStates) return false;
+    // The head's credential entry carries the recordHash the token was minted for, so no record is read.
+    const row = await deps.authStates.headForName(c.u);
+    const body = row ? (JSON.parse(row.hopJson) as { body: AuthStateBody }).body : null;
+    const entry = body ? credentialIn(body, c.sub.slice(2), (deps.now ?? (() => Date.now()))()) : undefined;
+    return !!entry && entry.recordHash === c.k;
   }
   if (c.sub.startsWith("s:")) {
     const server = await deps.servers.get(c.sub.slice(2));

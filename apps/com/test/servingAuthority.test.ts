@@ -9,13 +9,11 @@ import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import {
-  ACCOUNT_READ_TOKEN_LABEL,
   applyRevocationEntries,
   deriveIRK,
   ed,
   emptyRevocationState,
   leaseFor,
-  signDeviceEndpointClaim,
   signServingLeaseP256,
   signServingRecord,
   type RenewalKeyDelegation,
@@ -24,6 +22,7 @@ import {
 } from "@flagship/protocol";
 import { endpointFor, LIMITS } from "../src/rateLimit.js";
 import { mayCommitRevocation, servingForBox } from "../src/servingAuthority.js";
+import { credentialToken } from "./support/credentialToken.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -99,16 +98,6 @@ async function withPolicy(env: ControlPlaneEnv, p = policy()) {
   const r = await call(env, "/api/accounts/alice/serving-policy", { json: signedPolicy(p) });
   expect(r.status).toBe(200);
   return p;
-}
-
-async function readToken(env: ControlPlaneEnv, user: string) {
-  const now = Date.now();
-  const claim = { username: user, endpointLabel: ACCOUNT_READ_TOKEN_LABEL, phoneIrkPub: irk.publicKey, issuedAt: now, expiresAt: now + 60_000, nonce: crypto.getRandomValues(new Uint8Array(32)) };
-  const r = await call(env, `/api/accounts/${user}/read-token`, {
-    json: { auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) }, authSignature: hex(signDeviceEndpointClaim(claim, irk)) },
-  });
-  expect(r.status).toBe(200);
-  return ((await r.json()) as { token: string }).token;
 }
 
 describe("serving-policy", () => {
@@ -443,7 +432,7 @@ describe("GET /api/accounts/:u/serving", () => {
       await call(env, "/api/accounts/bob/serving-leases", { json: { leases: [{ lease: l, signature: hex(signServingRecord("serving-lease", l, (m) => ed.sign(m, irk.privateKey))) }] } });
 
       expect((await call(env, "/api/accounts/bob/serving")).status).toBe(401);
-      const token = await readToken(env, "bob");
+      const token = await credentialToken(env, "bob");
       const r = await call(env, "/api/accounts/bob/serving", { headers: { authorization: `Bearer ${token}` } });
       expect(r.status).toBe(200);
       const { servers } = (await r.json()) as { servers: Array<{ boxPub: string; until: number | null; onLapse: string; grace: string; serving: boolean; confirmedByRelays: boolean | null }> };

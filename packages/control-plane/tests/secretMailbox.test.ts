@@ -7,11 +7,9 @@ import {
   openSealedSecretResponse,
   sealForEd25519Recipient,
   signAutoUnlockLeaseV2,
-  signDeviceEndpointClaim,
   signLeaseRevocation,
   signSecretRequest,
   verifySecretRequest,
-  type DeviceEndpointClaim,
   type Keypair,
   type SecretPurpose,
   type SecretRequest,
@@ -28,6 +26,7 @@ import {
   handleReleaseBoxSealedLease,
   handleRevokeBoxSealedLease,
 } from "../src/secretMailbox.js";
+import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const USERNAME = "alice";
@@ -48,8 +47,24 @@ function rand(n: number): Uint8Array {
   return b;
 }
 
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+
+function readDepsFor(s: InMemoryStorage) {
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+}
+
+const reads = new WeakMap<InMemoryStorage, ReturnType<typeof readDepsFor>>();
+
 async function setup(opts: { irk: Keypair; stk: Keypair }): Promise<InMemoryStorage> {
   const s = new InMemoryStorage();
+  reads.set(s, readDepsFor(s));
   await s.usernames.put({
     username: USERNAME,
     irkPubHex: bytesToHex(opts.irk.publicKey),
@@ -70,6 +85,7 @@ function deps(storage: InMemoryStorage, extra?: { pushUserDevices?: (u: string, 
     usernames: storage.usernames,
     secretMailbox: storage.secretMailbox,
     boxSealedLeases: storage.boxSealedLeases,
+    readTokens: reads.get(storage),
     ...(extra ?? {}),
   };
 }
@@ -109,30 +125,8 @@ function postSecretRequestBody(opts: {
   };
 }
 
-function mailboxAuth(irk: Keypair, opts?: { username?: string; phoneIrkPub?: Uint8Array; expiresAt?: number; issuedAt?: number }) {
-  const issuedAt = opts?.issuedAt ?? Date.now();
-  const expiresAt = opts?.expiresAt ?? issuedAt + 120_000;
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: opts?.username ?? USERNAME,
-    endpointLabel: "phone",
-    phoneIrkPub: opts?.phoneIrkPub ?? irk.publicKey,
-    issuedAt,
-    expiresAt,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: claim.username,
-      endpointLabel: claim.endpointLabel,
-      phoneIrkPub: bytesToHex(claim.phoneIrkPub),
-      issuedAt,
-      expiresAt,
-      nonce: bytesToHex(nonce),
-    },
-    authSignature: bytesToHex(sig),
-  };
+async function mailboxAuth(storage: InMemoryStorage) {
+  return { readToken: await credentialReadToken(reads.get(storage)!, USERNAME) };
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -261,14 +255,14 @@ describe("mailbox — single-use nonce + TTL", () => {
 
     // Advance past the 5-min TTL.
     clock += 6 * 60_000;
-    const list = await handleGetSecretRequests(deps(storage, { now }), mailboxAuth(irk, { issuedAt: clock }));
+    const list = await handleGetSecretRequests(deps(storage, { now }), await mailboxAuth(storage));
     expect(list.status).toBe(200);
     expect((list.body as { requests: unknown[] }).requests).toHaveLength(0);
 
     // The phone can't answer an expired request.
     const sealed = bytesToHex(rand(64));
     const resp = await handlePostSecretResponse(deps(storage, { now }), {
-      ...mailboxAuth(irk, { issuedAt: clock }),
+      ...(await mailboxAuth(storage)),
       response: { serverDomain: HOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed, issuedAt: clock },
     });
     expect(resp.status).toBe(404);
@@ -276,17 +270,17 @@ describe("mailbox — single-use nonce + TTL", () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────
-// phone mailbox-auth — only the user's IRK fetches
+// phone mailbox-auth — only the account's credential read token fetches
 // ──────────────────────────────────────────────────────────────────────
 
 describe("phone mailbox-auth", () => {
-  it("the user's IRK can fetch its own pending requests", async () => {
+  it("the account's read token fetches its own pending requests", async () => {
     const irk = makeKey();
     const stk = makeKey();
     const storage = await setup({ irk, stk });
     const { body } = postSecretRequestBody({ stk, deviceInfo: { ip: "1.2.3.4", region: "eu", os: "alpine" } });
     await handlePostSecretRequest(deps(storage), HOST, body);
-    const res = await handleGetSecretRequests(deps(storage), mailboxAuth(irk));
+    const res = await handleGetSecretRequests(deps(storage), await mailboxAuth(storage));
     expect(res.status).toBe(200);
     const reqs = (res.body as { requests: { serverDomain: string; deviceInfo: unknown }[] }).requests;
     expect(reqs).toHaveLength(1);
@@ -294,38 +288,49 @@ describe("phone mailbox-auth", () => {
     expect(reqs[0]!.deviceInfo).toEqual({ ip: "1.2.3.4", region: "eu", os: "alpine" });
   });
 
-  it("a DIFFERENT user's IRK cannot fetch the mailbox (403)", async () => {
+  it("refuses a request with no read token (401)", async () => {
     const irk = makeKey();
     const stk = makeKey();
-    const attacker = makeKey();
     const storage = await setup({ irk, stk });
     const { body } = postSecretRequestBody({ stk });
     await handlePostSecretRequest(deps(storage), HOST, body);
-    // Attacker signs with their own IRK but claims alice's account.
-    const res = await handleGetSecretRequests(deps(storage), mailboxAuth(attacker, { username: USERNAME, phoneIrkPub: attacker.publicKey }));
-    expect(res.status).toBe(403);
+    const res = await handleGetSecretRequests(deps(storage), {});
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: "a credential read token is required" });
   });
 
-  it("rejects mailbox auth with a phoneIrkPub that isn't the account IRK (403)", async () => {
+  it("another account's read token cannot fetch the mailbox (401)", async () => {
     const irk = makeKey();
     const stk = makeKey();
     const storage = await setup({ irk, stk });
-    // Sign with the real IRK but claim a different phoneIrkPub.
-    const fake = makeKey();
-    const res = await handleGetSecretRequests(deps(storage), mailboxAuth(irk, { phoneIrkPub: fake.publicKey }));
-    expect(res.status).toBe(403);
+    const { body } = postSecretRequestBody({ stk });
+    await handlePostSecretRequest(deps(storage), HOST, body);
+    const mallory = await credentialReadToken(readDepsFor(storage), "mallory");
+    const res = await handleGetSecretRequests(deps(storage), { readToken: mallory });
+    expect(res.status).toBe(401);
   });
 
-  it("rejects an expired mailbox-auth claim (403)", async () => {
+  it("rejects a tampered read token (401)", async () => {
     const irk = makeKey();
     const stk = makeKey();
     const storage = await setup({ irk, stk });
-    let clock = 1_000_000;
-    const now = () => clock;
-    const auth = mailboxAuth(irk, { issuedAt: clock, expiresAt: clock + 1000 });
-    clock += 5000;
-    const res = await handleGetSecretRequests(deps(storage, { now }), auth);
-    expect(res.status).toBe(403);
+    const { readToken } = await mailboxAuth(storage);
+    const last = readToken.slice(-1);
+    const res = await handleGetSecretRequests(deps(storage), { readToken: readToken.slice(0, -1) + (last === "A" ? "B" : "A") });
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects an expired read token (401)", async () => {
+    const irk = makeKey();
+    const stk = makeKey();
+    const storage = await setup({ irk, stk });
+    let clock = Date.now();
+    reads.set(storage, withCredentialReads({ usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces(), now: () => clock }));
+    const auth = await mailboxAuth(storage);
+    expect((await handleGetSecretRequests(deps(storage), auth)).status).toBe(200);
+    clock += 31 * 86_400_000;
+    const res = await handleGetSecretRequests(deps(storage), auth);
+    expect(res.status).toBe(401);
   });
 });
 
@@ -344,7 +349,7 @@ describe("end-to-end relay (unlock-key) + I1", () => {
     expect((await handlePostSecretRequest(deps(storage), HOST, body)).status).toBe(200);
 
     // 2. phone fetches it
-    const listed = await handleGetSecretRequests(deps(storage), mailboxAuth(irk));
+    const listed = await handleGetSecretRequests(deps(storage), await mailboxAuth(storage));
     const req = (listed.body as { requests: { requestNonceHex: string }[] }).requests[0]!;
     expect(req.requestNonceHex).toBe(bytesToHex(nonce));
 
@@ -358,7 +363,7 @@ describe("end-to-end relay (unlock-key) + I1", () => {
       issuedAt: Date.now(),
     });
     const postResp = await handlePostSecretResponse(deps(storage), {
-      ...mailboxAuth(irk),
+      ...(await mailboxAuth(storage)),
       response: {
         serverDomain: HOST,
         requestNonceHex: bytesToHex(nonce),
@@ -395,7 +400,7 @@ describe("end-to-end relay (unlock-key) + I1", () => {
     await handlePostSecretRequest(deps(storage), HOST, body);
     const sealedResp = buildSealedSecretResponse(rand(32), { serverDomain: HOST, stkPub: stk.publicKey, purpose: "unlock-key", nonce, issuedAt: Date.now() });
     await handlePostSecretResponse(deps(storage), {
-      ...mailboxAuth(irk),
+      ...(await mailboxAuth(storage)),
       response: { serverDomain: HOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed: bytesToHex(sealedResp.sealed), issuedAt: sealedResp.issuedAt },
     });
     const first = await handleGetSecretResponse(deps(storage), HOST, bytesToHex(nonce));
@@ -411,10 +416,10 @@ describe("end-to-end relay (unlock-key) + I1", () => {
     const { nonce, body } = postSecretRequestBody({ stk });
     await handlePostSecretRequest(deps(storage), HOST, body);
     const sealed = bytesToHex(buildSealedSecretResponse(rand(32), { serverDomain: HOST, stkPub: stk.publicKey, purpose: "unlock-key", nonce, issuedAt: Date.now() }).sealed);
-    const auth = mailboxAuth(irk);
+    const auth = await mailboxAuth(storage);
     const r1 = await handlePostSecretResponse(deps(storage), { ...auth, response: { serverDomain: HOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed, issuedAt: Date.now() } });
     expect(r1.status).toBe(200);
-    const r2 = await handlePostSecretResponse(deps(storage), { ...mailboxAuth(irk), response: { serverDomain: HOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed, issuedAt: Date.now() } });
+    const r2 = await handlePostSecretResponse(deps(storage), { ...(await mailboxAuth(storage)), response: { serverDomain: HOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed, issuedAt: Date.now() } });
     expect(r2.status).toBe(409);
     expect((r2.body as { error: string }).error).toBe("already answered");
   });
@@ -435,7 +440,7 @@ describe("end-to-end relay (unlock-key) + I1", () => {
     // Alice (valid auth for HER account) tries to answer bob's request.
     const sealed = bytesToHex(rand(48));
     const res = await handlePostSecretResponse(deps(storage), {
-      ...mailboxAuth(irk),
+      ...(await mailboxAuth(storage)),
       response: { serverDomain: BOBHOST, requestNonceHex: bytesToHex(nonce), purpose: "unlock-key", sealed, issuedAt: Date.now() },
     });
     expect(res.status).toBe(403);

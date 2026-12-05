@@ -205,7 +205,9 @@ describe("replace-this-server — webapp", () => {
     expect(ctx.backupEnrolled).toBe(true);
   });
 
-  it("deposit body shape moves through the real broker + the box can fetch its order", async () => {
+  // 0.5 clean cutover (Q01 P04): .com takes the phone mailbox only with a credential read token, so this client's
+  // account-key-signed deposit is refused until the webapp moves to credentials.
+  it("the real broker refuses the account-key-signed deposit and stores no order", async () => {
     const lib = await loadLib();
     const s = await brokerStore();
     const now = 1_000_000;
@@ -223,17 +225,9 @@ describe("replace-this-server — webapp", () => {
         signWithIrk: signerFor(ownerIrk),
       },
       { fetch: fetchImpl, origin: "https://x", now: () => now },
-    );
-    expect(out.ok).toBe(true);
-    expect(out.order.diskDisposition).toBe("wipe-after-handoff");
-
-    // The retiring box fetches ITS OWN order (revoke-tolerant GET) and re-verifies.
-    const got = await handleGetDecommission(deps(s, now), HOST, hex(boxStk.publicKey));
-    expect(got.status).toBe(200);
-    const stored = JSON.parse((got.body as { orderJson: string }).orderJson) as ServerDecommission;
-    expect(stored.retiredStkPubHex).toBe(hex(boxStk.publicKey).toLowerCase());
-    const storedSig = Buffer.from((got.body as { orderSignatureHex: string }).orderSignatureHex, "hex");
-    expect(verifyServerDecommission(stored, storedSig, ownerIrk.publicKey)).toBe(true);
+    ).catch((e: { status?: number }) => e);
+    expect((out as { status?: number }).status).toBe(401);
+    expect((await handleGetDecommission(deps(s, now), HOST, hex(boxStk.publicKey))).status).not.toBe(200);
   });
 
   it("deposit refuses without the box STK (box must be reachable)", async () => {
@@ -281,7 +275,7 @@ describe("replace-this-server — webapp", () => {
         irkPubHex: hex(ownerIrk.publicKey),
         signWithIrk: signerFor(ownerIrk),
       },
-      { fetch: brokerFetch(s, now), origin: "https://x", now: () => now, profileGet, profileSet },
+      { fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }), origin: "https://x", now: () => now, profileGet, profileSet },
     );
     expect(res.ok).toBe(true);
 

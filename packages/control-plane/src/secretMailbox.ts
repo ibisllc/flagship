@@ -33,7 +33,6 @@ import {
   rekeyCanonical,
   verifyRekey,
   verifyAutoUnlockLeaseV2,
-  verifyDeviceEndpointClaim,
   verifyLeaseRevocation,
   verifySecretRequest,
   verifyUpdateOrder,
@@ -58,6 +57,7 @@ import { HEX64, HEX128, equalHex, hexToBytes } from "./hex.js";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { currentBootKeyBinding } from "./bootKeys.js";
 import { conflict, forbidden, malformed, notFound, type HandlerResponse } from "./types.js";
+import { ACCOUNT_KEY_HOLDERS_ONLY, peekAccountReadToken, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
 
 export interface SecretMailboxDeps {
   servers: ServerStorage;
@@ -89,6 +89,8 @@ export interface SecretMailboxDeps {
   mailboxTtlMs?: number;
   /** Skip pushing if a push for this row fired within this window. */
   pushDedupMs?: number;
+  /** Read-token deps: the phone's mailbox auth is a credential read token (`authPhoneMailbox`). Unset ⇒ refused. */
+  readTokens?: AccountReadTokenDeps;
   now?: () => number;
 }
 
@@ -1418,14 +1420,12 @@ export async function handleConsumeSelfDeleteDeposit(
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// Phone mailbox-auth — IRK-signed DeviceEndpointClaim.
+// Phone mailbox-auth: a credential read token (Q01 P04).
 //
-// Repurposed as the mailbox-auth credential (there is no hosted
-// endpoint). The phone signs a DeviceEndpointClaim binding (username,
-// phoneIrkPub) with the user's IRK; `.com` verifies it against the
-// account's registered IRK so it serves the mailbox ONLY to the user's
-// phone. `expiresAt` keeps the claim short-lived; `nonce` makes each
-// one unique.
+// The body carries `readToken`, an account read token minted by a credential
+// of the account's authorization state (`com.read-token`, pq-suites.md §29.5).
+// A server's token or a demo account's tokenless read does not pass. The old
+// IRK-signed DeviceEndpointClaim is gone with the IRK as an authority.
 // ──────────────────────────────────────────────────────────────────────
 
 export type AuthResult =
@@ -1433,72 +1433,15 @@ export type AuthResult =
   | { ok: false; response: HandlerResponse };
 
 export async function authPhoneMailbox(deps: SecretMailboxDeps, body: unknown): Promise<AuthResult> {
-  const now = deps.now ?? (() => Date.now());
-  const maxAgeMs = deps.maxAgeMs ?? DEFAULT_MAX_AGE;
-
-  const b = body as { auth?: Record<string, unknown>; authSignature?: unknown };
-  const a = b?.auth ?? {};
-  if (
-    typeof a.username !== "string" ||
-    typeof a.endpointLabel !== "string" ||
-    typeof a.phoneIrkPub !== "string" ||
-    typeof a.issuedAt !== "number" ||
-    typeof a.expiresAt !== "number" ||
-    typeof a.nonce !== "string" ||
-    typeof b?.authSignature !== "string"
-  ) {
-    return { ok: false, response: malformed("malformed mailbox auth") };
-  }
-  if (!HEX64.test(a.phoneIrkPub.toLowerCase())) {
-    return { ok: false, response: malformed("phoneIrkPub must be 32 bytes hex") };
-  }
-  if (!HEX_NONCE.test(a.nonce.toLowerCase())) {
-    return { ok: false, response: malformed("auth nonce must be 32 bytes hex") };
-  }
-  if (!HEX128.test(b.authSignature.toLowerCase())) {
-    return { ok: false, response: malformed("authSignature must be 64 bytes hex") };
-  }
-  // Freshness — the claim must be recent and not yet expired.
-  if (Math.abs(now() - a.issuedAt) > maxAgeMs) {
-    return { ok: false, response: forbidden("stale mailbox auth") };
-  }
-  if (a.expiresAt <= now()) {
-    return { ok: false, response: forbidden("mailbox auth expired") };
-  }
-
-  const usernameNorm = a.username.toLowerCase();
-  const userRec = await deps.usernames.get(usernameNorm);
-  if (!userRec) {
-    return { ok: false, response: notFound("unknown user") };
-  }
-  // The claimed phoneIrkPub MUST be the account's registered IRK — the
-  // mailbox is served only to the user's own identity key.
-  if (!equalHex(a.phoneIrkPub, userRec.irkPubHex)) {
-    return { ok: false, response: forbidden("phoneIrkPub does not match account IRK") };
-  }
-
-  let phoneIrkPub: Uint8Array;
-  let nonce: Uint8Array;
-  let sig: Uint8Array;
-  try {
-    phoneIrkPub = hexToBytes(a.phoneIrkPub);
-    nonce = hexToBytes(a.nonce);
-    sig = hexToBytes(b.authSignature);
-  } catch {
-    return { ok: false, response: malformed("invalid hex") };
-  }
-  const claim: DeviceEndpointClaim = {
-    username: a.username,
-    endpointLabel: a.endpointLabel,
-    phoneIrkPub,
-    issuedAt: a.issuedAt,
-    expiresAt: a.expiresAt,
-    nonce,
-  };
-  if (!verifyDeviceEndpointClaim(claim, sig, hexToBytes(userRec.irkPubHex))) {
-    return { ok: false, response: forbidden("invalid mailbox auth signature") };
-  }
-  return { ok: true, username: usernameNorm };
+  const token = (body as { readToken?: unknown } | null | undefined)?.readToken;
+  const denied = { ok: false as const, response: { status: 401, body: { error: "a credential read token is required" } } };
+  if (typeof token !== "string" || !deps.readTokens) return denied;
+  const bearer = `Bearer ${token}`;
+  const claims = await peekAccountReadToken(deps.readTokens.secret, bearer);
+  if (!claims) return denied;
+  const check = await requireAccountRead(deps.readTokens, claims.u, bearer, ACCOUNT_KEY_HOLDERS_ONLY);
+  if (!check.ok || check.sub === undefined) return denied;
+  return { ok: true, username: claims.u.toLowerCase() };
 }
 
 function safeParse(s: string): unknown {

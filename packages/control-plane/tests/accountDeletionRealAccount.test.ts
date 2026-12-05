@@ -5,6 +5,7 @@ import {
   ed,
   encryptAccountProfile,
   encryptDeviceProfile,
+  InMemoryCommandReplayStore,
   signAccountDirectoryRequest,
   signAccountProfile,
   signAccountSelfDelete,
@@ -16,7 +17,7 @@ import {
   type DeviceCapabilityGrant,
   type Keypair,
 } from "@flagship/protocol";
-import { InMemoryStorage } from "@flagship/storage";
+import { InMemoryAuthStateStorage, InMemoryStorage } from "@flagship/storage";
 import { handleAccountBootstrap } from "../src/accountBootstrap.js";
 import {
   OTHER_DEVICES_REMAIN,
@@ -25,7 +26,7 @@ import {
   type AccountDeletionDeps,
 } from "../src/accountDeletion.js";
 import { handleGetAccountDirectory, handleRevokeAccountDevice } from "../src/accountDirectory.js";
-import { handleMintDeviceGrant } from "../src/deviceCapabilityGrants.js";
+import { GENESIS_HOP } from "./support/credentialAccount.js";
 
 // An account opened the way every current app opens one (accountBootstrap):
 // the founding device has a device row and an admin grant, and the order is
@@ -68,7 +69,10 @@ async function openAccount(storage: InMemoryStorage): Promise<void> {
   });
   const deviceUnsigned = { ...encDevice, deviceId, issuedAt: NOW, signerPubHex: hex(device.publicKey) };
   const res = await handleAccountBootstrap(
-    { provisioning: storage.accountProvisioning, usernames: storage.usernames, offers: storage.usernameOffers, now: () => NOW },
+    {
+      provisioning: storage.accountProvisioning, usernames: storage.usernames, offers: storage.usernameOffers, now: () => NOW,
+      authState: { store: new InMemoryAuthStateStorage(), replay: () => new InMemoryCommandReplayStore() },
+    },
     {
       claim: {
         request: { username, irkPub: hex(irk.publicKey), issuedAt: NOW },
@@ -80,6 +84,7 @@ async function openAccount(storage: InMemoryStorage): Promise<void> {
       grant: { ...grant, devicePubHex: hex(device.publicKey), signatureHex: hex(signDeviceCapabilityGrant(grant, admin)), devicePubKey: undefined },
       accountProfile: { ...accountUnsigned, signatureHex: signAccountProfile(accountUnsigned, admin) },
       deviceProfile: { ...deviceUnsigned, signatureHex: signDeviceSelfProfile(deviceUnsigned, device) },
+      authState: GENESIS_HOP,
     },
   );
   expect(res.status).toBe(200);
@@ -95,14 +100,16 @@ async function addSecondDevice(storage: InMemoryStorage, scopes: DeviceCapabilit
     issuedAt: NOW,
     expiresAt: NOW + 1_000_000,
   };
-  const res = await handleMintDeviceGrant(
-    { storage: storage.deviceCapabilityGrants, identities: storage.deviceIdentities, usernames: storage.usernames, now: () => NOW },
-    {
-      grant: { ...grant, devicePubKey: hex(second.publicKey), scopes },
-      signature: hex(signDeviceCapabilityGrant(grant, irk)),
-    },
-  );
-  expect(res.status).toBe(200);
+  await storage.deviceIdentities.put({
+    accountId: username, deviceId: secondDeviceId, devicePubHex: hex(second.publicKey), platformClass: null,
+    createdAt: NOW, lastSeenAt: NOW, revokedAt: null,
+  });
+  const res = await storage.deviceCapabilityGrants.put({
+    grantId: grant.grantId, username, deviceId: secondDeviceId, devicePubHex: hex(second.publicKey),
+    scopesJson: JSON.stringify(scopes), issuedAt: NOW, expiresAt: grant.expiresAt,
+    signatureHex: hex(signDeviceCapabilityGrant(grant, irk)), revokedAt: null, signerRoot: "membership",
+  });
+  expect(res.ok).toBe(true);
 }
 
 function deps(storage: InMemoryStorage): AccountDeletionDeps {

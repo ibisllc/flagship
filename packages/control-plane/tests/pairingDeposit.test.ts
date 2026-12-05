@@ -1,12 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   ed,
   openSealedFromEd25519Recipient,
   sealForEd25519Recipient,
-  signDeviceEndpointClaim,
   signPhoneOrder,
   verifyPhoneOrder,
-  type DeviceEndpointClaim,
   type Keypair,
   type PhoneOrder,
 } from "@flagship/protocol";
@@ -16,6 +14,7 @@ import {
   handleGetSecretRequests,
   handlePostPairingDeposit,
 } from "../src/secretMailbox.js";
+import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
 
 // Deposit-on-unlock pairing — the phone folds the paired-session pairing INTO
 // the boot-unlock approval: it seals an owner-IRK-signed `add-paired-session`
@@ -59,32 +58,33 @@ async function setup(opts: { irk: Keypair; stk: Keypair }): Promise<InMemoryStor
 }
 
 function deps(storage: InMemoryStorage) {
-  return { servers: storage.servers, usernames: storage.usernames, secretMailbox: storage.secretMailbox, boxSealedLeases: storage.boxSealedLeases };
+  return { servers: storage.servers, usernames: storage.usernames, secretMailbox: storage.secretMailbox, boxSealedLeases: storage.boxSealedLeases, readTokens: READS };
 }
 
-function mailboxAuth(irk: Keypair, opts?: { username?: string; phoneIrkPub?: Uint8Array }) {
-  const issuedAt = Date.now();
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: opts?.username ?? USERNAME,
-    endpointLabel: "device",
-    phoneIrkPub: opts?.phoneIrkPub ?? irk.publicKey,
-    issuedAt,
-    expiresAt: issuedAt + 120_000,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: claim.username,
-      endpointLabel: claim.endpointLabel,
-      phoneIrkPub: bytesToHex(claim.phoneIrkPub),
-      issuedAt,
-      expiresAt: claim.expiresAt,
-      nonce: bytesToHex(nonce),
-    },
-    authSignature: bytesToHex(sig),
-  };
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+
+function readDeps() {
+  const s = new InMemoryStorage();
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+}
+
+const READS = readDeps();
+let readToken = "";
+let strangerToken = "";
+beforeAll(async () => {
+  readToken = await credentialReadToken(READS, USERNAME);
+  strangerToken = await credentialReadToken(readDeps(), "mallory");
+});
+
+function mailboxAuth() {
+  return { readToken };
 }
 
 /** Build the sealed `add-paired-session` envelope blob, sealed for the box STK. */
@@ -110,7 +110,7 @@ function sealedPairing(opts: { irk: Keypair; stk: Keypair; token?: string }): {
 
 function depositBody(opts: { irk: Keypair; stk: Keypair; sealedHex: string; nonce?: Uint8Array; host?: string }) {
   return {
-    ...mailboxAuth(opts.irk),
+    ...mailboxAuth(),
     deposit: {
       serverDomain: opts.host ?? HOST,
       requestNonceHex: bytesToHex(opts.nonce ?? rand(32)),
@@ -121,7 +121,7 @@ function depositBody(opts: { irk: Keypair; stk: Keypair; sealedHex: string; nonc
   };
 }
 
-describe("pairing deposit — phone deposit (IRK mailbox-auth)", () => {
+describe("pairing deposit — phone deposit (read-token mailbox-auth)", () => {
   it("accepts a deposit from the account's phone + stores the sealed blob", async () => {
     const irk = makeKey();
     const stk = makeKey();
@@ -142,18 +142,17 @@ describe("pairing deposit — phone deposit (IRK mailbox-auth)", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 
-  it("rejects a mailbox-auth signed by a DIFFERENT account's IRK (403)", async () => {
+  it("rejects another account's read token (401)", async () => {
     const irk = makeKey();
     const stk = makeKey();
     const storage = await setup({ irk, stk });
-    const stranger = makeKey();
     const { sealedHex } = sealedPairing({ irk, stk });
     const body = {
-      ...mailboxAuth(stranger), // wrong IRK, but claims `alice` as the username
+      readToken: strangerToken,
       deposit: { serverDomain: HOST, requestNonceHex: bytesToHex(rand(32)), stkPub: bytesToHex(stk.publicKey), sealed: sealedHex, issuedAt: Date.now() },
     };
     const res = await handlePostPairingDeposit(deps(storage), HOST, body);
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   it("rejects a stkPub that doesn't match the registered box (403, I2-style)", async () => {
@@ -173,7 +172,7 @@ describe("pairing deposit — phone deposit (IRK mailbox-auth)", () => {
     const storage = await setup({ irk, stk });
     const { sealedHex } = sealedPairing({ irk, stk });
     await handlePostPairingDeposit(deps(storage), HOST, depositBody({ irk, stk, sealedHex }));
-    const list = await handleGetSecretRequests(deps(storage), mailboxAuth(irk));
+    const list = await handleGetSecretRequests(deps(storage), mailboxAuth());
     expect(list.status).toBe(200);
     expect((list.body as { requests: unknown[] }).requests).toHaveLength(0);
   });

@@ -15,9 +15,7 @@ import {
   assurancePolicyDigest,
   canonicalAssurancePolicyChange,
   legacyPolicyState,
-  pqKeyBindingFromWire,
   verifyCriticalSignature,
-  verifyDeviceGrantPq,
   verifyPqKeyBinding,
   POLICY_SCOPE_KINDS,
   type AssurancePolicyChange,
@@ -44,8 +42,6 @@ import type {
   WebauthnRecoveryStorage,
 } from "@flagship/storage";
 import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { grantPqSignatureJson, parseScopes } from "./deviceCapabilityGrants.js";
-import { hexToBytes } from "./hex.js";
 import { verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import { conflict, forbidden, malformed, notFound, ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -77,8 +73,6 @@ export interface AccountPqTrustDeps {
   now?: () => number;
 }
 
-const ACCOUNT_ROLES: readonly PqBindingRole[] = ["account-irk", "admin-root", "device"];
-
 export function bindingWire(rec: PqKeyBindingRecord): PqKeyBindingWire {
   return {
     v: 1,
@@ -89,59 +83,6 @@ export function bindingWire(rec: PqKeyBindingRecord): PqKeyBindingWire {
     issuedAt: rec.issuedAt,
     signature: rec.signatureHex,
   };
-}
-
-/** The Ed25519 key `.com` trusts for an account identity right now, or null. */
-async function trustedKey(deps: AccountPqTrustDeps, userRec: UsernameRecord, role: PqBindingRole, subjectId: string): Promise<string | null> {
-  const u = userRec.username.toLowerCase();
-  if (role === "account-irk") return subjectId === u ? userRec.irkPubHex.toLowerCase() : null;
-  if (role === "admin-root") return subjectId === u && userRec.adminRootPubHex ? userRec.adminRootPubHex.toLowerCase() : null;
-  if (role === "device") {
-    const d = await deps.identities.get(u, subjectId);
-    return d && d.revokedAt === null ? d.devicePubHex.toLowerCase() : null;
-  }
-  return null;
-}
-
-export async function handlePutAccountPqKeyBinding(deps: AccountPqTrustDeps, username: string, body: unknown): Promise<HandlerResponseWithHeaders> {
-  const now = (deps.now ?? Date.now)();
-  const u = username.toLowerCase();
-  let wire: PqKeyBindingWire;
-  try {
-    wire = pqKeyBindingFromWire(body);
-  } catch (e) {
-    return malformed(e instanceof PqTrustError ? e.code : "malformed body");
-  }
-  if (!ACCOUNT_ROLES.includes(wire.role)) return forbidden("binding-role");
-  const userRec = await deps.usernames.get(u);
-  if (!userRec) return notFound("username not registered");
-  const key = await trustedKey(deps, userRec, wire.role, wire.subjectId);
-  if (!key) return wire.role === "device" ? notFound("unknown device") : forbidden(wire.role === "admin-root" ? "no-admin-root" : "binding-subject");
-  try {
-    verifyPqKeyBinding(wire, { role: wire.role, subjectId: wire.subjectId, ed25519PubHex: key, now });
-  } catch (e) {
-    return forbidden(e instanceof PqTrustError ? e.code : "bad-signature");
-  }
-  // A renamed account binds its account key and admin root again under the new name; the first ML-DSA key per
-  // Ed25519 key still wins, so it must be the key bound under an earlier name of this account.
-  if ((wire.role === "account-irk" || wire.role === "admin-root") && deps.nameChanges && userRec.aidPubHex) {
-    for (const h of await deps.nameChanges.history(userRec.aidPubHex)) {
-      const before = await deps.pqTrust.getBinding(wire.role, h.oldUsername.toLowerCase());
-      if (before && before.ed25519PubHex.toLowerCase() === wire.ed25519PubHex && before.mldsaPubHex.toLowerCase() !== wire.mldsaPubHex.toLowerCase()) {
-        return conflict("pq-key-changed");
-      }
-    }
-  }
-  const put = await deps.pqTrust.putBinding({
-    role: wire.role,
-    subjectId: wire.subjectId,
-    ed25519PubHex: wire.ed25519PubHex,
-    mldsaPubHex: wire.mldsaPubHex,
-    issuedAt: wire.issuedAt,
-    signatureHex: wire.signature,
-    storedAt: now,
-  });
-  return put.ok ? ok({ ok: true }) : conflict(put.reason);
 }
 
 export interface AccountBindingSet {
@@ -179,19 +120,6 @@ async function liveDevices(deps: Pick<AccountPqTrustDeps, "identities">, usernam
   const rows = await deps.identities.listForAccount(username.toLowerCase());
   return new Map(rows.filter((d) => d.revokedAt === null).map((d) => [d.deviceId, d.devicePubHex.toLowerCase()] as const));
 }
-
-export async function handleGetAccountPqKeyBindings(deps: AccountPqTrustDeps, username: string): Promise<HandlerResponseWithHeaders> {
-  const u = username.toLowerCase();
-  const userRec = await deps.usernames.get(u);
-  if (!userRec) return notFound("username not registered");
-  const set = await currentAccountBindings(deps.pqTrust, userRec, await liveDevices(deps, u));
-  return ok(
-    { username: u, accountIrk: set.accountIrk, adminRoot: set.adminRoot, devices: [...set.devices.values()] },
-    { "cache-control": "private, no-store" },
-  );
-}
-
-// ── assurance policy ──────────────────────────────────────────────────────
 
 const PROFILES = new Set(["strict", "compatibility"]);
 const ROLLOUTS = new Set(["legacy", "capable", "prepared", "enforced", "retired"]);
@@ -583,59 +511,3 @@ export async function handleGetAssurancePolicy(deps: AccountPqTrustDeps, usernam
 }
 
 // ── a device grant's hybrid companion, added later ─────────────────────────
-
-/**
- * `POST /api/accounts/:u/device-grants/:grantId/pq-signature` body = `{ pqSignature: { suite, signature } }`
- * (pq-suites.md §21.2). A grant admitted before companions existed gets one afterwards, signed by
- * the root that signed it (admin root, else the account key) with the ML-DSA key `.com` holds bound
- * for that root. `.com` verifies it before storing (a companion that fails makes a box drop the
- * device, so nobody may attach a bad one) and never replaces one already stored. Without it a strict
- * server does not count the device.
- */
-export async function handlePostDeviceGrantPq(deps: AccountPqTrustDeps, username: string, grantId: string, body: unknown): Promise<HandlerResponseWithHeaders> {
-  const now = (deps.now ?? Date.now)();
-  const u = username.toLowerCase();
-  const raw = (typeof body === "object" && body !== null ? (body as { pqSignature?: unknown }).pqSignature : undefined);
-  const json = grantPqSignatureJson(raw);
-  if (!json) return malformed("pqSignature must be { suite, signature }");
-  const userRec = await deps.usernames.get(u);
-  if (!userRec) return notFound("username not registered");
-  const g = await deps.grants.get(grantId);
-  if (!g || g.username.toLowerCase() !== u || g.revokedAt !== null) return notFound("unknown grant");
-  if (g.pqSignatureJson) return conflict("already-has-companion");
-  if (!deps.grants.setPqSignature) return notFound("not available");
-  const scopes = (() => {
-    try {
-      return parseScopes(JSON.parse(g.scopesJson));
-    } catch {
-      return null;
-    }
-  })();
-  if (!scopes) return forbidden("unreadable grant");
-  const admin = g.signerRoot === "admin-root";
-  const signer = (admin ? userRec.adminRootPubHex : userRec.irkPubHex)?.toLowerCase();
-  if (!signer) return forbidden("no-binding");
-  const binding = await verifiedBinding(deps, admin ? "admin-root" : "account-irk", u, signer, now);
-  if (!binding) return forbidden("no-binding");
-  try {
-    verifyDeviceGrantPq({
-      grant: {
-        grantId: g.grantId,
-        username: g.username,
-        deviceId: g.deviceId,
-        devicePubKey: hexToBytes(g.devicePubHex.toLowerCase()),
-        scopes,
-        issuedAt: g.issuedAt,
-        expiresAt: g.expiresAt,
-      },
-      pq: JSON.parse(json),
-      signerPubHex: signer,
-      signerBinding: binding,
-      policy: legacyPolicyState({ kind: "installation", id: "device-book" }),
-    });
-  } catch (e) {
-    return forbidden(e instanceof PqTrustError ? e.code : "bad-signature");
-  }
-  if (!(await deps.grants.setPqSignature(grantId, json))) return conflict("already-has-companion");
-  return ok({ ok: true });
-}

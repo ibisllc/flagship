@@ -8,14 +8,12 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { AuthorityHub, GrantIndex, OperationLedger } from "../src/authority/index.js";
 import {
   ed,
-  signDeviceEndpointClaim,
   signServerDecommission,
   signServerMigrationOrder,
-  type DeviceEndpointClaim,
   type Keypair,
   type ServerDecommission,
   type ServerMigrationOrder,
@@ -43,6 +41,7 @@ import {
   type MigrationRestoreResult,
   type RunMigrationConsumerOptions,
 } from "../src/migrationConsumer.js";
+import { credentialReadToken, withCredentialReads } from "../../control-plane/tests/support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const NEW_POD = "attic.alice.flagship.services";
@@ -102,6 +101,7 @@ async function setup(): Promise<World> {
       usernames: storage.usernames,
       secretMailbox: storage.secretMailbox,
       boxSealedLeases: storage.boxSealedLeases,
+      readTokens: READS,
     },
   };
 
@@ -136,29 +136,26 @@ async function setup(): Promise<World> {
   return { storage, irk, oldStk, newStk, deps, fetchImpl };
 }
 
-function mailboxAuth(irk: Keypair) {
-  const issuedAt = Date.now();
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: USERNAME,
-    endpointLabel: "phone",
-    phoneIrkPub: irk.publicKey,
-    issuedAt,
-    expiresAt: issuedAt + 120_000,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: USERNAME,
-      endpointLabel: "phone",
-      phoneIrkPub: hex(irk.publicKey),
-      issuedAt,
-      expiresAt: issuedAt + 120_000,
-      nonce: hex(nonce),
-    },
-    authSignature: hex(sig),
-  };
+// The phone mailbox takes a credential read token (Q01 P04: the IRK endpoint claim is gone).
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+const READS = (() => {
+  const s = new InMemoryStorage();
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+})();
+let readToken = "";
+beforeAll(async () => {
+  readToken = await credentialReadToken(READS, USERNAME);
+});
+
+function mailboxAuth(_irk?: Keypair) {
+  return { readToken };
 }
 
 /** Phone-side actions driven directly against the handlers. */

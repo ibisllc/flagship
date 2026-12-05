@@ -5,12 +5,10 @@
  * wrong-domain order, bad mailbox-auth), the revoke-tolerant box-fetch, the
  * chain-fetch, the epoch/ack mutations, and a deposit→box-fetch→chain round trip.
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   ed,
-  signDeviceEndpointClaim,
   signServerDecommission,
-  type DeviceEndpointClaim,
   type Keypair,
   type ServerDecommission,
 } from "@flagship/protocol";
@@ -24,6 +22,7 @@ import {
   handlePostEpochComplete,
   type ServerDecommissionDeps,
 } from "../src/serverDecommission.js";
+import { credentialReadToken, withCredentialReads } from "./support/credentialAccount.js";
 
 const HOST = "home.alice.flagship.services";
 const USERNAME = "alice";
@@ -66,35 +65,36 @@ function deps(storage: InMemoryStorage, now?: () => number): ServerDecommissionD
       usernames: storage.usernames,
       secretMailbox: storage.secretMailbox,
       boxSealedLeases: storage.boxSealedLeases,
+      readTokens: READS,
     },
     ...(now ? { now } : {}),
   };
 }
 
-function mailboxAuth(irk: Keypair, opts?: { username?: string; phoneIrkPub?: Uint8Array }) {
-  const issuedAt = Date.now();
-  const expiresAt = issuedAt + 120_000;
-  const nonce = rand(32);
-  const claim: DeviceEndpointClaim = {
-    username: opts?.username ?? USERNAME,
-    endpointLabel: "phone",
-    phoneIrkPub: opts?.phoneIrkPub ?? irk.publicKey,
-    issuedAt,
-    expiresAt,
-    nonce,
-  };
-  const sig = signDeviceEndpointClaim(claim, irk);
-  return {
-    auth: {
-      username: claim.username,
-      endpointLabel: claim.endpointLabel,
-      phoneIrkPub: bytesToHex(claim.phoneIrkPub),
-      issuedAt,
-      expiresAt,
-      nonce: bytesToHex(nonce),
-    },
-    authSignature: bytesToHex(sig),
-  };
+class Nonces {
+  seen = new Set<string>();
+  async claim(k: string) {
+    if (this.seen.has(k)) return false;
+    this.seen.add(k);
+    return true;
+  }
+}
+
+function readDeps() {
+  const s = new InMemoryStorage();
+  return withCredentialReads({ usernames: s.usernames, servers: s.servers, demoUsers: s.demoUsers, nonces: new Nonces() });
+}
+
+const READS = readDeps();
+let readToken = "";
+let strangerToken = "";
+beforeAll(async () => {
+  readToken = await credentialReadToken(READS, USERNAME);
+  strangerToken = await credentialReadToken(readDeps(), "mallory");
+});
+
+function mailboxAuth(token = readToken) {
+  return { readToken: token };
 }
 
 /** Build a deposit body: a valid mailbox-auth + an owner-IRK-signed order. */
@@ -103,7 +103,7 @@ function depositBody(opts: {
   retiredStk: Keypair;
   podCanonical?: string;
   signWith?: Keypair; // sign the ORDER with this key (default = the owner IRK)
-  auth?: ReturnType<typeof mailboxAuth>;
+  auth?: { readToken?: string };
 }) {
   const order: ServerDecommission = {
     podCanonical: opts.podCanonical ?? HOST,
@@ -116,7 +116,7 @@ function depositBody(opts: {
   };
   const sig = signServerDecommission(order, opts.signWith ?? opts.irk);
   return {
-    ...(opts.auth ?? mailboxAuth(opts.irk)),
+    ...(opts.auth ?? mailboxAuth()),
     order,
     signature: bytesToHex(sig),
   };
@@ -173,17 +173,18 @@ describe("POST /decommission — deposit", () => {
     expect((res.body as { error: string }).error).toMatch(/podCanonical does not match/);
   });
 
-  it("rejects bad mailbox-auth (403) — wrong IRK signs the auth", async () => {
+  it("rejects a missing, tampered or another account's read token (401)", async () => {
     const irk = makeKey();
     const stk = makeKey();
     const retired = makeKey();
-    const wrongIrk = makeKey();
     const storage = await setup({ irk, stk });
-    // Auth claims alice's IRK but is SIGNED by a different key ⇒ auth verify fails.
-    const auth = mailboxAuth(wrongIrk, { phoneIrkPub: irk.publicKey });
-    const body = depositBody({ irk, retiredStk: retired, auth });
-    const res = await handlePostDecommission(deps(storage), HOST, body);
-    expect(res.status).toBe(403);
+    const tampered = readToken.slice(0, -1) + (readToken.endsWith("A") ? "B" : "A");
+    for (const auth of [{}, mailboxAuth(tampered), mailboxAuth(strangerToken)]) {
+      const body = depositBody({ irk, retiredStk: retired, auth });
+      const res = await handlePostDecommission(deps(storage), HOST, body);
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "a credential read token is required" });
+    }
     expect(await storage.serverEvictions.getEviction(HOST, bytesToHex(retired.publicKey))).toBeUndefined();
   });
 });

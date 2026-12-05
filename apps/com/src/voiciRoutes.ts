@@ -60,7 +60,7 @@ import {
   type VoiciBucket,
 } from "@flagship/control-plane";
 import { D1NonceStore } from "@flagship/boot-core";
-import { D1Storage, RequestD1, type D1Database, type NameRegistryStorage } from "@flagship/storage";
+import { D1AuthStateStorage, D1Storage, RequestD1, type D1Database, type NameRegistryStorage } from "@flagship/storage";
 import { workerCaTrustChain } from "./caTrustChainLoader.js";
 import { buildOptionalPushForwarder, type ControlPlaneEnv } from "./controlPlaneRoutes.js";
 import { checkRateLimit, clientIp, type RateLimitEndpoint, type RateLimitEnv, type WaitUntilLike } from "./rateLimit.js";
@@ -537,10 +537,10 @@ function ownerDeps(env: VoiciEnv, storage: D1Storage) {
     readTokens: {
       secret: env.ACCOUNT_READ_TOKEN_SECRET,
       usernames: storage.usernames,
-      identities: storage.deviceIdentities,
       servers: storage.servers,
       demoUsers: storage.demoUsers,
       nonces,
+      authStates: new D1AuthStateStorage(env.DB!),
     },
     directory: { identities: storage.deviceIdentities, nonces },
     ...(voiciCallsEnabled(env) ? { calls: storage.voiciCalls } : {}),

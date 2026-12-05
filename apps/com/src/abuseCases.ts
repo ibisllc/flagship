@@ -31,7 +31,7 @@ import {
   type AbuseCategory,
   type AbuseNoticeDone,
 } from "@flagship/protocol";
-import { D1Storage, type D1Database } from "@flagship/storage";
+import { D1AuthStateStorage, D1Storage, type D1Database } from "@flagship/storage";
 import { D1NonceStore } from "@flagship/boot-core";
 import { restoreVoiciPageFor, takedownVoiciPageFor, voiciWebOrigin, type VoiciAbuseEnv } from "./voiciAbuse.js";
 
@@ -380,10 +380,10 @@ function readTokenDeps(storage: D1Storage, env: AbuseEnv, db: D1Database, now: (
   return {
     secret: env.ACCOUNT_READ_TOKEN_SECRET,
     usernames: storage.usernames,
-    identities: storage.deviceIdentities,
     servers: storage.servers,
     demoUsers: storage.demoUsers,
     nonces: new D1NonceStore(db),
+    authStates: new D1AuthStateStorage(db),
     now,
   };
 }

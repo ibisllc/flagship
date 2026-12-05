@@ -45,7 +45,7 @@ import {
   type VoiciCallKeyJoinAuth,
 } from "@flagship/control-plane";
 import { D1NonceStore } from "@flagship/boot-core";
-import { D1Storage, RequestD1, type D1Database } from "@flagship/storage";
+import { D1AuthStateStorage, D1Storage, RequestD1, type D1Database } from "@flagship/storage";
 import { buildOptionalPushForwarder, type ControlPlaneEnv } from "./controlPlaneRoutes.js";
 import { checkRateLimit, clientIp, type RateLimitEndpoint, type RateLimitEnv, type WaitUntilLike } from "./rateLimit.js";
 
@@ -292,10 +292,10 @@ export async function handleVoiciCallApi(request: Request, env: VoiciCallEnv, ca
       const readTokens = {
         secret: env.ACCOUNT_READ_TOKEN_SECRET,
         usernames: storage.usernames,
-        identities: storage.deviceIdentities,
         servers: storage.servers,
         demoUsers: storage.demoUsers,
         nonces,
+        authStates: new D1AuthStateStorage(env.DB as D1Database),
       };
       return toResponse(await handleVoiciMissedCalls({ voici: storage.voici, calls: storage.voiciCalls, readTokens }, username, url.searchParams.get("since") ?? "", request.headers.get("authorization")));
     }

@@ -227,6 +227,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0183",
   // flagship/command/v1 execute-once on .com (pq-suites.md §29.4, Q01 P03).
   "0184",
+  // The account authorization state on .com (pq-suites.md §28, §32, Q01 P04).
+  "0185",
 ];
 
 export interface SchemaStatusDeps {

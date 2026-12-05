@@ -19,16 +19,9 @@
 
 import {
   isPushRelayCategory,
-  verifyDeviceAdmit,
-  verifyDeviceCapabilityGrant,
-  verifyDeviceSelfProfile,
   verifyPushRelayRequest,
   verifyPushTokenRegister,
   verifyPushTokenRevoke,
-  type DeviceAdmit,
-  type DeviceCapabilityGrant,
-  type DeviceSelfProfileEnvelope,
-  type DeviceScope,
   type PushRelayCategory,
   type PushRelayRequest,
   type PushTokenRegister,
@@ -46,10 +39,8 @@ import type {
 import { recordAuditEvent } from "./auditEvents.js";
 import type { PushTargetPlatform } from "./pushBridge.js";
 import { checkWebPushSubscription, type PushEndpointPolicy } from "./pushEndpointGuard.js";
-import { ADMIN_KEY_REQUIRED_CODE, accountKeyScopesRefused, grantPqSignatureJson } from "./deviceCapabilityGrants.js";
 import { hexToBytes, bytesToHex } from "./hex.js";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { conflict, forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
+import { forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
 
 /**
  * Phase 3b — quarantine window for a device admitted via the vouched
@@ -289,59 +280,6 @@ async function admitQuarantineFromAudit(deps: PushDeps, username: string, device
   return admitted?.quarantineUntil ?? 0;
 }
 
-/**
- * Phase 3b — POST /api/users/:u/devices/admit
- *
- * The vouched cross-device admit. Body carries:
- *   - `admit`     : the DeviceAdmit envelope { username, newDevicePubHex, issuedAt }
- *   - `admitSig`  : Ed25519 over the admit, signed by the account's CURRENT IRK
- *   - `request`   : the same push-token registration fields handlePushRegister takes
- *   - `signature` : the PushTokenRegister signature made by the admitted device
- *
- * Verify gate (rejects 401/403):
- *   (a) the DeviceAdmit signature verifies under `users.irk_pub_hex`,
- *   (b) the admit's issuedAt is fresh (~5 min),
- *   (c) the admit username matches the :u path AND the register body,
- *
- * On success → handlePushRegister(deps, body, { quarantine: true }) so the device lands quarantined and a
- * `device-added` audit fires (when `auditEvents` is wired). The admit
- * binds `newDevicePubHex` so a captured admit can't be re-aimed at a
- * different device.
- *
- * `request` + `signature` are optional: a device with no push token yet joins without them (it is quarantined
- * through the audit row, picked up by its first registration) and `platformClass` names its kind instead.
- */
-interface AdmitBody {
-  admit?: {
-    username?: string;
-    deviceId?: string;
-    newDevicePubHex?: string;
-    issuedAt?: number;
-  };
-  admitSig?: string;
-  grant?: {
-    grantId?: string;
-    username?: string;
-    deviceId?: string;
-    devicePubHex?: string;
-    scopes?: DeviceScope[];
-    issuedAt?: number;
-    expiresAt?: number;
-    signerRoot?: "membership" | "admin-root";
-  };
-  grantSignature?: string;
-  /** The signing root's hybrid companion over the grant (pq-suites.md §20). */
-  grantPqSignature?: unknown;
-  profile?: DeviceSelfProfileEnvelope;
-  request?: RegisterBody["request"];
-  signature?: string;
-  platformClass?: string;
-}
-
-const PLATFORM_CLASSES = new Set(["ios", "android", "web"]);
-
-const DEVICE_PUB_HEX_RE = /^[0-9a-f]{64}$/;
-
 /** The device platform a push service implies, for the Trusted devices lists (which know ios, android, web). */
 export function platformClassForPush(pushPlatform: unknown): string | null {
   switch (pushPlatform) {
@@ -351,230 +289,6 @@ export function platformClassForPush(pushPlatform: unknown): string | null {
     case "webpush": return "web";
     default: return null;
   }
-}
-
-export async function handleVouchedDeviceAdmit(
-  deps: PushDeps,
-  username: string,
-  body: AdmitBody | undefined,
-): Promise<HandlerResponse> {
-  const a = body?.admit;
-  if (
-    !a ||
-    typeof a.username !== "string" ||
-    typeof a.deviceId !== "string" ||
-    typeof a.newDevicePubHex !== "string" ||
-    typeof a.issuedAt !== "number" ||
-    typeof body?.admitSig !== "string"
-  ) {
-    return malformed("malformed admit");
-  }
-  // username/url match: the admit MUST be for the account named in the
-  // path, and the register body (if present) MUST agree.
-  if (a.username.toLowerCase() !== username.toLowerCase()) {
-    return forbidden("admit username / url mismatch");
-  }
-  if (
-    body.request &&
-    typeof body.request.username === "string" &&
-    body.request.username.toLowerCase() !== a.username.toLowerCase()
-  ) {
-    return forbidden("register username does not match admit");
-  }
-  const deviceId = a.deviceId.toLowerCase();
-  const withPush = body.request !== undefined && body.request !== null;
-  if (!DEVICE_ID_RE.test(deviceId) || (withPush && body.request?.deviceId?.toLowerCase() !== deviceId)) {
-    return forbidden("register deviceId does not match admit");
-  }
-  // Refused before anything is stored, so a bad registration never leaves a half-admitted device.
-  if (withPush && (typeof body.request?.providerToken !== "string" || !providerTokenUsable(body.request.providerToken))) {
-    return malformed("providerToken required");
-  }
-  const newDevicePubHex = a.newDevicePubHex.toLowerCase();
-  if (!DEVICE_PUB_HEX_RE.test(newDevicePubHex)) {
-    return malformed("newDevicePubHex must be 32 bytes hex");
-  }
-
-  const userRec = await deps.usernames.get(a.username);
-  if (!userRec) return notFound("username not registered");
-
-  const g = body.grant;
-  const profile = body.profile;
-  if (
-    !deps.deviceCapabilityGrants || !deps.deviceSelfProfiles || !g ||
-    typeof g.grantId !== "string" || typeof g.username !== "string" ||
-    typeof g.deviceId !== "string" || typeof g.devicePubHex !== "string" ||
-    !Array.isArray(g.scopes) || typeof g.issuedAt !== "number" ||
-    typeof g.expiresAt !== "number" || typeof g.signerRoot !== "string" ||
-    typeof body.grantSignature !== "string" || !profile
-  ) return malformed("missing device bootstrap");
-  const grantPq = grantPqSignatureJson(body.grantPqSignature);
-  if (grantPq === null) return malformed("grantPqSignature must be { suite, signature }");
-  if (
-    g.username.toLowerCase() !== a.username.toLowerCase() || g.deviceId !== deviceId ||
-    g.devicePubHex.toLowerCase() !== newDevicePubHex || !g.scopes.includes("view-directory") ||
-    profile.accountId.toLowerCase() !== a.username.toLowerCase() ||
-    profile.deviceId !== deviceId || profile.signerPubHex !== newDevicePubHex
-  ) return forbidden("device bootstrap mismatch");
-
-  let admitSig: Uint8Array;
-  let irkPub: Uint8Array;
-  try {
-    admitSig = hexToBytes(body.admitSig);
-    irkPub = hexToBytes(userRec.irkPubHex);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  const admit: DeviceAdmit = {
-    username: a.username,
-    deviceId,
-    newDevicePubHex,
-    issuedAt: a.issuedAt,
-  };
-  // (a) The vouch. On an account that pins an admin root an admin signs it (the admin root, or a device holding
-  // an admin grant): every device can derive the account key, and only an admin adds devices. Elsewhere the
-  // account's CURRENT registered IRK signs it. A bad / wrong-key admit is 401.
-  if (userRec.adminRootPubHex && !userRec.isDemo) {
-    const authz = await authorizeSensitiveComOp(
-      { grants: deps.deviceCapabilityGrants, ...(deps.now ? { now: deps.now } : {}) },
-      { username: a.username.toLowerCase(), userRec, verifyWith: (pub) => verifyDeviceAdmit(admit, admitSig, hexToBytes(pub)) },
-    );
-    if (!authz.ok) {
-      return verifyDeviceAdmit(admit, admitSig, irkPub)
-        ? { status: 403, body: { error: "only an admin device of this account can add devices", code: "add-device-admin-only" } }
-        : { status: 401, body: { error: "invalid admit proof" } };
-    }
-  } else if (!verifyDeviceAdmit(admit, admitSig, irkPub)) {
-    return { status: 401, body: { error: "invalid admit proof" } };
-  }
-
-  let grantSig: Uint8Array;
-  let profileSigner: Uint8Array;
-  try {
-    grantSig = hexToBytes(body.grantSignature);
-    profileSigner = hexToBytes(newDevicePubHex);
-  } catch {
-    return malformed("invalid bootstrap hex");
-  }
-  const grant: DeviceCapabilityGrant = {
-    grantId: g.grantId,
-    username: g.username.toLowerCase(),
-    deviceId,
-    devicePubKey: profileSigner,
-    scopes: g.scopes,
-    issuedAt: g.issuedAt,
-    expiresAt: g.expiresAt,
-  };
-  if (g.signerRoot !== "admin-root" && g.signerRoot !== "membership") return forbidden("invalid device grant");
-  // A member grant is signed by the account key, which every device of the account can derive: on an account
-  // that pins an admin root it carries a member's scopes only (what every app's Add a device gives a device it
-  // does not promote).
-  if (g.signerRoot === "membership" && accountKeyScopesRefused(userRec, g.scopes as string[])) {
-    return { status: 403, body: { error: "these scopes need the admin root", code: ADMIN_KEY_REQUIRED_CODE } };
-  }
-  const grantAuthorityHex = g.signerRoot === "admin-root" ? userRec.adminRootPubHex : userRec.irkPubHex;
-  if (!grantAuthorityHex || !verifyDeviceCapabilityGrant(grant, grantSig, hexToBytes(grantAuthorityHex))) {
-    return forbidden("invalid device grant");
-  }
-  if (!verifyDeviceSelfProfile(profile, profileSigner)) return forbidden("invalid device profile");
-  // (b) Freshness — bound replay of a captured admit. Mirrors the
-  // push-register window.
-  const freshness = deps.freshnessMs ?? 5 * 60_000;
-  const now = (deps.now ?? (() => Date.now()))();
-  if (Math.abs(now - a.issuedAt) > freshness) {
-    return { status: 401, body: { error: "stale admit proof" } };
-  }
-
-  const identityRecord = {
-    accountId: a.username,
-    deviceId,
-    devicePubHex: newDevicePubHex,
-    platformClass: withPush
-      ? platformClassForPush(body.request?.platform)
-      : (typeof body.platformClass === "string" && PLATFORM_CLASSES.has(body.platformClass) ? body.platformClass : null),
-    createdAt: now,
-    lastSeenAt: now,
-    revokedAt: null,
-  };
-  const existingIdentity = await deps.deviceIdentities.get(a.username, deviceId);
-  if (existingIdentity) {
-    if (existingIdentity.revokedAt !== null || existingIdentity.devicePubHex !== newDevicePubHex) {
-      return conflict("device identity conflict");
-    }
-  } else {
-    const identityPut = await deps.deviceIdentities.put(identityRecord);
-    if (!identityPut.ok) return conflict(identityPut.reason);
-  }
-
-  const grantRecord = {
-    grantId: grant.grantId,
-    username: grant.username,
-    deviceId,
-    devicePubHex: newDevicePubHex,
-    scopesJson: JSON.stringify(grant.scopes),
-    issuedAt: grant.issuedAt,
-    expiresAt: grant.expiresAt,
-    signatureHex: body.grantSignature,
-    revokedAt: null,
-    signerRoot: g.signerRoot,
-    ...(grantPq ? { pqSignatureJson: grantPq } : {}),
-  };
-  const existingGrant = await deps.deviceCapabilityGrants.get(grant.grantId);
-  if (existingGrant) {
-    if (
-      existingGrant.username !== grantRecord.username || existingGrant.deviceId !== deviceId ||
-      existingGrant.devicePubHex !== newDevicePubHex || existingGrant.signatureHex !== body.grantSignature ||
-      existingGrant.revokedAt !== null
-    ) return conflict("device grant conflict");
-  } else {
-    const activeGrant = await deps.deviceCapabilityGrants.getActiveForUserDevice(grant.username, deviceId);
-    if (activeGrant) return conflict("device grant conflict");
-    const grantPut = await deps.deviceCapabilityGrants.put(grantRecord);
-    if (!grantPut.ok) return conflict(grantPut.reason);
-  }
-  const profileRecord = {
-    ...profile,
-    accountId: a.username.toLowerCase(),
-    deviceId,
-    updatedAt: now,
-  };
-  const existingProfile = await deps.deviceSelfProfiles.get(a.username, deviceId);
-  if (existingProfile) {
-    if (
-      existingProfile.revision !== profileRecord.revision ||
-      existingProfile.nonceHex !== profileRecord.nonceHex ||
-      existingProfile.ciphertextHex !== profileRecord.ciphertextHex ||
-      existingProfile.signatureHex !== profileRecord.signatureHex
-    ) return conflict("profile conflict");
-  } else {
-    const profilePut = await deps.deviceSelfProfiles.put(profileRecord, 0);
-    if (!profilePut.ok) return conflict("profile conflict");
-  }
-
-  if (!withPush) {
-    const quarantineUntil = now + QUARANTINE_MS;
-    if (!existingIdentity && deps.auditEvents) {
-      await recordAuditEvent(
-        { auditEvents: deps.auditEvents },
-        {
-          username: a.username.toLowerCase(),
-          eventKind: "device-added",
-          detail: "New device joined via pairing",
-          devicePrefix: deviceId.slice(0, 8),
-          postedAt: now,
-          quarantineUntil,
-        },
-      );
-    }
-    return ok({ ok: true, quarantineUntil });
-  }
-
-  // The admit is valid: admit the incoming device QUARANTINED. We
-  // reuse handlePushRegister for the storage + quarantine + audit
-  return handlePushRegister(deps, { request: body.request, signature: body.signature }, {
-    quarantine: true,
-  });
 }
 
 interface RelayBody {

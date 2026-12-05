@@ -11,7 +11,8 @@ import { D1Storage, type D1Database, type DemoUserRecord } from "@flagship/stora
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
 import { memoryRateLimits } from "./rateLimitFakes.js";
 import { accountExists } from "@flagship/control-plane";
-import { ACCOUNT_READ_TOKEN_LABEL, deriveIRK, signDeviceEndpointClaim } from "@flagship/protocol";
+import { deriveIRK } from "@flagship/protocol";
+import { credentialToken } from "./support/credentialToken.js";
 
 const ORIGIN = "https://flagshipserver.com";
 const irk = deriveIRK({ seed: new Uint8Array(32).fill(5) });
@@ -38,22 +39,6 @@ async function setup() {
   return { env, sqlite, close: () => sqlite.close() };
 }
 
-function irkBody(username: string) {
-  const now = Date.now();
-  const claim = {
-    username,
-    endpointLabel: ACCOUNT_READ_TOKEN_LABEL,
-    phoneIrkPub: irk.publicKey,
-    issuedAt: now,
-    expiresAt: now + 60_000,
-    nonce: crypto.getRandomValues(new Uint8Array(32)),
-  };
-  return {
-    auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) },
-    authSignature: hex(signDeviceEndpointClaim(claim, irk)),
-  };
-}
-
 const call = (env: ControlPlaneEnv, method: string, path: string, headers: Record<string, string> = {}) =>
   tryControlPlane(
     new Request(`${ORIGIN}${path}`, {
@@ -74,9 +59,6 @@ const OWN_ROUTES: [string, string][] = [
   ["POST", "/api/users/{u}/apps/some-app/voici-name"],
   ["GET", "/api/users/{u}/voici-name-check?name=halloween"],
   ["GET", "/api/users/{u}/voici-names"],
-  ["GET", "/api/users/{u}/device-grants"],
-  ["POST", "/api/users/{u}/device-grants"],
-  ["POST", "/api/users/{u}/device-grants/revoke"],
   ["GET", "/api/accounts/{u}/profile"],
   ["PUT", "/api/accounts/{u}/profile"],
   ["GET", "/api/accounts/{u}/directory"],
@@ -136,18 +118,9 @@ describe("account-not-found", () => {
       expect((await call(env, "GET", "/api/users/alice/pods"))!.status).toBe(401);
       const minted = await call(env, "POST", "/api/accounts/alice/read-token");
       expect(minted!.status).toBe(403);
-      const ok = await tryControlPlane(
-        new Request(`${ORIGIN}/api/accounts/alice/read-token`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(irkBody("alice")),
-        }),
-        env,
-      );
-      expect(ok!.status).toBe(200);
-      const { token } = (await ok!.json()) as { token: string };
+      const token = await credentialToken(env, "alice");
       const auth = { authorization: `Bearer ${token}` };
-      for (const p of ["pods", "stream", "audit", "device-grants", "re-pair"]) {
+      for (const p of ["pods", "stream", "audit", "re-pair"]) {
         const r = await call(env, "GET", `/api/users/alice/${p}`, auth);
         expect(r!.status, p).toBe(200);
       }

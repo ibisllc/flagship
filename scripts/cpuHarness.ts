@@ -22,14 +22,14 @@
 //
 // Library only; scripts/cpu-profile.ts is the CLI.
 
+import { fixtureCommand, seedCredentialAccount } from "../packages/control-plane/tests/support/credentialAccount.js";
 import {
+  D1AuthStateStorage,
   D1Storage,
   type D1Database,
   type D1PreparedStatement,
 } from "@flagship/storage";
 import {
-  ACCOUNT_READ_TOKEN_LABEL,
-  accountReadTokenPath,
   deriveIRK,
   ed,
   signAccountDirectoryRequest,
@@ -369,7 +369,12 @@ export async function buildWorld(opts: WorldOptions = {}): Promise<World> {
 
   // Pods with realistic heartbeats: the real signed daemon-status POST.
   for (const s of servers) await postDaemonStatus(world, s, appsPerServer);
-  world.readToken = await mintDeviceReadToken(world, world.devices[0]!);
+  await seedCredentialAccount(new D1AuthStateStorage(raw as unknown as D1Database), ACCOUNT);
+  {
+    const res = await tryControlPlane(readTokenCredentialRequest(), world.env);
+    if (!res || res.status !== 200) throw new Error(`harness: read-token mint failed (${res?.status})`);
+    world.readToken = ((await res.json()) as { token: string }).token;
+  }
   {
     const res = await tryControlPlane(readTokenBoxRequest(world, world.servers[0]!), world.env);
     if (!res || res.status !== 200) throw new Error(`harness: box read-token mint failed (${res?.status})`);
@@ -411,32 +416,11 @@ export function profileRequest(w: World, d = w.devices[0]!): Request {
   return new Request(`${ORIGIN}${path}`, { headers: deviceHeaders(w, d, "GET", path) });
 }
 
-export function readTokenDeviceRequest(w: World, d = w.devices[0]!): Request {
-  const path = accountReadTokenPath(ACCOUNT);
-  return new Request(`${ORIGIN}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...deviceHeaders(w, d, "POST", path) },
-    body: "{}",
-  });
-}
-
-export function readTokenIrkRequest(w: World): Request {
-  const now = Date.now();
-  const claim = {
-    username: ACCOUNT,
-    endpointLabel: ACCOUNT_READ_TOKEN_LABEL,
-    phoneIrkPub: w.irk.publicKey,
-    issuedAt: now,
-    expiresAt: now + 60_000,
-    nonce: crypto.getRandomValues(new Uint8Array(32)),
-  };
+export function readTokenCredentialRequest(): Request {
   return new Request(`${ORIGIN}/api/accounts/${ACCOUNT}/read-token`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      auth: { ...claim, phoneIrkPub: hex(claim.phoneIrkPub), nonce: hex(claim.nonce) },
-      authSignature: hex(signDeviceEndpointClaim(claim, w.irk)),
-    }),
+    body: JSON.stringify({ command: fixtureCommand("com.read-token", { scope: "account" }) }),
   });
 }
 
@@ -453,12 +437,6 @@ export function readTokenBoxRequest(w: World, s = w.servers[0]!): Request {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ box: r, signature: signBoxReadTokenRequest(r as never, s.stk) }),
   });
-}
-
-export async function mintDeviceReadToken(w: World, d: World["devices"][number]): Promise<string> {
-  const res = await tryControlPlane(readTokenDeviceRequest(w, d), w.env);
-  if (!res || res.status !== 200) throw new Error(`harness: read-token mint failed (${res?.status})`);
-  return ((await res.json()) as { token: string }).token;
 }
 
 export function authed(w: World, path: string, init: RequestInit = {}): Request {
@@ -686,12 +664,8 @@ export const SCENARIOS: Scenario[] = [
   http("directory-member", "directory read by a non-admin view-directory device", "apps", (w) =>
     directoryRequest(w, w.devices[1]!)),
   http("profile", "GET /api/accounts/<u>/profile", "apps, per sign-in and settings", (w) => profileRequest(w)),
-  http("device-grants", "GET /api/users/<u>/device-grants (read token)", "boxes, per access-sync", (w) =>
-    authed(w, `/api/users/${ACCOUNT}/device-grants`)),
-  http("read-token-device", "POST read-token mint (device-signed)", "apps, every 30 days per device", (w) =>
-    readTokenDeviceRequest(w)),
-  http("read-token-irk", "POST read-token mint (IRK-signed)", "apps without a device key", (w) =>
-    readTokenIrkRequest(w)),
+  http("read-token-credential", "POST read-token mint (com.read-token command)", "apps, every 30 days per credential", () =>
+    readTokenCredentialRequest()),
   http("read-token-box", "POST read-token mint (box STK-signed)", "boxes, daily", (w) => readTokenBoxRequest(w)),
   http("pods", "GET /api/users/<u>/pods (read token use)", "apps and boxes", (w) =>
     authed(w, `/api/users/${ACCOUNT}/pods`)),

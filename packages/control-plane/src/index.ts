@@ -151,3 +151,5 @@ export * from "./overlayDiscovery.js";
 export * from "./vault.js";
 export * from "./vaultObjectStore.js";
 export * from "./commandGate.js";
+export * from "./authStateService.js";
+export * from "./recoveryProofV3.js";

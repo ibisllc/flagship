@@ -4,10 +4,6 @@
  * (pure handlers + InMemoryStorage; no network).
  *
  * Covered:
- *   - mint round-trip → list shows the grant
- *   - revoke → list excludes the grant
- *   - bad signature → 403
- *   - mismatched username → 400
  *   - requireDeviceScope: user-IRK fast path
  *   - requireDeviceScope: device-grant path with full coverage of every
  *     failure mode (no grant, expired, username mismatch, missing
@@ -18,11 +14,9 @@ import { describe, expect, it } from "vitest";
 import {
   ed,
   signDeviceCapabilityGrant,
-  signRevokeDeviceCapabilityGrant,
   type DeviceCapabilityGrant,
   type DeviceScope,
   type Keypair,
-  type RevokeDeviceCapabilityGrant,
 } from "@flagship/protocol";
 import {
   InMemoryDeviceCapabilityGrantStorage,
@@ -30,8 +24,6 @@ import {
   InMemoryUsernameStorage,
 } from "@flagship/storage";
 import {
-  handleMintDeviceGrant,
-  handleRevokeDeviceGrant,
   requireDeviceScope,
   type DeviceCapabilityGrantsDeps,
 } from "../src/deviceCapabilityGrants.js";
@@ -135,186 +127,31 @@ function mintGrant(args: {
   };
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// handleMintDeviceGrant
-// ──────────────────────────────────────────────────────────────────────
-
-describe("handleMintDeviceGrant", () => {
-  it("rejects malformed body", async () => {
-    const h = await mkHarness();
-    const r = await handleMintDeviceGrant(h.deps, undefined);
-    expect(r.status).toBe(400);
+async function seedGrant(h: Harness, m: ReturnType<typeof mintGrant>): Promise<void> {
+  const devicePubHex = hex(m.grant.devicePubKey);
+  const put = await h.deps.storage.put({
+    grantId: m.grant.grantId,
+    username: m.grant.username,
+    deviceId: m.grant.deviceId,
+    devicePubHex,
+    scopesJson: JSON.stringify(m.grant.scopes),
+    issuedAt: m.grant.issuedAt,
+    expiresAt: m.grant.expiresAt,
+    signatureHex: hex(m.signature),
+    revokedAt: null,
+    signerRoot: "membership",
   });
-
-  it("rejects unknown username", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({ userIrk: h.userIrk, username: "bob" });
-    const r = await handleMintDeviceGrant(h.deps, m.body);
-    expect(r.status).toBe(404);
+  expect(put.ok).toBe(true);
+  await h.deps.identities.put({
+    accountId: m.grant.username,
+    deviceId: m.grant.deviceId,
+    devicePubHex,
+    platformClass: null,
+    createdAt: 1,
+    lastSeenAt: 1,
+    revokedAt: null,
   });
-
-  it("rejects bad signature with 403", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({ userIrk: h.userIrk });
-    m.body.signature = hex(new Uint8Array(64));
-    const r = await handleMintDeviceGrant(h.deps, m.body);
-    expect(r.status).toBe(403);
-  });
-
-  it("rejects a grant id the relay log could not carry (its revocation would never reach the relays)", async () => {
-    const h = await mkHarness();
-    for (const grantId of ["grant-1", "zz", "-0a", "0".repeat(65), "0a_1"]) {
-      const m = mintGrant({ userIrk: h.userIrk, grantId });
-      expect((await handleMintDeviceGrant(h.deps, m.body)).status, grantId).toBe(400);
-      expect(await h.deps.storage.get(grantId)).toBeUndefined();
-    }
-    // The apps' UUIDs, upper-case included, are fine.
-    const ok = mintGrant({ userIrk: h.userIrk, grantId: "0F8FAD5B-D9CB-469F-A165-70867728950E" });
-    expect((await handleMintDeviceGrant(h.deps, ok.body)).status).toBe(200);
-  });
-
-  it("rejects an expired grant with 400", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({
-      userIrk: h.userIrk,
-      issuedAt: h.clock.now - 10_000,
-      expiresAt: h.clock.now - 1_000,
-    });
-    const r = await handleMintDeviceGrant(h.deps, m.body);
-    expect(r.status).toBe(400);
-  });
-
-  it("persists a valid grant and returns shape", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({ userIrk: h.userIrk });
-    const r = await handleMintDeviceGrant(h.deps, m.body);
-    expect(r.status).toBe(200);
-    const stored = await h.deps.storage.get(m.body.grant.grantId);
-    expect(stored).toBeDefined();
-    expect(stored!.revokedAt).toBeNull();
-    expect(stored!.username).toBe(USER);
-    expect(JSON.parse(stored!.scopesJson)).toEqual(m.body.grant.scopes);
-  });
-
-  it("cannot bind an existing immutable deviceId to another key", async () => {
-    const h = await mkHarness();
-    const a = mintGrant({ userIrk: h.userIrk, grantId: "0a-1" });
-    expect((await handleMintDeviceGrant(h.deps, a.body)).status).toBe(200);
-    const b = mintGrant({
-      userIrk: h.userIrk,
-      grantId: "0a-2",
-      devicePub: makeKey().publicKey,
-    });
-    const r = await handleMintDeviceGrant(h.deps, b.body);
-    expect(r.status).toBe(403);
-  });
-
-  // Live gym 2026-11-23 (choose-name): after a rename the device's admin grant sits under the new name with bytes
-  // that name the old one; the apps mint a replacement for the same key, then revoke the old one.
-  it("lets the admin root replace a device's grant for the same key; a member grant still can't double up", async () => {
-    const h = await mkHarness();
-    const adminRoot = makeKey();
-    await h.deps.usernames.put({ username: USER, irkPubHex: hex(h.userIrk.publicKey), claimedAt: 1, adminRootPubHex: hex(adminRoot.publicKey) } as never);
-    const deviceKey = makeKey().publicKey;
-    const first = mintGrant({ userIrk: adminRoot, devicePub: deviceKey, scopes: ["admin", "browse"], grantId: "0a-1" });
-    expect((await handleMintDeviceGrant(h.deps, first.body)).status).toBe(200);
-    const second = mintGrant({ userIrk: adminRoot, devicePub: deviceKey, scopes: ["admin", "browse"], grantId: "0a-2" });
-    expect((await handleMintDeviceGrant(h.deps, second.body)).status).toBe(200);
-    expect((await h.deps.storage.get("0a-1"))!.revokedAt).not.toBeNull();
-    expect((await h.deps.storage.get("0a-2"))!.revokedAt).toBeNull();
-    const member = mintGrant({ userIrk: h.userIrk, devicePub: deviceKey, grantId: "0a-3" });
-    expect((await handleMintDeviceGrant(h.deps, member.body)).status).toBe(409);
-    expect((await h.deps.storage.get("0a-2"))!.revokedAt).toBeNull();
-  });
-});
-
-// ──────────────────────────────────────────────────────────────────────
-// handleRevokeDeviceGrant
-// ──────────────────────────────────────────────────────────────────────
-
-function revokeBody(args: {
-  userIrk: Keypair;
-  grantId: string;
-  username?: string;
-  reason?: "lost" | "stolen" | "decommissioned" | "replaced";
-  issuedAt?: number;
-}) {
-  const envelope: RevokeDeviceCapabilityGrant = {
-    grantId: args.grantId,
-    username: args.username ?? USER,
-    reason: args.reason ?? "lost",
-    issuedAt: args.issuedAt ?? 1_000_000,
-  };
-  const sig = signRevokeDeviceCapabilityGrant(envelope, args.userIrk);
-  return {
-    request: {
-      grantId: envelope.grantId,
-      username: envelope.username,
-      reason: envelope.reason,
-      issuedAt: envelope.issuedAt,
-    },
-    signature: hex(sig),
-  };
 }
-
-describe("handleRevokeDeviceGrant", () => {
-  it("rejects malformed body", async () => {
-    const h = await mkHarness();
-    const r = await handleRevokeDeviceGrant(h.deps, undefined);
-    expect(r.status).toBe(400);
-  });
-
-  it("404 on unknown grantId", async () => {
-    const h = await mkHarness();
-    const body = revokeBody({ userIrk: h.userIrk, grantId: "nope" });
-    const r = await handleRevokeDeviceGrant(h.deps, body);
-    expect(r.status).toBe(404);
-  });
-
-  it("400 when revocation username mismatches grant", async () => {
-    const h = await mkHarness();
-    // Seed a second user so the username-lookup step succeeds; the
-    // grant→username mismatch is what we're pinning, not the
-    // username-not-registered branch.
-    await h.deps.usernames.put({
-      username: "bob",
-      irkPubHex: hex(makeKey().publicKey),
-      claimedAt: 1,
-    });
-    const m = mintGrant({ userIrk: h.userIrk, grantId: "0a-1" });
-    await handleMintDeviceGrant(h.deps, m.body);
-    const body = revokeBody({
-      userIrk: h.userIrk,
-      grantId: "0a-1",
-      username: "bob",
-    });
-    const r = await handleRevokeDeviceGrant(h.deps, body);
-    expect(r.status).toBe(400);
-  });
-
-  it("403 on bad signature", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({ userIrk: h.userIrk, grantId: "0a-1" });
-    await handleMintDeviceGrant(h.deps, m.body);
-    const body = revokeBody({ userIrk: h.userIrk, grantId: "0a-1" });
-    body.signature = hex(new Uint8Array(64));
-    const r = await handleRevokeDeviceGrant(h.deps, body);
-    expect(r.status).toBe(403);
-  });
-
-  it("marks the grant revoked", async () => {
-    const h = await mkHarness();
-    const m = mintGrant({ userIrk: h.userIrk, grantId: "0a-1" });
-    await handleMintDeviceGrant(h.deps, m.body);
-
-    const body = revokeBody({ userIrk: h.userIrk, grantId: "0a-1" });
-    const r = await handleRevokeDeviceGrant(h.deps, body);
-    expect(r.status).toBe(200);
-    expect((r.body as { revokedAt: number }).revokedAt).toBe(h.clock.now);
-
-    expect((await h.deps.storage.get("0a-1"))?.revokedAt).toBe(h.clock.now);
-  });
-});
 
 // ──────────────────────────────────────────────────────────────────────
 // requireDeviceScope
@@ -363,7 +200,7 @@ describe("requireDeviceScope", () => {
       devicePub: device.publicKey,
       scopes: ["browse", "install-service"],
     });
-    await handleMintDeviceGrant(h.deps, m.body);
+    await seedGrant(h, m);
     const r = await requireDeviceScope(
       h.deps,
       hex(device.publicKey),
@@ -381,7 +218,7 @@ describe("requireDeviceScope", () => {
       devicePub: device.publicKey,
       scopes: ["browse"],
     });
-    await handleMintDeviceGrant(h.deps, m.body);
+    await seedGrant(h, m);
     const r = await requireDeviceScope(
       h.deps,
       hex(device.publicKey),
@@ -400,7 +237,7 @@ describe("requireDeviceScope", () => {
       issuedAt: h.clock.now - 1000,
       expiresAt: h.clock.now + 5000,
     });
-    await handleMintDeviceGrant(h.deps, m.body);
+    await seedGrant(h, m);
     h.clock.now += 10_000;
     const r = await requireDeviceScope(
       h.deps,
@@ -429,7 +266,7 @@ describe("requireDeviceScope", () => {
       devicePub: bobDevice.publicKey,
       scopes: ["browse"],
     });
-    await handleMintDeviceGrant(h.deps, m.body);
+    await seedGrant(h, m);
     const r = await requireDeviceScope(
       h.deps,
       hex(bobDevice.publicKey),
@@ -446,7 +283,7 @@ describe("requireDeviceScope", () => {
       userIrk: h.userIrk,
       devicePub: device.publicKey,
     });
-    await handleMintDeviceGrant(h.deps, m.body);
+    await seedGrant(h, m);
     // Corrupt the stored signature without going through the mint
     // path — simulates a D1 row that was tampered with after the fact.
     const stored = await h.deps.storage.get(m.body.grant.grantId);
@@ -482,7 +319,7 @@ describe("requireDeviceScope", () => {
 // operationally meaningful authorization decision. It now has exactly ONE
 // production consumer: `serverRevocation.ts` (the device-authorized
 // server-revoke path — a 2nd device with the `revoke-others`/`admin`
-// scope). That wiring is what makes `handleRevokeDeviceGrant` bite: a
+// scope). That wiring is what makes a grant's revocation bite: a
 // revoked grant immediately stops authorizing a revocation. The test below
 // keeps its original spirit — it asserts the EXACT known-consumer set, so a
 // NEW handler that starts authorizing via device grants without conscious
@@ -525,7 +362,7 @@ describe("requireDeviceScope production consumers (grant-authorization pin)", ()
     // If this fails, the set of grant-authorizing handlers changed.
     // Either a new handler started authorizing via device grants (intended —
     // grants now bite there; add it to KNOWN_REQUIRE_DEVICE_SCOPE_CONSUMERS
-    // and make sure handleRevokeDeviceGrant's effect is covered for that
+    // and make sure a grant's revocation is covered for that
     // path), or it's a half-wired hole. Do NOT just delete the assertion.
     expect(callers.sort()).toEqual(
       [...KNOWN_REQUIRE_DEVICE_SCOPE_CONSUMERS].sort(),
@@ -534,31 +371,12 @@ describe("requireDeviceScope production consumers (grant-authorization pin)", ()
 });
 
 describe("account-key grants on an account that pins an admin root", () => {
-  async function pinned(extra: { isDemo?: boolean } = {}) {
+  async function pinned() {
     const h = await mkHarness();
     const adminRoot = makeKey();
     await h.deps.usernames.put({ username: USER, irkPubHex: hex(h.userIrk.publicKey), adminRootPubHex: hex(adminRoot.publicKey), claimedAt: 1 });
-    if (extra.isDemo) await h.deps.usernames.setDemo(USER, true);
     return { ...h, adminRoot };
   }
-
-  it("the account key mints a member's scopes and nothing more", async () => {
-    const h = await pinned();
-    const member = mintGrant({ userIrk: h.userIrk, scopes: ["browse", "install-service", "vibe-code", "view-directory"] });
-    expect((await handleMintDeviceGrant(h.deps, member.body)).status).toBe(200);
-    for (const extra of ["revoke-others", "add-device", "manage-services", "demo-provision"] as const) {
-      const m = mintGrant({ userIrk: h.userIrk, scopes: ["browse", extra], deviceId: "ab".repeat(16), grantId: `0b-${["revoke-others", "add-device", "manage-services", "demo-provision"].indexOf(extra)}` });
-      const r = await handleMintDeviceGrant(h.deps, m.body);
-      expect(r.status).toBe(403);
-      expect((r.body as { code?: string }).code).toBe("admin-key-required");
-    }
-  });
-
-  it("the admin root still mints an admin grant", async () => {
-    const h = await pinned();
-    const m = mintGrant({ userIrk: h.adminRoot, scopes: ["revoke-others", "admin"] });
-    expect((await handleMintDeviceGrant(h.deps, m.body)).status).toBe(200);
-  });
 
   it("a stored account-key grant gives no scope beyond a member's", async () => {
     const h = await pinned();
@@ -575,61 +393,5 @@ describe("account-key grants on an account that pins an admin root", () => {
     expect((await requireDeviceScope(h.deps, hex(device.publicKey), USER, "revoke-others")).ok).toBe(false);
     await h.deps.usernames.setDemo(USER, true);
     expect((await requireDeviceScope(h.deps, hex(device.publicKey), USER, "revoke-others")).ok).toBe(true);
-  });
-
-  it("the account key can't revoke an admin grant, but the rename's revoke after the admin root's replacement passes", async () => {
-    const h = await pinned();
-    const device = makeKey();
-    const first = mintGrant({ userIrk: h.adminRoot, devicePub: device.publicKey, scopes: ["admin"], grantId: "0c-1" });
-    expect((await handleMintDeviceGrant(h.deps, first.body)).status).toBe(200);
-    const refused = await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: h.userIrk, grantId: "0c-1" }));
-    expect(refused.status).toBe(403);
-    expect((refused.body as { code?: string }).code).toBe("admin-key-required");
-    expect((await h.deps.storage.get("0c-1"))?.revokedAt).toBeNull();
-    // Another key is refused outright.
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: makeKey(), grantId: "0c-1" }))).status).toBe(403);
-
-    // The apps' rename: the admin root mints the replacement for the same key (which retires the old grant), then
-    // the account key revokes the old one.
-    const second = mintGrant({ userIrk: h.adminRoot, devicePub: device.publicKey, scopes: ["admin"], grantId: "0c-2", issuedAt: 1_000_001 });
-    expect((await handleMintDeviceGrant(h.deps, second.body)).status).toBe(200);
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: h.userIrk, grantId: "0c-1", reason: "replaced" }))).status).toBe(200);
-    expect((await h.deps.storage.get("0c-2"))?.revokedAt).toBeNull();
-  });
-
-  it("the admin root revokes an admin grant", async () => {
-    const h = await pinned();
-    const m = mintGrant({ userIrk: h.adminRoot, scopes: ["admin"], grantId: "0e-1" });
-    expect((await handleMintDeviceGrant(h.deps, m.body)).status).toBe(200);
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: h.adminRoot, grantId: "0e-1" }))).status).toBe(200);
-    expect((await h.deps.storage.get("0e-1"))?.revokedAt).not.toBeNull();
-  });
-
-  it("the account key still revokes a member grant", async () => {
-    const h = await pinned();
-    const m = mintGrant({ userIrk: h.userIrk, grantId: "0d-1", scopes: ["browse", "view-directory"] });
-    expect((await handleMintDeviceGrant(h.deps, m.body)).status).toBe(200);
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: h.userIrk, grantId: "0d-1" }))).status).toBe(200);
-  });
-
-  it("an admin by grant revokes a member grant with its own key, never an admin grant", async () => {
-    const h = await pinned();
-    const adminDevice = makeKey();
-    const promoted = mintGrant({ userIrk: h.adminRoot, devicePub: adminDevice.publicKey, scopes: ["admin", "revoke-others"], grantId: "0f-1", deviceId: "cd".repeat(16) });
-    expect((await handleMintDeviceGrant(h.deps, promoted.body)).status).toBe(200);
-    const member = mintGrant({ userIrk: h.userIrk, grantId: "0f-2", scopes: ["browse"] });
-    expect((await handleMintDeviceGrant(h.deps, member.body)).status).toBe(200);
-    const otherAdmin = mintGrant({ userIrk: h.adminRoot, grantId: "0f-3", scopes: ["admin"], deviceId: "ef".repeat(16) });
-    expect((await handleMintDeviceGrant(h.deps, otherAdmin.body)).status).toBe(200);
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: adminDevice, grantId: "0f-3" }))).status).toBe(403);
-    expect((await h.deps.storage.get("0f-3"))?.revokedAt).toBeNull();
-    expect((await handleRevokeDeviceGrant(h.deps, revokeBody({ userIrk: adminDevice, grantId: "0f-2" }))).status).toBe(200);
-    expect((await h.deps.storage.get("0f-2"))?.revokedAt).not.toBeNull();
-  });
-
-  it("a demo account keeps the old rules", async () => {
-    const h = await pinned({ isDemo: true });
-    const m = mintGrant({ userIrk: h.userIrk, scopes: ["browse", "revoke-others"] });
-    expect((await handleMintDeviceGrant(h.deps, m.body)).status).toBe(200);
   });
 });

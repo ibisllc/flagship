@@ -48,7 +48,7 @@ const call = async (env: ControlPlaneEnv, method: string, path: string, headers:
   (await tryControlPlane(new Request(`${ORIGIN}${path}`, { method, headers }), env, { stream: { sleep: async () => {} } }))!;
 
 describe("0.2 demo clients against the 0.3 .com", () => {
-  it("Home: the 0.2 app reads pods, stream and device grants with no read token", async () => {
+  it("Home: the 0.2 app reads pods and stream with no read token", async () => {
     const { env, close } = await setup();
     try {
       const pods = await call(env, "GET", "/api/users/demo02/pods");
@@ -56,7 +56,6 @@ describe("0.2 demo clients against the 0.3 .com", () => {
       const body = (await pods.json()) as { pods?: Array<{ serverDomain?: string; fqdn?: string }> };
       expect(JSON.stringify(body)).toContain(DEMO_HOST);
       expect((await call(env, "GET", "/api/users/demo02/stream")).status).toBe(200);
-      expect((await call(env, "GET", "/api/users/demo02/device-grants")).status).toBe(200);
       // Control: a real account needs its token.
       expect((await call(env, "GET", "/api/users/alice/pods")).status).toBe(401);
     } finally {

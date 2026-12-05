@@ -515,7 +515,8 @@
    "owner": "unassigned (security/protocol)",
    "evidence": [
     "packages/control-plane/src/accountReadToken.ts:12"
-   ]
+   ],
+   "notes": "Q01 P04: a user token is minted only by a com.read-token command of a credential of the head (sub c:<credId>, k = recordHash, refused once the credential leaves the state); box tokens stay STK-signed. The account key (IRK) and device rows no longer mint."
   },
   {
    "id": "key.push-device",
@@ -1602,9 +1603,10 @@
    "owner": "unassigned (security/protocol)",
    "evidence": [
     "packages/protocol/src/authState.ts:408",
-    "rust/crates/flagship-crypto/src/auth_state.rs:660"
+    "rust/crates/flagship-crypto/src/auth_state.rs:660",
+    "packages/control-plane/src/authStateService.ts:262"
    ],
-   "notes": "Q01 P02 (pq-suites \u00a728). Replaces the admin root and TOFU as the source of server keys and device permissions once P04/P05 consume it. Signers: an admin credential (change), plus the recovery authority at genesis, recovery authority + UMK proof key (recovery-replace, 72 h at stateful holders), admin + old and new UMK proof keys (umk-rotate). Recovery-authority and UMK-proof-key nodes and their edges into this node are added by P12/P25."
+   "notes": "Q01 P02 (pq-suites \u00a728). Replaces the admin root and TOFU as the source of server keys and device permissions. .com holds it since P04 (authStateService.ts: intake verified hop by hop, genesis at account creation, the 72 h recovery delay and cancel); the box consumes it in P05. Signers: an admin credential (change), plus the recovery authority at genesis, recovery authority + UMK proof key (recovery-replace, 72 h at stateful holders), admin + old and new UMK proof keys (umk-rotate). Recovery-authority and UMK-proof-key nodes and their edges into this node are added by P12/P25."
   },
   {
    "id": "art.auth-checkpoint",
@@ -2784,6 +2786,15 @@
    "evidence": [
     "packages/protocol/src/qrPipeV3.ts:1"
    ]
+  },
+  {
+   "from": "ver.command-v1",
+   "to": "key.account-read-token",
+   "type": "authorizes",
+   "evidence": [
+    "packages/control-plane/src/accountReadToken.ts:116"
+   ],
+   "notes": "com.read-token (pq-suites \u00a729.5)"
   }
  ],
  "targets": [

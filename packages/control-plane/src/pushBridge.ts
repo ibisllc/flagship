@@ -371,7 +371,14 @@ export const ACCOUNT_KEY_ROTATED_CATEGORY = "account-key-rotated";
  */
 export const DEVICE_SIGNED_IN_KIND = "device-signed-in";
 
-const APNS_BACKGROUND_WAKE = new Set([DEVICE_REMOVED_CATEGORY, ACCOUNT_KEY_ROTATED_CATEGORY]);
+/**
+ * The push an account's devices get when its authorization state moved in a way they must look at (a recovery started,
+ * was cancelled, voided or took effect, or a fork was seen; pq-suites.md §28, §32): content-free, the fixed `kind`
+ * only. The device fetches the chain from `.com` and verifies it itself.
+ */
+export const AUTH_STATE_CATEGORY = "auth-state";
+
+const APNS_BACKGROUND_WAKE = new Set([DEVICE_REMOVED_CATEGORY, ACCOUNT_KEY_ROTATED_CATEGORY, AUTH_STATE_CATEGORY]);
 
 /**
  * Wake a removed device on its own push tokens. Content-free: the fixed `kind` only (Web Push gets the same
@@ -389,6 +396,22 @@ export function buildDeviceRemovedNotifier(
       sealedPayloadHex: "",
       webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: DEVICE_REMOVED_CATEGORY, kind: DEVICE_REMOVED_CATEGORY })),
       displayData: { kind: DEVICE_REMOVED_CATEGORY },
+    });
+  };
+}
+
+/** Wake every device of an account after an authorization-state event, content-free (the fixed `kind` only). */
+export function buildAuthStateNotifier(
+  forwarder: ReturnType<typeof buildPushForwarder>,
+): (targets: PushTarget[]) => Promise<void> {
+  return async (targets) => {
+    if (targets.length === 0) return;
+    await forwarder({
+      targets: targets.map((t) => ({ tokenId: t.tokenId, platform: t.platform, providerToken: t.providerToken })),
+      category: AUTH_STATE_CATEGORY,
+      sealedPayloadHex: "",
+      webpushPayloadBytes: new TextEncoder().encode(JSON.stringify({ category: AUTH_STATE_CATEGORY, kind: AUTH_STATE_CATEGORY })),
+      displayData: { kind: AUTH_STATE_CATEGORY },
     });
   };
 }

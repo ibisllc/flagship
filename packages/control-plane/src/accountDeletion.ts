@@ -29,6 +29,7 @@ import {
   type ServersSelfDelete,
 } from "@flagship/protocol";
 import type {
+  AuthStateStorage,
   AuthCodeStorage,
   AuditEventStorage,
   AutoUnlockLeaseStorage,
@@ -67,6 +68,8 @@ export const RECLAIM_INACTIVE_MS = 90 * 24 * 60 * 60 * 1000;
 
 export interface AccountDeletionDeps {
   usernames: UsernameStorage;
+  /** The account's authorization state (D1 0185): dropped with the account, so the name's next claim starts fresh. */
+  authStates?: AuthStateStorage;
   servers: ServerStorage;
   routing: RoutingStorage;
   authCodes: AuthCodeStorage;
@@ -395,6 +398,8 @@ async function commitAccountHardDelete(
   // (nobody may claim it, this account's keys included; then a job releases it to anyone) and retires the account's
   // link names and codes for good (docs/voici-namespace-spec.md, Lifecycle).
   await deps.usernames.delete(username, now);
+  const authId = await deps.authStates?.accountIdFor(username);
+  if (authId !== undefined) await deps.authStates!.deleteAccount(authId);
   return { serversTornDown };
 }
 
