@@ -18,7 +18,7 @@
  */
 import {
   type GossipAnnouncement,
-  type SignedServerOrder,
+  type Command,
 } from "@flagship/protocol";
 import { asGossipCrypto, type GossipCrypto } from "./gossipCrypto.js";
 import {
@@ -48,7 +48,7 @@ export interface SelfAnnounceState {
   /** Birth date (ms) from birthDateFromAuthCode. */
   birthDate: number;
   /** The owner's server order this box holds (rides the frame), or null. */
-  order: SignedServerOrder | null;
+  order: { command: Command } | null;
   /** The newest head receipt this box verified (pq-suites.md §26.7.2 cross-check; rides the frame), or null. */
   headReceipt?: unknown;
   /** Service slugs this box currently runs. */
@@ -138,7 +138,7 @@ export function buildGossipLoop(deps: GossipLoopDeps): GossipLoop {
       name: s.name,
       birthAuthHex: s.birthAuthHex,
       birthDate: s.birthDate,
-      orderDate: s.order ? s.order.order.issuedAt : 0,
+      orderDate: s.order ? s.order.command.issuedAt : 0,
       services: [...s.services],
       liveness: "live",
       issuedAt: now(),

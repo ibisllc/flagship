@@ -31,6 +31,8 @@
           <p>This browser can then:</p>
           <ul id="signup-perms" class="perms"></ul>
           <p class="note">Pick a recovery passphrase of at least 8 characters. Longer is stronger and there is no upper limit: a whole sentence you will remember works well. Write it down somewhere safe (a password manager, or paper in a drawer). You'll need this <strong>and</strong> your phone to recover on a new device. We cannot reset it if it's lost.</p>
+          <label for="signup-display-name">Account display name (optional; only your devices can read it)</label>
+          <input id="signup-display-name" type="text" autocomplete="off" maxlength="64" />
           <label for="signup-passphrase">Passphrase</label>
           <input id="signup-passphrase" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <label for="signup-passphrase-2">Confirm</label>
@@ -63,6 +65,18 @@
           <button id="add-go" type="button">Add this browser</button>
         </div>
         <p id="add-status" class="status" aria-live="polite"></p>
+      </section>
+
+      <section id="view-edit" class="card hidden">
+        <h2 id="edit-title">Remove a device</h2>
+        <div id="edit-form" class="hidden">
+          <p id="edit-fingerprint" class="meta"></p>
+          <p id="edit-lead"></p>
+          <ul id="edit-list" class="perms"></ul>
+          <p id="edit-note" class="note"></p>
+          <button id="edit-go" type="button">Confirm</button>
+        </div>
+        <p id="edit-status" class="status" aria-live="polite"></p>
       </section>
 
       <section id="view-check" class="card hidden">

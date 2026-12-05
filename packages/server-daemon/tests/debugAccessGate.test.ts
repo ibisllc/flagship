@@ -12,8 +12,8 @@ import {
   deriveIRK,
   ed,
   signDebugAccessGrant,
-  signDebugAccessRevoke,
   sshKeyFingerprint,
+  type Command,
   type DebugAccessGrant,
   type Keypair,
 } from "@flagship/protocol";
@@ -62,9 +62,13 @@ function signed(g: Partial<DebugAccessGrant> = {}, key: Keypair = admin) {
   };
   return { grant, signatureHex: hex(signDebugAccessGrant(grant, key)) };
 }
-function revoked(issuedAt: number, key: Keypair = admin) {
-  const revoke = { serverDomain: DOMAIN, issuedAt };
-  return { revoke, signatureHex: hex(signDebugAccessRevoke(revoke, key)) };
+/** A verified `debug.grant` command (Q01 P29: the box command gate checked the signer before the controller sees it). */
+function grantCmd(g: Partial<DebugAccessGrant> = {}): Command {
+  const issuedAt = g.issuedAt ?? T0;
+  return { op: "debug.grant", issuedAt, payload: { sshPublicKey: g.sshPublicKey ?? KEY, endsAt: g.expiresAt ?? T0 + 24 * DEBUG_ACCESS_HOUR_MS, opId: "0a".repeat(16) } } as unknown as Command;
+}
+function revokeCmd(issuedAt: number): Command {
+  return { op: "debug.revoke", issuedAt, payload: { grantId: "0a".repeat(16), opId: "0b".repeat(16) } } as unknown as Command;
 }
 
 function fakeSystem(): DebugSystem & { events: string[]; openKey: string | null } {
@@ -123,7 +127,7 @@ describe("debug access grants", () => {
   it("opens for an admin-root grant naming this box, and server-detail says so", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    const r = await c.grant(signed());
+    const r = await c.grantCommand(grantCmd());
     expect(r).toMatchObject({ ok: true, change: "granted" });
     expect(sys.openKey).toBe(KEY);
     expect(c.view()).toEqual({
@@ -136,40 +140,11 @@ describe("debug access grants", () => {
     c.stop();
   });
 
-  it("refuses the IRK on an admin-pinned box, and takes it where no admin root is pinned", async () => {
-    const sys = fakeSystem();
-    const pinned = controller({ system: sys });
-    const r = await pinned.grant(signed({}, irk));
-    expect(r).toEqual({ ok: false, status: 403, error: "This server takes debug access only from an admin device of this account." });
-    expect(sys.events).toEqual([]);
-
-    await rm(join(dir, "debug-access.json"), { force: true });
-    const legacy = controller({ system: sys, pinned: false });
-    const ok = await legacy.grant(signed({}, irk));
-    expect(ok).toMatchObject({ ok: true });
-    expect(legacy.view().grantedBy).toBe("owner-key");
-    pinned.stop();
-    legacy.stop();
-  });
-
-  it("refuses a stranger's key, another box, a grant without a key, a v1 grant and bad times", async () => {
+  it("refuses a grant without a key and one longer than 7 days", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    const stranger = { privateKey: new Uint8Array(32).fill(9), publicKey: ed.getPublicKey(new Uint8Array(32).fill(9)) };
-    expect(await c.grant(signed({}, stranger))).toMatchObject({ ok: false, status: 403 });
-    expect(await c.grant(signed({ serverDomain: "home2.alice.flagship.services" }))).toMatchObject({
-      ok: false,
-      error: "That debug access grant is for another server.",
-    });
-    const noKey = { grant: { serverDomain: DOMAIN, sshPublicKey: "", issuedAt: T0, expiresAt: T0 + 1000 }, signatureHex: "00".repeat(64) };
-    expect(await c.grant(noKey)).toMatchObject({ ok: false, error: "Debug access needs an SSH public key." });
-    const v1 = { grant: { serverDomain: DOMAIN, sshAuthorizedKey: "", issuedAt: T0 }, signatureHex: "00".repeat(64) };
-    expect(await c.grant(v1)).toMatchObject({ ok: false, status: 422 });
-    const long = { serverDomain: DOMAIN, sshPublicKey: KEY, issuedAt: T0, expiresAt: T0 + 8 * 24 * DEBUG_ACCESS_HOUR_MS };
-    const longSig = hex(ed.sign(canonicalDebugAccessGrant(long), admin.privateKey));
-    expect(await c.grant({ grant: long, signatureHex: longSig })).toMatchObject({ ok: false, error: expect.stringMatching(/7 days/) });
-    clock = T0 + 60 * 60_000;
-    expect(await c.grant(signed())).toMatchObject({ ok: false, error: expect.stringMatching(/clock/) });
+    expect(await c.grantCommand(grantCmd({ sshPublicKey: "" }))).toMatchObject({ ok: false, error: "Debug access needs an SSH public key." });
+    expect(await c.grantCommand(grantCmd({ expiresAt: T0 + 8 * 24 * DEBUG_ACCESS_HOUR_MS }))).toMatchObject({ ok: false, error: expect.stringMatching(/7 days/) });
     expect(sys.events).toEqual([]);
     expect(c.view().on).toBe(false);
     c.stop();
@@ -178,12 +153,12 @@ describe("debug access grants", () => {
   it("renews with a newer grant, refuses an older one, and a new key ends the old key's sessions", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    await c.grant(signed());
+    await c.grantCommand(grantCmd());
     clock += 60_000;
-    const renew = await c.grant(signed({ issuedAt: T0 + 120_000, expiresAt: T0 + 7 * 24 * DEBUG_ACCESS_HOUR_MS }));
+    const renew = await c.grantCommand(grantCmd({ issuedAt: T0 + 120_000, expiresAt: T0 + 7 * 24 * DEBUG_ACCESS_HOUR_MS }));
     expect(renew).toMatchObject({ ok: true, change: "renewed" });
-    expect(await c.grant(signed())).toMatchObject({ ok: false, status: 409 });
-    await c.grant(signed({ sshPublicKey: KEY2, issuedAt: T0 + 130_000 }));
+    expect(await c.grantCommand(grantCmd())).toMatchObject({ ok: false, status: 409 });
+    await c.grantCommand(grantCmd({ sshPublicKey: KEY2, issuedAt: T0 + 130_000 }));
     expect(sys.events.slice(-2)).toEqual(["close", `open KEY2 ${T0 + 24 * DEBUG_ACCESS_HOUR_MS}`]);
     expect(activity.map((a) => a[0])).toEqual([
       "server.debug-access.granted",
@@ -196,16 +171,15 @@ describe("debug access grants", () => {
   it("revokes at once, and the revoke can't be replayed to kill a later grant", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    await c.grant(signed());
-    const off = await c.revoke(revoked(T0 + 90_000));
+    await c.grantCommand(grantCmd());
+    const off = await c.revokeCommand(revokeCmd(T0 + 90_000));
     expect(off).toMatchObject({ ok: true, change: "revoked" });
     expect(sys.openKey).toBeNull();
     expect(c.view()).toMatchObject({ on: false, expiresAt: null, lastEnded: { why: "revoked" } });
-    expect(await c.grant(signed())).toMatchObject({ ok: false, status: 409 });
-    expect(await c.grant(signed({ issuedAt: T0 + 100_000 }))).toMatchObject({ ok: true });
-    expect(await c.revoke(revoked(T0 + 90_000))).toMatchObject({ ok: false, status: 409 });
+    expect(await c.grantCommand(grantCmd())).toMatchObject({ ok: false, status: 409 });
+    expect(await c.grantCommand(grantCmd({ issuedAt: T0 + 100_000 }))).toMatchObject({ ok: true });
+    expect(await c.revokeCommand(revokeCmd(T0 + 90_000))).toMatchObject({ ok: false, status: 409 });
     expect(c.view().on).toBe(true);
-    expect(await c.revoke(revoked(T0 + 95_000, irk))).toMatchObject({ ok: false, status: 403 });
     expect(activity.map((a) => a[0])).toEqual([
       "server.debug-access.granted",
       "server.debug-access.revoked",
@@ -217,7 +191,7 @@ describe("debug access grants", () => {
   it("closes at expiry", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    await c.grant(signed({ expiresAt: T0 + DEBUG_ACCESS_HOUR_MS }));
+    await c.grantCommand(grantCmd({ expiresAt: T0 + DEBUG_ACCESS_HOUR_MS }));
     clock = T0 + DEBUG_ACCESS_HOUR_MS - 1;
     await c.checkExpiry();
     expect(sys.openKey).toBe(KEY);
@@ -234,7 +208,7 @@ describe("debug access across restarts", () => {
   it("reopens an unexpired grant after a restart, and never reopens an expired one", async () => {
     const sys = fakeSystem();
     const first = controller({ system: sys });
-    await first.grant(signed());
+    await first.grantCommand(grantCmd());
     first.stop();
 
     const sys2 = fakeSystem();
@@ -261,7 +235,7 @@ describe("debug access across restarts", () => {
   it("finishes a close a crash interrupted", async () => {
     const sys = fakeSystem();
     const c = controller({ system: sys });
-    await c.grant(signed());
+    await c.grantCommand(grantCmd());
     c.stop();
     const path = join(dir, "debug-access.json");
     const state = JSON.parse(await readFile(path, "utf8"));
@@ -281,7 +255,7 @@ describe("debug access across restarts", () => {
     const c = controller({ system: sys, installGrant: JSON.stringify(signed()) });
     await c.start();
     expect(c.view().on).toBe(true);
-    await c.revoke(revoked(T0 + 90_000));
+    await c.revokeCommand(revokeCmd(T0 + 90_000));
     c.stop();
 
     const sys2 = fakeSystem();
@@ -313,7 +287,7 @@ describe("debug access across restarts", () => {
     const c = controller({ system: sys });
     await c.start();
     expect(sys.events).toEqual(["close"]);
-    expect(await c.grant(signed())).toMatchObject({ ok: false, status: 409 });
+    expect(await c.grantCommand(grantCmd())).toMatchObject({ ok: false, status: 409 });
     c.stop();
   });
 
@@ -387,26 +361,14 @@ describe("the OS side", () => {
 
 describe("the screens route", () => {
   const req = (body: unknown) => ({ body: Buffer.from(JSON.stringify(body)) }) as never;
-  it("grants, revokes and reports, refusing companion sessions", async () => {
+  it("reports the view; grants and revokes are commands now", async () => {
     const c = controller({ system: fakeSystem() });
-    const allow = buildDebugAccessHttp({ controller: c, denyCompanion: () => null });
-    const r = await allow("/api/screens/debug-access", "POST", req(signed()));
-    expect(r?.status).toBe(200);
-    expect(JSON.parse(String(r?.body))).toMatchObject({ ok: true, change: "granted", debugAccess: { on: true } });
-    const view = await allow("/api/screens/debug-access", "GET", req(null));
+    const http = buildDebugAccessHttp({ controller: c });
+    await c.grantCommand(grantCmd());
+    const view = await http("/api/screens/debug-access", "GET", req(null));
     expect(JSON.parse(String(view?.body)).on).toBe(true);
-    const bad = await allow("/api/screens/debug-access", "POST", req(signed({}, irk)));
-    expect(bad?.status).toBe(403);
-    expect(JSON.parse(String(bad?.body)).error).toMatch(/admin device/);
-    const off = await allow("/api/screens/debug-access/revoke", "POST", req(revoked(T0 + 90_000)));
-    expect(JSON.parse(String(off?.body))).toMatchObject({ change: "revoked", debugAccess: { on: false } });
-
-    const deny = buildDebugAccessHttp({
-      controller: c,
-      denyCompanion: () => ({ status: 403, headers: {}, body: "companion" }),
-    });
-    expect((await deny("/api/screens/debug-access", "POST", req(signed())))?.status).toBe(403);
-    expect(await allow("/api/screens/other", "GET", req(null))).toBeNull();
+    expect((await http("/api/screens/debug-access", "POST", req({})))?.status).toBe(405);
+    expect(await http("/api/screens/other", "GET", req(null))).toBeNull();
     c.stop();
   });
 });

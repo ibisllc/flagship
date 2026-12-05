@@ -37,11 +37,8 @@ import {
   type ServersSelfDelete,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder, setAdminGrantSource } from "../src/adminAuthorityLocal.js";
-import { decodeAndVerifySelfDeleteCarrier } from "../src/selfDeleteConsumer.js";
-import { decodeAndVerifyDecommissionOrder } from "../src/decommissionConsumer.js";
 import { decodeAndVerifyEntitlementCarrier } from "../src/entitlementRelay.js";
 import { type AutoUnlockSuppressor, type HostPowerRunner } from "../src/hostPower.js";
-import { buildPowerHttp } from "../src/powerHttp.js";
 import { buildFrontPageHttp, FrontPageStore } from "../src/frontPage.js";
 import { InviteStore, MembershipStore } from "../src/membership.js";
 import { serializeEntitlementBundle } from "../src/entitlementBundleStore.js";
@@ -151,10 +148,6 @@ describe("an admin by grant signs with its own key", () => {
       expect(authorizeSensitiveOrder(base)).toBe(true);
       expect(authorizeSensitiveOrder({ ...base, bareRootOnly: true })).toBe(false);
       expect(authorizeSensitiveOrder({ ...base, activeGrants: [] })).toBe(false);
-      // A self-delete order signed by the admin device's key is admitted the same way.
-      const order: ServersSelfDelete = { username: USERNAME, issuedAt: 1_000 };
-      const sealedHex = utf8ToHex(JSON.stringify({ request: order, signature: hex(signServersSelfDelete(order, ADMIN_DEVICE)) }));
-      expect(decodeAndVerifySelfDeleteCarrier({ sealedHex, ownerIrkPub: OWNER_IRK.publicKey, adminRootPub: ADMIN_ROOT.publicKey, username: USERNAME }).username).toBe(USERNAME);
     } finally {
       setAdminGrantSource(null);
     }
@@ -171,77 +164,6 @@ describe("an admin by grant signs with its own key", () => {
     } finally {
       setAdminGrantSource(null);
     }
-  });
-});
-
-// ── selfDelete ───────────────────────────────────────────────────────────────
-describe("selfDeleteConsumer — admin-gated content wipe", () => {
-  function carrier(irk: Keypair): string {
-    const order: ServersSelfDelete = { username: USERNAME, issuedAt: 1_000 };
-    return utf8ToHex(
-      JSON.stringify({
-        request: { username: USERNAME, issuedAt: 1_000 },
-        signature: hex(signServersSelfDelete(order, irk)),
-      }),
-    );
-  }
-  it("(a) admin present: admin-root ACCEPTED, owner-IRK REJECTED", () => {
-    expect(
-      decodeAndVerifySelfDeleteCarrier({
-        sealedHex: carrier(ADMIN_ROOT),
-        ownerIrkPub: OWNER_IRK.publicKey,
-        adminRootPub: ADMIN_ROOT.publicKey,
-        username: USERNAME,
-      }).username,
-    ).toBe(USERNAME);
-    expect(() =>
-      decodeAndVerifySelfDeleteCarrier({
-        sealedHex: carrier(OWNER_IRK),
-        ownerIrkPub: OWNER_IRK.publicKey,
-        adminRootPub: ADMIN_ROOT.publicKey,
-        username: USERNAME,
-      }),
-    ).toThrow(/is not authorized/);
-  });
-  it("(b) admin absent: legacy owner-IRK still works", () => {
-    expect(
-      decodeAndVerifySelfDeleteCarrier({
-        sealedHex: carrier(OWNER_IRK),
-        ownerIrkPub: OWNER_IRK.publicKey,
-        username: USERNAME,
-      }).username,
-    ).toBe(USERNAME);
-  });
-});
-
-// ── decommission ─────────────────────────────────────────────────────────────
-describe("decommissionConsumer — admin-gated eviction", () => {
-  const stkHex = hex(key(0x44).publicKey);
-  function order(): ServerDecommission {
-    return {
-      podCanonical: DOMAIN,
-      retiredStkPubHex: stkHex,
-      finalBackup: false,
-      diskDisposition: "keep",
-      backupEpoch: 1,
-      nonce: "abc",
-      issuedAt: 2_000,
-    };
-  }
-  const decode = (irk: Keypair, adminRootPub?: Uint8Array) =>
-    decodeAndVerifyDecommissionOrder({
-      orderJson: JSON.stringify(order()),
-      orderSignatureHex: hex(signServerDecommission(order(), irk)),
-      ownerIrkPub: OWNER_IRK.publicKey,
-      ...(adminRootPub ? { adminRootPub } : {}),
-      username: USERNAME,
-    });
-  it("(a) admin present: admin-root ACCEPTED, owner-IRK REJECTED", () => {
-    expect(decode(ADMIN_ROOT, ADMIN_ROOT.publicKey).podCanonical).toBe(DOMAIN);
-    expect(() => decode(OWNER_IRK, ADMIN_ROOT.publicKey)).toThrow(/is not authorized/);
-  });
-  it("(b) admin absent: legacy owner-IRK still works", () => {
-    expect(decode(OWNER_IRK).podCanonical).toBe(DOMAIN);
   });
 });
 
@@ -287,42 +209,6 @@ describe("entitlementRelay — admin-gated box-online authorization", () => {
         stkPub: stk.publicKey,
       }).rootEntitlement.podCanonical,
     ).toBe(DOMAIN);
-  });
-});
-
-// ── manual power-off HTTP ────────────────────────────────────────────────────
-describe("buildPowerHttp — admin-gated", () => {
-  const NOW = 5_000_000;
-  const suppressor: AutoUnlockSuppressor = { suppress: async () => {} };
-  const runner: HostPowerRunner = { power: async () => {} };
-  function handler(adminRootPub?: Uint8Array) {
-    return buildPowerHttp({
-      serverId: DOMAIN,
-      ownerIrkPub: OWNER_IRK.publicKey,
-      ...(adminRootPub ? { adminRootPub } : {}),
-      username: USERNAME,
-      suppressor,
-      runner,
-      now: () => NOW,
-    });
-  }
-  function req(irk: Keypair) {
-    const order: PhoneOrder = { type: "power-off", serverId: DOMAIN, mode: "off", issuedAt: NOW };
-    return {
-      method: "POST",
-      path: "/api/power",
-      headers: { "content-type": "application/json" },
-      body: Buffer.from(
-        JSON.stringify({ request: order, signature: hex(signPhoneOrder(order, irk)) }),
-      ),
-    };
-  }
-  it("(a) admin present: admin-root 200, owner-IRK 403", async () => {
-    expect((await handler(ADMIN_ROOT.publicKey)(req(ADMIN_ROOT)))!.status).toBe(200);
-    expect((await handler(ADMIN_ROOT.publicKey)(req(OWNER_IRK)))!.status).toBe(403);
-  });
-  it("(b) admin absent: legacy owner-IRK 200", async () => {
-    expect((await handler()(req(OWNER_IRK)))!.status).toBe(200);
   });
 });
 

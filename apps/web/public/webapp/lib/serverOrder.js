@@ -1,72 +1,39 @@
-// The owner's server order (docs/server-order.md).
+// The owner's server order (docs/server-order.md; Q01 P29).
 //
 // The owner ranks their servers on Home by dragging them; the first one that
 // is up is the leader, and the role passes down the list while it is down.
-// The order is a sensitive order, signed with the admin master root when this
-// account holds one, else the IRK:
-//
-//   flagship/server-order/v1|<user>|<stk1>,<stk2>,…|<issuedAt ms>|<nonce>
-//
-// `.com` keeps the newest per account (`POST /api/accounts/<u>/server-order`)
-// and returns it on `/pods` as `serverOrder`; boxes re-verify it. After a
-// save the browser also hands it to every online box it has a session for
-// (`POST /api/screens/server-order`), and each box's `heldIssuedAt` answer,
-// like `/pods` `orderIssuedAt`, says which order that box holds.
-//
-// Must pass packages/protocol/test-vectors/server-order/vectors.json.
+// The order is a `server.order` command v1 (pq-suites.md §29.5: account
+// target, `order:lifecycle`, F) listing serverIds of the authorization state.
+// The browser deposits it in `.com`'s command lane, which keeps the newest per
+// account and returns it on `/pods` as `serverOrder: { command }`, and hands it
+// to every online box (`POST /api/commands`); each box verifies it itself.
+// Home works in STKs (`podStk`), mapped to serverIds through the session's head.
 
-import { sensitiveHybridSigner, signedParts } from "./adminSigning.js";
 import { podStk } from "./serverPins.js";
 import { getSession } from "./state.js";
-import { bytesToHex } from "../keystore.js";
-import { controlApex } from "./apex.js";
 import { getActiveProfile } from "./profiles.js";
 import { isDemoProfile } from "./demoAccount.js";
-import { boxClient } from "./api.js";
+import { depositBoxCommand, postCommandToBox, signBoxCommand } from "./boxCommand.js";
 
 import { tr } from "./i18n.js";
-export const TAG_SERVER_ORDER = "flagship/server-order/v1";
 export const SERVER_ORDER_MAX = 64;
 const STORAGE_PREFIX = "flagship.serverOrder.";
 const HEX64 = /^[0-9a-f]{64}$/;
 
-/** The canonical bytes; throws on anything the protocol refuses. */
-export function canonicalServerOrderBytes(order) {
-  const user = String(order?.user ?? "");
-  if (!user || /[|\x00-\x1f\x7f]/.test(user)) throw new Error("user is not a valid account name");
-  const stks = order?.stks;
-  if (!Array.isArray(stks) || stks.length === 0 || stks.length > SERVER_ORDER_MAX) {
-    throw new Error(`stks must list 1..${SERVER_ORDER_MAX} servers`);
-  }
-  const seen = new Set();
-  for (const s of stks) {
-    if (typeof s !== "string" || !HEX64.test(s)) throw new Error("each stk must be 32-byte lowercase hex");
-    if (seen.has(s)) throw new Error("stks must not repeat");
-    seen.add(s);
-  }
-  if (typeof order.nonce !== "string" || !HEX64.test(order.nonce)) throw new Error("nonce must be 32-byte lowercase hex");
-  if (!Number.isSafeInteger(order.issuedAt) || order.issuedAt <= 0) throw new Error("issuedAt must be positive");
-  return new TextEncoder().encode(
-    [TAG_SERVER_ORDER, user.toLowerCase(), stks.join(","), order.issuedAt, order.nonce].join("|"),
-  );
+/** serverIds → STKs through the session's head (unknown ids are dropped). */
+function stksOfServerIds(session, ids) {
+  const servers = session?.authState?.body?.servers ?? [];
+  return ids.map((id) => servers.find((s) => s.serverId === id)?.stkEd).filter((x) => typeof x === "string");
 }
 
-/** Sign `{user, stks}` into the wire form `{order, signature}`. */
-export async function buildSignedServerOrder({ username, stks }, deps = {}) {
-  const session = getSession();
-  const umk = deps.umk ?? session?.umk;
-  if (!umk) throw new Error("unlock the webapp first");
-  const nonce = new Uint8Array(32);
-  crypto.getRandomValues(nonce);
-  const order = {
-    user: String(username).toLowerCase(),
-    stks: stks.map((s) => String(s).toLowerCase()),
-    issuedAt: (deps.now ?? Date.now)(),
-    nonce: deps.nonceHex ?? bytesToHex(nonce),
-  };
-  const sign = deps.sign ?? sensitiveHybridSigner();
-  const { signature, pqSignature } = signedParts(await sign(umk, canonicalServerOrderBytes(order)));
-  return { order, signature: bytesToHex(signature), ...(pqSignature ? { pqSignature } : {}) };
+/** STKs → serverIds through the session's head; throws when one is not a server of the account's state. */
+function serverIdsOfStks(session, stks) {
+  const servers = session?.authState?.body?.servers ?? [];
+  return stks.map((stk) => {
+    const id = servers.find((s) => s.stkEd === stk)?.serverId;
+    if (!id) throw new ServerOrderError(tr("A server in this order isn't in the account yet. Try again in a minute."), 422);
+    return id;
+  });
 }
 
 // ── The order this browser knows, per account ─────────────────────────
@@ -126,15 +93,17 @@ function knownOrder(username, deps) {
   return known.get(u) ?? null;
 }
 
-/** Record the order `.com` returned (`/pods` `serverOrder`); the newest wins. */
+/** Record the order `.com` returned (`/pods` `serverOrder: { command }`); the newest wins. */
 export function rememberServerOrder(username, wire, deps = {}) {
   const u = String(username ?? "").toLowerCase();
-  const o = wire?.order;
-  if (!u || !o || !Array.isArray(o.stks) || typeof o.issuedAt !== "number") return;
-  if (String(o.user ?? "").toLowerCase() !== u) return;
+  const c = wire?.command;
+  const ids = c?.payload?.order;
+  if (!u || !c || c.op !== "server.order" || !Array.isArray(ids) || typeof c.issuedAt !== "number") return;
+  const session = deps.session ?? getSession();
+  if (c.accountId !== session?.accountId) return;
   const current = knownOrder(u, deps);
-  if (current && current.issuedAt >= o.issuedAt) return;
-  const v = { stks: o.stks.map((s) => String(s).toLowerCase()), issuedAt: o.issuedAt };
+  if (current && current.issuedAt >= c.issuedAt) return;
+  const v = { stks: stksOfServerIds(session, ids), issuedAt: c.issuedAt };
   known.set(u, v);
   writeStored(u, v, deps);
   changed(u);
@@ -209,29 +178,26 @@ function deliveryTargets(pods, now) {
 }
 
 /**
- * Hand a saved order to every online box this browser has a session for, so
- * each acts on it now rather than at its next check-in with `.com` (which
- * still delivers it to the rest). Failures are ignored; every answer that
- * names `heldIssuedAt` (a refusal too) is recorded as that box's ack.
+ * Hand a saved order to every online box, so each acts on it now rather than at
+ * its next read of `.com`'s lane. Failures are ignored; a box that took it (or
+ * already held it) is recorded as acknowledging the order.
  *
- * @param {{order: object, signature: string}} wire
+ * @param {object} command the signed `server.order`
  * @param {object[]} pods `/pods` rows
  * @returns {Promise<Array<{fqdn: string, heldIssuedAt: number | null}>>}
  */
-export async function deliverServerOrder(wire, pods, deps = {}) {
-  const clientFor = deps.clientFor ?? boxClient;
+export async function deliverServerOrder(command, pods, deps = {}) {
+  const session = deps.session ?? getSession();
+  const post = deps.post ?? ((fqdn) => postCommandToBox(session, fqdn, command, deps.boxFetch ? { fetchImpl: deps.boxFetch } : {}));
   const now = (deps.now ?? Date.now)();
   const sends = deliveryTargets(pods, now).map(async (fqdn) => {
-    const client = clientFor(fqdn);
-    if (!client?.hasSession?.()) return null;
-    let held = null;
+    let heldIssuedAt = null;
     try {
-      const body = await client.fetch("/api/screens/server-order", { method: "POST", body: JSON.stringify(wire) });
-      held = body?.heldIssuedAt;
-    } catch (e) {
-      held = e?.body?.heldIssuedAt;
+      const answer = await post(fqdn);
+      if (answer?.ok) heldIssuedAt = command.issuedAt;
+    } catch {
+      /* the lane still delivers it */
     }
-    const heldIssuedAt = Number.isSafeInteger(held) ? held : null;
     if (heldIssuedAt != null) recordServerOrderAck(fqdn, heldIssuedAt);
     return { fqdn, heldIssuedAt };
   });
@@ -333,44 +299,33 @@ export function serverOrderFailureText(e, fallback) {
 
 /**
  * Save the owner's new order. The browser shows it at once; a demo account
- * keeps it here only. A real account signs it and posts it to `.com`; on any
- * failure the previous order is put back and the error says why (status 409:
- * a newer order exists, reload `/pods`).
- *
- * Once `.com` takes it, the order goes on to the online boxes in `deps.pods`
- * without holding up the save (`delivered` settles when they've answered).
+ * keeps it here only. A real account signs `server.order` and deposits it in
+ * `.com`'s command lane; on any failure the previous order is put back and the
+ * error says why. Once `.com` takes it, the order goes on to the online boxes
+ * in `deps.pods` without holding up the save (`delivered` settles when they've
+ * answered).
  *
  * @param {{ stks: string[] }} args
- * @param {{ fetch?: typeof fetch, comBase?: string, sign?: Function, now?: () => number, storage?: Storage, demo?: boolean, pods?: object[], clientFor?: Function }} [deps]
  * @returns {Promise<{ ok: true, local: boolean, stks: string[], delivered?: Promise<unknown> }>}
  */
 export async function saveServerOrder({ stks }, deps = {}) {
-  const session = getSession();
+  const session = deps.session ?? getSession();
   const username = String(session?.username ?? "").toLowerCase();
   if (!username) throw new Error("sign in first");
   const list = stks.map((s) => String(s).toLowerCase()).filter((s) => HEX64.test(s));
   if (!list.length) throw new Error("there are no servers to order yet");
+  if (list.length > SERVER_ORDER_MAX) throw new Error(`at most ${SERVER_ORDER_MAX} servers`);
   const previous = serverOrderOf(username, deps);
   const now = (deps.now ?? Date.now)();
   const demo = deps.demo ?? isDemoProfile(getActiveProfile());
   setKnownServerOrder(username, { stks: list, issuedAt: now }, deps);
   if (demo) return { ok: true, local: true, stks: list };
   try {
-    const wire = await buildSignedServerOrder({ username, stks: list }, { ...deps, now: () => now });
-    const comBase = deps.comBase ?? controlApex();
-    const r = await (deps.fetch ?? fetch)(`${comBase}/api/accounts/${encodeURIComponent(username)}/server-order`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(wire),
-    });
-    if (!r.ok) {
-      const body = await r.json().catch(() => ({}));
-      const reason = r.status === 409
-        ? tr("Another device changed the order. Showing the latest one.")
-        : String(body?.error ?? `HTTP ${r.status}`);
-      throw new ServerOrderError(reason, r.status);
-    }
-    const delivered = deliverServerOrder(wire, deps.pods ?? [], deps).catch(() => []);
+    const sign = deps.sign ?? ((payload) => signBoxCommand(session, { op: "server.order", payload, now: () => now }));
+    const command = await sign({ order: serverIdsOfStks(session, list) });
+    await (deps.deposit ?? ((c) => depositBoxCommand(session, c, { fetchImpl: deps.fetch ?? fetch, apex: deps.comBase })))(command);
+    setKnownServerOrder(username, { stks: list, issuedAt: command.issuedAt }, deps);
+    const delivered = deliverServerOrder(command, deps.pods ?? [], { ...deps, session }).catch(() => []);
     return { ok: true, local: false, stks: list, delivered };
   } catch (e) {
     setKnownServerOrder(username, previous, deps);

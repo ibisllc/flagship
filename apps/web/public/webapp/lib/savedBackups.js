@@ -10,6 +10,7 @@
 //
 // Must pass packages/protocol/test-vectors/server-archive-keys/vectors.json.
 
+import { commandServer } from "./boxCommand.js";
 import { deriveServerArchiveKeyFromSeed } from "../keystore.js";
 import { approveArchiveDownload, newArchiveId, startBrowserDownload } from "./serverArchive.js";
 
@@ -70,8 +71,9 @@ export async function savedView({ client }) {
   return client.fetch(SAVED_PATH);
 }
 
-export async function runNow({ client }) {
-  return client.fetch(`${SAVED_PATH}/run`, { method: "POST" });
+/** "Back up now": the `server.backup-now` command. */
+export async function runNow({ session, serverDomain, command = commandServer }) {
+  return command(session, serverDomain, "server.backup-now");
 }
 
 export async function putSchedule({ client, schedule }) {

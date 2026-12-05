@@ -642,32 +642,6 @@ describe("share this server — start-up notices", () => {
   });
 });
 
-describe("share this server — updates at manage level", () => {
-  it("signs the update with the member key and sends it over the share session", async () => {
-    const w = await world();
-    const { created, entry } = await sharedWithB(w);
-    const r = await shares.orderShareUpdate(entry, { targetCommit: "2".repeat(40), fromCommit: "1".repeat(40) }, w.depsB);
-    expect(r).toMatchObject({ accepted: true });
-    const [u] = w.updates;
-    const memberPub = deriveShareMemberKey({ seed: umkB }, created.shareId).publicKey;
-    expect(u.level).toBe("manage");
-    expect(u.body.update).toMatchObject({ serverDomain: S, shareId: created.shareId, memberPubHex: hex(memberPub), targetCommit: "2".repeat(40), fromCommit: "1".repeat(40) });
-    expect(u.body.update.nonce).toMatch(/^[0-9a-f]{64}$/);
-    expect(verifyServerShareUpdate(u.body.update, fromHex(u.body.signature), memberPub)).toBe(true);
-    expect(verifyServerShareUpdate(u.body.update, fromHex(u.body.signature), owner.publicKey)).toBe(false);
-  });
-
-  it("is refused at view level, in words", async () => {
-    const w = await world();
-    const { entry } = await sharedWithB(w, { level: "view" });
-    await expect(shares.orderShareUpdate(entry, { targetCommit: "2".repeat(40), fromCommit: "1".repeat(40) }, w.depsB)).rejects.toMatchObject({
-      code: "manage-only",
-      message: "Only someone who can manage this server can update it.",
-    });
-    expect(w.updates).toEqual([]);
-  });
-});
-
 describe("share links at boot", () => {
   const S_ID = "ab".repeat(16);
   const K = "cd".repeat(32);
@@ -722,10 +696,10 @@ describe("the shared server's page", () => {
     for (const owned of OWNER_ONLY) expect(html).not.toContain(owned);
   });
 
-  it("at manage on an updatable box: the update card, the notices switch and the members-only hint", () => {
+  it("at manage: no update card until shares are credentials (Q01 P29), the notices switch and the members-only hint", () => {
     const withModes = [...apps, { serviceId: "photos", slug: "photos", url: "https://photos.example", status: "running", accessMode: "members-only" }];
     const html = sharedServerHtml({ entry, me: { level: "manage", unlockAtBoot: true, seeAppData: false, canUpdate: true }, detail, apps: withModes });
-    expect(html).toContain("shared-release-card");
+    expect(html).not.toContain("shared-release-card");
     expect(html).toContain(shares.NOTIFY_TITLE);
     expect(html).toContain("Flagship's service know this device helps with this server");
     expect(html.match(/data-members-only/g)).toHaveLength(1);

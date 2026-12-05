@@ -101,14 +101,22 @@ export async function credentialDevices(session, opts = {}) {
       return null;
     }
   };
-  return entries.map((c) => ({
-    credId: c.id,
-    kind: c.kind,
-    permissions: [...c.permissions],
-    custody: c.custody,
-    displayName: open(c.id, c.label) ?? open(c.id, kept[c.id]) ?? null,
-    isCurrent: c.id === session.credId,
-  }));
+  return entries.map((c) => {
+    const managedName = open(c.id, c.label);
+    const ownName = open(c.id, kept[c.id]);
+    return {
+      credId: c.id,
+      kind: c.kind,
+      permissions: [...c.permissions],
+      custody: c.custody,
+      displayName: managedName ?? ownName ?? null,
+      managedName,
+      ownName,
+      // An admin wrote the entry's label in a `change` (§28.1.1): it wins over the device's own name.
+      managed: typeof c.label === "string",
+      isCurrent: c.id === session.credId,
+    };
+  });
 }
 
 /** Registers (or drops) this browser's push token for its own credential (`com.push-token`). */

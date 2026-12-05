@@ -5,9 +5,8 @@
 // state only. Hidden on a box that doesn't report `debugAccess`.
 
 import { $ } from "../lib/router.js";
-import { boxClient } from "../lib/api.js";
+import { maySign } from "../lib/browserSession.js";
 import { getSession } from "../lib/state.js";
-import { isAdminDevice } from "../lib/memberRoles.js";
 import { inlineConfirm } from "../lib/modal.js";
 import { confirmFreshUnlock } from "../lib/freshUnlock.js";
 import { toast } from "../lib/toast.js";
@@ -99,7 +98,7 @@ function repaint(fqdn, view) {
   const banner = $("debug-access-banner");
   if (banner) banner.outerHTML = debugAccessBannerHtml(view);
   const section = $("debug-access-section");
-  if (section) section.outerHTML = debugAccessCardHtml(view, { isAdmin: isAdminDevice(getSession()), fqdn });
+  if (section) section.outerHTML = debugAccessCardHtml(view, { isAdmin: maySign(getSession(), "debug.grant", "*"), fqdn });
   wireDebugAccess({ serverFqdn: fqdn, debugAccess: view });
 }
 
@@ -118,8 +117,9 @@ function showError(msg) {
 }
 
 function gate(session) {
-  if (!isAdminDevice(session)) return DEBUG_ADMIN_ONLY;
-  if (!session?.umk) return tr("Unlock the webapp first.");
+  // Q01 P29: a credential holding `order:debug` signs it (the box gate decides; this only avoids a prompt).
+  if (!session?.credential) return tr("Unlock the webapp first.");
+  if (!maySign(session, "debug.grant", "*")) return DEBUG_ADMIN_ONLY;
   return null;
 }
 
@@ -147,9 +147,8 @@ export async function submitDebugOn({ fqdn, rawKey, durationId, renewing }, deps
     { session },
   );
   if (!unlocked.ok) return unlocked.cancelled ? { ok: false, cancelled: true } : { ok: false, error: unlocked.error };
-  const fetchJson = deps.fetchJson ?? ((path, init) => boxClient(fqdn).fetch(path, init));
   try {
-    const res = await turnOnDebugAccess({ serverDomain: fqdn, sshPublicKey: key, durationMs: dur.ms, fetchJson }, { ...deps, umk: session.umk });
+    const res = await turnOnDebugAccess({ serverDomain: fqdn, sshPublicKey: key, durationMs: dur.ms }, { ...deps, session });
     rememberKey(fqdn, key);
     return { ok: true, change: res?.change ?? "granted", view: res?.debugAccess ?? null };
   } catch (e) {
@@ -169,9 +168,8 @@ export async function submitDebugOff({ fqdn }, deps = {}) {
     danger: true,
   });
   if (!ok) return { ok: false, cancelled: true };
-  const fetchJson = deps.fetchJson ?? ((path, init) => boxClient(fqdn).fetch(path, init));
   try {
-    const res = await turnOffDebugAccess({ serverDomain: fqdn, fetchJson }, { ...deps, umk: session.umk });
+    const res = await turnOffDebugAccess({ serverDomain: fqdn }, { ...deps, session });
     return { ok: true, change: res?.change ?? "revoked", view: res?.debugAccess ?? null };
   } catch (e) {
     return { ok: false, error: errorText(e) };

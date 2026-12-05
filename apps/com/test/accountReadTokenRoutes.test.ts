@@ -2,14 +2,15 @@
  * Route wiring for account read tokens (docs/account-read-token.md) over a
  * real D1-over-sqlite binding: the private reads refuse without a token,
  * a credential's `com.read-token` command mints one at /api/accounts/<u>/read-token, and it opens /pods.
- * The owner's server order (docs/server-order.md) posts at
- * /api/accounts/<u>/server-order and comes back on /pods.
+ * The owner's server order (docs/server-order.md; Q01 P29: a `server.order` command kept from the box command lane)
+ * comes back on /pods; the old signed-order route is gone.
  */
 import { describe, expect, it } from "vitest";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
 import { D1Storage, type D1Database } from "@flagship/storage";
 import { createSqliteD1 } from "../../../packages/storage/tests/support/sqliteD1.js";
-import { deriveIRK, ed, signServerOrder, type ServerOrder } from "@flagship/protocol";
+import { deriveIRK, ed, type Command } from "@flagship/protocol";
+import { recordServerOrderCommand } from "@flagship/control-plane";
 import { credentialToken } from "./support/credentialToken.js";
 
 const ORIGIN = "https://flagshipserver.com";
@@ -67,26 +68,23 @@ describe("account read token routes", () => {
     }
   });
 
-  it("stores the owner's server order and returns it on /pods", async () => {
+  it("returns the account's kept server order command on /pods; the old order route is gone", async () => {
     const { env, close } = await setup();
     try {
-      const order: ServerOrder = { user: "alice", stks: [stk], issuedAt: Date.now(), nonce: "ab".repeat(32) };
-      const posted = await tryControlPlane(
-        new Request(`${ORIGIN}/api/accounts/alice/server-order`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ order, signature: signServerOrder(order, irk) }),
-        }),
+      const old = await tryControlPlane(
+        new Request(`${ORIGIN}/api/accounts/alice/server-order`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
         env,
       );
-      expect(posted!.status).toBe(200);
+      expect(old === null || old.status === 404).toBe(true);
+      const command = { v: 1, op: "server.order", accountId: "ac".repeat(16), serverId: "*", payload: { order: ["11".repeat(32)], opId: "00".repeat(16) }, nonce: "ab".repeat(16), issuedAt: Date.now(), expiresAt: Date.now() + 60_000 } as unknown as Command;
+      await recordServerOrderCommand(new D1Storage(env.DB as D1Database).serverOrders, "alice", command);
       const token = await credentialToken(env, "alice");
       const pods = await tryControlPlane(
         new Request(`${ORIGIN}/api/users/alice/pods`, { headers: { authorization: `Bearer ${token}` } }),
         env,
       );
-      const body = (await pods!.json()) as { serverOrder: { order: ServerOrder } | null };
-      expect(body.serverOrder?.order.stks).toEqual([stk]);
+      const body = (await pods!.json()) as { serverOrder: { command: Command } | null };
+      expect(body.serverOrder?.command.nonce).toBe(command.nonce);
     } finally {
       close();
     }

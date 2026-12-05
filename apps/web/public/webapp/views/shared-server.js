@@ -56,7 +56,6 @@ import {
   fetchShareStartups,
   leaveShare,
   loadSharedWithMe,
-  orderShareUpdate,
   setSharePush,
   shareBoxClient,
   shareDbSource,
@@ -217,20 +216,6 @@ function notifyHtml(entry) {
       </div>`;
 }
 
-function updateCardHtml(detail) {
-  const current = typeof detail?.currentCommit === "string" ? detail.currentCommit.slice(0, 8) : "—";
-  const last = describeLastUpdate(detail?.lastUpdate);
-  return `
-      <h2 class="mt-4">${tr("Update")}</h2>
-      <div class="card" id="shared-release-card">
-        <div class="row"><span class="label">${tr("Running")}</span><span class="value mono">${escapeHtml(current)}</span></div>
-        <div id="shared-release-offer"><p class="faint-sm mt-1">${tr("Checking for releases…")}</p></div>
-        ${last ? `<p class="note small mt-1" data-shared-last-update>${escapeHtml(last)}</p>` : ""}
-      </div>`;
-}
-
-const releaseName = (r) => (typeof r?.tag === "string" && r.tag ? r.tag : String(r?.commit ?? "").slice(0, 8));
-
 function appRowHtml(app, raw, canManage, seeAppData = false) {
   const wants = canManage && hasPendingInternetRequest(raw) ? ` <span class="pill warn">${escapeHtml(ACCESS_PENDING_BADGE)}</span>` : "";
   const membersOnly = raw?.accessMode === "members-only" ? `<p class="faint-sm" data-members-only>${escapeHtml(MEMBERS_ONLY_HINT)}</p>` : "";
@@ -333,7 +318,6 @@ export function sharedServerHtml({ entry, me, detail, apps, startups = [] }) {
         ${rows.length && !canManage ? `<p class="faint-sm" data-co-invite-view>${escapeHtml(CO_INVITE_WHY["view-only"])}</p>` : ""}
         ${rows.length ? rows.map((a) => appRowHtml(a, raw.get(a.serviceId), canManage, !!me.seeAppData)).join("") : `<p class="faint-sm">${tr("No apps on this server yet.")}</p>`}
       </div>
-      ${canManage && me.canUpdate === true ? updateCardHtml(detail) : ""}
       ${leaveHtml(name)}`;
 }
 
@@ -403,7 +387,8 @@ async function renderSharedServer() {
   root.innerHTML = sharedServerHtml({ entry, me, detail, apps, startups });
   wirePage(entry, my, { canManage: me.level === "manage", startups, apps, me });
   wireNotify(entry);
-  if (me.level === "manage" && me.canUpdate === true) void loadUpdateOffer(entry, client, detail, my);
+  // Q01 P29: a co-manager's update is a `share.update` command signed by a share credential (P22); until a share is a
+  // credential of the owner's account there is no update offer here.
   startMetrics(entry, client, my);
   if (me.unlockAtBoot) pollStartups(entry, my);
 }
@@ -572,43 +557,6 @@ function wireNotify(entry) {
 }
 
 /** The newest newer release, with an Update button; the box checks its endorsement. */
-async function loadUpdateOffer(entry, client, detail, my) {
-  const slot = $("shared-release-offer");
-  if (!slot) return;
-  let latest = null;
-  try {
-    latest = groupReleases(await client.fetch(releaseCatalogPath())).latest;
-  } catch {
-    if (onPage(my)) slot.innerHTML = `<p class="faint-sm mt-1">${tr("Couldn't list releases right now.")}</p>`;
-    return;
-  }
-  if (!onPage(my)) return;
-  if (!latest || latest.commit === detail?.currentCommit) {
-    slot.innerHTML = `<p class="faint-sm mt-1">${tr("This server runs the newest release.")}</p>`;
-    return;
-  }
-  const name = entry.serverName || entry.serverDomain;
-  slot.innerHTML = `<button class="full-width mt-2" id="shared-release-btn">${tr("Update to {0}", escapeHtml(releaseName(latest)))}</button>`;
-  $("shared-release-btn")?.addEventListener("click", async (ev) => {
-    const ok = await inlineConfirm({
-      title: tr("Update {0}?", name),
-      message: tr("{0} restarts on the new release. Only releases Flagship's maintainers endorsed will install.", name),
-      okLabel: tr("Update"),
-    });
-    if (!ok) return;
-    const btn = ev.currentTarget;
-    if (btn) btn.disabled = true;
-    try {
-      await orderShareUpdate(entry, { targetCommit: latest.commit, fromCommit: detail.currentCommit });
-      toast(tr("Updating {0}. It restarts in a few minutes.", name), "ok");
-      slot.innerHTML = `<p class="faint-sm mt-1">${tr("Updating to {0}…", escapeHtml(releaseName(latest)))}</p>`;
-    } catch (e) {
-      toast(shareErrorText(e), "err");
-      if (btn) btn.disabled = false;
-    }
-  });
-}
-
 function wireStartup(entry, my, startups) {
   const btn = $("shared-startup-approve");
   if (!btn || !startups.length) return;

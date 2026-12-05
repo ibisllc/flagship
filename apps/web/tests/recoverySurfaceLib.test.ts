@@ -34,7 +34,7 @@ const code = (f: () => unknown): string => {
 };
 
 describe("the surface's protocol ports are the webapp's, byte for byte", () => {
-  for (const f of ["lib/authState.js", "lib/credential.js", "lib/edKey.js", "lib/enrolmentV3.js", "lib/mldsaWasm.js", "lib/voiciCore.js", "vendor/noble-post-quantum/pq-seal.js", "vendor/noble-post-quantum/pq-verify.js", "vendor/mldsa-wasm/mldsa65.wasm"]) {
+  for (const f of ["lib/authState.js", "lib/revocation.js", "lib/credential.js", "lib/edKey.js", "lib/enrolmentV3.js", "lib/mldsaWasm.js", "lib/voiciCore.js", "vendor/noble-post-quantum/pq-seal.js", "vendor/noble-post-quantum/pq-verify.js", "vendor/mldsa-wasm/mldsa65.wasm"]) {
     it(f, () => {
       expect(readFileSync(join(PUB, "recovery", f)).equals(readFileSync(join(PUB, "webapp", f)))).toBe(true);
     });

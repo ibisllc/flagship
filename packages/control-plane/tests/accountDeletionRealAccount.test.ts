@@ -12,7 +12,6 @@ import {
   signClaimUsername,
   signDeviceCapabilityGrant,
   signDeviceSelfProfile,
-  signServersSelfDelete,
   type AccountDirectoryRequest,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -25,7 +24,7 @@ import {
   handleAccountDeletionBundle,
   type AccountDeletionDeps,
 } from "../src/accountDeletion.js";
-import { handleGetAccountDirectory, handleRevokeAccountDevice } from "../src/accountDirectory.js";
+import { handleGetAccountDirectory } from "../src/accountDirectory.js";
 import { GENESIS_HOP } from "./support/credentialAccount.js";
 
 // An account opened the way every current app opens one (accountBootstrap):
@@ -121,7 +120,7 @@ function deps(storage: InMemoryStorage): AccountDeletionDeps {
     deviceCapabilityGrants: storage.deviceCapabilityGrants,
     deviceIdentities: storage.deviceIdentities,
     auditEvents: storage.auditEvents,
-    secretMailbox: storage.secretMailbox,
+    depositSelfDelete: async () => ({ ok: true as const }),
     now: () => NOW,
   };
 }
@@ -130,7 +129,7 @@ function deleteBody(withServers = false) {
   const request = { username, issuedAt: NOW };
   return {
     accountSelfDelete: { request, signature: hex(signAccountSelfDelete(request, admin)) },
-    ...(withServers ? { serversSelfDelete: { request, signature: hex(signServersSelfDelete(request, admin)) } } : {}),
+    ...(withServers ? { serversSelfDelete: { command: { op: "server.self-delete", payload: { reason: "account-delete" } } } } : {}),
   };
 }
 
@@ -218,17 +217,9 @@ describe("account self-delete on an account opened by a current app", () => {
     const storage = new InMemoryStorage();
     await openAccount(storage);
     await addSecondDevice(storage);
-    const { directoryDeps } = await listTrustedDevices(storage, device, deviceId);
-    seq += 1;
-    const path = `/api/accounts/${username}/devices/${secondDeviceId}`;
-    const request: AccountDirectoryRequest = {
-      accountId: username, deviceId, signerPubHex: hex(device.publicKey), method: "DELETE",
-      path, requestId: seq.toString(16).padStart(32, "0"), issuedAt: NOW,
-    };
-    const removed = await handleRevokeAccountDevice(directoryDeps as never, username, secondDeviceId, {
-      request, signature: signAccountDirectoryRequest(request, device),
-    });
-    expect(removed.status).toBe(200);
+    // The second device leaves the legacy directory (its row and grants revoked) as the old Trusted devices did.
+    await storage.deviceIdentities.revoke(username, secondDeviceId, NOW);
+    for (const g of await storage.deviceCapabilityGrants.listForUser(username)) if (g.deviceId === secondDeviceId) await storage.deviceCapabilityGrants.revoke(g.grantId, NOW);
     const res = await handleAccountDeletionBundle(deps(storage), deleteBody());
     expect(res.status).toBe(200);
   });

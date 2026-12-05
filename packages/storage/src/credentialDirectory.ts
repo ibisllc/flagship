@@ -17,6 +17,11 @@ export interface CredentialDirectoryStorage {
   putProfile(row: AccountProfileV3Row): Promise<boolean>;
   listLabels(accountId: string): Promise<Array<{ credId: string; labelHex: string; updatedAt: number }>>;
   putLabel(accountId: string, credId: string, labelHex: string, updatedAt: number): Promise<void>;
+  /**
+   * §33.1 (P28): forget what `.com` keeps for credentials the head removed: their labels, their unlock wraps and their
+   * push tokens (`push_tokens.device_id` is the credId under the account's current name).
+   */
+  dropCredentials(accountId: string, credIds: readonly string[]): Promise<void>;
 }
 
 interface ProfileRow {
@@ -71,6 +76,18 @@ export class D1CredentialDirectoryStorage implements CredentialDirectoryStorage 
       .bind(accountId, credId, labelHex, updatedAt)
       .run();
   }
+
+  async dropCredentials(accountId: string, credIds: readonly string[]): Promise<void> {
+    if (credIds.length === 0) return;
+    const stmts = credIds.flatMap((credId) => [
+      this.db.prepare("DELETE FROM credential_labels WHERE account_id = ?1 AND cred_id = ?2").bind(accountId, credId),
+      this.db.prepare("DELETE FROM unlock_wraps WHERE account_id = ?1 AND cred_id = ?2").bind(accountId, credId),
+      this.db
+        .prepare("DELETE FROM push_tokens WHERE device_id = ?2 AND username = (SELECT username FROM account_ids WHERE account_id = ?1)")
+        .bind(accountId, credId),
+    ]);
+    await this.db.batch(stmts);
+  }
 }
 
 export class InMemoryCredentialDirectoryStorage implements CredentialDirectoryStorage {
@@ -97,5 +114,11 @@ export class InMemoryCredentialDirectoryStorage implements CredentialDirectorySt
     const m = this.labels.get(accountId) ?? new Map();
     m.set(credId, { labelHex, updatedAt });
     this.labels.set(accountId, m);
+  }
+
+  /** Labels only: the in-memory push-token and wrap stores are separate objects (tests pass them their own drops). */
+  async dropCredentials(accountId: string, credIds: readonly string[]): Promise<void> {
+    const m = this.labels.get(accountId);
+    for (const id of credIds) m?.delete(id);
   }
 }

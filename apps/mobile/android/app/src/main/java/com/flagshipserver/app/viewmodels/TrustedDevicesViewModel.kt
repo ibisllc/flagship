@@ -12,8 +12,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flagshipserver.app.api.AccountDirectoryAuthorization
 import com.flagshipserver.app.api.AccountDirectoryResponse
-import com.flagshipserver.app.api.DirectoryManagedProfileEnvelope
-import com.flagshipserver.app.api.DirectoryManagedProfileWriteRequest
 import com.flagshipserver.app.api.DirectoryProfileEnvelope
 import com.flagshipserver.app.api.DirectoryProfileWriteRequest
 import com.flagshipserver.app.api.FlagshipServerClient
@@ -62,6 +60,13 @@ class TrustedDevicesViewModel(
         val isRestricted: Boolean,
         val isManaged: Boolean,
         val isLocked: Boolean,
+        /** A 0.5 credential of the verified head (Q01 P15/P28): its kind, custody and permissions as the head says. */
+        val kind: String = "",
+        val custody: String = "",
+        val permissions: List<String> = emptyList(),
+        val isCredential: Boolean = false,
+        /** The credential's person's level ("admin" | "member"; null for a share): what Edit permissions may add. */
+        val personLevel: String? = null,
     )
 
     sealed interface State {
@@ -354,40 +359,86 @@ class TrustedDevicesViewModel(
         }
     }
 
-    /** What "Remove from account" ended in (docs/revocation-ui.md). A later "Could someone else unlock this
-     *  device?" step slots in before [removeFromAccount] without changing its callers. */
+    /** What "Remove from account" (or another credential edit) ended in (pq-suites §33.1). */
     sealed interface RemoveOutcome {
-        data object Removed : RemoveOutcome
+        /** [rotation]: "required" | "recommended" when the removed device held the account key (O-1), else null. */
+        data class Removed(val rotation: String? = null) : RemoveOutcome
 
         /** [reason] is the sentence a person reads (UserErrorText), never a transport string. */
         data class Failed(val reason: String) : RemoveOutcome
     }
 
     /**
-     * Remove another device from the account: `.com` revokes its identity, grants and push tokens and wakes it to
-     * erase its keys. Never this device (Settings' "Remove this device" is that).
+     * "Remove from account" (pq-suites §33.1, Q01 P28): an admin-signed `change` without the credential. `.com` then drops
+     * its push tokens and name and the servers rotate their start-up keys from the new state. Never this device.
      */
     suspend fun removeFromAccount(device: DirectoryDevice): RemoveOutcome {
-        val fallback = FSStrings.get(R.string.check_your_connection_and_try_again)
-        val user = username() ?: return RemoveOutcome.Failed(fallback)
-        if (device.isCurrent) return RemoveOutcome.Failed(fallback)
-        val path = "/api/accounts/${user.lowercase()}/devices/${device.deviceId}"
-        return removing(fallback) {
-            val context = directoryContext("DELETE", path)
-            server.revokeAccountDevice(user, device.deviceId, context.authorization)
+        if (device.isCurrent) return RemoveOutcome.Failed(FSStrings.get(R.string.check_your_connection_and_try_again))
+        return editCredential(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Revoke(device.deviceId), FSStrings.get(R.string.remove_a_device_from_your_account))
+    }
+
+    /** "Edit permissions": what the credential keeps, as one `change`. */
+    suspend fun setPermissions(device: DirectoryDevice, keep: List<String>): RemoveOutcome =
+        editCredential(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Permissions(device.deviceId, keep), FSStrings.get(R.string.change_what_a_device_can_do))
+
+    /** The managed name: the entry's own label in the state (§28.1.1), written by an admin in a `change`. */
+    suspend fun setManagedName(deviceId: String, displayName: String): Boolean =
+        editCredential(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Label(deviceId, displayName), FSStrings.get(R.string.manage_this_device_name)) is RemoveOutcome.Removed
+
+    suspend fun removeManagedName(deviceId: String): Boolean =
+        editCredential(com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Label(deviceId, null), FSStrings.get(R.string.remove_the_managed_device_name)) is RemoveOutcome.Removed
+
+    /**
+     * A secret this admin phone delivers after a widening (§34.5): its UMK or SRK from its own stored enrolment, else the
+     * named sub-root or wallet key.
+     */
+    private suspend fun grantSecret(name: String, reason: String): ByteArray {
+        if (name != "umk" && name != "srk") return com.flagshipserver.app.keystore.SessionSubRoots.root(name, reason)
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw IllegalStateException("no credential")
+        val seed = store.kemBackupSeed(reason)
+        try {
+            val opened = session.openEnrolSecrets(seed, now())
+            try {
+                return opened[name]?.copyOf() ?: throw com.flagshipserver.app.core.pq.CredentialSessionException("needs-admin-device")
+            } finally {
+                opened.values.forEach { it.fill(0) }
+            }
+        } finally {
+            seed.fill(0)
+        }
+    }
+
+    private suspend fun editCredential(request: com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest, reason: String): RemoveOutcome {
+        val cd = credentialDirectory(reason) ?: return RemoveOutcome.Failed(FSStrings.get(R.string.only_an_admin_device_of_this_account_can_change_other_devices))
+        return try {
+            val dir = if (request is com.flagshipserver.app.core.pq.CredentialDirectory.EditRequest.Label && request.name != null) directoryKeyOrNull() else null
+            val out = cd.edit(
+                request, dir,
+                persist = { com.flagshipserver.app.keystore.PhoneCredentialStore.shared.saveChain(it) },
+                grantSecret = { name -> grantSecret(name, reason) },
+            )
             runCatching { load() }
+            RemoveOutcome.Removed(out.report?.rotation?.takeIf { it == "required" || it == "recommended" })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            RemoveOutcome.Failed(editFailure(t))
         }
     }
 
     companion object {
-        /** Run a removal; a failure becomes the sentence a person reads, falling back to [fallback]. */
-        internal suspend fun removing(fallback: String, call: suspend () -> Unit): RemoveOutcome = try {
-            call()
-            RemoveOutcome.Removed
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            RemoveOutcome.Failed(UserErrorText.of(t, fallback, where = "remove-device"))
+        /** The sentence for a refused credential edit. */
+        internal fun editFailure(t: Throwable): String {
+            val code = (t as? com.flagshipserver.app.core.pq.Revocation.Failure)?.code
+                ?: (t as? com.flagshipserver.app.core.pq.CredentialSessionException)?.code
+                ?: (t as? com.flagshipserver.app.core.pq.AuthStateClient.Refused)?.code
+            return when (code) {
+                "no-admin-left" -> FSStrings.get(R.string.this_is_the_last_admin_device_add_another_first)
+                "needs-admin-device", "permission-denied" -> FSStrings.get(R.string.only_an_admin_device_of_this_account_can_change_other_devices)
+                "signer-unknown", "auth-state-conflict" -> FSStrings.get(R.string.the_device_list_changed_meanwhile)
+                else -> UserErrorText.of(t, FSStrings.get(R.string.check_your_connection_and_try_again), where = "remove-device")
+            }
         }
     }
 
@@ -435,8 +486,18 @@ class TrustedDevicesViewModel(
                 isCurrent = id == session.credId,
                 isAdministrator = "admin" in perms,
                 isRestricted = "use:directory" !in perms,
-                isManaged = false,
+                isManaged = e["label"] != null,
                 isLocked = false,
+                kind = com.flagshipserver.app.core.pq.CredentialSession.str(e["kind"]) ?: "",
+                custody = com.flagshipserver.app.core.pq.CredentialSession.str(e["custody"]) ?: "",
+                permissions = perms,
+                isCredential = true,
+                personLevel = com.flagshipserver.app.core.pq.CredentialSession.str(e["person"])?.let { pid ->
+                    (session.state.body["people"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                        .firstOrNull { com.flagshipserver.app.core.pq.CredentialSession.str(it["id"]) == pid }
+                        ?.let { com.flagshipserver.app.core.pq.CredentialSession.str(it["level"]) }
+                },
             )
         }
         _state.value = State.Loaded(devices)
@@ -528,54 +589,6 @@ class TrustedDevicesViewModel(
                     expected,
                 ),
             )
-            load()
-            true
-        }.getOrDefault(false)
-    }
-
-    suspend fun setManagedName(deviceId: String, displayName: String, locked: Boolean): Boolean {
-        val user = username() ?: return false
-        val snapshot = directorySnapshot ?: return false
-        val expected = snapshot.managedProfiles.firstOrNull { it.deviceId == deviceId }?.revision ?: 0
-        val revision = expected + 1
-        val path = "/api/accounts/${user.lowercase()}/devices/$deviceId/managed-profile"
-        return runCatching {
-            val context = directoryContext("PUT", path)
-            val admin = Keystore.adminSigningKey(FSStrings.get(R.string.manage_this_device_name))
-            val signerPub = requireNotNull(Keystore.adminSigningPubHex())
-            val ciphertext = AccountMetadata.encrypt(
-                displayName,
-                AccountMetadata.deriveDeviceDirectoryKey(context.umk),
-                AccountMetadataCoordinates(user, AccountMetadataRecordType.DEVICE_MANAGED_PROFILE, revision, 1, deviceId),
-            )
-            val issuedAt = now()
-            val signature = admin.sign(AccountMetadata.canonicalDeviceManagedProfile(
-                user, deviceId, revision, 1, ciphertext, locked, issuedAt, signerPub,
-            ))
-            server.putDeviceManagedProfile(
-                user, deviceId, context.authorization,
-                DirectoryManagedProfileWriteRequest(
-                    DirectoryManagedProfileEnvelope(
-                        user, deviceId, revision, 1,
-                        ciphertext.nonceHex, ciphertext.ciphertextHex,
-                        locked, issuedAt, signerPub, HexUtil.encode(signature),
-                    ),
-                    expected,
-                ),
-            )
-            load()
-            true
-        }.getOrDefault(false)
-    }
-
-    suspend fun removeManagedName(deviceId: String): Boolean {
-        val user = username() ?: return false
-        val expected = directorySnapshot?.managedProfiles?.firstOrNull { it.deviceId == deviceId }?.revision ?: return false
-        val path = "/api/accounts/${user.lowercase()}/devices/$deviceId/managed-profile"
-        return runCatching {
-            Keystore.adminRootKey(FSStrings.get(R.string.remove_the_managed_device_name))
-            val context = directoryContext("DELETE", path)
-            server.deleteDeviceManagedProfile(user, deviceId, context.authorization, expected)
             load()
             true
         }.getOrDefault(false)

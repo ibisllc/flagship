@@ -287,6 +287,8 @@ DEMO_CLOUD_PROVIDER = "upcloud"
 UPCLOUD_ZONE = "us-nyc1"
 # STARTER-2xCPU-4GB since 2026-12-05 (was STARTER-4xCPU-8GB): the gym's UpCloud trial account caps the fleet at
 # 6 cores, 12 GB and 2 public IPv4, so two boxes (the multi-box groups) must fit beside each other.
+# 1xCPU-2GB installs and serves (runtimes green, 2026-12-05) but its 2.7 GB app memory budget holds only a few apps,
+# so later groups' installs are refused; the 2 IPv4 cap allows only two boxes anyway, so 2xCPU-4GB costs nothing more.
 UPCLOUD_PLAN = "STARTER-2xCPU-4GB"
 # Debian 13 (Trixie): what a real new box runs (the ISO pins 13.6.0) and what the 0.3 box installer's packages and
 # Podman 5 flags (--interface-name, unmanaged bridges, docker-cli) are written for. Bookworm (…20070100) has Podman 4.3.

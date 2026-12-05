@@ -10,7 +10,11 @@ import {
   profileDigest,
   pushTokenDigest,
   sealCredentialLabel,
+  credentialEdit,
+  signAuthStateBody,
+  type AuthStateBody,
 } from "@flagship/protocol";
+import { handlePostAuthState, type AuthStateEvent } from "../src/authStateService.js";
 import { InMemoryAuthStateStorage, InMemoryCredentialDirectoryStorage, InMemoryStorage } from "@flagship/storage";
 import {
   handleGetDeviceLabels,
@@ -114,5 +118,51 @@ describe("com.push-token", () => {
     const wrong = accountCommand(account, { op: "com.push-token", payload: { change: "register", platform: "apns", tokenDigest: pushTokenDigest("t1"), pushKey: "cd".repeat(32) }, now: NOW, cred: account.lifecycle });
     expect(((await handlePostPushToken(deps, account.accountId, { command: wrong, providerToken: "t2" })).body as { code: string }).code).toBe("bad-encoding");
     expect(await deps.pushTokens.listByUser("calm-heron")).toEqual([]);
+  });
+});
+
+describe("revocation (§33.1, P28)", () => {
+  it("a change that removes a credential wakes the account, then drops its label and push tokens; its commands stop", async () => {
+    const { account, deps } = await setup();
+    const label = sealCredentialLabel(DIR, account.accountId, account.browser.id, "Work laptop");
+    const labelCmd = accountCommand(account, { op: "com.device-label", payload: { labelDigest: labelDigest(label) }, now: NOW, cred: account.browser });
+    expect((await handlePostDeviceLabel(deps, account.accountId, { command: labelCmd, label })).status).toBe(200);
+    const pushKey = "ab".repeat(32);
+    const register = accountCommand(account, { op: "com.push-token", payload: { change: "register", platform: "fcm", tokenDigest: pushTokenDigest("fcm-b"), pushKey }, now: NOW, cred: account.browser });
+    expect((await handlePostPushToken(deps, account.accountId, { command: register, providerToken: "fcm-b" })).status).toBe(200);
+
+    const events: AuthStateEvent[] = [];
+    const dropped: string[][] = [];
+    const revDeps: CredentialDirectoryDeps = {
+      ...deps,
+      notify: async (_a, e) => {
+        // The removed device's token is still there while the wake goes out.
+        if (e.kind === "credentials-revoked") expect(await deps.pushTokens.listByUser("calm-heron")).toHaveLength(1);
+        events.push(e);
+      },
+      dropRevoked: async (accountId, credIds) => {
+        dropped.push([...credIds]);
+        await deps.directory.dropCredentials(accountId, credIds);
+        for (const t of await deps.pushTokens.listByUser("calm-heron")) if (credIds.includes(t.deviceId)) await deps.pushTokens.remove(t.tokenId);
+      },
+    };
+    const prev = (account.genesis as { body: AuthStateBody }).body;
+    const body: AuthStateBody = {
+      ...prev,
+      version: 2,
+      prevHash: account.stateHash,
+      transition: "change",
+      issuedAt: NOW,
+      credentials: credentialEdit(prev.credentials, { type: "revoke", credId: account.browser.id }),
+    };
+    const hop = { body, sigs: [signAuthStateBody(body, "credential", new Uint8Array([...account.lifecycle.edSeed, ...account.lifecycle.mldsaSeed]), { cred: account.lifecycle.id })], records: [] };
+    expect((await handlePostAuthState(revDeps, account.accountId, { hops: [hop] })).status).toBe(200);
+    expect(events).toEqual([{ kind: "credentials-revoked", version: 2, credIds: [account.browser.id] }]);
+    expect(dropped).toEqual([[account.browser.id]]);
+    expect(((await handleGetDeviceLabels(deps, account.accountId)).body as { labels: Record<string, string> }).labels).toEqual({});
+    expect(await deps.pushTokens.listByUser("calm-heron")).toEqual([]);
+
+    const after = accountCommand(account, { op: "com.device-label", payload: { labelDigest: labelDigest(label) }, now: NOW + 1, cred: account.browser });
+    expect((await handlePostDeviceLabel(deps, account.accountId, { command: after, label })).status).toBe(403);
   });
 });

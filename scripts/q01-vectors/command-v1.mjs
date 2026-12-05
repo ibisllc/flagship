@@ -178,7 +178,9 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("unknown-op", "home", signed("unknown-op", "admin-phone", "server.reboot", HOME, {}), "unsupported-version");
   verify("recovery-cancel-not-a-command", "com", signed("recovery-cancel-not-a-command", "admin-phone", "recovery.cancel", "*", { proposalHash: D32("proposal") }), "unsupported-version");
   verify("version-2", "home", { ...signed("version-2", "admin-phone", "server.power", HOME, restart), v: 2 }, "unsupported-version");
+  verify("backup-policy-cluster-vault", "home", signed("backup-policy-cluster-vault", "admin-phone", "server.backup-policy", HOME, { policy: "cluster", limitBytes: 0, vault: true }), "ok");
   // step 2
+  verify("backup-policy-without-vault", "home", signed("backup-policy-without-vault", "admin-phone", "server.backup-policy", HOME, { policy: "peer", limitBytes: 0 }), "bad-encoding");
   verify("extra-payload-field", "home", signed("extra-payload-field", "admin-phone", "server.power", HOME, { action: "restart", force: true }), "bad-encoding");
   verify("missing-payload-field", "home", signed("missing-payload-field", "admin-phone", "server.backup-policy", HOME, { policy: "peer" }), "bad-encoding");
   {
@@ -245,6 +247,10 @@ export async function generate({ fixtures, fx, now, caseRandom }) {
   verify("share-update-by-own-credential", "home", signed("share-update-by-own-credential", "admin-phone", "share.update", HOME, update), "permission-denied");
   verify("unlock-wraps-read-other-server", "com", signed("unlock-wraps-read-other-server", "member-phone", "com.unlock-wraps-read", "*", { server: WORK }), "permission-denied");
   verify("unlock-wraps-read-share-uncovered", "com", signed("unlock-wraps-read-share-uncovered", "share", "com.unlock-wraps-read", "*", { server: WORK }), "permission-denied");
+  verify("ok-umk-migrate-admin", "home", signed("ok-umk-migrate-admin", "admin-phone", "server.umk-migrate", HOME, { migrationId: D32("migration").slice(0, 32), toEpoch: 2, compromise: true, keyDigest: D32("sealed-key") }), "ok");
+  verify("umk-migrate-by-member", "home", signed("umk-migrate-by-member", "member-phone", "server.umk-migrate", HOME, { migrationId: D32("migration").slice(0, 32), toEpoch: 2, compromise: false, keyDigest: D32("sealed-key") }), "permission-denied");
+  verify("ok-reencrypt-decline", "home", signed("ok-reencrypt-decline", "admin-phone", "server.reencrypt", HOME, { migrationId: D32("migration").slice(0, 32), action: "decline" }), "ok");
+  verify("reencrypt-unknown-action", "home", signed("reencrypt-unknown-action", "admin-phone", "server.reencrypt", HOME, { migrationId: D32("migration").slice(0, 32), action: "pause" }), "bad-encoding");
   verify("disk-backup-verified-by-member", "home", signed("disk-backup-verified-by-member", "member-phone", "server.disk-backup-verified", HOME, { keyslotGen: 3, manifestDigest: D32("disk-manifest") }), "permission-denied");
   verify("wallet-reissue-without-wallet", "com", signed("wallet-reissue-without-wallet", "member-phone", "wallet.reissue", "*", { nullifierSetDigest: D32("nullifiers"), blindedDigest: D32("blinded") }), "permission-denied");
   verify("account-rename-by-member", "com", signed("account-rename-by-member", "member-phone", "com.account-rename", "*", { from: "quiet-harbour", to: "brave-otter" }), "permission-denied");

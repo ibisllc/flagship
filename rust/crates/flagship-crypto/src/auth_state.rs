@@ -833,6 +833,31 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     canonical_json(a.unwrap_or(&Value::Null)).ok() == canonical_json(b.unwrap_or(&Value::Null)).ok()
 }
 
+/// §28.3 self-removal: `next` is `prev` with exactly `cred_id` removed and nothing else changed (beyond version,
+/// prevHash, transition and issuedAt).
+pub fn is_self_removal(prev: &Value, next: &Value, cred_id: &str) -> bool {
+    let creds = list(prev, "credentials");
+    if !creds.iter().any(|c| s(c, "id") == cred_id) {
+        return false;
+    }
+    let mut expect = prev.clone();
+    let mut got = next.clone();
+    if let Some(o) = expect.as_object_mut() {
+        o.insert(
+            "credentials".into(),
+            Value::Array(creds.iter().filter(|c| s(c, "id") != cred_id).cloned().collect()),
+        );
+    }
+    for x in [&mut expect, &mut got] {
+        if let Some(o) = x.as_object_mut() {
+            for k in ["version", "prevHash", "transition", "issuedAt"] {
+                o.remove(k);
+            }
+        }
+    }
+    same(Some(&expect), Some(&got))
+}
+
 fn verify_sig(keys: &Value, purpose: &str, payload: &[u8], sig: &Value) -> Result<(), Refusal> {
     verify_credential_signature(s(keys, "edPub"), s(keys, "mldsaPub"), purpose, payload, sig)
         .map_err(no)
@@ -1086,7 +1111,11 @@ fn check_signers(
         };
         verify_sig(keys, TAG_AUTH_STATE, payload.as_bytes(), x)?;
     }
-    if signer_entry.is_some_and(|e| !perms(e).contains(&"admin")) {
+    // §28.3 self-removal: a credential without `admin` may sign only the change that removes itself.
+    if signer_entry.is_some_and(|e| {
+        !perms(e).contains(&"admin")
+            && !(transition == "change" && is_self_removal(prev_body, body, s(e, "id")))
+    }) {
         return Err(signers());
     }
     // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.

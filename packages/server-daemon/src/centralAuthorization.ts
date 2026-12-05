@@ -92,6 +92,7 @@ export const ROUTE_FAMILIES: Readonly<Record<string, { owner: "session" | "signe
   "/api/cluster-backup": { owner: "signed-order", note: "box to box cluster backup frames, each signed by the source's box key as .com's /pods lists it (clusterBackup/holder.ts)" },
   "/api/alerts": { owner: "session", note: "alert inbox" },
   "/api/identity": { owner: "session", note: "identity rotate; owner only" },
+  "/api/commands": { owner: "signed-order", note: "every owner order as a command v1 through the box command gate (commandRoute.ts, Q01 P29)" },
   "/api/journal": { owner: "signed-order", note: "signed journal reads" },
   "/api/deadman": { owner: "public", note: "retired in 0.3: answers 0.2 apps 410 with an update sentence, nothing else (legacyClientRoutes.ts)" },
   "/api/stack": { owner: "mixed", note: "the stack switch: plan and status for owner sessions; the switch itself is an admin-signed order" },

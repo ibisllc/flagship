@@ -342,17 +342,17 @@ export function wireBackupsSection(body, deps = {}) {
   $("bk-policy-save")?.addEventListener("click", async () => {
     const session = getSession();
     const policy = document.querySelector('input[name="bk-policy"]:checked')?.value;
-    if (!policy || !session?.umk) return;
+    if (!policy || !session) return;
     const btn = $("bk-policy-save");
     btn.disabled = true;
     try {
       policyView = await setPolicy({
         client,
+        session,
         serverDomain: fqdn,
         policy,
         reserveGb: Number($("bk-reserve-gb").value),
         vault: $("bk-vault").checked,
-        sign: (bytes) => sensitiveSigner()(session.umk, bytes),
       });
       renderPolicy();
       show($("bk-policy-editor"), false);
@@ -409,11 +409,11 @@ export function wireBackupsSection(body, deps = {}) {
   $("bk-run-now")?.addEventListener("click", async () => {
     if (!admin) return;
     try {
-      await runNow({ client });
+      await runNow({ session: getSession(), serverDomain: fqdn });
     } catch (e) {
-      if (e?.body?.code === "no-keys" && admin) {
+      if (e?.code === "no-keys" && admin) {
         await topUp();
-        await runNow({ client }).catch((e2) => fail(e2));
+        await runNow({ session: getSession(), serverDomain: fqdn }).catch((e2) => fail(e2));
       } else {
         fail(e);
         return;

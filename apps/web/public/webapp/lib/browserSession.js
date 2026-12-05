@@ -11,8 +11,9 @@
 //
 // Accepted (D1): script running on the app origin can use what this credential was granted.
 
-import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, wipeSecrets } from "./credential.js";
-import { credentialIn, verifyHop } from "./authState.js";
+import { loadBrowserCredential, openBrowserCredential, recordHash, saveBrowserCredential, signCredential, wipeSecrets } from "./credential.js";
+import { credentialIn, isSelfRemoval, TAG_AUTH_STATE, verifyHop } from "./authState.js";
+import { canonicalJsonBytes } from "./voiciCore.js";
 import { commandNeedsReceipt, commandNonce, commandOpId, COMMAND_OP_RULES, permissionMatches, requiredPermissions, signCommand } from "./command.js";
 import { interimReceiptFor, isFresh, receiptKeys, receiptRecord } from "./receiptStore.js";
 import { openStoredEnrolSecrets } from "./enrolmentV3.js";
@@ -307,6 +308,68 @@ export async function refreshAuthState(session, { fetchImpl = globalThis.fetch, 
   await k.put(chainRecordKey(session.accountId), { ...chain, hops: [...chain.hops, ...hops], receipt: receipt ?? chain.receipt ?? null });
   return { authState: state, permissions: [...entry.permissions], receipt: receipt ?? session.receipt ?? null };
 }
+
+/**
+ * "Remove this browser" (§28.3 self-removal, P28 follow-up): this browser signs the `change` that removes its own
+ * credential, on a fresh head, and publishes it (compare-and-set, two tries). Needs no recovery window: any credential
+ * may leave by itself; the last admin cannot (`no-admin-left`). The caller then forgets the credential.
+ */
+export async function removeOwnCredential(session, { fetchImpl = globalThis.fetch, apex = controlApex(), now = Date.now, kv } = {}) {
+  if (!session?.credential) throw coded("no-credential");
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    Object.assign(session, await refreshAuthState(session, { fetchImpl, apex, now, kv }));
+    const prev = session.authState;
+    const body = {
+      ...structuredClone(prev.body),
+      version: prev.body.version + 1,
+      prevHash: prev.stateHash,
+      transition: "change",
+      issuedAt: Math.max(now(), prev.body.issuedAt + 1),
+      credentials: prev.body.credentials.filter((c) => c.id !== session.credId).map((c) => ({ ...c })),
+    };
+    if (!isSelfRemoval(prev.body, body, session.credId)) throw coded("bad-encoding");
+    const secrets = await openBrowserCredential(session.credential);
+    let sig;
+    try {
+      sig = await signCredential(secrets, TAG_AUTH_STATE, canonicalJsonBytes(body));
+    } finally {
+      wipeSecrets(secrets);
+    }
+    const hop = { body, sigs: [{ role: "credential", cred: sig.cred, ed: sig.ed, mldsa: sig.mldsa }], records: [] };
+    const v = verifyHop(prev, hop, prev.records, now());
+    if (!v.ok) throw coded(v.code);
+    const r = await fetchImpl(`${apex}/api/accounts/${encodeURIComponent(session.accountId)}/auth-state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ hops: [hop] }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (r.ok) return { version: body.version };
+    if (out.code !== "auth-state-conflict" || attempt === 2) throw coded(typeof out.code === "string" ? out.code : "auth-state-unknown", { status: r.status });
+  }
+  throw coded("auth-state-conflict");
+}
+
+/**
+ * "Remove this device": the best-effort self-removal sent before the keys are wiped. Resolves false when `.com` could
+ * not be reached (the wipe still happens and the person is told this browser is still listed); a refusal throws.
+ */
+export async function removeSelfIfReachable(session, { remove = removeOwnCredential } = {}) {
+  try {
+    await remove(session);
+    return true;
+  } catch (e) {
+    if (e?.status && e.status < 500) throw e;
+    if (e?.status || e instanceof TypeError) return false;
+    throw e;
+  }
+}
+
+/** What the person reads after a wipe that could not tell the account. */
+export const stillListedNotice = () => ({
+  title: tr("This browser is still on your account"),
+  message: tr("Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices."),
+});
 
 // ── the PIN lock wraps the credential (never a UMK) ──────────────────────────
 

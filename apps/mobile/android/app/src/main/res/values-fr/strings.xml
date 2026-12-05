@@ -1739,7 +1739,7 @@
     <string name="this_demo_account_is_managed_by">Ce compte de démonstration est géré par Flagship : il ne peut donc pas être supprimé depuis l’app — vous pouvez le retirer de cet appareil. Les comptes que vous créez vous-même sont supprimés définitivement d’ici.</string>
     <string name="remove_this_device_from_flagship">Retirer cet appareil de Flagship</string>
     <string name="remove_this_device">Retirer cet appareil</string>
-    <string name="remove_this_device_from_your_account">Retirer cet appareil de votre compte ?</string>
+    <string name="remove_this_device_from_your_account">Retirer cet appareil de ton compte</string>
     <string name="permanently_remove_this_device">Retirer définitivement cet appareil ?</string>
     <string name="well_revoke_this_devices_notification_access">Nous révoquerons l’accès de cet appareil aux notifications et effacerons ses clés locales. Utilisez votre clé d’accès de récupération et votre phrase secrète de récupération pour vous reconnecter plus tard.</string>
     <string name="you_have_no_cloud_recovery_on">Ce compte n’a pas de récupération dans le cloud. Après le retrait, aucun autre appareil ne pourra prendre le relais : votre compte est perdu définitivement. Configurez d’abord la récupération si vous pensez vouloir revenir.</string>
@@ -4378,7 +4378,7 @@
     <string name="choose_name_grant_invalid">Ce lien ne fonctionne plus. Demandez-en un nouveau.</string>
     <string name="remove_from_account">Retirer du compte</string>
     <string name="remove_device_from_account_title">Retirer %1$s de votre compte ?</string>
-    <string name="remove_device_from_account_message">Il perd l\'accès à votre compte et à vos serveurs. La prochaine fois qu\'il se connecte, Flagship efface de cet appareil les clés de votre compte.</string>
+    <string name="remove_device_from_account_message">Il perd l\'accès à ton compte et à tes serveurs. Les serveurs changent leurs clés de démarrage : il ne pourra plus les démarrer.</string>
     <string name="couldnt_remove_the_device">Impossible de retirer l\'appareil</string>
     <string name="check_your_connection_and_try_again">Vérifiez votre connexion et réessayez.</string>
     <string name="reset_account_keys">Réinitialiser les clés du compte</string>
@@ -4860,4 +4860,22 @@
     <string name="enrol_close">Fermer</string>
     <string name="enrol_share_link">Lien de partage</string>
     <string name="subroot_needs_approval">Nécessite l\'approbation d\'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l\'autoriser.</string>
+    <string name="edit_permissions">Modifier les autorisations</string>
+    <string name="removed_device_held_key_in_software">L\'appareil retiré détenait la clé de ton compte en logiciel. Change la clé du compte pour que sa copie ne fonctionne plus.</string>
+    <string name="removed_device_held_key">L\'appareil retiré détenait la clé de ton compte. Si quelqu\'un d\'autre pouvait le déverrouiller, il est recommandé de changer la clé du compte.</string>
+    <string name="it_may_still_have_copies_of">Il pourrait encore avoir des copies de :</string>
+    <string name="your_account_key">La clé de ton compte</string>
+    <string name="signing_in_to_your_apps_as_you">Se connecter à tes apps en ton nom</string>
+    <string name="your_devices_names">Les noms de tes appareils</string>
+    <string name="your_households_shared_key">La clé partagée de ton foyer</string>
+    <string name="your_voici_calls_and_messages">Tes appels et messages voi.ci</string>
+    <string name="your_vault">Ton Vault</string>
+    <string name="your_voucher_wallet">Ton portefeuille de bons</string>
+    <string name="couldnt_change_the_device">Impossible de modifier l\'appareil</string>
+    <string name="change_what_a_device_can_do">Changer ce qu\'un appareil peut faire</string>
+    <string name="only_an_admin_device_of_this_account_can_change_other_devices">Seul un appareil administrateur de ce compte peut modifier les autres appareils.</string>
+    <string name="this_is_the_last_admin_device_add_another_first">C\'est le dernier appareil administrateur. Ajoute d\'abord un autre appareil administrateur. Rien n\'a été modifié.</string>
+    <string name="the_device_list_changed_meanwhile">La liste des appareils a changé entre-temps. Rien n\'a été modifié. Réessaie.</string>
+    <string name="remove_a_device_from_your_account">Retirer un appareil de ton compte</string>
+    <string name="tick_what_it_may_do_widen">Coche ce qu\'il peut faire. Ajouter une autorisation donne à cet appareil ce qu\'il lui faut ; ajouter Administrateur lui donne la clé du compte.</string>
 </resources>

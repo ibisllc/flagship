@@ -1739,7 +1739,7 @@
     <string name="this_demo_account_is_managed_by">Flagship gestiona esta cuenta de demostración, así que no se puede eliminar desde la app; puedes quitarla de este dispositivo. Las cuentas que creas tú se eliminan de forma permanente desde aquí.</string>
     <string name="remove_this_device_from_flagship">Quitar este dispositivo de Flagship</string>
     <string name="remove_this_device">Quitar este dispositivo</string>
-    <string name="remove_this_device_from_your_account">¿Quitar este dispositivo de tu cuenta?</string>
+    <string name="remove_this_device_from_your_account">Quitar este dispositivo de tu cuenta</string>
     <string name="permanently_remove_this_device">¿Quitar este dispositivo de forma permanente?</string>
     <string name="well_revoke_this_devices_notification_access">Revocaremos el acceso de este dispositivo a las notificaciones y borraremos sus claves locales. Usa tu llave de acceso de recuperación y tu frase de contraseña de recuperación para volver a iniciar sesión más adelante.</string>
     <string name="you_have_no_cloud_recovery_on">Esta cuenta no tiene recuperación en la nube. Tras quitarlo, ningún otro dispositivo podrá tomar el control: tu cuenta se pierde para siempre. Configura antes la recuperación si crees que querrás volver.</string>
@@ -4378,7 +4378,7 @@
     <string name="choose_name_grant_invalid">Este enlace ya no funciona. Pide uno nuevo.</string>
     <string name="remove_from_account">Quitar de la cuenta</string>
     <string name="remove_device_from_account_title">¿Quitar %1$s de tu cuenta?</string>
-    <string name="remove_device_from_account_message">Pierde el acceso a tu cuenta y a tus servidores. La próxima vez que se conecte, Flagship borrará de él las claves de tu cuenta.</string>
+    <string name="remove_device_from_account_message">Pierde el acceso a tu cuenta y a tus servidores. Los servidores cambian sus claves de arranque, así que ya no podrá iniciarlos.</string>
     <string name="couldnt_remove_the_device">No se pudo quitar el dispositivo</string>
     <string name="check_your_connection_and_try_again">Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="reset_account_keys">Restablecer las claves de la cuenta</string>
@@ -4860,4 +4860,22 @@
     <string name="enrol_close">Cerrar</string>
     <string name="enrol_share_link">Enlace para compartir</string>
     <string name="subroot_needs_approval">Necesita la aprobación de un dispositivo de administración. Abre tu ventana de recuperación o un teléfono de administración para permitirlo.</string>
+    <string name="edit_permissions">Editar permisos</string>
+    <string name="removed_device_held_key_in_software">El dispositivo quitado guardaba la clave de tu cuenta en software. Cambia la clave de la cuenta para que su copia deje de funcionar.</string>
+    <string name="removed_device_held_key">El dispositivo quitado guardaba la clave de tu cuenta. Si otra persona pudiera desbloquearlo, se recomienda cambiar la clave de la cuenta.</string>
+    <string name="it_may_still_have_copies_of">Aún podría tener copias de:</string>
+    <string name="your_account_key">La clave de tu cuenta</string>
+    <string name="signing_in_to_your_apps_as_you">Iniciar sesión en tus apps como tú</string>
+    <string name="your_devices_names">Los nombres de tus dispositivos</string>
+    <string name="your_households_shared_key">La clave compartida de tu hogar</string>
+    <string name="your_voici_calls_and_messages">Tus llamadas y mensajes de voi.ci</string>
+    <string name="your_vault">Tu Vault</string>
+    <string name="your_voucher_wallet">Tu monedero de vales</string>
+    <string name="couldnt_change_the_device">No se pudo cambiar el dispositivo</string>
+    <string name="change_what_a_device_can_do">Cambiar lo que puede hacer un dispositivo</string>
+    <string name="only_an_admin_device_of_this_account_can_change_other_devices">Solo un dispositivo administrador de esta cuenta puede cambiar otros dispositivos.</string>
+    <string name="this_is_the_last_admin_device_add_another_first">Este es el último dispositivo administrador. Añade primero otro dispositivo administrador. No se cambió nada.</string>
+    <string name="the_device_list_changed_meanwhile">La lista de dispositivos cambió mientras tanto. No se cambió nada. Vuelve a intentarlo.</string>
+    <string name="remove_a_device_from_your_account">Quitar un dispositivo de tu cuenta</string>
+    <string name="tick_what_it_may_do_widen">Marca lo que puede hacer. Añadir un permiso le da a este dispositivo lo que necesita para ello; añadir Administrador le da la clave de la cuenta.</string>
 </resources>

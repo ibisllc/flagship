@@ -189,8 +189,14 @@ async function fetchAll(svc: Svc, id: string, bytes: number): Promise<Buffer> {
   return Buffer.concat(parts);
 }
 
+/** `server.backup-now` as the command executor calls it. */
+async function backupNow(svc: { backupNow(): Promise<{ status: number; body: unknown }> }) {
+  const r = await svc.backupNow();
+  return { status: r.status, json: () => JSON.parse(String(r.body)) as Record<string, any> };
+}
+
 async function runNow(w: World): Promise<string> {
-  const r = await call(w.svc, "POST", `${SAVED_PATH}/run`);
+  const r = await backupNow(w.svc);
   expect(r.status).toBe(202);
   await w.svc.settle();
   return r.json().archiveId as string;
@@ -203,7 +209,7 @@ describe("saved backups", () => {
     expect(v).toMatchObject({ keysLeft: 0, keysWanted: 400, nextRunAt: null, backups: [], lastRun: null, running: null });
     expect(v.schedule).toMatchObject({ frequency: "daily", keepDaily: 7, keepWeekly: 4 });
     expect(v.waitingReason).toMatch(/admin device of your account hasn't approved backups/);
-    const run = await call(w.svc, "POST", `${SAVED_PATH}/run`);
+    const run = await backupNow(w.svc);
     expect(run.status).toBe(409);
     expect(run.json()).toMatchObject({ code: "no-keys" });
     await w.svc.tick();
@@ -376,7 +382,7 @@ describe("saved backups", () => {
     const svc = w.make();
     await svc.init();
     freeNow = 3 * GB;
-    const r = await call(svc, "POST", `${SAVED_PATH}/run`);
+    const r = await backupNow(svc);
     expect(r.status).toBe(202);
     await svc.settle();
     const v = (await call(svc, "GET", SAVED_PATH)).json();

@@ -28,7 +28,9 @@ public struct SettingsScreen: View {
     @State private var removeTarget: SettingsViewModel.DirectoryDevice?
     @State private var removeFailure: String?
     /// A removed device was an admin: offer to change the admin key (Account security → Rotate admin key).
-    @State private var rotateAdminSuggested = false
+    /// After removing a device that held the account key (O-1): "required" or "recommended".
+    @State private var rotationAdvice: String?
+    @State private var permissionTarget: SettingsViewModel.DirectoryDevice?
     /// Current alternate app-icon name — nil = the primary "classic" icon,
     /// "AppIcon-Legacy" = the original hexagon. Read from UIApplication in
     /// onAppear (App-icon segmented control).
@@ -75,13 +77,13 @@ public struct SettingsScreen: View {
     var onRemoveTrustedDevice: (SettingsViewModel.DirectoryDevice) async -> String? = { _ in UserErrorText.refused }
     /// This device may change the account key (it holds the admin root): Remove asks whether someone else could
     /// unlock the device, and "Yes, or I'm not sure" opens Change your account key for it.
-    var canChangeAccountKey: Bool = false
-    var onChangeAccountKey: (SettingsViewModel.DirectoryDevice) -> Void = { _ in }
     var canManageNames: Bool = false
     var onRenameAccount: (String) async -> Bool = { _ in false }
     var onRenameCurrentDevice: (String) async -> Bool = { _ in false }
     var onSetManagedDeviceName: (String, String, Bool) async -> Bool = { _, _, _ in false }
     var onRemoveManagedDeviceName: (String) async -> Bool = { _ in false }
+    /// "Edit permissions" (pq-suites §33.1): nil once saved, else the sentence.
+    var onSetDevicePermissions: (SettingsViewModel.DirectoryDevice, [String]) async -> String? = { _, _ in UserErrorText.refused }
     /// v1.2 Phase 4 — "Multi-device + 2FA" badge state read out of the
     /// Worker `usernames` row. Nil while the load is in flight or if
     /// the call failed; "single" / "multi" otherwise.
@@ -220,13 +222,12 @@ public struct SettingsScreen: View {
         onScanPairingCode: @escaping () -> Void = {},
         onRevokeDevice: @escaping (PairedSessionSummary) -> Void = { _ in },
         onRemoveTrustedDevice: @escaping (SettingsViewModel.DirectoryDevice) async -> String? = { _ in UserErrorText.refused },
-        canChangeAccountKey: Bool = false,
-        onChangeAccountKey: @escaping (SettingsViewModel.DirectoryDevice) -> Void = { _ in },
         canManageNames: Bool = false,
         onRenameAccount: @escaping (String) async -> Bool = { _ in false },
         onRenameCurrentDevice: @escaping (String) async -> Bool = { _ in false },
         onSetManagedDeviceName: @escaping (String, String, Bool) async -> Bool = { _, _, _ in false },
         onRemoveManagedDeviceName: @escaping (String) async -> Bool = { _ in false },
+        onSetDevicePermissions: @escaping (SettingsViewModel.DirectoryDevice, [String]) async -> String? = { _, _ in UserErrorText.refused },
         onLock: @escaping () -> Void = {},
         onSignOut: @escaping () -> Void = {},
         onOpenAiKeys: @escaping () -> Void = {},
@@ -281,13 +282,12 @@ public struct SettingsScreen: View {
         self.canRejectRecovery = canRejectRecovery
         self.onRejectRecovery = onRejectRecovery
         self.onRemoveTrustedDevice = onRemoveTrustedDevice
-        self.canChangeAccountKey = canChangeAccountKey
-        self.onChangeAccountKey = onChangeAccountKey
         self.canManageNames = canManageNames
         self.onRenameAccount = onRenameAccount
         self.onRenameCurrentDevice = onRenameCurrentDevice
         self.onSetManagedDeviceName = onSetManagedDeviceName
         self.onRemoveManagedDeviceName = onRemoveManagedDeviceName
+        self.onSetDevicePermissions = onSetDevicePermissions
         self.accountType = accountType
         self.canAddDevice = canAddDevice
         self.onAddDevice = onAddDevice
@@ -405,26 +405,28 @@ public struct SettingsScreen: View {
             titleVisibility: .visible,
             presenting: removeTarget
         ) { target in
-            Button(RemoveDeviceCopy.noChoice, role: .destructive) {
+            Button(RemoveDeviceCopy.confirm, role: .destructive) {
                 remove(target)
             }
-            .accessibilityIdentifier("remove-device-no")
-            if canChangeAccountKey {
-                Button(RemoveDeviceCopy.yesChoice) {
-                    removeTarget = nil
-                    onChangeAccountKey(target)
-                }
-                .accessibilityIdentifier("remove-device-yes")
-            }
+            .accessibilityIdentifier("remove-device-confirm")
             Button("Cancel", role: .cancel) { removeTarget = nil }
         } message: { target in
-            Text(RemoveDeviceCopy.message(for: target, canChangeKey: canChangeAccountKey))
+            Text(RemoveDeviceCopy.message(for: target))
         }
-        .alert(RemoveDeviceCopy.adminRemovedTitle, isPresented: $rotateAdminSuggested) {
-            Button(RemoveDeviceCopy.openAccountSecurity) { onOpenAccountSecurity() }
-            Button("Not now", role: .cancel) {}
+        .alert(RemoveDeviceCopy.rotationTitle, isPresented: Binding(get: { rotationAdvice != nil }, set: { if !$0 { rotationAdvice = nil } })) {
+            // P27: start `umk-rotate` from here; until it lands the alert is the entry point and says what to do.
+            Button("OK") { rotationAdvice = nil }
         } message: {
-            Text(RemoveDeviceCopy.adminRemovedMessage)
+            Text(rotationAdvice == "required" ? RemoveDeviceCopy.rotationRequired : RemoveDeviceCopy.rotationRecommended)
+        }
+        .sheet(item: $permissionTarget) { target in
+            DevicePermissionEditor(device: target) { keep in
+                if let failure = await onSetDevicePermissions(target, keep) {
+                    if !failure.isEmpty { removeFailure = failure }
+                    return false
+                }
+                return true
+            }
         }
         .alert(
             RemoveDeviceCopy.failedTitle,
@@ -451,7 +453,7 @@ public struct SettingsScreen: View {
                 case .selfDevice:
                     success = await onRenameCurrentDevice(name)
                 case .managed(let deviceId):
-                    success = await onSetManagedDeviceName(deviceId, name, locked)
+                    success = await onSetManagedDeviceName(deviceId, name, false)
                 }
                 if !success { nameEditMessage = String(localized: "Couldn't save the encrypted name. Check the name and try again.") }
                 return success
@@ -527,16 +529,16 @@ public struct SettingsScreen: View {
         }
     }
 
-    /// Remove from account, after its confirmation. The one step today; a later "Could someone else unlock this
-    /// device?" question (new account keys) goes between the confirmation and this call.
+    /// Remove from account, after its confirmation (pq-suites §33.1). A removed device that held the account key leaves
+    /// the account-key advice (O-1): required for software custody, recommended otherwise.
     private func remove(_ target: SettingsViewModel.DirectoryDevice) {
         removeTarget = nil
         Task {
             if let failure = await onRemoveTrustedDevice(target) {
                 if !failure.isEmpty { removeFailure = failure }
-            } else if target.isAdministrator, canChangeAccountKey {
-                // An admin added before admins were made by grant may hold the admin key itself.
-                rotateAdminSuggested = true
+            } else {
+                let r = Revocation.report(kind: target.kind, custody: target.custody, permissions: target.permissions).rotation
+                if r == "required" || r == "recommended" { rotationAdvice = r }
             }
         }
     }
@@ -854,7 +856,7 @@ public struct SettingsScreen: View {
                             .accessibilityIdentifier("settings-device-pq-\(d.deviceId)")
                     }
                     if d.isManaged {
-                        Text(d.isLocked ? String(localized: "Administrator-managed · locked") : "Administrator-managed")
+                        Text("Administrator-managed")
                             .font(FS.font.caption()).foregroundColor(c.textMuted)
                     } else if d.lastSeenAt > d.createdAt {
                         Text("last seen \(relative(ms: d.lastSeenAt))")
@@ -870,14 +872,12 @@ public struct SettingsScreen: View {
                             Label("Rename this device", systemImage: "pencil")
                         }
                     }
-                    if canManageNames {
+                    if canManageNames && !d.isCurrent {
                         Button {
                             nameEditor = NameEditor(
                                 kind: .managed(d.deviceId),
                                 title: d.isManaged ? String(localized: "Edit managed name") : String(localized: "Set managed name"),
-                                initialName: d.displayName,
-                                supportsLock: true,
-                                initiallyLocked: d.isLocked
+                                initialName: d.displayName
                             )
                         } label: {
                             Label(d.isManaged ? String(localized: "Edit managed name") : "Set managed name", systemImage: "lock.shield")
@@ -893,6 +893,12 @@ public struct SettingsScreen: View {
                                 Label("Remove managed name", systemImage: "lock.open")
                             }
                         }
+                        Button {
+                            permissionTarget = d
+                        } label: {
+                            Label("Edit permissions", systemImage: "checklist")
+                        }
+                        .accessibilityIdentifier("trusted-device-permissions-\(d.deviceId)")
                         Divider()
                     }
                     if !d.isCurrent {
@@ -1259,20 +1265,90 @@ private struct DeviceNameEditor: View {
 public enum RemoveDeviceCopy {
     public static let confirm = String(localized: "Remove from account")
     public static func title(_ name: String) -> String { String(localized: "Remove \(name) from your account?") }
-    public static let message = String(localized: "It loses access to your account and your servers. The next time it goes online, Flagship erases your account's keys from it.")
-    public static let adminRemovedTitle = String(localized: "Change the admin key too?")
-    public static let adminRemovedMessage = String(localized: "This device was an admin. If it was added before admins were made by grant, it may hold the admin key itself. Rotate the admin key in Account security.")
-    public static let openAccountSecurity = String(localized: "Open Account security")
-    public static let question = String(localized: "Could someone else unlock this device?")
-    public static let noChoice = String(localized: "No: it's lost and locked, or I erased it")
-    public static let yesChoice = String(localized: "Yes, or I'm not sure")
-    public static let browserLine = String(localized: "This was a browser. Someone with the computer could try to guess its passphrase, so changing your account key is safer.")
+    public static let message = String(localized: "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.")
 
-    /// The dialog's message: what removing does, then (when this device can change the key) the question.
-    public static func message(for device: SettingsViewModel.DirectoryDevice, canChangeKey: Bool) -> String {
-        guard canChangeKey else { return message }
-        let browser = device.platformClass == "web" || device.platformClass == "browser"
-        return ([message, question] + (browser ? [browserLine] : [])).joined(separator: "\n\n")
+    public static let failedTitle = String(localized: "Couldn't change the device")
+    public static let rotationTitle = String(localized: "Change your account key")
+    public static let rotationRequired = String(localized: "The removed device held your account key in software. Change the account key so its copy stops working.")
+    public static let rotationRecommended = String(localized: "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.")
+    public static let mayStillHold = String(localized: "It may still have copies of:")
+
+    /// The dialog's message: what removing does and what the device may still hold (pq-suites §33.1 R2).
+    public static func message(for device: SettingsViewModel.DirectoryDevice) -> String {
+        let report = Revocation.report(kind: device.kind, custody: device.custody, permissions: device.permissions)
+        var held: [String] = []
+        for i in report.items { if let l = heldLine(i.item), !held.contains(l) { held.append(l) } }
+        return held.isEmpty ? message : ([message, mayStillHold] + held.map { "• \($0)" }).joined(separator: "\n")
     }
-    public static let failedTitle = String(localized: "Couldn't remove the device")
+
+    static func heldLine(_ item: String) -> String? {
+        switch item {
+        case "umk", "srk": return String(localized: "Your account key")
+        case "visitor-root": return String(localized: "Signing in to your apps as you")
+        case "directory-key": return String(localized: "Your devices' names")
+        case "household-key": return String(localized: "Your household's shared key")
+        case "thread-seed-root": return String(localized: "Your voi.ci calls and messages")
+        case "vault-root": return String(localized: "Your Vault")
+        case "wallet-key": return String(localized: "Your voucher wallet")
+        default: return nil
+        }
+    }
+}
+
+/// "Edit permissions": one switch per permission the device holds (pq-suites §28.4, §34.5 lines); saving signs one
+/// `change`. Only narrows here: adding needs a new approval (Add a device).
+private struct DevicePermissionEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let device: SettingsViewModel.DirectoryDevice
+    let onSave: ([String]) async -> Bool
+    @State private var kept: Set<String>
+    @State private var saving = false
+
+    /// What an admin may grant beyond the current set (P28 follow-up: widening within the kind's limits, §28.4).
+    private static let candidates = [
+        "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*",
+        "wallet", "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
+    ]
+
+    init(device: SettingsViewModel.DirectoryDevice, onSave: @escaping ([String]) async -> Bool) {
+        self.device = device
+        self.onSave = onSave
+        _kept = State(initialValue: Set(device.permissions))
+    }
+
+    private var offered: [String] {
+        device.permissions + Self.candidates.filter {
+            !device.permissions.contains($0) && Revocation.permissionAllowed(kind: device.kind, level: device.personLevel, permission: $0)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(footer: Text("Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.")) {
+                    ForEach(offered, id: \.self) { p in
+                        Toggle(EnrolText.permission(p), isOn: Binding(
+                            get: { kept.contains(p) },
+                            set: { on in if on { kept.insert(p) } else { kept.remove(p) } }
+                        ))
+                    }
+                }
+            }
+            .navigationTitle(device.displayName)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        Task {
+                            let ok = await onSave(offered.filter { kept.contains($0) })
+                            saving = false
+                            if ok { dismiss() }
+                        }
+                    }
+                    .disabled(saving || kept.isEmpty || kept == Set(device.permissions))
+                }
+            }
+        }
+    }
 }

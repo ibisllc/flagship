@@ -342,7 +342,6 @@
       },
       "clients": [
         "ts",
-        "webapp",
         "swift",
         "kotlin"
       ],
@@ -359,7 +358,6 @@
       },
       "clients": [
         "ts",
-        "webapp",
         "swift",
         "kotlin"
       ],

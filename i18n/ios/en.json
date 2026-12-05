@@ -19163,5 +19163,87 @@
   "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.": {
     "en": "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.",
     "ctx": "apps/mobile/ios/Sources/FlagshipUI/HumanError.swift"
+  },
+  "Edit permissions": {
+    "en": "Edit permissions",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Couldn't change the device": {
+    "en": "Couldn't change the device",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "The removed device held your account key in software. Change the account key so its copy stops working.": {
+    "en": "The removed device held your account key in software. Change the account key so its copy stops working.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": {
+    "en": "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your account key": {
+    "en": "Your account key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Signing in to your apps as you": {
+    "en": "Signing in to your apps as you",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your devices' names": {
+    "en": "Your devices' names",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your household's shared key": {
+    "en": "Your household's shared key",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your voi.ci calls and messages": {
+    "en": "Your voi.ci calls and messages",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your Vault": {
+    "en": "Your Vault",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Your voucher wallet": {
+    "en": "Your voucher wallet",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Change what a device can do": {
+    "en": "Change what a device can do",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "This is the last admin device. Add another admin device first. Nothing was changed.": {
+    "en": "This is the last admin device. Add another admin device first. Nothing was changed.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "The device list changed meanwhile. Nothing was changed. Try again.": {
+    "en": "The device list changed meanwhile. Nothing was changed. Try again.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Administrator-managed": {
+    "en": "Administrator-managed",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.": {
+    "en": "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "It may still have copies of:": {
+    "en": "It may still have copies of:",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift"
+  },
+  "Only an admin device of this account can change other devices.": {
+    "en": "Only an admin device of this account can change other devices.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/SettingsViewModel.swift"
+  },
+  "Remove this device from your account": {
+    "en": "Remove this device from your account",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/ViewModels/SettingsViewModel.swift removeThisDeviceFromAccount (Face ID reason, Q01 P28 follow-up)",
+    "manual": true
+  },
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": {
+    "en": "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.",
+    "ctx": "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift DevicePermissionEditor footer (Q01 P28 follow-up: widening)",
+    "manual": true
   }
 }

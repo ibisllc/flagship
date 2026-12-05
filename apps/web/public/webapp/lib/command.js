@@ -26,6 +26,7 @@ export const COMMAND_OP_RULES = Object.freeze({
   "server.backup-policy": ["server", "order:lifecycle", R, "F"], "server.backup-now": ["server", "order:lifecycle", R, "-"],
   "server.restore": ["server", "restore-to:<this sid>", R, "F"], "server.rescue": ["server", "order:lifecycle", R, "F"],
   "server.disk-backup-verified": ["server", "admin or restore-unlock", R, "F"],
+  "server.umk-migrate": ["server", "admin", R, "F"], "server.reencrypt": ["server", "admin", R, "F"],
   "debug.grant": ["server", "order:debug", R, "F"], "debug.revoke": ["server", "order:debug", R, "-"],
   "app.install": ["server", "order:apps", R, "F"], "app.uninstall": ["server", "order:apps", R, "F"],
   "app.env": ["server", "order:apps", R, "F"], "app.copy": ["server", "order:apps", R, "F"], "app.egress": ["server", "order:apps", R, "F"],

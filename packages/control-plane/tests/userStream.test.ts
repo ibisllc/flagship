@@ -99,13 +99,10 @@ describe("computePodInventoryCursor", () => {
   it("a new server order → DIFFERENT cursor (a reorder shows at once)", () => {
     const a = baseInventory();
     const b = clone(a);
-    b.serverOrder = {
-      order: { user: "harry", stks: ["22".repeat(32)], issuedAt: NOW, nonce: "ab".repeat(32) },
-      signature: "cd".repeat(64),
-    };
+    b.serverOrder = { command: { op: "server.order", issuedAt: NOW, nonce: "ab".repeat(16) } as never };
     expect(computePodInventoryCursor(b)).not.toBe(computePodInventoryCursor(a));
     const c = clone(b);
-    c.serverOrder!.signature = "ef".repeat(64);
+    (c.serverOrder!.command as { nonce: string }).nonce = "ef".repeat(16);
     expect(computePodInventoryCursor(c)).not.toBe(computePodInventoryCursor(b));
   });
 

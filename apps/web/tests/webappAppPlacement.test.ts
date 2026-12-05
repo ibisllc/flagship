@@ -130,14 +130,19 @@ describe("§1 the leader is the current server", () => {
     const { saveServerOrder, currentServerOrder } = await load("lib/serverOrder.js");
     const { preferLeaderAsCurrent } = await loadPlacement();
     const { getSession } = await load("lib/state.js");
-    Object.assign(getSession(), { username: "alice", umk: new Uint8Array(32).fill(7) });
+    Object.assign(getSession(), {
+      username: "alice",
+      accountId: "ac".repeat(16),
+      authState: { body: { servers: [HOME, OFFICE].map((d, i) => ({ serverId: String(i + 1).repeat(64), domain: d, stkEd: stkOf(d) })) } },
+    });
     api.setPodBaseUrl(`https://${HOME}`);
     api.setSessionToken("tok-home");
     api.setSessionTokenForPod(HOME, "tok-home");
     api.setSessionTokenForPod(OFFICE, "tok-office");
     const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
 
-    await saveServerOrder({ stks: [stkOf(OFFICE), stkOf(HOME)] }, { fetch, comBase: "https://com", demo: false });
+    const sign = async (payload: unknown) => ({ op: "server.order", issuedAt: NOW, payload });
+    await saveServerOrder({ stks: [stkOf(OFFICE), stkOf(HOME)] }, { fetch, comBase: "https://com", demo: false, sign });
     expect(currentServerOrder()).toEqual([stkOf(OFFICE), stkOf(HOME)]);
     expect(preferLeaderAsCurrent([pod(HOME), pod(OFFICE, { registeredAt: 2 })], { now: () => NOW })).toBe(true);
     expect(api.getPodBaseUrl()).toBe(`https://${OFFICE}`);
@@ -531,7 +536,7 @@ describe("§3 a server's apps", () => {
     expect(page).toContain('enterServiceDetail(btn.getAttribute("data-open-app"), { server: fqdn, from: "server" })');
     const sw = await asset("/webapp/service-worker.js");
     expect(sw).toContain('"/lib/appPlacement.js"');
-    expect(sw).toContain('SHELL_VERSION = "v317"');
+    expect(sw).toContain('SHELL_VERSION = "v320"');
   });
 });
 

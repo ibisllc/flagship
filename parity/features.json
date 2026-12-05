@@ -84,7 +84,7 @@
           "anchors": [
             [
               "apps/web/public/webapp/lib/serverOrder.js",
-              "flagship/server-order/v1"
+              "op: \"server.order\""
             ],
             [
               "apps/web/public/webapp/views/home.js",

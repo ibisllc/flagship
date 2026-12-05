@@ -26,7 +26,8 @@ import {
   type ServerMigrationOrder,
 } from "@flagship/protocol";
 import { InMemoryStorage } from "@flagship/storage";
-import { handlePostEpochComplete, handlePostAckOld } from "../src/serverDecommission.js";
+import { handlePostEpochComplete, handlePostAckOld, recordDecommissionCommand } from "../src/serverDecommission.js";
+import type { Command } from "@flagship/protocol";
 import {
   handleGetMigration,
   handleGetMigrationAssignment,
@@ -136,8 +137,19 @@ function deps(w: World, readTokens: ReturnType<typeof readDeps> = READS): Server
   };
 }
 
+const SID = "5e".repeat(32);
+/** Q01 P29: the freeze hands its `server.decommission` command to the box lane (here: records the eviction). */
 function freezeDeps(w: World) {
-  return { ...deps(w), decommission: { ...deps(w), mailbox: deps(w).mailbox } };
+  return {
+    ...deps(w),
+    decommission: {
+      serverIdOf: async (h: string) => (h === HOST ? SID : null),
+      deposit: async (body: unknown) => {
+        await recordDecommissionCommand(w.storage.serverEvictions, (body as { command: Command }).command, { domain: HOST, stkEd: hex(w.oldStk.publicKey) });
+        return { status: 200, body: { ok: true } };
+      },
+    },
+  };
 }
 
 function mailboxAuth(token = readToken) {
@@ -189,18 +201,8 @@ function controlBody(w: World, action: ServerMigrationControl["action"], over?: 
   return { ...mailboxAuth(), control, signature: hex(sig) };
 }
 
-function freezeBody(w: World, over?: Partial<ServerDecommission> & { signWith?: Keypair }) {
-  const order: ServerDecommission = {
-    podCanonical: over?.podCanonical ?? HOST,
-    retiredStkPubHex: over?.retiredStkPubHex ?? hex(w.oldStk.publicKey),
-    finalBackup: over?.finalBackup ?? true,
-    diskDisposition: over?.diskDisposition ?? "wipe-after-handoff",
-    backupEpoch: over?.backupEpoch ?? 1,
-    nonce: over?.nonce ?? hex(rand(32)),
-    issuedAt: over?.issuedAt ?? Date.now(),
-  };
-  const sig = signServerDecommission(order, over?.signWith ?? w.irk);
-  return { ...mailboxAuth(), order, signature: hex(sig) };
+function freezeBody(_w: World, over?: { serverId?: string; mode?: string }) {
+  return { command: { op: "server.decommission", serverId: over?.serverId ?? SID, issuedAt: Date.now(), payload: { mode: over?.mode ?? "after-migrate", opId: hex(rand(16)) } } };
 }
 
 /** Drive a world to the given phase along the happy path. */
@@ -375,19 +377,11 @@ describe("server-migration invariants (server-side enforcement)", () => {
     expect(res.status).toBe(409);
   });
 
-  it("freeze rejects a decommission that mismatches the session (wrong STK / no final backup / disposition drift)", async () => {
+  it("freeze rejects a decommission that mismatches the session (another server / not after-migrate)", async () => {
     const w = await setup();
     await advanceTo(w, "ready");
-    const other = makeKey();
-    expect(
-      (await handlePostMigrationFreeze(freezeDeps(w), HOST, freezeBody(w, { retiredStkPubHex: hex(other.publicKey) }))).status,
-    ).toBe(409);
-    expect(
-      (await handlePostMigrationFreeze(freezeDeps(w), HOST, freezeBody(w, { finalBackup: false }))).status,
-    ).toBe(409);
-    expect(
-      (await handlePostMigrationFreeze(freezeDeps(w), HOST, freezeBody(w, { diskDisposition: "keep" }))).status,
-    ).toBe(409);
+    expect((await handlePostMigrationFreeze(freezeDeps(w), HOST, freezeBody(w, { serverId: "ab".repeat(32) }))).status).toBe(409);
+    expect((await handlePostMigrationFreeze(freezeDeps(w), HOST, freezeBody(w, { mode: "wipe-now" }))).status).toBe(409);
   });
 
   it("abort at each pre-take-over phase leaves the old box authoritative", async () => {

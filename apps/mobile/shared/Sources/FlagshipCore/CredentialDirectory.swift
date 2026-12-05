@@ -13,6 +13,10 @@ public struct CredentialDirectory {
         /// Nil when no name is kept or this credential holds no directory key.
         public let displayName: String?
         public let isCurrent: Bool
+        /// An admin wrote the entry's own label in a `change` (§28.1.1): it wins over the device's own name.
+        public var managed: Bool = false
+        /// The level of the person the credential belongs to ("admin" | "member"; nil for a share): what a widening may add.
+        public var personLevel: String? = nil
     }
 
     public let session: CredentialSession
@@ -20,6 +24,8 @@ public struct CredentialDirectory {
     public let signer: () async throws -> CredentialSigner
     /// The named sub-root this device holds (`SubRootError` `needs-approval` without it).
     public let subRoot: (String) async throws -> [UInt8]
+    /// This admin phone's own UMK and SRK by name (`umk`, `srk`), for a widening to `admin` (§34.5); nil elsewhere.
+    public var rootSecret: ((String) async throws -> [UInt8])?
     public var now: () -> Int64
 
     public init(session: CredentialSession, client: AuthStateClient, signer: @escaping () async throws -> CredentialSigner,
@@ -97,12 +103,94 @@ public struct CredentialDirectory {
             guard let dir, let label else { return nil }
             return try? SubRoots.openCredentialLabel(dir, accountId: session.accountId, credId: credId, label: label)
         }
+        let people = session.state.body["people"]?.array ?? []
         return entries.compactMap { e in
             guard let id = e["id"]?.string else { return nil }
             return Device(credId: id, kind: e["kind"]?.string ?? "", permissions: e["permissions"]?.array?.compactMap(\.string) ?? [],
                           custody: e["custody"]?.string ?? "", displayName: open(id, e["label"]?.string) ?? open(id, kept[id]),
-                          isCurrent: id == session.credId)
+                          isCurrent: id == session.credId, managed: e["label"]?.string != nil,
+                          personLevel: e["person"]?.string.flatMap { pid in people.first(where: { $0["id"]?.string == pid })?["level"]?.string })
         }
+    }
+
+    /// What a revoke / permissions / label edit wants: `.label` takes a plain name (sealed here) or nil to clear.
+    public enum EditRequest: Equatable, Sendable {
+        case revoke(credId: String)
+        case permissions(credId: String, keep: [String])
+        case label(credId: String, name: String?)
+        /// This credential leaves the account (§28.3 self-removal): any device, admin or not, signs it itself.
+        case removeSelf
+    }
+
+    /// Removes, narrows or names a credential (§33.1, Q01 P28): an admin-signed `change` on a fresh head, published by
+    /// compare-and-set (a lost race re-fetches the head and signs the same intent again, three tries). Returns the
+    /// revoked credential's report (what it may still hold, the rotation advice) and the new version; `persist` keeps
+    /// the chain.
+    @discardableResult
+    public func edit(_ request: EditRequest, persist: (CredentialChainRecord) async -> Void = { _ in }) async throws -> (report: Revocation.Report?, version: Int64) {
+        if request != .removeSelf && !session.isAdmin { throw CredentialSessionError("needs-admin-device") }
+        var label: String?
+        if case .label(let id, let name?) = request {
+            label = try SubRoots.sealCredentialLabel(try await subRoot(SubRoots.directoryKey), accountId: session.accountId, credId: id, name: name)
+        }
+        var report: Revocation.Report?
+        var widened: (credId: String, names: [String])?
+        for attempt in 1...3 {
+            _ = try await session.refresh(client: client, signer: signer, now: now)
+            guard session.isFresh(now: now()) else { throw CredentialSessionError("auth-state-stale") }
+            await persist(session.chain)
+            let creds = session.state.body["credentials"]?.array ?? []
+            let edit: Revocation.Edit
+            switch request {
+            case .revoke(let id): edit = .revoke(credId: id)
+            case .permissions(let id, let keep): edit = .permissions(credId: id, permissions: keep)
+            case .label(let id, _): edit = .label(credId: id, label: label)
+            case .removeSelf: edit = .revoke(credId: session.credId)
+            }
+            if case .revoke(let id) = request, let e = creds.first(where: { $0["id"]?.string == id }) {
+                report = Revocation.report(kind: e["kind"]?.string ?? "", custody: e["custody"]?.string ?? "", permissions: e["permissions"]?.array?.compactMap(\.string) ?? [])
+            }
+            if case .permissions(let id, let keep) = request, let e = creds.first(where: { $0["id"]?.string == id }) {
+                let names = Revocation.widenedSecrets(kind: e["kind"]?.string ?? "", before: e["permissions"]?.array?.compactMap(\.string) ?? [], after: keep)
+                widened = names.isEmpty ? nil : (id, names)
+            }
+            let next = try Revocation.credentialEdit(creds, edit)
+            let change = try AuthStateHops.credentialChange(prev: session.state, signer: try await signer(), signerCredId: session.credId, credentials: next, now: now())
+            _ = try AuthState.verifyHop(session.state, change, records: session.state.records, now: now())
+            do {
+                let posted = try await client.postHops(accountId: session.accountId, hops: [change])
+                let keys = HeadReceiptStore.keys(from: (try? await client.receiptKeyCerts()) ?? [], now: now())
+                try session.adopt(published: [change], head: posted.head, receipt: posted.receipt, now: now(), keys: keys)
+                await persist(session.chain)
+                if let w = widened { try await deliverGrant(credId: w.credId, names: w.names) }
+                return (report, session.version)
+            } catch let e as AuthStateClient.Refused where e.code == "auth-state-conflict" && attempt < 3 {
+                continue
+            }
+        }
+        throw CredentialSessionError("auth-state-conflict")
+    }
+
+    /// After a widening `change` this device signed (P28 follow-up, §33.1): seals the secrets the new permissions allow
+    /// to the credential's backup KEM key and deposits them at `.com` (`flagship/grant-delivery/v1`). The secrets come
+    /// from this admin phone's own sub-roots (`subRoot`: the purpose sub-roots, the wallet key, and on an admin phone
+    /// `umk`/`srk`).
+    func deliverGrant(credId: String, names: [String]) async throws {
+        guard let e = session.state.body["credentials"]?.array?.first(where: { $0["id"]?.string == credId }),
+              let rh = e["recordHash"]?.string, let recJson = session.state.records[rh] else { throw CredentialSessionError("signer-unknown") }
+        let record = try EnrolmentV3.record(recJson)
+        var secrets: [String: [UInt8]] = [:]
+        for n in names {
+            if n == "umk" || n == "srk" {
+                guard let rootSecret else { throw CredentialSessionError("needs-admin-device") }
+                secrets[n] = try await rootSecret(n)
+            } else {
+                secrets[n] = try await subRoot(n)
+            }
+        }
+        defer { for k in secrets.keys { PqBin.zero(&secrets[k]!) } }
+        let delivery = try EnrolmentV3.grantDelivery(state: session.state, approver: try await signer(), credId: credId, record: record, names: names, secrets: secrets)
+        try await client.postGrantDelivery(accountId: session.accountId, delivery: delivery)
     }
 
     /// Registers (or drops) this device's push token for its own credential (`com.push-token`).

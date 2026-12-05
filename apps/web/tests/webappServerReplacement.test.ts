@@ -14,7 +14,7 @@
 //   4. the disposition picker maps onto the order's diskDisposition / finalBackup;
 //   5. L3 retires the instance locally on a successful deposit.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -109,6 +109,8 @@ function brokerFetch(s: InMemoryStorage, now: number) {
     return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
   };
 }
+
+const SESSION = { authState: { body: { servers: [{ serverId: "5e".repeat(32), domain: HOST }] } } };
 
 describe("replace-this-server — webapp", () => {
   it("order canonical bytes verify under @flagship/protocol (the cross-platform pin)", async () => {
@@ -205,48 +207,19 @@ describe("replace-this-server — webapp", () => {
     expect(ctx.backupEnrolled).toBe(true);
   });
 
-  // 0.5 clean cutover (Q01 P04): .com takes the phone mailbox only with a credential read token, so this client's
-  // account-key-signed deposit is refused until the webapp moves to credentials.
-  it("the real broker refuses the account-key-signed deposit and stores no order", async () => {
+  it("deposits a server.decommission command for the server's serverId (Q01 P29); keep has no command", async () => {
     const lib = await loadLib();
-    const s = await brokerStore();
-    const now = 1_000_000;
-    const fetchImpl = brokerFetch(s, now);
-
-    const out = await lib.depositDecommission(
-      {
-        serverDomain: HOST,
-        username: USERNAME,
-        retiredStkPubHex: hex(boxStk.publicKey),
-        disposition: "wipe-after-handoff",
-        backupEnrolled: true,
-        umk: new Uint8Array(32),
-        irkPubHex: hex(ownerIrk.publicKey),
-        signWithIrk: signerFor(ownerIrk),
-      },
-      { fetch: fetchImpl, origin: "https://x", now: () => now },
-    ).catch((e: { status?: number }) => e);
-    expect((out as { status?: number }).status).toBe(401);
-    expect((await handleGetDecommission(deps(s, now), HOST, hex(boxStk.publicKey))).status).not.toBe(200);
-  });
-
-  it("deposit refuses without the box STK (box must be reachable)", async () => {
-    const lib = await loadLib();
-    await expect(
-      lib.depositDecommission(
-        {
-          serverDomain: HOST,
-          username: USERNAME,
-          retiredStkPubHex: null,
-          disposition: "keep",
-          backupEnrolled: false,
-          umk: new Uint8Array(32),
-          irkPubHex: hex(ownerIrk.publicKey),
-          signWithIrk: signerFor(ownerIrk),
-        },
-        { fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }), now: () => 1 },
-      ),
-    ).rejects.toThrow(/current key|online/i);
+    const session = { authState: { body: { servers: [{ serverId: "5e".repeat(32), domain: HOST }] } } };
+    const sign = vi.fn(async (payload: unknown) => ({ op: "server.decommission", issuedAt: 7, payload }));
+    const deposit = vi.fn(async () => ({ ok: true }));
+    const out = await lib.depositDecommission({ serverDomain: HOST, disposition: "wipe-after-handoff" }, { session, sign, deposit });
+    expect(sign).toHaveBeenCalledWith({ mode: "after-migrate" });
+    expect(deposit).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ ok: true, order: { diskDisposition: "wipe-after-handoff", issuedAt: 7 } });
+    await lib.depositDecommission({ serverDomain: HOST, disposition: "wipe-now" }, { session, sign, deposit });
+    expect(sign).toHaveBeenLastCalledWith({ mode: "wipe-now" });
+    await expect(lib.depositDecommission({ serverDomain: HOST, disposition: "keep" }, { session, sign, deposit })).rejects.toThrow(/disposition/);
+    await expect(lib.depositDecommission({ serverDomain: "other.x", disposition: "wipe-now" }, { session, sign, deposit })).rejects.toThrow(/isn't in the account/);
   });
 
   it("L3: runReplacement retires the instance locally on a successful deposit", async () => {
@@ -269,13 +242,9 @@ describe("replace-this-server — webapp", () => {
         serverDomain: HOST,
         username: USERNAME,
         retiredStkPubHex: hex(boxStk.publicKey),
-        disposition: "keep",
-        backupEnrolled: false,
-        umk: new Uint8Array(32),
-        irkPubHex: hex(ownerIrk.publicKey),
-        signWithIrk: signerFor(ownerIrk),
+        disposition: "wipe-now",
       },
-      { fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }), origin: "https://x", now: () => now, profileGet, profileSet },
+      { session: SESSION, sign: async (p: unknown) => ({ issuedAt: now, payload: p }), deposit: async () => ({ ok: true }), profileGet, profileSet },
     );
     expect(res.ok).toBe(true);
 
@@ -299,15 +268,14 @@ describe("replace-this-server — webapp", () => {
           serverDomain: HOST,
           username: USERNAME,
           retiredStkPubHex: hex(boxStk.publicKey),
-          disposition: "keep",
-          backupEnrolled: false,
-          umk: new Uint8Array(32),
-          irkPubHex: hex(ownerIrk.publicKey),
-          signWithIrk: signerFor(ownerIrk),
+          disposition: "wipe-now",
         },
         {
-          fetch: async () => ({ ok: false, status: 500, json: async () => ({ error: "boom" }) }),
-          origin: "https://x",
+          session: SESSION,
+          sign: async (p: unknown) => ({ issuedAt: 1, payload: p }),
+          deposit: async () => {
+            throw new Error("boom");
+          },
           profileGet,
           profileSet,
         },

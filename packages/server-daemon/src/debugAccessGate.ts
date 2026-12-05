@@ -6,13 +6,11 @@ import {
   DEBUG_ACCESS_MAX_MS,
   debugAccessGrantProblem,
   parseDebugAccessGrant,
-  parseDebugAccessRevoke,
   sshKeyFingerprint,
   verifyDebugAccessGrant,
-  verifyDebugAccessRevoke,
   type AdminGrantView,
   type DebugAccessGrant,
-  type DebugAccessRevoke,
+  type Command,
 } from "@flagship/protocol";
 import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
 import { keepCorruptAside, readStateFile, removeDurable, writeFileDurable } from "./durableFile.js";
@@ -38,8 +36,10 @@ import { trustedNow } from "./trustedClock.js";
  *     restart finishes a half-done close and never reopens an ended grant;
  *     grants and revokes older than the newest one taken are replays.
  *
- * Grants arrive in the recipe (`debugGrant`, read once at first boot) or from
- * an admin device through `POST /api/screens/debug-access`.
+ * Grants arrive in the recipe (`debugGrant`, read once at first boot) or as a
+ * `debug.grant` command v1 (`order:debug`, F; Q01 P29) through the box command
+ * gate, which verifies the signer on the effective head; `debug.revoke` names
+ * the grant by its `grantId` (the granting command's opId).
  */
 
 const DEBUG_USER = "debug";
@@ -59,7 +59,6 @@ const SSHD_CONFIG =
   "    KbdInteractiveAuthentication no\n";
 
 export const DEBUG_PATH = "/api/screens/debug-access";
-export const DEBUG_REVOKE_PATH = "/api/screens/debug-access/revoke";
 
 const execFileP = promisify(execFile);
 
@@ -185,6 +184,8 @@ interface ActiveGrant {
   keyFingerprint: string;
   grantedBy: DebugGrantedBy;
   source: "install" | "owner";
+  /** The granting command's opId, which a `debug.revoke` names. */
+  grantId?: string;
   /** Box time it opened. */
   openedAt: number;
   /** Set before the OS is closed, so a restart finishes the close. */
@@ -285,16 +286,32 @@ export class DebugAccessController {
     };
   }
 
-  /** A grant from an admin device (`{grant, signatureHex}`). */
-  async grant(body: unknown): Promise<DebugResult> {
+  /** A verified `debug.grant` command (the box command gate checked the signer and its `order:debug`). */
+  async grantCommand(cmd: Command): Promise<DebugResult> {
     await this.start();
-    return this.serial(() => this.take(body, "owner"));
+    const p = cmd.payload as { sshPublicKey: string; endsAt: number; opId: string };
+    const grant: DebugAccessGrant = { serverDomain: this.opts.serverDomain, sshPublicKey: p.sshPublicKey, issuedAt: cmd.issuedAt, expiresAt: p.endsAt };
+    return this.serial(() => this.takeVerified(grant, "", "admin", "owner", p.opId));
   }
 
-  /** A revoke from an admin device (`{revoke, signatureHex}`). */
-  async revoke(body: unknown): Promise<DebugResult> {
+  /**
+   * A verified `debug.revoke` command: ends the open grant (one is open at a time, the recipe's included; the
+   * `grantId` is kept in the log for the audit).
+   */
+  async revokeCommand(cmd: Command): Promise<DebugResult> {
     await this.start();
-    return this.serial(() => this.takeRevoke(body));
+    const grantId = (cmd.payload as { grantId: string }).grantId;
+    return this.serial(async () => {
+      if (cmd.issuedAt <= this.state.floorIssuedAt) return { ok: false as const, status: 409, error: "That request is older than the last change. Try again." };
+      this.state.floorIssuedAt = cmd.issuedAt;
+      if (this.state.active) {
+        this.log(`[debug-access] revoked (grant ${grantId}, open grant ${this.state.active.grantId ?? "from the recipe"})`);
+        await this.end("revoked");
+        return { ok: true as const, view: this.view(), change: "revoked" as const };
+      }
+      await this.save();
+      return { ok: true as const, view: this.view(), change: "unchanged" as const };
+    });
   }
 
   /** Close it if it has run out. Exposed for tests; the timers call it. */
@@ -381,15 +398,12 @@ export class DebugAccessController {
     await writeFileDurable(this.opts.statePath, JSON.stringify(this.state));
   }
 
-  private signer(grantOrRevoke: DebugAccessGrant | DebugAccessRevoke, sig: Uint8Array, isGrant: boolean): DebugGrantedBy | null {
+  /** The recipe grant's signer (the recipe still carries the classical grant until P10/P33). */
+  private signer(grant: DebugAccessGrant, sig: Uint8Array): DebugGrantedBy | null {
     const a = this.opts.authority();
-    const verify = (isGrant ? verifyDebugAccessGrant : verifyDebugAccessRevoke) as (
-      o: DebugAccessGrant | DebugAccessRevoke,
-      s: Uint8Array,
-      p: Uint8Array,
-    ) => boolean;
+    const verify = verifyDebugAccessGrant as (o: DebugAccessGrant, s: Uint8Array, p: Uint8Array) => boolean;
     const ok = authorizeSensitiveOrder({
-      order: grantOrRevoke,
+      order: grant,
       signature: sig,
       verify,
       ownerIrkPub: a.ownerIrkPub,
@@ -428,8 +442,14 @@ export class DebugAccessController {
       return { ok: false, status: 422, error: "That debug access grant is for another server." };
     }
     const sig = hexToBytes(String(c.signatureHex ?? ""));
-    const by = sig && sig.length === 64 ? this.signer(grant, sig, true) : null;
+    const by = sig && sig.length === 64 ? this.signer(grant, sig) : null;
     if (!by) return { ok: false, status: 403, error: REFUSED_SIGNER };
+    return this.takeVerified(grant, String(c.signatureHex).toLowerCase(), by, source);
+  }
+
+  private async takeVerified(grant: DebugAccessGrant, signatureHex: string, by: DebugGrantedBy, source: "install" | "owner", grantId?: string): Promise<DebugResult> {
+    const problem = debugAccessGrantProblem(grant);
+    if (problem) return { ok: false, status: 422, error: problem };
     if (grant.issuedAt <= this.state.floorIssuedAt) {
       return { ok: false, status: 409, error: "That debug access grant is older than the last change. Turn it on again." };
     }
@@ -452,11 +472,12 @@ export class DebugAccessController {
     this.state.floorIssuedAt = grant.issuedAt;
     this.state.active = {
       grant,
-      signatureHex: String(c.signatureHex).toLowerCase(),
+      signatureHex,
       keyFingerprint: fp,
       grantedBy: by,
       source,
       openedAt: now,
+      ...(grantId ? { grantId } : {}),
     };
     delete this.state.lastEnded;
     await this.save();
@@ -468,31 +489,6 @@ export class DebugAccessController {
       `Debug access ${wasOn ? "renewed" : "turned on"} for SSH key ${fp} until ${when(grant.expiresAt)}.`,
     );
     return { ok: true, view: this.view(), change };
-  }
-
-  private async takeRevoke(body: unknown): Promise<DebugResult> {
-    const c = (body ?? {}) as { revoke?: unknown; signatureHex?: unknown };
-    const revoke = parseDebugAccessRevoke(c.revoke);
-    if (!revoke) return { ok: false, status: 400, error: "That request to turn off debug access can't be read." };
-    if (revoke.serverDomain.toLowerCase() !== this.opts.serverDomain.toLowerCase()) {
-      return { ok: false, status: 422, error: "That request is for another server." };
-    }
-    const sig = hexToBytes(String(c.signatureHex ?? ""));
-    const by = sig && sig.length === 64 ? this.signer(revoke, sig, false) : null;
-    if (!by) return { ok: false, status: 403, error: REFUSED_SIGNER };
-    if (revoke.issuedAt <= this.state.floorIssuedAt) {
-      return { ok: false, status: 409, error: "That request is older than the last change. Try again." };
-    }
-    if (!this.fresh(revoke.issuedAt)) {
-      return { ok: false, status: 422, error: "This device's clock is too far from the server's. Check the time and try again." };
-    }
-    this.state.floorIssuedAt = revoke.issuedAt;
-    if (this.state.active) {
-      await this.end("revoked");
-      return { ok: true, view: this.view(), change: "revoked" };
-    }
-    await this.save();
-    return { ok: true, view: this.view(), change: "unchanged" };
   }
 
   private async end(why: "expired" | "revoked"): Promise<void> {
@@ -548,30 +544,14 @@ export async function debugGrantFromInstallBlob(
 
 /**
  *   GET  /api/screens/debug-access          → DebugAccessView
- *   POST /api/screens/debug-access          {grant, signatureHex}  → {ok, change, debugAccess}
- *   POST /api/screens/debug-access/revoke   {revoke, signatureHex} → {ok, change, debugAccess}
- * A refusal is `{error}` with the sentence to show. Companion sessions can't post.
+ * Grants and revokes are `debug.grant` / `debug.revoke` commands (`POST /api/commands`, Q01 P29).
  */
-export function buildDebugAccessHttp(deps: {
-  controller: Pick<DebugAccessController, "view" | "grant" | "revoke">;
-  denyCompanion: (req: HttpRequest) => HttpResponse | null;
-}) {
+export function buildDebugAccessHttp(deps: { controller: Pick<DebugAccessController, "view"> }) {
   const J = { "content-type": "application/json" };
   const json = (status: number, body: unknown): HttpResponse => ({ status, headers: J, body: JSON.stringify(body) });
-  return async function handle(path: string, method: string, req: HttpRequest): Promise<HttpResponse | null> {
-    if (path !== DEBUG_PATH && path !== DEBUG_REVOKE_PATH) return null;
-    if (path === DEBUG_PATH && method === "GET") return json(200, deps.controller.view());
-    if (method !== "POST") return json(405, { error: "method not allowed" });
-    const denied = deps.denyCompanion(req);
-    if (denied) return denied;
-    let body: unknown;
-    try {
-      body = req.body.length === 0 ? null : JSON.parse(req.body.toString("utf-8"));
-    } catch {
-      return json(400, { error: "body must be JSON" });
-    }
-    const r = path === DEBUG_PATH ? await deps.controller.grant(body) : await deps.controller.revoke(body);
-    if (!r.ok) return json(r.status, { error: r.error });
-    return json(200, { ok: true, change: r.change, debugAccess: r.view });
+  return async function handle(path: string, method: string, _req: HttpRequest): Promise<HttpResponse | null> {
+    if (path !== DEBUG_PATH) return null;
+    if (method === "GET") return json(200, deps.controller.view());
+    return json(405, { error: "method not allowed" });
   };
 }

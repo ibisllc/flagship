@@ -3,6 +3,11 @@
   "entries": [
     {
       "check": "test-vectors",
+      "key": "web:server-order",
+      "reason": "Q01 P29: the webapp sends the server order as a `server.order` command v1 (lib/serverOrder.js, lib/boxCommand.js), verified by the command-v1 vectors; the classical server-order/v1 envelope is gone from the webapp, the box and .com. Remove with the native ports (P31/P32) and the vectors."
+    },
+    {
+      "check": "test-vectors",
       "key": "kotlin:language-negotiation",
       "reason": "Android never picks a language itself: the OS chooses among the app's values-<lang> resources (per-app language in system settings). The vectors are the rule for the webapp, the box pages and the website."
     },

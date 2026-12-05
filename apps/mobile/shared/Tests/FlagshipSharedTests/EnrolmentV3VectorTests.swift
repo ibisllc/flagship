@@ -110,6 +110,19 @@ final class EnrolmentV3VectorTests: XCTestCase {
                                                         approver: (a["credId"]!.string!, h(a["edPub"]), h(a["mldsaPub"])), kemBackupSeed: h(f["kemBackupSeed"]))
                 }, expect, name)
                 if let opened { XCTAssertEqual(["secrets": .object(opened.mapValues { .string(PqBin.hex($0)) })], out, name) }
+            case "grant":
+                let f = creds[i["credential"]!.string!]!
+                let hops = i["hops"]!.array!
+                var states: [AuthState.State] = []
+                for hop in hops { states.append(try AuthState.verifyHop(states.last, hop, now: now)) }
+                var got: (version: Int64, secrets: [String: [UInt8]])?
+                XCTAssertEqual(code {
+                    got = try EnrolmentV3.acceptGrantDelivery(message: i["message"]!, states: states, entries: hops, head: states.last!,
+                                                              credId: f["credId"]!.string!, kemBackupSeed: h(f["kemBackupSeed"]), now: now)
+                }, expect, name)
+                if let got {
+                    XCTAssertEqual(["version": .int(got.version), "secrets": .object(got.secrets.mapValues { .string(PqBin.hex($0)) })], out, name)
+                }
             default:
                 XCTFail("unknown kind \(c["kind"]?.string ?? "")")
             }

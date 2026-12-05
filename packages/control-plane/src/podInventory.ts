@@ -31,7 +31,6 @@ import {
   verifyBoxTrustStatusReportFast,
   type BoxTrustStatusReport,
   type DaemonStatusReport,
-  type SignedServerOrder,
 } from "@flagship/protocol";
 import { sha256 } from "@noble/hashes/sha256";
 import type {
@@ -51,7 +50,7 @@ import type {
 } from "@flagship/storage";
 import { HEX64, HEX128, bytesToHex, hexToBytes } from "./hex.js";
 import { healthForPods, type BoxHealthReport } from "./serverHealth.js";
-import { readServerOrder } from "./serverOrder.js";
+import { readServerOrder, type ServerOrderWire } from "./serverOrder.js";
 import { parseBoxLevel, updateRequiredFor, type UpdateRequiredView } from "./boxUpdateRequired.js";
 import { gateBoxMessage, installationPolicy, verifiedStoredStkBinding } from "./pqKeyBindings.js";
 import { effectiveTierOf } from "./meter.js";
@@ -255,6 +254,12 @@ export interface OnlinePodEntry {
    * like `leadsServices`; absent once the backup is in.
    */
   awaitingBackup?: AwaitingBackupView;
+  /**
+   * The box's UMK migration (pq-suites.md §33.3-§33.4, P27): its journal's step and the disk's exposure. UNSIGNED and
+   * advisory like `leadsServices` (the box's journal is the truth; this is the apps' progress view and the `exposed`
+   * label); absent when the box runs none.
+   */
+  umkMigration?: UmkMigrationView;
   /** The box says its outbound proxy fails (`failing`: it keeps trying; `fallback`: it went direct, as the owner
    *  allowed). UNSIGNED; absent while the proxy works or none is set. */
   proxyAlert?: { state: "failing" | "fallback"; code: string; since: number };
@@ -273,6 +278,40 @@ export interface AwaitingBackupView {
   state: "waiting" | "restoring";
 }
 
+export interface UmkMigrationView {
+  migrationId: string;
+  toEpoch: number;
+  step: string;
+  compromise: boolean;
+  reencrypt: "requested" | "declined" | "not-needed";
+  exposure: "exposed" | "rekeying" | "clear";
+  /** keyd's keyslot generation the journal last recorded. */
+  keyslotGen: number;
+  /** Kept archives whose `account` wrap is not yet rewrapped. */
+  archivesPending: number;
+}
+
+const MIGRATION_STEP_NAMES = new Set([
+  "staged", "delivered", "state-advanced", "slot-staged", "slot-verified", "backup-sealed", "backup-verified",
+  "wraps-committed", "old-slot-retired", "reencrypt-running", "done",
+]);
+
+/** The heartbeat's `umkMigration`, or null when absent or malformed. */
+export function parseUmkMigrationView(v: unknown): UmkMigrationView | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.migrationId !== "string" || !/^[0-9a-f]{32}$/.test(o.migrationId)) return null;
+  if (!Number.isSafeInteger(o.toEpoch) || (o.toEpoch as number) < 2 || typeof o.step !== "string" || !MIGRATION_STEP_NAMES.has(o.step)) return null;
+  if (typeof o.compromise !== "boolean" || !["requested", "declined", "not-needed"].includes(o.reencrypt as string)) return null;
+  if (!["exposed", "rekeying", "clear"].includes(o.exposure as string)) return null;
+  if (!Number.isSafeInteger(o.keyslotGen) || (o.keyslotGen as number) < 1 || !Number.isSafeInteger(o.archivesPending) || (o.archivesPending as number) < 0) return null;
+  return {
+    migrationId: o.migrationId, toEpoch: o.toEpoch as number, step: o.step, compromise: o.compromise,
+    reencrypt: o.reencrypt as UmkMigrationView["reencrypt"], exposure: o.exposure as UmkMigrationView["exposure"],
+    keyslotGen: o.keyslotGen as number, archivesPending: o.archivesPending as number,
+  };
+}
+
 /** The heartbeat's `awaitingBackup`, or null when absent or malformed. */
 export function parseAwaitingBackup(v: unknown): AwaitingBackupView | null {
   if (typeof v !== "object" || v === null) return null;
@@ -288,7 +327,7 @@ export interface PodInventory {
   pods: OnlinePodEntry[];
   pending: PendingPodEntry[];
   /** The owner's signed server order, or null when none (docs/server-order.md). */
-  serverOrder: SignedServerOrder | null;
+  serverOrder: ServerOrderWire | null;
   /** The account's key epoch (account master-key rotation); present when the usernames store is wired. */
   keyEpoch?: number;
   fetchedAt: number;
@@ -323,7 +362,7 @@ export async function buildPodInventory(
     deps.authCodes
       ? deps.authCodes.listOutstandingByUsername(username, now).catch(() => null)
       : Promise.resolve(null);
-  const serverOrderP: Promise<SignedServerOrder | null> = deps.serverOrders
+  const serverOrderP: Promise<ServerOrderWire | null> = deps.serverOrders
     ? readServerOrder(deps.serverOrders, username).catch(() => null)
     : Promise.resolve(null);
   const demoP: Promise<boolean> =
@@ -465,6 +504,7 @@ export async function buildPodInventory(
       let leadsServices: string[] = [];
       let orderIssuedAt: number | undefined;
       let awaitingBackup: AwaitingBackupView | null = null;
+      let umkMigration: UmkMigrationView | null = null;
       // PER-BOX relay-trust verdict — the separately-signed box-trust-status
       // sibling the daemon stashed inside the report JSON. Relayed verbatim as
       // `trustStatus` ({ report, signatureHex }) so a client re-verifies the
@@ -490,6 +530,7 @@ export async function buildPodInventory(
           const oi = (parsedReport as { orderIssuedAt?: unknown })?.orderIssuedAt;
           if (typeof oi === "number" && Number.isSafeInteger(oi) && oi >= 0) orderIssuedAt = oi;
           awaitingBackup = parseAwaitingBackup((parsedReport as { awaitingBackup?: unknown })?.awaitingBackup);
+          umkMigration = parseUmkMigrationView((parsedReport as { umkMigration?: unknown })?.umkMigration);
           const rawTs = (
             parsedReport as {
               trustStatus?: { report?: unknown; signatureHex?: unknown };
@@ -545,6 +586,7 @@ export async function buildPodInventory(
         leadsServices,
         ...(orderIssuedAt !== undefined ? { orderIssuedAt } : {}),
         ...(awaitingBackup ? { awaitingBackup } : {}),
+        ...(umkMigration ? { umkMigration } : {}),
         ...(updateRequired ? { updateRequired } : {}),
         ...(() => {
           const a = proxyAlerts.get(s.serverDomain.toLowerCase());
@@ -627,6 +669,8 @@ interface DaemonStatusBody {
   orderIssuedAt?: number;
   /** UNSIGNED advisory: the box waits for (or is restoring) its backup. */
   awaitingBackup?: unknown;
+  /** UNSIGNED advisory: the box's UMK migration step and disk exposure (§33.3-§33.4). */
+  umkMigration?: unknown;
   /** UNSIGNED: the box's compatibility level (protocol `BOX_LEVEL`); a 0.2 box sends none (boxUpdateRequired.ts). */
   boxLevel?: unknown;
   /**
@@ -701,6 +745,7 @@ export async function handlePostDaemonStatus(
       ? body.orderIssuedAt
       : undefined;
   const awaitingBackup = parseAwaitingBackup(body.awaitingBackup);
+  const umkMigration = parseUmkMigrationView(body.umkMigration);
   const boxLevel = parseBoxLevel(body.boxLevel);
   // Read together so they leave as one D1 batch.
   const [server, pq] = await Promise.all([
@@ -796,6 +841,7 @@ export async function handlePostDaemonStatus(
     ...(runsServices ? { runsServices } : {}),
     ...(orderIssuedAt !== undefined ? { orderIssuedAt } : {}),
     ...(awaitingBackup ? { awaitingBackup } : {}),
+    ...(umkMigration ? { umkMigration } : {}),
     ...(boxLevel !== null ? { boxLevel } : {}),
     ...(trustStatusForStore ? { trustStatus: trustStatusForStore } : {}),
   };

@@ -162,6 +162,8 @@ export async function postDaemonStatus(args: {
   /** UNSIGNED advisory: this box waits for (or is restoring) one backup, so
    *  Home can say so (docs/server-backup-and-clone.md). */
   awaitingBackup?: AwaitingBackup;
+  /** UNSIGNED advisory: this box's UMK migration step and disk exposure (pq-suites.md §33.3-§33.4, umkMigration.ts). */
+  umkMigration?: Record<string, unknown>;
   /**
    * keyd's STK-signed report of the disk's keyslot generation (pq-suites.md §31.2 R2), its own signature: `.com`
    * keeps the newest it verified as the evidence a deposited copy must not be older than.
@@ -253,6 +255,7 @@ export async function postDaemonStatus(args: {
         ...(args.runsServices ? { runsServices: args.runsServices } : {}),
         ...(args.orderIssuedAt !== undefined ? { orderIssuedAt: args.orderIssuedAt } : {}),
         ...(args.awaitingBackup ? { awaitingBackup: args.awaitingBackup } : {}),
+        ...(args.umkMigration ? { umkMigration: args.umkMigration } : {}),
         ...(args.diskKeyslot ? { diskKeyslot: args.diskKeyslot } : {}),
         ...(args.headReceipt ? { headReceipt: args.headReceipt } : {}),
         // Separately-signed SIBLING envelope: the box's per-box relay-trust
@@ -375,6 +378,7 @@ export function startDaemonStatusHeartbeat(args: {
   readOrderIssuedAt?: () => number;
   /** Whether this box waits for its backup, re-read each beat. */
   readAwaitingBackup?: () => AwaitingBackup | null;
+  readUmkMigration?: () => Record<string, unknown> | null;
   /** keyd's signed keyslot report (null on a box without keyd or a disk passphrase in it). */
   readDiskKeyslot?: () => DiskKeyslotReport | null;
   now?: () => number;
@@ -456,6 +460,12 @@ export function startDaemonStatusHeartbeat(args: {
       } catch {
         awaitingBackup = null;
       }
+      let umkMigration: Record<string, unknown> | null = null;
+      try {
+        umkMigration = args.readUmkMigration?.() ?? null;
+      } catch {
+        umkMigration = null;
+      }
       let diskKeyslot: DiskKeyslotReport | null = null;
       try {
         diskKeyslot = args.readDiskKeyslot?.() ?? null;
@@ -474,6 +484,7 @@ export function startDaemonStatusHeartbeat(args: {
         ...(runsServices ? { runsServices } : {}),
         ...(orderIssuedAt !== undefined ? { orderIssuedAt } : {}),
         ...(awaitingBackup ? { awaitingBackup } : {}),
+        ...(umkMigration ? { umkMigration } : {}),
         ...(diskKeyslot ? { diskKeyslot } : {}),
         ...(trustStatus ? { trustStatus } : {}),
         ...(args.readHeadReceipt?.() ? { headReceipt: args.readHeadReceipt() } : {}),

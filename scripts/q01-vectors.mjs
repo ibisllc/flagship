@@ -32,6 +32,7 @@ export const SETS = [
   { set: "sub-roots", spec: "§26.3", owner: "P15" },
   { set: "share-credential", spec: "§27-§28", owner: "P22" },
   { set: "head-receipt", spec: "§26.7", owner: "P46" },
+  { set: "revocation", spec: "§33.1", owner: "P28" },
 ];
 
 // pq-suites.md §26.5, plus the primitive codes of §4-§5 that Q01 cases may expect.
@@ -52,6 +53,9 @@ export const REFUSALS = new Set([
   "session-closed",
   // R2 P12R (§32.1): a recovery record or UMK seal that does not derive to what the effective head names.
   "recovery-mismatch",
+  // R2 P27 (§33.2-§33.3): a delivered UMK that does not derive to the committed state, a delivery for another holder or
+  // signer, a reader that is no UMK holder in its effective head, a journal step out of order.
+  "umk-mismatch", "delivery-mismatch", "not-a-holder", "migration-step",
 ]);
 // R2 (§26.6 "Result schema"): `ok` is the one shared outcome; a set lists its own non-error statuses (`needs-fetch`,
 // `already-done`, …) in a top-level `statuses` array.

@@ -1,189 +1,50 @@
 /**
- * Graceful server-replacement decommission (docs/server-replacement-graceful-
- * decommission.md). A retiring box instance is EVICTED from a `podCanonical` by
- * an owner-IRK-signed `ServerDecommission` order; the chain of these (one per
- * retired STK for a pod) is the revoked-set the successor + hub consult, and the
- * §9 final-flush barrier the successor polls before it starts serving.
+ * Graceful server-replacement decommission (docs/server-replacement-graceful-decommission.md): the eviction chain.
+ * The order itself is a `server.decommission` command v1 the owner deposits in the box command lane
+ * (boxCommandLane.ts, Q01 P29); when `.com` keeps one it records the retiring instance here
+ * (`recordDecommissionCommand`). The chain (one row per retired STK for a pod) is what the retiring box reads to
+ * learn its successor took over, and the §9 final-flush barrier.
  *
- *   POST /api/server/:domain/decommission                deposit (owner mailbox-auth)
- *   GET  /api/server/:domain/decommission?stk=<hex>      box fetches its own order (PUBLIC, revoke-tolerant)
- *   GET  /api/server/:domain/eviction-chain              successor fetches the full chain (PUBLIC)
+ *   GET  /api/server/:domain/eviction-chain              the full chain (PUBLIC)
  *   POST /api/server/:domain/decommission/epoch-complete the §9 barrier report
  *   POST /api/server/:domain/decommission/ack-old        retiring box acked (advisory)
  *   POST /api/server/:domain/decommission/ack-new        successor acked (advisory)
  *
- * Auth model (mirrors the self-delete/pairing deposit):
- *   - The DEPOSIT is mailbox-authed as the domain's registered owner — the SAME
- *     IRK-signed `DeviceEndpointClaim` mechanism the secret-mailbox deposits use
- *     (`authPhoneMailbox`, re-exported here). The order itself is then verified
- *     under that owner's IRK (`verifyServerDecommission`).
- *   - The box-fetch + chain-fetch are PUBLIC and REVOKE-TOLERANT: the order is
- *     owner-IRK-signed (a relay can't forge it) and the box re-verifies it under
- *     its config-pinned owner IRK before acting, so serving it post-revoke (the
- *     decommission revokes the retiring instance) is harmless — and necessary,
- *     since a revoked box could otherwise never fetch its own eviction order.
- *   - The epoch-complete + acks mutate only advisory/barrier columns; they are
- *     public + non-destructive (they only advance GC / the §9 barrier).
+ * The chain read and the reports are public and non-destructive: they only advance GC and the barrier.
  */
 
-import { grantPqSignatureJson } from "./deviceCapabilityGrants.js";
-import { verifyServerDecommission, type ServerDecommission } from "@flagship/protocol";
-import type {
-  DeviceCapabilityGrantStorage,
-  ServerEvictionStorage,
-  ServerStorage,
-  UsernameStorage,
-} from "@flagship/storage";
-import { HEX64, hexToBytes } from "./hex.js";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
-import { authPhoneMailbox, type SecretMailboxDeps } from "./secretMailbox.js";
-import { forbidden, malformed, notFound, ok, type HandlerResponse } from "./types.js";
+import type { Command } from "@flagship/protocol";
+import type { ServerEvictionStorage, ServerStorage, UsernameStorage } from "@flagship/storage";
+import { HEX64 } from "./hex.js";
+import { malformed, notFound, ok, type HandlerResponse } from "./types.js";
 
 export interface ServerDecommissionDeps {
   servers: ServerStorage;
   usernames: UsernameStorage;
   serverEvictions: ServerEvictionStorage;
-  /** Slice D — device-grant store for the master-admin authority gate (§2 row
-   *  27). Optional: absent ⇒ only the bare admin root satisfies the open gate. */
-  grants?: DeviceCapabilityGrantStorage;
-  /** The mailbox-auth deps (servers/usernames/secretMailbox/boxSealedLeases) used
-   *  to authenticate the depositor as the domain's registered owner — reused as-is
-   *  from the secret-mailbox surface. */
-  mailbox: SecretMailboxDeps;
   now?: () => number;
 }
 
-const HEX_NONCE = /^[0-9a-f]{64}$/; // 32 bytes hex
-
-function isDiskDisposition(v: unknown): v is ServerDecommission["diskDisposition"] {
-  return v === "keep" || v === "wipe-after-handoff" || v === "wipe-now";
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// 1. POST /api/server/:domain/decommission  (owner mailbox-auth)
-//
-// The owner's phone mints an IRK-signed ServerDecommission order for the
-// retiring instance's STK and deposits it. `.com` mailbox-auths the depositor
-// as the domain's registered owner (SAME IRK-signed DeviceEndpointClaim the
-// secret-mailbox deposits use), then verifies the order under that owner's IRK
-// and records the eviction (upsert on podCanonical+retiredStkPubHex).
-// ──────────────────────────────────────────────────────────────────────
-
-export async function handlePostDecommission(
-  deps: ServerDecommissionDeps,
-  host: string,
-  body: unknown,
-): Promise<HandlerResponse> {
-  // Mailbox-auth the depositor as the account that owns this domain.
-  const auth = await authPhoneMailbox(deps.mailbox, body);
-  if (!auth.ok) return auth.response;
-
-  const reg = await deps.servers.get(host);
-  if (!reg) return notFound("unknown server");
-  if (reg.username.toLowerCase() !== auth.username) {
-    return forbidden("server belongs to a different account");
-  }
-
-  const b = body as { order?: Record<string, unknown>; signature?: unknown; pqSignature?: unknown };
-  const o = b?.order ?? {};
-  // The owner's hybrid signature, relayed opaque for a strict box (pq-suites.md §21.1).
-  const pq = grantPqSignatureJson(b?.pqSignature);
-  if (pq === null) return malformed("pqSignature must be { suite, signature }");
-  if (
-    typeof o.podCanonical !== "string" ||
-    typeof o.retiredStkPubHex !== "string" ||
-    typeof o.finalBackup !== "boolean" ||
-    !isDiskDisposition(o.diskDisposition) ||
-    typeof o.backupEpoch !== "number" ||
-    typeof o.nonce !== "string" ||
-    typeof o.issuedAt !== "number" ||
-    typeof b?.signature !== "string"
-  ) {
-    return malformed("malformed order");
-  }
-  if (!HEX64.test(o.retiredStkPubHex.toLowerCase())) {
-    return malformed("retiredStkPubHex must be 32 bytes hex");
-  }
-  if (!HEX_NONCE.test(o.nonce.toLowerCase())) {
-    return malformed("nonce must be 32 bytes hex");
-  }
-  if (!/^[0-9a-f]{128}$/.test(b.signature.toLowerCase())) {
-    return malformed("signature must be 64 bytes hex");
-  }
-  // The order MUST target the domain it's deposited under (no cross-pod orders).
-  if (o.podCanonical.toLowerCase() !== host.toLowerCase()) {
-    return forbidden("order podCanonical does not match the domain");
-  }
-
-  // The owner IRK is the account's registered identity key — the SAME source
-  // the box-sealed lease deposit verifies against (usernames row for the
-  // server's owning account).
-  const userRec = await deps.usernames.get(reg.username);
-  if (!userRec) return notFound("unknown user");
-
-  let sig: Uint8Array;
-  try {
-    sig = hexToBytes(b.signature);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  const order: ServerDecommission = {
-    podCanonical: o.podCanonical,
-    retiredStkPubHex: o.retiredStkPubHex,
-    finalBackup: o.finalBackup,
-    diskDisposition: o.diskDisposition,
-    backupEpoch: o.backupEpoch,
-    nonce: o.nonce,
-    issuedAt: o.issuedAt,
-  };
-  // Slice D §2 row 27 — SENSITIVE: master-admin authority (legacy owner-IRK when
-  // no admin root is pinned).
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: reg.username.toLowerCase(),
-      userRec,
-      verifyWith: (pub) => verifyServerDecommission(order, sig, hexToBytes(pub)),
-    },
-  );
-  if (!authz.ok) {
-    return forbidden("invalid signature");
-  }
-
-  await deps.serverEvictions.recordEviction({
-    podCanonical: host.toLowerCase(),
-    retiredStkPubHex: o.retiredStkPubHex.toLowerCase(),
-    orderJson: JSON.stringify(pq ? { ...order, pqSignature: JSON.parse(pq) } : order),
-    orderSignatureHex: b.signature.toLowerCase(),
-    issuedAt: o.issuedAt,
+/**
+ * Records the eviction a kept `server.decommission` command (box command lane, Q01 P29) means for the chain: the
+ * retiring instance's STK and the command's date, which the successor-restored check reads (`successorRestored` on
+ * the box). The box verifies the command itself; this row is bookkeeping for the hand-off, never an authority.
+ */
+export async function recordDecommissionCommand(
+  evictions: ServerEvictionStorage,
+  command: Command,
+  server: { domain: string; stkEd: string },
+): Promise<void> {
+  await evictions.recordEviction({
+    podCanonical: server.domain.toLowerCase(),
+    retiredStkPubHex: server.stkEd.toLowerCase(),
+    orderJson: JSON.stringify({ retiredStkPubHex: server.stkEd.toLowerCase(), issuedAt: command.issuedAt, command }),
+    orderSignatureHex: "",
+    issuedAt: command.issuedAt,
     oldAckedAt: null,
     newAckedAt: null,
     epochCompleteAt: null,
   });
-
-  return ok({ ok: true });
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// 2. GET /api/server/:domain/decommission?stk=<hex>  (box, PUBLIC, revoke-tolerant)
-//
-// The retiring box polls for ITS OWN eviction order. PUBLIC + revoke-tolerant —
-// the order is owner-IRK-signed + the box re-verifies it, so there is no
-// revokedAt gate (a revoked box must still be able to learn it was evicted).
-// ──────────────────────────────────────────────────────────────────────
-
-export async function handleGetDecommission(
-  deps: ServerDecommissionDeps,
-  host: string,
-  stkHex: string | null,
-): Promise<HandlerResponse> {
-  if (!stkHex || !HEX64.test(stkHex.toLowerCase())) {
-    return malformed("stk query param must be 32 bytes hex");
-  }
-  const row = await deps.serverEvictions.getEviction(host.toLowerCase(), stkHex.toLowerCase());
-  if (!row) return notFound("no decommission order");
-  return ok({ orderJson: row.orderJson, orderSignatureHex: row.orderSignatureHex });
 }
 
 // ──────────────────────────────────────────────────────────────────────

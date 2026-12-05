@@ -289,8 +289,13 @@ pub const OPS: &[OpSpec] = &[
         sensitive: true,
         routine_when: None,
         fields: &[
-            ("policy", Field::Enum(&["phone", "peer", "none"]), false),
+            (
+                "policy",
+                Field::Enum(&["phone", "peer", "cluster", "none"]),
+                false,
+            ),
             ("limitBytes", Uint, false),
+            ("vault", Bool, false),
         ],
     },
     OpSpec {
@@ -336,6 +341,26 @@ pub const OPS: &[OpSpec] = &[
         sensitive: true,
         routine_when: None,
         fields: &[("keyslotGen", Uint, false), ("manifestDigest", H32, false)],
+    },
+    OpSpec {
+        op: "server.umk-migrate",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("migrationId", Id16, false), ("toEpoch", Uint, false), ("compromise", Bool, false), ("keyDigest", H32, false)],
+    },
+    OpSpec {
+        op: "server.reencrypt",
+        target: Target::Server,
+        permission: "admin",
+        window: WINDOW_R,
+        fresh: Fresh::F,
+        sensitive: true,
+        routine_when: None,
+        fields: &[("migrationId", Id16, false), ("action", Field::Enum(&["start", "decline"]), false)],
     },
     OpSpec {
         op: "debug.grant",

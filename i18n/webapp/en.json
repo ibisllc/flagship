@@ -2683,10 +2683,6 @@
     "en": "Only an admin device can change the server order.",
     "ctx": "webapp/lib/serverOrder.js:324"
   },
-  "Another device changed the order. Showing the latest one.": {
-    "en": "Another device changed the order. Showing the latest one.",
-    "ctx": "webapp/lib/serverOrder.js:367"
-  },
   "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.": {
     "en": "This server has no backup — replacing it will lose its data. Set up backup first, or choose 'wipe-now' only if you accept data loss.",
     "ctx": "webapp/lib/serverReplacement.js:230"
@@ -11733,18 +11729,6 @@
     "en": "The server refused the last update: it couldn't download or build the new version. Nothing changed.",
     "ctx": "webapp/lib/serverUpdate.js:206"
   },
-  "The server refused the last update: the request wasn't signed by this account's admin key.": {
-    "en": "The server refused the last update: the request wasn't signed by this account's admin key.",
-    "ctx": "webapp/lib/serverUpdate.js:207"
-  },
-  "The server refused the last update: the request was too old. Send it again.": {
-    "en": "The server refused the last update: the request was too old. Send it again.",
-    "ctx": "webapp/lib/serverUpdate.js:208"
-  },
-  "The server refused the last update: the request was for a different server.": {
-    "en": "The server refused the last update: the request was for a different server.",
-    "ctx": "webapp/lib/serverUpdate.js:209"
-  },
   "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.": {
     "en": "The update to {0} didn't start cleanly, and the version before it is too old to go back to safely. The server stays on {0} in recovery mode until a fixed update arrives: install it from this card when it's offered. Your apps and data are kept.",
     "ctx": "webapp/lib/serverUpdate.js:229"
@@ -18308,5 +18292,261 @@
   "Couldn't save this ({0}). Try again.": {
     "en": "Couldn't save this ({0}). Try again.",
     "ctx": "webapp/lib/credentialDirectory.js"
+  },
+  "Edit permissions": {
+    "en": "Edit permissions",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Remove this browser": {
+    "en": "Remove this browser",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.": {
+    "en": "It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Remove this browser from your account?": {
+    "en": "Remove this browser from your account?",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't change the device": {
+    "en": "Couldn't change the device",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Allow pop-ups for this site, then try again: devices are changed in your recovery window.": {
+    "en": "Allow pop-ups for this site, then try again: devices are changed in your recovery window.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.": {
+    "en": "This browser doesn't keep your account's recovery key. Make this change from an admin phone: Settings, Trusted devices.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "This is the last admin device. Add another admin device first. Nothing was changed.": {
+    "en": "This is the last admin device. Add another admin device first. Nothing was changed.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The device list changed meanwhile. Nothing was changed. Try again.": {
+    "en": "The device list changed meanwhile. Nothing was changed. Try again.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Couldn't change the device ({0}). Try again.": {
+    "en": "Couldn't change the device ({0}). Try again.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The removed device held your account key in software. Change the account key so its copy stops working.": {
+    "en": "The removed device held your account key in software. Change the account key so its copy stops working.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.": {
+    "en": "The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Start one server after a restart": {
+    "en": "Start one server after a restart",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Keep one server starting by itself": {
+    "en": "Keep one server starting by itself",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Open a server's backups": {
+    "en": "Open a server's backups",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "Restore a backup onto a server": {
+    "en": "Restore a backup onto a server",
+    "ctx": "webapp/views/trusted-devices.js"
+  },
+  "That device is no longer on the account. Nothing was changed.": {
+    "en": "That device is no longer on the account. Nothing was changed.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your account key": {
+    "en": "Your account key",
+    "ctx": "recovery/recovery.js"
+  },
+  "Signing in to your apps as you": {
+    "en": "Signing in to your apps as you",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your devices' names": {
+    "en": "Your devices' names",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your household's shared key": {
+    "en": "Your household's shared key",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your voi.ci calls and messages": {
+    "en": "Your voi.ci calls and messages",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your Vault": {
+    "en": "Your Vault",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your voucher wallet": {
+    "en": "Your voucher wallet",
+    "ctx": "recovery/recovery.js"
+  },
+  "Starting your servers": {
+    "en": "Starting your servers",
+    "ctx": "recovery/recovery.js"
+  },
+  "Server backups made so far": {
+    "en": "Server backups made so far",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends only with an account key change": {
+    "en": "Ends only with an account key change",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends when the wallet is reissued": {
+    "en": "Ends when the wallet is reissued",
+    "ctx": "recovery/recovery.js"
+  },
+  "Ends now: the servers change their start-up keys": {
+    "en": "Ends now: the servers change their start-up keys",
+    "ctx": "recovery/recovery.js"
+  },
+  "Backups made from now on leave it out; earlier ones stay readable to it": {
+    "en": "Backups made from now on leave it out; earlier ones stay readable to it",
+    "ctx": "recovery/recovery.js"
+  },
+  "This device held your account key in software. Change the account key after removing it.": {
+    "en": "This device held your account key in software. Change the account key after removing it.",
+    "ctx": "recovery/recovery.js"
+  },
+  "This device held your account key. Changing the account key is recommended.": {
+    "en": "This device held your account key. Changing the account key is recommended.",
+    "ctx": "recovery/recovery.js"
+  },
+  "A copy of what this device received keeps working until the account key changes.": {
+    "en": "A copy of what this device received keeps working until the account key changes.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Remove this recovery window": {
+    "en": "Remove this recovery window",
+    "ctx": "recovery/recovery.js"
+  },
+  "Remove a device": {
+    "en": "Remove a device",
+    "ctx": "recovery/recovery.js"
+  },
+  "Change what a device can do": {
+    "en": "Change what a device can do",
+    "ctx": "recovery/recovery.js"
+  },
+  "Name a device": {
+    "en": "Name a device",
+    "ctx": "recovery/recovery.js"
+  },
+  "{0}, key {1}": {
+    "en": "{0}, key {1}",
+    "ctx": "recovery/recovery.js"
+  },
+  "It loses access to your account and your servers. It may still hold:": {
+    "en": "It loses access to your account and your servers. It may still hold:",
+    "ctx": "recovery/recovery.js"
+  },
+  "It keeps only:": {
+    "en": "It keeps only:",
+    "ctx": "recovery/recovery.js"
+  },
+  "Its managed name is removed; its own name shows again.": {
+    "en": "Its managed name is removed; its own name shows again.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Managed name: {0}": {
+    "en": "Managed name: {0}",
+    "ctx": "recovery/recovery.js"
+  },
+  "Account display name (optional; only your devices can read it)": {
+    "en": "Account display name (optional; only your devices can read it)",
+    "ctx": "recovery/index.html"
+  },
+  "It will be able to:": {
+    "en": "It will be able to:",
+    "ctx": "recovery/recovery.js confirmEdit (widening, Q01 P28 follow-up)"
+  },
+  "New: {0}": {
+    "en": "New: {0}",
+    "ctx": "recovery/recovery.js confirmEdit, a permission being added"
+  },
+  "As an admin device it also receives your account's key.": {
+    "en": "As an admin device it also receives your account's key.",
+    "ctx": "recovery/recovery.js confirmEdit, widening to admin"
+  },
+  "This browser loses access to your account and is signed out.": {
+    "en": "This browser loses access to your account and is signed out.",
+    "ctx": "webapp/views/trusted-devices.js REMOVE_DEVICE_COPY.selfMessage (self-removal, Q01 P28 follow-up)"
+  },
+  "Tick what it may do. You confirm what is added in your recovery window.": {
+    "en": "Tick what it may do. You confirm what is added in your recovery window.",
+    "ctx": "webapp/views/trusted-devices.js Edit permissions (widening, Q01 P28 follow-up)"
+  },
+  "Re-encrypting this server's disk. It keeps working meanwhile.": {
+    "en": "Re-encrypting this server's disk. It keeps working meanwhile.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (pq-suites §33.4, Q01 P27)"
+  },
+  "This server's disk key was changed; re-encrypt to finish securing it.": {
+    "en": "This server's disk key was changed; re-encrypt to finish securing it.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml, owner decision O-3 wording"
+  },
+  "Changing this server's disk key after the account key change.": {
+    "en": "Changing this server's disk key after the account key change.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (compromise rotation running)"
+  },
+  "Moving this server to the new account key.": {
+    "en": "Moving this server to the new account key.",
+    "ctx": "webapp/views/home.js umkMigrationNoteHtml (routine rotation running)"
+  },
+  "The server is waiting for the latest account state. Try again in a minute.": {
+    "en": "The server is waiting for the latest account state. Try again in a minute.",
+    "ctx": "webapp/lib/boxCommand.js:27"
+  },
+  "This device isn't allowed to do that. Ask an admin device.": {
+    "en": "This device isn't allowed to do that. Ask an admin device.",
+    "ctx": "webapp/lib/boxCommand.js:29"
+  },
+  "This is already running on the server.": {
+    "en": "This is already running on the server.",
+    "ctx": "webapp/lib/boxCommand.js:31"
+  },
+  "The server restarted while doing this. Check the server, then try again.": {
+    "en": "The server restarted while doing this. Check the server, then try again.",
+    "ctx": "webapp/lib/boxCommand.js:33"
+  },
+  "This request is too old. Try again.": {
+    "en": "This request is too old. Try again.",
+    "ctx": "webapp/lib/boxCommand.js:36"
+  },
+  "This server doesn't support that yet. Update the server first.": {
+    "en": "This server doesn't support that yet. Update the server first.",
+    "ctx": "webapp/lib/boxCommand.js:38"
+  },
+  "The server refused this ({0}).": {
+    "en": "The server refused this ({0}).",
+    "ctx": "webapp/lib/boxCommand.js:40"
+  },
+  "A server in this order isn't in the account yet. Try again in a minute.": {
+    "en": "A server in this order isn't in the account yet. Try again in a minute.",
+    "ctx": "webapp/lib/serverOrder.js:34"
+  },
+  "This server didn't list that release. Update the release list and try again.": {
+    "en": "This server didn't list that release. Update the release list and try again.",
+    "ctx": "webapp/lib/serverUpdate.js:37"
+  },
+  "This server isn't in the account yet. Try again in a minute.": {
+    "en": "This server isn't in the account yet. Try again in a minute.",
+    "ctx": "webapp/lib/serverUpdate.js:40"
+  },
+  "This browser is still on your account": {
+    "en": "This browser is still on your account",
+    "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
+  },
+  "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.": {
+    "en": "Its keys are erased, but Flagship couldn't be reached to remove it. Remove it from an admin device: Settings, Trusted devices.",
+    "ctx": "webapp/lib/browserSession.js stillListedNotice (offline Remove this device)"
   }
 }

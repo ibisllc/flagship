@@ -9,6 +9,7 @@
 // v2 (docs/plans-and-backup-offer.md §10.2) adds Cluster backup and the Flagship Vault flag; v1 is signed whenever it
 // can say the choice, so older servers keep taking it. Must pass packages/protocol/test-vectors/backup-policy/vectors.json.
 import { tr, trn, dateLocale } from "./i18n.js";
+import { commandServer } from "./boxCommand.js";
 
 export const TAG_BACKUP_POLICY = "flagship/backup-policy/v1";
 export const TAG_BACKUP_POLICY_V2 = "flagship/backup-policy/v2";
@@ -96,9 +97,11 @@ export async function fetchPolicy({ client }) {
   return client.fetch(BACKUP_POLICY_PATH);
 }
 
-export async function setPolicy({ client, serverDomain, policy, reserveGb, vault = false, sign, now = Date.now }) {
-  const body = await signPolicy(policyOrder({ serverDomain, policy, reserveGb, vault, issuedAt: now() }), sign);
-  return client.fetch(BACKUP_POLICY_PATH, { method: "POST", body: JSON.stringify(body) });
+/** The server page's change: a `server.backup-policy` command, then the box's view of what it now holds. */
+export async function setPolicy({ client, session, serverDomain, policy, reserveGb, vault = false, command = commandServer }) {
+  const o = policyOrder({ serverDomain, policy, reserveGb, vault, issuedAt: 0 });
+  await command(session, serverDomain, "server.backup-policy", { policy: o.policy, limitBytes: o.phoneReserveBytes, vault: !!vault });
+  return fetchPolicy({ client });
 }
 
 export function formatGb(n) {

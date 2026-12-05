@@ -79,6 +79,11 @@ export class InMemoryRecoveryRecordV4Storage implements RecoveryRecordV4Storage 
     this.rows.push(keep);
     return true;
   }
+  /** §33.2 step 3: the active row of `personId` takes the new epoch's UMK seal (inside the auth-state commit). */
+  setActiveSeal(accountId: string, personId: string, umkSeal: string, umkEpoch: number, now: number): void {
+    const r = this.rows.find((x) => x.accountId === accountId && x.personId === personId && x.state === "active");
+    if (r) Object.assign(r, { umkSeal, umkEpoch, updatedAt: now });
+  }
   async deletePerson(accountId: string, personId: string): Promise<void> {
     for (let i = this.rows.length - 1; i >= 0; i--) if (this.rows[i]!.accountId === accountId && this.rows[i]!.personId === personId) this.rows.splice(i, 1);
   }

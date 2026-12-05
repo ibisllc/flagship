@@ -17,6 +17,7 @@ import {
   kemConfirmRespond,
   parseCredentialRecord,
   popStatement,
+  recordHash,
   signCredential,
   signPop,
   verifyCredentialSignature,
@@ -610,4 +611,137 @@ export function openStoredEnrolSecrets(
     else v.fill(0);
   }
   return out;
+}
+
+// ── a later delivery: widening and rotation (P28 follow-up, §33.2 step 6, §34.5) ─────
+
+export const TAG_GRANT_DELIVERY = "flagship/grant-delivery/v1";
+
+/**
+ * Secrets delivered to an enrolled credential outside an enrolment, deposited at `.com` for it to fetch: after an
+ * admin widened its permissions (`change`), or after a UMK rotation re-derived its sub-roots (`umk-rotate`, §33.2 step
+ * 6). The seals are enrolment seals (purpose `flagship/enrol-secret/v1`, context [accountId, credId, u64be(umkEpoch),
+ * name], sender key id = the approver's credId) to the credential's `kemBackupPub`; the approver signs
+ * `flagship/grant-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<secretsDigest>`, where version and stateHash
+ * name the state its own hop produced.
+ */
+export interface GrantDelivery {
+  v: 1;
+  t: "grant-delivery";
+  accountId: string;
+  credId: string;
+  version: number;
+  stateHash: string;
+  approver: string;
+  secrets: EnrolSecretSeal[];
+  delivery: CredentialSig;
+}
+
+export function grantDeliveryStatement(p: { accountId: string; credId: string; version: number; stateHash: string; secretsDigest: string }): string {
+  return [TAG_GRANT_DELIVERY, p.accountId, p.credId, String(p.version), p.stateHash, p.secretsDigest].join("|");
+}
+
+/**
+ * The approver, after publishing the hop that produced `state`: seals `names` (each allowed to `credId` by §34.5 in
+ * `state`; `enrol-mismatch` otherwise, or for an empty list) to the credential's backup KEM key. `eseeds`, `issuedAt`
+ * and `deterministic` are for vectors only.
+ */
+export function grantDelivery(p: {
+  state: AuthState;
+  approver: { credId: string; secrets: Pick<CredentialSecrets, "edSeed" | "mldsaSeed"> };
+  credId: string;
+  record: CredentialRecord;
+  names: readonly EnrolSecretName[];
+  secrets: Partial<Record<EnrolSecretName, Bytes>>;
+  issuedAt?: number;
+  eseeds?: Partial<Record<EnrolSecretName, Bytes>>;
+  deterministic?: boolean;
+}): GrantDelivery {
+  const head = p.state.body;
+  const entry = head.credentials.find((c) => c.id === p.credId);
+  if (!entry || entry.recordHash !== recordHash(p.record) || p.record.kemBackupPub === undefined) throw new EnrolError("enrol-mismatch");
+  const names = [...new Set(p.names)].sort();
+  const allowed = enrolSecretsAllowed(entry.kind, entry.permissions);
+  if (names.length === 0 || names.some((n) => !allowed.includes(n))) throw new EnrolError("enrol-mismatch");
+  if (!isLowerHex(p.approver.credId, 32)) throw new EnrolError("bad-encoding");
+  const opts = { purpose: TAG_ENROL_SECRET, senderKeyId: hexToBytes(p.approver.credId), issuedAt: p.issuedAt ?? Date.now() };
+  const recipient = hexToBytes(p.record.kemBackupPub);
+  const secrets: EnrolSecretSeal[] = names.map((name) => {
+    const pt = p.secrets[name];
+    if (!pt || pt.length !== 32) throw new EnrolError("enrol-mismatch");
+    const ctx = sealContext(head.accountId, p.credId, head.umkEpoch, name);
+    const eseed = p.eseeds?.[name];
+    return { name, seal: hex(eseed ? hybridSealWithRandomness(recipient, opts, ctx, pt, eseed) : hybridSeal(recipient, opts, ctx, pt)) };
+  });
+  const statement = grantDeliveryStatement({ accountId: head.accountId, credId: p.credId, version: head.version, stateHash: p.state.stateHash, secretsDigest: enrolSecretsDigest(secrets) });
+  const delivery = signCredential(p.approver.secrets, TAG_GRANT_DELIVERY, enc.encode(statement), { deterministic: p.deterministic === true });
+  if (delivery.cred !== p.approver.credId) throw new EnrolError("enrol-mismatch");
+  return { v: 1, t: "grant-delivery", accountId: head.accountId, credId: p.credId, version: head.version, stateHash: p.state.stateHash, approver: p.approver.credId, secrets, delivery };
+}
+
+/**
+ * The credential, fetching a delivery: `states[i]` is the verified state of `entries[i]` (from genesis; `head` is the
+ * effective head). Refuses `enrol-mismatch` unless the delivery names a state of this chain, that state's entry was
+ * produced by a hop (not an effect entry) whose credential signer is the approver, the approver held `admin` in the
+ * state before it, every secret is allowed to this credential by §34.5 in the named state, and the effective head
+ * still names this credential with the same record; then verifies the statement and opens each seal with the context
+ * this credential expects (`decrypt-failed` when a seal does not open).
+ */
+export function acceptGrantDelivery(p: {
+  message: unknown;
+  states: readonly AuthState[];
+  entries: readonly unknown[];
+  head: AuthState;
+  credId: string;
+  kemBackupSeed: Bytes;
+  now: number;
+}): { version: number; secrets: Partial<Record<EnrolSecretName, Bytes>> } {
+  const m = p.message;
+  if (!isObj(m)) throw new EnrolError("bad-encoding");
+  if (m.t !== "grant-delivery" || m.v !== 1) throw new EnrolError(typeof m.t === "string" ? "unsupported-version" : "bad-encoding");
+  exactKeys(m, ["v", "t", "accountId", "credId", "version", "stateHash", "approver", "secrets", "delivery"]);
+  if (!isLowerHex(m.accountId, 16) || !isLowerHex(m.credId, 32) || !isLowerHex(m.stateHash, 32) || !isLowerHex(m.approver, 32) || !Number.isSafeInteger(m.version)) {
+    throw new EnrolError("bad-encoding");
+  }
+  const secrets = checkSecretsShape(m.secrets);
+  if (secrets.length === 0) throw new EnrolError("bad-encoding");
+  if (p.states.length !== p.entries.length) throw new EnrolError("bad-encoding");
+  const v = m.version as number;
+  if (m.credId !== p.credId || m.accountId !== p.head.body.accountId || v < 2 || v > p.states.length) throw new EnrolError("enrol-mismatch");
+  const at = p.states[v - 1]!;
+  if (at.stateHash !== m.stateHash || at.body.version !== v) throw new EnrolError("enrol-mismatch");
+  const hop = p.entries[v - 1];
+  if (isEffectEntry(hop) || !isObj(hop) || !Array.isArray(hop.sigs)) throw new EnrolError("enrol-mismatch");
+  const signer = (hop.sigs as { role?: string; cred?: string }[]).find((s) => s.role === "credential")?.cred;
+  const before = p.states[v - 2]!;
+  const approverEntry = signer === m.approver ? before.body.credentials.find((c) => c.id === signer) : undefined;
+  if (!approverEntry || !approverEntry.permissions.includes("admin")) throw new EnrolError("enrol-mismatch");
+  const approver = recordOf(before, signer!);
+  const entry = at.body.credentials.find((c) => c.id === p.credId);
+  if (!approver || !entry) throw new EnrolError("enrol-mismatch");
+  const allowed = enrolSecretsAllowed(entry.kind, entry.permissions);
+  if (secrets.some((s) => !allowed.includes(s.name))) throw new EnrolError("enrol-mismatch");
+  const now = credentialIn(p.head.body, p.credId, p.now);
+  if (!now || now.recordHash !== entry.recordHash) throw new EnrolError("enrol-mismatch");
+  const statement = grantDeliveryStatement({ accountId: at.body.accountId, credId: p.credId, version: v, stateHash: at.stateHash, secretsDigest: enrolSecretsDigest(secrets) });
+  if (!isObj(m.delivery) || m.delivery.cred !== approver.credId) throw new EnrolError("enrol-mismatch");
+  if (verifyCredentialSignature(approver, TAG_GRANT_DELIVERY, enc.encode(statement), m.delivery) !== "ok") throw new EnrolError("enrol-mismatch");
+  const out: Partial<Record<EnrolSecretName, Bytes>> = {};
+  try {
+    for (const s of secrets) {
+      let r: ReturnType<typeof hybridOpen>;
+      try {
+        r = hybridOpen(p.kemBackupSeed, TAG_ENROL_SECRET, sealContext(at.body.accountId, p.credId, at.body.umkEpoch, s.name), hexToBytes(s.seal));
+      } catch {
+        throw new EnrolError("decrypt-failed");
+      }
+      if (hex(r.header.senderKeyId) !== approver.credId) throw new EnrolError("enrol-mismatch");
+      if (r.plaintext.length !== 32) throw new EnrolError("bad-encoding");
+      out[s.name] = r.plaintext;
+    }
+  } catch (e) {
+    for (const x of Object.values(out)) x?.fill(0);
+    throw e;
+  }
+  return { version: v, secrets: out };
 }

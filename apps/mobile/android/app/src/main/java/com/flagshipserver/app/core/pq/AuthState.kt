@@ -454,6 +454,19 @@ object AuthState {
     }
 
     /** The exact signature set of each full-state transition (§28.3 R2), checked and verified. */
+    /**
+     * §28.3 self-removal: [next] is [prev] with exactly [credId] removed and nothing else changed (beyond version,
+     * prevHash, transition and issuedAt).
+     */
+    fun isSelfRemoval(prev: JsonObject, next: JsonObject, credId: String): Boolean {
+        val creds = arr(prev, "credentials")
+        if (creds.none { s(it, "id") == credId }) return false
+        fun strip(x: JsonObject) = with(
+            x, mapOf("version" to JsonPrimitive(0), "prevHash" to JsonPrimitive(""), "transition" to JsonPrimitive(""), "issuedAt" to JsonPrimitive(0)),
+        )
+        return same(strip(with(prev, mapOf("credentials" to JsonArray(creds.filter { s(it, "id") != credId })))), strip(next))
+    }
+
     private fun checkSigners(prev: State?, body: JsonObject, sigs: List<JsonObject>, merged: Map<String, JsonObject>) {
         val payload = canonBytes(body)
         val transition = s(body, "transition")
@@ -498,7 +511,12 @@ object AuthState {
             val r = verifySig(keys, TAG_AUTH_STATE, payload, sg)
             if (r != "ok") no(r)
         }
-        signerEntry?.let { if ("admin" !in perms(it)) no("auth-state-signers") }
+        // §28.3 self-removal: a credential without `admin` may sign only the change that removes itself.
+        signerEntry?.let {
+            if ("admin" !in perms(it) && !(transition == "change" && isSelfRemoval(prev?.body ?: JsonObject(emptyMap()), body, s(it, "id")))) {
+                no("auth-state-signers")
+            }
+        }
         // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
         val raSig = sigs.firstOrNull { s(it, "role") == "recovery-authority" || s(it, "role") == "recovery-authority-new" }
         if (genesis || (transition == "change" && raSig != null)) {
