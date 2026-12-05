@@ -15,8 +15,12 @@ import {
   hybridSealKeygen,
   hybridSigKeygen,
   pqKeyId,
+  RECOVERY_ANCHOR_EMPTY,
+  recoveryEscrowDigest,
   recoveryRecipientKeyId,
+  sealEscrowUmk,
   sealRecoveryRecordV4,
+  type RecoveryPlaintextV4,
   signAuthStateBody,
   sortHopSigs,
   stateHash,
@@ -39,8 +43,15 @@ function signer(edSeed: Uint8Array, mldsaXi: Uint8Array) {
 }
 
 export interface SignupWorld {
-  body: { username: string; hops: unknown[]; recovery: { passkeyCredentialId: string; passkeyAttestationObject: string; blob: string } };
+  body: { username: string; hops: unknown[]; recovery: { passkeyCredentialId: string; passkeyAttestationObject: string; blob: string; umkSeal: string } };
   accountId: string;
+  personId: string;
+  umk: Uint8Array;
+  srk: Uint8Array;
+  prfOut: Uint8Array;
+  plaintext: RecoveryPlaintextV4;
+  /** The key-surface admin credential (id, Ed25519 seed ‖ ML-DSA seed), for tests that sign later hops. */
+  ks: { credId: string; secret: Uint8Array };
   browserCredId: string;
   genesis: AuthStateBody;
   change: AuthStateBody;
@@ -61,7 +72,18 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
   const br = credentialFromSecrets(brSecrets, kind, "software", now - 2000);
   const person = hex(rnd(16));
   const ksEntry = { id: ks.credId, kind: "key-surface" as const, recordHash: ks.recordHash, custody: "software" as const, permissions: ["admin", "restore-unlock"], person };
-  const escrowKem = hybridSealKeygen(rnd()).publicKey;
+  const escrowKemSeed = rnd();
+  const escrowKem = hybridSealKeygen(escrowKemSeed).publicKey;
+  const srk = rnd();
+  const prfOut = rnd();
+  const recipientKeyId = recoveryRecipientKeyId(Buffer.from(SIGNUP_PASSKEY.credentialIdHex, "hex"));
+  // §32.1 anchor fix: the founder's record names the empty state it was written against; genesis names its digest.
+  const plaintext: RecoveryPlaintextV4 = {
+    v: 4, accountId, personId: person, raEdSeed: hex(raEd), raMldsaXi: hex(raMl), escrowKemSeed: hex(escrowKemSeed),
+    genesisHash: RECOVERY_ANCHOR_EMPTY.genesisHash, head: { ...RECOVERY_ANCHOR_EMPTY.head },
+  };
+  const blob = sealRecoveryRecordV4(plaintext, prfOut, recipientKeyId);
+  const umkSeal = sealEscrowUmk({ escrowKemPub: escrowKem, accountId, personId: person, umkEpoch: 1, umk, srk, issuedAt: now - 1000 });
   const genesis: AuthStateBody = {
     v: 1,
     accountId,
@@ -72,7 +94,7 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     umkEpoch: 1,
     umkProofKey: proof.key,
     accountBackupRecipient: { keyId: hex(pqKeyId(0x0001, xwingPub)), xwingPub: hex(xwingPub) },
-    people: [{ id: person, level: "admin", recovery: { ...ra.key, escrowKemPub: hex(escrowKem), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKem)), escrowDigest: hex(rnd()) } }],
+    people: [{ id: person, level: "admin", recovery: { ...ra.key, escrowKemPub: hex(escrowKem), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKem)), escrowDigest: recoveryEscrowDigest(blob) } }],
     recoveryDelaySec: 259_200,
     servers: [],
     credentials: [ksEntry],
@@ -96,19 +118,19 @@ export function signupBody(username: string, now: number, opts: { browserPermiss
     credentials: [ksEntry, brEntry].sort((a, b) => (a.id < b.id ? -1 : 1)),
   };
   const c = { body: change, sigs: [signAuthStateBody(change, "credential", ksSecret, { cred: ks.credId })], records: [br.record] };
-  const recipientKeyId = recoveryRecipientKeyId(Buffer.from(SIGNUP_PASSKEY.credentialIdHex, "hex"));
-  const blob = sealRecoveryRecordV4(
-    { v: 4, accountId, umk: hex(umk), umkEpoch: 1, raEdSeed: hex(raEd), raMldsaXi: hex(raMl), genesisHash: stateHash(genesis), head: { version: 2, stateHash: stateHash(change) } },
-    rnd(),
-    recipientKeyId,
-  );
   return {
     body: {
       username,
       hops: [g, c],
-      recovery: { passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, passkeyAttestationObject: SIGNUP_PASSKEY.attestationObject, blob },
+      recovery: { passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, passkeyAttestationObject: SIGNUP_PASSKEY.attestationObject, blob, umkSeal },
     },
     accountId,
+    personId: person,
+    ks: { credId: ks.credId, secret: ksSecret },
+    umk,
+    srk,
+    prfOut,
+    plaintext,
     browserCredId: br.credId,
     genesis,
     change,

@@ -154,3 +154,4 @@ export * from "./commandGate.js";
 export * from "./authStateService.js";
 export * from "./recoveryProofV3.js";
 export * from "./recoverySignup.js";
+export * from "./recoveryEscrow.js";

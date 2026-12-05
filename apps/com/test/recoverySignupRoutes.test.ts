@@ -1,6 +1,6 @@
 /**
  * Account creation from the recovery surface through the Worker's routes and the real D1 schema (migrations 0185,
- * 0186; pq-suites.md §32.5, Q01 P12), and the `/api/recovery/accounts/…` aliases the surface's CSP needs.
+ * 0188; pq-suites.md §32.5, Q01 P12), and the `/api/recovery/accounts/…` aliases the surface's CSP needs.
  */
 import { describe, expect, it } from "vitest";
 import { tryControlPlane, type ControlPlaneEnv } from "../src/controlPlaneRoutes.js";
@@ -27,7 +27,12 @@ describe("POST /api/recovery/signup (routes, D1)", () => {
       expect(r).toMatchObject({ status: 200, body: { ok: true, accountId: s.accountId, version: 2, credId: s.browserCredId } });
       expect((await call("GET", `/api/accounts/${s.accountId}/auth-state/head`)).body).toMatchObject({ version: 2 });
       expect((await call("GET", "/api/accounts/calm-river/auth-state")).status).toBe(401);
-      expect(await new D1RecoveryRecordV4Storage(sqlite as unknown as D1Database).get(s.accountId)).toMatchObject({ headVersion: 2 });
+      expect(await new D1RecoveryRecordV4Storage(sqlite as unknown as D1Database).active(s.accountId, s.personId)).toMatchObject({ state: "active", umkEpoch: 1, umkSeal: s.body.recovery.umkSeal });
+      // The person's gated download answers under the surface's CSP prefix (P12R); without an assertion it refuses.
+      const ch = await call("POST", `/api/recovery/accounts/${s.accountId}/people/${s.personId}/challenge`);
+      expect([200, 503]).toContain(ch.status);
+      const f = await call("POST", `/api/recovery/accounts/${s.accountId}/people/${s.personId}/fetch`, { passkey: { challenge: "AAAA", assertion: {} } });
+      expect([403, 503]).toContain(f.status);
     } finally {
       sqlite.close();
     }

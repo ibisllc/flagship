@@ -2,19 +2,21 @@
  * Account creation from the recovery surface (pq-suites.md §28.3, §32.1, §32.5; owner decision D1; Q01 P12).
  *
  *   POST /api/recovery/signup
- *   { username, hops: [genesis, change], recovery: { passkeyCredentialId, passkeyAttestationObject, blob } }
+ *   { username, hops: [genesis, change], recovery: { passkeyCredentialId, passkeyAttestationObject, blob, umkSeal } }
  *
- * The recovery surface (`recovery.<apex>`) makes the UMK, the recovery authority and its own key-surface admin
- * credential, signs the genesis (key-surface credential + recovery authority), enrols the app origin's browser
- * credential in a `change` hop (the key-surface credential) and escrows the UMK in record v4. R2 (P02R): no checkpoint
- * (head receipts, P46, come back instead; the per-person record and `escrowDigest` binding are P12R).
+ * The recovery surface (`recovery.<apex>`) makes the UMK and SRK, the founder's person with that person's recovery
+ * authority and escrow KEM key, and its own key-surface admin credential; signs the genesis (key-surface credential +
+ * recovery authority), enrols the app origin's browser credential in a `change` hop (the key-surface credential),
+ * writes the founder's record v4 and seals UMK ‖ SRK to the founder's escrow KEM key (§32.1 R2). The genesis names the
+ * record's digest (`people[0].recovery.escrowDigest = SHA-256(blob)`); the record names the empty state it was written
+ * against (the §32.1 anchor fix). R2: no checkpoint; the answer carries the head receipt (`null` until P46 signs one).
  * `.com` verifies the two hops, claims the name (offered to this browser within the hour), binds the
  * random accountId to it, stores the chain and the escrow. It never sees the UMK, the PRF output or any seed.
  *
  * The route is narrow on purpose: the genesis holds exactly the key-surface admin credential and no server, and the
  * change adds exactly one browser credential. Retrying the same body finishes a signup a lost answer interrupted.
  */
-import { recoveryBlobShapeOk, recoveryRecipientKeyId, verifyHop, voiciNameProblem } from "@flagship/protocol";
+import { escrowSealRecipient, recoveryBlobShapeOk, recoveryEscrowDigest, recoveryRecipientKeyId, verifyHop, voiciNameProblem } from "@flagship/protocol";
 import type { AuthState } from "@flagship/protocol";
 import type { OrgStorage, RecoveryRecordV4Storage, UsernameOfferStorage, UsernameStorage } from "@flagship/storage";
 import { sha256 } from "@noble/hashes/sha256";
@@ -62,7 +64,7 @@ function signupShapeOk(genesis: AuthState, head: AuthState): boolean {
   // The founder's person and its factor set are the genesis's own; the change only adds the browser (R2 people).
   if (JSON.stringify(head.body.people) !== JSON.stringify(genesis.body.people)) return false;
   const founder = genesis.body.people.find((p) => p.id === g[0]!.person);
-  if (!founder?.recovery || founder.level !== "admin") return false;
+  if (genesis.body.people.length !== 1 || !founder?.recovery || founder.level !== "admin") return false;
   const kept = head.body.credentials.find((c) => c.id === g[0]!.id);
   const added = head.body.credentials.find((c) => c.id !== g[0]!.id);
   return !!kept && JSON.stringify(kept) === JSON.stringify(g[0]) && added?.kind === "browser";
@@ -89,9 +91,14 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
   const accountId = g.state.body.accountId;
 
   const r = body.recovery;
-  if (typeof r.passkeyCredentialId !== "string" || !PASSKEY_ID.test(r.passkeyCredentialId) || !recoveryBlobShapeOk(r.blob)) {
+  if (Object.keys(r).sort().join(",") !== "blob,passkeyAttestationObject,passkeyCredentialId,umkSeal" ||
+      typeof r.passkeyCredentialId !== "string" || !PASSKEY_ID.test(r.passkeyCredentialId) || !recoveryBlobShapeOk(r.blob)) {
     return refuse(400, "bad-encoding");
   }
+  // §32.1: the genesis names this blob's digest, and the UMK seal is to the founder's escrow KEM key.
+  const founder = g.state.body.people.find((p) => p.id === g.state.body.credentials[0]!.person)!;
+  if (recoveryEscrowDigest(r.blob) !== founder.recovery!.escrowDigest) return refuse(400, "recovery-mismatch");
+  if (escrowSealRecipient(r.umkSeal) !== founder.recovery!.escrowKemKeyId) return refuse(400, "recovery-mismatch");
   const passkey = await passkeyFromAttestation(r.passkeyAttestationObject, r.passkeyCredentialId, deps.passkeyPolicy);
   if ("response" in passkey) return { ...passkey.response, headers: { ...NO_STORE } };
   const recipientKeyId = recoveryRecipientKeyId(Uint8Array.from(r.passkeyCredentialId.match(/../g)!, (x) => parseInt(x, 16)));
@@ -132,37 +139,48 @@ export async function handleRecoverySignup(deps: RecoverySignupDeps, body: unkno
     return conflict("auth state differs");
   }
 
-  const row = {
-    accountId,
-    recipientKeyId,
-    passkeyCredentialId: r.passkeyCredentialId,
-    passkeyCoseHex: passkey.passkey.coseHex,
-    passkeyAlg: passkey.passkey.alg,
-    blob: r.blob,
-    headVersion: h.state.body.version,
-    headHash: h.state.stateHash,
-    createdAt: now,
-    updatedAt: now,
-  };
-  if (!(await deps.records.create(row))) {
-    const held = await deps.records.get(accountId);
-    if (!held || held.blob !== row.blob || held.passkeyCredentialId !== row.passkeyCredentialId) return conflict("recovery record differs");
+  const held = await deps.records.active(accountId, founder.id);
+  if (held) {
+    if (held.blob !== r.blob || held.passkeyCredentialId !== r.passkeyCredentialId || held.umkSeal !== r.umkSeal) return conflict("recovery record differs");
+  } else {
+    await deps.records.stage({
+      accountId,
+      personId: founder.id,
+      escrowDigest: founder.recovery!.escrowDigest,
+      state: "staged",
+      recipientKeyId,
+      passkeyCredentialId: r.passkeyCredentialId,
+      passkeyCoseHex: passkey.passkey.coseHex,
+      passkeyAlg: passkey.passkey.alg,
+      blob: r.blob,
+      umkSeal: r.umkSeal as string,
+      umkEpoch: g.state.body.umkEpoch,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await deps.records.activate(accountId, founder.id, founder.recovery!.escrowDigest, now);
   }
   if (deps.offers) await deps.offers.consume(username);
   const added = h.state.body.credentials.find((c) => c.kind === "browser")!;
   return ok(
-    { ok: true, username, accountId, version: h.state.body.version, stateHash: h.state.stateHash, credId: added.id, recordHash: added.recordHash },
+    // `receipt`: INTERIM until P46 signs head receipts (§26.7); the surface treats its own just-published head as fresh.
+    { ok: true, username, accountId, personId: founder.id, version: h.state.body.version, stateHash: h.state.stateHash, credId: added.id, recordHash: added.recordHash, receipt: null },
     { ...NO_STORE },
   );
 }
 
-/** For `.com`'s rp3 (§32.2): the account's recovery passkey and whether its download needs the code. */
+/**
+ * For `.com`'s rp3 (§32.2): every admin person's recovery passkey and whether its download needs the code. INTERIM until
+ * P25: the code flag is the account's (R2 makes TOTP per person).
+ */
 export async function recoveryRecipientsV4(
   records: RecoveryRecordV4Storage,
   totpRequired: (accountId: string) => Promise<boolean>,
   accountId: string,
 ): Promise<Array<{ recipientKeyId: string; totpRequired: boolean }>> {
-  const row = await records.get(accountId);
-  return row ? [{ recipientKeyId: row.recipientKeyId, totpRequired: await totpRequired(accountId) }] : [];
+  const rows = await records.activeFor(accountId);
+  if (rows.length === 0) return [];
+  const totp = await totpRequired(accountId);
+  return rows.map((row) => ({ recipientKeyId: row.recipientKeyId, totpRequired: totp }));
 }
 

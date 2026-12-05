@@ -36,6 +36,7 @@ import {
 } from "@flagship/protocol";
 import type { AuthStateStorage, RecoveryPendingRow } from "@flagship/storage";
 import type { ComAccountCommandState } from "./commandGate.js";
+import { changedRecoverySets, parseEscrowItems, retiredPersons, stageForDelta, stageForHop, syncEscrow, type EscrowItem, type RecoveryEscrowDeps } from "./recoveryEscrow.js";
 import { verifyRecoveryProof, type RecoveryProofRecipient } from "./recoveryProofV3.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
 
@@ -49,7 +50,9 @@ export type AuthStateEvent =
   | { kind: "recovery-started"; proposalHash: string; effectAt: number; retry: boolean }
   | { kind: "recovery-cancelled"; proposalHash: string }
   | { kind: "recovery-effective"; proposalHash: string; version: number }
-  | { kind: "auth-state-fork"; version: number };
+  | { kind: "auth-state-fork"; version: number }
+  /** §32.1 R2: a person's recovery factors were set, replaced or retired (immediate, so every admin is told). */
+  | { kind: "recovery-factors-changed"; version: number; persons: string[] };
 
 export interface AuthStateServiceDeps {
   store: AuthStateStorage;
@@ -64,6 +67,11 @@ export interface AuthStateServiceDeps {
   recoveryRecipients?: (accountId: string) => Promise<readonly RecoveryProofRecipient[]>;
   /** Content-free pushes to the account's devices (start, cancel, effect, fork). Best effort. */
   notify?: (accountId: string, event: AuthStateEvent) => Promise<void>;
+  /**
+   * The per-person recovery records (§32.1 R2, `recoveryEscrow.ts`): staged beside the hop naming their digest,
+   * activated with it, dropped with a retired factor set. Unset only in tests that do not exercise recovery records.
+   */
+  escrow?: RecoveryEscrowDeps;
 }
 
 const NO_STORE = { "cache-control": "private, no-store" } as const;
@@ -99,6 +107,8 @@ function statusOf(code: string): number {
     case "factors-required":
     case "recovery-retired":
       return 403;
+    case "recovery-record-missing":
+      return 409;
     default:
       return 400;
   }
@@ -261,6 +271,7 @@ export async function handleGetRecoveryPending(deps: AuthStateServiceDeps, accou
 
 interface IntakeBody {
   hops?: unknown;
+  recovery?: unknown;
 }
 
 /**
@@ -273,9 +284,11 @@ interface IntakeBody {
 export async function handlePostAuthState(deps: AuthStateServiceDeps, accountId: string, body: unknown): Promise<HandlerResponseWithHeaders> {
   const hops = (body as IntakeBody | null)?.hops;
   if (!Array.isArray(hops) || hops.length === 0 || hops.length > MAX_HOPS_PER_POST) return refusal("bad-encoding");
+  const items = parseEscrowItems((body as IntakeBody).recovery);
+  if (!items) return refusal("bad-encoding");
   let pendingOut: Record<string, unknown> | undefined;
   for (const raw of hops) {
-    const r = await intakeOne(deps, accountId, raw);
+    const r = await intakeOne(deps, accountId, raw, items);
     if (!r.ok) return r.response;
     if (r.pending) pendingOut = r.pending;
   }
@@ -289,11 +302,11 @@ export async function handlePostAuthState(deps: AuthStateServiceDeps, accountId:
 
 type IntakeResult = { ok: true; pending?: Record<string, unknown> } | { ok: false; response: HandlerResponseWithHeaders };
 
-async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unknown): Promise<IntakeResult> {
+async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unknown, items: ReadonlyMap<string, EscrowItem> = new Map()): Promise<IntakeResult> {
   const now = nowOf(deps);
   const opts = { gym: deps.gym === true };
   const proposal = parseProposal(raw);
-  if (proposal.ok) return await intakeRecovery(deps, accountId, raw, proposal.hop, now);
+  if (proposal.ok) return await intakeRecovery(deps, accountId, raw, proposal.hop, now, items);
   const parsed = parseHop(raw, opts);
   if (!parsed.ok) return { ok: false, response: refusal(parsed.code, parsed.got) };
   const hop = parsed.hop;
@@ -320,12 +333,19 @@ async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unk
   const rec = pending ? toRecord(pending) : null;
   const step = recoveryStep(rec, head, { type: "hop", touches: !!rec && hopTouchesPerson(head.body, hop.body, rec.person) }, now, "com");
   if (!step.ok) return { ok: false, response: refusal(step.code) };
+  // §32.1: a hop that sets a person's factors needs that person's record staged beside it.
+  if (deps.escrow && !(await stageForHop(deps.escrow, accountId, head.body, v.state.body, items, now))) {
+    return { ok: false, response: refusal("recovery-record-missing") };
+  }
 
   const appended = await deps.store.appendState(
     { accountId, version: offered.version, stateHash: offered.stateHash, transition: hop.body.transition, hopJson: JSON.stringify(hop), acceptedAt: now },
     newRecords(hop),
   );
   if (!appended) return { ok: false, response: refusal("auth-state-chain") };
+  if (deps.escrow) await syncEscrow(deps.escrow.records, accountId, head.body, v.state.body, now);
+  const persons = [...new Set([...changedRecoverySets(head.body, v.state.body).map((c) => c.personId), ...retiredPersons(head.body, v.state.body)])];
+  if (persons.length) await notify(deps, accountId, { kind: "recovery-factors-changed", version: offered.version, persons });
   return { ok: true };
 }
 
@@ -344,7 +364,14 @@ function toRecord(row: RecoveryPendingRow): RecoveryPendingRecord {
   };
 }
 
-async function intakeRecovery(deps: AuthStateServiceDeps, accountId: string, raw: unknown, hop: RecoveryProposalHop, now: number): Promise<IntakeResult> {
+async function intakeRecovery(
+  deps: AuthStateServiceDeps,
+  accountId: string,
+  raw: unknown,
+  hop: RecoveryProposalHop,
+  now: number,
+  items: ReadonlyMap<string, EscrowItem>,
+): Promise<IntakeResult> {
   const head = await loadAuthHead(deps.store, accountId);
   if (!head) return { ok: false, response: refusal("auth-state-unknown") };
   const v = verifyProposal(head, raw, now, { gym: deps.gym === true });
@@ -355,6 +382,10 @@ async function intakeRecovery(deps: AuthStateServiceDeps, accountId: string, raw
   if (!step.ok) return { ok: false, response: refusal(step.code) };
   const rec = step.record!;
   if (row?.state === "pending" && row.proposalHash === rec.proposalHash) return { ok: true, pending: pendingWire(row) };
+  // §32.1, §32.7 step 8: a delta that replaces the person's factors brings their new record, staged until the effect.
+  if (deps.escrow && !(await stageForDelta(deps.escrow, accountId, head.body, hop.body, items, now))) {
+    return { ok: false, response: refusal("recovery-record-missing") };
+  }
   const { rp3: _rp3, ...stored } = hop;
   const next: RecoveryPendingRow = {
     accountId,
@@ -425,6 +456,10 @@ export async function runRecoveryTick(deps: AuthStateServiceDeps, limit = RECOVE
       voided++;
       continue;
     }
+    if (deps.escrow) {
+      const effective = await loadAuthHead(deps.store, row.accountId);
+      if (effective) await syncEscrow(deps.escrow.records, row.accountId, head.body, effective.body, now);
+    }
     await deps.store.putRecoveryPending({ ...row, state: "effective", updatedAt: now });
     await notify(deps, row.accountId, { kind: "recovery-effective", proposalHash: row.proposalHash, version });
     applied++;
@@ -464,6 +499,8 @@ export async function handleRecoveryCancel(deps: AuthStateServiceDeps, accountId
     [],
   );
   if (!appended) return refusal("auth-state-chain");
+  // §32.3: the cancel deletes the initiating person's passkey, record and seals with their retired factor set.
+  if (deps.escrow) await syncEscrow(deps.escrow.records, accountId, head.body, retired.body, now);
   const { rp3: _rp3, ...kept } = v.cancel;
   await deps.store.putRecoveryPending({ ...row, state: "cancelled", cancelJson: JSON.stringify(kept), cancelledAt: v.cancel.issuedAt, updatedAt: now });
   await notify(deps, accountId, { kind: "recovery-cancelled", proposalHash: rec.proposalHash });

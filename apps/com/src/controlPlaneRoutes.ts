@@ -335,6 +335,8 @@ import {
   handleRecoveryTotpChange,
   handleGatedRecoveryFetch,
   handleRecoverySignup,
+  handleEscrowChallenge,
+  handleEscrowFetch,
   recoveryRecipientsV4,
   handleCreateDemoAccount,
   handleCleanupDemoAccount,
@@ -3093,6 +3095,24 @@ export async function tryControlPlane(
       ),
     );
   }
+  // Per-person recovery records v4 (pq-suites.md §32.1 R2, §32.7; P12R): the person's passkey gates the download.
+  if (method === "POST" && (m = path.match(/^\/api\/recovery\/accounts\/([0-9a-f]{32})\/people\/([0-9a-f]{32})\/(challenge|fetch)$/))) {
+    const secret = env.FLAGSHIP_RECOVERY_PROOF_SECRET;
+    if (m[3] === "challenge") return finishPlain(await handleEscrowChallenge(secret ? { challengeSecret: secret } : {}, m[1]!, m[2]!));
+    return finishPlain(
+      await handleEscrowFetch(
+        {
+          records: new D1RecoveryRecordV4Storage(env.DB as D1Database),
+          passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
+          challenges: storage.webauthnRecovery,
+          ...(secret ? { challengeSecret: secret } : {}),
+        },
+        m[1]!,
+        m[2]!,
+        await readJson(request),
+      ),
+    );
+  }
   // The passkey-gated fetch. The more-specific `/fetch` path
   // must precede the `/by-username/<u>` regex below or it would never
   // match (the catch-all regex would short-circuit first).
@@ -5549,6 +5569,7 @@ export function authStateDeps(storage: D1Storage, env: ControlPlaneEnv): AuthSta
     replay: (accountId) => new D1CommandReplayStore(env.DB as D1Database, accountId),
     ...(env.AUTH_STATE_GYM === "1" ? { gym: true } : {}),
     ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
+    escrow: { records: new D1RecoveryRecordV4Storage(env.DB as D1Database), passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX) },
     recoveryRecipients: (accountId) =>
       recoveryRecipientsV4(new D1RecoveryRecordV4Storage(env.DB as D1Database), async (id) => {
         const username = await store.usernameFor(id);

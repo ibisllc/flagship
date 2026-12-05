@@ -233,6 +233,8 @@ export const KNOWN_MIGRATIONS: readonly string[] = [
   "0186",
   // flagship/command/v1 operation-level execute-once: command_nonces + command_ops (pq-suites.md §29.4 R2, Q01 P03R).
   "0187",
+  // Recovery records v4 per admin person with the UMK seal, staged beside their hop (pq-suites.md §32.1 R2, Q01 P12R).
+  "0188",
 ];
 
 export interface SchemaStatusDeps {

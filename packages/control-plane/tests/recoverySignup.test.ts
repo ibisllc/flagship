@@ -1,6 +1,16 @@
 // Account creation from the recovery surface (pq-suites.md §28.3, §32.1, §32.5; owner decision D1; Q01 P12).
 import { afterAll, describe, expect, it } from "vitest";
-import { InMemoryCommandReplayStore, signAuthStateBody, stateHash } from "@flagship/protocol";
+import {
+  InMemoryCommandReplayStore,
+  compareRecoveryWithState,
+  escrowAnchor,
+  openEscrowUmk,
+  openRecoveryRecordV4,
+  recoveryEscrowDigest,
+  signAuthStateBody,
+  stateHash,
+  verifyHop,
+} from "@flagship/protocol";
 import {
   D1AuthStateStorage,
   D1RecoveryRecordV4Storage,
@@ -21,6 +31,7 @@ const handles: SqliteD1[] = [];
 afterAll(() => {
   for (const h of handles) h.close();
 });
+const unhex = (h: string) => Uint8Array.from(Buffer.from(h, "hex"));
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const code = (r: { body: unknown }) => (r.body as { code?: string }).code;
 
@@ -48,7 +59,7 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     return { storage, deps, store, records };
   }
 
-  it("creates the account: name, chain to the enrolled browser, checkpoint and the escrow", async () => {
+  it("creates the account: name, chain to the enrolled browser and the founder's record and UMK seal", async () => {
     const w = await world();
     const s = signupBody("quiet-harbour", NOW);
     const r = await handleRecoverySignup(w.deps, s.body);
@@ -58,8 +69,12 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     expect(await w.store.accountIdFor("quiet-harbour")).toBe(s.accountId);
     const name = await w.storage.usernames.get("quiet-harbour");
     expect(name?.irkPubHex).toBe(noAccountKeyMarker(s.accountId));
-    const rec = await w.records.get(s.accountId);
-    expect(rec).toMatchObject({ passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, blob: s.body.recovery.blob, headVersion: 2, headHash: stateHash(s.change) });
+    const rec = await w.records.active(s.accountId, s.personId);
+    expect(rec).toMatchObject({
+      passkeyCredentialId: SIGNUP_PASSKEY.credentialIdHex, blob: s.body.recovery.blob, umkSeal: s.body.recovery.umkSeal, umkEpoch: 1,
+      state: "active", escrowDigest: recoveryEscrowDigest(s.body.recovery.blob),
+    });
+    expect(r.body).toMatchObject({ personId: s.personId, receipt: null });
     expect(await recoveryRecipientsV4(w.records, async () => false, s.accountId)).toEqual([{ recipientKeyId: rec!.recipientKeyId, totpRequired: false }]);
     expect(await w.storage.usernameOffers.isOffered("quiet-harbour", 0)).toBe(false);
   });
@@ -112,6 +127,44 @@ describe.each(adapters)("recovery-surface signup (%s)", (_name, make) => {
     const shortBlob = clone(s.body);
     shortBlob.recovery.blob = "00".repeat(20);
     expect(code(await handleRecoverySignup(w.deps, shortBlob))).toBe("bad-encoding");
-    expect(await w.records.get(s.accountId)).toBeUndefined();
+    expect(await w.records.activeFor(s.accountId)).toEqual([]);
+  });
+
+  it("refuses a record whose digest the genesis does not name, or a UMK seal to another key", async () => {
+    const w = await world();
+    const s = signupBody("quiet-harbour", NOW);
+    const other = signupBody("quiet-harbour", NOW);
+    const swapped = clone(s.body);
+    swapped.recovery.blob = other.body.recovery.blob;
+    expect(code(await handleRecoverySignup(w.deps, swapped))).toBe("recovery-mismatch");
+    const wrongSeal = clone(s.body);
+    wrongSeal.recovery.umkSeal = other.body.recovery.umkSeal;
+    expect(code(await handleRecoverySignup(w.deps, wrongSeal))).toBe("recovery-mismatch");
+    const noSeal = clone(s.body) as { recovery: Record<string, unknown> };
+    delete noSeal.recovery.umkSeal;
+    expect(code(await handleRecoverySignup(w.deps, noSeal))).toBe("bad-encoding");
+    expect(await w.records.activeFor(s.accountId)).toEqual([]);
+  });
+
+  it("the founder's record opens, anchors on the genesis and derives to the head (the §32.1 anchor fix)", async () => {
+    const w = await world();
+    const s = signupBody("quiet-harbour", NOW);
+    expect((await handleRecoverySignup(w.deps, s.body)).status).toBe(200);
+    const rec = (await w.records.active(s.accountId, s.personId))!;
+    const plain = openRecoveryRecordV4(rec.blob, s.prfOut, s.accountId, s.personId, rec.recipientKeyId);
+    expect(plain.head).toEqual({ version: 0, stateHash: "0".repeat(64) });
+    const { umk, srk } = openEscrowUmk(unhex(plain.escrowKemSeed), s.accountId, s.personId, rec.umkEpoch, rec.umkSeal);
+    expect(Buffer.from(umk).equals(Buffer.from(s.umk))).toBe(true);
+    expect(Buffer.from(srk).equals(Buffer.from(s.srk))).toBe(true);
+    const g = verifyHop(null, s.body.hops[0], undefined, NOW);
+    if (!g.ok) throw new Error(g.code);
+    const h = verifyHop(g.state, s.body.hops[1], new Map(g.state.records), NOW);
+    if (!h.ok) throw new Error(h.code);
+    expect(escrowAnchor([g.state, h.state], plain, rec.blob)).toEqual({ ok: true, version: 1 });
+    expect(compareRecoveryWithState({ plaintext: plain, blobHex: rec.blob, umk, state: h.state.body })).toBe("ok");
+    // Another record (or a head that no longer names this digest) does not anchor.
+    const other = signupBody("quiet-harbour", NOW);
+    expect(escrowAnchor([g.state, h.state], plain, other.body.recovery.blob).ok).toBe(false);
+    expect(compareRecoveryWithState({ plaintext: plain, blobHex: rec.blob, umk: other.umk, state: h.state.body })).toBe("recovery-mismatch");
   });
 });
