@@ -4443,5 +4443,21 @@
   "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "Zu viele falsche PINs. Der Schlüssel dieses Browsers wurde gelöscht: Füge ihn über dein Wiederherstellungsfenster oder ein Admin-Telefon erneut hinzu.",
   "Your account key never comes to this page. Key backups open in your recovery window.": "Dein Kontoschlüssel kommt nie auf diese Seite. Schlüssel-Backups öffnen sich in deinem Wiederherstellungsfenster.",
   "On": "Ein",
-  "Create your account first: it is made in a separate recovery window.": "Erstelle zuerst dein Konto: Es wird in einem eigenen Wiederherstellungsfenster angelegt."
+  "Create your account first: it is made in a separate recovery window.": "Erstelle zuerst dein Konto: Es wird in einem eigenen Wiederherstellungsfenster angelegt.",
+  "This recovery record does not match the account. Nothing was changed.": "Dieser Wiederherstellungseintrag passt nicht zum Konto. Es wurde nichts geändert.",
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": "Die Cloud-Wiederherstellung ist für dich aus. Richte sie auf dieser Seite oder auf einem Admin-Gerät neu ein.",
+  "That passphrase doesn't open your recovery. Check it and try again.": "Diese Passphrase öffnet deine Wiederherstellung nicht. Prüfe sie und versuche es erneut.",
+  "This window waited too long. Close it and start again from the webapp.": "Dieses Fenster hat zu lange gewartet. Schließe es und beginne in der Webapp neu.",
+  "Checking your recovery…": "Deine Wiederherstellung wird geprüft …",
+  "Cloud recovery is ready.": "Die Cloud-Wiederherstellung ist bereit.",
+  "Your recovery was replaced. Every admin was told.": "Deine Wiederherstellung wurde ersetzt. Alle Admins wurden benachrichtigt.",
+  "Check my recovery": "Meine Wiederherstellung prüfen",
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": "Dein Passkey und deine Passphrase öffnen hier deinen Wiederherstellungseintrag, und diese Seite prüft, ob jeder Schlüssel darin zu deinem Konto passt.",
+  "Check": "Prüfen",
+  "Set my recovery": "Meine Wiederherstellung festlegen",
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": "Ersetze deinen eigenen Wiederherstellungs-Passkey und deine Passphrase. Das gilt sofort, und alle Admins des Kontos werden benachrichtigt.",
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": "Wer alle deine Wiederherstellungsfaktoren besitzt, kann nach 72 Stunden Wartezeit deinen Zugang übernehmen oder eine Wiederherstellung stoppen. Halte deine Passphrase geheim.",
+  "Current passphrase": "Aktuelle Passphrase",
+  "New passphrase": "Neue Passphrase",
+  "Replace my recovery": "Meine Wiederherstellung ersetzen"
 }

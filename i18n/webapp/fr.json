@@ -4443,5 +4443,21 @@
   "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "Trop de codes PIN erronés. La clé de ce navigateur a été effacée : ajoutez-le de nouveau depuis votre fenêtre de récupération ou un téléphone administrateur.",
   "Your account key never comes to this page. Key backups open in your recovery window.": "La clé de votre compte ne vient jamais sur cette page. Les sauvegardes de clé s'ouvrent dans votre fenêtre de récupération.",
   "On": "Activée",
-  "Create your account first: it is made in a separate recovery window.": "Créez d'abord votre compte : il est créé dans une fenêtre de récupération séparée."
+  "Create your account first: it is made in a separate recovery window.": "Créez d'abord votre compte : il est créé dans une fenêtre de récupération séparée.",
+  "This recovery record does not match the account. Nothing was changed.": "Cet enregistrement de récupération ne correspond pas au compte. Rien n’a été modifié.",
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": "La récupération cloud est désactivée pour vous. Configurez-la à nouveau depuis cette page ou un appareil administrateur.",
+  "That passphrase doesn't open your recovery. Check it and try again.": "Cette phrase secrète n’ouvre pas votre récupération. Vérifiez-la et réessayez.",
+  "This window waited too long. Close it and start again from the webapp.": "Cette fenêtre a attendu trop longtemps. Fermez-la et recommencez depuis la webapp.",
+  "Checking your recovery…": "Vérification de votre récupération…",
+  "Cloud recovery is ready.": "La récupération cloud est prête.",
+  "Your recovery was replaced. Every admin was told.": "Votre récupération a été remplacée. Tous les administrateurs ont été prévenus.",
+  "Check my recovery": "Vérifier ma récupération",
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": "Votre clé d’accès et votre phrase secrète ouvrent ici votre enregistrement de récupération, et cette page vérifie que chaque clé correspond à votre compte.",
+  "Check": "Vérifier",
+  "Set my recovery": "Définir ma récupération",
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": "Remplacez votre propre clé d’accès de récupération et votre phrase secrète. Cela prend effet immédiatement et tous les administrateurs du compte sont prévenus.",
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": "Quiconque détient tous vos facteurs de récupération peut prendre votre accès après 72 heures d’attente, ou arrêter une récupération. Gardez votre phrase secrète pour vous.",
+  "Current passphrase": "Phrase secrète actuelle",
+  "New passphrase": "Nouvelle phrase secrète",
+  "Replace my recovery": "Remplacer ma récupération"
 }

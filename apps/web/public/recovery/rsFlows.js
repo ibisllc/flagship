@@ -1,45 +1,67 @@
-// The recovery surface's two account flows (pq-suites.md §28.3, §32.1, §32.5, §34.4; owner decision D1; Q01 P12),
+// The recovery surface's account flows (pq-suites.md §28.3, §32.1, §32.5, §34.4 R2; owner decision D1; Q01 P12, P12R),
 // with the browser, the network and the page injected so they run under test exactly as in a browser.
 //
 //   signup  the app origin hands over its browser credential's public record; this surface makes the account (UMK,
-//           recovery authority, key-surface admin credential), checks the browser's proof of possession, shows the
-//           user what is being enrolled, escrows the UMK in record v4 behind a new recovery passkey, and answers with
-//           the public enrolment result (§34.4 step 5: the chain and the sub-roots sealed to the browser).
-//   enrol   an existing account's key-surface credential (opened with the recovery passkey, user verification on
-//           every use) enrols another browser credential the same way, on the chain it verified from its own pin.
+//           SRK, the founder's person with its recovery authority and escrow KEM key, the key-surface admin
+//           credential), checks the browser's proof of possession, shows the user what is being enrolled, writes the
+//           founder's record v4 and UMK seal behind a new recovery passkey, reopens and derives-and-compares them, and
+//           answers with the public enrolment result (§34.4 step 5: the chain and the allowed secrets sealed to the
+//           browser).
+//   enrol   an existing account's key-surface credential (opened with the recovery passkey) enrols another browser
+//           credential the same way, on the chain it verified from its own pin.
+//   check   "Check my recovery": the person's passkey + passphrase open their record and UMK seal from `.com`; the
+//           surface verifies the chain, anchors the record and derives-and-compares every key with the head.
+//   factors "Set my recovery": the person replaces their own factors at once (§32.1 R2): the current factors open the
+//           UMK, a new passkey and passphrase get a new record and UMK seal, staged beside the `change` that names it.
 //
-// The app origin is assumed hostile: it only ever receives public data and ciphertext sealed to its own key; what it
-// asks for is shown here and confirmed by the user, who may narrow the permissions; a request for an admin-class
-// credential is refused before anything is shown.
+// The app origin is assumed hostile (§32.5 R2): every request is held to the browser ceiling before anything is shown;
+// the confirmation is a passkey ceremony bound to the transaction (`txId`); the app only ever receives public data and
+// ciphertext sealed to its own key. The key-surface admin credential is device-local: never uploaded, never escrowed.
 //
 // deps = { api, webauthn, store, now }:
 //   api.signup(body) / api.head(accountId) / api.readToken(accountId, command) / api.chain(accountId, token) /
-//   api.postHops(accountId, hops)                                                 → { status, body }
-//   webauthn.create({ accountId, username, first, second }) → { credentialId, attestationObject, prf?: { first, second } }
-//   webauthn.get({ credentialId, first?, second }) → { first?, second }
+//   api.postHops(accountId, hops, recovery?) / api.escrowChallenge(accountId, personId) /
+//   api.escrowFetch(accountId, personId, body)                                        → { status, body }
+//   webauthn.create({ accountId, personId, username, first, second, challenge }) → { credentialId, attestationObject, prf? }
+//   webauthn.get({ credentialId, first?, second?, challenge? }) → { first?, second?, assertion? }
 //   store.get(key) / store.put(key, value)                  (IndexedDB on this origin)
 
-import { credentialFingerprint, enrolChallenge, enrolResult, parseEnrolRequest, verifyEnrolProof } from "./lib/enrolmentV3.js";
+import { credentialFingerprint, enrolChallenge, enrolResult, enrolSecretsAllowed, parseEnrolRequest, verifyEnrolProof } from "./lib/enrolmentV3.js";
 import { hex, hexToBytes } from "./lib/voiciCore.js";
 import {
-  BROWSER_GRANTABLE,
+  ANCHOR_EMPTY,
   SurfaceRefusal,
+  TX_WINDOW_MS,
   buildEnrolChange,
+  buildFactorChange,
   buildGenesis,
+  ceilingRefusal,
   chainFrom,
+  chainStates,
+  compareRecoveryWithState,
+  confirmChallenge,
+  escrowAnchor,
+  escrowDigest,
   grantedPermissions,
   keySurfacePrfSalt,
   newAccountSecrets,
   newKeySurfaceCredential,
+  newRecoverySeeds,
+  openEscrowUmk,
   openKeySurface,
+  openRecordV4,
   pinHead,
   readTokenCommand,
   recoveryMaster,
   recoveryPrfSalt,
   recoveryRecipientKeyId,
+  recoverySetOf,
+  recoveryTxId,
+  sealEscrowUmk,
   sealRecordV4,
   subRootsOf,
   unpinHead,
+  unwrapKeySurfaceSeeds,
   walletKeyOf,
   wipeSecrets,
   wrapKeySurface,
@@ -52,8 +74,10 @@ const wipe = (...xs) => {
 const storeKey = (accountId) => `key-surface:${accountId}`;
 const nameKey = (username) => `key-surface-name:${username}`;
 
-/** The browser's request, checked before anything is shown: a browser credential asking only for what one may hold. */
+/** The app's request, held to the ceiling before anything is shown (§32.5 R2): a browser asking for what one may hold. */
 function checkRequest(msg) {
+  const ceiling = ceilingRefusal({ msg });
+  if (ceiling) throw new SurfaceRefusal(ceiling);
   let parsed;
   try {
     parsed = parseEnrolRequest(msg);
@@ -62,11 +86,21 @@ function checkRequest(msg) {
   }
   const { record } = parsed.request;
   if (record.kind !== "browser" || record.custody !== "software") throw new SurfaceRefusal("enrol-mismatch");
-  if (!parsed.request.requested.every((p) => BROWSER_GRANTABLE.includes(p))) throw new SurfaceRefusal("permission-denied");
   return parsed;
 }
 
-/** The browser's proof on a single-use challenge; resolves the verified challenge secret `enrolResult` needs. */
+/** The transaction (§32.5 R2): the surface's nonce from `ready`, the app's exact origin and the 10-minute window. */
+function transaction(tx, parsed, deps) {
+  if (!tx?.surfaceNonce || !tx.appOrigin || !Number.isSafeInteger(tx.readyAt)) throw new SurfaceRefusal("bad-encoding");
+  const inWindow = () => {
+    if (deps.now() - tx.readyAt > TX_WINDOW_MS) throw new SurfaceRefusal("expired");
+  };
+  inWindow();
+  const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: parsed.recordHash, requested: parsed.request.requested, label: parsed.request.label, appOrigin: tx.appOrigin });
+  return { txId, inWindow };
+}
+
+/** The browser's proof on a single-use challenge (§27.4, steps 4-5); resolves the verified challenge secret. */
 async function proofOf(parsed, accountId, proofFrom) {
   const ch = enrolChallenge(accountId, parsed.request.record);
   try {
@@ -79,22 +113,18 @@ async function proofOf(parsed, accountId, proofFrom) {
   }
 }
 
-const SUB_ROOT_WIRE = { directoryKey: "directory-key", householdKey: "household-key", threadSeedRoot: "thread-seed-root", vaultRoot: "vault-root", visitorRoot: "visitor-root" };
-const USE_OF = { "directory-key": "use:directory", "household-key": "use:household", "thread-seed-root": "use:calls", "vault-root": "use:vault", "visitor-root": "use:apps" };
-
-/**
- * The secrets by §34.4 name for a browser granted `permissions` (§34.5: a sub-root only for its `use:*`, the wallet key
- * only with `wallet`). INTERIM until P12R: the surface's sub-roots still come from the UMK (`subRootsOf`), not the SRK.
- */
+/** The secrets by §34.4 name a browser granted `permissions` receives: exactly what §34.5 allows, never the UMK or SRK. */
 function enrolSecretsFor(subRoots, walletKey, permissions) {
   const out = {};
-  for (const [k, name] of Object.entries(SUB_ROOT_WIRE)) if (permissions.includes(USE_OF[name])) out[name] = hexToBytes(subRoots[k]);
-  if (permissions.includes("wallet")) out.wallet = walletKey;
+  for (const name of enrolSecretsAllowed("browser", permissions)) {
+    if (name === "wallet") out.wallet = walletKey;
+    else if (subRoots[name]) out[name] = hexToBytes(subRoots[name]);
+  }
   return out;
 }
 
 /**
- * INTERIM until P46/P12R: `.com` signs no head receipt yet. The surface itself just published the head, so it passes on
+ * INTERIM until P46: `.com` signs no head receipt yet. The surface itself just published the head, so it passes on
  * whatever receipt `.com` returned (null today) and judges its own head fresh.
  */
 const surfaceReceipt = (body) => body?.receipt ?? null;
@@ -104,57 +134,102 @@ function okOrThrow(r) {
   throw new SurfaceRefusal(r.body?.code ?? `http-${r.status}`);
 }
 
+/** The PRF outputs of a passkey: from `create` when the platform returns them, else from one assertion. */
+async function prfAfterCreate(deps, passkey, first, second) {
+  let prf = passkey.prf;
+  let fromAssertion = false;
+  if (!prf?.first || !prf?.second) {
+    prf = await deps.webauthn.get({ credentialId: passkey.credentialId, first, second });
+    fromAssertion = true;
+  }
+  if (!prf?.first || !prf?.second) throw new SurfaceRefusal("prf-unsupported");
+  return { prf, fromAssertion };
+}
+
+/**
+ * Reopen a just-written record with an assertion's PRF output (a fresh one when the seal used `create`'s output), open
+ * the UMK seal, and derive-and-compare against `states` (the chain with the hop naming the record at its end). Throws
+ * `recovery-mismatch` (or the open's code) before anything is reported ready (§32.1, finding 7).
+ */
+async function reopenAndCompare({ deps, passkey, prf, fromAssertion, prfSalt, plaintextFor, blob, umkSeal, umkEpoch, states }) {
+  let first = prf.first;
+  let fresh = null;
+  if (!fromAssertion) {
+    fresh = await deps.webauthn.get({ credentialId: passkey.credentialId, first: prfSalt });
+    if (!fresh?.first) throw new SurfaceRefusal("prf-unsupported");
+    first = fresh.first;
+  }
+  const { accountId, personId } = plaintextFor;
+  const reopened = openRecordV4(blob, first, accountId, personId, recoveryRecipientKeyId(passkey.credentialId));
+  const opened = openEscrowUmk(hexToBytes(reopened.escrowKemSeed), accountId, personId, umkEpoch, umkSeal);
+  try {
+    const head = states[states.length - 1];
+    if ((await compareRecoveryWithState({ plaintext: reopened, blobHex: blob, umk: opened.umk, state: head.body })) !== "ok") throw new SurfaceRefusal("recovery-mismatch");
+    if ((await escrowAnchor(states, reopened, blob)) !== "ok") throw new SurfaceRefusal("recovery-mismatch");
+  } finally {
+    wipe(opened.umk, opened.srk, fresh?.first, fresh?.second);
+  }
+}
+
 /**
  * Signup. `confirm({ fingerprint, label, requested })` resolves `{ permissions, passphrase }` (the user's choice) or
- * null (cancelled). Resolves `{ result, accountId, username, version, stateHash }`; `result` is the message for the app.
+ * null (cancelled). `tx` = { surfaceNonce, appOrigin, readyAt } from this page's `ready`. Resolves
+ * `{ result, accountId, personId, username, version, stateHash }`; `result` is the message for the app.
  */
-export async function runSignup({ username, request, proofFrom, confirm, deps }) {
+export async function runSignup({ username, request, proofFrom, confirm, deps, tx }) {
   const parsed = checkRequest(request);
+  const t = transaction(tx, parsed, deps);
   const acct = newAccountSecrets();
-  const { accountId, umk, personId, ra } = acct;
+  const { accountId, umk, srk, personId, ra } = acct;
   let ks = null;
   const tmp = [];
   try {
     const challenge = await proofOf(parsed, accountId, proofFrom);
+    t.inWindow();
     const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username });
     if (!choice) throw new SurfaceRefusal("cancelled");
     const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
     if (permissions.length === 0) throw new SurfaceRefusal("permission-denied");
+    t.inWindow();
 
-    const master = recoveryMaster(choice.passphrase, accountId);
+    const master = recoveryMaster(choice.passphrase, accountId, personId);
     const prfSalt = recoveryPrfSalt(master);
     tmp.push(master, prfSalt);
     const ksSalt = keySurfacePrfSalt(accountId);
-    const passkey = await deps.webauthn.create({ accountId, username, first: prfSalt, second: ksSalt });
-    let prf = passkey.prf;
-    if (!prf?.first || !prf?.second) prf = await deps.webauthn.get({ credentialId: passkey.credentialId, first: prfSalt, second: ksSalt });
-    if (!prf?.first || !prf?.second) throw new SurfaceRefusal("prf-unsupported");
+    // Step 6: the passkey ceremony is the confirmation, bound to this transaction and the final permissions.
+    const passkey = await deps.webauthn.create({ accountId, personId, username, first: prfSalt, second: ksSalt, challenge: confirmChallenge(t.txId, permissions) });
+    const { prf, fromAssertion } = await prfAfterCreate(deps, passkey, prfSalt, ksSalt);
     tmp.push(prf.first, prf.second);
 
+    // §32.1 anchor fix: the founder's record names the empty state; the genesis names the record's digest.
+    const plaintext = { v: 4, accountId, personId, raEdSeed: hex(ra.edSeed), raMldsaXi: hex(ra.mldsaXi), escrowKemSeed: hex(ra.escrowKemSeed), ...structuredClone(ANCHOR_EMPTY) };
+    const blob = sealRecordV4(plaintext, prf.first, recoveryRecipientKeyId(passkey.credentialId));
     const now = deps.now();
+    const set = await recoverySetOf(ra.edSeed, ra.mldsaXi, ra.escrowKemSeed);
+    const umkSeal = sealEscrowUmk({ escrowKemPub: hexToBytes(set.escrowKemPub), accountId, personId, umkEpoch: 1, umk, srk, issuedAt: now });
+
     const fresh = await newKeySurfaceCredential(now - 1);
     ks = { ...fresh, secrets: await openBrowserCredential(fresh.stored) };
-    const genesis = await buildGenesis({ accountId, umk, personId, ra, ks, now });
+    const genesis = await buildGenesis({ accountId, umk, personId, ra, ks, now, digest: escrowDigest(blob) });
     const g = chainFrom(null, [genesis], now);
     const added = { record: parsed.request.record, credId: parsed.credId, recordHash: parsed.recordHash };
     const change = await buildEnrolChange({ prev: g, ks, added, permissions, now });
     const head = chainFrom(g, [change], now);
+    await reopenAndCompare({ deps, passkey, prf, fromAssertion, prfSalt, plaintextFor: plaintext, blob, umkSeal, umkEpoch: 1, states: [g, head] });
+    t.inWindow();
+
     const passkeyIdHex = hex(passkey.credentialId);
-    const blob = sealRecordV4(
-      { v: 4, accountId, umk: hex(umk), umkEpoch: 1, raEdSeed: hex(ra.edSeed), raMldsaXi: hex(ra.mldsaXi), genesisHash: g.stateHash, head: { version: head.body.version, stateHash: head.stateHash } },
-      prf.first,
-      recoveryRecipientKeyId(passkey.credentialId),
-    );
-    const subRoots = subRootsOf(umk);
+    const subRoots = subRootsOf(srk);
     const walletKey = walletKeyOf(umk);
     tmp.push(walletKey);
-    // Kept before the account exists, so a lost answer can be retried with the same credential.
-    await deps.store.put(storeKey(accountId), wrapKeySurface({ stored: fresh.stored, prfOut: prf.second, accountId, username, passkeyCredentialId: passkeyIdHex, subRoots, walletKey, head: pinHead(head) }));
+    // Kept before the account exists, so a lost answer can be retried with the same credential. Device-local: this
+    // wrapped admin credential never leaves this browser profile (§32.5 R2).
+    await deps.store.put(storeKey(accountId), wrapKeySurface({ stored: fresh.stored, prfOut: prf.second, accountId, personId, username, passkeyCredentialId: passkeyIdHex, subRoots, walletKey, head: pinHead(head) }));
     await deps.store.put(nameKey(username), accountId);
     const signed = okOrThrow(await deps.api.signup({
       username,
       hops: [genesis, change],
-      recovery: { passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob },
+      recovery: { passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob, umkSeal },
     }));
     const result = await enrolResult({
       hops: [genesis, change],
@@ -167,9 +242,9 @@ export async function runSignup({ username, request, proofFrom, confirm, deps })
       freshness: "fresh",
       channel: "none",
     });
-    return { result, accountId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId };
+    return { result, accountId, personId, username, version: head.body.version, stateHash: head.stateHash, credId: parsed.credId };
   } finally {
-    wipe(umk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp);
+    wipe(umk, srk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp);
     if (ks) wipeSecrets(ks.secrets);
   }
 }
@@ -182,7 +257,7 @@ export async function savedKeySurface(store, idOrName) {
 
 /**
  * The account's chain from genesis, verified, reaching at least this key surface's pin with the same state there:
- * `{ hops, head }`. A shorter chain is a rollback; another state at the pinned version, a fork.
+ * `{ hops, states, head }`. A shorter chain is a rollback; another state at the pinned version, a fork.
  */
 async function verifiedChain(deps, saved, ks, now) {
   const pinned = unpinHead(saved.head);
@@ -191,28 +266,31 @@ async function verifiedChain(deps, saved, ks, now) {
   const { token } = okOrThrow(await deps.api.readToken(saved.accountId, command));
   const { hops } = okOrThrow(await deps.api.chain(saved.accountId, token));
   if (!Array.isArray(hops) || hops.length === 0) throw new SurfaceRefusal("auth-state-unknown");
-  const head = chainFrom(null, hops, now);
+  const states = chainStates(hops, now);
+  const head = states[states.length - 1];
   if (head.body.version < pinned.body.version) throw new SurfaceRefusal("auth-state-rollback");
-  const atPin = chainFrom(null, hops.slice(0, pinned.body.version), now);
-  if (atPin.stateHash !== pinned.stateHash) throw new SurfaceRefusal("auth-state-fork");
+  if (states[pinned.body.version - 1].stateHash !== pinned.stateHash) throw new SurfaceRefusal("auth-state-fork");
   if (!head.body.credentials.some((c) => c.id === ks.credId && c.permissions.includes("admin"))) throw new SurfaceRefusal("signer-unknown");
-  return { hops, head };
+  return { hops, states, head };
 }
 
 /** Enrol another browser credential with the saved key surface. `confirm` as in `runSignup` (no passphrase asked). */
-export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
+export async function runEnrol({ account, request, proofFrom, confirm, deps, tx }) {
   const saved = await savedKeySurface(deps.store, account);
   if (!saved) throw new SurfaceRefusal("no-key-surface");
   const parsed = checkRequest(request);
+  const t = transaction(tx, parsed, deps);
   let ks = null;
   let prf = null;
   try {
     const challenge = await proofOf(parsed, saved.accountId, proofFrom);
+    t.inWindow();
     const choice = await confirm({ fingerprint: credentialFingerprint(parsed.credId), label: parsed.request.label, requested: parsed.request.requested, username: saved.username });
     if (!choice) throw new SurfaceRefusal("cancelled");
     const permissions = grantedPermissions(parsed.request.requested, choice.permissions);
     if (permissions.length === 0) throw new SurfaceRefusal("permission-denied");
-    prf = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId) });
+    t.inWindow();
+    prf = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), second: keySurfacePrfSalt(saved.accountId), challenge: confirmChallenge(t.txId, permissions) });
     if (!prf?.second) throw new SurfaceRefusal("prf-unsupported");
     ks = await openKeySurface(saved, prf.second);
     const now = deps.now();
@@ -220,6 +298,7 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
     const added = { record: parsed.request.record, credId: parsed.credId, recordHash: parsed.recordHash };
     const change = await buildEnrolChange({ prev: head, ks, added, permissions, now });
     const next = chainFrom(head, [change], now);
+    t.inWindow();
     const posted = okOrThrow(await deps.api.postHops(saved.accountId, [change]));
     await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
     const result = await enrolResult({
@@ -240,5 +319,102 @@ export async function runEnrol({ account, request, proofFrom, confirm, deps }) {
       wipe(ks.walletKey);
     }
     if (prf) wipe(prf.first, prf.second);
+  }
+}
+
+/**
+ * Open the person's current factors: `.com`'s challenge, one assertion of the saved recovery passkey (PRF first = the
+ * passphrase's salt, second = the key-surface wrap), the gated download, the record and the UMK seal; the chain
+ * verified from the pin; derive-and-compare and the anchor. The caller wipes `umk`, `srk` and closes `ks`.
+ */
+async function openFactors(deps, saved, passphrase) {
+  if (!saved.personId) throw new SurfaceRefusal("unsupported-version");
+  const master = recoveryMaster(passphrase, saved.accountId, saved.personId);
+  const prfSalt = recoveryPrfSalt(master);
+  wipe(master);
+  const { challenge } = okOrThrow(await deps.api.escrowChallenge(saved.accountId, saved.personId));
+  const got = await deps.webauthn.get({ credentialId: hexToBytes(saved.passkeyCredentialId), first: prfSalt, second: keySurfacePrfSalt(saved.accountId), challenge });
+  wipe(prfSalt);
+  if (!got?.first || !got?.second) throw new SurfaceRefusal("prf-unsupported");
+  try {
+    const rec = okOrThrow(await deps.api.escrowFetch(saved.accountId, saved.personId, { passkey: { challenge, assertion: got.assertion } }));
+    const plaintext = openRecordV4(rec.blob, got.first, saved.accountId, saved.personId, rec.recipientKeyId);
+    const { umk, srk } = openEscrowUmk(hexToBytes(plaintext.escrowKemSeed), saved.accountId, saved.personId, rec.umkEpoch, rec.umkSeal);
+    const ks = await openKeySurface(saved, got.second);
+    const now = deps.now();
+    const chain = await verifiedChain(deps, saved, ks, now);
+    const compared = await compareRecoveryWithState({ plaintext, blobHex: rec.blob, umk, state: chain.head.body });
+    const anchored = await escrowAnchor(chain.states, plaintext, rec.blob);
+    return { rec, plaintext, umk, srk, ks, chain, now, ok: compared === "ok" && anchored === "ok", prfSecond: got.second };
+  } finally {
+    wipe(got.first);
+  }
+}
+
+function closeFactors(f) {
+  wipe(f.umk, f.srk, f.prfSecond);
+  wipeSecrets(f.ks.secrets);
+  wipe(f.ks.walletKey);
+}
+
+/** "Check my recovery" (§32.1): resolves `{ ok, version, escrowDigest }`; `ok` only when every key derives and compares. */
+export async function runCheckRecovery({ account, passphrase, deps }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const f = await openFactors(deps, saved, passphrase);
+  try {
+    return { ok: f.ok, version: f.chain.head.body.version, escrowDigest: f.rec.escrowDigest };
+  } finally {
+    closeFactors(f);
+  }
+}
+
+/**
+ * "Set my recovery" (§32.1 R2: immediate, own person only, notices to every admin by `.com`): the current factors open
+ * the UMK; a new passkey and passphrase get a new record (written against the current head) and a new UMK seal, reopened
+ * and compared against the `change` that names them, then staged beside it in one request. The key surface is rewrapped
+ * under the new passkey. Resolves `{ version, escrowDigest }`.
+ */
+export async function runSetRecovery({ account, oldPassphrase, newPassphrase, deps }) {
+  const saved = await savedKeySurface(deps.store, account);
+  if (!saved) throw new SurfaceRefusal("no-key-surface");
+  const f = await openFactors(deps, saved, oldPassphrase);
+  const ra = newRecoverySeeds();
+  const tmp = [];
+  try {
+    if (!f.ok) throw new SurfaceRefusal("recovery-mismatch");
+    const { accountId, personId, username } = saved;
+    const head = f.chain.head;
+    const master = recoveryMaster(newPassphrase, accountId, personId);
+    const prfSalt = recoveryPrfSalt(master);
+    const ksSalt = keySurfacePrfSalt(accountId);
+    tmp.push(master, prfSalt);
+    const passkey = await deps.webauthn.create({ accountId, personId, username, first: prfSalt, second: ksSalt, challenge: crypto.getRandomValues(new Uint8Array(32)) });
+    const { prf, fromAssertion } = await prfAfterCreate(deps, passkey, prfSalt, ksSalt);
+    tmp.push(prf.first, prf.second);
+    const plaintext = { v: 4, accountId, personId, raEdSeed: hex(ra.edSeed), raMldsaXi: hex(ra.mldsaXi), escrowKemSeed: hex(ra.escrowKemSeed), genesisHash: f.chain.states[0].stateHash, head: { version: head.body.version, stateHash: head.stateHash } };
+    const blob = sealRecordV4(plaintext, prf.first, recoveryRecipientKeyId(passkey.credentialId));
+    const set = { ...(await recoverySetOf(ra.edSeed, ra.mldsaXi, ra.escrowKemSeed)), escrowDigest: escrowDigest(blob) };
+    const umkSeal = sealEscrowUmk({ escrowKemPub: hexToBytes(set.escrowKemPub), accountId, personId, umkEpoch: head.body.umkEpoch, umk: f.umk, srk: f.srk, issuedAt: f.now });
+    const change = await buildFactorChange({ prev: head, ks: f.ks, ra, set, now: f.now });
+    const next = chainFrom(head, [change], f.now);
+    await reopenAndCompare({ deps, passkey, prf, fromAssertion, prfSalt, plaintextFor: plaintext, blob, umkSeal, umkEpoch: head.body.umkEpoch, states: [...f.chain.states, next] });
+    const passkeyIdHex = hex(passkey.credentialId);
+    okOrThrow(await deps.api.postHops(accountId, [change], [{ personId, passkeyCredentialId: passkeyIdHex, passkeyAttestationObject: passkey.attestationObject, blob, umkSeal }]));
+    await deps.store.put(storeKey(accountId), wrapKeySurface({
+      stored: { ...saved.credential, ...unwrapKeySurfaceSeeds(saved, f.prfSecond) },
+      prfOut: prf.second,
+      accountId,
+      personId,
+      username,
+      passkeyCredentialId: passkeyIdHex,
+      subRoots: f.ks.subRoots,
+      walletKey: f.ks.walletKey,
+      head: pinHead(next),
+    }));
+    return { version: next.body.version, escrowDigest: set.escrowDigest };
+  } finally {
+    wipe(ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp);
+    closeFactors(f);
   }
 }

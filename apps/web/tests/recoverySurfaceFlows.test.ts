@@ -15,8 +15,8 @@ import { setMldsaWasmBytesForTests as webMldsa } from "../public/webapp/lib/mlds
 import { setMldsaWasmBytesForTests as surfaceMldsa } from "../public/recovery/lib/mldsaWasm.js";
 import { enrolThroughSurface, RecoverySurfaceError } from "../public/webapp/lib/recoverySurface.js";
 import { generateBrowserCredential, openBrowserCredential, signCredential } from "../public/webapp/lib/credential.js";
-import { runEnrol, runSignup } from "../public/recovery/rsFlows.js";
-import { openRecordV4, recoveryRecipientKeyId } from "../public/recovery/rsSurface.js";
+import { runCheckRecovery, runEnrol, runSetRecovery, runSignup } from "../public/recovery/rsFlows.js";
+import { ceilingRefusal, confirmChallenge, openEscrowUmk, openRecordV4, recoveryRecipientKeyId, recoveryTxId, TX_WINDOW_MS } from "../public/recovery/rsSurface.js";
 import { handleRecoverySignup } from "../../../packages/control-plane/src/recoverySignup.js";
 import { handleGetAuthState, handleGetAuthStateHead, handlePostAuthState } from "../../../packages/control-plane/src/authStateService.js";
 import { handleMintAccountReadToken } from "../../../packages/control-plane/src/accountReadToken.js";
@@ -62,8 +62,8 @@ function com() {
   const storage = new InMemoryStorage();
   const store = new InMemoryAuthStateStorage();
   const replay = new InMemoryCommandReplayStore();
-  const authState = { store, replay: () => replay };
   const records = new InMemoryRecoveryRecordV4Storage();
+  const authState = { store, replay: () => replay, escrow: { records, passkeyPolicy: recoveryPasskeyPolicy("flagshipserver.com") } };
   const readDeps = { secret: "test-secret", usernames: storage.usernames, servers: storage.servers, demoUsers: storage.demoUsers, nonces: new Nonces(), authStates: store, commandReplay: () => replay };
   let served: ((hops: unknown[]) => unknown[]) | null = null;
   const api = {
@@ -76,7 +76,15 @@ function com() {
       const b = r.body as { hops: unknown[] };
       return served ? { ...r, body: { ...b, hops: served(b.hops) } } : r;
     },
-    postHops: (id: string, hops: unknown[]) => handlePostAuthState(authState, id, { hops }),
+    postHops: (id: string, hops: unknown[], recovery?: unknown[]) => handlePostAuthState(authState, id, recovery ? { hops, recovery } : { hops }),
+    // The gated download's passkey check is covered by control-plane tests/recoveryEscrow.test.ts; here a stand-in
+    // that requires the assertion the surface sends and returns the person's active record.
+    escrowChallenge: async () => ({ status: 200, body: { challenge: "Y2hhbGxlbmdl" } }),
+    escrowFetch: async (id: string, person: string, body: { passkey?: { challenge?: string; assertion?: unknown } }) => {
+      if (body.passkey?.challenge !== "Y2hhbGxlbmdl" || !body.passkey.assertion) return { status: 403, body: { code: "passkey-invalid" } };
+      const row = await records.active(id, person);
+      return row ? { status: 200, body: { ...row } } : { status: 404, body: { code: "recovery-retired" } };
+    },
   };
   return { storage, store, records, api, authState, serve: (f: typeof served) => (served = f) };
 }
@@ -85,18 +93,23 @@ function com() {
 function authenticator() {
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const prf = (salt: Uint8Array) => new Uint8Array(createHmac("sha256", secret).update(salt).digest());
-  const calls = { create: 0, get: 0 };
+  const calls = { create: 0, get: 0, challenges: [] as unknown[] };
   return {
     calls,
     prf,
     webauthn: {
-      async create({ first, second }: { first: Uint8Array; second: Uint8Array }) {
+      async create({ first, second, challenge, personId }: { first: Uint8Array; second: Uint8Array; challenge: Uint8Array; personId: string }) {
         calls.create++;
+        calls.challenges.push(challenge);
+        expect(personId).toMatch(/^[0-9a-f]{32}$/);
         return { credentialId: Uint8Array.from(Buffer.from(PASSKEY.credentialIdHex, "hex")), attestationObject: PASSKEY.attestationObject, prf: { first: prf(first), second: prf(second) } };
       },
-      async get({ first, second }: { first?: Uint8Array; second: Uint8Array }) {
+      async get({ first, second, challenge }: { first?: Uint8Array; second?: Uint8Array; challenge?: unknown }) {
         calls.get++;
-        return first ? { first: prf(first), second: prf(second) } : { second: prf(second) };
+        calls.challenges.push(challenge);
+        const assertion = typeof challenge === "string" ? { stand: "in" } : undefined;
+        if (first && second) return { first: prf(first), second: prf(second), assertion };
+        return first ? { first: prf(first), assertion } : { second: prf(second!), assertion };
       },
     },
   };
@@ -146,8 +159,11 @@ function channel(surface: (start: Record<string, unknown>, proofFrom: (c: unknow
 }
 
 const PASS = "a whole sentence I will remember";
+const APP = "https://webapp.flagshipserver.com";
+const newTx = (readyAt = Date.now()) => ({ surfaceNonce: crypto.getRandomValues(new Uint8Array(32)), appOrigin: APP, readyAt });
 
-async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store = idbStandIn(), opts: { keep?: string[]; requested?: string[]; credential?: Awaited<ReturnType<typeof generateBrowserCredential>> } = {}) {
+async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store = idbStandIn(), opts: { keep?: string[]; requested?: string[]; credential?: Awaited<ReturnType<typeof generateBrowserCredential>>; tx?: ReturnType<typeof newTx> } = {}) {
+  const tx = opts.tx ?? newTx();
   await w.storage.usernameOffers.record("quiet-harbour", "browser", Date.now() - 1000);
   const seen: unknown[] = [];
   const { win, toApp } = channel((start, proofFrom) => runSignup({
@@ -159,15 +175,16 @@ async function signUp(w: ReturnType<typeof com>, auth = authenticator(), store =
       return { permissions: opts.keep ?? (req as { requested: string[] }).requested, passphrase: PASS };
     },
     deps: { api: w.api, webauthn: auth.webauthn, store, now: () => Date.now() },
+    tx,
   }));
   const out = await enrolThroughSurface({ mode: "signup", username: "quiet-harbour", label: "Laptop", win, ...(opts.requested ? { requested: opts.requested } : {}), ...(opts.credential ? { credential: opts.credential } : {}) });
-  return { out, toApp, seen, auth, store };
+  return { out, toApp, seen, auth, store, tx };
 }
 
 describe("signup on the recovery surface", () => {
   it("makes the account, enrols the webapp's credential and escrows the UMK, handing the app only public data", async () => {
     const w = com();
-    const { out, toApp, seen, auth, store } = await signUp(w);
+    const { out, toApp, seen, auth, store, tx } = await signUp(w);
     expect(out.permissions).toEqual(["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"]);
     expect(out.state.body.version).toBe(2);
     // §34.5 (finding 5): a browser receives a sub-root only for its use:* permission; these defaults hold none (P14
@@ -179,18 +196,24 @@ describe("signup on the recovery surface", () => {
     expect(seen[0]).toMatchObject({ label: "Laptop", username: "quiet-harbour", fingerprint: expect.stringMatching(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/) });
     expect(auth.calls.create).toBe(1);
 
-    // .com: name, chain head = the app's state, the escrow sealed under the passphrase-salted PRF.
+    // .com: name, chain head = the app's state, the founder's record (per person) under the passphrase-salted PRF.
     expect((await w.store.head(out.accountId))?.stateHash).toBe(out.state.stateHash);
-    const rec = (await w.records.get(out.accountId))!;
+    const person = out.state.body.people[0]!.id;
+    const rec = (await w.records.active(out.accountId, person))!;
+    expect(out.state.body.people[0]!.recovery!.escrowDigest).toBe(rec.escrowDigest);
     const { recoveryMaster, recoveryPrfSalt } = await import("../public/recovery/rsSurface.js");
-    const prfOut = auth.prf(recoveryPrfSalt(recoveryMaster(PASS, out.accountId)));
-    const plain = openRecordV4(rec.blob, prfOut, out.accountId, recoveryRecipientKeyId(Buffer.from(PASSKEY.credentialIdHex, "hex")));
-    expect(plain.head).toEqual({ version: 2, stateHash: out.state.stateHash });
-    expect(plain.genesisHash).toBe((out.result as { genesisHash: string }).genesisHash);
+    const prfOut = auth.prf(recoveryPrfSalt(recoveryMaster(PASS, out.accountId, person)));
+    const plain = openRecordV4(rec.blob, prfOut, out.accountId, person, recoveryRecipientKeyId(Buffer.from(PASSKEY.credentialIdHex, "hex")));
+    // §32.1 anchor fix: the founder's record names the empty state it was written against.
+    expect(plain.head).toEqual({ version: 0, stateHash: "0".repeat(64) });
+    const { umk, srk } = openEscrowUmk(Buffer.from(plain.escrowKemSeed, "hex"), out.accountId, person, 1, rec.umkSeal);
+    // Step 6: the passkey ceremony signed this transaction with the final permissions.
+    const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: out.result.hops.at(-1).records[0] ? (await import("../public/webapp/lib/credential.js")).recordHash(out.result.hops.at(-1).records[0]) : "", requested: ["order:apps", "order:lifecycle", "order:members", "unlock:*", "wallet"], label: "Laptop", appOrigin: APP });
+    expect(hex(auth.calls.challenges[0] as Uint8Array)).toBe(hex(confirmChallenge(txId, out.permissions)));
 
     // The compromised origin's view: nothing secret, no UMK field, no seed.
     const leak = JSON.stringify(toApp);
-    for (const secret of [plain.umk, plain.raEdSeed, plain.raMldsaXi, hex(prfOut)]) expect(leak).not.toContain(secret);
+    for (const secret of [hex(umk), hex(srk), plain.raEdSeed, plain.raMldsaXi, plain.escrowKemSeed, hex(prfOut)]) expect(leak).not.toContain(secret);
     expect(leak).not.toMatch(/"umk"|adminRoot/);
     // The wallet key travels only sealed to the browser's kemBackup: its plaintext is nowhere in the posts.
     expect(leak).not.toContain(hex(out.secrets.wallet!));
@@ -220,6 +243,54 @@ describe("signup on the recovery surface", () => {
   });
 });
 
+describe("the ceiling and the transaction (§32.5 R2)", () => {
+  it("holds every app message to the browser ceiling, whatever its type claims", () => {
+    expect(ceilingRefusal({ type: "flagship-recovery-msg", msg: { t: "enrol-proof", record: { kind: "phone", custody: "hardware" } } })).toBe("enrol-mismatch");
+    expect(ceilingRefusal({ type: "anything", msg: { requested: ["restore-unlock"] } })).toBe("permission-denied");
+    expect(ceilingRefusal({ type: "x", permissions: ["admin"] })).toBe("permission-denied");
+    expect(ceilingRefusal({ type: "flagship-recovery-msg", msg: { record: { kind: "browser", custody: "hardware" } } })).toBe("enrol-mismatch");
+    expect(ceilingRefusal({ type: "flagship-recovery-signup", msg: { record: { kind: "browser", custody: "software" }, requested: ["use:apps", "unlock:*", "wallet"] } })).toBeNull();
+  });
+
+  it("refuses a transaction past its 10-minute window", async () => {
+    const w = com();
+    await expect(signUp(w, undefined, undefined, { tx: newTx(Date.now() - TX_WINDOW_MS - 1) })).rejects.toMatchObject({ code: "expired" });
+    expect(await w.store.accountIdFor("quiet-harbour")).toBeUndefined();
+  });
+
+  it("delivers a sub-root only for its use:* permission, never the UMK or SRK", async () => {
+    const w = com();
+    const { out } = await signUp(w, undefined, undefined, { requested: ["unlock:*", "use:apps"] });
+    expect(Object.keys(out.secrets)).toEqual(["visitor-root"]);
+  });
+});
+
+describe("check and set my recovery on the surface (§32.1 R2)", () => {
+  it("Check my recovery opens the record and seal and compares every key with the head", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const deps = { api: w.api, webauthn: first.auth.webauthn, store: first.store, now: () => Date.now() };
+    await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: PASS, deps })).resolves.toMatchObject({ ok: true, version: 2 });
+    await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: "not the passphrase", deps })).rejects.toMatchObject({ code: "decrypt-failed" });
+  });
+
+  it("Set my recovery replaces this person's factors at once, staged beside the change, and the new ones check", async () => {
+    const w = com();
+    const first = await signUp(w);
+    const deps = { api: w.api, webauthn: first.auth.webauthn, store: first.store, now: () => Date.now() };
+    const person = first.out.state.body.people[0]!.id;
+    const before = (await w.records.active(first.out.accountId, person))!;
+    const out = await runSetRecovery({ account: "quiet-harbour", oldPassphrase: PASS, newPassphrase: "another sentence entirely", deps });
+    expect(out.version).toBe(3);
+    const after = (await w.records.active(first.out.accountId, person))!;
+    expect(after.escrowDigest).toBe(out.escrowDigest);
+    expect(after.escrowDigest).not.toBe(before.escrowDigest);
+    expect((await w.store.head(first.out.accountId))?.version).toBe(3);
+    await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: "another sentence entirely", deps })).resolves.toMatchObject({ ok: true, version: 3 });
+    await expect(runCheckRecovery({ account: "quiet-harbour", passphrase: PASS, deps })).rejects.toMatchObject({ code: "decrypt-failed" });
+  });
+});
+
 describe("enrolling another browser with the key surface", () => {
   async function enrolSecond(w: ReturnType<typeof com>, prev: Awaited<ReturnType<typeof signUp>>) {
     const { win, toApp } = channel((start, proofFrom) => runEnrol({
@@ -228,6 +299,7 @@ describe("enrolling another browser with the key surface", () => {
       proofFrom,
       confirm: async (req: unknown) => ({ permissions: (req as { requested: string[] }).requested }),
       deps: { api: w.api, webauthn: prev.auth.webauthn, store: prev.store, now: () => Date.now() },
+      tx: newTx(),
     }));
     const out = await enrolThroughSurface({ mode: "enrol", account: "quiet-harbour", label: "Desktop", win, requested: ["order:apps"] });
     return { out, toApp };

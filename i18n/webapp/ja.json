@@ -4443,5 +4443,21 @@
   "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PIN の入力ミスが多すぎます。このブラウザの鍵は消去されました。回復ウィンドウまたは管理者のスマートフォンからもう一度追加してください。",
   "Your account key never comes to this page. Key backups open in your recovery window.": "アカウントの鍵がこのページに来ることはありません。鍵のバックアップは回復ウィンドウで開きます。",
   "On": "オン",
-  "Create your account first: it is made in a separate recovery window.": "まずアカウントを作成してください。アカウントは別の回復ウィンドウで作成されます。"
+  "Create your account first: it is made in a separate recovery window.": "まずアカウントを作成してください。アカウントは別の回復ウィンドウで作成されます。",
+  "This recovery record does not match the account. Nothing was changed.": "この復旧レコードはアカウントと一致しません。何も変更されていません。",
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": "あなたのクラウド復旧はオフです。このページまたは管理者デバイスでもう一度設定してください。",
+  "That passphrase doesn't open your recovery. Check it and try again.": "そのパスフレーズでは復旧を開けません。確認してもう一度お試しください。",
+  "This window waited too long. Close it and start again from the webapp.": "このウィンドウは待ち時間が長すぎました。閉じて、ウェブアプリからやり直してください。",
+  "Checking your recovery…": "復旧を確認しています…",
+  "Cloud recovery is ready.": "クラウド復旧の準備ができています。",
+  "Your recovery was replaced. Every admin was told.": "復旧設定を置き換えました。すべての管理者に通知しました。",
+  "Check my recovery": "復旧を確認",
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": "パスキーとパスフレーズでここで復旧レコードを開き、このページが中の鍵がすべてアカウントと一致するか確認します。",
+  "Check": "確認",
+  "Set my recovery": "復旧を設定",
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": "自分の復旧用パスキーとパスフレーズを置き換えます。すぐに有効になり、アカウントのすべての管理者に通知されます。",
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": "あなたの復旧要素をすべて持つ人は、72時間待った後にあなたのアクセスを引き継いだり、復旧を止めたりできます。パスフレーズは秘密にしてください。",
+  "Current passphrase": "現在のパスフレーズ",
+  "New passphrase": "新しいパスフレーズ",
+  "Replace my recovery": "復旧を置き換える"
 }

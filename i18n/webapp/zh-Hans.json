@@ -4443,5 +4443,21 @@
   "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PIN 错误次数过多。此浏览器的密钥已被清除：请通过恢复窗口或管理员手机重新添加。",
   "Your account key never comes to this page. Key backups open in your recovery window.": "你的账户密钥从不会来到此页面。密钥备份在恢复窗口中打开。",
   "On": "已开启",
-  "Create your account first: it is made in a separate recovery window.": "请先创建账户：账户在单独的恢复窗口中创建。"
+  "Create your account first: it is made in a separate recovery window.": "请先创建账户：账户在单独的恢复窗口中创建。",
+  "This recovery record does not match the account. Nothing was changed.": "此恢复记录与账户不匹配。未做任何更改。",
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": "你的云恢复已关闭。请在此页面或管理员设备上重新设置。",
+  "That passphrase doesn't open your recovery. Check it and try again.": "该密码短语无法打开你的恢复记录。请检查后重试。",
+  "This window waited too long. Close it and start again from the webapp.": "此窗口等待时间过长。请关闭它，然后从网页应用重新开始。",
+  "Checking your recovery…": "正在检查你的恢复设置…",
+  "Cloud recovery is ready.": "云恢复已就绪。",
+  "Your recovery was replaced. Every admin was told.": "你的恢复设置已替换。已通知所有管理员。",
+  "Check my recovery": "检查我的恢复设置",
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": "你的通行密钥和密码短语会在这里打开你的恢复记录，此页面会检查其中每个密钥是否与你的账户一致。",
+  "Check": "检查",
+  "Set my recovery": "设置我的恢复方式",
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": "替换你自己的恢复通行密钥和密码短语。立即生效，并通知账户的所有管理员。",
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": "持有你全部恢复要素的人，可以在等待 72 小时后接管你的访问权限，或阻止一次恢复。请对你的密码短语保密。",
+  "Current passphrase": "当前密码短语",
+  "New passphrase": "新密码短语",
+  "Replace my recovery": "替换我的恢复设置"
 }

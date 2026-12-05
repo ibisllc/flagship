@@ -4443,5 +4443,21 @@
   "Too many wrong PINs. This browser's key was erased: enrol it again from your recovery window or an admin phone.": "PINs errados demais. A chave deste navegador foi apagada: adicione-o de novo pela sua janela de recuperação ou por um telefone de administração.",
   "Your account key never comes to this page. Key backups open in your recovery window.": "A chave da sua conta nunca chega a esta página. Os backups da chave abrem na sua janela de recuperação.",
   "On": "Ativada",
-  "Create your account first: it is made in a separate recovery window.": "Crie sua conta primeiro: ela é feita em uma janela de recuperação separada."
+  "Create your account first: it is made in a separate recovery window.": "Crie sua conta primeiro: ela é feita em uma janela de recuperação separada.",
+  "This recovery record does not match the account. Nothing was changed.": "Este registro de recuperação não corresponde à conta. Nada foi alterado.",
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": "A recuperação na nuvem está desativada para você. Configure-a de novo nesta página ou em um dispositivo de administrador.",
+  "That passphrase doesn't open your recovery. Check it and try again.": "Essa frase secreta não abre sua recuperação. Confira e tente de novo.",
+  "This window waited too long. Close it and start again from the webapp.": "Esta janela esperou tempo demais. Feche-a e comece de novo pela webapp.",
+  "Checking your recovery…": "Verificando sua recuperação…",
+  "Cloud recovery is ready.": "A recuperação na nuvem está pronta.",
+  "Your recovery was replaced. Every admin was told.": "Sua recuperação foi substituída. Todos os administradores foram avisados.",
+  "Check my recovery": "Verificar minha recuperação",
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": "Sua passkey e sua frase secreta abrem aqui seu registro de recuperação, e esta página verifica se cada chave corresponde à sua conta.",
+  "Check": "Verificar",
+  "Set my recovery": "Definir minha recuperação",
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": "Substitua sua própria passkey de recuperação e sua frase secreta. Vale na hora, e todos os administradores da conta são avisados.",
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": "Quem tiver todos os seus fatores de recuperação pode assumir seu acesso após 72 horas de espera, ou impedir uma recuperação. Mantenha sua frase secreta em segredo.",
+  "Current passphrase": "Frase secreta atual",
+  "New passphrase": "Nova frase secreta",
+  "Replace my recovery": "Substituir minha recuperação"
 }

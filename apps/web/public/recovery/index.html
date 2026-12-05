@@ -51,6 +51,33 @@
         <p id="enrol-status" class="status" aria-live="polite"></p>
       </section>
 
+      <section id="view-check" class="card hidden">
+        <h2>Check my recovery</h2>
+        <p>Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.</p>
+        <label for="check-account">Account name</label>
+        <input id="check-account" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <label for="check-passphrase">Passphrase</label>
+        <input id="check-passphrase" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <button id="check-go" type="button">Check</button>
+        <p id="check-status" class="status" aria-live="polite"></p>
+      </section>
+
+      <section id="view-factors" class="card hidden">
+        <h2>Set my recovery</h2>
+        <p>Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.</p>
+        <p class="note">Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.</p>
+        <label for="factors-account">Account name</label>
+        <input id="factors-account" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <label for="factors-old">Current passphrase</label>
+        <input id="factors-old" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <label for="factors-new">New passphrase</label>
+        <input id="factors-new" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <label for="factors-new-2">Confirm</label>
+        <input id="factors-new-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <button id="factors-go" type="button">Replace my recovery</button>
+        <p id="factors-status" class="status" aria-live="polite"></p>
+      </section>
+
       <p class="footnote">You're on <code>recovery.flagshipserver.com</code> — a separate address used only for recovery, so your passkey is kept apart from the main app. (Technical: rpId <code>recovery.flagshipserver.com</code>, passkey isolated by sub-origin.)</p>
     </main>
 

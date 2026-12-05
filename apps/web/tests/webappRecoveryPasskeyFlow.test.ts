@@ -123,7 +123,7 @@ describe("the recovery window (recovery.<apex>)", () => {
   const page = readFileSync(resolve(__dirname, "../public/recovery/recovery.js"), "utf8");
   const html = readFileSync(resolve(__dirname, "../public/recovery/index.html"), "utf8");
   it("makes the account itself: sends the passkey's attestation with the signup, never a key from the webapp", () => {
-    expect(page).toContain('import { attestationField } from "./recoveryPasskey.js";');
+    expect(page).toContain('import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";');
     expect(page).toContain("attestationObject: attestationField(cred.response.attestationObject)");
     expect(page).toContain('signup: (body) => call("POST", "/signup", body)');
     expect(page).not.toContain("flagship-recovery-enroll-payload");

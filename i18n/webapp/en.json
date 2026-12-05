@@ -18068,5 +18068,69 @@
   "Create your account first: it is made in a separate recovery window.": {
     "en": "Create your account first: it is made in a separate recovery window.",
     "ctx": "webapp/views/wizard.js"
+  },
+  "This recovery record does not match the account. Nothing was changed.": {
+    "en": "This recovery record does not match the account. Nothing was changed.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Cloud recovery is off for you. Set it up again from this page or an admin device.": {
+    "en": "Cloud recovery is off for you. Set it up again from this page or an admin device.",
+    "ctx": "recovery/recovery.js"
+  },
+  "That passphrase doesn't open your recovery. Check it and try again.": {
+    "en": "That passphrase doesn't open your recovery. Check it and try again.",
+    "ctx": "recovery/recovery.js"
+  },
+  "This window waited too long. Close it and start again from the webapp.": {
+    "en": "This window waited too long. Close it and start again from the webapp.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Checking your recovery…": {
+    "en": "Checking your recovery…",
+    "ctx": "recovery/recovery.js"
+  },
+  "Cloud recovery is ready.": {
+    "en": "Cloud recovery is ready.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Your recovery was replaced. Every admin was told.": {
+    "en": "Your recovery was replaced. Every admin was told.",
+    "ctx": "recovery/recovery.js"
+  },
+  "Check my recovery": {
+    "en": "Check my recovery",
+    "ctx": "recovery/index.html"
+  },
+  "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.": {
+    "en": "Your passkey and passphrase open your recovery record here, and this page checks that every key in it matches your account.",
+    "ctx": "recovery/index.html"
+  },
+  "Check": {
+    "en": "Check",
+    "ctx": "recovery/index.html"
+  },
+  "Set my recovery": {
+    "en": "Set my recovery",
+    "ctx": "recovery/index.html"
+  },
+  "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.": {
+    "en": "Replace your own recovery passkey and passphrase. It takes effect at once and every admin of the account is told.",
+    "ctx": "recovery/index.html"
+  },
+  "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.": {
+    "en": "Whoever holds all of your recovery factors can take over your access after a 72-hour wait, or stop a recovery. Keep your passphrase secret.",
+    "ctx": "recovery/index.html"
+  },
+  "Current passphrase": {
+    "en": "Current passphrase",
+    "ctx": "recovery/index.html"
+  },
+  "New passphrase": {
+    "en": "New passphrase",
+    "ctx": "recovery/index.html"
+  },
+  "Replace my recovery": {
+    "en": "Replace my recovery",
+    "ctx": "recovery/index.html"
   }
 }

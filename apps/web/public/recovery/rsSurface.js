@@ -9,8 +9,9 @@
 import { argon2id } from "./vendor/noble-hashes/argon2.js";
 import { ed25519, gcm, hkdf, ml_kem768_x25519, sha256 } from "./vendor/noble-post-quantum/pq-seal.js";
 import { credentialId, generateBrowserCredential, openBrowserCredential, recordHash, signCredential, wipeSecrets } from "./lib/credential.js";
-import { stateHash, verifyHop } from "./lib/authState.js";
-import { canonicalJson, hex, hexToBytes, pqKeyId } from "./lib/voiciCore.js";
+import { parsePermission, stateHash, verifyHop } from "./lib/authState.js";
+import { canonicalJson, hex, hexToBytes, hybridOpen, hybridSeal, hybridSealWithRandomness, pqKeyId } from "./lib/voiciCore.js";
+import { deriveSubRoots } from "./lib/enrolmentV3.js";
 import { mldsaPublicKey } from "./lib/mldsaWasm.js";
 
 export const TAG_AUTH_STATE = "flagship/auth-state/v1";
@@ -26,17 +27,18 @@ export const RECOVERY_DELAY_SEC = 259_200;
 export const PASSPHRASE_MIN = 8;
 /** What the key-surface admin credential holds (plan-v2 §1.1): it administers a browser-only account. */
 export const KEY_SURFACE_PERMISSIONS = ["admin", "restore-unlock"];
-/** What a browser app credential may be granted here (§28.4 kind limits: never admin or restore-unlock). */
-export const BROWSER_GRANTABLE = ["order:apps", "order:debug", "order:lifecycle", "order:members", "unlock:*", "wallet"];
+/** Above the browser ceiling (§28.4 kind limits, §32.5 R2): never granted to a credential the app origin brings. */
+export const ABOVE_BROWSER_CEILING = ["admin", "restore-unlock"];
+/** True for a permission a browser credential may hold (any well-formed §28.4 permission below the ceiling). */
+export function browserMayHold(p) {
+  const q = parsePermission(p);
+  return !!q && !ABOVE_BROWSER_CEILING.includes(q.name);
+}
+/** §32.5 R2: the surface's transaction window from its `ready`. */
+export const TX_WINDOW_MS = 10 * 60_000;
+export const TAG_RECOVERY_CONFIRM = "flagship/recovery-confirm/v1";
 const ARGON2 = { m: 46 * 1024, t: 3, p: 1, dkLen: 32 };
-const SUB_ROOTS = [
-  ["directoryKey", "flagship/directory-key/v1"],
-  ["householdKey", "flagship/household-key/v2"],
-  ["threadSeedRoot", "flagship/thread-seed-root/v1"],
-  ["vaultRoot", "flagship/vault-root/v1"],
-  ["visitorRoot", "flagship/visitor-root/v1"],
-];
-const STORED_KS_V = 1;
+const STORED_KS_V = 2;
 const te = new TextEncoder();
 const rand = (n = 32) => crypto.getRandomValues(new Uint8Array(n));
 const HEX = (n) => new RegExp(`^[0-9a-f]{${n * 2}}$`);
@@ -56,9 +58,9 @@ export function umkDerive(umk, info) {
   return hkdf(sha256, umk, new Uint8Array(32), te.encode(info), 32);
 }
 
-/** The purpose sub-roots (§26.3.1) a browser credential receives sealed (hex values). */
-export function subRootsOf(umk) {
-  return Object.fromEntries(SUB_ROOTS.map(([name, info]) => [name, hex(umkDerive(umk, info))]));
+/** The purpose sub-roots (§26.3.1 R2) from the sub-root key, by their §34.4 secret names (hex values). */
+export function subRootsOf(srk) {
+  return Object.fromEntries(Object.entries(deriveSubRoots(srk)).map(([name, b]) => [name, hex(b)]));
 }
 
 /** The voucher wallet key (O-9; HKDF salt empty, as built). */
@@ -73,11 +75,16 @@ async function signerKey(edSeed, mldsaXi) {
 }
 
 /**
- * A fresh account: random accountId, UMK, the founder's person id and recovery authority with its escrow KEM seed
- * (§26.2, §28.1 R2). The caller wipes `umk` and `ra`.
+ * A fresh account: random accountId, UMK and sub-root key (§26.3.1 R2), the founder's person id and recovery authority
+ * with its escrow KEM seed (§26.2, §28.1 R2). The caller wipes `umk`, `srk` and `ra`.
  */
 export function newAccountSecrets() {
-  return { accountId: hex(rand(16)), umk: rand(), personId: hex(rand(16)), ra: { edSeed: rand(), mldsaXi: rand(), escrowKemSeed: rand() } };
+  return { accountId: hex(rand(16)), umk: rand(), srk: rand(), personId: hex(rand(16)), ra: newRecoverySeeds() };
+}
+
+/** A person's fresh recovery authority and escrow KEM seeds (OS RNG). */
+export function newRecoverySeeds() {
+  return { edSeed: rand(), mldsaXi: rand(), escrowKemSeed: rand() };
 }
 
 // ── hops ──────────────────────────────────────────────────────────────────
@@ -94,9 +101,9 @@ async function hopSig(body, role, secrets, cred, person) {
 /**
  * The genesis (§28.3 R2): the founder's person (admin, with its recovery factor set) and its key-surface admin
  * credential alone, no server, signed by the credential and the person's recovery authority. `ks` = { record, credId,
- * recordHash, secrets }. Interim (P12R): `escrowDigest` is 32 zero bytes until the per-person record binds it.
+ * recordHash, secrets }. `digest` is `SHA-256(blob)` of the founder's record, which names the empty state (§32.1 fix).
  */
-export async function buildGenesis({ accountId, umk, personId, ra, ks, now }) {
+export async function buildGenesis({ accountId, umk, personId, ra, ks, now, digest }) {
   const escrowKemPub = ml_kem768_x25519.keygen(ra.escrowKemSeed).publicKey;
   const xwingPub = ml_kem768_x25519.keygen(umkDerive(umk, "flagship/disk-backup/x-wing/v1")).publicKey;
   const body = {
@@ -112,7 +119,7 @@ export async function buildGenesis({ accountId, umk, personId, ra, ks, now }) {
     people: [{
       id: personId,
       level: "admin",
-      recovery: { ...(await signerKey(ra.edSeed, ra.mldsaXi)), escrowKemPub: hex(escrowKemPub), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKemPub)), escrowDigest: "00".repeat(32) },
+      recovery: { ...(await signerKey(ra.edSeed, ra.mldsaXi)), escrowKemPub: hex(escrowKemPub), escrowKemKeyId: hex(pqKeyId(0x0001, escrowKemPub)), escrowDigest: digest },
     }],
     recoveryDelaySec: RECOVERY_DELAY_SEC,
     servers: [],
@@ -158,11 +165,99 @@ export function chainFrom(from, hops, now) {
   return state;
 }
 
-// ── record v4, the escrow (§32.1) ─────────────────────────────────────────
+/**
+ * A `change` on `prev` in which the key-surface credential sets its own person's new factor set `set` (§32.1 R2:
+ * immediate; signed by the credential and the new authority, `recovery-authority-new`).
+ */
+export async function buildFactorChange({ prev, ks, ra, set, now }) {
+  const person = prev.body.credentials.find((c) => c.id === ks.credId)?.person;
+  if (!person) throw new SurfaceRefusal("signer-unknown");
+  const body = {
+    ...structuredClone(prev.body),
+    version: prev.body.version + 1,
+    prevHash: prev.stateHash,
+    transition: "change",
+    issuedAt: Math.max(now, prev.body.issuedAt + 1),
+    people: prev.body.people.map((p) => (p.id === person ? { ...p, recovery: set } : p)),
+  };
+  const sigs = [
+    await hopSig(body, "credential", ks.secrets, ks.credId),
+    await hopSig(body, "recovery-authority-new", { edSeed: ra.edSeed, mldsaSeed: ra.mldsaXi }, undefined, person),
+  ];
+  return { body, sigs, records: [] };
+}
 
-export function recoveryMaster(passphrase, accountId) {
-  if (!isAccountId(accountId) || typeof passphrase !== "string" || passphrase.length < PASSPHRASE_MIN) throw new SurfaceRefusal("bad-encoding");
-  return argon2id(te.encode(passphrase), te.encode(`${TAG_RECOVERY_ARGON2_V4}|${accountId}`), ARGON2);
+/** Every accepted state of `hops` from genesis, in order (the escrow anchor reads them). */
+export function chainStates(hops, now) {
+  const out = [];
+  let state = null;
+  for (const hop of hops) {
+    const r = verifyHop(state, hop, state ? new Map(state.records) : undefined, now);
+    if (!r.ok) throw new SurfaceRefusal(r.code, r.got);
+    state = r.state;
+    out.push(state);
+  }
+  if (!out.length) throw new SurfaceRefusal("bad-encoding");
+  return out;
+}
+
+// ── the app origin's requests (§32.5 R2: the ceiling and the transaction) ─
+
+/**
+ * The ceiling on every ordinary-app message, whatever its type claims (§32.5 R2): any credential record it carries must
+ * be `kind: "browser"` with `software` custody (`enrol-mismatch`), and anything it asks for must be below the browser
+ * ceiling (`permission-denied`). Null when the message passes.
+ */
+export function ceilingRefusal(data) {
+  const bodies = [data, data?.msg].filter((x) => x && typeof x === "object");
+  for (const b of bodies) {
+    if ("record" in b) {
+      const r = b.record;
+      if (!r || typeof r !== "object" || r.kind !== "browser" || r.custody !== "software") return "enrol-mismatch";
+    }
+    if ("requested" in b && (!Array.isArray(b.requested) || !b.requested.every(browserMayHold))) return "permission-denied";
+    if ("permissions" in b && (!Array.isArray(b.permissions) || !b.permissions.every(browserMayHold))) return "permission-denied";
+  }
+  return null;
+}
+
+const lenBytes = (s) => te.encode(s);
+/**
+ * `txId = SHA-256("flagship/recovery-confirm/v1" ‖ surfaceNonce ‖ recordHash ‖ canonicalJson(requested) ‖ utf8(label) ‖
+ * utf8(app origin))` (§32.5 R2 step 3), hex.
+ */
+export function recoveryTxId({ surfaceNonce, recordHash: rh, requested, label, appOrigin }) {
+  if (!(surfaceNonce instanceof Uint8Array) || surfaceNonce.length !== 32 || !HEX(32).test(rh ?? "")) throw new SurfaceRefusal("bad-encoding");
+  const parts = [lenBytes(TAG_RECOVERY_CONFIRM), surfaceNonce, hexToBytes(rh), lenBytes(canonicalJson(requested)), lenBytes(String(label ?? "")), lenBytes(String(appOrigin))];
+  const all = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+  let o = 0;
+  for (const x of parts) {
+    all.set(x, o);
+    o += x.length;
+  }
+  return hex(sha256(all));
+}
+
+/** The WebAuthn challenge of the confirmation ceremony: `SHA-256(txId ‖ canonicalJson(final permissions))` (step 6). */
+export function confirmChallenge(txId, finalPermissions) {
+  const a = hexToBytes(txId);
+  const b = te.encode(canonicalJson(sortedPerms(finalPermissions)));
+  const all = new Uint8Array(a.length + b.length);
+  all.set(a, 0);
+  all.set(b, a.length);
+  return sha256(all);
+}
+
+// ── record v4 per admin person and the UMK seal (§32.1 R2) ───────────────
+
+export const TAG_ESCROW_UMK = "flagship/escrow-umk/v1";
+const ZERO32 = "0".repeat(64);
+/** The empty-state anchor a signup record names (§32.1 anchor fix: the record names the state it was written against). */
+export const ANCHOR_EMPTY = Object.freeze({ genesisHash: ZERO32, head: Object.freeze({ version: 0, stateHash: ZERO32 }) });
+
+export function recoveryMaster(passphrase, accountId, personId) {
+  if (!isAccountId(accountId) || !isAccountId(personId) || typeof passphrase !== "string" || passphrase.length < PASSPHRASE_MIN) throw new SurfaceRefusal("bad-encoding");
+  return argon2id(te.encode(passphrase), te.encode(`${TAG_RECOVERY_ARGON2_V4}|${accountId}|${personId}`), ARGON2);
 }
 
 export function recoveryPrfSalt(master) {
@@ -173,63 +268,190 @@ export function recoveryRecipientKeyId(passkeyCredentialId) {
   return hex(sha256(passkeyCredentialId).slice(0, 16));
 }
 
-export function recoveryWrapKey(prfOut, accountId, recipientKeyId) {
-  if (!(prfOut instanceof Uint8Array) || prfOut.length !== 32 || !isAccountId(accountId) || !isAccountId(recipientKeyId)) throw new SurfaceRefusal("bad-encoding");
-  const info = new Uint8Array(32);
+export function recoveryWrapKey(prfOut, accountId, personId, recipientKeyId) {
+  if (!(prfOut instanceof Uint8Array) || prfOut.length !== 32 || !isAccountId(accountId) || !isAccountId(personId) || !isAccountId(recipientKeyId)) {
+    throw new SurfaceRefusal("bad-encoding");
+  }
+  const info = new Uint8Array(48);
   info.set(hexToBytes(accountId), 0);
-  info.set(hexToBytes(recipientKeyId), 16);
+  info.set(hexToBytes(personId), 16);
+  info.set(hexToBytes(recipientKeyId), 32);
   return hkdf(sha256, prfOut, te.encode(TAG_RECOVERY_WRAP_V4), info, 32);
 }
 
-const recordAad = (accountId, recipientKeyId) => te.encode(`${TAG_RECOVERY_RECORD_V4}|${accountId}|${recipientKeyId}`);
-const PLAIN_KEYS = "accountId,genesisHash,head,raEdSeed,raMldsaXi,umk,umkEpoch,v";
+const recordAad = (accountId, personId, recipientKeyId) => te.encode(`${TAG_RECOVERY_RECORD_V4}|${accountId}|${personId}|${recipientKeyId}`);
+const PLAIN_KEYS = "accountId,escrowKemSeed,genesisHash,head,personId,raEdSeed,raMldsaXi,v";
 
 export function parseRecordPlaintext(x) {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw new SurfaceRefusal("bad-encoding");
   if (x.v !== 4) throw new SurfaceRefusal("unsupported-version", String(x.v));
   const h32 = HEX(32);
-  const posInt = (n) => Number.isSafeInteger(n) && n >= 1;
   const head = x.head;
-  if (Object.keys(x).sort().join(",") !== PLAIN_KEYS || !isAccountId(x.accountId) || !h32.test(x.umk ?? "") || !posInt(x.umkEpoch) ||
-      !h32.test(x.raEdSeed ?? "") || !h32.test(x.raMldsaXi ?? "") || !h32.test(x.genesisHash ?? "") ||
-      !head || typeof head !== "object" || Object.keys(head).sort().join(",") !== "stateHash,version" || !posInt(head.version) || !h32.test(head.stateHash ?? "")) {
+  if (Object.keys(x).sort().join(",") !== PLAIN_KEYS || !isAccountId(x.accountId) || !isAccountId(x.personId) ||
+      !h32.test(x.raEdSeed ?? "") || !h32.test(x.raMldsaXi ?? "") || !h32.test(x.escrowKemSeed ?? "") || !h32.test(x.genesisHash ?? "") ||
+      !head || typeof head !== "object" || Array.isArray(head) || Object.keys(head).sort().join(",") !== "stateHash,version" ||
+      !Number.isSafeInteger(head.version) || head.version < 0 || !h32.test(head.stateHash ?? "")) {
     throw new SurfaceRefusal("bad-encoding");
   }
+  const empty = head.version === 0;
+  if (empty !== (head.stateHash === ZERO32) || empty !== (x.genesisHash === ZERO32)) throw new SurfaceRefusal("bad-encoding");
   return x;
 }
 
-/** The escrow blob (hex: nonce ‖ AES-256-GCM); `nonce` for vectors only. */
+/** A person's record blob (hex: nonce ‖ AES-256-GCM); `nonce` for vectors only. */
 export function sealRecordV4(plaintext, prfOut, recipientKeyId, nonce = rand(12)) {
   const p = parseRecordPlaintext(plaintext);
-  const ct = gcm(recoveryWrapKey(prfOut, p.accountId, recipientKeyId), nonce, recordAad(p.accountId, recipientKeyId)).encrypt(te.encode(canonicalJson(p)));
+  const ct = gcm(recoveryWrapKey(prfOut, p.accountId, p.personId, recipientKeyId), nonce, recordAad(p.accountId, p.personId, recipientKeyId)).encrypt(te.encode(canonicalJson(p)));
   return hex(nonce) + hex(ct);
 }
 
-export function openRecordV4(blobHex, prfOut, accountId, recipientKeyId) {
-  if (typeof blobHex !== "string" || !/^(?:[0-9a-f]{2})+$/.test(blobHex) || blobHex.length / 2 < 30 || blobHex.length / 2 > 4096) throw new SurfaceRefusal("bad-encoding");
+const blobOk = (b) => typeof b === "string" && /^(?:[0-9a-f]{2})+$/.test(b) && b.length / 2 >= 30 && b.length / 2 <= 4096;
+
+/** `escrowDigest = SHA-256(blob bytes)`, hex. */
+export function escrowDigest(blobHex) {
+  if (!blobOk(blobHex)) throw new SurfaceRefusal("bad-encoding");
+  return hex(sha256(hexToBytes(blobHex)));
+}
+
+export function openRecordV4(blobHex, prfOut, accountId, personId, recipientKeyId) {
+  if (!blobOk(blobHex)) throw new SurfaceRefusal("bad-encoding");
   const blob = hexToBytes(blobHex);
   let plain;
   try {
-    plain = gcm(recoveryWrapKey(prfOut, accountId, recipientKeyId), blob.slice(0, 12), recordAad(accountId, recipientKeyId)).decrypt(blob.slice(12));
-  } catch {
+    plain = gcm(recoveryWrapKey(prfOut, accountId, personId, recipientKeyId), blob.slice(0, 12), recordAad(accountId, personId, recipientKeyId)).decrypt(blob.slice(12));
+  } catch (e) {
+    if (e instanceof SurfaceRefusal) throw e;
     throw new SurfaceRefusal("decrypt-failed");
   }
+  let text;
   let obj;
-  const text = (() => {
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(plain);
-    } catch {
-      throw new SurfaceRefusal("bad-encoding");
-    }
-  })();
   try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
     obj = JSON.parse(text);
   } catch {
     throw new SurfaceRefusal("bad-encoding");
   }
   const p = parseRecordPlaintext(obj);
-  if (canonicalJson(p) !== text || p.accountId !== accountId) throw new SurfaceRefusal("bad-encoding");
+  if (canonicalJson(p) !== text || p.accountId !== accountId || p.personId !== personId) throw new SurfaceRefusal("bad-encoding");
   return p;
+}
+
+function u64be(n) {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(n));
+  return b;
+}
+function umkSealContext(accountId, personId, umkEpoch) {
+  if (!isAccountId(accountId) || !isAccountId(personId) || !Number.isSafeInteger(umkEpoch) || umkEpoch < 1) throw new SurfaceRefusal("bad-encoding");
+  return [hexToBytes(accountId), hexToBytes(personId), u64be(umkEpoch)];
+}
+
+/** `flagship/escrow-umk/v1`: UMK ‖ SRK sealed to the person's escrow KEM key (hex). `eseed` for vectors only. */
+export function sealEscrowUmk({ escrowKemPub, accountId, personId, umkEpoch, umk, srk, issuedAt, eseed }) {
+  if (umk?.length !== 32 || srk?.length !== 32 || !Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new SurfaceRefusal("bad-encoding");
+  const ctx = umkSealContext(accountId, personId, umkEpoch);
+  const plain = new Uint8Array(64);
+  plain.set(umk, 0);
+  plain.set(srk, 32);
+  const opts = { purpose: TAG_ESCROW_UMK, senderKeyId: new Uint8Array(32), issuedAt };
+  try {
+    return hex(eseed ? hybridSealWithRandomness(escrowKemPub, opts, ctx, plain, eseed) : hybridSeal(escrowKemPub, opts, ctx, plain));
+  } catch (e) {
+    if (e instanceof SurfaceRefusal) throw e;
+    throw new SurfaceRefusal("bad-encoding");
+  } finally {
+    plain.fill(0);
+  }
+}
+
+/** Opens the UMK seal with the record's escrow KEM seed: `{ umk, srk }` (the caller wipes both). */
+export function openEscrowUmk(escrowKemSeed, accountId, personId, umkEpoch, sealHex) {
+  if (typeof sealHex !== "string" || !/^(?:[0-9a-f]{2})+$/.test(sealHex) || sealHex.length / 2 > 2048) throw new SurfaceRefusal("bad-encoding");
+  const ctx = umkSealContext(accountId, personId, umkEpoch);
+  let plain;
+  try {
+    plain = hybridOpen(escrowKemSeed, TAG_ESCROW_UMK, ctx, hexToBytes(sealHex)).plaintext;
+  } catch {
+    throw new SurfaceRefusal("decrypt-failed");
+  }
+  if (plain.length !== 64) {
+    plain.fill(0);
+    throw new SurfaceRefusal("bad-encoding");
+  }
+  const out = { umk: plain.slice(0, 32), srk: plain.slice(32) };
+  plain.fill(0);
+  return out;
+}
+
+/** The person's recovery-set public keys from the record's seeds (`people[P].recovery` minus the digest). */
+export async function recoverySetOf(edSeed, mldsaXi, escrowKemSeed) {
+  const k = await signerKey(edSeed, mldsaXi);
+  const kem = ml_kem768_x25519.keygen(escrowKemSeed).publicKey;
+  return { ...k, escrowKemPub: hex(kem), escrowKemKeyId: hex(pqKeyId(0x0001, kem)) };
+}
+
+/** The UMK proof key and the account backup recipient a UMK derives (§26.3, §31.1). */
+export async function umkPublicKeys(umk) {
+  const xwing = ml_kem768_x25519.keygen(umkDerive(umk, "flagship/disk-backup/x-wing/v1")).publicKey;
+  return {
+    umkProofKey: await signerKey(umkDerive(umk, "flagship/umk-proof/ed25519/v1"), umkDerive(umk, "flagship/umk-proof/mldsa65/v1")),
+    accountBackupRecipient: { keyId: hex(pqKeyId(0x0001, xwing)), xwingPub: hex(xwing) },
+  };
+}
+
+/**
+ * Derive and compare (§32.1, §32.7 step 5): the record's authority and escrow KEM keys, `SHA-256(blob)` and (with the
+ * UMK) the UMK proof key and account backup recipient against what `state` (the effective head body) names.
+ */
+export async function compareRecoveryWithState({ plaintext, blobHex, umk, state }) {
+  try {
+    if (plaintext.accountId !== state.accountId) return "recovery-mismatch";
+    const person = state.people.find((x) => x.id === plaintext.personId);
+    if (!person || person.level !== "admin" || !person.recovery) return "recovery-mismatch";
+    const want = await recoverySetOf(hexToBytes(plaintext.raEdSeed), hexToBytes(plaintext.raMldsaXi), hexToBytes(plaintext.escrowKemSeed));
+    const r = person.recovery;
+    if (r.id !== want.id || r.edPub !== want.edPub || r.mldsaPub !== want.mldsaPub || r.escrowKemPub !== want.escrowKemPub || r.escrowKemKeyId !== want.escrowKemKeyId) return "recovery-mismatch";
+    if (r.escrowDigest !== escrowDigest(blobHex)) return "recovery-mismatch";
+    if (umk) {
+      const u = await umkPublicKeys(umk);
+      const k = state.umkProofKey;
+      const b = state.accountBackupRecipient;
+      if (k.id !== u.umkProofKey.id || k.edPub !== u.umkProofKey.edPub || k.mldsaPub !== u.umkProofKey.mldsaPub) return "recovery-mismatch";
+      if (b.keyId !== u.accountBackupRecipient.keyId || b.xwingPub !== u.accountBackupRecipient.xwingPub) return "recovery-mismatch";
+    }
+    return "ok";
+  } catch {
+    return "recovery-mismatch";
+  }
+}
+
+/**
+ * The escrow anchor (§32.1 anchor fix): `states` is the verified chain from genesis (states[i] has version i + 1). The
+ * record's `head` is in the chain (version 0: before genesis), and an entry after it introduces the person's set with
+ * the record's authority and this blob's digest, which survives unchanged to the head. "ok" or `recovery-mismatch`.
+ */
+export async function escrowAnchor(states, plaintext, blobHex) {
+  try {
+    if (!states.length) return "recovery-mismatch";
+    const hv = plaintext.head.version;
+    if (hv > 0 && (states[0].stateHash !== plaintext.genesisHash || hv > states.length || states[hv - 1].stateHash !== plaintext.head.stateHash)) return "recovery-mismatch";
+    const digest = escrowDigest(blobHex);
+    const authority = (await signerKey(hexToBytes(plaintext.raEdSeed), hexToBytes(plaintext.raMldsaXi))).id;
+    const setOf = (st) => st?.body.people.find((x) => x.id === plaintext.personId)?.recovery;
+    const matches = (st) => {
+      const r = setOf(st);
+      return !!r && r.escrowDigest === digest && r.id === authority;
+    };
+    for (let i = hv; i < states.length; i++) {
+      if (!matches(states[i])) continue;
+      if (i > 0 && matches(states[i - 1])) continue;
+      for (let j = i; j < states.length; j++) if (!matches(states[j])) return "recovery-mismatch";
+      return "ok";
+    }
+    return "recovery-mismatch";
+  } catch {
+    return "recovery-mismatch";
+  }
 }
 
 // ── the key-surface admin credential at rest (this origin's IndexedDB) ────
@@ -243,7 +465,7 @@ function keySurfaceKey(prfOut, accountId, credId) {
   return hkdf(sha256, prfOut, te.encode(TAG_KEY_SURFACE_WRAP), new Uint8Array([...hexToBytes(accountId), ...hexToBytes(credId)]), 32);
 }
 
-/** A fresh key-surface credential (software custody, uv none, §27.3): `{ stored, record, credId, recordHash }`. */
+/** A fresh key-surface credential (software custody, §27.3): `{ stored, record, credId, recordHash }`. */
 export async function newKeySurfaceCredential(now) {
   return generateBrowserCredential({ kind: "key-surface", now: () => now });
 }
@@ -253,7 +475,7 @@ export async function newKeySurfaceCredential(now) {
  * the passkey's PRF output, the secrets the key surface hands on (sub-roots, wallet key) under the same key, the
  * passkey's id, and the head it last accepted (the chain is verified from it).
  */
-export function wrapKeySurface({ stored, prfOut, accountId, username, passkeyCredentialId, subRoots, walletKey, head }) {
+export function wrapKeySurface({ stored, prfOut, accountId, personId, username, passkeyCredentialId, subRoots, walletKey, head }) {
   const key = keySurfaceKey(prfOut, accountId, stored.credId);
   const iv = rand(12);
   const inner = new Uint8Array([...stored.iv, ...stored.ct]);
@@ -262,6 +484,7 @@ export function wrapKeySurface({ stored, prfOut, accountId, username, passkeyCre
   return {
     v: STORED_KS_V,
     accountId,
+    personId,
     username,
     passkeyCredentialId,
     credential: { ...stored, iv: null, ct: null },
@@ -271,6 +494,18 @@ export function wrapKeySurface({ stored, prfOut, accountId, username, passkeyCre
     secretsCt: gcm(key, iv2, hexToBytes(accountId)).encrypt(secrets),
     head,
   };
+}
+
+/** The credential's inner seed ciphertext (`{ iv, ct }` of its stored form), unwrapped from the passkey's wrap, for a rewrap. */
+export function unwrapKeySurfaceSeeds(saved, prfOut) {
+  if (!saved || saved.v !== STORED_KS_V) throw new SurfaceRefusal("unsupported-version", String(saved?.v));
+  let inner;
+  try {
+    inner = gcm(keySurfaceKey(prfOut, saved.accountId, saved.credential.credId), saved.seedsIv, hexToBytes(saved.credential.credId)).decrypt(saved.seedsCt);
+  } catch {
+    throw new SurfaceRefusal("decrypt-failed");
+  }
+  return { iv: inner.slice(0, 12), ct: inner.slice(12) };
 }
 
 /** Opens the stored key surface with the passkey's PRF output: `{ secrets, record, credId, recordHash, subRoots, walletKey }`. */
@@ -333,5 +568,5 @@ export async function readTokenCommand({ head, ks, now, nonce = hex(rand(16)) })
 
 /** Narrows what an app asked for to what a browser may hold and the user kept ticked; sorted, unique. */
 export function grantedPermissions(requested, kept) {
-  return sortedPerms(requested.filter((p) => BROWSER_GRANTABLE.includes(p) && kept.includes(p)));
+  return sortedPerms(requested.filter((p) => browserMayHold(p) && kept.includes(p)));
 }

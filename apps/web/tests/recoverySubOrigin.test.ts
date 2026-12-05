@@ -34,7 +34,9 @@ describe("recovery sub-origin static surface", () => {
     expect(r.statusCode).toBe(200);
     // The whole point of Task #73 is that the rpId is the sub-origin.
     expect(r.body).toContain('const RP_ID = OWN_HOST;');
-    expect(r.body).toMatch(/OWN_HOST = typeof location !== "undefined" && location\.hostname\.startsWith\("recovery\."\) \? location\.hostname : `recovery\.\$\{PROD_APEX_HOST\}`/);
+    // One constant names the recovery host (the owner may move it); the RP ID is always the page's own host.
+    expect(r.body).toContain('const RECOVERY_HOST_PREFIX = "recovery.";');
+    expect(r.body).toMatch(/OWN_HOST = typeof location !== "undefined" && location\.hostname\.startsWith\(RECOVERY_HOST_PREFIX\) \? location\.hostname : `\$\{RECOVERY_HOST_PREFIX\}\$\{PROD_APEX_HOST\}`/);
     expect(r.body).toContain('const PROD_APEX_HOST = "flagshipserver.com";');
     // Critically NOT the apex — if this regresses an apex XSS could
     // reach the credential again.
@@ -118,6 +120,7 @@ describe("the passphrase and the UMK stay on the recovery origin", () => {
     const app = buildServer();
     const r = await app.inject({ method: "GET", url: "/recovery/rsFlows.js" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain("wipe(umk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp)");
+    expect(r.body).toContain("wipe(umk, srk, ra.edSeed, ra.mldsaXi, ra.escrowKemSeed, ...tmp)");
+    expect(r.body).toContain("wipe(f.umk, f.srk, f.prfSecond)");
   });
 });

@@ -1,25 +1,34 @@
 // The recovery surface page (https://recovery.<apex>/; docs/architecture-v2/pq-suites.md §32.5, owner decision D1).
 // Its own origin, its own WebAuthn RP ID, its own Worker and signed release: nothing the app origin runs can reach
-// what this page holds. It does two things for now, each opened by the webapp as a top-level popup:
+// what this page holds. Opened by the webapp as a top-level popup:
 //
-//   #signup  make the account: UMK, recovery authority, this browser's key-surface admin credential, the escrow
-//            (record v4) behind a new recovery passkey, and the enrolment of the webapp's browser credential;
+//   #signup  make the account: UMK, SRK, the founder's person and recovery authority, this browser's key-surface admin
+//            credential, the founder's record v4 and UMK seal behind a new recovery passkey, and the enrolment of the
+//            webapp's browser credential;
 //   #enrol   enrol another browser credential with the key-surface credential this browser keeps for an account.
+//
+// Opened directly by the owner (no webapp involved):
+//
+//   #check   "Check my recovery": passkey + passphrase open the record and UMK seal, derived and compared with the head;
+//   #factors "Set my recovery": replace this person's own factors at once (new passkey + passphrase).
 //
 // The webapp sends only its credential's public record and proof (rsFlows.js); it gets back only the public
 // enrolment result. Every request is shown here with the credential's fingerprint and its permissions, and confirmed
 // with a passkey (user verification) on this page.
 
-import { attestationField } from "./recoveryPasskey.js";
+import { attestationField, challengeBytes, fetchPasskeyField } from "./recoveryPasskey.js";
 import { tr } from "./recoveryI18n.js";
-import { PASSPHRASE_MIN, SurfaceRefusal } from "./rsSurface.js";
-import { runEnrol, runSignup, savedKeySurface } from "./rsFlows.js";
+import { PASSPHRASE_MIN, SurfaceRefusal, ceilingRefusal } from "./rsSurface.js";
+import { runCheckRecovery, runEnrol, runSetRecovery, runSignup, savedKeySurface } from "./rsFlows.js";
 
-// The page serves only at recovery.<apex> (prod recovery.flagshipserver.com, the gym recovery.gym.flagshipserver.com),
-// so its own host names the apex, the RP ID and the one webapp it talks to.
+// The page serves only at its recovery host (prod recovery.flagshipserver.com, the gym recovery.gym.flagshipserver.com),
+// so its own host names the apex, the RP ID and the one webapp it talks to. RECOVERY_HOST_PREFIX is the one constant to
+// change if the owner moves the recovery surface (the RP ID is always this page's own host; `.com`'s side is
+// `recoveryPasskeyPolicy`).
+const RECOVERY_HOST_PREFIX = "recovery.";
 const PROD_APEX_HOST = "flagshipserver.com";
-const OWN_HOST = typeof location !== "undefined" && location.hostname.startsWith("recovery.") ? location.hostname : `recovery.${PROD_APEX_HOST}`;
-const APEX_HOST = OWN_HOST.slice("recovery.".length);
+const OWN_HOST = typeof location !== "undefined" && location.hostname.startsWith(RECOVERY_HOST_PREFIX) ? location.hostname : `${RECOVERY_HOST_PREFIX}${PROD_APEX_HOST}`;
+const APEX_HOST = OWN_HOST.slice(RECOVERY_HOST_PREFIX.length);
 const APEX = `https://${APEX_HOST}`;
 const RP_ID = OWN_HOST;
 const RP_NAME = "Flagship recovery"; // i18n: keep (saved with the passkey: one name in every language)
@@ -46,6 +55,10 @@ const REFUSALS = {
   "prf-unsupported": tr("WebAuthn PRF is not supported by this authenticator."),
   "auth-state-rollback": tr("The account's records don't match what this browser saw before. Nothing was changed."),
   "auth-state-fork": tr("The account's records don't match what this browser saw before. Nothing was changed."),
+  "recovery-mismatch": tr("This recovery record does not match the account. Nothing was changed."),
+  "recovery-retired": tr("Cloud recovery is off for you. Set it up again from this page or an admin device."),
+  "decrypt-failed": tr("That passphrase doesn't open your recovery. Check it and try again."),
+  expired: tr("This window waited too long. Close it and start again from the webapp."),
 };
 
 const $ = (id) => document.getElementById(id);
@@ -72,11 +85,21 @@ function post(msg) {
   if (window.opener && !window.opener.closed) window.opener.postMessage(msg, PARENT_ORIGIN);
 }
 
-/** The next message of `type` from the webapp: its origin and the window that opened this one only. */
+/**
+ * The next message of `type` from the webapp: its exact origin and the window that opened this one only. Every message
+ * from it, whatever its type, is first held to the browser ceiling (§32.5 R2); one above it ends the transaction.
+ */
 function nextMessage(type) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const listener = (ev) => {
-      if (ev.origin !== PARENT_ORIGIN || ev.source !== window.opener || ev.data?.type !== type) return;
+      if (ev.origin !== PARENT_ORIGIN || ev.source !== window.opener) return;
+      const above = ceilingRefusal(ev.data);
+      if (above) {
+        window.removeEventListener("message", listener);
+        reject(new SurfaceRefusal(above));
+        return;
+      }
+      if (ev.data?.type !== type) return;
       window.removeEventListener("message", listener);
       resolve(ev.data);
     };
@@ -155,14 +178,15 @@ function prfResults(cred) {
 }
 
 const webauthn = {
-  async create({ accountId, username, first, second }) {
+  async create({ accountId, personId, username, first, second, challenge }) {
     if (!window.PublicKeyCredential) throw new SurfaceRefusal("prf-unsupported");
     setStatus("signup-status", tr("Creating passkey on this device…"), null);
     const cred = await navigator.credentials.create({
       publicKey: {
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        challenge,
         rp: { id: RP_ID, name: RP_NAME },
-        user: { id: Uint8Array.from(accountId.match(/../g), (x) => parseInt(x, 16)), name: username, displayName: username },
+        // §32.7 step 1: the user handle is accountId ‖ personId, so a clean device finds the person by the passkey.
+        user: { id: Uint8Array.from((accountId + personId).match(/../g), (x) => parseInt(x, 16)), name: username, displayName: username },
         pubKeyCredParams: [{ type: "public-key", alg: -8 }, { type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
         timeout: 120_000,
@@ -172,21 +196,25 @@ const webauthn = {
     if (!cred) throw new SurfaceRefusal("cancelled");
     return { credentialId: bytes(cred.rawId), attestationObject: attestationField(cred.response.attestationObject), prf: prfResults(cred) };
   },
-  async get({ credentialId, first, second }) {
+  // `challenge`: `.com`'s (base64url) for a gated download, the transaction's (bytes) for a confirmation, else random.
+  async get({ credentialId, first, second, challenge }) {
+    const evalIn = first && second ? { first, second } : { first: first ?? second };
     const cred = await navigator.credentials.get({
       publicKey: {
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        challenge: typeof challenge === "string" ? challengeBytes(challenge) : (challenge ?? crypto.getRandomValues(new Uint8Array(32))),
         rpId: RP_ID,
         allowCredentials: [{ type: "public-key", id: credentialId }],
         userVerification: "required",
         timeout: 120_000,
-        extensions: { prf: { eval: first ? { first, second } : { first: second } } },
+        extensions: { prf: { eval: evalIn } },
       },
     });
     if (!cred) throw new SurfaceRefusal("cancelled");
     const r = cred.getClientExtensionResults?.()?.prf?.results;
     if (!r?.first) return null;
-    return first ? (r.second ? { first: bytes(r.first), second: bytes(r.second) } : null) : { second: bytes(r.first) };
+    const assertion = typeof challenge === "string" ? fetchPasskeyField(challenge, cred).assertion : undefined;
+    if (first && second) return r.second ? { first: bytes(r.first), second: bytes(r.second), assertion } : null;
+    return first ? { first: bytes(r.first), assertion } : { second: bytes(r.first), assertion };
   },
 };
 
@@ -233,25 +261,31 @@ const api = {
   head: (id) => call("GET", `/accounts/${id}/auth-state/head`),
   readToken: (accountId, command) => call("POST", `/accounts/${encodeURIComponent(accountId)}/read-token`, { command }),
   chain: (id, token) => call("GET", `/accounts/${id}/auth-state?after=0`, undefined, token),
-  postHops: (id, hops) => call("POST", `/accounts/${id}/auth-state`, { hops }),
+  postHops: (id, hops, recovery) => call("POST", `/accounts/${id}/auth-state`, recovery ? { hops, recovery } : { hops }),
+  escrowChallenge: (id, person) => call("POST", `/accounts/${id}/people/${person}/challenge`),
+  escrowFetch: (id, person, body) => call("POST", `/accounts/${id}/people/${person}/fetch`, body),
 };
 
 const deps = { api, webauthn, store, now: () => Date.now() };
 
-// ── the two modes ─────────────────────────────────────────────────────────
+// ── the modes ─────────────────────────────────────────────────────────────
 
 function modeOf() {
   return (location.hash || "").replace(/^#/, "").split("&")[0].trim().toLowerCase();
 }
 
+// §32.5 R2 step 1: the transaction's nonce and start, sent in `ready`; txId and the 10-minute window derive from them.
+const surfaceNonce = crypto.getRandomValues(new Uint8Array(32));
+let tx = null;
+
 async function signup() {
   hide("view-idle");
   show("view-signup");
   setStatus("signup-status", tr("Waiting for the webapp…"), null);
-  const start = await nextMessage("flagship-recovery-signup");
-  setStatus("signup-status", "", null);
   try {
-    const out = await runSignup({ username: String(start.username ?? ""), request: start.msg, proofFrom, confirm: confirmSignup, deps });
+    const start = await nextMessage("flagship-recovery-signup");
+    setStatus("signup-status", "", null);
+    const out = await runSignup({ username: String(start.username ?? ""), request: start.msg, proofFrom, confirm: confirmSignup, deps, tx });
     post({ type: "flagship-recovery-msg", msg: out.result });
     setStatus("signup-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
@@ -264,11 +298,11 @@ async function enrol() {
   hide("view-idle");
   show("view-enrol");
   setStatus("enrol-status", tr("Waiting for the webapp…"), null);
-  const start = await nextMessage("flagship-recovery-enrol");
-  setStatus("enrol-status", "", null);
   try {
+    const start = await nextMessage("flagship-recovery-enrol");
+    setStatus("enrol-status", "", null);
     if (!(await savedKeySurface(store, String(start.account ?? "")))) throw new SurfaceRefusal("no-key-surface");
-    const out = await runEnrol({ account: String(start.account), request: start.msg, proofFrom, confirm: confirmEnrol, deps });
+    const out = await runEnrol({ account: String(start.account), request: start.msg, proofFrom, confirm: confirmEnrol, deps, tx });
     post({ type: "flagship-recovery-msg", msg: out.result });
     setStatus("enrol-status", tr("Done — return to the webapp to finish."), "ok");
   } catch (e) {
@@ -277,11 +311,72 @@ async function enrol() {
   }
 }
 
+/** "Check my recovery": the owner's own factors on this browser's key surface (no webapp involved). */
+async function check() {
+  hide("view-idle");
+  show("view-check");
+  for (;;) {
+    await clicked("check-go");
+    const account = $("check-account").value.trim().toLowerCase();
+    const passphrase = $("check-passphrase").value;
+    if (passphrase.length < PASSPHRASE_MIN) {
+      setStatus("check-status", tr("Use at least 8 characters."), "err");
+      continue;
+    }
+    $("check-go").disabled = true;
+    setStatus("check-status", tr("Checking your recovery…"), null);
+    try {
+      const out = await runCheckRecovery({ account, passphrase, deps });
+      setStatus("check-status", out.ok ? tr("Cloud recovery is ready.") : tr("This recovery record does not match the account. Nothing was changed."), out.ok ? "ok" : "err");
+      return;
+    } catch (e) {
+      setStatus("check-status", refusalText(e), "err");
+      $("check-go").disabled = false;
+    }
+  }
+}
+
+/** "Set my recovery": replace this person's own factors at once; every admin is told by `.com`. */
+async function factors() {
+  hide("view-idle");
+  show("view-factors");
+  for (;;) {
+    await clicked("factors-go");
+    const account = $("factors-account").value.trim().toLowerCase();
+    const oldPassphrase = $("factors-old").value;
+    const pp1 = $("factors-new").value;
+    const pp2 = $("factors-new-2").value;
+    if (oldPassphrase.length < PASSPHRASE_MIN || pp1.length < PASSPHRASE_MIN) {
+      setStatus("factors-status", tr("Use at least 8 characters."), "err");
+      continue;
+    }
+    if (pp1 !== pp2) {
+      setStatus("factors-status", tr("Passphrases don't match."), "err");
+      continue;
+    }
+    $("factors-go").disabled = true;
+    setStatus("factors-status", tr("Hardening your passphrase (Argon2id, ~1.5s)…"), null);
+    try {
+      await runSetRecovery({ account, oldPassphrase, newPassphrase: pp1, deps });
+      setStatus("factors-status", tr("Your recovery was replaced. Every admin was told."), "ok");
+      return;
+    } catch (e) {
+      setStatus("factors-status", refusalText(e), "err");
+      $("factors-go").disabled = false;
+    }
+  }
+}
+
 function start() {
   const mode = modeOf();
+  tx = { surfaceNonce, appOrigin: PARENT_ORIGIN, readyAt: Date.now() };
   if (mode === "signup") void signup();
   else if (mode === "enrol") void enrol();
-  post({ type: "flagship-recovery-ready", mode: mode === "signup" || mode === "enrol" ? mode : null });
+  else if (mode === "check") void check();
+  else if (mode === "factors") void factors();
+  if (mode === "signup" || mode === "enrol") {
+    post({ type: "flagship-recovery-ready", mode, surfaceNonce: Array.from(surfaceNonce, (b) => b.toString(16).padStart(2, "0")).join("") });
+  }
 }
 if (document.readyState === "complete") start();
 else window.addEventListener("load", start);
