@@ -376,6 +376,21 @@ public struct SoftwareCredentialSecrets: CredentialSigner {
     }
 }
 
+extension Credential {
+    /// The record of a credential whose signing halves may live apart (an enclave ML-DSA key beside wrapped seeds).
+    public static func record(kind: String, signer: CredentialSigner, kemUnlockSeed: [UInt8], kemBackupSeed: [UInt8]?,
+                              custody: CredentialCustody, createdAt: Int64) throws -> CredentialRecord {
+        guard let ku = PqPrim.xwingPublicKey(kemUnlockSeed) else { throw CredentialError("bad-secret-key") }
+        var o: [String: Any] = ["v": 1, "kind": kind, "edPub": PqBin.hex(signer.edPub), "mldsaPub": PqBin.hex(signer.mldsaPub),
+                                "kemUnlockPub": PqBin.hex(ku), "custody": custody.rawValue, "createdAt": createdAt]
+        if let s = kemBackupSeed {
+            guard let kb = PqPrim.xwingPublicKey(s) else { throw CredentialError("bad-secret-key") }
+            o["kemBackupPub"] = PqBin.hex(kb)
+        }
+        return try parseRecord(o)
+    }
+}
+
 /// A hybrid key held as two seeds (a role signer in tests and vectors: the recovery authority, the UMK proof key).
 public struct SoftwareHybridKey: CredentialSigner {
     public let edSeed: [UInt8]

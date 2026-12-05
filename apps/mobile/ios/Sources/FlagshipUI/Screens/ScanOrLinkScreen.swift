@@ -100,9 +100,9 @@ public struct ScanOrLinkScreen: View {
             if case .voucherLink = link { return nil }
             return link
         }
-        if !trimmed.contains("://"), (try? PairingQr.parseJoinUrl(trimmed)) != nil {
-            let query = trimmed.hasPrefix("?") ? String(trimmed.dropFirst()) : trimmed
-            return DeepLink.parsePastedString("https://\(Endpoints.controlHost)/join?\(query)")
+        if !trimmed.contains("://"), JoinAccountViewModel.isJoinLink(trimmed) {
+            let fragment = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
+            return DeepLink.parsePastedString("https://\(Endpoints.controlHost)/join#\(fragment)")
         }
         return nil
     }

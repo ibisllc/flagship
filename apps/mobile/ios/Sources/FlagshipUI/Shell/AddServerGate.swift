@@ -44,8 +44,9 @@ public enum AddDeviceGate {
         AddServerGate.allows(holdsAdminRoot: holdsAdminRoot, isDemoAccount: isDemoAccount)
     }
 
+    /// An admin device of the old kind, or (Q01 P07) a phone whose own credential holds `admin` in the account's state.
     @MainActor
-    public static func allows(_ app: AppState) -> Bool { AddServerGate.allows(app) }
+    public static func allows(_ app: AppState) -> Bool { AddServerGate.allows(app) || PhoneCredentialStore.shared.holdsAdminCredential() }
 }
 
 /// Orders a box checks under the account's admin root once the box pins one

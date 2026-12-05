@@ -658,19 +658,6 @@ struct FlagshipApp: App {
     private let liveVoiciCom: any VoiciComClient
     // Payments (`.com`: vouchers, the sealed wallet, the plan; docs/payments-privacy-and-rails.md).
     private let livePayments: any PaymentsComClient
-    // Cross-device pairing relay (Add a device / Join an account): the live
-    // /qr-pipe transport, or the in-process relay the gym and unit tests pair
-    // through in a Debug build launched with mocks.
-    private let livePairingRelay: any PairingRelayClient = LivePairingRelayClient()
-    #if DEBUG
-    private let mockPairingRelay = MockPairingRelayClient()
-    #endif
-    private var pairingRelay: any PairingRelayClient {
-        #if DEBUG
-        if GymLaunch.usesMocks { return mockPairingRelay }
-        #endif
-        return livePairingRelay
-    }
     #if DEBUG
     // The mock gym's clients (Debug builds only): every one stands in for
     // its live twin when GymLaunch.usesMocks.
@@ -769,7 +756,6 @@ struct FlagshipApp: App {
                              lockPower: mockLockPower, frontPage: mockFrontPage, uninstall: mockServiceUninstall,
                              access: mockServiceAccess, transfer: mockServerTransfer, migration: mockServerMigration,
                              relay: mockRelay)
-        mocks.pairingRelay = mockPairingRelay
         mocks.voici = mockVoiciCom
         return mocks
     }
@@ -922,7 +908,6 @@ struct FlagshipApp: App {
                 .environment(\.podScreensClients, activePodClients)
                 .environment(\.flagshipServerClient, activeServerClient)
                 .environment(\.qrRelayClient, activeRelay)
-                .environment(\.pairingRelayClient, pairingRelay)
                 .environment(\.secretMailboxClient, activeMailbox)
                 .environment(\.lockPowerClient, activeLockPower)
                 .environment(\.frontPageClient, activeFrontPage)

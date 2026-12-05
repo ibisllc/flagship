@@ -1522,7 +1522,7 @@
       "surfaces": {
         "ios": {
           "status": "partial",
-          "reason": "Replace, trusted devices and paired sessions are live. Add a device and Join an account have no live pairing relay yet (the webapp's /qr-pipe pairing exists): a release build says \"Adding a device from this phone isn't available yet. Use the web app.\" (Join an account: \"Joining an account from this phone isn't available yet. Use the web app.\"); the pairing flow itself runs only on the in-process relay in the gym.",
+          "reason": "Replace, trusted devices and paired sessions are live. Add a device and Join an account run QR pipe v3 + enrolment v3 on the relay's two-way session (Q01 P07); Trusted devices still lists the legacy device rows, not the credential list (P07 follow-up).",
           "anchors": [
             [
               "apps/mobile/ios/Sources/FlagshipUI/Screens/AddDeviceScreen.swift",
@@ -1537,12 +1537,16 @@
               "struct "
             ],
             [
-              "apps/mobile/shared/Sources/FlagshipCore/PairingRelay.swift",
-              "addDeviceUnavailable"
-            ],
-            [
               "apps/mobile/ios/Sources/FlagshipUI/ViewModels/RePairRefusalText.swift",
               "\"re-pair-vetoed-recently\""
+            ],
+            [
+              "apps/mobile/shared/Sources/FlagshipCore/EnrolFlowsV3.swift",
+              "enum EnrolApproveV3"
+            ],
+            [
+              "apps/mobile/ios/Sources/Flagship/PhoneCredentialStore.swift",
+              "final class PhoneCredentialStore"
             ]
           ]
         },
@@ -1597,25 +1601,8 @@
       "ref": "web",
       "surfaces": {
         "ios": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/ios/Sources/FlagshipUI/Shell/AddServerGate.swift",
-              "enum AddDeviceGate"
-            ],
-            [
-              "apps/mobile/shared/Sources/FlagshipCore/PairingBundle.swift",
-              "grantSignature"
-            ],
-            [
-              "apps/mobile/shared/Tests/FlagshipSharedTests/DevicePairingVectorTests.swift",
-              "adminOnlyLine"
-            ],
-            [
-              "apps/mobile/ios/Sources/FlagshipUI/Screens/SettingsScreen.swift",
-              "settings-add-device-admin-only"
-            ]
-          ]
+          "status": "na",
+          "reason": "Replaced on iOS by QR pipe v3 + enrolment v3 (Q01 P07): the phone has its own credential (PhoneCredentialStore), Join and Add a device run EnrolJoinV3/EnrolApproveV3 (an admin phone approves with a per-permission matrix; only an admin phone gets UMK and SRK). Android keeps v2 until P08."
         },
         "android": {
           "status": "present",
@@ -3946,16 +3933,11 @@
     {
       "id": "admin-by-grant-join",
       "title": "Add a device promotes an admin by an admin-root-signed grant with the admin scope to the new device's own random key; the join bundle names the admin root's public key (adminRootPubHex) and never carries the bare root; join still accepts an older bundle with the sealed root; the joining device pins that root (SAS-authenticated) for account-key changes",
-      "ref": "ios",
+      "ref": "android",
       "surfaces": {
         "ios": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/shared/Sources/FlagshipCore/PairingBundle.swift",
-              "public let adminRootPubHex: String\\?"
-            ]
-          ]
+          "status": "na",
+          "reason": "Replaced on iOS by QR pipe v3 + enrolment v3 (Q01 P07): the phone has its own credential (PhoneCredentialStore), Join and Add a device run EnrolJoinV3/EnrolApproveV3 (an admin phone approves with a per-permission matrix; only an admin phone gets UMK and SRK). Android keeps v2 until P08."
         },
         "android": {
           "status": "present",

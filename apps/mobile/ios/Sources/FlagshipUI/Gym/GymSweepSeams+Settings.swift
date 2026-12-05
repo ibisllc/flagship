@@ -105,22 +105,6 @@ extension GymSweepSeams {
                                        startedAt: now - 600_000))
         }
 
-        // `-smoke-pairing-unavailable`: no live pairing transport, as in a release build.
-        if args.contains("-smoke-pairing-unavailable") {
-            mocks.pairingRelay?.behavior = .unavailable
-        }
-
-        // Add a device: the new phone has already scanned and sent its key.
-        if args.contains("-smoke-pairing-peer") {
-            // Hello key (X25519 | X-Wing) | device signing key | 16-byte device id, as the joiner sends it.
-            let hello = (try? DevicePairingPq.PairingKem.fresh()).flatMap {
-                try? DevicePairingPq.joinHelloKey(x25519: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation, kem: $0.publicKey)
-            } ?? Data()
-            let raw = hello
-                + Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
-                + Data(repeating: 0xcd, count: 16)
-            mocks.pairingRelay?.provideRawIncomingPubkey(raw)
-        }
     }
 }
 #endif

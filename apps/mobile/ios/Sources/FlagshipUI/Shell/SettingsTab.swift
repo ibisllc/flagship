@@ -9,7 +9,6 @@ public struct SettingsTab: View {
     @Environment(\.podScreensClients) private var podClients
     @Environment(\.screensClient) private var client
     @Environment(\.flagshipServerClient) private var server
-    @Environment(\.pairingRelayClient) private var pairingRelay
     @Environment(\.pushRegistrar) private var pushRegistrar
     @Environment(ToastCenter.self) private var toasts
     @Environment(AppState.self) private var app
@@ -87,11 +86,7 @@ public struct SettingsTab: View {
                 path.append(.recovery)
             }
             _ = linker.consume()
-        case .joinAccount(let sid, let pk):
-            // Reconstruct the canonical /join link the JoinAccountViewModel
-            // parses (a deeplink can arrive as either the universal-link
-            // or custom-scheme form; rebuild the canonical https form).
-            let joinUrl = "https://\(PairingQr.joinHost)\(PairingQr.joinPath)?sid=\(sid)&pk=\(pk)"
+        case .joinAccount(let joinUrl):
             if path.last != .joinAccount(joinUrl: joinUrl) {
                 path.append(.joinAccount(joinUrl: joinUrl))
             }
@@ -473,10 +468,7 @@ public struct SettingsTab: View {
             // Phase 3b — admin side. Construct the VM with the active
             // account; the relay seam comes from the environment.
             AddDeviceScreen(
-                vm: AddDeviceViewModel(
-                    account: app.currentUser ?? "",
-                    relay: pairingRelay
-                )
+                vm: AddDeviceViewModel()
             )
         case .scanPairingCode:
             // "Scan a code or enter a link": a scanned or pasted Flagship code
@@ -486,7 +478,7 @@ public struct SettingsTab: View {
         case .joinAccount(let joinUrl):
             // Phase 3b — incoming side via a deeplink/universal link.
             JoinAccountScreen(
-                vm: JoinAccountViewModel(relay: pairingRelay, server: server),
+                vm: JoinAccountViewModel(),
                 initialJoinUrl: joinUrl,
                 onJoined: { profile in
                     app.addProfile(

@@ -47,14 +47,11 @@ public enum DeepLink: Equatable, Sendable {
     /// that server (docs/app-placement.md §2). Internal-only.
     case createAppOnServer(serverFqdn: String)
 
-    /// Phase 3b — cross-device pairing join. Carries the relay session
-    /// id + the admin's ephemeral X25519 public key (base64url) from a
-    /// scanned/deep-linked pairing QR. Routes into the add-profile
-    /// pairing flow (the incoming/collaborator side). Reachable two
-    /// ways: the in-app scanner, OR the native camera opening the
-    /// UNIVERSAL LINK `https://flagshipserver.com/join#sid=…&pk=…` (before 0.5: `?sid=…&pk=…`)
-    /// (also the `flagship://join?…` custom-scheme form).
-    case joinAccount(sid: String, pk: String)
+    /// Join an account over QR pipe v3 (Q01 P07, pq-suites.md §34.1): the admin device's code, the universal link
+    /// `https://flagshipserver.com/join#v=3&c=enrol&s=…&k=…`, carried whole (the scanner checks it again). Reachable
+    /// from the in-app scanner or the native camera. A custom scheme cannot carry the fragment, so there is no
+    /// `flagship://join` form.
+    case joinAccount(link: String)
 
     /// The remote page's QR, `https://flagshipserver.com/remote#s=<sid>&k=<browser key>` (before 0.5: the query)
     /// (older pages: `flagship://remote?s=&k=`): a QR-relay session the phone
@@ -254,13 +251,7 @@ public enum DeepLink: Equatable, Sendable {
         if url.scheme == "https",
            (url.host == Endpoints.controlHost || url.host == "www.\(Endpoints.controlHost)"),
            url.path == "/join" {
-            // The fragment from 0.5 on; older links carry the query.
-            let params = fragmentOrQueryParams(url)
-            if let sid = params["sid"], !sid.isEmpty,
-               let pk = params["pk"], !pk.isEmpty {
-                return .joinAccount(sid: sid, pk: pk)
-            }
-            return nil
+            return EnrolJoinV3.parseLink(url.absoluteString) != nil ? .joinAccount(link: url.absoluteString) : nil
         }
         // Universal link: Slice C transfer take-over —
         // `https://flagshipserver.com/transfer?o=<b64url>`. The offer JSON rides
@@ -340,13 +331,6 @@ public enum DeepLink: Equatable, Sendable {
             return inviteRedeemLink(params, pathSecret: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         case "invite-accept":
             return inviteAcceptLink(params)
-        case "join":
-            // Phase 3b — custom-scheme form of the pairing link.
-            if let sid = params["sid"], !sid.isEmpty,
-               let pk = params["pk"], !pk.isEmpty {
-                return .joinAccount(sid: sid, pk: pk)
-            }
-            return nil
         case "remote":
             return remoteLink(url)
         case "pair-extension":

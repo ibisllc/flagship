@@ -20,7 +20,7 @@ public enum ConnectInput: Equatable, Sendable {
     public static func classify(_ text: String) -> ConnectInput {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty { return .empty }
-        if (try? PairingQr.parseJoinUrl(raw)) != nil { return .pairing(raw) }
+        if JoinAccountViewModel.isJoinLink(raw) { return .pairing(raw) }
         if looksLikeLink(raw) { return .badLink }
         var name = raw.lowercased()
         if name.hasPrefix("@") { name.removeFirst() }

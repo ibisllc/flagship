@@ -6,97 +6,8 @@ import XCTest
 final class EnrolFlowsV3Tests: XCTestCase {
     private let t0: Int64 = 1_790_000_000_000
 
-    /// A minimal `.com`: read tokens for any command, the chain after a version, compare-and-set intake.
-    final class MemoryCom: @unchecked Sendable {
-        var entries: [JSONValue] = []
-        var state: AuthState.State?
-        var tokens = 0
-        let lock = NSLock()
-        let now: () -> Int64
-        init(genesis: JSONValue, now: @escaping () -> Int64) throws {
-            self.now = now
-            state = try AuthState.verifyHop(nil, genesis, now: now())
-            entries = [genesis]
-        }
-
-        func client() -> AuthStateClient {
-            AuthStateClient(baseUrl: { URL(string: "https://com.test")! }, transport: { req in try self.handle(req) })
-        }
-
-        func respond(_ status: Int, _ body: JSONValue, _ req: URLRequest) -> (Data, HTTPURLResponse) {
-            (Data((try? CanonicalJson.canonicalJsonBytes(body)) ?? []), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-
-        func handle(_ req: URLRequest) throws -> (Data, HTTPURLResponse) {
-            lock.lock(); defer { lock.unlock() }
-            let path = req.url!.path
-            let body = req.httpBody.flatMap { JSONValue.parse(utf8: [UInt8]($0)) }
-            let head: JSONValue = ["version": .int(state!.body["version"]!.safeInt!), "stateHash": .string(state!.stateHash)]
-            if path == "/api/receipt-keys" { return respond(200, ["certs": []], req) }
-            if path.hasSuffix("/read-token") {
-                guard let cmd = body?["command"], cmd["op"]?.string == "com.read-token",
-                      cmd["signer"]?.string.flatMap({ AuthState.credentialIn(state!.body, $0, now: now()) }) != nil else {
-                    return respond(403, ["code": "signer-unknown"], req)
-                }
-                tokens += 1
-                return respond(200, ["token": .string("tok\(tokens)"), "expiresAt": .int(now() + 86_400_000), "username": "harbour"], req)
-            }
-            if path.hasSuffix("/auth-state"), req.httpMethod == "GET" {
-                guard req.value(forHTTPHeaderField: "authorization")?.hasPrefix("Bearer tok") == true else { return respond(401, ["code": "read-token"], req) }
-                let after = Int(URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "after" }?.value ?? "0") ?? 0
-                return respond(200, ["head": head, "hops": .array(Array(entries.dropFirst(after))), "receipt": .null], req)
-            }
-            if path.hasSuffix("/auth-state"), req.httpMethod == "POST" {
-                for hop in body?["hops"]?.array ?? [] {
-                    guard hop["body"]?["version"]?.safeInt == state!.body["version"]!.safeInt! + 1 else { return respond(409, ["code": "auth-state-conflict"], req) }
-                    do { state = try AuthState.verifyHop(state, hop, records: state!.records, now: now()) } catch let r as AuthState.Refusal {
-                        return respond(400, ["code": .string(r.code)], req)
-                    }
-                    entries.append(hop)
-                }
-                return respond(200, ["ok": true, "head": ["version": .int(state!.body["version"]!.safeInt!), "stateHash": .string(state!.stateHash)], "receipt": .null], req)
-            }
-            return respond(404, ["code": "not-found"], req)
-        }
-    }
-
-    private func signerKey(_ k: SoftwareHybridKey) -> JSONValue {
-        ["id": .string(PqBin.hex(Credential.credentialId(edPub: k.edPub, mldsaPub: k.mldsaPub))), "edPub": .string(PqBin.hex(k.edPub)), "mldsaPub": .string(PqBin.hex(k.mldsaPub))]
-    }
-
-    /// A genesis founded by an admin phone (`permissions`) with its person's recovery authority.
-    private func genesis(admin: SoftwareCredentialSecrets, record: CredentialRecord, permissions: [String]) throws -> JSONValue {
-        let accountId = PqBin.hex(PqBin.random(16)), person = PqBin.hex(PqBin.random(16))
-        let ra = try SoftwareHybridKey(edSeed: PqBin.random(32), mldsaSeed: PqBin.random(32))
-        let proof = try SoftwareHybridKey(edSeed: PqBin.random(32), mldsaSeed: PqBin.random(32))
-        let escrow = PqPrim.xwingPublicKey(PqBin.random(32))!
-        let xwing = PqPrim.xwingPublicKey(PqBin.random(32))!
-        var set = signerKey(ra).object!
-        set["escrowKemPub"] = .string(PqBin.hex(escrow))
-        set["escrowKemKeyId"] = .string(PqBin.hex(PqHybrid.pqKeyId(suite: 1, publicKey: escrow)))
-        set["escrowDigest"] = .string(PqBin.hex(PqBin.random(32)))
-        let body: JSONValue = [
-            "v": 1, "accountId": .string(accountId), "version": 1, "prevHash": .string(String(repeating: "0", count: 64)),
-            "transition": "genesis", "issuedAt": .int(t0 - 60_000), "umkEpoch": 1, "umkProofKey": signerKey(proof),
-            "accountBackupRecipient": ["keyId": .string(PqBin.hex(PqHybrid.pqKeyId(suite: 1, publicKey: xwing))), "xwingPub": .string(PqBin.hex(xwing))],
-            "people": [["id": .string(person), "level": "admin", "recovery": .object(set)]],
-            "recoveryDelaySec": .int(AuthState.recoveryDelaySec), "servers": [],
-            "credentials": [["id": .string(record.credIdHex), "kind": "phone", "recordHash": .string(record.recordHashHex),
-                             "custody": .string(record.custody.rawValue), "permissions": .array(permissions.sorted().map { .string($0) }), "person": .string(person)]],
-        ]
-        let bytes = try CanonicalJson.canonicalJsonBytes(body)
-        let c = try Credential.sign(admin, purpose: AuthState.tagAuthState, payload: bytes)
-        let r = try Credential.sign(ra, purpose: AuthState.tagAuthState, payload: bytes)
-        return [
-            "body": body,
-            "sigs": [["role": "credential", "cred": .string(c.cred), "ed": .string(c.ed), "mldsa": .string(c.mldsa)],
-                     ["role": "recovery-authority", "person": .string(person), "ed": .string(r.ed), "mldsa": .string(r.mldsa)]],
-            "records": [JSONValue(any: record.json)!],
-        ]
-    }
-
     private struct World {
-        let com: MemoryCom
+        let com: MemoryAuthStateCom
         let session: CredentialSession
         let admin: SoftwareCredentialSecrets
         let umk: [UInt8], srk: [UInt8]
@@ -105,8 +16,8 @@ final class EnrolFlowsV3Tests: XCTestCase {
     private func world(adminPermissions: [String] = ["admin", "order:apps", "order:lifecycle", "unlock:*", "use:apps", "use:directory", "wallet"]) throws -> World {
         let admin = try SoftwareCredentialSecrets.generate(kind: "phone")
         let record = try admin.record(kind: "phone", custody: .hardwareWrapped, createdAt: t0 - 120_000)
-        let g = try genesis(admin: admin, record: record, permissions: adminPermissions)
-        let com = try MemoryCom(genesis: g, now: { self.t0 })
+        let g = try MemoryAuthStateCom.genesis(admin: admin, record: record, permissions: adminPermissions, issuedAt: t0 - 60_000)
+        let com = try MemoryAuthStateCom(genesis: g, now: { self.t0 })
         let accountId = g["body"]!["accountId"]!.string!
         let gState = try AuthState.verifyHop(nil, g, now: t0)
         let chain = CredentialChainRecord(accountId: accountId, credId: record.credIdHex, record: record.canonicalJson, genesisHash: gState.stateHash,
@@ -230,6 +141,32 @@ final class EnrolFlowsV3Tests: XCTestCase {
         let chain = CredentialChainRecord(accountId: w.session.accountId, credId: rec.credIdHex, record: rec.canonicalJson, genesisHash: w.session.chain.genesisHash,
                                           hops: w.session.chain.hops + [try CanonicalJson.canonicalJson(change)], receipt: nil, enrolSecrets: nil, username: nil)
         return try CredentialSession(chain: chain, now: t0)
+    }
+
+    func testAConflictingHopIsReFetchedAndSignedAgain() async throws {
+        let w = try world()
+        let other = try SoftwareCredentialSecrets.generate(kind: "phone")
+        let otherRec = try other.record(kind: "phone", custody: .software, createdAt: t0 - 1_000)
+        w.com.raceBeforeNextPost = try AuthStateHops.enrolChange(prev: w.session.state, signer: w.admin, signerCredId: w.session.credId,
+                                                                 added: otherRec, addedRecord: JSONValue(any: otherRec.json)!, permissions: ["use:apps"], now: t0)
+        let (d, s) = await MemoryQrRelayV3.pair()
+        let newPhone = try SoftwareCredentialSecrets.generate(kind: "phone")
+        let rec = try newPhone.record(kind: "phone", custody: .software, createdAt: t0 - 1_000)
+        let linkBox = AsyncStream<String>.makeStream()
+        async let approved = EnrolApproveV3.run(
+            session: w.session, signer: { w.admin }, client: w.com.client(), open: { _, _ in d }, controlHost: "flagshipserver.com",
+            showQr: { linkBox.continuation.yield($0); linkBox.continuation.finish() }, confirm: { $0.requested },
+            secretsFor: secretsFor(w), now: { self.t0 })
+        var link = ""
+        for await l in linkBox.stream { link = l }
+        let joined = try await EnrolJoinV3.join(
+            link: link, label: "Second", requested: ["use:apps"],
+            credential: EnrolCredential(record: rec, signer: newPhone, kemUnlockSeed: newPhone.kemUnlockSeed, kemBackupSeed: newPhone.kemBackupSeed),
+            open: { _, _ in s }, receiptKeys: [], onSas: { _ in true }, now: { self.t0 })
+        let out = try await approved
+        XCTAssertEqual(out.version, 3, "the change was signed again on the head that won")
+        XCTAssertEqual(joined.state.body["version"]?.safeInt, 3)
+        XCTAssertEqual(w.com.entries.count, 3)
     }
 
     func testJoinLinkParsing() {

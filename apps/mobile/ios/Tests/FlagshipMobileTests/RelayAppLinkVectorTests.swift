@@ -26,22 +26,6 @@ final class RelayAppLinkVectorTests: XCTestCase {
         throw NSError(domain: "fixture", code: 1)
     }
 
-    func test_join_buildsTheFragmentForm_andParsesBothForms() throws {
-        let v = try load()
-        let pub = try XCTUnwrap(Base64URL.decode(v.pk))
-        XCTAssertEqual(PairingQr.joinUrl(sid: v.sid, adminEphemeralPub: pub), v.join.build)
-        for link in v.join.valid {
-            let parsed = try PairingQr.parseJoinUrl(link)
-            XCTAssertEqual(parsed.sid, v.sid, link)
-            XCTAssertEqual(parsed.adminPublicKey, pub, link)
-            XCTAssertEqual(DeepLink.parse(try XCTUnwrap(URL(string: link))), .joinAccount(sid: v.sid, pk: v.pk), link)
-        }
-        for link in v.join.invalid {
-            XCTAssertThrowsError(try PairingQr.parseJoinUrl(link), link)
-            XCTAssertNil(DeepLink.parse(try XCTUnwrap(URL(string: link))), link)
-        }
-    }
-
     func test_remote_parsesBothForms() throws {
         let v = try load()
         let pub = try XCTUnwrap(Base64URL.decode(v.pk))

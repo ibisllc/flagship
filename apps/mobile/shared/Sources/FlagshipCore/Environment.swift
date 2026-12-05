@@ -53,24 +53,6 @@ public extension EnvironmentValues {
     }
 }
 
-/// Phase 3b — bidirectional cross-device pairing relay seam (collaborator
-/// admit). Distinct from `qrRelayClient` (one-shot phone→browser create-
-/// server delivery). Defaults to the in-process Mock in Debug, the live relay in Release.
-private struct PairingRelayClientKey: EnvironmentKey {
-#if DEBUG
-    static let defaultValue: any PairingRelayClient = MockPairingRelayClient()
-#else
-    static let defaultValue: any PairingRelayClient = LivePairingRelayClient()
-#endif
-}
-
-public extension EnvironmentValues {
-    var pairingRelayClient: any PairingRelayClient {
-        get { self[PairingRelayClientKey.self] }
-        set { self[PairingRelayClientKey.self] = newValue }
-    }
-}
-
 /// Phone-as-unlock-endpoint RELAY mailbox on flagshipserver.com. The
 /// SecretRequestsContainer reads this to fetch + answer pending boot-secret
 /// requests. Defaults to the in-process Mock (empty inbox) so previews + the

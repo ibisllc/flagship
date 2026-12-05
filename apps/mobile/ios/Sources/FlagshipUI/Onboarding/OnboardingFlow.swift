@@ -32,7 +32,6 @@ import FlagshipAPI
 public struct OnboardingFlow: View {
     @Environment(AppState.self) private var app
     @Environment(DeepLinker.self) private var linker
-    @Environment(\.pairingRelayClient) private var pairingRelay
     @Environment(\.flagshipServerClient) private var server
     @State private var path: [OnboardingRoute] = []
     /// A name-grant link opened before the account exists: kept until "Choose your own account name" takes it.
@@ -168,7 +167,7 @@ public struct OnboardingFlow: View {
                     // per-profile slot, then we complete onboarding
                     // paired on the joined account.
                     JoinAccountScreen(
-                        vm: JoinAccountViewModel(relay: pairingRelay, server: server),
+                        vm: JoinAccountViewModel(),
                         initialJoinUrl: joinUrl,
                         onJoined: { profile in
                             completePairingJoin(profile: profile)
@@ -189,8 +188,7 @@ public struct OnboardingFlow: View {
             path = [.chooseUsername]
             return
         }
-        guard case .joinAccount(let sid, let pk) = link else { return }
-        let joinUrl = "https://\(Endpoints.controlHost)/join?sid=\(sid)&pk=\(pk)"
+        guard case .joinAccount(let joinUrl) = link else { return }
         if path.last != .joinByPairing(joinUrl: joinUrl) {
             path.append(.joinByPairing(joinUrl: joinUrl))
         }
