@@ -102,6 +102,8 @@ import type {
   RoutingRecord,
   RoutingStorage,
   SealedLuksKeyRecord,
+  DiskKeyslotRecord,
+  PutSealedOutcome,
   ServerRecord,
   ServerStorage,
   Storage,
@@ -672,19 +674,34 @@ export class InMemoryProvisionStatusStorage implements ProvisionStatusStorage {
 }
 
 export class InMemoryLuksKeyStorage implements LuksKeyStorage {
-  private sealed = new Map<string, SealedLuksKeyRecord>();
-  async putSealed(rec: SealedLuksKeyRecord): Promise<boolean> {
-    const cur = this.sealed.get(rec.serverDomain);
-    if (cur && cur.umkEpoch > rec.umkEpoch) return false;
-    this.sealed.set(rec.serverDomain, { ...rec });
-    return true;
+  private sealed = new Map<string, Map<number, SealedLuksKeyRecord>>();
+  private keyslots = new Map<string, DiskKeyslotRecord>();
+  async putSealed(rec: SealedLuksKeyRecord): Promise<PutSealedOutcome> {
+    const gens = this.sealed.get(rec.serverDomain) ?? new Map<number, SealedLuksKeyRecord>();
+    const newest = Math.max(0, ...gens.keys());
+    if (rec.keyslotGen < newest) return "older-generation";
+    const cur = gens.get(rec.keyslotGen);
+    if (cur && cur.umkEpoch > rec.umkEpoch) return "older-epoch";
+    gens.set(rec.keyslotGen, { ...rec });
+    const top = Math.max(...gens.keys());
+    for (const g of [...gens.keys()]) if (g < top - 1) gens.delete(g);
+    this.sealed.set(rec.serverDomain, gens);
+    return "kept";
   }
-  async getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined> {
-    const r = this.sealed.get(serverDomain);
-    return r ? { ...r } : undefined;
+  async listSealed(serverDomain: string): Promise<SealedLuksKeyRecord[]> {
+    return [...(this.sealed.get(serverDomain)?.values() ?? [])].sort((a, b) => b.keyslotGen - a.keyslotGen).slice(0, 2).map((r) => ({ ...r }));
   }
   async deleteSealed(serverDomain: string): Promise<void> {
     this.sealed.delete(serverDomain);
+    this.keyslots.delete(serverDomain);
+  }
+  async putKeyslot(rec: DiskKeyslotRecord): Promise<void> {
+    const cur = this.keyslots.get(rec.serverDomain);
+    if (!cur || rec.keyslotGen >= cur.keyslotGen) this.keyslots.set(rec.serverDomain, { ...rec });
+  }
+  async getKeyslot(serverDomain: string): Promise<DiskKeyslotRecord | undefined> {
+    const r = this.keyslots.get(serverDomain);
+    return r ? { ...r } : undefined;
   }
 }
 

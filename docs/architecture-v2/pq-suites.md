@@ -2984,7 +2984,7 @@ wire   = { "v": 3, "accountId", "serverId", "recipientKeyId", "umkEpoch", "issue
   for the current and the previous `keyslotGen` (the newest by `keyslotGen`, never by `umkEpoch`: two keyslot changes in
   one epoch are ordered by the generation). Routine unlocks never use it.
 
-- **As built (Q01 P23, R1 base; the R2 manifest below is P23's next step).** `packages/protocol/src/accountBackupRecipient.ts` (TS), `lib/accountBackupRecipient.js`
+- **As built (Q01 P23, R1 base; the R2 manifest is in the note after "Reopen before recoverable").** `packages/protocol/src/accountBackupRecipient.ts` (TS), `lib/accountBackupRecipient.js`
   (webapp), `AccountBackupRecipient.swift`, `core/pq/AccountBackupRecipient.kt`, Rust
   `flagship_crypto::account_backup`; vectors `test-vectors/account-backup-v3` from the public dummy UMK (0x51 × 32),
   generator `scripts/q01-vectors/account-backup-v3.mjs`. `.com`: `POST /api/server/:host/sealed-luks-key` takes
@@ -3027,6 +3027,39 @@ wire     = { "v": 1, "accountId", "serverId", "recipientKeyId", "umkEpoch", "key
   recovery surface, automatically at its next session) has fetched the newest copy, verified the manifest, opened it
   and matched `pCommit`, and sent `server.disk-backup-verified` (§29.5); the box records the verified `keyslotGen`.
   Until then the apps show "Disk key backup not yet checked".
+
+**[P23, as built (R2)]**
+- Library: `packages/protocol/src/diskBackupManifest.ts` (TS), `lib/diskBackupManifest.js` (webapp, verify and open),
+  Rust `flagship_crypto::disk_backup_manifest`, `DiskBackupManifest.swift`, `core/pq/DiskBackupManifest.kt`; vectors
+  `test-vectors/disk-backup-manifest` (generator `scripts/q01-vectors/disk-backup-manifest.mjs`, heads `g1`/`ur` of
+  the auth-state fixture chain, deterministic ML-DSA). The Swift and Kotlin ports were not compiled in the cloud
+  container (no toolchains there).
+- keyd (TS `packages/keyd`, Rust `flagship-keyd`, the same bytes): `boot-share.json` gains `keyslotGen` right after `P`
+  (1 at install). `disk.backup.sign {backup, next?}` signs the manifest at keyd's generation, or at generation + 1 when
+  `next` ≠ `P` (the copy of a keyslot change, signed before the old slot is killed); it refuses a copy for another
+  server (`wrong-server`) or another account than the pinned one (`wrong-account`). `disk.keyslot.advance {current,
+  next}` makes `P = next`, generation + 1, and empties the wrapped lists (`already` when `P` is already `next`,
+  `keyslot-mismatch` otherwise); the daemon then refreshes the wraps from its head. `disk.keyslot.report` signs
+  `flagship/disk-keyslot/v1|<serverId>|<keyslotGen>|<issuedAt>` with the STK hybrid key; `boot.share.status` carries
+  `keyslotGen`.
+- Box: the re-key (`diskRekey.ts`) seals the new `P` and has keyd sign it with `next` at the `added` step (the add
+  already proved the new key opens the volume), deposits `{backup, manifest}`, and advances keyd after the old slot is
+  killed. The heartbeat carries keyd's keyslot report as a sibling, `diskKeyslot`.
+- Install: `luksTestPassphrase` (findmnt → `cryptsetup status` → `cryptsetup open --test-passphrase --key-file -`) runs
+  before anything is sealed (error code `luks`); then seal, then the manifest at generation 1. keyd checks `P` at
+  install only, through the installer; a later keyslot change needs no extra test (the `luksAddKey` with the old key
+  is the test).
+- `.com`: D1 `disk_backups` keyed `(server_domain, keyslot_gen)` with the manifest (migration 0190, reshaped), and
+  `disk_keyslots` (keyd's newest verified report). A PUT is checked against the account's effective (stored) head:
+  the account is the server's (`wrong-account`), the head exists (`no-auth-state`), the copy is sealed to the head's
+  recipient at the head's epoch (`backup-recipient`), and, once the head lists the server, the manifest verifies under
+  that STK (`bad-signature`, `wrong-server`). At install no head lists the new server yet, so `.com` checks only that
+  the manifest describes the copy; the apps verify the signature before opening. An older generation is
+  `backup-generation`, an older epoch within one generation 409; the two newest generations are kept. The GET answers
+  `{backup, manifest, keyslotGen, storedAt, copies, keyslotReport, status}`. The receipt-signed
+  `{serverId, keyslotGen, manifestDigest}` status above is not built: `keyslotReport` is keyd's own signed report.
+- Not built: `status` is always `"unchecked"`. The box has no consumer for `server.disk-backup-verified` yet (the op
+  exists, P03R), so no app can mark a disk recoverable.
 
 ### 31.3 Server backups v3
 
@@ -3089,6 +3122,20 @@ anything). The chain of trust, end to end:
 
 The owner's independently authenticated pin is step 1: the device's own chain plus the SAS-compared channel. Peer backups keep PBK; restoring
 from peers needs the UMK (admin phone or recovery surface).
+
+**[P23, as built]** What the installer checks today:
+- The recipe's pin is `accountId`, `genesisHash` and, when present, `headVersion` and `headHash` (`recipeAuthPin`,
+  `scripts/install-helper.ts`). There is no `flagship/recipe/v3` yet, so no admin signature over the recipe and no
+  receipt in it: steps 2 and 3 rest on the channel alone (Studio pairing with the SAS compared, or the phone's own USB
+  burn). No new recipe field was added for P23.
+- `seal-disk-backup` (`installDiskBackup.ts`) mints the box's read token with its STK, fetches the chain from `.com`,
+  verifies every hop from the pinned genesis in a throwaway auth-state holder, and refuses a head below the recipe's
+  (`behind-recipe`). The recipient, `accountId` and `umkEpoch` come from that head. `.com` can withhold the chain (the
+  install fails and the install-time key stays) but cannot choose the key.
+- The new server's STK is in no state at install, so the generation-1 manifest is checked under the head's STK only
+  later, by the reader (§31.2 "Verifying a copy").
+- Open: the recipe's admin signature and receipt (steps 2 and 3) need the recipe format change. That is P10's (and the
+  creating apps'), not P23's.
 
 ## 32. Recovery authority (D4)
 

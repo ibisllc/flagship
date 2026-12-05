@@ -688,22 +688,41 @@ export interface RoutingStorage {
 
 export interface SealedLuksKeyRecord {
   serverDomain: string;
+  /** The keyslot generation the box's manifest names (§31.2 R2). */
+  keyslotGen: number;
   /** `keyId(0x0002, stk)` of the server (pq-suites.md §26.4). */
   serverId: string;
   accountId: string;
   umkEpoch: number;
   /** The `flagship/disk-backup/v3` wire (§31.2), as the server sent it. */
   wireJson: string;
+  /** The box-signed `flagship/disk-backup-manifest/v1` (§31.2 R2) for that copy. */
+  manifestJson: string;
   storedAt: number;
 }
 
-/** The disk-key backup `.com` keeps per server (pq-suites.md §31.2, D1 0190 `disk_backups`). */
+/** keyd's newest verified `flagship/disk-keyslot/v1` report for a server (§31.2 R2 evidence). */
+export interface DiskKeyslotRecord {
+  serverDomain: string;
+  keyslotGen: number;
+  reportJson: string;
+  reportedAt: number;
+}
+
+/** Why a copy was not kept: an older generation than one on file, or an older umkEpoch within the same generation. */
+export type PutSealedOutcome = "kept" | "older-generation" | "older-epoch";
+
+/** The disk-key backups `.com` keeps per server (pq-suites.md §31.2, D1 0190 `disk_backups`, `disk_keyslots`). */
 export interface LuksKeyStorage {
-  /** Keeps the copy unless the one on file has a newer umkEpoch; returns whether it was kept. */
-  putSealed(rec: SealedLuksKeyRecord): Promise<boolean>;
-  getSealed(serverDomain: string): Promise<SealedLuksKeyRecord | undefined>;
-  /** Drops the copy (server release, revoke, account deletion). Idempotent. */
+  /** Keeps the copy for its generation and drops every generation older than the previous one. */
+  putSealed(rec: SealedLuksKeyRecord): Promise<PutSealedOutcome>;
+  /** The copies on file, newest generation first (at most two). */
+  listSealed(serverDomain: string): Promise<SealedLuksKeyRecord[]>;
+  /** Drops every copy and the keyslot report (server release, revoke, account deletion). Idempotent. */
   deleteSealed(serverDomain: string): Promise<void>;
+  /** Keeps a keyslot report unless one with a higher generation is on file. */
+  putKeyslot(rec: DiskKeyslotRecord): Promise<void>;
+  getKeyslot(serverDomain: string): Promise<DiskKeyslotRecord | undefined>;
 }
 
 // ──────────────────────────────────────────────────────────────────────

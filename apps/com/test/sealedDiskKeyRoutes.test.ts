@@ -23,7 +23,7 @@ async function setup() {
   const storage = new D1Storage(sqlite as unknown as D1Database);
   await storage.usernames.put({ username: "alice", irkPubHex: hex(irk.publicKey), claimedAt: 1 });
   await storage.servers.put({ serverDomain: HOST, username: "alice", identityPubKeyHex: stk, registeredAt: 1 });
-  await storage.luksKeys.putSealed({ serverDomain: HOST, serverId: "5e".repeat(32), accountId: "a1".repeat(16), umkEpoch: 1, wireJson: JSON.stringify({ sealed: SEALED }), storedAt: 2 });
+  await storage.luksKeys.putSealed({ serverDomain: HOST, serverId: "5e".repeat(32), accountId: "a1".repeat(16), keyslotGen: 1, umkEpoch: 1, wireJson: JSON.stringify({ sealed: SEALED }), manifestJson: "{}", storedAt: 2 });
   const env: ControlPlaneEnv = { DB: sqlite as unknown as D1Database, ACCOUNT_READ_TOKEN_SECRET: "route-secret" };
   return { env, close: () => sqlite.close() };
 }

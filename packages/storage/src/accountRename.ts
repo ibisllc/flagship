@@ -189,6 +189,7 @@ export const RENAMED_SERVER_DOMAIN_COLUMNS: ReadonlyArray<readonly [table: strin
   ["box_claim_keys", "server_domain"],
   ["sealed_luks_keys", "server_domain"],
   ["disk_backups", "server_domain"],
+  ["disk_keyslots", "server_domain"],
   ["unlock_key_deposits", "server_domain"],
   ["service_aliases", "server_domain"],
   ["auto_unlock_leases", "server_domain"],

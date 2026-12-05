@@ -299,8 +299,13 @@ describe("POST /api/server/release (cancel the server / free the name)", () => {
     });
     await storage.luksKeys.putSealed({
       serverDomain: DOMAIN,
-      sealedKeyHex: "ab".repeat(48),
-      sealedAt: Date.now(),
+      keyslotGen: 1,
+      serverId: "5e".repeat(32),
+      accountId: "a1".repeat(16),
+      umkEpoch: 1,
+      wireJson: "{}",
+      manifestJson: "{}",
+      storedAt: Date.now(),
     });
     await storage.serverHealth.put({ serverDomain: DOMAIN, reportJson: "{}", reportedAt: 1, receivedAt: 1 });
 
@@ -313,7 +318,7 @@ describe("POST /api/server/release (cancel the server / free the name)", () => {
     expect(out.serverRevoked).toBe(true);
     expect((await storage.servers.get(DOMAIN))?.revokedAt).toBeGreaterThan(0);
     // Sealed material is gone — a reused name doesn't inherit a stale blob.
-    expect(await storage.luksKeys.getSealed(DOMAIN)).toBeUndefined();
+    expect(await storage.luksKeys.listSealed(DOMAIN)).toEqual([]);
     expect(await storage.serverHealth.get(DOMAIN)).toBeUndefined();
   });
 
