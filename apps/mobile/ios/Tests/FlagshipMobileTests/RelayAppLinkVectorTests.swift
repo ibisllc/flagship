@@ -9,7 +9,6 @@ final class RelayAppLinkVectorTests: XCTestCase {
         struct Group: Decodable { let build: String; let valid: [String]; let invalid: [String] }
         let sid: String
         let pk: String
-        let join: Group
         let remote: Group
     }
 

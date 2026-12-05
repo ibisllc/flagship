@@ -1596,30 +1596,6 @@
       }
     },
     {
-      "id": "device-pairing-admin-only",
-      "title": "Adding a device over the pairing relay is admin-only; the join sends the device grant + profile .com requires; vectors device-pairing",
-      "ref": "web",
-      "surfaces": {
-        "ios": {
-          "status": "na",
-          "reason": "Replaced on iOS by QR pipe v3 + enrolment v3 (Q01 P07): the phone has its own credential (PhoneCredentialStore), Join and Add a device run EnrolJoinV3/EnrolApproveV3 (an admin phone approves with a per-permission matrix; only an admin phone gets UMK and SRK). Android keeps v2 until P08."
-        },
-        "android": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DeepLink.kt",
-              "\"account\" -> when"
-            ]
-          ]
-        },
-        "web": {
-          "status": "na",
-          "reason": "Replaced on the webapp by QR pipe v3 + enrolment v3 (Q01 P14 part 2): a browser never holds admin (pq-suites §28.4), Add a device runs through the recovery window (views/add-device.js) and the join sends no device grant (lib/enrolJoin.js). iOS and Android keep v2 until P07/P08."
-        }
-      }
-    },
-    {
       "id": "account-lifecycle",
       "title": "Wipe & restart, delete account",
       "ref": "ios",
@@ -3927,30 +3903,6 @@
             ]
           ],
           "note": "Protocol, .com and box sides plus the clients: the Remove sheet asks whether someone else could unlock the device; 'Yes, or not sure' opens the Change your account key summary and the rotator (new UMK in a pending slot, kept set = the devices that get a delivery, the others revoked in the hop and named, admin-root grants, profiles re-encrypted, old recovery record deleted and set up again, promote on 200 or on resume); the receiver replays the lane from the pinned admin root, opens its delivery, installs the new UMK in the rotator's IRK scheme and keeps the old one retired; receive keys published, random device keys with a one-time migration of derived ones, progress card. Per-server re-keys are Phase 5. The browser never signs a hybrid companion (keyless-web rule), so under strict it does not rotate and says to use the iPhone or Android app."
-        }
-      }
-    },
-    {
-      "id": "admin-by-grant-join",
-      "title": "Add a device promotes an admin by an admin-root-signed grant with the admin scope to the new device's own random key; the join bundle names the admin root's public key (adminRootPubHex) and never carries the bare root; join still accepts an older bundle with the sealed root; the joining device pins that root (SAS-authenticated) for account-key changes",
-      "ref": "android",
-      "surfaces": {
-        "ios": {
-          "status": "na",
-          "reason": "Replaced on iOS by QR pipe v3 + enrolment v3 (Q01 P07): the phone has its own credential (PhoneCredentialStore), Join and Add a device run EnrolJoinV3/EnrolApproveV3 (an admin phone approves with a per-permission matrix; only an admin phone gets UMK and SRK). Android keeps v2 until P08."
-        },
-        "android": {
-          "status": "present",
-          "anchors": [
-            [
-              "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DevicePairing.kt",
-              "val adminRootPubHex: String\\? = null"
-            ]
-          ]
-        },
-        "web": {
-          "status": "na",
-          "reason": "Replaced on the webapp by QR pipe v3 + enrolment v3 (Q01 P14 part 2): a browser never holds admin (pq-suites §28.4), Add a device runs through the recovery window (views/add-device.js) and the join sends no device grant (lib/enrolJoin.js). iOS and Android keep v2 until P07/P08."
         }
       }
     },

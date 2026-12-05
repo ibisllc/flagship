@@ -20,7 +20,7 @@ object AddServerGate {
     val ADMIN_ONLY get() = FSStrings.get(R.string.only_an_admin_device_of_this)
 
     /** Adding a device over the pairing relay is admin-only too (owner rule
-     *  2026-10-16; packages/protocol/test-vectors/device-pairing `adminOnlyLine`). */
+     *  2026-10-16). */
     val ADD_DEVICE_ADMIN_ONLY get() = FSStrings.get(R.string.only_an_admin_device_of_this_2)
 
     /** An admin device of the old kind, or (Q01 P08) a phone whose own credential holds `admin` in the account's state. */
