@@ -31,6 +31,12 @@ export interface ServerConfig {
    */
   orgId?: string;
   orgGenesisHash?: string;
+  /**
+   * Q01 (pq-suites §28.5): the account's auth-state pin from the recipe: `accountId`, `authGenesisHash`, and the
+   * head the creating device saw (`authHeadVersion` + `authHeadHash`, both or neither). The box verifies every hop
+   * from this genesis (authState/holder.ts). Absent or malformed: no holder runs.
+   */
+  authState?: { accountId: string; genesisHash: string; headVersion?: number; headHash?: string };
 }
 
 export async function loadConfig(path: string): Promise<ServerConfig> {
@@ -72,6 +78,20 @@ export function parseConfig(data: unknown): ServerConfig {
     typeof d.orgId === "string" && /^[0-9a-f]{32}$/.test(d.orgId) && typeof d.orgGenesisHash === "string" && /^[0-9a-f]{64}$/.test(d.orgGenesisHash)
       ? { orgId: d.orgId, orgGenesisHash: d.orgGenesisHash }
       : {};
+  const okHead =
+    typeof d.authHeadVersion === "number" && Number.isSafeInteger(d.authHeadVersion) && d.authHeadVersion >= 1 &&
+    typeof d.authHeadHash === "string" && /^[0-9a-f]{64}$/.test(d.authHeadHash);
+  const authState =
+    typeof d.accountId === "string" && /^[0-9a-f]{32}$/.test(d.accountId) && typeof d.authGenesisHash === "string" && /^[0-9a-f]{64}$/.test(d.authGenesisHash) &&
+    (okHead || (d.authHeadVersion === undefined && d.authHeadHash === undefined))
+      ? {
+          authState: {
+            accountId: d.accountId,
+            genesisHash: d.authGenesisHash,
+            ...(okHead ? { headVersion: d.authHeadVersion as number, headHash: d.authHeadHash as string } : {}),
+          },
+        }
+      : {};
   return {
     serverId: d.serverId,
     userId: d.userId,
@@ -80,6 +100,7 @@ export function parseConfig(data: unknown): ServerConfig {
     ...(ownerAidPub ? { ownerAidPub } : {}),
     ...(adminRootPub ? { adminRootPub } : {}),
     ...org,
+    ...authState,
   };
 }
 
