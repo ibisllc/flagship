@@ -7,7 +7,7 @@ Keys without shift only (no ( ) $ | _ or capitals). Reads the token from
 ~/.config/flagship/upcloud-token and never prints it."""
 import socket, struct, subprocess, sys, json, zlib, urllib.request, os
 S = sys.argv[1]; out = sys.argv[2]; keys = sys.argv[3:]
-tok = open(os.path.expanduser("~/.config/flagship/upcloud-token")).read().strip()
+tok = open(os.environ.get("GYM_UPCLOUD_TOKEN_FILE") or os.path.expanduser("~/.config/flagship/upcloud-token")).read().strip()
 req = urllib.request.Request(f"https://api.upcloud.com/1.3/server/{S}", headers={"Authorization": f"Bearer {tok}"})
 srv = json.load(urllib.request.urlopen(req))["server"]
 host, port, pw = srv["remote_access_host"], int(srv["remote_access_port"]), srv["remote_access_password"]
