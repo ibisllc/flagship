@@ -37,6 +37,8 @@ import { AuthStateStore, KNOWN_HASHES_KEPT, type HeadFile } from "./store.js";
 
 export const CHECKPOINTS_FILE = "auth-checkpoints.json";
 export const RECOVERY_PENDING_FILE = "recovery-pending.json";
+/** Every accepted hop from genesis to the head: keyd replays it for the `/boot` projection (keyd authority.ts). */
+export const CHAIN_FILE = "auth-chain.json";
 /** Checkpoints kept (newest first); older ones never decide freshness once a newer one is held. */
 export const CHECKPOINTS_KEPT = 16;
 const DAY_MS = 86_400_000;
@@ -106,6 +108,8 @@ export class BoxAuthStateHolder {
   private readonly now: () => number;
   private headState: AuthState | null = null;
   private headFile: HeadFile | null = null;
+  /** The accepted chain from genesis, or null when it is not held (then the next sync fetches it). */
+  private chainHops: AuthHop[] | null = null;
   private floor: AuthHeadRef | null = null;
   private known = new Map<number, string>();
   private st: HolderStatus = "none";
@@ -146,6 +150,7 @@ export class BoxAuthStateHolder {
     } else {
       this.setHead(l.file, l.state);
     }
+    if (this.headState) await this.loadChain();
     await this.loadCheckpoints();
     await this.loadPending();
     return this.st;
@@ -159,6 +164,26 @@ export class BoxAuthStateHolder {
     this.closedReason = null;
     const pin = this.opts.pin;
     this.st = pin.headVersion !== undefined && file.version < pin.headVersion ? "behind-recipe" : "ok";
+  }
+
+  private async loadChain(): Promise<void> {
+    const r = await readStateFile(join(this.opts.dataDir, CHAIN_FILE));
+    if (r.kind !== "ok") return;
+    let list: unknown;
+    try {
+      list = JSON.parse(r.text);
+    } catch {
+      return;
+    }
+    // Only a chain that ends at the head is kept; anything else is fetched again (keyd verifies it either way).
+    if (!Array.isArray(list) || list.length !== this.headState!.body.version) return;
+    const last = list[list.length - 1] as AuthHop;
+    try {
+      if (stateHash(last.body) !== this.headState!.stateHash) return;
+    } catch {
+      return;
+    }
+    this.chainHops = list as AuthHop[];
   }
 
   private async loadCheckpoints(): Promise<void> {
@@ -235,6 +260,11 @@ export class BoxAuthStateHolder {
     return pin.headHash === undefined || atPin === undefined || atPin === pin.headHash;
   }
 
+  /** The accepted chain from genesis to the head, or null when it is not held locally. */
+  chain(): AuthHop[] | null {
+    return this.head() ? this.chainHops : null;
+  }
+
   pendingRecovery(): RecoveryPendingRecord | null {
     return this.pending?.state === "pending" ? this.pending : null;
   }
@@ -303,6 +333,7 @@ export class BoxAuthStateHolder {
           }
         }
       }
+      if ((this.st === "ok" || this.st === "behind-recipe") && !this.chainHops) await this.refetchChainLocked();
       await this.refreshCheckpointsLocked();
       await this.tickLocked();
       return (this.headState?.stateHash ?? null) !== before;
@@ -322,6 +353,29 @@ export class BoxAuthStateHolder {
       const r = await this.applyLocked(hops);
       if (!r.ok || !r.moved || r.pending) return;
     }
+  }
+
+  /** A held head without its chain (the chain file was lost): fetch it again, keep it only if it ends at the head. */
+  private async refetchChainLocked(): Promise<void> {
+    const head = this.headState!;
+    const all: unknown[] = [];
+    for (let guard = 0; guard < 64 && all.length < head.body.version; guard++) {
+      const got = await this.opts.source.hops(this.opts.pin.accountId, all.length + 1);
+      if (got.length === 0) break;
+      all.push(...got);
+    }
+    const hops = all.filter((h) => versionOf(h) <= head.body.version).sort((a, b) => versionOf(a) - versionOf(b));
+    if (hops.length !== head.body.version) return;
+    let st: AuthState | null = null;
+    const now = this.now();
+    for (const raw of hops) {
+      const r = verifyHop(st, raw, st?.records, now, { gym: this.opts.gym });
+      if (!r.ok) return;
+      st = r.state;
+    }
+    if (!st || st.stateHash !== head.stateHash || stateHash((hops[0] as AuthHop).body) !== this.opts.pin.genesisHash) return;
+    this.chainHops = hops as AuthHop[];
+    await writeFileDurable(join(this.opts.dataDir, CHAIN_FILE), JSON.stringify(this.chainHops));
   }
 
   private async replayFromGenesisLocked(): Promise<void> {
@@ -345,6 +399,9 @@ export class BoxAuthStateHolder {
     const trusted = this.st === "ok" || this.st === "behind-recipe";
     let work: AuthState | null = trusted ? this.headState : null;
     let workHop: AuthHop | null = trusted ? this.headFile!.hop : null;
+    // The chain walked so far: the held chain (null when trusted without one: the walk keeps only new hops), else
+    // every hop from genesis.
+    let walked: AuthHop[] | null = trusted ? (this.chainHops ? [...this.chainHops] : null) : [];
     const known = new Map(this.known);
     let moved = false;
     let voided = false;
@@ -382,7 +439,7 @@ export class BoxAuthStateHolder {
             const f = this.floorCheck(work!, known);
             if (!f.ok) return f;
           }
-          const committed = await this.commitLocked(work!, workHop!, known, now);
+          const committed = await this.commitLocked(work!, workHop!, known, now, walked);
           if (!committed.ok) return committed;
           moved = true;
         }
@@ -404,13 +461,14 @@ export class BoxAuthStateHolder {
       if (work) known.set(work.body.version, work.stateHash);
       work = next;
       workHop = raw as AuthHop;
+      walked?.push(raw as AuthHop);
     }
     if (!work || (trusted && work === this.headState)) return { ok: true, moved };
     if (!trusted) {
       const f = this.floorCheck(work, known);
       if (!f.ok) return f;
     }
-    const c = await this.commitLocked(work, workHop!, known, now);
+    const c = await this.commitLocked(work, workHop!, known, now, walked);
     if (!c.ok) return c;
     if (voided && this.pending?.state === "pending") {
       const s = recoveryStep(this.pending, this.headState!, { type: "hop", transition: "change" }, now);
@@ -435,7 +493,13 @@ export class BoxAuthStateHolder {
     return { ok: true };
   }
 
-  private async commitLocked(state: AuthState, hop: AuthHop, known: Map<number, string>, now: number): Promise<{ ok: true } | { ok: false; code: HolderCode }> {
+  private async commitLocked(
+    state: AuthState,
+    hop: AuthHop,
+    known: Map<number, string>,
+    now: number,
+    chain: AuthHop[] | null,
+  ): Promise<{ ok: true } | { ok: false; code: HolderCode }> {
     const kept = [...known.entries()].filter(([v]) => v < state.body.version).sort((a, b) => a[0] - b[0]).slice(-KNOWN_HASHES_KEPT);
     const file: HeadFile = {
       v: 1,
@@ -448,8 +512,11 @@ export class BoxAuthStateHolder {
       records: [...state.records.values()],
       known: kept,
     };
+    const fullChain = chain && chain.length === state.body.version ? chain : null;
+    if (fullChain) await writeFileDurable(join(this.opts.dataDir, CHAIN_FILE), JSON.stringify(fullChain));
     await this.store.save(file);
     this.setHead(file, state);
+    this.chainHops = fullChain;
     // Checkpoints naming older versions can no longer make the head fresh.
     this.checkpoints = this.checkpoints.filter((c) => versionOf(c) >= state.body.version);
     await this.saveCheckpoints();
@@ -529,7 +596,7 @@ export class BoxAuthStateHolder {
     known.set(this.headState.body.version, this.headState.stateHash);
     this.pending = s.record;
     await this.savePending();
-    const c = await this.commitLocked(v.state, s.accept, known, now);
+    const c = await this.commitLocked(v.state, s.accept, known, now, this.chainHops ? [...this.chainHops, s.accept] : null);
     if (c.ok) {
       this.alert({ kind: "auth-state.recovery-effective", detail: "The cloud recovery of this account took effect on this server.", ok: false });
     }
