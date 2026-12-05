@@ -36,6 +36,8 @@ function harness(over: { rename?: (body: any) => Response } = {}) {
     randomUUID: () => "11111111-2222-3333-4444-555555555555",
     aidPubHex: "cd".repeat(32),
     irkPubHex: "ab".repeat(32),
+    // Stands in for the credential's signed `com.account-rename` command (the only rename `.com` takes).
+    signRenameCommand: vi.fn(async (payload: { from: string; to: string }) => ({ v: 1, op: "com.account-rename", payload: { ...payload, opId: "0".repeat(32) } })),
     signAdmin: vi.fn(async () => new Uint8Array(64).fill(7)),
     signIrk: vi.fn(async () => new Uint8Array(64).fill(8)),
     deriveAccountDeviceSeed: vi.fn(async () => new Uint8Array(32).fill(3)),
@@ -140,7 +142,8 @@ describe("the rename it starts", () => {
     expect(seen).toEqual(["warn", "choose", "confirm"]);
     expect(out).toEqual({ ok: true, name: "acme-tools" });
     const body = h.bodies["/api/account/name-change"];
-    expect(body.request).toMatchObject({ oldUsername: "acme", newUsername: "acme-tools" });
+    expect(body.command).toMatchObject({ op: "com.account-rename", payload: { from: "acme", to: "acme-tools" } });
+    expect(body.request).toBeUndefined();
     expect(body.nameGrant).toEqual({ code: "FLAG-G", expiresAt: 5_000 });
     expect(h.io.moveLocalAccount).toHaveBeenCalledWith("acme", "acme-tools");
   });

@@ -5,12 +5,23 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_PAYMENTS_CONFIG, deriveIRK, finalizeVoucher, newVoucherRequest, signNameChange, type Voucher } from "@flagship/protocol";
-import { D1BlindVoucherStorage, D1NameChangeStorage, D1Storage, D1VoucherSpendTxnStorage, D1VoucherStorage, D1VoucherSupplyStorage, type D1Database } from "@flagship/storage";
+import { DEFAULT_PAYMENTS_CONFIG, deriveIRK, finalizeVoucher, newVoucherRequest, type Voucher } from "@flagship/protocol";
+import {
+  D1AuthStateStorage,
+  D1BlindVoucherStorage,
+  D1CommandReplayStore,
+  D1NameChangeStorage,
+  D1Storage,
+  D1VoucherSpendTxnStorage,
+  D1VoucherStorage,
+  D1VoucherSupplyStorage,
+  type D1Database,
+} from "@flagship/storage";
 import { createSqliteD1, type SqliteD1 } from "../../storage/tests/support/sqliteD1.js";
 import { handleVoucherIssue, voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { handleNameChange, type NameChangeDeps } from "../src/nameChange.js";
 import { handleIssueNameGrant, nameGrantHash } from "../src/nameGrant.js";
+import { accountRenameCommand, lifecycleAccount, seedLifecycleAccount } from "./support/lifecycleAccount.js";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const NOW = Date.UTC(2026, 11, 4);
@@ -21,6 +32,7 @@ const keyFile = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../prot
 const keys = voucherSigningKeysFromEnv(JSON.stringify([{ jwk: keyFile.jwk }]));
 const key = keys[0]!.pub;
 const OP = "a1".repeat(16);
+const ACCOUNT = lifecycleAccount(NOW);
 
 let db: SqliteD1 | undefined;
 afterEach(() => {
@@ -53,10 +65,15 @@ async function world() {
   db = createSqliteD1();
   const storage = new D1Storage(db as never);
   await storage.usernames.put({ username: "fresh-poppy", irkPubHex: hex(irk.publicKey), claimedAt: 1, aidPubHex: AID });
+  // As `.com` wires it (authStateDeps): the D1 authorization state and execute-once store; the rename's batch moves
+  // the name → accountId binding (account_ids).
+  const authStates = new D1AuthStateStorage(db);
+  await seedLifecycleAccount(authStates, "fresh-poppy", ACCOUNT, NOW);
   const f = flaky(db);
   const vouchers = new D1VoucherStorage(db);
   const store = new D1BlindVoucherStorage(db);
   const deps: NameChangeDeps = {
+    authState: { store: authStates, replay: (accountId) => new D1CommandReplayStore(db!, accountId) },
     usernames: storage.usernames,
     nameChanges: new D1NameChangeStorage(f.db),
     vouchers,
@@ -83,9 +100,9 @@ async function world() {
   return { storage, deps, vouchers, mint, fail: f.fail, nullifiers, count };
 }
 
+/** A fresh `com.account-rename` command each call, as an app sends on a retry; `op` names the paid operation. */
 function rename(newUsername: string, pay: Record<string, unknown>) {
-  const request = { aidPubHex: AID, oldUsername: "fresh-poppy", newUsername, issuedAt: NOW };
-  return { request, signature: hex(signNameChange(request, irk)), ...pay };
+  return { command: accountRenameCommand(ACCOUNT, { from: "fresh-poppy", to: newUsername, now: NOW }), ...pay };
 }
 
 describe("the rename's payment in the rename's batch (D1)", () => {

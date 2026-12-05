@@ -25,6 +25,7 @@ import {
   carriedOrders,
   renamedDirectName,
   renamedServerName,
+  renameOnCom,
 } from "../public/webapp/lib/chooseName.js";
 import { boxScopeSha256 } from "../public/webapp/lib/servingAuthority.js";
 import { boxNameList, nameListSha256 } from "@flagship/protocol";
@@ -49,7 +50,7 @@ function harness(over: { quote?: unknown; rename?: (body: any) => Response; look
     const body = init.body ? JSON.parse(String(init.body)) : null;
     bodies[path] = body;
     if (path.endsWith("/name-change/quote")) return json(200, over.quote ?? { available: true, kind: "name-change", priceUsd: 10, units: 10 });
-    if (path.endsWith("/name-change")) return over.rename ? over.rename(body) : json(200, { ok: true, newUsername: body.request.newUsername });
+    if (path.endsWith("/name-change")) return over.rename ? over.rename(body) : json(200, { ok: true, newUsername: body.command.payload.to });
     if (path.startsWith("/api/username/")) return over.lookup === undefined ? json(404, {}) : json(200, over.lookup);
     return json(200, { ok: true });
   });
@@ -63,6 +64,8 @@ function harness(over: { quote?: unknown; rename?: (body: any) => Response; look
     randomUUID: () => "11111111-2222-3333-4444-555555555555",
     aidPubHex: "cd".repeat(32),
     irkPubHex: IRK,
+    // Stands in for the credential's signed `com.account-rename` command (the only rename `.com` takes).
+    signRenameCommand: vi.fn(async (payload: { from: string; to: string }) => ({ v: 1, op: "com.account-rename", payload: { ...payload, opId: "0".repeat(32) } })),
     signAdmin: vi.fn(async () => new Uint8Array(64).fill(7)),
     signIrk: vi.fn(async () => new Uint8Array(64).fill(8)),
     deriveAccountDeviceSeed: vi.fn(async (_u: Uint8Array, name: string) => new Uint8Array(32).fill(name === "fresh-poppy" ? 3 : 4)),
@@ -116,7 +119,7 @@ describe("the renaming device re-signs the other devices' grants", () => {
     ]);
     // The admin device's grant is signed with the admin root; the member one with the account key, after its old
     // grant is revoked (one live grant per device).
-    expect(h.io.signAdmin).toHaveBeenCalledTimes(3);
+    expect(h.io.signAdmin).toHaveBeenCalledTimes(2);
     expect(h.bodies["/api/users/acme-tools/device-grants"].grant).toMatchObject({
       username: "acme-tools",
       deviceId: "2".repeat(32),
@@ -199,6 +202,24 @@ describe("what the rename drops, signed again under the new name", () => {
   });
 });
 
+describe("renameOnCom", () => {
+  it("sends only the signed command; without a command signer it refuses with unsupported-version and sends nothing", async () => {
+    const h = harness();
+    expect(await renameOnCom({ oldName: "fresh-poppy", newName: "acme-tools", payment: { voucherCode: "C" } }, h.io)).toMatchObject({ ok: true });
+    const body = h.bodies["/api/account/name-change"];
+    expect(Object.keys(body).sort()).toEqual(["command", "voucherCode"]);
+    expect(h.io.signAdmin).not.toHaveBeenCalled();
+    const { signRenameCommand: _s, ...legacy } = h.io;
+    h.calls.length = 0;
+    expect(await renameOnCom({ oldName: "fresh-poppy", newName: "acme-tools", payment: { voucherCode: "C" } }, legacy)).toEqual({
+      ok: false,
+      status: 400,
+      body: { error: "unsupported-version", code: "unsupported-version" },
+    });
+    expect(h.calls).toEqual([]);
+  });
+});
+
 describe("claimChosenName", () => {
   it("with a code: quote, rename, then the grant swap before the profiles, then the local move and a token", async () => {
     const h = harness();
@@ -211,7 +232,7 @@ describe("claimChosenName", () => {
       "POST /api/users/acme-tools/device-grants/revoke",
     ]);
     expect(h.bodies["/api/account/name-change"]).toMatchObject({
-      request: { oldUsername: "fresh-poppy", newUsername: "acme-tools", issuedAt: 1_000 },
+      command: { op: "com.account-rename", payload: { from: "fresh-poppy", to: "acme-tools" } },
       voucherCode: "FLAG-AAAAA-BBBBB",
     });
     expect(h.bodies["/api/users/acme-tools/device-grants"].grant).toMatchObject({ username: "acme-tools", deviceId: "0".repeat(32), devicePubKey: "03".repeat(32) });
@@ -475,7 +496,7 @@ describe("a held name proved at sign-up (.com dibs)", () => {
     const h = harness({ quote: dibsQuote });
     const out = await claimChosenName({ ...base, wanted: "acme", method: "code", code: "DIBS-CODE" }, h.io);
     expect(out).toEqual({ ok: true, name: "acme" });
-    expect(h.bodies["/api/account/name-change"]).toMatchObject({ voucherCode: "DIBS-CODE", request: { oldUsername: "fresh-poppy", newUsername: "acme" } });
+    expect(h.bodies["/api/account/name-change"]).toMatchObject({ voucherCode: "DIBS-CODE", command: { payload: { from: "fresh-poppy", to: "acme" } } });
     expect(h.io.buyPack).not.toHaveBeenCalled();
   });
 

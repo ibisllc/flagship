@@ -9,14 +9,14 @@ import {
   voucherNullifier,
   type Voucher,
   deriveIRK,
+  InMemoryCommandReplayStore,
   nameDibsChallenge,
-  signNameChange,
   signNameDibsInitiate,
   signNameDibsVerify,
-  type Keypair,
   signBlindedVoucher,
 } from "@flagship/protocol";
-import { InMemoryBlindVoucherStorage, InMemoryStorage, InMemoryVoucherStorage } from "@flagship/storage";
+import { InMemoryAuthStateStorage, InMemoryBlindVoucherStorage, InMemoryStorage, InMemoryVoucherStorage } from "@flagship/storage";
+import { accountRenameCommand, lifecycleAccount, seedLifecycleAccount, type LifecycleCredential } from "./support/lifecycleAccount.js";
 import { voucherSigningKeysFromEnv } from "../src/blindVouchers.js";
 import { handleNameChange, handleNameChangeQuote, SIGNUP_RENAME_WINDOW_MS, type NameChangeDeps } from "../src/nameChange.js";
 import { resolveVoiciPath } from "../src/voici.js";
@@ -32,8 +32,8 @@ const NOW = Date.UTC(2026, 10, 1);
 const WINDOW = { start: Date.UTC(2026, 9, 15), end: Date.UTC(2027, 9, 15) };
 const irk = deriveIRK({ seed: new Uint8Array(32).fill(1) });
 const other = deriveIRK({ seed: new Uint8Array(32).fill(2) });
-const adminRoot = deriveIRK({ seed: new Uint8Array(32).fill(3) });
 const AID = "ad".repeat(32);
+const ACCOUNT = lifecycleAccount(NOW);
 
 function dns(registered: string[], txt: Record<string, string[]> = {}): DibsFetch {
   return async (url) => {
@@ -60,18 +60,23 @@ function mintBlind(n: number): Voucher[] {
   return reqs.map((q, i) => finalizeVoucher(blindKey, q.pending, sigs[i]!));
 }
 
-async function setup(opts: { window?: typeof WINDOW | object; registered?: string[]; adminRootPinned?: boolean; claimedAt?: number } = {}) {
+async function setup(opts: { window?: typeof WINDOW | object; registered?: string[]; claimedAt?: number } = {}) {
   const storage = new InMemoryStorage();
   const vouchers = new InMemoryVoucherStorage();
   const blindStore = new InMemoryBlindVoucherStorage();
-  await storage.usernames.put({
-    username: "fresh-poppy",
-    irkPubHex: hex(irk.publicKey),
-    claimedAt: opts.claimedAt ?? 1,
-    aidPubHex: AID,
-    ...(opts.adminRootPinned ? { adminRootPubHex: hex(adminRoot.publicKey) } : {}),
-  });
+  await storage.usernames.put({ username: "fresh-poppy", irkPubHex: hex(irk.publicKey), claimedAt: opts.claimedAt ?? 1, aidPubHex: AID });
+  const authStates = new InMemoryAuthStateStorage();
+  await seedLifecycleAccount(authStates, "fresh-poppy", ACCOUNT, NOW);
+  const replay = new InMemoryCommandReplayStore();
+  // D1 moves the name → accountId binding in the rename's batch (account_ids); the in-memory stores are separate.
+  const renameAccount = storage.nameChanges.renameAccount.bind(storage.nameChanges);
+  storage.nameChanges.renameAccount = async (rec) => {
+    const r = await renameAccount(rec);
+    if (r.ok) await authStates.renameAccount(ACCOUNT.accountId, rec.newUsername.toLowerCase());
+    return r;
+  };
   const deps: NameChangeDeps = {
+    authState: { store: authStates, replay: () => replay },
     usernames: storage.usernames,
     nameChanges: storage.nameChanges,
     vouchers,
@@ -90,14 +95,23 @@ async function setup(opts: { window?: typeof WINDOW | object; registered?: strin
   return { storage, vouchers, blindStore, deps, voucher };
 }
 
-function rename(newUsername: string, voucherCode: string, signer: Keypair = irk, over: Partial<{ aidPubHex: string; oldUsername: string; issuedAt: number }> = {}) {
-  const request = { aidPubHex: AID, oldUsername: "fresh-poppy", newUsername, issuedAt: NOW, ...over };
-  return { request, signature: hex(signNameChange(request, signer)), voucherCode };
+interface RenameOpts {
+  cred?: LifecycleCredential;
+  from?: string;
+  now?: number;
 }
 
-function renameWithVouchers(newUsername: string, vouchers: Voucher[], over: Partial<{ oldUsername: string }> = {}) {
-  const request = { aidPubHex: AID, oldUsername: "fresh-poppy", newUsername, issuedAt: NOW, ...over };
-  return { request, signature: hex(signNameChange(request, irk)), vouchers };
+/** A `com.account-rename` command (pq-suites.md §29.5) of the account, by its `order:lifecycle` phone unless told otherwise. */
+function renameCommand(newUsername: string, o: RenameOpts = {}) {
+  return accountRenameCommand(ACCOUNT, { from: o.from ?? "fresh-poppy", to: newUsername, now: o.now ?? NOW, ...(o.cred ? { cred: o.cred } : {}) });
+}
+
+function rename(newUsername: string, voucherCode: string, o: RenameOpts = {}) {
+  return { command: renameCommand(newUsername, o), voucherCode };
+}
+
+function renameWithVouchers(newUsername: string, vouchers: Voucher[], o: RenameOpts = {}) {
+  return { command: renameCommand(newUsername, o), vouchers };
 }
 
 const page = { removedAt: null, takenDownAt: null, indexJson: "{}" };
@@ -116,11 +130,31 @@ describe("POST /api/account/name-change", () => {
     expect(await storage.usernames.get("acme-tools")).toMatchObject({ irkPubHex: hex(irk.publicKey), aidPubHex: AID });
     const events = await storage.auditEvents.list("acme-tools", 0, 10);
     expect(events.map((e) => e.eventKind)).toContain("account-renamed");
-    // The owner's signed order is kept, so the account's servers and other devices can follow it on the owner's word.
+  });
+
+  it("keeps the rename with the command's Ed25519 signature in the account's history", async () => {
+    const { storage, deps, voucher } = await setup();
+    const body = rename("acme-tools", await voucher("name-change"));
+    expect((await handleNameChange(deps, body)).status).toBe(200);
     const [kept] = await storage.nameChanges.fromName("fresh-poppy");
-    const body = rename("acme-tools", "x");
-    expect(JSON.parse(kept!.requestJson!)).toEqual(body.request);
-    expect(kept!.signatureHex).toBe(body.signature);
+    expect(JSON.parse(kept!.requestJson!)).toEqual({ aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme-tools", issuedAt: NOW });
+    expect(kept!.signatureHex).toBe(body.command.sig!.ed);
+  });
+
+  it("refuses the old account-key-signed `{ request, signature }` form", async () => {
+    const { storage, deps, voucher } = await setup();
+    const request = { aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme-tools", issuedAt: NOW };
+    const r = await handleNameChange(deps, { request, signature: "00".repeat(64), voucherCode: await voucher("name-change") } as never);
+    expect(r).toMatchObject({ status: 400, body: { code: "unsupported-version" } });
+    expect(await storage.usernames.get("fresh-poppy")).toBeDefined();
+  });
+
+  it("refuses a command that isn't a rename, or names no from/to", async () => {
+    const { deps, voucher } = await setup();
+    const code = await voucher("name-change");
+    const notRename = { ...renameCommand("acme-tools"), op: "com.read-token" };
+    expect(await handleNameChange(deps, { command: notRename, voucherCode: code })).toMatchObject({ status: 400, body: { code: "unsupported-version" } });
+    expect(await handleNameChange(deps, { command: { op: "com.account-rename", payload: {} }, voucherCode: code })).toMatchObject({ status: 400 });
   });
 
   it("(1) needs an unused voucher of the right kind; a refusal changes nothing", async () => {
@@ -227,21 +261,42 @@ describe("POST /api/account/name-change", () => {
   it("(5) one rename per account per 30 days", async () => {
     const { deps, voucher } = await setup();
     expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change")))).status).toBe(200);
-    const again = rename("acme-works", await voucher("name-change"), irk, { oldUsername: "acme-tools" });
+    const again = rename("acme-works", await voucher("name-change"), { from: "acme-tools" });
     expect((await handleNameChange(deps, again)).status).toBe(429);
   });
 
-  it("refuses a signature by another key, a stale request and a foreign AID", async () => {
-    const { deps, voucher } = await setup();
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), other))).status).toBe(403);
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), irk, { issuedAt: NOW - 10 * 60_000 }))).status).toBe(403);
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), irk, { aidPubHex: "be".repeat(32) }))).status).toBe(403);
+  it("refuses a credential the state doesn't hold, a stale command and a command naming another account", async () => {
+    const { storage, deps, voucher } = await setup();
+    await storage.usernames.put({ username: "rapid-bison", irkPubHex: hex(other.publicKey), claimedAt: 1 });
+    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), { cred: ACCOUNT.stranger }))).status).toBe(403);
+    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), { now: NOW - 10 * 60_000 }))).status).toBe(403);
+    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), { from: "rapid-bison" }))).status).toBe(403);
+    expect(await storage.usernames.get("fresh-poppy")).toBeDefined();
+    expect(await storage.usernames.get("rapid-bison")).toBeDefined();
   });
 
-  it("with an admin root pinned, only the admin authority may rename", async () => {
-    const { deps, voucher } = await setup({ adminRootPinned: true });
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), irk))).status).toBe(403);
-    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), adminRoot))).status).toBe(200);
+  it("only a credential holding order:lifecycle may rename (admin alone isn't enough)", async () => {
+    const { deps, voucher } = await setup();
+    expect(await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), { cred: ACCOUNT.browser }))).toMatchObject({ status: 403, body: { code: "permission-denied" } });
+    expect(await handleNameChange(deps, rename("acme-tools", await voucher("name-change"), { cred: ACCOUNT.keySurface }))).toMatchObject({ status: 403, body: { code: "permission-denied" } });
+    expect((await handleNameChange(deps, rename("acme-tools", await voucher("name-change")))).status).toBe(200);
+  });
+
+  it("a command is executed once: a replay gets the stored reply and renames nothing more", async () => {
+    const { storage, deps, voucher } = await setup();
+    const body = rename("acme-tools", await voucher("name-change"));
+    const first = await handleNameChange(deps, body);
+    expect(first.status).toBe(200);
+    expect(await handleNameChange(deps, body)).toEqual({ status: 200, body: first.body });
+    expect(await storage.nameChanges.history(AID)).toHaveLength(1);
+  });
+
+  it("refuses a rename when .com has no authorization state configured, or the account has none", async () => {
+    const { deps, voucher } = await setup();
+    const { authState: _a, ...noState } = deps;
+    expect((await handleNameChange(noState, rename("acme-tools", await voucher("name-change")))).status).toBe(503);
+    const empty: NameChangeDeps = { ...deps, authState: { store: new InMemoryAuthStateStorage(), replay: () => new InMemoryCommandReplayStore() } };
+    expect(await handleNameChange(empty, rename("acme-tools", await voucher("name-change")))).toMatchObject({ status: 404, body: { code: "auth-state-unknown" } });
   });
 
   it("renames an account with a live server, holding the old name (its servers' names were public), and refuses a demo account", async () => {
@@ -396,10 +451,7 @@ describe("a name grant from the owner", () => {
     const { deps, vouchers, voucher } = await setup({ registered: ["acme.com"] });
     const g = await grant(vouchers, "acme", { hours: 1 });
     const late = { ...deps, now: () => NOW + 2 * 3_600_000 };
-    const req = (now: number) => {
-      const request = { aidPubHex: AID, oldUsername: "fresh-poppy", newUsername: "acme", issuedAt: now };
-      return { request, signature: hex(signNameChange(request, irk)), nameGrant: g };
-    };
+    const req = (now: number) => ({ command: renameCommand("acme", { now }), nameGrant: g });
     expect(await handleNameChange(late, { ...req(NOW + 2 * 3_600_000), voucherCode: await voucher("name-change") })).toMatchObject({ status: 402, body: { code: "grant-expired" } });
     const failing: NameChangeDeps = {
       ...deps,

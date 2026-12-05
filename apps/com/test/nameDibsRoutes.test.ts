@@ -43,12 +43,20 @@ describe("name dibs routes", () => {
   });
 
   it("POST name-change and its quote reach their handlers", async () => {
+    const command = { op: "com.account-rename", payload: {} };
     const change = await tryControlPlane(
-      new Request("https://flagshipserver.com/api/account/name-change", { method: "POST", body: "{}" }),
+      new Request("https://flagshipserver.com/api/account/name-change", { method: "POST", body: JSON.stringify({ command }) }),
       env(),
     );
     expect(change!.status).toBe(400);
     expect(((await change!.json()) as { error: string }).error).toMatch(/malformed name change/);
+    // The old account-key-signed `{ request, signature }` form is gone (Q01 clean cutover).
+    const legacy = await tryControlPlane(
+      new Request("https://flagshipserver.com/api/account/name-change", { method: "POST", body: JSON.stringify({ request: {}, signature: "" }) }),
+      env(),
+    );
+    expect(legacy!.status).toBe(400);
+    expect(await legacy!.json()).toMatchObject({ code: "unsupported-version" });
     const quote = await tryControlPlane(
       new Request("https://flagshipserver.com/api/account/name-change/quote", { method: "POST", body: "{}" }),
       env(),
