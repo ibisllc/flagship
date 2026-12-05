@@ -44,17 +44,37 @@ func Code(err error) string {
 	return ""
 }
 
-// Unlocker is one row of the projection.
+// Unlocker is one row of the projection; HasExpiry says whether ExpiresAt was present.
 type Unlocker struct {
 	ID, EdPub, MldsaPub, Perm string
+	ExpiresAt                 uint64
+	HasExpiry                 bool
+}
+
+// RecoveryAuthority is one admin person's recovery authority key (§30.3 R2).
+type RecoveryAuthority struct {
+	Person, ID, EdPub, MldsaPub string
 }
 
 // Projection is a verified projection body.
 type Projection struct {
 	AccountID, ServerID, StateHash, ShareID string
 	Version, ShareGen, IssuedAt             uint64
+	UnlockMode                              string
 	Unlockers                               []Unlocker
-	RecoveryAuthority                       Unlocker
+	RecoveryAuthorities                     []RecoveryAuthority
+}
+
+// ActiveUnlockers is §30.3 R2 "Expiry at boot": the rows still usable at bootNow
+// (a row with expiresAt <= bootNow is absent).
+func (p *Projection) ActiveUnlockers(bootNow uint64) []Unlocker {
+	out := []Unlocker{}
+	for _, u := range p.Unlockers {
+		if !u.HasExpiry || u.ExpiresAt > bootNow {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 func decode(b []byte) (any, error) {
@@ -216,37 +236,78 @@ func CredentialID(edPub, mldsaPub []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func keyRow(v any, withPerm bool) (Unlocker, bool) {
-	o, ok := v.(map[string]any)
-	if !ok {
-		return Unlocker{}, false
-	}
-	var u Unlocker
-	if withPerm {
-		if !exactKeys(o, "id", "edPub", "mldsaPub", "perm") {
-			return u, false
+func hasOnly(o map[string]any, required []string, optional ...string) bool {
+	for _, k := range required {
+		if _, ok := o[k]; !ok {
+			return false
 		}
-		p, _ := o["perm"].(string)
-		if p != "unlock" && p != "restore-unlock" && p != "lease" {
-			return u, false
-		}
-		u.Perm = p
-	} else if !exactKeys(o, "id", "edPub", "mldsaPub") {
-		return u, false
 	}
+	for k := range o {
+		found := false
+		for _, r := range required {
+			found = found || r == k
+		}
+		for _, r := range optional {
+			found = found || r == k
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// keys checks id, edPub, mldsaPub and the credId binding of a key object.
+func keys(o map[string]any) (id, ed, ml string, ok bool) {
 	id, ok1 := lowerHex(o["id"], 32)
 	ed, ok2 := lowerHex(o["edPub"], 32)
 	ml, ok3 := lowerHex(o["mldsaPub"], 1952)
 	if !ok1 || !ok2 || !ok3 {
-		return u, false
+		return "", "", "", false
 	}
 	edb, _ := hex.DecodeString(ed)
 	mlb, _ := hex.DecodeString(ml)
 	if CredentialID(edb, mlb) != id {
+		return "", "", "", false
+	}
+	return id, ed, ml, true
+}
+
+func unlockerRow(v any) (Unlocker, bool) {
+	var u Unlocker
+	o, ok := v.(map[string]any)
+	if !ok || !hasOnly(o, []string{"id", "edPub", "mldsaPub", "perm"}, "expiresAt") {
 		return u, false
 	}
-	u.ID, u.EdPub, u.MldsaPub = id, ed, ml
-	return u, true
+	u.Perm, _ = o["perm"].(string)
+	if u.Perm != "unlock" && u.Perm != "restore-unlock" && u.Perm != "lease" {
+		return u, false
+	}
+	if e, present := o["expiresAt"]; present {
+		if u.ExpiresAt, ok = safeInt(e, 0); !ok {
+			return u, false
+		}
+		u.HasExpiry = true
+	}
+	u.ID, u.EdPub, u.MldsaPub, ok = keys(o)
+	return u, ok
+}
+
+func authorityRow(v any) (RecoveryAuthority, bool) {
+	var a RecoveryAuthority
+	o, ok := v.(map[string]any)
+	if !ok || !exactKeys(o, "id", "edPub", "mldsaPub", "person") {
+		return a, false
+	}
+	id, ed, ml, ok := keys(o)
+	if !ok {
+		return a, false
+	}
+	person, ok := lowerHex(o["person"], 16)
+	if !ok {
+		return a, false
+	}
+	return RecoveryAuthority{Person: person, ID: id, EdPub: ed, MldsaPub: ml}, true
 }
 
 // VerifyUnlockProjection checks /boot/flagship-unlock-authority (JSON bytes)
@@ -280,7 +341,7 @@ func VerifyUnlockProjectionValue(v any, stkPub []byte, floor uint64) (*Projectio
 		return nil, &Error{Code: "unsupported-version", Got: got}
 	}
 	if !exactKeys(f, "body", "sig") ||
-		!exactKeys(b, "v", "accountId", "serverId", "version", "stateHash", "shareGen", "shareId", "issuedAt", "unlockers", "recoveryAuthority") {
+		!exactKeys(b, "v", "accountId", "serverId", "version", "stateHash", "shareGen", "shareId", "issuedAt", "unlockMode", "unlockers", "recoveryAuthorities") {
 		return nil, refuse("bad-encoding")
 	}
 	p := &Projection{}
@@ -297,16 +358,24 @@ func VerifyUnlockProjectionValue(v any, stkPub []byte, floor uint64) (*Projectio
 			return nil, refuse("bad-encoding")
 		}
 	}
-	if p.RecoveryAuthority, ok = keyRow(b["recoveryAuthority"], false); !ok {
+	rows, ok1 := b["unlockers"].([]any)
+	p.UnlockMode, _ = b["unlockMode"].(string)
+	auths, ok2 := b["recoveryAuthorities"].([]any)
+	if !ok1 || !ok2 || (p.UnlockMode != "approve" && p.UnlockMode != "lease") {
 		return nil, refuse("bad-encoding")
 	}
-	rows, ok := b["unlockers"].([]any)
-	if !ok {
-		return nil, refuse("bad-encoding")
+	p.RecoveryAuthorities = []RecoveryAuthority{}
+	for i, r := range auths {
+		a, ok := authorityRow(r)
+		if !ok || (i > 0 && !utf16Less(p.RecoveryAuthorities[i-1].Person, a.Person)) {
+			return nil, refuse("bad-encoding")
+		}
+		p.RecoveryAuthorities = append(p.RecoveryAuthorities, a)
 	}
 	prev := ""
+	p.Unlockers = []Unlocker{}
 	for i, r := range rows {
-		u, ok := keyRow(r, true)
+		u, ok := unlockerRow(r)
 		if !ok {
 			return nil, refuse("bad-encoding")
 		}

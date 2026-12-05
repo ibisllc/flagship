@@ -3,10 +3,15 @@
 //!
 //! keyd signs the projection with the STK, so it decides the content from evidence it checks
 //! itself: the account and genesis pinned with the boot ceremony's token, the whole chain from
-//! genesis verified hop by hop, never below the head it last projected, a `recovery-replace` only
-//! after keyd's own 72 h from its first sight of the proposal, always for this box's own serverId.
+//! genesis walked to its effective head (§28.10, the box holder rule), never below the head it last
+//! projected, a `recovery-replace` effect entry only after keyd's own delay from its first sight of
+//! the proposal, always for this box's own serverId. Interim until P05R/P46, as in TS: an effect
+//! entry's decision is checked for its fields only (`decision_fields`) and keyd's wait runs on its
+//! trusted clock.
 
-use flagship_crypto::auth_state::{self, AuthState};
+use std::collections::{BTreeMap, BTreeSet};
+
+use flagship_crypto::auth_state::{self, ChainHolder, EffectiveHeadContext};
 use serde_json::{Map, Value};
 
 pub const AUTHORITY_PIN_FILE: &str = "authority.json";
@@ -33,9 +38,8 @@ pub struct AuthorityPin {
     pub account_id: String,
     pub genesis_hash: String,
     pub head: Option<(u64, String)>,
-    /// (hash, firstSeenAt, retry): keyd treats a proposal that follows a different, unapplied one within
-    /// 30 days as a retry (7-day delay); it never sees cancels (TS `AuthorityPin.proposal`).
-    pub proposal: Option<(String, u64, bool)>,
+    /// (proposalHash, firstSeenAt on keyd's clock): the recovery-replace keyd has seen (TS `AuthorityPin.proposal`).
+    pub proposal: Option<(String, u64)>,
 }
 
 fn is_hex(s: &str, bytes: usize) -> bool {
@@ -96,11 +100,7 @@ pub fn check_pin(x: &Value) -> Result<AuthorityPin, AuthorityError> {
                 .filter(|s| is_hex(s, 32))
                 .ok_or_else(|| err("malformed", "bad proposal"))?;
             let t = time(p.get("firstSeenAt")).ok_or_else(|| err("malformed", "bad proposal"))?;
-            let r = p
-                .get("retry")
-                .and_then(Value::as_bool)
-                .ok_or_else(|| err("malformed", "bad proposal"))?;
-            Some((h.to_owned(), t, r))
+            Some((h.to_owned(), t))
         }
     };
     Ok(AuthorityPin {
@@ -124,58 +124,33 @@ pub fn pin_json(p: &AuthorityPin) -> String {
         m.insert("stateHash".into(), Value::from(h.clone()));
         o.insert("head".into(), Value::Object(m));
     }
-    if let Some((h, t, r)) = &p.proposal {
+    if let Some((h, t)) = &p.proposal {
         let mut m = Map::new();
         m.insert("hash".into(), Value::from(h.clone()));
         m.insert("firstSeenAt".into(), Value::from(*t));
-        m.insert("retry".into(), Value::from(*r));
         o.insert("proposal".into(), Value::Object(m));
     }
     Value::Object(o).to_string()
 }
 
-/// A proposal seen for the first time; a retry when it follows a different, unapplied one within
-/// 30 days (TS `sighting`).
-fn sighting(
-    prev: Option<&(String, u64, bool)>,
-    hash: &str,
-    issued_at: u64,
-    now: u64,
-) -> (String, u64, bool) {
-    let retry = prev.is_some_and(|(h, first, _)| {
-        h != hash && issued_at.saturating_sub(*first) < auth_state::RECOVERY_RETRY_WINDOW_MS
-    });
-    (hash.to_owned(), now, retry)
-}
-
-/// The box's rule (§32.3): max(firstSeenAt + delay, cancelBy + R + SKEW), cancelBy = issuedAt + delay.
-fn keyd_effect_at(first_seen: u64, retry: bool, issued_at: u64, normal_delay_ms: u64) -> u64 {
-    let delay = if retry {
-        auth_state::RECOVERY_RETRY_DELAY_MS
-    } else {
-        normal_delay_ms
-    };
-    first_seen.saturating_add(delay).max(
-        issued_at
-            .saturating_add(delay)
-            .saturating_add(COMMAND_WINDOW_R)
-            .saturating_add(auth_state::AUTH_SKEW_MS),
-    )
-}
-
-/// The `recovery.cancel` command's window R (pq-suites §29.5), as `commandOps.ts`.
-const COMMAND_WINDOW_R: u64 = 600_000;
-
 fn refusal(r: &auth_state::Refusal, what: &str) -> AuthorityError {
     err(r.code, &format!("{what} refused: {}", r.code))
+}
+
+const PENDING: &str = "keyd has not seen this account recovery for its full delay yet";
+
+/// The proposalHash of a delta keyd is shown (§32.2), after parsing it as a `recovery-replace`.
+fn delta_hash(delta: &Value, what: &str) -> Result<String, AuthorityError> {
+    auth_state::parse_proposal(delta).map_err(|r| refusal(&r, what))?;
+    auth_state::proposal_hash(delta).map_err(|r| refusal(&r, what))
 }
 
 /// `authority.project` without the signature (TS `projectForKeyd`): the projection body and the
 /// pin to save.
 ///
 /// # Errors
-/// As the TS function: `malformed`, a hop's §26.5 code, `auth-state-chain`, `recovery-pending`,
-/// `auth-state-rollback`, `auth-state-fork`, `wrong-server`.
+/// As the TS function: `malformed`, an entry's §26.5 code, `auth-state-chain`, `recovery-pending`,
+/// `authority-pending`, `auth-state-rollback`, `auth-state-fork`, `wrong-server`.
 pub fn project_for_keyd(
     pin: &AuthorityPin,
     server_id: &str,
@@ -194,79 +169,91 @@ pub fn project_for_keyd(
         .and_then(Value::as_str)
         .filter(|s| is_hex(s, 16))
         .ok_or_else(|| err("malformed", "bad shareGen or shareId"))?;
-    let mut state: Option<AuthState> = None;
-    let mut seen: Vec<(u64, String)> = Vec::new();
     let mut next = pin.clone();
-    for raw in chain {
-        let s = auth_state::verify_hop(
-            state.as_ref(),
-            raw,
-            state.as_ref().map(|p| &p.records),
-            now,
-            false,
-        )
-        .map_err(|r| refusal(&r, "hop"))?;
-        let version = s.body.get("version").and_then(Value::as_u64).unwrap_or(0);
-        if state.is_none() {
-            let acct = s
-                .body
-                .get("accountId")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if acct != pin.account_id || s.state_hash != pin.genesis_hash {
-                return Err(err(
-                    "auth-state-chain",
-                    "the chain does not start at the pinned genesis",
-                ));
-            }
+    // An effect entry keyd has not seen as a proposal starts keyd's own wait now (§32.3 "Boxes").
+    // Entry i yields version i + 1; an effect at or below the head keyd already projected passed its
+    // wait then (the fork check below confirms the chain reaches that head unchanged).
+    let pinned_version = pin.head.as_ref().map_or(0, |h| h.0);
+    let mut applied: BTreeSet<String> = BTreeSet::new();
+    for (i, e) in chain.iter().enumerate() {
+        if !auth_state::is_effect_entry(e) {
+            continue;
         }
-        let transition = s
-            .body
-            .get("transition")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if transition == "recovery-replace" && version > pin.head.as_ref().map_or(0, |h| h.0) {
-            let delay_ms = state
-                .as_ref()
-                .and_then(|p| p.body.get("recoveryDelaySec"))
-                .and_then(Value::as_u64)
-                .unwrap_or(auth_state::RECOVERY_DELAY_SEC)
-                .saturating_mul(1000);
-            let issued = s.body.get("issuedAt").and_then(Value::as_u64).unwrap_or(0);
-            match &pin.proposal {
-                Some((h, first, retry)) if *h == s.state_hash => {
-                    if now < keyd_effect_at(*first, *retry, issued, delay_ms) {
-                        return Err(err(
-                            "recovery-pending",
-                            "keyd has not seen this account recovery for its full delay yet",
-                        ));
-                    }
-                    next.proposal = None;
-                }
-                _ => {
-                    let mut seen_now = pin.clone();
-                    seen_now.proposal =
-                        Some(sighting(pin.proposal.as_ref(), &s.state_hash, issued, now));
-                    return Err(AuthorityError {
-                        pin: Some(Box::new(seen_now)),
-                        ..err(
-                            "recovery-pending",
-                            "keyd has not seen this account recovery for its full delay yet",
-                        )
-                    });
-                }
-            }
+        let h = delta_hash(e.get("delta").unwrap_or(&Value::Null), "effect")?;
+        if u64::try_from(i).unwrap_or(u64::MAX).saturating_add(1) <= pinned_version {
+            applied.insert(h);
+            continue;
         }
-        seen.push((version, s.state_hash.clone()));
-        state = Some(s);
+        if next.proposal.as_ref().map(|p| p.0.as_str()) != Some(h.as_str()) {
+            let mut seen_now = pin.clone();
+            seen_now.proposal = Some((h, now));
+            return Err(AuthorityError {
+                pin: Some(Box::new(seen_now)),
+                ..err("recovery-pending", PENDING)
+            });
+        }
     }
-    let head =
-        state.ok_or_else(|| err("malformed", "the chain must be a non-empty list of hops"))?;
+    // The account's delay (72 h; a gym build may shorten it) is fixed at genesis; the walk verifies it.
+    let delay_ms = chain
+        .first()
+        .and_then(|g| g.get("body"))
+        .and_then(|b| b.get("recoveryDelaySec"))
+        .and_then(Value::as_u64)
+        .map_or(9_007_199_254_740_991, |d| d.saturating_mul(1000));
+    let mut seen: BTreeMap<u64, String> = BTreeMap::new();
+    let mut genesis_hash: Option<String> = None;
+    let wait_passed = |h: &str| {
+        applied.contains(h)
+            || next
+                .proposal
+                .as_ref()
+                .is_some_and(|(ph, first)| ph == h && now >= first.saturating_add(delay_ms))
+    };
+    let verifier = |d: &Value| auth_state::decision_fields(d);
+    let mut on_state = |st: &auth_state::AuthState| {
+        if genesis_hash.is_none() {
+            genesis_hash = Some(st.state_hash.clone());
+        }
+        let v = st.body.get("version").and_then(Value::as_u64).unwrap_or(0);
+        seen.insert(v, st.state_hash.clone());
+    };
+    let mut ctx = EffectiveHeadContext {
+        now,
+        holder: ChainHolder::Box,
+        gym: false,
+        verify_decision: Some(&verifier),
+        wait_passed: Some(&wait_passed),
+        receipt_version: None,
+        on_state: Some(&mut on_state),
+    };
+    let walked =
+        auth_state::effective_head(chain, &mut ctx).map_err(|(r, _)| refusal(&r, "hop"))?;
+    let head = walked.head;
     let head_version = head
         .body
         .get("version")
         .and_then(Value::as_u64)
         .unwrap_or(0);
+    let acct = head
+        .body
+        .get("accountId")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if acct != pin.account_id || genesis_hash.as_deref() != Some(pin.genesis_hash.as_str()) {
+        return Err(err(
+            "auth-state-chain",
+            "the chain does not start at the pinned genesis",
+        ));
+    }
+    if walked.stop == Some("wait") {
+        return Err(err("recovery-pending", PENDING));
+    }
+    if walked.pending > 0 {
+        return Err(err(
+            "authority-pending",
+            "the chain goes past its effective head",
+        ));
+    }
     if let Some((v, h)) = &pin.head {
         if head_version < *v {
             return Err(err(
@@ -274,25 +261,28 @@ pub fn project_for_keyd(
                 "the chain ends below the head keyd projected",
             ));
         }
-        if !seen.iter().any(|(sv, sh)| sv == v && sh == h) {
+        if seen.get(v) != Some(h) {
             return Err(err(
                 "auth-state-fork",
                 "the chain forks from the head keyd projected",
             ));
         }
     }
-    if let Some(p) = args.get("proposal") {
-        let r = auth_state::verify_hop(Some(&head), p, Some(&head.records), now, false)
-            .map_err(|r| refusal(&r, "proposal"))?;
-        if r.body.get("transition").and_then(Value::as_str) != Some("recovery-replace") {
-            return Err(err(
-                "bad-encoding",
-                "the proposal is not a recovery-replace",
-            ));
+    if let Some((ph, _)) = &next.proposal {
+        let applied = chain.iter().any(|e| {
+            auth_state::is_effect_entry(e)
+                && e.get("delta")
+                    .and_then(|d| delta_hash(d, "effect").ok())
+                    .is_some_and(|h| h == *ph)
+        });
+        if applied {
+            next.proposal = None;
         }
-        if next.proposal.as_ref().map(|x| x.0.as_str()) != Some(r.state_hash.as_str()) {
-            let issued = r.body.get("issuedAt").and_then(Value::as_u64).unwrap_or(0);
-            next.proposal = Some(sighting(next.proposal.as_ref(), &r.state_hash, issued, now));
+    }
+    if let Some(p) = args.get("proposal") {
+        let h = delta_hash(p, "proposal")?;
+        if next.proposal.as_ref().map(|x| x.0.as_str()) != Some(h.as_str()) {
+            next.proposal = Some((h, now));
         }
     }
     let body = auth_state::unlock_projection(&head, server_id, share_gen, share_id, now)

@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // Runs the "projection" cases of packages/protocol/test-vectors/auth-state (pq-suites.md §30.3).
-// The premount reads only the projection; hops, checkpoints and recovery are the box's and the clients'.
+// The premount reads only the projection; hops, recovery and freshness are the box's and the clients'.
 func TestAuthStateProjectionVectors(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "packages", "protocol", "test-vectors", "auth-state", "vectors.json"))
 	if err != nil {
@@ -53,8 +54,28 @@ func TestAuthStateProjectionVectors(t *testing.T) {
 		if have != want {
 			t.Fatalf("%s: verified body differs from the derived one", name)
 		}
-		if p.Version != uint64(mustInt(t, c["output"].(map[string]any)["body"].(map[string]any)["version"])) || len(p.Unlockers) == 0 {
+		out := c["output"].(map[string]any)
+		body := out["body"].(map[string]any)
+		if p.Version != uint64(mustInt(t, body["version"])) || len(p.Unlockers) != len(body["unlockers"].([]any)) ||
+			p.UnlockMode != body["unlockMode"] || len(p.RecoveryAuthorities) != len(body["recoveryAuthorities"].([]any)) {
 			t.Fatalf("%s: parsed projection", name)
+		}
+		for i, a := range body["recoveryAuthorities"].([]any) {
+			if p.RecoveryAuthorities[i].Person != a.(map[string]any)["person"] {
+				t.Fatalf("%s: recovery authority %d", name, i)
+			}
+		}
+		bootNow := uint64(mustInt(t, in["bootNow"]))
+		active := []string{}
+		for _, u := range p.ActiveUnlockers(bootNow) {
+			active = append(active, u.ID+":"+u.Perm)
+		}
+		wantActive := []string{}
+		for _, x := range out["activeAtBootNow"].([]any) {
+			wantActive = append(wantActive, x.(string))
+		}
+		if strings.Join(active, ",") != strings.Join(wantActive, ",") {
+			t.Fatalf("%s: active at boot %v, want %v", name, active, wantActive)
 		}
 	}
 	if n == 0 {

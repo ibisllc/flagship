@@ -11,9 +11,11 @@
 use std::collections::BTreeMap;
 
 use flagship_crypto::auth_state::{
-    AuthState, RecoveryEvent, RecoveryHolder, RecoveryRecord, can_cancel_recovery_in,
-    canonical_json, freshness, freshness_detail, holder_check, is_sensitive, recovery_step,
-    state_hash, unlock_projection, verify_hop, verify_hop_text, verify_unlock_projection,
+    AuthState, ChainHolder, EffectiveHeadContext, RecoveryEvent, RecoveryHolder, RecoveryProposal,
+    RecoveryRecord, VerifiedHeadReceipt, active_unlockers, canonical_json, decision_fields,
+    effective_head, holder_check, hop_touches_person, is_sensitive, receipt_freshness,
+    recovery_step, require_effective, state_hash, unlock_projection, verify_chain, verify_hop,
+    verify_hop_text, verify_proposal, verify_recovery_cancel, verify_unlock_projection,
 };
 use serde_json::{Value, json};
 
@@ -47,26 +49,71 @@ fn chain(v: &Value, names: &Value, now: u64) -> Option<AuthState> {
     st
 }
 
+fn opt_u64(v: &Value) -> Option<u64> {
+    v.as_u64()
+}
+
+fn opt_val(v: &Value) -> Option<Value> {
+    (!v.is_null()).then(|| v.clone())
+}
+
 fn record_of(v: &Value, r: &Value) -> RecoveryRecord {
     RecoveryRecord {
         proposal_hash: r["proposalHash"].as_str().unwrap().to_owned(),
+        person: r["person"].as_str().unwrap().to_owned(),
         base_version: r["baseVersion"].as_u64().unwrap(),
         base_hash: r["baseHash"].as_str().unwrap().to_owned(),
         hop: hop(v, &r["hop"]).clone(),
-        first_seen_at: r["firstSeenAt"].as_u64().unwrap(),
         cancel_by: r["cancelBy"].as_u64().unwrap(),
-        effect_at: r["effectAt"].as_u64().unwrap(),
-        retry: r["retry"].as_bool().unwrap(),
+        first_seen_at: r["firstSeenAt"].as_u64().unwrap(),
+        first_seen_elapsed: opt_u64(&r["firstSeenElapsed"]),
         state: r["state"].as_str().unwrap().to_owned(),
-        cancelled_at: r["cancelledAt"].as_u64(),
+        decision: opt_val(&r["decision"]),
     }
+}
+
+fn proposal_of(v: &Value, p: &Value) -> RecoveryProposal {
+    RecoveryProposal {
+        hop: hop(v, &p["hop"]).clone(),
+        proposal_hash: p["proposalHash"].as_str().unwrap().to_owned(),
+        person: p["person"].as_str().unwrap().to_owned(),
+        base_version: p["baseVersion"].as_u64().unwrap(),
+        base_hash: p["baseHash"].as_str().unwrap().to_owned(),
+        cancel_by: p["cancelBy"].as_u64().unwrap(),
+    }
+}
+
+fn record_json(v: &Value, r: &RecoveryRecord) -> Value {
+    let name = v["fixtures"]["hops"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, x)| **x == r.hop)
+        .map_or("?", |(k, _)| k.as_str());
+    let mut o = json!({ "proposalHash": r.proposal_hash, "person": r.person, "baseVersion": r.base_version,
+        "baseHash": r.base_hash, "hop": name, "cancelBy": r.cancel_by, "firstSeenAt": r.first_seen_at, "state": r.state });
+    if let Some(e) = r.first_seen_elapsed {
+        o["firstSeenElapsed"] = json!(e);
+    }
+    if let Some(d) = &r.decision {
+        o["decision"] = d.clone();
+    }
+    o
+}
+
+fn i(v: &Value) -> i64 {
+    v.as_i64().unwrap()
 }
 
 #[test]
 fn auth_state_vectors() {
     let v: Value = serde_json::from_str(V).unwrap();
     let now = v["now"].as_u64().unwrap();
+    // `effect` names the state an effect entry produces (checked by the effective cases), not a hop.
     for (n, h) in v["fixtures"]["stateHashes"].as_object().unwrap() {
+        if v["fixtures"]["hops"].get(n).is_none() {
+            continue;
+        }
         assert_eq!(
             state_hash(&v["fixtures"]["hops"][n]["body"]).unwrap(),
             h.as_str().unwrap(),
@@ -100,27 +147,80 @@ fn auth_state_vectors() {
                     }
                 }
             }
-            "freshness" => {
-                let head = chain(&v, &input["head"], now).unwrap();
-                let cmd = input.get("command").map(|x| {
-                    (
-                        x["signer"].as_str().unwrap(),
-                        x["issuedAt"].as_u64().unwrap(),
-                    )
-                });
-                let cps = input["checkpoints"].as_array().unwrap();
-                let d = freshness_detail(&head, cps, now, cmd);
-                assert_eq!(if d == "fresh" { "ok" } else { d }, expect, "{name}");
-                let f = freshness(&head, cps, now, cmd);
-                assert_eq!(
-                    f,
-                    if d == "fresh" || d == "needs-fetch" {
-                        d
-                    } else {
-                        "auth-state-stale"
+            "proposal" => {
+                let base = chain(&v, &input["base"], now).unwrap();
+                match verify_proposal(&base, hop(&v, &input["hop"]), now) {
+                    Ok(p) => {
+                        assert_eq!("ok", expect, "{name}");
+                        assert_eq!(
+                            json!({ "proposalHash": p.proposal_hash, "person": p.person, "cancelBy": p.cancel_by }),
+                            c["output"],
+                            "{name}"
+                        );
+                    }
+                    Err(e) => assert_eq!(e.code, expect, "{name}"),
+                }
+            }
+            "effective" => {
+                let entries: Vec<Value> = input["entries"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|e| hop(&v, e).clone())
+                    .collect();
+                let verifier = |d: &Value| decision_fields(d);
+                let wait = input["waitPassed"] == json!(true);
+                let wait_passed = move |_: &str| wait;
+                let mut ctx = EffectiveHeadContext {
+                    now,
+                    holder: match input["holder"].as_str() {
+                        Some("box") => ChainHolder::Box,
+                        Some("com") => ChainHolder::Com,
+                        _ => ChainHolder::Client,
                     },
-                    "{name}"
-                );
+                    gym: false,
+                    verify_decision: if input["decisions"] == json!(false) {
+                        None
+                    } else {
+                        Some(&verifier)
+                    },
+                    wait_passed: Some(&wait_passed),
+                    receipt_version: input["receiptVersion"].as_u64(),
+                    on_state: None,
+                };
+                match effective_head(&entries, &mut ctx) {
+                    Ok(r) => {
+                        assert_eq!("ok", expect, "{name}");
+                        let mut out = json!({ "version": r.head.body["version"], "stateHash": r.head.state_hash, "at": r.at, "pending": r.pending });
+                        if let Some(stop) = r.stop {
+                            out["stop"] = json!(stop);
+                        }
+                        assert_eq!(out, c["output"], "{name}");
+                    }
+                    Err((e, _)) => assert_eq!(e.code, expect, "{name}"),
+                }
+            }
+            "cancel" => {
+                let base = chain(&v, &input["base"], now).unwrap();
+                let p = verify_proposal(
+                    &base,
+                    &v["fixtures"]["hops"][input["proposal"].as_str().unwrap()],
+                    now,
+                )
+                .unwrap();
+                let head = input.get("head").map(|h| chain(&v, h, now).unwrap());
+                match verify_recovery_cancel(&base, &p, &input["cancel"], head.as_ref(), now, false)
+                {
+                    Ok((cancel, retired)) => {
+                        assert_eq!("ok", expect, "{name}");
+                        let mut out = json!({ "canceller": cancel["canceller"] });
+                        if let Some(r) = retired {
+                            out["retiredHash"] = json!(r.state_hash);
+                        }
+                        assert_eq!(out, c["output"], "{name}");
+                    }
+                    Err(e) => assert_eq!(e.code, expect, "{name}"),
+                }
             }
             "recovery" => {
                 let head = chain(&v, &input["head"], now).unwrap();
@@ -129,19 +229,26 @@ fn auth_state_vectors() {
                     .map(|_| record_of(&v, &input["record"]));
                 let at = input["now"].as_u64().unwrap_or(now);
                 let e = &input["event"];
-                let qualified = || can_cancel_recovery_in(&head, e["signer"].as_str().unwrap(), at);
+                let grant = e["grant"] == json!(true);
                 let ev = match e["type"].as_str().unwrap() {
-                    "proposal" => RecoveryEvent::Proposal(hop(&v, &e["hop"]).clone()),
+                    "proposal" => RecoveryEvent::Proposal {
+                        proposal: proposal_of(&v, &e["proposal"]),
+                        grant,
+                        elapsed: opt_u64(&e["elapsed"]),
+                    },
                     "cancel" => RecoveryEvent::Cancel {
                         proposal_hash: e["proposalHash"].as_str().unwrap().to_owned(),
                         issued_at: e["issuedAt"].as_u64().unwrap(),
-                        qualified: qualified(),
+                        grant,
+                        decision: opt_val(&e["decision"]),
                     },
                     "hop" => RecoveryEvent::Hop {
-                        qualified: qualified(),
+                        touches: e["touches"] == json!(true),
                     },
                     _ => RecoveryEvent::Tick {
-                        com_head: e["comHead"].as_bool() == Some(true),
+                        elapsed: opt_u64(&e["elapsed"]),
+                        decision: opt_val(&e["decision"]),
+                        receipt_covers: e["receiptCovers"] == json!(true),
                     },
                 };
                 let holder = if input["holder"] == "com" {
@@ -150,30 +257,49 @@ fn auth_state_vectors() {
                     RecoveryHolder::Box
                 };
                 match recovery_step(rec.as_ref(), &head, &ev, at, holder) {
-                    Ok((r, accept)) => {
-                        assert_eq!("ok", expect, "{name}");
-                        let out = r.map(|r| {
-                            let h = v["fixtures"]["hops"]
-                                .as_object()
-                                .unwrap()
-                                .iter()
-                                .find(|(_, x)| **x == r.hop)
-                                .map_or("?", |(k, _)| k.as_str());
-                            let mut o = json!({ "proposalHash": r.proposal_hash, "baseVersion": r.base_version, "baseHash": r.base_hash, "hop": h,
-                                    "firstSeenAt": r.first_seen_at, "cancelBy": r.cancel_by, "effectAt": r.effect_at, "retry": r.retry, "state": r.state });
-                            if let Some(c) = r.cancelled_at {
-                                o["cancelledAt"] = json!(c);
-                            }
-                            o
-                        });
+                    Ok(r) => {
+                        let got = r.record.as_ref().map_or("ok", |x| x.state.as_str());
+                        assert_eq!(got, expect, "{name}");
+                        let out = r.record.as_ref().map(|x| record_json(&v, x));
                         assert_eq!(
-                            json!({ "record": out, "accept": accept }),
+                            json!({ "record": out, "effect": r.effect, "retire": r.retire }),
                             c["output"],
                             "{name}"
                         );
                     }
                     Err(code) => assert_eq!(code, expect, "{name}"),
                 }
+            }
+            "touches" => {
+                let prev = chain(&v, &input["chain"], now).unwrap();
+                let body = &v["fixtures"]["hops"][input["hop"].as_str().unwrap()]["body"];
+                let t = hop_touches_person(&prev.body, body, input["person"].as_str().unwrap());
+                assert_eq!(json!({ "touches": t }), c["output"], "{name}");
+            }
+            "freshness" => {
+                let h = &input["head"];
+                let receipts: Vec<VerifiedHeadReceipt> = input["receipts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| VerifiedHeadReceipt {
+                        account_id: r["accountId"].as_str().unwrap().to_owned(),
+                        version: r["version"].as_u64().unwrap(),
+                        state_hash: r["stateHash"].as_str().unwrap().to_owned(),
+                        pending: r["pending"].as_str().unwrap_or("").to_owned(),
+                        issued_at: i(&r["issuedAt"]),
+                        first_verified_at: i(&r["firstVerifiedAt"]),
+                        elapsed_since_verify_ms: i(&r["elapsedSinceVerifyMs"]),
+                        verified_this_boot: r["verifiedThisBoot"].as_bool(),
+                    })
+                    .collect();
+                let f = receipt_freshness(
+                    h["accountId"].as_str().unwrap(),
+                    h["version"].as_u64().unwrap(),
+                    h["stateHash"].as_str().unwrap(),
+                    &receipts,
+                );
+                assert_eq!(f, expect, "{name}");
             }
             "holder" => {
                 let floor = input["floor"].as_object().map(|f| {
@@ -231,6 +357,18 @@ fn auth_state_vectors() {
                             canonical_json(&c["output"]["body"]).unwrap(),
                             "{name}"
                         );
+                        let active: Vec<String> =
+                            active_unlockers(&body, input["bootNow"].as_u64().unwrap())
+                                .iter()
+                                .map(|u| {
+                                    format!(
+                                        "{}:{}",
+                                        u["id"].as_str().unwrap(),
+                                        u["perm"].as_str().unwrap()
+                                    )
+                                })
+                                .collect();
+                        assert_eq!(json!(active), c["output"]["activeAtBootNow"], "{name}");
                     }
                     Err(e) => assert_eq!(e.code, expect, "{name}"),
                 }
@@ -245,7 +383,52 @@ fn auth_state_vectors() {
 #[test]
 fn sensitivity_reads_the_op_table() {
     assert!(is_sensitive("admin") && is_sensitive("restore-to:*"));
-    assert!(!is_sensitive("order:apps") && !is_sensitive("wallet"));
+    assert!(!is_sensitive("order:apps") && !is_sensitive("wallet") && !is_sensitive("use:apps"));
     assert!(!is_sensitive("server.backup-now"));
     assert!(is_sensitive("members.rank"));
+}
+
+#[test]
+fn chain_helpers_and_effective_check() {
+    let v: Value = serde_json::from_str(V).unwrap();
+    let now = v["now"].as_u64().unwrap();
+    let hops = &v["fixtures"]["hops"];
+    let ok = verify_chain(
+        &[hops["g1"].clone(), hops["g2"].clone(), hops["g3"].clone()],
+        now,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        ok.state_hash,
+        v["fixtures"]["stateHashes"]["g3"].as_str().unwrap()
+    );
+    let bad = verify_chain(
+        &[hops["g1"].clone(), hops["g2"].clone(), hops["g2"].clone()],
+        now,
+        false,
+    )
+    .unwrap_err();
+    assert_eq!((bad.0.code, bad.1), ("bad-encoding", 2));
+    let h = "aa".repeat(32);
+    let o = "bb".repeat(32);
+    assert_eq!(require_effective((4, &h), (4, &h)), "ok");
+    assert_eq!(require_effective((4, &h), (5, &o)), "authority-pending");
+    assert_eq!(require_effective((4, &h), (4, &o)), "auth-state-fork");
+    assert_eq!(require_effective((4, &h), (3, &o)), "auth-state-stale");
+    let head = chain(&v, &json!(["g1", "g2"]), now).unwrap();
+    assert_eq!(
+        unlock_projection(&head, &"00".repeat(32), 1, &"00".repeat(16), now),
+        Err("wrong-server")
+    );
+    let mut g = hops["g1"].clone();
+    g["body"]["recoveryDelaySec"] = json!(60);
+    assert!(verify_hop(None, &g, None, now, false).is_err());
+    assert_eq!(
+        verify_hop(None, &g, None, now, true)
+            .map(|_| ())
+            .err()
+            .map(|e| e.code),
+        Some("bad-signature")
+    );
 }
