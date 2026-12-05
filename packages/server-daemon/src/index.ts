@@ -7226,7 +7226,10 @@ async function wireOwnerHandlers(deps: {
         boxPublicKey: () => identityKeypair.publicKey,
         signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
         ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
+        verifyCommand: () => {
+          const holder = authStateRef.current?.holder;
+          return holder?.head() ? (c: unknown) => holder.verifyRelayedComCommand(c) : null;
+        },
         onLog: (m) => console.log(m),
         // Before the restart: the members each app holds now joined under the old name (new invites, naming doc §5).
         onMoved: (m) => {

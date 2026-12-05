@@ -18,6 +18,7 @@
  */
 import { join } from "node:path";
 import {
+  commandVerdict,
   decisionFields,
   holderCheck,
   hopTouchesPerson,
@@ -38,6 +39,7 @@ import {
   type AuthStateCode,
   type Command,
   type CommandFreshness,
+  type CommandRefusal,
   type RecoveryPendingRecord,
   type VerifiedHeadReceipt,
 } from "@flagship/protocol";
@@ -310,6 +312,32 @@ export class BoxAuthStateHolder {
         return f === "fresh" || f === "needs-fetch" ? f : "auth-state-stale";
       },
     };
+  }
+
+  /**
+   * A `com` command `.com` executed and relays (the account rename, §29.5), checked here on the box's own chain: the
+   * signer, its permission and the signature under the state the command names (`authVersion`, at or below the head
+   * this box holds, with that state's hash), judged at the command's own `issuedAt` (§28.11 historical validation;
+   * the command's window ran out long ago, and `.com` judged freshness when it ran it).
+   */
+  verifyRelayedComCommand(input: unknown): "ok" | CommandRefusal | "auth-state-unknown" {
+    const h = this.head();
+    if (!h) return "auth-state-unknown";
+    const c = input as { authVersion?: unknown; issuedAt?: unknown } | null;
+    if (!c || typeof c !== "object" || typeof c.authVersion !== "number" || typeof c.issuedAt !== "number") return "bad-encoding";
+    if (c.authVersion > h.body.version) return "auth-state-unknown";
+    const st = this.stateAt(c.authVersion);
+    if (!st) return "auth-state-unknown";
+    const records: Record<string, { edPub: string; mldsaPub: string }> = {};
+    for (const [k, r] of st.records) records[k] = { edPub: r.edPub, mldsaPub: r.mldsaPub };
+    const v = commandVerdict(input, {
+      head: { body: { accountId: st.body.accountId, version: st.body.version, credentials: st.body.credentials, servers: st.body.servers }, stateHash: st.stateHash },
+      records,
+      serverId: null,
+      now: c.issuedAt,
+      freshness: () => "fresh",
+    });
+    return v.ok ? "ok" : v.code;
   }
 
   // ── fetch and apply ────────────────────────────────────────────────────
