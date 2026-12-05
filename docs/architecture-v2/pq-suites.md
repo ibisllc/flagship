@@ -2033,6 +2033,25 @@ offline-from-`.com` box must still start), but uses the effective head.
   `POST /api/transparency/equivocation` (rate budget `equivocation-post`) and `GET …?account=<id>`; D1 **0189**.
 - **Left to P04R/P05R:** receipts on the daemon-status reply and the doorbell, the box's elapsed clock and receipt
   store, devices attaching their newest receipt to commands, holders comparing and alerting, `equivocation` refusals.
+- **[P05R, as built (2026-12-05)] The box.** `server-daemon/src/authState/`:
+  - **Receipt keys** (`receiptKeys.ts`): the checkout's `release/head-receipt-keys.json` plus `.com`'s
+    `GET /api/receipt-keys`, each certificate kept only under `CA_LEASE_PQ_PIN` (so `.com` cannot add a key); refreshed
+    every 6 h and before each sync, re-verified against the trusted clock every minute.
+  - **Elapsed clock** (`elapsedClock.ts`, `<dataDir>/elapsed.json` `{v:1, bootId, accumulatedMs, uptimeMs,
+    tpmAnchor?}`): same boot continues exactly, a new boot continues from the last write (power-off time does not
+    count), persisted every 60 s, monotone in memory. With a TPM (`tpm2_readclock`) an accumulator moved forward on disk
+    is clamped to the TPM clock's progress + 120 s; an unsafe or reset TPM reading re-anchors.
+  - **Receipt store** (holder): every receipt from the doorbell (`doorbell.receipt` on the heartbeat reply), the head
+    read, the chain read and a sibling box's gossip frame (`headReceipt`) is verified, checked for the account, dated
+    by `firstVerifiedAt` (signed `trustedNow` only, `signedTrustedNow()`) and `firstVerifiedElapsedMs`; the newest 16
+    are kept in memory, so receipts from before a reboot do not count toward freshness (§26.7.4). A receipt dated after
+    `trustedNow` + SKEW is refused.
+  - **Cross-check**: each new receipt and decision against every held one (`crossCheck`); a proof is kept in
+    `<dataDir>/equivocation-proofs.json` (unreadable ⇒ fail closed), posted to `POST /api/transparency/equivocation`,
+    raised as Activity `auth-state.equivocation`, and turns `freshness()` into `equivocation` until cleared. The box
+    also relays its newest receipt on the heartbeat (`headReceipt`) and on gossip.
+  - **Command gate**: `holder.commandGateHooks()` gives P03R's gate `{state, refresh, acceptReceipt}`; a device's
+    attached receipt goes through `offerReceipt`.
 
 ### 26.8 Parsing rules and caps **[R2]**
 
@@ -2423,6 +2442,17 @@ R1's checkpoints (`flagship/auth-checkpoint/v1`, signed by a device's no-prompt 
   accepted write (`POST …/auth-state`, the cancel, signup's reply), `GET …/head-receipt` and the box's heartbeat reply
   (`doorbell.receipt`, `boxDoorbell.ts`; absent without `HEAD_RECEIPT_KEY` or on a failed read, which costs the box a
   poll, nothing else). The box's use of the doorbell receipt (verify, then `offerReceipt`) is P05R's.
+
+- **[P05R, as built (2026-12-05)]** The holder keeps the chain as served (hops and effect entries) in
+  `<dataDir>/auth-chain.json` and adopts through one walk: `effectiveHead` (decisions verified under the receipt keys;
+  a decision already in the box's own chain is checked by its fields only, so an expired receipt-key certificate does
+  not break it), then the cover (the recipe's pin, the genesis, held receipts and a trusted head, each naming the same
+  hash on this chain), the fork and floor rules, and the stop at a hop touching a person whose recovery is pending.
+  It commits `min(effective, covered)`; anything above waits as "seen, unconfirmed" (also hops pushed over the LAN,
+  `offerHops`). Until the receipt-key ceremony fills `release/head-receipt-keys.json`, the recipe's pin is the only
+  cover past genesis. A lost chain file is refetched from version 1 and replayed to the floor. Compare-and-set and
+  siblings: a hop at a held version with another hash is `auth-state-fork`, and a late proposal's base must equal the
+  box's own state at `baseVersion` (an ancestor of its head), else `auth-state-fork`.
 
 ### 28.8 What the state cannot do (documented limits)
 
@@ -3347,6 +3377,15 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   effect. `recovery_history (seq, account_id, proposal_hash, kind proposal|cancel|decision, entry_json, at)` is
   served to read-token holders at `GET /api/accounts/<id>/recovery-history`; `rp3` is stripped from every stored entry.
   D1 **0191** also drops `recovery_pending.retry`. The 24 h reminder push is P25's.
+- **[P05R, as built (2026-12-05)] The box.** `<dataDir>/recovery/pending.json` holds the record with `firstSeenAt`
+  (signed `trustedNow`) and `firstSeenElapsed`; a missing `firstSeenElapsed`, or one greater than the elapsed clock
+  now, restarts the wait. `<dataDir>/recovery/history.jsonl` appends `{event: seen|restarted|cancelled|effective, at,
+  elapsed, proposalHash, person, baseVersion, cancelBy, decision?}`. The proposal comes from `.com`'s recovery record
+  on the chain read (fetched also when a receipt's `pending` names a proposal the box does not hold) or from an effect
+  entry first seen in the chain. The effect is adopted (`tick()`, and every adoption walk) only once both clocks passed
+  the delay since first sight and the decision verifies; an offline box with the chain catches up to the effective
+  ancestor after its own wait. The cancel needs `.com`'s `cancelled` decision and the cancel itself (`verifyRecoveryCancel`
+  against the base state). Re-offering a decided proposal is refused. No D1 migration.
 
 ### 32.4 Documented limits **[R2: rewritten]**
 
