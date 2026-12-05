@@ -44,7 +44,7 @@ function command(c: Chain, by: Cred, op: string, payload: Record<string, unknown
 }
 
 async function setup(c: Chain, src: FakeSource) {
-  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now });
+  const holder = new BoxAuthStateHolder({ dataDir: dir, pin: { accountId: c.accountId, genesisHash: c.genesisHash }, source: src, now: () => now, receiptKeys: () => c.authority.keys(now) });
   await holder.load();
   await holder.sync();
   const gate = new BoxCommandGate({
@@ -63,8 +63,9 @@ describe("command gate on the holder's head", () => {
     c.change({
       credentials: [c.entry(c.admin, ["admin", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    // .com's answers carry a receipt older than 24 h (it covers adoption, not freshness).
+    const src = new FakeSource(c, () => now - 25 * HOUR);
+    src.hopsServed = [...c.entries];
     const { gate } = await setup(c, src);
     let ran = 0;
     const run = async () => {
@@ -76,7 +77,7 @@ describe("command gate on the holder's head", () => {
     // R2 column F (finding 1): an install needs a receipt too; withdrawing an API key does not.
     expect(await gate.submit(command(c, c.member, "app.uninstall", { ref: "notes" }), run)).toMatchObject({ ok: false, code: "auth-state-stale" });
     expect(await gate.submit(command(c, c.member, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) }), run)).toMatchObject({ ok: true });
-    // A receipt naming the head (verified by P46) makes it fresh.
+    // A fresh receipt naming the head makes it fresh.
     const { holder, gate: gate2 } = await setup(c, src);
     await holder.offerReceipt(c.receipt(now - HOUR));
     expect(await gate2.submit(command(c, c.member, "server.power", { action: "restart" }), run)).toMatchObject({ ok: true });
@@ -86,8 +87,8 @@ describe("command gate on the holder's head", () => {
   it("an admin-signed sensitive order is no longer its own checkpoint (R2)", async () => {
     const c = new Chain(T0);
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"])] });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now - 25 * HOUR);
+    src.hopsServed = [...c.entries];
     const { gate } = await setup(c, src);
     expect(await gate.submit(command(c, c.admin, "server.power", { action: "restart" }), async () => "ok")).toMatchObject({ ok: false, code: "auth-state-stale" });
   });
@@ -97,12 +98,12 @@ describe("command gate on the holder's head", () => {
     c.change({
       credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"]), c.entry(c.member, ["order:apps", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)),
     });
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
     const { holder, gate } = await setup(c, src);
     // The admin revokes the member; .com has the new state, the box has not fetched it yet.
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:apps", "unlock:*"])] });
-    src.hopsServed = [...c.hops];
+    src.hopsServed = [...c.entries];
     const byAdmin = command(c, c.admin, "app.api-key-revoke", { ref: "notes", keyId: "11".repeat(16) });
     expect(await gate.submit(byAdmin, async () => "ok")).toMatchObject({ ok: true });
     expect(holder.head()!.body.version).toBe(3);
@@ -145,8 +146,8 @@ describe("a com command .com relays (the account rename, Q01 P05R)", () => {
     const byMember = rename(c, c.member, signedAt);
     // The head moves on afterwards (the member gains the right): the rename is still judged under its own state.
     c.change({ credentials: [c.entry(c.admin, ["admin", "order:lifecycle", "unlock:*"]), c.entry(c.member, ["order:apps", "order:lifecycle", "unlock:*"])].sort((a, b) => (a.id < b.id ? -1 : 1)) }, now + HOUR);
-    const src = new FakeSource();
-    src.hopsServed = [...c.hops];
+    const src = new FakeSource(c, () => now);
+    src.hopsServed = [...c.entries];
     now += 30 * 24 * HOUR;
     const { holder } = await setup(c, src);
     expect(holder.head()?.body.version).toBe(3);

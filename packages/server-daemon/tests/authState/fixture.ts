@@ -6,6 +6,15 @@
 import { randomBytes } from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
+  applyRecoveryDelta,
+  decisionFields,
+  effectiveHead,
+  receiptKeyCertStatement,
+  receiptKeyFromSecret,
+  receiptKeysFrom,
+  signHeadReceipt,
+  signReceiptKeyCert,
+  signRecoveryDecision,
   credentialId,
   hybridSealKeygen,
   hybridSigKeygen,
@@ -21,6 +30,10 @@ import {
   type AuthCredentialEntry,
   type AuthHop,
   type AuthRecoverySet,
+  type AuthState,
+  type HeadReceiptFields,
+  type ReceiptKey,
+  type VerifiedRecoveryDecision,
   type AuthStateBody,
   type CredentialRecord,
   type RecoveryProposalHop,
@@ -123,7 +136,12 @@ export class Chain {
   readonly ra2Set: AuthRecoverySet;
   readonly proof: Signer;
   readonly server: FixtureServer;
+  /** One hop per version (an effect's S' as a synthetic hop: body only), for building later hops. */
   readonly hops: AuthHop[] = [];
+  /** The chain as `.com` serves it: hops and effect entries. */
+  readonly entries: unknown[] = [];
+  /** `.com`'s receipt key for this account's tests (certified for 80 days around t0). */
+  readonly authority: ReceiptAuthority;
   private known = new Set<string>();
 
   constructor(
@@ -139,6 +157,7 @@ export class Chain {
     this.raSet = recoverySet(this.ra);
     this.ra2Set = recoverySet(this.ra2);
     this.proof = newSigner();
+    this.authority = new ReceiptAuthority(t0 - 86_400_000, t0 + 80 * 86_400_000);
     this.server = server ?? newServer("home");
     const body: AuthStateBody = {
       v: 1,
@@ -192,6 +211,7 @@ export class Chain {
   private push(body: AuthStateBody, sigs: AuthHop["sigs"]): AuthHop {
     const hop: AuthHop = { body, sigs: sortHopSigs(sigs), records: this.recordsFor(body) };
     this.hops.push(hop);
+    this.entries.push(hop);
     this.known = new Set(body.credentials.map((c) => c.recordHash));
     return hop;
   }
@@ -267,32 +287,145 @@ export class Chain {
     return { cancel: { ...c, sigs, retireHop: retire }, retire };
   }
 
-  /** The fields of a head receipt naming `hop` (what P46 hands the holder after verifying one). */
-  receipt(issuedAt: number, hop: AuthHop = this.head) {
-    return { accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), pending: "none", issuedAt };
+  /** A signed head receipt naming `hop`. */
+  receipt(issuedAt: number, hop: AuthHop = this.head, pending = "none"): unknown {
+    return this.authority.receipt(this.receiptFields(issuedAt, hop, pending));
+  }
+
+  /** The fields of a head receipt naming `hop`. */
+  receiptFields(issuedAt: number, hop: AuthHop = this.head, pending = "none"): HeadReceiptFields {
+    return { accountId: this.accountId, version: hop.body.version, stateHash: stateHash(hop.body), pending, issuedAt };
+  }
+
+  /** The states of the served chain (effects by their decision's fields, no waits). */
+  states(): AuthState[] {
+    const out: AuthState[] = [];
+    const r = effectiveHead(this.entries, { now: Number.MAX_SAFE_INTEGER / 2, holder: "com", verifyDecision: decisionFields, onState: (s) => out.push(s) });
+    if (!r.ok) throw new Error(`fixture chain does not verify: ${r.code} at ${r.at}`);
+    return out;
+  }
+
+  /** `.com`'s `effective` decision for `proposal` (unsigned fields). */
+  effectiveDecision(proposal: RecoveryProposalHop, decidedAt: number): VerifiedRecoveryDecision {
+    const base = this.states()[proposal.body.baseVersion - 1]!;
+    return {
+      accountId: this.accountId,
+      proposalHash: proposalHash(proposal),
+      outcome: "effective",
+      baseVersion: proposal.body.baseVersion,
+      baseHash: proposal.body.baseHash,
+      cancelBy: proposal.body.issuedAt + base.body.recoveryDelaySec * 1000,
+      decidedAt,
+      cancelDigest: "none",
+    };
+  }
+
+  /** Appends the effect entry `{ effect, delta, decision }` of `proposal` (§28.3 R2) with a signed decision. */
+  effect(proposal: RecoveryProposalHop, decision: unknown): AuthState {
+    const states = this.states();
+    const r = applyRecoveryDelta(states[states.length - 1]!, states[proposal.body.baseVersion - 1]!, proposal);
+    if (!r.ok) throw new Error(`fixture effect refused: ${r.code}`);
+    this.entries.push({ effect: r.state.stateHash, delta: proposal, decision });
+    this.hops.push({ body: r.state.body, sigs: [], records: [] } as unknown as AuthHop);
+    this.known = new Set(r.state.body.credentials.map((c) => c.recordHash));
+    return r.state;
   }
 }
 
-/** An in-memory `.com`: serves whatever hops the test puts in it. */
+/**
+ * A receipt-key authority for tests (§26.7.1): a CA (pinned by the holder's key list) certifies one receipt key that
+ * signs head receipts and recovery decisions, as `.com`'s `HEAD_RECEIPT_KEY` does.
+ */
+export class ReceiptAuthority {
+  private readonly caEd = randomBytes(32);
+  private readonly caMl = randomBytes(32);
+  readonly secret = new Uint8Array(randomBytes(64));
+  readonly cert: unknown;
+  readonly caPin: { keyIds: string[] };
+
+  constructor(notBefore: number, notAfter: number) {
+    const k = receiptKeyFromSecret(this.secret);
+    const cert = signReceiptKeyCert(receiptKeyCertStatement(k.publicKey, notBefore, notAfter), this.caEd, this.caMl);
+    this.cert = cert;
+    const caPub = hybridSigKeygen(this.caEd, this.caMl).publicKey;
+    this.caPin = { keyIds: [hex(pqKeyId(0x0002, caPub))] };
+  }
+
+  keys(now: number): ReceiptKey[] {
+    return receiptKeysFrom([this.cert], this.caPin, now);
+  }
+
+  receipt(fields: HeadReceiptFields): unknown {
+    return signHeadReceipt(fields, this.secret);
+  }
+
+  decision(fields: VerifiedRecoveryDecision): unknown {
+    return signRecoveryDecision(fields, this.secret);
+  }
+}
+
+/**
+ * An in-memory `.com`: serves whatever entries the test puts in it, with a receipt naming its head (signed by
+ * `authority` at `receiptAt()`), like `GET …/auth-state` does.
+ */
 export class FakeSource {
   hopsServed: unknown[] = [];
-  cancelServed: unknown | null = null;
+  recovery: unknown | undefined = undefined;
   headOverride: { version: number; stateHash: string } | null = null;
-  calls = { head: 0, hops: 0 };
+  /** Off: answers carry no receipt (a `.com` without a receipt key). */
+  withReceipt = true;
+  posted: unknown[] = [];
+  calls = { head: 0, chain: 0 };
 
-  async head(): Promise<{ version: number; stateHash: string } | null> {
-    this.calls.head++;
+  readonly authority: ReceiptAuthority | null;
+  readonly accountId: string | null;
+
+  /** With a chain: answers carry receipts signed by the chain's receipt authority at `receiptAt()`. */
+  constructor(
+    chain: Chain | null = null,
+    readonly receiptAt: () => number = () => Date.now(),
+  ) {
+    this.authority = chain?.authority ?? null;
+    this.accountId = chain?.accountId ?? null;
+  }
+
+  private headRef(): { version: number; stateHash: string } | null {
     if (this.headOverride) return this.headOverride;
-    const h = [...this.hopsServed].reverse().find((x) => (x as AuthHop).body?.version !== undefined) as AuthHop | undefined;
-    return h ? { version: h.body.version, stateHash: stateHash(h.body) } : null;
+    if (this.hopsServed.length === 0) return null;
+    const states: AuthState[] = [];
+    const r = effectiveHead(this.hopsServed, { now: Number.MAX_SAFE_INTEGER / 2, holder: "com", verifyDecision: decisionFields, onState: (s) => states.push(s) });
+    const last = r.ok ? states[states.length - 1] : undefined;
+    return last ? { version: last.body.version, stateHash: last.stateHash } : null;
   }
 
-  async hops(_a: string, from: number): Promise<unknown[]> {
-    this.calls.hops++;
-    return this.hopsServed.filter((h) => ((h as AuthHop).body?.version ?? Number.MAX_SAFE_INTEGER) >= from);
+  private receipt(): unknown | undefined {
+    const h = this.headRef();
+    if (!this.withReceipt || !this.authority || !h || !this.accountId) return undefined;
+    const pending = (this.recovery as { state?: string; proposalHash?: string; cancelBy?: number } | undefined);
+    const p = pending?.state === "pending" && pending.proposalHash && pending.cancelBy !== undefined ? `${pending.proposalHash}:${pending.cancelBy}` : "none";
+    return this.authority.receipt({ accountId: this.accountId, version: h.version, stateHash: h.stateHash, pending: p, issuedAt: this.receiptAt() });
   }
 
-  async recoveryCancel(): Promise<unknown | null> {
-    return this.cancelServed;
+  async head(): Promise<{ version: number; stateHash: string; receipt?: unknown } | null> {
+    this.calls.head++;
+    const h = this.headRef();
+    if (!h) return null;
+    const receipt = this.receipt();
+    return { ...h, ...(receipt !== undefined ? { receipt } : {}) };
+  }
+
+  async chain(_a: string, from: number): Promise<{ head: { version: number; stateHash: string } | null; entries: unknown[]; recovery?: unknown; receipt?: unknown }> {
+    this.calls.chain++;
+    const receipt = this.receipt();
+    return {
+      head: this.headRef(),
+      entries: this.hopsServed.slice(from - 1),
+      ...(this.recovery !== undefined ? { recovery: this.recovery } : {}),
+      ...(receipt !== undefined ? { receipt } : {}),
+    };
+  }
+
+  async postEquivocation(proof: unknown): Promise<void> {
+    this.posted.push(proof);
   }
 }

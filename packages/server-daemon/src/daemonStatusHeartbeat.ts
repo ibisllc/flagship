@@ -144,6 +144,8 @@ export async function postDaemonStatus(args: {
   /** Receives the doorbell from each reply (`.com` says which polls would come
    *  back empty; doorbell.ts). Absent from an older `.com`. */
   onDoorbell?: (raw: unknown) => void;
+  /** UNSIGNED: the newest head receipt this box verified (pq-suites.md §26.7.2 cross-check), sent as `headReceipt`. */
+  headReceipt?: unknown;
   /** Receives the box's serving records (`serving: {regGen, policy?, leases[], delegations[]}`); the caller verifies
    *  each under its pinned admin key (servingStore.ts). */
   onServing?: (raw: unknown) => void;
@@ -252,6 +254,7 @@ export async function postDaemonStatus(args: {
         ...(args.orderIssuedAt !== undefined ? { orderIssuedAt: args.orderIssuedAt } : {}),
         ...(args.awaitingBackup ? { awaitingBackup: args.awaitingBackup } : {}),
         ...(args.diskKeyslot ? { diskKeyslot: args.diskKeyslot } : {}),
+        ...(args.headReceipt ? { headReceipt: args.headReceipt } : {}),
         // Separately-signed SIBLING envelope: the box's per-box relay-trust
         // verdict. `.com` relays it verbatim on /pods for client re-verify.
         ...(trustStatusBlock ? { trustStatus: trustStatusBlock } : {}),
@@ -360,6 +363,8 @@ export function startDaemonStatusHeartbeat(args: {
   onServerOrder?: (raw: unknown) => void;
   /** Receives the doorbell from each reply (see postDaemonStatus). */
   onDoorbell?: (raw: unknown) => void;
+  /** The newest head receipt the auth-state holder verified, re-read each beat (see postDaemonStatus). */
+  readHeadReceipt?: () => unknown | null;
   /** Receives the box's serving records (`serving: {regGen, policy?, leases[], delegations[]}`); the caller verifies
    *  each under its pinned admin key (servingStore.ts). */
   onServing?: (raw: unknown) => void;
@@ -471,6 +476,7 @@ export function startDaemonStatusHeartbeat(args: {
         ...(awaitingBackup ? { awaitingBackup } : {}),
         ...(diskKeyslot ? { diskKeyslot } : {}),
         ...(trustStatus ? { trustStatus } : {}),
+        ...(args.readHeadReceipt?.() ? { headReceipt: args.readHeadReceipt() } : {}),
         ...(args.onServerOrder ? { onServerOrder: args.onServerOrder } : {}),
         ...(args.onDoorbell ? { onDoorbell: args.onDoorbell } : {}),
         ...(args.onServing ? { onServing: args.onServing } : {}),

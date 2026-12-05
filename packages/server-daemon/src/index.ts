@@ -2451,7 +2451,14 @@ async function main(): Promise<void> {
     sign: (msg) => custodian.signAsBox(msg),
     readStkHybrid: () => stkHybridRef.current,
     controlPlaneBaseUrl: env.controlPlaneBaseUrl!,
-    onDoorbell: (raw: unknown) => doorbellRef.current?.update(raw),
+    onDoorbell: (raw: unknown) => {
+      doorbellRef.current?.update(raw);
+      // pq-suites.md §26.7.2: the doorbell carries the account's head receipt; the holder verifies and cross-checks it.
+      const receipt = (raw as { receipt?: unknown } | null)?.receipt;
+      const holder = authStateRef.current?.holder;
+      if (receipt !== undefined && holder) void holder.offerReceipt(receipt).catch((e: Error) => console.warn(`[auth-state] doorbell receipt: ${e.message}`));
+    },
+    readHeadReceipt: () => authStateRef.current?.holder.newestReceipt() ?? null,
     // Unsigned hints: a plan or policy revision other than the signed rights held means fetch them now (rate-limited).
     onAccountTier: (tier: string, rightsRevision?: number) => {
       const r = featureRightsRef.current;
@@ -3265,6 +3272,10 @@ async function main(): Promise<void> {
             .filter((a) => appSyncRef.current?.inElection(a.serviceId) ?? true)
             .map(canonicalLabel) ?? [],
         ...(serverOrder ? { serverOrder } : {}),
+        headReceipts: {
+          newest: () => authStateRef.current?.holder.newestReceipt() ?? null,
+          offer: async (raw: unknown) => authStateRef.current?.holder.offerReceipt(raw),
+        },
         // Gossip frames have never reached a sibling live, so the other
         // servers are also read from .com's list and asked directly: the same
         // view the one-list-per-app sync already leads by.
@@ -6397,6 +6408,7 @@ async function wireOwnerHandlers(deps: {
         pin: cfg.authState,
         controlOrigin: env.controlPlaneBaseUrl,
         readFetch: (url, init) => deviceBookPeriodicReader.fetch(url, init ?? {}),
+        repoPath: process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship",
         keyd: deps.custodian instanceof KeydCustodian ? deps.custodian : null,
         note: (kind, detail, ok) => deps.activityLog?.note(kind, detail, ok ? {} : { ok: false }),
         // O-11 STUB (pq-suites.md §30.7): a rotation invalidates every unattended lease, and only an app holding

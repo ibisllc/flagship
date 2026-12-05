@@ -16,7 +16,7 @@
  */
 import { chmod, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { AuthHop, AuthState, RecoveryProposalHop } from "@flagship/protocol";
+import type { AuthState, RecoveryProposalHop } from "@flagship/protocol";
 import { choosePcrs, sealToTpm, systemTpmRunner, type TpmRunner } from "../bootPqTpm.js";
 import { readStateFile, writeFileDurable } from "../durableFile.js";
 import type { BootShareGrant, BootShareStatus, UnlockWrapsResult } from "../keydCustodian.js";
@@ -130,7 +130,7 @@ export interface BootShareCoordinatorOptions {
   custody: BootShareCustody;
   /** POSTs the signed deposit to `.com` (`/api/server/:serverId/unlock-wraps`); throws when it is not stored. */
   deposit: (d: UnlockWrapsResult["deposit"]) => Promise<void>;
-  chain: () => AuthHop[] | null;
+  chain: () => unknown[] | null;
   pending: () => RecoveryProposalHop | null;
   /** The projection writer's refresh (projection.ts). */
   project: (head: AuthState) => Promise<ProjectionOutcome>;
