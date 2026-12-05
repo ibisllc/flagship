@@ -169,8 +169,8 @@ Server building blocks that already exist (so most of this is client work):
 
 - `handleUsernameClaim` — **standalone, idempotent, no server needed** (`usernameClaim.ts`).
 - `GET /api/users/:u` → `accountType`, `totpEnrolledAt`.
-- `GET /api/recovery/by-username/:u` → `{ present, credentialId, wrappedUmkHash, hasFetchTokenGate }` (200) / `404 "no recovery record"`.
-- `POST /api/recovery/by-username/:u/fetch` → passphrase/fetchToken-gated ciphertext release.
+- `GET /api/recovery/by-username/:u` → `{ credentialId, wrappedUmkHash, passkeyRequired, passkeyMissing?, totpRequired? }` (200) / `404 "no recovery record"`.
+- `POST /api/recovery/by-username/:u/fetch` → passkey-gated ciphertext release (plus a code when the admin turned that on; docs/recovery-passkey-gate.md).
 - `GET /api/users/:u/devices` → trusted devices + `quarantineUntil`.
 - `POST /api/users/:u/re-pair` (+ `/object`, `/complete`) → IRK rotation + grace.
 - `POST /api/users/check` → demo `demoServer` + `deviceCapability` (dot-form).

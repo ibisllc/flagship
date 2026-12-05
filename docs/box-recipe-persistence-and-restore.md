@@ -97,10 +97,10 @@ phones.
 | `routing` (`0002`) | `subdomain`, `username`, **`rck_pubkey_hex`**, `current_target_hex` |
 | `usernames` (`0001`/`0058`) | `username`, `irk_pub_hex`, `claimed_at`, `last_active` |
 | `sealed_luks_keys` (`0004`) / `box_sealed_leases` (`0037`) | LUKS key **sealed** to BAK/owner-IRK or box STK (`.com` cannot read) |
-| `webauthn_recovery_records` (`0009`/`0013`) | **`wrapped_umk_b64`** — UMK ciphertext, sealed to WebAuthn-PRF + Argon2id gate; the cloud-recovery substrate |
+| `webauthn_recovery_records` (`0009`/`0112`/`0183`) | **`wrapped_umk_b64`** — UMK ciphertext under the passkey's PRF output (salt chosen by the passphrase on the device); released only for the passkey's assertion (docs/recovery-passkey-gate.md); the cloud-recovery substrate |
 
-The UMK itself is recoverable via cloud recovery (passkey-PRF unwrap +
-passphrase-gated fetch token). `serverId` is the stable per-server identifier the
+The UMK itself is recoverable via cloud recovery (passkey-gated download +
+passkey-PRF unwrap over the passphrase's salt, docs/recovery-passkey-gate.md). `serverId` is the stable per-server identifier the
 SWK/BAK/IRK derivations key on; it is recoverable because `serverDomain` (and the
 server record) is stored.
 
