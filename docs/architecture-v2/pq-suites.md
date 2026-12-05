@@ -1585,7 +1585,9 @@ Consequences that are normative here:
 
 The UMK is 32 random bytes made at account creation (or at a `umk-rotate`, §33.2) on an admin phone or on the
 recovery surface. It exists only on admin phones (hardware-wrapped where the platform allows, behind the device's own unlock), inside the recovery escrow
-(§32.1), and in the recovery surface's memory for one operation.
+(§32.1), in the recovery surface's memory for one operation, and **[P14b, orchestrator decision 2026-12-05]** at rest on
+the key surface that made or holds an account's key-surface credential, wrapped exactly like that credential (under the
+recovery passkey's PRF, §32.5), so a browser-only owner has the same standing as an admin phone.
 
 All UMK derivations use one function:
 
@@ -1632,7 +1634,7 @@ producer must be authenticated, R2 adds a signature (§31.2 manifest, §30.5 rep
 (SRK) is 32 bytes from the OS RNG, made with the account (on the device that makes the UMK) and kept exactly where the
 UMK is kept: admin phones, the escrow (the `flagship/escrow-umk/v1` plaintext is `UMK ‖ SRK`, 64 bytes, §32.1), the
 recovery surface's memory for one operation, and the admin-phone deliveries (`enrol-secret` name `srk`, `flagship/umk-delivery/v1`
-carry the SRK beside the UMK). Each sub-root is `HKDF-Expand-SHA256(HKDF-Extract-SHA256(32 zero bytes, SRK),
+carry the SRK beside the UMK), and **[P14b]** the key surface's at-rest wrap of `UMK ‖ SRK` (§32.5). Each sub-root is `HKDF-Expand-SHA256(HKDF-Extract-SHA256(32 zero bytes, SRK),
 ASCII(info), 32)` with the info labels of the table above (visitor root, directory key, household key, thread-seed
 root, Vault sub-key); the wallet key, SWK, CGK, the UMK proof key and the account backup recipient stay UMK
 derivations. **Rotation rule:** a fresh SRK (and so fresh sub-roots, re-delivered per §34.5) is made whenever the UMK
@@ -3359,8 +3361,14 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
 - **The key-surface credential at rest (P12).** IndexedDB on `recovery.<apex>` keeps the credential's stored form
   (seeds under a non-extractable AES-GCM key, as every browser credential) with that ciphertext wrapped once more
   under `HKDF-SHA256(PRF(eval = SHA-256("flagship/key-surface-prf/v1|" ‖ accountId)), salt =
-  "flagship/key-surface-wrap/v1", info = accountId ‖ credId)`, the sub-roots and wallet key under the same key, the
-  passkey id and the head it last accepted. The PRF needs the recovery passkey, not the passphrase. **[R2] Device-local
+  "flagship/key-surface-wrap/v1", info = accountId ‖ credId)`, ~~the sub-roots and wallet key~~ **[P14b]** the account's
+  `UMK ‖ SRK` (64 bytes) under the same key (AES-256-GCM, AAD `"flagship/key-surface-wrap/v1|umk-srk|" ‖ accountId ‖ "|"
+  ‖ personId`; stored form v3), the passkey id and the head it last accepted; the sub-roots and the wallet key are derived
+  from them when it opens. The PRF needs the recovery passkey, not the passphrase. **Orchestrator decision (2026-12-05,
+  P12R question 1):** the key surface may keep `UMK ‖ SRK` at rest, wrapped exactly like its credential (passkey-protected,
+  user verification at every use), so a browser-only owner who forgot the passphrase but still has the key surface can set
+  new factors, as an admin phone can. Consequence, the same as an admin phone's: whoever holds this browser profile and the
+  recovery passkey holds the UMK; a UMK rotation (§33.2) must re-wrap every key surface's copy (P27). **[R2] Device-local
   admin key:** this wrapped credential is never uploaded, never in the escrow and never on `.com`; losing the browser
   profile loses it, and the owner gets admin control back only through the 72 h recovery (§30.6 "Restore UI rules"). To administer, the surface reads `.com`'s public head, signs a `com.read-token` command, reads the chain
   from genesis and refuses one that ends below its pinned head (`auth-state-rollback`) or differs at it
@@ -3369,9 +3377,9 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   app). Check: one assertion of the saved recovery passkey over `.com`'s challenge (PRF first = the passphrase's salt,
   second = the key-surface wrap) opens the record and the UMK seal; the surface verifies the chain from its pin, anchors
   the record and derives-and-compares every key with the head ("Cloud recovery is ready" only then). Set: the same
-  opening of the **current** factors gives the UMK and SRK (the key surface never keeps them at rest, so a browser-only
-  owner replaces factors with the current passphrase and passkey; one who lost the passphrase but kept the key surface
-  cannot, see the open question in RESUME §10 P12R); then a new passkey (user handle `accountId ‖ personId`) and
+  opening of the **current** factors gives the UMK and SRK, or **[P14b]** without the passphrase ("I forgot my current
+  passphrase") one assertion of the saved recovery passkey (PRF second only) opens the key surface's own `UMK ‖ SRK`, the
+  chain is verified from its pin and the UMK must derive the head's UMK proof key and account backup recipient; then a new passkey (user handle `accountId ‖ personId`) and
   passphrase, a new record written against the current head, a new UMK seal, a `change` signed by the key-surface
   credential and the new authority, reopened with an assertion's PRF and compared against the chain ending in that
   change before one `POST …/auth-state { hops, recovery }`; the key-surface wrap moves to the new passkey. Immediate;
@@ -3540,7 +3548,13 @@ channel ∈ { "enrol", "voici-sign-in", "call-handoff", "remote", "studio" }
 sid    = 16 random bytes, base64url without padding
 ```
 
-The relay (`/qr-pipe/<sid>?role=browser|phone`) is unchanged and sees only public data and ciphertext.
+The relay (`/qr-pipe/<sid>?role=browser|phone`) sees only public data and ciphertext. **[P14b, as built]** v3 uses the
+relay's two-way session, `?v=3` on both upgrades (`apps/com/src/buildRelay.ts`): D connects first as `browser`
+(`{ "kind": "accepted" }`), S as `phone` (`accepted` to S, `{ "kind": "peer-joined" }` to D, after which D sends
+`reveal`); every later text frame that is a JSON object with a string `t`, at most 512 KiB, is forwarded untouched; an
+`abort`, a malformed frame, either side leaving or 10 minutes end the session for both (`{ "kind": "peer-left" }`,
+`expired`) and the sid is never served again. A v2 upgrade on a v3 session (or the reverse) is refused (409). The v2
+one-way pipe stays only for the channels P09/P10 have not moved yet.
 
 - `<path>` per channel: `enrol` → `join`; the others are fixed by their packages (P09 `voici-sign-in`,
   `call-handoff`, `remote`; P10 `studio`). The fragment keys are exactly `v`, `c`, `s`, `k` in any order.
@@ -3677,6 +3691,15 @@ only through the channels named. Nothing else is ever delivered to it.
 - How access ends after delivery: §33.1.
 - **[P06R, as built]** `enrolSecretsAllowed(kind, permissions)` (every port) returns exactly this table's names for an
   entry, sorted; the vectors' kind `matrix` pins it (an unlock-only browser, a watch and a share receive nothing).
+- **[P14b, as built]** The webapp asks `order:apps`, `order:lifecycle`, `order:members`, `unlock:*`, `use:apps`,
+  `use:directory` and `wallet` for a new browser (`BROWSER_REQUESTED`); the approver may untick any. A browser joins as S
+  (webapp `lib/enrolJoin.js`); a browser never adds a device itself (no `admin`): "Add a device" in the webapp runs on the
+  account's key surface as D (`rsFlows.js runAddDevice`, mode `#add`), which makes the QR key, decapsulates, shows the
+  code with the request, confirms with the recovery passkey (WebAuthn challenge over the transaction id, which also names
+  `T`) and seals every frame; the app origin only shows the QR the surface hands it (a v3 `enrol` link on the control
+  apex) and carries frames between the surface window and the relay. A substituted QR or relay gives codes that differ
+  on the two screens. The key surface enrols only `browser` credentials (ceiling); phones are added from an admin
+  phone.
 
 ## 35. Custody interface
 
