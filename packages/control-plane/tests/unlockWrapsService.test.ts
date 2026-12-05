@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import {
+  commandOpId,
   InMemoryCommandReplayStore,
   makeUnlockWraps,
   openUnlockWrap,
@@ -70,7 +71,7 @@ function readCmd(c: Chain, by: Cred, server: string, now: number) {
       signer: by.id,
       authVersion: c.head.body.version,
       stateHash: stateHash(c.head.body),
-      payload: { server },
+      payload: { server, opId: commandOpId(now, randomBytes(8)) },
       nonce: randomBytes(16).toString("hex"),
       issuedAt: now,
       expiresAt: now + 240_000,
