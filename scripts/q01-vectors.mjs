@@ -21,7 +21,7 @@ export const SETS = [
   { set: "auth-state", spec: "§28", owner: "P02" },
   { set: "command-v1", spec: "§29", owner: "P03" },
   { set: "disk-unlock-wrap", spec: "§30.1-§30.2", owner: "P17" },
-  { set: "boot-unlock-v3", spec: "§30.3-§30.7", owner: "P18" },
+  { set: "boot-unlock-v3", spec: "§30.3-§30.9", owner: "P18" },
   { set: "account-backup-v3", spec: "§31.1-§31.2", owner: "P23" },
   { set: "server-backup-v3", spec: "§31.3-§31.4", owner: "P24" },
   { set: "recovery-record-v4", spec: "§32", owner: "P12" },

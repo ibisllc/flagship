@@ -990,6 +990,21 @@
       "check": "test-vectors",
       "key": "web:device-pairing-relay",
       "reason": "The webapp switched Add a device and Join to QR pipe v3 + enrolment v3 (Q01 P14 part 2, pq-suites §34) and deleted device pairing v2; iOS and Android keep v2 until P07/P08 switch them, then these tags and devicePairingPq.ts go."
+    },
+    {
+      "check": "test-vectors",
+      "key": "swift:boot-unlock-v3",
+      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The iOS client builds replies and leases against these vectors in P19 (SecretRequestCoordinator); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "kotlin:boot-unlock-v3",
+      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The Android client builds replies and leases against these vectors in P20 (core/pq/BootUnlockV3.kt); that change removes this entry."
+    },
+    {
+      "check": "test-vectors",
+      "key": "web:boot-unlock-v3",
+      "reason": "Q01 P18 lands the box side of unlock v3 (TS, Go helper, Rust boot client). The webapp builds replies and leases against these vectors in P20 (lib/bootUnlockV3.js); that change removes this entry."
     }
   ]
 }
