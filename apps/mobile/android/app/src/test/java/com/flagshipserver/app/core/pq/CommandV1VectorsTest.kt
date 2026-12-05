@@ -1,6 +1,7 @@
 package com.flagshipserver.app.core.pq
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,6 +43,7 @@ class CommandV1VectorsTest {
             val out = c.o("output")
             assertEquals(c.s("name"), out.s("canonical"), CommandV1.canonical(cmd))
             assertEquals(c.s("name"), out.s("payloadHash"), CommandV1.payloadHash(cmd.payload))
+            assertEquals(c.s("name"), out.s("opBinding"), CommandV1.opBinding(cmd))
             val s = sign(cmd, c.o("input").s("signAs"))
             val want = out.o("sig")
             assertEquals(CommandV1.Sig(want.s("cred"), want.s("ed"), want.s("mldsa")), s.sig)
@@ -57,6 +59,25 @@ class CommandV1VectorsTest {
             val want = w.o("sig")
             assertEquals(c.s("name"), CommandV1.Sig(want.s("cred"), want.s("ed"), want.s("mldsa")), sign(unsigned(w), name).sig)
         }
+    }
+
+    @Test
+    fun freshClassSensitivityAndOpBindingOfEveryVerifiedCommand() {
+        val list = cases("verify").filter { it.s("expect") == "ok" }
+        assertTrue(list.size >= 20)
+        for (c in list) {
+            val cmd = unsigned(c.o("input").o("command"))
+            val out = c.o("output")
+            assertEquals(c.s("name"), out.s("fresh"), CommandV1.freshClass(cmd.op, cmd.payload))
+            assertEquals(c.s("name"), out["sensitive"]!!.jsonPrimitive.boolean, CommandV1.isSensitive(cmd.op, cmd.payload))
+            assertEquals(c.s("name"), out.s("opBinding"), CommandV1.opBinding(cmd))
+        }
+    }
+
+    @Test
+    fun opIdCarriesTheIntentTime() {
+        val id = CommandV1.opId(1_790_000_000_000L, ByteArray(8) { 0xab.toByte() })
+        assertEquals(1_790_000_000_000L.toString(16).padStart(16, '0') + "ab".repeat(8), id)
     }
 
     @Test

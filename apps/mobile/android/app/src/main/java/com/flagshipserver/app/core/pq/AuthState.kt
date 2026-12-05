@@ -186,7 +186,7 @@ object AuthState {
         return null
     }
     /**
-     * §28.4 "Sensitive": an op name takes the §29.5 table's Sens. column ([CommandV1.isSensitive]); a permission is
+     * §28.4 "Sensitive" (R2): an op name takes the §29.5 table's column F and com rows ([CommandV1.isSensitive]); a permission is
      * sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
      */
     fun isSensitive(p: String): Boolean {

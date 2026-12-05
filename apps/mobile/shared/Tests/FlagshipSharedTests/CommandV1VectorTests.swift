@@ -44,6 +44,7 @@ final class CommandV1VectorTests: XCTestCase {
             let cmd = try unsigned(try XCTUnwrap(input["command"]?.object))
             XCTAssertEqual(try CommandV1.canonical(cmd), out["canonical"]?.string)
             XCTAssertEqual(try CommandV1.payloadHash(cmd.payload), out["payloadHash"]?.string)
+            XCTAssertEqual(try CommandV1.opBinding(cmd), out["opBinding"]?.string)
             let k = try seeds(v, try XCTUnwrap(input["signAs"]?.string))
             let s = try CommandV1.sign(cmd, edSeed: k.ed, mldsaSeed: k.ml, deterministic: true)
             let want = try XCTUnwrap(out["sig"]?.object)
@@ -59,6 +60,26 @@ final class CommandV1VectorTests: XCTestCase {
         }
     }
 
+    func testFreshClassSensitivityAndOpBindingOfEveryVerifiedCommand() throws {
+        let v = try vectors()
+        let cases = try XCTUnwrap(v["cases"]?.array).compactMap(\.object).filter { $0["kind"]?.string == "verify" && $0["expect"]?.string == "ok" }
+        XCTAssertGreaterThanOrEqual(cases.count, 20)
+        for c in cases {
+            let name = c["name"]?.string ?? ""
+            let cmd = try unsigned(try XCTUnwrap(c["input"]?.object?["command"]?.object))
+            let out = try XCTUnwrap(c["output"]?.object)
+            XCTAssertEqual(CommandV1.freshClass(cmd.op, payload: cmd.payload), out["fresh"]?.string, name)
+            guard case .bool(let sensitive)? = out["sensitive"] else { return XCTFail("sensitive missing in \(name)") }
+            XCTAssertEqual(CommandV1.isSensitive(cmd.op, payload: cmd.payload), sensitive, name)
+            XCTAssertEqual(try CommandV1.opBinding(cmd), out["opBinding"]?.string, name)
+        }
+    }
+
+    func testOpIdCarriesTheIntentTime() {
+        XCTAssertEqual(CommandV1.opId(intentAt: 1_790_000_000_000, random8: Array(repeating: 0xab, count: 8)),
+                       String(1_790_000_000_000, radix: 16).leftPadded(to: 16) + String(repeating: "ab", count: 8))
+    }
+
     func testRefusesAnOpOutsideTheTable() throws {
         let v = try vectors()
         let c = try XCTUnwrap(v["cases"]?.array).compactMap(\.object).first { $0["name"]?.string == "canonical-com-read-token" }
@@ -69,4 +90,8 @@ final class CommandV1VectorTests: XCTestCase {
             XCTAssertEqual((e as? PqHybridError)?.code, "unsupported-version")
         }
     }
+}
+
+private extension String {
+    func leftPadded(to n: Int) -> String { String(repeating: "0", count: max(0, n - count)) + self }
 }

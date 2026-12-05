@@ -133,7 +133,7 @@ public enum AuthState {
         if name == "lease" && hex64 { return (name, server) }
         return nil
     }
-    /// §28.4 "Sensitive": an op name takes the §29.5 table's Sens. column (`CommandV1.isSensitive`); a permission is
+    /// §28.4 "Sensitive" (R2): an op name takes the §29.5 table's column F and com rows (`CommandV1.isSensitive`); a permission is
     /// sensitive when it is `admin`, `order:lifecycle`, `order:debug` or any `restore-to`.
     public static func isSensitive(_ p: String) -> Bool {
         if CommandV1.ops.contains(p) { return CommandV1.isSensitive(p, payload: [:]) }

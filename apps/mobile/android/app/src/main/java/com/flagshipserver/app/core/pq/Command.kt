@@ -17,29 +17,79 @@ import java.security.SecureRandom
 object CommandV1 {
     const val TAG = "flagship/command/v1"
 
+    /**
+     * §29.5 column F per op (R2): "F" needs a fresh head receipt for the verifier's head, "-" runs on the last
+     * effective head, "com" is judged at `.com` on its own head. A test keeps it equal to the vectors.
+     */
+    val FRESH_CLASSES: Map<String, String> = mapOf(
+        "server.update" to "F", "server.decommission" to "F", "server.migrate" to "F", "server.self-delete" to "F",
+        "server.order" to "F", "server.power" to "F", "server.backup-policy" to "F", "server.backup-now" to "-",
+        "server.restore" to "F", "server.rescue" to "F", "server.disk-backup-verified" to "F", "debug.grant" to "F",
+        "debug.revoke" to "-", "app.install" to "F", "app.uninstall" to "F", "app.env" to "F", "app.copy" to "F",
+        "app.egress" to "F", "app.access-list" to "F", "app.api-key-create" to "F", "app.api-key-revoke" to "-",
+        "app.db-write" to "F", "app.chat-approval" to "F", "app.gpu-approval" to "F", "members.invite" to "com",
+        "members.invite-withdraw" to "com", "members.rank" to "F", "members.access-mode" to "F", "members.remove" to "F",
+        "keys.swk-deliver" to "F", "keys.cgk-deliver" to "F", "share.update" to "F", "com.read-token" to "com",
+        "com.server-create" to "com", "com.rck-register" to "com", "com.lock-clear" to "com", "com.voici-name" to "com",
+        "com.recovery-totp" to "com", "com.assurance-connector" to "com", "com.lease-deposit" to "com",
+        "com.unlock-wraps-read" to "com", "com.account-rename" to "com", "wallet.reissue" to "com",
+    )
+
     /** The op names of the §29.5 table (the verifiers check each op's payload, permission and window). */
-    val OPS: Set<String> = setOf(
-        "server.update", "server.decommission", "server.migrate", "server.self-delete", "server.order", "server.power",
-        "server.backup-policy", "server.backup-now", "server.restore", "server.rescue", "debug.grant", "debug.revoke",
-        "app.install", "app.uninstall", "app.env", "app.copy", "app.egress", "app.access-list", "app.api-key-create",
-        "app.api-key-revoke", "app.db-write", "app.chat-approval", "app.gpu-approval", "members.invite",
-        "members.invite-withdraw", "members.rank", "members.access-mode", "members.remove", "keys.swk-deliver",
-        "keys.cgk-deliver", "share.update", "recovery.cancel", "com.read-token", "com.server-create", "com.rck-register",
-        "com.lock-clear", "com.voici-name", "com.recovery-totp", "com.assurance-connector", "com.lease-deposit",
-        "com.unlock-wraps-read", "com.account-rename",
+    val OPS: Set<String> = FRESH_CLASSES.keys
+
+    /** The `com` ops judged as sensitive on `.com`'s head (`members.invite` only above Member). */
+    private val COM_SENSITIVE_OPS: Set<String> = setOf(
+        "members.invite", "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp",
+        "com.assurance-connector", "com.account-rename",
     )
 
-    /** The §29.5 Sens. column (`members.invite` is sensitive above Member, `server.backup-now` is not). */
-    private val SENSITIVE_OPS: Set<String> = setOf(
-        "server.update", "server.decommission", "server.migrate", "server.self-delete", "server.order", "server.power",
-        "server.backup-policy", "server.restore", "server.rescue", "debug.grant", "debug.revoke", "members.rank",
-        "members.access-mode", "members.remove", "keys.swk-deliver", "keys.cgk-deliver", "share.update", "recovery.cancel",
-        "com.server-create", "com.rck-register", "com.lock-clear", "com.recovery-totp", "com.assurance-connector", "com.account-rename",
+    /** The payload-conditional rows: with `payload[field]` one of the values the op is routine and not sensitive. */
+    private val ROUTINE_WHEN: Map<String, Pair<String, Set<String>>> = mapOf(
+        "app.chat-approval" to ("decision" to setOf("deny", "revoke")),
+        "app.gpu-approval" to ("decision" to setOf("withdraw")),
+        "members.invite" to ("rank" to setOf("member")),
     )
 
+    private fun routine(op: String, payload: JsonObject): Boolean {
+        val (field, values) = ROUTINE_WHEN[op] ?: return false
+        val v = (payload[field] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return false
+        return v in values
+    }
+
+    /** Column F for this op and payload (payload rows applied); an unknown op is "-". */
+    fun freshClass(op: String, payload: JsonObject): String {
+        val f = FRESH_CLASSES[op] ?: return "-"
+        return if (f == "F" && routine(op, payload)) "-" else f
+    }
+
+    /** Does the op need a fresh head receipt beside it (column F is "F")? */
+    fun needsReceipt(op: String, payload: JsonObject): Boolean = freshClass(op, payload) == "F"
+
+    /** §28.4 R2 "Sensitive operation": column F (payload rows applied), or a `com` op judged as sensitive. */
     fun isSensitive(op: String, payload: JsonObject): Boolean {
-        if (op == "members.invite") return (payload["rank"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "member"
-        return op in SENSITIVE_OPS
+        val f = FRESH_CLASSES[op] ?: return false
+        if (routine(op, payload)) return false
+        return f == "F" || (f == "com" && op in COM_SENSITIVE_OPS)
+    }
+
+    /** A fresh `opId` (§26.2, §29.4): u64be(intentAt) ‖ 8 random bytes, chosen once per intent and reused by its retries. */
+    fun opId(intentAt: Long, random8: ByteArray = ByteArray(8).also { SecureRandom().nextBytes(it) }): String {
+        require(intentAt >= 0 && random8.size == 8)
+        val b = ByteArray(16)
+        for (i in 0 until 8) b[i] = (intentAt ushr (56 - 8 * i)).toByte()
+        random8.copyInto(b, 8)
+        return PqHex.encode(b)
+    }
+
+    /** opBinding = SHA-256(lp8("flagship/op-binding/v1") ‖ accountId(16) ‖ utf8(serverId) ‖ utf8(op) ‖ payloadHash(32)). */
+    fun opBinding(c: Unsigned): String {
+        val tag = "flagship/op-binding/v1".toByteArray(Charsets.UTF_8)
+        val account = PqHex.decode(c.accountId) ?: throw PqHybridException("bad-encoding")
+        val ph = PqHex.decode(payloadHash(c.payload)) ?: throw PqHybridException("bad-encoding")
+        return PqHex.encode(
+            sha256(byteArrayOf(tag.size.toByte()) + tag + account + c.serverId.toByteArray(Charsets.UTF_8) + c.op.toByteArray(Charsets.UTF_8) + ph),
+        )
     }
 
     /** Every wire field but `sig`. */
@@ -96,6 +146,7 @@ object CommandV1 {
     /** Signs with this credential's two seeds (`signer` must be its credential id); [deterministic] only for vectors. */
     fun sign(c: Unsigned, edSeed: ByteArray, mldsaSeed: ByteArray, deterministic: Boolean = false): Signed {
         if (c.op !in OPS) throw PqHybridException("unsupported-version")
+        if ((c.payload["opId"] as? JsonPrimitive)?.isString != true) throw PqHybridException("bad-encoding")
         val sk = edSeed + mldsaSeed
         try {
             val s = PqHybrid.hybridSign(sk, TAG, canonical(c).toByteArray(Charsets.UTF_8), deterministic)
