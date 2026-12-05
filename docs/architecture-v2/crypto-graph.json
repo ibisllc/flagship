@@ -357,10 +357,9 @@
    "pq": "classical-only",
    "owner": "unassigned (native/web)",
    "evidence": [
-    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DevicePairing.kt:117",
     "packages/protocol/src/builderPairing.ts:136"
    ],
-   "notes": "Harvest-now-decrypt-later: recorded relay traffic reveals the UMK once X25519 falls."
+   "notes": "Phone and browser pairing moved to QR pipe v3 (P06R/P07/P08); only Studio's builder pairing remains classical until P10. Harvest-now-decrypt-later: recorded relay traffic reveals the UMK once X25519 falls."
   },
   {
    "id": "env.builder-pairing",
@@ -1833,7 +1832,7 @@
    "to": "key.umk",
    "type": "unwraps",
    "evidence": [
-    "apps/mobile/android/app/src/main/java/com/flagshipserver/app/core/DevicePairing.kt:117"
+    "packages/protocol/src/builderPairing.ts:136"
    ]
   },
   {
