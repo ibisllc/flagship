@@ -7235,8 +7235,8 @@
     "ctx": "ui/screens/SettingsScreen.kt:563 (prose)"
   },
   "remove_this_device_from_your_account": {
-    "en": "Remove this device from your account?",
-    "ctx": "ui/screens/SettingsScreen.kt:584 (prose)"
+    "en": "Remove this device from your account",
+    "ctx": "ui/screens/SettingsScreen.kt Remove this device (biometric reason, Q01 P28 follow-up)"
   },
   "permanently_remove_this_device": {
     "en": "Permanently remove this device?",
@@ -19925,10 +19925,6 @@
     "en": "Edit permissions",
     "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
   },
-  "untick_what_it_should_no_longer_do": {
-    "en": "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.",
-    "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
-  },
   "removed_device_held_key_in_software": {
     "en": "The removed device held your account key in software. Change the account key so its copy stops working.",
     "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
@@ -19992,5 +19988,9 @@
   "remove_a_device_from_your_account": {
     "en": "Remove a device from your account",
     "ctx": "ui/screens/TrustedDevicesScreen.kt (Q01 P28)"
+  },
+  "tick_what_it_may_do_widen": {
+    "en": "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.",
+    "ctx": "ui/screens/TrustedDevicesScreen.kt Edit permissions (Q01 P28 follow-up: widening)"
   }
 }

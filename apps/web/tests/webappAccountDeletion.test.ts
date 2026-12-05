@@ -20,7 +20,6 @@ import { pathToFileURL } from "node:url";
 import {
   ed,
   verifyAccountSelfDelete,
-  verifyServersSelfDelete,
   type Keypair,
 } from "@flagship/protocol";
 
@@ -174,17 +173,6 @@ describe("account-deletion ceremony — webapp", () => {
       // The protocol verifier reconstructs the same canonical bytes.
       expect(verifyAccountSelfDelete({ username: "alice", issuedAt: 1700 }, sig, irk.publicKey)).toBe(true);
     });
-
-    it("servers-self-delete canonical matches the pinned string + verifies", async () => {
-      const d = await loadDeletion();
-      const bytes = d.canonicalServersSelfDeleteBytes("Alice", 1700);
-      const expected = new TextEncoder().encode("flagship/servers-self-delete/v1|alice|1700");
-      expect(bytes).toEqual(expected);
-
-      const irk = makeKey(7);
-      const sig = ed.sign(bytes, irk.privateKey);
-      expect(verifyServersSelfDelete({ username: "alice", issuedAt: 1700 }, sig, irk.publicKey)).toBe(true);
-    });
   });
 
   // ---- submit: the bundle shape + the content-checkbox gate ----
@@ -231,22 +219,18 @@ describe("account-deletion ceremony — webapp", () => {
       expect(verifyAccountSelfDelete({ username: "alice", issuedAt: 1700 }, sig, irk.publicKey)).toBe(true);
     });
 
-    it("includeServers:true ⇒ servers-self-delete present, same username+issuedAt, verifies", async () => {
+    it("includeServers:true ⇒ the server.self-delete command rides in the bundle (Q01 P29)", async () => {
       const d = await loadDeletion();
       const { f, calls } = captureFetch();
       const irk = makeKey(22);
+      const command = { v: 1, op: "server.self-delete", payload: { reason: "account-delete", opId: "00".repeat(16) } };
       await d.submitAccountSelfDelete(
         { username: "alice", includeServers: true, umk: new Uint8Array(32), signWithIrk: signerFor(irk) },
-        { fetch: f, now: () => 4242 },
+        { fetch: f, now: () => 4242, signServersSelfDelete: async () => command },
       );
       const body = calls[0].body;
-      expect(body.serversSelfDelete).toBeTruthy();
-      expect(body.serversSelfDelete.request).toEqual({ username: "alice", issuedAt: 4242 });
+      expect(body.serversSelfDelete).toEqual({ command });
       expect(body.accountSelfDelete.request.issuedAt).toBe(4242);
-      const sig = Uint8Array.from(
-        body.serversSelfDelete.signature.match(/../g).map((h: string) => parseInt(h, 16)),
-      );
-      expect(verifyServersSelfDelete({ username: "alice", issuedAt: 4242 }, sig, irk.publicKey)).toBe(true);
     });
 
     it("a non-2xx throws with the status attached", async () => {

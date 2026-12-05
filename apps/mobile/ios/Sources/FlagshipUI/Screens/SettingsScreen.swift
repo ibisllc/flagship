@@ -1304,17 +1304,29 @@ private struct DevicePermissionEditor: View {
     @State private var kept: Set<String>
     @State private var saving = false
 
+    /// What an admin may grant beyond the current set (P28 follow-up: widening within the kind's limits, §28.4).
+    private static let candidates = [
+        "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*",
+        "wallet", "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
+    ]
+
     init(device: SettingsViewModel.DirectoryDevice, onSave: @escaping ([String]) async -> Bool) {
         self.device = device
         self.onSave = onSave
         _kept = State(initialValue: Set(device.permissions))
     }
 
+    private var offered: [String] {
+        device.permissions + Self.candidates.filter {
+            !device.permissions.contains($0) && Revocation.permissionAllowed(kind: device.kind, level: device.personLevel, permission: $0)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section(footer: Text("Untick what it should no longer do. Adding permissions needs a new approval from an admin device.")) {
-                    ForEach(device.permissions, id: \.self) { p in
+                Section(footer: Text("Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.")) {
+                    ForEach(offered, id: \.self) { p in
                         Toggle(EnrolText.permission(p), isOn: Binding(
                             get: { kept.contains(p) },
                             set: { on in if on { kept.insert(p) } else { kept.remove(p) } }
@@ -1329,12 +1341,12 @@ private struct DevicePermissionEditor: View {
                     Button("Save") {
                         saving = true
                         Task {
-                            let ok = await onSave(device.permissions.filter { kept.contains($0) })
+                            let ok = await onSave(offered.filter { kept.contains($0) })
                             saving = false
                             if ok { dismiss() }
                         }
                     }
-                    .disabled(saving || kept.isEmpty || kept.count == device.permissions.count)
+                    .disabled(saving || kept.isEmpty || kept == Set(device.permissions))
                 }
             }
         }

@@ -7,6 +7,7 @@ import { setMldsaWasmBytesForTests } from "../public/webapp/lib/mldsaWasm.js";
 import {
   EnrolError,
   acceptEnrolResult,
+  acceptGrantDelivery,
   credentialFingerprint,
   enrolProve,
   enrolSecretsAllowed,
@@ -15,6 +16,7 @@ import {
   verifyEnrolProof,
 } from "../public/webapp/lib/enrolmentV3.js";
 import * as surfaceCopy from "../public/recovery/lib/enrolmentV3.js";
+import { verifyHop } from "../public/webapp/lib/authState.js";
 
 const ROOT = join(__dirname, "../../..");
 const V = JSON.parse(readFileSync(join(ROOT, "packages/protocol/test-vectors/enrolment-v3/vectors.json"), "utf8"));
@@ -96,6 +98,20 @@ describe("enrolment-v3 vectors (webapp)", () => {
         const run = () => openStoredEnrolSecrets(i.stored, i.trusted, secretsOf(i.credential).kemBackupSeed);
         expect(code(run)).toBe(c.expect);
         if (c.expect === "ok") expect({ secrets: hexAll(run()) }).toEqual(c.output);
+      } else if (c.kind === "grant") {
+        const states: any[] = [];
+        for (const hop of i.hops) {
+          const r = verifyHop(states[states.length - 1] ?? null, hop, undefined, V.now);
+          if (!r.ok) throw new Error(r.code);
+          states.push(r.state);
+        }
+        const run = () =>
+          acceptGrantDelivery({ message: i.message, states, entries: i.hops, head: states[states.length - 1], credId: CV.fixtures.credentials[i.credential].credId, kemBackupSeed: secretsOf(i.credential).kemBackupSeed, now: V.now });
+        expect(code(run)).toBe(c.expect);
+        if (c.expect === "ok") {
+          const r = run();
+          expect({ version: r.version, secrets: hexAll(r.secrets) }).toEqual(c.output);
+        }
       } else {
         throw new Error(`unknown kind ${c.kind}`);
       }

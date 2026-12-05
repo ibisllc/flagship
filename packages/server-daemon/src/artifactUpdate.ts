@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createWriteStream, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,8 +32,12 @@ export class ArtifactRefusedError extends Error {
 }
 
 export interface ReleaseSwapper {
-  /** Download, verify and switch to the release for `commit`. Throws `ArtifactRefusedError` when refused. */
-  install(commit: string): Promise<void>;
+  /**
+   * Download, verify and switch to the release for `commit`. Throws `ArtifactRefusedError` when refused. With
+   * `manifestSha256` (a `server.update` command's `endorsementDigest`, Q01 P29) a manifest whose bytes hash otherwise
+   * is refused before anything is verified or installed.
+   */
+  install(commit: string, expect?: { manifestSha256?: string }): Promise<void>;
   /** Switch back to a release that is already installed. */
   restore(commit: string): Promise<void>;
 }
@@ -193,7 +198,7 @@ export function buildArtifactSwapper(opts: ArtifactSwapperOptions): ReleaseSwapp
     return ["--runtime-manifest", path];
   }
   return {
-    async install(commit) {
+    async install(commit, expect) {
       if (!COMMIT.test(commit)) throw new ArtifactRefusedError("the target is not an exact commit");
       const name = `flagship-box-${commit.slice(0, 12)}-${arch}`;
       const dir = join(work, `.flagship-update-${commit.slice(0, 12)}`);
@@ -203,6 +208,10 @@ export function buildArtifactSwapper(opts: ArtifactSwapperOptions): ReleaseSwapp
         const manifestPath = join(dir, `${name}.manifest.json`);
         const artifactPath = join(dir, `${name}.tar.gz`);
         await download(fetchImpl, `${cfg.artifactBase}/${name}.manifest.json`, manifestPath, MAX_MANIFEST_BYTES);
+        if (expect?.manifestSha256 !== undefined) {
+          const got = createHash("sha256").update(await readFile(manifestPath)).digest("hex");
+          if (got !== expect.manifestSha256) throw new ArtifactRefusedError("the release manifest is not the one the owner's order names");
+        }
         await download(fetchImpl, `${cfg.artifactBase}/${name}.tar.gz`, artifactPath, MAX_ARTIFACT_BYTES);
         let digest: string;
         try {

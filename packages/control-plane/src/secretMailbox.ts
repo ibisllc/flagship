@@ -35,13 +35,11 @@ import {
   verifyAutoUnlockLeaseV2,
   verifyLeaseRevocation,
   verifySecretRequest,
-  verifyUpdateOrder,
   type AutoUnlockLeaseV2,
   type DeviceEndpointClaim,
   type LeaseRevocation,
   type SecretPurpose,
   type SecretRequest,
-  type UpdateOrder,
 } from "@flagship/protocol";
 import type {
   ServerBootKeyStorage,
@@ -54,7 +52,6 @@ import type {
   PqTrustStorage,
 } from "@flagship/storage";
 import { HEX64, HEX128, equalHex, hexToBytes } from "./hex.js";
-import { authorizeSensitiveComOp } from "./adminAuthorityGate.js";
 import { currentBootKeyBinding } from "./bootKeys.js";
 import { conflict, forbidden, malformed, notFound, type HandlerResponse } from "./types.js";
 import { ACCOUNT_KEY_HOLDERS_ONLY, peekAccountReadToken, requireAccountRead, type AccountReadTokenDeps } from "./accountReadToken.js";
@@ -126,7 +123,6 @@ const DEFAULT_CGK_DEPOSIT_TTL = 14 * 24 * 60 * 60_000; // 14 days
 // been offline (the hali case), so give the order a generous claim window like the
 // other post-boot deposits. A stale order is refused box-side anyway (the daemon
 // checks `fromCommit` == current + the single-use nonce).
-const DEFAULT_UPDATE_DEPOSIT_TTL = 14 * 24 * 60 * 60_000; // 14 days
 const DEFAULT_PUSH_DEDUP_MS = 60_000;
 const HEX_NONCE = /^[0-9a-f]{64}$/; // 32 bytes hex
 
@@ -1174,249 +1170,10 @@ export async function handleConsumeCgkDeposit(
 
 const HEX_SIG = /^[0-9a-f]{128}$/;
 
-// ──────────────────────────────────────────────────────────────────────
-// 6c-quinquies. POST /api/server/:domain/update  (phone, IRK mailbox-auth +
-//               ADMIN-authority signature verify — the sensitive-op gate)
-//               GET  /api/server/:domain/update  (box, consume-once, the box's own read token)
-//
-// Admin-authorized in-place server-update order delivery
-// (docs/server-update-mechanism.md). The AUTHORIZATION half of the 2-of-2 gate:
-// an admin device signs an `UpdateOrder` naming THIS box + the target commit; the
-// phone deposits it here; the box claims it on its heartbeat, re-verifies it under
-// the pinned admin master root, AND separately confirms the target commit is
-// maintainer-ENDORSED (the daemon's ReleaseGate) before applying. So there is no
-// maintainer envelope in this lane — endorsement is the authenticity half.
-//
-// Applying an update is MAXIMALLY sensitive, so — unlike the sealed swk/cgk
-// deposits (owner-IRK mailbox-auth only) — the deposit POST is authorized through
-// the Slice-D admin gate (`authorizeSensitiveComOp`): with an admin master root
-// pinned, ONLY the admin root / an admin-root-signed `admin` grant can authorize;
-// the bare membership IRK cannot. The order is PUBLIC (like the server order), verified
-// at deposit AND re-verified box-side. The consume GET is still open (a stranger could use it up); it takes the
-// box's own read token like the other deposits once every box sends it there (docs/release-0.5-list.md).
-// ──────────────────────────────────────────────────────────────────────
-
-export async function handlePostUpdateDeposit(
-  deps: SecretMailboxDeps,
-  host: string,
-  body: unknown,
-): Promise<HandlerResponse> {
-  const auth = await authPhoneMailbox(deps, body);
-  if (!auth.ok) return auth.response;
-
-  const now = deps.now ?? (() => Date.now());
-  const ttlMs = deps.mailboxTtlMs ?? DEFAULT_UPDATE_DEPOSIT_TTL;
-
-  const b = body as {
-    deposit?: { serverDomain?: unknown; requestNonceHex?: unknown };
-    order?: {
-      serverDomain?: unknown;
-      targetCommit?: unknown;
-      fromCommit?: unknown;
-      nonce?: unknown;
-      issuedAt?: unknown;
-    };
-    signature?: unknown;
-    /** Architecture v2: the owner's hybrid signature, passed to the box opaque (it verifies it). */
-    pqSignature?: unknown;
-  };
-  const dep = b?.deposit ?? {};
-  const o = b?.order ?? {};
-  if (
-    typeof dep.serverDomain !== "string" ||
-    typeof dep.requestNonceHex !== "string" ||
-    typeof o.serverDomain !== "string" ||
-    typeof o.targetCommit !== "string" ||
-    typeof o.fromCommit !== "string" ||
-    typeof o.nonce !== "string" ||
-    typeof o.issuedAt !== "number" ||
-    typeof b?.signature !== "string"
-  ) {
-    return malformed("malformed body");
-  }
-  if (dep.serverDomain !== host) {
-    return forbidden("serverDomain / host mismatch");
-  }
-  if (o.serverDomain !== host) {
-    return forbidden("order serverDomain / host mismatch");
-  }
-  if (!HEX_NONCE.test(dep.requestNonceHex.toLowerCase())) {
-    return malformed("requestNonceHex must be 32 bytes hex");
-  }
-  // targetCommit/fromCommit are git SHAs or tags (case-sensitive) — bound their
-  // length; separator/control chars are caught by the canonical guard at verify.
-  if (
-    o.targetCommit.length === 0 || o.targetCommit.length > 256 ||
-    o.fromCommit.length === 0 || o.fromCommit.length > 256 ||
-    o.nonce.length === 0 || o.nonce.length > 256
-  ) {
-    return malformed("commit / nonce fields must be non-empty within bounds");
-  }
-  if (!HEX_SIG.test(b.signature.toLowerCase())) {
-    return malformed("signature must be 64 bytes hex");
-  }
-  if (Math.abs(now() - o.issuedAt) > (deps.maxAgeMs ?? DEFAULT_MAX_AGE)) {
-    return forbidden("stale request");
-  }
-
-  // The box must be registered + owned by the authed account.
-  const reg = await deps.servers.get(host);
-  if (!reg) return forbidden("server not registered");
-  if (reg.revokedAt) return forbidden("server is revoked");
-  if (reg.username.toLowerCase() !== auth.username) {
-    return forbidden("server belongs to a different account");
-  }
-
-  const userRec = await deps.usernames.get(auth.username);
-  if (!userRec) return notFound("unknown user");
-
-  const order: UpdateOrder = {
-    serverDomain: o.serverDomain,
-    targetCommit: o.targetCommit,
-    fromCommit: o.fromCommit,
-    nonce: o.nonce,
-    issuedAt: o.issuedAt,
-  };
-  let sig: Uint8Array;
-  try {
-    sig = hexToBytes(b.signature);
-  } catch {
-    return malformed("invalid hex");
-  }
-
-  // SENSITIVE — applying an update is master-admin authority. With an admin master
-  // root pinned, the bare membership IRK CANNOT authorize (Slice-D §7); with no
-  // admin root pinned it falls back to legacy owner-IRK auth (pre-D behavior). The
-  // order signature is verified against the SAME key the gate authorizes.
-  const authz = await authorizeSensitiveComOp(
-    { grants: deps.grants, now: deps.now },
-    {
-      username: auth.username,
-      userRec,
-      verifyWith: (pub) => verifyUpdateOrder(order, sig, hexToBytes(pub)),
-    },
-  );
-  if (!authz.ok) {
-    return forbidden("update order requires master-admin authority");
-  }
-
-  // The carrier is the UTF-8 JSON `{order, signature}` hex-encoded, so the single-
-  // hex deposit lane transports the PUBLIC admin-signed order unchanged. The box
-  // re-verifies it under its pinned admin authority on consume.
-  const carrierHex = bytesToHexLocal(
-    new TextEncoder().encode(
-      JSON.stringify({
-        order: {
-          serverDomain: order.serverDomain,
-          targetCommit: order.targetCommit,
-          fromCommit: order.fromCommit,
-          nonce: order.nonce,
-          issuedAt: order.issuedAt,
-        },
-        signature: b.signature.toLowerCase(),
-        ...(pqSignatureForCarrier(b.pqSignature) ?? {}),
-      }),
-    ),
-  );
-
-  const put = await deps.secretMailbox.putUpdateDeposit({
-    serverDomain: host,
-    username: reg.username,
-    requestNonceHex: dep.requestNonceHex.toLowerCase(),
-    // stkPubHex is a non-load-bearing shape field in this lane (the order carrier
-    // is the payload); store the registered STK for shape-compat with the lane.
-    stkPubHex: reg.identityPubKeyHex.toLowerCase(),
-    sealedHex: carrierHex,
-    issuedAt: order.issuedAt,
-    expiresAt: now() + ttlMs,
-  });
-  if (!put.ok) {
-    return conflict(put.reason);
-  }
-  return { status: 200, body: { ok: true, expiresAt: now() + ttlMs } };
-}
-
-export async function handleConsumeUpdateDeposit(
-  deps: SecretMailboxDeps,
-  host: string,
-): Promise<HandlerResponse> {
-  const now = deps.now ?? (() => Date.now());
-  const reg = await deps.servers.get(host);
-  if (!reg) return notFound("unknown server");
-  if (reg.revokedAt) return forbidden("server is revoked");
-
-  const row = await deps.secretMailbox.consumeUpdateDeposit(host, now());
-  if (!row) return notFound("no update order ready");
-  return {
-    status: 200,
-    body: {
-      serverDomain: row.serverDomain,
-      requestNonceHex: row.requestNonceHex,
-      stkPub: row.stkPubHex,
-      // PUBLIC admin-signed update-order carrier — the box re-verifies it under
-      // the pinned admin master root (and confirms maintainer endorsement of the
-      // commit) before applying.
-      sealed: row.sealedHex,
-      issuedAt: row.issuedAt,
-    },
-  };
-}
-
 function bytesToHexLocal(b: Uint8Array): string {
   let s = "";
   for (const x of b) s += x.toString(16).padStart(2, "0");
   return s;
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// 6d. GET /api/server/:domain/self-delete  (box, consume-once, the box's own read token)
-//
-// Account-death content-wipe delivery. `.com` deposited the owner-IRK-signed
-// `servers-self-delete` order into the `self-delete` lane during the
-// last-device account-deletion bundle commit (handleAccountDeletionBundle).
-// The box polls this on its heartbeat cadence, consumes the order once, and —
-// after re-verifying it under the owner IRK — wipes its content.
-//
-// CRITICAL: this consume is deliberately REVOKE-TOLERANT — unlike the
-// entitlement/pairing consume (which 403 on `reg.revokedAt`). The deletion
-// ceremony revokes the server during teardown, so a revoked-guard would make
-// the order undeliverable. It is safe to serve post-revoke because the carrier
-// is the PUBLIC, owner-IRK-signed order (a relay can't forge it) and the box
-// re-verifies it under the config-pinned owner IRK before acting.
-// ──────────────────────────────────────────────────────────────────────
-
-export async function handleConsumeSelfDeleteDeposit(
-  deps: SecretMailboxDeps,
-  host: string,
-  stkHex: string | null = null,
-): Promise<HandlerResponse> {
-  const now = deps.now ?? (() => Date.now());
-  const reg = await deps.servers.get(host);
-  if (!reg) return notFound("unknown server");
-  // NB: NO `reg.revokedAt` guard — see the revoke-tolerance note above.
-
-  // A box that names itself (`?stk=`) gets its own order without consuming
-  // it, so the order is still there however late the box comes back and
-  // nobody else can burn it. The bare consume-once read is for older boxes.
-  if (stkHex !== null && !/^[0-9a-f]{64}$/.test(stkHex.toLowerCase())) {
-    return malformed("stk query param must be 32 bytes hex");
-  }
-  const row = stkHex !== null
-    ? await deps.secretMailbox.getSelfDeleteDeposit(host, stkHex.toLowerCase(), now())
-    : await deps.secretMailbox.consumeSelfDeleteDeposit(host, now());
-  if (!row) return notFound("no self-delete order ready");
-  return {
-    status: 200,
-    body: {
-      serverDomain: row.serverDomain,
-      requestNonceHex: row.requestNonceHex,
-      stkPub: row.stkPubHex,
-      // PUBLIC owner-IRK-signed servers-self-delete order carrier — the box
-      // re-verifies it under the config-pinned owner IRK before wiping.
-      sealed: row.sealedHex,
-      issuedAt: row.issuedAt,
-    },
-  };
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -1452,13 +1209,6 @@ function safeParse(s: string): unknown {
   }
 }
 
-/** A client's `pqSignature` beside an order, carried to the box only in its exact shape. */
-function pqSignatureForCarrier(raw: unknown): { pqSignature: { suite: string; signature: string } } | null {
-  const p = raw as { suite?: unknown; signature?: unknown } | null | undefined;
-  if (!p || typeof p !== "object" || typeof p.suite !== "string" || typeof p.signature !== "string") return null;
-  if (p.suite.length > 64 || p.signature.length > 8192 || !/^[0-9a-f]+$/.test(p.signature)) return null;
-  return { pqSignature: { suite: p.suite, signature: p.signature } };
-}
 
 // ──────────────────────────────────────────────────────────────────────
 // 6d. POST /api/server/:domain/rekey-deposit  (an admin device: the re-key's admin-root signature)

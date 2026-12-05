@@ -186087,47 +186087,6 @@
         }
       }
     },
-    "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desmarca lo que ya no debe poder hacer. Añadir permisos requiere una nueva aprobación desde un dispositivo administrador."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Décoche ce qu'il ne doit plus pouvoir faire. Ajouter des autorisations demande une nouvelle approbation depuis un appareil administrateur."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Entferne das Häkchen bei dem, was es nicht mehr tun soll. Neue Berechtigungen brauchen eine neue Freigabe auf einem Admin-Gerät."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desmarque o que ele não deve mais fazer. Adicionar permissões exige uma nova aprovação em um dispositivo administrador."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今後させないことのチェックを外してください。権限を追加するには、管理者デバイスで新たに承認する必要があります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消勾选它不应再执行的操作。添加权限需要在管理员设备上重新批准。"
-          }
-        }
-      }
-    },
     "Change what a device can do": {
       "extractionState": "manual",
       "localizations": {
@@ -186411,6 +186370,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "只有此账户的管理员设备才能更改其他设备。"
+          }
+        }
+      }
+    },
+    "Remove this device from your account": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar este dispositivo de tu cuenta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer cet appareil de votre compte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät aus deinem Konto entfernen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover este dispositivo da sua conta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスをアカウントから削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从你的账户中移除这台设备"
+          }
+        }
+      }
+    },
+    "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marca lo que puede hacer. Añadir un permiso le da a este dispositivo lo que necesita para ello; añadir Administrador le da la clave de la cuenta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cochez ce qu'il peut faire. Ajouter une autorisation donne à cet appareil ce qu'il lui faut ; ajouter Administrateur lui donne la clé du compte."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hake an, was es darf. Eine neue Berechtigung gibt diesem Gerät, was es dafür braucht; Admin gibt ihm den Kontoschlüssel."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marque o que ele pode fazer. Adicionar uma permissão dá a este dispositivo o que ele precisa para isso; adicionar Admin dá a ele a chave da conta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスに許可する操作にチェックを入れます。権限を追加すると必要な鍵が渡されます。管理者を追加するとアカウントの鍵が渡されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "勾选它可以做的事。添加权限会给这台设备所需的密钥；添加管理员会给它账户密钥。"
           }
         }
       }

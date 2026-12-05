@@ -390,6 +390,13 @@ function verifyHopOrThrow(prev, hopJson, store, now, opts) {
   checkInvariants(body);
   return { body, stateHash: stateHash(body), records: merged };
 }
+/** §28.3 self-removal: `next` is `prev` with exactly `credId` removed and nothing else changed. */
+export function isSelfRemoval(prev, next, credId) {
+  if (!prev.credentials.some((c) => c.id === credId)) return false;
+  const strip = (x) => ({ ...x, version: 0, prevHash: "", transition: "", issuedAt: 0 });
+  return same(strip({ ...prev, credentials: prev.credentials.filter((c) => c.id !== credId) }), strip(next));
+}
+
 function recoverySetOfSigner(body, credId, at, prevBody) {
   const e = credentialIn(prevBody ?? body, credId, at);
   if (!e?.person) return undefined;
@@ -439,7 +446,10 @@ function checkSigners(prev, body, sigs, merged) {
     const r = verifyCredentialSignature(keys, TAG_AUTH_STATE, payload, s);
     if (r !== "ok") refuse(r);
   }
-  if (signerEntry && !signerEntry.permissions.includes("admin")) refuse("auth-state-signers");
+  // §28.3 self-removal: a credential without `admin` may sign only the change that removes itself.
+  if (signerEntry && !signerEntry.permissions.includes("admin") && !(body.transition === "change" && isSelfRemoval(prev.body, body, signerEntry.id))) {
+    refuse("auth-state-signers");
+  }
   const raSig = sigs.find((s) => s.role === "recovery-authority" || s.role === "recovery-authority-new");
   if (body.transition === "genesis" || (body.transition === "change" && raSig)) {
     if (!signerEntry || raSig.person !== signerEntry.person) refuse("auth-state-signers");

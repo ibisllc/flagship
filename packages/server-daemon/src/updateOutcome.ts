@@ -44,9 +44,6 @@ export type RefusalReason = Extract<
  * the real verdict.
  */
 const OWNER_VISIBLE_REFUSALS: ReadonlySet<RefusalReason> = new Set<RefusalReason>([
-  "rejected",
-  "wrong-domain",
-  "stale",
   "from-commit-mismatch",
   "unendorsed",
   "apply-failed",

@@ -3,71 +3,33 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { keepCorruptAside, readStateFile, removeDurable, withFileLock, writeFileDurable } from "./durableFile.js";
 import { promisify } from "node:util";
-import {
-  verifyUpdateOrder,
-  type AdminGrantView,
-  type UpdateOrder,
-  canonicalUpdateOrder,
-} from "@flagship/protocol";
-import { authorizeSensitiveOrder } from "./adminAuthorityLocal.js";
-import { hybridOrderSignature } from "./pqAuthority.js";
+import type { Command } from "@flagship/protocol";
 import { readInstalledReleaseSync, type ReleaseSwapper, ArtifactRefusedError } from "./artifactUpdate.js";
 import type { AuthorityHub } from "./authority/hub.js";
 import { LedgerError } from "./authority/operationLedger.js";
 import { digestOf, runOrderOperation, type OrderOperationContext } from "./authority/orderOperation.js";
 import { refusalRecord, type UpdateOutcomeStore } from "./updateOutcome.js";
 import { outboundNet } from "./outboundProxy/outboundNet.js";
+import { CommandEffectError, type CommandExecution } from "./commandRoute.js";
 
 const execFileP = promisify(execFile);
 
 /**
- * Box-side consumer of the phone-ordered, dual-signed in-place server update
- * (docs/server-update-mechanism.md). The 2-of-2 gate, enforced HERE, on-box,
- * independently — `.com` verified the deposit too, but `.com` is never a trust
- * anchor:
+ * The in-place server update (docs/server-update-mechanism.md) as the effect of a `server.update` or `share.update`
+ * command v1 (pq-suites.md §29.5; q01-plan-v2 P29). The box command gate has already verified the command on the
+ * effective head (signer, `order:lifecycle` or the share's "Can manage", a fresh receipt) and reserved its operation,
+ * so this module checks only what the effect itself owns:
  *
- *   1. AUTHORIZATION — the `UpdateOrder` re-verifies through the SAME Slice-D
- *      master-admin gate as wipe/transfer/decommission
- *      (`authorizeSensitiveOrder`): with an admin master root pinned, ONLY the
- *      admin root / an admin-root-signed `admin` grant authorizes (the bare
- *      membership IRK CANNOT); with no admin root pinned it falls back to the
- *      legacy owner-IRK verify (a strict no-op on pre-Slice-D boxes).
- *   2. AUTHENTICITY — the target must be a release artifact signed by enough
- *      baked-in release keys (the injected `ReleaseSwapper`, production:
- *      `buildArtifactSwapper`). An admin key compromise is therefore NOT
- *      arbitrary code execution — only a signed release can ever be applied.
+ *   - the command names the release this box runs (`from`), so a stale order can never apply;
+ *   - AUTHENTICITY: the target must be a release artifact signed by enough baked-in release keys (the injected
+ *     `ReleaseSwapper`, production `buildArtifactSwapper`), and its signed manifest must be the one the order names
+ *     (`endorsementDigest`, the manifest's SHA-256), so a credential compromise is not code execution;
+ *   - the signed release catalog allows the move.
  *
- * Anti-replay / anti-skip gates (each independently rejecting):
- *   - `serverDomain` must name THIS box;
- *   - `issuedAt` freshness window (default = the `.com` lane's 14d TTL);
- *   - `nonce` single-use (persisted used-nonce marker — `.com`'s consume-once
- *     is the primary guard, the marker survives a rollback + redelivery);
- *   - `fromCommit` must equal the commit of the release the box runs now
- *     (a stale order for an older/newer base can never apply).
- *
- * Apply (CODE SWAP ONLY — never touches /var/flagship keys/data):
- *   download the signed release for the target commit → verify it (k-of-n
- *   signatures, digest, architecture, sequence, Node floor; nothing of it runs
- *   before that) → switch releases atomically → write the pending-verify marker
- *   → exit(0) so systemd restarts into the new code. The boot-time health gate
- *   (updateHealthGate.ts) then COMMITS the update on a healthy boot or ROLLS
- *   BACK after too many failed boots — a bad update can never brick a box.
- *
- * Mirrors decommissionConsumer/cgkDepositConsumer: every side effect (fetch,
- * command runner, stores, clock, exit) is injected; never throws; a defective
- * or unauthorized order is ignored, never acted on.
+ * Apply (CODE SWAP ONLY, never touching /var/flagship keys or data): download and verify the release, switch
+ * atomically, write the pending-verify marker; the outcome is recorded as done and only then does the box exit so
+ * systemd restarts it into the new code. The boot health gate (updateHealthGate.ts) commits or rolls back.
  */
-
-const HEX = /^[0-9a-f]+$/;
-
-function hexToBytes(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0) throw new Error("hex must have even length");
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-}
 
 // ──────────────────────────────────────────────────────────────────────
 // Injected command runner (tests never touch a real box)
@@ -251,140 +213,12 @@ export function filePendingVerifyStore(path: string): PendingVerifyStore {
   };
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// Carrier decode
-// ──────────────────────────────────────────────────────────────────────
-
-/**
- * Decode the deposited carrier hex (UTF-8 JSON `{order, signature}` — the
- * PUBLIC admin-signed order, exactly as `handlePostUpdateDeposit` stored it)
- * into the parsed order + raw signature. Throws with a specific reason on any
- * defect — the caller maps that to "ignore, don't act". Does NOT authorize:
- * that is the caller's admin-gate step.
- */
-export function decodeUpdateOrderCarrier(sealedHex: string): {
-  order: UpdateOrder;
-  signature: Uint8Array;
-  /** The client's hybrid signature (architecture v2), required while strict is in force. */
-  pqSignature?: unknown;
-} {
-  const hexLower = sealedHex.toLowerCase();
-  if (!HEX.test(hexLower) || hexLower.length % 2 !== 0) {
-    throw new Error("update carrier is not valid hex");
-  }
-  let json: string;
-  try {
-    json = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(hexLower));
-  } catch {
-    throw new Error("update carrier hex is not valid UTF-8");
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch (e) {
-    throw new Error(`update carrier is not valid JSON: ${(e as Error).message}`);
-  }
-  const p = parsed as {
-    order?: {
-      serverDomain?: unknown;
-      targetCommit?: unknown;
-      fromCommit?: unknown;
-      nonce?: unknown;
-      issuedAt?: unknown;
-    };
-    signature?: unknown;
-    pqSignature?: unknown;
-  };
-  const o = p?.order;
-  if (
-    !o ||
-    typeof o.serverDomain !== "string" ||
-    typeof o.targetCommit !== "string" ||
-    typeof o.fromCommit !== "string" ||
-    typeof o.nonce !== "string" ||
-    typeof o.issuedAt !== "number" ||
-    typeof p.signature !== "string" ||
-    !HEX.test(p.signature.toLowerCase())
-  ) {
-    throw new Error("update carrier is missing required fields");
-  }
-  let signature: Uint8Array;
-  try {
-    signature = hexToBytes(p.signature.toLowerCase());
-  } catch {
-    throw new Error("update signature is not valid hex");
-  }
-  return {
-    order: {
-      serverDomain: o.serverDomain,
-      targetCommit: o.targetCommit,
-      fromCommit: o.fromCommit,
-      nonce: o.nonce,
-      issuedAt: o.issuedAt,
-    },
-    signature,
-    ...(p.pqSignature !== undefined ? { pqSignature: p.pqSignature } : {}),
-  };
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// The consumer
-// ──────────────────────────────────────────────────────────────────────
-
-export interface RunUpdateConsumerOptions {
-  /** This box's canonical FQDN. */
-  serverDomain: string;
-  /** The config-pinned MEMBERSHIP owner IRK — the LEGACY (no-admin-root) anchor. */
-  ownerIrkPub: Uint8Array;
-  /** Slice D — the pinned admin master root; present ⇒ ONLY admin authority
-   *  passes (never the bare owner IRK), absent ⇒ legacy owner-IRK verify. */
-  adminRootPub?: Uint8Array;
-  /** This box's owner account — for the delegated-grant check. */
-  username: string;
-  /** Slice D — box-local active admin grants (`[]` box-side today). */
-  activeGrants?: readonly AdminGrantView[];
-  /** `.com` base URL. */
-  controlPlaneBaseUrl: string;
-
-  /**
-   * The AUTHENTICITY half and the code swap in one: download the release for the target
-   * commit, verify its k-of-n signatures, digest, architecture and sequence, switch to it.
-   * Tests inject a fake; production is `buildArtifactSwapper`.
-   */
-  swapper: ReleaseSwapper;
-  /** The signed release catalog's word on a target (ApplyEndorsedUpdateOptions.releaseAllowed). */
-  releaseAllowed?: (targetCommit: string, currentCommit: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
-  /** Record each apply as a ledger operation (production wires it). */
-  operations?: { hub: AuthorityHub; grantDeps: string[] };
-  /** The commit of the release this box runs now (production: the installer's record). */
-  currentCommit: () => string | null | Promise<string | null>;
-  /** Single-use-nonce persistence. */
-  usedNonceStore: UsedNonceStore;
-  /** The staged-update sentinel the boot health gate consumes. */
-  pendingStore: PendingVerifyStore;
-  /** Exit so systemd restarts into the staged code (production: process.exit(0)). */
-  requestExit: () => void;
-
-  /** issuedAt freshness window (default 14d — the `.com` deposit lane's TTL). */
-  maxOrderAgeMs?: number;
-  /** Allowed forward clock skew on issuedAt (default 5min). */
-  futureSkewMs?: number;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  onLog?: (m: string) => void;
-}
-
 export type UpdateConsumeOutcome =
   | {
       applied: false;
       reason:
         | "pending-verify"
-        | "no-order"
         | "error"
-        | "rejected"
-        | "wrong-domain"
-        | "stale"
-        | "replayed-nonce"
         | "from-commit-mismatch"
         | "unendorsed"
         | "apply-failed"
@@ -393,193 +227,57 @@ export type UpdateConsumeOutcome =
     }
   | { applied: true; previousCommit: string; targetCommit: string };
 
-const DEFAULT_MAX_ORDER_AGE_MS = 14 * 24 * 60 * 60_000; // the lane's deposit TTL
-const DEFAULT_FUTURE_SKEW_MS = 5 * 60_000;
-
-/**
- * One poll: claim this box's update order, enforce the FULL 2-of-2 + replay
- * gates, and on success stage the new code + exit for the restart. Never
- * throws — returns an outcome.
- */
-export async function runUpdateConsumer(
-  opts: RunUpdateConsumerOptions,
-): Promise<UpdateConsumeOutcome> {
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const log = opts.onLog ?? (() => {});
-  const now = opts.now ?? (() => Date.now());
-
-  // 0. An update is already staged and awaiting its boot health verdict —
-  //    never stack a second one on top. One being applied right now (a
-  //    co-manager's order, or the first-boot move) leaves the deposit for
-  //    the next poll.
-  if (updateApplyInProgress()) return { applied: false, reason: "busy" };
-  try {
-    if ((await opts.pendingStore.read()) !== null) {
-      return { applied: false, reason: "pending-verify" };
-    }
-  } catch {
-    /* an unreadable marker is treated as "none pending" */
-  }
-
-  // 1. Claim the deposit (consume-once, with this box's read token: the order is public and re-verified here, but
-  //    a read uses it up, so only the box itself may read it).
-  const base = opts.controlPlaneBaseUrl.replace(/\/+$/, "");
-  const url = `${base}/api/server/${encodeURIComponent(opts.serverDomain)}/update`;
-  let sealedHex: string | undefined;
-  try {
-    const res = await fetchImpl(url, { method: "GET" });
-    if (res.status === 404) return { applied: false, reason: "no-order" };
-    if (!res.ok) {
-      log(`[self-update] GET ${res.status}; ignoring`);
-      return { applied: false, reason: "error" };
-    }
-    const body = (await res.json()) as { sealed?: string };
-    sealedHex = body?.sealed;
-  } catch (e) {
-    log(`[self-update] GET failed: ${(e as Error).message}`);
-    return { applied: false, reason: "error" };
-  }
-  if (typeof sealedHex !== "string" || sealedHex.length === 0) {
-    log("[self-update] deposit missing carrier; ignoring");
-    return { applied: false, reason: "rejected" };
-  }
-
-  // 2. Decode the carrier (shape only — no trust yet).
-  let order: UpdateOrder;
-  let signature: Uint8Array;
-  let pqSignature: unknown;
-  try {
-    ({ order, signature, pqSignature } = decodeUpdateOrderCarrier(sealedHex));
-  } catch (e) {
-    log(`[self-update] carrier rejected: ${(e as Error).message}`);
-    return { applied: false, reason: "rejected" };
-  }
-
-  // 3. AUTHORIZATION (2-of-2 half #1) — the Slice-D master-admin gate. With an
-  //    admin root pinned ONLY admin authority passes (an owner-IRK-signed order
-  //    is REJECTED); with no admin root, the legacy owner-IRK verify. NEVER a
-  //    bare owner-IRK check when an admin root is pinned — the transition rule
-  //    lives inside authorizeSensitiveOrder, identical to decommission/self-
-  //    delete.
-  if (
-    !authorizeSensitiveOrder({
-      order,
-      signature,
-      verify: verifyUpdateOrder,
-      hybrid: hybridOrderSignature(canonicalUpdateOrder(order), pqSignature),
-      ownerIrkPub: opts.ownerIrkPub,
-      adminRootPub: opts.adminRootPub,
-      username: opts.username,
-      activeGrants: opts.activeGrants,
-      now: now(),
-    })
-  ) {
-    log("[self-update] order NOT authorized under the admin authority; ignoring");
-    return { applied: false, reason: "rejected" };
-  }
-
-  const admitted = await admitUpdateOrder(opts, order);
-  if (!admitted.admitted) return admitted.outcome;
-  return applyEndorsedUpdate(opts, admitted.currentCommit, order.targetCommit, "admin-authorized, maintainer-endorsed", {
-    requester: "owner",
-    by: "admin",
-    signatureHex: Buffer.from(signature).toString("hex"),
-  });
-}
-
-export interface AdmitUpdateOrderOptions {
-  serverDomain: string;
+export interface UpdateCommandDeps {
+  swapper: ReleaseSwapper;
+  pendingStore: PendingVerifyStore;
+  /** The commit of the release this box runs now (production: the installer's record). */
   currentCommit: () => string | null | Promise<string | null>;
-  usedNonceStore: UsedNonceStore;
-  maxOrderAgeMs?: number;
-  futureSkewMs?: number;
+  /** Exit so systemd restarts into the staged code; run only after the outcome is recorded. */
+  requestExit: () => void;
+  releaseAllowed?: ApplyEndorsedUpdateOptions["releaseAllowed"];
+  /** Records refusals the owner should see (see updateOutcome.ts). */
+  outcomeStore?: UpdateOutcomeStore;
   now?: () => number;
   onLog?: (m: string) => void;
 }
 
-export type AdmitUpdateOrderResult =
-  | { admitted: true; currentCommit: string }
-  | { admitted: false; outcome: Extract<UpdateConsumeOutcome, { applied: false }> };
-
 /**
- * The replay and base gates every authorized update order passes before the
- * endorsement check, whoever signed it (the owner's order from `.com`, or a
- * co-manager's straight to the box): it names this box, it is fresh, its
- * nonce is new, and it was made for the commit the box runs. Burns the nonce
- * on success, before any side effect.
+ * The executor of `server.update` and `share.update` (registered with the box command route). Throws a
+ * `CommandEffectError` with the reason when the update is not applied; the gate records it as the operation's
+ * failed outcome. `who` names the signer kind for the log.
  */
-export async function admitUpdateOrder(
-  opts: AdmitUpdateOrderOptions,
-  order: UpdateOrder,
-): Promise<AdmitUpdateOrderResult> {
-  const log = opts.onLog ?? (() => {});
-  const now = opts.now ?? (() => Date.now());
-  const refuse = (reason: Extract<UpdateConsumeOutcome, { applied: false }>["reason"]): AdmitUpdateOrderResult => ({
-    admitted: false,
-    outcome: { applied: false, reason },
-  });
-
-  // 4. The order must name THIS box.
-  if (order.serverDomain.toLowerCase() !== opts.serverDomain.toLowerCase()) {
-    log(
-      `[self-update] order names ${order.serverDomain}, not this box ${opts.serverDomain}; ignoring`,
-    );
-    return refuse("wrong-domain");
-  }
-
-  // 5. issuedAt freshness (anti-replay of an ancient order; the `.com` lane's
-  //    TTL is the primary bound, this is the box-side independent check).
-  const age = now() - order.issuedAt;
-  if (age > (opts.maxOrderAgeMs ?? DEFAULT_MAX_ORDER_AGE_MS) || age < -(opts.futureSkewMs ?? DEFAULT_FUTURE_SKEW_MS)) {
-    log(`[self-update] order issuedAt out of window (age ${age}ms); ignoring`);
-    return refuse("stale");
-  }
-
-  // 6. Nonce single-use (survives rollback + redelivery — a rolled-back update
-  //    can never be replayed onto the box with the same order).
+export async function executeUpdateCommand(deps: UpdateCommandDeps, cmd: Command, who: string): Promise<CommandExecution> {
+  const p = cmd.payload as { release: string; from: string; endorsementDigest: string };
+  const log = deps.onLog ?? (() => {});
+  const refuse = async (reason: Extract<UpdateConsumeOutcome, { applied: false }>["reason"], why: string): Promise<never> => {
+    const rec = refusalRecord({ applied: false, reason } as UpdateConsumeOutcome, (deps.now ?? Date.now)());
+    if (rec && deps.outcomeStore) await deps.outcomeStore.write(rec).catch(() => {});
+    throw new CommandEffectError(reason, why);
+  };
+  if (updateApplyInProgress()) return refuse("busy", "an update is already being applied");
   try {
-    if (await opts.usedNonceStore.has(order.nonce, order.issuedAt)) {
-      log("[self-update] nonce already consumed; ignoring replay");
-      return refuse("replayed-nonce");
-    }
-  } catch (e) {
-    // A store that can't answer can't rule out a replay (a rolled-back
-    // release coming back): refuse rather than assume "not used".
-    log(`[self-update] used-nonce store unreadable (${(e as Error).message}); refusing`);
-    return refuse("error");
+    if ((await deps.pendingStore.read()) !== null) return refuse("pending-verify", "an update is staged and waits for its health check");
+  } catch {
+    /* an unreadable marker is treated as "none pending" */
   }
-
-  // 7. fromCommit must equal the CURRENT HEAD (anti-replay/anti-skip: an order
-  //    minted against a different base never applies).
-  let currentCommit: string;
+  let current: string | null;
   try {
-    const head = await opts.currentCommit();
-    if (!head) {
-      log("[self-update] this box was not installed from a signed release; cannot update it in place");
-      return refuse("error");
-    }
-    currentCommit = head.toLowerCase();
-  } catch (e) {
-    log(`[self-update] cannot read the running release: ${(e as Error).message}`);
-    return refuse("error");
+    current = (await deps.currentCommit())?.toLowerCase() ?? null;
+  } catch {
+    current = null;
   }
-  if (order.fromCommit.toLowerCase() !== currentCommit) {
-    log(
-      `[self-update] order fromCommit ${order.fromCommit} != current HEAD ${currentCommit}; ignoring`,
-    );
-    return refuse("from-commit-mismatch");
-  }
-
-  // 8. Burn the nonce BEFORE any side effect (a crash mid-apply must not make
-  //    the order replayable). Best-effort: `.com`'s consume-once already burned
-  //    the deposit itself.
-  try {
-    await opts.usedNonceStore.mark(order.nonce);
-  } catch (e) {
-    log(`[self-update] could not persist used nonce (${(e as Error).message}); continuing`);
-  }
-
-  return { admitted: true, currentCommit };
+  if (!current) return refuse("error", "this box was not installed from a signed release");
+  if (p.from !== current) return refuse("from-commit-mismatch", `the order was made for ${p.from}, this box runs ${current}`);
+  const out = await applyEndorsedUpdate(
+    { swapper: deps.swapper, pendingStore: deps.pendingStore, requestExit: () => {}, onLog: log, ...(deps.releaseAllowed ? { releaseAllowed: deps.releaseAllowed } : {}) },
+    current,
+    p.release,
+    `${who}-ordered, maintainer-endorsed`,
+    undefined,
+    { manifestSha256: p.endorsementDigest },
+  );
+  if (!out.applied) return refuse(out.reason, `the update was not applied: ${out.reason}`);
+  return { outcome: { applied: true, previousCommit: out.previousCommit, targetCommit: out.targetCommit }, afterRecorded: deps.requestExit };
 }
 
 export interface ApplyEndorsedUpdateOptions {
@@ -615,11 +313,12 @@ export async function applyEndorsedUpdate(
   targetCommit: string,
   why: string,
   approval?: ApplyApproval,
+  expect?: { manifestSha256?: string },
 ): Promise<UpdateConsumeOutcome> {
   if (applying) return { applied: false, reason: "busy" };
   applying = true;
   try {
-    if (!opts.operations || !approval) return await applyEndorsedUpdateNow(opts, currentCommit, targetCommit, why);
+    if (!opts.operations || !approval) return await applyEndorsedUpdateNow(opts, currentCommit, targetCommit, why, undefined, expect);
     let outcome: UpdateConsumeOutcome = { applied: false, reason: "apply-failed" };
     let refused = false;
     const ran = await runOrderOperation(
@@ -671,6 +370,7 @@ async function applyEndorsedUpdateNow(
   targetCommit: string,
   why: string,
   ctx?: OrderOperationContext,
+  expect?: { manifestSha256?: string },
 ): Promise<UpdateConsumeOutcome> {
   const log = opts.onLog ?? (() => {});
   // 9. Apply: download + verify + switch releases, stage the pending-verify marker, restart.
@@ -710,7 +410,7 @@ async function applyEndorsedUpdateNow(
   try {
     // The release swap is the point of no return: authority is checked again here.
     await ctx?.crossPointOfNoReturn();
-    await opts.swapper.install(targetCommit);
+    await opts.swapper.install(targetCommit, expect);
   } catch (e) {
     if (e instanceof LedgerError) {
       log(`[self-update] cancelled before the swap: ${e.message}`);
@@ -736,58 +436,4 @@ async function applyEndorsedUpdateNow(
   log("[self-update] staged; restarting into the new code (health gate will verify)");
   opts.requestExit();
   return { applied: true, previousCommit: currentCommit, targetCommit };
-}
-
-// ──────────────────────────────────────────────────────────────────────
-// Poller (heartbeat cadence)
-// ──────────────────────────────────────────────────────────────────────
-
-export interface UpdateConsumerPoller {
-  pollOnce(): Promise<UpdateConsumeOutcome>;
-  start(): void;
-  stop(): void;
-}
-
-/**
- * Poll the update lane on the daemon heartbeat cadence (default 5 min). Stops
- * itself after a successful stage (the restart is imminent) or while a staged
- * update awaits its boot verdict. Mirrors buildDecommissionPoller's shape; the
- * timer is unref'd so it never keeps the process alive on its own.
- */
-export function buildUpdateConsumerPoller(
-  opts: RunUpdateConsumerOptions & {
-    intervalMs?: number;
-    /** Records refusals the owner should see (see updateOutcome.ts). */
-    outcomeStore?: UpdateOutcomeStore;
-  },
-): UpdateConsumerPoller {
-  const intervalMs = opts.intervalMs ?? 5 * 60_000;
-  let timer: ReturnType<typeof setInterval> | null = null;
-
-  async function pollOnce(): Promise<UpdateConsumeOutcome> {
-    const out = await runUpdateConsumer(opts);
-    const refusal = refusalRecord(out, (opts.now ?? Date.now)());
-    if (refusal && opts.outcomeStore) {
-      await opts.outcomeStore.write(refusal).catch(() => {});
-    }
-    if (out.applied || (!out.applied && out.reason === "pending-verify")) stop();
-    return out;
-  }
-  function stop() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  }
-  return {
-    pollOnce,
-    start() {
-      if (timer) return;
-      timer = setInterval(() => {
-        void pollOnce().catch(() => {});
-      }, intervalMs);
-      if (typeof timer.unref === "function") timer.unref();
-    },
-    stop,
-  };
 }

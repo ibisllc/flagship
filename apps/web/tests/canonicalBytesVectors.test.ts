@@ -12,7 +12,6 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { canonicalInstallBlob } from "../public/webapp/lib/buildDraft.js";
 import { canonicalSetFrontPageBytes } from "../public/webapp/lib/frontPage.js";
-import { canonicalPowerOffBytes } from "../public/webapp/lib/lockAndPower.js";
 import { canonicalJournalBytes } from "../public/webapp/lib/journal.js";
 import { canonicalPushRevoke } from "../public/webapp/lib/push.js";
 import { canonicalRevokeBytes } from "../public/webapp/lib/revokeServer.js";
@@ -82,18 +81,6 @@ const WEBAPP_ENCODERS: Record<string, (i: Record<string, unknown>) => Uint8Array
     canonicalSetFrontPageBytes({
       serverId: i.serverId as string,
       label: i.label as string,
-      issuedAt: i.issuedAt as number,
-    }),
-  "order-power-off-off": (i) =>
-    canonicalPowerOffBytes({
-      serverId: i.serverId as string,
-      mode: i.mode as string,
-      issuedAt: i.issuedAt as number,
-    }),
-  "order-power-off-restart": (i) =>
-    canonicalPowerOffBytes({
-      serverId: i.serverId as string,
-      mode: i.mode as string,
       issuedAt: i.issuedAt as number,
     }),
   "journal-read": (i) =>

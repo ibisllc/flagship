@@ -189,28 +189,23 @@ async function phoneConfirmReady(w: World): Promise<void> {
 }
 
 async function phoneFreeze(w: World): Promise<void> {
-  const order: ServerDecommission = {
-    podCanonical: HOST,
-    retiredStkPubHex: hex(w.oldStk.publicKey),
-    finalBackup: true,
-    diskDisposition: "wipe-after-handoff",
-    backupEpoch: 1,
-    nonce: hex(rand(32)),
-    issuedAt: Date.now(),
-  };
-  const sig = signServerDecommission(order, w.irk);
+  // Q01 P29: the freeze carries the owner's `server.decommission` command; the box lane records the eviction.
+  const { recordDecommissionCommand } = await import("@flagship/control-plane");
+  const sid = "5e".repeat(32);
+  const command = { op: "server.decommission", serverId: sid, issuedAt: Date.now(), payload: { mode: "after-migrate", opId: hex(rand(16)) } };
   const res = await handlePostMigrationFreeze(
     {
       ...w.deps,
       decommission: {
-        servers: w.deps.servers,
-        usernames: w.deps.usernames,
-        serverEvictions: w.deps.serverEvictions,
-        mailbox: w.deps.mailbox,
+        serverIdOf: async () => sid,
+        deposit: async (body: unknown) => {
+          await recordDecommissionCommand(w.deps.serverEvictions, (body as { command: never }).command, { domain: HOST, stkEd: hex(w.oldStk.publicKey) });
+          return { status: 200, body: { ok: true } };
+        },
       },
     },
     HOST,
-    { ...mailboxAuth(w.irk), order, signature: hex(sig) },
+    { command },
   );
   expect(res.status).toBe(200);
 }

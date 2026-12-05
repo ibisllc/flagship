@@ -418,6 +418,7 @@ const api = {
   readToken: (accountId, command) => call("POST", `/accounts/${encodeURIComponent(accountId)}/read-token`, { command }),
   chain: (id, token) => call("GET", `/accounts/${id}/auth-state?after=0`, undefined, token),
   postHops: (id, hops, recovery) => call("POST", `/accounts/${id}/auth-state`, recovery ? { hops, recovery } : { hops }),
+  postDelivery: (id, delivery) => call("POST", `/accounts/${id}/deliveries`, delivery),
   profileWrite: (id, body) => call("POST", `/accounts/${id}/profile`, body),
   escrowChallenge: (id, person) => call("POST", `/accounts/${id}/people/${person}/challenge`),
   escrowFetch: (id, person, body) => call("POST", `/accounts/${id}/people/${person}/fetch`, body),
@@ -487,9 +488,13 @@ async function confirmEdit(view) {
     }
     $("edit-note").textContent = ROTATION_LINES[view.report.rotation] ?? "";
   } else if (view.op === "permissions") {
-    $("edit-lead").textContent = tr("It keeps only:");
-    for (const p of view.keep) line(PERMISSION_LINES[p] ?? p);
-    $("edit-note").textContent = view.permissions.some((p) => !view.keep.includes(p)) ? ROTATION_LINES[view.report.rotation === "none" ? "none" : "offered"] : "";
+    $("edit-lead").textContent = view.added?.length ? tr("It will be able to:") : tr("It keeps only:");
+    for (const p of view.keep) line(view.added?.includes(p) ? tr("New: {0}", PERMISSION_LINES[p] ?? p) : PERMISSION_LINES[p] ?? p);
+    const narrowed = view.permissions.some((p) => !view.keep.includes(p));
+    $("edit-note").textContent = [
+      narrowed ? ROTATION_LINES[view.report.rotation === "none" ? "none" : "offered"] : "",
+      view.added?.includes("admin") ? tr("As an admin device it also receives your account's key.") : "",
+    ].filter(Boolean).join(" ");
   } else {
     $("edit-lead").textContent = view.name === null ? tr("Its managed name is removed; its own name shows again.") : tr("Managed name: {0}", view.name);
     $("edit-note").textContent = "";

@@ -9,8 +9,10 @@
  * needed. `unattendedRedeposits` is O-11's gate: the servers whose unattended lease this credential re-deposits after a
  * state that rotated `K_boot`, only while unattended mode is effectively consented (§30.7).
  */
-import type { AuthCredentialEntry, AuthStateBody } from "./authState.js";
+import type { AuthCredentialEntry, AuthStateBody, PersonLevel } from "./authState.js";
 import { parsePermission } from "./authState.js";
+import { ADMIN_KINDS, type CredentialKind } from "./credential.js";
+import { enrolSecretsAllowed, type EnrolSecretName } from "./enrolmentV3.js";
 
 export class RevocationError extends Error {
   constructor(readonly code: "signer-unknown" | "bad-encoding" | "no-admin-left") {
@@ -19,7 +21,11 @@ export class RevocationError extends Error {
   }
 }
 
-/** One edit of the credentials list: remove a credential, set its permissions, or set (null: clear) its label. */
+/**
+ * One edit of the credentials list: remove a credential, set its permissions (narrower or wider, within the kind's
+ * limits, `permissionAllowed`), or set (null: clear) its label. Any credential may remove itself (§28.3 self-removal,
+ * signed by the leaving credential); every other edit is signed by an admin credential.
+ */
 export type CredentialEditOp =
   | { type: "revoke"; credId: string }
   | { type: "permissions"; credId: string; permissions: readonly string[] }
@@ -136,4 +142,31 @@ export function unattendedRedeposits(body: Pick<AuthStateBody, "servers" | "cred
 export function revokedCredentials(prev: Pick<AuthStateBody, "credentials">, next: Pick<AuthStateBody, "credentials">): string[] {
   const kept = new Set(next.credentials.map((c) => c.id));
   return prev.credentials.filter((c) => !kept.has(c.id)).map((c) => c.id).sort(utf16Less);
+}
+
+/**
+ * §28.4 kind limits, the same rules `verifyHop` enforces, for one permission of an entry of `kind` whose person has
+ * `level` (`servers`: a share's covered servers). What the permission editor offers when widening (P28 follow-up:
+ * an admin may widen as well as narrow, within these limits).
+ */
+export function permissionAllowed(kind: CredentialKind, level: PersonLevel | null, permission: string, servers: readonly string[] = []): boolean {
+  const q = parsePermission(permission);
+  if (!q) return false;
+  if (kind === "share") {
+    if (q.name === "unlock") return q.server !== "*" && servers.includes(q.server!);
+    return q.name === "order:apps" || q.name === "order:members" || q.name === "order:lifecycle";
+  }
+  if (kind === "watch") return q.name === "unlock";
+  if (kind === "browser" && (q.name === "admin" || q.name === "restore-unlock")) return false;
+  if (q.name === "admin") return ADMIN_KINDS.includes(kind) && level === "admin";
+  return true;
+}
+
+/**
+ * The secrets a permission change newly allows the entry (§34.5), sorted: what the approver delivers after a widening
+ * `change` (`grantDelivery`). Empty for a narrowing or a change that adds nothing deliverable.
+ */
+export function widenedSecrets(kind: string, before: readonly string[], after: readonly string[]): EnrolSecretName[] {
+  const had = new Set(enrolSecretsAllowed(kind, before));
+  return enrolSecretsAllowed(kind, after).filter((n) => !had.has(n));
 }

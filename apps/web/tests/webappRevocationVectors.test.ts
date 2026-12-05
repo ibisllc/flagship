@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { credentialEdit, RevocationError, revocationReport, revokedCredentials, unattendedRedeposits } from "../public/webapp/lib/revocation.js";
+import { credentialEdit, permissionAllowed, RevocationError, revocationReport, revokedCredentials, unattendedRedeposits, widenedSecrets } from "../public/webapp/lib/revocation.js";
 
 const ROOT = join(__dirname, "../../..");
 const V = JSON.parse(readFileSync(join(ROOT, "packages/protocol/test-vectors/revocation/vectors.json"), "utf8"));
@@ -28,6 +28,8 @@ describe("revocation vectors (webapp)", () => {
         expect(revokedCredentials({ credentials: c.input.credentials }, { credentials: next })).toEqual(c.output.revoked);
       } else if (c.kind === "report") expect(revocationReport(c.input.entry, { compromise: c.input.compromise })).toEqual(c.output);
       else if (c.kind === "redeposit") expect(unattendedRedeposits(c.input.body, c.input.credId, c.input.now)).toEqual(c.output.servers);
+      else if (c.kind === "allowed") expect(permissionAllowed(c.input.kind, c.input.level, c.input.permission, c.input.servers)).toBe(c.output.allowed);
+      else if (c.kind === "widened") expect(widenedSecrets(c.input.kind, c.input.before, c.input.after)).toEqual(c.output.secrets);
       else throw new Error(c.kind);
     });
   }

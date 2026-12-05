@@ -1237,49 +1237,6 @@ export async function setSharePush(entry, on, deps = {}) {
 
 // ── Server updates (B at manage level) ────────────────────────────────
 
-const UPDATE_ERRORS = {
-  busy: tr("An update is already underway."),
-  "pending-verify": tr("An update is already underway."),
-  "from-commit-mismatch": tr("The server changed version. Refresh and try again."),
-  "manage-only": tr("Only someone who can manage this server can update it."),
-  stale: tr("Your device's clock looks off. Check it and try again."),
-};
-
-/**
- * Move a shared server to an endorsed release: #11 signed by the member key,
- * straight to the box over the share session. The box checks the release's
- * endorsement as it does for the owner; its verdict shows in server-detail's
- * `lastUpdate`.
- */
-export async function orderShareUpdate(entry, { targetCommit, fromCommit }, deps = {}) {
-  const d = ctx(deps);
-  const member = await memberKey(d, entry.shareId);
-  const random = deps.random ?? ((n) => crypto.getRandomValues(new Uint8Array(n)));
-  const update = {
-    serverDomain: lower(entry.serverDomain),
-    shareId: entry.shareId,
-    memberPubHex: member.pubHex,
-    targetCommit: lower(targetCommit),
-    fromCommit: lower(fromCommit),
-    nonce: bytesToHex(random(32)),
-    issuedAt: d.now(),
-  };
-  let signature;
-  try {
-    signature = await sigHex(ss.signServerShareUpdate(update, member.seed));
-  } catch {
-    throw new ShareError(tr("This server hasn't reported its version yet. Refresh and try again."), "bad-order");
-  }
-  const client = deps.client ?? shareBoxClient(entry, deps);
-  try {
-    return await client.fetch("/api/shares/update", { method: "POST", body: JSON.stringify({ update, signature }) });
-  } catch (e) {
-    const code = e?.body?.code;
-    const text = UPDATE_ERRORS[code] ?? (typeof e?.body?.error === "string" ? e.body.error : humanError(e));
-    throw new ShareError(text, code ?? "update-failed", e?.status);
-  }
-}
-
 // ──────────────────────────────────────────────────────────────────────
 // Co-manager invites (docs/service-access-gating.md "Co-manager invites"):
 // at "Can manage", B invites people to the shared server's apps at Member

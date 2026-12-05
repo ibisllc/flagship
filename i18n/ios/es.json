@@ -4540,12 +4540,13 @@
   "Your voi.ci calls and messages": "Tus llamadas y mensajes de voi.ci",
   "Your Vault": "Tu Vault",
   "Your voucher wallet": "Tu monedero de vales",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "Desmarca lo que ya no debe poder hacer. Añadir permisos requiere una nueva aprobación desde un dispositivo administrador.",
   "Change what a device can do": "Cambiar lo que puede hacer un dispositivo",
   "This is the last admin device. Add another admin device first. Nothing was changed.": "Este es el último dispositivo administrador. Añade primero otro dispositivo administrador. No se cambió nada.",
   "The device list changed meanwhile. Nothing was changed. Try again.": "La lista de dispositivos cambió mientras tanto. No se cambió nada. Vuelve a intentarlo.",
   "Administrator-managed": "Administrado por un administrador",
   "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.": "Pierde el acceso a tu cuenta y a tus servidores. Los servidores cambian sus claves de arranque, así que ya no podrá iniciarlos.",
   "It may still have copies of:": "Aún podría tener copias de:",
-  "Only an admin device of this account can change other devices.": "Solo un dispositivo administrador de esta cuenta puede cambiar otros dispositivos."
+  "Only an admin device of this account can change other devices.": "Solo un dispositivo administrador de esta cuenta puede cambiar otros dispositivos.",
+  "Remove this device from your account": "Quitar este dispositivo de tu cuenta",
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "Marca lo que puede hacer. Añadir un permiso le da a este dispositivo lo que necesita para ello; añadir Administrador le da la clave de la cuenta."
 }

@@ -67,7 +67,6 @@ const OWN_ROUTES: [string, string][] = [
   ["GET", "/api/accounts/{u}/directory"],
   ["PUT", "/api/accounts/{u}/devices/aa/profile"],
   ["GET", "/api/accounts/{u}/devices/aa/directory-key-grant"],
-  ["POST", "/api/accounts/{u}/server-order"],
   ["POST", "/api/users/{u}/outstanding-orders"],
   ["GET", "/api/users/{u}"],
   ["GET", "/api/users/{u}/re-pair"],

@@ -46,7 +46,7 @@ import {
 import { readStateFile, removeDurable, writeFileDurable } from "./durableFile.js";
 import { privd, runsUnprivileged } from "./privileged.js";
 
-export type DiskRekeyStep = "add" | "kill" | "drop-new";
+export type DiskRekeyStep = "add" | "test" | "kill" | "drop-new" | "reencrypt-start" | "reencrypt-status";
 
 export interface DiskKeyslotRunner {
   /** Runs one root step; throws with the step's own message when it fails. */

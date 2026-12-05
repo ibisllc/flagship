@@ -326,11 +326,13 @@ object EnrolmentV3 {
     private fun openDelivered(
         accountId: String, credId: String, version: Long, stateHash: String, umkEpoch: Long, channel: String,
         secrets: List<Pair<String, String>>, delivery: JsonElement?, approver: Approver, kemBackupSeed: ByteArray?,
+        grant: Boolean = false,
     ): Map<String, ByteArray> {
-        val statement = deliveryStatement(accountId, credId, version, stateHash, channel, secretsDigest(secrets))
+        val statement = if (grant) grantStatement(accountId, credId, version, stateHash, secretsDigest(secrets))
+        else deliveryStatement(accountId, credId, version, stateHash, channel, secretsDigest(secrets))
         if ((delivery as? JsonObject)?.get("cred").str() != approver.credId) throw EnrolException("enrol-mismatch")
         try {
-            Credential.verifySignature(approver.edPub, approver.mldsaPub, TAG_ENROL_DELIVERY, PqHybrid.utf8(statement), delivery)
+            Credential.verifySignature(approver.edPub, approver.mldsaPub, if (grant) TAG_GRANT_DELIVERY else TAG_ENROL_DELIVERY, PqHybrid.utf8(statement), delivery)
         } catch (_: Exception) {
             throw EnrolException("enrol-mismatch")
         }
@@ -432,5 +434,91 @@ object EnrolmentV3 {
             throw EnrolException("enrol-mismatch")
         }
         return openDelivered(accountId, credId, version, stateHash, umkEpoch, ch, secrets, o["delivery"], Approver(approverCredId, approverEdPub, approverMldsaPub), kemBackupSeed)
+    }
+
+    // ── a later delivery: widening and rotation (P28 follow-up, §33.2 step 6) ──
+
+    const val TAG_GRANT_DELIVERY = "flagship/grant-delivery/v1"
+
+    /** `flagship/grant-delivery/v1|<accountId>|<credId>|<version>|<stateHash>|<secretsDigest>`. */
+    fun grantStatement(accountId: String, credId: String, version: Long, stateHash: String, secretsDigest: String): String =
+        listOf(TAG_GRANT_DELIVERY, accountId, credId, version.toString(), stateHash, secretsDigest).joinToString("|")
+
+    /**
+     * The approver, after publishing the hop that produced [state] (as enrolmentV3.ts `grantDelivery`): seals [names]
+     * (each allowed to [credId] in that state by §34.5) to the credential's backup KEM key and signs the statement.
+     */
+    fun grantDelivery(
+        state: AuthState.State, approver: CredentialSigner, credId: String, record: CredentialRecord, names: List<String>,
+        secrets: Map<String, ByteArray>, issuedAt: Long? = null, eseeds: Map<String, ByteArray>? = null,
+    ): JsonObject {
+        val head = state.body
+        val entry = (head["credentials"] as? JsonArray)?.firstOrNull { (it as? JsonObject)?.get("id").str() == credId } as? JsonObject
+        val kb = record.kemBackupPub
+        if (entry == null || entry["recordHash"].str() != record.recordHashHex || kb == null) throw EnrolException("enrol-mismatch")
+        val wanted = names.toSortedSet().toList()
+        val allowed = secretsAllowed(entry["kind"].str() ?: "", perms(entry))
+        if (wanted.isEmpty() || wanted.any { it !in allowed }) throw EnrolException("enrol-mismatch")
+        val approverId = PqHex.encode(Credential.credentialId(approver.edPub, approver.mldsaPub))
+        val accountId = head["accountId"].str() ?: ""
+        val epoch = long(head["umkEpoch"])
+        val at = issuedAt ?: System.currentTimeMillis()
+        val sealed = wanted.map { name ->
+            val pt = secrets[name]?.takeIf { it.size == 32 } ?: throw EnrolException("enrol-mismatch")
+            val opts = PqHybrid.HybridSealOptions(purpose = TAG_ENROL_SECRET, senderKeyId = unhex(approverId), issuedAt = at)
+            val ctx = sealContext(accountId, credId, epoch, name)
+            val e = eseeds?.get(name)
+            name to PqHex.encode(if (e != null) PqHybrid.hybridSealWithRandomness(kb, opts, ctx, pt, e) else PqHybrid.hybridSeal(kb, opts, ctx, pt))
+        }
+        val version = long(head["version"])
+        val sig = Credential.sign(approver, TAG_GRANT_DELIVERY, PqHybrid.utf8(grantStatement(accountId, credId, version, state.stateHash, secretsDigest(sealed))))
+        return JsonObject(linkedMapOf(
+            "v" to JsonPrimitive(1), "t" to s("grant-delivery"), "accountId" to s(accountId), "credId" to s(credId), "version" to JsonPrimitive(version),
+            "stateHash" to s(state.stateHash), "approver" to s(approverId),
+            "secrets" to JsonArray(sealed.map { JsonObject(linkedMapOf("name" to s(it.first), "seal" to s(it.second))) }),
+            "delivery" to sig.json(),
+        ))
+    }
+
+    /**
+     * The credential, fetching a delivery (as enrolmentV3.ts `acceptGrantDelivery`): `states[i]` is the verified state of
+     * `entries[i]` from genesis, [head] the effective head. Returns the named version and the opened secrets.
+     */
+    fun acceptGrantDelivery(
+        message: JsonElement, states: List<AuthState.State>, entries: List<JsonElement>, head: AuthState.State, credId: String,
+        kemBackupSeed: ByteArray, now: Long,
+    ): Pair<Long, Map<String, ByteArray>> {
+        val m = message as? JsonObject ?: bad()
+        if (m["t"].str() != "grant-delivery" || long(m["v"]) != 1L) refusedType(m["t"])
+        exactKeys(m, listOf("v", "t", "accountId", "credId", "version", "stateHash", "approver", "secrets", "delivery"))
+        val acct = m["accountId"].str()?.takeIf { isHex(it, 16) } ?: bad()
+        val cid = m["credId"].str()?.takeIf { isHex(it, 32) } ?: bad()
+        val sh = m["stateHash"].str()?.takeIf { isHex(it, 32) } ?: bad()
+        val appr = m["approver"].str()?.takeIf { isHex(it, 32) } ?: bad()
+        val vEl = m["version"] as? JsonPrimitive ?: bad()
+        if (vEl.isString) bad()
+        val v = vEl.content.toLongOrNull() ?: bad()
+        val secrets = secretsShape(m["secrets"])
+        if (secrets.isEmpty() || states.size != entries.size) bad()
+        if (cid != credId || acct != head.body["accountId"].str() || v < 2 || v > states.size) throw EnrolException("enrol-mismatch")
+        val at = states[(v - 1).toInt()]
+        val before = states[(v - 2).toInt()]
+        if (at.stateHash != sh || long(at.body["version"]) != v) throw EnrolException("enrol-mismatch")
+        val hop = entries[(v - 1).toInt()]
+        if (AuthState.isEffectEntry(hop)) throw EnrolException("enrol-mismatch")
+        val signer = ((hop as? JsonObject)?.get("sigs") as? JsonArray)?.mapNotNull { it as? JsonObject }
+            ?.firstOrNull { it["role"].str() == "credential" }?.get("cred").str()
+        val ae = (before.body["credentials"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull { it["id"].str() == signer }
+        if (signer == null || signer != appr || ae == null || "admin" !in perms(ae)) throw EnrolException("enrol-mismatch")
+        val rec = before.records[ae["recordHash"].str() ?: ""] ?: throw EnrolException("enrol-mismatch")
+        val entry = (at.body["credentials"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull { it["id"].str() == credId }
+            ?: throw EnrolException("enrol-mismatch")
+        val allowed = secretsAllowed(entry["kind"].str() ?: "", perms(entry))
+        if (secrets.any { it.first !in allowed }) throw EnrolException("enrol-mismatch")
+        val live = AuthState.credentialIn(head.body, credId, now)
+        if (live == null || live["recordHash"].str() != entry["recordHash"].str()) throw EnrolException("enrol-mismatch")
+        val approver = Approver(signer, unhex(rec["edPub"].str() ?: ""), unhex(rec["mldsaPub"].str() ?: ""))
+        val opened = openDelivered(acct, credId, v, at.stateHash, long(at.body["umkEpoch"]), "none", secrets, m["delivery"], approver, kemBackupSeed, grant = true)
+        return v to opened
     }
 }

@@ -36,12 +36,13 @@ import {
   type RecoveryPendingRecord,
   type RecoveryProposalHop,
 } from "@flagship/protocol";
-import type { AuthCommit, AuthStateStorage, FactorGrantUse, RecoveryHistoryRow, RecoveryPendingRow } from "@flagship/storage";
+import type { AuthCommit, AuthStateStorage, FactorGrantUse, RecoveryHistoryRow, RecoveryPendingRow, UmkRotationStorage } from "@flagship/storage";
 import type { ComAccountCommandState } from "./commandGate.js";
 import { changedRecoverySets, parseEscrowItems, retiredPersons, stageForDelta, stageForHop, type EscrowItem, type RecoveryEscrowDeps } from "./recoveryEscrow.js";
 import { cancelledDecision, receiptField, signDecision } from "./headReceiptService.js";
 import { verifyRecoveryProof, type RecoveryProofRecipient } from "./recoveryProofV3.js";
 import { ok, type HandlerResponseWithHeaders } from "./types.js";
+import { umkCommitFor } from "./umkRotationService.js";
 
 export const ACCOUNT_ID_RE = /^[0-9a-f]{32}$/;
 /** At most this many hops in one POST (a client catching `.com` up after offline admin changes). */
@@ -78,6 +79,8 @@ export interface AuthStateServiceDeps {
    * activated with it, dropped with a retired factor set. Unset only in tests that do not exercise recovery records.
    */
   escrow?: RecoveryEscrowDeps;
+  /** Staged UMK rotations (§33.2, `umkRotationService.ts`): a `umk-rotate` hop commits only on top of its staging. */
+  umk?: UmkRotationStorage;
   /**
    * §33.1 (P28): after a head that removed credentials is committed, `.com` drops what it keeps for them (push tokens,
    * device labels, unlock wraps). Best effort after the commit: none of it is authority (the command gate already
@@ -119,6 +122,7 @@ function statusOf(code: string): number {
     case "recovery-retired":
       return 403;
     case "recovery-record-missing":
+    case "umk-rotation-not-staged":
       return 409;
     default:
       return 400;
@@ -136,7 +140,7 @@ export async function loadAuthHead(store: AuthStateStorage, accountId: string): 
 }
 
 /** The state at `version` (an effect entry's state is recomputed from its predecessor and base, §28.3 R2). */
-async function loadStateOf(
+export async function loadStateOf(
   store: AuthStateStorage,
   accountId: string,
   version: number,
@@ -383,9 +387,17 @@ async function intakeOne(deps: AuthStateServiceDeps, accountId: string, raw: unk
   if (deps.escrow && !(await stageForHop(deps.escrow, accountId, head.body, v.state.body, items, now))) {
     return fail(refusal("recovery-record-missing"));
   }
+  // §33.2 step 3: a `umk-rotate` commits only on top of its staged seals and deliveries, in the same transaction.
+  let umk: AuthCommit["umk"] | undefined;
+  if (hop.body.transition === "umk-rotate") {
+    const staged = await umkCommitFor(deps.umk, accountId, offered.stateHash, hop.body.umkEpoch, now);
+    if (!staged) return fail(refusal("umk-rotation-not-staged"));
+    umk = staged;
+  }
   const { rp3: _rp3, ...stored } = hop;
   const commit: AuthCommit = {
     accountId,
+    ...(umk ? { umk } : {}),
     state: {
       row: { accountId, version: offered.version, stateHash: offered.stateHash, transition: hop.body.transition, hopJson: JSON.stringify(stored), acceptedAt: now },
       prevHash: head.stateHash,

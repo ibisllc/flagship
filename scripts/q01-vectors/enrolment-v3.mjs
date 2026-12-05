@@ -8,11 +8,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
-import { signAuthStateBody, sortHopSigs, stateHash, ZERO_HASH } from "../../packages/protocol/src/authState.ts";
+import { signAuthStateBody, sortHopSigs, stateHash, verifyHop, ZERO_HASH } from "../../packages/protocol/src/authState.ts";
 import {
   ENROL_SECRET_NAMES,
   EnrolError,
   acceptEnrolResult,
+  acceptGrantDelivery,
+  grantDelivery,
   deriveSubRoots,
   enrolChallenge,
   enrolProve,
@@ -330,6 +332,49 @@ export async function generate({ fixtures: F, fx, now }) {
     storedCase("stored-version-2", { ...stored, v: 2 }, trusted, "unsupported-version");
   }
 
+  // ── grant delivery (P28 follow-up, §33.2 step 6): secrets newly allowed by a later `change`, deposited at `.com` ──
+  {
+    const g2Body = { ...clone(g1Body), version: 2, prevHash: h1, transition: "change", issuedAt: now - 3 * 60_000, credentials: sortCreds([...g1Body.credentials, entry("member-phone", ["order:apps", "unlock:*"])]) };
+    const g2 = { body: g2Body, sigs: [credSig(g2Body, "admin-phone")], records: [C["member-phone"].record] };
+    const widened = ["order:apps", "unlock:*", "use:apps", "use:calls", "wallet"];
+    const g3Body = { ...clone(g2Body), version: 3, prevHash: stateHash(g2Body), issuedAt: now - 2 * 60_000, credentials: sortCreds([g1Body.credentials[0], entry("member-phone", widened)]) };
+    const g3 = { body: g3Body, sigs: [credSig(g3Body, "admin-phone")], records: [] };
+    const g4Body = { ...clone(g3Body), version: 4, prevHash: stateHash(g3Body), issuedAt: now - 60_000, credentials: [g1Body.credentials[0]] };
+    const g4 = { body: g4Body, sigs: [credSig(g4Body, "admin-phone")], records: [] };
+    const statesOf = (hops) => {
+      const out = [];
+      for (const h of hops) {
+        const r = verifyHop(out[out.length - 1] ?? null, h, undefined, now);
+        if (!r.ok) throw new Error(`grant chain: ${r.code}`);
+        out.push(r.state);
+      }
+      return out;
+    };
+    const st3 = statesOf([g1, g2, g3]);
+    const names = ["thread-seed-root", "visitor-root", "wallet"];
+    const eseeds = Object.fromEntries(names.map((k) => [k, Buffer.concat([fx(`grant/${k}-1`), fx(`grant/${k}-2`)])]));
+    const delivery = grantDelivery({
+      state: st3[2], approver: { credId: admin.credId, secrets: admin.secrets }, credId: C["member-phone"].credId, record: C["member-phone"].record,
+      names, secrets: SECRETS, issuedAt: now - 60_000, eseeds, deterministic: true,
+    });
+    const grantCase = (name, hops, msg, expect) => {
+      const states = statesOf(hops);
+      const run = () => acceptGrantDelivery({ message: msg, states, entries: hops, head: states[states.length - 1], credId: C["member-phone"].credId, kemBackupSeed: C["member-phone"].secrets.kemBackupSeed, now });
+      const got = code(run);
+      if (got !== expect) throw new Error(`grant ${name}: got ${got}, want ${expect}`);
+      const output = expect === "ok" ? (() => { const r = run(); return { version: r.version, secrets: Object.fromEntries(Object.entries(r.secrets).map(([k, v]) => [k, hex(v)])) }; })() : undefined;
+      cases.push({ name, kind: "grant", input: { credential: "member-phone", hops, message: msg }, expect, ...(output ? { output } : {}) });
+    };
+    grantCase("grant-widened-member-phone", [g1, g2, g3], delivery, "ok");
+    grantCase("grant-credential-removed-since", [g1, g2, g3, g4], delivery, "enrol-mismatch");
+    grantCase("grant-names-the-state-before", [g1, g2, g3], { ...delivery, version: 2, stateHash: stateHash(g2Body) }, "enrol-mismatch");
+    grantCase("grant-approver-not-the-signer", [g1, g2, g3], { ...delivery, approver: C["member-phone"].credId }, "enrol-mismatch");
+    grantCase("grant-secret-not-allowed", [g1, g2, g3], { ...delivery, secrets: [...delivery.secrets, { name: "vault-root", seal: delivery.secrets[0].seal }].sort((a, b) => (a.name < b.name ? -1 : 1)) }, "enrol-mismatch");
+    grantCase("grant-tampered-seal", [g1, g2, g3], { ...delivery, secrets: [{ ...delivery.secrets[0], seal: delivery.secrets[0].seal.slice(0, -2) + (delivery.secrets[0].seal.endsWith("00") ? "01" : "00") }, ...delivery.secrets.slice(1)] }, "enrol-mismatch");
+    grantCase("grant-empty", [g1, g2, g3], { ...delivery, secrets: [] }, "bad-encoding");
+    grantCase("grant-unknown-type", [g1, g2, g3], { ...delivery, t: "grant" }, "unsupported-version");
+  }
+
   return {
     set: "enrolment-v3",
     spec: "pq-suites.md §34.4-§34.5, §31.5",
@@ -344,6 +389,9 @@ export async function generate({ fixtures: F, fx, now }) {
       "a receipt whose sig.key is fixtures.receiptKeyId and whose accountId matches is verified at `now` (firstVerifiedAt = " +
       "now, elapsed 0, this boot), anything else is receipt-bad; output: head version and hash, permissions, the opened " +
       "secrets by name and the stored binding (§31.5). Kind stored: openStoredEnrolSecrets with what the reader trusts. " +
+      "Kind grant: acceptGrantDelivery of a later delivery (a widening `change`, or a rotation's re-delivery) after the " +
+      "reader verifies input.hops from genesis (states and entries aligned, head = the last state); output version and the " +
+      "opened secrets. " +
       "Sub-roots derive from fixtures.srk (§26.3.1), the wallet key and UMK from UMK = 0x51…; seals and signatures are " +
       "deterministic (eseeds from the case name).",
     now,

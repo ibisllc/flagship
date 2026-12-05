@@ -86,49 +86,29 @@ const pendingAt = (orderedAt: number, extra: Record<string, unknown> = {}) => ({
 
 // ---- Pure store + outcome logic -------------------------------------------
 
-describe("orderServerUpdate — the pending order is stored only once .com accepts it", () => {
-  const args = {
-    serverDomain: HOME,
-    targetCommit: TARGET,
-    fromCommit: FROM,
-    username: "alice",
-    umk: new Uint8Array(32),
-    irkPubHex: "ab".repeat(32),
-    signWithIrk: async () => new Uint8Array(64),
-  };
-  const respond = (status: number, body: unknown) =>
-    vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+describe("orderServerUpdate — the pending order is stored only once the command was taken", () => {
+  const args = { serverDomain: HOME, targetCommit: TARGET, fromCommit: FROM, endorsementDigest: "cd".repeat(32) };
+  const session = { authState: { body: { servers: [{ serverId: "5e".repeat(32), domain: HOME }] } } };
+  const sent = (issuedAt: number) => vi.fn(async () => ({ via: "lane", command: { issuedAt } }));
 
-  it("stores {targetCommit, targetTag, fromCommit, orderedAt} after a successful deposit", async () => {
+  it("stores {targetCommit, targetTag, fromCommit, orderedAt} after the command was taken", async () => {
     const storage = memoryStorage();
-    const out = await orderServerUpdate(args, {
-      targetTag: "v1.4.0",
-      storage,
-      deps: { fetch: respond(200, { ok: true }), comBase: "https://c", now: () => T0 },
-    });
+    const out = await orderServerUpdate(args, { targetTag: "v1.4.0", storage, deps: { session, send: sent(T0) } });
     expect(out.pending).toEqual({ targetCommit: TARGET, targetTag: "v1.4.0", fromCommit: FROM, orderedAt: T0 });
     expect(readPendingUpdate(HOME, storage)).toEqual(out.pending);
   });
 
-  it("stores nothing when the deposit is refused or the network fails", async () => {
+  it("stores nothing when the command is refused", async () => {
     const storage = memoryStorage();
-    await expect(
-      orderServerUpdate(args, { storage, deps: { fetch: respond(409, { error: "busy" }), comBase: "https://c" } }),
-    ).rejects.toThrow("busy");
-    const offline = vi.fn(async () => {
-      throw new Error("offline");
-    }) as unknown as typeof fetch;
-    await expect(orderServerUpdate(args, { storage, deps: { fetch: offline, comBase: "https://c" } })).rejects.toThrow(
-      /network error/,
-    );
+    const refused = vi.fn(async () => {
+      throw new Error("busy");
+    });
+    await expect(orderServerUpdate(args, { storage, deps: { session, send: refused } })).rejects.toThrow("busy");
     expect(storage.size).toBe(0);
   });
 
   it("a storage failure doesn't fail the order", async () => {
-    const out = await orderServerUpdate(args, {
-      storage: brokenStorage as never,
-      deps: { fetch: respond(200, { ok: true }), comBase: "https://c", now: () => T0 },
-    });
+    const out = await orderServerUpdate(args, { storage: brokenStorage as never, deps: { session, send: sent(T0) } });
     expect(out.ok).toBe(true);
     expect(out.pending.targetTag).toBeUndefined();
   });
@@ -378,6 +358,7 @@ async function unlockSession() {
   s.umk = new Uint8Array(32).fill(9);
   s.irk = await deriveIrkFromSeed(s.umk);
   s.username = "alice";
+  s.credential = { credId: "c" };
 }
 
 describe("update card and sheet", () => {
@@ -515,29 +496,18 @@ describe("update card and sheet", () => {
     expect(await closed).toEqual({ code: "cancelled" });
   });
 
-  it("a successful order from the sheet stores the pending order and shows it; a failed one doesn't", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "nope" }), { status: 403 }));
+  it("a commit the box didn't list is refused before anything is sent (the order names the listed manifest)", async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     void openUpdateDialog(detail()).catch(() => {});
     const dlg = dialogs.at(-1)!;
     const target = dlg.querySelector("[data-update-target]")!;
-    const go = dlg.querySelector("[data-update-go]")!;
     target.value = TARGET;
     target.fire("input");
-    go.click();
+    dlg.querySelector("[data-update-go]")!.click();
     await settle(() => !dlg.querySelector("[data-update-error]")!.hidden);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(dlg.querySelector("[data-update-error]")!.hidden).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(readPendingUpdate(HOME, storage)).toBeNull();
-
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    go.click();
-    await settle(() => readPendingUpdate(HOME, storage) !== null);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const stored = readPendingUpdate(HOME, storage);
-    expect(stored).toMatchObject({ targetCommit: TARGET, fromCommit: FROM, orderedAt: T0 });
-    expect(dlg.querySelector("[data-update-choose]")!.hidden).toBe(true);
-    expect(dlg.querySelector("[data-update-result]")!.innerHTML).toContain(`Update to ${TARGET.slice(0, 8)} sent just now.`);
     dlg.close();
   });
 });

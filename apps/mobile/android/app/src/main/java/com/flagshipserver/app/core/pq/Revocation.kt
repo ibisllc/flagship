@@ -87,6 +87,28 @@ object Revocation {
         return Report(rotation, items)
     }
 
+    /**
+     * §28.4 kind limits for one permission of an entry of [kind] whose person has [level] ([servers]: a share's): what
+     * the permission editor offers when an admin widens (P28 follow-up).
+     */
+    fun permissionAllowed(kind: String, level: String?, permission: String, servers: List<String> = emptyList()): Boolean {
+        val (name, server) = AuthState.parsePermission(permission) ?: return false
+        if (kind == "share") {
+            if (name == "unlock") return server != "*" && server in servers
+            return name in setOf("order:apps", "order:members", "order:lifecycle")
+        }
+        if (kind == "watch") return name == "unlock"
+        if (kind == "browser" && (name == "admin" || name == "restore-unlock")) return false
+        if (name == "admin") return (kind == "phone" || kind == "key-surface") && level == "admin"
+        return true
+    }
+
+    /** The secrets a permission change newly allows the entry (§34.5), sorted: what the approver delivers. */
+    fun widenedSecrets(kind: String, before: List<String>, after: List<String>): List<String> {
+        val had = EnrolmentV3.secretsAllowed(kind, before).toSet()
+        return EnrolmentV3.secretsAllowed(kind, after).filter { it !in had }
+    }
+
     /** O-11 (§30.7 R2): the servers whose unattended lease [credId] re-deposits on [body] (fresh receipt: the caller's). */
     fun unattendedRedeposits(body: JsonObject, credId: String, now: Long): List<String> {
         val c = (body["credentials"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull { idOf(it) == credId } ?: return emptyList()

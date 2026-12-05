@@ -36,6 +36,8 @@ import {
   set as profileSet,
 } from "./profilesStore.js";
 import { accountReadFetch } from "./accountRead.js";
+import { depositBoxCommand, serverIdOf, signBoxCommand } from "./boxCommand.js";
+import { getSession } from "./state.js";
 
 import { tr } from "./i18n.js";
 // ---- Canonical-bytes tags — MUST match @flagship/protocol ----
@@ -45,7 +47,7 @@ export const TAG_DEVICE_ENDPOINT_CLAIM = "flagship/device-endpoint-claim/v1";
 /** Disk dispositions, in the order the picker offers them. The middle one is the
  *  recommended default (final-flush, keep the disk as a fallback until the
  *  replacement is proven, then wipe). MUST match @flagship/protocol DiskDisposition. */
-export const DISK_DISPOSITIONS = ["keep", "wipe-after-handoff", "wipe-now"];
+export const DISK_DISPOSITIONS = ["wipe-after-handoff", "wipe-now"];
 export const DEFAULT_DISPOSITION = "wipe-after-handoff";
 
 function defaultBytesToHex(b) {
@@ -282,66 +284,19 @@ export function buildDecommissionOrder({
  * @param {(umk: Uint8Array, bytes: Uint8Array) => Promise<Uint8Array>} args.signWithIrk
  */
 export async function depositDecommission(args, deps = {}) {
-  const {
-    serverDomain,
-    username,
-    retiredStkPubHex,
-    disposition,
-    backupEnrolled,
-    finalBackup,
-    umk,
-    irkPubHex,
-    signWithIrk,
-  } = args;
+  // Q01 P29: the order is a `server.decommission` command v1 (`order:lifecycle`, F, window D) deposited in `.com`'s
+  // box command lane; the retiring box verifies it on its own head. `keep` has no command form: a server that stays
+  // is not decommissioned.
+  const { serverDomain, disposition } = args;
   if (!serverDomain) throw err("serverDomain required", 400);
-  if (!(umk instanceof Uint8Array) || typeof signWithIrk !== "function") {
-    throw err("unlock the webapp first", 400);
-  }
-  if (!irkPubHex) throw err("irkPubHex required", 400);
-  if (!retiredStkPubHex || !/^[0-9a-f]{64}$/i.test(retiredStkPubHex)) {
-    throw err("couldn't read the box's current key — is it online?", 400);
-  }
-  if (!DISK_DISPOSITIONS.includes(disposition)) {
-    throw err("invalid disposition", 400);
-  }
-  const f = deps.fetch || fetch;
-  const toHex = deps.bytesToHex || defaultBytesToHex;
-  const origin = deps.origin || controlApex();
-
-  const order = buildDecommissionOrder({
-    serverDomain,
-    retiredStkPubHex: String(retiredStkPubHex).toLowerCase(),
-    disposition,
-    backupEnrolled,
-    finalBackup,
-    now: deps.now,
-    getRandomValues: deps.getRandomValues,
-  });
-  const { signature: sig, pqSignature } = await (deps.signDepositedOrder ?? signDepositedOrder)({ umk, bytes: canonicalDecommissionBytes(order), signWithIrk, username, serverDomain });
-  const signatureHex = toHex(sig);
-
-  const mailboxAuth = await buildMailboxAuth(
-    { username, umk, signWithIrk, irkPubHex },
-    deps,
-  );
-  const reqBody = { ...mailboxAuth, order, signature: signatureHex, ...(pqSignature ? { pqSignature } : {}) };
-
-  let resp;
-  try {
-    resp = await f(
-      `${origin}/api/server/${encodeURIComponent(serverDomain)}/decommission`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(reqBody),
-      },
-    );
-  } catch (e) {
-    throw err(`network error: ${(e && e.message) || e}`);
-  }
-  const body = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw err((body && body.error) || `HTTP ${resp.status}`, resp.status);
-  return { ok: true, order, body };
+  if (disposition !== "wipe-after-handoff" && disposition !== "wipe-now") throw err("invalid disposition", 400);
+  const session = deps.session ?? getSession();
+  const serverId = serverIdOf(session, serverDomain);
+  if (!serverId) throw err(tr("This server isn't in the account yet. Try again in a minute."), 400);
+  const payload = { mode: disposition === "wipe-now" ? "wipe-now" : "after-migrate" };
+  const command = await (deps.sign ?? ((p) => signBoxCommand(session, { op: "server.decommission", serverId, payload: p })))(payload);
+  const body = await (deps.deposit ?? ((c) => depositBoxCommand(session, c)))(command);
+  return { ok: true, order: { serverDomain, diskDisposition: disposition, issuedAt: command.issuedAt }, body };
 }
 
 // ── L3 — locally retire the instance ───────────────────────────────────────

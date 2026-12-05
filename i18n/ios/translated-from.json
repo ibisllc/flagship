@@ -4534,12 +4534,13 @@
   "Your voi.ci calls and messages": "8443d76929d7",
   "Your Vault": "4025db86f581",
   "Your voucher wallet": "446c184c6559",
-  "Untick what it should no longer do. Adding permissions needs a new approval from an admin device.": "92eb6f300528",
   "Change what a device can do": "e9b673cd9d9a",
   "This is the last admin device. Add another admin device first. Nothing was changed.": "efa99bfae647",
   "The device list changed meanwhile. Nothing was changed. Try again.": "4925cc9ea5f1",
   "Administrator-managed": "b9ff57be6b4d",
   "It loses access to your account and your servers. The servers change their start-up keys, so it can't start them any more.": "8960d2823e74",
   "It may still have copies of:": "eebd655fd3fc",
-  "Only an admin device of this account can change other devices.": "a37943282a83"
+  "Only an admin device of this account can change other devices.": "a37943282a83",
+  "Remove this device from your account": "59b06489417d",
+  "Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.": "81847207d651"
 }

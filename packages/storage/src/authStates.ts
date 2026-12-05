@@ -5,6 +5,7 @@
  */
 import type { D1Database, D1PreparedStatement } from "./d1.js";
 import type { InMemoryRecoveryRecordV4Storage } from "./recoveryRecordsV4.js";
+import type { InMemoryUmkRotationStorage } from "./umkRotations.js";
 
 export interface AuthStateRow {
   accountId: string;
@@ -73,6 +74,12 @@ export interface AuthCommit {
   grant?: FactorGrantUse;
   /** Recovery records v4: the persons whose rows go (retired factors), the rows that become active. */
   escrow?: { retire: readonly string[]; activate: ReadonlyArray<{ personId: string; escrowDigest: string }>; at: number };
+  /**
+   * §33.2 step 3: the staged rotation `migrationId` (whose hop is this commit's head) becomes committed and each listed
+   * person's active recovery row takes the new epoch's UMK seal, in this transaction. Precondition: the rotation is
+   * staged for exactly this head.
+   */
+  umk?: { migrationId: string; stateHash: string; toEpoch: number; seals: ReadonlyArray<{ personId: string; umkSeal: string }>; at: number };
 }
 
 export interface UnlockWrapRow {
@@ -133,7 +140,10 @@ export interface AuthStateStorage {
 
 export class InMemoryAuthStateStorage implements AuthStateStorage {
   /** `escrow`: the recovery-record store a commit retires and activates rows in (the D1 store shares the database). */
-  constructor(private readonly escrow?: InMemoryRecoveryRecordV4Storage) {}
+  constructor(
+    private readonly escrow?: InMemoryRecoveryRecordV4Storage,
+    private readonly umk?: InMemoryUmkRotationStorage,
+  ) {}
   private readonly history: RecoveryHistoryRow[] = [];
   private readonly grants = new Map<string, FactorGrantUse>();
   private readonly ids = new Map<string, string>();
@@ -215,7 +225,16 @@ export class InMemoryAuthStateStorage implements AuthStateStorage {
     if (c.escrow && this.escrow) {
       for (const a of c.escrow.activate) if (!(await this.escrow.get(c.accountId, a.personId, a.escrowDigest))) return false;
     }
+    if (c.umk && !this.umk) throw new Error("InMemoryAuthStateStorage: a commit with a UMK rotation needs the rotation store it shares");
+    if (c.umk && this.umk) {
+      const staged = await this.umk.get(c.accountId, c.umk.migrationId);
+      if (!staged || staged.state !== "staged" || staged.stateHash !== c.umk.stateHash) return false;
+    }
     if (c.state && !(await this.appendState(c.state.row, c.state.records))) return false;
+    if (c.umk && this.umk) {
+      this.umk.commit(c.accountId, c.umk.migrationId, c.umk.at);
+      for (const x of c.umk.seals) this.escrow?.setActiveSeal(c.accountId, x.personId, x.umkSeal, c.umk.toEpoch, c.umk.at);
+    }
     if (c.pending) this.pending.set(c.accountId, { ...c.pending.row });
     for (const h of c.history ?? []) this.history.push({ ...h });
     if (c.grant) this.grants.set(c.grant.grantId, { ...c.grant });
@@ -389,7 +408,7 @@ export class D1AuthStateStorage implements AuthStateStorage {
   }
   async deleteAccount(accountId: string): Promise<void> {
     await this.db.batch(
-      ["auth_state", "auth_records", "recovery_pending", "recovery_history", "recovery_grants_used", "unlock_wraps", "account_profiles_v3", "credential_labels", "account_ids"].map((t) =>
+      ["auth_state", "auth_records", "recovery_pending", "recovery_history", "recovery_grants_used", "unlock_wraps", "account_profiles_v3", "credential_labels", "umk_rotations", "grant_deliveries", "account_ids"].map((t) =>
         this.db.prepare(`DELETE FROM ${t} WHERE account_id = ?1`).bind(accountId),
       ),
     );
@@ -490,6 +509,11 @@ export class D1AuthStateStorage implements AuthStateStorage {
     for (const a of c.escrow?.activate ?? []) {
       conds.push(`EXISTS (SELECT 1 FROM recovery_escrow_v4 WHERE account_id = ?1 AND person_id = ${arg(a.personId)} AND escrow_digest = ${arg(a.escrowDigest)})`);
     }
+    if (c.umk) {
+      conds.push(
+        `EXISTS (SELECT 1 FROM umk_rotations WHERE account_id = ?1 AND migration_id = ${arg(c.umk.migrationId)} AND state = 'staged' AND state_hash = ${arg(c.umk.stateHash)})`,
+      );
+    }
     const stmts: D1PreparedStatement[] = [];
     if (conds.length) {
       stmts.push(db.prepare(`INSERT INTO auth_commit_guard (ok) SELECT CASE WHEN ${conds.join(" AND ")} THEN 1 ELSE NULL END`).bind(...args));
@@ -541,6 +565,18 @@ export class D1AuthStateStorage implements AuthStateStorage {
             .bind(c.accountId, a.personId, a.escrowDigest, c.escrow.at),
         );
       }
+    }
+    if (c.umk) {
+      for (const x of c.umk.seals) {
+        stmts.push(
+          db
+            .prepare("UPDATE recovery_escrow_v4 SET umk_seal = ?3, umk_epoch = ?4, updated_at = ?5 WHERE account_id = ?1 AND person_id = ?2 AND state = 'active'")
+            .bind(c.accountId, x.personId, x.umkSeal, c.umk.toEpoch, c.umk.at),
+        );
+      }
+      stmts.push(
+        db.prepare("UPDATE umk_rotations SET state = 'committed', updated_at = ?3 WHERE account_id = ?1 AND migration_id = ?2").bind(c.accountId, c.umk.migrationId, c.umk.at),
+      );
     }
     if (stmts.length === 0) return true;
     try {

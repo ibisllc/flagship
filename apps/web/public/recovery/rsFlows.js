@@ -24,13 +24,13 @@
 //
 // deps = { api, webauthn, store, now }:
 //   api.signup(body) / api.head(accountId) / api.readToken(accountId, command) / api.chain(accountId, token) /
-//   api.postHops(accountId, hops, recovery?) / api.escrowChallenge(accountId, personId) /
+//   api.postHops(accountId, hops, recovery?) / api.postDelivery(accountId, delivery) / api.escrowChallenge(accountId, personId) /
 //   api.escrowFetch(accountId, personId, body)                                        → { status, body }
 //   webauthn.create({ accountId, personId, username, first, second, challenge }) → { credentialId, attestationObject, prf? }
 //   webauthn.get({ credentialId, first?, second?, challenge? }) → { first?, second?, assertion? }
 //   store.get(key) / store.put(key, value)                  (IndexedDB on this origin)
 
-import { credentialFingerprint, enrolChallenge, enrolResult, enrolSecretsAllowed, parseEnrolRequest, verifyEnrolProof } from "./lib/enrolmentV3.js";
+import { credentialFingerprint, enrolChallenge, enrolResult, enrolSecretsAllowed, grantDelivery, parseEnrolRequest, verifyEnrolProof } from "./lib/enrolmentV3.js";
 import { hex, hexToBytes } from "./lib/voiciCore.js";
 import { QrDisplayer, QrPipeError, QrSecureChannel } from "./lib/qrPipeV3.js";
 import {
@@ -76,7 +76,8 @@ import {
   wrapKeySurface,
 } from "./rsSurface.js";
 import { openBrowserCredential } from "./lib/credential.js";
-import { credentialEdit, revocationReport } from "./lib/revocation.js";
+import { parsePermission } from "./lib/authState.js";
+import { credentialEdit, permissionAllowed, revocationReport, widenedSecrets } from "./lib/revocation.js";
 
 const wipe = (...xs) => {
   for (const x of xs) if (x instanceof Uint8Array) x.fill(0);
@@ -441,15 +442,17 @@ const ID32 = /^[0-9a-f]{64}$/;
 /**
  * The app origin's request to edit one credential (§33.1), held before anything is shown: `{ t: "credential-edit", op,
  * credId, claimed: { kind, custody, permissions }, keep?, name? }`. `claimed` is what the webapp displayed; the surface
- * checks it against the verified head before it publishes, so the screen the owner confirmed is the truth. An app
- * origin can only remove or narrow (`keep` ⊆ the credential's permissions) and name; it can never grant.
+ * checks it against the verified head before it publishes, so the screen the owner confirmed is the truth. `keep` may
+ * narrow or widen (P28 follow-up): every permission it adds is shown on this surface, must be within the kind's limits
+ * for the credential's person in the verified head (`permissionAllowed`), and is confirmed with the passkey over the
+ * transaction, so the app origin never grants anything the owner did not see here.
  */
 function checkEditRequest(msg) {
   const ok =
     msg && typeof msg === "object" && msg.t === "credential-edit" && EDIT_OPS.includes(msg.op) && ID32.test(msg.credId ?? "") &&
     msg.claimed && typeof msg.claimed.kind === "string" && typeof msg.claimed.custody === "string" &&
     Array.isArray(msg.claimed.permissions) && msg.claimed.permissions.every((p) => typeof p === "string") &&
-    (msg.op !== "permissions" || (Array.isArray(msg.keep) && msg.keep.length > 0 && msg.keep.every((p) => msg.claimed.permissions.includes(p)))) &&
+    (msg.op !== "permissions" || (Array.isArray(msg.keep) && msg.keep.length > 0 && msg.keep.length <= 64 && msg.keep.every((p) => parsePermission(p)))) &&
     (msg.op !== "label" || msg.name === null || typeof msg.name === "string");
   if (!ok) throw new SurfaceRefusal("bad-encoding");
   const keep = msg.op === "permissions" ? [...new Set(msg.keep)].sort() : [];
@@ -475,7 +478,8 @@ export async function runCredentialEdit({ account, request, confirm, deps, tx })
   const report = revocationReport(req.claimed);
   const txId = recoveryTxId({ surfaceNonce: tx.surfaceNonce, recordHash: req.credId, requested: { op: req.op, keep: req.keep, claimed: req.claimed }, label: req.op === "label" ? `label:${req.name ?? ""}` : req.op, appOrigin: tx.appOrigin });
   const self = (await openKeySurfaceCredId(saved)) === req.credId;
-  if (!(await confirm({ op: req.op, fingerprint: credentialFingerprint(req.credId), kind: req.claimed.kind, permissions: req.claimed.permissions, keep: req.keep, name: req.name, report, self, username: saved.username }))) {
+  const added = req.op === "permissions" ? req.keep.filter((p) => !req.claimed.permissions.includes(p)) : [];
+  if (!(await confirm({ op: req.op, fingerprint: credentialFingerprint(req.credId), kind: req.claimed.kind, permissions: req.claimed.permissions, keep: req.keep, added, name: req.name, report, self, username: saved.username }))) {
     throw new SurfaceRefusal("cancelled");
   }
   inWindow();
@@ -493,6 +497,8 @@ export async function runCredentialEdit({ account, request, confirm, deps, tx })
     if (entry.kind !== req.claimed.kind || entry.custody !== req.claimed.custody || [...entry.permissions].sort().join(" ") !== req.claimed.permissions.join(" ")) {
       throw new SurfaceRefusal("enrol-mismatch");
     }
+    const level = head.body.people.find((p) => p.id === entry.person)?.level ?? null;
+    if (added.some((p) => !permissionAllowed(entry.kind, level, p, entry.servers ?? []))) throw new SurfaceRefusal("permission-denied");
     let label = null;
     if (req.op === "label" && req.name !== null) {
       if (!ks.subRoots["directory-key"]) throw new SurfaceRefusal("permission-denied");
@@ -508,6 +514,16 @@ export async function runCredentialEdit({ account, request, confirm, deps, tx })
     const next = chainFrom(head, [change], now);
     inWindow();
     okOrThrow(await deps.api.postHops(saved.accountId, [change]));
+    // A widening that newly allows secrets (§34.5): sealed to the credential's backup KEM key from what this surface
+    // holds (UMK ‖ SRK, the sub-roots and the wallet key) and deposited for it to fetch (grant delivery, §33.1).
+    const names = req.op === "permissions" ? widenedSecrets(entry.kind, entry.permissions, req.keep) : [];
+    if (names.length > 0) {
+      const record = head.records.get(entry.recordHash);
+      const held = { umk: ks.umk, srk: ks.srk, wallet: ks.walletKey };
+      for (const [n, v] of Object.entries(ks.subRoots)) held[n] = hexToBytes(v);
+      const delivery = await grantDelivery({ state: next, approver: { credId: ks.credId, secrets: ks.secrets }, credId: req.credId, record, names, secrets: held });
+      okOrThrow(await deps.api.postDelivery(saved.accountId, delivery));
+    }
     if (self && req.op === "revoke") await deps.store.del?.(storeKey(saved.accountId));
     else await deps.store.put(storeKey(saved.accountId), { ...saved, head: pinHead(next) });
     return { version: next.body.version, stateHash: next.stateHash, revoked: req.op === "revoke" ? [req.credId] : [], report };

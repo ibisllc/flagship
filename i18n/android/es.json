@@ -1737,7 +1737,7 @@
   "this_demo_account_is_managed_by": "Flagship gestiona esta cuenta de demostración, así que no se puede eliminar desde la app; puedes quitarla de este dispositivo. Las cuentas que creas tú se eliminan de forma permanente desde aquí.",
   "remove_this_device_from_flagship": "Quitar este dispositivo de Flagship",
   "remove_this_device": "Quitar este dispositivo",
-  "remove_this_device_from_your_account": "¿Quitar este dispositivo de tu cuenta?",
+  "remove_this_device_from_your_account": "Quitar este dispositivo de tu cuenta",
   "permanently_remove_this_device": "¿Quitar este dispositivo de forma permanente?",
   "well_revoke_this_devices_notification_access": "Revocaremos el acceso de este dispositivo a las notificaciones y borraremos sus claves locales. Usa tu llave de acceso de recuperación y tu frase de contraseña de recuperación para volver a iniciar sesión más adelante.",
   "you_have_no_cloud_recovery_on": "Esta cuenta no tiene recuperación en la nube. Tras quitarlo, ningún otro dispositivo podrá tomar el control: tu cuenta se pierde para siempre. Configura antes la recuperación si crees que querrás volver.",
@@ -4859,7 +4859,6 @@
   "enrol_share_link": "Enlace para compartir",
   "subroot_needs_approval": "Necesita la aprobación de un dispositivo de administración. Abre tu ventana de recuperación o un teléfono de administración para permitirlo.",
   "edit_permissions": "Editar permisos",
-  "untick_what_it_should_no_longer_do": "Desmarca lo que ya no debe poder hacer. Añadir permisos requiere una nueva aprobación desde un dispositivo administrador.",
   "removed_device_held_key_in_software": "El dispositivo quitado guardaba la clave de tu cuenta en software. Cambia la clave de la cuenta para que su copia deje de funcionar.",
   "removed_device_held_key": "El dispositivo quitado guardaba la clave de tu cuenta. Si otra persona pudiera desbloquearlo, se recomienda cambiar la clave de la cuenta.",
   "it_may_still_have_copies_of": "Aún podría tener copias de:",
@@ -4875,5 +4874,6 @@
   "only_an_admin_device_of_this_account_can_change_other_devices": "Solo un dispositivo administrador de esta cuenta puede cambiar otros dispositivos.",
   "this_is_the_last_admin_device_add_another_first": "Este es el último dispositivo administrador. Añade primero otro dispositivo administrador. No se cambió nada.",
   "the_device_list_changed_meanwhile": "La lista de dispositivos cambió mientras tanto. No se cambió nada. Vuelve a intentarlo.",
-  "remove_a_device_from_your_account": "Quitar un dispositivo de tu cuenta"
+  "remove_a_device_from_your_account": "Quitar un dispositivo de tu cuenta",
+  "tick_what_it_may_do_widen": "Marca lo que puede hacer. Añadir un permiso le da a este dispositivo lo que necesita para ello; añadir Administrador le da la clave de la cuenta."
 }

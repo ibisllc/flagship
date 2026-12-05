@@ -470,7 +470,11 @@ public enum AuthState {
             let r = verifySig(keys, tagAuthState, payload, s)
             if r != "ok" { throw Refusal(r) }
         }
-        if let e = signerEntry, !perms(e).contains("admin") { throw Refusal("auth-state-signers") }
+        // §28.3 self-removal: a credential without `admin` may sign only the change that removes itself.
+        if let e = signerEntry, !perms(e).contains("admin"),
+           !(transition == "change" && isSelfRemoval(prev?.body ?? .null, body, str(e, "id"))) {
+            throw Refusal("auth-state-signers")
+        }
         // The person rules: genesis and a factor-setting change bind the authority to the credential signer's person.
         let raSig = sigs.first { ["recovery-authority", "recovery-authority-new"].contains(str($0, "role")) }
         if genesis || (transition == "change" && raSig != nil) {
@@ -560,6 +564,15 @@ public enum AuthState {
         default:
             throw Refusal("auth-state-chain")
         }
+    }
+
+    /// §28.3 self-removal: `next` is `prev` with exactly `credId` removed and nothing else changed (beyond version,
+    /// prevHash, transition and issuedAt).
+    public static func isSelfRemoval(_ prev: JSONValue, _ next: JSONValue, _ credId: String) -> Bool {
+        let creds = arr(prev, "credentials")
+        guard creds.contains(where: { str($0, "id") == credId }) else { return false }
+        let strip: (JSONValue) -> JSONValue = { with($0, ["version": .int(0), "prevHash": .string(""), "transition": .string(""), "issuedAt": .int(0)]) }
+        return same(strip(with(prev, ["credentials": .array(creds.filter { str($0, "id") != credId })])), strip(next))
     }
 
     /// Verifies a chain of full-state hops from its genesis; the result is the head. A refusal carries `at`.

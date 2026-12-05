@@ -13,14 +13,13 @@
 // A still-pending (never registered) server keeps the plain release flow in
 // home.js.
 
-import { depositDecommission, resolveReplacementContext } from "./serverReplacement.js";
-import { pinnedStk, retrustServer } from "./serverPins.js";
+import { depositDecommission } from "./serverReplacement.js";
+import { retrustServer } from "./serverPins.js";
 import { releaseServerName } from "./releaseServer.js";
 import { REVOCATION_REASONS } from "./revokeServer.js";
 import { escapeHtml } from "./util.js";
 
 import { tr } from "./i18n.js";
-const HEX64 = /^[0-9a-f]{64}$/i;
 
 /** The `<server>` label of `<server>.<user>.flagship.services`. */
 export function serverLabelOf(serverDomain) {
@@ -101,39 +100,15 @@ export async function deleteServer(args, deps = {}) {
   const deposit = deps.depositDecommission || depositDecommission;
   const release = deps.releaseServerName || releaseServerName;
 
-  let stk = args.identityPubKey;
-  if (stk === undefined) {
-    const resolve = deps.resolveIdentity
-      || (async () => (await resolveReplacementContext({ serverDomain, username }, deps)).retiredStkPubHex);
-    stk = await resolve().catch(() => null);
-  }
-  // The order names the key this device pinned, whatever `.com` lists now.
-  stk = pinnedStk(serverDomain) ?? stk;
-
+  // Q01 P29: the erase order is a `server.decommission` command (mode wipe-now) the box verifies itself; it no longer
+  // names the box's key (the command names the server's serverId in the account's state).
   let depositOk = null;
-  if (typeof stk === "string" && HEX64.test(stk)) {
-    try {
-      await deposit(
-        {
-          serverDomain,
-          username,
-          retiredStkPubHex: stk.toLowerCase(),
-          disposition: "wipe-now",
-          backupEnrolled: false,
-          finalBackup: false,
-          umk,
-          irkPubHex,
-          signWithIrk,
-        },
-        deps,
-      );
-      depositOk = true;
-    } catch (e) {
-      // A strict server would never wipe on this browser's order: say so before the name is released.
-      if (e?.code === "strict-needs-pq") throw e;
-      console.warn("delete server: decommission deposit failed", e);
-      depositOk = false;
-    }
+  try {
+    await deposit({ serverDomain, disposition: "wipe-now" }, deps);
+    depositOk = true;
+  } catch (e) {
+    console.warn("delete server: decommission deposit failed", e);
+    depositOk = false;
   }
 
   const out = await release({ username, serverDomain, umk, signWithIrk }, deps);

@@ -229,6 +229,18 @@ export async function generate({ fixtures: F, now }) {
   hopCase("change-revokes-admin", ["g1", "g2"], "g3", "ok");
   hopCase("change-sets-expiry", ["g1"], "g2e", "ok");
   hopCase("change-by-non-admin", ["g1"], resign(g2Body, [(b) => credSig(b, "browser")], k1), "auth-state-signers");
+  {
+    // §28.3 self-removal (P28 follow-up): any credential may sign the change that removes only itself.
+    const without = (b, n) => next(b, { credentials: b.credentials.filter((c) => c.id !== C[n].id) });
+    hopCase("member-removes-itself", ["g1", "g2"], resign(without(g2Body, "member-phone"), [(b) => credSig(b, "member-phone")], k2), "ok");
+    hopCase("browser-removes-itself", ["g1"], resign(without(g1Body, "browser"), [(b) => credSig(b, "browser")], k1), "ok");
+    hopCase("watch-removes-itself", ["g1", "g2"], resign(without(g2Body, "watch"), [(b) => credSig(b, "watch")], k2), "ok");
+    hopCase("member-removes-another", ["g1", "g2"], resign(without(g2Body, "watch"), [(b) => credSig(b, "member-phone")], k2), "auth-state-signers");
+    const more = without(g2Body, "member-phone");
+    more.credentials = more.credentials.map((c) => (c.id === C.browser.id ? { ...c, permissions: ["order:apps"] } : c));
+    hopCase("member-removes-itself-and-edits-another", ["g1", "g2"], resign(more, [(b) => credSig(b, "member-phone")], k2), "auth-state-signers");
+    hopCase("last-admin-removes-itself", ["g1", "g2", "g3"], resign(without(g3Body, "admin-phone"), [byAdmin], knownOf(g3Body)), "no-admin-left");
+  }
   hopCase("genesis-without-recovery-authority", [], resign(g1Body, [byAdmin], new Set()), "auth-state-signers");
   hopCase("genesis-founder-not-admin", [], resign(g1Body, [(b) => credSig(b, "browser"), (b) => roleSig(b, "recovery-authority", RA.ra, PA)], new Set()), "auth-state-signers");
   {

@@ -102,6 +102,26 @@ public enum Revocation {
         return Report(rotation: rotation, items: items)
     }
 
+    /// §28.4 kind limits for one permission of an entry of `kind` whose person has `level` (`servers`: a share's): what
+    /// the permission editor offers when an admin widens (P28 follow-up).
+    public static func permissionAllowed(kind: String, level: String?, permission: String, servers: [String] = []) -> Bool {
+        guard let q = AuthState.parsePermission(permission) else { return false }
+        if kind == "share" {
+            if q.name == "unlock" { return q.server != "*" && servers.contains(q.server ?? "") }
+            return ["order:apps", "order:members", "order:lifecycle"].contains(q.name)
+        }
+        if kind == "watch" { return q.name == "unlock" }
+        if kind == "browser" && (q.name == "admin" || q.name == "restore-unlock") { return false }
+        if q.name == "admin" { return (kind == "phone" || kind == "key-surface") && level == "admin" }
+        return true
+    }
+
+    /// The secrets a permission change newly allows the entry (§34.5), sorted: what the approver delivers.
+    public static func widenedSecrets(kind: String, before: [String], after: [String]) -> [String] {
+        let had = Set(EnrolmentV3.secretsAllowed(kind: kind, permissions: before))
+        return EnrolmentV3.secretsAllowed(kind: kind, permissions: after).filter { !had.contains($0) }
+    }
+
     /// O-11 (§30.7 R2): the servers whose unattended lease `credId` re-deposits on `body` (the effective head, with a
     /// fresh receipt: the caller's check): `unlockMode: "lease"` and the credential holds `lease:<serverId>`.
     public static func unattendedRedeposits(body: JSONValue, credId: String, now: Int64) -> [String] {

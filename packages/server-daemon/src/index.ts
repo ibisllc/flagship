@@ -33,6 +33,7 @@ import {
   type ServerShareRevoke,
   strictInForce,
   type PqSessionIdentity,
+  parseDiskRekeyKeyPlain,
 } from "@flagship/protocol";
 import { InMemoryAlertInbox } from "./alertInbox.js";
 import {
@@ -100,7 +101,7 @@ import {
   type BootSuspender,
   type HostPowerRunner,
 } from "./hostPower.js";
-import { buildPowerHttp } from "./powerHttp.js";
+import { executePowerCommand } from "./powerCommand.js";
 import { ServingStore } from "./servingStore.js";
 import { buildRelayMeshBox } from "./tunnel/relayMeshWiring.js";
 import { ServingLockController } from "./servingLock.js";
@@ -322,7 +323,6 @@ import { CoManagerCap, type CoManagerCapSource } from "./shares/coManagerCap.js"
 import { BOOT_CA_TRUST_FILE, bootCaTrustBundle, caHolderBindingsFromFolder, caTrustChainFromFolder } from "./releaseVerifier.js";
 import { RightsCheck } from "./rightsCheck.js";
 import { HELD_REASON, heldAtBoot } from "./appSync/bootHold.js";
-import { buildShareUpdate } from "./shares/shareUpdate.js";
 import { ShareInviteStore, buildShareInvites, defaultShareInviteStorePath } from "./shares/shareInvites.js";
 import {
   ShareSessionStore,
@@ -356,12 +356,14 @@ import { buildClusterBackupHttp } from "./clusterBackup/http.js";
 import { buildVaultClient } from "./vault/vaultClient.js";
 import { measureAppArchiveBytes } from "./serverArchive/build.js";
 import {
-  buildSelfDeletePoller,
+  executeSelfDeleteCommand,
   fileMarkerStore,
   realWipeContent,
 } from "./selfDeleteConsumer.js";
 import {
-  buildDecommissionPoller,
+  executeDecommissionCommand,
+  resumeDecommissionAtStart,
+  type DecommissionOptions,
   fileMarkerStore as decommissionMarkerStore,
   pollReplacementRestored,
 } from "./decommissionConsumer.js";
@@ -429,7 +431,7 @@ import {
   buildCurrentCommitProvider,
   applyEndorsedUpdate,
   updateApplyInProgress,
-  buildUpdateConsumerPoller,
+  executeUpdateCommand,
   filePendingVerifyStore,
   fileUsedNonceStore,
   realUpdateCommandRunner,
@@ -462,6 +464,7 @@ import {
 } from "./accountKeyRotationConsumer.js";
 import { buildServerRekeyPoller, inProcessRekeyApplier, withDiskRekey } from "./serverRekeyConsumer.js";
 import { changeDiskKeyslot, defaultDiskRekeyJournalPath, depositSealedDiskKey, diskBackupTarget, hostDiskKeyslotRunner, rootIsEncrypted } from "./diskRekey.js";
+import { UmkMigrationDriver, defaultUmkMigrationJournalPath, executeUmkMigrationOp } from "./umkMigration.js";
 import { installHostComponents } from "./hostComponents.js";
 import { buildMaintainersReleaseGate } from "./selfUpdateReleaseGate.js";
 import type { EntitlementBundle } from "./tunnel/tunnelClient.js";
@@ -484,6 +487,7 @@ import { accessSyncKeyFromOps, buildAccessSync, type AccessPeers, type AccessSyn
 import { buildPodsPeers, peerSiblings, type PodsPeers } from "./accessPeers.js";
 import { BoxReadToken, ownDepositFetch } from "./boxReadToken.js";
 import { startAuthState, type RunningAuthState } from "./authState/wiring.js";
+import { BoxCommandRouter, CommandEffectError, serverIdForDomain } from "./commandRoute.js";
 import { bootShareCustody, provisionStagedDisk, rewrapForKeyslot } from "./authState/bootShare.js";
 import { tpmAvailable } from "./bootPqTpm.js";
 import { OrgReadToken } from "./orgReadToken.js";
@@ -500,6 +504,12 @@ import { buildListScopeHttp } from "./accessScopeHttp.js";
 const doorbellRef: { current: Doorbell | null } = { current: null };
 /** The running auth-state holder (wireOwnerHandlers), for code wired before it starts (the disk re-key, Q01 P23). */
 const authStateRef: { current: RunningAuthState | null } = { current: null };
+/** This server's UMK migration driver (umkMigration.ts), when keyd holds the disk passphrase. */
+const umkMigrationRef: { current: UmkMigrationDriver | null } = { current: null };
+/** The one box command gate of this process and its executors (commandRoute.ts, q01-plan-v2 P29). */
+const commandRouterRef: { current: BoxCommandRouter | null } = { current: null };
+/** Polls `.com`'s command lane now (after a doorbell ring or an adopted state). */
+const commandLanePollRef: { current: (() => void) | null } = { current: null };
 /** Cluster backup reads the account's servers and its plan from these (set once each is up). */
 const clusterPeersRef: { current: PodsPeers | null } = { current: null };
 const accountPlanRef: { current: PlanCheck | null } = { current: null };
@@ -1092,6 +1102,17 @@ async function main(): Promise<void> {
   // What happened on this box (apps' Activity tab). One log for the whole
   // process; shares, migration, updates, backups and app changes all write to it.
   const activityLog = new ActivityLog(defaultActivityLogPath(dataDir));
+  // Every owner order is a command v1 (pq-suites.md §29): one gate on the holder's effective head, executors
+  // registered by each subsystem below as it comes up.
+  if (env.serverFqdn) {
+    const fqdn = env.serverFqdn;
+    commandRouterRef.current = new BoxCommandRouter({
+      dataDir,
+      serverFqdn: fqdn,
+      hooks: () => authStateRef.current?.holder.commandGateHooks() ?? null,
+      serverId: () => serverIdForDomain(authStateRef.current?.holder.head() ?? null, fqdn),
+    });
+  }
   await activityLog.load().catch((e: Error) => console.warn(`[activity] load failed: ${e.message}`));
   archV2SwitchHooks.note = (kind, detail, ok) => activityLog.note(kind, detail, { ok });
   // A state file found unreadable is set aside and loaded closed; the owner
@@ -2324,15 +2345,13 @@ async function main(): Promise<void> {
   const relayLockdownRef: { current: RelayLockdownController | null } = {
     current: null,
   };
-  // The owner's server order (docs/server-order.md): who leads and who's next.
-  // It arrives on the heartbeat reply and on siblings' gossip frames; the
-  // holder adopts only a verified, newer order and keeps it across restarts.
+  // The owner's server order (docs/server-order.md): who leads and who's next. A `server.order` command v1 (Q01 P29):
+  // from an app, `.com`'s lane, the heartbeat reply or siblings' gossip, every copy through the box command gate; the
+  // holder keeps the newest verified one across restarts.
   const serverOrder = cfg
     ? buildServerOrderHolder({
         path: `${dataDir}/server-order.json`,
-        user: cfg.userId,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
+        stkOf: (sid) => authStateRef.current?.holder.head()?.body.servers?.find((x) => x.serverId === sid)?.stkEd ?? null,
         // Tell the siblings, and acknowledge to `.com` at once (the beat
         // carries `orderIssuedAt`) so the apps stop showing the leader gray.
         onAdopt: () => {
@@ -2343,6 +2362,20 @@ async function main(): Promise<void> {
       })
     : null;
   await serverOrder?.load();
+  if (serverOrder) {
+    commandRouterRef.current?.register("server.order", async (cmd) => ({ outcome: { adopted: await serverOrder.adoptVerified(cmd, "command") } }));
+  }
+  /** A server order relayed by `.com` or a sibling: only a newer one is worth a trip through the gate. */
+  const offerServerOrder = (raw: unknown, source: string) => {
+    const c = (raw as { command?: { issuedAt?: unknown } } | null)?.command;
+    if (!serverOrder || !c || typeof c.issuedAt !== "number" || c.issuedAt <= serverOrder.issuedAt()) return;
+    void commandRouterRef.current
+      ?.submit(c)
+      .then((r) => {
+        if (!r.ok) console.warn(`[server-order] the order from ${source} was not taken: ${r.code}`);
+      })
+      .catch(() => {});
+  };
   // The owner's serving time limit (the one dead-man setting; servingStore.ts): verified under the pinned
   // sensitive-order key, fed by the heartbeat reply and the admins' apps, sent in every HELLO.
   const servingRehelloRef: { current: (() => void) | null } = { current: null };
@@ -2477,14 +2510,15 @@ async function main(): Promise<void> {
     ...(servingStore ? { onServing: (raw: unknown) => void servingStore.offer(raw, ".com") } : {}),
     ...(serverOrder
       ? {
-          onServerOrder: (raw: unknown) => void serverOrder.offer(raw, ".com"),
-          readOrderIssuedAt: () => serverOrder.current()?.order.issuedAt ?? 0,
+          onServerOrder: (raw: unknown) => offerServerOrder(raw, ".com"),
+          readOrderIssuedAt: () => serverOrder.issuedAt(),
         }
       : {}),
     readLeads: () => gossipLoopRef.current?.currentLeads() ?? [],
     readRuns: () => servicePlatformRefForServer.current?.list().map((a) => a.slug),
     readTrustStatus: () => relayLockdownRef.current?.trustStatus() ?? null,
     readAwaitingBackup: () => restoreWait?.heartbeatView() ?? null,
+    readUmkMigration: () => umkMigrationRef.current?.cachedView() ?? null,
     readDiskKeyslot: () => (custodian instanceof KeydCustodian ? custodian.diskKeyslotReport() : null),
   });
   statusHeartbeatRef.current = statusHeartbeat;
@@ -3278,7 +3312,7 @@ async function main(): Promise<void> {
             ?.list()
             .filter((a) => appSyncRef.current?.inElection(a.serviceId) ?? true)
             .map(canonicalLabel) ?? [],
-        ...(serverOrder ? { serverOrder } : {}),
+        ...(serverOrder ? { serverOrder: { current: () => serverOrder.current(), rankOf: (stk: string) => serverOrder.rankOf(stk), offer: async (raw: unknown, from: string) => offerServerOrder(raw, from) } } : {}),
         headReceipts: {
           newest: () => authStateRef.current?.holder.newestReceipt() ?? null,
           offer: async (raw: unknown) => authStateRef.current?.holder.offerReceipt(raw),
@@ -5380,45 +5414,6 @@ async function wireRuntimeSurfaces(deps: {
     const activity = deps.activityLog;
     const verifyOwnerRevoke = (r: ServerShareRevoke, sig: Uint8Array) =>
       authorizeSensitiveOrder({ ...authority, order: r, signature: sig, verify: verifyServerShareRevoke });
-    // A co-manager's update order takes the owner's gates (shares/shareUpdate.ts).
-    const repoPath = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
-    const serverUpdate = readInstalledReleaseSync(dataDir) !== null
-      ? (() => {
-          const swapper = buildArtifactSwapper({ repoPath, runner: realUpdateCommandRunner, onLog: (m) => console.log(m) });
-          const pendingStore = filePendingVerifyStore(`${dataDir}/update-pending.json`);
-          return buildShareUpdate({
-            gate: {
-              serverDomain: env.serverFqdn,
-              currentCommit: buildCurrentCommitProvider(dataDir),
-              usedNonceStore: fileUsedNonceStore(`${dataDir}/update-used-nonces.json`),
-              onLog: (m) => console.log(m),
-            },
-            pendingStore,
-            verifyOwnerGrant: (g, sig) =>
-              authorizeSensitiveOrder({ ...authority, order: g, signature: sig, verify: verifyServerShareGrant }),
-            apply: (from, target, why, approval) =>
-              applyEndorsedUpdate(
-                {
-                  swapper,
-                  pendingStore,
-                  requestExit: () => {
-                    console.log("[self-update] restarting into the update a co-manager ordered");
-                    process.exit(0);
-                  },
-                  onLog: (m) => console.log(m),
-                  operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
-                  releaseAllowed: releaseAllowedByCatalog,
-                },
-                from,
-                target,
-                why,
-                approval,
-              ),
-            outcomeStore: fileUpdateOutcomeStore(`${dataDir}/update-outcome.json`),
-            activity,
-          });
-        })()
-      : null;
     // A co-manager's invites to the apps (shares/shareInvites.ts).
     const inviteStore = new ShareInviteStore(defaultShareInviteStorePath(dataDir));
     await inviteStore.load();
@@ -5445,7 +5440,6 @@ async function wireRuntimeSurfaces(deps: {
       verifyOwnerRevoke,
       verifyRolloverAttestation: (x) => verifyRolloverAttestation(x, readCaChain(), trustedNow()),
       isCompanion: (req) => pairedSessions.isCompanionRequest(req),
-      serverUpdate,
       invites,
       coManagers,
     });
@@ -5486,6 +5480,15 @@ async function wireRuntimeSurfaces(deps: {
       })
     : null;
   void debugAccess?.start();
+  // Q01 P29: `debug.grant` / `debug.revoke` commands; a refusal is recorded as the operation's outcome with its sentence.
+  if (debugAccess) {
+    const debugOutcome = (r: Awaited<ReturnType<DebugAccessController["grantCommand"]>>) => {
+      if (!r.ok) throw new CommandEffectError(r.status === 409 ? "debug-stale" : "debug-refused", r.error);
+      return { outcome: { change: r.change, debugAccess: r.view } };
+    };
+    commandRouterRef.current?.register("debug.grant", async (cmd) => debugOutcome(await debugAccess.grantCommand(cmd)));
+    commandRouterRef.current?.register("debug.revoke", async (cmd) => debugOutcome(await debugAccess.revokeCommand(cmd)));
+  }
 
   // A claimed retail box (docs/retail-box-setup.md §7.5, §8.2): 5 presses open the reset window (the
   // owner hears of it), and the admin root's "Release this box" wipes it back to unclaimed.
@@ -5744,7 +5747,6 @@ async function wireRuntimeSurfaces(deps: {
     },
     appApiKeys: runtime.appApiKeys,
     accessAlerts: accessAlertSetting,
-    serverOrder: deps.serverOrder,
     serverFqdn: env.serverFqdn,
     username,
     daemonVersion: process.env.FLAGSHIP_DAEMON_VERSION ?? "0.0.0",
@@ -6240,6 +6242,52 @@ async function wireRuntimeSurfaces(deps: {
       onRing("rekey", () => rekeyPoller.pollOnce());
       process.once("SIGTERM", () => rekeyPoller.stop());
       process.once("SIGINT", () => rekeyPoller.stop());
+      // Q01 P27 (pq-suites.md §33.2 step 4): this server's part of a UMK rotation, from its journal; resumed at start-up and
+      // every few minutes (a step waits for the committed state, a holder's verification or `.com`'s acknowledgement).
+      if (custodian instanceof KeydCustodian && rootLuks) {
+        const umkMigration = new UmkMigrationDriver({
+          journalPath: defaultUmkMigrationJournalPath(dataDir),
+          runner: hostDiskKeyslotRunner,
+          serverFqdn: env.serverFqdn!,
+          head: () => authStateRef.current?.holder.head() ?? null,
+          signManifest: async (backup, passphrase) => custodian.signDiskBackupManifest(backup, passphrase),
+          deposit: (copy) => depositSealedDiskKey({ controlPlaneBaseUrl: env.controlPlaneBaseUrl!, serverFqdn: env.serverFqdn!, copy, signAsBox: (m) => custodian.signAsBox(m) }),
+          advance: async (current, next) => custodian.advanceKeyslot(current, next),
+          wrapsCommitted: async () => {
+            const run = authStateRef.current;
+            const head = run?.holder.head();
+            if (!run?.shares || !head) return false;
+            try {
+              await run.shares.onHead(head);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          keyslotGen: async () => custodian.bootShareStatus().keyslotGen ?? 1,
+          log: (m) => console.log(m),
+        });
+        umkMigrationRef.current = umkMigration;
+        // Q01 P29: the rotation's box ops arrive as commands through the box command gate (`server.umk-migrate` carries
+        // the current disk passphrase sealed to keyd's disk-rekey purpose beside it, bound by `keyDigest`).
+        const migrationCtx = {
+          serverFqdn: env.serverFqdn!,
+          openSealedKey: (blob: Uint8Array) => {
+            if (!custodian.unsealDiskRekeyKey) throw new Error("this key holder cannot open a disk passphrase");
+            return custodian.unsealDiskRekeyKey(blob);
+          },
+          parseKey: (plain: Uint8Array, fqdn: string, toEpoch: number) => parseDiskRekeyKeyPlain(plain, fqdn, toEpoch),
+        };
+        for (const op of ["server.umk-migrate", "server.disk-backup-verified", "server.reencrypt"]) {
+          commandRouterRef.current?.register(op, async (cmd, beside) => ({
+            outcome: await executeUmkMigrationOp(umkMigration, cmd, { ...migrationCtx, ...(beside.attachment !== undefined ? { attachment: beside.attachment } : {}) }),
+          }));
+        }
+        const tick = () => void umkMigration.step().catch((e: Error) => console.warn(`[umk-migration] ${e.message}`));
+        void umkMigration.view().then(tick);
+        const timer = setInterval(tick, 5 * 60_000);
+        timer.unref?.();
+      }
       onRing("keyRotations", () => keyPoller.pollOnce());
       doorbellRef.current?.onKeyEpoch(() => {
         if (accountKeyGate.ownerKeyHeld()) void keyPoller.pollOnce();
@@ -6333,16 +6381,9 @@ async function wireOwnerHandlers(deps: {
     : null;
   deps.servingLockRef.current = servingLock;
   await servingLock?.start();
-  runtime.addHandler(
-    buildPowerHttp({
-      serverId: env.serverFqdn,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      suppressor: autoUnlockSuppressor,
-      runner: hostPowerRunner,
-      suspender,
-    }),
+  // `server.power` (Q01 P29): lock, then power off or restart, once the command's outcome is recorded.
+  commandRouterRef.current?.register("server.power", (cmd) =>
+    executePowerCommand({ suppressor: autoUnlockSuppressor, runner: hostPowerRunner, suspender, onLog: (m) => console.log(m) }, cmd),
   );
   // Owner-assignable apex: GET/POST /api/front-page + the 302 itself.
   const frontPage = deps.frontPage;
@@ -6437,6 +6478,17 @@ async function wireOwnerHandlers(deps: {
       })
     : null;
   authStateRef.current = authStateRun;
+  runtime.addHandler(async (req) => (commandRouterRef.current ? commandRouterRef.current.handle(req) : null));
+  if (authStateRun && cfg.authState) {
+    void commandRouterRef.current?.reconcileAtStart().catch((e: Error) => console.warn(`[command] start-up reconciliation: ${e.message}`));
+    // Deposited orders (window D) and account-wide ones wait in `.com`'s lane (boxCommandLane.ts) until they expire.
+    const accountId = cfg.authState.accountId;
+    const pollCommands = () =>
+      void commandRouterRef.current?.pollLane({ controlOrigin: env.controlPlaneBaseUrl, accountId }).catch((e: Error) => console.warn(`[command] lane: ${e.message}`));
+    setTimeout(pollCommands, 15_000).unref?.();
+    setInterval(pollCommands, 5 * 60_000).unref?.();
+    commandLanePollRef.current = pollCommands;
+  }
   const adminRootPin = await fileAdminRootPinStore(`${accessDataDir}/admin-root-pin.json`).read().catch(() => null);
   const deviceBook = new AccountDeviceBook({
     path: `${accessDataDir}/account-devices.json`,
@@ -6530,17 +6582,10 @@ async function wireOwnerHandlers(deps: {
   const comBase = env.controlPlaneBaseUrl.replace(/\/+$/, "");
   const siblingPins = new SiblingPqPins({
     path: `${accessDataDir}/pq-sibling-pins.json`,
-    // The account vouches for each sibling through the server order it signed (pq-suites.md §16).
+    // The account vouches for each sibling through its authorization state's server list (Q01 P29: the server set
+    // lives in the state; the server order no longer names keys).
     chain: (stk, keyId) =>
-      siblingChainRefusal(
-        {
-          order: () => deps.serverOrder?.current() ?? null,
-          orderIsHybrid: () => deps.serverOrder?.currentIsHybrid() ?? false,
-          strict: () => strictInForce(assurance.policy()),
-        },
-        stk,
-        keyId,
-      ),
+      siblingChainRefusal({ head: () => authStateRef.current?.holder.head() ?? null, strict: () => strictInForce(assurance.policy()) }, stk, keyId),
     fetchBinding: async (d) => {
       const r = await fetch(`${comBase}/api/server/${encodeURIComponent(d)}/pq-key-binding`, { headers: { accept: "application/json" } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -6551,9 +6596,8 @@ async function wireOwnerHandlers(deps: {
   await siblingPins.load();
   siblingAdmitRef.current = (stk) => {
     if (!strictInForce(assurance.policy())) return null;
-    const held = deps.serverOrder?.current() ?? null;
-    if (!held || !held.order.stks.includes(stk.toLowerCase())) return "not-in-server-order";
-    return deps.serverOrder?.currentIsHybrid() ? null : "server-order-not-hybrid";
+    const listed = authStateRef.current?.holder.head()?.body.servers?.some((x) => x.stkEd === stk.toLowerCase());
+    return listed ? null : "not-in-auth-state";
   };
   let podsCache: { at: number; pods: Array<{ serverDomain: string; identityPubKey: string; revokedAt?: number | null }> } | null = null;
   const siblingPods = async () => {
@@ -7006,58 +7050,34 @@ async function wireOwnerHandlers(deps: {
     process.once("SIGTERM", () => poller.stop());
     process.once("SIGINT", () => poller.stop());
   }
-  // Account-death content-wipe (docs/account-deletion-and-name-reclaim.md §5):
-  // poll the self-delete lane on the heartbeat cadence. If the owner deleted
-  // their LAST-device account with "ask all servers to delete their content",
-  // `.com` deposited an owner-IRK-signed servers-self-delete order; we verify it
-  // under the config-pinned owner IRK and wipe the data-services content. The
-  // marker makes it idempotent across reboots. Best-effort throughout.
+  // Account-death content wipe (docs/account-deletion-and-name-reclaim.md §5): a `server.self-delete` command v1
+  // (Q01 P29) from `.com`'s box command lane, verified by the box command gate on this box's own head; an order
+  // signed before this server was created is refused. The marker makes it idempotent across reboots.
   {
     const dataDir = process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship";
-    const selfDeletePoller = buildSelfDeletePoller({
-      serverDomain: env.serverFqdn,
-      myStkHex: bytesToHexLocal(identityKeypair.publicKey),
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
-      // An account-wide order signed before this server was created was never meant for it.
-      ...((): { notBefore?: number } => {
-        const t = installBlobIssuedAt();
-        return t !== undefined ? { notBefore: t } : {};
-      })(),
-      controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-      ...bellFetch(),
-      markerStore: fileMarkerStore(`${dataDir}/self-delete-done.json`),
-      wipeContent: realWipeContent,
-      onLog: (m) => console.log(m),
-    });
-    selfDeletePoller.start();
-    onRing("self-delete", () => selfDeletePoller.pollOnce());
-    process.once("SIGTERM", () => selfDeletePoller.stop());
-    process.once("SIGINT", () => selfDeletePoller.stop());
-    console.log("[daemon] self-delete content-wipe poller armed");
+    const notBefore = installBlobIssuedAt();
+    commandRouterRef.current?.register("server.self-delete", (cmd) =>
+      executeSelfDeleteCommand(
+        {
+          ...(notBefore !== undefined ? { notBefore } : {}),
+          markerStore: fileMarkerStore(`${dataDir}/self-delete-done.json`),
+          wipeContent: realWipeContent,
+          onLog: (m) => console.log(m),
+        },
+        cmd,
+      ),
+    );
   }
   // Graceful-decommission (docs/server-replacement-graceful-decommission.md
-  // §10 + §9): poll this box's OWN eviction order on the heartbeat cadence. When
-  // the owner replaces this server, `.com` deposits an owner-IRK-signed
-  // ServerDecommission order naming THIS instance's STK; we verify it under the
-  // config-pinned owner IRK (I1), confirm it names our STK (I2), flush a final
-  // backup if asked (§9 — rides the STK/namespace, not routing, so it works even
-  // after routing is revoked, I3), release routing, and apply the signed disk
-  // disposition (keep → power off; wipe-now → wipe + power off; wipe-after-handoff
-  // → idle until `.com` confirms the replacement restored, else power off WITHOUT
-  // wiping). Idempotent via the `/var/flagship/decommissioned` marker. Best-effort.
+  // §10 + §9) as a `server.decommission` command v1 (Q01 P29) through the box command gate: the closeout runs once
+  // the outcome is recorded; a closeout that timed out waiting for the hand-off finishes at the next start.
   {
     const dataDir = process.env.FLAGSHIP_DATA_DIR ?? "/var/flagship";
     const myStkHex = bytesToHexLocal(identityKeypair.publicKey);
-    const decommissionPoller = buildDecommissionPoller({
+    const decommissionOpts: DecommissionOptions = {
       serverDomain: env.serverFqdn,
       myStkHex,
-      ownerIrkPub: cfg.irkPublicKey,
-      ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-      username: cfg.userId,
       controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-      ...bellFetch(),
       markerStore: decommissionMarkerStore(`${dataDir}/decommissioned`),
       onEvent: (kind, detail, ok) => deps.activityLog.note(kind, detail, { ok: ok ?? true }),
       // Final-flush (the migration/replacement FINAL DELTA): DUMP the data
@@ -7117,12 +7137,9 @@ async function wireOwnerHandlers(deps: {
           onLog: (m) => console.log(m),
         }),
       onLog: (m) => console.log(m),
-    });
-    decommissionPoller.start();
-    onRing("decommission", () => decommissionPoller.pollOnce());
-    process.once("SIGTERM", () => decommissionPoller.stop());
-    process.once("SIGINT", () => decommissionPoller.stop());
-    console.log("[daemon] graceful-decommission poller armed");
+    };
+    commandRouterRef.current?.register("server.decommission", (cmd) => executeDecommissionCommand(decommissionOpts, cmd));
+    void resumeDecommissionAtStart(decommissionOpts).catch((e: Error) => console.warn(`[decommission] resume: ${e.message}`));
   }
   // Phone-ordered, dual-signed in-place self-update
   // (docs/server-update-mechanism.md): poll the `.com` update lane on the
@@ -7139,42 +7156,23 @@ async function wireOwnerHandlers(deps: {
     const repoPath = process.env.FLAGSHIP_SELF_REPO ?? "/opt/flagship";
     if (readInstalledReleaseSync(dataDir) !== null) {
       const artifactSwapper = buildArtifactSwapper({ repoPath, runner: realUpdateCommandRunner, onLog: (m) => console.log(m) });
-      const updatePoller = buildUpdateConsumerPoller({
-        serverDomain: env.serverFqdn,
-        ownerIrkPub: cfg.irkPublicKey,
-        ...(cfg.adminRootPub ? { adminRootPub: cfg.adminRootPub } : {}),
-        username: cfg.userId,
-        controlPlaneBaseUrl: env.controlPlaneBaseUrl,
-        // Its own read token on the update lane too (with or without the doorbell): .com gates that read next.
-        fetchImpl:
-          bellFetch().fetchImpl ??
-          ownDepositFetch(
-            new BoxReadToken({
-              comBaseUrl: env.controlPlaneBaseUrl,
-              username: cfg.userId,
-              serverFqdn: env.serverFqdn,
-              boxPublicKey: () => identityKeypair.publicKey,
-              signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
-            }),
-          ),
+      // `server.update` and a co-manager's `share.update` (Q01 P29): commands v1 through the box command gate, from an
+      // app or `.com`'s lane; the swap waits until the outcome is recorded, then the box restarts into it.
+      const updateDeps = {
         swapper: artifactSwapper,
         currentCommit: buildCurrentCommitProvider(dataDir),
-        usedNonceStore: fileUsedNonceStore(`${dataDir}/update-used-nonces.json`),
         pendingStore: filePendingVerifyStore(`${dataDir}/update-pending.json`),
         outcomeStore: fileUpdateOutcomeStore(`${dataDir}/update-outcome.json`),
         requestExit: () => {
           console.log("[self-update] restarting into the staged update");
           process.exit(0);
         },
-        onLog: (m) => console.log(m),
-        operations: { hub: authorityHub, grantDeps: [AUTHORITY_ROOT] },
+        onLog: (m: string) => console.log(m),
         releaseAllowed: releaseAllowedByCatalog,
-      });
-      updatePoller.start();
-      onRing("update", () => updatePoller.pollOnce());
-      process.once("SIGTERM", () => updatePoller.stop());
-      process.once("SIGINT", () => updatePoller.stop());
-      console.log("[daemon] self-update consumer armed");
+      };
+      commandRouterRef.current?.register("server.update", (cmd) => executeUpdateCommand(updateDeps, cmd, "owner"));
+      commandRouterRef.current?.register("share.update", (cmd) => executeUpdateCommand(updateDeps, cmd, "co-manager"));
+      console.log("[daemon] self-update executor registered");
       // A new box starts on whatever its image baked in; it moves to the
       // newest signed release once, before it holds any apps.
       const firstBootPending = filePendingVerifyStore(`${dataDir}/update-pending.json`);
@@ -7963,7 +7961,6 @@ export {
   executeLockAndPower,
 } from "./hostPower.js";
 export type { AutoUnlockSuppressor, HostPowerRunner } from "./hostPower.js";
-export { buildPowerHttp } from "./powerHttp.js";
 export { ServingStore, scopeSha256Of, type ServingView } from "./servingStore.js";
 export { ServingLockController, SERVING_LOCK_KIND } from "./servingLock.js";
 export { buildFrontPageHttp, FrontPageStore } from "./frontPage.js";

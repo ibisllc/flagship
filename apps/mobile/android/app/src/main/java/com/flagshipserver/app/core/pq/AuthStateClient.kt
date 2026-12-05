@@ -85,6 +85,11 @@ class AuthStateClient(
         return Posted(head(b["head"]), nonNull(b["receipt"]))
     }
 
+    /** `POST /api/accounts/<id>/deliveries`: a grant delivery after a widening (pq-suites §33.1, P28 follow-up). */
+    suspend fun postGrantDelivery(accountId: String, delivery: JsonObject) {
+        call("POST", accountPath(accountId, "deliveries"), delivery)
+    }
+
     /** `GET /api/accounts/<id>/profile` (read token): the sealed display name, or null when none is set (Q01 P15). */
     suspend fun profile(accountId: String, token: String): JsonObject? = call("GET", accountPath(accountId, "profile"), bearer = token)["profile"] as? JsonObject
 

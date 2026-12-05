@@ -12,7 +12,6 @@ import {
   signClaimUsername,
   signDeviceCapabilityGrant,
   signDeviceSelfProfile,
-  signServersSelfDelete,
   type AccountDirectoryRequest,
   type DeviceCapabilityGrant,
   type Keypair,
@@ -121,7 +120,7 @@ function deps(storage: InMemoryStorage): AccountDeletionDeps {
     deviceCapabilityGrants: storage.deviceCapabilityGrants,
     deviceIdentities: storage.deviceIdentities,
     auditEvents: storage.auditEvents,
-    secretMailbox: storage.secretMailbox,
+    depositSelfDelete: async () => ({ ok: true as const }),
     now: () => NOW,
   };
 }
@@ -130,7 +129,7 @@ function deleteBody(withServers = false) {
   const request = { username, issuedAt: NOW };
   return {
     accountSelfDelete: { request, signature: hex(signAccountSelfDelete(request, admin)) },
-    ...(withServers ? { serversSelfDelete: { request, signature: hex(signServersSelfDelete(request, admin)) } } : {}),
+    ...(withServers ? { serversSelfDelete: { command: { op: "server.self-delete", payload: { reason: "account-delete" } } } } : {}),
   };
 }
 

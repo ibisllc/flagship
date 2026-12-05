@@ -56,47 +56,6 @@ describe("the strict gate and how an order arrived", () => {
   });
 });
 
-describe("orders a phone deposits through .com carry their own hybrid signature", async () => {
-  const { canonicalPqKeyBinding, canonicalServerDecommission, canonicalServersSelfDelete, hybridSign, hybridSigKeygen, messagePurpose, signServerDecommission, signServersSelfDelete, verifyPqKeyBinding } = await import("@flagship/protocol");
-  const { setPqAuthority } = await import("../src/pqAuthority.js");
-  const { decodeAndVerifyDecommissionOrder } = await import("../src/decommissionConsumer.js");
-  const { decodeAndVerifySelfDeleteCarrier } = await import("../src/selfDeleteConsumer.js");
-  const sk = Uint8Array.from([...root.seed, ...seed(102)]);
-  const hyb = (m: Uint8Array) => ({ suite: "hybrid-ed25519-mldsa65/v1", signature: hex(hybridSign(sk, messagePurpose(m), m)) });
-  const T = 1_790_000_000_000;
-  const st = { role: "admin-root" as const, subjectId: "alice", ed25519PubHex: hex(root.pub), mldsaPubHex: hex(hybridSigKeygen(root.seed, seed(102)).publicKey.subarray(32)), issuedAt: T };
-  const rootBinding = verifyPqKeyBinding({ v: 1, ...st, signature: hyb(canonicalPqKeyBinding(st)).signature }, { role: "admin-root", subjectId: "alice", ed25519PubHex: hex(root.pub), now: T });
-  const strictCtx = { policy: () => strict, bindingFor: (p: string) => (p === hex(root.pub) ? rootBinding : null) };
-  const kp = { privateKey: root.seed, publicKey: root.pub } as never;
-
-  it("a decommission: refused classical-only under strict, taken with its hybrid half", () => {
-    const order = { podCanonical: "home.alice.flagship.services", retiredStkPubHex: "ab".repeat(32), finalBackup: false, diskDisposition: "wipe-now" as const, backupEpoch: 0, nonce: "cd".repeat(16), issuedAt: T };
-    const sig = hex(signServerDecommission(order, kp));
-    const args = (json: unknown) => ({ orderJson: JSON.stringify(json), orderSignatureHex: sig, ownerIrkPub: irk.pub, adminRootPub: root.pub, username: "alice" });
-    setPqAuthority(strictCtx);
-    try {
-      expect(() => decodeAndVerifyDecommissionOrder(args(order))).toThrow(/not authorized/);
-      expect(decodeAndVerifyDecommissionOrder(args({ ...order, pqSignature: hyb(canonicalServerDecommission(order)) })).nonce).toBe(order.nonce);
-      expect(() => decodeAndVerifyDecommissionOrder(args({ ...order, pqSignature: hyb(canonicalServerDecommission({ ...order, nonce: "ee".repeat(16) })) }))).toThrow(/not authorized/);
-    } finally {
-      setPqAuthority(null);
-    }
-  });
-
-  it("an account's self-delete: the same", () => {
-    const order = { username: "alice", issuedAt: T };
-    const sig = hex(signServersSelfDelete(order, kp));
-    const carrier = (extra: object) => Buffer.from(JSON.stringify({ request: order, signature: sig, ...extra })).toString("hex");
-    setPqAuthority(strictCtx);
-    try {
-      expect(() => decodeAndVerifySelfDeleteCarrier({ sealedHex: carrier({}), ownerIrkPub: irk.pub, adminRootPub: root.pub, username: "alice", now: T })).toThrow(/not authorized/);
-      expect(decodeAndVerifySelfDeleteCarrier({ sealedHex: carrier({ pqSignature: hyb(canonicalServersSelfDelete(order)) }), ownerIrkPub: irk.pub, adminRootPub: root.pub, username: "alice", now: T }).username).toBe("alice");
-    } finally {
-      setPqAuthority(null);
-    }
-  });
-});
-
 describe("app copies while strict", async () => {
   const { strictAwareLanFetch } = await import("../src/appCopy/lanFetch.js");
   it("skip the local network, so the order goes over the PQ channel through the relay", async () => {

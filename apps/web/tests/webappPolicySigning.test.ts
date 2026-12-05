@@ -89,16 +89,6 @@ describe("webapp policy signing", () => {
     await expect(ps.signAndPostPolicyChange(change, h)).rejects.toMatchObject({ code: "not-bound" });
   });
 
-  it("the server order carries a companion the box's gate accepts", async () => {
-    const { h, binding } = await boundHandle();
-    const session = { umk: UMK, adminRootSeed: h, username: "alice" };
-    const wire = await so.buildSignedServerOrder({ username: "alice", stks: ["aa".repeat(32)] }, { umk: UMK, sign: as.sensitiveHybridSigner(session), now: () => 5 });
-    expect(wire.pqSignature?.suite).toBe("hybrid-ed25519-mldsa65/v1");
-    const msg = so.canonicalServerOrderBytes(wire.order);
-    expect(await ks.verifyWithEd25519Pub(ks.hexToBytes(h.pubHex), ks.hexToBytes(wire.signature), msg)).toBe(true);
-    expect(pb.verifyCriticalSignature({ message: msg, expectedPurpose: "flagship/server-order/v1", envelope: wire.pqSignature, signerEd25519PubHex: h.pubHex, binding, policy: { profile: "strict", rollout: "enforced" } })).toMatchObject({ strict: true });
-  });
-
   it("a non-sensitive message keeps the classical path with no companion", async () => {
     const parts = as.signedParts(new Uint8Array([1, 2]));
     expect(parts.pqSignature).toBeNull();

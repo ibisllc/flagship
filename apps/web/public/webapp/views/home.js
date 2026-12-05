@@ -597,6 +597,7 @@ export function renderServerCard(server, pod, opts = {}) {
   const keyChanged = pod && !podStk(pod) && pinnedStk(server.serverId)
     ? `<p class="err-text mt-2" data-first-contact-refusal="key-changed">${escapeHtml(tr("This server's key changed. If you did not rebuild it, do not approve anything for it."))}</p>`
     : "";
+  const diskExposure = umkMigrationNoteHtml(pod);
   const row = listRow({
     // The status lives in the pill; the leading column is the drag handle.
     leading: { kind: "html", html: orderControlsHtml(server, opts.order) },
@@ -618,7 +619,28 @@ export function renderServerCard(server, pod, opts = {}) {
     ${approveUnlock}
     ${proxyAlert}
     ${keyChanged}
+    ${diskExposure}
   `;
+}
+
+/**
+ * The disk's exposure after an account-key change (pq-suites §33.4, O-3; `/pods` `umkMigration`, a hint the box
+ * reports): calm words, never an alarm. Exported for tests.
+ */
+export function umkMigrationNoteHtml(pod) {
+  const m = pod?.umkMigration;
+  if (!m || pod.revokedAt) return "";
+  let text;
+  if (m.exposure === "exposed") {
+    if (m.step === "reencrypt-running") text = tr("Re-encrypting this server's disk. It keeps working meanwhile.");
+    else if (m.step === "done" && m.reencrypt === "declined") text = tr("This server's disk key was changed; re-encrypt to finish securing it.");
+    else text = tr("Changing this server's disk key after the account key change.");
+  } else if (m.exposure === "rekeying") {
+    text = tr("Moving this server to the new account key.");
+  } else {
+    return "";
+  }
+  return `<p class="caption mt-2" data-umk-migration="${escapeHtml(m.exposure)}">${escapeHtml(text)}</p>`;
 }
 
 /** A server running a release this `.com` no longer fully serves (`/pods` `updateRequired`, a 0.2 box under 0.3). */

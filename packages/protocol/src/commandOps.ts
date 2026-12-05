@@ -93,6 +93,11 @@ const TABLE: Record<string, CommandOpSpec> = {
   "server.restore": op("server", "restore-to:<this sid>", R, "F", { archiveId: id16, archiveDigest: h32, keyEnvelopeDigest: h32 }),
   "server.rescue": op("server", "order:lifecycle", R, "F", { rescueKeyId: h32 }),
   "server.disk-backup-verified": op("server", "admin or restore-unlock", R, "F", { keyslotGen: uint, manifestDigest: h32 }),
+  // §33.2 step 4 (P27): start or resume this server's part of a UMK rotation; `keyDigest` binds the sealed current disk
+  // passphrase riding beside the command (opened by keyd only in its fixed shape).
+  "server.umk-migrate": op("server", "admin", R, "F", { migrationId: id16, toEpoch: uint, compromise: { t: "bool" }, keyDigest: h32 }),
+  // §33.4 (O-3): start, or decline, the full re-encryption after a compromise rotation's keyslot change.
+  "server.reencrypt": op("server", "admin", R, "F", { migrationId: id16, action: { t: "enum", v: ["start", "decline"] } }),
   "debug.grant": op("server", "order:debug", R, "F", { sshPublicKey: { t: "str", max: 1024 }, endsAt: uint }),
   "debug.revoke": op("server", "order:debug", R, "-", { grantId: id16 }),
   "app.install": op("server", "order:apps", R, "F", { ref, manifestDigest: h32 }),

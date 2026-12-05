@@ -1742,7 +1742,7 @@
     <string name="this_demo_account_is_managed_by">This demo account is managed by Flagship, so it can\'t be deleted from the app — you can remove it from this device instead. Accounts you create yourself are permanently deleted from here.</string>
     <string name="remove_this_device_from_flagship">Remove this device from Flagship</string>
     <string name="remove_this_device">Remove this device</string>
-    <string name="remove_this_device_from_your_account">Remove this device from your account?</string>
+    <string name="remove_this_device_from_your_account">Remove this device from your account</string>
     <string name="permanently_remove_this_device">Permanently remove this device?</string>
     <string name="well_revoke_this_devices_notification_access">We\'ll revoke this device\'s notification access and erase its local keys. Use your recovery passkey and your recovery passphrase to sign in again later.</string>
     <string name="you_have_no_cloud_recovery_on">You have no cloud recovery on this account. After removal, no other device can take over — your account is gone for good. Set up recovery first if you might want to come back.</string>
@@ -4868,7 +4868,6 @@
     <string name="enrol_share_link">Share link</string>
     <string name="subroot_needs_approval">Needs approval on an admin device. Open your recovery window or an admin phone to allow it.</string>
     <string name="edit_permissions">Edit permissions</string>
-    <string name="untick_what_it_should_no_longer_do">Untick what it should no longer do. Adding permissions needs a new approval from an admin device.</string>
     <string name="removed_device_held_key_in_software">The removed device held your account key in software. Change the account key so its copy stops working.</string>
     <string name="removed_device_held_key">The removed device held your account key. Changing the account key is recommended if it could be unlocked by someone else.</string>
     <string name="it_may_still_have_copies_of">It may still have copies of:</string>
@@ -4885,4 +4884,5 @@
     <string name="this_is_the_last_admin_device_add_another_first">This is the last admin device. Add another admin device first. Nothing was changed.</string>
     <string name="the_device_list_changed_meanwhile">The device list changed meanwhile. Nothing was changed. Try again.</string>
     <string name="remove_a_device_from_your_account">Remove a device from your account</string>
+    <string name="tick_what_it_may_do_widen">Tick what it may do. Adding a permission gives this device what it needs for it; adding Admin gives it the account key.</string>
 </resources>

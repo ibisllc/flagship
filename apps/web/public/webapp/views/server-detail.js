@@ -2,7 +2,6 @@
 // Also hosts the per-server "auto-unlock" toggle (auto_unlock_lease_design.md)
 // and the P13 per-server kill-switch danger zone.
 
-import { sensitiveHybridSigner } from "../lib/adminSigning.js";
 import { $, registerView, show } from "../lib/router.js";
 import { ScreensError, boxClient } from "../lib/api.js";
 import { accountPods, anyCopying, appSandboxNotice, fetchServerApps, isPodOnline, loadAccountPods, podFqdn, preferLeaderAsCurrent, serverAppsHtml, watchWhileCopying } from "../lib/appPlacement.js";
@@ -1252,7 +1251,7 @@ function wireLockPower(body) {
 
 async function runPowerAction(body, mode, btn, allButtons, status) {
   const session = getSession();
-  if (!session.umk) {
+  if (!session.credential) {
     toast(tr("Unlock the webapp first"), "err");
     return;
   }
@@ -1277,13 +1276,7 @@ async function runPowerAction(body, mode, btn, allButtons, status) {
       // SEC-LOCK-001: locking is two results, reported apart. The durable lock at the
       // boot service is what survives a stolen box; the power order is just the order.
       const send = (m) =>
-        sendPowerOff({
-          baseUrl,
-          mode: m,
-          umk: session.umk,
-          // Slice D: power-off/restart is a SENSITIVE order (admin root when present).
-          signWithIrk: sensitiveSigner(),
-        });
+        sendPowerOff({ baseUrl, mode: m });
       const result = await lockAndPower({ serverDomain: body.serverFqdn, mode, sendPower: send });
       if (result.needsChoice === "shutdown-instead") {
         if (status) {
@@ -1965,7 +1958,7 @@ function ensurePendingUpdatePoll(card) {
 // instead of the picker; `sendAgain` skips that (the stale order's Send again).
 export async function openUpdateDialog(body, { sendAgain = false } = {}) {
   const session = getSession();
-  if (!session.umk || !session.irk) {
+  if (!session.credential) {
     toast(tr("Unlock the webapp first"), "err");
     return;
   }
@@ -2045,11 +2038,13 @@ export async function openUpdateDialog(body, { sendAgain = false } = {}) {
     </div>
   `).join("");
 
-  const tagFor = (commit) => {
+  const releaseFor = (commit) => {
     const g = groupReleases(catalog);
-    const all = [g.latest, ...g.otherNewer, ...g.older].filter(Boolean);
-    return all.find((r) => r.commit === commit)?.tag || undefined;
+    return [g.latest, ...g.otherNewer, ...g.older].filter(Boolean).find((r) => r.commit === commit);
   };
+  const tagFor = (commit) => releaseFor(commit)?.tag || undefined;
+  // Q01 P29: the order names the signed manifest the box listed for this release.
+  const digestFor = (commit) => releaseFor(commit)?.endorsementDigest;
 
   const renderCatalog = () => {
     const g = groupReleases(catalog);
@@ -2147,13 +2142,7 @@ export async function openUpdateDialog(body, { sendAgain = false } = {}) {
         serverDomain: serverFqdn,
         targetCommit,
         fromCommit: currentCommit,
-        username: session.username || body.username,
-        umk: session.umk,
-        irkPubHex: bytesToHex(session.irk.publicKey),
-        // Slice D: the update order is a SENSITIVE order — signed with the
-        // admin root (when present); the co-signed mailbox-auth stays the
-        // IRK (tag-routed by the gated signer).
-        signWithIrk: sensitiveHybridSigner(),
+        endorsementDigest: digestFor(targetCommit),
       }, { targetTag: tagFor(targetCommit) });
     } catch (e) {
       errEl.textContent = humanError(e);

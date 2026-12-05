@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ed,
   signAccountSelfDelete,
-  signServersSelfDelete,
   signDaemonStatusReport,
-  verifyServersSelfDelete,
   type AccountSelfDelete,
   type DaemonStatusReport,
   type Keypair,
-  type ServersSelfDelete,
 } from "@flagship/protocol";
 import { InMemoryStorage, NAME_HOLD_MS } from "@flagship/storage";
 import {
@@ -60,10 +57,20 @@ function deps(storage: InMemoryStorage, now = NOW): AccountDeletionDeps {
     serverHealth: storage.serverHealth,
     webauthnRecovery: storage.webauthnRecovery,
     pushTokens: storage.pushTokens,
-    secretMailbox: storage.secretMailbox,
+    // Q01 P29: the bundled content wipe is a `server.self-delete` command `.com` checks and keeps in the box lane
+    // (boxCommandLane.test.ts covers the check itself); here a command signed by "bad" fails it.
+    depositSelfDelete: async (username: string, command: unknown) => {
+      const c = command as { accountId?: string; signer?: string };
+      if (c.accountId !== `acct-${username}`) return { ok: false as const, code: "wrong-account" };
+      if (c.signer !== "good") return { ok: false as const, code: "bad-signature" };
+      deposited.push({ username, command });
+      return { ok: true as const };
+    },
     now: () => now,
   };
 }
+
+const deposited: Array<{ username: string; command: unknown }> = [];
 
 function acctEnvelope(username: string, irk: Keypair, issuedAt = NOW) {
   const order: AccountSelfDelete = { username, issuedAt };
@@ -73,12 +80,8 @@ function acctEnvelope(username: string, irk: Keypair, issuedAt = NOW) {
   };
 }
 
-function serversEnvelope(username: string, irk: Keypair, issuedAt = NOW) {
-  const order: ServersSelfDelete = { username, issuedAt };
-  return {
-    request: { username, issuedAt },
-    signature: hex(signServersSelfDelete(order, irk)),
-  };
+function serversEnvelope(username: string, _irk: Keypair, signer = "good") {
+  return { command: { v: 1, op: "server.self-delete", accountId: `acct-${username}`, serverId: "*", signer, payload: { reason: "account-delete", opId: "00".repeat(16) } } };
 }
 
 describe("handleAccountDeletionBundle — account-self-delete", () => {
@@ -293,7 +296,7 @@ describe("handleAccountDeletionBundle — §5 bundle atomicity", () => {
 
     const res = await handleAccountDeletionBundle(deps(storage), {
       accountSelfDelete: acctEnvelope("hank", irk),
-      serversSelfDelete: serversEnvelope("hank", wrong), // bad sig
+      serversSelfDelete: serversEnvelope("hank", wrong, "bad"), // bad sig
     });
     expect(res.status).toBe(403);
     // Atomic reject — account survives, no orders recorded.
@@ -387,106 +390,18 @@ describe("handleAccountDeletionBundle — §5 bundle atomicity", () => {
   });
 });
 
-describe("box-side content-wipe delivery (self-delete deposit)", () => {
-  function mailboxDeps(storage: InMemoryStorage, now = NOW) {
-    return {
-      servers: storage.servers,
-      usernames: storage.usernames,
-      secretMailbox: storage.secretMailbox,
-      boxSealedLeases: storage.boxSealedLeases,
-      now: () => now,
-    };
-  }
-
-  it("deposits a verifiable wipe order per owned server; the box consumes it once", async () => {
+describe("box-side content-wipe delivery (the box command lane)", () => {
+  it("a valid bundle hands the server.self-delete command to the lane once; a bare one hands nothing", async () => {
+    deposited.length = 0;
     const storage = new InMemoryStorage();
-    const irk = makeKey(50);
-    await seedAccount(storage, "uma", irk);
-    const stk = makeKey(51);
-    const domain = "home.uma.flagship.services";
-    await storage.servers.put({
-      serverDomain: domain,
-      username: "uma",
-      identityPubKeyHex: hex(stk.publicKey),
-      registeredAt: NOW,
-    });
-
-    const res = await handleAccountDeletionBundle(deps(storage), {
-      accountSelfDelete: acctEnvelope("uma", irk),
-      serversSelfDelete: serversEnvelope("uma", irk),
-    });
-    expect(res.status).toBe(200);
-
-    // The box consumes the deposited order. NB: the server was revoked during
-    // teardown, yet the consume still succeeds (revoke-tolerant).
-    const got = await handleConsumeSelfDeleteDeposit(mailboxDeps(storage), domain);
-    expect(got.status).toBe(200);
-    const carrierHex = (got.body as { sealed: string }).sealed;
-
-    // The carrier decodes to the owner-IRK-signed order and re-verifies.
-    const json = new TextDecoder().decode(
-      Uint8Array.from(carrierHex.match(/../g)!.map((h) => parseInt(h, 16))),
-    );
-    const carrier = JSON.parse(json) as {
-      request: { username: string; issuedAt: number };
-      signature: string;
-    };
-    expect(carrier.request.username).toBe("uma");
-    const sigBytes = Uint8Array.from(carrier.signature.match(/../g)!.map((h) => parseInt(h, 16)));
-    expect(
-      verifyServersSelfDelete(
-        { username: carrier.request.username, issuedAt: carrier.request.issuedAt },
-        sigBytes,
-        irk.publicKey,
-      ),
-    ).toBe(true);
-
-    // Consume-once: the second poll finds nothing.
-    const again = await handleConsumeSelfDeleteDeposit(mailboxDeps(storage), domain);
-    expect(again.status).toBe(404);
-  });
-
-  it("a box that names its STK reads its order without consuming it, years later, and nobody can burn it", async () => {
-    const storage = new InMemoryStorage();
-    const irk = makeKey(53);
-    await seedAccount(storage, "wes", irk);
-    const stk = makeKey(54);
-    const domain = "home.wes.flagship.services";
-    await storage.servers.put({ serverDomain: domain, username: "wes", identityPubKeyHex: hex(stk.publicKey), registeredAt: NOW });
-    const res = await handleAccountDeletionBundle(deps(storage), {
-      accountSelfDelete: acctEnvelope("wes", irk),
-      serversSelfDelete: serversEnvelope("wes", irk),
-    });
-    expect(res.status).toBe(200);
-    const fiveYears = NOW + 5 * 365 * 24 * 60 * 60 * 1000;
-    // A stranger asking with some other key gets nothing, and burns nothing.
-    expect((await handleConsumeSelfDeleteDeposit(mailboxDeps(storage, fiveYears), domain, "cd".repeat(32))).status).toBe(404);
-    for (let i = 0; i < 2; i++) {
-      const got = await handleConsumeSelfDeleteDeposit(mailboxDeps(storage, fiveYears), domain, hex(stk.publicKey));
-      expect(got.status).toBe(200);
-      expect(typeof (got.body as { sealed: string }).sealed).toBe("string");
-    }
-    expect((await handleConsumeSelfDeleteDeposit(mailboxDeps(storage), domain, "zz")).status).toBe(400);
-  });
-
-  it("a bare account-self-delete (no content-wipe) deposits nothing", async () => {
-    const storage = new InMemoryStorage();
-    const irk = makeKey(52);
-    await seedAccount(storage, "vic", irk);
-    const domain = "home.vic.flagship.services";
-    await storage.servers.put({
-      serverDomain: domain,
-      username: "vic",
-      identityPubKeyHex: "ab".repeat(32),
-      registeredAt: NOW,
-    });
-
-    const res = await handleAccountDeletionBundle(deps(storage), {
-      accountSelfDelete: acctEnvelope("vic", irk),
-    });
-    expect(res.status).toBe(200);
-    const got = await handleConsumeSelfDeleteDeposit(mailboxDeps(storage), domain);
-    expect(got.status).toBe(404);
+    const irk = makeKey(30);
+    await seedAccount(storage, "lena", irk);
+    expect((await handleAccountDeletionBundle(deps(storage), { accountSelfDelete: acctEnvelope("lena", irk), serversSelfDelete: serversEnvelope("lena", irk) })).status).toBe(200);
+    expect(deposited).toHaveLength(1);
+    const other = new InMemoryStorage();
+    await seedAccount(other, "mara", irk);
+    expect((await handleAccountDeletionBundle(deps(other), { accountSelfDelete: acctEnvelope("mara", irk) })).status).toBe(200);
+    expect(deposited).toHaveLength(1);
   });
 });
 

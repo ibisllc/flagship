@@ -6,7 +6,8 @@ import { adminGrantKey } from "../lib/adminByGrant.js";
 import { $, registerView, show } from "../lib/router.js";
 import { humanError } from "../lib/humanError.js";
 import { getSession, unlockSession } from "../lib/state.js";
-import { forgetCredential, holds, maySign } from "../lib/browserSession.js";
+import { forgetCredential, holds, maySign, removeOwnCredential } from "../lib/browserSession.js";
+import { permissionAllowed } from "../lib/revocation.js";
 import { isAdminDevice } from "../lib/memberRoles.js";
 import { ADD_DEVICE_ADMIN_ONLY } from "./add-device.js";
 import { escapeHtml } from "../lib/util.js";
@@ -311,7 +312,7 @@ export const REMOVE_DEVICE_COPY = Object.freeze({
   title: (name) => tr("Remove {0} from your account?", name),
   message: tr("It loses access to your account and your servers. You confirm in your recovery window, which lists what it may still hold."),
   selfTitle: tr("Remove this browser from your account?"),
-  selfMessage: tr("This browser loses access to your account and is signed out. You confirm in your recovery window."),
+  selfMessage: tr("This browser loses access to your account and is signed out."),
   failedTitle: tr("Couldn't change the device"),
   removed: tr("Device removed"),
   saved: tr("Saved"),
@@ -374,12 +375,17 @@ export async function credentialEditFlow(device, op, deps = {}) {
     if (!ok) return false;
     request = { op, device };
   } else if (op === "permissions") {
+    // P28 follow-up: an admin may widen as well as narrow, within the kind's limits (§28.4); the recovery window shows
+    // and confirms every permission added.
+    const entry = session.authState?.body?.credentials?.find((c) => c.id === device.credId);
+    const level = session.authState?.body?.people?.find((p) => p.id === entry?.person)?.level ?? null;
+    const extra = WIDEN_CANDIDATES.filter((p) => !device.permissions.includes(p) && permissionAllowed(device.kind, level, p, entry?.servers ?? []));
     const keep = await modal.inlineChecklist({
       title: tr("What {0} can do", name),
-      message: tr("Untick what it should no longer do. Adding permissions needs a new approval from an admin device."),
-      items: device.permissions.map((p) => ({ id: p, label: permissionLine(p), checked: true })),
+      message: tr("Tick what it may do. You confirm what is added in your recovery window."),
+      items: [...device.permissions.map((p) => ({ id: p, label: permissionLine(p), checked: true })), ...extra.map((p) => ({ id: p, label: permissionLine(p), checked: false }))],
     });
-    if (!keep || keep.length === device.permissions.length) return false;
+    if (!keep || keep.length === 0 || (keep.length === device.permissions.length && keep.every((p) => device.permissions.includes(p)))) return false;
     request = { op, device, keep };
   } else {
     const clear = op === "label-clear";
@@ -397,7 +403,10 @@ export async function credentialEditFlow(device, op, deps = {}) {
   }
   let out;
   try {
-    out = await edit({ account: session.accountId, edit: request });
+    // §28.3 self-removal: this browser signs its own removal; only a key surface needs its recovery window for it.
+    out = op === "revoke" && device.isCurrent && device.kind === "browser"
+      ? await (deps.removeOwn ?? removeOwnCredential)(session)
+      : await edit({ account: session.accountId, edit: request });
   } catch (e) {
     await modal.inlineAlert({ title: REMOVE_DEVICE_COPY.failedTitle, message: editErrorText(e) });
     return false;
@@ -410,6 +419,12 @@ export async function credentialEditFlow(device, op, deps = {}) {
   if (op === "revoke") await offerUmkRotation(out.rotation, modal);
   return true;
 }
+
+/** What an admin may add to a credential (P28 follow-up), filtered by `permissionAllowed` for its kind and person. */
+const WIDEN_CANDIDATES = [
+  "admin", "restore-unlock", "order:lifecycle", "order:apps", "order:members", "order:debug", "unlock:*", "backup-open:*",
+  "wallet", "use:apps", "use:directory", "use:household", "use:calls", "use:vault",
+];
 
 /** A permission in plain words (§34.5 lines, as the recovery window shows them). */
 function permissionLine(p) {

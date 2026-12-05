@@ -13,8 +13,9 @@
 // the client gate is UX — the server is the authority.
 //
 // The ceremony signs an owner-IRK `account-self-delete` order, optionally
-// bundled with an opt-in `servers-self-delete` order ("ask all my servers to
-// delete their content", default OFF). The two are submitted as ONE atomic
+// bundled with an opt-in `server.self-delete` command v1 ("ask all my servers to
+// delete their content", default OFF; Q01 P29: `.com` keeps it in the box
+// command lane and every server verifies it on its own head). The two are submitted as ONE atomic
 // bundle to POST <controlApex>/api/account/self-delete; `.com` rejects the
 // whole bundle unless the account-self-delete is present + valid + last-device
 // (the §5 invariant). On a 200 the caller wipes local key material and drops to
@@ -26,16 +27,16 @@
 // AccountDeletionOrders mirrors:
 //
 //   flagship/account-self-delete/v1|<username-lowercased>|<issuedAt>
-//   flagship/servers-self-delete/v1|<username-lowercased>|<issuedAt>
 
 import { controlApex } from "./apex.js";
+import { signBoxCommand } from "./boxCommand.js";
+import { getSession } from "./state.js";
 import { throwIfRateLimited } from "./rateLimited.js";
 
 import { tr } from "./i18n.js";
-/** Canonical-bytes tags — MUST match @flagship/protocol
- *  TAG_ACCOUNT_SELF_DELETE / TAG_SERVERS_SELF_DELETE. */
+/** Canonical-bytes tag — MUST match @flagship/protocol
+ *  TAG_ACCOUNT_SELF_DELETE. */
 export const TAG_ACCOUNT_SELF_DELETE = "flagship/account-self-delete/v1";
-export const TAG_SERVERS_SELF_DELETE = "flagship/servers-self-delete/v1";
 
 const APEX = controlApex();
 
@@ -50,13 +51,6 @@ function defaultBytesToHex(b) {
 export function canonicalAccountSelfDeleteBytes(username, issuedAt) {
   return new TextEncoder().encode(
     [TAG_ACCOUNT_SELF_DELETE, String(username).toLowerCase(), issuedAt].join("|"),
-  );
-}
-
-/** Compose the servers-self-delete canonical bytes. */
-export function canonicalServersSelfDeleteBytes(username, issuedAt) {
-  return new TextEncoder().encode(
-    [TAG_SERVERS_SELF_DELETE, String(username).toLowerCase(), issuedAt].join("|"),
   );
 }
 
@@ -143,14 +137,9 @@ export async function submitAccountSelfDelete(args, deps = {}) {
     },
   };
   if (includeServers) {
-    const serversSig = await signWithIrk(
-      umk,
-      canonicalServersSelfDeleteBytes(lowered, issuedAt),
-    );
-    body.serversSelfDelete = {
-      request: { username: lowered, issuedAt },
-      signature: toHex(serversSig),
-    };
+    // Q01 P29: the content wipe is a `server.self-delete` command v1 every server of the account verifies itself.
+    const sign = deps.signServersSelfDelete ?? (() => signBoxCommand(getSession(), { op: "server.self-delete", payload: { reason: "account-delete" } }));
+    body.serversSelfDelete = { command: await sign() };
   }
 
   let resp;

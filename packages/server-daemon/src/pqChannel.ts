@@ -27,10 +27,8 @@ import {
   decodeInnerResponse,
   encodeInner,
   finishPqSession,
-  serverOrderPqKeyId,
   startPqSession,
   verifyPqKeyBinding,
-  type SignedServerOrder,
   type PqSessionChannel,
   type PqSessionIdentity,
   type PqSessionInitiatorLookup,
@@ -214,29 +212,25 @@ export function pqStrictGuard(opts: {
 }
 
 /**
- * Whether the account itself vouches for a sibling's keys (pq-suites.md §16), from the server
- * order this box holds and verified under its pinned admin root (else IRK): the sibling's STK must
- * be listed, and the hybrid key id the order names for it must be the binding's. While strict is
- * in force the order must also carry a verified hybrid signature and name the key id, so neither
- * `.com` (which serves `/pods` and the bindings) nor a forged classical signature can introduce a
- * sibling. Outside strict an order that names another key id is still refused; a sibling the order
- * does not mention is let in as before. Returns null when vouched for, else why not.
+ * Whether the account itself vouches for a sibling's keys (pq-suites.md §16 as amended by q01-plan-v2 P29: the server
+ * set lives in the authorization state). The box's verified head lists each server with its STK and hybrid key
+ * (`serverId` = keyId(0x0002, stkEd ‖ stkMldsa)): a sibling whose STK the head lists must present exactly that key,
+ * so neither `.com` (which serves `/pods` and the bindings) nor anyone else can introduce one. While strict is in
+ * force a sibling the head does not list is refused; outside strict it is let in as before. Returns null when vouched
+ * for, else why not.
  */
 export function siblingChainRefusal(
-  ctx: { order: () => SignedServerOrder | null; orderIsHybrid: () => boolean; strict: () => boolean },
+  ctx: { head: () => { body: { servers?: ReadonlyArray<{ serverId: string; stkEd: string }> } } | null; strict: () => boolean },
   stkHex: string,
   keyIdHex: string,
 ): string | null {
-  const held = ctx.order();
+  const head = ctx.head();
   const strict = ctx.strict();
   const stk = stkHex.toLowerCase();
-  if (!held) return strict ? "no-server-order" : null;
-  const named = serverOrderPqKeyId(held.order, stk);
-  if (named !== null && named !== "-" && named !== keyIdHex) return "pq-key-not-the-orders";
-  if (!strict) return null;
-  if (!held.order.stks.includes(stk)) return "not-in-server-order";
-  if (!ctx.orderIsHybrid()) return "server-order-not-hybrid";
-  if (named === null || named === "-") return "pq-key-not-in-order";
+  if (!head) return strict ? "no-auth-state" : null;
+  const listed = head.body.servers?.find((x) => x.stkEd === stk);
+  if (listed && listed.serverId !== keyIdHex.toLowerCase()) return "pq-key-not-the-states";
+  if (!listed && strict) return "not-in-auth-state";
   return null;
 }
 
@@ -244,7 +238,7 @@ export function siblingChainRefusal(
  * The account's other servers' PQ keys. `.com` serves each server's `box-stk` binding, which must
  * verify under the STK `/pods` names; the first ML-DSA key per STK wins (a later one is a key
  * change and is refused); and `chain` (siblingChainRefusal) must vouch for it through the
- * account-signed server order, at first sight and at every later use.
+ * authorization state's server list, at first sight and at every later use.
  */
 export class SiblingPqPins {
   private pins = new Map<string, { stk: string; mldsa: string; issuedAt: number }>();
@@ -254,7 +248,7 @@ export class SiblingPqPins {
     private readonly opts: {
       path: string;
       fetchBinding: (domain: string) => Promise<unknown>;
-      /** siblingChainRefusal bound to this box's order and policy; absent: no account check (tests). */
+      /** siblingChainRefusal bound to this box's head and policy; absent: no account check (tests). */
       chain?: (stkHex: string, keyIdHex: string) => string | null;
       now?: () => number;
       log?: (m: string) => void;

@@ -2324,6 +2324,7 @@ Common checks on every hop `S` after `S_prev` (in this order; the first failure 
 | `genesis` (version 1, `prevHash` zero) | one `credential` holding `admin` **in this body** + **[R2]** `recovery-authority` of that credential's person (this body) | — | **[P02R]** a factor set on any person but the founder's (nobody sets another person's factors) | immediate |
 | `change` | exactly one `credential` holding `admin` in `S_prev` | `servers`, `credentials`, `policy`, `people` (add, relabel, change level, remove a person with all its credentials and its factor set); **[R2]** the **signer's own person's** `recovery` (set, replace or remove; setting needs `recovery-authority-new` too) | `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `recoveryDelaySec`, any **other** person's `recovery` | immediate; `.com` pushes every admin when a person's factors change |
 | `recovery-replace` **[R2: a delta for one person]** | `recovery-authority` of person P (from the base state) + `umk-proof` (base) + `rp3` of P (§32.6) | only person P: adds credentials for P, removes credentials of P, replaces P's `recovery` (optional) | every other person, their credentials and factors; `umkEpoch`, `umkProofKey`, `accountBackupRecipient`, `servers`, `policy`, `recoveryDelaySec` | **delayed** 72 h, cancellable by any admin person's factors (§32.3); applied as a delta (below) |
+| `change` **self-removal** **[P28 follow-up, orchestrator 2026-12-05]** | exactly one `credential` in `S_prev`, with or without `admin` | `credentials`: only the signer's own entry removed | everything else | immediate; the last admin still cannot leave (`no-admin-left`); `isSelfRemoval` in every port |
 | ~~`recovery-authority-replace`~~ | **[R2] deleted** (owner refinement: an admin device sets its own person's factors at once, by `change`) | — | — | — |
 | `recovery-retire` **[R2]** | `recovery-authority` of an admin person Q + `umk-proof`, with Q's `rp3` | removes **one** person's `recovery`: Q's own (standalone), or the initiator's when it is part of a cancel (§32.3) | everything else | immediate; `.com` deletes that person's passkey and record in the same transaction |
 | `umk-rotate` | one `credential` holding `admin` in `S_prev` + `umk-proof` (from `S_prev`) + `umk-proof-new` (from this body) | `umkEpoch` (= `S_prev.umkEpoch + 1`), `umkProofKey`, `accountBackupRecipient` (each must differ), `credentials` | `servers`, `policy`, `recoveryDelaySec`, **[R2]** `people` (factor sets keep their escrow KEM keys; only the UMK seals change, §32.1) | immediate, committed only after staging (§33.2) |
@@ -3666,6 +3667,22 @@ remove itself while another admin remains. On a head that removes credentials `.
 point (an advice dialog until `umk-rotate` exists); the lease re-deposit itself is P20's (lease v4 comes with P18), which
 calls `unattendedRedeposits`; `wallet.reissue` is P33's.
 
+**[P28 follow-ups, orchestrator 2026-12-05]** (a) **Any credential may remove itself** ("Remove this device", member
+phones, watches and browsers included): a `change` signed by the leaving credential whose only difference is its own
+entry (§28.3 self-removal row); the last admin cannot. (b) **Edit permissions may widen as well as narrow**, within the
+kind's limits (`permissionAllowed`, the §28.4 rules), signed by an admin phone, or by the recovery window for a
+browser-only owner (the surface shows every permission it adds and confirms with the passkey). A widening that newly
+allows secrets (`widenedSecrets`: `admin` on a phone → UMK and SRK; `use:*` → the sub-root; `wallet` → the wallet key)
+is followed by a **grant delivery** (`flagship/grant-delivery/v1`, `enrolmentV3.ts grantDelivery` /
+`acceptGrantDelivery`, every port, vectors kind `grant` in `enrolment-v3`): the enrolment seals of §34.4 (purpose
+`flagship/enrol-secret/v1`, context [accountId, credId, u64be(umkEpoch), name], sender id = the approver) to the
+credential's `kemBackupPub`, with the approver's signature over
+`flagship/grant-delivery/v1|accountId|credId|version|stateHash|secretsDigest` naming the state its own hop produced,
+deposited at `.com` for the credential to fetch. The receiver opens it only when that state is in its verified chain,
+its hop's credential signer is the approver and held `admin` before it, every secret is allowed to it there by §34.5,
+and its effective head still names it. `restore-unlock` delivers nothing (the box seals to the device at restore). The
+same object carries a rotation's re-delivery (§33.2 step 6).
+
 ### 33.2 `umk-rotate` **[R2: staged, verified, crash-safe; finding 7]**
 
 ~~R1's five steps (new UMK, hop, record, reseal, re-deliver).~~ R1 could reseal backups before the keyslot changed, let
@@ -3739,6 +3756,53 @@ change **and** a full online `cryptsetup reencrypt` both finish. Re-encryption i
 owner declines it, the label stays with the wording of owner decision O-3: "This server's disk key was changed;
 re-encrypt to finish securing it." Rewrapping alone never clears it. After any rotation the apps state that the old
 UMK can still open account-recipient copies made before it (O-8).
+
+### 33.5 As built (Q01 P27, 2026-12-05) **[P27]**
+
+- **Library** `packages/protocol/src/umkRotation.ts` (vectors `umk-migration`, read by TS, the recovery window's
+  `rsRotation.js`, Swift `UmkRotation.swift`, Kotlin `UmkRotation.kt`): `stageUmkRotation` (fresh UMK, a fresh SRK when
+  `rotateSrk`, the `umk-rotate` hop signed by the initiator and both proof keys and verified before it leaves the device,
+  one `umkSeal[P, toEpoch]` per admin person with factors, one `flagship/umk-delivery/v1` per other UMK holder: every
+  other admin phone and the key surface), `openUmkDelivery` (only once the receiver's own chain holds the committed
+  `umk-rotate` to `toEpoch`, `auth-state-unknown` before; the hop's credential signer must be the initiator and an admin
+  before it; the receiver must be a UMK holder in its effective head, `not-a-holder`; both UMKs must derive the proof
+  keys and recipients on either side of the hop, `umk-mismatch`), `candidateMatches` (derive and compare),
+  `sealMigrationKey` (the current disk passphrase sealed to the box, in keyd's one `disk-rekey-key` shape), the journal
+  (`flagship/umk-migration/v1`, `migrationPath`, `nextMigrationStep`, `advanceMigration` one step only, `setReencrypt`,
+  `diskExposure`, `oldMaterialDestroyable`) and `archiveRewrapStatement`
+  (`flagship/archive-rewrap/v1|accountId|serverId|migrationId|archiveId|newRecipientKeyId|wrapDigest`, STK-signed). New
+  refusal codes (§26.5): `umk-mismatch`, `delivery-mismatch`, `not-a-holder`, `migration-step`.
+- **The delivery's plaintext** is `canonicalJson({ migrationId, newUmk, oldUmk, newSrk, oldSrk? })` (both SRKs when the
+  rotation replaced it, so a holder can re-derive old per-app keys for `visitor-rebind`), purpose `flagship/umk-delivery/v1`,
+  context [accountId, credId, u64be(toEpoch), migrationId]; the initiator signs
+  `flagship/umk-delivery/v1|accountId|credId|fromEpoch|toEpoch|migrationId|SHA-256(seal)`.
+- **`.com`** (D1 **0195**, `umkRotationService.ts`): `POST /api/accounts/:id/umk-rotation { hop, umkSeals, deliveries,
+  compromise }` stages after verifying the hop on its head, exactly one seal per admin person with factors (the seal's
+  header names that person's escrow KEM key) and exactly one delivery per other holder signed by the hop's credential
+  signer (one staged rotation per account). `POST …/auth-state` refuses a `umk-rotate` nobody staged (`409
+  umk-rotation-not-staged`) and commits the head, the rotation and every active recovery row's new seal and epoch in one
+  transaction (`AuthCommit.umk`). `GET …/deliveries?cred=` (read token) returns the credential's grant deliveries and its
+  UMK deliveries of committed rotations; `POST …/umk-rotation/<migrationId>/done { sig }` (an admin credential over
+  `flagship/umk-rotation-done/v1|accountId|migrationId`) drops the deliveries (the old UMK in them, step 7). Grant
+  deliveries (`POST …/deliveries`) are kept only when the widening hop's credential signer signed them, and are dropped
+  with the credential (`dropRevoked`).
+- **Box** (`server-daemon/src/umkMigration.ts`): the journal `<dataDir>/umk-migration.key` (0600, `durableFile`) runs
+  the §33.2 step 4 path, each step checked against the real system: `diskkey add` / `diskkey test` (the new passphrase
+  opens its own keyslot, not the old one), keyd's manifest for the deposited backup (generation + 1 on a compromise),
+  `server.disk-backup-verified` for exactly that manifest digest and generation, keyd's `disk.keyslot.advance` with the
+  wraps re-deposited and acknowledged, `diskkey kill` (exactly one keyslot), `diskkey reencrypt-start` (a transient
+  `flagship-reencrypt` unit running `cryptsetup reencrypt --resilience checksum`, resumed with `--resume-only` after an
+  interruption) polled by `diskkey reencrypt-status`. The broker admits only these fixed arguments (TS privd and Rust
+  broker, shared policy vectors). Without a compromise only the backup is resealed (generation unchanged). P' stays in
+  the journal while a declined re-encryption may still be asked for (the journal lives on the volume P' opens); the old
+  passphrase goes at `done`. The current passphrase reaches the box only from a UMK holder (sealed beside
+  `server.umk-migrate`, its `keyDigest`). Ops: `server.umk-migrate { migrationId, toEpoch, compromise, keyDigest }`,
+  `server.reencrypt { migrationId, action: start | decline }` (admin, F), in every port and the `command-v1` vectors;
+  `executeUmkMigrationOp` is the executor the box command gate registers once box orders run on command v1 (P29). The
+  heartbeat carries the journal's step and `exposure` (unsigned hint, `/pods` `umkMigration`).
+- **Not built yet:** the native and recovery-window rotation flows (staging is ported to the recovery window and
+  tested, but no screen starts it), admin phones fetching and adopting their delivery, the per-archive rewrap (needs
+  P24's `.flagship` v3 `account` wraps), the visitor rebind and vault rewrap of step 6, and the box command route (P29).
 
 ## 34. QR pipe v3 and enrolment v3
 
@@ -3907,6 +3971,7 @@ only through the channels named. Nothing else is ever delivered to it.
 | thread-seed root | `use:calls` | phone, browser, key-surface | same |
 | vault root | `use:vault` | phone, browser, key-surface | same |
 | wallet key | `wallet` | phone, browser, key-surface | same |
+| any of the above, newly allowed by a widening `change` **[P28 follow-up]** | the widened permission | as above | grant delivery (§33.1) |
 | its own unlock wrap (`S` for one server) | `unlock:<sid>`, `unlock:*`, `lease:<sid>` | phone, watch, browser, share, key-surface | `com.unlock-wraps-read` (§30.2) |
 | a server-backup content key | `backup-open:<sid>` / `*` | phone, browser, key-surface | the backup's wrap (§31.3) |
 | SWK, CGK, PBK | never delivered to a credential; derived by the UMK holders | — | — |
