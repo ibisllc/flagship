@@ -4856,5 +4856,6 @@
   "enrol_couldnt_add": "Impossible d’ajouter l’appareil",
   "enrol_try_again": "Réessayer",
   "enrol_close": "Fermer",
-  "enrol_share_link": "Lien de partage"
+  "enrol_share_link": "Lien de partage",
+  "subroot_needs_approval": "Nécessite l'approbation d'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l'autoriser."
 }

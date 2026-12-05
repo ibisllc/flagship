@@ -1,5 +1,7 @@
 package com.flagshipserver.app.viewmodels
 
+import com.flagshipserver.app.core.pq.CredentialDirectory
+import com.flagshipserver.app.core.pq.SubRoots
 import androidx.lifecycle.ViewModel
 import com.flagshipserver.app.R
 import com.flagshipserver.app.core.AppState
@@ -48,8 +50,8 @@ sealed interface JoinDevicePhase {
  * secrets its permissions allow (the UMK and SRK only as an admin phone), verifies and keeps them. One attempt per
  * code: a "No" or a dropped connection ends it for both devices. Port of iOS `JoinAccountViewModel.swift`.
  *
- * Interim: the device's name goes only to the approver's screen; the encrypted device name in the account's directory
- * waits for P15's profile mapping (orchestrator decision 2026-12-05).
+ * After the join (Q01 P15) a phone holding `use:directory` keeps its own sealed name at `.com` (`com.device-label`), and
+ * the phone registers its push token by `com.push-token` (the v2 admit used to carry it). Both are best effort.
  */
 class JoinDeviceViewModel(
     private val app: AppState?,
@@ -59,7 +61,7 @@ class JoinDeviceViewModel(
         HeadReceiptStore.keys(runCatching { client.receiptKeyCerts() }.getOrDefault(emptyList()), QrPipeV3.nowMs())
     },
     private val makeCredential: () -> PhoneCredentialStore.Pending = { PhoneCredentialStore.generate() },
-    private val keep: suspend (EnrolJoinV3.Joined, PhoneCredentialStore.Pending) -> String = { j, p -> keepOnThisPhone(j, p, client, app) },
+    private val keep: suspend (EnrolJoinV3.Joined, PhoneCredentialStore.Pending, String) -> String = { j, p, l -> keepOnThisPhone(j, p, client, app, l) },
     private val now: () -> Long = QrPipeV3::nowMs,
 ) : ViewModel() {
     private val _phase = MutableStateFlow<JoinDevicePhase>(JoinDevicePhase.Idle)
@@ -82,11 +84,25 @@ class JoinDeviceViewModel(
 
         fun isJoinLink(raw: String): Boolean = EnrolJoinV3.parseLink(raw) != null
 
+        /** P15: the phone's own sealed name (from the directory key it was just delivered) and its push token. */
+        private suspend fun afterJoin(joined: EnrolJoinV3.Joined, pending: PhoneCredentialStore.Pending, session: CredentialSession, client: AuthStateClient, label: String) {
+            val held = runCatching { SubRoots.heldSubRoots(joined.secrets) }.getOrDefault(emptyMap())
+            try {
+                val dir = held[SubRoots.DIRECTORY]
+                if (dir != null && label.isNotEmpty()) {
+                    runCatching { CredentialDirectory(session, client, { pending.signer }).writeOwnLabel(dir, label) }
+                }
+            } finally {
+                held.values.forEach { it.fill(0) }
+            }
+            runCatching { com.flagshipserver.app.push.PushHolder.registrar?.registerCurrentTokenAsync() }
+        }
+
         /**
          * The default keep: the account's name from `.com` (a read token minted with the new credential), then the
          * profile switches to it, the UMK goes into its slot only on an admin phone, and the credential and chain are kept.
          */
-        suspend fun keepOnThisPhone(joined: EnrolJoinV3.Joined, pending: PhoneCredentialStore.Pending, client: AuthStateClient, app: AppState?): String {
+        suspend fun keepOnThisPhone(joined: EnrolJoinV3.Joined, pending: PhoneCredentialStore.Pending, client: AuthStateClient, app: AppState?, label: String = ""): String {
             val session = CredentialSession(joined.chain, QrPipeV3.nowMs())
             session.readToken(client, { pending.signer }, QrPipeV3::nowMs)
             val account = session.chain.username?.takeIf { it.isNotEmpty() } ?: throw CredentialSessionException("auth-state-unknown")
@@ -95,6 +111,7 @@ class JoinDeviceViewModel(
             PhoneCredentialStore.shared.save(pending, joined.accountId)
             PhoneCredentialStore.shared.saveChain(session.chain)
             app?.addProfile(Profile(cloudName = account, accountId = account, deviceId = joined.chain.credId), setActive = true)
+            afterJoin(joined, pending, session, client, label)
             return account
         }
     }
@@ -122,7 +139,7 @@ class JoinDeviceViewModel(
                 now = now,
             )
             _phase.value = JoinDevicePhase.Finishing
-            val account = keep(joined, pending)
+            val account = keep(joined, pending, label)
             _phase.value = JoinDevicePhase.Joined(account, "admin" in joined.permissions)
         } catch (e: kotlinx.coroutines.CancellationException) {
             pending.discard()

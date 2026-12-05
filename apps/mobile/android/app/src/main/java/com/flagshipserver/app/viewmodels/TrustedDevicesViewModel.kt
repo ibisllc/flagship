@@ -113,6 +113,14 @@ class TrustedDevicesViewModel(
                 return@launch
             }
             _state.value = State.Loading
+            if (com.flagshipserver.app.keystore.PhoneCredentialStore.shared.hasCredential()) {
+                try {
+                    loadCredentials(user)
+                } catch (t: Throwable) {
+                    _state.value = State.Failed(UserErrorText.of(t, FSStrings.get(R.string.couldnt_load_trusted_devices_try_again)))
+                }
+                return@launch
+            }
             try {
                 val umk = Keystore.currentUmkSeed()
                 val signer = Keystore.accountDeviceSigner(umk, user, activeProfile.deviceId)
@@ -383,7 +391,68 @@ class TrustedDevicesViewModel(
         }
     }
 
+    // ── Q01 P15: a profile with its own credential ─────────────────────────
+
+    private var profileRevision = 0L
+
+    private fun credentialDirectory(reason: String): com.flagshipserver.app.core.pq.CredentialDirectory? {
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        val session = store.session(now()) ?: return null
+        return com.flagshipserver.app.core.pq.CredentialDirectory(session, com.flagshipserver.app.core.pq.AuthStateClient(), { store.signer(reason) }, now)
+    }
+
+    private suspend fun directoryKeyOrNull(): ByteArray? = runCatching {
+        com.flagshipserver.app.keystore.SessionSubRoots.root(com.flagshipserver.app.core.pq.SubRoots.DIRECTORY)
+    }.getOrNull()
+
+    /** The account's credentials from the verified head, named by their sealed labels (the entry's, else `.com`'s). */
+    private suspend fun loadCredentials(user: String) {
+        val store = com.flagshipserver.app.keystore.PhoneCredentialStore.shared
+        val session = store.session(now()) ?: throw IllegalStateException("no credential")
+        val cd = credentialDirectory(FSStrings.get(R.string.authorize_flagship)) ?: throw IllegalStateException("no credential")
+        val dir = directoryKeyOrNull()
+        val name = runCatching { cd.readDisplayName(dir) }.getOrNull()
+        profileRevision = name?.revision ?: 0
+        _accountDisplayName.value = name?.name
+        val kept = dir?.let { runCatching { cd.deviceNames(it) }.getOrNull() }.orEmpty()
+        val creds = (session.state.body["credentials"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            .filter { e -> com.flagshipserver.app.core.pq.AuthState.credentialIn(session.state.body, (e["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "", now()) != null }
+        val devices = creds.map { e ->
+            val id = (e["id"] as kotlinx.serialization.json.JsonPrimitive).content
+            val own = (e["label"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { l ->
+                dir?.let { d -> runCatching { com.flagshipserver.app.core.pq.SubRoots.openCredentialLabel(d, session.accountId, id, l) }.getOrNull() }
+            }
+            val perms = com.flagshipserver.app.core.pq.CredentialSession.perms(e)
+            val fingerprint = listOf(0, 4, 8, 12).joinToString(" ") { id.substring(it, it + 4) }
+            DirectoryDevice(
+                deviceId = id,
+                displayName = own ?: kept[id] ?: FSStrings.get(R.string.device, AccountDeviceNames.platformLabel(null), fingerprint),
+                platformClass = null,
+                supportCode = fingerprint,
+                createdAt = 0L,
+                lastSeenAt = 0L,
+                isCurrent = id == session.credId,
+                isAdministrator = "admin" in perms,
+                isRestricted = "use:directory" !in perms,
+                isManaged = false,
+                isLocked = false,
+            )
+        }
+        _state.value = State.Loaded(devices)
+        cacheNames(name?.name ?: user, devices.firstOrNull { it.isCurrent }?.displayName)
+    }
+
     suspend fun renameAccount(displayName: String): Boolean {
+        if (com.flagshipserver.app.keystore.PhoneCredentialStore.shared.hasCredential()) {
+            return runCatching {
+                val dir = directoryKeyOrNull() ?: throw com.flagshipserver.app.keystore.NeedsAdminApproval("use:directory")
+                val cd = credentialDirectory(FSStrings.get(R.string.rename_this_account)) ?: return false
+                profileRevision = cd.writeDisplayName(dir, displayName, profileRevision).revision
+                load()
+                true
+            }.getOrDefault(false)
+        }
         val user = username() ?: return false
         val snapshot = directorySnapshot ?: return false
         val expected = snapshot.accountProfile?.revision ?: 0
@@ -420,6 +489,15 @@ class TrustedDevicesViewModel(
     }
 
     suspend fun renameCurrentDevice(displayName: String): Boolean {
+        if (com.flagshipserver.app.keystore.PhoneCredentialStore.shared.hasCredential()) {
+            return runCatching {
+                val dir = directoryKeyOrNull() ?: throw com.flagshipserver.app.keystore.NeedsAdminApproval("use:directory")
+                val cd = credentialDirectory(FSStrings.get(R.string.authorize_flagship)) ?: return false
+                cd.writeOwnLabel(dir, displayName)
+                load()
+                true
+            }.getOrDefault(false)
+        }
         val user = username() ?: return false
         val active = profile() ?: return false
         val snapshot = directorySnapshot ?: return false

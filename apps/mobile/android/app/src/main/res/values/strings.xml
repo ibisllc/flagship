@@ -4866,4 +4866,5 @@
     <string name="enrol_try_again">Try again</string>
     <string name="enrol_close">Close</string>
     <string name="enrol_share_link">Share link</string>
+    <string name="subroot_needs_approval">Needs approval on an admin device. Open your recovery window or an admin phone to allow it.</string>
 </resources>

@@ -4859,4 +4859,5 @@
     <string name="enrol_try_again">Erneut versuchen</string>
     <string name="enrol_close">Schließen</string>
     <string name="enrol_share_link">Freigabelink</string>
+    <string name="subroot_needs_approval">Braucht die Freigabe eines Admin-Geräts. Öffne dein Wiederherstellungsfenster oder ein Admin-Telefon, um es zu erlauben.</string>
 </resources>

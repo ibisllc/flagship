@@ -4859,4 +4859,5 @@
     <string name="enrol_try_again">Réessayer</string>
     <string name="enrol_close">Fermer</string>
     <string name="enrol_share_link">Lien de partage</string>
+    <string name="subroot_needs_approval">Nécessite l\'approbation d\'un appareil administrateur. Ouvrez votre fenêtre de récupération ou un téléphone administrateur pour l\'autoriser.</string>
 </resources>

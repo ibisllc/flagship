@@ -21,7 +21,11 @@ class VoiciKeystoreKeyring(
     /** Demo accounts have no account key of their own (`.com` holds their IRK), so they have no page. */
     override fun username(): String? = app.currentUser.value?.takeIf { it.isNotEmpty() && (mockRun || !app.isDemoAccountNow()) }
 
+    // P15: every voi.ci key starts from the thread-seed root a credential was delivered (`use:calls`); a profile without
+    // its own credential keeps its UMK until reprovisioned.
     override fun umk(): ByteArray? = when {
+        com.flagshipserver.app.keystore.SessionSubRoots.hasCredential() ->
+            runCatching { com.flagshipserver.app.keystore.SessionSubRoots.rootIfOpen(com.flagshipserver.app.core.pq.SubRoots.THREAD) }.getOrNull()
         Keystore.hasUmkSeed() -> runCatching { Keystore.currentUmkSeed() }.getOrNull()
         mockRun -> Keystore.loadOrCreateUmkSeed()
         else -> null

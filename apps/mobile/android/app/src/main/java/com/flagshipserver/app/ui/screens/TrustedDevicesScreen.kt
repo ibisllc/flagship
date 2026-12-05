@@ -141,6 +141,10 @@ fun TrustedDevicesScreen(nav: NavController) {
     var nameDraft by remember { mutableStateOf("") }
     var nameLocked by remember { mutableStateOf(false) }
     val canManageNames = Keystore.isAdminDevice()
+    // P15: a credential renames the account with `com.profile-write` (order:lifecycle) under its directory key.
+    val canEditAccountName = canManageNames || remember {
+        runCatching { com.flagshipserver.app.keystore.PhoneCredentialStore.shared.session()?.let { it.holds("order:lifecycle") && it.holds("use:directory") } }.getOrNull() == true
+    }
     val podClients = com.flagshipserver.app.core.LocalPodClients.current
     LaunchedEffect(Unit) {
         vm.load()
@@ -158,12 +162,12 @@ fun TrustedDevicesScreen(nav: NavController) {
                 subtitle = "@${currentUser.orEmpty()}",
                 icon = Icons.Outlined.AccountCircle,
                 iconTint = FS.colors.accent,
-                onClick = if (canManageNames) ({
+                onClick = if (canEditAccountName) ({
                     nameEditMode = "account"
                     nameDraft = accountDisplayName.orEmpty()
                     nameLocked = false
                 }) else null,
-                trailing = if (canManageNames) ({
+                trailing = if (canEditAccountName) ({
                     Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.edit_display_name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }) else null,
             )

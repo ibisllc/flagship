@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** What the Plan page's vault section needs from the payments side (PaymentsCenter in the app; fakes in tests). */
 interface VaultPayments {
+    /** The Vault root (`use:vault`, Q01 P15), or a profile's UMK before it has its own credential. */
     fun umk(): ByteArray?
     fun username(): String?
     suspend fun confirm(reason: String)

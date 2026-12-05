@@ -4859,4 +4859,5 @@
     <string name="enrol_try_again">Reintentar</string>
     <string name="enrol_close">Cerrar</string>
     <string name="enrol_share_link">Enlace para compartir</string>
+    <string name="subroot_needs_approval">Necesita la aprobación de un dispositivo de administración. Abre tu ventana de recuperación o un teléfono de administración para permitirlo.</string>
 </resources>

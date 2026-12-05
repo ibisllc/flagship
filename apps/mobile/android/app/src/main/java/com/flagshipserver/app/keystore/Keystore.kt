@@ -1,5 +1,6 @@
 package com.flagshipserver.app.keystore
 
+import com.flagshipserver.app.core.pq.SubRoots
 import com.flagshipserver.app.core.FSStrings
 import com.flagshipserver.app.R
 import android.content.Context
@@ -356,6 +357,7 @@ object Keystore {
     internal fun sessionClosed() {
         irkSeeds.values.forEach { it.fill(0) }
         irkSeeds.clear()
+        SessionSubRoots.clear()
     }
 
     /** True when this phone's account seeds are sealed under the session key (the custody iOS's
@@ -665,12 +667,14 @@ object Keystore {
      *  friend to sign the redeem/visit. Biometric-gated. Distinct from the
      *  versioned IRK. */
     suspend fun deriveAccountId(reason: String = FSStrings.get(R.string.authorize_flagship)): Ed25519Sign {
+        if (SessionSubRoots.hasCredential()) return ServerKeys.deriveAccountId(SessionSubRoots.root(SubRoots.VISITOR, reason))
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return ServerKeys.deriveAccountId(loadOrCreateUmkSeed())
     }
 
     /** The stable AID Ed25519 PUBLIC key (hex). Biometric-gated. */
     suspend fun accountIdPubHex(reason: String = FSStrings.get(R.string.authorize_flagship)): String {
+        if (SessionSubRoots.hasCredential()) return HexUtil.encode(ServerKeys.deriveAccountIdPub(SessionSubRoots.root(SubRoots.VISITOR, reason)))
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return HexUtil.encode(ServerKeys.deriveAccountIdPub(loadOrCreateUmkSeed()))
     }
@@ -681,12 +685,14 @@ object Keystore {
      *  knock / acceptance signer they present to that app, never the global
      *  AID. Biometric-gated. */
     suspend fun deriveAppAccountId(accountZone: String, appRef: String, reason: String = FSStrings.get(R.string.authorize_flagship)): Ed25519Sign {
+        if (SessionSubRoots.hasCredential()) return ServerKeys.deriveAppAccountId(SessionSubRoots.root(SubRoots.VISITOR, reason), accountZone, appRef)
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return ServerKeys.deriveAppAccountId(loadOrCreateUmkSeed(), accountZone, appRef)
     }
 
     /** The per-app id's PUBLIC key (hex). Biometric-gated. */
     suspend fun appAccountIdPubHex(accountZone: String, appRef: String, reason: String = FSStrings.get(R.string.authorize_flagship)): String {
+        if (SessionSubRoots.hasCredential()) return HexUtil.encode(ServerKeys.deriveAppAccountIdPub(SessionSubRoots.root(SubRoots.VISITOR, reason), accountZone, appRef))
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return HexUtil.encode(ServerKeys.deriveAppAccountIdPub(loadOrCreateUmkSeed(), accountZone, appRef))
     }
@@ -695,6 +701,7 @@ object Keystore {
      *  bundle — `HKDF(umk, "flagship/household-key/v1")` (via ServerKeys).
      *  Biometric-gated. */
     suspend fun deriveHouseholdKey(reason: String = FSStrings.get(R.string.authorize_flagship)): ByteArray {
+        if (SessionSubRoots.hasCredential()) return SessionSubRoots.root(SubRoots.HOUSEHOLD, reason)
         openSession(FSStrings.get(R.string.authorize_flagship), reason)
         return ServerKeys.deriveHouseholdKey(loadOrCreateUmkSeed())
     }
@@ -1379,6 +1386,7 @@ object Keystore {
      */
     fun wipe() {
         runCatching { onWipe?.invoke() }
+        SessionSubRoots.clear()
         val p = requirePrefs()
         val editor = p.edit()
         SeedVault.remove(editor, pkey(KEY_UMK_SEED))

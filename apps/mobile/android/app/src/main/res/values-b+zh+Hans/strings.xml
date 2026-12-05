@@ -4858,4 +4858,5 @@
     <string name="enrol_try_again">重试</string>
     <string name="enrol_close">关闭</string>
     <string name="enrol_share_link">共享链接</string>
+    <string name="subroot_needs_approval">需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。</string>
 </resources>

@@ -85,6 +85,31 @@ class AuthStateClient(
         return Posted(head(b["head"]), nonNull(b["receipt"]))
     }
 
+    /** `GET /api/accounts/<id>/profile` (read token): the sealed display name, or null when none is set (Q01 P15). */
+    suspend fun profile(accountId: String, token: String): JsonObject? = call("GET", accountPath(accountId, "profile"), bearer = token)["profile"] as? JsonObject
+
+    /** `POST /api/accounts/<id>/profile { command (com.profile-write), profile: { nonceHex, ciphertextHex } }`. */
+    suspend fun postProfile(accountId: String, command: JsonObject, nonceHex: String, ciphertextHex: String) {
+        call("POST", accountPath(accountId, "profile"), JsonObject(mapOf(
+            "command" to command,
+            "profile" to JsonObject(mapOf("nonceHex" to JsonPrimitive(nonceHex), "ciphertextHex" to JsonPrimitive(ciphertextHex))),
+        )))
+    }
+
+    /** `GET /api/accounts/<id>/device-labels` (read token): each credential's own sealed name, by credId. */
+    suspend fun deviceLabels(accountId: String, token: String): Map<String, String> =
+        (call("GET", accountPath(accountId, "device-labels"), bearer = token)["labels"] as? JsonObject)
+            ?.mapNotNull { (k, v) -> str(v)?.let { k to it } }?.toMap() ?: emptyMap()
+
+    /** `POST /api/accounts/<id>/device-label { command (com.device-label), label }`: the signer's own name. */
+    suspend fun postDeviceLabel(accountId: String, command: JsonObject, label: String) {
+        call("POST", accountPath(accountId, "device-label"), JsonObject(mapOf("command" to command, "label" to JsonPrimitive(label))))
+    }
+
+    /** `POST /api/accounts/<id>/push-token { command (com.push-token), providerToken }`: the token id on a register. */
+    suspend fun postPushToken(accountId: String, command: JsonObject, providerToken: String): String? =
+        str(call("POST", accountPath(accountId, "push-token"), JsonObject(mapOf("command" to command, "providerToken" to JsonPrimitive(providerToken))))["tokenId"])
+
     /** `GET /api/receipt-keys`: the receipt-key certificates (empty while none is certified). */
     suspend fun receiptKeyCerts(): List<JsonElement> = (call("GET", "/api/receipt-keys")["certs"] as? JsonArray)?.toList() ?: emptyList()
 }

@@ -428,6 +428,13 @@ class MainActivity : FragmentActivity() {
                 // The account made on "Choose your own account name" pays before it is onboarded.
                 override fun username() = com.flagshipserver.app.core.AccountNameChoice.signUp?.username ?: paymentsKeys.username()
                 override fun umk() = paymentsKeys.umk()
+                // P15: a credential's own wallet key and Vault root; paymentsKeys.umk() is the thread-seed root there.
+                override fun walletKey(): ByteArray? =
+                    if (com.flagshipserver.app.keystore.SessionSubRoots.hasCredential()) runCatching { com.flagshipserver.app.keystore.SessionSubRoots.rootIfOpen(com.flagshipserver.app.core.pq.SubRoots.WALLET) }.getOrNull()
+                    else paymentsKeys.umk()?.let(com.flagshipserver.app.core.payments.VoucherWallets::deriveKey)
+                override fun vaultSeed(): ByteArray? =
+                    if (com.flagshipserver.app.keystore.SessionSubRoots.hasCredential()) runCatching { com.flagshipserver.app.keystore.SessionSubRoots.rootIfOpen(com.flagshipserver.app.core.pq.SubRoots.VAULT) }.getOrNull()
+                    else paymentsKeys.umk()
                 override fun device() = com.flagshipserver.app.core.AccountNameChoice.signUp?.let { s ->
                     val umk = paymentsKeys.umk() ?: return@let null
                     com.flagshipserver.app.api.VoiciDeviceSigner(

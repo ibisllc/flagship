@@ -48,6 +48,7 @@ class PhoneCredentialStore(
         private const val RECORD = "record"
         private const val ACCOUNT = "account"
         private const val CHAIN = "chain"
+        private const val PUSH = "push"
         private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
         val shared: PhoneCredentialStore by lazy { PhoneCredentialStore() }
@@ -91,6 +92,13 @@ class PhoneCredentialStore(
     /** The stored chain as a session (null when this profile has no credential). */
     fun session(now: Long = System.currentTimeMillis()): CredentialSession? = chain()?.let { CredentialSession(it, now) }
 
+    /** The provider token this credential registered by `com.push-token` (`<platform>|<token>`), kept to revoke it. */
+    var pushRegistration: String?
+        get() = prefs()?.getString(key(PUSH), null)
+        set(v) {
+            prefs()?.edit()?.apply { if (v == null) remove(key(PUSH)) else putString(key(PUSH), v) }?.apply()
+        }
+
     /** Opens the four seeds; outside the wrap key's window it asks once ([reason]) and tries again. */
     private suspend fun open(reason: String): SoftwareCredentialSecrets {
         val blob = prefs()?.getString(key(SEEDS), null)?.let(::unb64) ?: throw CredentialSessionException("credential-unavailable")
@@ -100,6 +108,17 @@ class PhoneCredentialStore(
             authenticate(reason)
             wrapper.unwrap(blob)
         }
+        return split(raw)
+    }
+
+    /** The seeds when the wrap key's window is open, else null: never asks (background work waits instead). */
+    private fun openQuietly(): SoftwareCredentialSecrets? {
+        val blob = prefs()?.getString(key(SEEDS), null)?.let(::unb64) ?: return null
+        val raw = runCatching { wrapper.unwrap(blob) }.getOrNull() ?: return null
+        return split(raw)
+    }
+
+    private fun split(raw: ByteArray): SoftwareCredentialSecrets {
         try {
             if (raw.size != 128 && raw.size != 96) throw CredentialSessionException("bad-encoding")
             val part = { i: Int -> raw.copyOfRange(32 * i, 32 * i + 32) }
@@ -113,10 +132,16 @@ class PhoneCredentialStore(
     suspend fun signer(reason: String): CredentialSigner = open(reason)
 
     /** The kemBackup seed, to open this credential's stored enrolment secrets. */
-    suspend fun kemBackupSeed(reason: String): ByteArray {
-        val s = open(reason)
-        val out = s.kemBackupSeed?.copyOf() ?: throw CredentialSessionException("bad-encoding")
-        s.wipe()
-        return out
+    suspend fun kemBackupSeed(reason: String): ByteArray = backupOf(open(reason))
+
+    /** The kemBackup seed without a prompt (the wrap key's window is open), else null. */
+    fun kemBackupSeedIfOpen(): ByteArray? = openQuietly()?.let { runCatching { backupOf(it) }.getOrNull() }
+
+    private fun backupOf(s: SoftwareCredentialSecrets): ByteArray {
+        try {
+            return s.kemBackupSeed?.copyOf() ?: throw CredentialSessionException("bad-encoding")
+        } finally {
+            s.wipe()
+        }
     }
 }

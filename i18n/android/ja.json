@@ -4855,5 +4855,6 @@
   "enrol_couldnt_add": "デバイスを追加できませんでした",
   "enrol_try_again": "再試行",
   "enrol_close": "閉じる",
-  "enrol_share_link": "共有リンク"
+  "enrol_share_link": "共有リンク",
+  "subroot_needs_approval": "管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。"
 }

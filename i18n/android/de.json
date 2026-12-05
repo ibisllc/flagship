@@ -4856,5 +4856,6 @@
   "enrol_couldnt_add": "Das Gerät konnte nicht hinzugefügt werden",
   "enrol_try_again": "Erneut versuchen",
   "enrol_close": "Schließen",
-  "enrol_share_link": "Freigabelink"
+  "enrol_share_link": "Freigabelink",
+  "subroot_needs_approval": "Braucht die Freigabe eines Admin-Geräts. Öffne dein Wiederherstellungsfenster oder ein Admin-Telefon, um es zu erlauben."
 }

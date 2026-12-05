@@ -4858,4 +4858,5 @@
     <string name="enrol_try_again">再試行</string>
     <string name="enrol_close">閉じる</string>
     <string name="enrol_share_link">共有リンク</string>
+    <string name="subroot_needs_approval">管理者デバイスでの承認が必要です。回復ウィンドウまたは管理者のスマートフォンを開いて許可してください。</string>
 </resources>

@@ -19916,5 +19916,9 @@
   "enrol_share_link": {
     "en": "Share link",
     "ctx": "Q01 P08 enrolment v3 (Join / Add a device)"
+  },
+  "subroot_needs_approval": {
+    "en": "Needs approval on an admin device. Open your recovery window or an admin phone to allow it.",
+    "ctx": "P15: a flow needs a use:* permission this phone's credential was not granted"
   }
 }

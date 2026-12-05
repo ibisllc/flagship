@@ -420,7 +420,7 @@ private fun VaultPlanGroup(center: PaymentsCenter, s: PaymentsUi) {
         com.flagshipserver.app.viewmodels.VaultPlanViewModel(
             service,
             object : com.flagshipserver.app.viewmodels.VaultPayments {
-                override fun umk() = center.umk()
+                override fun umk() = center.vaultSeed()
                 override fun username() = center.username()
                 override suspend fun confirm(reason: String) = center.confirm(reason)
                 override suspend fun spendForVault(vaultId: String, blocks: Long, units: Int) = center.spendForVault(vaultId, blocks, units)

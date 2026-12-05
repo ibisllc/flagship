@@ -4856,5 +4856,6 @@
   "enrol_couldnt_add": "No se pudo añadir el dispositivo",
   "enrol_try_again": "Reintentar",
   "enrol_close": "Cerrar",
-  "enrol_share_link": "Enlace para compartir"
+  "enrol_share_link": "Enlace para compartir",
+  "subroot_needs_approval": "Necesita la aprobación de un dispositivo de administración. Abre tu ventana de recuperación o un teléfono de administración para permitirlo."
 }

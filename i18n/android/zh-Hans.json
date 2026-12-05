@@ -4855,5 +4855,6 @@
   "enrol_couldnt_add": "无法添加设备",
   "enrol_try_again": "重试",
   "enrol_close": "关闭",
-  "enrol_share_link": "共享链接"
+  "enrol_share_link": "共享链接",
+  "subroot_needs_approval": "需要在管理员设备上批准。请打开恢复窗口或管理员手机来允许此操作。"
 }

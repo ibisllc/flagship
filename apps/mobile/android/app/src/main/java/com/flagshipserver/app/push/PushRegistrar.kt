@@ -19,7 +19,10 @@ import com.flagshipserver.app.core.AppState
 import com.flagshipserver.app.core.HexUtil
 import com.flagshipserver.app.core.PushTokenRegister
 import com.flagshipserver.app.core.PushTokenRevoke
+import com.flagshipserver.app.core.pq.AuthStateClient
+import com.flagshipserver.app.core.pq.CredentialDirectory
 import com.flagshipserver.app.keystore.Keystore
+import com.flagshipserver.app.keystore.PhoneCredentialStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +52,7 @@ class PushRegistrar(
     private val requestUnifiedPushEndpoint: suspend () -> Unit = {},
     /** Drop this phone's UnifiedPush registration with its distributor. */
     private val dropUnifiedPush: () -> Unit = {},
+    private val authStateClient: AuthStateClient = AuthStateClient(),
 ) {
     private val _lastRegisteredTokenId = MutableStateFlow<String?>(Keystore.pushTokenId())
     val lastRegisteredTokenId: StateFlow<String?> = _lastRegisteredTokenId.asStateFlow()
@@ -97,8 +101,31 @@ class PushRegistrar(
         register("unifiedpush", token)
     }
 
+    /** Q01 P15: a profile with its own credential registers by `com.push-token`; nothing then needs the IRK. */
+    private fun credentialStore(): PhoneCredentialStore? = PhoneCredentialStore.shared.takeIf { runCatching { it.hasCredential() }.getOrDefault(false) }
+
+    private suspend fun registerByCredential(store: PhoneCredentialStore, platform: String, token: String): Boolean = try {
+        val session = requireNotNull(store.session()) { "no credential session" }
+        val push = Keystore.loadOrCreatePushX25519()
+        val reason = FSStrings.get(R.string.register_push_token_with_flagship)
+        val tokenId = CredentialDirectory(session, authStateClient, { store.signer(reason) })
+            .setPushToken("register", platform, token, HexUtil.encode(push.publicKey))
+        store.pushRegistration = "$platform|$token"
+        Keystore.setPushTokenId(tokenId)
+        transports?.lastRegistered = "$platform|$token"
+        _lastRegisteredTokenId.value = tokenId
+        _lastError.value = null
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        _lastError.value = t
+        false
+    }
+
     private suspend fun register(platform: String, token: String?): Boolean {
         if (token.isNullOrEmpty()) return false  // OS revoked — leave the prior tokenId
+        credentialStore()?.let { return registerByCredential(it, platform, token) }
         val username = appState.currentUser.value
         if (username.isNullOrEmpty()) return false  // pre-pairing
         return try {
@@ -158,6 +185,26 @@ class PushRegistrar(
      *  passes `forgetOnFailure = false` so a failed revoke keeps the tokenId
      *  and is retried. True when no registration remains. */
     suspend fun revoke(forgetOnFailure: Boolean = true): Boolean {
+        val store = credentialStore()
+        val registered = store?.pushRegistration
+        if (store != null && registered != null) {
+            val (platform, token) = registered.substringBefore('|') to registered.substringAfter('|')
+            try {
+                val session = requireNotNull(store.session()) { "no credential session" }
+                val reason = FSStrings.get(R.string.revoke_push_token_from_flagship)
+                CredentialDirectory(session, authStateClient, { store.signer(reason) }).setPushToken("revoke", platform, token, null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _lastError.value = t
+                if (!forgetOnFailure) return false
+            }
+            store.pushRegistration = null
+            Keystore.setPushTokenId(null)
+            transports?.lastRegistered = null
+            _lastRegisteredTokenId.value = null
+            return true
+        }
         val tokenId = Keystore.pushTokenId() ?: return true
         try {
             // Revoke is now IRK-signed (SEC): .com verifies the envelope
