@@ -81,8 +81,8 @@ export interface UnlockHolder {
 /**
  * The credentials of `head` that get a wrap for `serverId` (§30.2): active at `now`, holding `unlock:<serverId>`,
  * `unlock:*` or `lease:<serverId>`, sorted by id. A `share` credential also needs `serverId` in its `servers`.
- * `head` must be the effective head (§28.3). P02R SWITCH POINT: callers pass the chain's head until
- * `effectiveHead` lands.
+ * `head` must be the effective head (§28.3): keyd passes the head of its `effectiveHead` walk, `.com` its stored
+ * head (a pending recovery is kept apart until it is effective).
  */
 export function unlockHolders(head: AuthState, serverId: string, now: number): UnlockHolder[] {
   return unlockHoldersFrom(head.body.credentials, (h) => head.records.get(h), serverId, now);
