@@ -177,7 +177,6 @@ export class D1AccountKeyRotationStorage implements AccountKeyRotationStorage {
       this.db.prepare(
         `DELETE FROM push_tokens WHERE username = ? AND device_id NOT IN (SELECT value FROM json_each(?)) AND ${G}`,
       ).bind(u, keptIds, ...g),
-      this.db.prepare(`UPDATE pending_re_pairs SET objected_at = ? WHERE username = ? AND objected_at IS NULL AND ${G}`).bind(at, u, ...g),
       this.db.prepare(`DELETE FROM device_self_profiles WHERE account_id = ? AND ${G}`).bind(u, ...g),
       this.db.prepare(`DELETE FROM account_directory_key_grants WHERE account_id = ? AND ${G}`).bind(u, ...g),
       this.db.prepare(`DELETE FROM device_managed_profiles WHERE account_id = ? AND ${G}`).bind(u, ...g),
@@ -334,7 +333,6 @@ export interface InMemoryAccountKeyRotationDeps {
   identities: Storage["deviceIdentities"] & { rekey(a: string, d: string, oldPub: string, newPub: string): boolean };
   grants: Storage["deviceCapabilityGrants"];
   pushTokens: Storage["pushTokens"];
-  pendingRePairs: Storage["pendingRePairs"];
   webauthnRecovery: Storage["webauthnRecovery"];
   accountProfiles: Storage["accountProfiles"];
   selfProfiles: Storage["deviceSelfProfiles"];
@@ -400,7 +398,6 @@ export class InMemoryAccountKeyRotationStorage implements AccountKeyRotationStor
       for (const t of await this.s.pushTokens.listByUser(u)) {
         if (!keptIds.has(t.deviceId.toLowerCase())) await this.s.pushTokens.remove(t.tokenId);
       }
-      await this.s.pendingRePairs.object(u, at);
       await this.s.selfProfiles.purgeForAccount(u);
       await this.s.directoryKeyGrants.purgeForAccount(u);
       for (const [key, k] of this.receiveKeys) if (k.accountId === u && !keptIds.has(k.deviceId)) this.receiveKeys.delete(key);

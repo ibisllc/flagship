@@ -37,7 +37,8 @@ const TAG_INHERITANCE_DECLARATION = "flagship/inheritance-declaration/v1";
  * additionally requires a RECOVERY CREDENTIAL proof beside this
  * envelope: a TOTP / recovery code (`totpProof`, multi-device) or the
  * recovery-session token minted by the passphrase-gated wrapped-UMK
- * fetch (single-device). See `handleInitiateRePair`.
+ * fetch (single-device). `.com`'s re-pair routes were deleted in Q01
+ * P25; the envelope stays for the clients until P14/P26 remove it.
  */
 export interface RePairInitiate {
   username: string;

@@ -7,7 +7,6 @@ import {
   voiciNameKey,
 } from "@flagship/protocol";
 import { D1ServerShareStorage, type ServerShareStorage } from "./serverShares.js";
-import { D1AdminRootRecoveryStorage, type AdminRootRecoveryStorage } from "./adminRootRecoveries.js";
 import { D1RecoveryTotpStorage, type RecoveryTotpStorage } from "./recoveryTotp.js";
 import { D1ServerOrderStorage, type ServerOrderStorage } from "./serverOrders.js";
 import { D1DirectAccessStorage, type DirectAccessStorage } from "./directAccess.js";
@@ -70,8 +69,6 @@ import type {
   WatchBootKeyRecord,
   WatchBootKeyStorage,
   BootSuspensionStorage,
-  PendingRePairRecord,
-  PendingRePairStorage,
   RecoveryWipePolicy,
   WebauthnRecoveryRecord,
   WebauthnRecoveryStorage,
@@ -3164,217 +3161,6 @@ export class D1BoxSealedLeaseStorage implements BoxSealedLeaseStorage {
   }
 }
 
-export class D1PendingRePairStorage implements PendingRePairStorage {
-  constructor(private readonly db: D1Database) {}
-
-  async initiate(rec: PendingRePairRecord) {
-    const key = rec.username.toLowerCase();
-    try {
-      // v1.2 — grace_seconds + totp_required + totp_proof_consumed are
-      // captured explicitly so a row crossing the cascade boundary
-      // keeps its original grace (the migration default of 86_400
-      // matches v1.1 behavior; Phase 2 widens to 604_800 for single-
-      // device callers). alerts_fired_bitmap defaults to 1 (bit 0 =
-      // T+0 fired-on-initiate) when callers stamp it; otherwise the
-      // column DEFAULT 0 takes over and the cron scheduler will fire
-      // the T+0 alert + OR-in the bit on its next pass.
-      await this.db
-        .prepare(
-          `INSERT INTO pending_re_pairs
-             (username, new_irk_pub_hex, old_irk_pub_hex,
-              initiated_at, completes_at, objected_at,
-              grace_seconds, totp_required, totp_proof_consumed,
-              alerts_fired_bitmap, proof_json, offline_alert_ms)
-           VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          key,
-          rec.newIrkPubHex,
-          rec.oldIrkPubHex,
-          rec.initiatedAt,
-          rec.completesAt,
-          rec.graceSeconds ?? 86_400,
-          rec.totpRequired ? 1 : 0,
-          rec.totpProofConsumed ? 1 : 0,
-          rec.alertsFiredBitmap ?? 0,
-          rec.proof ? JSON.stringify(rec.proof) : null,
-          rec.offlineAlertMs ?? null,
-        )
-        .run();
-      return { ok: true as const };
-    } catch (e) {
-      // PK conflict: an existing pending row blocks initiation.
-      return { ok: false as const, reason: "re-pair already pending" };
-    }
-  }
-
-  async get(username: string) {
-    const r = await this.db
-      .prepare("SELECT * FROM pending_re_pairs WHERE username = ?")
-      .bind(username.toLowerCase())
-      .first<RawPendingRePairRow>();
-    if (!r) return undefined;
-    return rawPendingRePairToRecord(r);
-  }
-
-  private async changed(stmt: D1PreparedStatement): Promise<boolean> {
-    const r = await stmt.run();
-    const meta = (r as { meta?: { changes?: number } }).meta;
-    return meta?.changes === undefined ? true : meta.changes > 0;
-  }
-
-  async object(username: string, at: number): Promise<boolean> {
-    return this.changed(
-      this.db
-        .prepare("UPDATE pending_re_pairs SET objected_at = ? WHERE username = ? AND objected_at IS NULL AND completing_at IS NULL")
-        .bind(at, username.toLowerCase()),
-    );
-  }
-
-  async veto(username: string, at: number, byHex: string, signatureHex: string): Promise<boolean> {
-    return this.changed(
-      this.db
-        .prepare(
-          "UPDATE pending_re_pairs SET objected_at = ?, vetoed_by_hex = ?, veto_signature_hex = ? WHERE username = ? AND objected_at IS NULL AND completing_at IS NULL",
-        )
-        .bind(at, byHex, signatureHex, username.toLowerCase()),
-    );
-  }
-
-  async claimCompletion(username: string, at: number): Promise<boolean> {
-    return this.changed(
-      this.db
-        .prepare("UPDATE pending_re_pairs SET completing_at = ? WHERE username = ? AND objected_at IS NULL AND completing_at IS NULL")
-        .bind(at, username.toLowerCase()),
-    );
-  }
-
-  async delete(username: string): Promise<boolean> {
-    const r = await this.db
-      .prepare("DELETE FROM pending_re_pairs WHERE username = ?")
-      .bind(username.toLowerCase())
-      .run();
-    const meta = (r as { meta?: { changes?: number } }).meta;
-    return meta?.changes === undefined ? true : meta.changes > 0;
-  }
-
-  async listActive(limit = 100): Promise<PendingRePairRecord[]> {
-    // Phase 2's alert scheduler only cares about rows that haven't
-    // been objected to — an objected row's grace is moot. Caller
-    // (schedulePendingRePairAlerts) further filters by alert-due-at
-    // time vs. its internal now() against the row's initiatedAt
-    // + threshold offsets.
-    const r = await this.db
-      .prepare(
-        "SELECT * FROM pending_re_pairs WHERE objected_at IS NULL ORDER BY initiated_at ASC LIMIT ?",
-      )
-      .bind(limit)
-      .all<RawPendingRePairRow>();
-    return (r.results ?? []).map(rawPendingRePairToRecord);
-  }
-
-  async orInAlertsFiredBit(username: string, bit: number): Promise<number> {
-    // bit is a power-of-2 offset (1, 2, 4, 8, 16). SQLite supports
-    // the bitwise-OR operator (`|`) inside UPDATE expressions, so
-    // the OR-in is atomic at the database without a read-modify-write
-    // round-trip. Reading the post-state needs a follow-up SELECT —
-    // D1 does not yet support `RETURNING`.
-    await this.db
-      .prepare(
-        "UPDATE pending_re_pairs SET alerts_fired_bitmap = alerts_fired_bitmap | ? WHERE username = ?",
-      )
-      .bind(bit, username.toLowerCase())
-      .run();
-    const after = await this.db
-      .prepare("SELECT alerts_fired_bitmap FROM pending_re_pairs WHERE username = ?")
-      .bind(username.toLowerCase())
-      .first<{ alerts_fired_bitmap: number | null }>();
-    return after?.alerts_fired_bitmap ?? 0;
-  }
-
-  async claimInitiate(digestHex: string, expiresAt: number, now: number): Promise<boolean> {
-    await this.db.prepare("DELETE FROM re_pair_initiates_used WHERE expires_at < ?").bind(now).run();
-    const r = await this.db
-      .prepare("INSERT OR IGNORE INTO re_pair_initiates_used (digest_hex, expires_at) VALUES (?, ?)")
-      .bind(digestHex.toLowerCase(), expiresAt)
-      .run();
-    const meta = (r as { meta?: { changes?: number } }).meta;
-    return (meta?.changes ?? 0) > 0;
-  }
-
-  async blockVetoedKey(username: string, newIrkPubHex: string, until: number): Promise<void> {
-    await this.db
-      .prepare(
-        `INSERT INTO re_pair_vetoed_keys (username, new_irk_pub_hex, until) VALUES (?, ?, ?)
-         ON CONFLICT (username, new_irk_pub_hex) DO UPDATE SET until = excluded.until`,
-      )
-      .bind(username.toLowerCase(), newIrkPubHex.toLowerCase(), until)
-      .run();
-  }
-
-  async vetoedKeyBlockedUntil(username: string, newIrkPubHex: string, now: number): Promise<number | undefined> {
-    await this.db.prepare("DELETE FROM re_pair_vetoed_keys WHERE until <= ?").bind(now).run();
-    const r = await this.db
-      .prepare("SELECT until FROM re_pair_vetoed_keys WHERE username = ? AND new_irk_pub_hex = ?")
-      .bind(username.toLowerCase(), newIrkPubHex.toLowerCase())
-      .first<{ until: number }>();
-    return r?.until ?? undefined;
-  }
-}
-
-interface RawPendingRePairRow {
-  username: string;
-  new_irk_pub_hex: string;
-  old_irk_pub_hex: string;
-  initiated_at: number;
-  completes_at: number;
-  objected_at: number | null;
-  grace_seconds?: number | null;
-  totp_required?: number | null;
-  totp_proof_consumed?: number | null;
-  alerts_fired_bitmap?: number | null;
-  proof_json?: string | null;
-  completing_at?: number | null;
-  vetoed_by_hex?: string | null;
-  veto_signature_hex?: string | null;
-  offline_alert_ms?: number | null;
-}
-
-function parseRePairProof(raw: string | null | undefined): PendingRePairRecord["proof"] | undefined {
-  if (!raw) return undefined;
-  try {
-    const p = JSON.parse(raw) as Record<string, unknown>;
-    if (typeof p.issuedAt !== "number" || typeof p.newIrkSignature !== "string") return undefined;
-    return {
-      issuedAt: p.issuedAt,
-      newIrkSignature: p.newIrkSignature,
-      ...(typeof p.oldIrkSignature === "string" ? { oldIrkSignature: p.oldIrkSignature } : {}),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-function rawPendingRePairToRecord(r: RawPendingRePairRow): PendingRePairRecord {
-  return {
-    username: r.username,
-    newIrkPubHex: r.new_irk_pub_hex,
-    oldIrkPubHex: r.old_irk_pub_hex,
-    initiatedAt: r.initiated_at,
-    completesAt: r.completes_at,
-    ...(r.objected_at != null ? { objectedAt: r.objected_at } : {}),
-    graceSeconds: r.grace_seconds ?? 86_400,
-    totpRequired: r.totp_required === 1,
-    totpProofConsumed: r.totp_proof_consumed === 1,
-    alertsFiredBitmap: r.alerts_fired_bitmap ?? 0,
-    ...(parseRePairProof(r.proof_json) ? { proof: parseRePairProof(r.proof_json)! } : {}),
-    ...(r.completing_at != null ? { completingAt: r.completing_at } : {}),
-    ...(r.vetoed_by_hex ? { vetoedByHex: r.vetoed_by_hex } : {}),
-    ...(r.veto_signature_hex ? { vetoSignatureHex: r.veto_signature_hex } : {}),
-    ...(r.offline_alert_ms != null ? { offlineAlertMs: r.offline_alert_ms } : {}),
-  };
-}
-
 export class D1WebauthnRecoveryStorage implements WebauthnRecoveryStorage {
   constructor(private readonly db: D1Database) {}
 
@@ -5561,7 +5347,6 @@ export class D1Storage implements Storage {
   boxSealedLeases: BoxSealedLeaseStorage;
   watchBootKeys: WatchBootKeyStorage;
   bootSuspensions: BootSuspensionStorage;
-  pendingRePairs: PendingRePairStorage;
   webauthnRecovery: WebauthnRecoveryStorage;
   marketplace: MarketplaceStorage;
   pushTokens: PushTokenStorage;
@@ -5593,7 +5378,6 @@ export class D1Storage implements Storage {
   namespace: NamespaceStorage;
   peerBackupManifests: PeerBackupManifestStorage;
   serverShares: ServerShareStorage;
-  adminRootRecoveries: AdminRootRecoveryStorage;
   recoveryTotp: RecoveryTotpStorage;
   serverOrders: ServerOrderStorage;
   serverBootKeys: ServerBootKeyStorage;
@@ -5641,7 +5425,6 @@ export class D1Storage implements Storage {
     this.boxSealedLeases = new D1BoxSealedLeaseStorage(db);
     this.watchBootKeys = new D1WatchBootKeyStorage(db);
     this.bootSuspensions = new D1BootSuspensionStorage(db);
-    this.pendingRePairs = new D1PendingRePairStorage(db);
     this.webauthnRecovery = new D1WebauthnRecoveryStorage(db);
     this.marketplace = new D1MarketplaceStorage(db);
     this.pushTokens = new D1PushTokenStorage(db);
@@ -5673,7 +5456,6 @@ export class D1Storage implements Storage {
     this.namespace = new D1NamespaceStorage(db);
     this.peerBackupManifests = new D1PeerBackupManifestStorage(db);
     this.serverShares = new D1ServerShareStorage(db);
-    this.adminRootRecoveries = new D1AdminRootRecoveryStorage(db);
     this.recoveryTotp = new D1RecoveryTotpStorage(db);
     this.serverOrders = new D1ServerOrderStorage(db);
     this.serverBootKeys = new D1ServerBootKeyStorage(db);

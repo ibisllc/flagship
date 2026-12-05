@@ -857,11 +857,6 @@
       "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
     },
     {
-      "check": "test-vectors",
-      "key": "web:admin-root-recovery",
-      "reason": "Q01 P12 deleted the webapp's admin-key recovery (owner decision D1: the UMK and recovery secrets never reach the app origin). The iOS and Android admin-root recovery and its protocol module are deleted with recovery-replace in P25/P26."
-    },
-    {
       "check": "signed-tags",
       "key": "web:flagship/recovery-acme-wrap/v1",
       "reason": "Record v3's escrow wrap salts left the recovery surface with record v3 (Q01 P12); the native v3 escrow is deleted with the native recovery flows in P26."
@@ -985,6 +980,16 @@
       "check": "signed-tags",
       "key": "web:flagship/device-admit/v2",
       "reason": "Device pairing v2 is gone from every client (iOS P07, the webapp P14 part 2, Android P08). Only the natives' unused admitDevice client call keeps the canonical bytes, until P43 deletes .com's /devices/admit with the other legacy device routes."
+    },
+    {
+      "check": "signed-tags",
+      "key": "web:flagship/recovery-totp/v1",
+      "reason": "Q01 P25 replaced the account-wide flagship/recovery-totp/v1 order with each admin person's com.recovery-totp credential command (protocol and webapp moved; migration 0196). The iOS and Android v1 signer and its vector test go with the native recovery rework in P26."
+    },
+    {
+      "check": "test-vectors",
+      "key": "ts:recovery-totp",
+      "reason": "Q01 P25 replaced the account-wide flagship/recovery-totp/v1 order with each admin person's com.recovery-totp credential command (protocol and webapp moved; migration 0196). The iOS and Android v1 signer and its vector test go with the native recovery rework in P26."
     }
   ]
 }

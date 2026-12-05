@@ -226,18 +226,6 @@ for (const adapter of ["InMemory", "D1"] as const) {
       }
     });
 
-    it("supersedes a pending re-pair in the same step", async () => {
-      const fx = await fixture(adapter);
-      try {
-        await fx.s.pendingRePairs.initiate({ username: U, newIrkPubHex: hex(kp().publicKey), oldIrkPubHex: hex(fx.irk.publicKey), initiatedAt: NOW - 100, completesAt: NOW + 86_400_000 });
-        expect((await handleApplyAccountKeyRotation(fx.deps, U, rotationBody(fx).body)).status).toBe(200);
-        expect((await fx.s.pendingRePairs.get(U))?.objectedAt).toBe(NOW);
-        expect(await fx.s.pendingRePairs.claimCompletion(U, NOW + 1)).toBe(false);
-      } finally {
-        fx.done();
-      }
-    });
-
     it("swaps the recovery record atomically, and applies nothing when it changed meanwhile", async () => {
       const fx = await fixture(adapter);
       try {

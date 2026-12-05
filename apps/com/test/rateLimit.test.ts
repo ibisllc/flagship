@@ -342,7 +342,7 @@ describe("rateLimit — checkRateLimit", () => {
     const env: RateLimitEnv = { RATE_LIMITS: ns };
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      for (const endpoint of ["recovery-by-username", "recovery-challenge", "re-pair-initiate", "totp-verify"] as const) {
+      for (const endpoint of ["recovery-by-username", "recovery-challenge", "totp-verify"] as const) {
         const r = await checkRateLimit(env, { endpoint, ip: "1.2.3.4", usernameHash: "u" });
         expect(r.limited, endpoint).toBe(true);
       }
@@ -609,32 +609,16 @@ describe("rateLimit — wired into route()", () => {
     expect(calls).toContain("voici-name-set|usernameHash|alice");
   });
 
-  it("rate-limits the re-pair veto per source and per (source, account), never per account alone (B2 #12)", async () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair/veto")).toBe("re-pair-veto");
+  it("classifies the account-key routes; the deleted re-pair and admin-root-recovery routes have no budget (B2 #12)", () => {
     expect(endpointFor("POST", "/api/users/alice/account-key-rotation")).toBe("account-key-rotation");
     expect(bindingSubject("account-key-rotation", "/api/users/Alice/account-key-rotation")).toBe("users:alice");
     expect(LIMITS["account-key-rotation"]?.map((a) => a.axis).sort()).toEqual(["ip", "ip", "ipSubject"]);
     expect(endpointFor("PUT", "/api/accounts/alice/devices/" + "a".repeat(32) + "/receive-key")).toBe("account-key-device");
     expect(endpointFor("GET", "/api/accounts/alice/devices/" + "a".repeat(32) + "/umk-rotation")).toBe("account-key-device");
     expect(endpointFor("PUT", "/api/users/alice/admin-root-attestation")).toBe("account-key-device");
-    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBe("re-pair-initiate");
-    expect(bindingSubject("re-pair-veto", "/api/users/Alice/re-pair/veto")).toBe("users:alice");
-    // A budget counted per account alone would let anyone spend it and keep the owner from vetoing a hostile recovery.
-    expect(LIMITS["re-pair-veto"]?.map((a) => a.axis).sort()).toEqual(["ip", "ip", "ipSubject"]);
-    const { ns, calls } = makeCounters((key) => !key.startsWith("re-pair-veto|ipSubject|"));
-    const r = await route(
-      new Request("https://flagshipserver.com/api/users/Alice/re-pair/veto", {
-        method: "POST",
-        body: JSON.stringify({ request: { username: "alice", issuedAt: 1 }, signature: "bb".repeat(64) }),
-        headers: { "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" },
-      }),
-      makeEnv(ns),
-    );
-    expect(r.status).toBe(429);
-    const body = JSON.parse(await r.text());
-    expect([body.endpoint, body.limit]).toEqual(["re-pair-veto", "ipSubject"]);
-    expect(calls).toContain("re-pair-veto|ip|1.2.3.4");
-    expect(calls).toContain("re-pair-veto|ipSubject|1.2.3.4|users:alice");
+    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBeNull();
+    expect(endpointFor("POST", "/api/users/alice/re-pair/veto")).toBeNull();
+    expect(endpointFor("POST", "/api/users/alice/admin-root-recovery")).toBeNull();
   });
 
   it("rate-limits the per-person recovery fetch (POST, account axis)", async () => {
@@ -739,28 +723,9 @@ describe("TOTP verify budget", () => {
 
 describe("username keys", () => {
   it("count one account however the path spells it", () => {
-    expect(extractUsernameHash("/api/users/Alice/re-pair")).toBe("alice");
+    expect(extractUsernameHash("/api/users/Alice/totp/verify")).toBe("alice");
     expect(extractUsernameHash("/api/users/%41lice/totp/verify")).toBe("alice");
-    expect(extractUsernameHash("/api/users/%E0%A4%A/re-pair")).toBe("%e0%a4%a");
-  });
-});
-
-describe("re-pair initiate budget", () => {
-  it("routes POST /api/users/:u/re-pair to its own endpoint, keyed by target", () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair")).toBe("re-pair-initiate");
-    expect(extractUsernameHash("/api/users/alice/re-pair")).toBe("alice");
-  });
-
-  it("does NOT limit /object or /complete — both are bounded by the pending row", () => {
-    expect(endpointFor("POST", "/api/users/alice/re-pair/object")).toBeNull();
-    expect(endpointFor("POST", "/api/users/alice/re-pair/complete")).toBeNull();
-  });
-
-  it("budgets the target account tighter than the source IP", () => {
-    const axes = LIMITS["re-pair-initiate"];
-    const perUser = axes.find((a) => a.axis === "usernameHash");
-    expect(perUser).toBeDefined();
-    expect(perUser!.limit).toBeLessThanOrEqual(3);
+    expect(extractUsernameHash("/api/users/%E0%A4%A/totp/verify")).toBe("%e0%a4%a");
   });
 });
 

@@ -2066,6 +2066,16 @@ offline-from-`.com` box must still start), but uses the effective head.
     also relays its newest receipt on the heartbeat (`headReceipt`) and on gossip.
   - **Command gate**: `holder.commandGateHooks()` gives P03R's gate `{state, refresh, acceptReceipt}`; a device's
     attached receipt goes through `offerReceipt`.
+  - **[P25] Acknowledgement**: `server.equivocation-ack` (§29.5: `admin`, sensitive, column `-`, because a held proof
+    refuses every `F` op) names one held proof (`proofId`) and the head the admin's device re-verified from genesis
+    (`headVersion`, `headHash`). The gate hands it to the holder (`acknowledgeEquivocation`), never to the caller's
+    executor; the holder clears the proof only while its own head is that head, writes the file before memory and
+    raises Activity `auth-state.equivocation-ack`. The all-zero `proofId` clears the marker an unreadable proof file
+    left. `.com` holds no equivocation state of its own, so there is no `com` twin.
+  - **[P25] `.com` reads the heartbeat's `headReceipt`** (`consumeBoxHeadReceipt`): verified under the certified
+    receipt keys and for the box's own account, it is cross-checked against the receipt `.com` would issue now; a
+    conflict is kept in the transparency inbox as a proof (and logged), a receipt for a version `.com` holds with
+    another stateHash is logged. Relaying the box's receipt on `/pods` stays open.
 
 ### 26.8 Parsing rules and caps **[R2]**
 
@@ -2704,6 +2714,7 @@ op that only withdraws access or is harmless to repeat on a stale state is `—`
 | `keys.cgk-deliver` | account | `admin` | F | D | `{ sealedDigest: h32, epoch: int, opId }` |
 | `share.update` | server | `order:lifecycle` (share credential, "Can manage") | F | R | `{ release: commit, from: commit, endorsementDigest: h32, opId }` |
 | `server.op-ack` **[R2, P06R]** | server | `admin` | F (settles an operation's record) | R | `{ family: "app" \| "debug" \| "keys" \| "members" \| "server" \| "share", ackOpId: id16, ackBinding: h32, opId }` (§29.4 "Reconciliation") |
+| `server.equivocation-ack` **[R2, P25]** | server | `admin` | `-`, but sensitive (a held proof refuses every `F` op) | R | `{ proofId: h32, headVersion: uint, headHash: h32, opId }` (§26.7.2 "Acknowledgement") |
 | ~~`recovery.cancel`~~ | — | **[R2] removed:** a cancel is a factor-proved recovery action at `.com`, not a credential command (§32.6) | — | — | — |
 | `com.read-token` | com | any unexpired credential | com | R | `{ scope: "account", opId }` |
 | `com.server-create` | com | `admin` | com | R | `{ name: DNS label, authCodeDigest: h32, opId }` |
@@ -3266,6 +3277,17 @@ no longer needs every admin's factors (§33.2). Opening needs P's factors (recor
   passkey assertion over that challenge (spent once) returns `{ blob, escrowDigest, umkSeal, umkEpoch, recipientKeyId,
   passkeyCredentialId }`. Interim until P25: no rp3 is minted there and the TOTP check is not asked on it (TOTP is per
   person in R2).
+- **[P25, as built (2026-12-05)] Per-person factors on `.com`.** The download above mints P's `rp3` (§32.2) and, while
+  P's code check is on, asks a current code from P's authenticator (`401 invalid-totp-code` otherwise). The check is
+  per admin person: D1 **0196** `recovery_totp (account_id, person_id, secret_encrypted, changed_at, command_json)`
+  replaces 0183's per-account rows (dropped, clean cutover). `POST /api/accounts/<id>/recovery-totp/begin { personId }`
+  returns a fresh secret (otpauth URL, text, QR) and `pending` (the secret sealed under `FLAGSHIP_TOTP_KEK` with the
+  account, the person and the time, one hour); `POST /api/accounts/<id>/recovery-totp { command, pending?, code? }`
+  takes the person's own `com.recovery-totp` through `.com`'s gate: it sets the **signer's** person only, who must be
+  an admin person of the head (`403 recovery-totp-admin-only`; members carry none), each change newer than the stored
+  one (`409 recovery-totp-stale`), "on" naming the pending secret's digest with one current code from it. Both land in
+  Activity. The v3 routes (challenge, gated fetch, by-username read and delete) and the v3 upload are deleted; the
+  passkey helpers v4 still uses live in `recoveryPasskey.ts`.
 
 ### 32.2 `rp3` and `proposalHash` **[R2]**
 
@@ -3286,8 +3308,11 @@ mac  = HMAC-SHA256(rp3 secret, "flagship/recovery-proof/v3|<accountId>|<personId
   (`handleEscrowFetch`) returns it for P's active record, marked `totp on` when it checked the code. Single use is a
   primary key: `recovery_grants_used (grant_id, account_id, person_id, bound_to, used_at, expires_at)` (D1 **0191**),
   inserted in the same batch as the action it proves (a second spend aborts it); the tick sweeps expired rows.
-  **Interim until P25:** the grant shares `FLAGSHIP_RECOVERY_PROOF_SECRET` with the download's challenge, and the TOTP
-  checked is the account's (`recovery_totp` by username), not a per-person one.
+  ~~**Interim until P25:** the grant shares `FLAGSHIP_RECOVERY_PROOF_SECRET` with the download's challenge, and the TOTP
+  checked is the account's (`recovery_totp` by username), not a per-person one.~~ **[P25]** `rp3` is minted and
+  verified under its own secret, `FLAGSHIP_RECOVERY_GRANT_SECRET` (`authStateDeps.recoveryProofSecret`, the download's
+  `grantSecret`); `FLAGSHIP_RECOVERY_PROOF_SECRET` keeps only the download challenge. The TOTP checked is P's own
+  (§32.1 [P25]).
 
 ### 32.3 Pending, deadline, cancel, effect **[R2: rewritten]**
 
@@ -3394,6 +3419,12 @@ Gym builds (`FLAGSHIP_GYM=1`) may shorten `recoveryDelaySec`; `RETRY_DELAY` and 
   effect. `recovery_history (seq, account_id, proposal_hash, kind proposal|cancel|decision, entry_json, at)` is
   served to read-token holders at `GET /api/accounts/<id>/recovery-history`; `rp3` is stripped from every stored entry.
   D1 **0191** also drops `recovery_pending.retry`. The 24 h reminder push is P25's.
+- **[P25, as built (2026-12-05)] The 24 h reminder.** The recovery tick (`runRecoveryTick`, every 10 min) reads due
+  and remindable records in one query (`recoveryTickRows`): a record still in its delay whose last reminder (or its
+  `first_seen_at`) is at least 24 h old is claimed with a conditional update of `recovery_pending.reminded_at` (D1
+  **0196**; a new proposal on the account resets it) and then pushed (`recovery-reminder`, content-free, to every
+  device of the account, like the start and the effect). Two ticks never send one reminder twice; the 72nd hour sends
+  the effect, not a reminder.
 - **[P05R, as built (2026-12-05)] The box.** `<dataDir>/recovery/pending.json` holds the record with `firstSeenAt`
   (signed `trustedNow`) and `firstSeenElapsed`; a missing `firstSeenElapsed`, or one greater than the elapsed clock
   now, restarts the wait. `<dataDir>/recovery/history.jsonl` appends `{event: seen|restarted|cancelled|effective, at,

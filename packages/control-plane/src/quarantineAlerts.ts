@@ -1,6 +1,6 @@
 /**
  * Phase 3b (cross-device QR pairing) — quarantine review-alert
- * scheduler. Mirrors `rePairAlerts.ts`.
+ * scheduler.
  *
  * A collaborator's device joins a multi-device account by scanning the
  * admin's pairing QR; it receives the UMK out-of-band over the sealed
@@ -80,7 +80,7 @@ export interface QuarantineAlertsDeps {
    * stub via `firePush`; the Worker leaves it unset and instead passes
    * the high-level `pushFanout` + `auditEvents`, from which a default
    * `firePush` is synthesised. When BOTH are passed, `firePush` wins
-   * (the explicit override knob — same shape as rePairAlerts).
+   * (the explicit override knob).
    *
    * The callback is awaited and failures are swallowed by the
    * scheduler so a failed push doesn't block the bitmap-OR (the next

@@ -17,8 +17,8 @@ import {
  * When credential recovery mints a fresh admin master root, the OLD admin root
  * signs a `flagship/admin-root-rotation/v1` proof (old → new). `.com` records
  * the new root and relays the SIGNED chain, but its report is ADVISORY only.
- * This consumer replaces the blind adoption `rePairWatcher` does for the
- * membership IRK (rePairWatcher.ts:303 — it trusts `.com`'s reported new key):
+ * This consumer replaces the blind adoption the old re-pair watcher did for the
+ * membership IRK (it trusted `.com`'s reported new key):
  * it fetches the account's rotation chain and, for each hop, verifies the proof
  * against the root the box CURRENTLY pins — re-pinning ONLY on a signature that
  * chains from that pinned anchor. `.com` holds no admin master root, so it can

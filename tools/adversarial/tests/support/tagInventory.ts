@@ -42,11 +42,8 @@ export const CLASSIFIED_TAGS: Record<string, string> = {
   "flagship/recovery-decision/v1": "vectors: test-vectors/head-receipt decision + crosscheck (outcome flipped, cancelBy tampered, unsigned, receipt role, uncertified key, conflicting outcomes)",
   "flagship/head-receipt-key/v1": "vectors: test-vectors/head-receipt cert (unpinned CA, CA key swapped, key id mismatch, key swapped, Ed25519 half only, over 90 days, expired, not yet valid)",
   "flagship/equivocation-proof/v1": "hash: the id domain of an equivocation proof (equivocationProofId; test-vectors/head-receipt proof)",
-  // ---- admin-key recovery after the device holding the admin root is lost (test-vectors/admin-root-recovery)
-  "flagship/admin-root-recovery/v1": "vectors: test-vectors/admin-root-recovery request + refuse (adminRootRecovery.test.ts; .com adminRootRecovery.test.ts: no recovery proof, another root, veto-blocked key, a second request)",
-  "flagship/admin-root-recovery-veto/v1": "vectors: test-vectors/admin-root-recovery veto (.com: a non-admin vetoer, another attempt, after release)",
-  "flagship/admin-root-recovery-cancel/v1": "vectors: test-vectors/admin-root-recovery cancel (.com: another request key)",
-  "flagship/admin-root-recovery-release/v1": "vectors: test-vectors/admin-root-recovery release (.com: before the wait, vetoed, another key, past the window, a rotated root)",
+  "flagship/credential-label/v1": "aad: the sealed device name's AEAD domain (subRoots.ts §28.1.1, under the profile key; not a signature)",
+  "flagship/person-label/v1": "aad: the sealed person name's AEAD domain (subRoots.ts §28.1, aad accountId ‖ personId; not a signature)",
   "flagship/admin-root-attestation/v1": "vectors: test-vectors/account-key-rotation adminRootAttestation cases (another epoch, account key or account, either signature by another key, another root named)",
   // ---- bespoke (envelopeForgery.hybrid.test.ts)
   "flagship/hybrid-sig/ed25519-mldsa65/v1": "bespoke AT-ENV-20 (splice, strip, purpose swap, key-half substitution)",

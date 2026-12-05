@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { InMemoryStorage } from "../src/inMemory.js";
 import type {
   AccountType,
-  PendingRePairRecord,
   PushTokenRecord,
   UsernameRecord,
 } from "../src/types.js";
@@ -38,17 +37,6 @@ function pushRow(overrides: Partial<PushTokenRecord> = {}): PushTokenRecord {
     deviceId: "aa".repeat(16),
     registeredAt: 1_700_000_000_000,
     lastSeenAt: 1_700_000_000_000,
-    ...overrides,
-  };
-}
-
-function rePair(overrides: Partial<PendingRePairRecord> = {}): PendingRePairRecord {
-  return {
-    username: "alice",
-    newIrkPubHex: "cc".repeat(32),
-    oldIrkPubHex: "dd".repeat(32),
-    initiatedAt: 1_700_000_000_000,
-    completesAt: 1_700_000_000_000 + 86_400_000,
     ...overrides,
   };
 }
@@ -164,97 +152,6 @@ describe("InMemoryUsernameStorage v1.2 fields", () => {
     expect(row?.accountType).toBe("multi");
     expect(row?.totpEnrolledAt).toBe(1_700_000_500_000);
     expect(row?.claimedAt).toBe(2);
-  });
-});
-
-describe("InMemoryPendingRePairStorage v1.2 fields", () => {
-  it("defaults graceSeconds to 86400 + flags to false on an initiate without the fields", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair());
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.graceSeconds).toBe(86_400);
-    expect(row?.totpRequired).toBe(false);
-    expect(row?.totpProofConsumed).toBe(false);
-  });
-
-  it("round-trips a single-device 7-day grace (graceSeconds=604800)", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair({ graceSeconds: 604_800 }));
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.graceSeconds).toBe(604_800);
-    expect(row?.totpRequired).toBe(false);
-  });
-
-  it("round-trips totpRequired=true + totpProofConsumed on a multi-device row", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(
-      rePair({ totpRequired: true, totpProofConsumed: true, graceSeconds: 86_400 }),
-    );
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.totpRequired).toBe(true);
-    expect(row?.totpProofConsumed).toBe(true);
-  });
-});
-
-describe("InMemoryPendingRePairStorage v1.2 Phase 2 alert bitmap", () => {
-  // The migration file is referenced from a separate path because
-  // 0029 is its own file (Phase 2's additive column on top of 0028).
-  const ALERTS_MIGRATION_PATH = resolve(HERE, "../migrations/0029_re_pair_alerts.sql");
-  const ALERTS_SQL = readFileSync(ALERTS_MIGRATION_PATH, "utf8");
-
-  it("0029 migration adds alerts_fired_bitmap column", () => {
-    expect(ALERTS_SQL).toMatch(
-      /ALTER TABLE pending_re_pairs ADD COLUMN alerts_fired_bitmap INTEGER NOT NULL DEFAULT 0/,
-    );
-  });
-
-  it("defaults alertsFiredBitmap to 0 on an initiate without the field", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair());
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.alertsFiredBitmap).toBe(0);
-  });
-
-  it("round-trips alertsFiredBitmap=1 (T+0 stamped by the initiate handler)", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair({ alertsFiredBitmap: 1 }));
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.alertsFiredBitmap).toBe(1);
-  });
-
-  it("orInAlertsFiredBit is atomic OR — repeated calls with the same bit are no-ops", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair({ alertsFiredBitmap: 1 }));
-    expect(await s.pendingRePairs.orInAlertsFiredBit("alice", 2)).toBe(3);
-    expect(await s.pendingRePairs.orInAlertsFiredBit("alice", 2)).toBe(3);
-    expect(await s.pendingRePairs.orInAlertsFiredBit("alice", 8)).toBe(11);
-    const row = await s.pendingRePairs.get("alice");
-    expect(row?.alertsFiredBitmap).toBe(11);
-  });
-
-  it("orInAlertsFiredBit returns 0 on an unknown username (no row to OR into)", async () => {
-    const s = new InMemoryStorage();
-    expect(await s.pendingRePairs.orInAlertsFiredBit("ghost", 1)).toBe(0);
-  });
-
-  it("listActive returns non-objected rows in initiatedAt-ascending order, capped at limit", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair({ username: "u2", initiatedAt: 200 }));
-    await s.pendingRePairs.initiate(rePair({ username: "u1", initiatedAt: 100 }));
-    await s.pendingRePairs.initiate(rePair({ username: "u3", initiatedAt: 300 }));
-    const all = await s.pendingRePairs.listActive();
-    expect(all.map((r) => r.username)).toEqual(["u1", "u2", "u3"]);
-    const capped = await s.pendingRePairs.listActive(2);
-    expect(capped.map((r) => r.username)).toEqual(["u1", "u2"]);
-  });
-
-  it("listActive skips objected rows", async () => {
-    const s = new InMemoryStorage();
-    await s.pendingRePairs.initiate(rePair({ username: "u1", initiatedAt: 100 }));
-    await s.pendingRePairs.initiate(rePair({ username: "u2", initiatedAt: 200 }));
-    await s.pendingRePairs.object("u1", 250);
-    const active = await s.pendingRePairs.listActive();
-    expect(active.map((r) => r.username)).toEqual(["u2"]);
   });
 });
 

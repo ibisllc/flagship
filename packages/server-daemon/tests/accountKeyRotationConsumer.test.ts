@@ -14,7 +14,6 @@ import {
   keptDevicesDigestHex,
   signAccountKeyRotation,
   signAdminRootRotation,
-  signRePairInitiate,
   type AccountKeyRotation,
   type Keypair,
 } from "@flagship/protocol";
@@ -27,7 +26,6 @@ import {
   resolvePinnedAccountKeys,
   type AccountKeyRotationHooks,
 } from "../src/accountKeyRotationConsumer.js";
-import { verifyRePairSwap } from "../src/postRecovery/rePairWatcher.js";
 import { buildOrdersHandler } from "../src/orders.js";
 import { Doorbell } from "../src/doorbell.js";
 
@@ -228,19 +226,6 @@ describe("account-key rotation on the box", () => {
     expect(JSON.parse(String(res.body)).code).toBe("account-key-changing");
     held = false;
     expect((await handler({ method: "POST", path: "/api/orders", headers: {}, body } as never)).status).toBe(403);
-  });
-
-  it("an admin-pinned box takes no old-IRK re-pair proof, but a hop it verified to the same key", async () => {
-    const o = kp(), n = kp();
-    const claim = { username: U, newIrkPub: n.publicKey, oldIrkPub: o.publicKey, issuedAt: 5_000 };
-    const row = {
-      newIrkPub: hex(n.publicKey), oldIrkPub: hex(o.publicKey), initiatedAt: 5_000, completesAt: 9_000, objectedAt: null,
-      proof: { issuedAt: 5_000, newIrkSignature: hex(signRePairInitiate(claim, n)), oldIrkSignature: hex(signRePairInitiate(claim, o)) },
-    };
-    expect(await verifyRePairSwap({ row, username: U, currentIrkPubHex: hex(o.publicKey) })).toBe("proof");
-    expect(await verifyRePairSwap({ row, username: U, currentIrkPubHex: hex(o.publicKey), acceptOldIrkProof: false })).toBeNull();
-    expect(await verifyRePairSwap({ row, username: U, currentIrkPubHex: hex(o.publicKey), acceptOldIrkProof: false, accountKeyHopTo: async (k) => k === hex(n.publicKey) })).toBe("rotation");
-    expect(await verifyRePairSwap({ row, username: U, currentIrkPubHex: hex(o.publicKey), acceptOldIrkProof: false, accountKeyHopTo: async () => false })).toBeNull();
   });
 
   it("the doorbell hands its key epoch to the gate, and a changed lane stamp rings", () => {

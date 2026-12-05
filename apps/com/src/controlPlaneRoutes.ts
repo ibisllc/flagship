@@ -50,9 +50,6 @@ import {
   handleListServiceInvites,
   handleRevokedSinceServiceInvites,
   handleCleanupApex,
-  handleCompleteRePair,
-  handleGetRePair,
-  handleInitiateRePair,
   handlePostSecretRequest,
   handleGetSecretRequests,
   recoveryPasskeyPolicy,
@@ -107,18 +104,10 @@ import {
   handleReleaseAcmeAccountKey,
   handleRevokeAcmeAccountKeyDelivery,
   handleNotifyOwner,
-  handleObjectRePair,
-  handleVetoRePair,
-  handleStartAdminRootRecovery,
-  handleGetAdminRootRecovery,
-  handleVetoAdminRootRecovery,
-  handleCancelAdminRootRecovery,
-  handleReleaseAdminRootRecovery,
   handleTotpDisable,
   handleTotpEnrollBegin,
   handleTotpEnrollConfirm,
   handleTotpVerify,
-  handleWipeRestart,
   handleServiceRename,
   handleGetAppLinks,
   handleListAppAliases,
@@ -773,25 +762,15 @@ export interface ControlPlaneEnv extends DirectNamesEnv, VaultEnv {
    * v1.2 Plan B Phase 3 — 32-byte hex Worker secret used as the KEK
    * for `usernames.totp_secret_encrypted` (AES-GCM). When unset, the
    * four `/api/users/:u/totp/*` endpoints return 503
-   * `{ error: "TOTP not configured" }` and the re-pair handler falls
-   * back to its Phase 2 structural-only `totpProof` gate. Once set
-   * via `wrangler secret put FLAGSHIP_TOTP_KEK`, all TOTP paths run
-   * the real verification + atomic recovery-code consumption.
+   * `{ error: "TOTP not configured" }`, and so do the per-person
+   * recovery code check (`recoveryTotp.ts`) and the gated recovery
+   * download's code. Set via `wrangler secret put FLAGSHIP_TOTP_KEK`.
    */
   FLAGSHIP_TOTP_KEK?: string;
 
   /**
-   * Secret the passphrase-gated wrapped-UMK fetch MACs its
-   * recovery-session proof with, and that `handleInitiateRePair`
-   * verifies it against (`control-plane/src/recoveryProof.ts`). It is
-   * what makes a single-device account's recovery credential-gated
-   * rather than open to anyone who knows the handle.
-   *
-   * Set it with `wrangler secret put FLAGSHIP_RECOVERY_PROOF_SECRET`.
-   * While it is UNSET, a single-device re-pair initiate returns 503
-   * instead of starting a grace clock: this dep fails CLOSED on
-   * purpose (degrading it is the vulnerability it closes), so recovery
-   * is unavailable rather than unauthenticated.
+   * The recovery download's passkey-challenge HMAC key (`recoveryEscrow.ts`): the challenge `.com` hands out before
+   * a person's gated download, stateless. Unset: the gated download answers 503.
    */
   FLAGSHIP_RECOVERY_PROOF_SECRET?: string;
   /** The rp3 factor grant's own HMAC key (pq-suites.md §32.2 R2, Q01 P25): never the challenge secret. */
@@ -1094,20 +1073,12 @@ const ROUTE_RE = {
   USER_AUDIT: /^\/api\/users\/([^/]+)\/audit$/,
   DAEMON_STATUS: /^\/api\/daemon-status$/,
   SERVER_HEALTH: /^\/api\/server\/([^/]+)\/health$/,
-  RE_PAIR_INITIATE: /^\/api\/users\/([^/]+)\/re-pair$/,
-  RE_PAIR_OBJECT: /^\/api\/users\/([^/]+)\/re-pair\/object$/,
-  RE_PAIR_COMPLETE: /^\/api\/users\/([^/]+)\/re-pair\/complete$/,
-  RE_PAIR_VETO: /^\/api\/users\/([^/]+)\/re-pair\/veto$/,
-  RE_PAIR_GET: /^\/api\/users\/([^/]+)\/re-pair$/,
   // Recovering the admin key after its device is lost (docs/account-key-rotation.md).
-  ADMIN_ROOT_RECOVERY: /^\/api\/users\/([^/]+)\/admin-root-recovery$/,
-  ADMIN_ROOT_RECOVERY_ACT: /^\/api\/users\/([^/]+)\/admin-root-recovery\/(veto|cancel|release)$/,
   // v1.2 Plan B Phase 3 — TOTP 2FA enrollment + verification.
   TOTP_ENROLL_BEGIN: /^\/api\/users\/([^/]+)\/totp\/enroll-begin$/,
   TOTP_ENROLL_CONFIRM: /^\/api\/users\/([^/]+)\/totp\/enroll-confirm$/,
   TOTP_VERIFY: /^\/api\/users\/([^/]+)\/totp\/verify$/,
   TOTP_DISABLE: /^\/api\/users\/([^/]+)\/totp\/disable$/,
-  WIPE_RESTART: /^\/api\/users\/([^/]+)\/wipe-restart$/,
   APP_RENAME: /^\/api\/users\/([^/]+)\/apps\/([^/]+)\/rename$/,
   APP_LINKS: /^\/api\/users\/([^/]+)\/apps\/([^/]+)\/links$/,
   VOICI_NAME_SET: /^\/api\/users\/([^/]+)\/apps\/([^/]+)\/voici-name$/,
@@ -1296,7 +1267,6 @@ const ACCOUNT_GONE_ROUTES: { re: RegExp; methods?: readonly string[] }[] = [
   { re: ROUTE_RE.DEVICE_KEY_ROTATE },
   { re: ROUTE_RE.DEVICE_RECEIVE_KEY },
   { re: ROUTE_RE.ADMIN_ROOT_ATTESTATION },
-  { re: ROUTE_RE.RE_PAIR_GET, methods: ["GET"] },
   { re: /^\/api\/users\/([^/]+)$/, methods: ["GET"] },
   ...SERVING_ACCOUNT_ROUTES.map((re) => ({ re })),
 ];
@@ -3121,98 +3091,6 @@ export async function tryControlPlane(
       ),
     );
   }
-  // ---- Admin-key recovery (docs/account-key-rotation.md "Lost the device that held the admin key") ----
-  if ((m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY)) || (m = path.match(ROUTE_RE.ADMIN_ROOT_RECOVERY_ACT))) {
-    const fanout = buildOptionalV12PushFanout(env);
-    const deps = {
-      usernames: storage.usernames,
-      recoveries: storage.adminRootRecoveries,
-      webauthnRecovery: storage.webauthnRecovery,
-      grants: storage.deviceCapabilityGrants,
-      pushTokens: storage.pushTokens,
-      auditEvents: storage.auditEvents,
-      ...(fanout ? { pushFanout: fanout } : {}),
-      ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET } : {}),
-    };
-    const u = decodeURIComponent(m[1]!);
-    const act = m[2];
-    if (!act && method === "GET") return finishPlain(await handleGetAdminRootRecovery(deps, u));
-    if (method === "POST") {
-      const body = await readJson(request);
-      if (!act) return finishPlain(await handleStartAdminRootRecovery(deps, u, body));
-      if (act === "veto") return finishPlain(await handleVetoAdminRootRecovery(deps, u, body));
-      if (act === "cancel") return finishPlain(await handleCancelAdminRootRecovery(deps, u, body));
-      return finishPlain(await handleReleaseAdminRootRecovery(deps, u, body));
-    }
-  }
-
-  // ---- Recovery re-pair (J.3) ----
-  // Order matters: /re-pair/object + /re-pair/complete must be matched
-  // before /re-pair (the latter regex matches their paths' prefix).
-  if (method === "POST" && (m = path.match(ROUTE_RE.RE_PAIR_OBJECT))) {
-    return finishPlain(
-      await handleObjectRePair(
-        { usernames: storage.usernames, pendingRePairs: storage.pendingRePairs },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-      ),
-    );
-  }
-  if (method === "POST" && (m = path.match(ROUTE_RE.RE_PAIR_VETO))) {
-    const vetoFanout = buildOptionalV12PushFanout(env);
-    return finishPlain(
-      await handleVetoRePair(
-        {
-          usernames: storage.usernames,
-          pendingRePairs: storage.pendingRePairs,
-          deviceCapabilityGrants: storage.deviceCapabilityGrants,
-          pushTokens: storage.pushTokens,
-          auditEvents: storage.auditEvents,
-          ...(vetoFanout ? { pushFanout: vetoFanout } : {}),
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-      ),
-    );
-  }
-  if (method === "POST" && (m = path.match(ROUTE_RE.RE_PAIR_COMPLETE))) {
-    // /complete is body-OPTIONAL: legacy clients POST with no body and
-    // still get a 200; W6 clients POST `{ refreshedGrants }` so the
-    // graceful path can re-sign the cloud's grants in one round-trip.
-    // `readJson` returns null/undefined on an empty body — the handler
-    // tolerates both shapes.
-    let parsedBody: unknown = undefined;
-    try {
-      parsedBody = await readJson(request);
-    } catch {
-      parsedBody = undefined;
-    }
-    return finishPlain(
-      await handleCompleteRePair(
-        {
-          usernames: storage.usernames,
-          pendingRePairs: storage.pendingRePairs,
-          // v1.2 Phase 2 — wired so completion stamps the 14-day
-          // quarantine on every push_token row for the user.
-          pushTokens: storage.pushTokens,
-          // v1.2 Phase 5 — emits `device-replaced` + `device-added`
-          // rows on a successful swap so the Activity feed shows the
-          // takeover under the right account-type snapshot.
-          auditEvents: storage.auditEvents,
-          // v2.1 (W6) — honor the cloud's recovery_wipe_policy:
-          // 'strict' revokes every grant; 'graceful' (default)
-          // accepts the recovering device's re-signed grants in the
-          // /complete body.
-          deviceCapabilityGrants: storage.deviceCapabilityGrants,
-          voiciCallKeys: storage.voiciCalls,
-        },
-        decodeURIComponent(m[1]!),
-        (parsedBody ?? undefined) as
-          | import("@flagship/control-plane").CompleteRePairBody
-          | undefined,
-      ),
-    );
-  }
   if (method === "GET" && (m = path.match(ROUTE_RE.USER_PODS))) {
     const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
     if (gate) return gate;
@@ -3803,40 +3681,6 @@ export async function tryControlPlane(
   // order-status channel (POST /api/order/<serial>/status), and the demo VPS
   // bootstrap posts there too. The provision_event D1 table is retained as a
   // workspace artifact, but there is no route in front of it.
-  if (method === "POST" && (m = path.match(ROUTE_RE.RE_PAIR_INITIATE))) {
-    const rePairFanout = buildOptionalV12PushFanout(env);
-    return finishPlain(
-      await handleInitiateRePair(
-        {
-          usernames: storage.usernames,
-          pendingRePairs: storage.pendingRePairs,
-          deviceCapabilityGrants: storage.deviceCapabilityGrants,
-          pushTokens: storage.pushTokens,
-          // v1.2 Phase 5 — audit emission + push fan-out on initiate.
-          // Audit captures recovery-code-consumed (when applicable);
-          // push fans out a T+0 "new device taking over" alert to
-          // every trusted device.
-          auditEvents: storage.auditEvents,
-          ...(rePairFanout ? { pushFanout: rePairFanout } : {}),
-          // The recovery-credential gate: the escrow row says whether
-          // the account HAS a cloud-recovery credential, and the secret
-          // verifies the proof that the caller passed its passphrase
-          // gate. Both fail CLOSED when absent — unlike the optional
-          // deps above, degrading these would reopen the takeover.
-          webauthnRecovery: storage.webauthnRecovery,
-          ...(env.FLAGSHIP_RECOVERY_PROOF_SECRET
-            ? { recoveryProofSecret: env.FLAGSHIP_RECOVERY_PROOF_SECRET }
-            : {}),
-          // Real TOTP verification + atomic recovery-code consumption
-          // for accounts with a code credential. Also fail-closed.
-          ...(env.FLAGSHIP_TOTP_KEK ? { totpKekHex: env.FLAGSHIP_TOTP_KEK } : {}),
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-        request.headers.get("if-match") ?? undefined,
-      ),
-    );
-  }
   if (method === "POST" && (m = path.match(ROUTE_RE.TOTP_ENROLL_BEGIN))) {
     const name = decodeURIComponent(m[1]!);
     const body = await readJson(request);
@@ -3907,46 +3751,6 @@ export async function tryControlPlane(
         },
         name,
         body,
-      ),
-    );
-  }
-  if (method === "GET" && (m = path.match(ROUTE_RE.RE_PAIR_GET))) {
-    // The pending row carries the initiate's signatures (for the account's boxes to
-    // verify) and the admin root: only the account's own devices and servers read it
-    // (security report F3, docs/account-read-token.md).
-    const gate = await gateAccountRead(storage, env, request, decodeURIComponent(m[1]!));
-    if (gate) return gate;
-    return finishRead(
-      await handleGetRePair(
-        { usernames: storage.usernames, pendingRePairs: storage.pendingRePairs },
-        decodeURIComponent(m[1]!),
-      ),
-    );
-  }
-  if (method === "POST" && (m = path.match(ROUTE_RE.WIPE_RESTART))) {
-    return finish(
-      await handleWipeRestart(
-        {
-          usernames: storage.usernames,
-          webauthnRecovery: storage.webauthnRecovery,
-          auditEvents: storage.auditEvents,
-          pushTokens: storage.pushTokens,
-          passkeyPolicy: recoveryPasskeyPolicy(env.CONTROL_APEX),
-          // v2 — wipe also revokes every active DeviceCapabilityGrant
-          // on the cloud (their old-IRK signatures are now dead anyway).
-          deviceCapabilityGrants: storage.deviceCapabilityGrants,
-          // The encrypted names are sealed under UMK-derived keys. The new UMK
-          // derives different keys, so these become undecryptable the moment
-          // the rotation lands — clear them instead of leaving every name
-          // permanently opaque with dead ciphertext behind it.
-          accountProfiles: storage.accountProfiles,
-          deviceSelfProfiles: storage.deviceSelfProfiles,
-          deviceManagedProfiles: storage.deviceManagedProfiles,
-          accountDirectoryKeyGrants: storage.accountDirectoryKeyGrants,
-        },
-        decodeURIComponent(m[1]!),
-        await readJson(request),
-        request.headers.get("if-match") ?? undefined,
       ),
     );
   }

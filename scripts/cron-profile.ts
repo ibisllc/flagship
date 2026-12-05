@@ -32,7 +32,6 @@ await job("pruneRateLimitLog", () => pruneRateLimitLog(w.env.DB!, now));
 await job("adapterPublish (idle)", () => runAdapterPublish(w.env as never, now));
 await job("adapterInsights", () => runAdapterInsights(w.env as never, now));
 await job("demoCron", () => sched.runDemoCron(w.env, now));
-await job("rePairAlerts", () => sched.runRePairAlertsCron(w.env, now));
 await job("quarantineAlerts", () => sched.runQuarantineAlertsCron(w.env, now));
 await job("dnsChallengeGc", () => sched.runDnsChallengeGcCron(w.env, now));
 import { distinctPlans } from "../apps/com/src/cronPlan.js";

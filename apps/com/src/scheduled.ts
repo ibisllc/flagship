@@ -28,7 +28,6 @@ import {
   appMainName,
   pushRedirection,
   runDemoProvisioningPoller,
-  schedulePendingRePairAlerts,
   scheduleQuarantineAlerts,
   runCtScan,
   createCrtShSource,
@@ -91,7 +90,7 @@ export interface ScheduledEnv extends IssuanceEnv, OhttpEnv, DirectNamesEnv, Ser
    *  the cron itself but plumbed for symmetry with the request path. */
   DEMO_PUBLIC_SSH_KEY_ID?: string;
   // v1.2 Plan B Phase 5 — push provider secrets used by the
-  // re-pair-alerts cron's real fan-out path. When any are missing,
+  // alert crons' real fan-out path. When any are missing,
   // the helper returns null and the scheduler falls back to
   // "audit-only" alerting.
   APNS_KEY_ID?: string;
@@ -158,8 +157,6 @@ async function runJob(id: CronJobId, env: ScheduledEnv, now: Date, plan: CronPla
       return runDemoCron(env, now);
     case "ct-scan":
       return runCtMonitor(env, now, plan.ctWindow);
-    case "repair-alerts":
-      return runRePairAlertsCron(env, now);
     case "quarantine-alerts":
       return runQuarantineAlertsCron(env, now);
     case "suggestions":
@@ -341,49 +338,11 @@ export async function runDemoCron(
 }
 
 /**
- * v1.2 Phase 2 — pending-re-pair alert scheduler. Fires
- * fire-and-forget push (stubbed for Phase 2; Phase 5 will wire the
- * real APNs/FCM/Web Push bridge with the encrypted deep-link
- * payload) whenever a pending re-pair row crosses one of the
- * documented offsets relative to its initiatedAt:
- *
- *   T+1d, T+3d, T+6d  (single-device 7-day grace only)
- *   completesAt - 1h  (both single + multi)
- *
- * No-op when DB binding isn't configured. Errors are swallowed —
- * a failed push won't block the next cron tick (idempotency lives
- * in the bitmap).
- */
-export async function runRePairAlertsCron(
-  env: ScheduledEnv,
-  now: Date,
-): Promise<{ scanned: number; fired: number } | null> {
-  if (!env.DB) return null;
-  const storage = new D1Storage(env.DB);
-  // v1.2 Phase 5 — real fan-out via the high-level pushFanout +
-  // pushTokens + auditEvents deps. When push provider secrets aren't
-  // configured (dev / pre-launch), buildOptionalV12PushFanoutFromEnv
-  // returns null and the scheduler falls back to "audit-only"
-  // alerting (the bit still stamps, the activity feed captures the
-  // alert, but the device doesn't get a push).
-  const fanout = buildOptionalV12PushFanoutFromEnv(env);
-  const result = await schedulePendingRePairAlerts({
-    pendingRePairs: storage.pendingRePairs,
-    pushTokens: storage.pushTokens,
-    auditEvents: storage.auditEvents,
-    ...(fanout ? { pushFanout: fanout } : {}),
-    now: () => now.getTime(),
-  });
-  return { scanned: result.scanned, fired: result.fired.length };
-}
-
-/**
  * Phase 3b (cross-device QR pairing) — quarantine review-alert
  * scheduler. Fires "review your trusted devices — a new device joined"
  * pushes to the owner's OTHER devices whenever a freshly-admitted
  * (vouched) device crosses a T+0/+1d/+3d/+7d/+13d offset within its
- * 14-day quarantine window. Same idempotency + fan-out plumbing as the
- * re-pair alert cron: a per-row bitmask gates the rungs, and the real
+ * 14-day quarantine window. A per-row bitmask gates the rungs, and the real
  * push fan-out is wired from env (audit-only fallback when no push
  * provider secret is configured). No-op without the DB binding.
  */

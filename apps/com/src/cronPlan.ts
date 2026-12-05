@@ -28,14 +28,14 @@
  *
  * Cadence changes against the single big invocation this replaced: the CT scan
  * visits each user every (users / CT_USERS_PER_TICK) x 20 minutes (about 6 hours
- * at 75 accounts, as before); the re-pair and quarantine ladders, the
+ * at 75 accounts, as before); the quarantine ladder, the
  * suggestion queue refill (two candidate names a time), the eviction GC, the
  * custom voi.ci name upkeep, the voi.ci pages and mailbox collection and the stale ACME TXT sweep run every hour instead of every ten (their thresholds are hours or days; the
  * TXT sweep only removes records older than an hour). The issuance sweep (certificateIssuance.ts
  * runIssuanceSweep: abandoned orders, CA revocation of certificates whose holder lost its authority, a
- * window of issued certificates re-authorized per run) and the eviction GC run hourly with the re-pair group. The direct-name
+ * window of issued certificates re-authorized per run) and the eviction GC run hourly with the quarantine group. The direct-name
  * publisher (directNames.ts: a few fshp.app names reconciled, pending ones first, then any not checked for a day)
- * runs hourly with the re-pair group; an order or a box's address update also publishes its account's names at once.
+ * runs hourly with the quarantine group; an order or a box's address update also publishes its account's names at once.
  */
 
 export type CronJobId =
@@ -44,7 +44,6 @@ export type CronJobId =
   | "prune-rate-limit-log"
   | "demo"
   | "ct-scan"
-  | "repair-alerts"
   | "quarantine-alerts"
   | "suggestions"
   | "eviction-gc"
@@ -90,7 +89,7 @@ const MINOR_GROUPS: CronJobId[][] = [
   // direct-names: DIRECT_NAMES_PER_RUN names of the fshp.app zone reconciled (one list and a few writes each).
   // eviction-gc is two D1 calls; issuance-sweep a few D1 reads per certificate it re-checks, and CA calls only for one
   // it revokes (capped per run). Both moved here from the suggestions group, which the queue refill alone nearly fills.
-  ["repair-alerts", "quarantine-alerts", "dns-gc", "legacy-dns-sweep", "direct-names", "eviction-gc", "issuance-sweep"],
+  ["quarantine-alerts", "dns-gc", "legacy-dns-sweep", "direct-names", "eviction-gc", "issuance-sweep"],
   // The suggestion queue refill: SUGGESTION_ATTEMPTS_PER_TICK candidates, a few D1 calls and fetches each. recovery-tick
   // applies or voids up to RECOVERY_TICK_LIMIT pending recoveries past their delay (authStateService.ts; none due is one
   // D1 read): the delay is days, so an hour late is fine.

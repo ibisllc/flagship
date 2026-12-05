@@ -207,10 +207,6 @@ import {
   defaultPairedSessionPath,
   FilePairedSessionStore,
 } from "./pairedSessionStore.js";
-import {
-  defaultRePairWatcherPath,
-  RePairWatcher,
-} from "./postRecovery/rePairWatcher.js";
 import { reissueStableIds } from "./postRecovery/stableIdReissuer.js";
 import {
   defaultJournalPath,
@@ -223,7 +219,7 @@ import { PublisherPins } from "./publisherPins.js";
 import { ManagementReserve } from "./managementReserve.js";
 import { freeBytesAt } from "./serverArchive/service.js";
 import { SecuritySliver } from "./securitySliver.js";
-import { applySliverPlan, offlineReplicaSliverPlan, recoverySliverPlan } from "./sliverFeeds.js";
+import { applySliverPlan, offlineReplicaSliverPlan } from "./sliverFeeds.js";
 import { realCommandRunner as realCommandRunnerStatic, type CommandRunner } from "./serviceRunner.js";
 import { buildScreensHttp } from "./screens/screensHttp.js";
 import { buildAppBackupHttpHandlers } from "./serviceBackupHttp.js";
@@ -3979,7 +3975,7 @@ async function loadEntitlementsOrExit(deps: {
  * Wire vibe-code + build-modes + the /api/screens/* BFF + the J.3/J.4 re-pair
  * watcher onto the live runtime, and start the update-pack scheduler. These
  * share a dense web of locals (the vibe registry, build journal, BYOK
- * harness/credentials, the deploy session, the rePairWatcherRef forward ref)
+ * harness/credentials, the deploy session)
  * so they live as ONE cohesive builder rather than threading ~15 values through
  * separate functions. Construction order + side effects are identical to the
  * original inline block.
@@ -4586,7 +4582,6 @@ async function wireRuntimeSurfaces(deps: {
   // Forward ref the screens handler reads on each /post-recovery/status
   // request. The watcher constructed later assigns itself here so the
   // status endpoint returns the live snapshot.
-  const rePairWatcherRef: { current: RePairWatcher | null } = { current: null };
 
   // Resolve a session's editing serviceId from its pending manifest —
   // shared by startStreaming + the screens `resolveSessionAppId`.
@@ -5923,7 +5918,6 @@ async function wireRuntimeSurfaces(deps: {
             })
           : null,
     },
-    postRecoveryStatus: () => rePairWatcherRef.current?.snapshot() ?? null,
     accountKeyStatus: () => accountKeyGate.status(),
     installEventLog: {
       recent: () =>
@@ -5990,10 +5984,7 @@ async function wireRuntimeSurfaces(deps: {
   updateScheduler.start();
   console.log(`[daemon] update-pack scheduler started (6h jittered)`);
 
-  // ---- J.3 / J.4 — Re-pair watcher ----
-  // Production-only (requires the on-disk config so we have an
-  // authoritative starting IRK + a path to persist the rotated one).
-  // Dev daemons that ship without FLAGSHIP_CONFIG skip the watcher.
+  // ---- Post-recovery journal pruning (production only) ----
   if (cfg) {
     const irkHexFromCfg = bytesToHexStr(cfg.irkPublicKey);
     const reissuerJournalSwk = swkBytes ?? new Uint8Array(32);   // no SWK yet → journal can't be decrypted
@@ -6006,83 +5997,6 @@ async function wireRuntimeSurfaces(deps: {
     });
     process.once("SIGTERM", () => journalPruner.stop());
     process.once("SIGINT", () => journalPruner.stop());
-    const watcher = new RePairWatcher({
-      username: cfg.userId,
-      currentIrkPubHex: irkHexFromCfg,
-      comBaseUrl: env.controlPlaneBaseUrl,
-      // The re-pair GET is an account read (security report F3): the box's STK token.
-      // When no token can be minted the read goes without one, as ownDepositFetch does:
-      // a demo account is let in, a real one gets its 401 and nothing is applied.
-      readToken: ((reader: BoxReadToken) => ({
-        fetch: async (url: string, init: RequestInit = {}) => {
-          try {
-            return await reader.fetch(url, init);
-          } catch {
-            return await fetch(url, init);
-          }
-        },
-      }))(
-        new BoxReadToken({
-          comBaseUrl: env.controlPlaneBaseUrl,
-          username: cfg.userId,
-          serverFqdn: env.serverFqdn,
-          boxPublicKey: () => identityKeypair.publicKey,
-          signAsBox: (msg) => ed.sign(msg, identityKeypair.privateKey),
-        }),
-      ),
-      statePath: defaultRePairWatcherPath(dataDir),
-      pollIntervalMs: 5 * 60_000,
-      clearPairedSessions: () => pairedSessions.removeAll(),
-      // `.com`'s word that a re-pair completed is applied only when the box can
-      // verify it itself: a signed proof, or (on a box that pins an admin root)
-      // a rotation its own consumer verified since the re-pair began.
-      ...(cfg.adminRootPub
-        ? {
-            rotationAppliedSince: async (sinceMs: number) => {
-              const pin = await fileAdminRootPinStore(`${dataDir}/admin-root-pin.json`).read();
-              return !!pin && pin.seq > 0 && pin.updatedAt >= sinceMs;
-            },
-            // On an admin-pinned box the old-IRK + new-IRK proof is no evidence (both are account keys);
-            // an account-key hop the box verified under its admin root to that same key is.
-            acceptOldIrkProof: false,
-            accountKeyHopTo: async (newIrkHex: string) => {
-              const pin = await fileAccountKeyPinStore(defaultAccountKeyPinPath(dataDir)).read();
-              return !!pin && pin.epoch > 0 && pin.irkPubHex === newIrkHex;
-            },
-          }
-        : {}),
-      reissuerDeps: runtime.servicePlatform
-        ? {
-            servicePlatform: runtime.servicePlatform,
-            swk: reissuerJournalSwk,
-            journal: journalStore,
-          }
-        : null,
-      alertInbox,
-      onIrkSwapped: async (event) => {
-        await syncOwnerKeyFile(event.newIrkPubHex).catch((e) =>
-          console.warn(`[daemon] owner key on /boot not updated: ${(e as Error).message}`),
-        );
-        const configPath = process.env.FLAGSHIP_CONFIG;
-        if (configPath) {
-          try {
-            await persistRotatedIrk(configPath, event.newIrkPubHex);
-          } catch (e) {
-            console.warn(
-              `[daemon] failed to update ${configPath} with rotated IRK: ${(e as Error).message}`,
-            );
-          }
-        }
-        console.log(
-          `[daemon] J.3 re-pair complete: old=${event.oldIrkPubHex.slice(0, 12)} → new=${event.newIrkPubHex.slice(0, 12)} ` +
-            `(${event.pairedSessionsCleared} paired sessions cleared; ` +
-            `${event.reissue?.totalRewritten ?? 0} membership rows re-anchored)`,
-        );
-      },
-    });
-    await watcher.load();
-    watcher.start();
-    rePairWatcherRef.current = watcher;
 
     // ---- Account master-key rotation (docs/account-key-rotation.md) ----
     // Armed on a box that pins an admin root: replays the account's lane under the root it pins and,
@@ -6241,14 +6155,6 @@ async function wireRuntimeSurfaces(deps: {
       process.once("SIGINT", () => keyPoller.stop());
       console.log("[daemon] account-key-rotation consumer armed (replays the lane under the pinned admin root)");
     }
-    // N14: a recovery under way, or one `.com` reported that this box could not verify.
-    const feedRecovery = () => void applySliverPlan(deps.securitySliver, recoverySliverPlan(cfg.userId, watcher.state, Date.now())).catch(() => {});
-    feedRecovery();
-    const rt = setInterval(feedRecovery, 5 * 60_000);
-    if (typeof rt.unref === "function") rt.unref();
-    process.once("SIGTERM", () => watcher.stop());
-    process.once("SIGINT", () => watcher.stop());
-    console.log(`[daemon] re-pair watcher started (poll every 5 min)`);
   }
 }
 

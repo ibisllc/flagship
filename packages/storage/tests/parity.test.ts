@@ -736,57 +736,6 @@ describe("D1 ↔ InMemory parity", () => {
   });
 
   // ────────────────────────────────────────────────────────────────────
-  // pendingRePairs — initiate single-pending guard, object, bitmap OR-in,
-  // listActive ordering.
-  // ────────────────────────────────────────────────────────────────────
-  describe("pendingRePairs", () => {
-    const mk = (u: string, at: number) => ({
-      username: u,
-      newIrkPubHex: "new",
-      oldIrkPubHex: "old",
-      initiatedAt: at,
-      completesAt: at + 1000,
-    });
-
-    it("initiate is single-pending; second initiate rejected", async () => {
-      const r = await bothAdapters(async (s) => {
-        const first = await s.pendingRePairs.initiate(mk("alice", 1));
-        const second = await s.pendingRePairs.initiate(mk("alice", 2));
-        return { first, second };
-      });
-      expectParity(r);
-      expect(r.d1.first).toEqual({ ok: true });
-      expect(r.d1.second.ok).toBe(false);
-    });
-
-    it("object marks the row; orInAlertsFiredBit is idempotent per bit", async () => {
-      const r = await bothAdapters(async (s) => {
-        await s.pendingRePairs.initiate(mk("bob", 1));
-        const objected = await s.pendingRePairs.object("bob", 5);
-        const objMissing = await s.pendingRePairs.object("ghost", 5);
-        const bit1 = await s.pendingRePairs.orInAlertsFiredBit("bob", 0b0010);
-        const bit1again = await s.pendingRePairs.orInAlertsFiredBit("bob", 0b0010);
-        const bit2 = await s.pendingRePairs.orInAlertsFiredBit("bob", 0b0100);
-        return { objected, objMissing, bit1, bit1again, bit2 };
-      });
-      expectParity(r);
-      expect(r.d1).toEqual({ objected: true, objMissing: false, bit1: 0b0010, bit1again: 0b0010, bit2: 0b0110 });
-    });
-
-    it("listActive excludes objected rows, ascending by initiation", async () => {
-      const r = await bothAdapters(async (s) => {
-        await s.pendingRePairs.initiate(mk("z", 30));
-        await s.pendingRePairs.initiate(mk("a", 10));
-        await s.pendingRePairs.initiate(mk("m", 20));
-        await s.pendingRePairs.object("m", 99); // drop the middle
-        return (await s.pendingRePairs.listActive()).map((p) => p.username);
-      });
-      expectParity(r);
-      expect(r.d1).toEqual(["a", "z"]); // ascending initiatedAt, m excluded
-    });
-  });
-
-  // ────────────────────────────────────────────────────────────────────
   // pushTokens — quarantine fields, listQuarantined ordering, bitmap.
   // ────────────────────────────────────────────────────────────────────
   describe("pushTokens", () => {
